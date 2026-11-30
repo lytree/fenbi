@@ -17,12 +17,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.data.ReciteLibraryRepository
 import com.lytree.qbank.data.ReciteRepository
 import com.lytree.qbank.data.model.LibraryItem
 import com.lytree.qbank.data.model.ReciteLibrary
 import com.lytree.qbank.databinding.FragmentReciteDrillBinding
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -90,49 +92,53 @@ class ReciteDrillFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val context = requireContext()
-        library = ReciteLibraryRepository.library(context)
-        done = ReciteLibraryRepository.doneIds(context)
-        fontLevel = ReciteRepository.fontLevel(context)
-        reciteMode = ReciteRepository.reciteMode(context)
+        // 库在 IO 上读（500KB，org.json 逐字段解析）：这一页的标题、题面、进度都依赖它，
+        // 同步读等于把首帧卡住。viewLifecycleOwner 作用域随 onDestroyView 取消。
+        viewLifecycleOwner.lifecycleScope.launch {
+            val context = requireContext()
+            library = ReciteLibraryRepository.libraryAsync(context)
+            done = ReciteLibraryRepository.doneIds(context)
+            fontLevel = ReciteRepository.fontLevel(context)
+            reciteMode = ReciteRepository.reciteMode(context)
 
-        binding.titleBar.showBack(true)
-        binding.titleBar.onBack = { openOutline() }
-        // 系统返回键同样回大纲：本页是从大纲顶上开出来的一层，一按就退出 App 太粗暴
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { openOutline() }
+            binding.titleBar.showBack(true)
+            binding.titleBar.onBack = { openOutline() }
+            // 系统返回键同样回大纲：本页是从大纲顶上开出来的一层，一按就退出 App 太粗暴
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { openOutline() }
 
-        // 背诵页也能切「答案常显」：常识页开着它就带着进来，这里没开关的话没法改回去
-        modeAction = binding.titleBar.addIconAction(
-            R.drawable.ic_recite_mode,
-            getString(R.string.recite_mode)
-        ) { setReciteMode(!reciteMode) }
-        updateModeAction()
+            // 背诵页也能切「答案常显」：常识页开着它就带着进来，这里没开关的话没法改回去
+            modeAction = binding.titleBar.addIconAction(
+                R.drawable.ic_recite_mode,
+                getString(R.string.recite_mode)
+            ) { setReciteMode(!reciteMode) }
+            updateModeAction()
 
-        fontAction = binding.titleBar.addTextAction("") { chooseFont() }
-        fontAction.setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
-        updateFontAction()
+            fontAction = binding.titleBar.addTextAction("") { chooseFont() }
+            fontAction.setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
+            updateFontAction()
 
-        binding.btnHard.setOnClickListener {
-            // 点「还不熟」就是明确表态这条没记住：记下来，小结里可以只过这几条
-            scope.getOrNull(index)?.let { hardIds += it.id }
-            step(1)
+            binding.btnHard.setOnClickListener {
+                // 点「还不熟」就是明确表态这条没记住：记下来，小结里可以只过这几条
+                scope.getOrNull(index)?.let { hardIds += it.id }
+                step(1)
+            }
+            binding.btnKnown.setOnClickListener { markAndNext() }
+            binding.btnAgain.setOnClickListener { restart() }
+            binding.btnHardOnly.setOnClickListener { drillHardOnly() }
+            binding.btnBackOutline.setOnClickListener { openOutline() }
+
+            val anchor = library.items.firstOrNull { it.id == requireArguments().getString(ARG_ANCHOR) }
+            if (anchor == null) {
+                showUnavailable()
+                return@launch
+            }
+
+            scope = buildScope(anchor)
+            index = scope.indexOfFirst { it.id == anchor.id }.coerceAtLeast(0)
+            binding.titleBar.setTitle(groupTitle(anchor))
+            setupGestures()
+            render()
         }
-        binding.btnKnown.setOnClickListener { markAndNext() }
-        binding.btnAgain.setOnClickListener { restart() }
-        binding.btnHardOnly.setOnClickListener { drillHardOnly() }
-        binding.btnBackOutline.setOnClickListener { openOutline() }
-
-        val anchor = library.items.firstOrNull { it.id == requireArguments().getString(ARG_ANCHOR) }
-        if (anchor == null) {
-            showUnavailable()
-            return
-        }
-
-        scope = buildScope(anchor)
-        index = scope.indexOfFirst { it.id == anchor.id }.coerceAtLeast(0)
-        binding.titleBar.setTitle(groupTitle(anchor))
-        setupGestures()
-        render()
     }
 
     override fun onDestroyView() {

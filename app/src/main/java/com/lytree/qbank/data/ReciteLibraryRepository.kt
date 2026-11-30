@@ -5,6 +5,8 @@ import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.LibraryItem
 import com.lytree.qbank.data.model.LibraryTag
 import com.lytree.qbank.data.model.ReciteLibrary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -57,6 +59,16 @@ object ReciteLibraryRepository {
         userFile(context).delete()
         cache = null
     }
+
+    /**
+     * [library] 的挂起版本：读资产 / 覆盖文件与 `org.json` 解析全放到 IO 线程。
+     *
+     * 这份库 500KB 上下，解析是逐字段手写循环，主线程首次加载要几百毫秒（低端机更久）。
+     * 大纲页 / 聚焦页都在 `onViewCreated` 里取库，同步版等于把这笔开销压在首帧上；
+     * 局域网编辑器的调用发生在 HTTP 处理线程，本来就不在 UI 线程，继续用同步版。
+     */
+    suspend fun libraryAsync(context: Context): ReciteLibrary =
+        withContext(Dispatchers.IO) { library(context) }
 
     /**
      * 保存网页 / AI 送来的整份统一库（结构校验通过后写覆盖文件）。

@@ -20,6 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
@@ -34,6 +35,7 @@ import com.lytree.qbank.databinding.ItemOutlineSourceBinding
 import com.lytree.qbank.databinding.ItemOutlineTagBinding
 import com.lytree.qbank.ui.LibrarySwitch
 import com.lytree.qbank.ui.word.WordListFragment
+import kotlinx.coroutines.launch
 
 /**
  * 政治理论大纲页——「政治」这一段的主页。
@@ -99,71 +101,76 @@ class ReciteOutlineFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val context = requireContext()
-        library = ReciteLibraryRepository.library(context)
-        done = ReciteLibraryRepository.doneIds(context)
-        fontLevel = ReciteRepository.fontLevel(context)
-        blind = ReciteLibraryRepository.blind(context)
-        onlyUnmastered = ReciteLibraryRepository.onlyUnmastered(context)
-        folded += ReciteLibraryRepository.foldedTags(context) ?: defaultFolded()
+        // 政治库 500KB 上下，org.json 是逐字段解析，主线程首次加载要几百毫秒——
+        // 整页装配都等这份库，所以读盘与解析放到 IO，主线程只管把控件摆出来。
+        // viewLifecycleOwner 的作用域在 onDestroyView 时取消，中途离场不会碰到已释放的 binding。
+        viewLifecycleOwner.lifecycleScope.launch {
+            val context = requireContext()
+            library = ReciteLibraryRepository.libraryAsync(context)
+            done = ReciteLibraryRepository.doneIds(context)
+            fontLevel = ReciteRepository.fontLevel(context)
+            blind = ReciteLibraryRepository.blind(context)
+            onlyUnmastered = ReciteLibraryRepository.onlyUnmastered(context)
+            folded += ReciteLibraryRepository.foldedTags(context) ?: defaultFolded()
 
-        binding.titleBar.usePageTitleStyle()
-        binding.titleBar.setTitle(
-            library.title.ifBlank { getString(R.string.title_recite_politics) }
-        )
+            binding.titleBar.usePageTitleStyle()
+            binding.titleBar.setTitle(
+                library.title.ifBlank { getString(R.string.title_recite_politics) }
+            )
 
-        // 划掉的眼睛 = 遮答预览：点了才把挖空遮起来，默认整篇可读
-        modeAction = binding.titleBar.addIconAction(
-            R.drawable.ic_recite_blind,
-            getString(R.string.lib_blind)
-        ) { setBlind(!blind) }
-        fontAction = binding.titleBar.addTextAction("") { chooseFont() }
-        fontAction.setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
-        // addIconAction 的回调不带视图参数，先用空回调拿下这颗图标，再自己绑一次当菜单锚点
-        searchAction = binding.titleBar.addIconAction(
-            R.drawable.ic_search,
-            getString(R.string.lib_search)
-        ) { setSearching(!binding.searchRow.isVisible) }
-        val more = binding.titleBar.addIconAction(
-            R.drawable.ic_fb_more,
-            getString(R.string.lib_more)
-        ) {}
-        more.setOnClickListener { showMore(more) }
+            // 划掉的眼睛 = 遮答预览：点了才把挖空遮起来，默认整篇可读
+            modeAction = binding.titleBar.addIconAction(
+                R.drawable.ic_recite_blind,
+                getString(R.string.lib_blind)
+            ) { setBlind(!blind) }
+            fontAction = binding.titleBar.addTextAction("") { chooseFont() }
+            fontAction.setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
+            // addIconAction 的回调不带视图参数，先用空回调拿下这颗图标，再自己绑一次当菜单锚点
+            searchAction = binding.titleBar.addIconAction(
+                R.drawable.ic_search,
+                getString(R.string.lib_search)
+            ) { setSearching(!binding.searchRow.isVisible) }
+            val more = binding.titleBar.addIconAction(
+                R.drawable.ic_fb_more,
+                getString(R.string.lib_more)
+            ) {}
+            more.setOnClickListener { showMore(more) }
 
-        binding.searchInput.doAfterTextChanged { text ->
-            val next = text?.toString().orEmpty()
-            if (next == query) return@doAfterTextChanged
-            query = next
+            binding.searchInput.doAfterTextChanged { text ->
+                val next = text?.toString().orEmpty()
+                if (next == query) return@doAfterTextChanged
+                query = next
+                rebuildRows()
+                binding.list.scrollToPosition(0)
+            }
+            binding.searchCancel.setOnClickListener { setSearching(false) }
+
+            LibrarySwitch.bind(
+                binding.librarySwitch,
+                LibrarySwitch.PAGE_POLITICS,
+                onWords = { openWords() },
+                onPolitics = { /* 已在本段 */ },
+                onCommon = { openRecite(ReciteSubject.COMMON) },
+            )
+
+            binding.chipUnmastered.setOnClickListener { setOnlyUnmastered(!onlyUnmastered) }
+
+            binding.list.layoutManager = LinearLayoutManager(context)
+            // 揭示答案会改行高，默认动画会抖一下；大纲页的阅读节奏比动画重要
+            binding.list.itemAnimator = null
+            adapter = RowAdapter()
+            binding.list.adapter = adapter
+
+            updateModeAction()
+            updateFontAction()
+            renderProgress()
+            renderChip()
             rebuildRows()
-            binding.list.scrollToPosition(0)
+            // 回来时落在上次看到的那一行：大纲一支展开就是几百条，从头顶重来很难受
+            val last = ReciteLibraryRepository.lastScroll(context)
+            if (last in rows.indices) binding.list.scrollToPosition(last)
+            refreshEmpty()
         }
-        binding.searchCancel.setOnClickListener { setSearching(false) }
-
-        LibrarySwitch.bind(
-            binding.librarySwitch,
-            LibrarySwitch.PAGE_POLITICS,
-            onWords = { openWords() },
-            onPolitics = { /* 已在本段 */ },
-            onCommon = { openRecite(ReciteSubject.COMMON) },
-        )
-
-        binding.chipUnmastered.setOnClickListener { setOnlyUnmastered(!onlyUnmastered) }
-
-        binding.list.layoutManager = LinearLayoutManager(context)
-        // 揭示答案会改行高，默认动画会抖一下；大纲页的阅读节奏比动画重要
-        binding.list.itemAnimator = null
-        adapter = RowAdapter()
-        binding.list.adapter = adapter
-
-        updateModeAction()
-        updateFontAction()
-        renderProgress()
-        renderChip()
-        rebuildRows()
-        // 回来时落在上次看到的那一行：大纲一支展开就是几百条，从头顶重来很难受
-        val last = ReciteLibraryRepository.lastScroll(context)
-        if (last in rows.indices) binding.list.scrollToPosition(last)
-        refreshEmpty()
     }
 
     override fun onPause() {

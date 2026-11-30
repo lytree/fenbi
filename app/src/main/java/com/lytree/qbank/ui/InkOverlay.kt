@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +21,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * 题目遮盖层（可写）。
@@ -54,6 +56,18 @@ class InkOverlay @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
+
+    /**
+     * 屏幕密度。
+     *
+     * 绘制路径上每帧要拿它换算 px（笔宽、橡皮圈、拖拽条命中区），原来每处都写
+     * `density` —— 那是 View.getResources() 再取 DisplayMetrics 字段的
+     * 两层间接调用，`drawStroke` 的内层循环里每段要摸一次。缓存成字段后循环里只剩一次乘法。
+     *
+     * 声明在所有依赖它的属性之前：Kotlin 属性按文本顺序初始化，放到后面会拿到 0。
+     * 显示大小（density）变了系统会重建 Activity，本 View 跟着重建，不会用到旧值。
+     */
+    private val density = context.resources.displayMetrics.density
 
     /** 遮盖档位：关 / 浅 / 中 / 深（日间铺白、夜间铺黑，值越大题目越淡） */
     enum class Shade(val label: String, val alpha: Int) {
@@ -143,6 +157,40 @@ class InkOverlay @JvmOverloads constructor(
         /** 笔锋用：上一个采样点的时间与粗细系数（只活在本次书写期间，不落库） */
         var lastTime: Long = 0L
         var lastWidth: Float = 1f
+
+        /**
+         * 按粗细分档的 Path 缓存（内容坐标，不含锚点偏移）。
+         *
+         * 一笔写完之后点数不再变，但 `onDraw` 会因为滚动、橡皮圈移动、换色、分屏拖动反复触发。
+         * 原来每次都按点逐段 `canvas.drawLine`：一条 500 点的笔迹，一次重绘就是 500 次绘制调用，
+         * 几十条笔迹的卷面滚起来全花在这上面。这里把线段按粗细分进 [STROKE_TIERS] 条 Path，
+         * 重绘时每档只发一次 `drawPath`。
+         *
+         * 偏移量（dx/dy）不写进 Path，由调用方 `translate` 再画 —— 同一笔可能被不同锚点位置复用。
+         */
+        private var tiers: Array<Path?>? = null
+
+        /** 点数变化后调用；下次绘制时重建 */
+        fun invalidateTiers() {
+            tiers = null
+        }
+
+        fun tierPaths(): Array<Path?> {
+            tiers?.let { return it }
+            val built = arrayOfNulls<Path>(STROKE_TIERS)
+            for (i in 1 until points.size) {
+                val a = points[i - 1]
+                val b = points[i]
+                // 取两端系数的均值，与逐段绘制时的口径完全一致
+                val tier = tierOf((a[2] + b[2]) * 0.5f)
+                val path = built[tier] ?: Path().also { built[tier] = it }
+                // 每段独立起笔：同档里不相邻的线段不会被连成一条假线
+                path.moveTo(a[0], a[1])
+                path.lineTo(b[0], b[1])
+            }
+            tiers = built
+            return built
+        }
     }
 
     /** 一份目标（题目或材料）的笔迹集合；从库里懒加载，读过（哪怕是空）都缓存着，滚动时不重复查库 */
@@ -357,9 +405,9 @@ class InkOverlay @JvmOverloads constructor(
      * 不会伸进题目文字里抢写字的手势。
      */
     var barTouchWidth: Float = if (resources.configuration.screenWidthDp >= WIDE_SCREEN_DP) {
-        34f * resources.displayMetrics.density
+        34f * density
     } else {
-        22f * resources.displayMetrics.density
+        22f * density
     }
 
     private var barTarget: View? = null
@@ -397,7 +445,7 @@ class InkOverlay @JvmOverloads constructor(
     private val eraserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     /** 橡皮的作用半径：手指粗细，划过就把整笔带走 */
-    private val eraserRadius get() = 12f * resources.displayMetrics.density
+    private val eraserRadius get() = 12f * density
 
     /** 右侧滚动轨道 / 滑块的画笔 */
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -505,23 +553,39 @@ class InkOverlay @JvmOverloads constructor(
 
         // 之后逐段连线，粗细随压感
         strokePaint.style = Paint.Style.STROKE
-        for (i in 1 until p.size) {
-            val a = p[i - 1]
-            val b = p[i]
-            // 取两端系数的均值：相邻两段不会突然一粗一细，笔锋是「渐变」出来的
-            strokePaint.strokeWidth = baseWidth * (0.4f + 0.6f * (a[2] + b[2]) * 0.5f)
-            canvas.drawLine(a[0] + dx, a[1] + dy, b[0] + dx, b[1] + dy, strokePaint)
+
+        // 正在写的这一笔：点数每帧都在变，建缓存也用不上，维持逐段画（书写手感一点不能变）
+        if (s === current) {
+            for (i in 1 until p.size) {
+                val a = p[i - 1]
+                val b = p[i]
+                // 取两端系数的均值：相邻两段不会突然一粗一细，笔锋是「渐变」出来的
+                strokePaint.strokeWidth = baseWidth * (0.4f + 0.6f * (a[2] + b[2]) * 0.5f)
+                canvas.drawLine(a[0] + dx, a[1] + dy, b[0] + dx, b[1] + dy, strokePaint)
+            }
+            return
         }
+
+        // 已写完的笔迹：走分档 Path 缓存，滚动 / 重绘时每档只发一次绘制命令
+        val tiers = s.tierPaths()
+        val save = canvas.save()
+        canvas.translate(dx, dy)
+        for (i in tiers.indices) {
+            val path = tiers[i] ?: continue
+            strokePaint.strokeWidth = baseWidth * (0.4f + 0.6f * tierWidthCoef(i))
+            canvas.drawPath(path, strokePaint)
+        }
+        canvas.restoreToCount(save)
     }
 
     /** 橡皮落点圈：只画轮廓，不挡下面的字 */
     private fun drawEraserRing(canvas: Canvas) {
-        eraserPaint.strokeWidth = 1.5f * resources.displayMetrics.density
+        eraserPaint.strokeWidth = 1.5f * density
         eraserPaint.color = if (night) 0x99FFFFFF.toInt() else 0x59000000
         canvas.drawCircle(eraserX, eraserY, eraserRadius, eraserPaint)
     }
 
-    private val baseWidth get() = 4f * resources.displayMetrics.density
+    private val baseWidth get() = 4f * density
 
     /**
      * 夜间卷面是深色的，黑笔 / 深色笔写上去等于没写。
@@ -593,7 +657,7 @@ class InkOverlay @JvmOverloads constructor(
 
     /** 轨道上下边界（本层坐标）；空间不够时返回 null */
     private fun barRange(): Pair<Float, Float>? {
-        val d = resources.displayMetrics.density
+        val d = density
         // 顶边：让过写画工具条（它有 elevation，画上来也会被盖住），再留一点空隙
         val top = maxOf(10f * d, scrollBarTopInset.toFloat() + 6f * d)
         val bottom = height - scrollBarBottomInset.toFloat()
@@ -607,7 +671,7 @@ class InkOverlay @JvmOverloads constructor(
     private fun drawScrollBar(canvas: Canvas) {
         if (!railVisible) return
         val range = barRange() ?: return
-        val d = resources.displayMetrics.density
+        val d = density
         drawRail(canvas, width - 11f * d, barTargetAt(width - 1f), false, range)
         // 分屏页左边缘也有一条，滚左边的材料；普通页面左边缘仍然是画布
         if (leftRailEnabled) {
@@ -635,7 +699,7 @@ class InkOverlay @JvmOverloads constructor(
             return
         }
 
-        val d = resources.displayMetrics.density
+        val d = density
         val (top, bottom) = range
         val railH = bottom - top
         val trackW = 3.5f * d
@@ -709,8 +773,8 @@ class InkOverlay @JvmOverloads constructor(
         val onLeft = leftRailEnabled && x <= barTouchWidth
         if (!onRight && !onLeft) return false
         val (top, bottom) = barRange() ?: return false
-        return y >= top - 12f * resources.displayMetrics.density &&
-            y <= bottom + 12f * resources.displayMetrics.density
+        return y >= top - 12f * density &&
+            y <= bottom + 12f * density
     }
 
     private fun beginBarDrag(e: MotionEvent): Boolean {
@@ -996,7 +1060,7 @@ class InkOverlay @JvmOverloads constructor(
             // 起笔：重一点，像笔尖按下纸面
             0.75f + 0.45f * pressure
         } else {
-            val d = resources.displayMetrics.density
+            val d = density
             val distDp = hypot(x - last[0], y - last[1]) / d
             val dt = (time - s.lastTime).coerceAtLeast(1L)
             val speedDp = distDp / dt                       // dp/ms
@@ -1009,6 +1073,8 @@ class InkOverlay @JvmOverloads constructor(
         s.lastTime = time
         s.lastWidth = w
         s.points.add(floatArrayOf(x, y, w))
+        // 点数变了，旧的粗细分档路径作废（书写期间不走缓存，抬手后第一次重绘才需要重建）
+        s.invalidateTiers()
     }
 
     // ---------------- 橡皮 ----------------
@@ -1382,6 +1448,29 @@ class InkOverlay @JvmOverloads constructor(
     private companion object {
         const val KEY_SHADE = "shade_level"
         const val TAG = "InkOverlay"
+
+        /**
+         * 笔迹粗细分档数。
+         *
+         * 采样点的粗细系数 w 落在 0.40~1.35（见 [addSample]），线宽是 baseWidth 的 0.64~1.21 倍。
+         * 分 12 档时档差 0.6×0.95/11×baseWidth ≈ 0.052×baseWidth —— 4dp 笔在 3x 屏约 0.6px，
+         * 肉眼看不出台阶；档数再多只是多几条 Path，绘制调用数没有质变。
+         */
+        const val STROKE_TIERS = 12
+
+        /** 粗细系数上下限，与 [addSample] 的 coerceIn 保持一致 */
+        const val W_COEF_MIN = 0.40f
+        const val W_COEF_MAX = 1.35f
+
+        /** 粗细系数 → 档位（0 .. STROKE_TIERS-1） */
+        fun tierOf(widthCoef: Float): Int {
+            val t = (widthCoef - W_COEF_MIN) / (W_COEF_MAX - W_COEF_MIN)
+            return (t * (STROKE_TIERS - 1)).roundToInt().coerceIn(0, STROKE_TIERS - 1)
+        }
+
+        /** 档位 → 该档的代表系数（取档位本身的端点，保证与原线宽的偏差不超过半档） */
+        fun tierWidthCoef(tier: Int): Float =
+            W_COEF_MIN + (W_COEF_MAX - W_COEF_MIN) * tier / (STROKE_TIERS - 1)
 
         /** 拖拽条手柄的短 / 长边界：短到 40dp 还捏得住，长过 110dp 就像系统滚动条漏出来了 */
         const val HANDLE_MIN_DP = 40f

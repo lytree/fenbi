@@ -249,7 +249,7 @@
                         android:layout_height="@dimen/fb_icon_sm_size"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_fb_material_expand"
-                        android:tint="@color/fb_text_meta" />
+                        app:tint="@color/fb_text_meta" />
 
                     <TextView
                         style="@style/FbCaption"

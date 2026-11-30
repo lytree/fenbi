@@ -3,6 +3,7 @@
      点一下卡片 = 展开这道题的完整资料（材料 / 解析），再点收起；
      从成绩报告点某题跳过来时，落点那题默认就是展开的。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbListCard"
     android:clickable="true"
@@ -121,6 +122,6 @@
             android:layout_marginStart="2dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_fb_chevron"
-            android:tint="@color/fb_primary" />
+            app:tint="@color/fb_primary" />
     </LinearLayout>
 </LinearLayout>

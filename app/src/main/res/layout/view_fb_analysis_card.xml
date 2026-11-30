@@ -6,6 +6,7 @@
   · 正文 15sp、行距 8dp；没有解析内容时整张卡不出现（不摆一个空标题）
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -60,7 +61,7 @@
             android:contentDescription="@null"
             android:rotation="180"
             android:src="@drawable/ic_fb_chevron_down"
-            android:tint="@color/fb_text_hint" />
+            app:tint="@color/fb_text_hint" />
     </LinearLayout>
 
     <TextView

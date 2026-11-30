@@ -56,6 +56,18 @@ android {
         animationsDisabled = true
     }
 
+    // 静态检查：CI 里跑 `lintDebug`，error 直接让构建失败，warning 用 baseline 冻结。
+    // baseline 只装「当前接受的技术债」，之后新引入的问题会照常报出来 —— 这样才能当门禁用，
+    // 而不是每次都刷 300 多条历史警告、谁都不看。
+    // 新增问题确认要暂时接受时，跑 `./gradlew updateLintBaseline` 并提交 lint-baseline.xml。
+    lint {
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
+        checkDependencies = false
+        htmlReport = true
+        textReport = true
+    }
+
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {

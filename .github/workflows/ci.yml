@@ -55,6 +55,20 @@ jobs:
       - name: 编译 debug APK
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
+      # 静态检查：error 让构建失败；warning 由 app/lint-baseline.xml 冻结，只报新引入的
+      - name: 静态检查（Lint）
+        run: ./gradlew --no-daemon --stacktrace lintDebug
+
+      - name: 上传 Lint 报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report-${{ github.sha }}
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
+          retention-days: 7
+
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
