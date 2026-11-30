@@ -151,7 +151,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1030"
+            line="772"
             column="9"/>
     </issue>
 
@@ -162,18 +162,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1032"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="NotifyDataSetChanged"
-        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
-        errorLine1="        splitPagerAdapter?.notifyDataSetChanged()"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1034"
+            line="774"
             column="9"/>
     </issue>
 
@@ -184,7 +173,7 @@
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1691"
+            line="1418"
             column="13"/>
     </issue>
 
@@ -195,29 +184,18 @@
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1692"
+            line="1419"
             column="13"/>
     </issue>
 
     <issue
         id="NotifyDataSetChanged"
         message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
-        errorLine1="        splitPagerAdapter?.notifyDataSetChanged()"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1695"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="NotifyDataSetChanged"
-        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
         errorLine1="        adapter.notifyDataSetChanged()"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1731"
+            line="1454"
             column="9"/>
     </issue>
 
@@ -228,18 +206,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1732"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="NotifyDataSetChanged"
-        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
-        errorLine1="        splitPagerAdapter?.notifyDataSetChanged()"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1907"
+            line="1455"
             column="9"/>
     </issue>
 
@@ -250,7 +217,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="2124"
+            line="1835"
             column="9"/>
     </issue>
 
@@ -261,7 +228,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="2126"
+            line="1837"
             column="9"/>
     </issue>
 
@@ -356,6 +323,72 @@
     <issue
         id="NotifyDataSetChanged"
         message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="        listAdapter?.notifyDataSetChanged()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/lytree/qbank/ui/QuestionReviewActivity.kt"
+            line="212"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="        pagerAdapter?.notifyDataSetChanged()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/lytree/qbank/ui/QuestionReviewActivity.kt"
+            line="213"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="        listAdapter?.notifyDataSetChanged()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/lytree/qbank/ui/QuestionReviewActivity.kt"
+            line="614"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="        pagerAdapter?.notifyDataSetChanged()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/lytree/qbank/ui/QuestionReviewActivity.kt"
+            line="615"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="        listAdapter?.notifyDataSetChanged()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/lytree/qbank/ui/QuestionReviewActivity.kt"
+            line="658"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="        pagerAdapter?.notifyDataSetChanged()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/lytree/qbank/ui/QuestionReviewActivity.kt"
+            line="659"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
         errorLine1="        adapter.notifyDataSetChanged()"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
@@ -394,6 +427,17 @@
         <location
             file="src/main/java/com/lytree/qbank/ui/record/RecordAdapter.kt"
             line="47"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="        adapter?.notifyDataSetChanged()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/lytree/qbank/ui/SplitPaneController.kt"
+            line="332"
             column="9"/>
     </issue>
 
@@ -536,7 +580,7 @@
         errorLine2="         ~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_exam.xml"
-            line="449"
+            line="455"
             column="10"/>
     </issue>
 
@@ -547,7 +591,7 @@
         errorLine2="         ~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_exam.xml"
-            line="473"
+            line="479"
             column="10"/>
     </issue>
 
@@ -626,6 +670,17 @@
             file="src/main/res/layout/activity_exam.xml"
             line="186"
             column="6"/>
+    </issue>
+
+    <issue
+        id="DisableBaselineAlignment"
+        message="Set `android:baselineAligned=&quot;false&quot;` on this element for better performance"
+        errorLine1="        &lt;LinearLayout"
+        errorLine2="         ~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/activity_question_review.xml"
+            line="55"
+            column="10"/>
     </issue>
 
     <issue
@@ -712,7 +767,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_question_review.xml"
-            line="28"
+            line="29"
             column="9"/>
     </issue>
 
@@ -800,7 +855,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_exam.xml"
-            line="268"
+            line="274"
             column="17"/>
     </issue>
 
@@ -813,6 +868,17 @@
             file="src/main/res/layout/activity_material_popup.xml"
             line="39"
             column="13"/>
+    </issue>
+
+    <issue
+        id="NestedWeights"
+        message="Nested weights are bad for performance"
+        errorLine1="                    android:layout_weight=&quot;1&quot;"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/activity_question_review.xml"
+            line="138"
+            column="21"/>
     </issue>
 
     <issue
@@ -2247,17 +2313,6 @@
 
     <issue
         id="ClickableViewAccessibility"
-        message="Custom view ``FrameLayout`` has `setOnTouchListener` called on it but does not override `performClick`"
-        errorLine1="        binding.splitHandle.setOnTouchListener { v, ev ->"
-        errorLine2="        ^">
-        <location
-            file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="697"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
         message="Custom view `MindMapGraphView` overrides `onTouchEvent` but not `performClick`"
         errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
         errorLine2="                 ~~~~~~~~~~~~">
@@ -2450,7 +2505,7 @@
         errorLine2="                                        ~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1491"
+            line="1218"
             column="41"/>
     </issue>
 
@@ -2461,7 +2516,7 @@
         errorLine2="                                    ~~~~~">
         <location
             file="src/main/java/com/lytree/qbank/ui/ExamActivity.kt"
-            line="1520"
+            line="1247"
             column="37"/>
     </issue>
 
@@ -2681,17 +2736,6 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_exam.xml"
-            line="343"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;Aa&quot;, should use `@string` resource"
-        errorLine1="                android:text=&quot;Aa&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_exam.xml"
             line="349"
             column="17"/>
     </issue>
@@ -2704,6 +2748,17 @@
         <location
             file="src/main/res/layout/activity_exam.xml"
             line="355"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="HardcodedText"
+        message="Hardcoded string &quot;Aa&quot;, should use `@string` resource"
+        errorLine1="                android:text=&quot;Aa&quot;"
+        errorLine2="                ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/activity_exam.xml"
+            line="361"
             column="17"/>
     </issue>
 
@@ -3155,6 +3210,39 @@
         <location
             file="src/main/res/layout/activity_lan_editor.xml"
             line="382"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="HardcodedText"
+        message="Hardcoded string &quot;Aa&quot;, should use `@string` resource"
+        errorLine1="                    android:text=&quot;Aa&quot;"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/activity_question_review.xml"
+            line="216"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="HardcodedText"
+        message="Hardcoded string &quot;Aa&quot;, should use `@string` resource"
+        errorLine1="                    android:text=&quot;Aa&quot;"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/activity_question_review.xml"
+            line="222"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="HardcodedText"
+        message="Hardcoded string &quot;Aa&quot;, should use `@string` resource"
+        errorLine1="                    android:text=&quot;Aa&quot;"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/activity_question_review.xml"
+            line="228"
             column="21"/>
     </issue>
 

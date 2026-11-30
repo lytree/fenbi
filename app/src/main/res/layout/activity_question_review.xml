@@ -15,6 +15,7 @@
   writeMode 关着，触摸照旧落到下面的卷面上，滚动与点题都不受影响。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     style="@style/FbPage">
 
     <com.lytree.qbank.ui.FbTitleBar
@@ -112,7 +113,7 @@
                             android:layout_height="@dimen/fb_icon_sm_size"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_fb_material_expand"
-                            android:tint="@color/fb_text_meta" />
+                            app:tint="@color/fb_text_meta" />
 
                         <TextView
                             style="@style/FbCaption"
