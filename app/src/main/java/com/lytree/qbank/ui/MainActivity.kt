@@ -8,6 +8,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMainBinding
+import com.lytree.qbank.ui.calculation.CalculationFragment
 import com.lytree.qbank.ui.paper.PaperListFragment
 import com.lytree.qbank.ui.record.RecordListFragment
 import com.lytree.qbank.ui.word.WordListFragment
@@ -26,6 +27,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment: Fragment = when (item.itemId) {
+                R.id.nav_calc -> CalculationFragment()
                 R.id.nav_recite -> WordListFragment()
                 R.id.nav_records -> RecordListFragment()
                 else -> PaperListFragment()
@@ -39,6 +41,7 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setOnItemReselectedListener { item ->
             val current = supportFragmentManager.findFragmentById(R.id.container)
             val home = when (item.itemId) {
+                R.id.nav_calc -> if (current is CalculationFragment) null else CalculationFragment()
                 R.id.nav_recite -> if (current is WordListFragment) null else WordListFragment()
                 R.id.nav_records -> if (current is RecordListFragment) null else RecordListFragment()
                 else -> null

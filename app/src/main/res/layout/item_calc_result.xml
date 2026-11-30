@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 速算结果明细的一条：题号 / 模式 / 用时 / 对错 + 题目 + 你的答案 / 正确答案 / 解析 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="@dimen/fb_space_8"
+    android:paddingBottom="@dimen/fb_space_8">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvNo"
+            style="@style/FbCaption"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/tvMode"
+            style="@style/FbCaption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvDuration"
+            style="@style/FbCaption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/fb_space_8" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            style="@style/FbCaption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvPrompt"
+        style="@style/FbBody"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:textColor="@color/fb_text_title"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvYourAnswer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:textColor="@color/fb_text_meta"
+        android:textSize="@dimen/fb_text_item_sub" />
+
+    <TextView
+        android:id="@+id/tvCorrectAnswer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:textColor="@color/fb_text_meta"
+        android:textSize="@dimen/fb_text_item_sub" />
+
+    <TextView
+        android:id="@+id/tvExplain"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:textColor="@color/fb_text_meta"
+        android:textSize="@dimen/fb_text_item_sub" />
+
+    <View
+        style="@style/FbDivider"
+        android:layout_marginTop="@dimen/fb_space_8" />
+</LinearLayout>
