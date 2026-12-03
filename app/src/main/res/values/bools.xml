@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 速算训练模块开关：false 时底部导航不显示入口（代码与资源保留，改回 true 即恢复） -->
+    <bool name="calc_module_enabled">false</bool>
+</resources>

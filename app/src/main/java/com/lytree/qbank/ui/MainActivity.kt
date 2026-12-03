@@ -25,6 +25,10 @@ class MainActivity : AppCompatActivity() {
         // Android 15 强制 edge-to-edge：底部导航需要自己让出系统导航栏高度
         binding.bottomNav.applyNavBarBottomPadding()
 
+        // 速算训练模块暂时隐藏：置 false 只隐藏入口，Fragment 与资源都还在，改回 true 即恢复
+        binding.bottomNav.menu.findItem(R.id.nav_calc)?.isVisible =
+            resources.getBoolean(R.bool.calc_module_enabled)
+
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment: Fragment = when (item.itemId) {
                 R.id.nav_calc -> CalculationFragment()
