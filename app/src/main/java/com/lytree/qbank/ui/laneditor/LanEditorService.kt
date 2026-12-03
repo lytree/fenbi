@@ -5,12 +5,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
@@ -41,6 +45,16 @@ class LanEditorService : Service() {
 
         private const val CHANNEL_ID = "lan_editor"
         private const val NOTIF_ID = 4201
+
+        /** 处理一次请求要占多久 CPU：够一次读 body + 写库即可，过期自动松手 */
+        private const val CPU_LOCK_TIMEOUT_MS = 120_000L
+
+        /** 熄屏后额外撑一会儿（人刚锁屏往往还要在电脑上点两下），之后就让 CPU 睡 */
+        private const val SCREEN_OFF_CPU_TIMEOUT_MS = 10 * 60_000L
+
+        /** 熄屏且这么久没人访问，就认为用完了：放锁 + 停服务 */
+        private const val IDLE_STOP_MS = 30 * 60_000L
+        private const val IDLE_TICK_MS = 60_000L
 
         @Volatile
         private var server: LanEditorServer? = null
@@ -102,11 +116,56 @@ class LanEditorService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var cpuLock: PowerManager.WakeLock? = null
 
+    private val idleHandler = Handler(Looper.getMainLooper())
+
+    /** 熄屏后计时：长时间没人访问就自动收工，不用用户记着回来点「停止」 */
+    private val idleCheck = object : Runnable {
+        override fun run() {
+            if (!isRunning()) return
+            val pm = getSystemService(PowerManager::class.java)
+            val screenOff = pm?.isInteractive == false
+            val idleFor = System.currentTimeMillis() - (server?.lastActivityAt ?: System.currentTimeMillis())
+            // 还挂着一个等手机确认的发布 / 删除请求时不能停，那是用户正干到一半的活
+            val waitingConfirm = !LanEditorConfirm.pending.value.isNullOrEmpty()
+            if (screenOff && !waitingConfirm && idleFor >= IDLE_STOP_MS) {
+                shutdown()
+                // 放在 shutdown 之后：shutdown 会把 message 置成「已停止」，会被覆盖掉
+                LanEditorStatus.message.postValue("长时间没有访问，已自动停止（省电）")
+                stopSelf()
+                return
+            }
+            idleHandler.postDelayed(this, IDLE_TICK_MS)
+        }
+    }
+
+    /**
+     * 屏幕状态变化时调锁策略：熄屏才需要额外撑 CPU，亮屏时系统本来就醒着，不用占。
+     */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> holdCpuFor(SCREEN_OFF_CPU_TIMEOUT_MS)
+                Intent.ACTION_SCREEN_ON -> runCatching {
+                    cpuLock?.takeIf { it.isHeld }?.release()
+                }
+            }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(screenReceiver, filter)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -138,6 +197,8 @@ class LanEditorService : Service() {
 
         val store = LanEditorStore(applicationContext)
         val s = LanEditorServer(applicationContext, port, store)
+        // 每个请求进来短暂握一下 CPU 锁：只在真要处理时占 CPU，处理完自动过期
+        s.onRequest = { holdCpuFor(CPU_LOCK_TIMEOUT_MS) }
         val result = s.start()
         if (result.isSuccess) {
             server = s
@@ -176,8 +237,9 @@ class LanEditorService : Service() {
         LanEditorStatus.running.postValue(true)
         LanEditorStatus.url.postValue(url)
         LanEditorStatus.message.postValue("同一 Wi-Fi 下用电脑浏览器打开下面这个地址")
+        startIdleCheck()
         val nm = getSystemService(NotificationManager::class.java)
-        val sub = if (isBatteryUnrestricted(this)) "点开可复制地址、停止服务"
+        val sub = if (isBatteryUnrestricted(this)) "点开可复制地址；熄屏空闲 30 分钟自动停止"
         else "点开可复制地址；系统限制后台时点「后台保持」放行"
         nm.notify(NOTIF_ID, buildNotification(url, sub))
     }
@@ -185,23 +247,25 @@ class LanEditorService : Service() {
     // ---------------------------------------------------------------- 保活
 
     /**
-     * 两台锁：一台管 Wi-Fi 别进省电、一台管 CPU 别跟着熄屏睡死。
+     * 锁策略（省电版）：Wi-Fi 锁常持，CPU 锁按需短持。
      *
-     * 只有「前台服务」是不够的——屏幕一灭，Wi-Fi 芯片会按 DTIM 周期睡眠（部分 ROM 直接断连），
-     * CPU 进深度睡眠，监听线程虽然没死但被挂起；电脑那边 TCP 已经握手成功，
-     * 就是等不到一个字节，浏览器转圈到超时。这两台锁把这段空档补上。
+     * 只靠「前台服务」挡不住熄屏：Wi-Fi 芯片按 DTIM 周期睡眠（部分 ROM 直接断连）、
+     * CPU 进深度睡眠，监听线程没死但被挂起，电脑那边 TCP 握手成功却等不到一个字节。
+     * 所以 Wi-Fi 锁要一直在——它只阻止 Wi-Fi 进省电，代价相对可控。
      *
-     * 代价是耗电，所以只在服务运行期间持有（通知栏一直有「停止」，用完就关）。
+     * 真正贵的是 CPU 锁：PARTIAL_WAKE_LOCK 无限期常持等于「屏幕灭了 CPU 也不许睡」，
+     * 通宵挂着就是整夜掉电。现在改成三处短持，任何时刻都不会无限期占着：
+     * - 熄屏那一刻握 [SCREEN_OFF_CPU_TIMEOUT_MS]（人刚锁屏往往还要在电脑上点两下）
+     * - 每个请求进来握 [CPU_LOCK_TIMEOUT_MS]（够读完 body 写完库）
+     * - 亮屏时立刻松手，屏幕本身就是 CPU 的保活
      */
     private fun acquireKeepAlive() {
         if (wifiLock == null) {
             val wm = applicationContext.getSystemService(WifiManager::class.java)
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                @Suppress("DEPRECATION")
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            }
+            // 用 FULL 而不是 FULL_LOW_LATENCY：低延迟模式会一直压着 Wi-Fi 不进省电，
+            // 而这里只是「别睡死」，局域网网页那点延迟用不着低延迟档
+            @Suppress("DEPRECATION")
+            val mode = WifiManager.WIFI_MODE_FULL
             wifiLock = runCatching { wm?.createWifiLock(mode, "qbank:lan-editor-wifi") }.getOrNull()
         }
         runCatching { wifiLock?.takeIf { !it.isHeld }?.acquire() }
@@ -212,10 +276,32 @@ class LanEditorService : Service() {
                 pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qbank:lan-editor-cpu")
             }.getOrNull()
         }
-        runCatching { cpuLock?.takeIf { !it.isHeld }?.acquire() }
+        // 启动瞬间不抢 CPU：屏幕亮着本来就不会睡；熄屏的话由 screenReceiver 补一把
+        if (getSystemService(PowerManager::class.java)?.isInteractive == false) {
+            holdCpuFor(SCREEN_OFF_CPU_TIMEOUT_MS)
+        }
+    }
+
+    /** 握一把带超时的 CPU 锁；已经握着就不重复 acquire（引用计数会失衡） */
+    private fun holdCpuFor(timeoutMs: Long) {
+        val lock = cpuLock ?: run {
+            val pm = getSystemService(PowerManager::class.java)
+            runCatching {
+                pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qbank:lan-editor-cpu")
+            }.getOrNull()?.also { cpuLock = it }
+        } ?: return
+        if (lock.isHeld) return
+        runCatching { lock.acquire(timeoutMs) }
+    }
+
+    /** 熄屏 + 长时间没人访问才自动收工；亮屏放着不管不动它（人可能就在旁边） */
+    private fun startIdleCheck() {
+        idleHandler.removeCallbacks(idleCheck)
+        idleHandler.postDelayed(idleCheck, IDLE_TICK_MS)
     }
 
     private fun releaseKeepAlive() {
+        idleHandler.removeCallbacks(idleCheck)
         runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
         wifiLock = null
         runCatching { cpuLock?.takeIf { it.isHeld }?.release() }
@@ -248,6 +334,7 @@ class LanEditorService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenReceiver) }
         server?.stop()
         server = null
         releaseKeepAlive()
