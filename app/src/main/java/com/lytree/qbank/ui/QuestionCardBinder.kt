@@ -11,13 +11,16 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.lytree.qbank.R
+import com.lytree.qbank.data.model.AnswerState
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.databinding.ItemOptionBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
 import com.lytree.qbank.databinding.ViewModuleHeaderBinding
 import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
+import com.lytree.qbank.engine.ResponsePayloads
 import java.util.Locale
 
 /**
@@ -76,6 +79,14 @@ object QuestionCardBinder {
         /** 长按「笔」：编辑本题文字笔记 */
         val onNoteClicked: (Question) -> Unit,
         val onAnswerChanged: (Question) -> Unit,
+        /** 文字连续输入：只更新草稿，不触发选择题的自动翻页/首次作答即判色。 */
+        val onTextAnswerChanged: ((Question) -> Unit)? = null,
+        /** 配对/排序直接提交结构化 payload，避免再从字符串猜测。 */
+        val onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
+        /** 全屏写作；为空时题卡仍显示按钮，但只展开/收起题内编辑区。 */
+        val onFullScreenWrite: ((Question, String) -> Unit)? = null,
+        /** 卷级字数/硬上限配置；题目 response 中显式字段优先。 */
+        val paperTextConfig: PaperTextConfig = PaperTextConfig(),
         /** 材料右上角「弹出材料」：把材料单独放大展示 */
         val onMaterialExpand: ((Question) -> Unit)? = null,
         /** 点材料标题栏：收起 / 展开材料正文（不传 = 不给折叠入口） */
@@ -168,7 +179,9 @@ object QuestionCardBinder {
          * **传了（哪怕全空）才画笔记卡**——答题页不传（null），卡上不留笔记块；
          * 正文编辑走 [Callbacks.onNoteClicked]，保存后调用方更新这份映射并重绑。
          */
-        notes: Map<Long, String>? = null
+        notes: Map<Long, String>? = null,
+        /** 当前题的结构化作答；旧记录/解析页可为 null，此时从 answers 摘要回退。 */
+        answerState: com.lytree.qbank.data.model.AnswerState? = null
     ) {
         val ctx = b.root.context
         val res = ctx.resources
@@ -261,6 +274,7 @@ object QuestionCardBinder {
         // 2. 只有文字 + 夹图：图片摘到 stemMedia 里渲染，文字留在 TextView 上
         // 3. 纯文字：照旧
         // 文字走 TextView 时字号缩放、行距、笔迹锚点（取题干顶边）全都还是原来那套。
+        MathRenderer.destroyWebViews(b.stemRich)
         if (MaterialRenderer.stemHasTable(q.stem)) {
             b.tvStem.visibility = View.GONE
             b.tvStem.text = ""
@@ -331,16 +345,39 @@ object QuestionCardBinder {
         // 组内几道题共用一条竖线（组首 / 组中 / 组尾的接线方式见 RailMark）。
         bindRail(b, showMaterial, rail, night)
 
-        // ---- 选项 ----
+        // ---- 选项 / 文字作答 ----
+        MathRenderer.destroyWebViews(b.optionsBox)
         b.optionsBox.removeAllViews()
-        buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly)
+        if (q.isLongTextAnswer()) {
+            buildLongTextAnswer(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly, showInk, position + 1)
+        } else if (q.type == QuestionType.FILL) {
+            buildFillAnswerInputs(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly)
+        } else if (q.type == QuestionType.MATCH || q.type == QuestionType.ORDER) {
+            val structured = StructuredAnswerView(ctx).apply {
+                onCommit = { payload, summary ->
+                    answers[q.id] = summary
+                    if (cb.onStructuredAnswerChanged != null) {
+                        cb.onStructuredAnswerChanged.invoke(q, payload, summary)
+                    } else {
+                        cb.onTextAnswerChanged?.invoke(q) ?: cb.onAnswerChanged(q)
+                    }
+                }
+                bind(q, answerState, answers[q.id].orEmpty(), readOnly)
+            }
+            b.optionsBox.addView(structured)
+        } else {
+            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly)
+        }
 
         // ---- 作答小结 + 解析（交卷后 / 练习模式即时判分后）----
         // 版式与配色集中在 AnswerBlock，分屏右栏、解析页用的是同一份
         if (revealNow) {
+            val rawAnswer = answers[q.id].orEmpty()
             AnswerBlock.bind(
-                b.answerBlock, q, answers[q.id] ?: "", policy, night,
-                stats?.get(q.id)
+                b.answerBlock, q, rawAnswer, policy, night,
+                stats?.get(q.id),
+                displayCorrectAnswer = structuredCorrectDisplay(q),
+                displayUserAnswer = structuredUserDisplay(q, rawAnswer, answerState)
             )
             bindSolutionMeta(b, q, night)
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）
@@ -384,6 +421,41 @@ object QuestionCardBinder {
         if (lp.height != h) {
             lp.height = h
             b.inkBarReserve.layoutParams = lp
+        }
+    }
+
+    /** 配对/排序正确答案显示为正文；无法映射时保留原答案，不影响判分。 */
+    private fun structuredCorrectDisplay(q: Question): String? {
+        if (q.type != QuestionType.MATCH && q.type != QuestionType.ORDER) return null
+        val spec = ResponseSpec.fromJson(q.responseJson)
+        return if (q.type == QuestionType.MATCH) {
+            val pairs = ResponsePayloads.matchFromSummary(q.answer)
+            if (pairs.isEmpty()) return null
+            val lefts = spec?.lefts?.associate { it.id to it.text }.orEmpty()
+            val rights = spec?.rights?.associate { it.id to it.text }.orEmpty()
+            pairs.entries.joinToString("\n") { (l, r) -> "${lefts[l] ?: l} → ${rights[r] ?: r}" }
+        } else {
+            val ids = ResponsePayloads.orderFromSummary(q.answer)
+            val texts = spec?.fragments?.associate { it.id to it.text }.orEmpty()
+            if (ids.isEmpty()) null else ids.mapIndexed { i, id -> "${i + 1}. ${texts[id] ?: id}" }.joinToString("\n")
+        }
+    }
+
+    private fun structuredUserDisplay(q: Question, raw: String, state: AnswerState?): String? {
+        if (q.type != QuestionType.MATCH && q.type != QuestionType.ORDER) return null
+        val spec = ResponseSpec.fromJson(q.responseJson)
+        return if (q.type == QuestionType.MATCH) {
+            val pairs = ResponsePayloads.match(state) ?: ResponsePayloads.matchFromSummary(raw)
+            if (pairs.isEmpty()) return ""
+            val lefts = spec?.lefts?.associate { it.id to it.text }.orEmpty()
+            val rights = spec?.rights?.associate { it.id to it.text }.orEmpty()
+            pairs.entries.sortedBy { it.key }.joinToString("\n") { (l, r) ->
+                "${lefts[l] ?: l} → ${rights[r] ?: r}"
+            }
+        } else {
+            val ids = ResponsePayloads.order(state) ?: ResponsePayloads.orderFromSummary(raw)
+            val texts = spec?.fragments?.associate { it.id to it.text }.orEmpty()
+            if (ids.isEmpty()) "" else ids.mapIndexed { i, id -> "${i + 1}. ${texts[id] ?: id}" }.joinToString("\n")
         }
     }
 
@@ -577,6 +649,505 @@ object QuestionCardBinder {
         if (rail.materialNode && showMaterial) nodes += TreeRailView.Node(b.materialHead, true)
         nodes += TreeRailView.Node(b.questionActionBar, false)
         b.treeRail.bind(nodes, rail.above, rail.below, night)
+    }
+
+    // ---------------- 填空 / 数值作答 ----------------
+
+    private fun buildFillAnswerInputs(
+        b: ItemQuestionPageBinding,
+        q: Question,
+        answers: MutableMap<Long, String>,
+        answerState: com.lytree.qbank.data.model.AnswerState?,
+        fontScale: Float,
+        cb: Callbacks,
+        night: Boolean,
+        revealNow: Boolean,
+        readOnly: Boolean
+    ) {
+        val ctx = b.root.context
+        val density = ctx.resources.displayMetrics.density
+        val response = com.lytree.qbank.data.model.ResponseSpec.fromJson(q.responseJson)
+        val number = response?.kind == "number" || response?.number != null
+        val declared = response?.expectedCount?.takeIf { it > 0 }
+        val standardCount = q.answer.split("||").takeIf { it.size > 1 }?.size ?: 1
+        val count = (declared ?: standardCount).coerceAtLeast(1)
+        val raw = answers[q.id].orEmpty()
+        val structured = (answerState?.payload as? List<*>)?.map { it?.toString().orEmpty() }
+        val values = when {
+            structured != null && structured.size == count -> structured
+            count == 1 -> listOf(raw)
+            raw.contains("||") -> raw.split("||").map { it.trim() }
+            raw.isBlank() -> List(count) { "" }
+            else -> raw.split('|', '；', ';', '\n').map { it.trim() }
+        }.let { it + List((count - it.size).coerceAtLeast(0)) { "" } }.take(count)
+        val correctness = if (revealNow) Judge.fillBlankCorrectness(q, raw, answerState) else emptyList()
+        val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
+        val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
+        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
+        val okColor = ContextCompat.getColor(ctx, R.color.right)
+        val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val inputs = ArrayList<android.widget.EditText>()
+        val unitInputs = ArrayList<android.widget.EditText?>()
+        val fixedUnit = response?.number?.unit?.takeIf { it.isNotBlank() }.orEmpty()
+        val answerMaxWidth = (900 * density).toInt()
+
+        fun centeredWidthParams(): LinearLayout.LayoutParams {
+            val parentWidth = b.optionsBox.width.takeIf { it > 0 } ?: answerMaxWidth
+            val width = minOf(parentWidth, answerMaxWidth)
+            return LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+
+        fun commit() {
+            answers[q.id] = inputs.indices.joinToString("||") { i ->
+                val numberText = inputs[i].text?.toString().orEmpty().trim()
+                val unitText = unitInputs.getOrNull(i)?.text?.toString().orEmpty().trim()
+                if (numberText.isEmpty() && unitText.isEmpty()) "" else "$numberText $unitText".trim()
+            }
+            (cb.onTextAnswerChanged ?: cb.onAnswerChanged)(q)
+        }
+
+        count.let { n ->
+            for (index in 0 until n) {
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = centeredWidthParams()
+                    setPadding(
+                        ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start),
+                        (6 * density).toInt(),
+                        ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h),
+                        (6 * density).toInt()
+                    )
+                }
+                val line = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val numberLabel = TextView(ctx).apply {
+                    text = if (n > 1) "${index + 1}" else "答"
+                    minWidth = (32 * density).toInt()
+                    gravity = Gravity.CENTER
+                    textSize = 13f * fontScale
+                    setTextColor(hintColor)
+                    contentDescription = if (n > 1) "第 ${index + 1} 空" else "答案"
+                }
+                val initial = values[index]
+                val parsedInitial = if (number) {
+                    com.lytree.qbank.engine.NumberAnswerParser.parse(initial)
+                } else {
+                    null
+                }
+                val initialNumber = if (number && parsedInitial != null && parsedInitial.unit.isNotBlank()) {
+                    initial.trim().removeSuffix(parsedInitial.unit).trim()
+                } else {
+                    initial
+                }
+                val initialUnit = parsedInitial?.unit.orEmpty()
+                val edit = android.widget.EditText(ctx).apply {
+                    setText(if (number) initialNumber else initial)
+                    setTextColor(inputColor)
+                    setHintTextColor(hintColor)
+                    textSize = 16f * fontScale
+                    minHeight = (48 * density).toInt()
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = null
+                    hint = when {
+                        number -> "数值"
+                        n > 1 -> "第 ${index + 1} 空"
+                        else -> "输入答案"
+                    }
+                    inputType = if (number) {
+                        android.text.InputType.TYPE_CLASS_NUMBER or
+                            android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                            android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                    } else {
+                        android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    }
+                    imeOptions = if (n > 1) {
+                        android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+                    } else {
+                        android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    }
+                    isFocusable = !readOnly
+                    isFocusableInTouchMode = !readOnly
+                    isCursorVisible = !readOnly
+                    if (readOnly) keyListener = null
+                }
+                edit.tag = index
+                inputs.add(edit)
+                val unitEdit = if (number) {
+                    android.widget.EditText(ctx).apply {
+                        setText(initialUnit.ifBlank { fixedUnit })
+                        hint = fixedUnit.ifBlank { "单位" }
+                        minHeight = (48 * density).toInt()
+                        minWidth = (44 * density).toInt()
+                        maxWidth = (84 * density).toInt()
+                        gravity = Gravity.CENTER
+                        textSize = 14f * fontScale
+                        setTextColor(inputColor)
+                        setHintTextColor(hintColor)
+                        background = null
+                        inputType = android.text.InputType.TYPE_CLASS_TEXT
+                        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        isFocusable = !readOnly
+                        isFocusableInTouchMode = !readOnly
+                        isCursorVisible = !readOnly
+                        if (readOnly) keyListener = null
+                        addTextChangedListener(object : android.text.TextWatcher {
+                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                            override fun afterTextChanged(s: android.text.Editable?) = commit()
+                        })
+                    }
+                } else {
+                    null
+                }
+                unitInputs.add(unitEdit)
+                val clear = TextView(ctx).apply {
+                    text = "清除"
+                    minWidth = (48 * density).toInt()
+                    minHeight = (48 * density).toInt()
+                    gravity = Gravity.CENTER
+                    textSize = 13f * fontScale
+                    setTextColor(hintColor)
+                    contentDescription = "清除第 ${index + 1} 空"
+                    visibility = if (readOnly || values[index].isEmpty()) View.GONE else View.VISIBLE
+                    setOnClickListener {
+                        edit.setText("")
+                        commit()
+                    }
+                }
+                val field = android.widget.FrameLayout(ctx).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 8 * density
+                        setColor(bgNormal)
+                        setStroke((1 * density).toInt(), borderNormal)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                field.addView(edit, android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = (10 * density).toInt()
+                    marginEnd = (4 * density).toInt()
+                })
+                line.addView(numberLabel)
+                line.addView(field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = (6 * density).toInt()
+                })
+                if (unitEdit != null) {
+                    line.addView(unitEdit, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = (6 * density).toInt() })
+                }
+                line.addView(clear)
+                row.addView(line)
+
+                val status = TextView(ctx).apply {
+                    textSize = 12f * fontScale
+                    setTextColor(hintColor)
+                    visibility = View.GONE
+                }
+                if (revealNow && index < correctness.size) {
+                    status.visibility = View.VISIBLE
+                    status.text = when {
+                        correctness[index] -> "第 ${index + 1} 空正确"
+                        values[index].isBlank() -> "第 ${index + 1} 空未作答"
+                        else -> "第 ${index + 1} 空错误"
+                    }
+                    status.setTextColor(if (correctness[index]) okColor else errorColor)
+                    (field.background as? android.graphics.drawable.GradientDrawable)?.setStroke(
+                        (1.5f * density).toInt(), if (correctness[index]) okColor else errorColor
+                    )
+                }
+                row.addView(status)
+
+                fun refreshNumberFormat() {
+                    if (!number || revealNow) return
+                    val raw = edit.text?.toString().orEmpty().trim()
+                    if (raw.isNotEmpty() && com.lytree.qbank.engine.NumberAnswerParser.parse(raw) == null) {
+                        status.visibility = View.VISIBLE
+                        status.text = "数值格式不正确，可修改后再提交"
+                        status.setTextColor(errorColor)
+                    } else {
+                        status.visibility = View.GONE
+                    }
+                }
+                refreshNumberFormat()
+
+                if (!readOnly) {
+                    edit.addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                        override fun afterTextChanged(s: android.text.Editable?) {
+                            clear.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
+                            commit()
+                            refreshNumberFormat()
+                        }
+                    })
+                    edit.setOnEditorActionListener { _, actionId, _ ->
+                        if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT && index + 1 < inputs.size) {
+                            inputs[index + 1].requestFocus()
+                            true
+                        } else {
+                            val imm = ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                                as? android.view.inputmethod.InputMethodManager
+                            imm?.hideSoftInputFromWindow(edit.windowToken, 0)
+                            edit.clearFocus()
+                            true
+                        }
+                    }
+                }
+                b.optionsBox.addView(row)
+            }
+        }
+
+        if (count > 1 && !readOnly) {
+            val nav = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                layoutParams = centeredWidthParams()
+                setPadding(
+                    ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start),
+                    0,
+                    ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h),
+                    (8 * density).toInt()
+                )
+            }
+            val navColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_body else R.color.fb_text_body)
+            val prev = touchedButton(ctx, "上一空", navColor, density, fontScale)
+            val next = touchedButton(ctx, "下一空", navColor, density, fontScale)
+            prev.setOnClickListener {
+                val current = inputs.indexOfFirst { it.hasFocus() }.takeIf { it >= 0 } ?: 0
+                inputs[(current - 1).coerceAtLeast(0)].requestFocus()
+            }
+            next.setOnClickListener {
+                val current = inputs.indexOfFirst { it.hasFocus() }.takeIf { it >= 0 } ?: -1
+                inputs[(current + 1).coerceAtMost(inputs.lastIndex)].requestFocus()
+            }
+            nav.addView(prev)
+            nav.addView(next)
+            b.optionsBox.addView(nav)
+        }
+    }
+
+    // ---------------- 长文 / 申论 / 数学步骤 ----------------
+
+    private fun buildLongTextAnswer(
+        b: ItemQuestionPageBinding,
+        q: Question,
+        answers: MutableMap<Long, String>,
+        answerState: com.lytree.qbank.data.model.AnswerState?,
+        fontScale: Float,
+        cb: Callbacks,
+        night: Boolean,
+        revealNow: Boolean,
+        readOnly: Boolean,
+        showInk: Boolean,
+        number: Int
+    ) {
+        val ctx = b.root.context
+        val density = ctx.resources.displayMetrics.density
+        val rules = LongTextRules.forQuestion(q, cb.paperTextConfig)
+        val initial = (answerState?.payload as? String) ?: answers[q.id].orEmpty()
+        val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
+        val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
+        val metaColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)
+        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
+        val primaryColor = ContextCompat.getColor(ctx, R.color.fb_primary)
+        val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val padH = ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start)
+        val padEnd = ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h)
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, (4 * density).toInt(), padEnd, (4 * density).toInt())
+        }
+        val taskHint = TextView(ctx).apply {
+            text = LongTextAnswer.hint(rules)
+            setTextColor(metaColor)
+            textSize = 12f * fontScale
+            setLineSpacing(3f * density * fontScale, 1f)
+            contentDescription = "作答要求：$text"
+        }
+        root.addView(taskHint)
+
+        val field = android.widget.FrameLayout(ctx).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 8 * density
+                setColor(bgNormal)
+                setStroke((1 * density).toInt(), borderNormal)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * density).toInt() }
+        }
+        val edit = android.widget.EditText(ctx).apply {
+            tag = q.id
+            setText(initial)
+            setTextColor(inputColor)
+            setHintTextColor(hintColor)
+            textSize = 16f * fontScale
+            setLineSpacing(6f * density * fontScale, 1f)
+            minLines = if (rules.mathTask) 4 else 6
+            gravity = Gravity.TOP or Gravity.START
+            hint = if (rules.mathTask) "在此输入步骤，或使用下方手写批注" else "在此输入作答内容"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NONE
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+            isFocusable = !readOnly
+            isFocusableInTouchMode = !readOnly
+            isCursorVisible = !readOnly
+            if (readOnly) keyListener = null
+            contentDescription = if (rules.mathTask) "解答或证明步骤文本" else "长文作答输入框"
+        }
+        field.addView(
+            edit,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        root.addView(field)
+
+        val count = TextView(ctx).apply {
+            textSize = 12f * fontScale
+            setTextColor(metaColor)
+            gravity = Gravity.END
+            minHeight = (40 * density).toInt()
+            contentDescription = "当前字数"
+        }
+        root.addView(count)
+
+        val warning = TextView(ctx).apply {
+            textSize = 12f * fontScale
+            setTextColor(errorColor)
+            visibility = View.GONE
+            minHeight = (32 * density).toInt()
+        }
+        root.addView(warning)
+
+        fun renderCount() {
+            val status = rules.status(edit.text?.toString().orEmpty())
+            count.text = LongTextAnswer.progressText(rules, status)
+            count.setTextColor(if (status.overMax) errorColor else metaColor)
+            val warningText = LongTextAnswer.warningText(rules, status)
+            warning.visibility = if (warningText == null) View.GONE else View.VISIBLE
+            warning.text = warningText.orEmpty()
+        }
+
+        if (!readOnly) {
+            edit.addTextChangedListener(object : android.text.TextWatcher {
+                private var before = ""
+                private var rejected = false
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                    before = s?.toString().orEmpty()
+                }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    if (rejected) return
+                    val candidate = s?.toString().orEmpty()
+                    if (!LongTextAnswer.acceptsEdit(before, candidate, rules)) {
+                        rejected = true
+                        val original = before
+                        val selStart = edit.selectionStart.coerceIn(0, original.length)
+                        val selEnd = edit.selectionEnd.coerceIn(0, original.length)
+                        edit.setText(original)
+                        edit.setSelection(selStart.coerceAtMost(selEnd), selStart.coerceAtLeast(selEnd))
+                        before = original
+                        rejected = false
+                        android.widget.Toast.makeText(ctx, "已达字数上限，本次输入未写入", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    answers[q.id] = edit.text?.toString().orEmpty()
+                    cb.onTextAnswerChanged?.invoke(q) ?: cb.onAnswerChanged(q)
+                    renderCount()
+                }
+            })
+        }
+        renderCount()
+
+        val actions = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (!readOnly) {
+            val fullScreen = touchedButton(ctx, "全屏写作", primaryColor, density, fontScale).apply {
+                contentDescription = "全屏写作：第 $number 题"
+                setOnClickListener {
+                    val current = edit.text?.toString().orEmpty()
+                    answers[q.id] = current
+                    cb.onTextAnswerChanged?.invoke(q)
+                    if (cb.onFullScreenWrite != null) {
+                        cb.onFullScreenWrite.invoke(q, current)
+                    } else {
+                        val imm = ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                            as? android.view.inputmethod.InputMethodManager
+                        imm?.showSoftInput(edit, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                        edit.requestFocus()
+                    }
+                }
+            }
+            actions.addView(fullScreen)
+        }
+        if (showInk && !readOnly) {
+            val ink = touchedButton(ctx, "手写批注", metaColor, density, fontScale).apply {
+                contentDescription = "为第 ${q.id} 题打开手写批注"
+                setOnClickListener { cb.onInkClicked(q) }
+            }
+            actions.addView(ink)
+        }
+        if (edit.text?.isNotEmpty() == true && !readOnly) {
+            val clear = touchedButton(ctx, "清空文字", hintColor, density, fontScale).apply {
+                contentDescription = "清空本题文字答案，不影响手写笔迹"
+                setOnClickListener {
+                    edit.setText("")
+                    answers[q.id] = ""
+                    cb.onTextAnswerChanged?.invoke(q)
+                }
+            }
+            actions.addView(clear)
+        }
+        val spacer = View(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+        actions.addView(spacer)
+        root.addView(actions)
+        b.optionsBox.addView(root)
+
+        if (revealNow) {
+            val status = TextView(ctx).apply {
+                text = if (initial.isBlank()) "未作答" else "已保存文本答案"
+                setTextColor(if (initial.isBlank()) hintColor else metaColor)
+                textSize = 12f * fontScale
+                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+            }
+            root.addView(status)
+        }
+    }
+
+    private fun touchedButton(
+        ctx: android.content.Context,
+        text: String,
+        color: Int,
+        density: Float,
+        fontScale: Float
+    ): TextView = TextView(ctx).apply {
+        this.text = text
+        minWidth = (72 * density).toInt()
+        minHeight = (48 * density).toInt()
+        gravity = Gravity.CENTER
+        textSize = 14f * fontScale
+        setTextColor(color)
+        background = android.util.TypedValue().let { value ->
+            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
+            ContextCompat.getDrawable(ctx, value.resourceId)
+        }
     }
 
     // ---------------- 选项 ----------------
@@ -892,6 +1463,25 @@ object QuestionCardBinder {
         item.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
         item.tvText.setLineSpacing(5f * ctx.resources.displayMetrics.density * fontScale, 1f)
         item.tvText.visibility = if (content.text.isNotEmpty()) View.VISIBLE else View.GONE
+
+        // 公式选项与题干共用离线 KaTeX 段落；普通选项仍走原生 TextView。
+        val formula = content.text.takeIf { MathRenderer.containsFormula(it) }
+        if (formula != null) {
+            item.tvText.visibility = View.GONE
+            val body = item.optionBody
+            val rich = MathRenderer.buildParagraph(
+                ctx, formula, night, 16f * fontScale, 5f * fontScale,
+                if (night) R.color.fb_night_text_body else R.color.fb_option_text
+            )
+            body.addView(
+                rich,
+                1,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
 
         // 徽标对齐：带图的选项顶对齐——图一高，圆标居中会飘到图中间，A/B/C/D 反而对不上号；
         // 纯文字仍整块居中（多行时圈落在文字块中间，与原来的口径一致）。

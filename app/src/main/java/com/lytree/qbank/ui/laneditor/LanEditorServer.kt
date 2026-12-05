@@ -1,6 +1,7 @@
 package com.lytree.qbank.ui.laneditor
 
 import android.content.Context
+import com.lytree.qbank.engine.LessonScripts
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -349,6 +350,8 @@ class LanEditorServer(
                 )
             }
 
+            "/api/lesson/script" -> handleLessonScript(req)
+
             // ---- 发布：AI 带 key 直发，网页登记一条「等手机点确认」 ----
             "/api/publish" -> handlePublish(req)
 
@@ -589,6 +592,59 @@ class LanEditorServer(
                 .put("detail", detail)
                 .put("ttlSec", 600)
                 .put("replaced", existing != null),
+        )
+    }
+
+    private fun handleLessonScript(req: Req): Resp {
+        val questionId = if (req.method == "GET") {
+            req.query["questionId"]?.toLongOrNull() ?: return jsonError(400, "缺少 questionId")
+        } else {
+            val body = readJson(req) ?: return jsonError(400, "请求不是合法 JSON")
+            body.optLong("questionId", 0L)
+        }
+        if (questionId <= 0L) return jsonError(400, "questionId 必须为正整数")
+        if (req.method == "GET") {
+            return runCatching {
+                val script = store.getLessonScript(questionId)
+                val response = JSONObject().put("script", script ?: JSONObject.NULL)
+                val metadata = store.lessonScriptMetadata(questionId, script)
+                metadata.keys().asSequence().forEach { key -> response.put(key, metadata.get(key)) }
+                json(response)
+            }.fold(onSuccess = { it }, onFailure = { jsonError(404, it.message ?: "读取讲解失败") })
+        }
+        if (req.method != "POST") return jsonError(405, "讲解脚本仅支持 GET/POST")
+        val body = readJson(req) ?: return jsonError(400, "请求不是合法 JSON")
+        val scriptJson = body.opt("script") as? JSONObject
+            ?: return jsonError(400, "缺少 script 对象；不得提交个人进度、书签或笔迹")
+        // 明确拒绝私有状态与作答字段，防止跨端接口变成绕过评分的入口。
+        val forbidden = scriptJson.keys().asSequence().firstOrNull {
+            it in setOf("bookmarks", "currentStep", "viewedStepIds", "strokes", "sessionKey", "earned", "selfEarned", "aiSuggestionJson")
+        }
+        if (forbidden != null) return jsonError(400, "讲解脚本不允许包含字段：$forbidden")
+        val raw = scriptJson.toString()
+        val question = runCatching { store.questionForLesson(questionId) }.getOrNull()
+            ?: return jsonError(404, "题目不存在")
+        val errors = LessonScripts.validate(raw, question)
+        if (errors.isNotEmpty()) return jsonError(400, errors.joinToString("\n"))
+        if (scriptJson.optLong("questionId", 0L) != questionId) {
+            return jsonError(400, "questionId 与脚本内的 questionId 不一致")
+        }
+        val payload = JSONObject().put("questionId", questionId).put("script", scriptJson)
+        if (hasAccessKey(req)) {
+            return runCatching { store.saveLessonScript(questionId, raw) }.fold(
+                onSuccess = { json(JSONObject().put("ok", true).put("script", it)) },
+                onFailure = { jsonError(400, it.message ?: "保存讲解失败") },
+            )
+        }
+        val detail = "只覆盖第 $questionId 题的共用讲解步骤与讲稿；个人书签、播放进度、笔迹、作答和最终分不变。"
+        val r = LanEditorConfirm.requestLessonSave(context, questionId, detail, payload)
+        return json(
+            JSONObject()
+                .put("needConfirm", true)
+                .put("requestId", r.id)
+                .put("title", "第 $questionId 题讲解")
+                .put("detail", detail)
+                .put("ttlSec", 600)
         )
     }
 

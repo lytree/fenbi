@@ -1,7 +1,9 @@
 import { defineComponent } from 'vue'
 import {
-  addSheet, askConfirm, askText, enabledCount, removeSheet, renameSheet, state, switchSheet,
+  addSheet, askConfirm, askText, enabledCount, PROFILE_LABEL, removeSheet, renameSheet,
+  setSheetProfile, state, switchSheet,
 } from '../store'
+import { PAPER_PROFILES } from '../types'
 
 /**
  * 工作表列表：一个工作表 = App 里的一份卷。
@@ -66,6 +68,19 @@ export default defineComponent({
                 onDblclick={() => rename(i)}
               >
                 <div class="nm">{s.name}</div>
+                <select
+                  class="sheet-profile"
+                  aria-label={`${s.name} 的卷型`}
+                  title="卷型只影响 App 的布局、工具与报告，不改变科目/模块"
+                  value={String(s.profile ?? 'GENERAL')}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    e.stopPropagation()
+                    setSheetProfile(i, (e.target as HTMLSelectElement).value)
+                  }}
+                >
+                  {PAPER_PROFILES.map((p) => <option value={p}>{PROFILE_LABEL[p]}</option>)}
+                </select>
                 <div class="mt">
                   {enabledCount(s)} 题
                   {s.questions.filter((q) => q.disabled).length > 0

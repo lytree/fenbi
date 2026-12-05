@@ -221,7 +221,7 @@ export default defineComponent({
       const cat = recite.catalog
       if (!cat) {
         return (
-          <div class="empty">
+          <div class="empty-state">
             <div class="empty-card">
               <h2>{recite.loading ? '读取中…' : '选一块内容'}</h2>
               <p>左边选「政治」或「常识」，改完整份保存（手机上确认后才生效）。</p>

@@ -5,14 +5,22 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.lytree.qbank.data.model.AnswerDecodeResult
+import com.lytree.qbank.data.model.AnswerState
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.data.model.Option
 import com.lytree.qbank.data.model.Paper
+import com.lytree.qbank.data.model.PaperProfile
 import com.lytree.qbank.data.model.PaperRef
+import com.lytree.qbank.data.model.ProgressAnswerEnvelope
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.model.ResponseSpec
+import com.lytree.qbank.data.model.ReviewStatus
+import com.lytree.qbank.data.model.GradingSpec
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.data.model.WordTagCount
+import com.lytree.qbank.data.model.mergeAnswerStates
 import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
 
@@ -36,6 +44,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV14Columns(db)
         createV15Columns(db)
         createV16Columns(db)
+        createV17Schema(db)
+        createV18Columns(db)
     }
 
     /**
@@ -152,6 +162,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         // v15：选项排布按题存（空串 = 单列 1×4，'2x2' = 两列），只由网页编辑器写
         if (oldVersion < 15) createV15Columns(db)
         if (oldVersion < 16) createV16Columns(db)
+        if (oldVersion < 17) createV17Schema(db)
+        if (oldVersion < 18) createV18Columns(db)
     }
 
     /** v3：收藏表 + 答题进度表（对齐参考应用「收藏跨会话保留 / 中途退出可续做」） */
@@ -298,6 +310,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      * 也就是「整卷的进度还在原来的位置」，升级后照旧能续做。
      */
     private fun createV13Tables(db: SQLiteDatabase) {
+        // 有些历史精简库/测试夹具会停在 v11 但缺后续版本之前的列；索引依赖它们，先幂等补齐。
+        if (!hasColumn(db, "records", "paper_id")) {
+            db.execSQL("ALTER TABLE records ADD COLUMN paper_id INTEGER DEFAULT 0")
+        }
+        if (!hasColumn(db, "records", "status")) {
+            db.execSQL("ALTER TABLE records ADD COLUMN status TEXT DEFAULT ''")
+        }
         if (!hasColumn(db, "records", "scope")) {
             db.execSQL("ALTER TABLE records ADD COLUMN scope TEXT DEFAULT ''")
         }
@@ -363,6 +382,109 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         if (!hasColumn(db, "papers", "disabled")) {
             db.execSQL("ALTER TABLE papers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    /**
+     * v17：学科卷型、结构化作答/评分规格，以及单题人工讲解。
+     * 全部为追加列或新表；旧答案、旧得分和旧解析保持原样。
+     */
+    private fun createV17Schema(db: SQLiteDatabase) {
+        if (!hasColumn(db, "papers", "profile")) {
+            db.execSQL("ALTER TABLE papers ADD COLUMN profile TEXT NOT NULL DEFAULT 'GENERAL'")
+        }
+        if (!hasColumn(db, "papers", "config_json")) {
+            db.execSQL("ALTER TABLE papers ADD COLUMN config_json TEXT NOT NULL DEFAULT '{}'")
+        }
+        if (!hasColumn(db, "questions", "response_json")) {
+            db.execSQL("ALTER TABLE questions ADD COLUMN response_json TEXT")
+        }
+        if (!hasColumn(db, "questions", "grading_json")) {
+            db.execSQL("ALTER TABLE questions ADD COLUMN grading_json TEXT")
+        }
+        if (!hasColumn(db, "record_answers", "answer_json")) {
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN answer_json TEXT")
+        }
+        if (!hasColumn(db, "record_answers", "review_status")) {
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN review_status TEXT")
+        }
+        if (!hasColumn(db, "record_answers", "self_earned")) {
+            // 允许 NULL：尚未人工确认与确认得 0 分必须可区分。
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN self_earned REAL")
+        }
+        if (!hasColumn(db, "record_answers", "ai_suggestion_json")) {
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN ai_suggestion_json TEXT")
+        }
+        if (!hasColumn(db, "record_answers", "ai_updated_at")) {
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN ai_updated_at INTEGER NOT NULL DEFAULT 0")
+        }
+        if (!hasColumn(db, "record_answers", "updated_at")) {
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+        }
+
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS lesson_scripts(
+                question_id INTEGER PRIMARY KEY,
+                content_version TEXT NOT NULL DEFAULT '',
+                script_json TEXT NOT NULL,
+                schema_version INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS lesson_states(
+                session_key TEXT NOT NULL CHECK(
+                    (
+                        session_key GLOB 'record:[1-9]*'
+                        AND substr(session_key, 8) NOT GLOB '*[^0-9]*'
+                    ) OR (
+                        session_key GLOB 'standalone:[1-9]*'
+                        AND substr(session_key, 12) NOT GLOB '*[^0-9]*'
+                        AND CAST(substr(session_key, 12) AS INTEGER) = question_id
+                    )
+                ),
+                question_id INTEGER NOT NULL CHECK(question_id > 0),
+                current_step_id TEXT NOT NULL DEFAULT '',
+                viewed_step_ids_json TEXT NOT NULL DEFAULT '[]',
+                bookmarks_json TEXT NOT NULL DEFAULT '[]',
+                script_mode TEXT NOT NULL DEFAULT 'visible',
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(session_key, question_id)
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS lesson_inks(
+                session_key TEXT NOT NULL CHECK(
+                    (
+                        session_key GLOB 'record:[1-9]*'
+                        AND substr(session_key, 8) NOT GLOB '*[^0-9]*'
+                    ) OR (
+                        session_key GLOB 'standalone:[1-9]*'
+                        AND substr(session_key, 12) NOT GLOB '*[^0-9]*'
+                        AND CAST(substr(session_key, 12) AS INTEGER) = question_id
+                    )
+                ),
+                question_id INTEGER NOT NULL CHECK(question_id > 0),
+                step_id TEXT NOT NULL,
+                anchor_type TEXT NOT NULL CHECK(anchor_type IN ('stem', 'material', 'stepCard')),
+                content_version TEXT NOT NULL DEFAULT '',
+                strokes_json TEXT NOT NULL DEFAULT '[]',
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(session_key, question_id, step_id, anchor_type)
+            )"""
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_lesson_states_question ON lesson_states(question_id)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_lesson_inks_question ON lesson_inks(question_id)"
+        )
+    }
+
+    /** v18：保存量表各维度人工分，返回修改时不必重填；总分仍以 self_earned 为准。 */
+    private fun createV18Columns(db: SQLiteDatabase) {
+        if (!hasColumn(db, "record_answers", "rubric_scores_json")) {
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN rubric_scores_json TEXT")
         }
     }
 
@@ -749,6 +871,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         put("score", q.score)
         put("keywords", q.keywords)
         put("option_layout", q.optionLayout)
+        put("response_json", q.responseJson.ifBlank { null })
+        put("grading_json", q.gradingJson.ifBlank { null })
         put("disabled", if (q.disabled) 1 else 0)
     }
 
@@ -829,6 +953,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         score = c.getDouble(c.getColumnIndexOrThrow("score")),
         keywords = c.getString(c.getColumnIndexOrThrow("keywords")) ?: "",
         optionLayout = c.getString(c.getColumnIndexOrThrow("option_layout")) ?: "",
+        responseJson = c.getString(c.getColumnIndexOrThrow("response_json")) ?: "",
+        gradingJson = c.getString(c.getColumnIndexOrThrow("grading_json")) ?: "",
         disabled = c.getInt(c.getColumnIndexOrThrow("disabled")) != 0
     )
 
@@ -906,7 +1032,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 val usedIds = HashSet<Long>()
                 val setId = db.insert("paper_sets", null, setValues(s.title, s.source))
                 val papers = s.papers.map { p ->
-                    insertPaper(db, setId, p.name, p.description, p.durationMin, p.questions, oldIds, usedIds)
+                    insertPaper(db, setId, p, oldIds, usedIds)
                 }
                 // 网页上删掉的题：确认它不再属于任何卷之后才真正删掉（顺带清收藏 / 笔记）
                 pruneOrphanQuestions(db, oldIds - usedIds)
@@ -1165,16 +1291,17 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     private fun insertPaper(
         db: SQLiteDatabase,
         setId: Long,
-        name: String,
-        description: String,
-        durationMin: Int,
-        questions: List<Question>,
+        paper: PaperImport,
         reusable: Set<Long> = emptySet(),
         usedIds: MutableSet<Long> = HashSet(),
     ): ImportResult {
+        val questions = paper.questions
         val paperId = db.insert(
             "papers", null,
-            paperValues(name, description, durationMin, MODE_IMPORT, setId)
+            paperValues(
+                paper.name, paper.description, paper.durationMin, MODE_IMPORT, setId,
+                paper.profile, paper.configJson
+            )
         )
         val ids = ArrayList<Long>(questions.size)
         for (q in questions) {
@@ -1196,7 +1323,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 put("position", i)
             })
         }
-        return ImportResult(paperId, ids.size, name)
+        return ImportResult(paperId, ids.size, paper.name)
     }
 
     // ---------------- 原地合并发布 ----------------
@@ -1282,13 +1409,21 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                             put("description", p.description)
                             put("duration_min", p.durationMin)
                             put("set_id", setId)
+                            put("profile", p.profile.code)
+                            put("config_json", normalizePaperConfig(p.configJson))
                             put("disabled", 0)
                         },
                         "id = ?", arrayOf(oldPaperId.toString())
                     )
                     oldPaperId
                 } else {
-                    db.insert("papers", null, paperValues(p.name, p.description, p.durationMin, MODE_IMPORT, setId))
+                    db.insert(
+                        "papers", null,
+                        paperValues(
+                            p.name, p.description, p.durationMin, MODE_IMPORT, setId,
+                            p.profile, p.configJson
+                        )
+                    )
                 }
                 keptPapers.add(paperId)
 
@@ -1473,7 +1608,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         description: String,
         durationMin: Int,
         mode: String,
-        setId: Long = 0
+        setId: Long = 0,
+        profile: PaperProfile = PaperProfile.GENERAL,
+        configJson: String = "{}"
     ): ContentValues = ContentValues().apply {
         put("name", name)
         put("description", description)
@@ -1481,6 +1618,29 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         put("duration_min", durationMin)
         put("mode", mode)
         put("set_id", setId)
+        put("profile", profile.code)
+        put("config_json", normalizePaperConfig(configJson))
+    }
+
+    /** 只改卷型/配置，不影响科目模块、题目顺序、作答和历史成绩。 */
+    fun updatePaperProfile(paperId: Long, profile: PaperProfile, configJson: String? = null): Int {
+        val values = ContentValues().apply {
+            put("profile", profile.code)
+            if (configJson != null) put("config_json", normalizePaperConfig(configJson))
+        }
+        return writableDatabase.update("papers", values, "id = ?", arrayOf(paperId.toString()))
+    }
+
+    /** 卷配置只接受 JSON 对象；具体键由卷型设置页按版本解释，此处不做未知键拒绝。 */
+    private fun normalizePaperConfig(raw: String): String {
+        if (raw.isBlank()) return "{}"
+        val trimmed = raw.trim()
+        return try {
+            val json = org.json.JSONObject(trimmed)
+            json.toString()
+        } catch (e: Exception) {
+            throw IllegalArgumentException("试卷 configJson 必须是合法 JSON 对象", e)
+        }
     }
 
     private fun setValues(title: String, source: String): ContentValues = ContentValues().apply {
@@ -1640,6 +1800,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val out = ArrayList<Paper>()
         readableDatabase.rawQuery(
             """SELECT p.id, p.name, p.description, p.created_at, p.duration_min, p.mode,
+                      IFNULL(p.profile, 'GENERAL'), IFNULL(p.config_json, '{}'),
                       (SELECT COUNT(*) FROM paper_questions pq
                          JOIN questions q ON q.id = pq.question_id
                          WHERE pq.paper_id = p.id AND IFNULL(q.disabled, 0) = 0),
@@ -1654,10 +1815,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             while (c.moveToNext()) {
                 out.add(
                     readPaperBase(c).copy(
-                        questionCount = c.getInt(6),
-                        missingAnswers = c.getInt(7),
-                        setId = c.getLong(8),
-                        disabled = c.getInt(9) != 0
+                        profile = PaperProfile.parse(c.getString(6)),
+                        configJson = c.getString(7) ?: "{}",
+                        questionCount = c.getInt(8),
+                        missingAnswers = c.getInt(9),
+                        setId = c.getLong(10),
+                        disabled = c.getInt(11) != 0
                     )
                 )
             }
@@ -1669,7 +1832,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun getPaper(id: Long, includeDisabled: Boolean = false): Paper? {
         val base = readableDatabase.rawQuery(
             """SELECT id, name, description, created_at, duration_min, mode, IFNULL(set_id, 0),
-                      IFNULL(disabled, 0)
+                      IFNULL(disabled, 0), IFNULL(profile, 'GENERAL'), IFNULL(config_json, '{}')
                FROM papers WHERE id = ? LIMIT 1""",
             arrayOf(id.toString())
         ).use { c ->
@@ -1678,7 +1841,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 questionCount = countPaperQuestions(id),
                 missingAnswers = countPaperMissingAnswers(id),
                 setId = c.getLong(6),
-                disabled = c.getInt(7) != 0
+                disabled = c.getInt(7) != 0,
+                profile = PaperProfile.parse(c.getString(8)),
+                configJson = c.getString(9) ?: "{}"
             )
         }
         val qs = ArrayList<Question>()
@@ -1721,14 +1886,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
         var paperCount = 0
         var duration = 0
+        val profiles = HashSet<PaperProfile>()
+        val configs = HashSet<String>()
         readableDatabase.rawQuery(
-            "SELECT duration_min FROM papers WHERE set_id = ? AND IFNULL(disabled, 0) = 0 ORDER BY id",
+            """SELECT duration_min, IFNULL(profile, 'GENERAL'), IFNULL(config_json, '{}')
+               FROM papers WHERE set_id = ? AND IFNULL(disabled, 0) = 0 ORDER BY id""",
             arrayOf(setId.toString())
         ).use { c ->
             while (c.moveToNext()) {
                 paperCount++
                 val d = c.getInt(0)
                 if (d > 0) duration += d
+                profiles.add(PaperProfile.parse(c.getString(1)))
+                configs.add(c.getString(2) ?: "{}")
             }
         }
         if (paperCount == 0) return null
@@ -1760,6 +1930,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             setId = setId,
             questionCount = qs.size,
             missingAnswers = qs.count { q -> q.answer.isBlank() },
+            profile = profiles.singleOrNull() ?: PaperProfile.GENERAL,
+            configJson = configs.singleOrNull() ?: "{}",
             questions = qs
         )
     }
@@ -1828,10 +2000,21 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 "DELETE FROM record_question_times WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)",
                 arrayOf<Any>(id)
             )
+            db.execSQL(
+                "DELETE FROM lesson_states WHERE session_key IN (SELECT 'record:' || id FROM records WHERE paper_id = ?)",
+                arrayOf<Any>(id)
+            )
+            db.execSQL(
+                "DELETE FROM lesson_inks WHERE session_key IN (SELECT 'record:' || id FROM records WHERE paper_id = ?)",
+                arrayOf<Any>(id)
+            )
             db.execSQL("DELETE FROM records WHERE paper_id = ?", arrayOf<Any>(id))
             db.execSQL("DELETE FROM exam_progress WHERE paper_id = ?", arrayOf<Any>(id))
             db.execSQL("DELETE FROM favorites WHERE question_id IN ($orphanQuestions)", args)
             db.execSQL("DELETE FROM notes WHERE question_id IN ($orphanQuestions)", args)
+            db.execSQL("DELETE FROM lesson_states WHERE question_id IN ($orphanQuestions)", args)
+            db.execSQL("DELETE FROM lesson_inks WHERE question_id IN ($orphanQuestions)", args)
+            db.execSQL("DELETE FROM lesson_scripts WHERE question_id IN ($orphanQuestions)", args)
             db.execSQL("DELETE FROM questions WHERE id IN ($orphanQuestions)", args)
             db.delete("paper_questions", "paper_id = ?", arrayOf(id.toString()))
             db.delete("papers", "id = ?", arrayOf(id.toString()))
@@ -1922,7 +2105,16 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun rejudgeRecord(recordId: Long): ExamRecord? {
         val record = getRecord(recordId) ?: return null
         val policy = getPolicy()
-        val results = record.results.map { Judge.judge(it.question, it.userAnswer, policy) }
+        val results = record.results.map { old ->
+            if (old.question.type == QuestionType.SUBJECTIVE &&
+                old.reviewStatus == ReviewStatus.CONFIRMED.code && old.selfEarned != null
+            ) {
+                // 用户明确补答案/重判时，已人工确认的分数仍是最终决定，不被关键词策略覆盖。
+                old
+            } else {
+                Judge.judge(old.question, old.userAnswer, policy, old.answerState)
+            }
+        }
         val summary = Judge.summarize(results)
 
         val db = writableDatabase
@@ -1932,8 +2124,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 db.update(
                     "record_answers",
                     ContentValues().apply {
-                        put("earned", r.earned)
+                        put("earned", r.effectiveEarned)
                         put("correct", if (r.correct) 1 else 0)
+                        put("review_status", r.reviewStatus)
+                        if (r.selfEarned == null) putNull("self_earned") else put("self_earned", r.selfEarned)
                     },
                     "record_id = ? AND question_id = ?",
                     arrayOf(recordId.toString(), r.question.id.toString())
@@ -1956,6 +2150,292 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             db.endTransaction()
         }
         return getRecord(recordId)
+    }
+
+    /** 保存 AI 建议原文；绝不修改 earned/self_earned/review_status。 */
+    fun saveAiSuggestion(recordId: Long, questionId: Long, suggestionJson: String, updatedAt: Long): Boolean {
+        require(suggestionJson.isNotBlank()) { "AI 建议不能为空" }
+        val values = ContentValues().apply {
+            put("ai_suggestion_json", suggestionJson)
+            put("ai_updated_at", updatedAt)
+            put("updated_at", System.currentTimeMillis())
+        }
+        return writableDatabase.update(
+            "record_answers", values,
+            "record_id = ? AND question_id = ?",
+            arrayOf(recordId.toString(), questionId.toString())
+        ) == 1
+    }
+
+    /**
+     * 人工确认一道主观题得分。null 表示撤回确认并回到待评；0.0 是合法分数。
+     * 分数必须有限且位于 0..题目满分。记录汇总与逐题状态在同一事务内更新。
+     */
+    fun confirmSubjectiveScore(
+        recordId: Long,
+        questionId: Long,
+        score: Double?,
+        rubricScores: Map<String, Double>? = null
+    ): ExamRecord? {
+        val record = getRecord(recordId) ?: return null
+        val target = record.results.firstOrNull { it.question.id == questionId }
+            ?: throw IllegalArgumentException("记录中没有题目 $questionId")
+        require(target.question.type == QuestionType.SUBJECTIVE) { "只有主观题可以人工评分" }
+        require(target.userAnswer.isNotBlank()) { "未作答主观题不需要评分确认" }
+        if (score != null) {
+            require(score.isFinite() && score >= 0.0 && score <= target.full + 1e-9) {
+                "得分必须在 0 到 ${target.full} 之间"
+            }
+        }
+
+        val grading = GradingSpec.fromJson(target.question.gradingJson)
+        // 量表模式以各维度合计为最终分；外层 score 可省略，避免两个分数来源冲突。
+        var finalScore = if (rubricScores != null) null else score
+        if (rubricScores != null) {
+            val dimensions = grading?.rubric.orEmpty()
+            require(dimensions.isNotEmpty()) { "该题没有评分量表" }
+            require(rubricScores.keys == dimensions.map { it.id }.toSet()) { "量表维度未全部完成" }
+            var total = 0.0
+            dimensions.forEach { dimension ->
+                val value = rubricScores[dimension.id]
+                require(value != null && value.isFinite() && value >= 0.0 && value <= dimension.maxScore + 1e-9) {
+                    "评分维度 ${dimension.id} 的分数无效"
+                }
+                total += value
+            }
+            val maxTotal = dimensions.sumOf { it.maxScore }
+            require(kotlin.math.abs(maxTotal - target.full) <= 1e-6) {
+                "量表各维度满分之和必须等于本题满分 ${target.full}"
+            }
+            require(total in 0.0..target.full + 1e-6) { "量表合计必须在 0 到 ${target.full} 之间" }
+            finalScore = total
+        }
+
+        val now = System.currentTimeMillis()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val values = ContentValues().apply {
+                if (finalScore == null) {
+                    put("review_status", ReviewStatus.PENDING_REVIEW.code)
+                    putNull("self_earned")
+                    putNull("rubric_scores_json")
+                    put("earned", 0.0)
+                    put("correct", 0)
+                } else {
+                    put("review_status", ReviewStatus.CONFIRMED.code)
+                    put("self_earned", finalScore)
+                    if (rubricScores != null) {
+                        put("rubric_scores_json", org.json.JSONObject(rubricScores).toString())
+                    } else {
+                        putNull("rubric_scores_json")
+                    }
+                    put("earned", finalScore)
+                    put("correct", if (finalScore >= target.full - 1e-9) 1 else 0)
+                }
+                put("updated_at", now)
+            }
+            val changed = db.update(
+                "record_answers", values,
+                "record_id = ? AND question_id = ?",
+                arrayOf(recordId.toString(), questionId.toString())
+            )
+            require(changed == 1) { "作答记录不存在" }
+
+            val updated = getRecord(recordId) ?: return null
+            val summary = Judge.summarize(updated.results)
+            db.update(
+                "records",
+                ContentValues().apply {
+                    put("answered_count", summary.answered)
+                    put("correct_count", summary.correct)
+                    put("partial_count", summary.partial)
+                    put("score", summary.score)
+                    put("full_score", summary.fullScore)
+                },
+                "id = ?", arrayOf(recordId.toString())
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return getRecord(recordId)
+    }
+
+    // ---------------- Lesson scripts / personal state / inks ----------------
+
+    fun getLessonScript(questionId: Long): com.lytree.qbank.data.model.LessonScript? {
+        if (questionId <= 0) return null
+        return readableDatabase.rawQuery(
+            "SELECT script_json FROM lesson_scripts WHERE question_id = ?",
+            arrayOf(questionId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            runCatching {
+                com.lytree.qbank.data.model.LessonScript.parse(c.getString(0))
+            }.getOrNull()
+        }
+    }
+
+    fun upsertLessonScript(script: com.lytree.qbank.data.model.LessonScript) {
+        require(script.questionId > 0) { "questionId must be positive" }
+        val now = System.currentTimeMillis()
+        writableDatabase.insertWithOnConflict(
+            "lesson_scripts", null,
+            ContentValues().apply {
+                put("question_id", script.questionId)
+                put("content_version", script.contentVersion)
+                put("script_json", script.toJsonString())
+                put("schema_version", 1)
+                put("updated_at", if (script.updatedAt > 0) script.updatedAt else now)
+            },
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    fun deleteLessonScript(questionId: Long) {
+        writableDatabase.delete("lesson_scripts", "question_id = ?", arrayOf(questionId.toString()))
+    }
+
+    fun getLessonState(
+        sessionKey: String,
+        questionId: Long
+    ): com.lytree.qbank.data.model.LessonState? {
+        require(com.lytree.qbank.data.model.LessonSessions.isValid(sessionKey, questionId))
+        return readableDatabase.rawQuery(
+            """SELECT current_step_id, viewed_step_ids_json, bookmarks_json, script_mode, updated_at
+               FROM lesson_states WHERE session_key = ? AND question_id = ?""",
+            arrayOf(sessionKey, questionId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            val viewed = runCatching { org.json.JSONArray(c.getString(1)) }.getOrNull()
+            val viewedIds = buildSet {
+                if (viewed != null) for (i in 0 until viewed.length()) add(viewed.optString(i))
+            }
+            val bookmarksJson = runCatching { org.json.JSONArray(c.getString(2)) }.getOrNull()
+            val bookmarks = buildList {
+                if (bookmarksJson != null) {
+                    for (i in 0 until bookmarksJson.length()) {
+                        bookmarksJson.optJSONObject(i)?.let {
+                            add(com.lytree.qbank.data.model.LessonBookmark.fromJson(it))
+                        }
+                    }
+                }
+            }
+            com.lytree.qbank.data.model.LessonState(
+                sessionKey = sessionKey,
+                questionId = questionId,
+                currentStepId = c.getString(0).orEmpty(),
+                viewedStepIds = viewedIds,
+                bookmarks = bookmarks,
+                scriptMode = c.getString(3) ?: "visible",
+                updatedAt = c.getLong(4)
+            )
+        }
+    }
+
+    fun saveLessonState(state: com.lytree.qbank.data.model.LessonState) {
+        require(com.lytree.qbank.data.model.LessonSessions.isValid(state.sessionKey, state.questionId))
+        val db = writableDatabase
+        if (state.sessionKey.startsWith("record:")) {
+            val recordId = state.sessionKey.removePrefix("record:").toLong()
+            // 删除记录与播放器 onPause 的异步落库可能竞争；失效会话直接忽略，不能让退出中的页面崩溃。
+            if (!recordExists(db, recordId)) return
+        }
+        val now = System.currentTimeMillis()
+        db.insertWithOnConflict(
+            "lesson_states", null,
+            ContentValues().apply {
+                put("session_key", state.sessionKey)
+                put("question_id", state.questionId)
+                put("current_step_id", state.currentStepId)
+                put("viewed_step_ids_json", state.viewedJson().toString())
+                put("bookmarks_json", state.bookmarksJson().toString())
+                put("script_mode", state.scriptMode)
+                put("updated_at", if (state.updatedAt > 0) state.updatedAt else now)
+            },
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    fun getLessonInk(
+        sessionKey: String,
+        questionId: Long,
+        stepId: String,
+        anchorType: String
+    ): com.lytree.qbank.data.model.LessonInk? {
+        require(com.lytree.qbank.data.model.LessonSessions.isValid(sessionKey, questionId))
+        require(anchorType in com.lytree.qbank.data.model.LessonSessions.ANCHORS)
+        return readableDatabase.rawQuery(
+            """SELECT content_version, strokes_json, updated_at FROM lesson_inks
+               WHERE session_key=? AND question_id=? AND step_id=? AND anchor_type=?""",
+            arrayOf(sessionKey, questionId.toString(), stepId, anchorType)
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            com.lytree.qbank.data.model.LessonInk(
+                sessionKey, questionId, stepId, anchorType,
+                c.getString(0).orEmpty(), c.getString(1) ?: "[]", c.getLong(2)
+            )
+        }
+    }
+
+    fun saveLessonInk(ink: com.lytree.qbank.data.model.LessonInk) {
+        require(com.lytree.qbank.data.model.LessonSessions.isValid(ink.sessionKey, ink.questionId))
+        require(ink.anchorType in com.lytree.qbank.data.model.LessonSessions.ANCHORS)
+        require(ink.stepId.isNotBlank()) { "stepId must not be blank" }
+        org.json.JSONArray(ink.strokesJson) // 拒绝非法笔迹 JSON 覆盖旧数据
+        if (ink.sessionKey.startsWith("record:")) {
+            val recordId = ink.sessionKey.removePrefix("record:").toLong()
+            if (!recordExists(writableDatabase, recordId)) return
+        }
+        writableDatabase.insertWithOnConflict(
+            "lesson_inks", null,
+            ContentValues().apply {
+                put("session_key", ink.sessionKey)
+                put("question_id", ink.questionId)
+                put("step_id", ink.stepId)
+                put("anchor_type", ink.anchorType)
+                put("content_version", ink.contentVersion)
+                put("strokes_json", ink.strokesJson)
+                put("updated_at", if (ink.updatedAt > 0) ink.updatedAt else System.currentTimeMillis())
+            },
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    fun listLessonInksForSession(sessionKey: String): List<com.lytree.qbank.data.model.LessonInk> {
+        require(com.lytree.qbank.data.model.LessonSessions.isValid(sessionKey))
+        return readableDatabase.rawQuery(
+            """SELECT question_id, step_id, anchor_type, content_version, strokes_json, updated_at
+               FROM lesson_inks WHERE session_key=? ORDER BY question_id, step_id, anchor_type""",
+            arrayOf(sessionKey)
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(com.lytree.qbank.data.model.LessonInk(
+                        sessionKey, c.getLong(0), c.getString(1), c.getString(2),
+                        c.getString(3).orEmpty(), c.getString(4) ?: "[]", c.getLong(5)
+                    ))
+                }
+            }
+        }
+    }
+
+    /** 删除练习记录时清理其个人讲解状态/笔迹；共享脚本保留。 */
+    fun deleteLessonSessionsForRecords(recordIds: Collection<Long>) {
+        if (recordIds.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            recordIds.forEach { id ->
+                val key = com.lytree.qbank.data.model.LessonSessions.record(id)
+                db.delete("lesson_states", "session_key=?", arrayOf(key))
+                db.delete("lesson_inks", "session_key=?", arrayOf(key))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     // ---------------- Record ----------------
@@ -2123,6 +2603,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             db.delete("record_answers", "record_id = ?", id)
             db.delete("record_inks", "record_id = ?", id)
             db.delete("record_question_times", "record_id = ?", id)
+            val session = com.lytree.qbank.data.model.LessonSessions.record(recordId)
+            db.delete("lesson_states", "session_key = ?", arrayOf(session))
+            db.delete("lesson_inks", "session_key = ?", arrayOf(session))
             db.delete("records", "id = ?", id)
             db.setTransactionSuccessful()
         } finally {
@@ -2238,7 +2721,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         recordId: Long,
         record: ExamRecord,
         results: List<com.lytree.qbank.data.model.AnswerResult>,
-        scope: String = ""
+        scope: String = "",
+        answerStates: Map<Long, AnswerState> = emptyMap()
     ): Long {
         val db = writableDatabase
         db.beginTransaction()
@@ -2247,7 +2731,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 // 已交过：只清残留进度，不再重写成绩、不再追加作答行
                 recordId
             } else {
-                finalizeRecordInTransaction(db, recordId, record, results)
+                finalizeRecordInTransaction(db, recordId, record, results, answerStates)
             }
             // 只清本范围的进度：整卷交卷不该把「资料分析模块」的未交卷进度一起抹掉
             db.delete(
@@ -2269,12 +2753,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun finalizeRecord(
         recordId: Long,
         record: ExamRecord,
-        results: List<com.lytree.qbank.data.model.AnswerResult>
+        results: List<com.lytree.qbank.data.model.AnswerResult>,
+        answerStates: Map<Long, AnswerState> = emptyMap()
     ): Long {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val rid = finalizeRecordInTransaction(db, recordId, record, results)
+            val rid = finalizeRecordInTransaction(db, recordId, record, results, answerStates)
             db.setTransactionSuccessful()
             return rid
         } finally {
@@ -2287,9 +2772,17 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         db: SQLiteDatabase,
         recordId: Long,
         record: ExamRecord,
-        results: List<com.lytree.qbank.data.model.AnswerResult>
+        results: List<com.lytree.qbank.data.model.AnswerResult>,
+        answerStates: Map<Long, AnswerState> = emptyMap()
     ): Long {
-        val values = recordValues(record)
+        val summary = Judge.summarize(results)
+        val values = recordValues(record.copy(
+            answeredCount = summary.answered,
+            correctCount = summary.correct,
+            partialCount = summary.partial,
+            score = summary.score,
+            fullScore = summary.fullScore
+        ))
         val rid = if (recordId > 0L && recordExists(db, recordId)) {
             db.update("records", values, "id = ?", arrayOf(recordId.toString()))
             db.delete("record_answers", "record_id = ?", arrayOf(recordId.toString()))
@@ -2299,12 +2792,24 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             db.insertOrThrow("records", null, values)
         }
         for (r in results) {
+            val state = answerStates[r.question.id] ?: r.answerState
             val cv = ContentValues().apply {
                 put("record_id", rid)
                 put("question_id", r.question.id)
                 put("user_answer", r.userAnswer)
-                put("earned", r.earned)
+                put("answer_json", state?.toEnvelopeJson()?.toString())
+                put("earned", r.effectiveEarned)
                 put("correct", if (r.correct) 1 else 0)
+                if (r.question.type == QuestionType.SUBJECTIVE && r.pendingReview) {
+                    put("review_status", ReviewStatus.PENDING_REVIEW.code)
+                    putNull("self_earned")
+                    putNull("rubric_scores_json")
+                } else if (r.question.type == QuestionType.SUBJECTIVE && r.reviewStatus != null) {
+                    put("review_status", r.reviewStatus)
+                    if (r.selfEarned == null) putNull("self_earned") else put("self_earned", r.selfEarned)
+                    if (r.rubricScoresJson == null) putNull("rubric_scores_json") else put("rubric_scores_json", r.rubricScoresJson)
+                }
+                put("updated_at", state?.updatedAt ?: System.currentTimeMillis())
             }
             db.insertOrThrow("record_answers", null, cv)
         }
@@ -2408,7 +2913,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val base = recordById(id) ?: return null
         val results = ArrayList<com.lytree.qbank.data.model.AnswerResult>()
         readableDatabase.rawQuery(
-            """SELECT q.*, ra.user_answer, ra.earned, ra.correct
+            """SELECT q.*, ra.user_answer, ra.answer_json, ra.earned, ra.correct,
+                      ra.review_status, ra.self_earned, ra.rubric_scores_json, ra.ai_suggestion_json
                FROM record_answers ra
                JOIN questions q ON q.id = ra.question_id
                WHERE ra.record_id = ? ORDER BY q.id""",
@@ -2418,17 +2924,46 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 val q = readQuestion(c)
                 val earned = c.getDouble(c.getColumnIndexOrThrow("earned"))
                 val full = q.score
+                val answerJsonColumn = c.getColumnIndex("answer_json")
+                val answerState = if (answerJsonColumn >= 0 && !c.isNull(answerJsonColumn)) {
+                    AnswerState.fromEnvelopeJson(c.getString(answerJsonColumn), q.id)
+                } else {
+                    null
+                }
+                val reviewColumn = c.getColumnIndex("review_status")
+                val reviewStatus = if (reviewColumn >= 0 && !c.isNull(reviewColumn)) {
+                    c.getString(reviewColumn)
+                } else {
+                    null
+                }
+                val selfColumn = c.getColumnIndex("self_earned")
+                val selfEarned = if (selfColumn >= 0 && !c.isNull(selfColumn)) c.getDouble(selfColumn) else null
+                val isSubjective = q.type == QuestionType.SUBJECTIVE
+                val pendingReview = isSubjective &&
+                    reviewStatus == ReviewStatus.PENDING_REVIEW.code &&
+                    !c.getString(c.getColumnIndexOrThrow("user_answer")).isNullOrBlank()
+                val confirmed = isSubjective && reviewStatus == ReviewStatus.CONFIRMED.code && selfEarned != null
                 results.add(
                     com.lytree.qbank.data.model.AnswerResult(
                         question = q,
                         userAnswer = c.getString(c.getColumnIndexOrThrow("user_answer")) ?: "",
-                        earned = earned,
+                        // 已确认主观题以 self_earned 为准；历史记录仍读取原 earned。
+                        earned = if (confirmed) selfEarned!! else earned,
                         full = full,
-                        correct = c.getInt(c.getColumnIndexOrThrow("correct")) == 1,
-                        // 部分得分没有单独存表，按「有得分但没全对」还原
-                        partial = earned > 0.0 && earned < full,
-                        // 题目还没有标准答案 → 待补答案，不参与统计
-                        pending = !Judge.hasStandard(q)
+                        correct = if (confirmed) selfEarned == full && full > 0.0 else c.getInt(c.getColumnIndexOrThrow("correct")) == 1,
+                        partial = if (confirmed) selfEarned!! > 0.0 && selfEarned < full else earned > 0.0 && earned < full,
+                        pending = !Judge.hasStandard(q),
+                        pendingReview = pendingReview,
+                        selfEarned = selfEarned,
+                        reviewStatus = reviewStatus,
+                        rubricScoresJson = c.getColumnIndex("rubric_scores_json").takeIf { it >= 0 }
+                            ?.let { c.getString(it) },
+                        aiSuggestionJson = if (c.getColumnIndex("ai_suggestion_json") >= 0) {
+                            c.getString(c.getColumnIndexOrThrow("ai_suggestion_json"))
+                        } else {
+                            null
+                        },
+                        answerState = answerState
                     )
                 )
             }
@@ -2446,8 +2981,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 uncertainPartial = o.optBoolean("uncertainPartial", true),
                 uncertainPartialRatio = o.optDouble("uncertainPartialRatio", 0.5),
                 fillPartial = o.optBoolean("fillPartial", true),
-                subjectivePartial = o.optBoolean("subjectivePartial", true),
-                judgeLenient = o.optBoolean("judgeLenient", true)
+                subjectivePartial = o.optBoolean("subjectivePartial", false),
+                judgeLenient = o.optBoolean("judgeLenient", true),
+                matchPartial = o.optBoolean("matchPartial", false),
+                orderPartial = o.optBoolean("orderPartial", false)
             )
         } catch (_: Exception) {
             Policy.DEFAULT
@@ -2462,6 +2999,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             put("fillPartial", p.fillPartial)
             put("subjectivePartial", p.subjectivePartial)
             put("judgeLenient", p.judgeLenient)
+            put("matchPartial", p.matchPartial)
+            put("orderPartial", p.orderPartial)
         }
         setSetting("policy", o.toString())
     }
@@ -2600,10 +3139,44 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             arrayOf(paperId.toString(), scope)
         ).use { c ->
             if (!c.moveToFirst()) return null
-            val answers = decodeProgressAnswers(c.getString(0) ?: "")
+            val decoded = decodeAnswerProgress(c.getString(0) ?: "")
+            val specs = listQuestions(paperId, includeDisabled = true).associate { question ->
+                question.id to ResponseSpec.fromJson(question.responseJson)
+            }
+            val validStates = decoded.states.filterValues { state ->
+                val expected = specs[state.questionId]?.expectedCount ?: 0
+                val actual = when (val payload = state.payload) {
+                    is List<*> -> payload.size
+                    is Map<*, *> -> payload.size
+                    else -> 0
+                }
+                expected <= 0 || actual == expected
+            }
+            val issues = decoded.recoverableIssues + decoded.states.mapNotNull { (id, state) ->
+                val expected = specs[id]?.expectedCount ?: 0
+                val actual = when (val payload = state.payload) {
+                    is List<*> -> payload.size
+                    is Map<*, *> -> payload.size
+                    else -> 0
+                }
+                if (expected > 0 && actual != expected) {
+                    "题目 $id 的答案条目数为 $actual，与声明的 $expected 不符，已保留文本摘要"
+                } else {
+                    null
+                }
+            }
+            val answers = decoded.summaries
             val marked = parseIdTextSet(c.getString(1) ?: "")
             if (answers.isEmpty() && marked.isEmpty()) return null
-            return ExamProgress(paperId, answers, marked, c.getInt(2), scope)
+            return ExamProgress(
+                paperId = paperId,
+                answers = answers,
+                marked = marked,
+                elapsedSec = c.getInt(2),
+                scope = scope,
+                answerStates = validStates,
+                recoverableIssues = issues
+            )
         }
     }
 
@@ -2622,38 +3195,57 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         marked: Set<Long>,
         elapsedSec: Int,
         merge: Boolean = false,
-        scope: String = ""
+        scope: String = "",
+        answerStates: Map<Long, AnswerState> = emptyMap(),
+        mergeAnswers: Boolean = merge,
+        mergeMarked: Boolean = merge
     ): Map<Long, String> {
-        if (!merge) {
-            writeProgress(paperId, scope, encodeProgressAnswers(answers), marked.joinToString(","), elapsedSec)
-            return answers
+        val incomingStates = answers.mapValues { (id, value) ->
+            answerStates[id]?.takeIf { it.questionId == id }
+                ?: AnswerState.text(id, value)
         }
 
         val db = writableDatabase
         var mergedAnswers: Map<Long, String> = answers
+        var mergedStates: Map<Long, AnswerState> = incomingStates
         var mergedMarked: Set<Long> = marked
         var mergedElapsedSec = elapsedSec
         db.beginTransaction()
         try {
-            // 「读-合并-写」放在一个事务里，答题页与分屏页的两次保存不会互相覆盖
+            // 「读-合并-写」放在一个事务里。答案始终按题 id + updatedAt 合并，
+            // 旧页面的整卷快照既不能覆盖较新的同题输入，也不能抹掉刚新增的其它题。
+            // marked 只有分屏 merge=true 时取并集；主页面传 false 仍可正常取消星标。
             db.rawQuery(
                 "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE paper_id = ? AND scope = ?",
                 arrayOf(paperId.toString(), scope)
             ).use { c ->
                 if (c.moveToFirst()) {
-                    val allAnswers = HashMap<Long, String>()
-                    allAnswers.putAll(decodeProgressAnswers(c.getString(0) ?: ""))
-                    allAnswers.putAll(answers)
-                    mergedAnswers = allAnswers
-                    val allMarked = HashSet<Long>()
-                    allMarked.addAll(parseIdTextSet(c.getString(1) ?: ""))
-                    allMarked.addAll(marked)
-                    mergedMarked = allMarked
+                    val oldDecoded = decodeAnswerProgress(c.getString(0) ?: "")
+                    if (mergeAnswers) {
+                        val allStates = mergeAnswerStates(oldDecoded.states, incomingStates)
+                        val allAnswers = HashMap<Long, String>()
+                        allAnswers.putAll(oldDecoded.summaries)
+                        allAnswers.putAll(allStates.mapValues { (_, state) -> state.summary })
+                        // 损坏 envelope 的题目只有旧摘要、没有可信结构；摘要仍保留在合并结果中。
+                        oldDecoded.legacySummaries.forEach { (id, value) ->
+                            if (id !in allStates && id !in incomingStates) allAnswers[id] = value
+                        }
+                        mergedStates = allStates
+                        mergedAnswers = allAnswers
+                    }
+                    if (mergeMarked) {
+                        val allMarked = HashSet<Long>()
+                        allMarked.addAll(parseIdTextSet(c.getString(1) ?: ""))
+                        allMarked.addAll(marked)
+                        mergedMarked = allMarked
+                    }
                     mergedElapsedSec = maxOf(elapsedSec, c.getInt(2))
                 }
             }
-            writeProgress(paperId, scope, encodeProgressAnswers(mergedAnswers),
-                mergedMarked.joinToString(","), mergedElapsedSec)
+            writeProgress(
+                paperId, scope, encodeAnswerProgress(mergedStates, mergedAnswers),
+                mergedMarked.joinToString(","), mergedElapsedSec
+            )
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -2715,7 +3307,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          * v16：`questions` / `papers` 各加 `disabled` 列（题目、卷都不再物理删除，只停用）。
          * 纯增列、默认 0；老 App 拒绝恢复 v16 备份，但当前库里已有的题与记录一条不少。
          */
-        const val DB_VERSION = 16
+        const val DB_VERSION = 18
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"
@@ -2736,6 +3328,53 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
 
         // ---------------- 作答进度串编解码 ----------------
+
+        /** envelope JSON 与旧 US 摘要之间的真实换行；JSON 字符串内部的换行已转义。 */
+        private const val ANSWER_SUMMARY_SEPARATOR = '\n'
+
+        /** 新草稿：版本化结构 JSON + 旧 US 摘要双写，坏 JSON 时仍能恢复文本答案。 */
+        internal fun encodeAnswerProgress(
+            states: Map<Long, AnswerState>,
+            summaries: Map<Long, String> = emptyMap()
+        ): String {
+            val allSummaries = LinkedHashMap<Long, String>()
+            allSummaries.putAll(summaries)
+            states.forEach { (id, state) -> allSummaries[id] = state.summary }
+            if (states.isEmpty() && allSummaries.isEmpty()) return ""
+            val json = ProgressAnswerEnvelope(states = states).toJson().toString()
+            return ProgressAnswerEnvelope.PREFIX + json + ANSWER_SUMMARY_SEPARATOR +
+                encodeProgressAnswers(allSummaries)
+        }
+
+        /** 读取新/旧草稿；JSON 损坏只产生可恢复问题，不清空整份进度。 */
+        internal fun decodeAnswerProgress(raw: String): AnswerDecodeResult {
+            if (!raw.startsWith(ProgressAnswerEnvelope.PREFIX)) {
+                val legacy = decodeProgressAnswers(raw)
+                return AnswerDecodeResult(emptyMap(), legacy)
+            }
+            val jsonEnd = raw.indexOf(
+                ANSWER_SUMMARY_SEPARATOR,
+                startIndex = ProgressAnswerEnvelope.PREFIX.length
+            )
+            val summaryRaw = if (jsonEnd >= 0) raw.substring(jsonEnd + 1) else ""
+            val fallback = decodeProgressAnswers(summaryRaw)
+            val jsonRaw = if (jsonEnd >= 0) {
+                raw.substring(ProgressAnswerEnvelope.PREFIX.length, jsonEnd)
+            } else {
+                raw.substring(ProgressAnswerEnvelope.PREFIX.length)
+            }
+            val envelope = ProgressAnswerEnvelope.decode(
+                ProgressAnswerEnvelope.PREFIX + jsonRaw
+            )
+            if (envelope == null) {
+                return AnswerDecodeResult(
+                    states = emptyMap(),
+                    legacySummaries = fallback,
+                    recoverableIssues = listOf("无法识别答案 envelope，已回退到摘要")
+                )
+            }
+            return envelope.copy(legacySummaries = fallback)
+        }
 
         /**
          * 条目分隔符：Unit Separator（不可见控制字符）。
@@ -2937,7 +3576,9 @@ data class PaperImport(
     val description: String,
     val durationMin: Int,
     val questions: List<Question>,
-    val id: Long = 0L
+    val id: Long = 0L,
+    val profile: PaperProfile = PaperProfile.GENERAL,
+    val configJson: String = "{}"
 )
 
 /** 待写入的标准答案（[analysis] 为空时保留题目原有解析） */
@@ -2955,7 +3596,11 @@ data class ExamProgress(
     /** 已用掉的秒数（续做时从剩余时长继续倒计时） */
     val elapsedSec: Int,
     /** 答题范围：空串 = 整卷；分模块答题时每个范围各存一份（见 ExamScope） */
-    val scope: String = ""
+    val scope: String = "",
+    /** 结构化答案；旧草稿没有 envelope 时为空，仅使用 [answers] 摘要。 */
+    val answerStates: Map<Long, AnswerState> = emptyMap(),
+    /** 单条损坏等可恢复问题；调用方可提示，但不得清空整份草稿。 */
+    val recoverableIssues: List<String> = emptyList()
 )
 
 /** Option 便捷扩展 */

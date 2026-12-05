@@ -53,10 +53,13 @@ object AnswerBlock {
         /** 夜间：只换底色与字色，版式一律不动 */
         night: Boolean = false,
         /** 统计两项（解析页传，答题页不传）；传了但全空时统计行也自动收起 */
-        stats: QuestionStats? = null
+        stats: QuestionStats? = null,
+        /** 配对/排序可显示片段正文；为空时仍显示原始 id 摘要。判分始终用 userAnswer。 */
+        displayCorrectAnswer: String? = null,
+        displayUserAnswer: String? = null
     ) {
         val r = Judge.judge(q, userAnswer, policy)
-        AnswerSummary.bind(b.summary, q, userAnswer, r, night)
+        AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer)
         bindStats(b, stats)
         AnalysisCard.bind(b.analysis, analysisText(b.root.resources, q, r), night)
         b.root.visibility = View.VISIBLE
@@ -108,7 +111,9 @@ object AnswerSummary {
         q: Question,
         userAnswer: String,
         r: AnswerResult,
-        night: Boolean = false
+        night: Boolean = false,
+        displayCorrectAnswer: String? = null,
+        displayUserAnswer: String? = null
     ) {
         val ctx = b.root.context
         // 标签色与「未作答 / 待补答案」的答案色共用一个色号：下面分色时只能传**资源 id**，
@@ -123,11 +128,12 @@ object AnswerSummary {
 
         // 左栏：正确答案
         b.correctGroup.visibility = if (r.pending) View.GONE else View.VISIBLE
-        b.tvCorrectValue.text = q.displayAnswer()
+        b.tvCorrectValue.text = displayCorrectAnswer ?: q.displayAnswer()
         b.tvCorrectValue.setTextColor(ContextCompat.getColor(ctx, R.color.fb_success))
 
         // 右栏：你的答案（颜色直接说明对错）
-        b.tvMineValue.text = userAnswer.ifBlank { ctx.getString(R.string.answer_unanswered) }
+        b.tvMineValue.text = displayUserAnswer?.takeIf { it.isNotBlank() }
+            ?: userAnswer.ifBlank { ctx.getString(R.string.answer_unanswered) }
         b.tvMineValue.setTextColor(
             ContextCompat.getColor(
                 ctx,
@@ -190,10 +196,23 @@ object AnalysisCard {
             )
         )
 
-        b.tvAnalysis.text = text
+        MathRenderer.clear(b.analysisRichContainer)
+        val richMath = MathRenderer.containsFormula(text)
+        if (richMath) {
+            b.tvAnalysis.visibility = View.GONE
+            b.analysisRichContainer.visibility = View.VISIBLE
+            b.analysisRichContainer.addView(
+                MathRenderer.buildParagraph(ctx, text, night, 15f, 8f)
+            )
+        } else {
+            b.analysisRichContainer.visibility = View.GONE
+            b.tvAnalysis.visibility = View.VISIBLE
+            b.tvAnalysis.text = text
+        }
         applyExpanded(b, expanded = true)
         b.btnAnalysisHeader.setOnClickListener {
-            applyExpanded(b, expanded = b.tvAnalysis.visibility != View.VISIBLE)
+            applyExpanded(b, expanded = b.analysisRichContainer.visibility == View.VISIBLE ||
+                b.tvAnalysis.visibility == View.VISIBLE)
         }
         b.root.visibility = View.VISIBLE
     }
@@ -204,7 +223,9 @@ object AnalysisCard {
     }
 
     private fun applyExpanded(b: ViewFbAnalysisCardBinding, expanded: Boolean) {
-        b.tvAnalysis.visibility = if (expanded) View.VISIBLE else View.GONE
+        val richMath = b.analysisRichContainer.childCount > 0
+        b.analysisRichContainer.visibility = if (expanded && richMath) View.VISIBLE else View.GONE
+        b.tvAnalysis.visibility = if (expanded && !richMath) View.VISIBLE else View.GONE
         // 箭头朝下 = 可展开，朝上 = 可收起（与参考截图一致）
         b.icAnalysisChevron.rotation = if (expanded) 180f else 0f
     }

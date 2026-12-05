@@ -28,13 +28,15 @@ import java.io.File
  * 禁用题随时能在编辑器里启用回来。覆盖前仍由 [LanEditorArchive] 存一份快照，
  * 网页上能翻回任意一版再「恢复」。
  */
-class LanEditorStore(private val context: Context) {
+class LanEditorStore(
+    private val context: Context,
+    private val db: QBankDb = QBankDb.get(context),
+    storageDir: File = File(context.filesDir, "lan_editor")
+) {
 
-    private val db: QBankDb = QBankDb.get(context)
+    val imageDir: File = File(storageDir, "images").apply { mkdirs() }
 
-    val imageDir: File = File(context.filesDir, "lan_editor/images").apply { mkdirs() }
-
-    private val archive = LanEditorArchive(File(context.filesDir, "lan_editor"))
+    private val archive = LanEditorArchive(storageDir)
 
     // ---------------------------------------------------------------- 读
 
@@ -116,6 +118,8 @@ class LanEditorStore(private val context: Context) {
                 JSONObject()
                     .put("id", p.id)
                     .put("name", p.name)
+                    .put("profile", p.profile.code)
+                    .put("configJson", p.configJson)
                     .put("questions", JSONArray().apply {
                         questions.forEach { put(questionToJson(it, setId, notes[it.id] ?: "")) }
                     })
@@ -156,6 +160,8 @@ class LanEditorStore(private val context: Context) {
         put("year", q.year)
         put("score", q.score)
         put("keywords", q.keywords)
+        if (q.responseJson.isNotBlank()) put("responseSpec", JSONObject(q.responseJson))
+        if (q.gradingJson.isNotBlank()) put("gradingSpec", JSONObject(q.gradingJson))
         // 选项排布按题存：'' = 单列 1×4，'2x2' = 两列；网页按这题自己的值渲染与切换
         put("optionLayout", q.optionLayout)
         // 笔记只读透传（App 端编辑）：解析页 / 记录详情里按粉笔的样子铺一张笔记行
@@ -258,6 +264,45 @@ class LanEditorStore(private val context: Context) {
         return trimmed
     }
 
+    fun questionForLesson(questionId: Long): com.lytree.qbank.data.model.Question? =
+        db.getQuestion(questionId)
+
+    fun getLessonScript(questionId: Long): JSONObject? {
+        val question = db.getQuestion(questionId) ?: throw IllegalArgumentException("题目不存在（可能已被删除）")
+        val script = db.getLessonScript(questionId) ?: return null
+        // 只返回可直接回存的脚本；版本与失效引用是 GET 响应元数据，由 server 放到 script 外。
+        return script.toJson()
+    }
+
+    fun lessonScriptMetadata(questionId: Long, script: JSONObject?): JSONObject {
+        val question = db.getQuestion(questionId) ?: throw IllegalArgumentException("题目不存在（可能已被删除）")
+        val parsed = script?.let { com.lytree.qbank.data.model.LessonScript.parse(it.toString()) }
+        return JSONObject()
+            .put("currentContentVersion", com.lytree.qbank.engine.LessonScripts.contentFingerprint(question))
+            .put(
+                "invalidOptionReferences",
+                if (parsed == null) JSONArray()
+                else JSONArray(com.lytree.qbank.engine.LessonScripts.invalidOptionReferences(parsed, question))
+            )
+    }
+
+    /** 只覆盖共用讲稿；个人播放状态、书签、笔迹和作答字段均不经过这里。 */
+    fun saveLessonScript(questionId: Long, rawScript: String): JSONObject {
+        val question = db.getQuestion(questionId)
+            ?: throw IllegalArgumentException("题目不存在（可能已被删除）")
+        val errors = com.lytree.qbank.engine.LessonScripts.validate(rawScript, question)
+        if (errors.isNotEmpty()) throw IllegalArgumentException(errors.joinToString("\n"))
+        val script = com.lytree.qbank.data.model.LessonScript.parse(rawScript)
+        require(script.questionId == questionId) { "questionId 与目标题目不一致" }
+        val normalized = script.copy(
+            version = 1,
+            contentVersion = com.lytree.qbank.engine.LessonScripts.contentFingerprint(question),
+            updatedAt = System.currentTimeMillis()
+        )
+        db.upsertLessonScript(normalized)
+        return normalized.toJson()
+    }
+
     /**
      * 发布一组：标题 + 若干份卷。
      *
@@ -300,6 +345,16 @@ class LanEditorStore(private val context: Context) {
             }
             if (list.none { !it.disabled }) throw IllegalArgumentException("「$name」里一道可用的题都没有，先加题再发布")
             val old = sheet.optLong("id", 0L).takeIf { it > 0 }?.let(oldPapersById::get) ?: oldPapersByName[name]
+            val rawProfile = sheet.optString("profile").trim()
+            val profile = if (rawProfile.isBlank()) {
+                old?.profile ?: com.lytree.qbank.data.model.PaperProfile.GENERAL
+            } else {
+                com.lytree.qbank.data.importer.DisciplineSpecValidator.normalizeProfile(rawProfile)
+                    ?: throw IllegalArgumentException("「$name」的卷型无法识别：$rawProfile")
+            }
+            val configJson = sheet.optString("configJson").takeIf { it.isNotBlank() }
+                ?: sheet.opt("config")?.takeIf { it != JSONObject.NULL }?.toString()
+                ?: old?.configJson ?: "{}"
             papers.add(
                 PaperImport(
                     name = name,
@@ -307,6 +362,8 @@ class LanEditorStore(private val context: Context) {
                     durationMin = old?.durationMin ?: 0,
                     questions = list,
                     id = old?.id ?: 0L,
+                    profile = profile,
+                    configJson = configJson
                 )
             )
         }
@@ -457,7 +514,13 @@ class LanEditorStore(private val context: Context) {
             errors.add("$where：题干为空")
             return null
         }
-        val type = QuestionType.parse(o.optString("type")) ?: QuestionType.SINGLE
+        val rawType = o.optString("type")
+        val parsedType = QuestionType.parse(rawType)
+        if (parsedType == null) {
+            errors.add("$where：无法识别题型「$rawType」")
+            return null
+        }
+        val type = parsedType
 
         val options = ArrayList<Option>()
         o.optJSONArray("options")?.let { arr ->
@@ -488,6 +551,23 @@ class LanEditorStore(private val context: Context) {
         }
 
         val score = o.opt("score")?.toString()?.trim()?.toDoubleOrNull() ?: defaultScore(type)
+        if (!score.isFinite() || score < 0) {
+            errors.add("$where：分值必须是有限非负数")
+            return null
+        }
+        val responseJson: String
+        val gradingJson: String
+        try {
+            responseJson = readSpecJson(o, "responseSpec", "responseJson")
+            gradingJson = readSpecJson(o, "gradingSpec", "gradingJson")
+            val response = com.lytree.qbank.data.importer.DisciplineSpecValidator.validateResponse(responseJson)
+            com.lytree.qbank.data.importer.DisciplineSpecValidator.validateGrading(gradingJson, score)
+            com.lytree.qbank.data.importer.DisciplineSpecValidator.validateStandardIds(type.code, answer, response)
+            com.lytree.qbank.data.importer.DisciplineSpecValidator.validateStandardReferences(type.code, answer, response)
+        } catch (e: Exception) {
+            errors.add("$where：${e.message ?: "响应/评分规格非法"}")
+            return null
+        }
         val difficulty = o.optString("difficulty").trim().toIntOrNull()?.coerceIn(0, 3) ?: 0
 
         return Question(
@@ -509,6 +589,8 @@ class LanEditorStore(private val context: Context) {
             year = o.optString("year").trim(),
             score = score,
             keywords = o.optString("keywords").trim(),
+            responseJson = responseJson,
+            gradingJson = gradingJson,
             // 只认一个非默认值，别的脏值一律当单列，免得前端传错把版式搞坏
             optionLayout = if (o.optString("optionLayout").trim() == Question.VALUE_TWO_COLUMN) {
                 Question.VALUE_TWO_COLUMN
@@ -520,9 +602,25 @@ class LanEditorStore(private val context: Context) {
         )
     }
 
+    /** Web 可传对象或 JSON 字符串；空白表示清空规格，非法 JSON 交给校验器报错。 */
+    private fun readSpecJson(o: JSONObject, primary: String, alias: String): String {
+        val value = when {
+            o.has(primary) && !o.isNull(primary) -> o.opt(primary)
+            o.has(alias) && !o.isNull(alias) -> o.opt(alias)
+            else -> ""
+        }
+        if (value == null || value == JSONObject.NULL) return ""
+        return when (value) {
+            is String -> value.trim()
+            is JSONObject -> value.toString()
+            else -> throw IllegalArgumentException("$primary 必须是 JSON 对象或字符串")
+        }
+    }
+
     private fun defaultScore(type: QuestionType): Double = when (type) {
         QuestionType.MULTI, QuestionType.UNCERTAIN -> 2.0
         QuestionType.SUBJECTIVE -> 10.0
+        QuestionType.FILL, QuestionType.MATCH, QuestionType.ORDER -> 1.0
         else -> 1.0
     }
 

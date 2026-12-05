@@ -13,6 +13,7 @@ import type {
   WordsResponse,
 } from './schema.js'
 import type { QbankConfig } from './config.js'
+import type { LessonScriptWire } from './lesson-schema.js'
 
 export class QbankError extends Error {
   constructor(message: string, readonly status = 0) {
@@ -200,6 +201,42 @@ export class QbankClient {
       {},
       title ? { title } : {}
     )
+  }
+
+  // ---------------------------------------------------------------- 单题共用讲解脚本
+
+  getLessonScript(questionId: number): Promise<{
+    script: LessonScriptWire | null
+    currentContentVersion?: string
+    invalidOptionReferences?: string[]
+  }> {
+    return this.call<{
+      script: (LessonScriptWire & {
+        currentContentVersion?: string
+        invalidOptionReferences?: string[]
+      }) | null
+      currentContentVersion?: string
+      invalidOptionReferences?: string[]
+    }>('/api/lesson/script', {}, { questionId })
+  }
+
+  /** 只发送题目 id 与共用 script；个人状态、答案和评分字段不进入请求体。 */
+  async saveLessonScript(questionId: number, script: LessonScriptWire): Promise<{
+    ok: boolean
+    script: LessonScriptWire
+  }> {
+    const r = await this.call<{ ok: boolean; script: LessonScriptWire } | ConfirmRequired>(
+      '/api/lesson/script',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, script }),
+      },
+      {},
+      30_000
+    )
+    if (!('needConfirm' in r)) return r
+    return this.awaitConfirm<{ ok: boolean; script: LessonScriptWire }>(r, '保存题目讲解')
   }
 
   // ---------------------------------------------------------------- 背诵词库（政治 / 常识）+ 词条

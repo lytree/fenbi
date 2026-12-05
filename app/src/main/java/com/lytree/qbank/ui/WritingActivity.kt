@@ -1,0 +1,330 @@
+package com.lytree.qbank.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.lytree.qbank.R
+import com.lytree.qbank.data.db.DbWrites
+import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.model.AnswerState
+import com.lytree.qbank.data.model.Question
+import com.lytree.qbank.databinding.ActivityWritingBinding
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 全屏长文写作。文本先写回调用方提供的内存 state，再由 ExamActivity 的 500ms
+ * 防抖落库；本页只在暂停/返回时发一次草稿广播，并在异常退出前保留 onSaveInstanceState。
+ */
+class WritingActivity : Activity() {
+
+    private lateinit var b: ActivityWritingBinding
+    private lateinit var question: Question
+    private lateinit var rules: LongTextRules
+    private var recordId: Long = 0L
+    private var paperId: Long = 0L
+    private var scopeKey: String = ""
+    private var number: Int = 0
+    private var night: Boolean = false
+    private var fontScale: Float = 1f
+    private var initialText: String = ""
+    private var currentText: String = ""
+    private var rejecting = false
+    private var restored = false
+    private var closed = false
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        b = ActivityWritingBinding.inflate(layoutInflater)
+        setContentView(b.root)
+
+        val qId = intent.getLongExtra(EXTRA_QUESTION_ID, 0L)
+        recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
+        paperId = intent.getLongExtra(EXTRA_PAPER_ID, 0L)
+        scopeKey = intent.getStringExtra(EXTRA_SCOPE_KEY).orEmpty()
+        number = intent.getIntExtra(EXTRA_NUMBER, 0)
+        night = intent.getBooleanExtra(EXTRA_NIGHT, false)
+        fontScale = intent.getFloatExtra(EXTRA_FONT_SCALE, 1f)
+        initialText = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+        val restoredText = savedInstanceState?.getString(KEY_TEXT)
+        restored = restoredText != null
+        currentText = restoredText ?: initialText
+
+        activityScope.launch {
+            val loaded = withContext(Dispatchers.IO) { QBankDb.get(this@WritingActivity).getQuestion(qId) }
+            if (loaded == null || isFinishing || isDestroyed) {
+                Toast.makeText(this@WritingActivity, "题目不存在，无法继续写作", Toast.LENGTH_SHORT).show()
+                finish()
+                return@launch
+            }
+            question = loaded
+            rules = LongTextRules.forQuestion(
+                question,
+                PaperTextConfig.fromJson(intent.getStringExtra(EXTRA_PAPER_CONFIG))
+            )
+            bindQuestion()
+        }
+    }
+
+    private fun bindQuestion() {
+        b.titleBar.setTitle(if (rules.mathTask) "解答 / 证明" else "全屏写作")
+        b.titleBar.onBack = { finishWithResult() }
+        b.titleBar.addTextAction("完成") { finishWithResult() }
+        b.questionSummary.text = buildString {
+            append("第 ").append(if (number > 0) number else question.id).append(" 题")
+            if (question.stem.isNotBlank()) {
+                append("\n")
+                append(question.stem)
+            } else if (question.material.isNotBlank()) {
+                append("\n")
+                append(question.material.take(500))
+            }
+        }
+        b.questionSummary.contentDescription = "题干摘要：${b.questionSummary.text}"
+        b.requirement.text = LongTextAnswer.hint(rules)
+        b.writingEdit.setText(currentText)
+        b.writingEdit.setSelection(b.writingEdit.text?.length ?: 0)
+        if (!restored) {
+            b.writingEdit.requestFocus()
+            b.writingEdit.post {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(b.writingEdit, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+
+        b.writingEdit.addTextChangedListener(object : TextWatcher {
+            private var before = ""
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                before = s?.toString().orEmpty()
+            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (rejecting) return
+                val candidate = s?.toString().orEmpty()
+                if (!LongTextAnswer.acceptsEdit(before, candidate, rules)) {
+                    rejecting = true
+                    val start = b.writingEdit.selectionStart.coerceIn(0, before.length)
+                    val end = b.writingEdit.selectionEnd.coerceIn(0, before.length)
+                    b.writingEdit.setText(before)
+                    b.writingEdit.setSelection(minOf(start, end), maxOf(start, end))
+                    rejecting = false
+                    Toast.makeText(this@WritingActivity, "已达字数上限，本次输入未写入", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                currentText = candidate
+                renderCount()
+                scheduleDraftSave()
+            }
+        })
+        renderCount()
+
+        b.btnSave.setOnClickListener {
+            publishDraft()
+            saveDraftNow(flush = true)
+            Toast.makeText(this, "已保存到本次作答", Toast.LENGTH_SHORT).show()
+        }
+        b.btnKeyboard.setOnClickListener {
+            b.writingEdit.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(b.writingEdit, InputMethodManager.SHOW_IMPLICIT)
+        }
+        b.btnInk.setOnClickListener {
+            if (recordId <= 0L) {
+                Toast.makeText(this, "当前没有有效答题记录，暂时不能手写", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            publishDraft()
+            closed = true
+            val data = Intent().apply {
+                putExtra(EXTRA_QUESTION_ID, question.id)
+                putExtra(EXTRA_TEXT, currentText)
+                putExtra(EXTRA_OPEN_INK, true)
+            }
+            setResult(Activity.RESULT_OK, data)
+            finish()
+        }
+        b.btnUndoInk.visibility = View.GONE
+        applyAppearance()
+        applyInsets()
+    }
+
+    private fun applyAppearance() {
+        val page = ContextCompat.getColor(this, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+        val bar = ContextCompat.getColor(this, if (night) R.color.fb_night_bar else R.color.fb_bar_bg)
+        val title = ContextCompat.getColor(this, if (night) R.color.fb_night_text else R.color.fb_text_title)
+        val body = ContextCompat.getColor(this, if (night) R.color.fb_night_text_body else R.color.fb_text_body)
+        val meta = ContextCompat.getColor(this, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)
+        b.root.setBackgroundColor(page)
+        b.titleBar.setBackgroundColor(bar)
+        b.titleBar.applyNightMode(night)
+        b.bottomBar.setBackgroundColor(bar)
+        b.questionSummary.setTextColor(title)
+        b.requirement.setTextColor(meta)
+        b.writingEdit.setTextColor(body)
+        b.writingEdit.textSize = 17f * fontScale
+        b.questionSummary.textSize = 15f * fontScale
+        b.requirement.textSize = 12f * fontScale
+        b.charCount.textSize = 12f * fontScale
+        b.charWarning.textSize = 12f * fontScale
+    }
+
+    private fun renderCount() {
+        if (!::rules.isInitialized) return
+        val status = rules.status(currentText)
+        b.charCount.text = LongTextAnswer.progressText(rules, status)
+        b.charCount.setTextColor(
+            ContextCompat.getColor(this, if (status.overMax) R.color.wrong else R.color.fb_text_meta)
+        )
+        val warning = LongTextAnswer.warningText(rules, status)
+        b.charWarning.visibility = if (warning == null) View.GONE else View.VISIBLE
+        b.charWarning.text = warning.orEmpty()
+    }
+
+    private fun applyInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottom = maxOf(bars.bottom, ime.bottom)
+            b.bottomBar.setPadding(
+                b.bottomBar.paddingLeft,
+                b.bottomBar.paddingTop,
+                b.bottomBar.paddingRight,
+                bottom + (8 * resources.displayMetrics.density).toInt()
+            )
+            b.scrollContent.setPadding(
+                b.scrollContent.paddingLeft,
+                b.scrollContent.paddingTop,
+                b.scrollContent.paddingRight,
+                (12 * resources.displayMetrics.density).toInt()
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(b.root)
+    }
+
+    private val draftSaveRunnable = Runnable { saveDraftNow(flush = false) }
+
+    private fun scheduleDraftSave() {
+        if (!::question.isInitialized || paperId <= 0L) return
+        b.root.removeCallbacks(draftSaveRunnable)
+        b.root.postDelayed(draftSaveRunnable, DRAFT_DEBOUNCE_MS)
+    }
+
+    /** 只提交当前题的增量状态；mergeAnswers 防止覆盖其它题或分屏页的新答案。 */
+    private fun saveDraftNow(flush: Boolean) {
+        if (!::question.isInitialized || paperId <= 0L) return
+        b.root.removeCallbacks(draftSaveRunnable)
+        val q = question
+        val text = currentText
+        val now = System.currentTimeMillis()
+        val state = AnswerState.text(q.id, text, AnswerState.KIND_SUBJECTIVE, now)
+        val answers = mapOf(q.id to text)
+        val states = mapOf(q.id to state)
+        val scope = scopeKey
+        DbWrites.submit {
+            QBankDb.get(this).saveProgress(
+                paperId = paperId,
+                answers = answers,
+                marked = emptySet(),
+                elapsedSec = 0,
+                scope = scope,
+                answerStates = states,
+                mergeAnswers = true,
+                mergeMarked = true
+            )
+        }
+        if (flush) DbWrites.flush()
+    }
+
+    /** 结果回传调用方；返回后 ExamActivity 再同步内存并统一更新答题数/记录。 */
+    private fun publishDraft() {
+        if (::question.isInitialized) {
+            currentText = b.writingEdit.text?.toString() ?: currentText
+        }
+    }
+
+    private fun finishWithResult() {
+        if (closed) return
+        closed = true
+        publishDraft()
+        val data = Intent().apply {
+            putExtra(EXTRA_QUESTION_ID, if (::question.isInitialized) question.id else intent.getLongExtra(EXTRA_QUESTION_ID, 0L))
+            putExtra(EXTRA_TEXT, currentText)
+        }
+        setResult(Activity.RESULT_OK, data)
+        finish()
+    }
+
+    override fun onPause() {
+        publishDraft()
+        saveDraftNow(flush = true)
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(KEY_TEXT, b.writingEdit.text?.toString() ?: currentText)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onBackPressed() {
+        finishWithResult()
+    }
+
+    override fun onDestroy() {
+        if (!closed) publishDraft()
+        activityScope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_QUESTION_ID = "writing_question_id"
+        const val EXTRA_RECORD_ID = "writing_record_id"
+        const val EXTRA_PAPER_ID = "writing_paper_id"
+        const val EXTRA_SCOPE_KEY = "writing_scope_key"
+        const val EXTRA_TEXT = "writing_text"
+        const val EXTRA_PAPER_CONFIG = "writing_paper_config"
+        const val EXTRA_OPEN_INK = "writing_open_ink"
+        const val EXTRA_NUMBER = "writing_number"
+        const val EXTRA_NIGHT = "writing_night"
+        const val EXTRA_FONT_SCALE = "writing_font_scale"
+        private const val KEY_TEXT = "writing_saved_text"
+        private const val DRAFT_DEBOUNCE_MS = 500L
+
+        fun intent(
+            context: Context,
+            question: Question,
+            recordId: Long,
+            paperId: Long,
+            scopeKey: String,
+            text: String,
+            paperConfigJson: String?,
+            number: Int,
+            night: Boolean,
+            fontScale: Float
+        ): Intent = Intent(context, WritingActivity::class.java).apply {
+            putExtra(EXTRA_QUESTION_ID, question.id)
+            putExtra(EXTRA_RECORD_ID, recordId)
+            putExtra(EXTRA_PAPER_ID, paperId)
+            putExtra(EXTRA_SCOPE_KEY, scopeKey)
+            putExtra(EXTRA_TEXT, text)
+            putExtra(EXTRA_PAPER_CONFIG, paperConfigJson)
+            putExtra(EXTRA_NUMBER, number)
+            putExtra(EXTRA_NIGHT, night)
+            putExtra(EXTRA_FONT_SCALE, fontScale)
+        }
+    }
+}

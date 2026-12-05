@@ -31,7 +31,8 @@ class UrlDownloadTest {
                     server.accept().use { socket ->
                         val reader = socket.getInputStream().bufferedReader()
                         val request = reader.readLine() ?: return@use
-                        val path = request.split(' ').getOrNull(1).orEmpty()
+                        val rawPath = request.split(' ').getOrNull(1).orEmpty()
+                        val path = java.net.URLDecoder.decode(rawPath.substringBefore('?'), "UTF-8")
                         while (true) {
                             val line = reader.readLine()
                             if (line.isNullOrEmpty()) break
@@ -72,7 +73,7 @@ class UrlDownloadTest {
             )
         ) { base ->
             val result = UrlDownloader.download("$base/download?id=1")
-            assertEquals("试卷.json", result.fileName)
+            assertEquals("题库.json", result.fileName)
             assertEquals(json, String(result.bytes, Charsets.UTF_8))
         }
     }

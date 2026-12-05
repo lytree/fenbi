@@ -80,7 +80,7 @@ Cursor / 其他客户端同理，只是配置文件位置不同。也可以不�
 
 老配置里如果地址还带着 `?t=xxx`，会被当成 key 继续用，不用为了升级重配一遍。
 
-改完重启客户端，工具列表里应该出现 22 个 `qbank_*` 工具。
+改完重启客户端，工具列表里应该出现 24 个 `qbank_*` 工具。
 
 ## 三、工具清单
 
@@ -90,6 +90,9 @@ Cursor / 其他客户端同理，只是配置文件位置不同。也可以不�
 | `qbank_list_sets` | 列组：卷数、题数、缺答案数、每份卷的名字 | 只读 |
 | `qbank_get_set` | 读某组题目（默认 20 题一页，`offset` 翻页，可只看某卷；`onlyMissingAnalysis` 只看缺解析） | 只读 |
 | `qbank_list_versions` | 列历史版本（覆盖发布 / 回滚前自动存档） | 只读 |
+| **共用讲解脚本** | | |
+| `qbank_get_lesson_script` | 按 `questionId` 或 `setId/title/group + sheet/paper + index` 读单题完整讲解；无脚本时给未保存的默认草稿 | 只读 |
+| `qbank_save_lesson_script` | 整份保存单题讲解；保存前校验 schema、questionId、重复 stepId、长度和 optionKey；无 key 时手机确认 | 覆盖该题共用讲解 |
 | **批改** | | |
 | `qbank_list_records` | 作答记录：分数、正确率、用时，拿 `recordId` | 只读 |
 | `qbank_get_record` | 一次作答的逐题明细：你答什么、正确答案、对错、得分、现有解析（`wrongOnly` 只看错题） | 只读 |

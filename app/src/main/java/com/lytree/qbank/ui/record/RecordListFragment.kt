@@ -149,7 +149,12 @@ class RecordListFragment : Fragment(), Refreshable {
             onOk = {
                 // 未完成的记录删掉等于放弃这一轮：连进度一起清，别让下次进卷又弹「继续答题」
                 // 只清这条记录所属范围的那一份进度（整卷 / 某个模块各存一份）
-                if (!record.isDone) db.clearProgress(record.paperId, record.scope)
+                if (!record.isDone) {
+                    db.clearProgress(record.paperId, record.scope)
+                    com.lytree.qbank.engine.ExamOrder.clear(
+                        requireContext(), record.paperId, record.scope
+                    )
+                }
                 db.deleteRecord(record.id)
                 refresh()
                 Toast.makeText(requireContext(), R.string.record_deleted, Toast.LENGTH_SHORT).show()

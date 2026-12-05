@@ -19,6 +19,14 @@ class MaterialPopupActivity : AppCompatActivity() {
         const val EXTRA_MATERIAL = "material"
         const val EXTRA_NIGHT = "night"
         const val EXTRA_FONT_SCALE = "font_scale"
+        private const val STATE_FONT_SCALE = "state_font_scale"
+        private const val STATE_MATERIAL = "state_material"
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putFloat(STATE_FONT_SCALE, fontScale)
+        outState.putString(STATE_MATERIAL, material)
     }
 
     private lateinit var binding: ActivityMaterialPopupBinding
@@ -35,8 +43,10 @@ class MaterialPopupActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         night = intent.getBooleanExtra(EXTRA_NIGHT, false)
-        fontScale = intent.getFloatExtra(EXTRA_FONT_SCALE, 1f)
-        material = intent.getStringExtra(EXTRA_MATERIAL).orEmpty()
+        fontScale = savedInstanceState?.getFloat(STATE_FONT_SCALE)
+            ?: intent.getFloatExtra(EXTRA_FONT_SCALE, 1f)
+        material = savedInstanceState?.getString(STATE_MATERIAL)
+            ?: intent.getStringExtra(EXTRA_MATERIAL).orEmpty()
         if (material.isBlank()) { finish(); return }
 
         setupTitleBar()

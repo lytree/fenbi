@@ -12,13 +12,13 @@
 
     <ImageView
         android:id="@+id/btnBack"
-        android:layout_width="@dimen/fb_bar_item_width"
-        android:layout_height="@dimen/fb_bar_item_width"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="start|center_vertical"
-        android:layout_marginStart="@dimen/fb_bar_padding_left"
+        android:layout_marginStart="3dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/action_back"
-        android:padding="2dp"
+        android:padding="12dp"
         android:src="@drawable/ic_fb_back" />
 
     <!-- 计时胶囊：分屏页这类「专注作答」的页面才有，默认不显示 -->

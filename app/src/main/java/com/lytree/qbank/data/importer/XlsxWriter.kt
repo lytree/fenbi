@@ -22,7 +22,10 @@ import java.util.zip.ZipOutputStream
 object XlsxWriter {
 
     /** 把一组题目写成 xlsx 字节流（一行一题，首行表头） */
-    fun write(questions: List<Question>): ByteArray {
+    fun write(
+        questions: List<Question>,
+        profile: com.lytree.qbank.data.model.PaperProfile? = null
+    ): ByteArray {
         val headers = mutableListOf("题型", "题干", "材料", "图片")
         // 选项列：A–D 恒给，出现更大字母（E–H）时扩到最大用到的那列
         val maxLetter = questions.maxOfOrNull { q ->
@@ -32,10 +35,16 @@ object XlsxWriter {
         } ?: 'A'
         val optionCols = ('A'..maxOf('D', maxLetter)).toList()
         optionCols.forEach { headers.add("选项$it") }
-        headers.addAll(listOf("答案", "解析", "知识点", "难度", "地区", "科目", "来源", "年份", "分值"))
+        headers.addAll(
+            listOf(
+                "答案", "解析", "知识点", "难度", "地区", "科目", "来源", "年份", "分值",
+                "得分点", "卷型", "作答规格", "评分规格", "任务类型", "空数",
+                "最少字数", "最多字数", "建议字数", "单位", "绝对误差", "相对误差"
+            )
+        )
         // 非字母 key（①、对错选项之类）没有自己的列，并到「选项」列里按 `key. text` 摆
         val hasMisc = questions.any { q -> q.options.any { it.key.trim().uppercase().singleOrNull() !in optionCols } }
-        if (hasMisc) headers.add(headers.size - 9, "选项")
+        if (hasMisc) headers.add(headers.size - 21, "选项")
 
         val rows = mutableListOf<List<Any>>()
         rows.add(headers.toList())
@@ -64,6 +73,20 @@ object XlsxWriter {
             row.add(q.source)
             row.add(q.year)
             row.add(q.score)
+            row.add(q.keywords)
+            // 单题导出没有 Paper 上下文时留空，避免把 GENERAL 强加给同文件的其它卷。
+            row.add(profile?.code ?: "")
+            row.add(q.responseJson)
+            row.add(q.gradingJson)
+            val response = com.lytree.qbank.data.model.ResponseSpec.fromJson(q.responseJson)
+            row.add(response?.taskKind?.code ?: "")
+            row.add(response?.expectedCount?.takeIf { it > 0 } ?: "")
+            row.add(response?.minChars?.takeIf { it > 0 } ?: "")
+            row.add(response?.maxChars?.takeIf { it > 0 } ?: "")
+            row.add(response?.recommendedChars?.takeIf { it > 0 } ?: "")
+            row.add(response?.number?.unit ?: "")
+            row.add(response?.number?.toleranceAbs?.takeIf { it > 0.0 } ?: "")
+            row.add(response?.number?.toleranceRel?.takeIf { it > 0.0 } ?: "")
             rows.add(row)
         }
 
@@ -118,12 +141,20 @@ object XlsxWriter {
     }
 
     /** 写到本地文件（下载导出走这里） */
-    fun writeToFile(questions: List<Question>, file: java.io.File) {
-        java.io.FileOutputStream(file).use { write(questions, it) }
+    fun writeToFile(
+        questions: List<Question>,
+        file: java.io.File,
+        profile: com.lytree.qbank.data.model.PaperProfile? = null
+    ) {
+        java.io.FileOutputStream(file).use { write(questions, it, profile) }
     }
 
-    fun write(questions: List<Question>, out: OutputStream) {
-        out.write(write(questions))
+    fun write(
+        questions: List<Question>,
+        out: OutputStream,
+        profile: com.lytree.qbank.data.model.PaperProfile? = null
+    ) {
+        out.write(write(questions, profile))
     }
 
     private fun put(zip: ZipOutputStream, name: String, content: String) {
@@ -132,8 +163,18 @@ object XlsxWriter {
         zip.closeEntry()
     }
 
-    /** 0→A 1→B … 25→Z（本模板最多 22 列，单字母足够） */
-    private fun colName(i: Int): String = (('A'.code + i)).toChar().toString()
+    /** 0→A … 25→Z, 26→AA, 27→AB；新增规格列后会超过 Z，不能直接做字符加法。 */
+    internal fun colName(index: Int): String {
+        require(index >= 0) { "列索引不能为负" }
+        var value = index + 1
+        val chars = StringBuilder()
+        while (value > 0) {
+            value--
+            chars.append(('A'.code + value % 26).toChar())
+            value /= 26
+        }
+        return chars.reverse().toString()
+    }
 
     private fun esc(s: String): String = s
         .replace("&", "&amp;")

@@ -28,6 +28,7 @@ import type { QuestionType } from './types'
 import { handleFileInput } from './images'
 import { initTheme } from './theme'
 import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './scale'
+import { hasUnsavedLessonDrafts } from './lesson-draft'
 
 export default defineComponent({
   name: 'App',
@@ -142,8 +143,8 @@ export default defineComponent({
     }
 
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!state.dirty && !recite.dirty && !library.dirty) return
-      // 背诵词库的改动没有草稿兜底，只能靠浏览器自己的离开确认提醒一句
+      if (!state.dirty && !recite.dirty && !library.dirty && !hasUnsavedLessonDrafts()) return
+      // 背诵词库 / 讲解脚本的改动没有题目草稿兜底，只能靠浏览器自己的离开确认提醒一句
       flushDraft()
       e.preventDefault()
       e.returnValue = ''
@@ -390,7 +391,7 @@ export default defineComponent({
 
                 {!state.paper
                   ? (
-                    <div class="empty">
+                    <div class="empty-state">
                       <div class="empty-card">
                         <h2>左边选一组，或者新建一组</h2>
                         <p>

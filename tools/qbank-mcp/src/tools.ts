@@ -1,4 +1,11 @@
 import { QbankClient } from './client.js'
+import {
+  LESSON_PRIVATE_FIELDS,
+  lessonContentFingerprint,
+  lessonScriptSchema,
+  parseLessonScript,
+} from './lesson-schema.js'
+import type { LessonScriptWire } from './lesson-schema.js'
 import type {
   ReciteCard,
   ReciteCatalog,
@@ -42,6 +49,8 @@ const TYPE_LABEL: Record<string, string> = {
   truefalse: '判断',
   fill: '填空',
   subjective: '主观',
+  match: '配对',
+  order: '排序',
 }
 
 /**
@@ -52,12 +61,22 @@ const TYPE_LABEL: Record<string, string> = {
  * `disabled` 也原样带回：回传禁用题时保持它的禁用状态，不会被一次发布悄悄启用。
  */
 export function toWire(q: StoredQuestion): WireQuestion {
+  // 先展开原对象：responseSpec/gradingSpec、responseJson/gradingJson 以及未来新增的
+  // 未知跨端字段都不能在「读 → 改 → 发布」中被白名单悄悄删掉。只剔除编辑器临时字段。
+  const { _uid, _issues, ...rest } = q as StoredQuestion & Record<string, unknown>
+  void _uid
+  void _issues
   return {
+    ...rest,
     id: typeof q.id === 'number' && q.id > 0 ? q.id : undefined,
     disabled: q.disabled === true ? true : undefined,
     type: (q.type ?? 'single') as WireQuestion['type'],
     stem: q.stem ?? '',
-    options: (q.options ?? []).map((o) => ({ key: String(o.key ?? ''), text: String(o.text ?? '') })),
+    options: (q.options ?? []).map((o) => ({
+      ...o,
+      key: String(o.key ?? ''),
+      text: String(o.text ?? ''),
+    })),
     answer: q.answer ?? '',
     material: q.material ?? '',
     subject: q.subject ?? '',
@@ -69,16 +88,17 @@ export function toWire(q: StoredQuestion): WireQuestion {
     year: String(q.year ?? ''),
     score: typeof q.score === 'number' ? q.score : String(q.score ?? ''),
     keywords: q.keywords ?? '',
-  }
+  } as WireQuestion
 }
 
-/** 整组回传：卷 id 一起带走，服务端靠它认出「还是那卷」，卷上的记录不用搬家 */
+/** 整组回传：卷 id、profile/configJson 与未知卷字段一起带走。 */
 const toSheets = (detail: SetDetail): WireSheet[] =>
   detail.sheets.map((s) => ({
+    ...s,
     id: s.id,
     name: s.name,
     questions: (s.questions ?? []).map(toWire),
-  }))
+  })) as WireSheet[]
 
 /**
  * 写操作用的回传结构：**只带启用的题**。
@@ -89,10 +109,11 @@ const toSheets = (detail: SetDetail): WireSheet[] =>
  */
 const toActiveSheets = (detail: SetDetail): WireSheet[] =>
   detail.sheets.map((s) => ({
+    ...s,
     id: s.id,
     name: s.name,
     questions: (s.questions ?? []).filter((q) => !q.disabled).map(toWire),
-  }))
+  })) as WireSheet[]
 
 /**
  * 按 setId 或标题找组；找到就返回，找不到抛一句能直接给用户看的话。
@@ -265,6 +286,8 @@ export async function readSet(client: QbankClient, args: GetSetArgs): Promise<st
 export interface AddQuestionsArgs {
   title: string
   sheet?: string
+  profile?: string
+  configJson?: unknown
   questions: WireQuestion[]
 }
 
@@ -285,7 +308,12 @@ export async function addQuestions(client: QbankClient, args: AddQuestionsArgs):
 
   if (!existing) {
     const name = sheetName || '试卷'
-    const r = await client.publish(title, false, [{ name, questions: args.questions }])
+    const r = await client.publish(title, false, [{
+      name,
+      ...(args.profile === undefined ? {} : { profile: args.profile }),
+      ...(args.configJson === undefined ? {} : { configJson: args.configJson }),
+      questions: args.questions,
+    }])
     return [
       `已新建组「${r.title}」并发布：${name} · ${r.questionCount} 题。`,
       '手机上的试卷列表现在就能看到；如果要退回，右栏「版本」或 qbank_list_versions 里能找到这次之前的存档。',
@@ -297,9 +325,17 @@ export async function addQuestions(client: QbankClient, args: AddQuestionsArgs):
   const name = sheetName || sheets[0]?.name || '试卷'
   let target = sheets.find((s) => s.name === name)
   if (!target) {
-    target = { name, questions: [] }
+    target = {
+      name,
+      ...(args.profile === undefined ? {} : { profile: args.profile }),
+      ...(args.configJson === undefined ? {} : { configJson: args.configJson }),
+      questions: [],
+    }
     sheets.push(target)
+  } else if (args.profile !== undefined) {
+    target.profile = args.profile
   }
+  if (args.configJson !== undefined) target.configJson = args.configJson
 
   // 去重：上一次调用可能已经写进去了（比如超时后重试），同题干再加一遍就是双份。
   // 按题干判定，和 App「重复题会被去掉」的导入口径一致。
@@ -615,6 +651,400 @@ export async function setAnalysis(client: QbankClient, args: SetAnalysisArgs): P
   )
 }
 
+/* ------------------------------------------------------------------ 单题共用讲解脚本 */
+
+export interface LessonQuestionLocatorArgs {
+  /** 组 id；与 title/group 二选一 */
+  setId?: number
+  /** 组名（现有工具的 title 口径） */
+  title?: string
+  /** title 的别名：App 首页的组 */
+  group?: string
+  /** 卷名或卷 id；与 sheet 同义 */
+  paper?: string | number
+  /** 卷名；现有工具的 sheet 口径 */
+  sheet?: string
+  /** 第几题，从 1 开始；默认只按启用题编号 */
+  index?: number
+  /** 直接按题目 id 定位；不能再同时给组、卷、index */
+  questionId?: number
+}
+
+export interface GetLessonScriptArgs extends LessonQuestionLocatorArgs {}
+
+export interface SaveLessonScriptArgs extends LessonQuestionLocatorArgs {
+  /** 完整 LessonScript；不是 patch，也不是讲稿字符串 */
+  script: unknown
+}
+
+interface ResolvedLessonQuestion {
+  /** 找不到题目档案时为 null；直达 questionId 的已有脚本读取不依赖组列表。 */
+  question: StoredQuestion | null
+  questionId: number
+  setTitle?: string
+  paperName?: string
+  index?: number
+  disabled?: boolean
+  direct: boolean
+}
+
+const LESSON_LOCATOR_KEYS = new Set([
+  'setId', 'title', 'group', 'paper', 'sheet', 'index', 'questionId',
+])
+
+function lessonIssueText(issues: readonly { path: (string | number)[]; message: string }[]): string {
+  return issues
+    .slice(0, 20)
+    .map((issue) => `· ${issue.path.length ? issue.path.join('.') : 'script'}：${issue.message}`)
+    .join('\n')
+}
+
+function findNestedPrivateLessonKeys(value: unknown): string[] {
+  const forbidden = new Set<string>(LESSON_PRIVATE_FIELDS)
+  const seen = new WeakSet<object>()
+  const hits: string[] = []
+
+  const visit = (node: unknown, path: string, depth: number): void => {
+    if (!node || typeof node !== 'object' || depth > 40 || seen.has(node)) return
+    seen.add(node)
+    if (Array.isArray(node)) {
+      node.forEach((item, i) => visit(item, `${path}[${i}]`, depth + 1))
+      return
+    }
+    for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
+      const childPath = path ? `${path}.${key}` : key
+      if (forbidden.has(key)) hits.push(childPath)
+      visit(child, childPath, depth + 1)
+    }
+  }
+  visit(value, 'script', 0)
+  return [...new Set(hits)]
+}
+
+function rejectUnexpectedLessonArgs(args: Record<string, unknown>, save: boolean): void {
+  const allowed = new Set(LESSON_LOCATOR_KEYS)
+  if (save) allowed.add('script')
+  const keys = Object.keys(args)
+  const privateKeys = keys.filter((k) => (LESSON_PRIVATE_FIELDS as readonly string[]).includes(k))
+  if (privateKeys.length) {
+    throw new Error(`讲解工具不接受个人状态、作答或评分字段：${privateKeys.join('、')}`)
+  }
+  const unknown = keys.filter((k) => !allowed.has(k))
+  if (unknown.length) {
+    throw new Error(
+      `讲解工具只接受定位字段${save ? '和完整 script' : ''}；不接受：${unknown.join('、')}。` +
+        '个人书签、进度、笔迹、答案、AI 建议和最终分不能通过这里读写。'
+    )
+  }
+}
+
+function sameOptionalLocator(
+  a: string | number | undefined,
+  b: string | number | undefined,
+  label: string
+): string | undefined {
+  if (a !== undefined && b !== undefined && String(a) !== String(b)) {
+    throw new Error(`${label} 与它的别名不能同时给出不同的值（收到 ${a} 和 ${b}）`)
+  }
+  const value = a ?? b
+  return value === undefined ? undefined : String(value).trim()
+}
+
+async function findLessonQuestionById(
+  client: QbankClient,
+  questionId: number
+): Promise<ResolvedLessonQuestion | null> {
+  // /api/lesson/script 只按题目 id 工作，而 /api/paper 按组返回题目。
+  // 只有生成默认草稿或本地校验 optionKey 时才需要这次额外查询。
+  const { sets } = await client.listSets()
+  for (const summary of sets) {
+    // 未分组卷没有统一的在线编辑定位；跳过它，保存时由 /api/lesson/script 做最终校验。
+    if (!summary.editable) continue
+    const detail = await client.getSet(summary.id)
+    for (const sh of detail.sheets) {
+      const questions = sh.questions ?? []
+      const at = questions.findIndex((q) => q.id === questionId)
+      if (at >= 0) {
+        return {
+          question: questions[at],
+          questionId,
+          setTitle: detail.title,
+          paperName: sh.name,
+          index: at + 1,
+          disabled: questions[at].disabled === true,
+          direct: true,
+        }
+      }
+    }
+  }
+  return null
+}
+
+async function resolveLessonQuestion(
+  client: QbankClient,
+  args: LessonQuestionLocatorArgs,
+  mode: 'read' | 'write'
+): Promise<ResolvedLessonQuestion> {
+  const directId = args.questionId
+  if (directId !== undefined) {
+    if (!Number.isSafeInteger(directId) || directId <= 0) {
+      throw new Error('questionId 必须是正整数')
+    }
+    const alsoLocated = (['setId', 'title', 'group', 'paper', 'sheet', 'index'] as const)
+      .some((key) => args[key] !== undefined)
+    if (alsoLocated) {
+      throw new Error('questionId 与 setId/title/group/paper/sheet/index 不能同时使用；请只保留一种定位方式')
+    }
+    // 先允许直接 GET 已有脚本；题目档案按需由 ensureLessonQuestion 补充。
+    return { question: null, questionId: directId, direct: true }
+  }
+
+  const index = args.index
+  if (!Number.isSafeInteger(index) || (index ?? 0) < 1) {
+    throw new Error('按组/卷定位时必须给 index（从 1 开始的正整数），或者直接给 questionId')
+  }
+  const title = sameOptionalLocator(args.title, args.group, 'title/group')
+  const paper = sameOptionalLocator(args.sheet, args.paper, 'sheet/paper')
+  const set = await findSet(client, { setId: args.setId, title }, mode)
+  const detail = await client.getSet(set.id)
+  if (!detail.sheets.length) {
+    throw new Error(`「${detail.title}」里没有任何试卷，无法按 index 定位题目`)
+  }
+  // 与 qbank_update_question / disable_question 一致：不传卷名时定位第一份卷。
+  const sheets = paper === undefined
+    ? detail.sheets.slice(0, 1)
+    : detail.sheets.filter((s) => s.name === paper || String(s.id ?? '') === paper)
+  if (!sheets.length) {
+    throw new Error(
+      `「${detail.title}」里没有叫「${paper}」的卷。现有卷：${detail.sheets.map((s) => s.name).join('、')}`
+    )
+  }
+  const target = sheets[0]
+  const questions = (target.questions ?? []).filter((q) => !q.disabled)
+  const at = Math.trunc(index!) - 1
+  if (at < 0 || at >= questions.length) {
+    throw new Error(
+      `index 超范围：「${target.name}」有 ${questions.length} 道启用的题，收到 ${index}（从 1 开始数）`
+    )
+  }
+  const question = questions[at]
+  if (!Number.isSafeInteger(question.id) || (question.id ?? 0) <= 0) {
+    throw new Error(`「${target.name}」第 ${index} 题缺少有效的 questionId，无法读写共用讲解`)
+  }
+  return {
+    question,
+    questionId: question.id!,
+    setTitle: detail.title,
+    paperName: target.name,
+    index: index!,
+    disabled: false,
+    direct: false,
+  }
+}
+
+async function ensureLessonQuestion(
+  client: QbankClient,
+  located: ResolvedLessonQuestion,
+  required = false
+): Promise<ResolvedLessonQuestion> {
+  if (located.question || !located.direct) return located
+  try {
+    return (await findLessonQuestionById(client, located.questionId)) ?? located
+  } catch (e) {
+    // questionId 本身就是完整定位，不能因为额外的题目档案查询失败而阻止 GET/POST。
+    // 保存时手机端仍会校验题目是否存在、questionId 归属和 optionKey。
+    if (required) throw e
+    return located
+  }
+}
+
+function validateLessonOptionReferences(
+  script: LessonScriptWire,
+  question: StoredQuestion | null
+): void {
+  if (!question) return
+  const valid = new Set((question.options ?? []).map((o) => String(o.key ?? '')))
+  if (!valid.size) return
+  const errors: string[] = []
+  script.steps.forEach((step, i) => {
+    if (step.optionKey && !valid.has(step.optionKey)) {
+      errors.push(`· steps.${i}.optionKey：第 ${i + 1} 步引用了不存在的选项 ${step.optionKey}`)
+    }
+  })
+  if (errors.length) {
+    throw new Error(`讲解脚本整体未保存：\n${errors.join('\n')}`)
+  }
+}
+
+function lessonLocationLabel(q: ResolvedLessonQuestion): string {
+  const where = q.setTitle && q.paperName && q.index
+    ? `「${q.setTitle} / ${q.paperName}」第 ${q.index} 题 · `
+    : ''
+  return `${where}questionId=${q.questionId}` + (q.disabled ? '（已禁用）' : '')
+}
+
+function defaultLessonDraft(q: ResolvedLessonQuestion, currentVersion?: string): LessonScriptWire {
+  const question = q.question
+  if (!question && !currentVersion) {
+    throw new Error(
+      `questionId=${q.questionId} 还没有脚本，且无法读取题目原文或当前内容指纹来生成默认草稿。` +
+        '请先用 qbank_get_set 按组/卷/index 定位同一道题，或提供包含合法 contentVersion 的完整 script。'
+    )
+  }
+  const steps: Record<string, unknown>[] = [
+    {
+      stepId: 'stem',
+      type: 'STEM',
+      title: '题目',
+      text: '',
+      showMaterial: Boolean(String(question?.material ?? '').trim()),
+    },
+  ]
+  for (const option of question?.options ?? []) {
+    const key = String(option.key ?? '')
+    if (!key || !String(option.text ?? '').trim()) continue
+    steps.push({
+      stepId: `option_${key}`,
+      type: 'OPTION',
+      title: `选项 ${key}`,
+      text: '',
+      optionKey: key,
+    })
+  }
+  if (String(question?.answer ?? '').trim()) {
+    steps.push({ stepId: 'answer', type: 'ANSWER', title: '答案', text: '', showAnswer: true })
+  }
+  if (String(question?.analysis ?? '').trim()) {
+    steps.push({ stepId: 'analysis', type: 'ANALYSIS', title: '解析', text: '', showAnswer: true })
+  }
+  if (String(question?.keywords ?? '').trim()) {
+    steps.push({ stepId: 'keypoint', type: 'KEY_POINT', title: '考点与关键词', text: '', isKeyPoint: true })
+  }
+  return parseLessonScript({
+    version: 1,
+    questionId: q.questionId,
+    contentVersion: currentVersion ?? lessonContentFingerprint(question ?? {}),
+    steps,
+  })
+}
+
+/** 读一道题的共用脚本；没有保存过时返回可直接修改并提交的默认草稿。 */
+export async function getLessonScript(client: QbankClient, args: GetLessonScriptArgs): Promise<string> {
+  rejectUnexpectedLessonArgs(args as unknown as Record<string, unknown>, false)
+  let located = await resolveLessonQuestion(client, args, 'read')
+  const response = await client.getLessonScript(located.questionId)
+  const raw = response.script
+  let head = lessonLocationLabel(located)
+
+  if (raw == null) {
+    located = await ensureLessonQuestion(client, located)
+    head = lessonLocationLabel(located)
+    const optionKeys = (located.question?.options ?? [])
+      .map((o) => String(o.key ?? ''))
+      .filter(Boolean)
+    const draft = defaultLessonDraft(located, response.currentContentVersion)
+    return [
+      `${head} 还没有保存过共用讲解脚本。下面是按当前题目生成的默认草稿（**尚未保存**）。`,
+      optionKeys.length ? `可用 optionKey：${optionKeys.join('、')}` : '本题没有选项，optionKey 应留空字符串。',
+      '修改 steps 后，把完整 JSON 作为 script 传给 qbank_save_lesson_script；questionId/contentVersion 不要改。',
+      '```json',
+      JSON.stringify(draft, null, 2),
+      '```',
+    ].join('\n')
+  }
+
+  // currentContentVersion / invalidOptionReferences 是 GET 的响应元数据，
+  // 不属于脚本本身；放到 JSON 外展示，避免调用方原样回写。
+  const responseMeta = raw as LessonScriptWire & {
+    currentContentVersion?: unknown
+    invalidOptionReferences?: unknown
+  }
+  // 组/卷定位时已有题目档案；直达 id 则直接采用 GET 的元数据，不扫描全部组。
+  head = lessonLocationLabel(located)
+  const optionKeys = (located.question?.options ?? [])
+    .map((o) => String(o.key ?? ''))
+    .filter(Boolean)
+  const currentVersion = typeof response.currentContentVersion === 'string'
+    ? response.currentContentVersion
+    : typeof responseMeta.currentContentVersion === 'string'
+      ? responseMeta.currentContentVersion
+      : undefined
+  const rawInvalidRefs = response.invalidOptionReferences ?? responseMeta.invalidOptionReferences
+  const invalidRefs = Array.isArray(rawInvalidRefs) ? rawInvalidRefs.map(String) : []
+  const copy = { ...(raw as unknown as Record<string, unknown>) }
+  delete copy.currentContentVersion
+  delete copy.invalidOptionReferences
+
+  const parsed = lessonScriptSchema.safeParse(copy)
+  if (!parsed.success) {
+    throw new Error(`手机里的讲解脚本未通过 schema，未显示原始内容：\n${lessonIssueText(parsed.error.issues)}`)
+  }
+  const nestedPrivate = findNestedPrivateLessonKeys(copy)
+  if (nestedPrivate.length) {
+    throw new Error(`手机返回的讲解中夹带个人状态、作答、AI 或评分字段，已停止显示：\n${nestedPrivate.join('\n')}`)
+  }
+  const stale = currentVersion && currentVersion !== parsed.data.contentVersion
+  const warnings: string[] = []
+  if (stale) {
+    warnings.push('⚠ 题目内容已变化：脚本 contentVersion 与 currentContentVersion 不一致；保存前必须核对题干、答案与 optionKey。手机端保存时会刷新 contentVersion，但不会替你改写讲稿。')
+  }
+  if (invalidRefs.length) {
+    warnings.push(`⚠ 失效的步骤引用：${invalidRefs.join('、')}；请修正 optionKey 后再保存。`)
+  }
+  if (!warnings.length && optionKeys.length) {
+    warnings.push(`可用 optionKey：${optionKeys.join('、')}`)
+  }
+
+  return [
+    `${head} 的共用讲解脚本：${parsed.data.steps.length} 步。`,
+    ...warnings,
+    '这是完整脚本；保存时把整个 JSON 放进 script 传给 qbank_save_lesson_script。个人书签、进度、笔迹、作答和评分不在其中。',
+    '```json',
+    JSON.stringify(parsed.data, null, 2),
+    '```',
+  ].join('\n')
+}
+
+/** 整份保存一道题的共用脚本；任何校验失败都不会发送 POST，也不会部分覆盖。 */
+export async function saveLessonScript(client: QbankClient, args: SaveLessonScriptArgs): Promise<string> {
+  rejectUnexpectedLessonArgs(args as unknown as Record<string, unknown>, true)
+  if (args.script === undefined || args.script === null) {
+    throw new Error('缺少 script：必须传完整 LessonScript JSON 对象；本工具不接受讲稿字符串或局部 patch')
+  }
+
+  const parsed = lessonScriptSchema.safeParse(args.script)
+  if (!parsed.success) {
+    throw new Error(`讲解脚本整体未保存（schema 校验失败）：\n${lessonIssueText(parsed.error.issues)}`)
+  }
+  const nestedPrivate = findNestedPrivateLessonKeys(args.script)
+  if (nestedPrivate.length) {
+    throw new Error(`讲解脚本整体未保存；嵌套对象包含个人状态、作答、AI 或评分字段：\n${nestedPrivate.join('\n')}`)
+  }
+  const script = parsed.data
+
+  let located = await resolveLessonQuestion(client, args, 'write')
+  if (script.questionId !== located.questionId) {
+    throw new Error(
+      `script.questionId=${script.questionId} 与定位到的题目 questionId=${located.questionId} 不一致；整体未保存`
+    )
+  }
+  if (script.steps.some((step) => Boolean(step.optionKey))) {
+    located = await ensureLessonQuestion(client, located)
+  }
+  validateLessonOptionReferences(script, located.question)
+
+  const result = await client.saveLessonScript(located.questionId, script)
+  const saved = result?.script
+  const steps = Array.isArray(saved?.steps) ? saved.steps.length : script.steps.length
+  const updatedAt = typeof saved?.updatedAt === 'number' && saved.updatedAt > 0
+    ? `；updatedAt=${saved.updatedAt}`
+    : ''
+  return [
+    `已保存${lessonLocationLabel(located)}的共用讲解脚本，共 ${steps} 步${updatedAt}。`,
+    '只覆盖这道题的共用步骤与讲稿；个人书签、播放进度、笔迹、作答、AI 建议和最终分均未修改。',
+  ].join('\n')
+}
+
 /* ------------------------------------------------------------------ 体检：找出错题 */
 
 export interface AuditArgs {
@@ -774,7 +1204,10 @@ export async function batchUpdateQuestions(
       continue
     }
     target.questions[at] = { ...target.questions[at], ...u.patch } as WireQuestion
-    for (const k of keys) touchedFields.set(k, (touchedFields.get(k) ?? 0) + 1)
+    for (const k of keys) {
+      const field = String(k)
+      touchedFields.set(field, (touchedFields.get(field) ?? 0) + 1)
+    }
   }
 
   if (errors.length) throw new Error(`这些没改：\n${errors.join('\n')}`)

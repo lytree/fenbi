@@ -35,7 +35,9 @@ data class PaperDraft(
     val duplicateSkipped: Int,
     val issues: List<ImportIssue>,
     /** 卷名从哪来的：`「试卷」列` / `工作表「Sheet2」`；空串表示整文件一卷 */
-    val origin: String = ""
+    val origin: String = "",
+    val profile: com.lytree.qbank.data.model.PaperProfile = com.lytree.qbank.data.model.PaperProfile.GENERAL,
+    val configJson: String = "{}"
 )
 
 /** 整份文件的解析结果：一份或多份试卷 + 文件级问题 */
@@ -255,14 +257,32 @@ object Importer {
             }
             // 卷面结构体检：按卷各查一遍（三级结构由 subject/material 的连续重复派生）
             issues.addAll(StructureCheck.check(unique))
+            val profileValues = block.raws.mapNotNull { raw ->
+                raw.get(Field.PROFILE).takeIf { it.isNotBlank() }
+            }.distinct()
+            var profile = com.lytree.qbank.data.model.PaperProfile.GENERAL
+            var profileError = false
+            if (profileValues.size > 1) {
+                profileError = true
+                issues.add(ImportIssue(0, ImportIssue.Level.ERROR, "同一份试卷出现多个卷型：${profileValues.joinToString("、")}，整卷未导入"))
+            } else if (profileValues.size == 1) {
+                val parsedProfile = DisciplineSpecValidator.normalizeProfile(profileValues.single())
+                if (parsedProfile == null) {
+                    profileError = true
+                    issues.add(ImportIssue(0, ImportIssue.Level.ERROR, "无法识别卷型「${profileValues.single()}」，整卷未导入"))
+                } else {
+                    profile = parsedProfile
+                }
+            }
             drafts.add(
                 PaperDraft(
                     name = block.name,
-                    questions = unique,
+                    questions = if (profileError) emptyList() else unique,
                     totalRows = block.raws.size,
                     duplicateSkipped = duplicated,
                     issues = issues,
-                    origin = block.origin
+                    origin = block.origin,
+                    profile = profile
                 )
             )
         }

@@ -65,6 +65,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     var onPaperClick: ((Paper) -> Unit)? = null
     var onPaperLongClick: ((Paper) -> Unit)? = null
+    var onProfileClick: ((Paper) -> Unit)? = null
 
     /** 点组标题上的「整组作答」：把整组的卷子合成一张卷 */
     var onGroupAnswer: ((PaperSet) -> Unit)? = null
@@ -211,7 +212,9 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         holder.binding.title.text = p.name
         holder.binding.subtitle.text = buildString {
             val count = if (p.questionCount > 0) p.questionCount else p.questions.size
+            append(p.profile.label).append(" · ")
             append("$count 题")
+            if (p.totalScore > 0) append(" · 总分 ${formatScore(p.totalScore)}")
             if (p.durationMin > 0) append(" · 限时 ${p.durationMin} 分钟")
             if (node.moduleCount > 1) append(" · ${node.moduleCount} 个模块")
             // 导入生成的卷子占绝大多数，不必每题都挂个「导入」；
@@ -224,6 +227,9 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         indent(holder.binding.root, LEVEL_PAPER)
         holder.binding.root.setOnClickListener { onPaperClick?.invoke(p) }
         holder.binding.root.setOnLongClickListener { onPaperLongClick?.invoke(p); true }
+        holder.binding.profileAction.text = p.profile.label
+        holder.binding.profileAction.contentDescription = "修改《${p.name}》卷型，当前${p.profile.label}"
+        holder.binding.profileAction.setOnClickListener { onProfileClick?.invoke(p) }
         // 行尾箭头只管「展开层级」，点整行才是整卷开练
         holder.binding.expand.rotation = if (node.expanded) 90f else 0f
         holder.binding.expand.setOnClickListener { onTogglePaper?.invoke(p, !node.expanded) }
@@ -301,5 +307,9 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private const val UNCATEGORIZED = "未分类"
         private val MATERIAL_FMT = "材料%d"
+
+        private fun formatScore(value: Double): String =
+            if (value % 1.0 == 0.0) value.toInt().toString()
+            else String.format(Locale.getDefault(), "%.1f", value)
     }
 }

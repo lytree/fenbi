@@ -88,12 +88,15 @@ object MaterialRenderer {
      * 这种走 [renderStemRich]。纯文字题干继续用 TextView：字号缩放、行距、
      * 笔迹锚点（取题干顶边）全都是原来那套，不为极少数带表的题让所有题变慢。
      */
-    fun stemHasTable(stem: String): Boolean {
+    fun stemNeedsRichRendering(stem: String): Boolean {
         if (stem.isBlank()) return false
-        // 便宜的预筛：没有竖线连解析都省了
+        if (MathRenderer.containsFormula(stem)) return true
+        // 便宜的预筛：没有竖线连表格解析都省了
         if (!stem.contains('|')) return false
         return parse(stem).any { it is Block.Table }
     }
+
+    fun stemHasTable(stem: String): Boolean = stemNeedsRichRendering(stem)
 
     /**
      * 渲染「带表格的题干」：段落仍按题干字号 / 行距 / 字色，表格走材料那套表格控件
@@ -135,16 +138,10 @@ object MaterialRenderer {
         night: Boolean,
         fontScale: Float
     ): View {
-        val tv = TextView(context)
-        tv.text = InlineMarkdown.render(context, text)
-        tv.setTextColor(
-            ContextCompat.getColor(
-                context, if (night) R.color.fb_night_text_body else R.color.fb_text_body
-            )
+        return MathRenderer.buildParagraph(
+            context, text, night, STEM_FONT_SP * fontScale,
+            STEM_LINE_SPACING_DP * fontScale
         )
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, STEM_FONT_SP * fontScale)
-        tv.setLineSpacing(dp(context, STEM_LINE_SPACING_DP) * fontScale, 1f)
-        return tv
     }
 
     // ---------------- 解析 ----------------
@@ -437,22 +434,11 @@ object MaterialRenderer {
         night: Boolean,
         scale: Float
     ): View {
-        val tv = TextView(context)
-        // 行内粗体 / 代码与网页端同口径：`**x**` 加粗、`` `x` `` 等宽底色，不让源码字符露出来
-        tv.text = InlineMarkdown.render(context, text)
-        tv.setTextColor(
-            ContextCompat.getColor(
-                context, if (night) R.color.fb_night_text_body else R.color.text_primary
-            )
-        )
-        // 材料正文比题干略小一档（题干 16sp / 材料 15sp），行距松一些，长段落更好读
-        tv.setTextSize(
-            android.util.TypedValue.COMPLEX_UNIT_PX,
-            context.resources.getDimension(R.dimen.fb_text_item_title) * scale
-        )
-        tv.setLineSpacing(dp(context, 6f).toFloat(), 1f)
-        tv.setPadding(0, dp(context, 2f), 0, dp(context, 2f))
-        return tv
+        val fontSp = context.resources.getDimension(R.dimen.fb_text_item_title) /
+            context.resources.displayMetrics.scaledDensity * scale
+        return MathRenderer.buildParagraph(context, text, night, fontSp, 6f).apply {
+            setPadding(0, dp(context, 2f), 0, dp(context, 2f))
+        }
     }
 
     internal fun buildTable(

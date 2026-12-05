@@ -24,6 +24,17 @@ object Field {
     const val YEAR = "year"
     const val SCORE = "score"
     const val KEYWORDS = "keywords"
+    const val PROFILE = "profile"
+    const val RESPONSE_SPEC = "responseSpec"
+    const val GRADING_SPEC = "gradingSpec"
+    const val TASK_KIND = "taskKind"
+    const val BLANK_COUNT = "blankCount"
+    const val MIN_CHARS = "minChars"
+    const val MAX_CHARS = "maxChars"
+    const val RECOMMENDED_CHARS = "recommendedChars"
+    const val NUMBER_UNIT = "unit"
+    const val TOLERANCE_ABS = "toleranceAbs"
+    const val TOLERANCE_REL = "toleranceRel"
     /**
      * 试卷名。一份 Excel 里放多份试卷时，用这一列把行分组到不同卷子；
      * 不参与 [Question] 的任何字段，只在拆分阶段消费。
@@ -91,12 +102,29 @@ object FieldAliases {
         Field.KEYWORDS to setOf(
             "得分点", "关键词", "采分点", "keywords", "keypoints", "scoringpoints"
         ),
+        Field.PROFILE to setOf(
+            "卷型", "考试类别", "试卷类别", "试卷类型", "profile", "paperprofile", "examprofile"
+        ),
+        Field.RESPONSE_SPEC to setOf(
+            "响应规则", "作答规格", "响应JSON", "responsespec", "responsejson", "answerspec"
+        ),
+        Field.GRADING_SPEC to setOf(
+            "评分规则", "评分规格", "评分JSON", "gradingspec", "gradingjson", "rubric"
+        ),
+        Field.TASK_KIND to setOf("任务类型", "主观题类型", "taskkind"),
+        Field.BLANK_COUNT to setOf("空数", "填空数", "题目条目数", "blankcount", "expectedcount"),
+        Field.MIN_CHARS to setOf("最少字数", "最低字数", "minchars"),
+        Field.MAX_CHARS to setOf("最多字数", "最高字数", "maxchars"),
+        Field.RECOMMENDED_CHARS to setOf("建议字数", "推荐字数", "recommendedchars"),
+        Field.NUMBER_UNIT to setOf("单位", "数值单位", "unit"),
+        Field.TOLERANCE_ABS to setOf("绝对误差", "toleranceabs"),
+        Field.TOLERANCE_REL to setOf("相对误差", "tolerancerel"),
         // 一份 Excel 放多份试卷：按这一列拆卷（见 PaperSplitter）
         Field.PAPER to setOf(
             "试卷", "试卷名", "试卷名称", "卷名", "卷子", "套卷", "套题", "试题卷",
             "试卷编号", "试卷序号", "卷号", "paper", "papername", "paperno",
             "examname", "testname", "exam", "testpaper"
-        )
+        ),
     )
 
     /** 单选选项表头：A / 选项A / option_a / optionA */
@@ -203,10 +231,11 @@ object Normalizer {
 
         // 题型
         val typeRaw = raw.get(Field.TYPE)
-        val type = QuestionType.parse(typeRaw)
-        if (typeRaw.isNotEmpty() && type == null) {
+        val parsedType = QuestionType.parse(typeRaw)
+        val type = parsedType ?: QuestionType.SUBJECTIVE
+        if (typeRaw.isNotEmpty() && parsedType == null) {
             issues.add(
-                ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "无法识别的题型「$typeRaw」，按单选题处理")
+                ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "无法识别的题型「$typeRaw」，已保留为可编辑主观题")
             )
         }
 
@@ -217,42 +246,34 @@ object Normalizer {
             if (text.isNotEmpty()) options.add(Option(k.uppercase(), text))
         }
 
-        var effectiveType = type ?: QuestionType.SINGLE
+        var effectiveType = type
         if (options.isEmpty() && effectiveType.hasOptions) {
             val ans = raw.get(Field.ANSWER)
             if (ans.isEmpty()) {
-                // 既没有选项也没有答案，题目根本无法作答
                 issues.add(
-                    ImportIssue(raw.rowNo, ImportIssue.Level.ERROR, "未识别到选项列，无法作答，已跳过")
+                    ImportIssue(raw.rowNo, ImportIssue.Level.ERROR, "选择题未识别到选项且没有答案，已跳过")
                 )
                 return null
             }
-            // 没识别到选项列，但有多答案特征 → 升级为多选
-            if (ans.split(',', '，', '、', ' ').count { it.trim().isNotEmpty() } > 1) {
+            // 旧模板未写题型：保留“多答案升级多选，否则填空”的兼容推断。
+            if (typeRaw.isBlank() && ans.split(',', '，', '、', ' ').count { it.trim().isNotEmpty() } > 1) {
                 effectiveType = QuestionType.MULTI
-                issues.add(
-                    ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "未识别到选项列，已按多选题处理")
-                )
-            } else {
+                issues.add(ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "未识别到选项列，已按多选题处理"))
+            } else if (typeRaw.isBlank()) {
                 effectiveType = QuestionType.FILL
-                issues.add(
-                    ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "未识别到选项列，已按填空题处理")
-                )
+                issues.add(ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "未识别到选项列，已按填空题处理"))
+            } else {
+                issues.add(ImportIssue(raw.rowNo, ImportIssue.Level.ERROR, "${effectiveType.label}缺少选项，已跳过"))
+                return null
             }
         }
-        // 当前答题流程只支持选择题：填空/主观题若带选项则降级为单选题，否则跳过
-        if (!effectiveType.answerable) {
-            if (options.isNotEmpty()) {
-                effectiveType = QuestionType.SINGLE
-                issues.add(
-                    ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "当前版本仅支持选择题，已按单选题处理")
-                )
-            } else {
-                issues.add(
-                    ImportIssue(raw.rowNo, ImportIssue.Level.ERROR, "当前版本仅支持选择题，该题已跳过")
-                )
-                return null
-            }
+        if (options.isNotEmpty() && effectiveType in setOf(
+                QuestionType.FILL, QuestionType.SUBJECTIVE, QuestionType.MATCH, QuestionType.ORDER
+            )
+        ) {
+            issues.add(
+                ImportIssue(raw.rowNo, ImportIssue.Level.INFO, "${effectiveType.label}的非空选项列将保留为材料/选项数据，但不作为选择项判分")
+            )
         }
         if (options.isNotEmpty() && effectiveType == QuestionType.TRUE_FALSE) {
             // 判断题用 A/B 表示「正确/错误」时，保持原样即可，判题时会归一化
@@ -295,7 +316,26 @@ object Normalizer {
         }
 
         val difficulty = parseDifficulty(raw.get(Field.DIFFICULTY))
-        val score = raw.get(Field.SCORE).toDoubleOrNull() ?: defaultScore(effectiveType)
+        val scoreRaw = raw.get(Field.SCORE)
+        val score = scoreRaw.toDoubleOrNull() ?: defaultScore(effectiveType)
+        if (!score.isFinite() || score < 0) {
+            issues.add(ImportIssue(raw.rowNo, ImportIssue.Level.ERROR, "分值必须是有限非负数，已跳过"))
+            return null
+        }
+
+        val responseRaw = buildResponseSpec(raw, effectiveType, issues)
+        val gradingRaw = raw.get(Field.GRADING_SPEC)
+        try {
+            val response = DisciplineSpecValidator.validateResponse(responseRaw)
+            DisciplineSpecValidator.validateGrading(gradingRaw, score)
+            DisciplineSpecValidator.validateStandardIds(effectiveType.code, answer, response)
+            DisciplineSpecValidator.validateStandardReferences(effectiveType.code, answer, response)
+        } catch (e: Exception) {
+            issues.add(
+                ImportIssue(raw.rowNo, ImportIssue.Level.ERROR, "${e.message ?: "响应/评分规格非法"}，已跳过")
+            )
+            return null
+        }
 
         return Question(
             type = effectiveType,
@@ -311,14 +351,62 @@ object Normalizer {
             source = raw.get(Field.SOURCE),
             year = raw.get(Field.YEAR),
             score = score,
-            keywords = raw.get(Field.KEYWORDS)
+            keywords = raw.get(Field.KEYWORDS),
+            responseJson = responseRaw,
+            gradingJson = gradingRaw
         )
+    }
+
+    private fun buildResponseSpec(
+        raw: RawQuestion,
+        type: QuestionType,
+        issues: MutableList<ImportIssue>
+    ): String {
+        val explicit = raw.get(Field.RESPONSE_SPEC)
+        val hasSimple = listOf(
+            Field.TASK_KIND, Field.BLANK_COUNT, Field.MIN_CHARS, Field.MAX_CHARS,
+            Field.RECOMMENDED_CHARS, Field.NUMBER_UNIT, Field.TOLERANCE_ABS, Field.TOLERANCE_REL
+        ).any { raw.get(it).isNotBlank() }
+        if (explicit.isNotBlank()) {
+            if (hasSimple) {
+                issues.add(ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "同时填写了响应 JSON 与便捷列，以响应 JSON 为准"))
+            }
+            return explicit
+        }
+        if (!hasSimple) return ""
+
+        val kind = when {
+            raw.get(Field.NUMBER_UNIT).isNotBlank() || raw.get(Field.TOLERANCE_ABS).isNotBlank() ||
+                raw.get(Field.TOLERANCE_REL).isNotBlank() -> "number"
+            type == QuestionType.SUBJECTIVE -> "longText"
+            type == QuestionType.MATCH -> "match"
+            type == QuestionType.ORDER -> "order"
+            type == QuestionType.FILL -> "blanks"
+            else -> "text"
+        }
+        val o = org.json.JSONObject().put("version", 1).put("kind", kind)
+        raw.get(Field.TASK_KIND).takeIf { it.isNotBlank() }?.let { o.put("taskKind", it) }
+        raw.get(Field.BLANK_COUNT).toIntOrNull()?.takeIf { it > 0 }?.let { o.put("expectedCount", it) }
+        raw.get(Field.MIN_CHARS).toIntOrNull()?.let { o.put("minChars", it) }
+        raw.get(Field.MAX_CHARS).toIntOrNull()?.let { o.put("maxChars", it) }
+        raw.get(Field.RECOMMENDED_CHARS).toIntOrNull()?.let { o.put("recommendedChars", it) }
+        if (kind == "number") {
+            val number = org.json.JSONObject()
+            raw.get(Field.NUMBER_UNIT).takeIf { it.isNotBlank() }?.let {
+                number.put("unit", it)
+                number.put("unitRequired", true)
+            }
+            raw.get(Field.TOLERANCE_ABS).toDoubleOrNull()?.let { number.put("toleranceAbs", it) }
+            raw.get(Field.TOLERANCE_REL).toDoubleOrNull()?.let { number.put("toleranceRel", it) }
+            o.put("number", number)
+        }
+        return o.toString()
     }
 
     private fun defaultScore(t: QuestionType): Double = when (t) {
         QuestionType.SINGLE, QuestionType.TRUE_FALSE -> 1.0
         QuestionType.MULTI, QuestionType.UNCERTAIN -> 2.0
-        QuestionType.FILL -> 1.0
+        QuestionType.FILL, QuestionType.MATCH, QuestionType.ORDER -> 1.0
         QuestionType.SUBJECTIVE -> 10.0
     }
 
@@ -406,12 +494,18 @@ object Normalizer {
                 }
             }
 
-            QuestionType.FILL -> s.split('|', '；', ';', '\n')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .joinToString("|")
+            QuestionType.FILL -> if (s.contains("||")) {
+                s.split("||").joinToString("||") { blank ->
+                    blank.split('|').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("|")
+                }
+            } else {
+                s.split('；', ';', '\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString("||")
+            }
 
-            QuestionType.SUBJECTIVE -> s
+            QuestionType.SUBJECTIVE, QuestionType.MATCH, QuestionType.ORDER -> s
         }
     }
 }
