@@ -1,4 +1,4 @@
-/** 与手机端 LanEditorStore 的 JSON 约定，一一对应 */
+/** 与 Server 契约（docs/21）对应的 JSON 约定 */
 export type QuestionType =
   | 'single' | 'multi' | 'uncertain' | 'truefalse' | 'fill' | 'subjective' | 'match' | 'order'
 

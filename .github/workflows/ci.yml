@@ -65,9 +65,9 @@ jobs:
         working-directory: tools/webeditor
         run: pnpm test
 
-      # 产物写进 app/src/main/assets/webeditor；Android / Server 任务下载这份产物，
+      # 产物写进 server/wwwroot/editor（App 已不再内置编辑器）；Server 任务下载这份产物，
       # 避免 CI 打出来的包还在用仓库里过期的前端资源。
-      - name: 构建（产物写进 app/src/main/assets/webeditor）
+      - name: 构建（产物写进 server/wwwroot/editor）
         working-directory: tools/webeditor
         run: pnpm build
 
@@ -75,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: app/src/main/assets/webeditor
+          path: server/wwwroot/editor
           if-no-files-found: error
           retention-days: 14
 
@@ -170,15 +170,6 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 清理旧 Web 产物
-        run: rm -rf app/src/main/assets/webeditor
-
-      - name: 下载 Web 构建产物
-        uses: actions/download-artifact@v4
-        with:
-          name: webeditor-dist-${{ github.sha }}
-          path: app/src/main/assets/webeditor
-
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
         with:
@@ -251,15 +242,6 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
-
-      - name: 清理旧 Web 产物
-        run: rm -rf app/src/main/assets/webeditor
-
-      - name: 下载 Web 构建产物
-        uses: actions/download-artifact@v4
-        with:
-          name: webeditor-dist-${{ github.sha }}
-          path: app/src/main/assets/webeditor
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4

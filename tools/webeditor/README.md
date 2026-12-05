@@ -1,7 +1,10 @@
-# 局域网题库编辑器（前端）
+# Web 题库编辑器（前端）
 
-手机 App 里那个网页编辑器的前端源码：**Vue 3 + TSX，禁模板**（仓库里没有 `.vue` 文件，
+中心服务端网页编辑器的前端源码：**Vue 3 + TSX，禁模板**（仓库里没有 `.vue` 文件，
 所有组件都是 `defineComponent` + 渲染函数/JSX）。
+
+产物由服务端在 `/web/` 下托管；`api.ts` 保留了对旧手机局域网接口（`/api/*`）的兼容分支，
+仅在本地直连调试时使用（手机端局域网服务已下线）。
 
 编译器用 [**vue-jsx**](https://vuejsx.dev/)（Rust / Oxc，Vite 插件 `vue-jsx/vite`），
 不是官方的 Babel 版 `@vitejs/plugin-vue-jsx`：同样的 TSX，构建快一个量级，
@@ -14,32 +17,43 @@
 
 ## 为什么要单独一个工程
 
-产物要打进 `app/src/main/assets/webeditor/`，由手机端的 `LanEditorServer` 直接吐给浏览器。
+产物写进 `server/wwwroot/editor/`，服务端把 `/web/**` 映射到该目录直接吐给浏览器。
 所以这里只做一件事：把 `src/` 编成 `index.html + assets/*.js|css`。
 
 ```
 tools/webeditor/
   index.html              # 入口（Vite 用）
-  vite.config.ts          # base=/web/、outDir 指向 App assets
+  vite.config.ts          # base=/web/、outDir 指向 server/wwwroot/editor
   src/
     main.tsx              # createApp（按 ?view= 决定挂编辑器还是整页视图）
     App.tsx               # 模式切换（题库 / 背诵）+ 三栏布局 + 快捷键 + 文件选择器
     store.ts              # 全部状态与动作（响应式单例，没有 Pinia）；背诵 / 词条状态也在里面
-    api.ts                # /api/* 的封装
+    api.ts                # 双模式数据层：服务器模式走 server-api / server-edit，局域网模式走 /api/*
+    server-api.ts         # 服务端 /v1 接口与会话：登录、图片上传、文件列表
+    server-edit.ts        # 服务端编辑：发布、笔记、讲解脚本、检索查重、作答记录
     fullview.ts           # 整页查看的地址约定：?view=preview|answer|records + setId/sheet/recordId
     paste.ts              # 批量粘贴文本 → 题目
     markdown.ts           # 预览用的 Markdown 子集（表格/图片）
     qview.ts              # 三页共用的题型渲染：单选圆 / 多选方 / 判断勾叉 / 填空主观作答区 + 宫格条
     splitpane.ts          # 三页共用的资料分屏：左材料 + 右题号页签 + 小题流（页签跟滚动、拖把手改宽度）
     images.ts             # 插图、粘贴截图
-    types.ts              # 与 LanEditorStore.kt / LanEditorRecite.kt / LanEditorWords.kt 的 JSON 约定
+    spec.ts               # responseSpec / gradingSpec 结构化作答与评分规格
+    importx.ts            # Excel / CSV 导入
+    import-review.ts      # 导入预览：异常归类与就地修复
+    lesson.ts             # 讲解脚本模型
+    lesson-draft.ts       # 讲解脚本默认草稿
+    xingce.ts             # 行测卷型配置
+    mindmap/              # 导图渲染（tree 布局 + markmap）
+    types.ts              # 与 Server 契约（docs/21）对应的 JSON 约定
     theme.ts              # 明暗主题：data-theme + localStorage + 跟系统
     scale.ts              # 界面缩放：CSS zoom 顶栏五档（A−/A+），档位记 localStorage
     styles.scss           # 「淡紫瓷面」皮肤：一套令牌 + 明 / 暗两套值（[data-theme="dark"]）
     components/           # TopBar（模式切换 + 复制 MCP）/ Sidebar / SheetBar / QuestionList /
-                          # MaterialList / QuestionCard / PreviewPane / PaperDock / AnswerPane / RecordsPane /
-                          # FullView（整页查看的壳）/ IssuePane / VersionPane /
-                          # ModalHost / Toast / RecitePane（背诵卡编辑）/ WordsPane（词条编辑）
+                          # GroupBoard / MaterialList / QuestionCard / SpecEditor / PaperConfig /
+                          # PreviewPane / PaperDock / AnswerPane / RecordsPane / FullView / IssuePane /
+                          # VersionPane / ResourcePane / SearchResults / DedupePane / ImportReview /
+                          # ServerLogin / ServerPane / ToolDialog / ModalHost / Toast /
+                          # RecitePane / LibraryPane / WordsPane / MindMapPane / RecitePreview
     __tests__/            # vitest + jsdom：App.spec（编辑器主链路）/ fullview.spec（整页查看）等
 ```
 
@@ -60,18 +74,19 @@ Query 只带 `view / setId / sheet / recordId`，切页与换卷会 `replaceStat
 
 「背诵」模式下 `RecitePane`（政治 / 常识：分类筛选 + 卡片列表 + 逐卡编辑，整份保存走手机确认）
 与 `WordsPane`（词条词库：搜索筛选 + 逐条编辑，直接写库）替换题库编辑区，右栏预览不渲染。
-数据面见 `docs/12` 的「背诵词库编辑」一节与 `ui/laneditor/LanEditorRecite.kt`、`LanEditorWords.kt`。
+**服务端托管（`/web`）时不提供该模式**：顶栏只保留题库编辑（背诵 / 词库 / 导图已从 App 移除），
+这套界面仅旧局域网直连模式可用。数据面见 `docs/12` 的「背诵词库编辑」一节。
 
 ## 常用命令
 
 ```bash
 pnpm install       # 首次；锁文件是 pnpm-lock.yaml
-pnpm dev           # 本地起 dev server（接口需要真机服务或自建 mock，没有本地试卷包退路）
-pnpm test          # 冒烟 + 材料模式 + 预览同步 + 整页查看 + 题型渲染 + 卷面分章/答题卡 + 笔记（150 例）
-pnpm build         # 产物写进 ../../app/src/main/assets/webeditor/
+pnpm dev           # 本地起飞 dev server：默认走 /api（局域网直连），顶栏登录服务器后走 /v1
+pnpm test          # 冒烟 + 材料模式 + 预览同步 + 整页查看 + 题型渲染 + 卷面分章/答题卡 + 笔记
+pnpm build         # 产物写进 ../../server/wwwroot/editor/
 ```
 
-`pnpm build` 之后直接 `./gradlew assembleDebug` 就行，Kotlin 侧不用改。
+`pnpm build` 之后重启（或重新发布）服务端即可，`/web/` 直接读新产物；App 不再内置编辑器。
 
 包管理用 **pnpm 12**（`packageManager` 已钉在 `package.json` 里）。
 pnpm 10+ 默认拦掉依赖的安装脚本，要在 `pnpm-workspace.yaml` 的白名单里放行：
@@ -94,15 +109,15 @@ Received 'file:///vue-jsx/vdom'`。`vite.config.ts` 因此用 `resolve.alias` �
 指向 `@vue-jsx/runtime/dist/*.js`（内容与插件 `load` 返回的同源），`@vue-jsx/runtime` 也就必须
 显式留在 `devDependencies` 里。生产构建本身不受影响，删掉这段 alias 只会让 `pnpm test` 挂。
 
-> 构建产物（`app/src/main/assets/webeditor/index.html` 与 `assets/*`）**要提交**，
-> 这样别人 clone 下来不装 Node 也能打包 APK。`node_modules/` 不提交。
+> 构建产物（`server/wwwroot/editor/index.html` 与 `assets/*`）**要提交**，
+> 这样部署端不装 Node 也能直接跑服务端。`node_modules/` 不提交。
 
 ## 约束（改代码前先看）
 
 - **不许用模板**：不建 `.vue`、不写 `template` 字符串；组件一律 TSX 渲染函数。
 - **不引 UI 库**：按钮、弹层、开关都是自己写的几十行，跟 App 的浅色版式对齐即可。
 - **状态只在 `store.ts`**：组件不各自持有业务状态，避免「左边改了右边没变」。
-- **数据模型只有一套**：`types.ts` 与 `ui/laneditor/LanEditorStore.kt` 一一对应，
+- **数据模型只有一套**：`types.ts` 与 Server 契约（[docs/21](../../docs/21-Server端schema与API契约.md)）一一对应，
   改字段两边一起改；`_uid` / `_issues` 是前端临时字段，`serialize()` 时会剥掉。
 - **材料逐行重复**是 App 的硬规则：材料只在「材料组头」或「材料模式」的材料编辑区里改，
   两条路径都走 `setGroupMaterial()` 写回组内每一题，不要在单题上散着改（除非点「移出材料组」）。
