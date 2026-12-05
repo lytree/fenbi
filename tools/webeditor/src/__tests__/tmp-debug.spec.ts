@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import App from '../App'
-import { state, ui } from '../store'
+import { ui } from '../store'
 
 const QUESTION = (stem: string, extra: Record<string, unknown> = {}) => ({
   type: 'single', subject: '言语理解', material: '', images: '', stem,
-  options: [{ key: 'A', text: '选项一' }, { key: 'B', text: '选项二' }],
+  options: [{ key: 'A', text: '选项一' }, { key: 'B', text: '选项二' }, { key: 'C', text: '选项三' }, { key: 'D', text: '选项四' }],
   answer: 'B', analysis: '', knowledge: '', difficulty: '', region: '', source: '',
   year: '', score: 1, keywords: '', ...extra,
 })
@@ -21,6 +21,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 describe('tmp', () => {
   it('capture error', async () => {
+    Element.prototype.scrollIntoView = () => {}
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     ui.waitingId = null
     ui.waitingKind = null
     ui.modal = null
@@ -35,7 +37,6 @@ describe('tmp', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fn)
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
 
     const errors: unknown[] = []
     const wrapper = mount(App, {
@@ -43,7 +44,6 @@ describe('tmp', () => {
       global: {
         config: {
           errorHandler: (err) => { errors.push(err) },
-          warnHandler: (msg) => { errors.push(new Error('WARN ' + msg)) },
         },
       },
     })
@@ -52,11 +52,19 @@ describe('tmp', () => {
     await wrapper.find('[data-view="material"]').trigger('click')
     await flushPromises()
 
-    await wrapper.find('.mb-text').setValue('甲')
+    const ta = wrapper.find('.mb-text')
+    what(ta.exists(), 'mb-text exists initially')
+    await ta.setValue('甲')
+    what(wrapper.find('.mb-text').exists(), 'mb-text exists after 甲')
+    await wrapper.find('.mb-text').setValue('甲乙')
+    await wrapper.find('.mb-text').setValue('甲乙丙')
     await flushPromises()
 
-    console.log('CAPTURED', errors.map((e) => (e instanceof Error ? e.stack : String(e))))
+    what(wrapper.find('.mb-text').exists(), 'mb-text after 甲乙丙')
+    console.log('CAPTURED', JSON.stringify(errors.map((e) => (e instanceof Error ? (e.stack ?? e.message) : String(e))), null, 2))
     expect(true).toBe(true)
     wrapper.unmount()
   })
 })
+
+function what(v: unknown, label: string) { console.log('CHECK', label, v) }
