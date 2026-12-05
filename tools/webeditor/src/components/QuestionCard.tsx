@@ -14,26 +14,7 @@ import { plain } from '../markdown'
 import { pickImage, insertPastedImage } from '../images'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
 import LessonEditor from './LessonEditor'
-
-/** JSON 文本框：对象美化展示；输入过程中保留原始字符串，非法 JSON 也能继续修改。 */
-function specText(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  if (typeof value === 'string') return value
-  try { return JSON.stringify(value, null, 2) } catch { return String(value) }
-}
-
-function specJsonError(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  const text = typeof value === 'string' ? value.trim() : JSON.stringify(value)
-  if (!text) return ''
-  try {
-    const parsed: unknown = JSON.parse(text)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '规格必须是 JSON 对象'
-  } catch (e) {
-    return `JSON 格式有误：${e instanceof Error ? e.message : '无法解析'}`
-  }
-  return ''
-}
+import SpecEditor from './SpecEditor'
 
 /**
  * 一道题的卡片。折叠时只有一行摘要（几百道题也不卡），展开才长出输入框。
@@ -360,7 +341,7 @@ export default defineComponent({
                 <LessonEditor question={q} />
 
                 <details class="more">
-                  <summary>更多字段（地区 / 来源 / 年份 / 分值 / 得分点 / 作答与评分 JSON）</summary>
+                  <summary>更多字段（地区 / 来源 / 年份 / 分值 / 得分点）</summary>
                   <div class="grid">
                     <input class="field" value={q.region as string} placeholder="地区" onInput={field('region')} />
                     <input class="field" value={q.source as string} placeholder="来源" onInput={field('source')} />
@@ -368,31 +349,9 @@ export default defineComponent({
                     <input class="field" value={String(q.score ?? '')} placeholder="分值" onInput={field('score')} />
                     <input class="field" value={q.keywords} placeholder="得分点（主观题用 ; 分隔）" onInput={field('keywords')} />
                   </div>
-                  <div class="spec-grid">
-                    {([
-                      ['responseSpec', 'responseSpec（作答规格）', '如 {"version":1,"kind":"match","expectedCount":3}'],
-                      ['gradingSpec', 'gradingSpec（评分规格）', '如 {"version":1,"mode":"auto","rubric":[]}'],
-                    ] as const).map(([name, label, placeholder]) => {
-                      const error = specJsonError(q[name])
-                      return (
-                        <label class="spec-editor">
-                          <span>{label}</span>
-                          <textarea
-                            class={['field', 'spec-json', error && 'bad-json']}
-                            rows={5}
-                            spellcheck={false}
-                            value={specText(q[name])}
-                            placeholder={placeholder}
-                            onInput={field(name)}
-                          />
-                          <small class={error ? 'spec-error' : ''}>
-                            {error || '可留空；接受 JSON 对象或 JSON 字符串，未知字段会原样保留。'}
-                          </small>
-                        </label>
-                      )
-                    })}
-                  </div>
                 </details>
+
+                <SpecEditor question={q} />
 
                 <div class="qfoot">
                   <button class="ghost sm" onClick={() => addQuestion(props.index)}>在下方插入一题</button>

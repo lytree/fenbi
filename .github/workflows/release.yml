@@ -101,9 +101,69 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  web:
+    name: Web 编辑器 + MCP 门禁
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: 安装 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: |
+            tools/webeditor/pnpm-lock.yaml
+            tools/qbank-mcp/pnpm-lock.yaml
+
+      - name: 安装 Web 编辑器依赖
+        working-directory: tools/webeditor
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型 / 令牌 / 硬编码 / 单元测试 / 构建
+        working-directory: tools/webeditor
+        run: |
+          pnpm typecheck
+          pnpm check:style
+          pnpm test
+          pnpm build
+
+      - name: 安装 MCP 依赖
+        working-directory: tools/qbank-mcp
+        run: pnpm install --frozen-lockfile
+
+      - name: MCP 构建与测试
+        working-directory: tools/qbank-mcp
+        run: pnpm build && pnpm test
+
+  server:
+    name: Server 构建门禁
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: 构建服务端
+        run: dotnet build server/QBank.Server.csproj -c Release --nologo
+
   release:
     name: assembleRelease + 发布
-    needs: test
+    needs: [test, web, server]
     runs-on: ubuntu-latest
     timeout-minutes: 40
 

@@ -1,0 +1,374 @@
+/**
+ * Web 编辑器的「服务器模式」适配层。
+ *
+ * 手机端的局域网编辑器已下线，题库编辑统一走中心服务端：
+ * - 读：服务器 `/v1/libraries|sets|papers` 映射成编辑器原来的数字 id 模型；
+ * - 写：编辑器「发布」直接走 `/v1/sync/push`（组 / 卷 / 题 upsert，去掉的题软删）。
+ *
+ * 数字 id 用 gid 的稳定哈希生成，刷新页面不会变；真正的 gid / rev 在内存表里维护。
+ */
+import { loadServerSession, serverLibraries, serverPaper, serverPapers, serverSets } from './server-api'
+import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
+import type {
+  PaperProfile, PaperSetInfo, Question, QuestionType, SetPaperInfo, Sheet, WireSheet, WireQuestion,
+} from './types'
+import type { PaperResponse, SetsResponse } from './api'
+
+const DIFFICULTY_TEXT = ['', '易', '中', '难']
+
+interface SetMeta {
+  gid: string
+  libraryGid: string
+  rev: number
+  title: string
+  source: string
+  archived: boolean
+}
+
+const setMeta = new Map<number, SetMeta>()
+const setGidById = new Map<number, string>()
+const paperGidById = new Map<number, string>()
+const paperRev = new Map<string, number>()
+const questionRev = new Map<string, number>()
+
+function session(): ServerSession {
+  const s = loadServerSession()
+  if (!s) throw new Error('还没有登录服务器：先点工具条「服务器」登录，再刷新这个页面')
+  return s
+}
+
+/** 稳定数字 id：同一 gid 每次算出来一样，方便草稿 / 打开记录跨刷新复用。 */
+export function idOfGid(gid: string): number {
+  let h = 2166136261
+  for (let i = 0; i < gid.length; i += 1) {
+    h ^= gid.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return ((h >>> 0) % 1_000_000_000) + 1
+}
+
+function difficultyOf(value: string | number | undefined): number {
+  if (typeof value === 'number') return value
+  const text = (value ?? '').trim()
+  if (text === '易') return 1
+  if (text === '中') return 2
+  if (text === '难') return 3
+  const n = Number(text)
+  return Number.isFinite(n) ? n : 0
+}
+
+function mapQuestion(q: ServerQuestion): Question {
+  return {
+    _uid: 0,
+    _issues: null,
+    type: q.type as QuestionType,
+    subject: q.subject ?? '',
+    material: q.material ?? '',
+    images: '',
+    stem: q.stem ?? '',
+    options: (q.options ?? []).map((o) => ({ key: o.key ?? '', text: o.text ?? '' })),
+    answer: q.answer ?? '',
+    analysis: q.analysis ?? '',
+    knowledge: q.knowledge ?? '',
+    difficulty: DIFFICULTY_TEXT[q.difficulty] ?? '',
+    region: q.region ?? '',
+    source: q.source ?? '',
+    year: q.year ?? '',
+    score: q.score ?? 0,
+    keywords: q.keywords ?? '',
+    optionLayout: q.optionLayout ?? '',
+    responseSpec: (q.responseJson ?? null) as never,
+    gradingSpec: (q.gradingJson ?? null) as never,
+    disabled: !!q.disabled,
+    note: '',
+    serverGid: q.gid,
+  } as Question
+}
+
+function mapPaperSummary(p: ServerPaperSummary, setId: number): SetPaperInfo {
+  return { id: idOfGid(p.gid), name: p.name, questionCount: p.questionCount, missingAnswers: p.missingAnswers }
+}
+
+/** 拉全部题库 → 组列表（编辑器左栏）。 */
+export async function loadServerSets(): Promise<SetsResponse> {
+  const s = session()
+  const libraries = await serverLibraries(s)
+  const out: PaperSetInfo[] = []
+  let questionTotal = 0
+  let paperTotal = 0
+  for (const library of libraries) {
+    const sets = await serverSets(s, library.gid)
+    for (const set of sets) {
+      const papers = await serverPapers(s, set.gid)
+      const id = idOfGid(set.gid)
+      papers.forEach((p) => {
+        paperGidById.set(idOfGid(p.gid), p.gid)
+        paperRev.set(p.gid, p.rev)
+      })
+      setMeta.set(id, {
+        gid: set.gid,
+        libraryGid: set.libraryGid,
+        rev: set.rev,
+        title: set.title,
+        source: set.source,
+        archived: set.archived,
+      })
+      setGidById.set(id, set.gid)
+      questionTotal += set.questionCount
+      paperTotal += papers.length
+      out.push({
+        id,
+        title: set.title,
+        source: set.source,
+        paperCount: papers.length,
+        questionCount: set.questionCount,
+        missingAnswers: papers.reduce((n, p) => n + p.missingAnswers, 0),
+        disabledQuestions: 0,
+        editable: true,
+        archived: set.archived,
+        papers: papers.map((p) => mapPaperSummary(p, id)),
+      })
+    }
+  }
+  return { sets: out, questionTotal, paperTotal }
+}
+
+/** 打开一组：组里每份卷一个 sheet。 */
+export async function loadServerPaper(setId: number): Promise<PaperResponse> {
+  const s = session()
+  const meta = setMeta.get(setId)
+  const gid = meta?.gid ?? setGidById.get(setId)
+  if (!gid) throw new Error('找不到这个题库组，刷新列表后再试')
+  const summaries = await serverPapers(s, gid)
+  const sheets: Sheet[] = []
+  let questionCount = 0
+  let missing = 0
+  for (const summary of summaries) {
+    const detail = await serverPaper(s, summary.gid)
+    paperGidById.set(idOfGid(summary.gid), summary.gid)
+    paperRev.set(summary.gid, detail.rev)
+    for (const q of detail.questions) questionRev.set(q.gid, q.rev ?? 0)
+    questionCount += detail.questions.filter((q) => !q.disabled).length
+    missing += detail.questions.filter((q) => !q.disabled && !q.answer.trim()).length
+    sheets.push({
+      id: idOfGid(summary.gid),
+      name: detail.name,
+      profile: detail.profile as PaperProfile,
+      configJson: detail.configJson as never,
+      durationMin: detail.durationMin,
+      totalScore: detail.totalScore,
+      questions: detail.questions.map(mapQuestion),
+      serverGid: summary.gid,
+    } as Sheet)
+  }
+  return { id: setId, title: meta?.title ?? '', sheets, questionCount, missingAnswers: missing }
+}
+
+/** 归档 / 恢复一组。 */
+export async function setServerArchived(setId: number, archived: boolean): Promise<{ ok: boolean; setId: number; title: string; archived: boolean }> {
+  const s = session()
+  const meta = setMeta.get(setId)
+  if (!meta) throw new Error('找不到这个题库组，刷新列表后再试')
+  await push(s, [{
+    entity: 'set',
+    gid: meta.gid,
+    baseRev: meta.rev,
+    payload: { libraryGid: meta.libraryGid, title: meta.title, source: meta.source, archived },
+  }])
+  meta.rev += 1
+  meta.archived = archived
+  return { ok: true, setId, title: meta.title, archived }
+}
+
+interface PushItem {
+  entity: 'set' | 'paper' | 'question'
+  gid: string
+  baseRev: number
+  op?: 'upsert' | 'disable' | 'enable'
+  payload: Record<string, unknown>
+}
+
+async function push(s: ServerSession, items: PushItem[]): Promise<void> {
+  if (!items.length) return
+  const res = await fetch(`${s.baseUrl}/v1/sync/push`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      authorization: `Bearer ${s.token}`,
+    },
+    body: JSON.stringify({ items }),
+  })
+  const text = await res.text()
+  let body: any = null
+  try { body = text ? JSON.parse(text) : null } catch { body = null }
+  if (!res.ok) {
+    throw new Error(body?.error?.message || `发布失败（${res.status}）`)
+  }
+  const bad = (body?.results ?? []).find((r: any) => r.status !== 'applied')
+  if (bad) {
+    const why = bad.error?.message || (bad.status === 'conflict' ? '服务端内容已被别人改过，刷新后再发' : '服务端拒绝了这次发布')
+    throw new Error(why)
+  }
+}
+
+function uuid(): string {
+  const c = (globalThis as any).crypto
+  if (c?.randomUUID) return c.randomUUID()
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+/**
+ * 发布：把编辑器里的组 / 卷 / 题写回服务端。
+ *
+ * 同名组已存在且没勾「覆盖」时抛出带「确认覆盖」的错误，交给 store 弹确认框；
+ * 去掉的题只发 disable，不删数据。
+ */
+export async function publishServer(title: string, replace: boolean, sheets: WireSheet[]): Promise<unknown> {
+  const s = session()
+  const libraries = await serverLibraries(s)
+  let library = libraries[0]
+  if (!library) {
+    const created = await fetch(`${s.baseUrl}/v1/libraries`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${s.token}` },
+      body: JSON.stringify({ name: '默认题库' }),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error(`新建题库失败（${r.status}）`)
+      return r.json()
+    })
+    library = { gid: created.gid, name: created.name, setCount: 0, paperCount: 0, questionCount: 0, updatedAt: created.updatedAt }
+  }
+
+  // 同名组：存在但没确认覆盖就抛回给 store
+  const sets = await serverSets(s, library.gid)
+  const existingSet = sets.find((x) => x.title === title)
+  if (existingSet && !replace) {
+    throw new Error('已经有同名的一组，确认覆盖吗？')
+  }
+
+  const items: PushItem[] = []
+  const setGid = existingSet?.gid ?? uuid()
+  let setRev = existingSet?.rev ?? 0
+  items.push({
+    entity: 'set',
+    gid: setGid,
+    baseRev: setRev,
+    payload: { libraryGid: library.gid, title, source: existingSet?.source ?? '', archived: false },
+  })
+
+  const existingPapers = existingSet ? await serverPapers(s, setGid) : []
+  const keptPaperGids = new Set<string>()
+  let questionCount = 0
+  let disabledQuestions = 0
+
+  for (const sheet of sheets) {
+    const byGid = existingPapers.find((p) => p.gid === (sheet.serverGid as string | undefined))
+    const byName = existingPapers.find((p) => p.name === sheet.name)
+    const existing = byGid ?? byName
+    const paperGid = existing?.gid ?? uuid()
+    keptPaperGids.add(paperGid)
+    const detail = existing ? await serverPaper(s, paperGid) : null
+    const paperBaseRev = detail?.rev ?? 0
+    const knownQuestions = new Map((detail?.questions ?? []).map((q) => [q.gid, q]))
+
+    items.push({
+      entity: 'paper',
+      gid: paperGid,
+      baseRev: paperBaseRev,
+      payload: {
+        setGid,
+        name: sheet.name,
+        durationMin: (sheet as any).durationMin ?? 0,
+        totalScore: (sheet as any).totalScore ?? 0,
+        profile: typeof sheet.profile === 'string' ? sheet.profile : 'GENERAL',
+        configJson: sheet.configJson ?? sheet.config ?? {},
+      },
+    })
+
+    const seen = new Set<string>()
+    sheet.questions.forEach((q, index) => {
+      const gid = (q.serverGid as string | undefined) ?? uuid()
+      seen.add(gid)
+      const known = knownQuestions.get(gid)
+      const payload = {
+        paperGid,
+        position: index,
+        type: q.type,
+        stem: q.stem,
+        material: q.material,
+        options: q.options,
+        answer: q.answer,
+        analysis: q.analysis,
+        knowledge: q.knowledge,
+        difficulty: difficultyOf(q.difficulty),
+        region: q.region,
+        source: q.source,
+        year: q.year,
+        score: Number(q.score) || 0,
+        keywords: q.keywords,
+        optionLayout: q.optionLayout ?? '',
+        responseJson: (q as any).responseSpec ?? (q as any).responseJson ?? null,
+        gradingJson: (q as any).gradingSpec ?? (q as any).gradingJson ?? null,
+        disabled: q.disabled === true,
+      }
+      if (q.disabled !== true) questionCount += 1
+      else disabledQuestions += 1
+      items.push({
+        entity: 'question',
+        gid,
+        baseRev: known?.rev ?? 0,
+        payload,
+      })
+      if (known) questionRev.set(gid, known.rev)
+    })
+
+    // 卷面上已经去掉的题：软删，保留历史记录
+    for (const old of detail?.questions ?? []) {
+      if (seen.has(old.gid)) continue
+      items.push({ entity: 'question', gid: old.gid, baseRev: old.rev, op: 'disable', payload: {} })
+      disabledQuestions += 1
+    }
+  }
+
+  // 编辑器里删掉的卷：软删
+  for (const old of existingPapers) {
+    if (keptPaperGids.has(old.gid)) continue
+    items.push({
+      entity: 'paper',
+      gid: old.gid,
+      baseRev: old.rev,
+      op: 'disable',
+      payload: {},
+    })
+  }
+
+  await push(s, items)
+
+  // 发布后刷新内存里的 gid / rev 表，下次打开稳定命中
+  setRev += 1
+  setMeta.set(idOfGid(setGid), {
+    gid: setGid,
+    libraryGid: library.gid,
+    rev: setRev,
+    title,
+    source: existingSet?.source ?? '',
+    archived: false,
+  })
+  setGidById.set(idOfGid(setGid), setGid)
+  await loadServerSets()
+
+  return {
+    ok: true,
+    setId: idOfGid(setGid),
+    title,
+    questionCount,
+    disabledQuestions,
+    replaced: !!existingSet,
+    version: null,
+    papers: sheets.map((sh) => ({
+      name: sh.name,
+      questionCount: sh.questions.filter((q) => q.disabled !== true).length,
+    })),
+  }
+}

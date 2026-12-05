@@ -5,10 +5,11 @@ import { api } from '../api'
 import type { LessonSaveResult } from '../api'
 import { askConfirm, state, toast, ui, waitPhone } from '../store'
 import {
-  LESSON_LIMITS, LESSON_STEP_TYPES, UNKNOWN_CONTENT_VERSION, defaultLessonSteps,
-  draftLessonScript, duplicateLessonStep, lessonOptionKeys, lessonReferenceWarnings,
+  LESSON_LIMITS, LESSON_PREVIEW_LAYOUTS, LESSON_SCRIPT_MODES, LESSON_STEP_TYPES,
+  UNKNOWN_CONTENT_VERSION, defaultLessonSteps, draftLessonScript, duplicateLessonStep,
+  lessonOptionKeys, lessonOptionText, lessonPreviewSteps, lessonReferenceWarnings, lessonScriptText,
   reorderStep, sanitizeLessonScript, validateLessonScript,
-  type LessonScript, type LessonStep, type LessonStepType,
+  type LessonPreviewLayout, type LessonScript, type LessonScriptMode, type LessonStep, type LessonStepType,
 } from '../lesson'
 import {
   cacheLessonDraft, clearLessonDraft, getLessonDraft,
@@ -51,6 +52,18 @@ export default defineComponent({
     const serverContentVersion = ref<string | null>(null)
     const serverInvalidOptions = ref<string[]>([])
 
+    // 播放预览：只读，不写任何个人状态（书签 / 进度 / 笔迹）。
+    const previewOpen = ref(false)
+    const previewMode = ref<LessonScriptMode>('full')
+    const previewLayout = ref<LessonPreviewLayout>('focus')
+    const previewIndex = ref(0)
+    const PREVIEW_MODE_LABEL: Record<LessonScriptMode, string> = {
+      full: '全文', key: '仅重点', none: '隐藏',
+    }
+    const PREVIEW_LAYOUT_LABEL: Record<LessonPreviewLayout, string> = {
+      focus: '专注', original: '原文', teleprompter: '提词',
+    }
+
     const q = () => props.question
     const optionKeys = computed(() => lessonOptionKeys(q()))
     const dirty = computed(() => {
@@ -69,6 +82,26 @@ export default defineComponent({
       (sum, step) => sum + (step.title?.length ?? 0) + (step.text?.length ?? 0) + (step.script?.length ?? 0),
       0,
     ) ?? 0)
+
+    const previewSteps = computed(() => lessonPreviewSteps(script.value))
+    const currentPreviewStep = computed(() => {
+      const list = previewSteps.value
+      if (!list.length) return null
+      return list[Math.min(Math.max(previewIndex.value, 0), list.length - 1)] ?? null
+    })
+    const versionMatches = computed(() =>
+      !serverContentVersion.value || script.value?.contentVersion === serverContentVersion.value,
+    )
+
+    watch(previewSteps, (list) => {
+      if (previewIndex.value >= list.length) previewIndex.value = Math.max(0, list.length - 1)
+    })
+
+    const movePreview = (delta: number) => {
+      const next = previewIndex.value + delta
+      if (next < 0 || next >= previewSteps.value.length) return
+      previewIndex.value = next
+    }
 
     const remember = () => {
       if (script.value) cacheLessonDraft(q()._uid, script.value)
@@ -357,6 +390,15 @@ export default defineComponent({
                   <button type="button" class="ghost sm" data-lesson-act="restore" disabled={!current} onClick={() => void restoreDefault()}>
                     恢复默认大纲
                   </button>
+                  <button
+                    type="button"
+                    class={['ghost sm', previewOpen.value && 'on']}
+                    data-lesson-act="preview"
+                    disabled={!current}
+                    onClick={() => { previewOpen.value = !previewOpen.value }}
+                  >
+                    {previewOpen.value ? '收起预览' : '播放预览'}
+                  </button>
                   <span class="grow"></span>
                   <span class="mini-hint">独立保存，不随「发布到 App」提交</span>
                 </div>
@@ -387,6 +429,127 @@ export default defineComponent({
                   )
                   : null}
 
+                {previewOpen.value && current
+                  ? (
+                    <section class="lesson-preview" data-lesson-preview aria-label="讲解播放预览（只读）">
+                      <div class="lp-head">
+                        <span class="lp-title">播放预览（只读）</span>
+                        <div class="seg sm">
+                          {LESSON_SCRIPT_MODES.map((mode) => (
+                            <button
+                              type="button"
+                              class={['seg-btn', previewMode.value === mode && 'on']}
+                              data-preview-mode={mode}
+                              onClick={() => { previewMode.value = mode }}
+                            >
+                              讲稿：{PREVIEW_MODE_LABEL[mode]}
+                            </button>
+                          ))}
+                        </div>
+                        <div class="seg sm">
+                          {LESSON_PREVIEW_LAYOUTS.map((layout) => (
+                            <button
+                              type="button"
+                              class={['seg-btn', previewLayout.value === layout && 'on']}
+                              data-preview-layout={layout}
+                              onClick={() => { previewLayout.value = layout }}
+                            >
+                              {PREVIEW_LAYOUT_LABEL[layout]}
+                            </button>
+                          ))}
+                        </div>
+                        <span class={['lp-version', versionMatches.value ? 'ok' : 'warn']}>
+                          {versionMatches.value ? '内容版本一致' : '题目内容已更新'}
+                        </span>
+                      </div>
+
+                      <div class="lp-stage">
+                        {previewLayout.value === 'original'
+                          ? (
+                            <div class="lp-list">
+                              {previewSteps.value.map((step, index) => (
+                                <button
+                                  type="button"
+                                  class={['lp-item', index === previewIndex.value && 'on']}
+                                  data-preview-step={step.stepId}
+                                  onClick={() => { previewIndex.value = index }}
+                                >
+                                  <span class="lp-no">{index + 1}</span>
+                                  <span class="lp-type">{TYPE_LABEL[step.type]}</span>
+                                  <span class="lp-body">
+                                    <span class="lp-step-title">{step.title || step.stepId}</span>
+                                    {step.text ? <span class="lp-step-text">{step.text}</span> : null}
+                                    {lessonScriptText(step, previewMode.value)
+                                      ? <span class="lp-step-script">{lessonScriptText(step, previewMode.value)}</span>
+                                      : null}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )
+                          : (
+                            <div class={['lp-card', previewLayout.value === 'teleprompter' && 'teleprompter']}>
+                              {currentPreviewStep.value
+                                ? (
+                                  <>
+                                    <div class="lp-card-head">
+                                      <span class="lp-type">{TYPE_LABEL[currentPreviewStep.value.type]}</span>
+                                      <span class="lp-step-title">
+                                        {currentPreviewStep.value.title || currentPreviewStep.value.stepId}
+                                      </span>
+                                    </div>
+                                    {currentPreviewStep.value.showMaterial && q().material
+                                      ? <div class="lp-material">{q().material}</div>
+                                      : null}
+                                    {currentPreviewStep.value.text
+                                      ? <div class="lp-text">{currentPreviewStep.value.text}</div>
+                                      : null}
+                                    {currentPreviewStep.value.optionKey
+                                      ? (
+                                        <div class="lp-option">
+                                          选项 {currentPreviewStep.value.optionKey}
+                                          {lessonOptionText(q(), currentPreviewStep.value.optionKey)
+                                            ? ` · ${lessonOptionText(q(), currentPreviewStep.value.optionKey)}`
+                                            : ''}
+                                        </div>
+                                      )
+                                      : null}
+                                    {currentPreviewStep.value.showAnswer && q().answer
+                                      ? <div class="lp-answer">答案：{q().answer}</div>
+                                      : null}
+                                    {lessonScriptText(currentPreviewStep.value, previewMode.value)
+                                      ? (
+                                        <div class="lp-script">
+                                          {lessonScriptText(currentPreviewStep.value, previewMode.value)}
+                                        </div>
+                                      )
+                                      : null}
+                                  </>
+                                )
+                                : <div class="mini-hint">没有可见步骤。</div>}
+                            </div>
+                          )}
+                      </div>
+
+                      <div class="lp-foot">
+                        <button type="button" class="ghost sm" disabled={previewIndex.value <= 0} onClick={() => movePreview(-1)}>上一步</button>
+                        <span class="lp-count">
+                          {previewSteps.value.length ? previewIndex.value + 1 : 0} / {previewSteps.value.length}
+                        </span>
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          disabled={previewIndex.value >= previewSteps.value.length - 1}
+                          onClick={() => movePreview(1)}
+                        >
+                          下一步
+                        </button>
+                        <span class="mini-hint">预览不写入书签、进度或笔迹；隐藏步骤不出现。</span>
+                      </div>
+                    </section>
+                  )
+                  : null}
+
                 {errors.value.length
                   ? (
                     <div class="lesson-notice error" data-lesson-errors role="alert">
@@ -402,9 +565,6 @@ export default defineComponent({
                 {current
                   ? (
                     <>
-                      <datalist id={`lesson-options-${uid}`}>
-                        {optionKeys.value.map(key => <option key={key} value={key} />)}
-                      </datalist>
                       <ol class="lesson-steps">
                         {current.steps.map((step, index) => {
                           const invalidOption = serverInvalidOptions.value.includes(step.stepId) ||
@@ -472,14 +632,18 @@ export default defineComponent({
                               <div class="ls-foot">
                                 <label class="ls-option">
                                   <span>optionKey</span>
-                                  <input
+                                  <select
                                     class={['field small', invalidOption && 'bad-json']}
-                                    list={`lesson-options-${uid}`}
                                     value={step.optionKey ?? ''}
-                                    placeholder={optionKeys.value.length ? `如 ${optionKeys.value.join(' / ')}；无引用留空` : '无选项可留空'}
                                     aria-label={`第 ${index + 1} 步 optionKey`}
-                                    onInput={onText(index, 'optionKey')}
-                                  />
+                                    onChange={(e) => updateStep(index, { optionKey: (e.target as HTMLSelectElement).value })}
+                                  >
+                                    <option value="">{optionKeys.value.length ? '（不引用选项）' : '本题没有选项'}</option>
+                                    {optionKeys.value.map((key) => <option value={key}>{key}</option>)}
+                                    {step.optionKey && !optionKeys.value.includes(step.optionKey)
+                                      ? <option value={step.optionKey}>{step.optionKey}（已失效）</option>
+                                      : null}
+                                  </select>
                                 </label>
                                 <label class="lesson-check">
                                   <input type="checkbox" checked={!!step.showAnswer} onChange={onBoolean(index, 'showAnswer')} />

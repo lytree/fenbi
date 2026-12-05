@@ -15,11 +15,12 @@ import MindMapPane from './components/MindMapPane'
 import RecitePreview from './components/RecitePreview'
 import ModalHost from './components/ModalHost'
 import Toast from './components/Toast'
+import SearchResults from './components/SearchResults'
 import {
   TYPE_SHORT, addQuestion, cancelWaiting, closeModal, closeTool, currentQuestions, currentSheet, filtersActive, flushDraft,
   handleImportFiles, issueCounts, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   openSet, openTool, publish, recite, resetFilters, saveLibrary,
-  saveMindMap, saveRecite, showErrors, startDraftAutoSave, state,
+  saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes,
 } from './store'
 import { isFullPane, openFullPage } from './fullview'
@@ -106,8 +107,8 @@ export default defineComponent({
       } catch {
         showErrors(
           '连不上题库',
-          '手机上的「局域网编辑器」没开，或者口令变了。\n\n' +
-            '用手机重新打开它显示的那个带口令的地址，这个页面才能读到题库。',
+          '如果这个页面由中心服务端托管（/web）：先点工具条「服务器」登录，登录成功后会自动刷新。\n\n' +
+            '如果是旧的局域网调试模式：确认手机上的编辑器还开着，再用它显示的地址打开。',
         )
         return
       }
@@ -205,7 +206,11 @@ export default defineComponent({
       const v = (e.target as HTMLInputElement).value
       queryInput.value = v
       window.clearTimeout(queryTimer)
-      queryTimer = window.setTimeout(() => { state.query = v }, 150)
+      queryTimer = window.setTimeout(() => {
+        state.query = v
+        // 本组 / 全库检索在手机 SQL 里做，跟着输入做防抖请求
+        scheduleSearch(300)
+      }, 150)
     }
 
     return () => (
@@ -296,6 +301,17 @@ export default defineComponent({
                           placeholder="搜索题干 / 答案…"
                           onInput={onQueryInput}
                         />
+                        <select
+                          class="select search-scope"
+                          title="检索范围：本卷只做本地过滤；本组 / 全库走手机 SQL"
+                          value={searchUi.scope}
+                          disabled={!state.paper}
+                          onChange={(e) => setSearchScope((e.target as HTMLSelectElement).value as typeof searchUi.scope)}
+                        >
+                          <option value="paper">本卷</option>
+                          <option value="set">本组</option>
+                          <option value="all">全库</option>
+                        </select>
                         <div class="toolbar-actions">
                           <button class="ghost sm" disabled={!state.paper} onClick={openPasteDialog}>批量粘贴</button>
                           <button
@@ -305,6 +321,21 @@ export default defineComponent({
                             onClick={() => (document.getElementById('file-import') as HTMLInputElement | null)?.click()}
                           >
                             导入文件
+                          </button>
+                          <button
+                            class="ghost sm"
+                            disabled={!state.paper}
+                            title="题干查重：只提示疑似重复，不自动合并"
+                            onClick={() => openTool('dedupe')}
+                          >
+                            查重
+                          </button>
+                          <button
+                            class="ghost sm"
+                            title="只读浏览中心服务端题库"
+                            onClick={() => openTool('server')}
+                          >
+                            服务器
                           </button>
                           <button class="primary sm" disabled={!state.paper} onClick={() => addQuestion()}>＋ 新题</button>
                         </div>
@@ -380,11 +411,13 @@ export default defineComponent({
                     </div>
 
                     <div class="qlist">
-                      {state.view === 'material'
-                        ? <MaterialList />
-                        : state.view === 'board'
-                          ? <GroupBoard />
-                          : <QuestionList />}
+                      {searchUi.scope !== 'paper'
+                        ? <SearchResults />
+                        : state.view === 'material'
+                          ? <MaterialList />
+                          : state.view === 'board'
+                            ? <GroupBoard />
+                            : <QuestionList />}
                     </div>
                   </div>
                 </div>

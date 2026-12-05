@@ -25,6 +25,36 @@ import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
 
 /**
+ * 全库检索条件。字段为空表示不限制；[missing] 支持 answer / analysis / knowledge。
+ *
+ * [setId] 与 [paperId] 同时存在时取交集；Web 端「本卷 / 本组 / 全库」只是切换这两个值。
+ */
+data class QuestionSearchQuery(
+    val text: String = "",
+    val type: String? = null,
+    val profile: String? = null,
+    val subject: String? = null,
+    val difficulty: Int? = null,
+    val missing: String? = null,
+    val includeDisabled: Boolean = false,
+    val setId: Long? = null,
+    val paperId: Long? = null,
+    val offset: Int = 0,
+    val limit: Int = 50,
+)
+
+/** 检索命中：题目本体 + 首个关联卷位置，Web 用它决定「打开哪一卷、跳到哪一题」。 */
+data class QuestionSearchHit(
+    val question: Question,
+    val paperId: Long,
+    val paperName: String,
+    val paperProfile: String,
+    val setId: Long,
+    val setTitle: String,
+    val position: Int,
+)
+
+/**
  * 本地试卷存储。用原生 SQLiteOpenHelper，不引入 Room，避免注解处理器带来的构建复杂度。
  */
 class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
@@ -957,6 +987,166 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         gradingJson = c.getString(c.getColumnIndexOrThrow("grading_json")) ?: "",
         disabled = c.getInt(c.getColumnIndexOrThrow("disabled")) != 0
     )
+
+    // ---------------- 全库检索 / 查重 ----------------
+
+    private fun escapeLike(raw: String): String =
+        raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    /** 组装检索 WHERE；调用方保证 JOIN 别名为 q / pq / p。 */
+    private fun searchWhere(query: QuestionSearchQuery): Pair<String, MutableList<String>> {
+        val clauses = ArrayList<String>()
+        val args = ArrayList<String>()
+        val keyword = query.text.trim()
+        if (keyword.isNotEmpty()) {
+            val like = "%${escapeLike(keyword)}%"
+            val columns = listOf(
+                "q.stem", "q.material", "q.analysis", "q.options", "q.knowledge", "q.source",
+            )
+            clauses += "(" + columns.joinToString(" OR ") { "$it LIKE ? ESCAPE '\\'" } + ")"
+            repeat(columns.size) { args += like }
+        }
+        query.type?.takeIf { it.isNotBlank() }?.let {
+            clauses += "q.type = ?"
+            args += (QuestionType.parse(it)?.code ?: it.trim())
+        }
+        query.profile?.takeIf { it.isNotBlank() }?.let {
+            clauses += "IFNULL(p.profile, 'GENERAL') = ?"
+            args += it.trim()
+        }
+        query.subject?.takeIf { it.isNotBlank() }?.let {
+            clauses += "q.subject = ?"
+            args += it.trim()
+        }
+        query.difficulty?.let {
+            clauses += "q.difficulty = ?"
+            args += it.toString()
+        }
+        when (query.missing?.trim()?.lowercase()) {
+            "answer", "noanswer", "no_answer" -> clauses += "IFNULL(TRIM(q.answer), '') = ''"
+            "analysis", "noanalysis", "no_analysis" -> clauses += "IFNULL(TRIM(q.analysis), '') = ''"
+            "knowledge", "noknowledge", "no_knowledge" -> clauses += "IFNULL(TRIM(q.knowledge), '') = ''"
+        }
+        if (!query.includeDisabled) {
+            clauses += "IFNULL(q.disabled, 0) = 0"
+            clauses += "IFNULL(p.disabled, 0) = 0"
+        }
+        query.setId?.let {
+            clauses += "p.set_id = ?"
+            args += it.toString()
+        }
+        query.paperId?.let {
+            clauses += "p.id = ?"
+            args += it.toString()
+        }
+        return (if (clauses.isEmpty()) "1 = 1" else clauses.joinToString(" AND ")) to args
+    }
+
+    /**
+     * 全库检索：SQL 侧过滤 + 分页；同一道题在题库里多卷复用时只返回最近的一条卷位置。
+     *
+     * 返回的 [QuestionSearchHit.position] 是该卷内的卷面序号，Web 打开后可直接定位。
+     */
+    fun searchQuestions(query: QuestionSearchQuery): List<QuestionSearchHit> {
+        val (where, args) = searchWhere(query)
+        val limit = query.limit.coerceIn(1, 200)
+        val offset = query.offset.coerceAtLeast(0)
+        val sql = """
+            WITH hits AS (
+                SELECT q.id AS qid, MIN(pq.paper_id) AS pid
+                FROM questions q
+                JOIN paper_questions pq ON pq.question_id = q.id
+                JOIN papers p ON p.id = pq.paper_id
+                WHERE $where
+                GROUP BY q.id
+                ORDER BY q.id DESC
+                LIMIT ? OFFSET ?
+            )
+            SELECT q.*, h.pid AS paper_id, p.name AS paper_name,
+                   IFNULL(p.profile, 'GENERAL') AS paper_profile,
+                   IFNULL(p.set_id, 0) AS set_id,
+                   IFNULL(s.title, '') AS set_title,
+                   IFNULL(pq2.position, 0) AS position
+            FROM hits h
+            JOIN questions q ON q.id = h.qid
+            JOIN papers p ON p.id = h.pid
+            LEFT JOIN paper_sets s ON s.id = p.set_id
+            LEFT JOIN paper_questions pq2 ON pq2.paper_id = h.pid AND pq2.question_id = h.qid
+            ORDER BY q.id DESC
+        """.trimIndent()
+        val allArgs = (args + limit.toString() + offset.toString()).toTypedArray()
+        val out = ArrayList<QuestionSearchHit>()
+        readableDatabase.rawQuery(sql, allArgs).use { c ->
+            while (c.moveToNext()) {
+                out += QuestionSearchHit(
+                    question = readQuestion(c),
+                    paperId = c.getLong(c.getColumnIndexOrThrow("paper_id")),
+                    paperName = c.getString(c.getColumnIndexOrThrow("paper_name")) ?: "",
+                    paperProfile = c.getString(c.getColumnIndexOrThrow("paper_profile")) ?: "GENERAL",
+                    setId = c.getLong(c.getColumnIndexOrThrow("set_id")),
+                    setTitle = c.getString(c.getColumnIndexOrThrow("set_title")) ?: "",
+                    position = c.getInt(c.getColumnIndexOrThrow("position")),
+                )
+            }
+        }
+        return out
+    }
+
+    /** 与 [searchQuestions] 相同过滤条件的总数。 */
+    fun countSearchQuestions(query: QuestionSearchQuery): Int {
+        val (where, args) = searchWhere(query)
+        val sql = """
+            SELECT COUNT(DISTINCT q.id)
+            FROM questions q
+            JOIN paper_questions pq ON pq.question_id = q.id
+            JOIN papers p ON p.id = pq.paper_id
+            WHERE $where
+        """.trimIndent()
+        readableDatabase.rawQuery(sql, args.toTypedArray()).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    /**
+     * 查重候选：只取题干 / 材料做相似度，不把整行题目都拉进内存。
+     *
+     * 调用方（[com.lytree.qbank.ui.laneditor.LanEditorStore]）再按阈值分组；
+     * 上限 1200 条，避免一次查重把大题库全部展开。
+     */
+    fun dedupeCandidates(
+        paperId: Long? = null,
+        setId: Long? = null,
+        includeDisabled: Boolean = false,
+        limit: Int = 800,
+    ): List<QuestionSearchHit> = searchQuestions(
+        QuestionSearchQuery(
+            paperId = paperId,
+            setId = setId,
+            includeDisabled = includeDisabled,
+            limit = 200,
+        )
+    ).let { hits ->
+        // searchQuestions 单页上限 200，候选需要更多：这里按 id 倒序分批补齐到 limit。
+        val cap = limit.coerceIn(1, 1200)
+        if (hits.size >= cap) return@let hits
+        val out = ArrayList(hits)
+        var offset = hits.size
+        while (out.size < cap) {
+            val page = searchQuestions(
+                QuestionSearchQuery(
+                    paperId = paperId,
+                    setId = setId,
+                    includeDisabled = includeDisabled,
+                    offset = offset,
+                    limit = 200,
+                )
+            )
+            if (page.isEmpty()) break
+            out += page
+            offset += page.size
+        }
+        out
+    }
 
     // ---------------- Paper ----------------
 

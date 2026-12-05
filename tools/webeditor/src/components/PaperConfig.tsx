@@ -1,0 +1,220 @@
+import { computed, defineComponent, ref, watch } from 'vue'
+import type { PropType } from 'vue'
+import { PROFILE_LABEL, setSheetConfig, setSheetProfile, state } from '../store'
+import { PAPER_PROFILES } from '../types'
+import { specObject, specSyntaxError, specText, type SpecObject } from '../spec'
+
+const MATERIAL_LAYOUTS = [
+  ['', '跟随 App 默认'],
+  ['inline', '随题内联'],
+  ['popup', '弹出材料'],
+  ['split', '答题页就地分屏'],
+] as const
+
+function isPlainObject(value: unknown): value is SpecObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * 卷级配置抽屉：卷型 + 常用 configJson 键的结构化表单。
+ *
+ * 与 SheetBar 的卷型下拉共用同一个 `setSheetProfile`；配置只写本工作表的
+ * `configJson`，不改题目、不改科目、不动作答记录。未知键原样保留。
+ */
+export default defineComponent({
+  name: 'PaperConfig',
+  props: {
+    index: { type: Number, required: true },
+    onClose: { type: Function as PropType<() => void>, required: true },
+  },
+  setup(props) {
+    const sheet = computed(() => state.paper?.sheets[props.index] ?? null)
+    const configOf = (): SpecObject => {
+      const raw = sheet.value?.configJson ?? (isPlainObject(sheet.value?.config) ? sheet.value.config : null)
+      return specObject(raw) ?? {}
+    }
+    const config = computed<SpecObject>(configOf)
+    const rawDraft = ref(specText(config.value))
+    const rawError = ref('')
+    const editingRaw = ref(false)
+
+    watch(() => specText(config.value), (value) => {
+      if (!editingRaw.value) rawDraft.value = value
+    })
+
+    const patch = (fields: SpecObject) => {
+      const next: SpecObject = { ...config.value, ...fields }
+      for (const key of Object.keys(fields)) {
+        const value = fields[key]
+        if (value === undefined || value === null || value === '') delete next[key]
+      }
+      setSheetConfig(props.index, Object.keys(next).length ? next : null)
+    }
+
+    const onRaw = (e: Event) => {
+      const value = (e.target as HTMLTextAreaElement).value
+      rawDraft.value = value
+      const error = specSyntaxError(value)
+      rawError.value = error
+      if (!error) setSheetConfig(props.index, specObject(value))
+    }
+
+    const checkbox = (key: string, label: string) => (
+      <label class="spec-check">
+        <input
+          type="checkbox"
+          checked={!!config.value[key]}
+          onChange={(e) => patch({ [key]: (e.target as HTMLInputElement).checked })}
+        />
+        <span>{label}</span>
+      </label>
+    )
+
+    return () => {
+      const s = sheet.value
+      if (!s) return null
+      const chars = typeof config.value.charCount === 'string' ? config.value.charCount : ''
+      const layout = typeof config.value.materialLayout === 'string' ? config.value.materialLayout : ''
+      const duration = typeof config.value.durationMin === 'number' ? String(config.value.durationMin) : ''
+      const total = typeof config.value.totalScore === 'number' ? String(config.value.totalScore) : ''
+      const note = typeof config.value.note === 'string' ? config.value.note : ''
+
+      return (
+        <div class="drawer-mask" onClick={(e) => { if (e.target === e.currentTarget) props.onClose() }}>
+          <aside class="drawer" role="dialog" aria-label={`${s.name} 的卷配置`}>
+            <div class="drawer-head">
+              <b>卷配置</b>
+              <span class="mini-hint">{s.name}</span>
+              <button class="icon-btn" title="关闭" onClick={props.onClose}>×</button>
+            </div>
+
+            <div class="drawer-body">
+              <div class="spec-section">
+                <div class="spec-section-head"><b>卷型</b><span class="mini-hint">只影响布局、工具与报告</span></div>
+                <label class="spec-field">
+                  <span>profile</span>
+                  <select
+                    class="field"
+                    value={String(s.profile ?? 'GENERAL')}
+                    onChange={(e) => setSheetProfile(props.index, (e.target as HTMLSelectElement).value)}
+                  >
+                    {PAPER_PROFILES.map((p) => <option value={p}>{PROFILE_LABEL[p]}</option>)}
+                  </select>
+                </label>
+                <div class="mini-hint">改卷型不会批量改题目的科目 / 模块，也不会动作答记录。</div>
+              </div>
+
+              <div class="spec-section">
+                <div class="spec-section-head"><b>常用配置</b><span class="mini-hint">写入 configJson</span></div>
+                <div class="spec-grid-row">
+                  <label class="spec-field">
+                    <span>材料布局</span>
+                    <select
+                      class="field"
+                      value={layout}
+                      onChange={(e) => patch({ materialLayout: (e.target as HTMLSelectElement).value })}
+                    >
+                      {MATERIAL_LAYOUTS.map(([value, label]) => <option value={value}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label class="spec-field">
+                    <span>字数口径 charCount</span>
+                    <select
+                      class="field"
+                      value={chars || 'including_punctuation'}
+                      onChange={(e) => patch({ charCount: (e.target as HTMLSelectElement).value })}
+                    >
+                      <option value="including_punctuation">含标点</option>
+                      <option value="excluding_punctuation">不含标点</option>
+                    </select>
+                  </label>
+                  <label class="spec-field">
+                    <span>默认时长（分钟）</span>
+                    <input
+                      class="field"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={duration}
+                      placeholder="0 = 不限时"
+                      onInput={(e) => {
+                        const v = (e.target as HTMLInputElement).value.trim()
+                        patch({ durationMin: v ? Number(v) : undefined })
+                      }}
+                    />
+                  </label>
+                  <label class="spec-field">
+                    <span>总分建议</span>
+                    <input
+                      class="field"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={total}
+                      placeholder="留空按题目分值合计"
+                      onInput={(e) => {
+                        const v = (e.target as HTMLInputElement).value.trim()
+                        patch({ totalScore: v ? Number(v) : undefined })
+                      }}
+                    />
+                  </label>
+                </div>
+                <div class="spec-checks">
+                  {checkbox('hardMax', '字数上限硬限制')}
+                  {checkbox('allowHandwriting', '允许手写作答（App 端暂未开放）')}
+                  {checkbox('calculator', '允许计算器')}
+                  {checkbox('scratch', '允许草稿纸')}
+                </div>
+                <label class="spec-field">
+                  <span>卷级说明 note</span>
+                  <textarea
+                    class="field"
+                    rows={2}
+                    value={note}
+                    placeholder="只给编辑器看的备注，不进 App 卷面"
+                    onInput={(e) => patch({ note: (e.target as HTMLTextAreaElement).value })}
+                  />
+                </label>
+              </div>
+
+              <div class="spec-section">
+                <div class="spec-section-head"><b>未知配置项</b><span class="mini-hint">原样保留</span></div>
+                <div class="mini-hint">
+                  {Object.keys(config.value).filter((key) =>
+                    !['charCount', 'hardMax', 'materialLayout', 'allowHandwriting', 'calculator', 'scratch',
+                      'durationMin', 'totalScore', 'note'].includes(key),
+                  ).join('、') || '暂无'}
+                </div>
+              </div>
+
+              <details class="spec-raw" open>
+                <summary>高级：原始 JSON</summary>
+                <textarea
+                  class={['field', 'spec-json', rawError.value && 'bad-json']}
+                  rows={6}
+                  spellcheck={false}
+                  value={rawDraft.value}
+                  placeholder='如 {"charCount":"excluding_punctuation","hardMax":true}'
+                  onFocus={() => { editingRaw.value = true }}
+                  onBlur={() => {
+                    editingRaw.value = false
+                    rawDraft.value = specText(config.value)
+                  }}
+                  onInput={onRaw}
+                />
+                <small class={rawError.value ? 'spec-error' : ''}>
+                  {rawError.value || '可留空；未知配置项会原样保留。修改随「发布到 App」提交。'}
+                </small>
+              </details>
+            </div>
+
+            <div class="drawer-foot">
+              <span class="mini-hint">改完点「发布到 App」才写进手机。</span>
+              <button class="primary sm" onClick={props.onClose}>完成</button>
+            </div>
+          </aside>
+        </div>
+      )
+    }
+  },
+})

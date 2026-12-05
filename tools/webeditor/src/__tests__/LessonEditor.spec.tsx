@@ -241,16 +241,13 @@ describe('LessonEditor', () => {
     wrapper.unmount()
   })
 
-  it('非法 optionKey 阻止发送并保留错误；保存失败也保留草稿', async () => {
+  it('optionKey 只能从当前题目选项下拉选择；保存失败也保留草稿', async () => {
     const wrapper = mount(LessonEditor, { props: { question: q, initiallyOpen: true } })
     await flushPromises()
-    const optionInput = wrapper.findAll('.lesson-step')[1].find('input[aria-label*="optionKey"]')
-    await optionInput.setValue('Z')
-    await wrapper.find('[data-lesson-act="save"]').trigger('click')
-    await flushPromises()
-    expect(posts).toHaveLength(0)
-    expect(wrapper.find('[data-lesson-errors]').text()).toContain('不存在的选项 Z')
-    expect(wrapper.findAll('.lesson-step')).toHaveLength(2)
+    const optionSelect = wrapper.findAll('.lesson-step')[1].find('select[aria-label*="optionKey"]')
+    expect(optionSelect.findAll('option').map((o) => (o.element as HTMLOptionElement).value))
+      .toEqual(['', 'A', 'B'])
+    await optionSelect.setValue('B')
 
     fetchMock.mockImplementationOnce(async (input: any, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -259,10 +256,10 @@ describe('LessonEditor', () => {
       }
       return json({ error: `unexpected ${String(input)}` }, 404)
     })
-    await optionInput.setValue('A')
     await wrapper.find('[data-lesson-act="save"]').trigger('click')
     await flushPromises()
     expect(posts).toHaveLength(1)
+    expect(posts[0].script.steps[1].optionKey).toBe('B')
     expect(wrapper.find('.lesson-status.error').text()).toContain('手机拒绝保存')
     expect(fieldValue(wrapper.findAll('.ls-title')[0])).toBe('题目')
     wrapper.unmount()

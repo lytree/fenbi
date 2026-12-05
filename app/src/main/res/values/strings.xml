@@ -106,6 +106,7 @@
     <string name="action_note">笔记</string>
     <string name="action_more">更多</string>
     <string name="action_settings">设置</string>
+    <string name="action_server_settings">服务器设置</string>
     <string name="action_expand">展开</string>
     <string name="action_collapse">收起</string>
     <string name="action_split">分屏</string>

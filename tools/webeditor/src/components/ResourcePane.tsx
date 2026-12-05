@@ -3,10 +3,13 @@ import { api } from '../api'
 import {
   currentSetId, deleteResource, loadResources, migrateImages, state, toast, uploadImage,
 } from '../store'
+import { loadServerSession } from '../server-api'
 import type { Question } from '../types'
 
 /** 题目里的图片引用（与手机端 IMAGE_REF 同一口径，排除绝对路径里的 images/） */
 const IMAGE_REF = /(?<![\w./\\-])(?:\.\/)?images\/([^)\s"'<>]+)/g
+/** 服务器图片：上传后题目里写的是完整 URL */
+const MD_IMAGE = /!\[[^\]]*\]\(\s*([^)\n]+?)\s*\)/g
 
 function refsOf(q: Question): string[] {
   const blob = [q.material, q.stem, q.analysis, ...q.options.map((o) => o.text)].join('\n')
@@ -14,6 +17,11 @@ function refsOf(q: Question): string[] {
   let m: RegExpExecArray | null
   IMAGE_REF.lastIndex = 0
   while ((m = IMAGE_REF.exec(blob))) out.push(`images/${m[1]}`)
+  MD_IMAGE.lastIndex = 0
+  while ((m = MD_IMAGE.exec(blob))) {
+    const src = m[1].trim()
+    if (/^https?:\/\//i.test(src)) out.push(src)
+  }
   return out
 }
 
@@ -34,6 +42,7 @@ export default defineComponent({
   setup() {
     const pendingReplace = ref<string | null>(null)
     const fileInput = ref<HTMLInputElement | null>(null)
+    const serverMode = !!loadServerSession()
 
     const counts = computed(() => {
       const map = new Map<string, number>()
@@ -100,23 +109,29 @@ export default defineComponent({
         <div class="ppane res-pane">
           <div class="res-tip">
             <span>
-              {unpublished.value
-                ? '这一组还没发布，图片先存在临时目录，发布后自动归入本组编号的文件夹'
-                : `本组图片目录：images/${currentSetId()}`}
+              {serverMode
+                ? '图片存在中心服务端：题目里引用的是完整 URL，可按账号跨设备复用'
+                : unpublished.value
+                  ? '这一组还没发布，图片先存在临时目录，发布后自动归入本组编号的文件夹'
+                  : `本组图片目录：images/${currentSetId()}`}
             </span>
             <button class="link-btn" onClick={() => loadResources()}>刷新</button>
           </div>
 
           <div class="res-actions">
             <button class="primary sm" onClick={() => pick()}>＋ 上传图片</button>
-            <button
-              class="ghost sm"
-              disabled={unpublished.value}
-              title="把老的散图复制进本组目录，并改写题库里的图片路径"
-              onClick={() => migrateImages()}
-            >
-              整理图片
-            </button>
+            {!serverMode
+              ? (
+                <button
+                  class="ghost sm"
+                  disabled={unpublished.value}
+                  title="把老的散图复制进本组目录，并改写题库里的图片路径"
+                  onClick={() => migrateImages()}
+                >
+                  整理图片
+                </button>
+              )
+              : null}
             <span class="res-total">
               共 {state.resources.length} 张 · 引用 {[...counts.value.values()].reduce((a, b) => a + b, 0)} 次
             </span>
@@ -131,7 +146,8 @@ export default defineComponent({
               <div class="pv-empty">
                 这一组还没有图片
                 <br />
-                题干 / 选项旁的「图」按钮，或上面的「上传图片」都能存进手机
+                题干 / 选项旁的「图」按钮，或上面的「上传图片」都能
+                {serverMode ? '上传到中心服务端' : '存进手机'}
               </div>
             )
             : null}

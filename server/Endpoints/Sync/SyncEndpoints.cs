@@ -1,0 +1,144 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+
+namespace QBank.Server.Endpoints.Sync;
+
+public static class SyncEndpoints
+{
+    public static IEndpointRouteBuilder MapSyncEndpoints(this IEndpointRouteBuilder app)
+    {
+        // ---------------------------------------------------------------- 同步上行
+
+        app.MapPost("/v1/sync/push", async (HttpRequest request, QBankDbContext db) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var root = await Api.ReadJson(request, Api.MaxJsonBytes);
+            if (root is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
+            if (!root.Value.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+            {
+                return Api.Error(400, "BAD_REQUEST", "缺少 items");
+            }
+
+            var key = request.Headers["Idempotency-Key"].ToString().Trim();
+            if (key.Length > 0)
+            {
+                var replay = await db.IdempotencyKeys.AsNoTracking()
+                    .FirstOrDefaultAsync(k => k.AccountId == account.Id && k.Key == key);
+                if (replay is not null) return Results.Content(replay.ResponseJson, "application/json");
+            }
+
+            var results = new List<PushResult>();
+            await using var tx = await db.Database.BeginTransactionAsync();
+            try
+            {
+                var index = 0;
+                var deviceId = request.Headers["x-qbank-device"].ToString();
+                foreach (var item in items.EnumerateArray())
+                {
+                    results.Add(await SyncPush.ApplyPushItemAsync(db, account, index++, item, deviceId, Api.Now()));
+                }
+                var body = JsonSerializer.Serialize(new { results, serverTime = Api.Now() }, Api.PushJson);
+                if (key.Length > 0)
+                {
+                    db.IdempotencyKeys.Add(new IdempotencyKey
+                    {
+                        AccountId = account.Id,
+                        Key = key,
+                        ResponseJson = body,
+                        CreatedAt = Api.Now(),
+                    });
+                    await db.SaveChangesAsync();
+                }
+                await tx.CommitAsync();
+                return Results.Content(body, "application/json");
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                throw;
+            }
+        });
+
+        app.MapGet("/v1/sync/changes", async (HttpRequest request, QBankDbContext db, long? cursor, int? limit, bool? expand) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var from = cursor ?? 0;
+            var take = Math.Clamp(limit ?? 200, 1, 500);
+            var rows = await db.Changes.AsNoTracking()
+                .Where(c => c.AccountId == account.Id && c.Seq > from)
+                .OrderBy(c => c.Seq)
+                .Take(take)
+                .ToListAsync();
+            var changes = new List<object>();
+            foreach (var change in rows)
+            {
+                object? payload = expand == true
+                    ? await SyncPush.LoadChangePayloadAsync(db, account.Id, change.Entity, change.Gid)
+                    : null;
+                changes.Add(new
+                {
+                    seq = change.Seq,
+                    entity = change.Entity,
+                    gid = change.Gid,
+                    op = change.Op,
+                    rev = change.Rev,
+                    updatedAt = change.UpdatedAt,
+                    payload,
+                });
+            }
+            var next = rows.Count > 0 ? rows[^1].Seq : from;
+            return Results.Json(new { changes, nextCursor = next.ToString(), hasMore = rows.Count == take }, Api.PushJson);
+        });
+
+        app.MapGet("/v1/sync/status", async (HttpRequest request, QBankDbContext db, long? cursor) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var latest = await db.Changes.Where(c => c.AccountId == account.Id)
+                .MaxAsync(c => (long?)c.Seq) ?? 0;
+            var lastPush = await db.Changes.Where(c => c.AccountId == account.Id)
+                .MaxAsync(c => (long?)c.UpdatedAt) ?? 0;
+            return Results.Json(new
+            {
+                latestSeq = latest,
+                deviceCursor = cursor ?? 0,
+                pendingConflicts = 0,
+                lastPushAt = lastPush,
+                lastPullAt = (long?)null,
+            }, Api.PushJson);
+        });
+
+        // 修订历史：用于冲突对比与回滚
+        app.MapGet("/v1/revisions/{entity}/{gid}", async (HttpRequest request, QBankDbContext db,
+            string entity, string gid, int? limit) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            entity = entity.Trim().ToLowerInvariant();
+            if (!await SyncPush.OwnsEntityAsync(db, account.Id, entity, gid))
+            {
+                return Api.Error(404, "NOT_FOUND", "找不到这个对象的修订历史");
+            }
+            var take = Math.Clamp(limit ?? 50, 1, 200);
+            var rows = await db.Revisions.AsNoTracking()
+                .Where(r => r.AccountId == account.Id && r.Entity == entity && r.Gid == gid)
+                .OrderByDescending(r => r.Rev)
+                .Take(take)
+                .ToListAsync();
+            return Results.Json(new
+            {
+                revisions = rows.Select(r => new
+                {
+                    rev = r.Rev,
+                    payload = Api.ParseJson(r.PayloadJson, null),
+                    actorDeviceId = r.ActorDeviceId,
+                    createdAt = r.CreatedAt,
+                }),
+            });
+        });
+
+        return app;
+    }
+}

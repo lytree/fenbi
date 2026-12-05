@@ -12,12 +12,12 @@ const require = createRequire(import.meta.url)
 const jsxHelper = (name: string) => require.resolve(`@vue-jsx/runtime/dist/${name}.js`)
 
 /**
- * 构建产物直接落进 App 的 assets：
- *   app/src/main/assets/webeditor/index.html
- *   app/src/main/assets/webeditor/assets/*.js|css
+ * 构建产物直接落进中心服务端的静态目录：
+ *   server/wwwroot/editor/index.html
+ *   server/wwwroot/editor/assets/*.js|css
  *
- * base 写 `/web/`：手机端的 Kotlin 服务把 `/` 映射到 index.html、`/web/**` 映射到其余文件，
- * 这样打包出来的引用路径不用改代码就能命中。
+ * 题目编辑已从手机端搬到服务器，App 不再内置编辑器。
+ * base 写 `/web/`：服务端把 `/web/**` 映射到 editor 目录，打包出来的引用路径不用改代码就能命中。
  */
 export default defineConfig({
   base: '/web/',
@@ -32,7 +32,7 @@ export default defineConfig({
   },
   // Vite 8 起 sass 只剩现代编译 API，不再需要 api: 'modern-compiler'
   build: {
-    outDir: '../../app/src/main/assets/webeditor',
+    outDir: '../../server/wwwroot/editor',
     emptyOutDir: true,
     target: 'es2020',
     assetsDir: 'assets',

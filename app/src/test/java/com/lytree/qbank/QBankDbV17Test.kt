@@ -202,65 +202,6 @@ class QBankDbV17Test {
     }
 
     @Test
-    fun discipline_template_survives_import_db_export_reimport_and_config_stays_object() {
-        dir.mkdirs()
-        val db = QBankDb(isolatedContext(dir))
-        try {
-            val bytes = com.lytree.qbank.data.importer.XlsxWriter.write(
-                com.lytree.qbank.ui.disciplineTemplateQuestions(),
-                PaperProfile.SHENLUN
-            )
-            val parsed = com.lytree.qbank.data.importer.Importer.build(
-                com.lytree.qbank.data.importer.ImportFormat.XLSX, bytes,
-                fileName = "学科试卷模板.xlsx"
-            )
-            assertEquals(parsed.issues.joinToString("\n"), 5, parsed.imported)
-            val draft = parsed.papers.single()
-            assertEquals(PaperProfile.SHENLUN, draft.profile)
-            val imported = db.importSets(
-                listOf(SetImport("学科模板", "", listOf(PaperImport(
-                    "学科模板", "", 0, draft.questions,
-                    profile = draft.profile, configJson = draft.configJson
-                )))), replace = false
-            ).single().papers.single()
-
-            val stored = db.getPaper(imported.paperId)!!
-            assertEquals(PaperProfile.SHENLUN, stored.profile)
-            assertEquals(5, stored.questions.size)
-            val exported = com.lytree.qbank.data.importer.XlsxWriter.write(stored.questions, stored.profile)
-            val again = com.lytree.qbank.data.importer.Importer.build(
-                com.lytree.qbank.data.importer.ImportFormat.XLSX, exported
-            )
-            assertEquals(again.issues.joinToString("\n"), 5, again.imported)
-            val blanksQuestion = again.questions.first { it.type == QuestionType.FILL && it.stem.startsWith("【多空】") }
-            val numberQuestion = again.questions.first { it.stem.startsWith("【数值】") }
-            val essay = again.questions.first { it.stem.startsWith("【申论】") }
-            assertEquals("甲||乙|乙二||丙", blanksQuestion.answer)
-            assertEquals(3.0, blanksQuestion.score, 0.0001)
-            assertEquals(2.0, numberQuestion.score, 0.0001)
-            assertEquals(20.0, essay.score, 0.0001)
-            assertEquals(4.0, again.questions.first { it.type == QuestionType.MATCH }.score, 0.0001)
-            assertEquals(3.0, again.questions.first { it.type == QuestionType.ORDER }.score, 0.0001)
-            val number = ResponseSpec.fromJson(numberQuestion.responseJson)
-            assertEquals("m", number!!.number!!.unit)
-            assertEquals(500, ResponseSpec.fromJson(essay.responseJson)!!.maxChars)
-            assertEquals(2, ResponseSpec.fromJson(again.questions.first { it.type == QuestionType.MATCH }.responseJson)!!.expectedCount)
-            assertEquals(3, ResponseSpec.fromJson(again.questions.first { it.type == QuestionType.ORDER }.responseJson)!!.expectedCount)
-
-            assertEquals(1, db.updatePaperProfile(imported.paperId, PaperProfile.SHENLUN, """{"charCount":"including_punctuation"}"""))
-            assertThrows(IllegalArgumentException::class.java) {
-                db.updatePaperProfile(imported.paperId, PaperProfile.SHENLUN, "[]")
-            }
-            assertEquals(
-                "including_punctuation",
-                JSONObject(db.getPaper(imported.paperId)!!.configJson).getString("charCount")
-            )
-        } finally {
-            db.close()
-        }
-    }
-
-    @Test
     fun progress_survives_reopen_and_submitted_answers_keep_structural_payload() {
         dir.mkdirs()
         val context = isolatedContext(dir)

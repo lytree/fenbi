@@ -18,7 +18,7 @@ function imgTag(src: string, full = false): string {
     return `<img class="${cls}" src="${esc(s)}">`
   }
   if (/^(https?:)?\/\//.test(s)) {
-    return `<div class="pv-note">⚠ 网络图片 App 不支持（只读手机本地图片），这里只是预览</div>`
+    return `<img class="${cls}" src="${esc(s)}" loading="lazy">`
   }
   const rel = s.replace(/^\.\//, '')
   return `<img class="${cls}" src="${esc(api.imgUrl(rel))}" ` +
@@ -102,7 +102,7 @@ function parseImageLine(line: string): ImageRef | null {
   const bare = t.replace(/^\[图片]/, '').trim()
   const looksLikePath = bare.includes('://') || bare.startsWith('/') ||
     /^[A-Za-z]:[\\/]/.test(bare) || /^data:/i.test(bare)
-  if (looksLikePath && (IMAGE_EXT.test(bare) || /^data:image\//i.test(bare))) {
+  if (looksLikePath && (IMAGE_EXT.test(bare) || /^data:image\//i.test(bare) || /\/v1\/files\//i.test(bare))) {
     return { src: bare, alt: '', full }
   }
   return null

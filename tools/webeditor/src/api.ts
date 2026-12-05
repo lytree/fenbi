@@ -5,6 +5,25 @@ import type {
   WireSheet, WordItem, WordsResponse,
 } from './types'
 import type { LessonScript } from './lesson'
+import { loadServerSession } from './server-api'
+import {
+  loadServerPaper, loadServerSets, publishServer, setServerArchived,
+} from './server-edit'
+
+/** 由中心服务端托管（/web）时，编辑器直接用服务器会话，不再找手机局域网接口。 */
+function serverMode(): boolean {
+  return loadServerSession() !== null
+}
+
+function hostedOnServer(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
+}
+
+function requireServer(): void {
+  if (hostedOnServer() && !loadServerSession()) {
+    throw new ApiError('还没有登录服务器：先点工具条「服务器」登录，再刷新这个页面', 401)
+  }
+}
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -27,9 +46,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
   if (res.status === 401) {
-    // 没登录 / 会话过期（手机改了密码、服务重启过）：整页刷新会落到服务端的登录页。
-    // 比在每个调用点弹「需要登录」干净，也不会把半截数据留在界面上。
-    window.location.reload()
+    // 局域网模式：整页刷新会落到手机服务端的登录页。
+    // 服务器托管模式（/web）刷新没有任何意义（会转圈），改成提示去「服务器」里登录。
+    if (!hostedOnServer()) window.location.reload()
     throw new ApiError('需要登录', 401)
   }
   if (!res.ok) throw new ApiError(data?.error || `请求失败（${res.status}）`, res.status)
@@ -183,13 +202,98 @@ export interface RecordDetail extends RecordInfo {
   answers: RecordAnswer[]
 }
 
+/** 全库检索命中：题目本体摘要 + 首个关联卷位置 */
+export interface SearchHit {
+  id: number
+  uid: string
+  type: string
+  subject: string
+  difficulty: number
+  stem: string
+  snippet: string
+  hasAnswer: boolean
+  hasAnalysis: boolean
+  disabled: boolean
+  paperId: number
+  paperName: string
+  setId: number
+  setTitle: string
+  position: number
+}
+
+export interface SearchResponse {
+  total: number
+  offset: number
+  limit: number
+  hits: SearchHit[]
+}
+
+export interface DedupeHit {
+  questionId: number
+  stem: string
+  paperId: number
+  paperName: string
+  position: number
+}
+
+export interface DedupeGroup {
+  similarity: number
+  items: DedupeHit[]
+}
+
+export interface DedupeResponse {
+  scanned: number
+  threshold: number
+  groups: DedupeGroup[]
+}
+
+export interface SearchParams {
+  q?: string
+  type?: string
+  profile?: string
+  subject?: string
+  difficulty?: number
+  missing?: string
+  includeDisabled?: boolean
+  setId?: number
+  paperId?: number
+  offset?: number
+  limit?: number
+}
+
+function searchQuery(params: SearchParams): string {
+  const qs = new URLSearchParams()
+  if (params.q) qs.set('q', params.q)
+  if (params.type && params.type !== 'all') qs.set('type', params.type)
+  if (params.profile && params.profile !== 'all') qs.set('profile', params.profile)
+  if (params.subject) qs.set('subject', params.subject)
+  if (params.difficulty !== undefined && params.difficulty > 0) qs.set('difficulty', String(params.difficulty))
+  if (params.missing && params.missing !== 'all') qs.set('missing', params.missing)
+  if (params.includeDisabled) qs.set('includeDisabled', '1')
+  if (params.setId && params.setId > 0) qs.set('setId', String(params.setId))
+  if (params.paperId && params.paperId > 0) qs.set('paperId', String(params.paperId))
+  if (params.offset) qs.set('offset', String(params.offset))
+  if (params.limit) qs.set('limit', String(params.limit))
+  return qs.toString()
+}
+
 export const api = {
-  sets: () => request<SetsResponse>('/api/papers'),
+  sets: () => {
+    requireServer()
+    return serverMode() ? loadServerSets() : request<SetsResponse>('/api/papers')
+  },
 
-  paper: (id: number) => request<PaperResponse>(`/api/paper?id=${id}`),
+  paper: (id: number) => {
+    requireServer()
+    return serverMode() ? loadServerPaper(id) : request<PaperResponse>(`/api/paper?id=${id}`)
+  },
 
-  publish: (title: string, replace: boolean, sheets: WireSheet[]) =>
-    request<PublishResponse | ConfirmRequired>('/api/publish', jsonPost({ title, replace, sheets })),
+  publish: (title: string, replace: boolean, sheets: WireSheet[]) => {
+    requireServer()
+    return serverMode()
+      ? publishServer(title, replace, sheets) as Promise<PublishResponse | ConfirmRequired>
+      : request<PublishResponse | ConfirmRequired>('/api/publish', jsonPost({ title, replace, sheets }))
+  },
 
   /** 等手机确认期间轮询；approved 时 result 就是发布 / 保存的结果 */
   publishStatus: (id: string) =>
@@ -225,11 +329,15 @@ export const api = {
     return data.path as string
   },
 
-  imgUrl: (path: string) => `/api/img?p=${encodeURIComponent(path)}`,
+  // 服务器图片是绝对 URL，原样交给 <img>；其余相对路径仍走手机的 /api/img
+  imgUrl: (path: string) =>
+    /^(https?:)?\/\//i.test(path) ? path : `/api/img?p=${encodeURIComponent(path)}`,
 
   /** 一组已上传的图片（按组编号分目录） */
   resources: (setId: number) =>
-    request<ResourcesResponse>(`/api/resources?setId=${setId}`),
+    serverMode()
+      ? Promise.resolve({ setId, dir: '', files: [] as ResourceFile[] })
+      : request<ResourcesResponse>(`/api/resources?setId=${setId}`),
 
   deleteResource: (path: string) =>
     request<{ ok: boolean; path: string }>(
@@ -246,9 +354,11 @@ export const api = {
 
   /** 某组的历史版本；不给 title 就是全部 */
   versions: (title?: string) =>
-    request<{ versions: VersionInfo[] }>(
-      '/api/versions' + (title ? `?title=${encodeURIComponent(title)}` : ''),
-    ),
+    serverMode()
+      ? Promise.resolve({ versions: [] as VersionInfo[] })
+      : request<{ versions: VersionInfo[] }>(
+        '/api/versions' + (title ? `?title=${encodeURIComponent(title)}` : ''),
+      ),
 
   /** setId = 当前打开的组；组名改过时回滚要落回它，而不是快照里的旧名字 */
   restoreVersion: (id: string, setId?: number, title?: string) =>
@@ -267,11 +377,15 @@ export const api = {
    * 归档 / 恢复一整组。归档只是「收起来」：题目、作答记录都留着，
    * 随时能恢复，所以这一步不用手机确认。
    */
-  archiveSet: (setId: number, archived: boolean) =>
-    request<{ ok: boolean; setId: number; title: string; archived: boolean }>(
-      '/api/archive/set',
-      jsonPost({ setId, archived }),
-    ),
+  archiveSet: (setId: number, archived: boolean) => {
+    requireServer()
+    return serverMode()
+      ? setServerArchived(setId, archived)
+      : request<{ ok: boolean; setId: number; title: string; archived: boolean }>(
+        '/api/archive/set',
+        jsonPost({ setId, archived }),
+      )
+  },
 
   deleteStatus: (id: string) =>
     request<{ status: ConfirmStatus; error?: string | null }>(
@@ -280,13 +394,39 @@ export const api = {
 
   cancelDelete: (id: string) => request<{ ok: boolean }>('/api/delete/cancel', jsonPost({ id })),
 
+  /* ------------ 全库检索 / 查重 ------------ */
+
+  /** 全库检索：过滤与分页都在手机端 SQL 里做，Web 不拉全量题库 */
+  search: (params: SearchParams) => {
+    const qs = searchQuery(params)
+    return request<SearchResponse>('/api/search' + (qs ? `?${qs}` : ''))
+  },
+
+  /** 题干查重：只返回疑似重复组，供人工确认，不自动合并 / 删除 */
+  dedupe: (opts: {
+    paperId?: number
+    setId?: number
+    threshold?: number
+    includeDisabled?: boolean
+  } = {}) => {
+    const qs = new URLSearchParams()
+    if (opts.paperId && opts.paperId > 0) qs.set('paperId', String(opts.paperId))
+    if (opts.setId && opts.setId > 0) qs.set('setId', String(opts.setId))
+    if (opts.threshold) qs.set('threshold', String(opts.threshold))
+    if (opts.includeDisabled) qs.set('includeDisabled', '1')
+    const s = qs.toString()
+    return request<DedupeResponse>('/api/dedupe' + (s ? `?${s}` : ''))
+  },
+
   /* ------------ 作答记录（只读） ------------ */
 
   /** 全库最近的作答记录（服务端最多给 200 条）；传 setId 只看这一组的 */
   records: (setId?: number) =>
-    request<{ records: RecordInfo[]; total: number }>(
-      '/api/records' + (setId && setId > 0 ? `?setId=${setId}` : ''),
-    ),
+    serverMode()
+      ? Promise.resolve({ records: [] as RecordInfo[], total: 0 })
+      : request<{ records: RecordInfo[]; total: number }>(
+        '/api/records' + (setId && setId > 0 ? `?setId=${setId}` : ''),
+      ),
 
   /** 一次作答的逐题明细：用户答案、标准答案、对错、得分，按卷面顺序 */
   record: (id: number) => request<RecordDetail>(`/api/record?id=${id}`),

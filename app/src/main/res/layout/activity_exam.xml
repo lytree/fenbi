@@ -84,15 +84,6 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
-            <ImageView
-                android:id="@+id/btnDownload"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/action_download"
-                android:padding="12dp"
-                android:src="@drawable/ic_fb_download" />
-
             <!-- 交卷：图标 + 文字两行（对齐粉笔 top bar 的「✓ 交卷」） -->
             <LinearLayout
                 android:id="@+id/btnSubmitTop"
@@ -501,55 +492,5 @@
             android:text="讲解本题"
             android:textColor="@color/fb_text_primary" />
 
-        <!-- 导入答案：试卷常常没带答案，做完再补一份答案表来对比 -->
-        <View
-            android:id="@+id/answerDivider"
-            style="@style/FbDivider"
-            android:layout_marginTop="@dimen/fb_space_8" />
-
-        <LinearLayout
-            android:id="@+id/rowImportAnswer"
-            android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tvImportAnswerLabel"
-                style="@style/FbCaption"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:text="@string/more_import_answer"
-                android:textColor="@color/fb_text_primary" />
-
-            <ImageView
-                android:id="@+id/icAnswerArrow"
-                android:layout_width="@dimen/fb_icon_sm_size"
-                android:layout_height="@dimen/fb_icon_sm_size"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_fb_chevron" />
-        </LinearLayout>
-
-        <!-- 补录答案：不用答案文件，在 App 里逐题填标准答案 -->
-        <LinearLayout
-            android:id="@+id/rowFillAnswer"
-            android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                style="@style/FbCaption"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:text="@string/more_fill_answer"
-                android:textColor="@color/fb_text_primary" />
-
-            <ImageView
-                android:layout_width="@dimen/fb_icon_sm_size"
-                android:layout_height="@dimen/fb_icon_sm_size"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_fb_chevron" />
-        </LinearLayout>
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

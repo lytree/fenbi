@@ -66,6 +66,8 @@ export default defineComponent({
       const reciteMode = state.mode === 'recite'
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
+      // 服务器托管（/web）时只保留题库编辑：背诵 / 词库 / 导图已从 App 移除
+      const serverHosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
 
       return (
         <header class="topbar">
@@ -73,24 +75,28 @@ export default defineComponent({
             <span class="logo">题</span>
             <div class="brand-text">
               <b>题库编辑器</b>
-              <span class="ws">手机里的题库 · 局域网直连</span>
+              <span class="ws">{serverHosted ? '中心服务端题库 · Web 编辑' : '手机里的题库 · 局域网直连'}</span>
             </div>
           </div>
 
-          <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
-            <button
-              class={['seg-btn', !reciteMode && 'on']}
-              onClick={() => void switchMode('paper')}
-            >
-              题库
-            </button>
-            <button
-              class={['seg-btn', reciteMode && 'on']}
-              onClick={() => void switchMode('recite')}
-            >
-              背诵
-            </button>
-          </div>
+          {serverHosted
+            ? null
+            : (
+              <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
+                <button
+                  class={['seg-btn', !reciteMode && 'on']}
+                  onClick={() => void switchMode('paper')}
+                >
+                  题库
+                </button>
+                <button
+                  class={['seg-btn', reciteMode && 'on']}
+                  onClick={() => void switchMode('recite')}
+                >
+                  背诵
+                </button>
+              </div>
+            )}
 
           {reciteMode
             ? (

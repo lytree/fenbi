@@ -1,0 +1,284 @@
+import { defineComponent, ref } from 'vue'
+import { closeTool, TYPE_SHORT } from '../store'
+import {
+  clearServerSession, loadServerSession, serverLibraries, serverLogin, serverPaper, serverPapers,
+  serverSets, type ServerLibrary, type ServerPaper, type ServerPaperSummary, type ServerSession,
+  type ServerSet,
+} from '../server-api'
+
+/**
+ * 中心服务端只读浏览（docs/20 P3 的 Web 侧）。
+ *
+ * 登录后按「题库 → 组 → 卷 → 题」浏览；这里不提供编辑、不写回服务端，
+ * 编辑仍然在手机局域网编辑器里做。
+ */
+export default defineComponent({
+  name: 'ServerPane',
+  setup() {
+    const baseUrl = ref('')
+    const identifier = ref('')
+    const password = ref('')
+    const session = ref<ServerSession | null>(null)
+    const libraries = ref<ServerLibrary[]>([])
+    const sets = ref<ServerSet[]>([])
+    const papers = ref<ServerPaperSummary[]>([])
+    const paper = ref<ServerPaper | null>(null)
+    const loading = ref(false)
+    const error = ref('')
+
+    const fail = (e: unknown) => { error.value = e instanceof Error ? e.message : '请求失败' }
+
+    const loadLibraries = async (s: ServerSession) => {
+      libraries.value = await serverLibraries(s)
+      sets.value = []
+      papers.value = []
+      paper.value = null
+    }
+
+    const boot = async () => {
+      const saved = loadServerSession()
+      if (!saved) return
+      session.value = saved
+      baseUrl.value = saved.baseUrl
+      identifier.value = saved.identifier
+      loading.value = true
+      error.value = ''
+      try {
+        await loadLibraries(saved)
+      } catch (e) {
+        fail(e)
+      } finally {
+        loading.value = false
+      }
+    }
+    void boot()
+
+    const login = async () => {
+      if (loading.value) return
+      if (!baseUrl.value.trim() || !identifier.value.trim() || !password.value) {
+        error.value = '把服务地址、账号、密码都填上'
+        return
+      }
+      loading.value = true
+      error.value = ''
+      try {
+        const s = await serverLogin(baseUrl.value, identifier.value, password.value)
+        session.value = s
+        password.value = ''
+        await loadLibraries(s)
+        // 由服务器托管（/web）时，登录成功直接重载进入「服务器模式」编辑器
+        if (window.location.pathname.startsWith('/web')) window.location.reload()
+      } catch (e) {
+        fail(e)
+      } finally {
+        loading.value = false
+      }
+    }
+
+    const logout = () => {
+      clearServerSession()
+      session.value = null
+      libraries.value = []
+      sets.value = []
+      papers.value = []
+      paper.value = null
+      error.value = ''
+      if (window.location.pathname.startsWith('/web')) window.location.reload()
+    }
+
+    const openLibrary = async (library: ServerLibrary) => {
+      if (!session.value || loading.value) return
+      loading.value = true
+      error.value = ''
+      try {
+        sets.value = await serverSets(session.value, library.gid)
+        papers.value = []
+        paper.value = null
+      } catch (e) {
+        fail(e)
+      } finally {
+        loading.value = false
+      }
+    }
+
+    const openSet = async (set: ServerSet) => {
+      if (!session.value || loading.value) return
+      loading.value = true
+      error.value = ''
+      try {
+        papers.value = await serverPapers(session.value, set.gid)
+        paper.value = null
+      } catch (e) {
+        fail(e)
+      } finally {
+        loading.value = false
+      }
+    }
+
+    const openPaper = async (summary: ServerPaperSummary) => {
+      if (!session.value || loading.value) return
+      loading.value = true
+      error.value = ''
+      try {
+        paper.value = await serverPaper(session.value, summary.gid)
+      } catch (e) {
+        fail(e)
+      } finally {
+        loading.value = false
+      }
+    }
+
+    const listButton = (label: string, sub: string, onClick: () => void) => (
+      <button type="button" class="srv-item" onClick={onClick}>
+        <span class="srv-item-title">{label}</span>
+        {sub ? <span class="srv-item-sub">{sub}</span> : null}
+      </button>
+    )
+
+    return () => (
+      <div class="server-pane" data-server-pane>
+        {!session.value
+          ? (
+            <div class="srv-login">
+              <div class="spec-section">
+                <div class="spec-section-head">
+                  <b>登录中心服务端</b>
+                  <span class="mini-hint">只读浏览；编辑仍在手机局域网编辑器</span>
+                </div>
+                <label class="spec-field">
+                  <span>服务地址</span>
+                  <input
+                    class="field"
+                    value={baseUrl.value}
+                    placeholder="如 http://192.168.1.10:8787"
+                    onInput={(e) => { baseUrl.value = (e.target as HTMLInputElement).value }}
+                  />
+                </label>
+                <div class="spec-grid-row">
+                  <label class="spec-field">
+                    <span>账号</span>
+                    <input
+                      class="field"
+                      value={identifier.value}
+                      onInput={(e) => { identifier.value = (e.target as HTMLInputElement).value }}
+                    />
+                  </label>
+                  <label class="spec-field">
+                    <span>密码</span>
+                    <input
+                      class="field"
+                      type="password"
+                      value={password.value}
+                      onKeydown={(e) => { if ((e as KeyboardEvent).key === 'Enter') void login() }}
+                      onInput={(e) => { password.value = (e.target as HTMLInputElement).value }}
+                    />
+                  </label>
+                </div>
+                <div class="srv-actions">
+                  <button class="primary sm" disabled={loading.value} onClick={() => void login()}>
+                    {loading.value ? '登录中…' : '登录'}
+                  </button>
+                  <span class="mini-hint">服务端需先启动：`dotnet run --project server/QBank.Server.csproj`</span>
+                </div>
+              </div>
+            </div>
+          )
+          : (
+            <>
+              <div class="srv-head">
+                <b>服务器题库</b>
+                <span class="mini-hint">{session.value.identifier} @ {session.value.baseUrl}</span>
+                <span class="grow"></span>
+                <button class="ghost sm" onClick={() => { logout() }}>退出登录</button>
+                <button class="ghost sm" onClick={() => closeTool()}>关闭</button>
+              </div>
+
+              <div class="srv-columns">
+                <section class="srv-col">
+                  <div class="srv-col-head">题库 {libraries.value.length}</div>
+                  {libraries.value.map((library) => listButton(
+                    library.name,
+                    `组 ${library.setCount} · 卷 ${library.paperCount} · 题 ${library.questionCount}`,
+                    () => void openLibrary(library),
+                  ))}
+                  {!libraries.value.length && !loading.value
+                    ? <div class="srv-empty">服务端还没有题库，先从手机上传一份备份。</div>
+                    : null}
+                </section>
+
+                <section class="srv-col">
+                  <div class="srv-col-head">组 {sets.value.length}</div>
+                  {sets.value.map((set) => listButton(
+                    set.title,
+                    `卷 ${set.paperCount} · 题 ${set.questionCount}`,
+                    () => void openSet(set),
+                  ))}
+                  {!sets.value.length ? <div class="srv-empty">选一个题库看组</div> : null}
+                </section>
+
+                <section class="srv-col">
+                  <div class="srv-col-head">卷 {papers.value.length}</div>
+                  {papers.value.map((item) => listButton(
+                    item.name,
+                    `${item.profile} · 题 ${item.questionCount}${item.missingAnswers ? ` · 缺答案 ${item.missingAnswers}` : ''}`,
+                    () => void openPaper(item),
+                  ))}
+                  {!papers.value.length ? <div class="srv-empty">选一个组看卷</div> : null}
+                </section>
+              </div>
+            </>
+          )}
+
+        {error.value
+          ? <div class="lesson-notice error" role="alert">{error.value}</div>
+          : null}
+
+        {paper.value
+          ? (
+            <section class="srv-paper">
+              <div class="srv-paper-head">
+                <b>{paper.value.name}</b>
+                <span class="mini-hint">
+                  卷型 {paper.value.profile} · {paper.value.questions.length} 题
+                  {paper.value.durationMin ? ` · ${paper.value.durationMin} 分钟` : ''}
+                </span>
+              </div>
+              {paper.value.description
+                ? <div class="srv-paper-desc">{paper.value.description}</div>
+                : null}
+              <div class="srv-questions">
+                {paper.value.questions.map((q, index) => (
+                  <article class="srv-q" key={q.gid}>
+                    <div class="srv-q-head">
+                      <span class="srv-q-no">{index + 1}</span>
+                      <span class="srv-q-type">{TYPE_SHORT[q.type as keyof typeof TYPE_SHORT] ?? q.type}</span>
+                      {q.disabled ? <span class="sr-badge">已禁用</span> : null}
+                      {!q.answer.trim() ? <span class="sr-badge bad">缺答案</span> : null}
+                    </div>
+                    {q.material ? <div class="srv-material">{q.material}</div> : null}
+                    <div class="srv-stem">{q.stem || '（缺题干）'}</div>
+                    {q.options.length
+                      ? (
+                        <ol class="srv-options">
+                          {q.options.map((option, i) => (
+                            <li>
+                              <b>{option.key ?? String.fromCharCode(65 + i)}.</b> {option.text ?? ''}
+                            </li>
+                          ))}
+                        </ol>
+                      )
+                      : null}
+                    <div class="srv-answer">答案：{q.answer || '（待补）'}</div>
+                    {q.analysis ? <div class="srv-analysis">解析：{q.analysis}</div> : null}
+                  </article>
+                ))}
+              </div>
+            </section>
+          )
+          : null}
+
+        {loading.value ? <div class="srv-loading">读取中…</div> : null}
+      </div>
+    )
+  },
+})

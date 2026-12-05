@@ -6,8 +6,8 @@ export type GraphMode = 'light' | 'dark'
 
 /** 分支色只用编辑器自己那套紫系，不用 markmap 默认的 d3 十色（那套在淡紫纸面上很跳） */
 const PALETTE: Record<GraphMode, string[]> = {
-  light: ['#6f4ff2', '#8e74ff', '#5b8def', '#3aa88a', '#d98b3a', '#c2557a'],
-  dark: ['#b9a2ff', '#8e74ff', '#7aa7ff', '#58c07a', '#e0a45c', '#e08ba8'],
+  light: ['#6d4ce0', '#7c5cfc', '#5b8def', '#3aa88a', '#d98b3a', '#c2557a'],
+  dark: ['#b39dff', '#9c82ff', '#7aa7ff', '#58c07a', '#e0a45c', '#e08ba8'],
 }
 
 /**

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  设置页：大标题 + 分组卡（行内左文右开关，行间 0.5dp 缩进分割线）
-  版式统一：分组标题 13sp 灰、卡内 16dp、行高 52dp、说明 12sp 灰
+  设置：只保留「连接服务器」与「云端快照」。
+  题库的编辑在 Web / Server 完成，手机端只负责下载题库、做题与记录复盘。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -11,6 +11,32 @@
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
+
+    <!-- 同步 / 恢复进行中：细进度条 + 一句状态 -->
+    <LinearLayout
+        android:id="@+id/progressBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_8"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/tvProgress"
+            style="@style/FbCaption"
+            android:layout_width="match_parent"
+            android:layout_marginTop="@dimen/fb_space_8"
+            tools:text="正在连接服务器…" />
+    </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -28,127 +54,82 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_space_20"
                 android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="判题规则" />
+                android:text="服务器" />
 
             <LinearLayout style="@style/FbCard">
 
-                <LinearLayout style="@style/FbSwitchRow">
+                <EditText
+                    android:id="@+id/etBaseUrl"
+                    style="@style/FbEditText"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:background="@drawable/bg_fb_answer_input"
+                    android:hint="服务地址，如 http://192.168.1.10:8787"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="@dimen/fb_space_12"
+                    android:singleLine="true" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                <EditText
+                    android:id="@+id/etIdentifier"
+                    style="@style/FbEditText"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:background="@drawable/bg_fb_answer_input"
+                    android:hint="账号（邮箱 / 手机号）"
+                    android:importantForAutofill="no"
+                    android:inputType="textEmailAddress"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="@dimen/fb_space_12"
+                    android:singleLine="true" />
 
-                        <TextView
-                            style="@style/FbRowTitle"
-                            android:text="多选题少选也给部分分" />
+                <EditText
+                    android:id="@+id/etPassword"
+                    style="@style/FbEditText"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:background="@drawable/bg_fb_answer_input"
+                    android:hint="密码"
+                    android:importantForAutofill="no"
+                    android:inputType="textPassword"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="@dimen/fb_space_12"
+                    android:singleLine="true" />
 
-                        <TextView
-                            style="@style/FbRowSub"
-                            android:text="按选中比例给分，错选仍 0 分" />
-                    </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLogin"
+                    style="@style/FbPrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="登录" />
 
-                    <com.lytree.qbank.ui.FbSwitchView
-                        android:id="@+id/swMulti"
-                        style="@style/FbSwitch" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/tvSession"
+                    style="@style/FbRowSub"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    tools:text="已登录：teacher@example.com" />
 
-                <View style="@style/FbDividerInset" />
-
-                <LinearLayout style="@style/FbSwitchRow">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/FbRowTitle"
-                            android:text="不定项少选给 50% 分" />
-
-                        <TextView
-                            style="@style/FbRowSub"
-                            android:text="全对满分，错选 0 分" />
-                    </LinearLayout>
-
-                    <com.lytree.qbank.ui.FbSwitchView
-                        android:id="@+id/swUncertain"
-                        style="@style/FbSwitch" />
-                </LinearLayout>
-
-                <View style="@style/FbDividerInset" />
-
-                <LinearLayout style="@style/FbSwitchRow">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/FbRowTitle"
-                            android:text="填空题漏填给部分分" />
-
-                        <TextView
-                            style="@style/FbRowSub"
-                            android:text="逐空比对，忽略空白与标点" />
-                    </LinearLayout>
-
-                    <com.lytree.qbank.ui.FbSwitchView
-                        android:id="@+id/swFill"
-                        style="@style/FbSwitch" />
-                </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLogout"
+                    style="@style/FbTextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:text="退出登录" />
 
                 <View style="@style/FbDividerInset" />
 
-                <LinearLayout style="@style/FbSwitchRow">
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:text="题库内容" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                <TextView
+                    style="@style/FbRowSub"
+                    android:text="题目在 Web 端服务器上编辑；点下面的按钮把最新题库下载到本机，同名组会被整体替换，作答记录按题目内容尽量保留。" />
 
-                        <TextView
-                            style="@style/FbRowTitle"
-                            android:text="主观题按关键词命中给部分分" />
-
-                        <TextView
-                            style="@style/FbRowSub"
-                            android:text="按「得分点」命中率计分" />
-                    </LinearLayout>
-
-                    <com.lytree.qbank.ui.FbSwitchView
-                        android:id="@+id/swSubjective"
-                        style="@style/FbSwitch" />
-                </LinearLayout>
-
-                <View style="@style/FbDividerInset" />
-
-                <LinearLayout style="@style/FbSwitchRow">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/FbRowTitle"
-                            android:text="判断题兼容多种写法" />
-
-                        <TextView
-                            style="@style/FbRowSub"
-                            android:text="对 / 错 / √ / × / T / F / Y / N" />
-                    </LinearLayout>
-
-                    <com.lytree.qbank.ui.FbSwitchView
-                        android:id="@+id/swJudgeLenient"
-                        style="@style/FbSwitch" />
-                </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSyncLibrary"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="从服务器下载题库" />
             </LinearLayout>
 
             <TextView
@@ -157,125 +138,53 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="手写标注" />
+                android:text="云端快照" />
 
-            <!-- 笔迹颜色：答题页工具条上的那枚色点也读写这份偏好，两处始终一致 -->
             <LinearLayout style="@style/FbCard">
 
                 <TextView
                     style="@style/FbRowTitle"
-                    android:text="笔迹颜色" />
+                    android:text="整库备份" />
 
                 <TextView
                     style="@style/FbRowSub"
-                    android:text="圈画与写字都用这个颜色，写画时不再单独换色；不选就是默认红笔" />
+                    android:text="把本机的试卷、作答记录、笔迹与配图打成一份快照上传；换机时下载快照整份恢复。" />
 
                 <LinearLayout
-                    android:id="@+id/colorRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_12"
-                    android:orientation="horizontal" />
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/tvColorHint"
-                    style="@style/FbRowSub"
-                    android:layout_marginTop="@dimen/fb_space_12"
-                    tools:text="当前：红笔。笔迹跟随本次作答记录保存，每题只留最新一份，退出重进还在。" />
-            </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnUpload"
+                        style="@style/FbGhostButton"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="上传备份" />
 
-            <TextView
-                style="@style/FbGroupTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_section_gap"
-                android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="支持的试卷格式" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRefresh"
+                        style="@style/FbGhostButton"
+                        android:layout_width="0dp"
+                        android:layout_marginStart="@dimen/fb_space_8"
+                        android:layout_weight="1"
+                        android:text="刷新列表" />
+                </LinearLayout>
 
-            <LinearLayout style="@style/FbCard">
-
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:text="JSON / CSV / Excel(.xlsx) / TXT" />
-
-                <TextView
+                <LinearLayout
+                    android:id="@+id/snapshotList"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_8"
-                    android:lineSpacingExtra="5dp"
-                    android:text="表头支持中英文别名，例如「题干 / 题目 / stem」「答案 / 正确答案 / answer」「选项A / option_a」。\n\n多选题答案写成 A,C；填空题多个空用 | 分隔；主观题得分关键词用 ; 分隔。"
-                    android:textColor="@color/fb_text_meta"
-                    android:textSize="@dimen/fb_text_item_sub" />
-            </LinearLayout>
+                    android:orientation="vertical" />
 
-            <TextView
-                style="@style/FbGroupTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_section_gap"
-                android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="在电脑上加题" />
-
-            <LinearLayout style="@style/FbCard">
-
-                <LinearLayout
-                    android:id="@+id/rowLanEditor"
-                    style="@style/FbSwitchRow">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/FbRowTitle"
-                            android:text="局域网编辑器" />
-
-                        <TextView
-                            style="@style/FbRowSub"
-                            android:text="手机开一个网页服务，同一 Wi-Fi 的电脑浏览器里加题、改题，发布后直接进 App" />
-                    </LinearLayout>
-
-                    <TextView
-                        style="@style/FbRowArrow"
-                        android:text="›" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <TextView
-                style="@style/FbGroupTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_section_gap"
-                android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="备份与恢复" />
-
-            <LinearLayout style="@style/FbCard">
-
-                <LinearLayout
-                    android:id="@+id/rowBackup"
-                    style="@style/FbSwitchRow">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/FbRowTitle"
-                            android:text="备份与恢复" />
-
-                        <TextView
-                            style="@style/FbRowSub"
-                            android:text="试卷、作答、笔迹、配图打成一份包，可存进网盘；换机时整份还原" />
-                    </LinearLayout>
-
-                    <TextView
-                        style="@style/FbRowArrow"
-                        android:text="›" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/tvSnapshotEmpty"
+                    style="@style/FbRowSub"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="登录后可查看云端快照。"
+                    android:visibility="visible" />
             </LinearLayout>
 
             <TextView
@@ -288,7 +197,6 @@
 
             <LinearLayout style="@style/FbCard">
 
-                <!-- 版本号：值从 BuildConfig 取，随构建自动变（CI 用 -PversionName 覆盖） -->
                 <LinearLayout
                     style="@style/FbSwitchRow"
                     android:background="@null">
@@ -304,8 +212,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/fb_space_8"
-                        android:textSize="@dimen/fb_text_item_title"
                         android:textColor="@color/fb_text_secondary"
+                        android:textSize="@dimen/fb_text_item_title"
                         tools:text="0.0.18" />
                 </LinearLayout>
             </LinearLayout>

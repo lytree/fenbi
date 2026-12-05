@@ -68,9 +68,6 @@ class GradingActivity : Activity() {
         }
         b.titleBar.setTitle("人工评分")
         b.titleBar.onBack = { finish() }
-        b.titleBar.addTextAction("AI 设置") {
-            startActivity(Intent(this, AiSettingsActivity::class.java))
-        }
         b.checkIncludeMaterial.isChecked = AiSettingsStore(this).load().sendMaterialByDefault
         b.btnAiRequest.setOnClickListener {
             if (aiJob?.isActive == true) {

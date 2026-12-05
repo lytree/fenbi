@@ -1,0 +1,310 @@
+# 21 Server 端 schema 与 API 契约
+
+[20 三端拆分与同步设计](20-三端拆分与同步设计.md) 中 Server 的落地细化：数据表、字段与端上模型的映射、API 请求/响应契约、错误码、幂等与冲突、分页与限流。
+
+本文只做契约设计，不含实现。字段命名尽量沿用安卓端现有模型与 `tools/qbank-mcp` 的 zod schema，避免三端漂移。
+
+## 0 通用约定
+
+| 项 | 约定 |
+|---|---|
+| 基础路径 | `/v1`；破坏性变更升 `/v2`，旧版至少保留 90 天 |
+| 传输 | HTTPS only；请求体 JSON（UTF-8），上传走 multipart 或预签名 URL |
+| 认证 | `Authorization: Bearer <deviceToken>`；令牌按设备签发、可吊销、可轮换 |
+| 时间 | 毫秒 epoch（UTC），字段名统一 `*At` / `*_at` |
+| ID | 服务端 `gid` 用 UUIDv7（时间有序）；端上本地自增 `id` 不跨设备，仅用于本地映射 |
+| 修订 | 内容实体带 `rev`（服务端递增整数）；写操作必须带 `baseRev` |
+| 变更序号 | 每账号一条全局递增 `seq`（bigint），用于增量拉取游标 |
+| 幂等 | 写请求带 `Idempotency-Key`（建议 `deviceId + 本地批次号`），服务端保留 24h |
+| 分页 | `?cursor=<opaque>&limit=<n>`，响应 `nextCursor`（无则到底）；`limit` 默认 50、上限 500 |
+| 错误体 | `{"error":{"code":"...","message":"...","details":{...}}}`，HTTP 状态码语义化 |
+| 软删 | 统一 `disabled: true` + 变更条目 `op: "disable"`，不做物理删除 |
+| 载荷上限 | 单请求 JSON ≤ 2MB；单条题目 ≤ 256KB；讲解脚本 ≤ 100KB（沿用端上上限） |
+
+### 错误码
+
+| code | HTTP | 含义 |
+|---|---|---|
+| `AUTH_REQUIRED` | 401 | 未登录或令牌缺失 |
+| `TOKEN_REVOKED` | 401 | 设备令牌已吊销 |
+| `FORBIDDEN` | 403 | 无该题库/资源的访问或写权限 |
+| `NOT_FOUND` | 404 | gid 不存在或不可见 |
+| `REVISION_CONFLICT` | 409 | `baseRev` 与服务端不一致，响应带服务端版本 |
+| `FINGERPRINT_MISMATCH` | 409 | 讲解脚本 `contentVersion` 与题目当前指纹不一致 |
+| `VALIDATION_FAILED` | 422 | 字段或枚举非法，`details.issues[]` 逐条给出 |
+| `IDEMPOTENCY_REPLAY` | 409 | 同一 `Idempotency-Key` 载荷不同 |
+| `PAYLOAD_TOO_LARGE` | 413 | 超上限 |
+| `RATE_LIMITED` | 429 | 限流，`details.retryAfterSec` |
+| `QUOTA_EXCEEDED` | 402/429 | 存储或调用配额用尽 |
+| `INTERNAL` | 500 | 服务端异常，带 `requestId` |
+
+## 1 服务端数据表（逻辑模型）
+
+| 表 | 主键 | 关键字段 | 说明 |
+|---|---|---|---|
+| `accounts` | `accountId` | `email`/`phone`、`status`、`createdAt` | 账号 |
+| `devices` | `deviceId` | `accountId`、`tokenHash`、`lastSeenAt`、`revokedAt` | 设备与令牌 |
+| `libraries` | `gid` | `ownerAccountId`、`name`、`visibility`(private/shared)、`rev` | 题库（对应端上「导入组」之上的一层，可先 1:1 映射到组） |
+| `paper_sets` | `gid` | `libraryGid`、`title`、`source`、`createdAt`、`rev` | 导入组 |
+| `papers` | `gid` | `setGid`、`name`、`description`、`mode`、`durationMin`、`totalScore`、`profile`、`configJson`、`disabled`、`rev`、`updatedAt` | 试卷 |
+| `questions` | `gid` | `paperGid`(可多对多时改关联表)、`position`、`type`、`stem`、`material`、`optionsJson`、`answer`、`analysis`、`knowledge`、`difficulty`、`region`、`subject`、`source`、`year`、`score`、`keywords`、`optionLayout`、`responseJson`、`gradingJson`、`disabled`、`rev`、`updatedAt` | 题目 |
+| `paper_questions` | (`paperGid`,`questionGid`) | `position` | 多对多（错题重练复用题目行时必需） |
+| `revisions` | (`entity`,`gid`,`rev`) | `payloadJson`、`actorDeviceId`、`createdAt` | 内容修订历史，用于冲突对比与回滚 |
+| `changes` | `seq` | `accountId`、`entity`、`gid`、`op`(upsert/disable/enable)、`rev`、`updatedAt`、`actorDeviceId` | 增量变更流 |
+| `records` | `gid` | `accountId`、`paperGid`、`name`、`mode`、`status`、`scope`、`startedAt`、`submittedAt`、`durationSec`、`score`、`fullScore`、`correctRate`、`markedJson`、`rev` | 作答记录（上行后不可变，除评分修订） |
+| `record_answers` | (`recordGid`,`questionGid`) | `userAnswer`、`earned`、`full`、`correct`、`partial`、`pending`、`pendingReview`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`aiSuggestionJson`、`answerStateJson`、`rev` | 逐题结果 |
+| `favorites` / `notes` | (`accountId`,`questionGid`) | `value`、`updatedAt` | 收藏与笔记（按题目 gid 合并） |
+| `lesson_scripts` | `questionGid` | `version`、`contentVersion`、`stepsJson`、`rev`、`updatedAt` | 共享讲解脚本 |
+| `lesson_states` | (`accountId`,`sessionKey`,`questionGid`) | `currentStepId`、`viewedStepIdsJson`、`bookmarksJson`、`scriptMode`、`updatedAt` | 私有播放状态（仅备份/同步，不对 Web 暴露） |
+| `lesson_inks` | (`accountId`,`sessionKey`,`questionGid`,`stepId`,`anchorType`) | `contentVersion`、`strokesJson`、`updatedAt` | 私有笔迹 |
+| `snapshots` | `snapshotId` | `accountId`、`deviceId`、`manifestJson`、`objectKey`、`bytes`、`sha256`、`encrypted`、`createdAt`、`expiresAt` | 备份快照 |
+| `imports` | `importId` | `accountId`、`objectKey`、`status`、`candidatesJson`、`issuesJson`、`createdAt` | 导入解析任务 |
+| `idempotency_keys` | (`accountId`,`key`) | `requestHash`、`responseJson`、`createdAt` | 幂等去重 |
+| `audit_logs` | `id` | `accountId`、`deviceId`、`action`、`entity`、`gid`、`result`、`createdAt` | 审计（不记作答正文） |
+
+索引建议：`changes(accountId, seq)`、`questions(paperGid, position)`、`records(accountId, submittedAt desc)`、`lesson_scripts(questionGid)`，检索另建全文索引（先 `LIKE`/前缀，规模上来再 FTS）。
+
+## 2 与安卓端模型的字段映射
+
+| 端上模型 | 端上字段 | 服务端字段 | 备注 |
+|---|---|---|---|
+| `PaperSet` | `id` / `title` / `source` / `createdAt` | `paper_sets.gid` / `title` / `source` / `createdAt` | 端上 `id` 走本地映射表 |
+| `Paper` | `id`、`setId`、`profile`、`configJson`、`disabled`、`durationMin`、`totalScore`、`mode` | `papers.*` 同名 + `rev` | `profile` 枚举沿用 `PaperProfile.code` |
+| `Question` | `type.code`、`options[{k,t}]`、`optionLayout`、`responseJson`、`gradingJson`、`disabled` | `questions.*` 同名 | 选项落库为 `optionsJson`；API 出入参用 `options:[{key,text}]`（与 MCP `optionSchema` 一致） |
+| `ResponseSpec` | `version`、`kind`、`taskKind`、`minChars`、`maxChars`、`recommendedChars`、`inputModes`、`charCount`、`expectedCount`、`blankIds`、`lefts`、`rights`、`fragments`、`number`、`caseSensitive`、`ignorePunctuation` | `questions.responseJson` | 保持端上 JSON 结构，服务端只做 schema 校验不重排字段 |
+| `GradingSpec` | `version`、`mode`、`rubric[{id,text,maxScore}]`、`keywordHintsOnly` | `questions.gradingJson` | 同上 |
+| `LessonScript` | `version`、`questionId`、`contentVersion`、`steps[]`、`updatedAt` | `lesson_scripts.*` | `questionId` 在服务端为 `questionGid`；`steps[]` 字段与 `lesson-schema.ts` 完全一致 |
+| `LessonState` / `LessonInk` | `sessionKey`、`currentStepId`、`viewedStepIds`、`bookmarks`、`scriptMode` / `strokesJson`、`anchorType` | `lesson_states` / `lesson_inks` | `sessionKey` 保留 `record:<recordGid>` 与 `standalone:<questionGid>` 两种形态 |
+| `ExamRecord` / `AnswerResult` | `status`、`scope`、`marked`、`results[]`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`aiSuggestionJson`、`answerState` | `records` / `record_answers` | `scope` 沿用 `s:<qid>` / `m:<qid>`；`marked` 存 JSON 数组 |
+| `AnswerState` | `kind`、`payload`(String/List/Map)、`summary`、`updatedAt` | `record_answers.answerStateJson` | `kind` 枚举沿用端上常量 |
+| `BackupArchive.Manifest` | 包标记、`versionName`、`versionCode`、`device`、`createdAt`、`counts`、`totalBytes`、校验值 | `snapshots.manifestJson` | 快照复用现有备份包格式 |
+
+**不同步**：`Policy`（判分策略，端上唯一实现）、AI 设置与密钥、草稿进度 `exam_progress`（默认仅本机）。
+
+## 3 身份与设备
+
+| 端点 | 方法 | 请求 | 响应 |
+|---|---|---|---|
+| `/v1/auth/login` | POST | `{identifier, password}` 或 `{provider, code}` | `{accountId, accessToken, refreshToken, expiresAt}` |
+| `/v1/auth/refresh` | POST | `{refreshToken}` | 同上 |
+| `/v1/devices` | POST | `{deviceName, platform, appVersion}` | `{deviceId, deviceToken}` |
+| `/v1/devices` | GET | — | `{devices:[{deviceId,deviceName,lastSeenAt,revokedAt}]}` |
+| `/v1/devices/{deviceId}` | DELETE | — | 吊销令牌 |
+
+## 4 题库内容读写
+
+| 端点 | 方法 | 说明 |
+|---|---|---|
+| `/v1/libraries` | GET / POST | 列出 / 新建题库 |
+| `/v1/sets?libraryGid=` | GET | 导入组列表 |
+| `/v1/papers?setGid=&cursor=&limit=` | GET | 试卷列表（不含题目，带 `questionCount`、`missingAnswers`） |
+| `/v1/papers/{paperGid}` | GET | 单卷 + 全部题目（可 `?includeDisabled=true`） |
+| `/v1/papers/{paperGid}` | PUT | 整卷覆盖写（带 `baseRev`） |
+| `/v1/papers/{paperGid}/questions` | POST | 追加题目 |
+| `/v1/questions/{questionGid}` | GET / PUT | 单题读写（带 `baseRev`） |
+| `/v1/questions/{questionGid}` | DELETE | 语义为 `disable`（软删） |
+| `/v1/questions/{questionGid}/enable` | POST | 恢复 |
+| `/v1/papers/{paperGid}/config` | PUT | 只改 `profile` / `configJson`（不动 `subject` 与题目） |
+| `/v1/questions/{questionGid}/spec` | PUT | 只改 `responseJson` / `gradingJson` |
+| `/v1/revisions/{entity}/{gid}` | GET | 修订历史（用于冲突对比与回滚） |
+
+**写请求体**：`{ "baseRev": 12, "payload": { ...实体字段... }, "clientUpdatedAt": 1730000000000 }`
+
+**成功响应**：`{ "gid": "...", "rev": 13, "updatedAt": 1730000000123 }`
+
+**冲突响应（409 `REVISION_CONFLICT`）**：
+
+```json
+{
+  "error": {
+    "code": "REVISION_CONFLICT",
+    "message": "baseRev=12 已被服务端 rev=14 取代",
+    "details": { "gid": "...", "serverRev": 14, "serverPayload": { }, "serverUpdatedAt": 1730000000500 }
+  }
+}
+```
+
+端上处理：保留本地改动为「待合并草稿」，提供并排对比与三选一（采用服务端 / 采用本地 / 手工合并），不做自动三路合并。
+
+## 5 讲解脚本
+
+| 端点 | 方法 | 说明 |
+|---|---|---|
+| `/v1/lessons/{questionGid}` | GET | 返回 `{saved, script, currentContentVersion, invalidOptionRefs[]}`；`saved=null` 表示尚无脚本 |
+| `/v1/lessons/{questionGid}` | PUT | 整份替换（必须完整 `LessonScript`），服务端按端上 `LessonScripts.validate` 等价规则校验 |
+| `/v1/papers/{paperGid}/lessons/export` | GET | 批量导出本卷脚本（zip） |
+
+校验规则（与端上、mcp 一致）：`version === 1`；`questionId`（服务端为 `questionGid`）必须匹配；`contentVersion` 为 64 位小写 SHA-256 且等于当前题目指纹，否则 `FINGERPRINT_MISMATCH`；`steps` 1–100；`stepId` 正则 `^[A-Za-z0-9_.-]{1,64}$` 且唯一；`type` ∈ `STEM|CONDITION|OPTION|ANSWER|ANALYSIS|KEY_POINT|FREE`；`optionKey` 必须存在于题目选项；`title+text+script` 合计 ≤ 20000 字；整份 JSON ≤ 100KB；拒绝未知字段与私有字段（`bookmarks`/`currentStepId`/`viewedStepIds`/`scriptMode`/`strokes*`/`sessionKey`/`answer*`/`earned`/`selfEarned`/`score`/`reviewStatus`/`aiSuggestion*` 等，与 `LESSON_PRIVATE_FIELDS` 对齐）。
+
+私有状态（`lesson_states` / `lesson_inks`）只出现在同步与快照中，**不提供任何 Web/MCP 读写端点**。
+
+## 6 同步
+
+### 6.1 增量拉取
+
+`GET /v1/sync/changes?cursor=<seq>&limit=200`
+
+```json
+{
+  "changes": [
+    { "seq": 1024, "entity": "question", "gid": "...", "op": "upsert", "rev": 13, "updatedAt": 1730000000123, "actorDeviceId": "..." },
+    { "seq": 1025, "entity": "paper", "gid": "...", "op": "disable", "rev": 7, "updatedAt": 1730000000200, "actorDeviceId": "..." }
+  ],
+  "nextCursor": "1025",
+  "hasMore": true
+}
+```
+
+- `entity` ∈ `library | set | paper | question | lesson_script | favorite | note | record | record_answer | lesson_state | lesson_ink`。
+- 拉取后按 `entity + gid` 逐条取详情（或在 `?expand=1` 时内联 `payload`），端上按 `rev` 幂等应用。
+- 首次同步 `cursor=0`；游标失效返回 `410`（`CURSOR_EXPIRED`），端上走全量对账。
+
+### 6.2 幂等上行
+
+`POST /v1/sync/push`（带 `Idempotency-Key`）
+
+```json
+{
+  "batchId": "dev01-000123",
+  "items": [
+    { "entity": "question", "gid": "...", "op": "upsert", "baseRev": 12, "clientUpdatedAt": 1730000000000, "payload": { } },
+    { "entity": "record", "gid": "...", "op": "upsert", "baseRev": 0, "clientUpdatedAt": 1730000000100, "payload": { } },
+    { "entity": "favorite", "gid": "qid", "op": "upsert", "baseRev": 3, "clientUpdatedAt": 1730000000200, "payload": { "value": true } }
+  ]
+}
+```
+
+响应逐条给结果：
+
+```json
+{
+  "results": [
+    { "index": 0, "status": "applied", "rev": 13, "seq": 1026 },
+    { "index": 1, "status": "conflict", "serverRev": 9, "serverPayload": { } },
+    { "index": 2, "status": "rejected", "error": { "code": "VALIDATION_FAILED", "details": { "issues": [ ] } } }
+  ],
+  "serverTime": 1730000000300
+}
+```
+
+规则：
+
+- `record` / `record_answer` 仅允许 `op: upsert` 且 `baseRev` 为 0（首次）或当前修订（评分修订）；历史记录不可覆盖。
+- `favorite` / `note` 冲突按 `updatedAt` 取较新，响应 `status: "merged"` 并回传胜出值。
+- `lesson_state` / `lesson_ink` 按 `sessionKey` 唯一，冲突取较新。
+- 批次内单项失败不影响其他项；端上对 `conflict` / `rejected` 入待处理队列。
+
+### 6.3 同步状态
+
+`GET /v1/sync/status` → `{ "latestSeq": 1026, "deviceCursor": 1020, "pendingConflicts": 2, "lastPushAt": ..., "lastPullAt": ... }`，供设置页展示。
+
+## 7 检索与查重
+
+`GET /v1/search?q=&type=&profile=&subject=&difficulty=&missing=answer|analysis&includeDisabled=&paperGid=&cursor=&limit=`
+
+```json
+{
+  "items": [
+    { "questionGid": "...", "paperGid": "...", "paperName": "...", "type": "single", "subject": "资料分析",
+      "snippet": "...", "missingAnswer": false, "missingAnalysis": true, "disabled": false, "updatedAt": 1730000000000 }
+  ],
+  "nextCursor": null,
+  "total": 128
+}
+```
+
+`GET /v1/dedupe?paperGid=&scope=paper|library&threshold=0.82&cursor=&limit=`
+
+```json
+{
+  "groups": [
+    { "similarity": 0.91, "questions": [ { "questionGid": "...", "paperName": "...", "stemSnippet": "..." }, { "questionGid": "...", "paperName": "...", "stemSnippet": "..." } ] }
+  ],
+  "nextCursor": null
+}
+```
+
+查重只读，不自动禁用；相似度算法（字符二元组 Dice + 关键词覆盖率）可先在端上或服务端单测中固定用例。
+
+## 8 导入解析服务
+
+`POST /v1/imports`（multipart 上传或 `{objectKey}`）→ `{importId, status:"parsing"}`
+`GET /v1/imports/{importId}` → 候选与异常：
+
+```json
+{
+  "status": "ready",
+  "candidates": [
+    { "strategy": "standard_blocks", "score": 0.86, "questionCount": 40, "issues": 3,
+      "questions": [ { "tempId": "t1", "type": "single", "stem": "...", "options": [ ], "answer": "A", "analysis": "..." } ] }
+  ],
+  "issues": [
+    { "tempId": "t7", "level": "error", "code": "ANSWER_OUT_OF_RANGE", "message": "答案 D 超出选项范围" },
+    { "tempId": "t9", "level": "warn", "code": "BLANK_COUNT_MISMATCH", "message": "答案可解析为 3 空，规格声明 2 空" }
+  ]
+}
+```
+
+异常码（对齐端上与 Web 预览）：`MISSING_STEM`、`MISSING_OPTIONS`、`MISSING_ANSWER`、`ANSWER_OUT_OF_RANGE`、`SINGLE_WITH_MULTI_ANSWER`、`MULTI_WITH_SINGLE_ANSWER`、`JUDGE_UNMAPPABLE`、`ANSWER_MARK_IN_STEM`、`OPTIONS_STUCK`、`BLANK_COUNT_MISMATCH`。
+
+选定候选后由 Web/端上组装成试卷，走第 4 节写接口；服务端不直接写题库。
+
+## 9 备份快照
+
+| 端点 | 方法 | 说明 |
+|---|---|---|
+| `/v1/backups` | POST | 申请上传：`{bytes, sha256, encrypted, manifest}` → 返回 `{snapshotId, uploadUrl, expiresAt}`（预签名） |
+| `/v1/backups/{snapshotId}` | PUT | 直传对象存储（预签名 URL，不带业务头） |
+| `/v1/backups/{snapshotId}/commit` | POST | 校验 `sha256` 与 `manifest` 后置为可用 |
+| `/v1/backups` | GET | 列表：`{snapshots:[{snapshotId,createdAt,bytes,device,versionName,counts,encrypted,expiresAt}]}` |
+| `/v1/backups/{snapshotId}/download` | GET | 预签名下载 |
+| `/v1/backups/{snapshotId}` | DELETE | 删除（保留策略之外的手动删除） |
+
+- `manifest` 复用 `BackupArchive.Manifest` 字段；服务端只存元数据与对象，不解析内容（加密模式下也不校验内部结构，仅校验 `sha256`）。
+- 保留策略由账号配额决定（默认最近 10 份 + 每日 1 份保留 30 天），超出返回 `QUOTA_EXCEEDED`。
+- 恢复在端上完成：下载 → 校验 → 走现有 `BackupManager` 恢复流程；恢复前自动生成一份本地备份。
+
+## 10 记录只读（Web）
+
+`GET /v1/records?paperGid=&cursor=&limit=` → 列表（`gid`、`paperName`、`status`、`score`、`fullScore`、`correctRate`、`submittedAt`、`pendingReviewCount`）
+`GET /v1/records/{recordGid}` → 详情（含 `results[]`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`answerState`）
+
+**不提供**任何记录级写端点（改分、自评确认、AI 触发只在端上）。
+
+## 11 AI 代理（可选）
+
+`POST /v1/ai/grade`
+
+```json
+{ "recordGid": "...", "questionGid": "...", "includeMaterial": true, "text": "用户作答文本", "timeoutSec": 30 }
+```
+
+响应：`{ "suggestion": { "score": 8.5, "dimensions": [ ], "coveredPoints": [ ], "reason": "..." }, "model": "...", "requestId": "..." }`
+
+约束：仅在用户显式开启代理时可用；密钥加密托管、不进日志、不进备份、不可回读；不自动重试扣费请求；限流与配额按账号；建议永不等于最终分（`selfEarned` 只能由端上人工确认写入）。
+
+## 12 MCP 网关
+
+- 复用 `tools/qbank-mcp` 的工具名与 zod schema，把底层 `client.ts` 从「手机局域网接口」换成「Server `/v1`」。
+- 映射示例：`qbank_get_set` → `GET /v1/papers/{gid}`；`qbank_batch_update_questions` → 多次 `PUT /v1/questions/{gid}`（带 `baseRev`）；`qbank_get_lesson_script` / `qbank_save_lesson_script` → 第 5 节；`qbank_publish_set` → `PUT /v1/papers/{gid}`；`qbank_list_records` / `qbank_get_record` → 第 10 节（只读）。
+- 私有状态工具一律不暴露；所有写操作落审计。
+
+## 13 审计与限流
+
+- `GET /v1/audit?cursor=&limit=`：`{items:[{id,action,entity,gid,result,deviceId,createdAt}]}`，只记元数据，不记作答正文与密钥。
+- 限流：读 600/min、写 120/min、同步 push 60/min、检索 60/min、上传按带宽；超限返回 `RATE_LIMITED` + `retryAfterSec`。
+- 配额：存储（快照 + 图片）、AI 调用次数按账号；超限 `QUOTA_EXCEEDED`。
+
+## 14 版本与兼容
+
+- 载荷带 `schemaVersion`（当前 1）；服务端只增字段、不删不改语义；端上忽略未知字段。
+- 枚举扩展（题型、卷型、`taskKind`、`GradingMode`、步骤类型）必须三端同步发布：Server 校验 → MCP schema → Web 表单 → Android 模型，未同步前新值返回 `VALIDATION_FAILED`。
+- 端上旧版本可继续访问 `/v1` 至少 90 天；破坏性变更走 `/v2`。
+
+## 15 契约测试
+
+- **单一 schema 源**：Server 与 MCP 共用同一份 zod；Android 以同名 fixture 单测对齐（含 `contentVersion` 指纹算法）。
+- **契约用例集**：多空、数值+单位、配对、排序、主观+量表、讲解脚本（含失效 `optionKey`、私有字段、超限）各一组，三端结论必须一致。
+- **同步用例**：冲突（`baseRev` 过期）、幂等重放、游标失效、软删传播、记录不可变、评分修订追加。
+- **快照用例**：上传校验失败、`sha256` 不匹配、加密模式、保留策略清理、恢复回滚。
+- CI 增加 Server 契约测试与 `tools/qbank-mcp`、`tools/webeditor` 测试 job。

@@ -5,8 +5,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -17,27 +15,20 @@ import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.databinding.FragmentListBinding
-import com.lytree.qbank.ui.AnswerEntryActivity
-import com.lytree.qbank.ui.AnswerImportUi
 import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.ImportActivity
-import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.Refreshable
+import com.lytree.qbank.ui.settings.SettingsFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 首页试卷树：**导入组 → 试卷 → 大类 → 材料**四级，**每层都能直接当一张卷来答**。
+ * 首页试卷树：**题库组 → 试卷 → 大类 → 材料**四级，**每层都能直接当一张卷来答**。
  *
- * 一次导入就是一个组，组下面是那次导入拆出来的各份卷，卷里再按大类 / 材料往下摊。
- * 组标题上的「整组作答」把整组合成一张卷、直接按试卷形式答题；行尾箭头只负责展开层级
- * （懒加载，展开过的卷才读题）。组标题可折叠、可重命名、可整组删除；
- * 组内卷子右键（长按）仍是查看 / 补答案 / 删除。
- *
- * 这是 App 的主页，也是唯一的导入入口——原本挂「题库」页的导入按钮随题库层一起并到这里。
+ * 题库内容由 Web / Server 维护，手机端只负责下载、离线作答与记录复盘；
+ * 组标题可折叠、可重命名、可整组归档 / 删除，行尾箭头只负责展开层级（懒加载）。
  */
 class PaperListFragment : Fragment(), Refreshable {
 
@@ -47,7 +38,6 @@ class PaperListFragment : Fragment(), Refreshable {
     /** 列表刷新任务：连续刷新时取消上一次，避免旧结果后到覆盖新结果 */
     private var refreshJob: Job? = null
     private lateinit var db: QBankDb
-    private var pendingPaper: Paper? = null
 
     /** 收起的组 id（存本地，切 Tab / 重进 App 都保持） */
     private val collapsed = HashSet<Long>()
@@ -70,21 +60,6 @@ class PaperListFragment : Fragment(), Refreshable {
     /** 顶栏「归档」动作，归档数量变了要改文案 */
     private var archiveAction: android.widget.TextView? = null
 
-    /** 试卷列表直接补答案：不必进答题页，也不用重做 */
-    private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val paper = pendingPaper
-        pendingPaper = null
-        val act = activity as? AppCompatActivity ?: return@registerForActivityResult
-        if (uri == null || paper == null) return@registerForActivityResult
-        // 视图已销毁（例如宿主重建）时 lifecycleScope 不可用，直接放弃这次结果
-        if (view == null) return@registerForActivityResult
-        // 读卷放后台；本页视图销毁后结果直接丢弃
-        viewLifecycleOwner.lifecycleScope.launch {
-            val questions = withContext(Dispatchers.IO) { db.getPaper(paper.id)?.questions } ?: emptyList()
-            AnswerImportUi.handle(act, db, questions, uri) { refresh() }
-        }
-    }
-
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, s: Bundle?): View {
         _binding = FragmentListBinding.inflate(inflater, container, false)
         return binding.root
@@ -94,28 +69,32 @@ class PaperListFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle(getString(R.string.page_papers))
-        binding.titleBar.addTextAction(getString(R.string.action_import)) { openImport() }
         archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) { showArchivedSets() }
+        binding.titleBar.addIconAction(
+            R.drawable.ic_fb_settings,
+            getString(R.string.action_settings)
+        ) { openSettings() }
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
         // 整张卡 = 整卷作答；行尾箭头才是展开层级
         adapter.onPaperClick = { paper -> startExam(paper.id, paper.name) }
-        adapter.onPaperLongClick = { paper -> showPaperActions(paper) }
-        adapter.onProfileClick = { paper -> showProfilePicker(paper) }
         adapter.onTogglePaper = { paper, expand -> togglePaper(paper, expand) }
         adapter.onToggleSection = { key -> toggleSection(key) }
         adapter.onAnswerScope = { paperId, scopeKey -> answerScope(paperId, scopeKey) }
         adapter.onGroupAnswer = { set -> answerGroup(set) }
         adapter.onToggleSet = { set, fold -> toggle(set, fold) }
         adapter.onSetLongClick = { set -> showSetActions(set) }
-        binding.emptyAction.setText(R.string.action_import)
-        binding.emptyAction.setOnClickListener { openImport() }
+        binding.emptyAction.setText(R.string.action_server_settings)
+        binding.emptyAction.setOnClickListener { openSettings() }
     }
 
-    private fun openImport() {
-        (activity as? MainActivity)?.openImport()
-            ?: startActivity(Intent(requireContext(), ImportActivity::class.java))
+    /** 服务器 / 云端恢复：题库内容在 Web 端编辑，手机端只负责下载与做题 */
+    private fun openSettings() {
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.container, SettingsFragment())
+            .addToBackStack(null)
+            .commit()
     }
 
     // ---------------------------------------------------------------- 开练
@@ -312,79 +291,6 @@ class PaperListFragment : Fragment(), Refreshable {
                 }
                 collapsed.remove(adapter.keyOf(set))
                 saveCollapsed()
-                refresh()
-            }
-        )
-    }
-
-    // ---------------------------------------------------------------- 试卷
-
-    /**
-     * 长按：查看题目 / 补录答案 / 导入答案 / 删除。
-     * 导入的试卷常常没答案，补答案是这里的日常操作；分模块答题在首页树上直接点层级。
-     */
-    private fun showPaperActions(paper: Paper) {
-        val actions = arrayOf(
-            getString(R.string.action_view_questions),
-            getString(R.string.action_fill_answer),
-            getString(R.string.action_import_answer),
-            "修改卷型（当前：${paper.profile.label}）",
-            getString(R.string.action_delete)
-        )
-        FbDialog.list(
-            context = requireContext(),
-            title = paper.name,
-            items = actions,
-            onPick = { which ->
-                when (which) {
-                    0 -> startActivity(Intent(requireContext(), PaperDetailActivity::class.java).apply {
-                        putExtra(PaperDetailActivity.EXTRA_PAPER_ID, paper.id)
-                        putExtra(PaperDetailActivity.EXTRA_PAPER_NAME, paper.name)
-                    })
-                    1 -> startActivity(Intent(requireContext(), AnswerEntryActivity::class.java).apply {
-                        putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, paper.id)
-                    })
-                    2 -> {
-                        pendingPaper = paper
-                        try {
-                            answerPicker.launch(AnswerImportUi.MIME)
-                        } catch (_: Exception) {
-                            answerPicker.launch(arrayOf("*/*"))
-                        }
-                    }
-                    3 -> showProfilePicker(paper)
-                    else -> confirmDelete(paper.id, paper.name)
-                }
-            }
-        )
-    }
-
-    private fun showProfilePicker(paper: Paper) {
-        val profiles = com.lytree.qbank.data.model.PaperProfile.entries
-        FbDialog.list(
-            context = requireContext(),
-            title = "选择卷型；只影响后续作答工具与默认提示，不重判历史记录",
-            items = profiles.map { "${it.label}${if (it == paper.profile) "（当前）" else ""}" }.toTypedArray(),
-            onPick = { which ->
-                val selected = profiles.getOrNull(which) ?: return@list
-                if (selected == paper.profile) return@list
-                viewLifecycleOwner.lifecycleScope.launch {
-                    withContext(Dispatchers.IO) { db.updatePaperProfile(paper.id, selected) }
-                    if (_binding == null) return@launch
-                    android.widget.Toast.makeText(requireContext(), "已设为${selected.label}", android.widget.Toast.LENGTH_SHORT).show()
-                    refresh()
-                }
-            }
-        )
-    }
-
-    private fun confirmDelete(paperId: Long, name: String) {
-        FbDialog.confirm(
-            requireContext(),
-            "删除试卷「$name」？这份卷的题目和它的作答记录会一起删除，删了不能恢复。",
-            okText = getString(R.string.action_delete),
-            onOk = {
-                db.deletePaper(paperId)
                 refresh()
             }
         )

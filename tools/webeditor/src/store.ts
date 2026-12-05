@@ -1,6 +1,11 @@
 import { computed, reactive } from 'vue'
 import { api } from './api'
-import type { ConfirmRequired, McpKeyResult, PublishResponse } from './api'
+import {
+  loadServerSession, serverDeleteFile, serverFiles, serverFileUrl, serverUploadFile,
+} from './server-api'
+import type {
+  ConfirmRequired, DedupeResponse, McpKeyResult, PublishResponse, SearchHit, SearchResponse,
+} from './api'
 import type {
   EditorPaper, EditorView, Filter, Group, Issue, LibraryCatalog, LibraryItem, LibrarySaveResult,
   LibraryTag, MindMapCatalog, MindMapNode, MindMapSaveResult,
@@ -16,6 +21,11 @@ import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './imp
 import { typeName } from './xingce'
 import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts } from './lesson-draft'
 import type { LessonSaveResult } from './api'
+import {
+  gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError,
+  type SpecObject,
+} from './spec'
+import { hasBlockingIssues, reviewQuestions } from './import-review'
 
 /* ------------------------------------------------------------------ 常量 */
 
@@ -84,6 +94,9 @@ export interface ImportPreview {
   notes: ImportNote[]
   /** questions 模式：落到新工作表，还是追加进当前工作表（只有一份卷时可选） */
   target: 'new' | 'current'
+  /** 预览工作台里勾选跳过的题目 _uid / 后补文件行号；只影响本次导入 */
+  skipQuestions?: number[]
+  skipEntries?: number[]
 }
 
 export const state = reactive({
@@ -135,13 +148,38 @@ export const ui = reactive({
   /** 「导入文件」的解析结果，弹层开着期间持有 */
   importPreview: null as ImportPreview | null,
   /** 工具弹框：校验 / 版本 / 资源，null = 没开。以前是右栏页签，太挤也容易被忽略 */
-  tool: null as 'issue' | 'version' | 'resource' | null,
+  tool: null as 'issue' | 'version' | 'resource' | 'dedupe' | 'server' | null,
+})
+
+/* ------------------------------------------------------------------ 全库检索 / 查重 */
+
+/** 搜索范围：本卷只走本地过滤；本组 / 全库走手机 SQL 检索 */
+export type SearchScope = 'paper' | 'set' | 'all'
+
+export const searchUi = reactive({
+  scope: 'paper' as SearchScope,
+  loading: false,
+  error: '',
+  result: null as SearchResponse | null,
+  type: 'all',
+  missing: 'all',
+  includeDisabled: false,
+})
+
+export const dedupeUi = reactive({
+  /** paper = 只查本卷；set = 查本组全部卷 */
+  scope: 'paper' as 'paper' | 'set',
+  threshold: 0.72,
+  loading: false,
+  error: '',
+  result: null as DedupeResponse | null,
 })
 
 /** 打开工具弹框；版本页顺手拉一次列表（和以前切页签时的口径一致） */
-export function openTool(kind: 'issue' | 'version' | 'resource') {
+export function openTool(kind: 'issue' | 'version' | 'resource' | 'dedupe' | 'server') {
   ui.tool = kind
   if (kind === 'version') void loadVersions()
+  if (kind === 'dedupe' && !dedupeUi.result && !dedupeUi.loading) void runDedupe()
 }
 
 export function closeTool() {
@@ -329,6 +367,19 @@ export function localIssues(q: Question): QIssue[] {
     if (letters.some((l) => !keys.includes(l))) out.push({ level: 'warn', message: '答案不在选项范围内' })
     if (q.type === 'single' && letters.length > 1) out.push({ level: 'warn', message: '单选题给了多个答案，App 会按多选判' })
   }
+  // 结构化规格：语法错误与字段规则并入同一份校验面板，error 拦发布。
+  const responseRaw = responseSpecOf(q)
+  const gradingRaw = gradingSpecOf(q)
+  const responseSyntax = specSyntaxError(responseRaw)
+  const gradingSyntax = specSyntaxError(gradingRaw)
+  if (responseSyntax) out.push({ level: 'error', message: `作答规格：${responseSyntax}` })
+  else responseSpecIssues(responseRaw, q).forEach((x) => {
+    out.push({ level: x.level, message: `作答规格：${x.message}` })
+  })
+  if (gradingSyntax) out.push({ level: 'error', message: `评分规格：${gradingSyntax}` })
+  else gradingSpecIssues(gradingRaw).forEach((x) => {
+    out.push({ level: x.level, message: `评分规格：${x.message}` })
+  })
   return out
 }
 
@@ -628,11 +679,15 @@ async function afterPublished(paper: EditorPaper, title: string, r: PublishRespo
   refreshGroups()
   clearDraft()
   await loadSets()
+  // 服务器模式：重新打开这组，把服务端分配的 gid / rev 带回内存，下次发布才不会重复建题
+  if (loadServerSession()) {
+    await openSet(paper.id, { force: true })
+  }
   await loadVersions()
   const archived = r.version ? ' · 旧内容已存为版本' : ''
   const off = r.disabledQuestions ? ` · ${r.disabledQuestions} 题已禁用` : ''
   toast(
-    `已发布「${title}」· ${r.questionCount} 题${off}${r.replaced ? ' · 覆盖了同名组' : ''}${archived}，回手机就能看到`,
+    `已发布「${title}」· ${r.questionCount} 题${off}${r.replaced ? ' · 覆盖了同名组' : ''}${archived}，手机在设置里点「从服务器下载题库」就能看到`,
     'ok',
   )
 }
@@ -973,6 +1028,23 @@ export function updateQuestion(q: Question, field: keyof Question, value: string
   if (field === 'material') refreshGroups()
 }
 
+/** 写入结构化作答 / 评分规格；空规格还原成 null，并清掉旧字段别名。 */
+export function setQuestionSpec(q: Question, field: 'responseSpec' | 'gradingSpec', spec: SpecObject | null) {
+  const value = spec && Object.keys(spec).length ? spec : null
+  ;(q as unknown as Record<string, unknown>)[field] = value
+  if (field === 'responseSpec') q.responseJson = null
+  else q.gradingJson = null
+  q._issues = null
+  markDirty()
+}
+
+export function setSheetConfig(index: number, config: SpecObject | null) {
+  const sheet = state.paper?.sheets[index]
+  if (!sheet) return
+  sheet.configJson = config && Object.keys(config).length ? config : null
+  markDirty()
+}
+
 export function setQuestionType(q: Question, type: QuestionType) {
   if (type === 'truefalse') {
     const prev = q.answer
@@ -1048,6 +1120,21 @@ export function currentSetId(): number {
 }
 
 export async function uploadImage(file: File, replacePath?: string): Promise<string | null> {
+  // 登录了中心服务端就存服务器；题目里写绝对 URL，Web / 后续端都能直接取。
+  const session = loadServerSession()
+  if (session) {
+    try {
+      const media = await serverUploadFile(session, file)
+      const url = serverFileUrl(session, media)
+      if (replacePath) replaceImageRefs(replacePath, url)
+      toast(`图片已上传到服务器：${media.name}`, 'ok')
+      if (state.paper && state.resourceSetId === currentSetId()) void loadResources()
+      return url
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '图片上传失败', 'err')
+      return null
+    }
+  }
   try {
     const path = await api.upload(file, currentSetId(), replacePath)
     toast(replacePath ? `已替换这张图：${path}` : `图片已存进手机：${path}`, 'ok')
@@ -1060,9 +1147,31 @@ export async function uploadImage(file: File, replacePath?: string): Promise<str
   }
 }
 
+/** 服务器图片「换图」：URL 变了，把引用旧地址的题目文本一并改写。 */
+function replaceImageRefs(from: string, to: string) {
+  const paper = state.paper
+  if (!paper || from === to) return
+  const swap = (text: string) => text.split(from).join(to)
+  for (const sheet of paper.sheets) {
+    for (const q of sheet.questions) {
+      q.material = swap(q.material)
+      q.stem = swap(q.stem)
+      q.analysis = swap(q.analysis)
+      for (const option of q.options) option.text = swap(option.text)
+    }
+  }
+  markDirty()
+  refreshGroups()
+}
+
+function serverFileId(url: string): string | null {
+  const match = url.match(/\/v1\/files\/([^/?#]+)\/?(?:[?#].*)?$/)
+  return match ? decodeURIComponent(match[1]) : null
+}
+
 /* ------------------------------------------------------------------ 图片资源（按组编号分目录） */
 
-/** 拉当前这组的图片列表；新组（id=0）读的是手机端的 draft 目录 */
+/** 拉当前这组的图片列表；新组（id=0）读的是手机端的 draft 目录。 */
 export async function loadResources(): Promise<void> {
   const setId = currentSetId()
   if (!state.paper) {
@@ -1071,6 +1180,26 @@ export async function loadResources(): Promise<void> {
     return
   }
   state.resourceLoading = true
+  const session = loadServerSession()
+  if (session) {
+    // 登录服务器后，资源面板换成服务端媒体库（列表按账号隔离，不分组）
+    try {
+      const files = await serverFiles(session, 'image')
+      state.resources = files.map((f) => ({
+        path: serverFileUrl(session, f),
+        name: f.name,
+        size: f.bytes,
+        mtime: f.createdAt,
+      }))
+      state.resourceSetId = setId
+    } catch {
+      state.resources = []
+      state.resourceSetId = setId
+    } finally {
+      state.resourceLoading = false
+    }
+    return
+  }
   try {
     const r = await api.resources(setId)
     state.resources = r.files ?? []
@@ -1090,6 +1219,18 @@ export async function deleteResource(file: ResourceFile): Promise<void> {
     '删图',
   )
   if (!ok) return
+  const session = loadServerSession()
+  const id = /^https?:\/\//i.test(file.path) ? serverFileId(file.path) : null
+  if (session && id) {
+    try {
+      await serverDeleteFile(session, id)
+      state.resources = state.resources.filter((x) => x.path !== file.path)
+      toast('图片已从服务器删除', 'ok')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '删图失败', 'err')
+    }
+    return
+  }
   try {
     await api.deleteResource(file.path)
     state.resources = state.resources.filter((x) => x.path !== file.path)
@@ -1308,6 +1449,128 @@ export function visibleIndexes(): number[] {
 }
 
 
+/* ------------------------------------------------------------------ 全库检索 / 查重 */
+
+let searchTimer: number | undefined
+let searchToken = 0
+
+/** 当前是否处于「本组 / 全库」检索结果模式（本卷仍走本地过滤） */
+export function searchScopeActive(): boolean {
+  return state.mode === 'paper' && searchUi.scope !== 'paper' && !!state.paper
+}
+
+export async function runSearch() {
+  if (state.mode !== 'paper' || !state.paper) return
+  if (searchUi.scope === 'paper') {
+    searchUi.result = null
+    searchUi.error = ''
+    return
+  }
+  const token = ++searchToken
+  searchUi.loading = true
+  searchUi.error = ''
+  try {
+    const result = await api.search({
+      q: state.query.trim(),
+      type: searchUi.type,
+      missing: searchUi.missing,
+      includeDisabled: searchUi.includeDisabled,
+      setId: searchUi.scope === 'set' ? state.paper.id : undefined,
+      limit: 80,
+    })
+    if (token !== searchToken) return
+    searchUi.result = result
+  } catch (e) {
+    if (token !== searchToken) return
+    searchUi.error = e instanceof Error ? e.message : '检索失败'
+    searchUi.result = null
+  } finally {
+    if (token === searchToken) searchUi.loading = false
+  }
+}
+
+/** 输入防抖：整库检索走手机 SQL，没必要每敲一个字就请求一次 */
+export function scheduleSearch(delay = 250) {
+  if (searchUi.scope === 'paper') return
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => { void runSearch() }, delay)
+}
+
+export function setSearchScope(scope: SearchScope) {
+  if (searchUi.scope === scope) return
+  searchUi.scope = scope
+  searchUi.result = null
+  searchUi.error = ''
+  if (scope === 'paper') {
+    window.clearTimeout(searchTimer)
+    searchToken += 1
+    searchUi.loading = false
+  } else {
+    void runSearch()
+  }
+}
+
+/** 点检索结果：打开对应组 / 卷，切回本卷列表并滚动到那道题 */
+export async function openSearchHit(hit: SearchHit) {
+  if (!state.paper || state.paper.id !== hit.setId) {
+    const ok = await openSet(hit.setId)
+    if (!ok) return
+  }
+  const index = (state.paper?.sheets ?? []).findIndex((s) => s.id === hit.paperId)
+  if (index >= 0) {
+    state.sheet = index
+    state.focused = null
+    refreshGroups()
+  }
+  searchUi.scope = 'paper'
+  searchUi.result = null
+  searchUi.error = ''
+  state.query = ''
+  state.view = 'list'
+  resetFilters()
+  const qIndex = currentQuestions().findIndex((q) => q.id === hit.id)
+  if (qIndex >= 0) focusQuestion(qIndex)
+  else toast('这道题已不在打开的卷里（可能被 App 删除或迁移）', 'err')
+}
+
+/** 从查重结果定位题目：切到对应卷、关弹框、滚动到题目 */
+export function openDedupeHit(paperId: number, questionId: number) {
+  const index = (state.paper?.sheets ?? []).findIndex((s) => s.id === paperId)
+  if (index < 0) {
+    toast('这道题所在的卷已不在当前组里（可能被 App 删除或迁移）', 'err')
+    return
+  }
+  state.sheet = index
+  state.focused = null
+  refreshGroups()
+  closeTool()
+  state.query = ''
+  state.view = 'list'
+  resetFilters()
+  const qIndex = currentQuestions().findIndex((q) => q.id === questionId)
+  if (qIndex >= 0) focusQuestion(qIndex)
+  else toast('这道题已不在打开的卷里（可能被 App 删除或迁移）', 'err')
+}
+
+/** 查重：只读，不合并、不删题 */
+export async function runDedupe() {
+  if (!state.paper) return
+  dedupeUi.loading = true
+  dedupeUi.error = ''
+  try {
+    dedupeUi.result = await api.dedupe({
+      setId: state.paper.id,
+      paperId: dedupeUi.scope === 'paper' ? currentSheet()?.id : undefined,
+      threshold: dedupeUi.threshold,
+    })
+  } catch (e) {
+    dedupeUi.error = e instanceof Error ? e.message : '查重失败'
+    dedupeUi.result = null
+  } finally {
+    dedupeUi.loading = false
+  }
+}
+
 /* ------------------------------------------------------------------ 定位 / 批量插入 */
 
 export function focusQuestion(index: number) {
@@ -1396,6 +1659,8 @@ export async function handleImportFiles(files: FileList | null): Promise<void> {
         plan: null,
         notes: result.notes,
         target: result.sheets.length === 1 ? 'current' : 'new',
+        skipQuestions: [],
+        skipEntries: [],
       }
     } else {
       const qs = currentQuestions()
@@ -1411,6 +1676,8 @@ export async function handleImportFiles(files: FileList | null): Promise<void> {
         plan: matchBackfill(result.entries, qs),
         notes: result.notes,
         target: 'current',
+        skipQuestions: [],
+        skipEntries: [],
       }
     }
     ui.modal = {
@@ -1438,30 +1705,49 @@ function uniqueSheetName(name: string): string {
 /** 预览弹层里点「导入 / 补进当前卷」：真正把解析结果写进当前内容 */
 export function confirmImport(): void {
   const p = ui.importPreview
-  ui.importPreview = null
-  ui.modal = null
-  if (!p) return
+  if (!p) { ui.modal = null; return }
 
   if (p.mode === 'questions') {
-    const all = p.sheets.flatMap((s) => s.questions)
-    if (!all.length) return
-    if (p.target === 'current' && p.sheets.length === 1) {
+    const skipped = new Set(p.skipQuestions ?? [])
+    const reviews = reviewQuestions(p.sheets)
+    // 未修复的 error 拦住导入：弹层保持打开，让用户改或勾跳过。
+    if (hasBlockingIssues(reviews, skipped)) {
+      const n = reviews.filter(
+        (r) => !skipped.has(r.question._uid) && r.issues.some((i) => i.severity === 'error'),
+      ).length
+      toast(`还有 ${n} 题存在未修复的错误：改好字段或勾选「跳过此题」`, 'err')
+      return
+    }
+    const sheets = p.sheets.map((s) => ({
+      ...s,
+      questions: s.questions.filter((q) => !skipped.has(q._uid)),
+    }))
+    const all = sheets.flatMap((s) => s.questions)
+    if (!all.length) {
+      ui.importPreview = null
+      ui.modal = null
+      toast('预览里没有可导入的题目', 'err')
+      return
+    }
+    ui.importPreview = null
+    ui.modal = null
+    if (p.target === 'current' && sheets.length === 1) {
       insertQuestions(all)
       const miss = all.filter((q) => !q.answer).length
       toast(`已追加 ${all.length} 题${miss ? `（缺答案 ${miss} 题）` : ''}，记得发布`, 'ok')
     } else {
-      for (const s of p.sheets) {
+      for (const s of sheets) {
         if (!s.questions.length) continue
         state.paper!.sheets.push({ name: uniqueSheetName(s.name), questions: s.questions })
       }
-      const added = p.sheets.filter((s) => s.questions.length).length
+      const added = sheets.filter((s) => s.questions.length).length
       // 指到新加的第一张表，让用户立刻看到导进来的东西
       state.sheet = state.paper!.sheets.length - added
       state.expanded = []
       state.focused = null
       markDirty()
       refreshGroups()
-      const total = p.sheets.reduce((sum, s) => sum + s.questions.length, 0)
+      const total = sheets.reduce((sum, s) => sum + s.questions.length, 0)
       toast(`已加 ${added} 张工作表 · 共 ${total} 题，记得发布`, 'ok')
     }
     return
@@ -1469,14 +1755,20 @@ export function confirmImport(): void {
 
   // 答案后补：只动答案和解析，题目内容一个字不改
   const plan = p.plan
-  if (!plan || !plan.matches.length) {
-    toast('一条都没匹配上：文件里的题号 / 题干和当前卷对不上', 'err')
+  const skippedEntries = new Set(p.skipEntries ?? [])
+  const matches = (plan?.matches ?? []).filter((m) => !skippedEntries.has(m.entry.line))
+  if (!matches.length) {
+    ui.importPreview = null
+    ui.modal = null
+    toast('没有可补的条目：文件里的题号 / 题干和当前卷对不上，或都被勾选跳过', 'err')
     return
   }
+  ui.importPreview = null
+  ui.modal = null
   const qs = currentQuestions()
   let wroteAnswer = 0
   let wroteAnalysis = 0
-  for (const m of plan.matches) {
+  for (const m of matches) {
     const q = qs.find((x) => x._uid === m.uid)
     if (!q) continue
     if (m.answer) { q.answer = m.answer; wroteAnswer++ }
@@ -1486,7 +1778,8 @@ export function confirmImport(): void {
   markDirty()
   toast(
     `补了 ${wroteAnswer} 题答案${wroteAnalysis ? `、${wroteAnalysis} 题解析` : ''}` +
-      (plan.unmatched.length ? `；${plan.unmatched.length} 条没匹配上已忽略` : ''),
+      (plan?.unmatched.length ? `；${plan.unmatched.length} 条没匹配上已忽略` : '') +
+      (matches.length < (plan?.matches.length ?? 0) ? `；跳过 ${(plan?.matches.length ?? 0) - matches.length} 条` : ''),
     'ok',
   )
 }
