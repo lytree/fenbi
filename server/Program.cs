@@ -49,6 +49,29 @@ app.Use(async (ctx, next) =>
 
 app.MapGet("/healthz", () => Results.Json(new { ok = true }));
 
+// 限流：读 600/min、写 120/min、sync push 60/min、检索 60/min（docs/21 §13）。
+// 放在端点映射之前、鉴权之前：未登录的暴力请求同样按来源 IP 计数。
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path;
+    if (!path.StartsWithSegments("/v1") && !path.StartsWithSegments("/mcp"))
+    {
+        await next();
+        return;
+    }
+    if (!RateLimits.TryAcquire(ctx.Request, Api.Now(), out var retryAfterSec, out var rule))
+    {
+        ctx.Response.Headers["Retry-After"] = retryAfterSec.ToString();
+        await Api.Error(429, "RATE_LIMITED", "请求过于频繁，请稍后再试", new
+        {
+            retryAfterSec,
+            rule,
+        }).ExecuteAsync(ctx);
+        return;
+    }
+    await next();
+});
+
 // ---------------------------------------------------------------- Web 编辑器托管
 // 题目编辑已从手机端搬到服务器：构建产物在 wwwroot/editor，浏览器打开 /web/ 即可编辑。
 var webRoot = app.Environment.WebRootPath

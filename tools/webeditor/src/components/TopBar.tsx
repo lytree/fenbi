@@ -3,7 +3,6 @@ import {
   issueCounts, markDirty, markReciteDirty, openTool, publish, recite, requestMcpConfig, resetRecite, saveRecite,
   showErrors, state, switchMode, toast, ui,
 } from '../store'
-import { serverMode } from '../api'
 import { clearServerSession, loadServerSession } from '../server-api'
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
@@ -26,19 +25,18 @@ const ThemeIcon = () => {
   )
 }
 
-/** 顶栏：模式切换（题库 / 背诵）+ 标题 + 动作 */
-export default defineComponent({
-  name: 'TopBar',
+/**
+ * 题库模式动作区（校验 / 发布）。
+ *
+ * 单独做成组件而不是直接写在 TopBar 里：背诵 / 题库两段动作都在读 ui.busy，
+ * 若写成同一个三元里的两段 Fragment，vue-jsx 会把未渲染那段的动态节点也收进
+ * 父级 block；ui.busy 一变就会去 patch 一棵没挂载的 Fragment，容器为 null 直接
+ * 抛 TypeError，整轮渲染被打断（表现为测试拿不到最新 DOM、大批用例失败）。
+ * 拆成两个组件后各分支 block 相互独立，未挂载的一段不参与 patch。
+ */
+const PaperActions = defineComponent({
+  name: 'PaperActions',
   setup() {
-    /** 由服务端 /web 托管时：没有手机确认、背诵等局域网专属能力 */
-    const online = serverMode()
-    const session = loadServerSession()
-
-    const logout = () => {
-      clearServerSession()
-      window.location.reload()
-    }
-
     const check = () => {
       if (!state.paper) return
       const { errors, warns } = issueCounts()
@@ -53,6 +51,56 @@ export default defineComponent({
       await publish()
     }
 
+    return () => {
+      const serverHosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
+      return (
+        <>
+          <button class="ghost" disabled={!state.paper} onClick={check}>校验</button>
+          <button
+            class="primary"
+            disabled={!state.paper || ui.busy}
+            title={serverHosted ? '直接写回中心服务端（自动落修订与审计）' : '点完还要在手机上点「确认发布」才会写进题库'}
+            onClick={runPublish}
+          >
+            {ui.busy ? '发布中…' : '发布到 App'}
+            <kbd>Ctrl S</kbd>
+          </button>
+        </>
+      )
+    }
+  },
+})
+
+/** 背诵模式动作区（重置为内置 / 保存到手机） */
+const ReciteActions = defineComponent({
+  name: 'ReciteActions',
+  setup() {
+    return () => {
+      if (recite.subject === 'words' || !recite.catalog) return null
+      return (
+        <>
+          <button class="ghost" disabled={ui.busy || !!ui.waitingId} onClick={() => void resetRecite()}>
+            重置为内置
+          </button>
+          <button
+            class="primary"
+            disabled={ui.busy}
+            title="整份覆盖手机上的这块内容，点完还要在手机上点「确认保存」"
+            onClick={() => void saveRecite()}
+          >
+            {ui.busy ? '保存中…' : '保存到手机'}
+            <kbd>Ctrl S</kbd>
+          </button>
+        </>
+      )
+    }
+  },
+})
+
+/** 顶栏：模式切换（题库 / 背诵）+ 标题 + 动作 */
+export default defineComponent({
+  name: 'TopBar',
+  setup() {
     /**
      * 复制 MCP 配置（含写入口令）。
      *
@@ -77,6 +125,14 @@ export default defineComponent({
       const reciteMode = state.mode === 'recite'
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
+      // 服务器托管（/web）时只保留题库编辑：背诵 / 词库 / 导图已从 App 移除
+      const serverHosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
+      const session = serverHosted ? loadServerSession() : null
+
+      const logout = () => {
+        clearServerSession()
+        window.location.reload()
+      }
 
       return (
         <header class="topbar">
@@ -84,11 +140,11 @@ export default defineComponent({
             <span class="logo">题</span>
             <div class="brand-text">
               <b>题库编辑器</b>
-              <span class="ws">{online ? '中心服务端 · 在线编辑' : '手机里的题库 · 局域网直连'}</span>
+              <span class="ws">{serverHosted ? '中心服务端题库 · Web 编辑' : '手机里的题库 · 局域网直连'}</span>
             </div>
           </div>
 
-          {online
+          {serverHosted
             ? null
             : (
               <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
@@ -184,15 +240,7 @@ export default defineComponent({
                 A+
               </button>
             </div>
-            <button
-              class="ghost sm"
-              title="复制 AI（MCP）配置 JSON：写入口令要手机上点「确认提供」才会给"
-              style={online ? { display: 'none' } : undefined}
-              onClick={() => void copyMcp()}
-            >
-              复制 MCP
-            </button>
-            {online
+            {serverHosted
               ? (
                 <button
                   class="ghost sm"
@@ -202,7 +250,15 @@ export default defineComponent({
                   退出服务器
                 </button>
               )
-              : null}
+              : (
+                <button
+                  class="ghost sm"
+                  title="复制 AI（MCP）配置 JSON：写入口令要手机上点「确认提供」才会给"
+                  onClick={() => void copyMcp()}
+                >
+                  复制 MCP
+                </button>
+              )}
             <button
               class="theme-btn"
               title={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
@@ -211,43 +267,7 @@ export default defineComponent({
             >
               <ThemeIcon />
             </button>
-            {reciteMode
-              ? (
-                <>
-                  {!isWords && catalog
-                    ? (
-                      <>
-                        <button class="ghost" disabled={ui.busy || !!ui.waitingId} onClick={() => void resetRecite()}>
-                          重置为内置
-                        </button>
-                        <button
-                          class="primary"
-                          disabled={ui.busy}
-                          title="整份覆盖手机上的这块内容，点完还要在手机上点「确认保存」"
-                          onClick={() => void saveRecite()}
-                        >
-                          {ui.busy ? '保存中…' : '保存到手机'}
-                          <kbd>Ctrl S</kbd>
-                        </button>
-                      </>
-                    )
-                    : null}
-                </>
-              )
-              : (
-                <>
-                  <button class="ghost" disabled={!state.paper} onClick={check}>校验</button>
-                  <button
-                    class="primary"
-                    disabled={!state.paper || ui.busy}
-                    title={online ? '直接写回中心服务端（自动落修订与审计）' : '点完还要在手机上点「确认发布」才会写进题库'}
-                    onClick={runPublish}
-                  >
-                    {ui.busy ? '发布中…' : (online ? '发布到服务器' : '发布到 App')}
-                    <kbd>Ctrl S</kbd>
-                  </button>
-                </>
-              )}
+            {reciteMode ? <ReciteActions /> : <PaperActions />}
           </div>
         </header>
       )

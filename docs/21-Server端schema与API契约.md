@@ -4,7 +4,7 @@
 
 字段命名尽量沿用安卓端现有模型与 `tools/qbank-mcp` 的 zod schema，避免三端漂移。
 
-> **实现状态（2026-12-05）**：已落地身份与内容读写、讲解脚本、同步 push/changes/status、修订历史、检索与查重、记录只读、审计、备份快照；**§3 设备管理 `/v1/devices`**、**§8 导入解析 `/v1/imports`**（csv / tsv / txt / xlsx / docx，异常码对齐 Web 预览）、**§11 AI 代理 `/v1/ai/grade`**（配置 `AI:BaseUrl` / `AI:ApiKey` / `AI:Model`，密钥不落库）、**§12 MCP 网关 `POST /mcp`**（Streamable HTTP JSON-RPC）均已接入。
+> **实现状态（2026-12-05）**：已落地身份与内容读写、讲解脚本、同步 push/changes/status、修订历史、检索与查重、记录只读、审计、**限流（读 600/min、写 120/min、push 60/min、检索 60/min）**、备份快照；**§3 设备管理 `/v1/devices`**、**§8 导入解析 `/v1/imports`**（csv / tsv / txt / xlsx / docx，异常码对齐 Web 预览）、**§11 AI 代理 `/v1/ai/grade`**（配置 `AI:BaseUrl` / `AI:ApiKey` / `AI:Model`，密钥不落库）、**§12 MCP 网关 `POST /mcp`**（Streamable HTTP JSON-RPC）均已接入。
 
 ## 0 通用约定
 
