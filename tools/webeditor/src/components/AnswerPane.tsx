@@ -66,7 +66,7 @@ export default defineComponent({
         hasTypeTree ? esc(lv1 || LEVEL_NONE) : TYPE_LABEL[q.type]
       }</span>`
       if (hasTypeTree) h += `<span class="pv-tag lv2">${esc(lv2 || LEVEL_NONE)}</span>`
-      h += `<span class="pv-acts">${q.id ? LESSON_ACT : ''}${noteActionHtml(!!q.note?.trim())}</span>`
+      h += `<span class="pv-acts">${noteActionHtml(!!q.note?.trim())}${q.id ? LESSON_ACT : ''}</span>`
       h += '</div>'
 
       h += `<div class="pv-stem">${renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}</div>`

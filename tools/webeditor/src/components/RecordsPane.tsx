@@ -140,9 +140,15 @@ export default defineComponent({
     }
 
     watch(detail, () => { void bindSplit() })
+
+    // Web 练习交卷后会广播一次：记录页开着的话立即刷新列表，不用等重新进页
+    const onRecordsChanged = () => { if (!detail.value) void load() }
+    window.addEventListener('qbank:records-changed', onRecordsChanged)
+
     onBeforeUnmount(() => {
       bound?.removeEventListener('scroll', onScrollCapture, true)
       bound = null
+      window.removeEventListener('qbank:records-changed', onRecordsChanged)
     })
 
     /** 整页看：列表页 / 当前这条记录，地址里带全，刷新也停在原地 */
@@ -240,8 +246,24 @@ export default defineComponent({
               ? <span class="rec-score">{a.pending ? `0/${a.full} 分` : `${a.earned}/${a.full} 分`}</span>
               : null}
             <span class={['rec-result', result.cls]}>{result.text}</span>
-            {/* 粉笔卡片右上角那支笔：笔记入口，有笔记时染蓝；左边是讲解播放 */}
+            {/* 粉笔卡片右上角那支笔：笔记入口，有笔记时染蓝；右边是讲解播放 */}
             <span class="pv-acts">
+              <button
+                class={['pv-act', !!a.note?.trim() && 'on']}
+                title={a.note?.trim() ? '编辑笔记' : '写笔记'}
+                aria-label="笔记"
+                onClick={(e) => { e.stopPropagation(); void editNote(a, `第 ${a.no} 题`) }}
+              >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <path
+                    d="M11.4 2.1a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L5.6 12.9l-3.1.8.8-3.1 8.1-8.5Z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
               <button
                 class="pv-act"
                 title="打开单题讲解"
@@ -261,22 +283,6 @@ export default defineComponent({
                 }}
               >
                 ▶
-              </button>
-              <button
-                class={['pv-act', !!a.note?.trim() && 'on']}
-                title={a.note?.trim() ? '编辑笔记' : '写笔记'}
-                aria-label="笔记"
-                onClick={(e) => { e.stopPropagation(); void editNote(a, `第 ${a.no} 题`) }}
-              >
-                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                  <path
-                    d="M11.4 2.1a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L5.6 12.9l-3.1.8.8-3.1 8.1-8.5Z"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.3"
-                    stroke-linejoin="round"
-                  />
-                </svg>
               </button>
             </span>
           </div>

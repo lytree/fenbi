@@ -567,6 +567,7 @@ export async function submitExam(): Promise<void> {
     )
     exam.saved = true
     toast('已交卷，成绩已写入记录', 'ok')
+    window.dispatchEvent(new CustomEvent('qbank:records-changed'))
   } catch (e) {
     exam.saveError = e instanceof Error ? e.message : '成绩写入记录失败'
   }
