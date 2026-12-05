@@ -1,7 +1,7 @@
 name: Release
 
-# 推送 v* tag（或手动指定 tag）时：先跑完整测试（单测 + Lint + 模拟器仪器测试），
-# 全部通过后再编译 release 包、生成校验和、发布 GitHub Release
+# 推送 v* tag（或手动指定 tag）时：先跑全量测试（Web / MCP / Server / Android 单测 + Lint + 模拟器仪器测试），
+# 全部通过后再编译 release APK、发布 Server 包、生成校验和、发布 GitHub Release
 on:
   push:
     tags:
@@ -20,15 +20,165 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  PNPM_VERSION: '12.23.0'
+  NODE_VERSION: '22'
+  DOTNET_VERSION: '10.0.x'
+
 jobs:
-  test:
-    name: 单测 + Lint + 仪器测试
+  web:
+    name: Web 编辑器 typecheck + 单测 + 构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tools/webeditor/pnpm-lock.yaml
+
+      - name: 安装依赖
+        working-directory: tools/webeditor
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        working-directory: tools/webeditor
+        run: pnpm typecheck
+
+      - name: 单元测试
+        working-directory: tools/webeditor
+        run: pnpm test
+
+      - name: 构建（产物写进 app/src/main/assets/webeditor）
+        working-directory: tools/webeditor
+        run: pnpm build
+
+      - name: 上传 Web 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: app/src/main/assets/webeditor
+          if-no-files-found: error
+          retention-days: 14
+
+  mcp:
+    name: MCP server typecheck + 单测
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tools/qbank-mcp/pnpm-lock.yaml
+
+      - name: 安装依赖
+        working-directory: tools/qbank-mcp
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        working-directory: tools/qbank-mcp
+        run: pnpm typecheck
+
+      - name: 编译
+        working-directory: tools/qbank-mcp
+        run: pnpm build
+
+      - name: 单元测试
+        working-directory: tools/qbank-mcp
+        run: pnpm test
+
+  server:
+    name: Server 编译 + 发布包
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: version
+        run: |
+          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # Server 托管 Web 编辑器：/web/ 直接读 wwwroot/editor
+      - name: 清理旧 Web 产物
+        run: rm -rf server/wwwroot/editor
+
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: server/wwwroot/editor
+
+      - name: 还原依赖
+        run: dotnet restore server/QBank.Server.csproj
+
+      - name: 发布 Server
+        run: |
+          NAME="${{ steps.version.outputs.name }}"
+          dotnet publish server/QBank.Server.csproj -c Release -o out/server \
+            -p:Version="$NAME" --no-restore
+          mkdir -p out/package
+          cp -r out/server out/package/qbank-server
+          cd out/package
+          zip -r "../qbank-server-$NAME.zip" qbank-server
+
+      - name: 上传 Server 发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-server-release-${{ github.sha }}
+          path: out/qbank-server-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  android-test:
+    name: Android 单测 + Lint + 仪器测试
+    needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+
+      - name: 清理旧 Web 产物
+        run: rm -rf app/src/main/assets/webeditor
+
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: app/src/main/assets/webeditor
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -103,7 +253,7 @@ jobs:
 
   release:
     name: assembleRelease + 发布
-    needs: test
+    needs: [web, mcp, server, android-test]
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -119,6 +269,18 @@ jobs:
           TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: app/src/main/assets/webeditor
+
+      - name: 下载 Server 发布包
+        uses: actions/download-artifact@v4
+        with:
+          name: qbank-server-release-${{ github.sha }}
+          path: out
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -173,9 +335,19 @@ jobs:
         run: |
           mkdir -p out
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          echo "产物：$APK"
+          echo "APK 产物：$APK"
           cp "$APK" "out/qbank-${{ steps.version.outputs.name }}.apk"
-          cd out && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+          # 混淆映射：线上崩溃栈回溯用，随版本长期留存
+          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
+            cp app/build/outputs/mapping/release/mapping.txt \
+              "out/mapping-${{ steps.version.outputs.name }}.txt"
+          fi
+          cd out
+          sha256sum *.apk *.zip > SHA256SUMS.txt
+          if ls mapping-*.txt >/dev/null 2>&1; then
+            sha256sum mapping-*.txt >> SHA256SUMS.txt
+          fi
+          cat SHA256SUMS.txt
 
       # Release 正文优先取 CHANGELOG.md 里这一版的段落（原文照发，保留 Markdown），
       # 取不到才走下面「回退」那个 step。分两个 step 而不是一个，
@@ -224,6 +396,8 @@ jobs:
           make_latest: true
           files: |
             out/*.apk
+            out/*.zip
+            out/mapping-*.txt
             out/SHA256SUMS.txt
 
       - name: 发布 GitHub Release（回退自动生成）
@@ -236,4 +410,6 @@ jobs:
           make_latest: true
           files: |
             out/*.apk
+            out/*.zip
+            out/mapping-*.txt
             out/SHA256SUMS.txt

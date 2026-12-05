@@ -1,0 +1,585 @@
+package com.lytree.qbank.ui.calculation
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.lytree.qbank.R
+import com.lytree.qbank.databinding.DialogCalcCountBinding
+import com.lytree.qbank.databinding.DialogCalcCustomBinding
+import com.lytree.qbank.databinding.DialogCalcHistoryBinding
+import com.lytree.qbank.databinding.ItemCalcHistoryBinding
+import com.lytree.qbank.ui.FbDialog
+
+/**
+ * 基础计算的选择弹层：题量、自定义题型、历史记录、触控笔说明。
+ *
+ * 与 [FbDialog] 同款白卡外观；自定义 / 历史内容较长时限制在六成屏高内滚动。
+ */
+object CalcDialogs {
+
+    private enum class Tab { STANDARD, POWER }
+
+    private enum class SecondMode { DIGITS, FIXED, RANGE }
+
+    private enum class BaseMode { DIGITS, RANGE }
+
+    // ---------------------------------------------------------------- 触控笔说明
+
+    fun showPenHelp(context: Context) {
+        FbDialog.alert(
+            context = context,
+            title = context.getString(R.string.calc_pen_help_title),
+            message = context.getString(R.string.calc_pen_help)
+        )
+    }
+
+    // ---------------------------------------------------------------- 题量
+
+    fun showCount(
+        context: Context,
+        size: SessionSize,
+        customCount: Int,
+        onPick: (SessionSize, Int) -> Unit
+    ) {
+        val b = DialogCalcCountBinding.inflate(android.view.LayoutInflater.from(context))
+        val dialog = prepare(context, b.root, 320)
+        var mode = size
+        var count = customCount.coerceIn(MIN_COUNT, MAX_COUNT)
+
+        fun renderChips() {
+            applyChip(b.chipFast, mode == SessionSize.FAST)
+            applyChip(b.chipNormal, mode == SessionSize.NORMAL)
+            applyChip(b.chipCustom, mode == SessionSize.CUSTOM)
+            b.customPanel.visibility = if (mode == SessionSize.CUSTOM) View.VISIBLE else View.GONE
+        }
+
+        b.chipFast.text = context.getString(R.string.calc_count_short_fast) + " 10"
+        b.chipNormal.text = context.getString(R.string.calc_count_short_normal) + " 15"
+        b.chipCustom.text = context.getString(R.string.calc_count_short_custom)
+
+        b.chipFast.setOnClickListener { mode = SessionSize.FAST; renderChips() }
+        b.chipNormal.setOnClickListener { mode = SessionSize.NORMAL; renderChips() }
+        b.chipCustom.setOnClickListener { mode = SessionSize.CUSTOM; renderChips() }
+
+        b.etCount.setText(count.toString())
+        b.sbCount.progress = count - MIN_COUNT
+        b.sbCount.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                count = (progress + MIN_COUNT).coerceIn(MIN_COUNT, MAX_COUNT)
+                b.etCount.setText(count.toString())
+                b.etCount.setSelection(b.etCount.text.length)
+                b.tvError.visibility = View.GONE
+            }
+
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) = Unit
+        })
+        b.etCount.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val value = s?.toString()?.toIntOrNull() ?: return
+                if (value in MIN_COUNT..MAX_COUNT && value - MIN_COUNT != b.sbCount.progress) {
+                    b.sbCount.progress = value - MIN_COUNT
+                }
+            }
+        })
+
+        b.btnCancel.setOnClickListener { dialog.dismiss() }
+        b.btnOk.setOnClickListener {
+            showError(b.tvError, false)
+            if (mode == SessionSize.CUSTOM) {
+                val value = b.etCount.text?.toString()?.toIntOrNull()
+                if (value == null || value !in MIN_COUNT..MAX_COUNT) {
+                    b.tvError.text = context.getString(R.string.calc_count_error)
+                    showError(b.tvError, true)
+                    return@setOnClickListener
+                }
+                onPick(SessionSize.CUSTOM, value)
+            } else {
+                onPick(mode, mode.fixedCount)
+            }
+            dialog.dismiss()
+        }
+
+        renderChips()
+        dialog.show()
+    }
+
+    // ---------------------------------------------------------------- 自定义题型
+
+    fun showCustom(
+        context: Context,
+        initial: CustomSpec,
+        onConfirm: (CustomSpec) -> Unit
+    ) {
+        val b = DialogCalcCustomBinding.inflate(android.view.LayoutInflater.from(context))
+        val dialog = prepare(context, b.root, 360)
+        val historyStore = CustomSpecHistoryStore(context)
+        val generator = BasicCalculationGenerator(context.resources)
+
+        var tab = if (initial is CustomSpec.Power) Tab.POWER else Tab.STANDARD
+
+        val standard = initial as? CustomSpec.Standard ?: CustomSpec.Standard()
+        val power = initial as? CustomSpec.Power ?: CustomSpec.Power()
+
+        var firstDigits = standard.firstDigits.coerceIn(1, 4)
+        val operators = standard.operators.ifEmpty { setOf(CustomOperator.PLUS) }.toMutableSet()
+        var secondMode = when (standard.second) {
+            is SecondOperand.Digits -> SecondMode.DIGITS
+            is SecondOperand.Fixed -> SecondMode.FIXED
+            is SecondOperand.Range -> SecondMode.RANGE
+        }
+        var secondDigits = (standard.second as? SecondOperand.Digits)?.digits ?: 2
+
+        var baseDigits = power.baseDigits.coerceIn(1, 4)
+        var baseMode = if (power.baseMin != null || power.baseMax != null) BaseMode.RANGE else BaseMode.DIGITS
+        val powerModes = power.modes.ifEmpty { setOf(PowerMode.SQUARE) }.toMutableSet()
+
+        fun applySpec(spec: CustomSpec) {
+            when (spec) {
+                is CustomSpec.Standard -> {
+                    tab = Tab.STANDARD
+                    firstDigits = spec.firstDigits
+                    operators.clear()
+                    operators.addAll(spec.operators.ifEmpty { setOf(CustomOperator.PLUS) })
+                    when (val second = spec.second) {
+                        is SecondOperand.Digits -> {
+                            secondMode = SecondMode.DIGITS
+                            secondDigits = second.digits
+                        }
+
+                        is SecondOperand.Fixed -> {
+                            secondMode = SecondMode.FIXED
+                            b.etFixed.setText(second.value.toString())
+                        }
+
+                        is SecondOperand.Range -> {
+                            secondMode = SecondMode.RANGE
+                            b.etRangeMin.setText(second.min.toString())
+                            b.etRangeMax.setText(second.max.toString())
+                        }
+                    }
+                }
+
+                is CustomSpec.Power -> {
+                    tab = Tab.POWER
+                    baseDigits = spec.baseDigits
+                    baseMode = if (spec.baseMin != null || spec.baseMax != null) {
+                        BaseMode.RANGE
+                    } else {
+                        BaseMode.DIGITS
+                    }
+                    powerModes.clear()
+                    powerModes.addAll(spec.modes.ifEmpty { setOf(PowerMode.SQUARE) })
+                    b.etBaseMin.setText(spec.baseMin?.toString().orEmpty())
+                    b.etBaseMax.setText(spec.baseMax?.toString().orEmpty())
+                }
+            }
+        }
+
+        fun render() {
+            applyChip(b.tabStandard, tab == Tab.STANDARD)
+            applyChip(b.tabPower, tab == Tab.POWER)
+            b.standardPanel.visibility = if (tab == Tab.STANDARD) View.VISIBLE else View.GONE
+            b.powerPanel.visibility = if (tab == Tab.POWER) View.VISIBLE else View.GONE
+            showError(b.tvError, false)
+
+            fillChipRow(
+                b.firstDigitRow,
+                (1..4).map { context.getString(R.string.calc_custom_digit_fmt, it) },
+                isSelected = { it + 1 == firstDigits }
+            ) { firstDigits = it + 1; render() }
+
+            fillChipRow(
+                b.opRow,
+                CustomOperator.entries.map { it.symbol },
+                isSelected = { operators.contains(CustomOperator.entries[it]) }
+            ) {
+                val op = CustomOperator.entries[it]
+                if (operators.contains(op)) {
+                    if (operators.size > 1) operators.remove(op)
+                } else {
+                    operators.add(op)
+                }
+                render()
+            }
+
+            fillChipRow(
+                b.secondModeRow,
+                listOf(
+                    context.getString(R.string.calc_custom_second_digits),
+                    context.getString(R.string.calc_custom_second_fixed),
+                    context.getString(R.string.calc_custom_second_range)
+                ),
+                isSelected = { SecondMode.entries[it] == secondMode }
+            ) {
+                secondMode = SecondMode.entries[it]
+                render()
+            }
+
+            b.secondDigitsPanel.visibility =
+                if (secondMode == SecondMode.DIGITS) View.VISIBLE else View.GONE
+            b.secondFixedPanel.visibility =
+                if (secondMode == SecondMode.FIXED) View.VISIBLE else View.GONE
+            b.secondRangePanel.visibility =
+                if (secondMode == SecondMode.RANGE) View.VISIBLE else View.GONE
+
+            fillChipRow(
+                b.secondDigitRow,
+                (1..4).map { context.getString(R.string.calc_custom_digit_fmt, it) },
+                isSelected = { it + 1 == secondDigits }
+            ) { secondDigits = it + 1; render() }
+
+            fillChipRow(
+                b.baseModeRow,
+                listOf(
+                    context.getString(R.string.calc_custom_base_digits),
+                    context.getString(R.string.calc_custom_base_range)
+                ),
+                isSelected = { BaseMode.entries[it] == baseMode }
+            ) {
+                baseMode = BaseMode.entries[it]
+                render()
+            }
+
+            b.baseDigitsPanel.visibility =
+                if (baseMode == BaseMode.DIGITS) View.VISIBLE else View.GONE
+            b.baseRangePanel.visibility =
+                if (baseMode == BaseMode.RANGE) View.VISIBLE else View.GONE
+
+            fillChipRow(
+                b.baseDigitRow,
+                (1..4).map { context.getString(R.string.calc_custom_digit_fmt, it) },
+                isSelected = { it + 1 == baseDigits }
+            ) { baseDigits = it + 1; render() }
+
+            fillChipRow(
+                b.powerRow,
+                listOf(
+                    context.getString(R.string.calc_power_square),
+                    context.getString(R.string.calc_power_cube)
+                ),
+                isSelected = { powerModes.contains(PowerMode.entries[it]) }
+            ) {
+                val mode = PowerMode.entries[it]
+                if (powerModes.contains(mode)) {
+                    if (powerModes.size > 1) powerModes.remove(mode)
+                } else {
+                    powerModes.add(mode)
+                }
+                render()
+            }
+
+            renderHistory(historyStore, generator, b, tab) { spec ->
+                applySpec(spec)
+                render()
+            }
+        }
+
+        b.tabStandard.text = context.getString(R.string.calc_custom_tab_standard)
+        b.tabPower.text = context.getString(R.string.calc_custom_tab_power)
+        b.tabStandard.setOnClickListener { tab = Tab.STANDARD; render() }
+        b.tabPower.setOnClickListener { tab = Tab.POWER; render() }
+
+        when (secondMode) {
+            SecondMode.DIGITS -> Unit
+            SecondMode.FIXED -> b.etFixed.setText((standard.second as? SecondOperand.Fixed)?.value?.toString().orEmpty())
+            SecondMode.RANGE -> {
+                val range = standard.second as? SecondOperand.Range
+                b.etRangeMin.setText(range?.min?.toString().orEmpty())
+                b.etRangeMax.setText(range?.max?.toString().orEmpty())
+            }
+        }
+        b.etBaseMin.setText(power.baseMin?.toString().orEmpty())
+        b.etBaseMax.setText(power.baseMax?.toString().orEmpty())
+
+        b.btnCancel.setOnClickListener { dialog.dismiss() }
+        b.btnOk.setOnClickListener {
+            showError(b.tvError, false)
+            if (tab == Tab.STANDARD) {
+                if (operators.isEmpty()) {
+                    showError(b.tvError, true, R.string.calc_custom_error_operator)
+                    return@setOnClickListener
+                }
+                val second = when (secondMode) {
+                    SecondMode.DIGITS -> SecondOperand.Digits(secondDigits)
+                    SecondMode.FIXED -> {
+                        val value = b.etFixed.text?.toString()?.toIntOrNull()
+                        if (value == null || value !in 1..999) {
+                            showError(b.tvError, true, R.string.calc_custom_error_fixed)
+                            return@setOnClickListener
+                        }
+                        SecondOperand.Fixed(value)
+                    }
+
+                    SecondMode.RANGE -> {
+                        val min = b.etRangeMin.text?.toString()?.toIntOrNull()
+                        val max = b.etRangeMax.text?.toString()?.toIntOrNull()
+                        if (min == null || max == null || min !in 10..9999 || max !in 10..9999 || min > max) {
+                            showError(b.tvError, true, R.string.calc_custom_error_range)
+                            return@setOnClickListener
+                        }
+                        SecondOperand.Range(min, max)
+                    }
+                }
+                val spec = CustomSpec.Standard(firstDigits, operators.toSet(), second)
+                historyStore.add(spec)
+                onConfirm(spec)
+            } else {
+                if (powerModes.isEmpty()) {
+                    showError(b.tvError, true, R.string.calc_custom_error_power)
+                    return@setOnClickListener
+                }
+                var baseMin: Int? = null
+                var baseMax: Int? = null
+                if (baseMode == BaseMode.RANGE) {
+                    val minText = b.etBaseMin.text?.toString()?.trim().orEmpty()
+                    val maxText = b.etBaseMax.text?.toString()?.trim().orEmpty()
+                    val minValue = minText.toIntOrNull()
+                    val maxValue = maxText.toIntOrNull()
+                    val minInvalid = minText.isNotEmpty() && (minValue == null || minValue !in 1..9999)
+                    val maxInvalid = maxText.isNotEmpty() && (maxValue == null || maxValue !in 1..9999)
+                    val empty = minText.isEmpty() && maxText.isEmpty()
+                    val reversed = minValue != null && maxValue != null && minValue > maxValue
+                    if (empty || minInvalid || maxInvalid || reversed) {
+                        showError(b.tvError, true, R.string.calc_custom_error_base_range)
+                        return@setOnClickListener
+                    }
+                    baseMin = minValue
+                    baseMax = maxValue
+                }
+                val spec = CustomSpec.Power(baseDigits, baseMin, baseMax, powerModes.toSet())
+                historyStore.add(spec)
+                onConfirm(spec)
+            }
+            dialog.dismiss()
+        }
+
+        render()
+        dialog.show()
+        limitHeight(context, b.configScroll)
+    }
+
+    // ---------------------------------------------------------------- 历史记录
+
+    fun showHistory(context: Context, store: CalculationHistoryStore) {
+        val b = DialogCalcHistoryBinding.inflate(android.view.LayoutInflater.from(context))
+        val dialog = prepare(context, b.root, 360)
+
+        fun render() {
+            val records = store.load()
+            b.listContainer.removeAllViews()
+            b.tvEmpty.visibility = if (records.isEmpty()) View.VISIBLE else View.GONE
+            b.btnClear.visibility = if (records.isEmpty()) View.INVISIBLE else View.VISIBLE
+
+            records.asReversed().forEach { record ->
+                val item = ItemCalcHistoryBinding.inflate(
+                    android.view.LayoutInflater.from(context),
+                    b.listContainer,
+                    false
+                )
+                item.tvTitle.text = record.title
+                item.tvEval.text = context.getString(record.evaluation.labelRes)
+                item.tvEval.setTextColor(
+                    ContextCompat.getColor(
+                        context,
+                        when (record.evaluation) {
+                            Evaluation.EXCELLENT, Evaluation.GOOD -> R.color.fb_success
+                            Evaluation.PASS -> R.color.fb_primary
+                            Evaluation.KEEP_GOING -> R.color.fb_text_meta
+                        }
+                    )
+                )
+                val meta = context.getString(
+                    R.string.calc_history_meta_fmt,
+                    record.finishedAt,
+                    record.answered,
+                    record.accuracy,
+                    formatHms(record.timeSeconds)
+                )
+                item.tvMeta.text = if (record.mode.isBlank()) meta else "$meta · ${record.mode}"
+
+                item.detailContainer.removeAllViews()
+                record.answers.forEachIndexed { index, answer ->
+                    val row = TextView(context, null, 0, R.style.FbCaption).apply {
+                        text = buildString {
+                            append(context.getString(R.string.calc_question_no_fmt, index + 1))
+                            append(' ')
+                            append(answer.question.display)
+                            append("  ")
+                            append(context.getString(R.string.calc_your_answer_fmt, answer.userAnswer))
+                            append("  ")
+                            append(
+                                context.getString(
+                                    R.string.calc_correct_answer_fmt,
+                                    CalculationJudge.correctText(answer.question)
+                                )
+                            )
+                            append("  ")
+                            append(
+                                context.getString(
+                                    if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
+                                )
+                            )
+                        }
+                        setTextColor(
+                            ContextCompat.getColor(
+                                context,
+                                if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
+                            )
+                        )
+                        setPadding(0, dp(context, 2), 0, dp(context, 2))
+                    }
+                    item.detailContainer.addView(row)
+                }
+                if (record.answers.isEmpty()) {
+                    item.tvToggle.visibility = View.GONE
+                }
+                item.tvToggle.setOnClickListener {
+                    val expand = item.detailContainer.visibility != View.VISIBLE
+                    item.detailContainer.visibility = if (expand) View.VISIBLE else View.GONE
+                    item.tvToggle.text = context.getString(
+                        if (expand) R.string.calc_history_collapse else R.string.calc_history_expand
+                    )
+                }
+                b.listContainer.addView(item.root)
+            }
+        }
+
+        b.btnClear.setOnClickListener {
+            FbDialog.confirm(
+                context = context,
+                message = context.getString(R.string.calc_history_clear_confirm),
+                okText = context.getString(R.string.calc_history_clear),
+                onOk = {
+                    store.clear()
+                    render()
+                }
+            )
+        }
+        b.btnClose.setOnClickListener { dialog.dismiss() }
+
+        render()
+        dialog.show()
+        limitHeight(context, b.scroll)
+    }
+
+    // ---------------------------------------------------------------- 通用
+
+    private fun prepare(context: Context, view: View, widthDp: Int): Dialog {
+        val dialog = Dialog(context)
+        dialog.setContentView(view)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val dm = context.resources.displayMetrics
+            val maxW = (widthDp * dm.density).toInt()
+            val w = minOf(maxW, dm.widthPixels - (48 * dm.density).toInt())
+            setLayout(w, WindowManager.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.CENTER)
+        }
+        return dialog
+    }
+
+    /** 内容超过六成屏高时改为内部滚动 */
+    private fun limitHeight(context: Context, scroll: View) {
+        val maxH = (context.resources.displayMetrics.heightPixels * 0.6f).toInt()
+        scroll.post {
+            if (scroll.height > maxH) {
+                scroll.layoutParams = scroll.layoutParams.apply { height = maxH }
+            }
+        }
+    }
+
+    private fun fillChipRow(
+        row: LinearLayout,
+        labels: List<String>,
+        isSelected: (Int) -> Boolean,
+        onPick: (Int) -> Unit
+    ) {
+        row.removeAllViews()
+        labels.forEachIndexed { index, label ->
+            val chip = TextView(row.context, null, 0, R.style.FbChip).apply {
+                text = label
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    row.resources.getDimensionPixelSize(R.dimen.fb_chip_h),
+                    1f
+                ).apply { if (index > 0) marginStart = dp(row.context, 8) }
+                applyChip(this, isSelected(index))
+                setOnClickListener { onPick(index) }
+            }
+            row.addView(chip)
+        }
+    }
+
+    private fun applyChip(chip: TextView, selected: Boolean) {
+        chip.setBackgroundResource(
+            if (selected) R.drawable.bg_fb_chip_selected else R.drawable.bg_fb_chip
+        )
+        chip.setTextColor(
+            ContextCompat.getColor(
+                chip.context,
+                if (selected) R.color.fb_text_on_primary else R.color.fb_text_secondary
+            )
+        )
+    }
+
+    private fun showError(view: TextView, visible: Boolean, messageRes: Int? = null) {
+        if (messageRes != null) view.setText(messageRes)
+        view.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    private fun dp(context: Context, value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+
+    private fun renderHistory(
+        store: CustomSpecHistoryStore,
+        generator: BasicCalculationGenerator,
+        binding: DialogCalcCustomBinding,
+        tab: Tab,
+        onPick: (CustomSpec) -> Unit
+    ) {
+        val specs: List<CustomSpec> = when (tab) {
+            Tab.STANDARD -> store.loadStandard()
+            Tab.POWER -> store.loadPower()
+        }
+        binding.historyLabelVisibility(specs.isNotEmpty())
+        binding.historyRow.removeAllViews()
+        if (specs.isEmpty()) return
+
+        val ctx = binding.root.context
+        specs.forEach { spec ->
+            val chip = TextView(ctx, null, 0, R.style.FbChip).apply {
+                text = generator.describe(spec)
+                setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    resources.getDimensionPixelSize(R.dimen.fb_chip_h)
+                ).apply { topMargin = dp(ctx, 6) }
+                setOnClickListener { onPick(spec) }
+            }
+            binding.historyRow.addView(chip)
+        }
+    }
+
+    /** ViewBinding 没有“按条件显示”的直写语法，收在这 */
+    private fun DialogCalcCustomBinding.historyLabelVisibility(visible: Boolean) {
+        tvHistoryLabel.visibility = if (visible) View.VISIBLE else View.GONE
+        historyRow.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    private const val MIN_COUNT = 5
+    private const val MAX_COUNT = 100
+}

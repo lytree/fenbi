@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 历史记录弹层：清除 / 列表 / 空态 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbDialogCard">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/FbDialogTitle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/calc_history" />
+
+        <TextView
+            android:id="@+id/btnClear"
+            style="@style/FbTextButton"
+            android:text="@string/calc_history_clear" />
+    </LinearLayout>
+
+    <ScrollView
+        android:id="@+id/scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_8"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/listContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <TextView
+        android:id="@+id/tvEmpty"
+        style="@style/FbBodySm"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingTop="@dimen/fb_space_32"
+        android:paddingBottom="@dimen/fb_space_32"
+        android:text="@string/calc_history_empty"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/btnClose"
+        style="@style/FbDialogActionPrimary"
+        android:layout_width="match_parent"
+        android:layout_marginTop="@dimen/fb_space_20"
+        android:text="@string/calc_history_close" />
+</LinearLayout>

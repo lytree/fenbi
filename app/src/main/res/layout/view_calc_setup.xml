@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 速算 · 设置页：模式卡片 + 题量 + 自定义配置 + 自动下一题开关 -->
+<!-- 速算 / 基础计算 · 选择页：训练偏好 + 速算专项 + 17 个基础题型 + 题量入口 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -18,180 +18,167 @@
             android:layout_marginBottom="@dimen/fb_space_12"
             android:text="@string/calc_setup_subtitle" />
 
-        <!-- 模式一：百化分 -->
-        <LinearLayout
-            android:id="@+id/modeFraction"
-            style="@style/FbCard"
-            android:layout_marginBottom="@dimen/fb_card_gap_v"
-            android:background="@drawable/bg_calc_mode"
-            android:clickable="true"
-            android:focusable="true"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/calc_mode_fraction" />
-
-                <TextView
-                    style="@style/FbCaption"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/calc_answer_choice" />
-            </LinearLayout>
-
-            <TextView
-                style="@style/FbRowSub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/calc_mode_fraction_desc" />
-        </LinearLayout>
-
-        <!-- 模式二：隔空运算 -->
-        <LinearLayout
-            android:id="@+id/modeChain"
-            style="@style/FbCard"
-            android:layout_marginBottom="@dimen/fb_card_gap_v"
-            android:background="@drawable/bg_calc_mode"
-            android:clickable="true"
-            android:focusable="true"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/calc_mode_chain" />
-
-                <TextView
-                    style="@style/FbCaption"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/calc_answer_input" />
-            </LinearLayout>
-
-            <TextView
-                style="@style/FbRowSub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/calc_mode_chain_desc" />
-        </LinearLayout>
-
-        <!-- 模式三：资料估算 -->
-        <LinearLayout
-            android:id="@+id/modeEstimate"
-            style="@style/FbCard"
-            android:layout_marginBottom="@dimen/fb_card_gap_v"
-            android:background="@drawable/bg_calc_mode"
-            android:clickable="true"
-            android:focusable="true"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/calc_mode_estimate" />
-
-                <TextView
-                    style="@style/FbCaption"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/calc_answer_choice" />
-            </LinearLayout>
-
-            <TextView
-                style="@style/FbRowSub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/calc_mode_estimate_desc" />
-        </LinearLayout>
-
-        <!-- 模式四：自定义速算 -->
-        <LinearLayout
-            android:id="@+id/modeCustom"
-            style="@style/FbCard"
-            android:layout_marginBottom="@dimen/fb_card_gap_v"
-            android:background="@drawable/bg_calc_mode"
-            android:clickable="true"
-            android:focusable="true"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/calc_mode_custom" />
-
-                <TextView
-                    style="@style/FbCaption"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/calc_answer_input" />
-            </LinearLayout>
-
-            <TextView
-                style="@style/FbRowSub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/calc_mode_custom_desc" />
-        </LinearLayout>
-
+        <!-- 训练偏好 -->
         <LinearLayout
             style="@style/FbCard"
-            android:layout_marginTop="@dimen/fb_space_4">
+            android:layout_marginBottom="@dimen/fb_card_gap_v">
 
             <TextView
                 style="@style/FbCardTitle"
-                android:text="@string/calc_setup_title" />
+                android:text="@string/calc_tool_title" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/calc_keyboard_label" />
+
+                <TextView
+                    android:id="@+id/tvKeyboard"
+                    style="@style/FbChip"
+                    android:layout_width="wrap_content" />
+            </LinearLayout>
+
+            <View
+                style="@style/FbDivider"
+                android:layout_marginTop="@dimen/fb_space_12" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/calc_pen_label" />
+
+                <com.lytree.qbank.ui.FbSwitchView
+                    android:id="@+id/swPen"
+                    style="@style/FbSwitch" />
+            </LinearLayout>
+
+            <View
+                style="@style/FbDivider"
+                android:layout_marginTop="@dimen/fb_space_12" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/calc_nback_label" />
+
+                <TextView
+                    android:id="@+id/tvNBack"
+                    style="@style/FbChip"
+                    android:layout_width="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 速算专项（保留原有三类练法） -->
+        <LinearLayout
+            style="@style/FbCard"
+            android:layout_marginBottom="@dimen/fb_card_gap_v">
+
+            <TextView
+                style="@style/FbCardTitle"
+                android:text="@string/calc_section_legacy" />
 
             <TextView
                 style="@style/FbRowSub"
-                android:text="@string/calc_setup_desc" />
+                android:text="@string/calc_section_legacy_desc" />
 
-            <TextView
-                style="@style/FbGroupTitle"
+            <LinearLayout
+                android:id="@+id/legacyRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_space_16"
-                android:text="@string/calc_count_label" />
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:orientation="horizontal" />
+        </LinearLayout>
+
+        <!-- 基础计算：17 个预设 + 2 个自定义入口 -->
+        <LinearLayout
+            style="@style/FbCard"
+            android:layout_marginBottom="@dimen/fb_card_gap_v">
+
+            <TextView
+                style="@style/FbCardTitle"
+                android:text="@string/calc_section_basic" />
+
+            <TextView
+                style="@style/FbRowSub"
+                android:text="@string/calc_section_basic_desc" />
+
+            <LinearLayout
+                android:id="@+id/kindRows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/tvCustomTitle"
+                style="@style/FbCaption"
+                android:layout_marginTop="@dimen/fb_space_8"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 题量与开始 -->
+        <LinearLayout
+            style="@style/FbCard">
 
             <LinearLayout
                 android:id="@+id/countRow"
+                style="@style/FbPressable"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_space_8"
-                android:orientation="horizontal" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="@dimen/fb_space_4"
+                android:paddingBottom="@dimen/fb_space_4">
 
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/calc_count_label" />
+
+                <TextView
+                    android:id="@+id/tvCountValue"
+                    style="@style/FbBodySm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="@dimen/fb_space_4"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_fb_chevron" />
+            </LinearLayout>
+
+            <!-- 旧速算「自定义」的配置，仅选中自定义速算时显示 -->
             <LinearLayout
                 android:id="@+id/customConfig"
                 android:layout_width="match_parent"
@@ -201,12 +188,10 @@
 
                 <View
                     style="@style/FbDivider"
-                    android:layout_marginTop="@dimen/fb_space_16" />
+                    android:layout_marginTop="@dimen/fb_space_12" />
 
                 <TextView
                     style="@style/FbGroupTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_12"
                     android:text="@string/calc_custom_ops" />
 
@@ -219,8 +204,6 @@
 
                 <TextView
                     style="@style/FbGroupTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_12"
                     android:text="@string/calc_custom_operands" />
 
@@ -233,8 +216,6 @@
 
                 <TextView
                     style="@style/FbGroupTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_12"
                     android:text="@string/calc_custom_digits" />
 
@@ -250,39 +231,19 @@
                 style="@style/FbDivider"
                 android:layout_marginTop="@dimen/fb_space_16" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_space_16"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/FbRowTitle"
-                        android:text="@string/calc_auto_next" />
-
-                    <TextView
-                        style="@style/FbRowSub"
-                        android:text="@string/calc_auto_next_hint" />
-                </LinearLayout>
-
-                <com.lytree.qbank.ui.FbSwitchView
-                    android:id="@+id/swAutoNext"
-                    style="@style/FbSwitch" />
-            </LinearLayout>
-
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnStart"
                 style="@style/FbPrimaryButton"
                 android:layout_width="match_parent"
                 android:layout_marginTop="@dimen/fb_space_16"
                 android:text="@string/calc_start" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnHistory"
+                style="@style/FbGhostButton"
+                android:layout_width="match_parent"
+                android:layout_marginTop="@dimen/fb_space_8"
+                android:text="@string/calc_history" />
         </LinearLayout>
 
         <TextView

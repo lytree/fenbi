@@ -201,37 +201,6 @@ object MaterialRenderer {
                 continue
             }
 
-<<<<<<< Updated upstream
-=======
-            // 行首标题：`# 标题` / `## 标题`
-            val heading = HEADING.matchEntire(trimmed)
-            if (heading != null) {
-                flushParagraph(blocks, buf)
-                blocks.add(Block.Heading(heading.groupValues[1].length, heading.groupValues[2].trim()))
-                i++
-                continue
-            }
-
-            // 行首列表：连续同类列表项合成一个块
-            val firstItem = LIST_ITEM.matchEntire(trimmed)
-            if (firstItem != null) {
-                flushParagraph(blocks, buf)
-                val ordered = firstItem.groupValues[2].isNotEmpty()
-                val start = if (ordered) firstItem.groupValues[2].toIntOrNull() ?: 1 else 1
-                val items = ArrayList<String>()
-                var j = i
-                while (j < lines.size) {
-                    val item = LIST_ITEM.matchEntire(lines[j].trim()) ?: break
-                    if (item.groupValues[2].isNotEmpty() != ordered) break
-                    items.add(item.groupValues[3].trim())
-                    j++
-                }
-                blocks.add(Block.ListBlock(ordered, start, items))
-                i = j
-                continue
-            }
-
->>>>>>> Stashed changes
             if (trimmed.isEmpty()) {
                 flushParagraph(blocks, buf)
             } else {
@@ -459,65 +428,6 @@ object MaterialRenderer {
 
     // ---------------- 渲染 ----------------
 
-<<<<<<< Updated upstream
-=======
-    /** 行首标题：加粗放大，字号随材料缩放 / 题干字号走。 */
-    internal fun buildHeading(
-        context: Context,
-        heading: Block.Heading,
-        night: Boolean,
-        scale: Float,
-        baseSp: Float
-    ): View {
-        val factor = when (heading.level) {
-            1 -> 1.5f
-            2 -> 1.32f
-            3 -> 1.18f
-            else -> 1.05f
-        }
-        return TextView(context).apply {
-            text = InlineMarkdown.render(context, heading.text)
-            typeface = Typeface.create(typeface, Typeface.BOLD)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * factor * scale)
-            setTextColor(
-                ContextCompat.getColor(
-                    context, if (night) R.color.fb_night_text else R.color.fb_text_title
-                )
-            )
-            setLineSpacing(dp(context, 4f).toFloat(), 1f)
-            setPadding(0, dp(context, 6f), 0, dp(context, 2f))
-        }
-    }
-
-    /** 行首列表：`•` / `1.` 前缀逐行排；行内粗体、代码仍走 InlineMarkdown。 */
-    internal fun buildList(
-        context: Context,
-        block: Block.ListBlock,
-        night: Boolean,
-        scale: Float,
-        baseSp: Float
-    ): View {
-        val text = StringBuilder()
-        block.items.forEachIndexed { index, item ->
-            if (index > 0) text.append('\n')
-            if (block.ordered) text.append(block.start + index).append(". ")
-            else text.append("• ")
-            text.append(item)
-        }
-        return TextView(context).apply {
-            this.text = InlineMarkdown.render(context, text.toString())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
-            setTextColor(
-                ContextCompat.getColor(
-                    context, if (night) R.color.fb_night_text_body else R.color.fb_text_body
-                )
-            )
-            setLineSpacing(dp(context, 6f).toFloat(), 1f)
-            setPadding(0, dp(context, 2f), 0, dp(context, 2f))
-        }
-    }
-
->>>>>>> Stashed changes
     private fun buildParagraph(
         context: Context,
         text: String,

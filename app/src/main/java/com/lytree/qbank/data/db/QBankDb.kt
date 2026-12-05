@@ -26,8 +26,6 @@ import com.lytree.qbank.engine.Policy
 import java.util.UUID
 
 /**
-<<<<<<< Updated upstream
-=======
  * 全库检索条件。字段为空表示不限制；[missing] 支持 answer / analysis / knowledge。
  *
  * [setId] 与 [paperId] 同时存在时取交集；Web 端「本卷 / 本组 / 全库」只是切换这两个值。
@@ -75,7 +73,6 @@ data class QuestionSearchHit(
 )
 
 /**
->>>>>>> Stashed changes
  * 本地试卷存储。用原生 SQLiteOpenHelper，不引入 Room，避免注解处理器带来的构建复杂度。
  */
 class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {

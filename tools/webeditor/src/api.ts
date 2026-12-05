@@ -5,8 +5,6 @@ import type {
   WireSheet, WordItem, WordsResponse,
 } from './types'
 import type { LessonScript } from './lesson'
-<<<<<<< Updated upstream
-=======
 import { loadServerSession } from './server-api'
 import {
   loadServerLessonScript, loadServerPaper, loadServerSets, publishServer, saveServerLessonScript,
@@ -28,7 +26,6 @@ function requireServer(): void {
     throw new ApiError('还没有登录服务器：先点工具条「服务器」登录，再刷新这个页面', 401)
   }
 }
->>>>>>> Stashed changes
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -209,6 +206,81 @@ export interface RecordDetail extends RecordInfo {
   answers: RecordAnswer[]
 }
 
+/** 全库检索命中：题目本体摘要 + 首个关联卷位置 */
+export interface SearchHit {
+  id: number
+  uid: string
+  type: string
+  subject: string
+  difficulty: number
+  stem: string
+  snippet: string
+  hasAnswer: boolean
+  hasAnalysis: boolean
+  disabled: boolean
+  paperId: number
+  paperName: string
+  setId: number
+  setTitle: string
+  position: number
+}
+
+export interface SearchResponse {
+  total: number
+  offset: number
+  limit: number
+  hits: SearchHit[]
+}
+
+export interface DedupeHit {
+  questionId: number
+  stem: string
+  paperId: number
+  paperName: string
+  position: number
+}
+
+export interface DedupeGroup {
+  similarity: number
+  items: DedupeHit[]
+}
+
+export interface DedupeResponse {
+  scanned: number
+  threshold: number
+  groups: DedupeGroup[]
+}
+
+export interface SearchParams {
+  q?: string
+  type?: string
+  profile?: string
+  subject?: string
+  difficulty?: number
+  missing?: string
+  includeDisabled?: boolean
+  setId?: number
+  paperId?: number
+  offset?: number
+  limit?: number
+}
+
+function searchQuery(params: SearchParams): string {
+  const qs = new URLSearchParams()
+  if (params.q) qs.set('q', params.q)
+  if (params.type && params.type !== 'all') qs.set('type', params.type)
+  if (params.profile && params.profile !== 'all') qs.set('profile', params.profile)
+  if (params.subject) qs.set('subject', params.subject)
+  if (params.difficulty !== undefined && params.difficulty > 0) qs.set('difficulty', String(params.difficulty))
+  if (params.missing && params.missing !== 'all') qs.set('missing', params.missing)
+  if (params.includeDisabled) qs.set('includeDisabled', '1')
+  if (params.setId && params.setId > 0) qs.set('setId', String(params.setId))
+  if (params.paperId && params.paperId > 0) qs.set('paperId', String(params.paperId))
+  if (params.offset) qs.set('offset', String(params.offset))
+  if (params.limit) qs.set('limit', String(params.limit))
+  return qs.toString()
+}
+
 export const api = {
   sets: () => request<SetsResponse>('/api/papers'),
 
@@ -306,8 +378,6 @@ export const api = {
 
   cancelDelete: (id: string) => request<{ ok: boolean }>('/api/delete/cancel', jsonPost({ id })),
 
-<<<<<<< Updated upstream
-=======
   /* ------------ 全库检索 / 查重 ------------ */
 
   /** 全库检索：手机模式走本机 SQL，服务器模式走 `/v1/search` */
@@ -336,22 +406,15 @@ export const api = {
     return request<DedupeResponse>('/api/dedupe' + (s ? `?${s}` : ''))
   },
 
->>>>>>> Stashed changes
   /* ------------ 作答记录（只读） ------------ */
 
   /** 全库最近的作答记录；服务器模式走 `/v1/records` */
   records: (setId?: number) =>
-<<<<<<< Updated upstream
-    request<{ records: RecordInfo[]; total: number }>(
-      '/api/records' + (setId && setId > 0 ? `?setId=${setId}` : ''),
-    ),
-=======
     serverMode()
       ? serverRecordList()
       : request<{ records: RecordInfo[]; total: number }>(
         '/api/records' + (setId && setId > 0 ? `?setId=${setId}` : ''),
       ),
->>>>>>> Stashed changes
 
   /** 一次作答的逐题明细：用户答案、标准答案、对错、得分，按卷面顺序 */
   record: (id: number) =>

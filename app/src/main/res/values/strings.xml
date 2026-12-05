@@ -557,4 +557,116 @@
     <string name="calc_explain_custom_steps">按顺序计算：%1$s。</string>
     <string name="calc_explain_custom_direct">直接计算：%1$s = %2$s。</string>
     <string name="calc_step_fmt">%1$s %2$s %3$s = %4$s</string>
+
+    <!-- ===== 基础计算练习（docs/18） ===== -->
+    <string name="calc_section_legacy">速算专项</string>
+    <string name="calc_section_legacy_desc">百化分、隔空运算、资料估算，保留原有练法</string>
+    <string name="calc_section_basic">基础计算</string>
+    <string name="calc_section_basic_desc">17 个预设题型 + 自定义，逐题口算、即时判题</string>
+
+    <string name="calc_tool_title">训练偏好</string>
+    <string name="calc_keyboard_label">键盘顺序</string>
+    <string name="calc_keyboard_normal">正序</string>
+    <string name="calc_keyboard_reversed">倒序</string>
+    <string name="calc_keyboard_random">乱序</string>
+    <string name="calc_pen_label">触控笔模式</string>
+    <string name="calc_pen_help_title">触控笔模式</string>
+    <string name="calc_pen_help">适合在平板上使用 pencil 的场景，避免出现二次点击问题。如果使用手指操作请关闭这个开关。</string>
+    <string name="calc_nback_label">N-back</string>
+    <string name="calc_nback_off">关闭</string>
+    <string name="calc_nback_one">1-back</string>
+    <string name="calc_nback_two">2-back</string>
+
+    <string name="calc_count_short_fast">快速</string>
+    <string name="calc_count_short_normal">正常</string>
+    <string name="calc_count_short_custom">自定义</string>
+    <string name="calc_count_value_fmt">%1$s(%2$d题)</string>
+    <string name="calc_count_dialog_title">题量</string>
+    <string name="calc_count_custom_label">题目数量</string>
+    <string name="calc_count_custom_range">5–100 题</string>
+    <string name="calc_count_error">请输入 5-100 之间的题量</string>
+    <string name="calc_count_unit">题</string>
+
+    <string name="calc_history">历史记录</string>
+    <string name="calc_history_clear">清除记录</string>
+    <string name="calc_history_clear_confirm">确定清除全部历史记录吗？</string>
+    <string name="calc_history_empty">暂无数据</string>
+    <string name="calc_history_meta_fmt">%1$s · %2$d题 · 正确率%3$d%% · 用时%4$s</string>
+    <string name="calc_history_expand">展开明细</string>
+    <string name="calc_history_collapse">收起明细</string>
+    <string name="calc_history_close">关闭</string>
+
+    <string name="calc_select_kind_hint">请先选择题型</string>
+    <string name="calc_targets_fmt">合格：%1$ss 良好：%2$ss 优秀：%3$ss</string>
+    <string name="calc_targets_percent">按百分数输入，如 25 表示 0.25</string>
+    <string name="calc_key_clear">清空</string>
+    <string name="calc_key_backspace">退格</string>
+    <string name="calc_key_confirm">确定</string>
+    <string name="calc_restart">重开</string>
+    <string name="calc_feedback_right">对</string>
+    <string name="calc_feedback_wrong">错</string>
+    <string name="calc_feedback_answer_fmt">正确答案：%1$s</string>
+
+    <string name="calc_completion_msg">共答对了：%1$d 道题，共答错了：%2$d 道题，总计用时：%3$s</string>
+    <string name="calc_completion_ok">确定</string>
+    <string name="calc_completion_back">返回</string>
+
+    <string name="calc_eval_excellent">优秀</string>
+    <string name="calc_eval_good">良好</string>
+    <string name="calc_eval_pass">合格</string>
+    <string name="calc_eval_keep_going">加油</string>
+    <string name="calc_time_hms_fmt">%1$d:%2$d:%3$d</string>
+    <string name="calc_clock_hms_fmt">%1$d:%2$d:%3$d</string>
+
+    <!-- 基础计算题型 -->
+    <string name="calc_kind_two_digit_add_sub">两位数加减</string>
+    <string name="calc_kind_round_hundred_sub">凑整百练习</string>
+    <string name="calc_kind_three_digit_add">三位数加法</string>
+    <string name="calc_kind_three_digit_sub">三位数减法</string>
+    <string name="calc_kind_three_digit_add_sub">三位数加减</string>
+    <string name="calc_kind_multi_add">多数相加</string>
+    <string name="calc_kind_mixed_add_sub">混合加减</string>
+    <string name="calc_kind_two_by_one">两位数乘一位数</string>
+    <string name="calc_kind_three_by_one">三位数乘一位数</string>
+    <string name="calc_kind_two_by_eleven">两位数乘11</string>
+    <string name="calc_kind_two_by_fifteen">两位数乘15</string>
+    <string name="calc_kind_two_by_two">两位数乘两位数</string>
+    <string name="calc_kind_three_by_one_div">三位数除一位数</string>
+    <string name="calc_kind_three_by_two_div">三位数除两位数</string>
+    <string name="calc_kind_multiply_estimate">乘法估算</string>
+    <string name="calc_kind_five_by_three_div">五位数除三位数</string>
+    <string name="calc_kind_three_by_four_div">三位数除四位数</string>
+    <string name="calc_kind_custom">自定义</string>
+    <string name="calc_kind_custom_power">自定义幂运算</string>
+
+    <!-- 自定义题型弹层 -->
+    <string name="calc_custom_dialog_title">自定义题型</string>
+    <string name="calc_custom_tab_standard">标准运算</string>
+    <string name="calc_custom_tab_power">幂运算</string>
+    <string name="calc_custom_first">第一个数</string>
+    <string name="calc_custom_second">第二个数</string>
+    <string name="calc_custom_second_digits">随机位数</string>
+    <string name="calc_custom_second_fixed">固定数字</string>
+    <string name="calc_custom_second_range">随机范围</string>
+    <string name="calc_custom_base">底数</string>
+    <string name="calc_custom_base_digits">随机位数</string>
+    <string name="calc_custom_base_range">随机范围</string>
+    <string name="calc_custom_power_label">幂次</string>
+    <string name="calc_power_square">平方</string>
+    <string name="calc_power_cube">立方</string>
+    <string name="calc_power_mixed">混合幂次</string>
+    <string name="calc_custom_digit_fmt">%1$d 位数</string>
+    <string name="calc_custom_fixed_hint">1-999 的整数</string>
+    <string name="calc_custom_range_hint">10-9999</string>
+    <string name="calc_custom_base_range_hint">最小 / 最大，可只填一端</string>
+    <string name="calc_custom_error_operator">请至少选择一个运算符</string>
+    <string name="calc_custom_error_fixed">请输入 1-999 之间的数字</string>
+    <string name="calc_custom_error_range">请输入有效的 2-4 位数范围</string>
+    <string name="calc_custom_error_base_range">请输入有效的底数范围</string>
+    <string name="calc_custom_error_power">请至少选择一种幂次</string>
+    <string name="calc_custom_history">最近使用</string>
+    <string name="calc_custom_title_first_fmt">%1$d位数</string>
+    <string name="calc_custom_title_range_fmt">%1$d~%2$d</string>
+    <string name="calc_custom_title_power_digits_fmt">%1$d位数%2$s</string>
+    <string name="calc_custom_title_power_range_fmt">%1$d~%2$d%3$s</string>
 </resources>
