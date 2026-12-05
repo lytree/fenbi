@@ -1,9 +1,10 @@
 name: CI
 
-# 主分支推送 / 合入主分支的 PR / 手动触发：编译 debug 包并留档
+# 分支推送 / 合入 main 的 PR / 手动触发：编译 debug 包，跑单元测试、Lint 与模拟器仪器测试
+# tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -18,9 +19,9 @@ permissions:
 
 jobs:
   build:
-    name: assembleDebug
+    name: assembleDebug + 单测 + Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: 检出代码
@@ -55,9 +56,21 @@ jobs:
       - name: 编译 debug APK
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
+      - name: 单元测试
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+
       # 静态检查：error 让构建失败；warning 由 app/lint-baseline.xml 冻结，只报新引入的
       - name: 静态检查（Lint）
         run: ./gradlew --no-daemon --stacktrace lintDebug
+
+      - name: 上传单元测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report-${{ github.sha }}
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: 上传 Lint 报告
         if: always()
@@ -76,3 +89,66 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+  instrumented:
+    name: connectedDebugAndroidTest（模拟器）
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: 补齐 Android SDK platform 35
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" \
+              || echo "::warning::sdkmanager 安装未成功，交给 Gradle 自动下载"
+          else
+            echo "::warning::未找到 sdkmanager，交给 Gradle 自动下载缺失的 SDK 组件"
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+      - name: 启用 KVM 加速
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 赋执行权限
+        run: chmod +x gradlew
+
+      - name: 仪器测试（API 34 模拟器）
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+
+      - name: 上传仪器测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-report-${{ github.sha }}
+          path: |
+            app/build/outputs/androidTest-results/connected
+            app/build/reports/androidTests/connected
+          if-no-files-found: ignore
+          retention-days: 7
