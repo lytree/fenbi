@@ -64,4 +64,3 @@ G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\254l43ogb5-{0}-17qxxnj
 G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\punecfx9ah-{0}-ss08ynw3zc-ss08ynw3zc.gz
 G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\4pkq6x4w0i-{0}-bkpa0se75l-bkpa0se75l.gz
 G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\tfc507i44t-{0}-625f452c0v-625f452c0v.gz
-G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\g7uaqw1kjl-{0}-gp5xodxm8s-gp5xodxm8s.gz

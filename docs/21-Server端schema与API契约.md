@@ -1,10 +1,10 @@
 # 21 Server 端 schema 与 API 契约
 
-[20 三端拆分与同步设计](20-三端拆分与同步设计.md) 中 Server 的落地细化：数据表、字段与端上模型的映射、API 请求/响应契约、错误码、幂等与冲突、分页与限流。
+[docs/README](README.md)「当前架构」中 Server 侧的落地细化：数据表、字段与端上模型的映射、API 请求/响应契约、错误码、幂等与冲突、分页与限流。
 
-本文只做契约设计，不含实现。字段命名尽量沿用安卓端现有模型与 `tools/qbank-mcp` 的 zod schema，避免三端漂移。
+字段命名尽量沿用安卓端现有模型与 `tools/qbank-mcp` 的 zod schema，避免三端漂移。
 
-> **实现状态（2026-12-05）**：已落地身份与内容读写、讲解脚本、同步 push/changes/status、修订历史、检索与查重、记录只读、审计、备份快照；本轮补齐 **§3 设备管理 `/v1/devices`**、**§8 导入解析 `/v1/imports`**（csv / tsv / txt / xlsx / docx，异常码对齐 Web 预览）、**§11 AI 代理 `/v1/ai/grade`**（配置 `AI:BaseUrl` / `AI:ApiKey` / `AI:Model`，密钥不落库）。MCP 网关（§12）仍待接入。
+> **实现状态（2026-12-05）**：已落地身份与内容读写、讲解脚本、同步 push/changes/status、修订历史、检索与查重、记录只读、审计、备份快照；**§3 设备管理 `/v1/devices`**、**§8 导入解析 `/v1/imports`**（csv / tsv / txt / xlsx / docx，异常码对齐 Web 预览）、**§11 AI 代理 `/v1/ai/grade`**（配置 `AI:BaseUrl` / `AI:ApiKey` / `AI:Model`，密钥不落库）、**§12 MCP 网关 `POST /mcp`**（Streamable HTTP JSON-RPC）均已接入。
 
 ## 0 通用约定
 
@@ -287,9 +287,33 @@
 
 ## 12 MCP 网关
 
-- 复用 `tools/qbank-mcp` 的工具名与 zod schema，把底层 `client.ts` 从「手机局域网接口」换成「Server `/v1`」。
-- 映射示例：`qbank_get_set` → `GET /v1/papers/{gid}`；`qbank_batch_update_questions` → 多次 `PUT /v1/questions/{gid}`（带 `baseRev`）；`qbank_get_lesson_script` / `qbank_save_lesson_script` → 第 5 节；`qbank_publish_set` → `PUT /v1/papers/{gid}`；`qbank_list_records` / `qbank_get_record` → 第 10 节（只读）。
-- 私有状态工具一律不暴露；所有写操作落审计。
+服务端直接托管 MCP（Streamable HTTP JSON-RPC 2.0），地址 `POST /mcp`（等价 `/v1/mcp`）：
+
+- **传输**：JSON-RPC 2.0，支持 `initialize` / `ping` / `tools/list` / `tools/call`；通知（无 `id`）返回 202。
+- **认证**：`Authorization: Bearer <设备令牌>`，与 `/v1` 同一套令牌；`initialize`、`tools/list` 可匿名，`tools/call` 必须登录。
+- **工具名**沿用 `tools/qbank-mcp`，入参改为服务端 gid；工具调用直接复用领域层（`ContentStore` / `RecordStore` / `LessonScripts`），不绕 HTTP。
+- **写操作**统一 `RecordChange` + `RecordRevision` + `Audit`，工具层不做物理删除。
+
+| 工具 | 作用 | 对应契约 |
+|---|---|---|
+| `qbank_list_libraries` | 列题库（组数 / 卷数 / 题数） | §4 |
+| `qbank_list_sets` | 列导入组 | §4 |
+| `qbank_list_papers` | 列试卷（题数 / 缺答案数） | §4 |
+| `qbank_get_paper` | 整卷 + 全部题目 | §4 |
+| `qbank_get_question` | 单题 | §4 |
+| `qbank_search_questions` | 关键词 / 题型 / 科目 / 缺项检索 | §7 |
+| `qbank_add_questions` | 卷尾追加题目 | §4 |
+| `qbank_update_question` | 单题局部字段（`baseRev` 可选） | §4 |
+| `qbank_batch_update_questions` | 批量改题（任一失败整批不写） | §4 |
+| `qbank_disable_question` / `qbank_restore_question` | 软删 / 恢复 | §4 |
+| `qbank_publish_paper` | 整卷覆盖写（可整卷换题） | §4 |
+| `qbank_audit_paper` | 体检：缺答案 / 缺解析 / 选项不足 / 答案越界 / 单选多答案 / 重复题干 | §8 异常码 |
+| `qbank_list_records` / `qbank_get_record` | 作答记录只读 | §10 |
+| `qbank_get_lesson_script` / `qbank_save_lesson_script` | 讲解脚本读写 | §5 |
+| `qbank_list_revisions` | 修订历史 | §4 |
+| `qbank_list_audit` | 审计日志 | §13 |
+
+私有状态（书签、播放进度、笔迹、AI 建议、最终分）不暴露任何工具；AI 建议仍只作为建议，最终分只能由端上人工确认。
 
 ## 13 审计与限流
 

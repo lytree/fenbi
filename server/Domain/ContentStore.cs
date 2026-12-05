@@ -1,0 +1,273 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+
+namespace QBank.Server.Domain;
+
+/// <summary>题库领域逻辑：归属校验、DTO 映射、载荷铺写、备份恢复。</summary>
+public static class ContentStore
+{
+    public static async Task<Paper?> LoadPaperAsync(QBankDbContext db, string accountId, string gid) =>
+        await db.Papers
+            .Where(p => p.Gid == gid
+                && db.PaperSets.Any(s => s.Gid == p.SetGid
+                    && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId)))
+            .FirstOrDefaultAsync();
+
+    public static async Task<Question?> LoadQuestionAsync(QBankDbContext db, string accountId, string gid) =>
+        await db.Questions
+            .Where(q => q.Gid == gid
+                && db.Papers.Any(p => p.Gid == q.PaperGid
+                    && db.PaperSets.Any(s => s.Gid == p.SetGid
+                        && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId))))
+            .FirstOrDefaultAsync();
+
+    public static async Task<PaperSet?> LoadSetAsync(QBankDbContext db, string accountId, string gid) =>
+        await db.PaperSets
+            .Where(s => s.Gid == gid
+                && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId))
+            .FirstOrDefaultAsync();
+
+    public static PaperDto PaperDto(Paper paper) => new(
+        paper.Gid, paper.SetGid, paper.Name, paper.Description, paper.Mode, paper.DurationMin,
+        paper.TotalScore, paper.Profile, paper.ConfigJson, paper.Disabled != 0, paper.Rev, paper.UpdatedAt);
+
+    public static QuestionDto QuestionDto(Question question) => new(
+        question.Gid,
+        question.PaperGid,
+        question.Position,
+        question.Type,
+        question.Stem,
+        question.Material,
+        Api.ParseJson(question.OptionsJson, Array.Empty<object>()),
+        question.Answer,
+        question.Analysis,
+        question.Knowledge,
+        question.Difficulty,
+        question.Region,
+        question.Subject,
+        question.Source,
+        question.Year,
+        question.Score,
+        question.Keywords,
+        question.OptionLayout,
+        Api.ParseJson(question.ResponseJson, null),
+        Api.ParseJson(question.GradingJson, null),
+        question.Disabled != 0,
+        question.Rev,
+        question.UpdatedAt);
+
+    public static PaperDto NormalizePaper(JsonElement payload, Paper existing, string gid) => new(
+        gid,
+        existing.SetGid,
+        Api.Text(payload, "name", existing.Name),
+        Api.Text(payload, "description", existing.Description),
+        Api.Text(payload, "mode", existing.Mode),
+        Api.Int(payload, "durationMin", existing.DurationMin),
+        Api.Number(payload, "totalScore", existing.TotalScore),
+        Api.Text(payload, "profile", existing.Profile),
+        Api.JsonText(payload, "configJson", "config") is { Length: > 0 } config ? config : existing.ConfigJson,
+        payload.TryGetProperty("disabled", out var disabled) ? disabled.ValueKind == JsonValueKind.True : existing.Disabled != 0,
+        existing.Rev,
+        existing.UpdatedAt);
+
+    public static Question NewQuestion(JsonElement q, string paperGid, int position, long now)
+    {
+        var question = new Question
+        {
+            Gid = Api.Text(q, "gid") is { Length: > 0 } gid ? gid : Guid.NewGuid().ToString(),
+            PaperGid = paperGid,
+            Position = position,
+            Rev = 1,
+        };
+        FillQuestion(question, q, now);
+        return question;
+    }
+
+    /// <summary>把题目载荷铺到实体上（新建与单题覆盖写共用一套字段口径）。</summary>
+    public static void FillQuestion(Question target, JsonElement q, long now)
+    {
+        var options = q.TryGetProperty("options", out var opt) ? opt.GetRawText() : Api.JsonText(q, "optionsJson");
+        target.Type = TypeCode(q);
+        target.Stem = Api.Text(q, "stem");
+        target.Material = Api.Text(q, "material");
+        target.OptionsJson = string.IsNullOrWhiteSpace(options) ? "[]" : options;
+        target.Answer = Api.Text(q, "answer");
+        target.Analysis = Api.Text(q, "analysis");
+        target.Knowledge = Api.Text(q, "knowledge");
+        target.Difficulty = Api.Int(q, "difficulty");
+        target.Region = Api.Text(q, "region");
+        target.Subject = Api.Text(q, "subject");
+        target.Source = Api.Text(q, "source");
+        target.Year = Api.Text(q, "year");
+        target.Score = Api.Number(q, "score");
+        target.Keywords = Api.Text(q, "keywords");
+        target.OptionLayout = Api.Text(q, "optionLayout");
+        target.ResponseJson = Api.JsonText(q, "responseJson", "responseSpec");
+        target.GradingJson = Api.JsonText(q, "gradingJson", "gradingSpec");
+        target.Disabled = q.TryGetProperty("disabled", out var d) && d.ValueKind == JsonValueKind.True ? 1 : 0;
+        target.UpdatedAt = now;
+    }
+
+    /// <summary>追加题目兼容三种写法：裸数组 / payload.questions / 单题对象。</summary>
+    public static List<JsonElement> ExtractQuestions(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            return root.EnumerateArray().ToList();
+        }
+        if (root.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object)
+        {
+            return payload.TryGetProperty("questions", out var nested) && nested.ValueKind == JsonValueKind.Array
+                ? nested.EnumerateArray().ToList()
+                : [payload];
+        }
+        if (root.TryGetProperty("questions", out var questions) && questions.ValueKind == JsonValueKind.Array)
+        {
+            return questions.EnumerateArray().ToList();
+        }
+        return root.ValueKind == JsonValueKind.Object ? [root] : [];
+    }
+
+    public static string TypeCode(JsonElement q)
+    {
+        if (!q.TryGetProperty("type", out var type)) return "single";
+        if (type.ValueKind == JsonValueKind.String) return type.GetString() ?? "single";
+        if (type.ValueKind == JsonValueKind.Object && type.TryGetProperty("code", out var code))
+        {
+            return code.GetString() ?? "single";
+        }
+        return "single";
+    }
+
+    public static (JsonElement Manifest, JsonElement Payload)? NormalizeBackup(JsonElement root)
+    {
+        var payload = root;
+        var manifest = default(JsonElement);
+        var hasManifest = false;
+        if (root.TryGetProperty("payload", out var wrapped) && wrapped.ValueKind == JsonValueKind.Object
+            && wrapped.TryGetProperty("library", out _))
+        {
+            payload = wrapped;
+            if (root.TryGetProperty("manifest", out var m)) { manifest = m; hasManifest = true; }
+        }
+        else if (root.TryGetProperty("library", out _))
+        {
+            if (root.TryGetProperty("manifest", out var m)) { manifest = m; hasManifest = true; }
+        }
+        else
+        {
+            return null;
+        }
+        if (!hasManifest)
+        {
+            using var empty = JsonDocument.Parse("{}");
+            manifest = empty.RootElement.Clone();
+        }
+        return (manifest, payload.Clone());
+    }
+
+    public static async Task<RestoreResult> RestoreAsync(QBankDbContext db, string accountId, JsonElement payload)
+    {
+        var library = payload.TryGetProperty("library", out var lib) ? lib : payload;
+        var stamp = Api.Now();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            var libraryGids = await db.Libraries.Where(l => l.AccountId == accountId).Select(l => l.Gid).ToListAsync();
+            var setGids = await db.PaperSets.Where(s => libraryGids.Contains(s.LibraryGid)).Select(s => s.Gid).ToListAsync();
+            var paperGids = await db.Papers.Where(p => setGids.Contains(p.SetGid)).Select(p => p.Gid).ToListAsync();
+            await db.Questions.Where(q => paperGids.Contains(q.PaperGid)).ExecuteDeleteAsync();
+            await db.Papers.Where(p => setGids.Contains(p.SetGid)).ExecuteDeleteAsync();
+            await db.PaperSets.Where(s => libraryGids.Contains(s.LibraryGid)).ExecuteDeleteAsync();
+            await db.Libraries.Where(l => l.AccountId == accountId).ExecuteDeleteAsync();
+
+            var libraryGid = Guid.NewGuid().ToString();
+            db.Libraries.Add(new Library
+            {
+                Gid = libraryGid,
+                AccountId = accountId,
+                Name = Api.Text(library, "name", "导入题库"),
+                Visibility = "private",
+                Rev = 1,
+                UpdatedAt = stamp,
+            });
+            Accounts.RecordChange(db, accountId, "library", libraryGid, "upsert", 1, stamp);
+
+            var sets = 0;
+            var papers = 0;
+            var questions = 0;
+            if (library.TryGetProperty("sets", out var setArray) && setArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var set in setArray.EnumerateArray())
+                {
+                    var setGid = Guid.NewGuid().ToString();
+                    db.PaperSets.Add(new PaperSet
+                    {
+                        Gid = setGid,
+                        LibraryGid = libraryGid,
+                        Title = Api.Text(set, "title", "未命名组"),
+                        Source = Api.Text(set, "source"),
+                        Archived = set.TryGetProperty("archived", out var a) && a.ValueKind == JsonValueKind.True ? 1 : 0,
+                        Rev = 1,
+                        UpdatedAt = stamp,
+                    });
+                    Accounts.RecordChange(db, accountId, "set", setGid, "upsert", 1, stamp);
+                    sets++;
+
+                    if (!set.TryGetProperty("papers", out var paperArray) || paperArray.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var paper in paperArray.EnumerateArray())
+                    {
+                        var paperGid = Guid.NewGuid().ToString();
+                        db.Papers.Add(new Paper
+                        {
+                            Gid = paperGid,
+                            SetGid = setGid,
+                            Name = Api.Text(paper, "name", "未命名卷"),
+                            Description = Api.Text(paper, "description"),
+                            Mode = Api.Text(paper, "mode"),
+                            DurationMin = Api.Int(paper, "durationMin"),
+                            TotalScore = Api.Number(paper, "totalScore"),
+                            Profile = Api.Text(paper, "profile", "GENERAL"),
+                            ConfigJson = Api.JsonText(paper, "configJson", "config"),
+                            Disabled = paper.TryGetProperty("disabled", out var d) && d.ValueKind == JsonValueKind.True ? 1 : 0,
+                            Rev = 1,
+                            UpdatedAt = stamp,
+                        });
+                        Accounts.RecordChange(db, accountId, "paper", paperGid, "upsert", 1, stamp);
+                        papers++;
+
+                        if (!paper.TryGetProperty("questions", out var questionArray) || questionArray.ValueKind != JsonValueKind.Array) continue;
+                        var index = 0;
+                        foreach (var question in questionArray.EnumerateArray())
+                        {
+                            db.Questions.Add(NewQuestion(question, paperGid, index++, stamp));
+                            questions++;
+                        }
+                    }
+                }
+            }
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return new RestoreResult(libraryGid, sets, papers, questions);
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            throw;
+        }
+    }
+}
+
+public sealed record PaperDto(string Gid, string SetGid, string Name, string Description, string Mode,
+    int DurationMin, double TotalScore, string Profile, string ConfigJson, bool Disabled, int Rev, long UpdatedAt);
+
+public sealed record QuestionDto(
+    string Gid, string PaperGid, int Position, string Type, string Stem, string Material,
+    object? Options, string Answer, string Analysis, string Knowledge, int Difficulty, string Region,
+    string Subject, string Source, string Year, double Score, string Keywords, string OptionLayout,
+    object? ResponseJson, object? GradingJson, bool Disabled, int Rev, long UpdatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PaperName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SetTitle = null);
+
+public sealed record RestoreResult(string LibraryGid, int Sets, int Papers, int Questions);

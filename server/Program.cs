@@ -99,6 +99,7 @@ app.MapImportEndpoints();
 app.MapAiEndpoints();
 app.MapRecordEndpoints();
 app.MapAuditEndpoints();
+app.MapMcpEndpoints();
 app.MapBackupEndpoints();
 app.MapSyncEndpoints();
 app.MapFileEndpoints();
