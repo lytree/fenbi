@@ -60,6 +60,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         const val EXTRA_NUMBERS = "numbers"
         const val EXTRA_START = "start"
 
+        private const val REQUEST_LESSON = 4102
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
         /** 与答题页共用：日间 / 夜间 */
@@ -188,6 +189,15 @@ class QuestionReviewActivity : AppCompatActivity() {
         if (::inkToolbar.isInitialized) binding.inkOverlay.flush()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_LESSON) {
+            listAdapter?.notifyDataSetChanged()
+            pagerAdapter?.notifyDataSetChanged()
+        }
+    }
+
     /** 分屏时返回键先收起分屏（与答题页同一个手势口径），再退解析页 */
     override fun onBackPressed() {
         if (::splitPane.isInitialized && splitPane.isOpen) {
@@ -277,6 +287,13 @@ class QuestionReviewActivity : AppCompatActivity() {
             toggleBrowse()
         }
         // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全
+        binding.titleBar.addTextAction("讲解") {
+            val q = questions.getOrNull(currentPos) ?: return@addTextAction
+            startActivityForResult(
+                LessonPlayerActivity.intent(this, q.id, recordId, allowAnswers = true),
+                REQUEST_LESSON
+            )
+        }
         binding.titleBar.addTextAction(getString(R.string.report_action_open_paper)) {
             openInPaper(currentPos)
         }

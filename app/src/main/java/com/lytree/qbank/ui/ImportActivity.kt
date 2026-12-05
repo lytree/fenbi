@@ -33,6 +33,8 @@ import com.lytree.qbank.data.importer.MultiPaperOutcome
 import com.lytree.qbank.data.importer.PaperDraft
 import com.lytree.qbank.data.importer.UrlDownloader
 import com.lytree.qbank.data.model.Question
+import com.lytree.qbank.data.model.QuestionType
+import org.json.JSONObject
 import com.lytree.qbank.databinding.ActivityImportBinding
 import com.lytree.qbank.databinding.DialogImportUrlBinding
 import com.lytree.qbank.databinding.ItemImportIssueBinding
@@ -155,6 +157,7 @@ class ImportActivity : AppCompatActivity() {
         binding.listIssues.adapter = issueAdapter
 
         binding.btnImport.setOnClickListener { doImport() }
+        binding.btnProfile.setOnClickListener { showProfilePicker() }
 
         // 默认把答案一起导入；关掉就只导题目（卷子上不带答案，做完再补录）
         binding.switchImportAnswers.setChecked(true)
@@ -280,6 +283,7 @@ class ImportActivity : AppCompatActivity() {
     /** 「载入示例」：内置样例，普通单表 / 一材多题 / 带图材料 / zip 试卷包 */
     private fun loadSample() {
         val samples = arrayOf(
+            "学科试卷模板.xlsx" to "学科试卷模板（多空/数值/申论/配对/排序 · 含填写说明）",
             "行测基础示例.xlsx" to "行测基础示例（11 题 · 覆盖全部选择题型）",
             "材料题示例.xlsx" to "材料题示例（4 组材料 · 一材多题 13 题）",
             "多套卷示例.xlsx" to "多套卷示例（2 个工作表 · 一次导入 2 份试卷）",
@@ -290,8 +294,20 @@ class ImportActivity : AppCompatActivity() {
             context = this,
             title = "载入示例",
             items = samples.map { it.second }.toTypedArray(),
-            onPick = { which -> loadSample(samples[which].first) }
+            onPick = { which ->
+                if (which == 0) loadDisciplineTemplate() else loadSample(samples[which].first)
+            }
         )
+    }
+
+    private fun loadDisciplineTemplate() {
+        val data = com.lytree.qbank.data.importer.XlsxWriter.write(
+            disciplineTemplateQuestions(),
+            com.lytree.qbank.data.model.PaperProfile.SHENLUN
+        )
+        parseAsync("正在解析「学科试卷模板.xlsx」…") {
+            listOf("学科试卷模板.xlsx" to data)
+        }
     }
 
     private fun loadSample(name: String) {
@@ -472,6 +488,28 @@ class ImportActivity : AppCompatActivity() {
         refreshPreview(keepSelection = false, restore = selections[key(activeBatch, index)])
     }
 
+    private fun showProfilePicker() {
+        val draft = batches.getOrNull(activeBatch)?.papers?.getOrNull(activePaper) ?: return
+        val profiles = com.lytree.qbank.data.model.PaperProfile.entries
+        FbDialog.list(
+            context = this,
+            title = "选择本卷卷型；只影响后续工具与默认提示，不改题目顺序、学科或答案",
+            items = profiles.map { "${it.label}${if (it == draft.profile) "（当前）" else ""}" }.toTypedArray(),
+            onPick = { which ->
+                val selected = profiles.getOrNull(which) ?: return@list
+                val index = activePaper
+                val currentBatch = batches[activeBatch]
+                val updatedPapers = currentBatch.papers.toMutableList()
+                updatedPapers[index] = draft.copy(profile = selected)
+                val newBatch = currentBatch.copy(papers = updatedPapers)
+                val newBatches = batches.toMutableList()
+                newBatches[activeBatch] = newBatch
+                batches = newBatches
+                refreshPreview(keepSelection = true)
+            }
+        )
+    }
+
     private fun key(batch: Int, paper: Int) = "$batch#$paper"
 
     private fun saveSelection() {
@@ -507,6 +545,7 @@ class ImportActivity : AppCompatActivity() {
         val questions = draft?.let { questionsOf(it) } ?: emptyList()
         val issues = (batch?.issues ?: emptyList()) + (draft?.issues ?: emptyList())
 
+        binding.btnProfile.text = "本卷卷型：${draft?.profile?.label ?: "通用"}（点击修改）"
         binding.tvStat.text = buildString {
             append("格式：").append(batch?.format ?: "-")
             append("　总行数：").append(batch?.totalRows ?: 0)
@@ -656,7 +695,13 @@ class ImportActivity : AppCompatActivity() {
                 // 一卷都没勾的卷子不建（拆卷拆出空卷也走这条路）
                 if (picked.isEmpty()) return@forEachIndexed
                 val name = if (single) title else paper.name.ifBlank { title }
-                items.add(PaperImport(name, "导入自 ${batch.source}", durationMin, picked))
+                items.add(
+                    PaperImport(
+                        name, "导入自 ${batch.source}", durationMin, picked,
+                        profile = paper.profile,
+                        configJson = paper.configJson
+                    )
+                )
             }
             if (items.isEmpty()) skipped++ else {
                 sets.add(SetImport(title, "导入自 ${batch.source}", items))
@@ -837,4 +882,65 @@ class IssueAdapter : androidx.recyclerview.widget.RecyclerView.Adapter<IssueAdap
             )
         )
     }
+}
+
+/** 学科模板的真实题目数据；UI「载入示例」和导入回归测试共用，避免样例与测试各写一套。 */
+internal fun disciplineTemplateQuestions(): List<Question> {
+    val responseNumber = JSONObject().apply {
+        put("version", 1)
+        put("kind", "number")
+        put("expectedCount", 1)
+        put("number", JSONObject().put("toleranceAbs", 0.01).put("unit", "m").put("unitRequired", true))
+    }.toString()
+    return listOf(
+        Question(
+            type = QuestionType.FILL,
+            stem = "【多空】答案列用 || 分隔各空；同一空的备选答案用 | 分隔",
+            answer = "甲||乙|乙二||丙", score = 3.0,
+            responseJson = JSONObject().put("version", 1).put("kind", "blanks").put("expectedCount", 3).toString()
+        ),
+        Question(
+            type = QuestionType.FILL,
+            stem = "【数值】作答规格可填 toleranceAbs/toleranceRel/unit；也可直接用右侧便捷列",
+            answer = "10.00", score = 2.0, responseJson = responseNumber
+        ),
+        Question(
+            type = QuestionType.SUBJECTIVE,
+            stem = "【申论】卷型填申论；字数只提醒不截断。评分规格默认人工，可不填",
+            answer = "参考答案/评分要点", keywords = "要点一;要点二", score = 20.0,
+            responseJson = JSONObject().put("version", 1).put("kind", "longText")
+                .put("taskKind", "countermeasure").put("minChars", 100)
+                .put("maxChars", 500).put("recommendedChars", 400).toString()
+        ),
+        Question(
+            type = QuestionType.MATCH,
+            stem = "【配对】答案格式 leftId=rightId；多项用分号。Web/MCP 可编辑完整 JSON",
+            answer = "l1=r1;l2=r2", score = 4.0,
+            responseJson = com.lytree.qbank.data.model.ResponseSpec(
+                kind = "match", expectedCount = 2,
+                lefts = listOf(
+                    com.lytree.qbank.data.model.ResponseItem("l1", "鲁迅"),
+                    com.lytree.qbank.data.model.ResponseItem("l2", "老舍")
+                ),
+                rights = listOf(
+                    com.lytree.qbank.data.model.ResponseItem("r1", "《茶馆》"),
+                    com.lytree.qbank.data.model.ResponseItem("r2", "《呐喊》"),
+                    com.lytree.qbank.data.model.ResponseItem("r3", "《朝花夕拾》")
+                )
+            ).toJson().toString()
+        ),
+        Question(
+            type = QuestionType.ORDER,
+            stem = "【排序】点选待选片段加入序列，可用上移/下移调整顺序",
+            answer = "frag-a,frag-b,frag-c", score = 3.0,
+            responseJson = com.lytree.qbank.data.model.ResponseSpec(
+                kind = "order", expectedCount = 3,
+                fragments = listOf(
+                    com.lytree.qbank.data.model.ResponseItem("frag-a", "提出问题"),
+                    com.lytree.qbank.data.model.ResponseItem("frag-b", "分析问题"),
+                    com.lytree.qbank.data.model.ResponseItem("frag-c", "解决问题")
+                )
+            ).toJson().toString()
+        )
+    )
 }

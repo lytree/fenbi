@@ -38,6 +38,7 @@ object LanEditorConfirm {
     const val KIND_RESET_MINDMAP = "reset_mindmap"
     const val KIND_SAVE_LIBRARY = "save_library"
     const val KIND_RESET_LIBRARY = "reset_library"
+    const val KIND_SAVE_LESSON = "save_lesson"
     const val KIND_MCP_KEY = "mcp_key"
 
     const val STATUS_PENDING = "pending"
@@ -213,6 +214,10 @@ object LanEditorConfirm {
         return requestByTitle(context, KIND_RESET_LIBRARY, title, detail, payload)
     }
 
+    fun requestLessonSave(context: Context, questionId: Long, detail: String, payload: JSONObject): Request {
+        return requestByTitle(context, KIND_SAVE_LESSON, "第 $questionId 题讲解", detail, payload)
+    }
+
     /**
      * 网页点「复制 MCP」：写入口令不直接给，先在这里登记，手机上点「确认提供」才交出去。
      *
@@ -333,7 +338,7 @@ object LanEditorConfirm {
     // ---------------------------------------------------------------- 执行
 
     /** 手机上点了「确认」：后台线程真执行，跑完再改状态，网页那头的轮询自然拿到结果 */
-    fun approve(context: Context, id: String) {
+    fun approve(context: Context, id: String, store: LanEditorStore? = null) {
         // 「检查 + 占位」必须一次做完：手机点确认和网页点撤回可能同时到达，
         // 分成两步会出现「网页提示没执行、库里其实已经改了」
         val req = synchronized(items) {
@@ -351,7 +356,7 @@ object LanEditorConfirm {
         appContext = ctx
         cancelNotify(ctx)
         Thread({
-            val r = runCatching { execute(ctx, req) }
+            val r = runCatching { execute(ctx, req, store ?: LanEditorStore(ctx)) }
             synchronized(items) {
                 // 服务被停掉、clear() 已经把状态改掉的话，就别再写回了
                 if (req.status != STATUS_RUNNING) return@synchronized
@@ -373,8 +378,7 @@ object LanEditorConfirm {
         }
     }
 
-    private fun execute(ctx: Context, req: Request): JSONObject {
-        val store = LanEditorStore(ctx)
+    private fun execute(ctx: Context, req: Request, store: LanEditorStore): JSONObject {
         return when (req.kind) {
             KIND_DELETE_SET -> store.deleteSet(req.setId)
 
@@ -406,6 +410,14 @@ object LanEditorConfirm {
             KIND_SAVE_LIBRARY -> LanEditorLibrary.executeSave(ctx, req.payload)
 
             KIND_RESET_LIBRARY -> LanEditorLibrary.executeReset(ctx)
+
+            KIND_SAVE_LESSON -> {
+                val qid = req.payload.optLong("questionId", 0L)
+                val script = req.payload.optJSONObject("script")
+                    ?: throw IllegalArgumentException("缺少讲解脚本")
+                val saved = store.saveLessonScript(qid, script.toString())
+                JSONObject().put("ok", true).put("script", saved)
+            }
 
             // 只是把登记时算好的配置原样交回去，不动库
             KIND_MCP_KEY -> req.payload
@@ -464,6 +476,7 @@ object LanEditorConfirm {
         KIND_RESET_MINDMAP -> "重置思维导图"
         KIND_SAVE_LIBRARY -> "保存政治大纲"
         KIND_RESET_LIBRARY -> "重置政治大纲"
+        KIND_SAVE_LESSON -> "保存题目讲解"
         KIND_MCP_KEY -> "获取 MCP 写入口令"
         else -> "删除"
     }
@@ -478,6 +491,7 @@ object LanEditorConfirm {
         KIND_RESET_MINDMAP -> "不重置"
         KIND_SAVE_LIBRARY -> "不保存"
         KIND_RESET_LIBRARY -> "不重置"
+        KIND_SAVE_LESSON -> "不保存"
         KIND_MCP_KEY -> "不给"
         else -> "不删"
     }

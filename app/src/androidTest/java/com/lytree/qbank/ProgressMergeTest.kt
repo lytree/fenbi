@@ -75,7 +75,11 @@ class ProgressMergeTest {
         val stored = db.getProgress(paperId)!!
         assertEquals("值里的分号、换行、逗号都要原样读回", text, stored.answers[7L])
         assertEquals("空作答也要保留这一条", "", stored.answers[8L])
-        assertTrue("库里应写成 US 开头的新格式", rawAnswers().startsWith(sep))
+        assertTrue(
+            "新草稿应是 envelope + US 摘要，或旧版 US 格式",
+            rawAnswers().startsWith(com.lytree.qbank.data.model.ProgressAnswerEnvelope.PREFIX) ||
+                rawAnswers().startsWith(sep)
+        )
     }
 
     @Test
@@ -123,7 +127,11 @@ class ProgressMergeTest {
         assertEquals("A", stored.answers[1L])
         assertEquals("D", stored.answers[2L])
         assertEquals("时长取较大值", 40, stored.elapsedSec)
-        assertTrue("合并保存后已转成新格式", rawAnswers().startsWith(sep))
+        assertTrue(
+            "合并保存后已转成新格式",
+            rawAnswers().startsWith(com.lytree.qbank.data.model.ProgressAnswerEnvelope.PREFIX) ||
+                rawAnswers().startsWith(sep)
+        )
     }
 
     private fun rawAnswers(): String {

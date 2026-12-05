@@ -20,7 +20,8 @@
 
     <!-- ==================== 1. 品牌色 ==================== -->
     <!-- 主紫：按钮 / 选中态 / 已答 / 强调数字 -->
-    <color name="fb_primary">#7C5CFC</color>
+    <!-- #6D4CE0 在白底/浅紫底上均达到普通文字 WCAG AA 4.5:1；白字对比度 5.58:1 -->
+    <color name="fb_primary">#6D4CE0</color>
     <!-- 按下态 / 深一档的主紫 -->
     <color name="fb_primary_deep">#5A3AD6</color>
     <!-- 主紫淡底：次级按钮、选中标签（比 fb_primary_bg 更浅） -->
@@ -71,11 +72,11 @@
     <!-- 三级正文：说明条、提示 -->
     <color name="fb_text_tertiary">#615D67</color>
     <!-- 元信息：副标题、计数 -->
-    <color name="fb_text_meta">#8C8895</color>
+    <color name="fb_text_meta">#6F6977</color>
     <!-- 分组标题（答题卡分组 / 列表分组头），与 meta 同值 -->
-    <color name="fb_text_group">#8C8895</color>
-    <!-- 占位符 / 极弱提示 -->
-    <color name="fb_text_hint">#B0ABC2</color>
+    <color name="fb_text_group">#6F6977</color>
+    <!-- 输入提示也承载操作说明，不能用过浅的装饰色；禁用态可单独降低 alpha -->
+    <color name="fb_text_hint">#6F6977</color>
     <!-- 空态图标、chevron 这类装饰性线条 -->
     <color name="fb_text_placeholder">#C5C1CE</color>
     <color name="fb_text_on_primary">#FFFFFF</color>

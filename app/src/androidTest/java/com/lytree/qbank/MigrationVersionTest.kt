@@ -1,11 +1,23 @@
 package com.lytree.qbank
 
+import android.content.ContentValues
+import android.content.Context
+import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteConstraintException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.model.GradingMode
+import com.lytree.qbank.data.model.GradingSpec
+import com.lytree.qbank.data.model.PaperProfile
+import com.lytree.qbank.data.model.Question
+import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.model.ResponseSpec
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -23,38 +35,43 @@ class MigrationVersionTest {
 
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val file = File(ctx.cacheDir, "migration-11-12.db")
+    private val v17File = File(ctx.cacheDir, "migration-16-17.db")
+    private val isolatedDir = File(ctx.cacheDir, "task1-db-${System.nanoTime()}")
 
     @Before
     fun setUp() {
         file.delete()
+        v17File.delete()
+        isolatedDir.deleteRecursively()
     }
 
     @After
     fun tearDown() {
         file.delete()
+        v17File.delete()
+        isolatedDir.deleteRecursively()
     }
 
     @Test
-    fun upgrade_11_to_12_is_empty_migration_and_keeps_data() {
+    fun upgrade_11_to_17_keeps_legacy_progress() {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            // v11 的表结构（v12 没有新增表，这里只建出会被迁移波及的那张）
             db.execSQL(
                 "CREATE TABLE exam_progress(paper_id INTEGER PRIMARY KEY, answers TEXT, " +
                     "marked TEXT, elapsed_sec INTEGER, updated_at INTEGER)"
             )
             db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY, paper_id INTEGER)")
+            db.execSQL("CREATE TABLE record_answers(record_id INTEGER, question_id INTEGER, user_answer TEXT, earned REAL, correct INTEGER)")
+            db.execSQL("CREATE TABLE papers(id INTEGER PRIMARY KEY, name TEXT)")
+            db.execSQL("CREATE TABLE questions(id INTEGER PRIMARY KEY, type TEXT, stem TEXT, answer TEXT)")
+            db.execSQL("CREATE TABLE paper_sets(id INTEGER PRIMARY KEY)")
             db.execSQL(
                 "INSERT INTO exam_progress(paper_id, answers, marked, elapsed_sec, updated_at) " +
                     "VALUES (1, '1,甲;乙;2,B,C', '1', 60, 0)"
             )
             db.execSQL("INSERT INTO records(id, paper_id) VALUES (9, 1)")
-            // 模拟改动前落库的版本号
             db.execSQL("PRAGMA user_version = 11")
-            val tablesBefore = tableNames(db)
 
-            QBankDb.get(ctx).onUpgrade(db, 11, QBankDb.DB_VERSION)
-
-            assertEquals("11 → 12 不应建表或删表", tablesBefore, tableNames(db))
+            QBankDb.get(ctx).onUpgrade(db, 11, 17)
             db.rawQuery(
                 "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE paper_id = 1",
                 null
@@ -72,9 +89,207 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_12() {
-        assertEquals("v12 是这次进度串格式变更的版本标记", 12, QBankDb.DB_VERSION)
+    fun db_version_is_18() {
+        assertEquals("v18 增加量表维度评分明细", 18, QBankDb.DB_VERSION)
     }
+
+    @Test
+    fun upgrade_17_to_18_adds_rubric_scores_without_touching_answers() {
+        SQLiteDatabase.openOrCreateDatabase(v17File, null).use { db ->
+            createMinimalV16(db)
+            QBankDb.get(ctx).onUpgrade(db, 16, 17)
+            val before = db.rawQuery("SELECT user_answer, earned FROM record_answers WHERE question_id = 23", null).use {
+                assertTrue(it.moveToFirst()); it.getString(0) to it.getDouble(1)
+            }
+            QBankDb.get(ctx).onUpgrade(db, 17, 18)
+            assertTrue(hasColumn(db, "record_answers", "rubric_scores_json"))
+            val after = db.rawQuery("SELECT user_answer, earned, rubric_scores_json FROM record_answers WHERE question_id = 23", null).use {
+                assertTrue(it.moveToFirst())
+                Triple(it.getString(0), it.getDouble(1), it.getString(2))
+            }
+            assertEquals(before.first, after.first)
+            assertEquals(before.second, after.second, 0.0001)
+            assertNull(after.third)
+        }
+    }
+
+    @Test
+    fun upgrade_16_to_17_preserves_answers_and_adds_lesson_schema() {
+        SQLiteDatabase.openOrCreateDatabase(v17File, null).use { db ->
+            createMinimalV16(db)
+            db.execSQL("PRAGMA user_version = 16")
+
+            QBankDb.get(ctx).onUpgrade(db, 16, 17)
+
+            db.rawQuery(
+                """SELECT p.profile, p.config_json, q.response_json, q.grading_json,
+                          a.user_answer, a.earned, a.correct, a.review_status, a.self_earned
+                   FROM papers p
+                   JOIN paper_questions pq ON pq.paper_id = p.id
+                   JOIN questions q ON q.id = pq.question_id
+                   JOIN record_answers a ON a.question_id = q.id
+                   WHERE p.id = 1""",
+                null
+            ).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("GENERAL", c.getString(0))
+                assertEquals("{}", c.getString(1))
+                assertNull(c.getString(2))
+                assertNull(c.getString(3))
+                assertEquals("旧答案原文", c.getString(4))
+                assertEquals(7.5, c.getDouble(5), 0.0001)
+                assertEquals(1, c.getInt(6))
+                assertNull("旧记录不能被改成待评分", c.getString(7))
+                assertNull("NULL 表示未经人工确认，不是 0 分", c.getString(8))
+            }
+
+            val tables = tableNames(db).toSet()
+            assertTrue(tables.containsAll(setOf("lesson_scripts", "lesson_states", "lesson_inks")))
+            assertTrue(hasColumn(db, "record_answers", "answer_json"))
+            assertTrue(hasColumn(db, "record_answers", "ai_suggestion_json"))
+
+            insertLessonState(db, "record:9", 23, "step-answer")
+            insertLessonState(db, "standalone:23", 23, "step-stem")
+            assertThrows(SQLiteConstraintException::class.java) {
+                insertLessonState(db, "0", 23, "bad")
+            }
+            assertThrows(SQLiteConstraintException::class.java) {
+                insertLessonState(db, "record:", 23, "bad")
+            }
+            assertThrows(SQLiteConstraintException::class.java) {
+                insertLessonState(db, "record:9;DROP TABLE lesson_states", 23, "bad")
+            }
+            assertThrows(SQLiteConstraintException::class.java) {
+                insertLessonState(db, "record:09", 23, "bad")
+            }
+            assertThrows(SQLiteConstraintException::class.java) {
+                insertLessonState(db, "standalone:99", 23, "bad")
+            }
+
+            val stateCount = db.rawQuery(
+                "SELECT COUNT(*) FROM lesson_states WHERE question_id = 23", null
+            ).use { c -> c.moveToFirst(); c.getInt(0) }
+            assertEquals(2, stateCount)
+        }
+    }
+
+    @Test
+    fun fresh_database_has_v18_columns_and_same_lesson_constraints() {
+        SQLiteDatabase.openOrCreateDatabase(v17File, null).use { db ->
+            QBankDb.get(ctx).onCreate(db)
+            assertTrue(hasColumn(db, "papers", "profile"))
+            assertTrue(hasColumn(db, "questions", "response_json"))
+            assertTrue(hasColumn(db, "record_answers", "self_earned"))
+            assertTrue(hasColumn(db, "record_answers", "rubric_scores_json"))
+            insertLessonInk(db, "record:9", 23, "step-2", "stem")
+            assertThrows(SQLiteConstraintException::class.java) {
+                insertLessonInk(db, "record:9", 23, "step-2", "unknown")
+            }
+        }
+    }
+
+    @Test
+    fun paper_profile_and_question_specs_round_trip_without_touching_subject() {
+        isolatedDir.mkdirs()
+        val isolatedContext = object : ContextWrapper(ctx) {
+            override fun getDatabasePath(name: String): File = File(isolatedDir, name)
+            override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
+                SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name), factory)
+        }
+        val db = QBankDb(isolatedContext)
+        try {
+            val response = ResponseSpec(
+                kind = "text",
+                minChars = 100,
+                maxChars = 500,
+                recommendedChars = 400
+            )
+            val grading = GradingSpec(mode = GradingMode.MANUAL)
+            val imported = db.importPaper(
+                "申论小问", "Task 1", 30,
+                listOf(
+                    Question(
+                        type = QuestionType.SUBJECTIVE,
+                        stem = "第一问",
+                        answer = "评分要点",
+                        subject = "资料分析",
+                        score = 20.0,
+                        responseJson = response.toJson().toString(),
+                        gradingJson = grading.let {
+                            org.json.JSONObject().put("version", 1).put("mode", it.mode.code).toString()
+                        }
+                    )
+                )
+            )
+            assertEquals(1, imported.questionCount)
+            assertEquals(1, db.updatePaperProfile(imported.paperId, PaperProfile.SHENLUN, """{"charCount":"including_punctuation"}"""))
+
+            val paper = db.getPaper(imported.paperId)!!
+            assertEquals(PaperProfile.SHENLUN, paper.profile)
+            assertEquals("including_punctuation", org.json.JSONObject(paper.configJson).getString("charCount"))
+            assertEquals(1, paper.questions.size)
+            val question = paper.questions.single()
+            assertEquals("资料分析", question.subject)
+            assertEquals("text", ResponseSpec.fromJson(question.responseJson)?.kind)
+            assertEquals(500, ResponseSpec.fromJson(question.responseJson)?.maxChars)
+            assertEquals(GradingMode.MANUAL, GradingSpec.fromJson(question.gradingJson)?.mode)
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun createMinimalV16(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE papers(
+                id INTEGER PRIMARY KEY, name TEXT, description TEXT, created_at INTEGER,
+                duration_min INTEGER, mode TEXT, set_id INTEGER DEFAULT 0,
+                disabled INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE questions(
+                id INTEGER PRIMARY KEY, type TEXT, stem TEXT, material TEXT, options TEXT,
+                answer TEXT, analysis TEXT, knowledge TEXT, difficulty INTEGER, region TEXT,
+                subject TEXT, source TEXT, year TEXT, score REAL, keywords TEXT,
+                option_layout TEXT DEFAULT '', disabled INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        db.execSQL("CREATE TABLE paper_questions(paper_id INTEGER, question_id INTEGER, position INTEGER)")
+        db.execSQL(
+            """CREATE TABLE record_answers(
+                record_id INTEGER, question_id INTEGER, user_answer TEXT,
+                earned REAL, correct INTEGER, PRIMARY KEY(record_id, question_id)
+            )"""
+        )
+        db.execSQL("INSERT INTO papers(id, name) VALUES(1, '旧卷')")
+        db.execSQL("INSERT INTO questions(id, type, stem, answer, subject) VALUES(23, 'subjective', '题干', '参考答案', '资料分析')")
+        db.execSQL("INSERT INTO paper_questions VALUES(1, 23, 0)")
+        db.execSQL("INSERT INTO record_answers VALUES(9, 23, '旧答案原文', 7.5, 1)")
+    }
+
+    private fun insertLessonState(db: SQLiteDatabase, session: String, questionId: Long, stepId: String) {
+        db.insertOrThrow("lesson_states", null, ContentValues().apply {
+            put("session_key", session)
+            put("question_id", questionId)
+            put("current_step_id", stepId)
+        })
+    }
+
+    private fun insertLessonInk(db: SQLiteDatabase, session: String, questionId: Long, stepId: String, anchor: String) {
+        db.insertOrThrow("lesson_inks", null, ContentValues().apply {
+            put("session_key", session)
+            put("question_id", questionId)
+            put("step_id", stepId)
+            put("anchor_type", anchor)
+        })
+    }
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean =
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            val nameIndex = c.getColumnIndexOrThrow("name")
+            while (c.moveToNext()) if (c.getString(nameIndex) == column) return@use true
+            false
+        }
 
     private fun tableNames(db: SQLiteDatabase): List<String> {
         val names = ArrayList<String>()

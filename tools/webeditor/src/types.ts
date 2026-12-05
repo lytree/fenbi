@@ -1,5 +1,14 @@
 /** 与手机端 LanEditorStore 的 JSON 约定，一一对应 */
-export type QuestionType = 'single' | 'multi' | 'uncertain' | 'truefalse' | 'fill' | 'subjective'
+export type QuestionType =
+  | 'single' | 'multi' | 'uncertain' | 'truefalse' | 'fill' | 'subjective' | 'match' | 'order'
+
+export const PAPER_PROFILES = [
+  'GENERAL', 'XINGCE', 'SHENLUN', 'CHINESE', 'MATH', 'ENGLISH', 'CUSTOM',
+] as const
+export type PaperProfile = (typeof PAPER_PROFILES)[number]
+
+/** 复杂规格可直接传对象，也可传 JSON 字符串；旧字段 responseJson/gradingJson 同义。 */
+export type SpecJson = Record<string, unknown> | string
 
 export interface OptionItem {
   key: string
@@ -34,6 +43,11 @@ export interface Question {
    * 空串 = 单列 1×4（默认）；'2x2' = 两列两行。只影响文字选项。
    */
   optionLayout: string
+  /** 版本化作答 / 评分规格；手机端也接受 responseJson / gradingJson。 */
+  responseSpec?: SpecJson | null
+  gradingSpec?: SpecJson | null
+  responseJson?: SpecJson | null
+  gradingJson?: SpecJson | null
   /**
    * 笔记（App 端按题目 id 写，网页只读展示）：解析页 / 记录详情里铺一张笔记行。
    * 发布时原样带回手机端，手机侧不认识这个字段就忽略——笔记本来就挂在题目 id 上。
@@ -52,7 +66,14 @@ export interface Sheet {
   /** 手机端的卷 id：发布时带回去，卷名改过也能认出是同一卷（记录才挂得稳） */
   id?: number
   name: string
+  /** 学科卷型，缺省由手机端按旧卷 / GENERAL 处理。 */
+  profile?: PaperProfile | string | null
+  /** 卷级配置，JSON 对象或 JSON 字符串。 */
+  configJson?: SpecJson | null
+  config?: Record<string, unknown> | null
   questions: Question[]
+  /** 未声明的卷字段同样不能在往返中丢失。 */
+  [key: string]: unknown
 }
 
 export interface EditorPaper {
@@ -110,14 +131,19 @@ export interface Group {
   material: string
 }
 
-/** 传给手机端的结构：前端临时字段（_uid/_issues）不出去 */
-export type WireQuestion = Omit<Question, '_uid' | '_issues'>
+/** 传给手机端的结构：前端临时字段（_uid/_issues）不出去；未知跨端字段仍可访问。 */
+export type WireQuestion = Omit<Question, '_uid' | '_issues'> & {
+  [key: string]: unknown
+}
 
 export interface WireSheet {
-  /** 手机端的卷 id（新建卷没有）：服务端按它认出「还是那卷」，记录不用搬家 */
   id?: number
   name: string
+  profile?: PaperProfile | string | null
+  configJson?: SpecJson | null
+  config?: Record<string, unknown> | null
   questions: WireQuestion[]
+  [key: string]: unknown
 }
 
 /** 版本存档：覆盖发布 / 回滚之前自动存的一份旧内容 */

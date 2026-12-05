@@ -4,14 +4,15 @@ import {
   askConfirm, askText, loadReciteSubjects, loadSets, mindmap, newPaper, openReciteSubject,
   openSet, recite, requestDeleteSet, setSetArchived, state, toast,
 } from '../store'
+import { hasUnsavedLessonDrafts } from '../lesson-draft'
 
 /** 左侧：题库模式 = App 里的「导入组」列表；背诵模式 = 词库 / 政治 / 常识 / 思维导图 四块内容 */
 export default defineComponent({
   name: 'Sidebar',
   setup() {
     const create = async () => {
-      if (state.dirty) {
-        const ok = await askConfirm('当前这组还没发布', '新建会丢掉刚才的改动，确定吗？', '丢掉改动')
+      if (state.dirty || hasUnsavedLessonDrafts()) {
+        const ok = await askConfirm('当前这组还有没保存的内容', '新建会丢掉刚才的题目或讲解改动，确定吗？', '丢掉改动')
         if (!ok) return
       }
       const name = await askText({
@@ -26,8 +27,8 @@ export default defineComponent({
     }
 
     const refresh = async () => {
-      if (state.dirty) {
-        const ok = await askConfirm('当前改动还没发布', '刷新会丢掉这些改动，确定吗？', '丢掉改动')
+      if (state.dirty || hasUnsavedLessonDrafts()) {
+        const ok = await askConfirm('当前还有没保存的内容', '刷新会丢掉这些题目或讲解改动，确定吗？', '丢掉改动')
         if (!ok) return
       }
       try {

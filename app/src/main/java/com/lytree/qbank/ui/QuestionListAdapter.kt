@@ -50,11 +50,11 @@ class QuestionListAdapter(
      * 只读复习（解析页）：选项点不动、也不挂打叉，判色与版式照旧。
      * 解析页在这一项之外还会传 [stats] / [notes]，把作答小结下的统计条与笔记卡画出来。
      */
-    private val readOnly: Boolean = false,
+    var readOnly: Boolean = false,
     /** 右上角「标记 / 收藏」是否显示；解析页显式传 true（看解析时照样能标 / 收） */
-    private val showMarkFavorite: Boolean = !readOnly,
+    var showMarkFavorite: Boolean = !readOnly,
     /** 右上角「笔」是否显示；解析页接了同一套遮盖层，笔迹要能接着画 */
-    private val showInk: Boolean = !readOnly,
+    var showInk: Boolean = !readOnly,
     /** 解析页统计两项（题目 id → 统计）；不传就没有统计行 */
     private val stats: Map<Long, QuestionStats>? = null,
     /** 解析页笔记（题目 id → 正文）；传了（哪怕全空）才画笔记卡 */
@@ -65,8 +65,14 @@ class QuestionListAdapter(
     /** 点卡片上的「笔」→ 进手写标注；不传时退回旧行为（打开笔记） */
     onInkClicked: (Question) -> Unit = onNoteClicked,
     onAnswerChanged: (Question) -> Unit,
+    onTextAnswerChanged: ((Question) -> Unit)? = null,
+    onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
     /** 材料卡右上角「弹出材料」 */
-    onMaterialExpand: ((Question) -> Unit)? = null
+    onMaterialExpand: ((Question) -> Unit)? = null,
+    /** 当前题的结构化草稿；未传时从 answers 旧摘要恢复。 */
+    private val answerStateProvider: ((Question) -> com.lytree.qbank.data.model.AnswerState?)? = null,
+    private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
+    private val paperTextConfig: PaperTextConfig = PaperTextConfig()
 ) : RecyclerView.Adapter<QuestionListAdapter.VH>() {
 
     private val cb = QuestionCardBinder.Callbacks(
@@ -75,6 +81,10 @@ class QuestionListAdapter(
         onInkClicked = onInkClicked,
         onNoteClicked = onNoteClicked,
         onAnswerChanged = onAnswerChanged,
+        onTextAnswerChanged = onTextAnswerChanged,
+        onStructuredAnswerChanged = onStructuredAnswerChanged,
+        onFullScreenWrite = onFullScreenWrite,
+        paperTextConfig = paperTextConfig,
         onMaterialExpand = onMaterialExpand,
         // 长材料收起来先看题，再展开对数据——树上那个 disclosure 箭头点下去就是这件事
         onMaterialToggle = { q -> toggleMaterial(q) }
@@ -158,7 +168,8 @@ class QuestionListAdapter(
             showMarkFavorite = showMarkFavorite,
             showInk = showInk,
             stats = stats,
-            notes = notes
+            notes = notes,
+            answerState = answerStateProvider?.invoke(q)
         )
     }
 

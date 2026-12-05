@@ -7,13 +7,15 @@ import type {
   MindMapSection, MindMapTopic, PaperSetInfo,
   QIssue, Question, QuestionType, ReciteCard, ReciteCatalog, ReciteCategory,
   ReciteSaveResult, ReciteSubjectInfo, ResourceFile, Sheet, SubjectFilter,
-  TypeFilter, VersionInfo, WireSheet, WordItem,
+  TypeFilter, VersionInfo, WireSheet, WordItem, PaperProfile,
 } from './types'
 import { formatTime, nextUid, sleep } from './util'
 import { parsePasted } from './paste'
 import { parseWorkbook, matchBackfill } from './importx'
 import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './importx'
 import { typeName } from './xingce'
+import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts } from './lesson-draft'
+import type { LessonSaveResult } from './api'
 
 /* ------------------------------------------------------------------ 常量 */
 
@@ -24,6 +26,8 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   truefalse: '判断题',
   fill: '填空题',
   subjective: '主观题',
+  match: '配对题',
+  order: '排序题',
 }
 
 export const TYPE_SHORT: Record<QuestionType, string> = {
@@ -33,6 +37,13 @@ export const TYPE_SHORT: Record<QuestionType, string> = {
   truefalse: '判断',
   fill: '填空',
   subjective: '主观',
+  match: '配对',
+  order: '排序',
+}
+
+export const PROFILE_LABEL: Record<string, string> = {
+  GENERAL: '通用', XINGCE: '行测', SHENLUN: '申论', CHINESE: '语文',
+  MATH: '数学', ENGLISH: '英语', CUSTOM: '其他',
 }
 
 export const CHOICE: QuestionType[] = ['single', 'multi', 'uncertain', 'truefalse']
@@ -44,6 +55,7 @@ type WaitingKind =
   | 'recite-save' | 'recite-reset'
   | 'mindmap-save' | 'mindmap-reset'
   | 'library-save' | 'library-reset'
+  | 'lesson-save'
   | 'mcp'
 
 /* ------------------------------------------------------------------ 状态 */
@@ -230,7 +242,8 @@ export function currentQuestions(): Question[] {
 
 export function blankQuestion(type: QuestionType = 'single'): Question {
   const tf = type === 'truefalse'
-  const keys = tf ? ['A', 'B'] : ['A', 'B', 'C', 'D']
+  const structured = type === 'match' || type === 'order'
+  const keys = structured ? [] : tf ? ['A', 'B'] : ['A', 'B', 'C', 'D']
   return {
     _uid: nextUid(),
     type,
@@ -469,16 +482,25 @@ export async function setSetArchived(id: number, archived: boolean): Promise<boo
 }
 
 export async function openSet(id: number, opts: { force?: boolean } = {}): Promise<boolean> {
-  if (!opts.force && state.dirty) {
-    const ok = await askConfirm('这一组还没发布', '切换会丢掉刚才的改动，确定吗？', '丢掉改动')
+  if (!opts.force && (state.dirty || hasUnsavedLessonDrafts())) {
+    const ok = await askConfirm(
+      '这一组还有没保存的内容',
+      hasUnsavedLessonDrafts() && !state.dirty
+        ? '有题目的人工讲解脚本还没保存到手机。切换试卷会丢掉这些讲解改动，确定吗？'
+        : '切换会丢掉刚才的题目或讲解改动，确定吗？',
+      '丢掉改动',
+    )
     if (!ok) return false
   }
+  // 讲解草稿按临时题目 uid 保存；换卷后 uid 会重建，不能跨组复用。
+  clearAllLessonDrafts()
   const p = await api.paper(id)
   state.paper = {
     id: p.id,
     name: p.title,
     sheets: (p.sheets ?? []).map((s) => ({
       // 卷 id 要一路带到发布：卷名改了也能认出是同一卷，卷上的记录不会变成孤儿
+      ...s,
       id: s.id,
       name: s.name,
       // 老数据里没有 optionLayout：补成 ''（单列），后面每题切换时才有初值可读
@@ -512,6 +534,8 @@ export async function openSet(id: number, opts: { force?: boolean } = {}): Promi
 }
 
 export function newPaper(name: string) {
+  // 新卷使用新的临时 uid；旧卷讲解草稿不能带过来。
+  clearAllLessonDrafts()
   state.paper = { id: 0, name, sheets: [{ name: '试卷', questions: [] }] }
   state.sheet = 0
   state.expanded = []
@@ -526,6 +550,8 @@ export function newPaper(name: string) {
 
 export function serialize(): WireSheet[] {
   return (state.paper?.sheets ?? []).map((s) => ({
+    // 保留 profile/configJson 及未来新增的卷级字段，只转换题目里的网页临时字段。
+    ...s,
     id: s.id,
     name: s.name,
     questions: s.questions.map((q) => {
@@ -617,7 +643,7 @@ async function afterPublished(paper: EditorPaper, title: string, r: PublishRespo
  * 先查一次再睡，手机上已经点过的话不用白等一轮；撤回时会清掉 ui.waitingId，
  * 循环自己就退出了。
  */
-async function waitPhone(
+export async function waitPhone(
   kind: WaitingKind,
   req: ConfirmRequired,
   message: string,
@@ -626,7 +652,7 @@ async function waitPhone(
     rejected: '手机上点了「不」，题库没动',
     expired: '请求已作废，要发就再点一次',
   },
-): Promise<PublishResponse | ReciteSaveResult | LibrarySaveResult | McpKeyResult | null> {
+): Promise<PublishResponse | ReciteSaveResult | LibrarySaveResult | LessonSaveResult | McpKeyResult | null> {
   ui.busy = false
   ui.waitingId = req.requestId
   ui.waitingKind = kind
@@ -744,6 +770,7 @@ export function disableQuestion(uid: number) {
   const q = qs[i]
   if (!q.id) {
     qs.splice(i, 1)
+    clearLessonDraft(uid)
     state.expanded = state.expanded.filter((x) => x !== uid)
     state.selected = state.selected.filter((x) => x !== uid)
     if (state.focused === uid) state.focused = null
@@ -928,6 +955,7 @@ export function disableSelected() {
       qs[i].disabled = true
       qs[i]._issues = null
     } else {
+      clearLessonDraft(qs[i]._uid)
       qs.splice(i, 1)
     }
   }
@@ -1128,6 +1156,13 @@ export function renameSheet(index: number, name: string) {
   const s = state.paper.sheets[index]
   if (!s) return
   s.name = name.trim() || s.name
+  markDirty()
+}
+
+export function setSheetProfile(index: number, profile: string) {
+  const sheet = state.paper?.sheets[index]
+  if (!sheet) return
+  sheet.profile = profile as PaperProfile
   markDirty()
 }
 
@@ -2214,17 +2249,21 @@ export async function maybeRestoreDraft(): Promise<boolean> {
     id: d.setId ?? 0,
     name: d.name,
     sheets: d.sheets.map((s) => ({
+      ...s,
       name: s.name,
       // 老数据里没有 optionLayout：补成 ''（单列），后面每题切换时才有初值可读
       questions: (s.questions ?? []).map((q) => ({
         ...q,
         optionLayout: q.optionLayout ?? '',
+        disabled: q.disabled ?? false,
         _uid: nextUid(),
         _issues: null,
       })),
     })),
   }
-  if (!state.paper.sheets.length) state.paper.sheets = [{ name: '试卷', questions: [] }]
+  if (!state.paper?.sheets.length) {
+    if (state.paper) state.paper.sheets = [{ name: '试卷', questions: [] }]
+  }
   state.sheet = 0
   state.expanded = []
   state.focused = null

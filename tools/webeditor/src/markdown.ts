@@ -1,3 +1,4 @@
+import katex from 'katex'
 import { api } from './api'
 import { esc } from './util'
 
@@ -24,16 +25,50 @@ function imgTag(src: string, full = false): string {
     `onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'pv-note',textContent:'这张图在手机里没找到'}))">`
 }
 
-/** 行内：图片 / 粗体 / 行内代码 / 换行 */
+const FORMULA_RE = /(\$\$[\s\S]+?\$\$|(?<!\\)\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/g
+
+/** 先把 TeX 保护起来，避免 esc / Markdown 把下划线和反斜杠吃掉。 */
+function protectFormulas(text: string): { text: string; formulas: string[] } {
+  const formulas: string[] = []
+  const protectedText = (text || '').replace(FORMULA_RE, (raw) => {
+    const display = raw.startsWith('$$') || raw.startsWith('\\[')
+    const start = raw.startsWith('$$') || raw.startsWith('\\(') || raw.startsWith('\\[') ? 2 : 1
+    const end = raw.endsWith('$$') || raw.endsWith('\\)') || raw.endsWith('\\]') ? 2 : 1
+    const tex = raw.slice(start, raw.length - end)
+    let html = ''
+    try {
+      html = katex.renderToString(tex, {
+        displayMode: display,
+        throwOnError: false,
+        trust: false,
+        strict: 'ignore',
+        output: 'htmlAndMathml',
+      })
+    } catch {
+      html = `<span class="pv-formula-error">${esc(tex)}</span>`
+    }
+    formulas.push(html)
+    return `QBOOKFORMULA${formulas.length - 1}END`
+  })
+  return { text: protectedText, formulas }
+}
+
+function restoreFormulas(html: string, formulas: string[]): string {
+  return html.replace(/QBOOKFORMULA(\d+)END/g, (_m, index: string) => formulas[Number(index)] ?? '')
+}
+
+/** 行内：公式 / 图片 / 粗体 / 行内代码 / 换行 */
 export function renderInline(text: string): string {
-  let s = esc(text || '')
+  const protectedFormula = protectFormulas(text)
+  let s = esc(protectedFormula.text)
   // 图片行尾可能挂尺寸标记（{size=full} / {满宽}），一并吃掉，别让它漏成正文
   s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)(?:\{\s*([^}]*)\})?/g, (_m, _alt, src: string, attr: string) =>
     imgTag(src, isFull(attr)),
   )
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
-  return s.replace(/\n/g, '<br>')
+  s = s.replace(/\n/g, '<br>')
+  return restoreFormulas(s, protectedFormula.formulas)
 }
 
 // ---------------- 材料：逐行解析 ----------------

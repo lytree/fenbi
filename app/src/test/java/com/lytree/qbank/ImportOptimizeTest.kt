@@ -115,12 +115,17 @@ class ImportOptimizeTest {
         val bytes = XlsxWriter.write(questions)
 
         assertEquals(ImportFormat.XLSX, Importer.detect("试卷.xlsx", bytes))
+        val reread = com.lytree.qbank.data.importer.XlsxReader.readAll(bytes.inputStream()).single().rows
+        assertEquals("首行首列应为题型", "题型", reread[0][0])
+        assertEquals("题型必须映射到 TYPE", com.lytree.qbank.data.importer.Field.TYPE, com.lytree.qbank.data.importer.FieldAliases.resolve("题型"))
+        val parsedRows = com.lytree.qbank.data.importer.CsvImporter.parseRows(reread, mutableListOf())
+        assertEquals("原始题型必须读回", "单选题", parsedRows.questions.first().get(com.lytree.qbank.data.importer.Field.TYPE))
         val out = Importer.build(Importer.detect("试卷.xlsx", bytes), bytes)
         assertEquals(2, out.imported)
         assertEquals(0, out.errorCount)
 
         val q1 = out.questions[0]
-        assertEquals(QuestionType.SINGLE, q1.type)
+        assertEquals(out.issues.joinToString("\n"), QuestionType.SINGLE, q1.type)
         assertEquals("回环第一题：下列哪个是导出格式？", q1.stem)
         assertEquals("A", q1.answer)
         assertEquals("统一 Excel 后导出也是 xlsx", q1.analysis)

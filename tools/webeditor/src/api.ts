@@ -4,6 +4,7 @@ import type {
   ReciteCatalog, ReciteSaveResult, ReciteSubjectInfo, ResourceFile, Sheet, VersionInfo,
   WireSheet, WordItem, WordsResponse,
 } from './types'
+import type { LessonScript } from './lesson'
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -93,6 +94,22 @@ export interface DeleteRequestResponse {
   title: string
   detail: string
   ttlSec: number
+}
+
+/** GET /api/lesson/script：saved=null 表示还没有保存过，前端展示默认大纲草稿。 */
+export interface LessonScriptResponse {
+  script: (LessonScript & {
+    currentContentVersion?: string
+    invalidOptionReferences?: string[]
+  }) | null
+  currentContentVersion?: string
+  invalidOptionReferences?: string[]
+}
+
+/** 手机确认并执行后返回的保存结果（AI 带 LAN token 直发时也直接拿到它）。 */
+export interface LessonSaveResult {
+  ok: boolean
+  script: LessonScript
 }
 
 /** 申请 MCP 写入口令：手机上确认后才通过 publish/status 的 result 拿到配置 */
@@ -280,6 +297,18 @@ export const api = {
    */
   note: (questionId: number, note: string) =>
     request<{ ok: boolean; note: string }>('/api/note', jsonPost({ questionId, note })),
+
+  /* ------------ 单题人工讲解（只读共用脚本；个人状态 / 笔迹不经过这里） ------------ */
+
+  lessonScript: (questionId: number) =>
+    request<LessonScriptResponse>(`/api/lesson/script?questionId=${questionId}`),
+
+  /** 网页按普通保存请求发送；是否需要手机确认由 Android 服务端决定。 */
+  lessonScriptSave: (questionId: number, script: LessonScript) =>
+    request<LessonSaveResult | ConfirmRequired>(
+      '/api/lesson/script',
+      jsonPost({ questionId, script }),
+    ),
 
   /* ------------ 背诵词库（政治 / 常识） ------------ */
 

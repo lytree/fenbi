@@ -29,8 +29,11 @@ class ImportInstrumentedTest {
         return ctx.assets.open(name).use { it.readBytes() }
     }
 
-    private fun importOf(name: String, format: ImportFormat = ImportFormat.XLSX) =
-        Importer.build(format, asset(name))
+    private fun importOf(
+        name: String,
+        format: ImportFormat = ImportFormat.XLSX,
+        bytes: ByteArray? = null
+    ) = Importer.build(format, bytes ?: asset(name))
 
     @Test
     fun xlsx_imports_all_questions_and_types() {
@@ -81,7 +84,8 @@ class ImportInstrumentedTest {
     fun legacy_formats_fail_loudly() {
         listOf("试卷.json" to "{}", "试卷.csv" to "题干,答案", "试卷.txt" to "1.A")
             .forEach { (name, content) ->
-                val r = importOf(name, Importer.detect(name, content.toByteArray()))
+                val bytes = content.toByteArray()
+                val r = importOf(name, Importer.detect(name, bytes), bytes)
                 assertEquals("$name 应导入 0 题", 0, r.imported)
                 assertTrue("$name 应报「只支持 Excel」", r.issues.any { it.message.contains("Excel") })
             }

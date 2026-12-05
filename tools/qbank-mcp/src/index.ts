@@ -14,7 +14,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { configFromEnv, redact } from './config.js'
 import { QbankClient } from './client.js'
-import { questionSchema, sheetSchema } from './schema.js'
+import { PAPER_PROFILES, questionSchema, sheetSchema } from './schema.js'
+import { lessonScriptSchema } from './lesson-schema.js'
 import {
   addQuestions,
   auditSet,
@@ -26,6 +27,7 @@ import {
   formatReciteSubjects,
   formatRecords,
   formatSets,
+  getLessonScript,
   listVersions,
   publishSet,
   readReciteCards,
@@ -34,6 +36,7 @@ import {
   resetRecite,
   restoreQuestion,
   restoreVersion,
+  saveLessonScript,
   saveReciteCards,
   saveWord,
   searchWords,
@@ -126,6 +129,67 @@ server.registerTool(
   async (args) => {
     try {
       return text(await readSet(need(), args))
+    } catch (e) {
+      return failure(e)
+    }
+  }
+)
+
+const lessonLocatorFields = {
+  setId: z.number().int().positive().optional().describe('组 id；与 title/group 二选一'),
+  title: z.string().min(1).optional().describe('组名，沿用 qbank_get_set 的定位规则；group 是等价别名'),
+  group: z.string().min(1).optional().describe('App 首页的组名；title 的别名'),
+  sheet: z.string().min(1).optional().describe('卷名；与 paper 等价。省略时和现有单题工具一样取第一份卷'),
+  paper: z.union([z.string().min(1), z.number().int().positive()]).optional()
+    .describe('卷名或卷 id；sheet 的别名'),
+  index: z.number().int().min(1).optional()
+    .describe('第几题，从 1 开始，按 qbank_get_set 默认的启用题顺序；不用 questionId 时必填'),
+  questionId: z.number().int().positive().optional()
+    .describe('直接按题目 id 定位；不能再同时给 setId/title/group/sheet/paper/index'),
+}
+
+server.registerTool(
+  'qbank_get_lesson_script',
+  {
+    title: '读一道题的共用讲解脚本',
+    description:
+      '读取单题共用 LessonScript（版本、contentVersion、steps、stepId、类型、optionKey、讲稿、隐藏与重点状态）。' +
+      '定位方式一：questionId；方式二：setId/title/group + sheet/paper + index（index 从 1 开始）。' +
+      '没有已保存脚本时返回按当前题目生成的默认草稿，草稿尚未保存。' +
+      '只返回共用脚本，不返回个人书签、播放进度、笔迹、作答、AI 建议或最终分。',
+    inputSchema: z.object(lessonLocatorFields).strict(),
+    annotations: { readOnlyHint: true },
+  },
+  async (args) => {
+    try {
+      return text(await getLessonScript(need(), args))
+    } catch (e) {
+      return failure(e)
+    }
+  }
+)
+
+server.registerTool(
+  'qbank_save_lesson_script',
+  {
+    title: '整份保存一道题的共用讲解脚本',
+    description:
+      '按 questionId 或 setId/title/group + sheet/paper + index 定位，并整份覆盖该题共用脚本。' +
+      'script 必须是完整 LessonScript 对象（不是讲稿字符串、不是局部 patch），通常先调 qbank_get_lesson_script 读取。' +
+      '保存前完整校验 version=1、正整数 questionId、64 位 contentVersion、1–100 步、唯一 stepId、' +
+      '合法类型/字段、20000 字与 100KB 上限、questionId 归属及 optionKey 是否存在；任一错误整体拒绝，不发送保存。' +
+      '只接受 script 内的共用讲解字段；禁止书签、当前进度、已看步骤、笔迹、会话状态、答案/作答字段、' +
+      'AI 建议、得分与最终分，也不要在工具参数顶层传这些字段。' +
+      '带 QBANK_KEY 时直接保存；无 key 时复用手机确认流程并轮询结果。不修改题目、个人状态、作答或成绩。',
+    inputSchema: z.object({
+      ...lessonLocatorFields,
+      script: lessonScriptSchema.describe('完整 LessonScript JSON；questionId 必须与定位到的题目一致'),
+    }).strict(),
+    annotations: { destructiveHint: true },
+  },
+  async (args) => {
+    try {
+      return text(await saveLessonScript(need(), args))
     } catch (e) {
       return failure(e)
     }
@@ -311,6 +375,8 @@ server.registerTool(
     inputSchema: {
       title: z.string().min(1).describe('组名（App 首页那一层标题）'),
       sheet: z.string().optional().describe('卷名；不传就加到第一张卷，组是新建的则默认叫「试卷」'),
+      profile: z.enum(PAPER_PROFILES).optional().describe('卷型 GENERAL/XINGCE/SHENLUN/CHINESE/MATH/ENGLISH/CUSTOM；新建卷或显式修改时传入'),
+      configJson: z.union([z.record(z.unknown()), z.string()]).optional().describe('卷级 JSON 对象配置；未知键原样保留'),
       questions: z.array(questionSchema).min(1).describe('要追加的题目，按卷面顺序'),
     },
     annotations: { destructiveHint: true },

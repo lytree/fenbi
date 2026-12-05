@@ -17,7 +17,9 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
     UNCERTAIN("uncertain", "不定项", true, true),
     TRUE_FALSE("judge", "判断题", true, true),
     FILL("fill", "填空题", false, true),
-    SUBJECTIVE("subjective", "主观题", false, false);
+    SUBJECTIVE("subjective", "主观题", false, false),
+    MATCH("match", "配对题", false, true),
+    ORDER("order", "排序题", false, true);
 
     /** 是否为当前答题流程支持的题型（仅选择题） */
     val answerable: Boolean
@@ -35,6 +37,8 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
                 s in setOf("judge", "truefalse", "判断", "判断题", "tf", "bool", "boolean", "4") -> TRUE_FALSE
                 s in setOf("fill", "填空", "填空题", "blank", "cloze", "5") -> FILL
                 s in setOf("subjective", "主观", "主观题", "简答", "申论", "材料分析", "论述", "essay", "6") -> SUBJECTIVE
+                s in setOf("match", "matching", "配对", "配对题", "连线", "连线题", "7") -> MATCH
+                s in setOf("order", "ordering", "sort", "排序", "排序题", "语句排序", "8") -> ORDER
                 else -> null
             }
         }
@@ -84,6 +88,10 @@ data class Question(
      * 只影响文字选项，全图选项仍走 `buildImageOptionsRow` 的横排。
      */
     val optionLayout: String = "",
+    /** 版本化响应规格；空串表示旧题，由 [type] 懒推导。 */
+    val responseJson: String = "",
+    /** 版本化评分规格；空串表示沿用该题型的历史/试卷策略。 */
+    val gradingJson: String = "",
     /**
      * 已禁用：题目和作答记录都留着，只是不再出现在卷面 / 答题 / 统计里。
      *
@@ -158,6 +166,10 @@ data class Paper(
     val missingAnswers: Int = 0,
     /** 卷已停用：整卷隐藏，题目与作答记录都还在（编辑侧删卷 = 停用） */
     val disabled: Boolean = false,
+    /** 学科卷型；与题目模块 subject 独立，同一题被多卷复用时以试卷配置为准。 */
+    val profile: PaperProfile = PaperProfile.GENERAL,
+    /** 卷级可编辑配置（字数口径、材料布局等），JSON 对象。 */
+    val configJson: String = "{}",
     val questions: List<Question> = emptyList()
 )
 
@@ -170,16 +182,37 @@ data class AnswerResult(
     val correct: Boolean,
     val partial: Boolean,
     /** 该题还没有标准答案（导入时缺答案、尚未补充），暂不参与判分 */
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /** 已作答主观题尚未人工确认；不进入错误数，也不能把建议分当最终分。 */
+    val pendingReview: Boolean = false,
+    /** 人工确认分；null = 尚未确认，0.0 是合法确认结果。 */
+    val selfEarned: Double? = null,
+    /** 评分状态：PENDING_REVIEW / CONFIRMED；旧记录为空。 */
+    val reviewStatus: String? = null,
+    /** 已确认量表各维度得分 JSON；普通评分或撤回后为 null。 */
+    val rubricScoresJson: String? = null,
+    /** 最近一次 AI 初评建议原文；仅作建议，不等于 [selfEarned]。 */
+    val aiSuggestionJson: String? = null,
+    /** 已交卷记录中的结构化作答；旧记录或普通选择题可能为 null。 */
+    val answerState: AnswerState? = null
 ) {
-    /** 状态：right 全对 / partial 部分得分 / wrong 错误 / blank 未答 / pending 待补答案 */
+    /** 状态：right/partial/wrong/blank/pending_key/pending_review。 */
     val status: String
         get() = when {
-            pending -> "pending"
+            pending -> "pending_key"
+            pendingReview -> "pending_review"
             userAnswer.isBlank() -> "blank"
             correct -> "right"
             partial -> "partial"
             else -> "wrong"
+        }
+
+    /** 已确认的主观题才使用人工分；其它题使用自动判分。 */
+    val effectiveEarned: Double
+        get() = if (reviewStatus == ReviewStatus.CONFIRMED.code && selfEarned != null) {
+            selfEarned.coerceIn(0.0, full)
+        } else {
+            earned
         }
 }
 

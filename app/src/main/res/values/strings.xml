@@ -115,6 +115,8 @@
     <string name="action_ink_pen">笔</string>
     <string name="action_ink_eraser">橡皮</string>
     <string name="action_ink_shade">题目遮盖档位</string>
+    <string name="action_hide_lesson_ink">隐藏本步骤笔迹</string>
+    <string name="action_show_lesson_ink">显示本步骤笔迹</string>
     <string name="action_clear_ink">清空</string>
     <string name="action_done">完成</string>
     <string name="action_note_edit">编辑笔记</string>

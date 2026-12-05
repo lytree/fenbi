@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/fb_page_bg"
+    android:orientation="vertical">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="AI 初评是可选辅助功能"
+                android:textColor="@color/fb_text_title"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="3dp"
+                android:text="使用你自己配置的 OpenAI 兼容 Responses 服务。建议分不会自动确认，最终得分必须由人工填写。API Key 经 Android Keystore 加密保存，不进入备份和日志。"
+                android:textColor="@color/fb_text_meta"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="服务地址"
+                android:textColor="@color/fb_text_body"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/editBaseUrl"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_fb_note"
+                android:hint="https://api.openai.com/v1"
+                android:inputType="textUri"
+                android:padding="12dp"
+                android:textColor="@color/fb_text_title"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="模型"
+                android:textColor="@color/fb_text_body"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/editModel"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_fb_note"
+                android:hint="例如 gpt-4.1-mini"
+                android:inputType="text"
+                android:padding="12dp"
+                android:textColor="@color/fb_text_title"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="API Key"
+                android:textColor="@color/fb_text_body"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/editApiKey"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_fb_note"
+                android:hint="留空表示保留已保存的 Key"
+                android:inputType="textPassword"
+                android:padding="12dp"
+                android:textColor="@color/fb_text_title"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/checkWifiOnly"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:text="仅在未计费网络（Wi-Fi 等）下请求" />
+
+            <CheckBox
+                android:id="@+id/checkMaterial"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="默认发送本题共享材料（可在每次请求前关闭）" />
+
+            <TextView
+                android:id="@+id/tvPrivacy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="每次只发送当前题的题干、选项、你的答案、参考答案/评分要点及可选材料；不发送其他题目、笔记、收藏或记录 ID。"
+                android:textColor="@color/fb_text_meta"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="@color/fb_primary"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnClearKey"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:text="清除 Key"
+                    android:textColor="@color/wrong" />
+
+                <Button
+                    android:id="@+id/btnSave"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1.4"
+                    android:background="@drawable/bg_fb_btn_primary"
+                    android:text="保存设置"
+                    android:textColor="@android:color/white" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

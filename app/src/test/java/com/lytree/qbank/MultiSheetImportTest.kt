@@ -91,6 +91,26 @@ class MultiSheetImportTest {
     private fun ImportedNames(out: com.lytree.qbank.data.importer.MultiPaperOutcome) =
         out.papers.map { it.name }
 
+    @Test
+    fun paper_profile_is_strict_and_conflict_rejects_only_that_paper() {
+        val profileHeader = listOf("题型", "题干", "答案", "卷型")
+        val shenlun = listOf(
+            profileHeader,
+            listOf("主观题", "概括做法", "参考", "申论")
+        )
+        val conflict = listOf(
+            profileHeader,
+            listOf("主观题", "行测题", "参考", "行测"),
+            listOf("主观题", "申论题", "参考", "申论")
+        )
+        val bytes = xlsx("申论卷" to shenlun, "冲突卷" to conflict)
+        val out = Importer.build(ImportFormat.XLSX, bytes)
+        assertEquals(1, out.papers.size)
+        assertEquals("申论卷", out.papers.single().name)
+        assertEquals(com.lytree.qbank.data.model.PaperProfile.SHENLUN, out.papers.single().profile)
+        assertTrue(out.issues.any { it.message.contains("多个卷型") && it.message.contains("冲突卷") })
+    }
+
     // ---------------- 主规则：一个工作表一份试卷 ----------------
 
     @Test

@@ -147,6 +147,8 @@ const TYPE_BY_NAME: Record<string, QuestionType> = {
   填空: 'fill', 填空题: 'fill', fill: 'fill', blank: 'fill', cloze: 'fill', 5: 'fill',
   主观: 'subjective', 主观题: 'subjective', 简答: 'subjective', 申论: 'subjective',
   材料分析: 'subjective', 论述: 'subjective', essay: 'subjective', subjective: 'subjective', 6: 'subjective',
+  配对: 'match', 配对题: 'match', 连线: 'match', 连线题: 'match', match: 'match', matching: 'match', 7: 'match',
+  排序: 'order', 排序题: 'order', 语句排序: 'order', order: 'order', ordering: 'order', sort: 'order', 8: 'order',
 }
 
 /** 题型列的取值 → 题型；认不出返回 null（调用方按单选处理并告警） */
@@ -322,7 +324,7 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
       notes.push({ level: 'warn', message: `第 ${lineNo} 行 · 填空/主观题带选项，已降级为单选题` })
       type = 'single'
     }
-    if (!options.length && type !== 'fill' && type !== 'subjective') {
+    if (!options.length && type !== 'fill' && type !== 'subjective' && type !== 'match' && type !== 'order') {
       const letters = answerRaw.toUpperCase().match(/[A-H]/g) ?? []
       if (letters.length > 1) {
         notes.push({ level: 'warn', message: `第 ${lineNo} 行 · 未识别到选项列，已按多选题处理（发布前记得补选项）` })

@@ -102,6 +102,7 @@ class PaperListFragment : Fragment(), Refreshable {
         // 整张卡 = 整卷作答；行尾箭头才是展开层级
         adapter.onPaperClick = { paper -> startExam(paper.id, paper.name) }
         adapter.onPaperLongClick = { paper -> showPaperActions(paper) }
+        adapter.onProfileClick = { paper -> showProfilePicker(paper) }
         adapter.onTogglePaper = { paper, expand -> togglePaper(paper, expand) }
         adapter.onToggleSection = { key -> toggleSection(key) }
         adapter.onAnswerScope = { paperId, scopeKey -> answerScope(paperId, scopeKey) }
@@ -327,6 +328,7 @@ class PaperListFragment : Fragment(), Refreshable {
             getString(R.string.action_view_questions),
             getString(R.string.action_fill_answer),
             getString(R.string.action_import_answer),
+            "修改卷型（当前：${paper.profile.label}）",
             getString(R.string.action_delete)
         )
         FbDialog.list(
@@ -350,7 +352,27 @@ class PaperListFragment : Fragment(), Refreshable {
                             answerPicker.launch(arrayOf("*/*"))
                         }
                     }
+                    3 -> showProfilePicker(paper)
                     else -> confirmDelete(paper.id, paper.name)
+                }
+            }
+        )
+    }
+
+    private fun showProfilePicker(paper: Paper) {
+        val profiles = com.lytree.qbank.data.model.PaperProfile.entries
+        FbDialog.list(
+            context = requireContext(),
+            title = "选择卷型；只影响后续作答工具与默认提示，不重判历史记录",
+            items = profiles.map { "${it.label}${if (it == paper.profile) "（当前）" else ""}" }.toTypedArray(),
+            onPick = { which ->
+                val selected = profiles.getOrNull(which) ?: return@list
+                if (selected == paper.profile) return@list
+                viewLifecycleOwner.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { db.updatePaperProfile(paper.id, selected) }
+                    if (_binding == null) return@launch
+                    android.widget.Toast.makeText(requireContext(), "已设为${selected.label}", android.widget.Toast.LENGTH_SHORT).show()
+                    refresh()
                 }
             }
         )

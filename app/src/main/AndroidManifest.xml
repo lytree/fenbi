@@ -3,6 +3,7 @@
 
     <!-- 「从链接导入」需要联网下载试卷文件 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 局域网编辑器：手机里跑一个 HTTP 服务，前台服务常驻 + 通知栏（Android 13+ 要通知权限） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -72,6 +73,27 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:resizeableActivity="true" />
+        <activity
+            android:name=".ui.WritingActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateUnchanged" />
+        <activity
+            android:name=".ui.GradingActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateUnchanged" />
+        <activity
+            android:name=".ui.LessonPlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:resizeableActivity="true" />
+        <activity
+            android:name=".ui.LessonEditorActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateUnchanged" />
+        <activity
+            android:name=".ui.AiSettingsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateUnchanged" />
         <activity android:name=".ui.MaterialPopupActivity" android:exported="false" />
         <!-- 答题卡是「弹层」而不是一屏：透明窗口，弹出来时答题页仍在下面可见 -->
         <activity

@@ -18,6 +18,8 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityPaperDetailBinding
 import com.lytree.qbank.databinding.ItemQuestionBinding
 import com.lytree.qbank.ui.ExamActivity
+import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.LessonPlayerActivity
 import com.lytree.qbank.ui.MaterialRenderer
 import com.lytree.qbank.ui.applyNavBarBottomPadding
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,8 @@ class PaperDetailActivity : AppCompatActivity() {
     private val adapter = QuestionAdapter()
     private var paperId = 0L
     private var paperName = "试卷"
+    private var currentProfile = com.lytree.qbank.data.model.PaperProfile.GENERAL
+    private lateinit var profileAction: android.widget.TextView
     private var focusQuestionId = 0L
     private var recordId = 0L
 
@@ -64,6 +68,8 @@ class PaperDetailActivity : AppCompatActivity() {
         focusQuestionId = intent.getLongExtra(EXTRA_FOCUS_QUESTION_ID, 0L)
         recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
         binding.titleBar.setTitle(paperName)
+        profileAction = binding.titleBar.addTextAction("卷型") { showProfilePicker() }
+        profileAction.minHeight = (48 * resources.displayMetrics.density).toInt()
         binding.bottomBar.applyNavBarBottomPadding()
 
         binding.list.layoutManager = LinearLayoutManager(this)
@@ -71,6 +77,27 @@ class PaperDetailActivity : AppCompatActivity() {
 
         binding.btnStart.setOnClickListener { startExam() }
         reload()
+    }
+
+    private fun showProfilePicker() {
+        val profiles = com.lytree.qbank.data.model.PaperProfile.entries
+        FbDialog.list(
+            context = this,
+            title = "选择卷型；只影响后续作答工具与默认提示，不重判历史记录",
+            items = profiles.map { "${it.label}${if (it == currentProfile) "（当前）" else ""}" }.toTypedArray(),
+            onPick = { which ->
+                val selected = profiles.getOrNull(which) ?: return@list
+                if (selected == currentProfile) return@list
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        QBankDb.get(this@PaperDetailActivity).updatePaperProfile(paperId, selected)
+                    }
+                    currentProfile = selected
+                    profileAction.text = selected.label
+                    Toast.makeText(this@PaperDetailActivity, "已设为${selected.label}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
     }
 
     private fun startExam() {
@@ -96,17 +123,23 @@ class PaperDetailActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val db = QBankDb.get(this@PaperDetailActivity)
             val loaded = withContext(Dispatchers.IO) {
-                val questions = db.getPaperOrGroup(paperId)?.questions ?: emptyList()
+                val paper = db.getPaperOrGroup(paperId)
+                val profile = if (paperId > 0L) paper?.profile else currentProfile
+                val questions = paper?.questions ?: emptyList()
                 // 从报告页跳进来才有记录：按题目 id 取出这次的作答与判定
                 val mine = if (recordId > 0L) {
                     db.getRecord(recordId)?.results?.associateBy { it.question.id }.orEmpty()
                 } else {
                     emptyMap()
                 }
-                questions to mine
+                Triple(questions, mine, profile)
             }
             if (isFinishing || isDestroyed) return@launch
             val questions = loaded.first
+            loaded.third?.let {
+                currentProfile = it
+                profileAction.text = it.label
+            }
             adapter.submit(questions, loaded.second, focusQuestionId.takeIf { it > 0L })
             binding.empty.visibility = if (questions.isEmpty()) View.VISIBLE else View.GONE
             scrollToFocus(questions)
@@ -247,6 +280,14 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             b.tvAnalysis.text = "解析：${q.analysis}"
         } else {
             b.tvAnalysis.visibility = View.GONE
+        }
+
+        b.btnLesson.contentDescription = "讲解本题：${q.stem.take(40)}"
+        b.btnLesson.setOnClickListener {
+            // 试卷详情本身展示答案，因此独立题目讲解可直接授权；不伪造考试记录。
+            ctx.startActivity(
+                LessonPlayerActivity.intent(ctx, q.id, allowAnswers = true)
+            )
         }
 
         b.tvToggle.text = ctx.getString(

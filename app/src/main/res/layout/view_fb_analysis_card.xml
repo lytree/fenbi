@@ -64,6 +64,13 @@
             app:tint="@color/fb_text_hint" />
     </LinearLayout>
 
+    <FrameLayout
+        android:id="@+id/analysisRichContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_12"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tvAnalysis"
         android:layout_width="match_parent"

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { startMockServer } from './mock-server.js'
+import { lessonContentFingerprint } from '../lesson-schema.js'
 
 /** 真实拉起 dist/index.js 走 stdio，验证「客户端能看到工具、能调通、错误能传回来」 */
 async function connect(mockUrl: string) {
@@ -49,6 +50,7 @@ test('stdio 下注册了全部工具，且能列出题库', async (t) => {
     'qbank_batch_update_questions',
     'qbank_delete_set',
     'qbank_disable_question',
+    'qbank_get_lesson_script',
     'qbank_get_record',
     'qbank_get_set',
     'qbank_list_records',
@@ -61,6 +63,7 @@ test('stdio 下注册了全部工具，且能列出题库', async (t) => {
     'qbank_recite_subjects',
     'qbank_restore_question',
     'qbank_restore_version',
+    'qbank_save_lesson_script',
     'qbank_set_analysis',
     'qbank_update_question',
     'qbank_word_delete',
@@ -184,6 +187,69 @@ test('背诵词库：列出 → 加分类加卡 → 读到 → 校验不过整�
   })
   assert.equal(bad.isError, true)
   assert.match(textOf(bad), /2 个 ____/)
+})
+
+test('讲解脚本：MCP 读取默认草稿 → 完整保存；非法字段在参数校验时拒绝', async (t) => {
+  const mock = await startMockServer()
+  t.after(mock.close)
+  const client = await connect(mock.url)
+  t.after(() => client.close())
+
+  const read = await client.callTool({
+    name: 'qbank_get_lesson_script',
+    arguments: { title: '2024国考', sheet: '行测', index: 1 },
+  })
+  assert.match(textOf(read), /还没有保存过共用讲解脚本/)
+  assert.match(textOf(read), /"questionId": 101/)
+
+  const q = mock.state.sets[0].sheets[0].questions[0]
+  const script = {
+    version: 1,
+    questionId: 101,
+    contentVersion: lessonContentFingerprint(q),
+    steps: [
+      { stepId: 'stem', type: 'STEM', script: 'MCP 讲稿' },
+      { stepId: 'option_B', type: 'OPTION', optionKey: 'B', script: '看 B 项' },
+    ],
+  }
+  const saved = await client.callTool({
+    name: 'qbank_save_lesson_script',
+    arguments: { questionId: 101, script },
+  })
+  assert.match(textOf(saved), /已保存/)
+  assert.equal(mock.state.lessonSaves.length, 1)
+  assert.equal(mock.state.lessonSaves[0].script.steps[0].script, 'MCP 讲稿')
+
+  const badOption = await client.callTool({
+    name: 'qbank_save_lesson_script',
+    arguments: {
+      questionId: 101,
+      script: {
+        ...script,
+        steps: [{ stepId: 'bad', type: 'OPTION', optionKey: 'Z' }],
+      },
+    },
+  })
+  assert.equal(badOption.isError, true)
+  assert.match(textOf(badOption), /不存在的选项 Z/)
+
+  const privateTopLevel = await client.callTool({
+    name: 'qbank_save_lesson_script',
+    arguments: { questionId: 101, script, bookmarks: ['stem'] },
+  })
+  assert.equal(privateTopLevel.isError, true)
+  assert.match(textOf(privateTopLevel), /unrecognized|不接受|bookmarks/i)
+
+  const privateScript = await client.callTool({
+    name: 'qbank_save_lesson_script',
+    arguments: {
+      questionId: 101,
+      script: { ...script, aiSuggestionJson: { score: 99 } },
+    },
+  })
+  assert.equal(privateScript.isError, true)
+  assert.match(textOf(privateScript), /AI|个人|评分|不能通过/)
+  assert.equal(mock.state.lessonSaves.length, 1)
 })
 
 test('词库：搜索 → 新增 → 删除', async (t) => {

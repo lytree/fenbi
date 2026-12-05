@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { lessonContentFingerprint } from '../lesson-schema.js'
 
 /**
  * 假的「手机端局域网编辑器」，只实现 MCP server 用到的那几个接口。
@@ -10,6 +11,7 @@ import type { AddressInfo } from 'node:net'
  */
 
 export interface MockQuestion {
+  id?: number
   type: string
   stem: string
   options: { key: string; text: string }[]
@@ -17,12 +19,16 @@ export interface MockQuestion {
   material?: string
   subject?: string
   analysis?: string
+  responseSpec?: unknown
+  gradingSpec?: unknown
   [k: string]: unknown
 }
 
 export interface MockSheet {
   id?: number
   name: string
+  profile?: string
+  configJson?: unknown
   questions: MockQuestion[]
 }
 
@@ -32,12 +38,38 @@ export interface MockSet {
   sheets: MockSheet[]
 }
 
+export interface MockLessonScript {
+  version: 1
+  questionId: number
+  contentVersion: string
+  updatedAt?: number
+  steps: Record<string, unknown>[]
+  [k: string]: unknown
+}
+
+export interface MockLessonSave {
+  questionId: number
+  script: MockLessonScript
+  hasKey: boolean
+  /** 原始请求体，用来断言只发送 questionId + script */
+  body: Record<string, unknown>
+}
+
 export interface MockState {
   sets: MockSet[]
   /** 一次作答记录，用来测批改（只读） */
   records: MockRecord[]
   /** 每次 publish 的请求体，断言用 */
   publishes: { title: string; replace: boolean; sheets: MockSheet[] }[]
+  /** 单题共用讲解；不保存任何个人状态 */
+  lessons: Map<number, MockLessonScript>
+  lessonGets: number[]
+  lessonSaves: MockLessonSave[]
+  lessonConfirmPolls: string[]
+  /** 设为 true 时模拟无 key 的手机确认流程 */
+  lessonNeedConfirm: boolean
+  /** 确认后由 mock 执行保存；测试可改成 rejected/expired */
+  lessonConfirmStatus: 'approved' | 'rejected'
   /** 背诵词库（politics / common 各一份）+ 词条词库 */
   recite: Record<string, MockReciteCatalog>
   builtinRecite: Record<string, MockReciteCatalog>
@@ -119,6 +151,12 @@ export function createState(): MockState {
     sets: [],
     records: [],
     publishes: [],
+    lessons: new Map(),
+    lessonGets: [],
+    lessonSaves: [],
+    lessonConfirmPolls: [],
+    lessonNeedConfirm: false,
+    lessonConfirmStatus: 'approved',
     recite: reciteBuiltin(),
     builtinRecite: reciteBuiltin(),
     words: [],
@@ -134,6 +172,7 @@ export function createState(): MockState {
         name: '行测',
         questions: [
           {
+            id: 101,
             type: 'single',
             stem: '第一题：没有语病的一项',
             options: [
@@ -144,6 +183,7 @@ export function createState(): MockState {
             subject: '言语理解',
           },
           {
+            id: 102,
             type: 'single',
             stem: '第二题：同比增加多少',
             options: [
@@ -288,6 +328,106 @@ export async function startMockServer(state = createState()): Promise<MockServer
       })
     }
 
+    // ---- 单题共用讲解脚本：GET/POST 均不接触个人状态、作答或评分 ----
+
+    if (path === '/api/lesson/script') {
+      if (req.method === 'GET') {
+        const questionId = Number(url.searchParams.get('questionId') ?? 0)
+        state.lessonGets.push(questionId)
+        const question = state.sets.flatMap((s) => s.sheets).flatMap((sh) => sh.questions)
+          .find((q) => q.id === questionId)
+        if (!question) return json(res, 404, { error: '题目不存在（可能已被删除）' })
+        const saved = state.lessons.get(questionId)
+        const invalidOptionReferences = saved
+          ? (saved.steps as { stepId?: string; optionKey?: string }[])
+              .filter((step) => step.optionKey && !(question.options ?? []).some((o) => o.key === step.optionKey))
+              .map((step) => step.stepId ?? step.optionKey)
+          : []
+        return json(res, 200, {
+          script: saved ?? null,
+          currentContentVersion: lessonContentFingerprint(question),
+          invalidOptionReferences,
+        })
+      }
+
+      if (req.method === 'POST') {
+        const raw = await readBody(req)
+        let body: { questionId?: number; script?: MockLessonScript; bookmarks?: unknown }
+        try {
+          body = JSON.parse(raw)
+        } catch {
+          return json(res, 400, { error: '请求不是合法 JSON' })
+        }
+        const questionId = Number(body.questionId ?? 0)
+        const script = body.script
+        if (!Number.isInteger(questionId) || questionId <= 0) {
+          return json(res, 400, { error: 'questionId 必须为正整数' })
+        }
+        if (!script || typeof script !== 'object' || Array.isArray(script)) {
+          return json(res, 400, { error: '缺少 script 对象；不得提交个人进度、书签或笔迹' })
+        }
+        if (body.bookmarks !== undefined || 'bookmarks' in script || 'strokes' in script ||
+            'earned' in script || 'aiSuggestionJson' in script) {
+          return json(res, 400, { error: '讲解脚本不允许包含个人状态或评分字段' })
+        }
+        const question = state.sets.flatMap((s) => s.sheets).flatMap((sh) => sh.questions)
+          .find((q) => q.id === questionId)
+        if (!question) return json(res, 404, { error: '题目不存在' })
+        if (script.questionId !== questionId) {
+          return json(res, 400, { error: 'questionId 与当前题目不一致' })
+        }
+        const invalidOption = (script.steps as { optionKey?: string }[]).find((step) =>
+          step.optionKey && !(question.options ?? []).some((o) => o.key === step.optionKey)
+        )
+        if (invalidOption) {
+          return json(res, 400, { error: `引用了不存在的选项 ${invalidOption.optionKey}` })
+        }
+        const hasKey = req.headers['x-lan-key'] === 'test-key'
+        state.lessonSaves.push({ questionId, script, hasKey, body })
+        if (state.lessonNeedConfirm && !hasKey) {
+          return json(res, 200, {
+            needConfirm: true,
+            requestId: 'lesson-confirm-1',
+            title: `第 ${questionId} 题讲解`,
+            detail: '只覆盖共用讲解',
+            ttlSec: 600,
+          })
+        }
+        const saved = {
+          ...script,
+          contentVersion: lessonContentFingerprint(question),
+          updatedAt: 1765000000000,
+        }
+        state.lessons.set(questionId, saved)
+        return json(res, 200, { ok: true, script: saved })
+      }
+    }
+
+    if (path === '/api/publish/status' && req.method === 'GET') {
+      const id = url.searchParams.get('id') ?? ''
+      state.lessonConfirmPolls.push(id)
+      // 第一次 pending，第二次由手机确认并真正执行之前登记的 payload。
+      if (state.lessonConfirmPolls.length === 1) {
+        return json(res, 200, { status: 'pending', result: null })
+      }
+      if (state.lessonConfirmStatus === 'rejected') {
+        return json(res, 200, { status: 'rejected', result: null, error: null })
+      }
+      const last = state.lessonSaves.at(-1)
+      if (last) {
+        const question = state.sets.flatMap((s) => s.sheets).flatMap((sh) => sh.questions)
+          .find((q) => q.id === last.questionId)
+        const saved = {
+          ...last.script,
+          contentVersion: question ? lessonContentFingerprint(question) : last.script.contentVersion,
+          updatedAt: 1765000000001,
+        }
+        state.lessons.set(last.questionId, saved)
+        return json(res, 200, { status: 'approved', result: { ok: true, script: saved } })
+      }
+      return json(res, 200, { status: 'expired', result: null })
+    }
+
     if (path === '/api/records' && req.method === 'GET') {
       const setId = Number(url.searchParams.get('setId') ?? 0)
       const list = setId ? state.records.filter((r) => r.paperId === setId) : state.records
@@ -363,7 +503,14 @@ export async function startMockServer(state = createState()): Promise<MockServer
         oldQs.forEach((o, idx) => {
           if (!used.has(idx)) questions.push({ ...o, disabled: true })
         })
-        return { id: sh.id ?? old?.id ?? state.nextId++, name: sh.name, questions }
+        return {
+          ...sh,
+          id: sh.id ?? old?.id ?? state.nextId++,
+          name: sh.name,
+          profile: sh.profile ?? old?.profile,
+          configJson: sh.configJson ?? old?.configJson,
+          questions,
+        }
       })
       // 整卷没出现在这次发布里：卷停用，题目与记录都留着
       oldSheets.forEach((o) => {

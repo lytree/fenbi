@@ -33,6 +33,19 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/profileAction"
+        style="@style/FbTextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:gravity="center"
+        android:minWidth="48dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:text="卷型"
+        android:textSize="12sp" />
+
+    <TextView
         android:id="@+id/missing"
         style="@style/FbPillWarning"
         android:layout_marginStart="@dimen/fb_space_8"

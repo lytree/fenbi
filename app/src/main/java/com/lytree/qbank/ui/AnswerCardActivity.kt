@@ -71,11 +71,15 @@ class AnswerCardActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = dismiss()
         })
 
-        // 真机每行 10 个；按实际屏宽自适应，保证格子不小于 44dp。
+        // 真机每行 10 个；按实际屏宽自适应，保证格子触摸区至少 48dp。
         // 平板（sw600dp）格子本身放大到 52dp，列数上限也放宽——否则一格 52dp、一行只排 10 列，
         // 800dp 宽的屏上右边会空出一大块。
-        val cellDp = (resources.getDimension(R.dimen.fb_card_num_size)
-                + resources.getDimension(R.dimen.fb_card_num_pad) * 2) / resources.displayMetrics.density
+        val density = resources.displayMetrics.density
+        val cellDp = maxOf(
+            48f,
+            (resources.getDimension(R.dimen.fb_card_num_size)
+                + resources.getDimension(R.dimen.fb_card_num_pad) * 2) / density
+        )
         val usableDp = resources.configuration.screenWidthDp - 20 // 列表左右各 10dp padding
         val columns = (usableDp / cellDp).toInt().coerceIn(5, 14)
 
@@ -258,6 +262,7 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 val ctx = b.root.context
                 val isCurrent = row.position == current
                 b.tvNum.text = (row.position + 1).toString()
+                b.root.contentDescription = "第 ${row.position + 1} 题"
 
                 // 底色：当前题 / 已答 → 蓝实心；其余 → 浅灰蓝实心（夜间换深一档）
                 b.tvNum.setBackgroundResource(

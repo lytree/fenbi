@@ -1128,6 +1128,18 @@ button {
     color: var(--text-tertiary);
   }
 
+  .sheet-profile {
+    width: 100%;
+    min-height: 32px;
+    margin-top: 5px;
+    padding: 3px 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: var(--bg-container);
+    border: 1px solid var(--border-secondary);
+    border-radius: var(--radius-sm);
+  }
+
   .x {
     margin-left: auto;
     opacity: 0;
@@ -1789,6 +1801,35 @@ button {
 
     .field { font-size: 14px; }
   }
+
+  .spec-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .spec-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+
+    .spec-json {
+      min-height: 112px;
+      resize: vertical;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    small { color: var(--text-tertiary); line-height: 1.45; }
+    .spec-error { color: var(--danger, #c62828); }
+    .bad-json { border-color: var(--danger, #c62828); }
+  }
 }
 
 /* 材料归属条：antd Alert 的提示条（淡蓝底） */
@@ -1838,11 +1879,254 @@ button {
   align-items: center;
 }
 
+/* ----------------------------------------------------------------------------
+   单题人工讲解：步骤卡片 + 全部可见按钮（排序不依赖拖拽）
+   ---------------------------------------------------------------------------- */
+.lesson-editor {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  overflow: hidden;
+
+  &.dirty { border-color: var(--primary-border); }
+}
+
+.lesson-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  color: var(--text);
+
+  &:hover { background: var(--bg-fill); border: none; }
+
+  .lesson-title { font-size: 14px; font-weight: 600; color: var(--primary); }
+  .lesson-sub {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+  .lesson-chev { color: var(--text-tertiary); }
+}
+
+.lesson-unsaved {
+  color: var(--warning-text);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 18px;
+}
+
+.lesson-warn-count {
+  color: var(--warning-text);
+  @include label;
+}
+
+.lesson-body {
+  min-width: 0;
+  margin: 0;
+  padding: 0 12px 12px;
+  border: 0;
+  border-top: 1px solid var(--border-secondary);
+
+  &:disabled { opacity: .65; }
+}
+
+.lesson-toolbar,
+.lesson-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+
+  .grow { flex: 1; }
+}
+
+.lesson-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-secondary);
+  background: var(--bg-container);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+
+  &.warn { color: var(--warning-text); background: var(--warning-bg); border-color: var(--warning-border); }
+  &.error { color: var(--error-text); background: var(--error-bg); border-color: var(--error-border); }
+  button { margin-left: auto; flex: none; }
+}
+
+.lesson-status {
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+
+  &.ok { color: var(--success-text); }
+  &.error { color: var(--error-text); }
+}
+
+.lesson-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lesson-step {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-container);
+
+  &.hidden { background: var(--bg-fill); }
+  &.bad-reference { border-color: var(--error-border); }
+}
+
+.ls-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ls-no {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primary-bg);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  @include tabular;
+}
+
+.ls-type { flex: none; width: 148px; }
+.ls-title { flex: 1; min-width: 120px; }
+
+.ls-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+
+  button {
+    height: 26px;
+    padding: 0 7px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-secondary);
+    font-size: 12px;
+
+    &:hover:not(:disabled) { background: var(--bg-fill); color: var(--primary); border: none; }
+    &.danger:hover:not(:disabled) { background: var(--error-bg); color: var(--error-text); border: none; }
+    &:disabled { opacity: .3; cursor: default; }
+  }
+}
+
+.ls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 9px;
+}
+
+.ls-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+
+  textarea { resize: vertical; line-height: 1.55; }
+}
+
+.ls-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+
+.ls-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+
+  input { width: 110px; }
+}
+
+.lesson-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+
+  input { margin: 0; accent-color: var(--primary); }
+}
+
+.ls-id {
+  margin-left: auto;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-quaternary);
+  font-family: var(--font-code);
+  font-size: 11px;
+}
+
+.ls-invalid {
+  margin-top: 7px;
+  color: var(--error-text);
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .ls-head { flex-wrap: wrap; }
+  .ls-title { flex-basis: calc(100% - 40px); }
+  .ls-actions { margin-left: 32px; }
+  .ls-grid { grid-template-columns: 1fr; }
+  .ls-id { display: none; }
+}
+
 /* =============================================================================
    8. 空态（antd Empty：居中标题 + 说明）
    ========================================================================== */
 
-.empty {
+.empty-state {
   position: absolute;
   inset: 0;
   display: grid;

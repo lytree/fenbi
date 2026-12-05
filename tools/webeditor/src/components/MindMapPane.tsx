@@ -142,7 +142,7 @@ export default defineComponent({
       const cat = mindmap.catalog
       if (!cat) {
         return (
-          <div class="empty">
+          <div class="empty-state">
             <div class="empty-card">
               <h2>{mindmap.loading ? '读取中…' : '读不到导图'}</h2>
               <p>确认手机端局域网编辑器还开着、已登录，再点左边「思维导图」。</p>

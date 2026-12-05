@@ -223,6 +223,24 @@ describe('局域网题库编辑器', () => {
     wrapper.unmount()
   })
 
+  it('缺答案徽标不会误用整页空态样式覆盖题目操作区', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    const question = state.paper!.sheets[0].questions[0]
+    question.answer = ''
+    await wrapper.vm.$nextTick()
+
+    const badge = wrapper.find('.qcard .ans.empty')
+    expect(badge.exists()).toBe(true)
+    expect(badge.element.tagName).toBe('SPAN')
+    expect(badge.classes()).not.toContain('empty-state')
+    expect(wrapper.find('.empty-state').exists()).toBe(false)
+    const lesson = wrapper.find('.qcard .lesson-head')
+    expect(lesson.exists()).toBe(true)
+    expect(lesson.isVisible()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('资料带的题：点「收起」只收材料正文，小题留在原处', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()

@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -24,6 +25,7 @@ import com.lytree.qbank.data.model.AnswerResult
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.databinding.ActivityReportBinding
 import com.lytree.qbank.databinding.ItemReportNumBinding
+import com.lytree.qbank.engine.GradingWorkspace
 import com.lytree.qbank.ui.record.RecordAdapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -46,6 +48,11 @@ class ReportActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_RECORD_ID = "record_id"
+        private const val FILTER_ALL = 0
+        private const val FILTER_WRONG = 1
+        private const val FILTER_PENDING = 2
+        private const val FILTER_FAVORITE = 3
+        private const val FILTER_MARKED = 4
     }
 
     private lateinit var binding: ActivityReportBinding
@@ -54,6 +61,8 @@ class ReportActivity : AppCompatActivity() {
 
     /** 全库收藏的题：题号格子下方那颗小点用它点亮（收藏表是全局的，与答题卡同一口径） */
     private var favoriteIds: Set<Long> = emptySet()
+    private var overviewFilter = FILTER_ALL
+    private var questionTimes: Map<Long, Int> = emptyMap()
 
     /** 补答案 / 补解析：选文件 → 匹配 → 写库 → 重判本记录 */
     private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -78,6 +87,12 @@ class ReportActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK) recreate()
     }
 
+    private val gradingLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 手机锁竖屏 / 平板跟随旋转（方向锁是 Activity 级的，答题页锁了这里也要跟着锁）
@@ -92,14 +107,15 @@ class ReportActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val record = db.getRecord(recordId) ?: return@withContext null
-                // 收藏一次读全，格子上的点只看本卷的题，不在每格单独查一次
-                record to db.listFavoriteIds()
+                // 收藏与每题用时一次读全，模块统计不在每行里查库。
+                Triple(record, db.listFavoriteIds(), db.getQuestionTimes(recordId))
             }
             if (isFinishing || isDestroyed) return@launch
             if (loaded == null) {
                 finish(); return@launch
             }
             favoriteIds = loaded.second
+            questionTimes = loaded.third
             renderReport(loaded.first)
         }
     }
@@ -112,11 +128,24 @@ class ReportActivity : AppCompatActivity() {
         }
 
         val pending = record.pendingCount
-        binding.tvPendingHint.visibility = if (pending > 0) View.VISIBLE else View.GONE
+        val pendingReview = record.results.count { it.pendingReview }
+        val gradable = com.lytree.qbank.engine.GradingWorkspace.gradable(record)
+        if (gradable.isNotEmpty()) {
+            binding.titleBar.addTextAction(if (pendingReview > 0) "去评分" else "评分记录") {
+                gradingLauncher.launch(GradingActivity.intent(this, record.id, pendingOnly = pendingReview > 0))
+            }
+        }
+        binding.tvPendingHint.visibility = if (pending > 0 || pendingReview > 0) View.VISIBLE else View.GONE
         if (pending > 0) {
-            binding.tvPendingHint.text = getString(R.string.pending_answer_report_hint, pending)
-            // 提示条本身就是入口：点一下直接去逐题补录
+            binding.tvPendingHint.text = getString(R.string.pending_answer_report_hint, pending) +
+                if (pendingReview > 0) "；$pendingReview 题待人工评分" else ""
+            // 缺答案提示条保留原补录入口；人工评分入口在 Task 9 接入。
             binding.tvPendingHint.setOnClickListener { openAnswerEntry(record) }
+        } else if (pendingReview > 0) {
+            binding.tvPendingHint.text = "$pendingReview 题待人工评分；点此进入评分。当前总分仅为暂计，主观题确认后生成最终成绩"
+            binding.tvPendingHint.setOnClickListener {
+                gradingLauncher.launch(GradingActivity.intent(this, record.id, pendingOnly = true))
+            }
         } else {
             binding.tvPendingHint.setOnClickListener(null)
         }
@@ -140,7 +169,7 @@ class ReportActivity : AppCompatActivity() {
         binding.btnStepAnalysis.setOnClickListener {
             val wrongIdx = record.results.indices.filter { i ->
                 val r = record.results[i]
-                !r.pending && r.userAnswer.isNotBlank() && !r.correct
+                !r.pending && !r.pendingReview && r.userAnswer.isNotBlank() && !r.correct
             }
             if (wrongIdx.isEmpty()) {
                 Toast.makeText(this, R.string.report_retry_empty, Toast.LENGTH_SHORT).show()
@@ -168,9 +197,17 @@ class ReportActivity : AppCompatActivity() {
             ?.key
         binding.tvKnowledgeName.text = name ?: "全卷"
         val rate = if (record.answeredCount > 0) record.correctCount * 100 / record.answeredCount else 0
+        val score = com.lytree.qbank.engine.ScoreBreakdown.from(record)
         binding.tvKnowledgeDesc.text = buildString {
-            append("满分 ${trim(record.fullScore)} 分 · 共 ${record.results.size} 题 · 正确率 $rate%")
+            if (score.pendingReviewCount > 0) {
+                append("暂计 ${trim(score.provisionalTotal)} 分")
+            } else {
+                append("得分 ${trim(record.score)} 分")
+            }
+            append(" / 满分 ${trim(record.fullScore)} 分 · 共 ${record.results.size} 题 · 正确率 $rate%")
+            append("\n客观 ${trim(score.objectiveEarned)} 分 · 已确认主观 ${trim(score.subjectiveConfirmedEarned)} 分")
             if (pending > 0) append(" · $pending 题待补答案")
+            if (score.pendingReviewCount > 0) append(" · ${score.pendingReviewCount} 题待评分")
         }
     }
 
@@ -191,17 +228,84 @@ class ReportActivity : AppCompatActivity() {
 
         binding.grid.layoutManager = GridLayoutManager(this, columns)
         binding.grid.itemAnimator = null
-        binding.grid.adapter = ReportGridAdapter(record.results, record.marked, favoriteIds) { position ->
-            // 点题号 = 进解析页，从这道题开始按原卷顺序往后翻
-            openReview(record, record.results.indices.toList(), position)
-        }
+        renderOverviewGrid(record)
 
-        // 标记过的题在格子上带橙点，提示里给个总数，免得逐个找
-        binding.tvOverviewHint.text = if (record.marked.isEmpty()) {
-            getString(R.string.report_overview_hint)
-        } else {
-            getString(R.string.report_overview_hint_marked, record.marked.size)
+        binding.tvSheetTitle.setOnClickListener { showOverviewFilter(record) }
+        updateOverviewHint(record)
+    }
+
+    private fun updateOverviewHint(record: ExamRecord) {
+        binding.tvSheetTitle.contentDescription = "答题卡筛选：当前${filterLabel()}"
+        // 提示条保留待评快捷入口；筛选状态与数量另行显示，不改变成绩统计分母。
+        val pendingReview = record.results.count { it.pendingReview }
+        binding.tvOverviewHint.text = buildString {
+            if (overviewFilter != FILTER_ALL) {
+                append("当前筛选：${filterLabel()}，仅影响下方题格与解析范围；点“答题卡”可切换。")
+            } else if (pendingReview > 0) {
+                append("$pendingReview 题待评分，点此逐题评分")
+            } else if (record.marked.isNotEmpty()) {
+                append(getString(R.string.report_overview_hint_marked, record.marked.size))
+            } else {
+                append(getString(R.string.report_overview_hint))
+            }
         }
+        binding.tvOverviewHint.setOnClickListener {
+            if (overviewFilter != FILTER_ALL) {
+                showOverviewFilter(record)
+            } else if (pendingReview > 0) {
+                gradingLauncher.launch(GradingActivity.intent(this, record.id, pendingOnly = true))
+            } else {
+                showOverviewFilter(record)
+            }
+        }
+    }
+
+    private fun renderOverviewGrid(record: ExamRecord) {
+        val indices = filteredIndices(record)
+        val results = indices.map { record.results[it] }
+        binding.grid.adapter = ReportGridAdapter(results, record.marked, favoriteIds, indices) { gridPosition ->
+            val result = results[gridPosition]
+            if (result.pendingReview) {
+                val pending = GradingWorkspace.pendingOnly(record)
+                val gradingIndex = pending.indexOfFirst { it.question.id == result.question.id }
+                gradingLauncher.launch(GradingActivity.intent(this, record.id, gradingIndex.coerceAtLeast(0), true))
+            } else {
+                // numbers 传原卷下标用于显示题号；start 是筛选列表内的位置。
+                openReview(record, indices, gridPosition)
+            }
+        }
+    }
+
+    private fun filteredIndices(record: ExamRecord): List<Int> =
+        com.lytree.qbank.engine.ReportQuestionFilter.indices(record, overviewFilter, favoriteIds)
+
+    private fun showOverviewFilter(record: ExamRecord) {
+        val labels = arrayOf(
+            "全部题目", "只看错题", "只看待评", "只看收藏", "只看标记"
+        )
+        val values = intArrayOf(FILTER_ALL, FILTER_WRONG, FILTER_PENDING, FILTER_FAVORITE, FILTER_MARKED)
+        val checked = values.indexOf(overviewFilter).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("答题卡筛选（不改变成绩统计）")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                overviewFilter = values[which]
+                renderOverviewGrid(record)
+                updateOverviewHint(record)
+                dialog.dismiss()
+                if (overviewFilter != FILTER_ALL && filteredIndices(record).isEmpty()) {
+                    Toast.makeText(this, "该筛选下没有题目", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun filterLabel(): String = when (overviewFilter) {
+        FILTER_WRONG -> "错题"
+        FILTER_PENDING -> "待评"
+        FILTER_FAVORITE -> "收藏"
+        FILTER_MARKED -> "标记"
+        else -> "全部"
     }
 
     /**
@@ -230,6 +334,7 @@ class ReportActivity : AppCompatActivity() {
         if ("partial" in statuses) entries += getString(R.string.report_legend_partial) to R.color.partial
         if ("blank" in statuses) entries += getString(R.string.report_legend_blank) to R.color.blank
         if ("pending" in statuses) entries += getString(R.string.report_legend_pending) to R.color.fb_warning
+        if ("pending_review" in statuses) entries += "待评分" to R.color.partial
         if (entries.isEmpty()) {
             box.visibility = View.GONE
             return
@@ -289,18 +394,39 @@ class ReportActivity : AppCompatActivity() {
      * 已判分的题才进统计，定位薄弱模块。
      */
     private fun setupSubjectStats(record: ExamRecord) {
-        data class Stat(var total: Int = 0, var right: Int = 0)
+        data class Stat(
+            var total: Int = 0,
+            var answered: Int = 0,
+            var right: Int = 0,
+            var earned: Double = 0.0,
+            var full: Double = 0.0,
+            var seconds: Int = 0,
+            var chars: Int = 0,
+            var subjective: Int = 0,
+            var pendingReview: Int = 0,
+            var firstIndex: Int = -1
+        )
 
         val groups = LinkedHashMap<String, Stat>()
-        for (r in record.results) {
-            if (r.pending || r.userAnswer.isBlank()) continue
+        record.results.forEachIndexed { index, r ->
+            if (r.pending) return@forEachIndexed
             val label = r.question.subject.ifBlank { r.question.knowledge.ifBlank { "未分类" } }
             val s = groups.getOrPut(label) { Stat() }
+            if (s.firstIndex < 0) s.firstIndex = index
             s.total++
-            if (r.correct) s.right++
+            if (r.userAnswer.isNotBlank()) s.answered++
+            if (r.correct && !r.pendingReview) s.right++
+            s.earned += r.effectiveEarned
+            s.full += r.full
+            s.seconds += questionTimes[r.question.id] ?: 0
+            if (r.question.type == com.lytree.qbank.data.model.QuestionType.SUBJECTIVE) {
+                s.subjective++
+                s.chars += r.userAnswer.length
+                if (r.pendingReview) s.pendingReview++
+            }
         }
-        if (groups.size <= 1) {
-            // 只有一个模块（或全卷没判分）时单独一行正确率没有信息量，不显示
+        if (groups.size <= 1 && groups.values.none { it.subjective > 0 }) {
+            // 只有一个客观模块时单独一行正确率没有信息量；申论/作文即使只有一科也展示小问汇总。
             binding.subjectStatsCard.visibility = View.GONE
             return
         }
@@ -309,15 +435,39 @@ class ReportActivity : AppCompatActivity() {
         box.removeAllViews()
         val padV = (10 * resources.displayMetrics.density).toInt()
         groups.forEach { (label, s) ->
-            val pct = if (s.total > 0) s.right * 100 / s.total else 0
+            val pct = if (s.answered > 0) s.right * 100 / s.answered else 0
+            val detail = if (s.subjective > 0) {
+                "$label · 主观题 ${s.subjective} 问 · 得分 ${trim(s.earned)}/${trim(s.full)}" +
+                    " · 约 ${s.chars} 字 · 用时 ${RecordAdapter.fmtDuration(s.seconds)}" +
+                    if (s.pendingReview > 0) " · ${s.pendingReview} 问待评" else ""
+            } else {
+                getString(R.string.report_subject_row, label, s.right, s.answered, pct) +
+                    " · 得分 ${trim(s.earned)}/${trim(s.full)} · 用时 ${RecordAdapter.fmtDuration(s.seconds)}"
+            }
             val tv = TextView(this).apply {
-                text = getString(R.string.report_subject_row, label, s.right, s.total, pct)
+                text = detail
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_PX,
                     resources.getDimension(R.dimen.fb_text_body_size)
                 )
                 setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
                 setPadding(4, padV, 4, padV)
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                if (s.firstIndex >= 0) {
+                    isClickable = true
+                    contentDescription = "$detail，点击查看该模块题目"
+                    setOnClickListener {
+                        val first = record.results[s.firstIndex]
+                        if (first.pendingReview) {
+                            val pending = GradingWorkspace.pendingOnly(record)
+                            val gi = pending.indexOfFirst { it.question.id == first.question.id }
+                            gradingLauncher.launch(GradingActivity.intent(this@ReportActivity, record.id, gi.coerceAtLeast(0), true))
+                        } else {
+                            openReview(record, record.results.indices.toList(), s.firstIndex)
+                        }
+                    }
+                }
             }
             box.addView(tv)
             if (s != groups.values.last()) {
@@ -335,7 +485,7 @@ class ReportActivity : AppCompatActivity() {
     /** 错题重练：把本次答错 / 部分得分的题按原顺序生成一份新卷，直接开练（对齐参考应用「错题重练」闭环） */
     private fun setupRetryWrong(record: ExamRecord) {
         val wrongIds = record.results
-            .filter { !it.pending && it.userAnswer.isNotBlank() && !it.correct }
+            .filter { !it.pending && !it.pendingReview && it.userAnswer.isNotBlank() && !it.correct }
             .map { it.question.id }
         if (wrongIds.isEmpty()) return
         binding.titleBar.addTextAction(getString(R.string.report_retry_wrong)) {
@@ -438,6 +588,7 @@ class ReportGridAdapter(
     private val items: List<AnswerResult>,
     private val marked: Set<Long> = emptySet(),
     private val favorites: Set<Long> = emptySet(),
+    private val originalIndices: List<Int>? = null,
     private val onClick: ((Int) -> Unit)? = null
 ) : RecyclerView.Adapter<ReportGridAdapter.VH>() {
 
@@ -453,8 +604,9 @@ class ReportGridAdapter(
         val ctx = b.root.context
         val r = items[position]
         val status = r.status
+        val originalNumber = originalIndices?.getOrNull(position)?.plus(1) ?: (position + 1)
 
-        b.tvNum.text = (position + 1).toString()
+        b.tvNum.text = originalNumber.toString()
         ViewCompat.setBackgroundTintList(
             b.tvNum,
             ColorStateList.valueOf(ContextCompat.getColor(ctx, fillRes(status)))
@@ -464,7 +616,7 @@ class ReportGridAdapter(
         b.vFav.visibility = if (r.question.id in favorites) View.VISIBLE else View.GONE
 
         // 无障碍：读屏念出来是「第 3 题 错误」，而不是光一个数字
-        b.root.contentDescription = "第 ${position + 1} 题 ${statusStyle(ctx, r).first}"
+        b.root.contentDescription = "第 $originalNumber 题 ${statusStyle(ctx, r).first}"
         b.root.setOnClickListener { onClick?.invoke(position) }
     }
 
@@ -488,6 +640,7 @@ class ReportGridAdapter(
         /** 判定状态 → 文案 + 配色（报告页对错总览的口径，与解析页判色一致） */
         fun statusStyle(ctx: android.content.Context, r: AnswerResult): Pair<String, Int> = when {
             r.pending -> ctx.getString(R.string.pending_answer) to R.color.partial
+            r.pendingReview -> "待评分" to R.color.partial
             r.userAnswer.isBlank() -> "未作答" to R.color.blank
             r.correct -> "正确" to R.color.right
             r.partial -> "部分得分" to R.color.partial

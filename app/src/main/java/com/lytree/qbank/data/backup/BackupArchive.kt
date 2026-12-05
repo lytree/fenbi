@@ -53,6 +53,7 @@ object BackupArchive {
     const val PKG_DIR = "qbank_pkg"
 
     private const val BUFFER = 64 * 1024
+    private const val AI_SETTINGS_PREFS = "ai_grading_settings"
 
     class BackupException(message: String) : Exception(message)
 
@@ -301,7 +302,13 @@ object BackupArchive {
      *
      * **调用前必须先 [QBankDb.closeInstance]**。
      */
-    fun install(context: Context, opened: Opened, onProgress: (Float, String) -> Unit = { _, _ -> }) {
+    fun install(
+        context: Context,
+        opened: Opened,
+        // 仅测试可替换复制实现以稳定注入磁盘写入失败；生产使用标准文件复制。
+        copyDatabase: (File, File) -> Unit = { source, target -> source.copyTo(target, overwrite = true) },
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ) {
         QBankDb.closeInstance()
 
         // 先换配图，再换库：配图这步失败时数据库还没动，整个恢复等于没发生；
@@ -341,7 +348,7 @@ object BackupArchive {
         }
         try {
             dbTarget.parentFile?.mkdirs()
-            opened.dbFile.copyTo(dbTarget, overwrite = true)
+            copyDatabase(opened.dbFile, dbTarget)
             // 旧库的 -wal / -shm 必须一起删掉，否则打开时会拿旧日志回放到新库上
             wal.delete()
             shm.delete()
@@ -372,7 +379,10 @@ object BackupArchive {
 
     private fun tableCounts(db: QBankDb): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
-        listOf("questions", "papers", "paper_sets", "records", "words").forEach { table ->
+        listOf(
+            "questions", "papers", "paper_sets", "records", "words",
+            "lesson_scripts", "lesson_states", "lesson_inks"
+        ).forEach { table ->
             runCatching {
                 db.readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->
                     if (c.moveToFirst()) out[table] = c.getInt(0)
@@ -426,7 +436,7 @@ object BackupArchive {
             val name = file.name.removeSuffix(".xml")
             // 备份历史是本机的账本，不进包也不随恢复回滚：
             // 恢复旧包时若把它一起写回，页面会显示成「刚备份过那几条」，比没有更误导
-            if (name == BackupHistory.PREFS) return@forEach
+            if (name == BackupHistory.PREFS || name == AI_SETTINGS_PREFS) return@forEach
             val sp = context.getSharedPreferences(name, Context.MODE_PRIVATE)
             val bag = JSONObject()
             sp.all.forEach { (key, value) ->

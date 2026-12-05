@@ -13,6 +13,27 @@ import { grow, growAll, insertAtCursor } from '../util'
 import { plain } from '../markdown'
 import { pickImage, insertPastedImage } from '../images'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
+import LessonEditor from './LessonEditor'
+
+/** JSON 文本框：对象美化展示；输入过程中保留原始字符串，非法 JSON 也能继续修改。 */
+function specText(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  if (typeof value === 'string') return value
+  try { return JSON.stringify(value, null, 2) } catch { return String(value) }
+}
+
+function specJsonError(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  const text = typeof value === 'string' ? value.trim() : JSON.stringify(value)
+  if (!text) return ''
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '规格必须是 JSON 对象'
+  } catch (e) {
+    return `JSON 格式有误：${e instanceof Error ? e.message : '无法解析'}`
+  }
+  return ''
+}
 
 /**
  * 一道题的卡片。折叠时只有一行摘要（几百道题也不卡），展开才长出输入框。
@@ -302,7 +323,11 @@ export default defineComponent({
                     : (
                       <input
                         class="field" style="max-width:420px" value={q.answer}
-                        placeholder="填空多空用 | 分隔；主观题写参考答案"
+                        placeholder={q.type === 'match'
+                          ? '配对答案填 JSON，如 [{"leftId":"L1","rightId":"R1"}]；条目声明在 responseSpec'
+                          : q.type === 'order'
+                            ? '排序答案填 JSON id 数组，如 ["A","C","B"]；条目声明在 responseSpec'
+                            : '填空多空用 | 分隔；主观题写参考答案'}
                         onInput={field('answer')}
                       />
                     )}
@@ -311,6 +336,9 @@ export default defineComponent({
                     : null}
                   {q.type === 'truefalse'
                     ? <span class="mini-hint">入库是 正确 / 错误</span>
+                    : null}
+                  {q.type === 'match' || q.type === 'order'
+                    ? <span class="mini-hint">不使用 A/B/C 选项；结构化条目与答案由 JSON 规格维护</span>
                     : null}
                   {q.answer
                     ? <button class="ans-clear" onClick={() => updateQuestion(q, 'answer', '')}>清空</button>
@@ -329,14 +357,40 @@ export default defineComponent({
                   />
                 </div>
 
+                <LessonEditor question={q} />
+
                 <details class="more">
-                  <summary>更多字段（地区 / 来源 / 年份 / 分值 / 得分点）</summary>
+                  <summary>更多字段（地区 / 来源 / 年份 / 分值 / 得分点 / 作答与评分 JSON）</summary>
                   <div class="grid">
-                    <input class="field" value={q.region} placeholder="地区" onInput={field('region')} />
-                    <input class="field" value={q.source} placeholder="来源" onInput={field('source')} />
-                    <input class="field" value={q.year} placeholder="年份" onInput={field('year')} />
+                    <input class="field" value={q.region as string} placeholder="地区" onInput={field('region')} />
+                    <input class="field" value={q.source as string} placeholder="来源" onInput={field('source')} />
+                    <input class="field" value={q.year as string | number} placeholder="年份" onInput={field('year')} />
                     <input class="field" value={String(q.score ?? '')} placeholder="分值" onInput={field('score')} />
                     <input class="field" value={q.keywords} placeholder="得分点（主观题用 ; 分隔）" onInput={field('keywords')} />
+                  </div>
+                  <div class="spec-grid">
+                    {([
+                      ['responseSpec', 'responseSpec（作答规格）', '如 {"version":1,"kind":"match","expectedCount":3}'],
+                      ['gradingSpec', 'gradingSpec（评分规格）', '如 {"version":1,"mode":"auto","rubric":[]}'],
+                    ] as const).map(([name, label, placeholder]) => {
+                      const error = specJsonError(q[name])
+                      return (
+                        <label class="spec-editor">
+                          <span>{label}</span>
+                          <textarea
+                            class={['field', 'spec-json', error && 'bad-json']}
+                            rows={5}
+                            spellcheck={false}
+                            value={specText(q[name])}
+                            placeholder={placeholder}
+                            onInput={field(name)}
+                          />
+                          <small class={error ? 'spec-error' : ''}>
+                            {error || '可留空；接受 JSON 对象或 JSON 字符串，未知字段会原样保留。'}
+                          </small>
+                        </label>
+                      )
+                    })}
                   </div>
                 </details>
 

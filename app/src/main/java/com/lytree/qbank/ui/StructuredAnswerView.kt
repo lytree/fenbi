@@ -1,0 +1,351 @@
+package com.lytree.qbank.ui
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.lytree.qbank.R
+import com.lytree.qbank.data.model.AnswerState
+import com.lytree.qbank.data.model.Question
+import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.model.ResponseItem
+import com.lytree.qbank.data.model.ResponseSpec
+import com.lytree.qbank.engine.ResponsePayloads
+import com.lytree.qbank.engine.StructuredAnswerEditor
+
+/**
+ * 配对/排序的纯触屏作答区。点按是主路径，不依赖拖拽。
+ *
+ * 每次成功变更立即通过 [onCommit] 输出 payload + 旧格式摘要；宿主负责草稿和判分。
+ */
+class StructuredAnswerView(context: Context) : LinearLayout(context) {
+
+    var onCommit: ((payload: Any, summary: String) -> Unit)? = null
+
+    private val density = resources.displayMetrics.density
+    private val night = (context.resources.configuration.uiMode and
+        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+    private val textColor = ContextCompat.getColor(context, if (night) R.color.fb_night_text_body else R.color.fb_text_body)
+    private val metaColor = ContextCompat.getColor(context, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
+    private val dividerColor = ContextCompat.getColor(context, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
+    private val noteColor = ContextCompat.getColor(context, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+    private val primary = ContextCompat.getColor(context, R.color.fb_primary)
+    private val correct = ContextCompat.getColor(context, R.color.right)
+
+    init {
+        orientation = VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(8))
+        clipToPadding = false
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    }
+
+    fun bind(
+        q: Question,
+        state: AnswerState?,
+        legacySummary: String,
+        readOnly: Boolean
+    ) {
+        removeAllViews()
+        val spec = ResponseSpec.fromJson(q.responseJson)
+        when (q.type) {
+            QuestionType.MATCH -> bindMatch(q, spec, state, legacySummary, readOnly)
+            QuestionType.ORDER -> bindOrder(q, spec, state, legacySummary, readOnly)
+            else -> Unit
+        }
+    }
+
+    private fun bindMatch(
+        q: Question,
+        spec: ResponseSpec?,
+        state: AnswerState?,
+        legacy: String,
+        readOnly: Boolean
+    ) {
+        val standard = ResponsePayloads.matchFromSummary(q.answer)
+        val lefts = spec?.lefts?.takeIf { it.isNotEmpty() }
+            ?: standard.keys.map { ResponseItem(it, it) }
+        val rights = spec?.rights?.takeIf { it.isNotEmpty() }
+            ?: standard.values.distinct().map { ResponseItem(it, it) }
+        val initial = ResponsePayloads.match(state)
+            ?: ResponsePayloads.matchFromSummary(legacy)
+        val editor = StructuredAnswerEditor(StructuredAnswerEditor.Type.MATCH, initial)
+        var selectedLeft: String? = null
+
+        val hint = label("先点左侧一项，再点右侧答案；再点同一配对可取消。", 13f, metaColor)
+        addView(hint)
+        val leftRows = LinkedHashMap<String, TextView>()
+        val rightButtons = LinkedHashMap<String, TextView>()
+
+        fun emit() {
+            val pairs = editor.pairs()
+            onCommit?.invoke(pairs, pairs.entries.sortedBy { it.key }.joinToString(";") { "${it.key}=${it.value}" })
+        }
+
+        fun refresh() {
+            leftRows.forEach { (id, view) ->
+                val rightId = editor.pairs()[id]
+                view.text = rightId?.let { rid ->
+                    val rightText = rights.firstOrNull { it.id == rid }?.text ?: rid
+                    "已配：$rightText（点此取消）"
+                } ?: "点此选择，再点右侧答案"
+                view.isSelected = id == selectedLeft
+                view.contentDescription = "${view.tag ?: id} 的配对选择，${view.text}"
+                styleChoice(view, selected = id == selectedLeft, matched = rightId != null)
+            }
+            rightButtons.forEach { (id, view) ->
+                val used = editor.pairs().containsValue(id)
+                val byLeft = editor.pairs().entries.firstOrNull { it.value == id }?.key
+                view.text = rights.firstOrNull { it.id == id }?.text ?: id
+                view.alpha = if (used && byLeft != selectedLeft) 0.55f else 1f
+                view.contentDescription = if (used) "已使用：${view.text}，仍可改配" else view.text
+            }
+        }
+
+        lefts.forEach { left ->
+            val row = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(0, dp(5), 0, dp(5))
+            }
+            row.addView(label(left.text, 16f, textColor))
+            val mapping = touchText("", 14f, primary).apply {
+                tag = left.text
+                minHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(12), 0)
+            }
+            if (readOnly) {
+                mapping.isClickable = false
+            } else mapping.setOnClickListener {
+                val current = editor.pairs()[left.id]
+                if (current != null) {
+                    editor.removePair(left.id)
+                    emit()
+                    refresh()
+                } else {
+                    selectedLeft = if (selectedLeft == left.id) null else left.id
+                    refresh()
+                }
+            }
+            leftRows[left.id] = mapping
+            mapping.contentDescription = "${left.text} 的配对选择，${mapping.text}"
+            row.addView(mapping)
+            addView(row)
+        }
+
+        addView(label("右侧答案${if (rights.size > lefts.size) "（含干扰项）" else ""}", 13f, metaColor).apply {
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        val rightBox = LinearLayout(context).apply { orientation = VERTICAL }
+        rights.forEach { right ->
+            val button = touchText(right.text, 15f, textColor).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(12), 0)
+                minHeight = dp(48)
+            }
+            if (readOnly) {
+                button.isClickable = false
+            } else button.setOnClickListener {
+                val leftId = selectedLeft ?: return@setOnClickListener
+                if (editor.assign(leftId, right.id)) {
+                    selectedLeft = null
+                    emit()
+                }
+                refresh()
+            }
+            rightButtons[right.id] = button
+            rightBox.addView(button, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            })
+        }
+        addView(rightBox)
+
+        if (!readOnly) {
+            addActions(
+                onUndo = { if (editor.undo()) { emit(); refresh() } },
+                onClear = {
+                    if (editor.clear()) {
+                        selectedLeft = null
+                        emit()
+                        refresh()
+                    }
+                }
+            )
+        }
+        refresh()
+    }
+
+    private fun bindOrder(
+        q: Question,
+        spec: ResponseSpec?,
+        state: AnswerState?,
+        legacy: String,
+        readOnly: Boolean
+    ) {
+        val standard = ResponsePayloads.orderFromSummary(q.answer)
+        val fragments = spec?.fragments?.takeIf { it.isNotEmpty() }
+            ?: standard.map { ResponseItem(it, it) }
+        val initial = ResponsePayloads.order(state) ?: ResponsePayloads.orderFromSummary(legacy)
+        val editor = StructuredAnswerEditor(StructuredAnswerEditor.Type.ORDER, initialOrder = initial)
+        val selected = initial.toMutableSet()
+
+        addView(label("点待选片段加入序列；已选项可用上移/下移调整，无需拖拽。", 13f, metaColor))
+        val selectedBox = LinearLayout(context).apply { orientation = VERTICAL }
+        val availableBox = LinearLayout(context).apply { orientation = VERTICAL }
+
+        fun emit() {
+            val ids = editor.order()
+            onCommit?.invoke(ids, ids.joinToString(","))
+        }
+
+        fun refresh() {
+            selectedBox.removeAllViews()
+            val ordered = editor.order()
+            if (ordered.isEmpty()) {
+                selectedBox.addView(label("尚未加入片段", 14f, metaColor).apply {
+                    setPadding(dp(12), dp(16), dp(12), dp(16))
+                })
+            }
+            ordered.forEachIndexed { index, id ->
+                val item = fragments.firstOrNull { it.id == id }
+                val container = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    setPadding(dp(8), dp(6), dp(8), dp(2))
+                }
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(label("${index + 1}", 14f, primary).apply {
+                    minWidth = dp(30)
+                    gravity = Gravity.CENTER
+                })
+                row.addView(label(item?.text ?: id, 15f, textColor), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                container.addView(row)
+                if (!readOnly) {
+                    val labelText = item?.text ?: id
+                    val actions = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.END
+                    }
+                    actions.addView(action("上移", index > 0) {
+                        if (editor.move(index, -1)) { emit(); refresh() }
+                    }.apply { contentDescription = "上移第 ${index + 1} 项 $labelText" })
+                    actions.addView(action("下移", index < ordered.lastIndex) {
+                        if (editor.move(index, 1)) { emit(); refresh() }
+                    }.apply { contentDescription = "下移第 ${index + 1} 项 $labelText" })
+                    actions.addView(action("移除", true) {
+                        if (editor.removeFragment(id)) { selected.remove(id); emit(); refresh() }
+                    }.apply { contentDescription = "移除第 ${index + 1} 项 $labelText" })
+                    container.addView(actions)
+                }
+                selectedBox.addView(container)
+            }
+
+            availableBox.removeAllViews()
+            fragments.filter { it.id !in selected }.forEach { item ->
+                val button = touchText("＋ ${item.text}", 15f, textColor).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), 0, dp(12), 0)
+                    minHeight = dp(48)
+                }
+                button.isEnabled = !readOnly
+                if (!readOnly) button.setOnClickListener {
+                    if (editor.appendFragment(item.id)) {
+                        selected.add(item.id)
+                        emit()
+                        refresh()
+                    }
+                }
+                availableBox.addView(button, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(6)
+                })
+            }
+        }
+
+        val selectedTitle = label("已选序列", 14f, textColor)
+        addView(selectedTitle)
+        addView(selectedBox)
+        val availableTitle = label("待选片段", 14f, textColor)
+        addView(availableTitle)
+        addView(availableBox)
+        if (!readOnly) {
+            addActions(
+                onUndo = { if (editor.undo()) { selected.clear(); selected.addAll(editor.order()); emit(); refresh() } },
+                onClear = {
+                    if (editor.clear()) {
+                        selected.clear()
+                        emit()
+                        refresh()
+                    }
+                }
+            )
+        }
+        refresh()
+    }
+
+    private fun addSectionLabel(text: String) {
+        addView(label(text, 14f, textColor))
+    }
+
+    private fun addActions(onUndo: () -> Unit, onClear: () -> Unit) {
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        row.addView(action("撤销", true, onUndo))
+        row.addView(action("全部清除", true, onClear))
+        addView(row)
+    }
+
+    private fun action(text: String, enabled: Boolean, onClick: () -> Unit): TextView =
+        touchText(text, 14f, if (enabled) primary else metaColor).apply {
+            minWidth = dp(64)
+            minHeight = dp(48)
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(6)
+            }
+            gravity = Gravity.CENTER
+            isEnabled = enabled
+            isClickable = enabled
+            alpha = if (enabled) 1f else 0.45f
+            if (enabled) setOnClickListener { onClick() }
+        }
+
+    private fun touchText(text: String, size: Float, color: Int): TextView = TextView(context).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(8).toFloat()
+            setColor(noteColor)
+            setStroke(dp(1), dividerColor)
+        }
+    }
+
+    private fun styleChoice(view: TextView, selected: Boolean, matched: Boolean) {
+        (view.background as? GradientDrawable)?.setStroke(
+            dp(if (selected) 2 else 1),
+            when {
+                selected -> primary
+                matched -> correct
+                else -> dividerColor
+            }
+        )
+    }
+
+    private fun label(text: String, size: Float, color: Int): TextView = TextView(context).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        setLineSpacing(0f, 1.25f)
+    }
+
+    private fun dp(value: Int): Int = (value * density).toInt()
+}

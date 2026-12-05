@@ -3,7 +3,6 @@ package com.lytree.qbank
 import android.content.Intent
 import android.os.SystemClock
 import android.view.MotionEvent
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,10 +33,10 @@ class InkPersistenceTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val db = QBankDb(ctx)
 
-    /** 负数 id 隔离测试数据，不碰真实卷子 */
-    private val paperId = -990_601L
-    private val questionId = -990_611L
-    private val targetQid = -990_612L
+    /** 高位正整数隔离测试数据；试卷/题目入口要求 id 为正，不能使用负数。 */
+    private val paperId = 9_990_601L
+    private val questionId = 9_990_611L
+    private val targetQid = questionId
 
     @Before
     fun setUp() {
@@ -124,14 +123,24 @@ class InkPersistenceTest {
     fun on_pause_flushes_pending_strokes() {
         insertPaper()
 
-        val scenario = ActivityScenario.launch<ExamActivity>(
-            Intent(ctx, ExamActivity::class.java).putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
-        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val activity = instrumentation.startActivitySync(
+            Intent(ctx, ExamActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
+        ) as ExamActivity
         try {
-            val recordId = waitForRecordId(scenario)
+            var recordId = 0L
+            val deadline = SystemClock.uptimeMillis() + 5_000L
+            while (recordId <= 0L && SystemClock.uptimeMillis() < deadline) {
+                instrumentation.runOnMainSync {
+                    recordId = activity.findViewById<InkOverlay>(R.id.inkOverlay).recordId
+                }
+                if (recordId <= 0L) Thread.sleep(50L)
+            }
             assertTrue("答题页进页面就该有草稿记录", recordId > 0L)
 
-            scenario.onActivity { activity ->
+            instrumentation.runOnMainSync {
                 val overlay = activity.findViewById<InkOverlay>(R.id.inkOverlay)
                 overlay.writeMode = true
                 overlay.drawStroke(120f to 120f, 220f to 220f)
@@ -143,7 +152,7 @@ class InkPersistenceTest {
                 db.getInk(recordId, QBankDb.INK_KIND_QUESTION, targetQid)
             )
 
-            scenario.moveToState(Lifecycle.State.CREATED)
+            instrumentation.runOnMainSync { instrumentation.callActivityOnPause(activity) }
 
             val found = db.listInkForRecord(recordId)
             assertTrue("onPause 必须把没落库的笔迹 flush 出去", found.isNotEmpty())
@@ -151,7 +160,7 @@ class InkPersistenceTest {
             assertEquals("flush 出来的笔迹内容正确", 1, strokes.size)
             assertEquals(2, strokes[0].size)
         } finally {
-            scenario.close()
+            activity.finish()
         }
     }
 

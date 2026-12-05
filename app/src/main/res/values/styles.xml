@@ -662,13 +662,14 @@
         <item name="android:textSize">@dimen/fb_text_item_sub</item>
     </style>
 
-    <!-- 写画工具条图标按钮：条高压到 32dp 后图标跟着放大一档（padding 5dp，图标≈22dp），
-         等分占位不变；选中 / 夜间由代码改 tint。 -->
+    <!-- 写画工具条图标按钮：视觉图标约 22dp，触摸区域至少 48dp 宽；
+         宽屏仍等分，窄屏由 HorizontalScrollView 提供横向可达路径。 -->
     <style name="FbInkIcon">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">match_parent</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:padding">5dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:padding">12dp</item>
         <item name="android:scaleType">fitCenter</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
     </style>

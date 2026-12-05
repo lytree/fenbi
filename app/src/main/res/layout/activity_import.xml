@@ -107,6 +107,14 @@
                         android:id="@+id/tvStat"
                         style="@style/FbBodySm"
                         android:layout_marginTop="@dimen/fb_space_8" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfile"
+                        style="@style/FbTextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="4dp"
+                        android:text="修改本卷卷型" />
                 </LinearLayout>
 
                 <!--

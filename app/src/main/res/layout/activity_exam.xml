@@ -86,19 +86,20 @@
 
             <ImageView
                 android:id="@+id/btnDownload"
-                android:layout_width="@dimen/fb_bar_item_width"
-                android:layout_height="@dimen/fb_bar_item_width"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_download"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_fb_download" />
 
             <!-- 交卷：图标 + 文字两行（对齐粉笔 top bar 的「✓ 交卷」） -->
             <LinearLayout
                 android:id="@+id/btnSubmitTop"
-                android:layout_width="34dp"
+                android:layout_width="48dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="@dimen/fb_bar_item_gap"
+                android:minHeight="48dp"
+                android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_submit"
                 android:gravity="center"
@@ -123,22 +124,22 @@
 
             <ImageView
                 android:id="@+id/btnCard"
-                android:layout_width="@dimen/fb_bar_item_width"
-                android:layout_height="@dimen/fb_bar_item_width"
-                android:layout_marginStart="@dimen/fb_bar_item_gap"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_answer_card"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_fb_card" />
 
             <ImageView
                 android:id="@+id/btnMore"
-                android:layout_width="@dimen/fb_bar_item_width"
-                android:layout_height="@dimen/fb_bar_item_width"
-                android:layout_marginStart="@dimen/fb_bar_item_gap"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_more"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_fb_more" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
@@ -445,6 +446,60 @@
                 android:id="@+id/switchPracticeMode"
                 style="@style/FbSwitch" />
         </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_12"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvReciteModeLabel"
+                style="@style/FbCaption"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="背题模式：直接看答案，只读且不计作答"
+                android:textColor="@color/fb_text_primary" />
+
+            <com.lytree.qbank.ui.FbSwitchView
+                android:id="@+id/switchReciteMode"
+                style="@style/FbSwitch" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_12"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvRandomOrderLabel"
+                style="@style/FbCaption"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="随机题序：打乱大题/材料组，组内小题不变；续做保持本题序"
+                android:textColor="@color/fb_text_primary" />
+
+            <com.lytree.qbank.ui.FbSwitchView
+                android:id="@+id/switchRandomOrder"
+                style="@style/FbSwitch" />
+        </LinearLayout>
+
+        <View
+            style="@style/FbDivider"
+            android:layout_marginTop="@dimen/fb_space_8" />
+
+        <TextView
+            android:id="@+id/rowLesson"
+            style="@style/FbCaption"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:text="讲解本题"
+            android:textColor="@color/fb_text_primary" />
 
         <!-- 导入答案：试卷常常没带答案，做完再补一份答案表来对比 -->
         <View

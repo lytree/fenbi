@@ -19,6 +19,23 @@
         <item name="android:windowBackground">@color/fb_page_bg</item>
         <!-- 弹窗默认走 Material 时也保持同一套圆角/底色，避免漏改的弹窗风格跳脱 -->
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.QBank.Dialog</item>
+        <item name="android:alertDialogTheme">@style/Theme.QBank.AlertDialog</item>
+    </style>
+
+    <!-- android.app.AlertDialog 使用平台主题；不能只配置 MaterialAlertDialog 主题。 -->
+    <style name="Theme.QBank.AlertDialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/fb_primary</item>
+        <item name="android:textColorPrimary">@color/fb_text_title</item>
+        <item name="android:textColorSecondary">@color/fb_text_meta</item>
+        <item name="android:listPreferredItemHeight">48dp</item>
+        <item name="android:buttonBarButtonStyle">@style/FbDialog.Button.Platform</item>
+    </style>
+
+    <style name="FbDialog.Button.Platform" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
     </style>
 
     <!-- 兜底的系统弹窗样式：万一还有 Material AlertDialog 没换成 FbDialog，
@@ -28,6 +45,16 @@
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.QBank.Dialog</item>
         <item name="android:textColorPrimary">@color/fb_text_title</item>
         <item name="android:textColorSecondary">@color/fb_text_meta</item>
+        <item name="buttonBarPositiveButtonStyle">@style/FbDialog.Button</item>
+        <item name="buttonBarNegativeButtonStyle">@style/FbDialog.Button</item>
+        <item name="buttonBarNeutralButtonStyle">@style/FbDialog.Button</item>
+    </style>
+
+    <style name="FbDialog.Button" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
     </style>
 
     <style name="ShapeAppearance.QBank.Dialog" parent="">

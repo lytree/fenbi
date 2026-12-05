@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App'
 import FullView from './components/FullView'
 import { FULL_PANE_LABEL, readFullQuery } from './fullview'
+import 'katex/dist/katex.min.css'
 import './styles.scss'
 
 /**

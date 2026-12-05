@@ -62,6 +62,24 @@ describe('renderStem（题干里的表格）', () => {
     const html = renderStem('看图作答：\n\n![图1](/a.png)')
     expect(html).toContain('class="pv-img')
   })
+
+  it('行内和独立公式交给 KaTeX，下划线与反斜杠不被 Markdown 吃掉', () => {
+    const inline = renderStem('已知 $x_1=\\frac{1}{2}$，求值。')
+    expect(inline).toContain('class="katex"')
+    expect(inline).toContain('mord')
+    expect(inline).not.toContain('QBOOKFORMULA')
+    expect(inline).toContain('已知')
+
+    const display = renderStem('$$\\sum_{i=1}^{n}i=\\frac{n(n+1)}{2}$$')
+    expect(display).toContain('katex-display')
+    expect(display).not.toContain('QBOOKFORMULA')
+  })
+
+  it('未闭合的美元符号仍按普通文本显示，不吞掉后续题干', () => {
+    const html = renderStem('价格 $5 元，另一句正常文本')
+    expect(html).toContain('$5')
+    expect(html).toContain('另一句正常文本')
+  })
 })
 
 describe('renderRecite（背诵卡正反面）', () => {

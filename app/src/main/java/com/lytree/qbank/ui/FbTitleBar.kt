@@ -68,7 +68,6 @@ class FbTitleBar @JvmOverloads constructor(
         btnBack.setOnClickListener {
             onBack?.invoke() ?: (context as? Activity)?.finish()
         }
-
         ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
             val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
             if (top != lastInset) {
@@ -190,20 +189,22 @@ class FbTitleBar @JvmOverloads constructor(
                 resources.getDimensionPixelSize(R.dimen.fb_space_4)
             )
             isClickable = true
+            minWidth = (48 * density).toInt()
+            minHeight = (48 * density).toInt()
             setOnClickListener { onClick() }
         }
         actions.addView(tv)
         return tv
     }
 
-    /** 右侧图标动作（28dp 细线图标） */
+    /** 右侧图标动作：48dp 触控容器内放置 28dp 视觉图标。 */
     fun addIconAction(@DrawableRes icon: Int, desc: CharSequence?, onClick: () -> Unit): ImageView {
+        val touch = (48 * density).toInt()
         val iv = ImageView(context).apply {
-            val size = resources.getDimensionPixelSize(R.dimen.fb_bar_item_width)
-            layoutParams = LinearLayout.LayoutParams(size, size)
+            layoutParams = LinearLayout.LayoutParams(touch, touch)
             setImageResource(icon)
             contentDescription = desc
-            val pad = resources.getDimensionPixelSize(R.dimen.fb_space_4)
+            val pad = resources.getDimensionPixelSize(R.dimen.fb_space_8)
             setPadding(pad, pad, pad, pad)
             isClickable = true
             setOnClickListener { onClick() }
@@ -211,4 +212,5 @@ class FbTitleBar @JvmOverloads constructor(
         actions.addView(iv)
         return iv
     }
+
 }
