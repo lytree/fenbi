@@ -46,16 +46,16 @@ export default defineComponent({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'var(--bg, #f5f6fa)',
+        background: 'var(--bg)',
         padding: '24px',
       }}>
         <form
           style={{
             width: '360px',
             maxWidth: '100%',
-            background: 'var(--card, #fff)',
+            background: 'var(--bg-container)',
             borderRadius: '14px',
-            boxShadow: '0 12px 40px rgba(20, 30, 60, .12)',
+            boxShadow: 'var(--shadow)',
             padding: '28px 26px',
             display: 'flex',
             flexDirection: 'column',
@@ -71,8 +71,8 @@ export default defineComponent({
               width: '34px',
               height: '34px',
               borderRadius: '9px',
-              background: 'var(--primary, #4b6bfb)',
-              color: '#fff',
+              background: 'var(--primary-solid)',
+              color: 'var(--on-primary)',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -80,7 +80,7 @@ export default defineComponent({
             }}>题</span>
             <div style={{ lineHeight: 1.3 }}>
               <b style={{ fontSize: '16px' }}>题库编辑器</b>
-              <div style={{ fontSize: '12px', color: 'var(--muted, #7a8194)' }}>登录中心服务端</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>登录中心服务端</div>
             </div>
           </div>
 
@@ -119,7 +119,7 @@ export default defineComponent({
           </label>
 
           {error.value ? (
-            <div style={{ fontSize: '12px', color: '#d14343', lineHeight: 1.5 }}>{error.value}</div>
+            <div style={{ fontSize: '12px', color: 'var(--error)', lineHeight: 1.5 }}>{error.value}</div>
           ) : null}
 
           <button
@@ -129,8 +129,8 @@ export default defineComponent({
               height: '40px',
               border: 'none',
               borderRadius: '9px',
-              background: 'var(--primary, #4b6bfb)',
-              color: '#fff',
+              background: 'var(--primary-solid)',
+              color: 'var(--on-primary)',
               fontSize: '14px',
               fontWeight: 600,
               cursor: busy.value ? 'default' : 'pointer',
@@ -140,7 +140,7 @@ export default defineComponent({
             {busy.value ? '登录中…' : '登录'}
           </button>
 
-          <div style={{ fontSize: '12px', color: 'var(--muted, #7a8194)', lineHeight: 1.6 }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', lineHeight: 1.6 }}>
             账号由服务端启动时创建（QBANK_ADMIN_*）。登录后浏览器会记住会话，过期时回到本页。
           </div>
         </form>
@@ -151,11 +151,11 @@ export default defineComponent({
 
 const inputStyle = {
   height: '39px',
-  border: '1px solid var(--line, #d9dce5)',
+  border: '1px solid var(--border)',
   borderRadius: '9px',
   padding: '0 11px',
   fontSize: '13px',
-  background: 'var(--input-bg, #fff)',
+  background: 'var(--bg-sunken)',
   color: 'inherit',
   outline: 'none',
 }

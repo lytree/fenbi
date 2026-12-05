@@ -253,6 +253,12 @@ export default defineComponent({
                       <button class="ghost sm" title="行首标题" onClick={() => stemSnippet('\n## ')}>H2</button>
                       <button class="ghost sm" title="无序列表" onClick={() => stemSnippet('\n- ')}>列表</button>
                       <button class="ghost sm" title="行内公式" onClick={() => stemSnippet(' $', '$', 'x_1')}>公式</button>
+                      <button class="ghost sm" title="块级公式（独占一行）" onClick={() => stemSnippet('\n$$\n', '\n$$\n', 'x^2')}>$$</button>
+                      <button
+                        class="ghost sm"
+                        title="插入 Markdown 表格"
+                        onClick={() => stemSnippet('\n| 列1 | 列2 |\n| --- | --- |\n|  |  |\n')}
+                      >表格</button>
                       <button class="ghost sm" onClick={stemImage}>插图</button>
                       <button class="ghost sm" onClick={() => { stemPreview.value = !stemPreview.value }}>
                         {stemPreview.value ? '收起预览' : '预览'}

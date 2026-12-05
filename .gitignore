@@ -80,7 +80,7 @@ tools/qbank/models/
 .codebuddy/
 .workbuddy/
 .agent/
-.trae/
+.trae-html-share-packages/
 .screenshots/
 .DS_Store
 Thumbs.db
