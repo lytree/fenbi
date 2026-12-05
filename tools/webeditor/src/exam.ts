@@ -159,7 +159,7 @@ export function startExam(questions: Question[], title: string, opts: { recordSo
   const sheet = currentSheet()
   exam.open = true
   exam.title = title
-  exam.paperName = state.paper?.name ?? ''
+  exam.paperName = sheet?.name ?? state.paper?.name ?? ''
   exam.paperGid = String((sheet as { serverGid?: string } | null)?.serverGid ?? '')
   exam.recordSource = opts.recordSource ?? 0
   exam.wrongOnly = opts.wrongOnly ?? false
@@ -438,7 +438,10 @@ function judgeOne(q: Question, resp: ExamResponse): ExamResult {
 function judgeFill(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamResult>) => ExamResult): ExamResult {
   const standard = standardBlanks(q.answer)
   const spec = responseSpec(q)
-  const numberSpec = specObject(spec.number) ?? (spec.kind === 'number' ? spec : null)
+  const declaredNumber = specObject(spec.number)
+  const numberSpec = declaredNumber && Object.keys(declaredNumber).length
+    ? declaredNumber
+    : spec.kind === 'number' ? spec : null
   let mine = resp.blanks
   if (!mine.length && resp.text.trim()) {
     mine = resp.text.includes('||') ? resp.text.split('||').map((x) => x.trim()) : [resp.text.trim()]

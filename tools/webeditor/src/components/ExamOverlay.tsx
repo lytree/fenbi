@@ -440,6 +440,7 @@ export default defineComponent({
               ))}
             </div>
             {s.pendingReview > 0 ? <div class="exam-note">{s.pendingReview} 道主观题待人工评分，当前分数不含这些题。</div> : null}
+            {s.pending > 0 ? <div class="exam-note">{s.pending} 道题缺标准答案，未参与判分。</div> : null}
             {exam.saveError ? <div class="exam-note err">{exam.saveError}</div> : null}
             {exam.saved ? <div class="exam-note ok">成绩已写入服务端记录。</div> : null}
             <div class="exam-hero-ops">

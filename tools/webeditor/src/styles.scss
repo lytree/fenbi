@@ -7314,3 +7314,27 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   .lp-script { min-height: 180px; }
   .lp-catalog { left: 12px; right: 12px; width: auto; }
 }
+
+// 触屏设备：练习页和讲解播放器的可点区域抬到 44dp 以上，避免小按钮点不中
+@media (pointer: coarse) {
+  .exambar button,
+  .lp-bar button,
+  .lp-foot button,
+  .exam-hero-ops button {
+    min-height: 44px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .exam-opt,
+  .exam-match-left,
+  .exam-match-right,
+  .exam-order-row .ghost.sm,
+  .exam-input,
+  .exam-dock .dock-cell {
+    min-height: 44px;
+  }
+
+  .exam-dock .dock-cell { min-width: 44px; }
+  .lp-cat-item { min-height: 44px; }
+}
