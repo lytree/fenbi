@@ -3732,6 +3732,28 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   th { background: var(--bg-layout); color: var(--text); font-weight: 600; }
 }
 
+/* 行首标题与列表：与 App 的 MaterialRenderer 同口径（只认行首 `#` / `-` / `1.`）。 */
+.pv-h {
+  margin: 10px 0 6px;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.pv-h1 { font-size: 20px; }
+.pv-h2 { font-size: 18px; }
+.pv-h3 { font-size: 16px; }
+.pv-h4, .pv-h5, .pv-h6 { font-size: 14px; }
+
+.pv-list {
+  margin: 4px 0 8px;
+  padding-left: 1.5em;
+  color: var(--text);
+  line-height: 1.5715;
+
+  li { margin: 2px 0; }
+}
+
 /* =============================================================================
    10. 校验面板（antd Alert：淡底 + 同色描边 + 左侧状态点）
    ========================================================================== */

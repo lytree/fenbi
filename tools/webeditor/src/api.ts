@@ -7,7 +7,8 @@ import type {
 import type { LessonScript } from './lesson'
 import { loadServerSession } from './server-api'
 import {
-  loadServerPaper, loadServerSets, publishServer, setServerArchived,
+  loadServerLessonScript, loadServerPaper, loadServerSets, publishServer, saveServerLessonScript,
+  setServerArchived,
 } from './server-edit'
 
 /** 由中心服务端托管（/web）时，编辑器直接用服务器会话，不再找手机局域网接口。 */
@@ -440,15 +441,23 @@ export const api = {
 
   /* ------------ 单题人工讲解（只读共用脚本；个人状态 / 笔迹不经过这里） ------------ */
 
-  lessonScript: (questionId: number) =>
-    request<LessonScriptResponse>(`/api/lesson/script?questionId=${questionId}`),
+  lessonScript: (questionId: number) => {
+    requireServer()
+    return serverMode()
+      ? loadServerLessonScript(questionId)
+      : request<LessonScriptResponse>(`/api/lesson/script?questionId=${questionId}`)
+  },
 
   /** 网页按普通保存请求发送；是否需要手机确认由 Android 服务端决定。 */
-  lessonScriptSave: (questionId: number, script: LessonScript) =>
-    request<LessonSaveResult | ConfirmRequired>(
-      '/api/lesson/script',
-      jsonPost({ questionId, script }),
-    ),
+  lessonScriptSave: (questionId: number, script: LessonScript) => {
+    requireServer()
+    return serverMode()
+      ? saveServerLessonScript(questionId, script)
+      : request<LessonSaveResult | ConfirmRequired>(
+        '/api/lesson/script',
+        jsonPost({ questionId, script }),
+      )
+  },
 
   /* ------------ 背诵词库（政治 / 常识） ------------ */
 

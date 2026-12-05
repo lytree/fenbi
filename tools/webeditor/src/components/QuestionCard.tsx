@@ -9,8 +9,8 @@ import {
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../store'
 import { askText } from '../store'
-import { grow, growAll, insertAtCursor } from '../util'
-import { plain } from '../markdown'
+import { grow, growAll, insertAtCursor, surroundAtCursor } from '../util'
+import { plain, renderStem } from '../markdown'
 import { pickImage, insertPastedImage } from '../images'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
 import LessonEditor from './LessonEditor'
@@ -33,6 +33,15 @@ export default defineComponent({
   setup(props) {
     const root = ref<HTMLElement | null>(null)
     const stemRef = ref<HTMLTextAreaElement | null>(null)
+    const stemPreview = ref(false)
+
+    /** 题干工具栏：只在有光标时插到光标处，没有就追加到末尾 */
+    const stemSnippet = (before: string, after = '', placeholder = '文字') => {
+      const el = stemRef.value
+      if (!el) return
+      if (after) surroundAtCursor(el, before, after, placeholder)
+      else insertAtCursor(el, before)
+    }
 
     const growThis = () => {
       growAll(root.value)
@@ -239,9 +248,20 @@ export default defineComponent({
                       onPaste={(e) => insertPastedImage(e as ClipboardEvent, stemRef.value)}
                     />
                     <div class="stem-tools">
+                      <button class="ghost sm" title="加粗选区" onClick={() => stemSnippet('**', '**', '加粗文字')}>B</button>
+                      <button class="ghost sm" title="行内代码" onClick={() => stemSnippet('`', '`', '代码')}>&lt;/&gt;</button>
+                      <button class="ghost sm" title="行首标题" onClick={() => stemSnippet('\n## ')}>H2</button>
+                      <button class="ghost sm" title="无序列表" onClick={() => stemSnippet('\n- ')}>列表</button>
+                      <button class="ghost sm" title="行内公式" onClick={() => stemSnippet(' $', '$', 'x_1')}>公式</button>
                       <button class="ghost sm" onClick={stemImage}>插图</button>
+                      <button class="ghost sm" onClick={() => { stemPreview.value = !stemPreview.value }}>
+                        {stemPreview.value ? '收起预览' : '预览'}
+                      </button>
                       <span class="mini-hint">图片会以 ![](images/…) 写进内容，发布时换成手机里的绝对路径</span>
                     </div>
+                    {stemPreview.value
+                      ? <div class="mb-preview" innerHTML={renderStem(q.stem)} />
+                      : null}
                   </div>
                 </div>
 

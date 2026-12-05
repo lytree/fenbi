@@ -2,6 +2,7 @@ package com.lytree.qbank.ui
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -69,9 +70,19 @@ object MaterialRenderer {
                         fillWidth = block.image.size == ImageSize.FULL
                     )
                 )
+                is Block.Heading -> container.addView(
+                    buildHeading(context, block, night, scale, materialFontSp(context))
+                )
+                is Block.ListBlock -> container.addView(
+                    buildList(context, block, night, scale, materialFontSp(context))
+                )
             }
         }
     }
+
+    private fun materialFontSp(context: Context): Float =
+        context.resources.getDimension(R.dimen.fb_text_item_title) /
+            context.resources.displayMetrics.scaledDensity
 
     // ---------------- 题干 ----------------
 
@@ -91,9 +102,13 @@ object MaterialRenderer {
     fun stemNeedsRichRendering(stem: String): Boolean {
         if (stem.isBlank()) return false
         if (MathRenderer.containsFormula(stem)) return true
-        // 便宜的预筛：没有竖线连表格解析都省了
-        if (!stem.contains('|')) return false
-        return parse(stem).any { it is Block.Table }
+        // 便宜的预筛：既没有表格竖线、也没有行首标题 / 列表标记，就不用整段解析
+        val maybeRich = stem.contains('|') || stem.lineSequence().any { line ->
+            val t = line.trim()
+            HEADING.matches(t) || LIST_ITEM.matches(t)
+        }
+        if (!maybeRich) return false
+        return parse(stem).any { it is Block.Table || it is Block.Heading || it is Block.ListBlock }
     }
 
     fun stemHasTable(stem: String): Boolean = stemNeedsRichRendering(stem)
@@ -126,6 +141,8 @@ object MaterialRenderer {
                     maxHeightDp = maxImageHeightDp,
                     fillWidth = block.image.size == ImageSize.FULL
                 )
+                is Block.Heading -> buildHeading(context, block, night, fontScale, STEM_FONT_SP)
+                is Block.ListBlock -> buildList(context, block, night, fontScale, STEM_FONT_SP)
             }
             if (view != null) container.addView(view)
         }
@@ -153,6 +170,10 @@ object MaterialRenderer {
         data class Paragraph(val text: String) : Block()
         data class Table(val rows: List<List<String>>, val headerRows: Int) : Block()
         data class Image(val image: ImageRef) : Block()
+        /** 行首 `#` ~ `######`，与 Web `renderMaterial` 同一口径 */
+        data class Heading(val level: Int, val text: String) : Block()
+        /** 行首 `-` / `*` / `+` 或 `1.` / `1)`；[start] 是编号列表的起始编号 */
+        data class ListBlock(val ordered: Boolean, val start: Int, val items: List<String>) : Block()
     }
 
     /** 一处图片引用。写法与材料 / 选项共用一套，[size] 来自行尾的 `{size=…}` */
@@ -161,6 +182,12 @@ object MaterialRenderer {
         val alt: String = "",
         val size: ImageSize = ImageSize.NATURAL
     )
+
+    /** 行首标题：`#` ~ `######`，后面必须有空格（避免把正文里的 # 误当成标题）。 */
+    private val HEADING = Regex("^(#{1,6})\\s+(.+)$")
+
+    /** 行首列表：`-` / `*` / `+` 或 `1.` / `1)`，标记后必须有空格。 */
+    private val LIST_ITEM = Regex("^\\s*([-*+]|(\\d+)[.)])\\s+(.+)$")
 
     internal fun parse(material: String): List<Block> {
         val lines = material.replace("\r\n", "\n").replace('\r', '\n').split('\n')
@@ -198,6 +225,32 @@ object MaterialRenderer {
                     i++
                 }
                 blocks.add(Block.Table(rows, headerRows))
+                continue
+            }
+
+            // 行首标题：`# 标题` / `## 标题`
+            HEADING.matchEntire(trimmed)?.let { match ->
+                flushParagraph(blocks, buf)
+                blocks.add(Block.Heading(match.groupValues[1].length, match.groupValues[2].trim()))
+                i++
+                continue
+            }
+
+            // 行首列表：连续同类列表项合成一个块
+            LIST_ITEM.matchEntire(trimmed)?.let { first ->
+                flushParagraph(blocks, buf)
+                val ordered = first.groupValues[2].isNotEmpty()
+                val start = if (ordered) first.groupValues[2].toIntOrNull() ?: 1 else 1
+                val items = ArrayList<String>()
+                var j = i
+                while (j < lines.size) {
+                    val item = LIST_ITEM.matchEntire(lines[j].trim()) ?: break
+                    if (item.groupValues[2].isNotEmpty() != ordered) break
+                    items.add(item.groupValues[3].trim())
+                    j++
+                }
+                blocks.add(Block.ListBlock(ordered, start, items))
+                i = j
                 continue
             }
 
@@ -427,6 +480,62 @@ object MaterialRenderer {
     }
 
     // ---------------- 渲染 ----------------
+
+    /** 行首标题：加粗放大，字号随材料缩放 / 题干字号走。 */
+    internal fun buildHeading(
+        context: Context,
+        heading: Block.Heading,
+        night: Boolean,
+        scale: Float,
+        baseSp: Float
+    ): View {
+        val factor = when (heading.level) {
+            1 -> 1.5f
+            2 -> 1.32f
+            3 -> 1.18f
+            else -> 1.05f
+        }
+        return TextView(context).apply {
+            text = InlineMarkdown.render(context, heading.text)
+            typeface = Typeface.create(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * factor * scale)
+            setTextColor(
+                ContextCompat.getColor(
+                    context, if (night) R.color.fb_night_text else R.color.fb_text_title
+                )
+            )
+            setLineSpacing(dp(context, 4f), 1f)
+            setPadding(0, dp(context, 6f), 0, dp(context, 2f))
+        }
+    }
+
+    /** 行首列表：`•` / `1.` 前缀逐行排；行内粗体、代码仍走 InlineMarkdown。 */
+    internal fun buildList(
+        context: Context,
+        block: Block.ListBlock,
+        night: Boolean,
+        scale: Float,
+        baseSp: Float
+    ): View {
+        val text = StringBuilder()
+        block.items.forEachIndexed { index, item ->
+            if (index > 0) text.append('\n')
+            if (block.ordered) text.append(block.start + index).append(". ")
+            else text.append("• ")
+            text.append(item)
+        }
+        return TextView(context).apply {
+            this.text = InlineMarkdown.render(context, text.toString())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
+            setTextColor(
+                ContextCompat.getColor(
+                    context, if (night) R.color.fb_night_text_body else R.color.fb_text_body
+                )
+            )
+            setLineSpacing(dp(context, 6f), 1f)
+            setPadding(0, dp(context, 2f), 0, dp(context, 2f))
+        }
+    }
 
     private fun buildParagraph(
         context: Context,

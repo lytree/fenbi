@@ -67,4 +67,38 @@ class MaterialStemTableTest {
         assertTrue(blocks[1] is MaterialRenderer.Block.Image)
         assertTrue(blocks[2] is MaterialRenderer.Block.Table)
     }
+
+    @Test
+    fun `行首标题解析成 Heading，正文里的井号不受影响`() {
+        val blocks = MaterialRenderer.parse("# 一、总体情况\n\n增速 #1 的说法")
+        val heading = blocks.filterIsInstance<MaterialRenderer.Block.Heading>().single()
+        assertEquals(1, heading.level)
+        assertEquals("一、总体情况", heading.text)
+        assertTrue((blocks.last() as MaterialRenderer.Block.Paragraph).text.contains("增速 #1"))
+    }
+
+    @Test
+    fun `行首列表合并成 ListBlock，有序列表保留起始编号`() {
+        val unordered = MaterialRenderer.parse("- 第一项\n- 第二项\n\n正文")
+        val ul = unordered.filterIsInstance<MaterialRenderer.Block.ListBlock>().single()
+        assertFalse(ul.ordered)
+        assertEquals(listOf("第一项", "第二项"), ul.items)
+        assertTrue((unordered.last() as MaterialRenderer.Block.Paragraph).text.contains("正文"))
+
+        val ordered = MaterialRenderer.parse("3. 第三项\n4. 第四项")
+        val ol = ordered.filterIsInstance<MaterialRenderer.Block.ListBlock>().single()
+        assertTrue(ol.ordered)
+        assertEquals(3, ol.start)
+        assertEquals(listOf("第三项", "第四项"), ol.items)
+
+        // 没有空格的不算列表项：正文里的 - / * 不会被误伤
+        assertTrue(MaterialRenderer.parse("-无空格").single() is MaterialRenderer.Block.Paragraph)
+    }
+
+    @Test
+    fun `带标题或列表的题干走富文本路径`() {
+        assertTrue(MaterialRenderer.stemNeedsRichRendering("# 标题\n正文"))
+        assertTrue(MaterialRenderer.stemNeedsRichRendering("- 第一项\n- 第二项"))
+        assertFalse(MaterialRenderer.stemNeedsRichRendering("普通题干 #1"))
+    }
 }

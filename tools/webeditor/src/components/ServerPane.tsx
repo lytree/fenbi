@@ -7,15 +7,17 @@ import {
 } from '../server-api'
 
 /**
- * 中心服务端只读浏览（docs/20 P3 的 Web 侧）。
+ * 中心服务端登录 / 只读浏览。
  *
- * 登录后按「题库 → 组 → 卷 → 题」浏览；这里不提供编辑、不写回服务端，
- * 编辑仍然在手机局域网编辑器里做。
+ * 由服务端托管（`/web/`）时，这里也是编辑器的登录入口：登录成功后整页刷新，
+ * 编辑器进入服务器模式，直接在「题库 / 组 / 卷 / 题」上编辑并发布。
  */
 export default defineComponent({
   name: 'ServerPane',
   setup() {
-    const baseUrl = ref('')
+    // 被服务端托管时，地址就是当前页面，省得用户手填
+    const hosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
+    const baseUrl = ref(hosted ? window.location.origin : '')
     const identifier = ref('')
     const password = ref('')
     const session = ref<ServerSession | null>(null)

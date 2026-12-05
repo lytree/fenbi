@@ -9,6 +9,7 @@
  */
 import { loadServerSession, serverLibraries, serverPaper, serverPapers, serverSets } from './server-api'
 import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
+import type { LessonScript } from './lesson'
 import type {
   PaperProfile, PaperSetInfo, Question, QuestionType, SetPaperInfo, Sheet, WireSheet, WireQuestion,
 } from './types'
@@ -30,6 +31,7 @@ const setGidById = new Map<number, string>()
 const paperGidById = new Map<number, string>()
 const paperRev = new Map<string, number>()
 const questionRev = new Map<string, number>()
+const questionGidById = new Map<number, string>()
 
 function session(): ServerSession {
   const s = loadServerSession()
@@ -58,7 +60,10 @@ function difficultyOf(value: string | number | undefined): number {
 }
 
 function mapQuestion(q: ServerQuestion): Question {
+  const id = idOfGid(q.gid)
+  questionGidById.set(id, q.gid)
   return {
+    id,
     _uid: 0,
     _issues: null,
     type: q.type as QuestionType,
@@ -66,7 +71,10 @@ function mapQuestion(q: ServerQuestion): Question {
     material: q.material ?? '',
     images: '',
     stem: q.stem ?? '',
-    options: (q.options ?? []).map((o) => ({ key: o.key ?? '', text: o.text ?? '' })),
+    options: (q.options ?? []).map((o) => ({
+      key: o.key ?? (o as { k?: string }).k ?? '',
+      text: o.text ?? (o as { t?: string }).t ?? '',
+    })),
     answer: q.answer ?? '',
     analysis: q.analysis ?? '',
     knowledge: q.knowledge ?? '',
@@ -186,6 +194,55 @@ interface PushItem {
   baseRev: number
   op?: 'upsert' | 'disable' | 'enable'
   payload: Record<string, unknown>
+}
+
+async function requestJson<T>(s: ServerSession, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${s.baseUrl}${path}`, {
+    ...init,
+    headers: {
+      accept: 'application/json',
+      authorization: `Bearer ${s.token}`,
+      ...(init?.headers ?? {}),
+    },
+  })
+  const text = await res.text()
+  let body: any = null
+  try { body = text ? JSON.parse(text) : null } catch { body = null }
+  if (!res.ok) throw new Error(body?.error?.message || `服务端返回 ${res.status}`)
+  return body as T
+}
+
+/* ---------------------------------------------------------------- 人工讲解 */
+
+/** 读取某题在服务端保存的讲解脚本。 */
+export async function loadServerLessonScript(questionId: number): Promise<{
+  script: LessonScript | null
+  currentContentVersion?: string
+  invalidOptionReferences?: string[]
+}> {
+  const gid = questionGidById.get(questionId)
+  if (!gid) return { script: null }
+  const data = await requestJson<any>(session(), `/v1/lessons/${encodeURIComponent(gid)}`)
+  return {
+    script: (data?.script ?? data?.saved ?? null) as LessonScript | null,
+    currentContentVersion: data?.currentContentVersion ?? data?.script?.currentContentVersion,
+    invalidOptionReferences: data?.invalidOptionRefs ?? [],
+  }
+}
+
+/** 保存讲解脚本；服务端按当前题目重新校验 contentVersion。 */
+export async function saveServerLessonScript(
+  questionId: number,
+  script: LessonScript,
+): Promise<{ ok: boolean; script: LessonScript }> {
+  const gid = questionGidById.get(questionId)
+  if (!gid) throw new Error('这道题还没有发布到服务器，先发布题目再保存讲解')
+  await requestJson(session(), `/v1/lessons/${encodeURIComponent(gid)}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ script }),
+  })
+  return { ok: true, script }
 }
 
 async function push(s: ServerSession, items: PushItem[]): Promise<void> {
