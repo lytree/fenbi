@@ -53,7 +53,7 @@ class BackupInstallTest {
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='lesson_scripts'", null
             ).use { it.moveToFirst() })
             assertEquals("旧备份卷", upgraded.getPaper(1)?.name)
-            assertEquals(18, upgraded.readableDatabase.version)
+            assertEquals(QBankDb.DB_VERSION, upgraded.readableDatabase.version)
         } finally {
             upgraded.close()
             QBankDb.closeInstance()
@@ -67,9 +67,7 @@ class BackupInstallTest {
         dbFile.parentFile?.mkdirs()
         android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
             createMinimalV16(db)
-            db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY, paper_id INTEGER)")
             db.execSQL("INSERT INTO records(id,paper_id) VALUES(9,1)")
-            db.execSQL("CREATE TABLE paper_sets(id INTEGER PRIMARY KEY, title TEXT)")
             db.execSQL(
                 """CREATE TABLE exam_progress(
                     paper_id INTEGER PRIMARY KEY, answers TEXT, marked TEXT,
@@ -89,7 +87,7 @@ class BackupInstallTest {
 
         val upgraded = QBankDb(ctx)
         try {
-            assertEquals(18, upgraded.readableDatabase.version)
+            assertEquals(QBankDb.DB_VERSION, upgraded.readableDatabase.version)
             assertEquals("旧卷", upgraded.getPaper(1)?.name)
             upgraded.readableDatabase.rawQuery(
                 "SELECT user_answer,earned,correct,self_earned FROM record_answers WHERE record_id=9 AND question_id=23",
@@ -173,6 +171,8 @@ class BackupInstallTest {
             subject TEXT, source TEXT, year TEXT, score REAL, keywords TEXT,
             option_layout TEXT DEFAULT '', disabled INTEGER NOT NULL DEFAULT 0)""")
         db.execSQL("CREATE TABLE paper_questions(paper_id INTEGER, question_id INTEGER, position INTEGER)")
+        db.execSQL("CREATE TABLE paper_sets(id INTEGER PRIMARY KEY, title TEXT)")
+        db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY, paper_id INTEGER)")
         db.execSQL("""CREATE TABLE record_answers(
             record_id INTEGER, question_id INTEGER, user_answer TEXT,
             earned REAL, correct INTEGER, PRIMARY KEY(record_id, question_id))""")
