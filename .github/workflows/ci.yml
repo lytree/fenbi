@@ -56,6 +56,11 @@ jobs:
         working-directory: tools/webeditor
         run: pnpm typecheck
 
+      # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
+      - name: 令牌与硬编码守护
+        working-directory: tools/webeditor
+        run: pnpm check:style
+
       - name: 单元测试
         working-directory: tools/webeditor
         run: pnpm test
@@ -236,75 +241,6 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-
-  web:
-    name: Web 编辑器 + MCP（类型 / 令牌 / 测试 / 构建）
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - name: 安装 Node 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: pnpm
-          cache-dependency-path: |
-            tools/webeditor/pnpm-lock.yaml
-            tools/qbank-mcp/pnpm-lock.yaml
-
-      - name: 安装 Web 编辑器依赖
-        working-directory: tools/webeditor
-        run: pnpm install --frozen-lockfile
-
-      - name: 类型检查
-        working-directory: tools/webeditor
-        run: pnpm typecheck
-
-      # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
-      - name: 令牌与硬编码守护
-        working-directory: tools/webeditor
-        run: pnpm check:style
-
-      - name: Web 单元测试
-        working-directory: tools/webeditor
-        run: pnpm test
-
-      - name: Web 构建
-        working-directory: tools/webeditor
-        run: pnpm build
-
-      - name: 安装 MCP 依赖
-        working-directory: tools/qbank-mcp
-        run: pnpm install --frozen-lockfile
-
-      - name: MCP 构建与测试
-        working-directory: tools/qbank-mcp
-        run: pnpm build && pnpm test
-
-  server:
-    name: Server 构建（.NET 10）
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装 .NET 10
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: 构建服务端
-        run: dotnet build server/QBank.Server.csproj -c Release --nologo
 
   instrumented:
     name: connectedDebugAndroidTest（模拟器）

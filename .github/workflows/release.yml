@@ -55,6 +55,11 @@ jobs:
         working-directory: tools/webeditor
         run: pnpm typecheck
 
+      # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
+      - name: 令牌与硬编码守护
+        working-directory: tools/webeditor
+        run: pnpm check:style
+
       - name: 单元测试
         working-directory: tools/webeditor
         run: pnpm test
