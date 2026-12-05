@@ -49,7 +49,6 @@ g:\Code\Android\fenbi\server\obj\Debug\net10.0\rjimswa.dswa.cache.json
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\rjsmrazor.dswa.cache.json
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\rjsmcshtml.dswa.cache.json
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\scopedcss\bundle\QBank.Server.styles.css
-g:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\01a3u8kr5z-{0}-v9erdgvl4p-v9erdgvl4p.gz
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\staticwebassets.build.json
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\staticwebassets.build.json.cache
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\staticwebassets.development.json
@@ -61,7 +60,12 @@ g:\Code\Android\fenbi\server\obj\Debug\net10.0\refint\QBank.Server.dll
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\QBank.Server.pdb
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\QBank.Server.genruntimeconfig.cache
 g:\Code\Android\fenbi\server\obj\Debug\net10.0\ref\QBank.Server.dll
-G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\rnxoi6z3nn-{0}-ypi2mtkqc5-ypi2mtkqc5.gz
-G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\wk2rprrbbh-{0}-hgq492h8aa-hgq492h8aa.gz
-G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\19moorokil-{0}-gkztkwda10-gkztkwda10.gz
-G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\g7uaqw1kjl-{0}-c5nxxrbum7-c5nxxrbum7.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\dxo8wnu3lt-{0}-f2gitlzu9s-f2gitlzu9s.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\4fk34yre1q-{0}-3g5wo9wn2j-3g5wo9wn2j.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\a4dphxno7z-{0}-x2v31u2s0o-x2v31u2s0o.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\qfujnvnpj4-{0}-764uuvr8se-764uuvr8se.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\vs80x2arwu-{0}-4cwu1z7ip8-4cwu1z7ip8.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\kbeird9vqn-{0}-mkydk9ziar-mkydk9ziar.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\233zyodwjx-{0}-p6nkd95sbw-p6nkd95sbw.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\ro5uybsa6j-{0}-pzmwq8wfuy-pzmwq8wfuy.gz
+G:\Code\Android\fenbi\server\obj\Debug\net10.0\compressed\g7uaqw1kjl-{0}-uveh10rqx5-uveh10rqx5.gz

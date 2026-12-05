@@ -73,36 +73,6 @@ data class QuestionSearchHit(
 )
 
 /**
- * 全库检索条件。字段为空表示不限制；[missing] 支持 answer / analysis / knowledge。
- *
- * [setId] 与 [paperId] 同时存在时取交集；Web 端「本卷 / 本组 / 全库」只是切换这两个值。
- */
-data class QuestionSearchQuery(
-    val text: String = "",
-    val type: String? = null,
-    val profile: String? = null,
-    val subject: String? = null,
-    val difficulty: Int? = null,
-    val missing: String? = null,
-    val includeDisabled: Boolean = false,
-    val setId: Long? = null,
-    val paperId: Long? = null,
-    val offset: Int = 0,
-    val limit: Int = 50,
-)
-
-/** 检索命中：题目本体 + 首个关联卷位置，Web 用它决定「打开哪一卷、跳到哪一题」。 */
-data class QuestionSearchHit(
-    val question: Question,
-    val paperId: Long,
-    val paperName: String,
-    val paperProfile: String,
-    val setId: Long,
-    val setTitle: String,
-    val position: Int,
-)
-
-/**
  * 本地试卷存储。用原生 SQLiteOpenHelper，不引入 Room，避免注解处理器带来的构建复杂度。
  */
 class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {

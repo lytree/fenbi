@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("QBank.Server")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+39b630b2629463be6aaf67cd46bf00f364e04bb0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+450dad557747637fcf902cec7ac67d00f5f85382")]
 [assembly: System.Reflection.AssemblyProductAttribute("QBank.Server")]
 [assembly: System.Reflection.AssemblyTitleAttribute("QBank.Server")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

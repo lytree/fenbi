@@ -229,18 +229,20 @@ object MaterialRenderer {
             }
 
             // 行首标题：`# 标题` / `## 标题`
-            HEADING.matchEntire(trimmed)?.let { match ->
+            val heading = HEADING.matchEntire(trimmed)
+            if (heading != null) {
                 flushParagraph(blocks, buf)
-                blocks.add(Block.Heading(match.groupValues[1].length, match.groupValues[2].trim()))
+                blocks.add(Block.Heading(heading.groupValues[1].length, heading.groupValues[2].trim()))
                 i++
                 continue
             }
 
             // 行首列表：连续同类列表项合成一个块
-            LIST_ITEM.matchEntire(trimmed)?.let { first ->
+            val listItem = LIST_ITEM.matchEntire(trimmed)
+            if (listItem != null) {
                 flushParagraph(blocks, buf)
-                val ordered = first.groupValues[2].isNotEmpty()
-                val start = if (ordered) first.groupValues[2].toIntOrNull() ?: 1 else 1
+                val ordered = listItem.groupValues[2].isNotEmpty()
+                val start = if (ordered) listItem.groupValues[2].toIntOrNull() ?: 1 else 1
                 val items = ArrayList<String>()
                 var j = i
                 while (j < lines.size) {
@@ -504,7 +506,7 @@ object MaterialRenderer {
                     context, if (night) R.color.fb_night_text else R.color.fb_text_title
                 )
             )
-            setLineSpacing(dp(context, 4f), 1f)
+            setLineSpacing(dp(context, 4f).toFloat(), 1f)
             setPadding(0, dp(context, 6f), 0, dp(context, 2f))
         }
     }
@@ -532,7 +534,7 @@ object MaterialRenderer {
                     context, if (night) R.color.fb_night_text_body else R.color.fb_text_body
                 )
             )
-            setLineSpacing(dp(context, 6f), 1f)
+            setLineSpacing(dp(context, 6f).toFloat(), 1f)
             setPadding(0, dp(context, 2f), 0, dp(context, 2f))
         }
     }
