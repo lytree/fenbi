@@ -3,7 +3,10 @@ import {
   defaultLessonSteps,
   draftLessonScript,
   duplicateLessonStep,
+  lessonOptionText,
+  lessonPreviewSteps,
   lessonReferenceWarnings,
+  lessonScriptText,
   reorderStep,
   sanitizeLessonScript,
   validateLessonScript,
@@ -132,5 +135,34 @@ describe('lesson script validation', () => {
     const fresh = draftLessonScript(q, null, 'b'.repeat(64))
     expect(fresh.steps.map(s => s.stepId)).toEqual(defaultLessonSteps(q).map(s => s.stepId))
     expect(fresh.contentVersion).toBe('b'.repeat(64))
+  })
+})
+
+describe('lesson playback preview', () => {
+  it('keeps visible step order and skips hidden steps', () => {
+    const data = script()
+    data.steps[1].hidden = true
+    expect(lessonPreviewSteps(data).map(s => s.stepId)).toEqual(['stem', 'option_B', 'answer'])
+    expect(lessonPreviewSteps(null)).toEqual([])
+  })
+
+  it('applies the three script modes to preview only', () => {
+    const data = script()
+    data.steps[0].script = '普通讲稿'
+    data.steps[2].script = '重点讲稿'
+    data.steps[2].isKeyPoint = true
+    expect(lessonScriptText(data.steps[0], 'full')).toBe('普通讲稿')
+    expect(lessonScriptText(data.steps[0], 'key')).toBe('')
+    expect(lessonScriptText(data.steps[2], 'key')).toBe('重点讲稿')
+    expect(lessonScriptText(data.steps[2], 'none')).toBe('')
+    // 档位只影响预览取词，不改写脚本本体。
+    expect(data.steps[0].script).toBe('普通讲稿')
+  })
+
+  it('resolves option text for preview and tolerates stale keys', () => {
+    expect(lessonOptionText(q, 'A')).toBe('甲')
+    expect(lessonOptionText(q, 'Z')).toBe('')
+    expect(lessonOptionText(undefined, 'A')).toBe('')
+    expect(lessonOptionText(q, '')).toBe('')
   })
 })

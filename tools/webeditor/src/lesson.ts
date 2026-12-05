@@ -198,6 +198,45 @@ export function visibleSteps(script: LessonScript): LessonStep[] {
   return script.steps.filter(step => !step.hidden)
 }
 
+/** 讲稿三档：全文 / 仅重点 / 隐藏；只影响预览怎么显示，不改脚本内容。 */
+export type LessonScriptMode = 'full' | 'key' | 'none'
+export type LessonPreviewLayout = 'focus' | 'original' | 'teleprompter'
+
+export const LESSON_SCRIPT_MODES: LessonScriptMode[] = ['full', 'key', 'none']
+export const LESSON_PREVIEW_LAYOUTS: LessonPreviewLayout[] = ['focus', 'original', 'teleprompter']
+
+/** 按档位取某一步要展示的讲稿；「仅重点」只显示标了脚本重点的步骤。 */
+export function lessonScriptText(step: LessonStep, mode: LessonScriptMode): string {
+  if (mode === 'none') return ''
+  if (mode === 'key' && !step.isKeyPoint) return ''
+  return step.script ?? ''
+}
+
+/** 预览按 Android 播放器的可见步骤顺序：隐藏步骤不出现，顺序保持原样。 */
+export function lessonPreviewSteps(script: LessonScript | null): LessonStep[] {
+  return script ? visibleSteps(script) : []
+}
+
+/** 选项引用在预览里的展示文本：优先取当前题目选项正文，失效引用只显示 key。 */
+export function lessonOptionText(
+  q: LessonQuestionRef | undefined,
+  optionKey: string | undefined,
+): string {
+  if (!optionKey) return ''
+  const options = q && Array.isArray(q.options) ? q.options : []
+  const hit = options.find((option, i) => {
+    if (typeof option === 'object' && option !== null) {
+      return String((option as Record<string, unknown>).key ?? String.fromCharCode(65 + i)) === optionKey
+    }
+    return String.fromCharCode(65 + i) === optionKey
+  })
+  if (typeof hit === 'object' && hit !== null) {
+    const text = (hit as Record<string, unknown>).text
+    if (typeof text === 'string') return text
+  }
+  return ''
+}
+
 export function reorderStep(steps: LessonStep[], from: number, delta: number): LessonStep[] {
   const to = from + delta
   if (from < 0 || from >= steps.length || to < 0 || to >= steps.length) return steps

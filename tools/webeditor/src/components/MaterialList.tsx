@@ -5,7 +5,7 @@ import {
   addQuestionToGroup, currentQuestions, focusQuestion, groupAt, refreshGroups,
   setGroupMaterial, state, visibleIndexes,
 } from '../store'
-import { grow, insertAtCursor } from '../util'
+import { grow, insertAtCursor, surroundAtCursor } from '../util'
 import { insertPastedImage, pickImage } from '../images'
 import { renderMaterial } from '../markdown'
 
@@ -32,6 +32,14 @@ export default defineComponent({
 
     /** 材料正文以题上的实际值为准：连续输入时分组还没重算，组快照里的 material 是旧的 */
     const materialText = (g: Group) => currentQuestions()[g.start]?.material ?? g.material
+
+    /** 材料工具栏：块级语法插到光标处，包一层的语法用选区 */
+    const snippet = (start: number, before: string, after = '', placeholder = '文字') => {
+      const el = areas.get(start)
+      if (!el) return
+      if (after) surroundAtCursor(el, before, after, placeholder)
+      else insertAtCursor(el, before)
+    }
 
     const addImage = (start: number) => {
       pickImage((path) => {
@@ -148,6 +156,11 @@ export default defineComponent({
               />
 
               <div class="mb-tools">
+                <button title="加粗选区" onClick={() => snippet(g.start, '**', '**', '加粗文字')}>B</button>
+                <button title="行内代码" onClick={() => snippet(g.start, '`', '`', '代码')}>&lt;/&gt;</button>
+                <button title="行首标题" onClick={() => snippet(g.start, '\n## ')}>H2</button>
+                <button title="无序列表" onClick={() => snippet(g.start, '\n- ')}>列表</button>
+                <button title="行内公式" onClick={() => snippet(g.start, ' $', '$', 'x_1')}>公式</button>
                 <button title="把图片插入光标处" onClick={() => addImage(g.start)}>插图</button>
                 <span class="grow"></span>
                 <span class="mini-hint">截图可直接 Ctrl+V</span>

@@ -10,10 +10,10 @@
 
 ## 功能一览
 
-| 功能 | 说明 | 细节 |
+| 端 | 功能 | 细节 |
 |---|---|---|
-| Web / Server | 题库 / 组 / 卷 / 题的增删改、整卷配置、结构化作答与评分规格、发布 | [21](docs/21-Server端schema与API契约.md) |
-| Web / Server | 账号登录、增量同步、全局 ID 与冲突处理、图片上传、快照备份 | [21](docs/21-Server端schema与API契约.md) |
+| Web / Server | 题库 / 组 / 卷 / 题的增删改、整卷配置、结构化作答与评分规格、发布 | [19](docs/19-Web端功能设计.md) · [21](docs/21-Server端schema与API契约.md) |
+| Web / Server | 账号登录、增量同步、全局 ID 与冲突处理、图片上传、快照备份 | [20](docs/20-三端拆分与同步设计.md) |
 | Web / Server | 做题记录只读回看：记录列表、逐题对错 / 用户答案 / 标准答案 / 解析 / 笔记；检索与查重 | [21](docs/21-Server端schema与API契约.md) |
 | MCP 网关 | AI 客户端通过 `POST /mcp` 直连服务端：列题库 / 组 / 卷、读题、加题、改题、体检、批改、讲解脚本 | [21 §12](docs/21-Server端schema与API契约.md) |
 | Android | 试卷树按题库组 / 卷 / 大类 / 材料逐层开练；整卷计时、答题卡、中途续做 | [01](docs/01-快速开始.md) |
@@ -23,11 +23,9 @@
 
 ## 快速开始
 
-1. 启动服务端：`dotnet run --project server`，浏览器打开 `http://localhost:8787/web/` 编题；
-2. 手机装 APK：`adb install -r app-debug.apk`，在「设置 → 服务器」登录后点「从服务器下载题库」；
-3. 回到「试卷」页开始作答，交卷后在「记录」页复盘。
-
-服务端账号初始化、题库导入与 API 契约见 [21](docs/21-Server端schema与API契约.md)。
+1. **起服务端**：`dotnet run --project server`，首次启动会打印管理员账号与口令；
+2. **编题**：浏览器打开 `http://127.0.0.1:8787/web/`，点工具条「服务器」登录，导入 Excel 或直接编辑，然后发布；
+3. **做题**：Android 打开「设置 → 服务器」登录，点「从服务器下载题库」，回到试卷页开练。
 
 ## 构建
 
@@ -36,6 +34,12 @@
 ```bash
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 dotnet build server/QBank.Server.csproj
+```
+
+Web 编辑器构建产物直接写入 `server/wwwroot/editor/`：
+
+```bash
+cd tools/webeditor && npx vite build
 ```
 
 环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。

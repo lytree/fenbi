@@ -9,31 +9,12 @@ import {
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../store'
 import { askText } from '../store'
-import { grow, growAll, insertAtCursor } from '../util'
-import { plain } from '../markdown'
+import { grow, growAll, insertAtCursor, surroundAtCursor } from '../util'
+import { plain, renderStem } from '../markdown'
 import { pickImage, insertPastedImage } from '../images'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
 import LessonEditor from './LessonEditor'
-
-/** JSON 文本框：对象美化展示；输入过程中保留原始字符串，非法 JSON 也能继续修改。 */
-function specText(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  if (typeof value === 'string') return value
-  try { return JSON.stringify(value, null, 2) } catch { return String(value) }
-}
-
-function specJsonError(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  const text = typeof value === 'string' ? value.trim() : JSON.stringify(value)
-  if (!text) return ''
-  try {
-    const parsed: unknown = JSON.parse(text)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '规格必须是 JSON 对象'
-  } catch (e) {
-    return `JSON 格式有误：${e instanceof Error ? e.message : '无法解析'}`
-  }
-  return ''
-}
+import SpecEditor from './SpecEditor'
 
 /**
  * 一道题的卡片。折叠时只有一行摘要（几百道题也不卡），展开才长出输入框。
@@ -52,6 +33,15 @@ export default defineComponent({
   setup(props) {
     const root = ref<HTMLElement | null>(null)
     const stemRef = ref<HTMLTextAreaElement | null>(null)
+    const stemPreview = ref(false)
+
+    /** 题干工具栏：只在有光标时插到光标处，没有就追加到末尾 */
+    const stemSnippet = (before: string, after = '', placeholder = '文字') => {
+      const el = stemRef.value
+      if (!el) return
+      if (after) surroundAtCursor(el, before, after, placeholder)
+      else insertAtCursor(el, before)
+    }
 
     const growThis = () => {
       growAll(root.value)
@@ -258,9 +248,20 @@ export default defineComponent({
                       onPaste={(e) => insertPastedImage(e as ClipboardEvent, stemRef.value)}
                     />
                     <div class="stem-tools">
+                      <button class="ghost sm" title="加粗选区" onClick={() => stemSnippet('**', '**', '加粗文字')}>B</button>
+                      <button class="ghost sm" title="行内代码" onClick={() => stemSnippet('`', '`', '代码')}>&lt;/&gt;</button>
+                      <button class="ghost sm" title="行首标题" onClick={() => stemSnippet('\n## ')}>H2</button>
+                      <button class="ghost sm" title="无序列表" onClick={() => stemSnippet('\n- ')}>列表</button>
+                      <button class="ghost sm" title="行内公式" onClick={() => stemSnippet(' $', '$', 'x_1')}>公式</button>
                       <button class="ghost sm" onClick={stemImage}>插图</button>
+                      <button class="ghost sm" onClick={() => { stemPreview.value = !stemPreview.value }}>
+                        {stemPreview.value ? '收起预览' : '预览'}
+                      </button>
                       <span class="mini-hint">图片会以 ![](images/…) 写进内容，发布时换成手机里的绝对路径</span>
                     </div>
+                    {stemPreview.value
+                      ? <div class="mb-preview" innerHTML={renderStem(q.stem)} />
+                      : null}
                   </div>
                 </div>
 
@@ -360,7 +361,7 @@ export default defineComponent({
                 <LessonEditor question={q} />
 
                 <details class="more">
-                  <summary>更多字段（地区 / 来源 / 年份 / 分值 / 得分点 / 作答与评分 JSON）</summary>
+                  <summary>更多字段（地区 / 来源 / 年份 / 分值 / 得分点）</summary>
                   <div class="grid">
                     <input class="field" value={q.region as string} placeholder="地区" onInput={field('region')} />
                     <input class="field" value={q.source as string} placeholder="来源" onInput={field('source')} />
@@ -368,31 +369,9 @@ export default defineComponent({
                     <input class="field" value={String(q.score ?? '')} placeholder="分值" onInput={field('score')} />
                     <input class="field" value={q.keywords} placeholder="得分点（主观题用 ; 分隔）" onInput={field('keywords')} />
                   </div>
-                  <div class="spec-grid">
-                    {([
-                      ['responseSpec', 'responseSpec（作答规格）', '如 {"version":1,"kind":"match","expectedCount":3}'],
-                      ['gradingSpec', 'gradingSpec（评分规格）', '如 {"version":1,"mode":"auto","rubric":[]}'],
-                    ] as const).map(([name, label, placeholder]) => {
-                      const error = specJsonError(q[name])
-                      return (
-                        <label class="spec-editor">
-                          <span>{label}</span>
-                          <textarea
-                            class={['field', 'spec-json', error && 'bad-json']}
-                            rows={5}
-                            spellcheck={false}
-                            value={specText(q[name])}
-                            placeholder={placeholder}
-                            onInput={field(name)}
-                          />
-                          <small class={error ? 'spec-error' : ''}>
-                            {error || '可留空；接受 JSON 对象或 JSON 字符串，未知字段会原样保留。'}
-                          </small>
-                        </label>
-                      )
-                    })}
-                  </div>
                 </details>
+
+                <SpecEditor question={q} />
 
                 <div class="qfoot">
                   <button class="ghost sm" onClick={() => addQuestion(props.index)}>在下方插入一题</button>

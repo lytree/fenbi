@@ -18,7 +18,7 @@ function imgTag(src: string, full = false): string {
     return `<img class="${cls}" src="${esc(s)}">`
   }
   if (/^(https?:)?\/\//.test(s)) {
-    return `<div class="pv-note">⚠ 网络图片 App 不支持（只读手机本地图片），这里只是预览</div>`
+    return `<img class="${cls}" src="${esc(s)}" loading="lazy">`
   }
   const rel = s.replace(/^\.\//, '')
   return `<img class="${cls}" src="${esc(api.imgUrl(rel))}" ` +
@@ -102,10 +102,27 @@ function parseImageLine(line: string): ImageRef | null {
   const bare = t.replace(/^\[图片]/, '').trim()
   const looksLikePath = bare.includes('://') || bare.startsWith('/') ||
     /^[A-Za-z]:[\\/]/.test(bare) || /^data:/i.test(bare)
-  if (looksLikePath && (IMAGE_EXT.test(bare) || /^data:image\//i.test(bare))) {
+  if (looksLikePath && (IMAGE_EXT.test(bare) || /^data:image\//i.test(bare) || /\/v1\/files\//i.test(bare))) {
     return { src: bare, alt: '', full }
   }
   return null
+}
+
+const HEADING_RE = /^(#{1,6})\s+(.+)$/
+const LIST_RE = /^\s*([-*+]|\d+[.)])\s+(.+)$/
+
+/** 行首标题：`#` ~ `######`，与 App 的 MaterialRenderer 同一口径（只认行首）。 */
+function headingHtml(level: number, text: string): string {
+  const n = Math.min(6, Math.max(1, level))
+  return `<h${n} class="pv-h pv-h${n}">${renderInline(text)}</h${n}>`
+}
+
+/** 列表项：`-` / `*` / `+` 或 `1.` / `1)`，连续的同类行合成一个列表。 */
+function listHtml(ordered: boolean, start: number, items: string[]): string {
+  const body = items.map((item) => `<li>${renderInline(item)}</li>`).join('')
+  return ordered
+    ? `<ol class="pv-list"${start > 1 ? ` start="${start}"` : ''}>${body}</ol>`
+    : `<ul class="pv-list">${body}</ul>`
 }
 
 function tableHtml(block: string): string {
@@ -211,6 +228,32 @@ function renderBlocks(text: string, paraClass = ''): string {
     if (!line) {
       flush()
       i++
+      continue
+    }
+
+    const heading = HEADING_RE.exec(line)
+    if (heading) {
+      flush()
+      out.push(headingHtml(heading[1].length, heading[2].trim()))
+      i++
+      continue
+    }
+
+    const list = LIST_RE.exec(line)
+    if (list) {
+      flush()
+      const ordered = /^\d/.test(list[1])
+      const start = ordered ? Number.parseInt(list[1], 10) : 1
+      const items: string[] = []
+      let j = i
+      while (j < lines.length) {
+        const item = LIST_RE.exec(lines[j].trim())
+        if (!item || /^\d/.test(item[1]) !== ordered) break
+        items.push(item[2].trim())
+        j++
+      }
+      out.push(listHtml(ordered, start, items))
+      i = j
       continue
     }
 

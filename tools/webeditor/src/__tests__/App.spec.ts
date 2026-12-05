@@ -502,29 +502,29 @@ describe('局域网题库编辑器', () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
 
-    // 工具栏上的 状态 / 作答形式 / 一级题型 / 二级题型 四个下拉（题目卡里还有自己的 select，别混进来）
+    // 工具栏上多了「本卷 / 本组 / 全库」检索范围，状态 / 作答形式 / 一级 / 二级仍是四个筛选项
     const selects = wrapper.findAll('.toolbar select')
-    expect(selects).toHaveLength(4)
+    expect(selects).toHaveLength(5)
 
     // 一级题型选项从当前这卷的 subject 归一后现算：言语理解 1 题、资料分析 2 题
-    const subjects = selects[2].findAll('option').map((o) => o.text())
+    const subjects = selects[3].findAll('option').map((o) => o.text())
     expect(subjects).toContain('言语理解（1）')
     expect(subjects).toContain('资料分析（2）')
 
     // 二级题型取知识点，这卷都没填 → 合成一项「未填二级」
-    const topics = selects[3].findAll('option').map((o) => o.text())
+    const topics = selects[4].findAll('option').map((o) => o.text())
     expect(topics).toContain('未填二级（3）')
 
     // 作答形式下拉也带题数
-    const types = selects[1].findAll('option').map((o) => o.text())
+    const types = selects[2].findAll('option').map((o) => o.text())
     expect(types).toContain('单选（3）')
 
-    await selects[2].setValue('资料分析')
+    await selects[3].setValue('资料分析')
     await flushPromises()
     expect(wrapper.findAll('.qcard')).toHaveLength(2)
     expect(wrapper.text()).toContain('筛出 2 / 3 题')
     // 二级候选跟着一级收窄
-    expect(selects[3].findAll('option').map((o) => o.text())).toContain('未填二级（2）')
+    expect(selects[4].findAll('option').map((o) => o.text())).toContain('未填二级（2）')
 
     const clear = wrapper.findAll('button').find((b) => b.text() === '清除筛选')
     expect(clear).toBeTruthy()

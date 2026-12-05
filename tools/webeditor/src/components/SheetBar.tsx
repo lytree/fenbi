@@ -1,9 +1,10 @@
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import {
   addSheet, askConfirm, askText, enabledCount, PROFILE_LABEL, removeSheet, renameSheet,
   setSheetProfile, state, switchSheet,
 } from '../store'
 import { PAPER_PROFILES } from '../types'
+import PaperConfig from './PaperConfig'
 
 /**
  * 工作表列表：一个工作表 = App 里的一份卷。
@@ -15,6 +16,9 @@ import { PAPER_PROFILES } from '../types'
 export default defineComponent({
   name: 'SheetBar',
   setup() {
+    /** 打开卷配置抽屉的是哪一张工作表；null = 关闭 */
+    const configIndex = ref<number | null>(null)
+
     const create = async () => {
       const name = await askText({
         title: '新建工作表',
@@ -81,6 +85,15 @@ export default defineComponent({
                 >
                   {PAPER_PROFILES.map((p) => <option value={p}>{PROFILE_LABEL[p]}</option>)}
                 </select>
+                <button
+                  type="button"
+                  class="sheet-config"
+                  title="卷配置：卷型与卷级 configJson"
+                  aria-label={`${s.name} 的卷配置`}
+                  onClick={(e) => { e.stopPropagation(); configIndex.value = i }}
+                >
+                  ⚙ 配置
+                </button>
                 <div class="mt">
                   {enabledCount(s)} 题
                   {s.questions.filter((q) => q.disabled).length > 0
@@ -103,6 +116,10 @@ export default defineComponent({
           </div>
 
           <button class="sheet-add" onClick={create}>＋ 工作表</button>
+
+          {configIndex.value !== null
+            ? <PaperConfig index={configIndex.value} onClose={() => { configIndex.value = null }} />
+            : null}
         </aside>
       )
     }

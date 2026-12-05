@@ -1,6 +1,6 @@
 # 21 Server 端 schema 与 API 契约
 
-[docs/README](README.md)「当前架构」中 Server 侧的落地细化：数据表、字段与端上模型的映射、API 请求/响应契约、错误码、幂等与冲突、分页与限流。
+[docs/README](README.md)「当前架构」中 Server 侧的落地细化：数据表、字段与端上模型的映射、API 请求/响应契约、错误码、幂等与冲突、分页与限流。与 [20 三端拆分与同步设计](20-三端拆分与同步设计.md) 配套阅读。
 
 字段命名尽量沿用安卓端现有模型与 `tools/qbank-mcp` 的 zod schema，避免三端漂移。
 

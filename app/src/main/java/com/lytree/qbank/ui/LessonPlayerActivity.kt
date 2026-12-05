@@ -90,11 +90,6 @@ class LessonPlayerActivity : Activity() {
         b.titleBar.onBack = { finish() }
         btnFavorite = b.titleBar.addTextAction("收藏") { toggleFavorite() }
         btnFavorite.minHeight = dp(48)
-        b.titleBar.addTextAction("编辑") {
-            if (questionId > 0) {
-                startActivityForResult(LessonEditorActivity.intent(this, questionId), REQUEST_EDITOR)
-            }
-        }.minHeight = dp(48)
         b.btnPrevious.setOnClickListener { move(-1) }
         b.btnNext.setOnClickListener { move(1) }
         b.btnContents.setOnClickListener { showContents() }
@@ -737,12 +732,6 @@ class LessonPlayerActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_EDITOR && resultCode == RESULT_OK) load()
-    }
-
-    @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (annotating) setAnnotating(false) else super.onBackPressed()
     }
@@ -767,7 +756,6 @@ class LessonPlayerActivity : Activity() {
         const val EXTRA_ONGOING_RECORD_ANSWERS_ALLOWED = "lesson_ongoing_revealed"
         /** 未交卷记录中唯一已由调用方揭示答案的题目，防止一个授权作用于整份记录。 */
         const val EXTRA_ONGOING_RECORD_REVEALED_QID = "lesson_ongoing_revealed_qid"
-        private const val REQUEST_EDITOR = 7301
         private const val FILTER_ALL = "all"
         private const val FILTER_KEY_POINTS = "keypoints"
         private const val FILTER_BOOKMARKS = "bookmarks"

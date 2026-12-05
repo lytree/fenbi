@@ -166,8 +166,6 @@ class ExamActivity : AppCompatActivity() {
     private var reciteMode = false
     /** 「笔」按钮的用法提示只在本次进入页面时弹一次，别每点一下都弹 */
     private var inkHintShown = false
-    /** 是从「交卷时提示缺答案」跳去导入的：补完就直接交卷出结果 */
-    private var submitAfterImport = false
 
     /** 字号缩放系数 */
     private var fontScale = 1f
@@ -217,11 +215,6 @@ class ExamActivity : AppCompatActivity() {
     /** 单题浏览适配器（ViewPager2，一屏一题） */
     private lateinit var pagerAdapter: QuestionPagerAdapter
 
-    /** 补答案：选一个答案文件，解析匹配后写回本卷题目 */
-    private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importAnswers(uri) else submitAfterImport = false
-    }
-
     /** 全屏写作返回：只合并当前题，随后走原有 500ms 增量保存。 */
     private val writingLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -249,17 +242,6 @@ class ExamActivity : AppCompatActivity() {
             }
         } else {
             applyProgressFromDb()
-        }
-    }
-
-    /** 补录答案：不用答案文件，直接在补录页逐题填；回来后卷面就有标准答案了 */
-    private val answerEntryLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode != RESULT_OK) return@registerForActivityResult
-        reloadQuestions {
-            refreshCards()
-            refreshAnswerEntry()
         }
     }
 
@@ -515,37 +497,7 @@ class ExamActivity : AppCompatActivity() {
         // 左上角不再挂关闭图标：退出走系统返回（onBackPressed → confirmExit）
         binding.btnCard.setOnClickListener { openAnswerCard() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
-        binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnMore.setOnClickListener { toggleMorePanel() }
-    }
-
-    /**
-     * 顶栏「下载」：把当前试卷导出成 Excel（.xlsx）到应用外部目录（Android/data/.../files/paper/）。
-     * 表头与统一模板一致，导出的文件可以直接再导入（下载 → 换手机 → 再导入的闭环）。
-     */
-    private fun exportPaper() {
-        // 读卷与写 xlsx 都是 IO：整段挪到后台，Toast 回到主线程
-        lifecycleScope.launch {
-            try {
-                val paper = withContext(Dispatchers.IO) { db.getPaperOrGroup(paperId) } ?: return@launch
-                val dir = java.io.File(
-                    getExternalFilesDir(null) ?: filesDir, "paper"
-                ).apply { mkdirs() }
-                val name = (intent.getStringExtra(EXTRA_PAPER_NAME) ?: "试卷")
-                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                val f = java.io.File(dir, "$name.xlsx")
-                withContext(Dispatchers.IO) {
-                    com.lytree.qbank.data.importer.XlsxWriter.writeToFile(paper.questions, f, paper.profile)
-                }
-                android.widget.Toast.makeText(
-                    this@ExamActivity, "已导出：${f.absolutePath}", android.widget.Toast.LENGTH_LONG
-                ).show()
-            } catch (e: Exception) {
-                android.widget.Toast.makeText(
-                    this@ExamActivity, "导出失败：${e.message}", android.widget.Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
     }
 
     /**
@@ -627,30 +579,6 @@ class ExamActivity : AppCompatActivity() {
             inkToolbar.setInkMode(on)
         }
         refreshMorePanelState()
-        setupAnswerEntry()
-    }
-
-    /**
-     * 「导入答案」入口。试卷先导入、答案后补是这个 App 的常态：
-     * 导入时没答案的题按「待补答案」入库，这里补上答案后就能正常判分对比。
-     */
-    private fun setupAnswerEntry() {
-        binding.rowImportAnswer.setOnClickListener {
-            binding.morePanel.visibility = View.GONE
-            submitAfterImport = false
-            launchAnswerPicker()
-        }
-        // 没有答案文件也能补：进补录页逐题填，回来卷面立刻可判
-        binding.rowFillAnswer.setOnClickListener {
-            binding.morePanel.visibility = View.GONE
-            submitAfterImport = false
-            answerEntryLauncher.launch(
-                Intent(this, AnswerEntryActivity::class.java).apply {
-                    putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, paperId)
-                }
-            )
-        }
-        refreshAnswerEntry()
     }
 
     private fun openCurrentLesson() {
@@ -669,72 +597,6 @@ class ExamActivity : AppCompatActivity() {
                 revealedQuestionId = if (!submitted && (reciteMode || q.id in revealed)) q.id else 0L
             )
         )
-    }
-
-    private fun refreshAnswerEntry() {
-        val missing = questions.count { !Judge.hasStandard(it) }
-        binding.tvImportAnswerLabel.text = if (missing > 0) {
-            getString(R.string.more_import_answer_missing, missing)
-        } else {
-            getString(R.string.more_import_answer_ready)
-        }
-    }
-
-    private fun launchAnswerPicker() {
-        try {
-            answerPicker.launch(AnswerImportUi.MIME)
-        } catch (_: Exception) {
-            answerPicker.launch(arrayOf("*/*"))
-        }
-    }
-
-    private fun importAnswers(uri: Uri) {
-        // 答案文件是按**整卷题号**排的，匹配必须拿整卷题目来对——分模块答题时 pages 里只有一截，
-        // 拿它去匹配会把「第 21 题」套到模块的第 1 题上。所以这里单独读一次整卷（IO）。
-        lifecycleScope.launch {
-            val paperQuestions = withContext(Dispatchers.IO) {
-                db.getPaperOrGroup(paperId)?.questions
-            } ?: questions.toList()
-            if (isFinishing || isDestroyed) return@launch
-            AnswerImportUi.handle(this@ExamActivity, db, paperQuestions, uri) {
-                // 题目要在后台重读，读完回到主线程再刷新；「补完就交卷」必须排在这之后，否则判分拿到旧答案
-                reloadQuestions {
-                    // 已交卷状态下补答案：题面解析区要跟着换成真正的标准答案
-                    if (revealAnswers) {
-                        adapter.revealAnswers = true
-                        pagerAdapter.revealAnswers = true
-                    }
-                    refreshCards()
-                    if (submitAfterImport) {
-                        submitAfterImport = false
-                        submit(auto = false)
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * 从库里重新读一遍题目（答案已更新），就地刷新共享列表。
-     * 分模块答题时先按整卷建结构、再把这次的范围切出来，否则补完答案整卷又全塞进来了。
-     * [after] 在刷新完成、回到主线程后执行（调用方原来紧跟其后的 UI 动作放这里）。
-     */
-    private fun reloadQuestions(after: () -> Unit = {}) {
-        lifecycleScope.launch {
-            val fresh = withContext(Dispatchers.IO) {
-                val all = db.getPaperOrGroup(paperId)?.questions ?: return@withContext null
-                scope.resolve(PaperStructure(all))
-            } ?: return@launch
-            if (isFinishing || isDestroyed) return@launch
-            paperOrder = fresh
-            val savedOrder = ExamOrder.load(this@ExamActivity, paperId, scopeKey, fresh)
-            questions.clear()
-            questions.addAll(savedOrder ?: fresh)
-            rebuildStructure()
-            refreshAnswerEntry()
-            updateHeader()
-            after()
-        }
     }
 
     /**
@@ -1919,9 +1781,9 @@ class ExamActivity : AppCompatActivity() {
         binding.tvPaperName.setTextColor(titleColor)
         binding.tvTimer.setTextColor(bodyColor)
 
-        // 顶栏图标：下载 / 交卷 / 答题卡 / 更多 / 倒计时
+        // 顶栏图标：交卷 / 答题卡 / 更多 / 倒计时
         listOf(
-            binding.btnDownload, binding.btnCard, binding.btnMore,
+            binding.btnCard, binding.btnMore,
             binding.icTimer, binding.icSubmit
         ).forEach { it.setColorFilter(iconColor) }
         binding.tvSubmitLabel.setTextColor(metaColor)
@@ -1937,9 +1799,6 @@ class ExamActivity : AppCompatActivity() {
         binding.tvPracticeModeLabel.setTextColor(titleColor)
         binding.tvInkModeLabel.setTextColor(titleColor)
         binding.switchInkMode.setNightMode(night)
-        binding.tvImportAnswerLabel.setTextColor(titleColor)
-        binding.answerDivider.setBackgroundColor(dividerColor)
-        binding.icAnswerArrow.setColorFilter(metaColor)
 
         // 写画工具条：底色跟着日夜走，图标（含笔/橡皮选中态）由控制器算
         binding.inkBar.root.setBackgroundColor(color(if (night) R.color.fb_night_bar else R.color.fb_bar_bg))
@@ -2070,44 +1929,14 @@ class ExamActivity : AppCompatActivity() {
         }
         val unanswered = questions.count { !hasVisibleAnswer(it) }
         val missing = questions.count { !Judge.hasStandard(it) }
-        if (missing > 0) {
-            promptMissingAnswers(unanswered, missing)
-            return
-        }
-        val msg = if (unanswered > 0) {
-            "你还有 $unanswered 道题目未作答，确定交卷吗？"
-        } else {
-            "确定交卷并查看结果吗？"
-        }
-        FbDialog.confirm(this, msg, onOk = { submit(auto = false) })
-    }
-
-    /**
-     * 交卷时发现整卷没答案：先问清楚是「现在补答案」还是「先交卷、之后再补」。
-     * 两条路都通——补答案后成绩报告会按已有作答直接重判，不用重做一遍；
-     * 手上没答案文件也不要紧，交卷后可以在成绩报告里逐题补录。
-     */
-    private fun promptMissingAnswers(unanswered: Int, missing: Int) {
         val msg = buildString {
             if (unanswered > 0) append("你还有 $unanswered 道题目未作答。\n\n")
-            append("本卷有 $missing 题缺少标准答案。")
-            append("现在导入答案文件可以立刻判分；也可以先交卷，")
-            append("之后在成绩报告里点「补答案 → 逐题补录」把答案填进来，按你的作答重新判分。")
-        }
-        FbDialog.list(
-            context = this,
-            title = getString(R.string.pending_answer),
-            message = msg,
-            items = arrayOf(getString(R.string.action_import_answer), "直接交卷"),
-            onPick = { which ->
-                if (which == 0) {
-                    submitAfterImport = true
-                    launchAnswerPicker()
-                } else {
-                    submit(auto = false)
-                }
+            if (missing > 0) {
+                append("本卷有 $missing 题缺少标准答案，交卷后这些题按 0 分计。\n\n")
             }
-        )
+            append("确定交卷并查看结果吗？")
+        }
+        FbDialog.confirm(this, msg, onOk = { submit(auto = false) })
     }
 
     private fun submit(auto: Boolean) {

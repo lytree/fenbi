@@ -59,7 +59,7 @@ jobs:
         working-directory: tools/webeditor
         run: pnpm test
 
-      - name: 构建（产物写进 app/src/main/assets/webeditor）
+      - name: 构建（产物写进 server/wwwroot/editor）
         working-directory: tools/webeditor
         run: pnpm build
 
@@ -67,7 +67,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: app/src/main/assets/webeditor
+          path: server/wwwroot/editor
           if-no-files-found: error
           retention-days: 14
 
@@ -163,22 +163,12 @@ jobs:
 
   android-test:
     name: Android 单测 + Lint + 仪器测试
-    needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
-
-      - name: 清理旧 Web 产物
-        run: rm -rf app/src/main/assets/webeditor
-
-      - name: 下载 Web 构建产物
-        uses: actions/download-artifact@v4
-        with:
-          name: webeditor-dist-${{ github.sha }}
-          path: app/src/main/assets/webeditor
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -269,12 +259,6 @@ jobs:
           TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
-
-      - name: 下载 Web 构建产物
-        uses: actions/download-artifact@v4
-        with:
-          name: webeditor-dist-${{ github.sha }}
-          path: app/src/main/assets/webeditor
 
       - name: 下载 Server 发布包
         uses: actions/download-artifact@v4

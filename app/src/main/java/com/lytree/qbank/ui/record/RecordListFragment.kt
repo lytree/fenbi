@@ -162,10 +162,11 @@ class RecordListFragment : Fragment(), Refreshable {
         )
     }
 
-    /** 设置页不占底部导航，直接换掉本页内容；底部仍高亮「记录」 */
+    /** 设置页不占底部导航，直接换掉本页内容；返回时回到记录页 */
     private fun openSettings() {
         parentFragmentManager.beginTransaction()
             .replace(R.id.container, SettingsFragment())
+            .addToBackStack(null)
             .commit()
     }
 

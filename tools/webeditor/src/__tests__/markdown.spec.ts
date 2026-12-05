@@ -39,6 +39,28 @@ describe('renderMaterial', () => {
   it('摘要里图片收成「［图片］」', () => {
     expect(plain('见下图 ![图](/tmp/1.png)', 50)).toBe('见下图 ［图片］')
   })
+
+  it('行首标题渲染成 h1–h6，正文里的 # 不受影响', () => {
+    expect(renderMaterial('# 一、总体情况')).toContain('<h1 class="pv-h pv-h1">一、总体情况</h1>')
+    expect(renderMaterial('## 二级标题')).toContain('<h2 class="pv-h pv-h2">二级标题</h2>')
+    expect(renderMaterial('增速 #1 的说法')).toContain('增速 #1 的说法')
+  })
+
+  it('行首列表合成 ul / ol，不吞正文', () => {
+    const ul = renderMaterial('- 第一项\n- 第二项\n\n正文')
+    expect(ul).toContain('<ul class="pv-list"><li>第一项</li><li>第二项</li></ul>')
+    expect(ul).toContain('正文')
+
+    const ol = renderMaterial('1. 第一项\n2. 第二项')
+    expect(ol).toContain('<ol class="pv-list"><li>第一项</li><li>第二项</li></ol>')
+
+    const fromThree = renderMaterial('3. 第三项\n4. 第四项')
+    expect(fromThree).toContain('<ol class="pv-list" start="3">')
+
+    // 没有空格的不算列表项：正文里的 `-` / `*` 不会被误伤
+    expect(renderMaterial('-无空格')).toContain('-无空格')
+    expect(renderMaterial('*无空格')).toContain('*无空格')
+  })
 })
 
 describe('renderStem（题干里的表格）', () => {

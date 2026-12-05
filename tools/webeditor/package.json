@@ -9,6 +9,9 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:tokens": "node scripts/check-tokens.mjs",
+    "check:hardcode": "node scripts/check-hardcode.mjs && node scripts/check-android-hardcode.mjs",
+    "check:style": "npm run check:tokens && npm run check:hardcode",
     "test": "vitest run"
   },
   "dependencies": {

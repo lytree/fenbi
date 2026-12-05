@@ -2,7 +2,6 @@ package com.lytree.qbank.ui
 
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -64,18 +63,6 @@ class ReportActivity : AppCompatActivity() {
     private var overviewFilter = FILTER_ALL
     private var questionTimes: Map<Long, Int> = emptyMap()
 
-    /** 补答案 / 补解析：选文件 → 匹配 → 写库 → 重判本记录 */
-    private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importAnswers(uri)
-    }
-
-    /** 补录答案：逐题手填（不用答案文件），回来后重建页面显示新成绩 */
-    private val fillAnswerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) recreate()
-    }
-
     /**
      * 进解析页。解析页里能收藏题（写进全局表），回来要按库重画题号格子下方的收藏点——
      * 所以走带结果码的启动，收过才重建，没动过就直接回来不闪一下。
@@ -121,12 +108,6 @@ class ReportActivity : AppCompatActivity() {
     }
 
     private fun renderReport(record: ExamRecord) {
-        // 补答案入口：标题栏只留一个「补答案」，点开再选「逐题补录 / 导入文件」——
-        // 文字动作挤在一行会压住标题，而缺答案的卷子两个入口都得给。
-        binding.titleBar.addTextAction(getString(R.string.action_answer_fix)) {
-            pickAnswerEntry(record)
-        }
-
         val pending = record.pendingCount
         val pendingReview = record.results.count { it.pendingReview }
         val gradable = com.lytree.qbank.engine.GradingWorkspace.gradable(record)
@@ -139,8 +120,7 @@ class ReportActivity : AppCompatActivity() {
         if (pending > 0) {
             binding.tvPendingHint.text = getString(R.string.pending_answer_report_hint, pending) +
                 if (pendingReview > 0) "；$pendingReview 题待人工评分" else ""
-            // 缺答案提示条保留原补录入口；人工评分入口在 Task 9 接入。
-            binding.tvPendingHint.setOnClickListener { openAnswerEntry(record) }
+            binding.tvPendingHint.setOnClickListener(null)
         } else if (pendingReview > 0) {
             binding.tvPendingHint.text = "$pendingReview 题待人工评分；点此进入评分。当前总分仅为暂计，主观题确认后生成最终成绩"
             binding.tvPendingHint.setOnClickListener {
@@ -501,61 +481,6 @@ class ReportActivity : AppCompatActivity() {
                     putExtra(ExamActivity.EXTRA_PAPER_NAME, name)
                 }
             )
-        }
-    }
-
-    /**
-     * 补答案 / 补解析只有两种方式，不用先想清楚手里的文件是答案还是解析：
-     * - **逐题补录**：不用准备文件，进补录页把答案填进去（最省事）；
-     * - **导入文件**：选一个 Excel，App 自动识别是答案（`题号,答案`）还是解析
-     *   （`题号,解析`——只更新解析、不动答案），确认弹窗里会写明。
-     */
-    private fun pickAnswerEntry(record: ExamRecord) {
-        FbDialog.list(
-            context = this,
-            title = getString(R.string.action_answer_fix),
-            items = arrayOf(
-                getString(R.string.answer_fix_manual),
-                getString(R.string.answer_fix_file)
-            ),
-            onPick = { which ->
-                if (which == 0) openAnswerEntry(record) else launchAnswerPicker()
-            }
-        )
-    }
-
-    /** 逐题补录答案页：保存后本页会按记录里的作答重判并重建 */
-    private fun openAnswerEntry(record: ExamRecord) {
-        fillAnswerLauncher.launch(
-            Intent(this, AnswerEntryActivity::class.java).apply {
-                putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, record.paperId)
-                putExtra(AnswerEntryActivity.EXTRA_RECORD_ID, record.id)
-            }
-        )
-    }
-
-    private fun launchAnswerPicker() {
-        try {
-            answerPicker.launch(AnswerImportUi.MIME)
-        } catch (_: Exception) {
-            answerPicker.launch(arrayOf("*/*"))
-        }
-    }
-
-    private fun importAnswers(uri: Uri) {
-        // 读记录 + 读卷都是库操作：整段放后台，回到主线程再更新界面
-        lifecycleScope.launch {
-            val questions = withContext(Dispatchers.IO) {
-                val record = db.getRecord(recordId) ?: return@withContext null
-                // 优先按试卷当前题目匹配（答案可能刚被别的入口改过），试卷没了才退回记录里的快照
-                db.getPaperOrGroup(record.paperId)?.questions ?: record.results.map { it.question }
-            } ?: return@launch
-            if (isFinishing || isDestroyed) return@launch
-            AnswerImportUi.handle(this@ReportActivity, db, questions, uri) {
-                // 答案已更新 → 按这条记录里的作答重判，然后整页重建数据显示对比结果
-                db.rejudgeRecord(recordId)
-                recreate()
-            }
         }
     }
 
