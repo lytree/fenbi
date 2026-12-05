@@ -556,6 +556,7 @@ export async function serverRecordList(): Promise<{ records: RecordInfo[]; total
       score: r.score,
       fullScore: r.fullScore,
       pendingReview: r.pendingReviewCount,
+      pendingAnswer: r.pendingAnswerCount,
     }
   })
   return { records, total: data.total }

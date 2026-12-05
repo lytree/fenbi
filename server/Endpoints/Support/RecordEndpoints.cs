@@ -45,6 +45,18 @@ public static class RecordEndpoints
                 })
                 .ToDictionaryAsync(x => x.Gid);
 
+            // 待补答案：这道题的标准答案为空（docs/19 §3.6）。
+            // 单独查一次再按记录聚合，避免把「题目行缺失」的记录整条过滤掉。
+            var pendingAnswers = await db.RecordAnswers.AsNoTracking()
+                .Where(a => gids.Contains(a.RecordGid))
+                .Join(db.Questions.AsNoTracking(),
+                    a => a.QuestionGid, q => q.Gid,
+                    (a, q) => new { a.RecordGid, q.Answer })
+                .Where(x => x.Answer == "")
+                .GroupBy(x => x.RecordGid)
+                .Select(g => new { Gid = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.Gid, x => x.Count);
+
             var records = rows.Select(r =>
             {
                 stats.TryGetValue(r.Gid, out var s);
@@ -65,6 +77,7 @@ public static class RecordEndpoints
                     correct = s?.Correct ?? 0,
                     partial = s?.Partial ?? 0,
                     pendingReviewCount = s?.PendingReview ?? 0,
+                    pendingAnswerCount = pendingAnswers.TryGetValue(r.Gid, out var pending) ? pending : 0,
                     score = r.Score,
                     fullScore = r.FullScore,
                     correctRate = r.CorrectRate,

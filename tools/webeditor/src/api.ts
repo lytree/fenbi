@@ -179,6 +179,7 @@ export interface RecordInfo {
   fullScore: number
   /** 待评分 / 待补答案的题数（服务端记录才有） */
   pendingReview?: number
+  pendingAnswer?: number
 }
 
 /** 逐题明细里的一道题：题面 + 这次作答的结果 */

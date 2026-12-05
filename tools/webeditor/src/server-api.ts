@@ -312,6 +312,7 @@ export interface ServerRecordSummary {
   correct: number
   partial: number
   pendingReviewCount: number
+  pendingAnswerCount: number
   score: number
   fullScore: number
   correctRate: number

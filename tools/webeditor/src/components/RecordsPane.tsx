@@ -563,6 +563,9 @@ export default defineComponent({
               {(r.pendingReview ?? 0) > 0
                 ? <span class="rec-chip pending">{r.pendingReview} 待评分</span>
                 : null}
+              {(r.pendingAnswer ?? 0) > 0
+                ? <span class="rec-chip pending">{r.pendingAnswer} 待补答案</span>
+                : null}
               <span>{formatTime(r.submittedAt || r.startedAt)}</span>
             </div>
             <StatsBar r={r} />
