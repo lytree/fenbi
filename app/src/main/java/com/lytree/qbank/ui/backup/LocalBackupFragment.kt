@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.data.backup.BackupArchive
 import com.lytree.qbank.data.backup.BackupManager
+import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.databinding.FragmentLocalBackupBinding
 import com.lytree.qbank.ui.FbDialog
 import kotlinx.coroutines.Dispatchers
@@ -63,12 +64,15 @@ class LocalBackupFragment : Fragment() {
 
         binding.btnBackup.setOnClickListener { makeBackup() }
         binding.btnRestoreFile.setOnClickListener { pickRestoreFile() }
+        binding.btnCloudUpload.setOnClickListener { uploadCloud() }
         renderFiles()
+        renderCloud()
     }
 
     override fun onResume() {
         super.onResume()
         renderFiles()
+        renderCloud()
     }
 
     // ---------------------------------------------------------------- 备份
@@ -282,6 +286,133 @@ class LocalBackupFragment : Fragment() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(intent, "分享备份包"))
+    }
+
+    // ---------------------------------------------------------------- 云端快照
+
+    /** 云端快照需要先在「设置 → 服务器」登录；没登录时只给提示，不拦本地备份。 */
+    private fun renderCloud() {
+        if (_binding == null) return
+        val box = binding.cloudList
+        box.removeAllViews()
+        val session = CloudSync.load(requireContext())
+        if (session == null) {
+            binding.btnCloudUpload.isEnabled = false
+            binding.tvCloudStatus.text = "未登录。先在「设置 → 服务器」登录，再用云端快照。"
+            return
+        }
+        binding.btnCloudUpload.isEnabled = !busy
+        binding.tvCloudStatus.text = "已登录 ${session.identifier}·${session.baseUrl}\n正在读取云端快照…"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val snapshots = try {
+                CloudSync.list(session)
+            } catch (e: Exception) {
+                if (_binding != null) binding.tvCloudStatus.text =
+                    "读取云端快照失败：${e.message ?: e.javaClass.simpleName}"
+                return@launch
+            }
+            if (_binding == null) return@launch
+            binding.tvCloudStatus.text = if (snapshots.isEmpty()) {
+                "已登录 ${session.identifier}\n云端还没有快照，点下面按钮上传一份。"
+            } else {
+                "已登录 ${session.identifier} · 云端 ${snapshots.size} 份快照"
+            }
+            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+            snapshots.forEach { snapshot ->
+                box.addView(cloudRow(snapshot, fmt))
+            }
+        }
+    }
+
+    private fun cloudRow(snapshot: CloudSync.Snapshot, fmt: SimpleDateFormat): View {
+        val row = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        val info = TextView(requireContext()).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            text = "${fmt.format(Date(snapshot.createdAt))} · ${humanSize(snapshot.bytes)}\n" +
+                "${snapshot.device.ifBlank { "未知设备" }} · " +
+                "${snapshot.papers} 卷 / ${snapshot.questions} 题"
+            setTextColor(requireContext().getColor(R.color.fb_text_secondary))
+            textSize = 13f
+        }
+        row.addView(info)
+        row.addView(action("下载恢复") { downloadCloud(snapshot) })
+        return row
+    }
+
+    private fun uploadCloud() {
+        if (busy) return
+        val session = CloudSync.load(requireContext()) ?: run {
+            toast("先在「设置 → 服务器」登录")
+            return
+        }
+        busy = true
+        showProgress("正在打包本机数据…")
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val outcome = BackupManager.runBackup(requireContext()) { p, label ->
+                    Handler(Looper.getMainLooper()).post { setProgress(p, label) }
+                }
+                if (_binding == null) return@launch
+                setProgress(-1f, "正在上传到服务器…")
+                val snapshot = CloudSync.upload(
+                    session = session,
+                    file = outcome.localFile,
+                    manifestJson = outcome.manifest.toJson().toString(),
+                    device = outcome.manifest.device,
+                    onProgress = { p ->
+                        Handler(Looper.getMainLooper()).post {
+                            setProgress(p, "正在上传 ${(p * 100).toInt()}%…")
+                        }
+                    },
+                )
+                if (_binding == null) return@launch
+                hideProgress()
+                toast("已上传云端快照（${humanSize(snapshot.bytes)}）")
+                renderCloud()
+            } catch (e: Exception) {
+                if (_binding != null) {
+                    hideProgress()
+                    toast(e.message ?: "上传失败")
+                }
+            } finally {
+                busy = false
+                if (_binding != null) hideProgress()
+            }
+        }
+    }
+
+    private fun downloadCloud(snapshot: CloudSync.Snapshot) {
+        if (busy) return
+        val session = CloudSync.load(requireContext()) ?: run {
+            toast("先在「设置 → 服务器」登录")
+            return
+        }
+        busy = true
+        showProgress("正在下载云端快照…")
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val dir = File(requireContext().cacheDir, "cloud-restore").apply { mkdirs() }
+                val target = File(dir, "cloud-${snapshot.id}.zip")
+                CloudSync.download(session, snapshot.id, target) { p ->
+                    Handler(Looper.getMainLooper()).post {
+                        setProgress(p, "正在下载 ${(p * 100).toInt()}%…")
+                    }
+                }
+                if (_binding == null) return@launch
+                setProgress(-1f, "正在校验备份包…")
+                validateAndConfirm(target)
+            } catch (e: Exception) {
+                busy = false
+                if (_binding != null) {
+                    hideProgress()
+                    toast(e.message ?: "下载失败")
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 进度 / 杂项

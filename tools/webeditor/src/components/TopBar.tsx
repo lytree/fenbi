@@ -3,6 +3,8 @@ import {
   issueCounts, markDirty, markReciteDirty, openTool, publish, recite, requestMcpConfig, resetRecite, saveRecite,
   showErrors, state, switchMode, toast, ui,
 } from '../store'
+import { serverMode } from '../api'
+import { clearServerSession, loadServerSession } from '../server-api'
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { copyText, formatTime } from '../util'
@@ -28,6 +30,15 @@ const ThemeIcon = () => {
 export default defineComponent({
   name: 'TopBar',
   setup() {
+    /** 由服务端 /web 托管时：没有手机确认、背诵等局域网专属能力 */
+    const online = serverMode()
+    const session = loadServerSession()
+
+    const logout = () => {
+      clearServerSession()
+      window.location.reload()
+    }
+
     const check = () => {
       if (!state.paper) return
       const { errors, warns } = issueCounts()
@@ -73,24 +84,28 @@ export default defineComponent({
             <span class="logo">题</span>
             <div class="brand-text">
               <b>题库编辑器</b>
-              <span class="ws">手机里的题库 · 局域网直连</span>
+              <span class="ws">{online ? '中心服务端 · 在线编辑' : '手机里的题库 · 局域网直连'}</span>
             </div>
           </div>
 
-          <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
-            <button
-              class={['seg-btn', !reciteMode && 'on']}
-              onClick={() => void switchMode('paper')}
-            >
-              题库
-            </button>
-            <button
-              class={['seg-btn', reciteMode && 'on']}
-              onClick={() => void switchMode('recite')}
-            >
-              背诵
-            </button>
-          </div>
+          {online
+            ? null
+            : (
+              <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
+                <button
+                  class={['seg-btn', !reciteMode && 'on']}
+                  onClick={() => void switchMode('paper')}
+                >
+                  题库
+                </button>
+                <button
+                  class={['seg-btn', reciteMode && 'on']}
+                  onClick={() => void switchMode('recite')}
+                >
+                  背诵
+                </button>
+              </div>
+            )}
 
           {reciteMode
             ? (
@@ -172,10 +187,22 @@ export default defineComponent({
             <button
               class="ghost sm"
               title="复制 AI（MCP）配置 JSON：写入口令要手机上点「确认提供」才会给"
+              style={online ? { display: 'none' } : undefined}
               onClick={() => void copyMcp()}
             >
               复制 MCP
             </button>
+            {online
+              ? (
+                <button
+                  class="ghost sm"
+                  title={session ? `已登录：${session.identifier}` : '切换账号'}
+                  onClick={logout}
+                >
+                  退出服务器
+                </button>
+              )
+              : null}
             <button
               class="theme-btn"
               title={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
@@ -213,10 +240,10 @@ export default defineComponent({
                   <button
                     class="primary"
                     disabled={!state.paper || ui.busy}
-                    title="点完还要在手机上点「确认发布」才会写进题库"
+                    title={online ? '直接写回中心服务端（自动落修订与审计）' : '点完还要在手机上点「确认发布」才会写进题库'}
                     onClick={runPublish}
                   >
-                    {ui.busy ? '发布中…' : '发布到 App'}
+                    {ui.busy ? '发布中…' : (online ? '发布到服务器' : '发布到 App')}
                     <kbd>Ctrl S</kbd>
                   </button>
                 </>

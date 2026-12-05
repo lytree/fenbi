@@ -157,6 +157,56 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="服务器" />
+
+            <!-- 中心服务端：题库编辑在浏览器里完成，手机只负责下载题库、上传作答记录 -->
+            <LinearLayout style="@style/FbCard">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:text="中心服务端" />
+
+                <TextView
+                    android:id="@+id/tvServerStatus"
+                    style="@style/FbRowSub"
+                    android:text="未登录。登录后可下载最新题库、把作答记录同步到服务器。" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnServerLogin"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="登录服务器" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnServerLogout"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="退出登录"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPullLibrary"
+                    style="@style/FbPrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="从服务器下载题库" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSyncRecords"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="同步作答记录到服务器" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
                 android:text="手写标注" />
 
             <!-- 笔迹颜色：答题页工具条上的那枚色点也读写这份偏好，两处始终一致 -->

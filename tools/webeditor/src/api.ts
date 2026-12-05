@@ -5,7 +5,9 @@ import type {
   WireSheet, WordItem, WordsResponse,
 } from './types'
 import type { LessonScript } from './lesson'
-import { loadServerSession } from './server-api'
+import {
+  loadServerSession, serverDeleteFile, serverFiles, serverUploadFile,
+} from './server-api'
 import {
   loadServerLessonScript, loadServerPaper, loadServerSets, publishServer, saveServerLessonScript,
   saveServerNote, serverDedupeMapped, serverRecordDetail, serverRecordList, serverSearchMapped,
@@ -13,7 +15,7 @@ import {
 } from './server-edit'
 
 /** 由中心服务端托管（/web）时，编辑器直接用服务器会话，不再找手机局域网接口。 */
-function serverMode(): boolean {
+export function serverMode(): boolean {
   return loadServerSession() !== null
 }
 
@@ -282,12 +284,17 @@ function searchQuery(params: SearchParams): string {
 }
 
 export const api = {
-  sets: () => request<SetsResponse>('/api/papers'),
+  sets: () => (serverMode() ? loadServerSets() : request<SetsResponse>('/api/papers')),
 
-  paper: (id: number) => request<PaperResponse>(`/api/paper?id=${id}`),
+  paper: (id: number) => (
+    serverMode() ? loadServerPaper(id) : request<PaperResponse>(`/api/paper?id=${id}`)
+  ),
 
-  publish: (title: string, replace: boolean, sheets: WireSheet[]) =>
-    request<PublishResponse | ConfirmRequired>('/api/publish', jsonPost({ title, replace, sheets })),
+  publish: (title: string, replace: boolean, sheets: WireSheet[]) => (
+    serverMode()
+      ? publishServer(title, replace, sheets) as Promise<PublishResponse | ConfirmRequired>
+      : request<PublishResponse | ConfirmRequired>('/api/publish', jsonPost({ title, replace, sheets }))
+  ),
 
   /** 等手机确认期间轮询；approved 时 result 就是发布 / 保存的结果 */
   publishStatus: (id: string) =>
@@ -299,13 +306,16 @@ export const api = {
   cancelPublish: (id: string) =>
     request<{ ok: boolean; error?: string | null }>('/api/publish/cancel', jsonPost({ id })),
 
-  /**
-   * 上传一张图，返回题目里该写的相对路径 `images/<组编号>/xxx.png`。
-   *
-   * `setId` 是当前打开的组；新建还没发布的组传 0，手机端先存在 `images/draft/`，
-   * 下次打开这一组时会自动搬进正式目录。
-   */
   upload: async (file: File, setId: number, replacePath?: string): Promise<string> => {
+    if (serverMode()) {
+      // 服务端媒体按 gid 存放：题目里记下公开可读的 `/v1/files/<id>`，换端口也打得开
+      const media = await serverUploadFile(loadServerSession()!, file)
+      if (replacePath) {
+        const old = mediaIdOf(replacePath)
+        if (old) await serverDeleteFile(loadServerSession()!, old).catch(() => {})
+      }
+      return `/v1/files/${media.id}`
+    }
     const name = file.name || `paste-${Date.now()}.png`
     const query = new URLSearchParams({ name, setId: String(setId) })
     if (replacePath) query.set('replace', replacePath)
@@ -323,30 +333,66 @@ export const api = {
     return data.path as string
   },
 
-  imgUrl: (path: string) => `/api/img?p=${encodeURIComponent(path)}`,
+  imgUrl: (path: string) => {
+    // 服务器模式里题目存的是 `/v1/files/<id>`（服务端静态地址），直接把服务地址拼上
+    if (path.startsWith('/v1/') || /^https?:\/\//i.test(path)) {
+      const s = loadServerSession()
+      return /^https?:\/\//i.test(path) ? path : `${s?.baseUrl ?? ''}${path}`
+    }
+    return `/api/img?p=${encodeURIComponent(path)}`
+  },
 
-  /** 一组已上传的图片（按组编号分目录） */
-  resources: (setId: number) =>
-    request<ResourcesResponse>(`/api/resources?setId=${setId}`),
+  /** 一组已上传的图片（服务器模式按账号列全部媒体） */
+  resources: (setId: number) => (
+    serverMode()
+      ? serverFiles(loadServerSession()!, 'image').then((files) => ({
+        setId,
+        // 服务端媒体不按组切目录，资源面板只用来查看 / 删除
+        dir: '服务端媒体',
+        files: files.map((file) => ({
+          path: `/v1/files/${file.id}`,
+          name: file.name,
+          size: file.bytes,
+          mtime: file.createdAt,
+        })),
+      }))
+      : request<ResourcesResponse>(`/api/resources?setId=${setId}`)
+  ),
 
-  deleteResource: (path: string) =>
-    request<{ ok: boolean; path: string }>(
+  deleteResource: async (path: string) => {
+    if (serverMode()) {
+      const id = mediaIdOf(path)
+      if (id) await serverDeleteFile(loadServerSession()!, id)
+      return { ok: true, path }
+    }
+    return request<{ ok: boolean; path: string }>(
       `/api/resource?p=${encodeURIComponent(path)}`,
       { method: 'DELETE' },
-    ),
+    )
+  },
 
   /**
    * 把老的散图整理进 `images/<组编号>/`，改写题库里的图片路径并返回统计。
    * `setId = 0` 表示全库整理（MCP / 调试脚本用）。
    */
-  migrateImages: (setId: number) =>
-    request<MigrationReport>('/api/images/migrate', jsonPost({ setId })),
+  migrateImages: (setId: number) => (
+    serverMode()
+      // 服务端媒体本就按账号集中存放，没有「散图目录」需要整理
+      ? Promise.resolve({
+        ok: true, sets: 0, questions: 0, updated: 0, moved: 0,
+        reused: 0, missing: 0, orphans: 0,
+      } as MigrationReport)
+      : request<MigrationReport>('/api/images/migrate', jsonPost({ setId }))
+  ),
 
-  /** 某组的历史版本；不给 title 就是全部 */
-  versions: (title?: string) =>
-    request<{ versions: VersionInfo[] }>(
-      '/api/versions' + (title ? `?title=${encodeURIComponent(title)}` : ''),
-    ),
+  /** 某组的历史版本；服务器模式暂无版本存档（修订历史走 /v1/revisions） */
+  versions: (title?: string) => (
+    serverMode()
+      ? Promise.resolve({ versions: [] as VersionInfo[] })
+      : request<{ versions: VersionInfo[] }>(
+        '/api/versions' + (title ? `?title=${encodeURIComponent(title)}` : ''),
+      )
+  ),
 
   /** setId = 当前打开的组；组名改过时回滚要落回它，而不是快照里的旧名字 */
   restoreVersion: (id: string, setId?: number, title?: string) =>
@@ -365,11 +411,14 @@ export const api = {
    * 归档 / 恢复一整组。归档只是「收起来」：题目、作答记录都留着，
    * 随时能恢复，所以这一步不用手机确认。
    */
-  archiveSet: (setId: number, archived: boolean) =>
-    request<{ ok: boolean; setId: number; title: string; archived: boolean }>(
-      '/api/archive/set',
-      jsonPost({ setId, archived }),
-    ),
+  archiveSet: (setId: number, archived: boolean) => (
+    serverMode()
+      ? setServerArchived(setId, archived)
+      : request<{ ok: boolean; setId: number; title: string; archived: boolean }>(
+        '/api/archive/set',
+        jsonPost({ setId, archived }),
+      )
+  ),
 
   deleteStatus: (id: string) =>
     request<{ status: ConfirmStatus; error?: string | null }>(
@@ -433,15 +482,21 @@ export const api = {
 
   /* ------------ 单题人工讲解（只读共用脚本；个人状态 / 笔迹不经过这里） ------------ */
 
-  lessonScript: (questionId: number) =>
-    request<LessonScriptResponse>(`/api/lesson/script?questionId=${questionId}`),
+  lessonScript: (questionId: number) => (
+    serverMode()
+      ? loadServerLessonScript(questionId)
+      : request<LessonScriptResponse>(`/api/lesson/script?questionId=${questionId}`)
+  ),
 
   /** 网页按普通保存请求发送；是否需要手机确认由 Android 服务端决定。 */
-  lessonScriptSave: (questionId: number, script: LessonScript) =>
-    request<LessonSaveResult | ConfirmRequired>(
-      '/api/lesson/script',
-      jsonPost({ questionId, script }),
-    ),
+  lessonScriptSave: (questionId: number, script: LessonScript) => (
+    serverMode()
+      ? saveServerLessonScript(questionId, script)
+      : request<LessonSaveResult | ConfirmRequired>(
+        '/api/lesson/script',
+        jsonPost({ questionId, script }),
+      )
+  ),
 
   /* ------------ 背诵词库（政治 / 常识） ------------ */
 
@@ -519,3 +574,9 @@ export const api = {
 }
 
 export type { EditorPaper }
+
+/** 从服务端媒体地址里取出文件 id：`/v1/files/<id>` 或完整 URL 都认。 */
+function mediaIdOf(path: string): string {
+  const match = /\/v1\/files\/([^/?#]+)/.exec(path)
+  return match ? decodeURIComponent(match[1]) : ''
+}

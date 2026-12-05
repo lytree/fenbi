@@ -8,10 +8,27 @@
 
 pluginManagement {
     repositories {
-        // AGP 及其所有 com.android.tools:* 都只有 Google 系仓库才有
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        // kotlin plugin marker、kotlin-reflect 等在 Maven Central
-        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        // AGP 及其所有 com.android.tools:* 都只有 Google 系仓库才有。
+        // 必须加 content 过滤：否则 Gradle 会拿这个镜像去请求 Maven Central 的构件，
+        // 它返回 404/502（如 com.sun.istack:istack-commons），5xx 还会让 Gradle
+        // 在本次构建内禁用该仓库，导致后续连 Google 构件一起解析失败。
+        maven {
+            url = uri("https://maven.aliyun.com/repository/google")
+            content {
+                includeGroupByRegex("com\\.android(\\..*)?")
+                includeGroupByRegex("com\\.google\\.android\\..*")
+                includeGroupByRegex("androidx\\..*")
+                includeGroupByRegex("com\\.google\\.testing\\.platform")
+            }
+        }
+        // kotlin plugin marker、kotlin-reflect、jaxb 等在 Maven Central
+        maven {
+            url = uri("https://maven.aliyun.com/repository/public")
+            content {
+                excludeGroupByRegex("com\\.android(\\..*)?")
+                excludeGroupByRegex("androidx\\..*")
+            }
+        }
         maven { url = uri("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/") }
         google()
         mavenCentral()
@@ -24,8 +41,22 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        maven {
+            url = uri("https://maven.aliyun.com/repository/google")
+            content {
+                includeGroupByRegex("com\\.android(\\..*)?")
+                includeGroupByRegex("com\\.google\\.android\\..*")
+                includeGroupByRegex("androidx\\..*")
+                includeGroupByRegex("com\\.google\\.testing\\.platform")
+            }
+        }
+        maven {
+            url = uri("https://maven.aliyun.com/repository/public")
+            content {
+                excludeGroupByRegex("com\\.android(\\..*)?")
+                excludeGroupByRegex("androidx\\..*")
+            }
+        }
         maven { url = uri("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/") }
         google()
         mavenCentral()

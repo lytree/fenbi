@@ -102,6 +102,36 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="云端快照" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <TextView
+                    android:id="@+id/tvCloudStatus"
+                    style="@style/FbRowSub"
+                    android:text="用服务器账号把整库备份存到云端，换手机时下载恢复。" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCloudUpload"
+                    style="@style/FbPrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="上传当前备份到服务器" />
+
+                <LinearLayout
+                    android:id="@+id/cloudList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
                 android:text="本机备份包" />
 
             <LinearLayout style="@style/FbCard">
