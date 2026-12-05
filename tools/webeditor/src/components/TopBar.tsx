@@ -3,7 +3,6 @@ import {
   issueCounts, markDirty, markReciteDirty, openTool, publish, recite, requestMcpConfig, resetRecite, saveRecite,
   showErrors, state, switchMode, toast, ui,
 } from '../store'
-import { clearServerSession, loadServerSession } from '../server-api'
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { copyText, formatTime } from '../util'
@@ -25,17 +24,9 @@ const ThemeIcon = () => {
   )
 }
 
-/**
- * 题库模式动作区（校验 / 发布）。
- *
- * 单独做成组件而不是直接写在 TopBar 里：背诵 / 题库两段动作都在读 ui.busy，
- * 若写成同一个三元里的两段 Fragment，vue-jsx 会把未渲染那段的动态节点也收进
- * 父级 block；ui.busy 一变就会去 patch 一棵没挂载的 Fragment，容器为 null 直接
- * 抛 TypeError，整轮渲染被打断（表现为测试拿不到最新 DOM、大批用例失败）。
- * 拆成两个组件后各分支 block 相互独立，未挂载的一段不参与 patch。
- */
-const PaperActions = defineComponent({
-  name: 'PaperActions',
+/** 顶栏：模式切换（题库 / 背诵）+ 标题 + 动作 */
+export default defineComponent({
+  name: 'TopBar',
   setup() {
     const check = () => {
       if (!state.paper) return
@@ -51,56 +42,6 @@ const PaperActions = defineComponent({
       await publish()
     }
 
-    return () => {
-      const serverHosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
-      return (
-        <>
-          <button class="ghost" disabled={!state.paper} onClick={check}>校验</button>
-          <button
-            class="primary"
-            disabled={!state.paper || ui.busy}
-            title={serverHosted ? '直接写回中心服务端（自动落修订与审计）' : '点完还要在手机上点「确认发布」才会写进题库'}
-            onClick={runPublish}
-          >
-            {ui.busy ? '发布中…' : '发布到 App'}
-            <kbd>Ctrl S</kbd>
-          </button>
-        </>
-      )
-    }
-  },
-})
-
-/** 背诵模式动作区（重置为内置 / 保存到手机） */
-const ReciteActions = defineComponent({
-  name: 'ReciteActions',
-  setup() {
-    return () => {
-      if (recite.subject === 'words' || !recite.catalog) return null
-      return (
-        <>
-          <button class="ghost" disabled={ui.busy || !!ui.waitingId} onClick={() => void resetRecite()}>
-            重置为内置
-          </button>
-          <button
-            class="primary"
-            disabled={ui.busy}
-            title="整份覆盖手机上的这块内容，点完还要在手机上点「确认保存」"
-            onClick={() => void saveRecite()}
-          >
-            {ui.busy ? '保存中…' : '保存到手机'}
-            <kbd>Ctrl S</kbd>
-          </button>
-        </>
-      )
-    }
-  },
-})
-
-/** 顶栏：模式切换（题库 / 背诵）+ 标题 + 动作 */
-export default defineComponent({
-  name: 'TopBar',
-  setup() {
     /**
      * 复制 MCP 配置（含写入口令）。
      *
@@ -127,12 +68,6 @@ export default defineComponent({
       const catalog = recite.catalog
       // 服务器托管（/web）时只保留题库编辑：背诵 / 词库 / 导图已从 App 移除
       const serverHosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
-      const session = serverHosted ? loadServerSession() : null
-
-      const logout = () => {
-        clearServerSession()
-        window.location.reload()
-      }
 
       return (
         <header class="topbar">
@@ -240,25 +175,13 @@ export default defineComponent({
                 A+
               </button>
             </div>
-            {serverHosted
-              ? (
-                <button
-                  class="ghost sm"
-                  title={session ? `已登录：${session.identifier}` : '切换账号'}
-                  onClick={logout}
-                >
-                  退出服务器
-                </button>
-              )
-              : (
-                <button
-                  class="ghost sm"
-                  title="复制 AI（MCP）配置 JSON：写入口令要手机上点「确认提供」才会给"
-                  onClick={() => void copyMcp()}
-                >
-                  复制 MCP
-                </button>
-              )}
+            <button
+              class="ghost sm"
+              title="复制 AI（MCP）配置 JSON：写入口令要手机上点「确认提供」才会给"
+              onClick={() => void copyMcp()}
+            >
+              复制 MCP
+            </button>
             <button
               class="theme-btn"
               title={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
@@ -267,7 +190,43 @@ export default defineComponent({
             >
               <ThemeIcon />
             </button>
-            {reciteMode ? <ReciteActions /> : <PaperActions />}
+            {reciteMode
+              ? (
+                <>
+                  {!isWords && catalog
+                    ? (
+                      <>
+                        <button class="ghost" disabled={ui.busy || !!ui.waitingId} onClick={() => void resetRecite()}>
+                          重置为内置
+                        </button>
+                        <button
+                          class="primary"
+                          disabled={ui.busy}
+                          title="整份覆盖手机上的这块内容，点完还要在手机上点「确认保存」"
+                          onClick={() => void saveRecite()}
+                        >
+                          {ui.busy ? '保存中…' : '保存到手机'}
+                          <kbd>Ctrl S</kbd>
+                        </button>
+                      </>
+                    )
+                    : null}
+                </>
+              )
+              : (
+                <>
+                  <button class="ghost" disabled={!state.paper} onClick={check}>校验</button>
+                  <button
+                    class="primary"
+                    disabled={!state.paper || ui.busy}
+                    title="点完还要在手机上点「确认发布」才会写进题库"
+                    onClick={runPublish}
+                  >
+                    {ui.busy ? '发布中…' : '发布到 App'}
+                    <kbd>Ctrl S</kbd>
+                  </button>
+                </>
+              )}
           </div>
         </header>
       )
