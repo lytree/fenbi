@@ -76,6 +76,10 @@ object MaterialRenderer {
                 is Block.ListBlock -> container.addView(
                     buildList(context, block, night, scale, materialFontSp(context))
                 )
+                is Block.Quote -> container.addView(
+                    buildQuote(context, block.text, night, scale, materialFontSp(context))
+                )
+                is Block.Divider -> container.addView(buildDivider(context, night))
             }
         }
     }
@@ -102,13 +106,16 @@ object MaterialRenderer {
     fun stemNeedsRichRendering(stem: String): Boolean {
         if (stem.isBlank()) return false
         if (MathRenderer.containsFormula(stem)) return true
-        // 便宜的预筛：既没有表格竖线、也没有行首标题 / 列表标记，就不用整段解析
+        // 便宜的预筛：既没有表格竖线、也没有行首标题 / 列表 / 引用 / 分隔线标记，就不用整段解析
         val maybeRich = stem.contains('|') || stem.lineSequence().any { line ->
             val t = line.trim()
-            HEADING.matches(t) || LIST_ITEM.matches(t)
+            HEADING.matches(t) || LIST_ITEM.matches(t) || QUOTE.matches(t) || DIVIDER.matches(t)
         }
         if (!maybeRich) return false
-        return parse(stem).any { it is Block.Table || it is Block.Heading || it is Block.ListBlock }
+        return parse(stem).any {
+            it is Block.Table || it is Block.Heading || it is Block.ListBlock ||
+                it is Block.Quote || it is Block.Divider
+        }
     }
 
     fun stemHasTable(stem: String): Boolean = stemNeedsRichRendering(stem)
@@ -143,6 +150,8 @@ object MaterialRenderer {
                 )
                 is Block.Heading -> buildHeading(context, block, night, fontScale, STEM_FONT_SP)
                 is Block.ListBlock -> buildList(context, block, night, fontScale, STEM_FONT_SP)
+                is Block.Quote -> buildQuote(context, block.text, night, fontScale, STEM_FONT_SP)
+                is Block.Divider -> buildDivider(context, night)
             }
             if (view != null) container.addView(view)
         }
@@ -174,6 +183,10 @@ object MaterialRenderer {
         data class Heading(val level: Int, val text: String) : Block()
         /** 行首 `-` / `*` / `+` 或 `1.` / `1)`；[start] 是编号列表的起始编号 */
         data class ListBlock(val ordered: Boolean, val start: Int, val items: List<String>) : Block()
+        /** 行首 `>` 引用块：连续多行合成一段 */
+        data class Quote(val text: String) : Block()
+        /** 分隔线：`---` / `***` / `___`（独占一行） */
+        object Divider : Block()
     }
 
     /** 一处图片引用。写法与材料 / 选项共用一套，[size] 来自行尾的 `{size=…}` */
@@ -188,6 +201,12 @@ object MaterialRenderer {
 
     /** 行首列表：`-` / `*` / `+` 或 `1.` / `1)`，标记后必须有空格。 */
     private val LIST_ITEM = Regex("^\\s*([-*+]|(\\d+)[.)])\\s+(.+)$")
+
+    /** 行首引用：`>` 后可带一个空格；空引用不算（避免把单独一个 > 当引用块）。 */
+    private val QUOTE = Regex("^>\\s?(.+)$")
+
+    /** 分隔线：三个及以上同字符，独占一行。 */
+    private val DIVIDER = Regex("^(?:-{3,}|\\*{3,}|_{3,})$")
 
     internal fun parse(material: String): List<Block> {
         val lines = material.replace("\r\n", "\n").replace('\r', '\n').split('\n')
@@ -225,6 +244,29 @@ object MaterialRenderer {
                     i++
                 }
                 blocks.add(Block.Table(rows, headerRows))
+                continue
+            }
+
+            // 分隔线：独占一行的 `---` / `***` / `___`
+            if (DIVIDER.matches(trimmed)) {
+                flushParagraph(blocks, buf)
+                blocks.add(Block.Divider)
+                i++
+                continue
+            }
+
+            // 行首引用：连续的 `> ` 行合成一段
+            val quoted = ArrayList<String>()
+            if (QUOTE.matchEntire(trimmed) != null) {
+                flushParagraph(blocks, buf)
+                var j = i
+                while (j < lines.size) {
+                    val match = QUOTE.matchEntire(lines[j].trim()) ?: break
+                    quoted.add(match.groupValues[1].trim())
+                    j++
+                }
+                blocks.add(Block.Quote(quoted.joinToString("\n")))
+                i = j
                 continue
             }
 
@@ -538,6 +580,49 @@ object MaterialRenderer {
             setPadding(0, dp(context, 2f), 0, dp(context, 2f))
         }
     }
+
+    /** 行首引用：左侧一道竖线 + 正文；行内粗体 / 代码 / 公式仍走同一套。 */
+    internal fun buildQuote(
+        context: Context,
+        text: String,
+        night: Boolean,
+        scale: Float,
+        baseSp: Float
+    ): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(context, 2f), 0, dp(context, 2f))
+        }
+        val bar = View(context).apply {
+            setBackgroundColor(
+                ContextCompat.getColor(
+                    context, if (night) R.color.fb_night_table_line else R.color.fb_table_line
+                )
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(context, 3f), ViewGroup.LayoutParams.MATCH_PARENT)
+                .apply { marginEnd = dp(context, 10f) }
+        }
+        val body = MathRenderer.buildParagraph(context, text, night, baseSp * scale, 6f)
+        row.addView(bar)
+        row.addView(body)
+        return row
+    }
+
+    /** 分隔线：`---` / `***` / `___`，独占一行的细线。 */
+    internal fun buildDivider(context: Context, night: Boolean): View =
+        View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 1f)
+            ).apply {
+                topMargin = dp(context, 8f)
+                bottomMargin = dp(context, 8f)
+            }
+            setBackgroundColor(
+                ContextCompat.getColor(
+                    context, if (night) R.color.fb_night_divider else R.color.fb_divider
+                )
+            )
+        }
 
     private fun buildParagraph(
         context: Context,

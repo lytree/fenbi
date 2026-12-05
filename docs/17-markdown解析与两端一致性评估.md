@@ -100,7 +100,7 @@
 - **P1 · Web 输入增强**：工具栏加语法按钮（含「插入公式」$ 按钮与 `$$` 块按钮）+ 题干即时预览。
 - **P1 · 数学公式展示（独立小项）**：Web 端接 KaTeX、App 端接 JLatexMath-Android，按 3.3 节口径先支持常用子集（上下标/分式/根号/希腊字母）；解析上两端同规则「先提取公式占位，再走 markdown 行内解析」。
 - ~~P2 · Web 端真画 chart~~：随 `:::chart` 下线关闭。
-- **P3 · 引用块、分隔线、删除线**：低频，按需再加。
+- ~~**P3 · 引用块、分隔线、删除线**~~：已完成（2026-12-05）——App `MaterialRenderer` 的 `Block.Quote` / `Block.Divider` + `InlineMarkdown` 的 `~~删除线~~`；Web `markdown.ts` 同口径输出 `<blockquote>` / `<hr>` / `<del>`，两端只认行首写法。
 
 ## 5. 一致性保障
 

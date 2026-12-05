@@ -3754,6 +3754,20 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   li { margin: 2px 0; }
 }
 
+.pv-quote {
+  margin: 4px 0 8px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-secondary);
+  line-height: 1.5715;
+}
+
+.pv-hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
 /* =============================================================================
    10. 校验面板（antd Alert：淡底 + 同色描边 + 左侧状态点）
    ========================================================================== */

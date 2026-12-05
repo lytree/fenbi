@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import androidx.core.content.ContextCompat
@@ -29,13 +30,14 @@ object InlineMarkdown {
         val text: String,
         val bold: Boolean = false,
         val code: Boolean = false,
+        val strike: Boolean = false,
         val token: Boolean = false,
     )
 
     /** 行内渲染：没有格式标记时直接返回原文，免得无谓地建一份 Spannable */
     fun render(context: Context, text: CharSequence): CharSequence {
         val runs = runs(text)
-        if (runs.none { it.bold || it.code }) return text
+        if (runs.none { it.bold || it.code || it.strike }) return text
         val sb = SpannableStringBuilder()
         appendRuns(context, sb, runs)
         return sb
@@ -64,19 +66,24 @@ object InlineMarkdown {
                     BackgroundColorSpan(codeBg), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
             }
+            if (run.strike) {
+                sb.setSpan(
+                    StrikethroughSpan(), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
         }
     }
 
-    /** 切成 run：普通文字、粗体段、代码段、挖空占位段，顺序与原文一致 */
-    fun runs(text: CharSequence): List<Run> = scan(text, bold = false, code = false)
+    /** 切成 run：普通文字、粗体段、代码段、删除线段、挖空占位段，顺序与原文一致 */
+    fun runs(text: CharSequence): List<Run> = scan(text, bold = false, code = false, strike = false)
 
-    private fun scan(text: CharSequence, bold: Boolean, code: Boolean): List<Run> {
+    private fun scan(text: CharSequence, bold: Boolean, code: Boolean, strike: Boolean): List<Run> {
         val out = ArrayList<Run>()
         val buf = StringBuilder()
 
         fun flush() {
             if (buf.isEmpty()) return
-            out += Run(buf.toString(), bold, code)
+            out += Run(buf.toString(), bold, code, strike)
             buf.setLength(0)
         }
 
@@ -86,7 +93,7 @@ object InlineMarkdown {
             val c = text[i]
             if (c == TOKEN) {
                 flush()
-                out += Run("", bold, code, token = true)
+                out += Run("", bold, code, strike, token = true)
                 i++
                 continue
             }
@@ -95,7 +102,7 @@ object InlineMarkdown {
                 val end = indexOfDoubleStar(text, i + 2)
                 if (end > i + 2) {
                     flush()
-                    out += scan(text.subSequence(i + 2, end), bold = true, code = code)
+                    out += scan(text.subSequence(i + 2, end), bold = true, code = code, strike = strike)
                     i = end + 2
                     continue
                 }
@@ -105,8 +112,18 @@ object InlineMarkdown {
                 val end = indexOfChar(text, '`', i + 1)
                 if (end > i + 1) {
                     flush()
-                    out += scan(text.subSequence(i + 1, end), bold = bold, code = true)
+                    out += scan(text.subSequence(i + 1, end), bold = bold, code = true, strike = strike)
                     i = end + 1
+                    continue
+                }
+            }
+            // ~~删除线~~：找到下一个 ~~，中间必须非空
+            if (!code && c == '~' && i + 1 < n && text[i + 1] == '~') {
+                val end = indexOfDoubleTilde(text, i + 2)
+                if (end > i + 2) {
+                    flush()
+                    out += scan(text.subSequence(i + 2, end), bold = bold, code = code, strike = true)
+                    i = end + 2
                     continue
                 }
             }
@@ -121,6 +138,15 @@ object InlineMarkdown {
         var i = from
         while (i + 1 < text.length) {
             if (text[i] == '*' && text[i + 1] == '*') return i
+            i++
+        }
+        return -1
+    }
+
+    private fun indexOfDoubleTilde(text: CharSequence, from: Int): Int {
+        var i = from
+        while (i + 1 < text.length) {
+            if (text[i] == '~' && text[i + 1] == '~') return i
             i++
         }
         return -1
