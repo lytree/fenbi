@@ -185,7 +185,7 @@ export async function setServerArchived(setId: number, archived: boolean): Promi
 }
 
 interface PushItem {
-  entity: 'set' | 'paper' | 'question' | 'note'
+  entity: 'set' | 'paper' | 'question' | 'note' | 'record' | 'record_answer'
   gid: string
   baseRev: number
   op?: 'upsert' | 'disable' | 'enable'
@@ -260,6 +260,85 @@ export async function saveServerLessonScript(
     body: JSON.stringify({ script }),
   })
   return { ok: true, script }
+}
+
+/** 按题目 gid 读讲解脚本（记录详情里没有数字 id 映射时用）。 */
+export async function loadServerLessonScriptByGid(questionGid: string): Promise<{
+  script: (LessonScript & {
+    currentContentVersion?: string
+    invalidOptionReferences?: string[]
+  }) | null
+  currentContentVersion?: string
+  invalidOptionReferences?: string[]
+}> {
+  if (!questionGid) return { script: null }
+  const data = await requestJson<any>(session(), `/v1/lessons/${encodeURIComponent(questionGid)}`)
+  return {
+    script: (data?.script ?? data?.saved ?? null) as (LessonScript & {
+      currentContentVersion?: string
+      invalidOptionReferences?: string[]
+    }) | null,
+    currentContentVersion: data?.currentContentVersion ?? data?.script?.currentContentVersion,
+    invalidOptionReferences: data?.invalidOptionRefs ?? [],
+  }
+}
+
+export interface ServerRecordInput {
+  paperGid: string
+  paperName: string
+  name: string
+  mode: string
+  status: string
+  scope: string
+  startedAt: number
+  submittedAt: number
+  durationSec: number
+  score: number
+  fullScore: number
+  correctRate: number
+  markedJson: string
+}
+
+export interface ServerRecordAnswerInput {
+  questionGid: string
+  position: number
+  userAnswer: string
+  earned: number
+  full: number
+  correct: boolean
+  partial: boolean
+  pending: boolean
+  pendingReview: boolean
+  reviewStatus: string
+}
+
+/**
+ * 把一次 Web 练习写成服务端记录。
+ *
+ * 记录走 `/v1/sync/push` 的 record / record_answer 实体，和 Android 上行同一条链路：
+ * 记录首次写入 baseRev=0，之后不可变（评分修订才递增 rev）。
+ */
+export async function saveServerRecord(
+  record: ServerRecordInput,
+  answers: ServerRecordAnswerInput[],
+): Promise<string> {
+  const recordGid = uuid()
+  const items: PushItem[] = [{
+    entity: 'record',
+    gid: recordGid,
+    baseRev: 0,
+    payload: { ...record },
+  }]
+  for (const answer of answers) {
+    items.push({
+      entity: 'record_answer',
+      gid: answer.questionGid,
+      baseRev: 0,
+      payload: { ...answer, recordGid },
+    })
+  }
+  await push(session(), items)
+  return recordGid
 }
 
 async function push(s: ServerSession, items: PushItem[]): Promise<void> {
@@ -570,6 +649,7 @@ export async function serverRecordDetail(id: number): Promise<RecordDetail> {
   const detail = await serverRecord(s, gid)
   const answers = detail.answers.map((a) => ({
     id: idOfGid(a.questionGid),
+    gid: a.questionGid,
     no: a.position + 1,
     type: a.type,
     stem: a.stem,

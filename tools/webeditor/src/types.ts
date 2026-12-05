@@ -59,6 +59,8 @@ export interface Question {
    */
   disabled?: boolean
   id?: number
+  /** 服务端题目 gid：交卷写记录、读讲解脚本时用 */
+  serverGid?: string
 }
 
 /** Web 端的一张工作表 = App 里的一份卷 */
@@ -72,6 +74,11 @@ export interface Sheet {
   configJson?: SpecJson | null
   config?: Record<string, unknown> | null
   questions: Question[]
+  /** 服务端卷 gid：在线练习交卷时写记录用 */
+  serverGid?: string
+  /** 建议时长（分钟）与总分，来自服务端卷头 */
+  durationMin?: number
+  totalScore?: number
   /** 未声明的卷字段同样不能在往返中丢失。 */
   [key: string]: unknown
 }

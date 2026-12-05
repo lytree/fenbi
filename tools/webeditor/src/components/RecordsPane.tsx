@@ -10,6 +10,8 @@ import { answerText, gridHtml, isBlank, materialCardHtml, normKeys, optionListHt
 import type { GridCell } from '../qview'
 import { useSplitGroup } from '../splitpane'
 import PaperDock from './PaperDock'
+import { openLesson } from '../lesson-player'
+import { startWrongRetry } from '../exam'
 
 /**
  * 右栏「记录」页：全库的作答记录，按记录逐条成组展示。
@@ -238,8 +240,28 @@ export default defineComponent({
               ? <span class="rec-score">{a.pending ? `0/${a.full} 分` : `${a.earned}/${a.full} 分`}</span>
               : null}
             <span class={['rec-result', result.cls]}>{result.text}</span>
-            {/* 粉笔卡片右上角那支笔：笔记入口，有笔记时染蓝 */}
+            {/* 粉笔卡片右上角那支笔：笔记入口，有笔记时染蓝；左边是讲解播放 */}
             <span class="pv-acts">
+              <button
+                class="pv-act"
+                title="打开单题讲解"
+                aria-label="讲解"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  openLesson({
+                    id: a.id,
+                    gid: a.gid,
+                    type: a.type,
+                    stem: a.stem,
+                    material: a.material,
+                    options: a.options,
+                    answer: a.answer,
+                    analysis: a.analysis,
+                  })
+                }}
+              >
+                ▶
+              </button>
               <button
                 class={['pv-act', !!a.note?.trim() && 'on']}
                 title={a.note?.trim() ? '编辑笔记' : '写笔记'}
@@ -416,6 +438,7 @@ export default defineComponent({
     const detailView = () => {
       const d = detail.value!
       const answers = d.answers || []
+      const hasWrong = answers.some((a) => !a.pending && !a.correct && a.userAnswer.trim().length > 0)
       return (
         <>
         <div
@@ -427,6 +450,17 @@ export default defineComponent({
           {head(
             <>
               <button class="link-btn" onClick={back}>‹ 返回列表</button>
+              {hasWrong
+                ? (
+                  <button
+                    class="link-btn"
+                    title="把这条记录里答错的题重新做一遍（交卷后另存一条新记录）"
+                    onClick={() => void startWrongRetry(d.id)}
+                  >
+                    错题重练
+                  </button>
+                )
+                : null}
               {props.standalone
                 ? null
                 : (

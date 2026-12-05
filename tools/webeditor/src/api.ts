@@ -9,10 +9,11 @@ import {
   loadServerSession, serverDeleteFile, serverFiles, serverUploadFile,
 } from './server-api'
 import {
-  loadServerLessonScript, loadServerPaper, loadServerSets, publishServer, saveServerLessonScript,
-  saveServerNote, serverDedupeMapped, serverRecordDetail, serverRecordList, serverSearchMapped,
-  setServerArchived,
+  loadServerLessonScript, loadServerLessonScriptByGid, loadServerPaper, loadServerSets, publishServer,
+  saveServerLessonScript, saveServerNote, saveServerRecord, serverDedupeMapped, serverRecordDetail,
+  serverRecordList, serverSearchMapped, setServerArchived,
 } from './server-edit'
+import type { ServerRecordAnswerInput, ServerRecordInput } from './server-edit'
 
 /** 由中心服务端托管（/web）时，编辑器直接用服务器会话，不再找手机局域网接口。 */
 export function serverMode(): boolean {
@@ -186,6 +187,8 @@ export interface RecordInfo {
 export interface RecordAnswer {
   /** 题目 id：笔记按它落库（记录本身只读，笔记挂在题上） */
   id: number
+  /** 服务端题目 gid：Web 讲解播放器按它读脚本 */
+  gid?: string
   no: number
   type: string
   stem: string
@@ -470,6 +473,13 @@ export const api = {
   record: (id: number) =>
     serverMode() ? serverRecordDetail(id) : request<RecordDetail>(`/api/record?id=${id}`),
 
+  /** Web 练习交卷：把记录与逐题结果上行到服务端（只有服务端模式支持）。 */
+  recordSave: (record: ServerRecordInput, answers: ServerRecordAnswerInput[]) => {
+    requireServer()
+    if (!serverMode()) return Promise.reject(new Error('当前不是服务端模式，无法写入作答记录'))
+    return saveServerRecord(record, answers)
+  },
+
   /**
    * 写一道题的笔记。笔记挂在题目 id 上，和 App 答题页 / 解析页共用 `notes` 表；
    * 服务器模式走同步上行（按题目 gid 合并）。
@@ -487,6 +497,13 @@ export const api = {
     serverMode()
       ? loadServerLessonScript(questionId)
       : request<LessonScriptResponse>(`/api/lesson/script?questionId=${questionId}`)
+  ),
+
+  /** 按服务端 gid 读讲解脚本：记录详情 / 跨组题目用。 */
+  lessonScriptByGid: (questionGid: string) => (
+    serverMode()
+      ? loadServerLessonScriptByGid(questionGid)
+      : Promise.resolve({ script: null } as LessonScriptResponse)
   ),
 
   /** 网页按普通保存请求发送；是否需要手机确认由 Android 服务端决定。 */

@@ -16,6 +16,8 @@ import RecitePreview from './components/RecitePreview'
 import ModalHost from './components/ModalHost'
 import Toast from './components/Toast'
 import SearchResults from './components/SearchResults'
+import ExamOverlay from './components/ExamOverlay'
+import LessonPlayer from './components/LessonPlayer'
 import {
   TYPE_SHORT, addQuestion, cancelWaiting, closeModal, closeTool, currentQuestions, currentSheet, filtersActive, flushDraft,
   handleImportFiles, issueCounts, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
@@ -539,6 +541,8 @@ export default defineComponent({
         <ModalHost />
         <ToolDialog />
         <Toast />
+        <ExamOverlay />
+        <LessonPlayer />
 
         <input
           id="file-image"

@@ -3,6 +3,8 @@ import PreviewPane from './PreviewPane'
 import AnswerPane from './AnswerPane'
 import RecordsPane from './RecordsPane'
 import Toast from './Toast'
+import ExamOverlay from './ExamOverlay'
+import LessonPlayer from './LessonPlayer'
 import { currentQuestions, loadSets, openSet, state } from '../store'
 import { initTheme, theme, toggleTheme } from '../theme'
 import { initScale } from '../scale'
@@ -198,6 +200,8 @@ export default defineComponent({
 
         <main class="fullmain">{body()}</main>
         <Toast />
+        <ExamOverlay />
+        <LessonPlayer />
       </div>
     )
   },
