@@ -1,0 +1,114 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+
+namespace QBank.Server.Endpoints.Content;
+
+/// <summary>
+/// 导入解析（docs/21 §8）：上传文件 → 候选题目 + 异常清单，只读不写题库。
+/// 选定候选后由 Web 端组装成试卷，再走 /v1/papers 的写接口。
+/// </summary>
+public static class ImportEndpoints
+{
+    private static readonly JsonSerializerOptions Json = Api.PushJson;
+
+    public static IEndpointRouteBuilder MapImportEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/v1/imports", async (HttpRequest request, QBankDbContext db) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+
+            string fileName;
+            byte[] bytes;
+            if (request.HasFormContentType)
+            {
+                var form = await request.ReadFormAsync();
+                var file = form.Files.FirstOrDefault(f => f.Name == "file") ?? form.Files.FirstOrDefault();
+                if (file is null || file.Length == 0) return Api.Error(400, "BAD_REQUEST", "没有上传文件");
+                if (file.Length > Api.MaxFileBytes)
+                {
+                    return Api.Error(413, "PAYLOAD_TOO_LARGE", "文件超过 25MB 上限");
+                }
+                fileName = file.FileName;
+                using var memory = new MemoryStream();
+                await file.CopyToAsync(memory);
+                bytes = memory.ToArray();
+            }
+            else
+            {
+                var root = await Api.ReadJson(request, Api.MaxFileBytes);
+                if (root is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
+                fileName = Api.Text(root.Value, "fileName", "import.txt");
+                var text = Api.Text(root.Value, "text");
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return Api.Error(400, "BAD_REQUEST", "缺 fileName / text 或 multipart 文件");
+                }
+                bytes = System.Text.Encoding.UTF8.GetBytes(text);
+            }
+
+            var now = Api.Now();
+            var row = new ImportRow
+            {
+                ImportId = Guid.NewGuid().ToString(),
+                AccountId = account.Id,
+                DeviceId = request.Headers["x-qbank-device"].ToString(),
+                FileName = Path.GetFileName(fileName),
+                Status = "parsing",
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+
+            try
+            {
+                var result = ImportParser.Parse(row.FileName, bytes);
+                row.Status = "ready";
+                row.CandidatesJson = JsonSerializer.Serialize(result.Candidates, Json);
+                row.IssuesJson = JsonSerializer.Serialize(result.Issues, Json);
+            }
+            catch (Exception ex)
+            {
+                row.Status = "failed";
+                row.Error = ex.Message;
+            }
+
+            db.Imports.Add(row);
+            Audit.Write(db, account.Id, row.DeviceId, "imports.parse", "import", row.ImportId,
+                row.Status, now);
+            await db.SaveChangesAsync();
+
+            return Results.Json(new
+            {
+                importId = row.ImportId,
+                status = row.Status,
+                fileName = row.FileName,
+                error = row.Error.Length > 0 ? row.Error : null,
+                candidateCount = JsonSerializer.Deserialize<List<ImportParser.ImportCandidate>>(row.CandidatesJson, Json)?.Count ?? 0,
+                issueCount = JsonSerializer.Deserialize<List<ImportParser.ImportIssue>>(row.IssuesJson, Json)?.Count ?? 0,
+            }, Json, statusCode: 201);
+        });
+
+        app.MapGet("/v1/imports/{importId}", async (HttpRequest request, QBankDbContext db, string importId) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var row = await db.Imports.AsNoTracking()
+                .FirstOrDefaultAsync(i => i.ImportId == importId && i.AccountId == account.Id);
+            if (row is null) return Api.Error(404, "NOT_FOUND", "找不到这次导入任务");
+
+            return Results.Json(new
+            {
+                importId = row.ImportId,
+                status = row.Status,
+                fileName = row.FileName,
+                error = row.Error.Length > 0 ? row.Error : null,
+                createdAt = row.CreatedAt,
+                updatedAt = row.UpdatedAt,
+                candidates = Api.ParseJson(row.CandidatesJson, Array.Empty<object>()),
+                issues = Api.ParseJson(row.IssuesJson, Array.Empty<object>()),
+            }, Json);
+        });
+
+        return app;
+    }
+}

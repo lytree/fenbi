@@ -64,6 +64,7 @@
                         android:layout_weight="1"
                         android:orientation="vertical">
 
+<<<<<<< Updated upstream
                         <TextView
                             style="@style/FbRowTitle"
                             android:text="不定项少选给 50% 分" />
@@ -149,6 +150,27 @@
                         android:id="@+id/swJudgeLenient"
                         style="@style/FbSwitch" />
                 </LinearLayout>
+=======
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSyncLibrary"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="从服务器下载题库" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSyncRecords"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="同步作答记录" />
+
+                <TextView
+                    android:id="@+id/tvSyncStatus"
+                    style="@style/FbRowSub"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    tools:text="上次同步：2026-12-05 10:00" />
+>>>>>>> Stashed changes
             </LinearLayout>
 
             <TextView
@@ -276,6 +298,32 @@
                         style="@style/FbRowArrow"
                         android:text="›" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="本地备份" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:text="本地备份与恢复" />
+
+                <TextView
+                    style="@style/FbRowSub"
+                    android:text="备份包只留在本机，可分享到网盘；恢复时先校验再覆盖。不依赖服务器。" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLocalBackup"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="打开本地备份" />
             </LinearLayout>
 
             <TextView

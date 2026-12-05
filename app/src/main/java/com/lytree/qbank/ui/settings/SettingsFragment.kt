@@ -14,12 +14,22 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.BuildConfig
 import com.lytree.qbank.R
+<<<<<<< Updated upstream
+=======
+import com.lytree.qbank.data.backup.BackupManager
+import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.cloud.SyncEngine
+>>>>>>> Stashed changes
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.databinding.FragmentSettingsBinding
 import com.lytree.qbank.ui.FbSwitchView
 import com.lytree.qbank.ui.PenColors
 import com.lytree.qbank.ui.Refreshable
+<<<<<<< Updated upstream
 import com.lytree.qbank.ui.record.RecordListFragment
+=======
+import com.lytree.qbank.ui.backup.LocalBackupFragment
+>>>>>>> Stashed changes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,7 +64,158 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.titleBar.onBack = { backToRecords() }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { backToRecords() }
 
+<<<<<<< Updated upstream
         // 判题规则放后台读；回主线程再填开关、挂监听（先填后挂，避免填充时触发一次无意义的写）
+=======
+        val session = CloudSync.load(requireContext())
+        binding.etBaseUrl.setText(session?.baseUrl.orEmpty())
+        binding.etIdentifier.setText(session?.identifier.orEmpty())
+
+        binding.btnLogin.setOnClickListener { login() }
+        binding.btnLogout.setOnClickListener { logout() }
+        binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
+        binding.btnSyncRecords.setOnClickListener { syncPersonalData() }
+        binding.btnUpload.setOnClickListener { uploadBackup() }
+        binding.btnRefresh.setOnClickListener { refreshSnapshots() }
+        binding.btnLocalBackup.setOnClickListener { openLocalBackup() }
+        binding.tvSnapshotEmpty.visibility = View.GONE
+
+        renderVersion()
+        renderSession()
+    }
+
+    // ---------------------------------------------------------------- 账号
+
+    private fun login() {
+        val base = binding.etBaseUrl.text.toString().trim()
+        val identifier = binding.etIdentifier.text.toString().trim()
+        val password = binding.etPassword.text.toString()
+        if (base.isEmpty() || identifier.isEmpty() || password.isEmpty()) {
+            toast("服务地址、账号、密码都要填")
+            return
+        }
+        runTask("正在登录…") {
+            val session = CloudSync.login(requireContext(), base, identifier, password)
+            binding.etPassword.setText("")
+            withContext(Dispatchers.Main) {
+                renderSession()
+                refreshSnapshots()
+            }
+            session
+        }
+    }
+
+    private fun logout() {
+        CloudSync.clear(requireContext())
+        renderSession()
+        renderSnapshots(emptyList())
+        toast("已退出登录，本地数据不受影响")
+    }
+
+    private fun renderSession() {
+        val session = CloudSync.load(requireContext())
+        binding.tvSession.text = if (session != null) {
+            "已登录：${session.identifier}"
+        } else {
+            "未登录。登录后可以下载题库与上传备份。"
+        }
+        binding.btnSyncLibrary.isEnabled = session != null && !busy
+        binding.btnSyncRecords.isEnabled = session != null && !busy
+        binding.btnUpload.isEnabled = session != null && !busy
+        binding.btnRefresh.isEnabled = session != null && !busy
+        binding.btnLogout.visibility = if (session != null) View.VISIBLE else View.GONE
+        val last = db.syncState(SyncEngine.KEY_LAST_SYNC)?.toLongOrNull()
+        binding.tvSyncStatus.text = if (last != null) {
+            "上次同步：${SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(last))}"
+        } else {
+            "还没有同步过作答记录。"
+        }
+    }
+
+    // ---------------------------------------------------------------- 个人数据同步
+
+    /** 上行本机的作答记录，再拉取其他设备的变更（收藏、笔记只存本地）。 */
+    private fun syncPersonalData() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在同步记录…") { progress ->
+            val report = SyncEngine(db, Build.MODEL).sync(session)
+            withContext(Dispatchers.Main) {
+                val text = "同步完成：上行 ${report.pushed} 条，拉取 ${report.pulled} 条" +
+                    if (report.conflicts > 0) "，冲突 ${report.conflicts} 条" else ""
+                toast(text)
+                if (report.errors.isNotEmpty()) {
+                    toast(report.errors.first())
+                }
+                renderSession()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 题库
+
+    /** 从服务器拉取全部题库；同名组覆盖，作答记录按题目内容指纹尽量保留 */
+    private fun syncLibrary() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在下载题库…") { progress ->
+            val sets = CloudSync.pullLibrary(session) { label ->
+                Handler(Looper.getMainLooper()).post { setProgress(-1f, label) }
+            }
+            if (sets.isEmpty()) {
+                withContext(Dispatchers.Main) { toast("服务器上还没有题库内容") }
+                return@runTask
+            }
+            setProgress(-1f, "正在写入本地题库…")
+            val imported = withContext(Dispatchers.IO) {
+                // 服务端拉下来的内容只落本地 gid 映射，不再回写 change_log
+                db.importSets(sets, replace = true, reuseQuestionIds = true, logChanges = false)
+            }
+            val questions = imported.sumOf { it.questionCount }
+            withContext(Dispatchers.Main) {
+                toast("已下载 ${imported.size} 个题库组 / $questions 道题")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 本地备份
+
+    /** 本地备份不依赖服务器：页面里直接生成 / 分享 / 选文件恢复 */
+    private fun openLocalBackup() {
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.container, LocalBackupFragment())
+            .addToBackStack(null)
+            .commit()
+    }
+
+    // ---------------------------------------------------------------- 快照
+
+    private fun uploadBackup() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在打包本机数据…") { progress ->
+            val outcome = BackupManager.runBackup(requireContext()) { p, label ->
+                Handler(Looper.getMainLooper()).post { setProgress(p, label) }
+            }
+            setProgress(-1f, "正在上传…")
+            CloudSync.upload(
+                session = session,
+                file = outcome.localFile,
+                manifestJson = outcome.manifest.toJson().toString(),
+                device = Build.MODEL,
+            ) { p ->
+                Handler(Looper.getMainLooper()).post { setProgress(p, "正在上传 ${(p * 100).toInt()}%") }
+            }
+            withContext(Dispatchers.Main) {
+                toast("备份已上传")
+                refreshSnapshots()
+            }
+        }
+    }
+
+    private fun refreshSnapshots() {
+        val session = CloudSync.load(requireContext()) ?: run {
+            renderSnapshots(emptyList())
+            return
+        }
+>>>>>>> Stashed changes
         viewLifecycleOwner.lifecycleScope.launch {
             val p = withContext(Dispatchers.IO) { db.getPolicy() }
             if (_binding == null) return@launch

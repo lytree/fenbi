@@ -34,8 +34,8 @@ import kotlinx.coroutines.withContext
  * 记录只增不减（每进一次卷就留一条），列表**分页往下取**（每页 [RecordAdapter.PAGE_SIZE] 条），
  * 滚到接近底部自动补下一页，不一次读全表。
  *
- * 设置（判题规则 / 笔迹颜色）从底部导航挪到本页右上角齿轮进入——设置是低频配置，
- * 占一个一级 Tab 不划算，腾出的位置留给真正高频的页面。
+ * 设置（服务器登录 / 题库下载 / 云端快照）从底部导航挪到本页右上角齿轮进入——
+ * 设置是低频配置，占一个一级 Tab 不划算，腾出的位置留给真正高频的页面。
  */
 class RecordListFragment : Fragment(), Refreshable {
 

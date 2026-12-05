@@ -5190,6 +5190,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
   &.done { background: var(--primary-bg); border-color: var(--primary-border); color: var(--primary); }
   &.ongoing { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-text); }
+  &.pending { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-text); }
   &.abandoned { background: var(--bg-fill); border-color: transparent; color: var(--text-tertiary); }
 }
 

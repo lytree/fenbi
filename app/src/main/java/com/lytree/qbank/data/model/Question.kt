@@ -98,7 +98,9 @@ data class Question(
      * 编辑侧没有「删除题目」——删掉一道题，历史记录里那次作答就成了找不到题的孤儿。
      * 所以「删除」统一落成这个标记，随时能启用回来（见 QBankDb.mergeSet）。
      */
-    val disabled: Boolean = false
+    val disabled: Boolean = false,
+    /** 服务端全局 id（docs/20 P4）；本地导入的题在写库时补齐。 */
+    val gid: String = ""
 ) {
     /** 这题的选项是不是两列（2×2）排 */
     val twoColumnOptions: Boolean get() = optionLayout == VALUE_TWO_COLUMN

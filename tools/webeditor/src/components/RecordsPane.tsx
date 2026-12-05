@@ -560,6 +560,9 @@ export default defineComponent({
             <div class="rec-card-meta">
               {r.paperName && r.paperName !== r.name ? <span>{r.paperName}</span> : null}
               {r.mode ? <span>{r.mode}</span> : null}
+              {(r.pendingReview ?? 0) > 0
+                ? <span class="rec-chip pending">{r.pendingReview} 待评分</span>
+                : null}
               <span>{formatTime(r.submittedAt || r.startedAt)}</span>
             </div>
             <StatsBar r={r} />

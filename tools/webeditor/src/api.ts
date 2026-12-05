@@ -5,6 +5,30 @@ import type {
   WireSheet, WordItem, WordsResponse,
 } from './types'
 import type { LessonScript } from './lesson'
+<<<<<<< Updated upstream
+=======
+import { loadServerSession } from './server-api'
+import {
+  loadServerLessonScript, loadServerPaper, loadServerSets, publishServer, saveServerLessonScript,
+  saveServerNote, serverDedupeMapped, serverRecordDetail, serverRecordList, serverSearchMapped,
+  setServerArchived,
+} from './server-edit'
+
+/** 由中心服务端托管（/web）时，编辑器直接用服务器会话，不再找手机局域网接口。 */
+function serverMode(): boolean {
+  return loadServerSession() !== null
+}
+
+function hostedOnServer(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
+}
+
+function requireServer(): void {
+  if (hostedOnServer() && !loadServerSession()) {
+    throw new ApiError('还没有登录服务器：先点工具条「服务器」登录，再刷新这个页面', 401)
+  }
+}
+>>>>>>> Stashed changes
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -154,6 +178,8 @@ export interface RecordInfo {
   partial: number
   score: number
   fullScore: number
+  /** 待评分 / 待补答案的题数（服务端记录才有） */
+  pendingReview?: number
 }
 
 /** 逐题明细里的一道题：题面 + 这次作答的结果 */
@@ -280,23 +306,67 @@ export const api = {
 
   cancelDelete: (id: string) => request<{ ok: boolean }>('/api/delete/cancel', jsonPost({ id })),
 
+<<<<<<< Updated upstream
+=======
+  /* ------------ 全库检索 / 查重 ------------ */
+
+  /** 全库检索：手机模式走本机 SQL，服务器模式走 `/v1/search` */
+  search: (params: SearchParams) => {
+    requireServer()
+    if (serverMode()) return serverSearchMapped(params)
+    const qs = searchQuery(params)
+    return request<SearchResponse>('/api/search' + (qs ? `?${qs}` : ''))
+  },
+
+  /** 题干查重：只返回疑似重复组，供人工确认，不自动合并 / 删除 */
+  dedupe: (opts: {
+    paperId?: number
+    setId?: number
+    threshold?: number
+    includeDisabled?: boolean
+  } = {}) => {
+    requireServer()
+    if (serverMode()) return serverDedupeMapped(opts)
+    const qs = new URLSearchParams()
+    if (opts.paperId && opts.paperId > 0) qs.set('paperId', String(opts.paperId))
+    if (opts.setId && opts.setId > 0) qs.set('setId', String(opts.setId))
+    if (opts.threshold) qs.set('threshold', String(opts.threshold))
+    if (opts.includeDisabled) qs.set('includeDisabled', '1')
+    const s = qs.toString()
+    return request<DedupeResponse>('/api/dedupe' + (s ? `?${s}` : ''))
+  },
+
+>>>>>>> Stashed changes
   /* ------------ 作答记录（只读） ------------ */
 
-  /** 全库最近的作答记录（服务端最多给 200 条）；传 setId 只看这一组的 */
+  /** 全库最近的作答记录；服务器模式走 `/v1/records` */
   records: (setId?: number) =>
+<<<<<<< Updated upstream
     request<{ records: RecordInfo[]; total: number }>(
       '/api/records' + (setId && setId > 0 ? `?setId=${setId}` : ''),
     ),
+=======
+    serverMode()
+      ? serverRecordList()
+      : request<{ records: RecordInfo[]; total: number }>(
+        '/api/records' + (setId && setId > 0 ? `?setId=${setId}` : ''),
+      ),
+>>>>>>> Stashed changes
 
   /** 一次作答的逐题明细：用户答案、标准答案、对错、得分，按卷面顺序 */
-  record: (id: number) => request<RecordDetail>(`/api/record?id=${id}`),
+  record: (id: number) =>
+    serverMode() ? serverRecordDetail(id) : request<RecordDetail>(`/api/record?id=${id}`),
 
   /**
    * 写一道题的笔记。笔记挂在题目 id 上，和 App 答题页 / 解析页共用 `notes` 表；
-   * 不参与发布（`/api/note` 直写库，不走手机确认）。
+   * 服务器模式走同步上行（按题目 gid 合并）。
    */
-  note: (questionId: number, note: string) =>
-    request<{ ok: boolean; note: string }>('/api/note', jsonPost({ questionId, note })),
+  note: (questionId: number, note: string) => {
+    requireServer()
+    return serverMode()
+      ? saveServerNote(questionId, note)
+      : request<{ ok: boolean; note: string }>('/api/note', jsonPost({ questionId, note }))
+  },
 
   /* ------------ 单题人工讲解（只读共用脚本；个人状态 / 笔迹不经过这里） ------------ */
 

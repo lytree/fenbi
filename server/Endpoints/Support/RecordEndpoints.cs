@@ -1,0 +1,156 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace QBank.Server.Endpoints.Support;
+
+/// <summary>作答记录只读接口（docs/21 第 10 节）：记录由端上上行，服务端不提供写端点。</summary>
+public static class RecordEndpoints
+{
+    public static IEndpointRouteBuilder MapRecordEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/v1/records", async (HttpRequest request, QBankDbContext db,
+            string? paperGid, string? setId, string? status, int? limit, int? offset) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var skip = Math.Max(offset ?? 0, 0);
+            var take = Math.Clamp(limit ?? 100, 1, 500);
+
+            var query = db.Records.AsNoTracking().Where(r => r.AccountId == account.Id);
+            if (paperGid is { Length: > 0 }) query = query.Where(r => r.PaperGid == paperGid);
+            if (setId is { Length: > 0 })
+            {
+                query = query.Where(r => db.Papers.Any(p => p.Gid == r.PaperGid && p.SetGid == setId));
+            }
+            if (status is { Length: > 0 }) query = query.Where(r => r.Status == status);
+
+            var total = await query.CountAsync();
+            var rows = await query
+                .OrderByDescending(r => r.SubmittedAt)
+                .Skip(skip)
+                .Take(take)
+                .ToListAsync();
+
+            var gids = rows.Select(r => r.Gid).ToList();
+            var stats = await db.RecordAnswers.AsNoTracking()
+                .Where(a => gids.Contains(a.RecordGid))
+                .GroupBy(a => a.RecordGid)
+                .Select(g => new
+                {
+                    Gid = g.Key,
+                    Total = g.Count(),
+                    Answered = g.Count(a => a.UserAnswer != ""),
+                    Correct = g.Count(a => a.Correct != 0),
+                    Partial = g.Count(a => a.Partial != 0),
+                    PendingReview = g.Count(a => a.PendingReview != 0 || a.ReviewStatus == "pending"),
+                })
+                .ToDictionaryAsync(x => x.Gid);
+
+            var records = rows.Select(r =>
+            {
+                stats.TryGetValue(r.Gid, out var s);
+                return new
+                {
+                    gid = r.Gid,
+                    paperGid = r.PaperGid,
+                    paperName = r.PaperName,
+                    name = r.Name,
+                    mode = r.Mode,
+                    status = r.Status,
+                    scope = r.Scope,
+                    startedAt = r.StartedAt,
+                    submittedAt = r.SubmittedAt,
+                    durationSec = r.DurationSec,
+                    total = s?.Total ?? 0,
+                    answered = s?.Answered ?? 0,
+                    correct = s?.Correct ?? 0,
+                    partial = s?.Partial ?? 0,
+                    pendingReviewCount = s?.PendingReview ?? 0,
+                    score = r.Score,
+                    fullScore = r.FullScore,
+                    correctRate = r.CorrectRate,
+                    rev = r.Rev,
+                    updatedAt = r.UpdatedAt,
+                };
+            }).ToList();
+
+            return Results.Json(new { records, total });
+        });
+
+        app.MapGet("/v1/records/{gid}", async (HttpRequest request, QBankDbContext db, string gid) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var record = await db.Records.AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Gid == gid && r.AccountId == account.Id);
+            if (record is null) return Api.Error(404, "NOT_FOUND", "找不到这条作答记录");
+
+            var answers = await db.RecordAnswers.AsNoTracking()
+                .Where(a => a.RecordGid == gid)
+                .OrderBy(a => a.Position)
+                .ToListAsync();
+            var questionGids = answers.Select(a => a.QuestionGid).ToList();
+            var questions = await db.Questions.AsNoTracking()
+                .Where(q => questionGids.Contains(q.Gid))
+                .ToDictionaryAsync(q => q.Gid);
+            var notes = await db.Notes.AsNoTracking()
+                .Where(n => n.AccountId == account.Id && questionGids.Contains(n.QuestionGid))
+                .ToDictionaryAsync(n => n.QuestionGid);
+
+            var rows = answers.Select(a =>
+            {
+                questions.TryGetValue(a.QuestionGid, out var q);
+                notes.TryGetValue(a.QuestionGid, out var note);
+                return new
+                {
+                    questionGid = a.QuestionGid,
+                    position = a.Position,
+                    type = q?.Type ?? "",
+                    stem = q?.Stem ?? "",
+                    material = q?.Material ?? "",
+                    options = Api.ParseJson(q?.OptionsJson ?? "[]", Array.Empty<object>()),
+                    answer = q?.Answer ?? "",
+                    analysis = q?.Analysis ?? "",
+                    knowledge = q?.Knowledge ?? "",
+                    note = note?.Text ?? "",
+                    userAnswer = a.UserAnswer,
+                    correct = a.Correct != 0,
+                    partial = a.Partial != 0,
+                    pending = a.Pending != 0,
+                    pendingReview = a.PendingReview != 0,
+                    reviewStatus = a.ReviewStatus,
+                    selfEarned = a.SelfEarned,
+                    earned = a.Earned,
+                    full = a.Full,
+                    rubricScoresJson = Api.ParseJson(a.RubricScoresJson ?? "", null),
+                    aiSuggestionJson = Api.ParseJson(a.AiSuggestionJson ?? "", null),
+                    answerStateJson = Api.ParseJson(a.AnswerStateJson ?? "", null),
+                    rev = a.Rev,
+                    updatedAt = a.UpdatedAt,
+                };
+            }).ToList();
+
+            return Results.Json(new
+            {
+                gid = record.Gid,
+                paperGid = record.PaperGid,
+                paperName = record.PaperName,
+                name = record.Name,
+                mode = record.Mode,
+                status = record.Status,
+                scope = record.Scope,
+                startedAt = record.StartedAt,
+                submittedAt = record.SubmittedAt,
+                durationSec = record.DurationSec,
+                score = record.Score,
+                fullScore = record.FullScore,
+                correctRate = record.CorrectRate,
+                markedJson = Api.ParseJson(record.MarkedJson, null),
+                rev = record.Rev,
+                updatedAt = record.UpdatedAt,
+                answers = rows,
+            });
+        });
+
+        return app;
+    }
+}
