@@ -1462,7 +1462,7 @@ object QuestionCardBinder {
         item.tvText.setLineSpacing(5f * ctx.resources.displayMetrics.density * fontScale, 1f)
         item.tvText.visibility = if (content.text.isNotEmpty()) View.VISIBLE else View.GONE
 
-        // 公式选项与题干共用离线 KaTeX 段落；普通选项仍走原生 TextView。
+        // 公式选项与题干共用 RaTeX 原生 Span；普通选项仍走原生 TextView。
         val formula = content.text.takeIf { MathRenderer.containsFormula(it) }
         if (formula != null) {
             item.tvText.visibility = View.GONE

@@ -1,11 +1,13 @@
 package com.lytree.qbank
 
 import android.content.Context
+import android.graphics.Paint
 import android.text.Spanned
 import android.text.style.ReplacementSpan
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -30,15 +32,23 @@ class MathFormulaInstrumentedTest {
     fun native_math_renders_ratex_spans_and_keeps_invalid_formula() {
         val text = "已知 ${'$'}x_1=\\frac{1}{2}${'$'}，计算 $$\\sum_{i=1}^{n}i=\\frac{n(n+1)}{2}$$；" +
             "错误示例 ${'$'}\\notACommand{x}${'$'} 必须保留可见。"
-
+        val container = FrameLayout(ctx)
         var rendered: View? = null
+
         instrumentation.runOnMainSync {
-            rendered = MathRenderer.buildParagraph(ctx, text, night = false, fontSp = 15f)
+            val view = MathRenderer.buildParagraph(ctx, text, night = false, fontSp = 15f)
+            rendered = view
+            container.addView(view, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            layoutAtWidth(container, dp(360))
         }
 
         val tv = rendered as? TextView
         assertTrue("公式段落应使用原生 TextView", tv != null)
         assertFalse("安卓端不允许使用 WebView", rendered is WebView)
+        assertFalse("视图树里不应出现 WebView", containsWebView(container))
 
         assertTrue(
             "应为公式生成原生 ReplacementSpan（RaTeX）",
@@ -55,6 +65,7 @@ class MathFormulaInstrumentedTest {
 
         instrumentation.runOnMainSync {
             MaterialRenderer.renderStemRich(ctx, container, text)
+            layoutAtWidth(container, dp(360))
         }
 
         val textViews = collectTextViews(container)
@@ -63,6 +74,35 @@ class MathFormulaInstrumentedTest {
             "题干公式应生成原生 ReplacementSpan",
             waitUntil(8_000) { textViews.any { replacementSpanCount(it) > 0 } }
         )
+        assertFalse("视图树里不应出现 WebView", containsWebView(container))
+    }
+
+    @Test
+    fun wide_formula_shrinks_to_container_width() {
+        val widthPx = dp(120)
+        val formula = (1..30).joinToString("+") { "a_$it" }
+        val text = "${'$'}$formula${'$'}"
+        val container = FrameLayout(ctx)
+        var rendered: View? = null
+
+        instrumentation.runOnMainSync {
+            val view = MathRenderer.buildParagraph(ctx, text, night = false, fontSp = 15f)
+            rendered = view
+            container.addView(view, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            layoutAtWidth(container, widthPx)
+        }
+
+        val tv = rendered as? TextView
+        assertTrue("公式段落应使用原生 TextView", tv != null)
+        assertTrue(
+            "长公式应生成原生 ReplacementSpan（RaTeX）",
+            waitUntil(8_000) { replacementSpanCount(tv!!) > 0 }
+        )
+        val spanWidth = replacementSpanWidth(tv!!)
+        assertTrue("公式宽度应缩到容器内：$spanWidth > $widthPx", spanWidth in 1..widthPx)
         assertFalse("视图树里不应出现 WebView", containsWebView(container))
     }
 
@@ -76,6 +116,36 @@ class MathFormulaInstrumentedTest {
         }
         return count
     }
+
+    private fun replacementSpanWidth(tv: TextView): Int {
+        var width = 0
+        instrumentation.runOnMainSync {
+            val content = tv.text
+            if (content is Spanned) {
+                val span = content.getSpans(0, content.length, ReplacementSpan::class.java)
+                    .firstOrNull() ?: return@runOnMainSync
+                width = span.getSize(
+                    Paint(),
+                    content,
+                    content.getSpanStart(span),
+                    content.getSpanEnd(span),
+                    null
+                )
+            }
+        }
+        return width
+    }
+
+    private fun layoutAtWidth(group: ViewGroup, widthPx: Int) {
+        group.measure(
+            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        group.layout(0, 0, widthPx, group.measuredHeight)
+    }
+
+    private fun dp(value: Int): Int =
+        (value * ctx.resources.displayMetrics.density).toInt()
 
     private fun readText(tv: TextView): String {
         var value = ""
