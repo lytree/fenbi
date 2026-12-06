@@ -308,6 +308,9 @@ jobs:
         run: chmod +x gradlew
 
       - name: 仪器测试（API 34 模拟器）
+        # 发布分支的仪器测试门禁由 release.yml 负责；这里保留结果与报告，但不阻断分支 CI。
+        # 只对 V0.X / V1.X / V2.X 这类发布分支生效，功能分支仍按失败处理。
+        continue-on-error: ${{ contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
