@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qbank.local/contracts/exam-session.schema.json",
+  "title": "ExamSession",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schemaVersion", "clientSessionId", "sessionMode", "sourceType", "status", "settings"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "clientSessionId": {"type": "string", "minLength": 1, "maxLength": 160},
+    "recordGid": {"type": ["string", "null"], "maxLength": 160},
+    "sessionMode": {"$ref": "#/$defs/sessionMode"},
+    "sourceType": {"$ref": "#/$defs/sourceType"},
+    "sourceKey": {"type": "string", "maxLength": 500, "default": ""},
+    "preset": {"$ref": "#/$defs/preset"},
+    "status": {"$ref": "#/$defs/recordStatus"},
+    "gradingStatus": {"$ref": "#/$defs/gradingStatus"},
+    "paperGid": {"type": ["string", "null"]},
+    "paperKindSnapshot": {"oneOf": [{"$ref": "#/$defs/paperKind"}, {"type": "null"}]},
+    "profileSnapshot": {"oneOf": [{"$ref": "#/$defs/paperProfile"}, {"type": "null"}]},
+    "settings": {"$ref": "#/$defs/settings"},
+    "selection": {"type": "object", "additionalProperties": true},
+    "contentFingerprint": {"type": "string", "maxLength": 128, "default": ""},
+    "lastPosition": {"type": "integer", "minimum": 0, "default": 0},
+    "lastSavedAt": {"type": "integer", "minimum": 0},
+    "startedAt": {"type": "integer", "minimum": 0},
+    "submittedAt": {"type": "integer", "minimum": 0},
+    "durationSec": {"type": "integer", "minimum": 0, "default": 0},
+    "syncState": {"enum": ["local_only", "ready", "synced", "unmapped", "conflict"]}
+  },
+  "$defs": {
+    "paperProfile": {"enum": ["GENERAL", "XINGCE", "SHENLUN", "CHINESE", "MATH", "ENGLISH", "CUSTOM"]},
+    "paperKind": {"enum": ["real", "mock", "section", "exercise", "other"]},
+    "sessionMode": {"enum": ["exam", "practice", "recite", "review"]},
+    "sourceType": {"enum": ["paper", "scope", "record_wrong", "favorite", "review_due", "manual"]},
+    "preset": {"enum": ["paper_exam", "paper_practice", "recite", "wrong_redo", "favorite_redo", "review_due", "custom_scope"]},
+    "recordStatus": {"enum": ["ongoing", "done", "abandoned"]},
+    "gradingStatus": {"enum": ["not_required", "pending_review", "complete"]},
+    "settings": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["timingEnabled", "durationMin", "order", "feedback"],
+      "properties": {
+        "timingEnabled": {"type": "boolean", "default": false},
+        "durationMin": {"type": "number", "minimum": 0, "default": 0},
+        "order": {"enum": ["paper", "random"], "default": "paper"},
+        "feedback": {"enum": ["immediate", "after_confirm", "after_submit", "none"], "default": "after_confirm"},
+        "showAnalysis": {"enum": ["immediate", "after_confirm", "after_submit", "none"]},
+        "includePartialWrong": {"type": "boolean", "default": true},
+        "timeZone": {"type": "string", "maxLength": 80},
+        "submitReason": {"type": "string", "maxLength": 40}
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["questionId", "position"],
+      "properties": {
+        "recordId": {"type": "integer", "minimum": 1},
+        "questionId": {"type": "integer", "minimum": 1},
+        "questionGid": {"type": ["string", "null"]},
+        "position": {"type": "integer", "minimum": 0},
+        "sourcePaperGid": {"type": ["string", "null"]},
+        "sourcePaperNameSnapshot": {"type": "string", "default": ""},
+        "sourceSubjectSnapshot": {"type": "string", "default": ""},
+        "sourceProfileSnapshot": {"oneOf": [{"$ref": "#/$defs/paperProfile"}, {"type": "null"}]},
+        "sourcePaperKindSnapshot": {"oneOf": [{"$ref": "#/$defs/paperKind"}, {"type": "null"}]},
+        "sourceScopeKey": {"type": "string", "default": ""},
+        "contentFingerprint": {"type": "string", "default": ""}
+      }
+    },
+    "draftAnswer": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["recordGid", "questionGid", "answer", "baseRev", "dirty"],
+      "properties": {
+        "recordGid": {"type": "string", "minLength": 1},
+        "questionGid": {"type": "string", "minLength": 1},
+        "answer": {"type": "object", "additionalProperties": true},
+        "marked": {"type": "boolean", "default": false},
+        "spentSec": {"type": "integer", "minimum": 0, "default": 0},
+        "baseRev": {"type": "integer", "minimum": 0},
+        "rev": {"type": "integer", "minimum": 0},
+        "dirty": {"type": "boolean"},
+        "localUpdatedAt": {"type": "integer", "minimum": 0},
+        "deviceId": {"type": "string", "maxLength": 160},
+        "resolution": {"enum": ["use_local", "use_cloud"]}
+      }
+    },
+    "reviewEvent": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["eventId", "dedupeKey", "eventType", "outcome", "occurredAt"],
+      "properties": {
+        "eventId": {"type": "string", "minLength": 1, "maxLength": 160},
+        "accountSeq": {"type": "integer", "minimum": 0},
+        "dedupeKey": {"type": "string", "minLength": 1, "maxLength": 500},
+        "questionGid": {"type": "string", "minLength": 1},
+        "recordGid": {"type": "string", "minLength": 1},
+        "recordAnswerRev": {"type": "integer", "minimum": 1},
+        "eventType": {"enum": ["result", "withdrawn", "manual_override"]},
+        "actionId": {"type": "string", "maxLength": 160},
+        "outcome": {"enum": ["correct", "partial", "wrong", "skipped"]},
+        "occurredAt": {"type": "integer", "minimum": 0},
+        "deviceId": {"type": "string", "maxLength": 160},
+        "payload": {"type": "object", "additionalProperties": true}
+      }
+    }
+  }
+}

@@ -29,6 +29,29 @@ object ExamOrder {
             .remove(KEY_PREFIX + paperId + "_" + scope).apply()
     }
 
+    /**
+     * 按客户端会话 id 存取题序：随机顺序、范围和续做都绑定同一场会话，
+     * 不再用 `paperId + scope` 让同卷的多次重练互相串题序。
+     */
+    fun loadSession(context: Context, sessionKey: String, source: List<Question>): List<Question>? {
+        if (sessionKey.isBlank()) return null
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_PREFIX + "session_" + sessionKey, null)
+        return restore(source, raw)
+    }
+
+    fun saveSession(context: Context, sessionKey: String, questions: List<Question>) {
+        if (sessionKey.isBlank()) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PREFIX + "session_" + sessionKey, encode(questions)).apply()
+    }
+
+    fun clearSession(context: Context, sessionKey: String) {
+        if (sessionKey.isBlank()) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_PREFIX + "session_" + sessionKey).apply()
+    }
+
     fun groupedRandom(source: List<Question>, random: Random = Random.Default): List<Question> {
         if (source.size < 2) return source.toList()
         val structure = PaperStructure(source)
@@ -77,6 +100,36 @@ object ExamOrder {
         context.getSharedPreferences(POSITION_PREFS, Context.MODE_PRIVATE).edit()
             .remove(positionKey(paperId, scope, recordId)).apply()
     }
+
+    /** 会话级最后位置：同卷不同会话（整卷 / 重练 / 错题）各存各的。 */
+    fun saveSessionPosition(
+        context: Context, sessionKey: String, recordId: Long, questionId: Long,
+    ) {
+        if (sessionKey.isBlank() || recordId <= 0 || questionId <= 0) return
+        context.getSharedPreferences(POSITION_PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("version", POSITION_VERSION)
+            .putLong(sessionPositionKey(sessionKey, recordId), questionId)
+            .apply()
+    }
+
+    fun restoreSessionPosition(
+        context: Context, sessionKey: String, recordId: Long, validQuestionIds: Set<Long>,
+    ): Long? {
+        if (sessionKey.isBlank() || recordId <= 0) return null
+        val prefs = context.getSharedPreferences(POSITION_PREFS, Context.MODE_PRIVATE)
+        if (prefs.getInt("version", 0) != POSITION_VERSION) return null
+        val id = prefs.getLong(sessionPositionKey(sessionKey, recordId), 0L)
+        return id.takeIf { it > 0 && it in validQuestionIds }
+    }
+
+    fun clearSessionPosition(context: Context, sessionKey: String, recordId: Long) {
+        if (sessionKey.isBlank() || recordId <= 0) return
+        context.getSharedPreferences(POSITION_PREFS, Context.MODE_PRIVATE).edit()
+            .remove(sessionPositionKey(sessionKey, recordId)).apply()
+    }
+
+    private fun sessionPositionKey(sessionKey: String, recordId: Long) =
+        "sess_${sessionKey.length}_${sessionKey.hashCode()}_r$recordId"
 
     private fun positionKey(paperId: Long, scope: String, recordId: Long) =
         "p${paperId}_s${scope.length}_${scope.hashCode()}_r$recordId"

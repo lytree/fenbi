@@ -40,6 +40,12 @@
 | `QUOTA_EXCEEDED` | 402/429 | 存储或调用配额用尽 |
 | `INTERNAL` | 500 | 服务端异常，带 `requestId` |
 
+**统一异常出口**（`Http/UnifiedExceptionMiddleware.cs`）：任何未处理异常都返回固定
+`{"error":{"code":"INTERNAL","message":"服务器内部错误，请稍后重试","details":{"requestId":"..."}}}`
+，同时响应头带 `X-Request-Id`。异常消息、SQL、文件路径、上游地址与请求正文只写服务端日志，
+不进响应；已知的 `VALIDATION_FAILED` / `BAD_REQUEST` / `PAYLOAD_TOO_LARGE` 只回字段名或安全文案。
+客户端断开（`RequestAborted`）返回 499，不记为 500。
+
 ## 1 服务端数据表（逻辑模型）
 
 | 表 | 主键 | 关键字段 | 说明 |
@@ -48,13 +54,18 @@
 | `devices` | `deviceId` | `accountId`、`tokenHash`、`lastSeenAt`、`revokedAt` | 设备与令牌 |
 | `libraries` | `gid` | `ownerAccountId`、`name`、`visibility`(private/shared)、`rev` | 题库（对应端上「导入组」之上的一层，可先 1:1 映射到组） |
 | `paper_sets` | `gid` | `libraryGid`、`title`、`source`、`createdAt`、`rev` | 导入组 |
-| `papers` | `gid` | `setGid`、`name`、`description`、`mode`、`durationMin`、`totalScore`、`profile`、`configJson`、`disabled`、`rev`、`updatedAt` | 试卷 |
+| `papers` | `gid` | `setGid`、`name`、`description`、`mode`、`durationMin`、`totalScore`、`profile`、`configJson`、`sourceKind`、`examYear`、`examRegion`、`contentRev`、`disabled`、`rev`、`updatedAt` | 试卷；`sourceKind` ∈ real/mock/section/exercise/other，旧卷 `other`，不按卷名猜 |
 | `questions` | `gid` | `paperGid`(可多对多时改关联表)、`position`、`type`、`stem`、`material`、`optionsJson`、`answer`、`analysis`、`knowledge`、`difficulty`、`region`、`subject`、`source`、`year`、`score`、`keywords`、`optionLayout`、`responseJson`、`gradingJson`、`disabled`、`rev`、`updatedAt` | 题目 |
 | `paper_questions` | (`paperGid`,`questionGid`) | `position` | 多对多（错题重练复用题目行时必需） |
 | `revisions` | (`entity`,`gid`,`rev`) | `payloadJson`、`actorDeviceId`、`createdAt` | 内容修订历史，用于冲突对比与回滚 |
 | `changes` | `seq` | `accountId`、`entity`、`gid`、`op`(upsert/disable/enable)、`rev`、`updatedAt`、`actorDeviceId` | 增量变更流 |
-| `records` | `gid` | `accountId`、`paperGid`、`name`、`mode`、`status`、`scope`、`startedAt`、`submittedAt`、`durationSec`、`score`、`fullScore`、`correctRate`、`markedJson`、`rev` | 作答记录（上行后不可变，除评分修订） |
+| `records` | `gid` | `accountId`、`clientSessionId`、`sessionMode`、`sourceType`、`sourceKey`、`preset`、`gradingStatus`、`settingsJson`、`selectionJson`、`contentFingerprint`、`lastPosition`、`lastSavedAt`、`paperKindSnapshot`、`profileSnapshot`、`paperGid`、`name`、`mode`、`status`、`scope`、`startedAt`、`submittedAt`、`durationSec`、`score`、`fullScore`、`correctRate`、`markedJson`、`rev` | 作答记录（上行后不可变，除评分修订）；`(accountId, clientSessionId)` 非空时唯一 |
 | `record_answers` | (`recordGid`,`questionGid`) | `userAnswer`、`earned`、`full`、`correct`、`partial`、`pending`、`pendingReview`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`aiSuggestionJson`、`answerStateJson`、`rev` | 逐题结果 |
+| `record_items` | (`recordGid`,`questionGid`) | `position`、`sourcePaperGid`、`sourcePaperNameSnapshot`、`sourceSubjectSnapshot`、`sourceProfileSnapshot`、`sourcePaperKindSnapshot`、`sourceScopeKey`、`contentFingerprint`、`rev` | 会话题集与来源快照；同会话题目唯一、position 连续 |
+| `draft_answers` | (`recordGid`,`questionGid`) | `answerJson`、`marked`、`spentSec`、`baseRev`、`rev`、`dirty`、`localUpdatedAt`、`deviceId` | 按题合并的草稿；同一题按 rev 冲突 |
+| `review_events` | `id` / (`accountId`,`dedupeKey`) | `eventId`、`eventType`、`outcome`、`recordGid`、`questionGid`、`recordAnswerRev`、`actionId`、`occurredAt`、`accountSeq`、`deviceId`、`payloadJson` | 追加式复习事件；`accountSeq` 服务端分配 |
+| `review_preferences` | (`accountId`,`key`) | `value`、`rev`、`updatedAt` | 账号级复习偏好（如 `includePartialWrong`） |
+| `record_tombstones` | `recordGid` | `accountId`、`clientSessionId`、`deletedAt`、`rev` | 删除墓碑；删除记录时同事务补 withdraw 事件 |
 | `favorites` / `notes` | (`accountId`,`questionGid`) | `value`、`updatedAt` | 收藏与笔记（按题目 gid 合并） |
 | `lesson_scripts` | `questionGid` | `version`、`contentVersion`、`stepsJson`、`rev`、`updatedAt` | 共享讲解脚本 |
 | `lesson_states` | (`accountId`,`sessionKey`,`questionGid`) | `currentStepId`、`viewedStepIdsJson`、`bookmarksJson`、`scriptMode`、`updatedAt` | 私有播放状态（仅备份/同步，不对 Web 暴露） |
@@ -71,7 +82,7 @@
 | 端上模型 | 端上字段 | 服务端字段 | 备注 |
 |---|---|---|---|
 | `PaperSet` | `id` / `title` / `source` / `createdAt` | `paper_sets.gid` / `title` / `source` / `createdAt` | 端上 `id` 走本地映射表 |
-| `Paper` | `id`、`setId`、`profile`、`configJson`、`disabled`、`durationMin`、`totalScore`、`mode` | `papers.*` 同名 + `rev` | `profile` 枚举沿用 `PaperProfile.code` |
+| `Paper` | `id`、`setId`、`profile`、`configJson`、`sourceKind`、`examYear`、`examRegion`、`contentRev`、`disabled`、`durationMin`、`totalScore`、`mode` | `papers.*` 同名 + `rev` | `profile` 枚举沿用 `PaperProfile.code`；`sourceKind` 存小写 code，API 接受大写并规范化；`examYear/examRegion` 是可编辑显示值，与题目 `year/region` 独立 |
 | `Question` | `type.code`、`options[{k,t}]`、`optionLayout`、`responseJson`、`gradingJson`、`disabled` | `questions.*` 同名 | 选项落库为 `optionsJson`；API 出入参用 `options:[{key,text}]`（与 MCP `optionSchema` 一致） |
 | `ResponseSpec` | `version`、`kind`、`taskKind`、`minChars`、`maxChars`、`recommendedChars`、`inputModes`、`charCount`、`expectedCount`、`blankIds`、`lefts`、`rights`、`fragments`、`number`、`caseSensitive`、`ignorePunctuation` | `questions.responseJson` | 保持端上 JSON 结构，服务端只做 schema 校验不重排字段 |
 | `GradingSpec` | `version`、`mode`、`rubric[{id,text,maxScore}]`、`keywordHintsOnly` | `questions.gradingJson` | 同上 |
@@ -81,7 +92,28 @@
 | `AnswerState` | `kind`、`payload`(String/List/Map)、`summary`、`updatedAt` | `record_answers.answerStateJson` | `kind` 枚举沿用端上常量 |
 | `BackupArchive.Manifest` | 包标记、`versionName`、`versionCode`、`device`、`createdAt`、`counts`、`totalBytes`、校验值 | `snapshots.manifestJson` | 快照复用现有备份包格式 |
 
-**不同步**：`Policy`（判分策略，端上唯一实现）、AI 设置与密钥、草稿进度 `exam_progress`（默认仅本机）。
+**不同步**：`Policy`（判分策略，端上唯一实现）、AI 设置与密钥、旧进度表 `exam_progress`。新草稿走 `draft_answer`（`recordGid + questionGid`），旧 `exam_progress` 只保留本机兼容读取。
+
+### 2.1 记录字段精确口径（2026-12-05 契约核查）
+
+共享枚举、JSON Schema 与向量位于 [`tools/contracts/`](../tools/contracts/)。新会话字段在 v21 / `syncContractVersion=2` 增量加入；下表描述当前兼容字段，不能把计划字段当成旧 Server 已支持。
+
+| 概念 | Android | Web / API | Server | 统一口径 |
+|---|---|---|---|---|
+| 会话题目顺序 | `AnswerResult` 本身无 position；交卷时按当前题序写 `record_answers.position` | `RecordAnswerDto.position` | `record_answers.position` | 从 0 开始的会话位置，不是 `Question.id`，也不是原卷 `paper_questions.position`；报告必须按它排序 |
+| 原始作答摘要 | `AnswerResult.userAnswer` | `userAnswer` | `user_answer` | 旧判分/可读摘要；复杂题型不能只靠它恢复，需同时读 `answerState` |
+| 结构化作答 | `AnswerResult.answerState`（envelope 内 `kind/payload/summary`） | `answerStateJson`（JSON 字符串/对象按 API 输出解析） | `answer_state_json` | 恢复答案优先使用它；缺失时才走旧 `userAnswer` 兼容解析 |
+| 客观得分 | `earned/full` | `earned/full` | `earned/full` | 自动判分结果；主观题未确认时 `earned=0` 不代表最终 0 分 |
+| 人工确认分 | `selfEarned` + `reviewStatus=CONFIRMED` | `selfEarned/reviewStatus` | `self_earned/review_status` | `selfEarned=null` 是未评，`0.0` 是已确认 0 分；报告使用 `effectiveEarned` |
+| 待人工评分 | `pendingReview`，由主观题已作答且未确认产生 | `pendingReview` 布尔；记录列表另有聚合 `pendingReview` 数量 | `pending_review` 0/1 + `review_status` | 详情逐题是布尔；列表/记录头是整数题数，不能当成同一个类型 |
+| 缺标准答案 | `pending=true`，`status=pending_key` | `pending` | `pending` 0/1 | 不是答错，不进入错题；与未作答 `blank` 分开 |
+| 正确/部分/错误 | `correct/partial`；历史 `status` 可为 `right/partial/wrong/blank` | `correct/partial`，状态兼容 `right` | `correct/partial` 0/1 | 新规范状态 `correct/partial/wrong/pending_review/pending_key/blank`；`right` 仅作旧别名，不批量改写历史 |
+| 记录状态 | `ExamRecord.status=ongoing/done/abandoned` | 记录列表按 `status` 显示 | `records.status` 原样保存 | `done` 表示已交卷，不等于评分完成；评分完成度由 `grading_status` / 待评数表示 |
+| 范围 | `scope`：空串整卷、`s:<qid>` 大类、`m:<qid>` 材料 | `scope` | `records.scope` | 旧范围键继续兼容；新动态来源使用 `source_type/source_key/selection`，不把错题伪装成 `s:` 范围 |
+| 记录计数 | `totalCount/answeredCount/correctCount/partialCount` | 列表 `total/answered/correct/partial/pendingReview` | 从 `record_answers` 聚合，不依赖记录冗余列 | 未答、待评、缺答案单列；正确率新口径为 `correct/(correct+partial+wrong)`，旧 `correctRate` 不批量重算 |
+| 试卷元数据 | `Paper.profile/configJson` | `profile/configJson` | 同名字段 | `sourceKind/examYear/examRegion/contentRev` 是新增卷种元数据；`subject` 仍是题目模块，不是来源卷种 |
+
+未知字段在 Web/MCP 与同步往返中必须保留。Server 不重新判分，也不根据答案文本自动确认主观题。
 
 ## 3 身份与设备
 
@@ -99,14 +131,15 @@
 |---|---|---|
 | `/v1/libraries` | GET / POST | 列出 / 新建题库 |
 | `/v1/sets?libraryGid=` | GET | 导入组列表 |
-| `/v1/papers?setGid=&cursor=&limit=` | GET | 试卷列表（不含题目，带 `questionCount`、`missingAnswers`） |
+| `/v1/papers?setGid=&sourceKind=&examYear=&examRegion=&profile=&subject=&includeDisabled=` | GET | 试卷列表（不含题目，带 `questionCount`、`missingAnswers`）；筛选项按 AND 组合，默认不含停用卷 |
 | `/v1/papers/{paperGid}` | GET | 单卷 + 全部题目（可 `?includeDisabled=true`） |
-| `/v1/papers/{paperGid}` | PUT | 整卷覆盖写（带 `baseRev`） |
+| `/v1/papers/{paperGid}` | PUT | 整卷覆盖写（带 `baseRev`；`sourceKind` 非法返回 400） |
+| `/v1/papers/metadata` | PUT | 批量改 `sourceKind` / `examYear` / `examRegion`，逐卷 `baseRev` 冲突返回 409，不动题目与成绩 |
 | `/v1/papers/{paperGid}/questions` | POST | 追加题目 |
 | `/v1/questions/{questionGid}` | GET / PUT | 单题读写（带 `baseRev`） |
 | `/v1/questions/{questionGid}` | DELETE | 语义为 `disable`（软删） |
 | `/v1/questions/{questionGid}/enable` | POST | 恢复 |
-| `/v1/papers/{paperGid}/config` | PUT | 只改 `profile` / `configJson`（不动 `subject` 与题目） |
+| `/v1/papers/{paperGid}/config` | PUT | 只改 `profile` / `configJson` / `sourceKind` / `examYear` / `examRegion`（不动 `subject` 与题目） |
 | `/v1/questions/{questionGid}/spec` | PUT | 只改 `responseJson` / `gradingJson` |
 | `/v1/revisions/{entity}/{gid}` | GET | 修订历史（用于冲突对比与回滚） |
 
@@ -157,7 +190,7 @@
 }
 ```
 
-- `entity` ∈ `library | set | paper | question | lesson_script | favorite | note | record | record_answer | lesson_state | lesson_ink`。
+- `entity` ∈ `library | set | paper | question | lesson_script | favorite | note | record | record_answer | record_item | draft_answer | review_event | review_preference | record_tombstone | lesson_state | lesson_ink`。
 - 拉取后按 `entity + gid` 逐条取详情（或在 `?expand=1` 时内联 `payload`），端上按 `rev` 幂等应用。
 - 首次同步 `cursor=0`；游标失效返回 `410`（`CURSOR_EXPIRED`），端上走全量对账。
 
@@ -191,7 +224,11 @@
 
 规则：
 
-- `record` / `record_answer` 仅允许 `op: upsert` 且 `baseRev` 为 0（首次）或当前修订（评分修订）；历史记录不可覆盖。
+- `record` / `record_answer` / `record_item` 仅允许 `op: upsert` 且 `baseRev` 为 0（首次）或当前修订；历史记录不可覆盖。`record` 带非空 `clientSessionId` 重试时返回原 `recordGid`（`status: merged`），内容不同返回 `conflict`。
+- `draft_answer` 的 gid 为 `recordGid:questionGid`，不同题独立合并；同一题 `baseRev` 不匹配时默认 `conflict` 并回传服务端值，显式 `resolution: use_cloud|use_local` 才清冲突。相同时间戳也不能静默覆盖。
+- `review_event` 的 gid 必须等于 `eventId`，以 `(accountId, dedupeKey)` 幂等；`accountSeq` 由服务端按账号递增分配，重复上行返回原 `accountSeq` 且 `seq=0`。
+- `review_preference` 按 key 乐观锁；`record_tombstone` 与删除的 `record` 同一批次上行，服务端删记录/答案/会话题集/草稿并自动补 `withdraw:<record>:<question>` 复习事件，增量拉取会推送该事件。
+- 删除后到达的 `draft_answer` 返回 `410 GONE`，不能复活已删除会话。
 - `favorite` / `note` 冲突按 `updatedAt` 取较新，响应 `status: "merged"` 并回传胜出值。
 - `lesson_state` / `lesson_ink` 按 `sessionKey` 唯一，冲突取较新。
 - 批次内单项失败不影响其他项；端上对 `conflict` / `rejected` 入待处理队列。
@@ -268,10 +305,40 @@
 
 ## 10 记录只读（Web）
 
-`GET /v1/records?paperGid=&cursor=&limit=` → 列表（`gid`、`paperName`、`status`、`score`、`fullScore`、`correctRate`、`submittedAt`、`pendingReviewCount`）
+`GET /v1/records?paperGid=&setId=&status=&limit=&offset=` → 列表（`gid`、`clientSessionId`、`paperName`、`sessionMode`、`sourceType`、`preset`、`paperKindSnapshot`、`status`、`score`、`fullScore`、`correctRate`、`submittedAt`、`pendingReviewCount`）
 `GET /v1/records/{recordGid}` → 详情（含 `results[]`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`answerState`）
 
-**不提供**任何记录级写端点（改分、自评确认、AI 触发只在端上）。
+**不提供**单独改分或人工确认端点；记录与评分修订由端上经 `/v1/sync/push` 上行，服务端不重新判分。
+
+### 10.1 会话与复习端点
+
+- `GET /v1/records/{recordGid}` 额外返回会话头（`clientSessionId/sessionMode/sourceType/preset/gradingStatus/settingsJson/selectionJson/contentFingerprint/lastPosition`）、`items[]`（按 position）与 `drafts[]`。
+- `GET /v1/favorites` → `{ items: [{ questionGid, rev, updatedAt }] }`；只返回 value=1 的收藏，Web 复习中心据此与手机收藏合并。
+- `GET /v1/review/events?sinceSeq=&limit=` → `{ events[], nextSeq, hasMore }`；按 `accountSeq` 升序，跨设备重放与 Android/Web 固定阶梯一致。
+- `GET /v1/review/preferences` → `{ preferences: {key: value}, items[] }`。
+- `PUT /v1/review/preferences` `{ preferences: {includePartialWrong: true, ...}, deviceId }` 逐键 `rev+1`，写入 `changes` 与 `revisions`。
+- `GET /v1/review/queue?view=due|weak|favorite|mastered|suspended&includePartial=&now=` → `{ view, includePartial, count, items[] }`；服务端只重放事件、不重新判分，`favorite` 读 `favorites` 表。事件 `payload.timeZone` 存在时按该时区加天，缺失回退 UTC。
+
+### 10.2 记录统计与导出
+
+`GET /v1/records/stats?paperGid=&setId=&status=` → 与列表同筛选口径的聚合：
+
+```json
+{
+  "records": 2, "answers": 3, "answered": 3, "correct": 1, "partial": 1,
+  "pendingReview": 1, "earned": 3, "full": 6, "score": 4, "fullScore": 6,
+  "bySessionMode": [{ "key": "exam", "records": 1, "score": 3, "fullScore": 4 }],
+  "bySourceType": [{ "key": "paper", "records": 1 }],
+  "byPaperKind": [{ "key": "real", "records": 1 }],
+  "byModule": [{ "key": "言语理解", "records": 1, "answers": 1, "correct": 1, "earned": 2, "full": 2 }]
+}
+```
+
+- 旧记录 `sessionMode/sourceType/paperKindSnapshot` 为空时分别回退 `mode/paper/other`，不按卷名猜真题。
+- 模块按题目 `subject` 聚合；找不到题目行的答案归入空模块，保证各模块 `answers` 之和等于 `answers` 总数。
+- 账号隔离：所有查询强制 `account_id`，越权 GID 返回 0 条。
+
+Android 报告页「导出」支持 JSON/CSV（`RecordExport`）：两类文件都包含模板、来源、设置、题序、暂计/最终分、逐题状态与待评；CSV 一题一行并做 RFC 4180 转义。导出不含 API Key、设备令牌或鉴权头，也不按当前原卷重判。
 
 ## 11 AI 代理（可选）
 

@@ -143,7 +143,13 @@ public static class McpEndpoints
         }
         catch (Exception e)
         {
-            return ToolError(id, $"工具执行失败：{e.Message}");
+            // 工具内部的异常消息可能带 SQL/文件路径/上游地址，只进日志，不回给调用方。
+            request.HttpContext.RequestServices
+                .GetRequiredService<ILoggerFactory>()
+                .CreateLogger("QBank.Mcp")
+                .LogError(e, "MCP 工具执行失败 requestId={RequestId} tool={Tool}",
+                    request.HttpContext.TraceIdentifier, name);
+            return ToolError(id, "工具执行失败，请稍后重试");
         }
     }
 
@@ -616,6 +622,10 @@ public static class McpEndpoints
                 paper.TotalScore = next.TotalScore;
                 paper.Profile = next.Profile;
                 paper.ConfigJson = next.ConfigJson;
+                paper.SourceKind = next.SourceKind;
+                paper.ExamYear = next.ExamYear;
+                paper.ExamRegion = next.ExamRegion;
+                paper.ContentRev = next.ContentRev;
                 paper.Disabled = next.Disabled ? 1 : 0;
                 paper.Rev += 1;
                 paper.UpdatedAt = now;

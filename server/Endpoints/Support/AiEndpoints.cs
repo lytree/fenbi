@@ -93,12 +93,15 @@ public static class AiEndpoints
                 await db.SaveChangesAsync();
                 return Api.Error(504, "AI_TIMEOUT", $"AI 端点 {timeoutSec} 秒内没有返回");
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 Audit.Write(db, account.Id, request.Headers["x-qbank-device"].ToString(), "ai.grade",
                     "question", questionGid, "error", started, JsonSerializer.Serialize(new { model }));
                 await db.SaveChangesAsync();
-                return Api.Error(502, "AI_UPSTREAM_ERROR", $"调用 AI 端点失败：{ex.Message}");
+                return Api.Error(502, "AI_UPSTREAM_ERROR", "调用 AI 端点失败，请稍后重试", new
+                {
+                    requestId = request.HttpContext.TraceIdentifier,
+                });
             }
 
             var suggestion = ParseSuggestion(content);

@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace QBank.Server.Data;
@@ -25,6 +26,11 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<Revision> Revisions => Set<Revision>();
     public DbSet<RecordRow> Records => Set<RecordRow>();
     public DbSet<RecordAnswerRow> RecordAnswers => Set<RecordAnswerRow>();
+    public DbSet<RecordItemRow> RecordItems => Set<RecordItemRow>();
+    public DbSet<DraftAnswerRow> DraftAnswers => Set<DraftAnswerRow>();
+    public DbSet<ReviewEventRow> ReviewEvents => Set<ReviewEventRow>();
+    public DbSet<ReviewPreferenceRow> ReviewPreferences => Set<ReviewPreferenceRow>();
+    public DbSet<RecordTombstoneRow> RecordTombstones => Set<RecordTombstoneRow>();
     public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
     public DbSet<ImportRow> Imports => Set<ImportRow>();
     public DbSet<DeviceRow> Devices => Set<DeviceRow>();
@@ -45,7 +51,15 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<FavoriteRow>().HasKey(f => new { f.AccountId, f.QuestionGid });
         model.Entity<Revision>().HasIndex(r => new { r.AccountId, r.Entity, r.Gid, r.Rev });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.SubmittedAt });
+        model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.ClientSessionId });
         model.Entity<RecordAnswerRow>().HasKey(a => new { a.RecordGid, a.QuestionGid });
+        model.Entity<RecordItemRow>().HasKey(i => new { i.RecordGid, i.QuestionGid });
+        model.Entity<RecordItemRow>().HasIndex(i => new { i.RecordGid, i.Position });
+        model.Entity<DraftAnswerRow>().HasKey(d => new { d.RecordGid, d.QuestionGid });
+        model.Entity<ReviewEventRow>().HasIndex(e => new { e.AccountId, e.AccountSeq });
+        model.Entity<ReviewEventRow>().HasIndex(e => new { e.AccountId, e.DedupeKey }).IsUnique();
+        model.Entity<ReviewPreferenceRow>().HasKey(p => new { p.AccountId, p.Key });
+        model.Entity<RecordTombstoneRow>().HasIndex(t => new { t.AccountId, t.DeletedAt });
         model.Entity<AuditLogRow>().HasIndex(a => new { a.AccountId, a.Id });
         model.Entity<ImportRow>().HasIndex(i => new { i.AccountId, i.CreatedAt });
         model.Entity<DeviceRow>().HasIndex(d => new { d.AccountId, d.CreatedAt });
@@ -127,10 +141,25 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
           full_score REAL NOT NULL DEFAULT 0,
           correct_rate REAL NOT NULL DEFAULT 0,
           marked_json TEXT NOT NULL DEFAULT '',
+          client_session_id TEXT NOT NULL DEFAULT '',
+          session_mode TEXT NOT NULL DEFAULT '',
+          source_type TEXT NOT NULL DEFAULT '',
+          source_key TEXT NOT NULL DEFAULT '',
+          preset TEXT NOT NULL DEFAULT '',
+          grading_status TEXT NOT NULL DEFAULT '',
+          settings_json TEXT NOT NULL DEFAULT '{{}}',
+          selection_json TEXT NOT NULL DEFAULT '{{}}',
+          content_fingerprint TEXT NOT NULL DEFAULT '',
+          last_position INTEGER NOT NULL DEFAULT 0,
+          last_saved_at INTEGER NOT NULL DEFAULT 0,
+          paper_kind_snapshot TEXT NOT NULL DEFAULT '',
+          profile_snapshot TEXT NOT NULL DEFAULT '',
           rev INTEGER NOT NULL DEFAULT 1,
           updated_at INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_records_account ON records(account_id, submitted_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_records_client_session
+          ON records(account_id, client_session_id) WHERE client_session_id <> '';
         CREATE TABLE IF NOT EXISTS record_answers(
           record_gid TEXT NOT NULL,
           question_gid TEXT NOT NULL,
@@ -151,6 +180,77 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
           updated_at INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY(record_gid, question_gid)
         );
+        CREATE TABLE IF NOT EXISTS record_items(
+          record_gid TEXT NOT NULL,
+          question_gid TEXT NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          source_paper_gid TEXT NOT NULL DEFAULT '',
+          source_paper_name_snapshot TEXT NOT NULL DEFAULT '',
+          source_subject_snapshot TEXT NOT NULL DEFAULT '',
+          source_profile_snapshot TEXT NOT NULL DEFAULT '',
+          source_paper_kind_snapshot TEXT NOT NULL DEFAULT '',
+          source_scope_key TEXT NOT NULL DEFAULT '',
+          content_fingerprint TEXT NOT NULL DEFAULT '',
+          rev INTEGER NOT NULL DEFAULT 1,
+          updated_at INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(record_gid, question_gid)
+        );
+        CREATE INDEX IF NOT EXISTS idx_record_items_order ON record_items(record_gid, position);
+        CREATE TABLE IF NOT EXISTS draft_answers(
+          record_gid TEXT NOT NULL,
+          question_gid TEXT NOT NULL,
+          answer_json TEXT NOT NULL DEFAULT '{{}}',
+          marked INTEGER NOT NULL DEFAULT 0,
+          spent_sec INTEGER NOT NULL DEFAULT 0,
+          base_rev INTEGER NOT NULL DEFAULT 0,
+          rev INTEGER NOT NULL DEFAULT 1,
+          dirty INTEGER NOT NULL DEFAULT 0,
+          local_updated_at INTEGER NOT NULL DEFAULT 0,
+          device_id TEXT NOT NULL DEFAULT '',
+          updated_at INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(record_gid, question_gid)
+        );
+        CREATE TABLE IF NOT EXISTS review_events(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          account_id TEXT NOT NULL,
+          event_id TEXT NOT NULL,
+          dedupe_key TEXT NOT NULL,
+          record_gid TEXT NOT NULL,
+          question_gid TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          outcome TEXT NOT NULL DEFAULT '',
+          record_answer_rev INTEGER NOT NULL DEFAULT 0,
+          action_id TEXT NOT NULL DEFAULT '',
+          occurred_at INTEGER NOT NULL DEFAULT 0,
+          account_seq INTEGER NOT NULL DEFAULT 0,
+          device_id TEXT NOT NULL DEFAULT '',
+          payload_json TEXT NOT NULL DEFAULT '{{}}',
+          created_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_review_events_dedupe
+          ON review_events(account_id, dedupe_key);
+        CREATE INDEX IF NOT EXISTS idx_review_events_seq
+          ON review_events(account_id, account_seq);
+        CREATE INDEX IF NOT EXISTS idx_review_events_question
+          ON review_events(account_id, question_gid, occurred_at);
+        CREATE TABLE IF NOT EXISTS review_preferences(
+          account_id TEXT NOT NULL,
+          key TEXT NOT NULL,
+          value TEXT NOT NULL DEFAULT '',
+          rev INTEGER NOT NULL DEFAULT 1,
+          updated_at INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(account_id, key)
+        );
+        CREATE TABLE IF NOT EXISTS record_tombstones(
+          record_gid TEXT PRIMARY KEY,
+          account_id TEXT NOT NULL,
+          client_session_id TEXT NOT NULL DEFAULT '',
+          deleted_at INTEGER NOT NULL DEFAULT 0,
+          rev INTEGER NOT NULL DEFAULT 1,
+          created_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_record_tombstones_account
+          ON record_tombstones(account_id, deleted_at DESC);
         CREATE TABLE IF NOT EXISTS audit_logs(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           account_id TEXT NOT NULL,
@@ -189,4 +289,104 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         );
         CREATE INDEX IF NOT EXISTS idx_devices_account ON devices(account_id, created_at DESC);
         """);
+
+    /// <summary>
+    /// v21/v22 会话列：旧库 EnsureCreated 不会补列，这里按列存在性幂等追加。
+    /// </summary>
+    public void EnsureRecordSessionColumns()
+    {
+        var connection = Database.GetDbConnection();
+        var opened = connection.State != ConnectionState.Open;
+        if (opened) connection.Open();
+        try
+        {
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA table_info(records)";
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!reader.IsDBNull(1)) existing.Add(reader.GetString(1));
+                }
+            }
+
+            var columns = new (string Name, string Ddl)[]
+            {
+                ("client_session_id", "TEXT NOT NULL DEFAULT ''"),
+                ("session_mode", "TEXT NOT NULL DEFAULT ''"),
+                ("source_type", "TEXT NOT NULL DEFAULT ''"),
+                ("source_key", "TEXT NOT NULL DEFAULT ''"),
+                ("preset", "TEXT NOT NULL DEFAULT ''"),
+                ("grading_status", "TEXT NOT NULL DEFAULT ''"),
+                ("settings_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("selection_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("content_fingerprint", "TEXT NOT NULL DEFAULT ''"),
+                ("last_position", "INTEGER NOT NULL DEFAULT 0"),
+                ("last_saved_at", "INTEGER NOT NULL DEFAULT 0"),
+                ("paper_kind_snapshot", "TEXT NOT NULL DEFAULT ''"),
+                ("profile_snapshot", "TEXT NOT NULL DEFAULT ''"),
+            };
+            foreach (var (name, ddl) in columns)
+            {
+                if (existing.Contains(name)) continue;
+                using var alter = connection.CreateCommand();
+                alter.CommandText = $"ALTER TABLE records ADD COLUMN {name} {ddl}";
+                alter.ExecuteNonQuery();
+            }
+
+            using var index = connection.CreateCommand();
+            index.CommandText = """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_records_client_session
+                  ON records(account_id, client_session_id) WHERE client_session_id <> '';
+                """;
+            index.ExecuteNonQuery();
+        }
+        finally
+        {
+            if (opened) connection.Close();
+        }
+    }
+
+    /// <summary>
+    /// v21 试卷元数据列：旧库 EnsureCreated 不会补列，这里按列存在性幂等追加。
+    /// </summary>
+    public void EnsurePaperMetadataColumns()
+    {
+        var connection = Database.GetDbConnection();
+        var opened = connection.State != ConnectionState.Open;
+        if (opened) connection.Open();
+        try
+        {
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA table_info(papers)";
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!reader.IsDBNull(1)) existing.Add(reader.GetString(1));
+                }
+            }
+
+            var columns = new (string Name, string Ddl)[]
+            {
+                ("source_kind", "TEXT NOT NULL DEFAULT 'other'"),
+                ("exam_year", "TEXT NOT NULL DEFAULT ''"),
+                ("exam_region", "TEXT NOT NULL DEFAULT ''"),
+                ("content_rev", "INTEGER NOT NULL DEFAULT 0"),
+            };
+            foreach (var (name, ddl) in columns)
+            {
+                if (existing.Contains(name)) continue;
+                using var alter = connection.CreateCommand();
+                alter.CommandText = $"ALTER TABLE papers ADD COLUMN {name} {ddl}";
+                alter.ExecuteNonQuery();
+            }
+        }
+        finally
+        {
+            if (opened) connection.Close();
+        }
+    }
 }

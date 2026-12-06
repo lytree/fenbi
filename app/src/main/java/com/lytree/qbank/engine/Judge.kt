@@ -383,7 +383,11 @@ object Judge {
         val finalScore: Double? = null
     ) {
         val correctRate: Double
-            get() = if (answered == 0) 0.0 else correct.toDouble() / answered
+            get() {
+                // 口径：correct / (correct + partial + wrong)。未答、待评、缺答案都不进分母。
+                val denominator = correct + partial + wrong
+                return if (denominator == 0) 0.0 else correct.toDouble() / denominator
+            }
         val scoreRate: Double
             get() = if (fullScore <= 0) 0.0 else score / fullScore
         val isFinal: Boolean get() = pendingReview == 0 && pendingKey == 0

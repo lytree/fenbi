@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using QBank.Server.Domain;
 
 namespace QBank.Server.Endpoints.Support;
 
@@ -63,10 +64,17 @@ public static class RecordEndpoints
                 return new
                 {
                     gid = r.Gid,
+                    clientSessionId = r.ClientSessionId,
                     paperGid = r.PaperGid,
                     paperName = r.PaperName,
                     name = r.Name,
                     mode = r.Mode,
+                    sessionMode = r.SessionMode,
+                    sourceType = r.SourceType,
+                    preset = r.Preset,
+                    gradingStatus = r.GradingStatus,
+                    paperKindSnapshot = r.PaperKindSnapshot,
+                    profileSnapshot = r.ProfileSnapshot,
                     status = r.Status,
                     scope = r.Scope,
                     startedAt = r.StartedAt,
@@ -81,12 +89,25 @@ public static class RecordEndpoints
                     score = r.Score,
                     fullScore = r.FullScore,
                     correctRate = r.CorrectRate,
+                    lastPosition = r.LastPosition,
+                    lastSavedAt = r.LastSavedAt,
+                    contentFingerprint = r.ContentFingerprint,
                     rev = r.Rev,
                     updatedAt = r.UpdatedAt,
                 };
             }).ToList();
 
             return Results.Json(new { records, total });
+        });
+
+        // 记录统计（Task 11）：按模板 / 来源 / 卷种 / 模块聚合，筛选条件与列表一致。
+        app.MapGet("/v1/records/stats", async (HttpRequest request, QBankDbContext db,
+            string? paperGid, string? setId, string? status) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var stats = await RecordStats.BuildAsync(db, account.Id, paperGid, setId, status);
+            return Results.Json(stats);
         });
 
         app.MapGet("/v1/records/{gid}", async (HttpRequest request, QBankDbContext db, string gid) =>
@@ -108,6 +129,15 @@ public static class RecordEndpoints
             var notes = await db.Notes.AsNoTracking()
                 .Where(n => n.AccountId == account.Id && questionGids.Contains(n.QuestionGid))
                 .ToDictionaryAsync(n => n.QuestionGid);
+
+            var items = await db.RecordItems.AsNoTracking()
+                .Where(i => i.RecordGid == gid)
+                .OrderBy(i => i.Position).ThenBy(i => i.QuestionGid)
+                .ToListAsync();
+            var drafts = await db.DraftAnswers.AsNoTracking()
+                .Where(d => d.RecordGid == gid)
+                .OrderBy(d => d.QuestionGid)
+                .ToListAsync();
 
             var rows = answers.Select(a =>
             {
@@ -145,10 +175,18 @@ public static class RecordEndpoints
             return Results.Json(new
             {
                 gid = record.Gid,
+                clientSessionId = record.ClientSessionId,
                 paperGid = record.PaperGid,
                 paperName = record.PaperName,
                 name = record.Name,
                 mode = record.Mode,
+                sessionMode = record.SessionMode,
+                sourceType = record.SourceType,
+                sourceKey = record.SourceKey,
+                preset = record.Preset,
+                gradingStatus = record.GradingStatus,
+                paperKindSnapshot = record.PaperKindSnapshot,
+                profileSnapshot = record.ProfileSnapshot,
                 status = record.Status,
                 scope = record.Scope,
                 startedAt = record.StartedAt,
@@ -157,10 +195,17 @@ public static class RecordEndpoints
                 score = record.Score,
                 fullScore = record.FullScore,
                 correctRate = record.CorrectRate,
+                lastPosition = record.LastPosition,
+                lastSavedAt = record.LastSavedAt,
+                contentFingerprint = record.ContentFingerprint,
+                settingsJson = Api.ParseJson(record.SettingsJson, null),
+                selectionJson = Api.ParseJson(record.SelectionJson, null),
                 markedJson = Api.ParseJson(record.MarkedJson, null),
                 rev = record.Rev,
                 updatedAt = record.UpdatedAt,
                 answers = rows,
+                items = items.Select(RecordStore.ToDto).ToList(),
+                drafts = drafts.Select(RecordStore.ToDto).ToList(),
             });
         });
 

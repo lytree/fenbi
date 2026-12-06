@@ -5,6 +5,7 @@ import android.util.Base64
 import com.lytree.qbank.data.db.PaperImport
 import com.lytree.qbank.data.db.SetImport
 import com.lytree.qbank.data.model.Option
+import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperProfile
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
@@ -355,6 +356,11 @@ object CloudSync {
                             ),
                             configJson = detail.optString("configJson", "{}").ifBlank { "{}" },
                             gid = paperGid,
+                            sourceKind = PaperKind.parse(
+                                detail.optString("sourceKind", paper.optString("sourceKind"))
+                            ),
+                            examYear = detail.optString("examYear", paper.optString("examYear")),
+                            examRegion = detail.optString("examRegion", paper.optString("examRegion")),
                         )
                     )
                 }

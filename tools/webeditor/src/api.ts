@@ -6,7 +6,8 @@ import type {
 } from './types'
 import type { LessonScript } from './lesson'
 import {
-  loadServerSession, serverDeleteFile, serverFiles, serverUploadFile,
+  loadServerSession, serverDeleteFile, serverFavorites, serverFiles, serverReviewEvents,
+  serverReviewPreferences, serverReviewPreferencesSave, serverSyncPush, serverUploadFile,
 } from './server-api'
 import {
   loadServerLessonScript, loadServerLessonScriptByGid, loadServerPaper, loadServerSets, publishServer,
@@ -204,6 +205,10 @@ export interface RecordAnswer {
   correct: boolean
   partial: boolean
   pending: boolean
+  /** 服务端记录里的待人工评分标记（与 pending 区分：待评是主观题已作答、未确认分） */
+  pendingReview?: boolean
+  /** 评分修订号：复习事件按它幂等，人工改分后递增 */
+  rev?: number
   earned: number
   full: number
 }
@@ -473,11 +478,59 @@ export const api = {
   record: (id: number) =>
     serverMode() ? serverRecordDetail(id) : request<RecordDetail>(`/api/record?id=${id}`),
 
+  /* ------------ 复习事件 / 偏好（Task 10） ------------ */
+
+  favorites: () => {
+    requireServer()
+    const session = loadServerSession()
+    if (!session) return Promise.reject(new ApiError('当前不是服务端模式', 400))
+    return serverFavorites(session)
+  },
+
+  reviewEvents: (sinceSeq = 0, limit = 1000) => {
+    requireServer()
+    const session = loadServerSession()
+    if (!session) return Promise.reject(new ApiError('当前不是服务端模式', 400))
+    return serverReviewEvents(session, sinceSeq, limit)
+  },
+
+  reviewPreferences: () => {
+    requireServer()
+    const session = loadServerSession()
+    if (!session) return Promise.reject(new ApiError('当前不是服务端模式', 400))
+    return serverReviewPreferences(session)
+  },
+
+  reviewPreferencesSave: (preferences: Record<string, string>) => {
+    requireServer()
+    const session = loadServerSession()
+    if (!session) return Promise.reject(new ApiError('当前不是服务端模式', 400))
+    return serverReviewPreferencesSave(session, preferences)
+  },
+
+  /** 通用同步上行：复习事件与后续跨端实体都走这里。 */
+  syncPush: (items: {
+    entity: string
+    gid: string
+    op: string
+    baseRev: number
+    payload: unknown
+  }[]) => {
+    requireServer()
+    const session = loadServerSession()
+    if (!session) return Promise.reject(new ApiError('当前不是服务端模式', 400))
+    return serverSyncPush(session, items)
+  },
+
   /** Web 练习交卷：把记录与逐题结果上行到服务端（只有服务端模式支持）。 */
-  recordSave: (record: ServerRecordInput, answers: ServerRecordAnswerInput[]) => {
+  recordSave: (
+    record: ServerRecordInput,
+    answers: ServerRecordAnswerInput[],
+    opts: { recordGid?: string; baseRev?: number } = {},
+  ) => {
     requireServer()
     if (!serverMode()) return Promise.reject(new Error('当前不是服务端模式，无法写入作答记录'))
-    return saveServerRecord(record, answers)
+    return saveServerRecord(record, answers, opts)
   },
 
   /**

@@ -66,10 +66,22 @@ public static class ImportEndpoints
                 row.CandidatesJson = JsonSerializer.Serialize(result.Candidates, Json);
                 row.IssuesJson = JsonSerializer.Serialize(result.Issues, Json);
             }
-            catch (Exception ex)
+            catch (InvalidOperationException ex)
             {
+                // 解析器主动给出的用户可读提示（文件类型、表头、空内容）。
                 row.Status = "failed";
                 row.Error = ex.Message;
+            }
+            catch (Exception ex)
+            {
+                // 其他异常可能来自 OpenXML/压缩/IO，消息里可能带内部路径，只进日志。
+                row.Status = "failed";
+                row.Error = "文件解析失败，请检查格式后重试";
+                request.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("QBank.Import")
+                    .LogError(ex, "导入解析失败 requestId={RequestId} file={File}",
+                        request.HttpContext.TraceIdentifier, Path.GetFileName(fileName));
             }
 
             db.Imports.Add(row);

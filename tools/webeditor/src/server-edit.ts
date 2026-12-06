@@ -159,6 +159,10 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
       name: detail.name,
       profile: detail.profile as PaperProfile,
       configJson: detail.configJson as never,
+      sourceKind: detail.sourceKind,
+      examYear: detail.examYear,
+      examRegion: detail.examRegion,
+      contentRev: detail.contentRev,
       durationMin: detail.durationMin,
       totalScore: detail.totalScore,
       questions: detail.questions.map(mapQuestion),
@@ -297,6 +301,20 @@ export interface ServerRecordInput {
   fullScore: number
   correctRate: number
   markedJson: string
+  /** 会话头：与 Android 共用 clientSessionId / 设置 / 题序快照。 */
+  session?: {
+    clientSessionId: string
+    sessionMode: string
+    sourceType: string
+    preset: string
+    settingsJson: string
+    selectionJson: string
+    contentFingerprint?: string
+    paperKindSnapshot?: string
+    profileSnapshot?: string
+    lastPosition?: number
+    lastSavedAt?: number
+  }
 }
 
 export interface ServerRecordAnswerInput {
@@ -321,12 +339,14 @@ export interface ServerRecordAnswerInput {
 export async function saveServerRecord(
   record: ServerRecordInput,
   answers: ServerRecordAnswerInput[],
-): Promise<string> {
-  const recordGid = uuid()
+  opts: { recordGid?: string; baseRev?: number } = {},
+): Promise<{ recordGid: string; rev: number }> {
+  const recordGid = opts.recordGid || uuid()
+  const baseRev = opts.baseRev ?? 0
   const items: PushItem[] = [{
     entity: 'record',
     gid: recordGid,
-    baseRev: 0,
+    baseRev,
     payload: { ...record },
   }]
   for (const answer of answers) {
@@ -337,12 +357,14 @@ export async function saveServerRecord(
       payload: { ...answer, recordGid },
     })
   }
-  await push(session(), items)
-  return recordGid
+  const body = await push(session(), items)
+  const rec = (body?.results ?? []).find((r: any) =>
+    r.entity === 'record' && (r.status === 'applied' || r.status === 'merged'))
+  return { recordGid, rev: Number(rec?.rev ?? baseRev + 1) }
 }
 
-async function push(s: ServerSession, items: PushItem[]): Promise<void> {
-  if (!items.length) return
+async function push(s: ServerSession, items: PushItem[]): Promise<any> {
+  if (!items.length) return null
   const res = await fetch(`${s.baseUrl}/v1/sync/push`, {
     method: 'POST',
     headers: {
@@ -363,6 +385,7 @@ async function push(s: ServerSession, items: PushItem[]): Promise<void> {
     const why = bad.error?.message || (bad.status === 'conflict' ? '服务端内容已被别人改过，刷新后再发' : '服务端拒绝了这次发布')
     throw new Error(why)
   }
+  return body
 }
 
 function uuid(): string {
@@ -436,6 +459,9 @@ export async function publishServer(title: string, replace: boolean, sheets: Wir
         totalScore: (sheet as any).totalScore ?? 0,
         profile: typeof sheet.profile === 'string' ? sheet.profile : 'GENERAL',
         configJson: sheet.configJson ?? sheet.config ?? {},
+        sourceKind: typeof sheet.sourceKind === 'string' ? sheet.sourceKind : 'other',
+        examYear: typeof sheet.examYear === 'string' ? sheet.examYear : '',
+        examRegion: typeof sheet.examRegion === 'string' ? sheet.examRegion : '',
       },
     })
 
@@ -666,6 +692,8 @@ export async function serverRecordDetail(id: number): Promise<RecordDetail> {
     correct: a.correct,
     partial: a.partial,
     pending: a.pending,
+    pendingReview: a.pendingReview,
+    rev: a.rev,
     earned: a.earned,
     full: a.full,
   }))

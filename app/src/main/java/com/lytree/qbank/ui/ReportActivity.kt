@@ -14,12 +14,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.export.RecordExport
 import com.lytree.qbank.data.model.AnswerResult
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.databinding.ActivityReportBinding
@@ -63,6 +65,13 @@ class ReportActivity : AppCompatActivity() {
     private var overviewFilter = FILTER_ALL
     private var questionTimes: Map<Long, Int> = emptyMap()
 
+    private data class Loaded(
+        val record: ExamRecord,
+        val favorites: Set<Long>,
+        val times: Map<Long, Int>,
+        val contentChanged: Boolean,
+    )
+
     /**
      * 进解析页。解析页里能收藏题（写进全局表），回来要按库重画题号格子下方的收藏点——
      * 所以走带结果码的启动，收过才重建，没动过就直接回来不闪一下。
@@ -95,19 +104,87 @@ class ReportActivity : AppCompatActivity() {
             val loaded = withContext(Dispatchers.IO) {
                 val record = db.getRecord(recordId) ?: return@withContext null
                 // 收藏与每题用时一次读全，模块统计不在每行里查库。
-                Triple(record, db.listFavoriteIds(), db.getQuestionTimes(recordId))
+                Loaded(
+                    record = record,
+                    favorites = db.listFavoriteIds(),
+                    times = db.getQuestionTimes(recordId),
+                    contentChanged = db.contentChangedSinceSession(recordId),
+                )
             }
             if (isFinishing || isDestroyed) return@launch
             if (loaded == null) {
                 finish(); return@launch
             }
-            favoriteIds = loaded.second
-            questionTimes = loaded.third
-            renderReport(loaded.first)
+            favoriteIds = loaded.favorites
+            questionTimes = loaded.times
+            renderReport(loaded.record)
+            if (loaded.contentChanged) {
+                Toast.makeText(
+                    this@ReportActivity,
+                    "原卷题目已更新，本报告仍按交卷时的答案和分值展示",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
         }
     }
 
+    /**
+     * 导出这场记录（spec 10.3）：JSON 保留完整结构，CSV 按题一行方便表格查看。
+     * 导出内容只看交卷时的记录与快照，不按当前原卷重判；文件落在 cache 里走系统分享。
+     */
+    private fun exportRecord() {
+        FbDialog.list(
+            context = this,
+            title = "导出本次记录",
+            items = arrayOf("导出 JSON", "导出 CSV"),
+            message = "包含开考模板、来源、设置、题目顺序、暂计/最终分与待评状态；不含密钥或令牌。",
+        ) { which ->
+            lifecycleScope.launch {
+                val bundle = withContext(Dispatchers.IO) {
+                    val record = db.getRecord(recordId) ?: return@withContext null
+                    RecordExport.Bundle(
+                        record = record,
+                        header = db.sessionHeader(recordId),
+                        items = db.listSessionItems(recordId),
+                    )
+                }
+                if (bundle == null) {
+                    Toast.makeText(this@ReportActivity, "记录已不存在，无法导出", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val exportedAt = System.currentTimeMillis()
+                val base = RecordExport.fileBaseName(bundle.record, exportedAt)
+                val isJson = which == 0
+                val text = withContext(Dispatchers.IO) {
+                    if (isJson) {
+                        RecordExport.buildJson(bundle, exportedAt).toString(2)
+                    } else {
+                        RecordExport.buildCsv(bundle, exportedAt)
+                    }
+                }
+                val file = withContext(Dispatchers.IO) {
+                    val dir = java.io.File(cacheDir, "exports").apply { mkdirs() }
+                    java.io.File(dir, if (isJson) "$base.json" else "$base.csv").apply {
+                        writeText(text, Charsets.UTF_8)
+                    }
+                }
+                shareExport(file, if (isJson) "application/json" else "text/csv")
+            }
+        }
+    }
+
+    private fun shareExport(file: java.io.File, mime: String) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "导出记录"))
+    }
+
     private fun renderReport(record: ExamRecord) {
+        binding.titleBar.addIconAction(R.drawable.ic_fb_download, "导出记录") { exportRecord() }
         val pending = record.pendingCount
         val pendingReview = record.results.count { it.pendingReview }
         val gradable = com.lytree.qbank.engine.GradingWorkspace.gradable(record)
@@ -175,7 +252,17 @@ class ReportActivity : AppCompatActivity() {
             .eachCount()
             .maxByOrNull { it.value }
             ?.key
-        binding.tvKnowledgeName.text = name ?: "全卷"
+        binding.tvKnowledgeName.text = buildString {
+            if (record.preset.isNotBlank()) {
+                append(com.lytree.qbank.engine.SessionPreset.parse(record.preset).label)
+                if (record.sourceType.isNotBlank()) {
+                    append(" · ")
+                    append(com.lytree.qbank.engine.SessionSourceType.parse(record.sourceType).label)
+                }
+                append(" · ")
+            }
+            append(name ?: "全卷")
+        }
         val rate = if (record.answeredCount > 0) record.correctCount * 100 / record.answeredCount else 0
         val score = com.lytree.qbank.engine.ScoreBreakdown.from(record)
         binding.tvKnowledgeDesc.text = buildString {
@@ -467,18 +554,17 @@ class ReportActivity : AppCompatActivity() {
         val wrongIds = record.results
             .filter { !it.pending && !it.pendingReview && it.userAnswer.isNotBlank() && !it.correct }
             .map { it.question.id }
-        if (wrongIds.isEmpty()) return
         binding.titleBar.addTextAction(getString(R.string.report_retry_wrong)) {
-            val name = "${record.name}·错题重练"
-            val newPaperId = db.createPaperFromQuestions(name, wrongIds)
-            if (newPaperId == 0L) {
-                Toast.makeText(this, "生成错题卷失败", Toast.LENGTH_SHORT).show()
+            if (wrongIds.isEmpty()) {
+                Toast.makeText(this, "本记录没有可重练的错题", Toast.LENGTH_SHORT).show()
                 return@addTextAction
             }
+            // 动态题集直接固化到新会话，不再生成一张临时卷：原记录答案、成绩和来源链接都保持不变。
             startActivity(
                 Intent(this, ExamActivity::class.java).apply {
-                    putExtra(ExamActivity.EXTRA_PAPER_ID, newPaperId)
-                    putExtra(ExamActivity.EXTRA_PAPER_NAME, name)
+                    putExtra(ExamActivity.EXTRA_QUESTION_IDS, wrongIds.toLongArray())
+                    putExtra(ExamActivity.EXTRA_PAPER_NAME, "${record.name}·错题重练")
+                    putExtra(ExamActivity.EXTRA_SESSION_PRESET, "wrong_redo")
                 }
             )
         }

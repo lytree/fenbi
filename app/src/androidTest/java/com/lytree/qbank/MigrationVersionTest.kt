@@ -89,8 +89,8 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_20() {
-        assertEquals("v20 让记录与逐题结果进入同步变更队列", 20, QBankDb.DB_VERSION)
+    fun db_version_is_22() {
+        assertEquals("v22 补齐草稿结构化字段与同步版本", 22, QBankDb.DB_VERSION)
     }
 
     @Test

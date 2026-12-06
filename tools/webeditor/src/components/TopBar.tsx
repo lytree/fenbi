@@ -220,7 +220,7 @@ export default defineComponent({
                     class="ghost"
                     disabled={!state.paper}
                     title="用当前卷在线做题：选答案、交卷、出报告，成绩写入记录"
-                    onClick={startExamForCurrentSheet}
+                    onClick={() => startExamForCurrentSheet('paper_practice')}
                   >
                     练习本卷
                   </button>

@@ -119,9 +119,9 @@ export const state = reactive({
   subjectFilter: 'all' as SubjectFilter,
   /** 二级题型筛（值取归一后的知识点名） */
   subTopicFilter: 'all' as SubjectFilter,
-  // 右栏只留「答案解析 / 记录」：卷面预览整页看（⤢），窄栏里那点宽度放不下卷面
+  // 右栏只留「答案解析 / 记录 / 复习」：卷面预览整页看（⤢），窄栏里那点宽度放不下卷面
   // 校验 / 版本 / 资源改走弹框（ui.tool），也不再占页签
-  pane: 'answer' as 'answer' | 'records',
+  pane: 'answer' as 'answer' | 'records' | 'review',
   versions: [] as VersionInfo[],
   versionLoading: false,
   /** 当前这组的图片资源（右栏「资源」页签） */
@@ -1307,6 +1307,28 @@ export function setSheetProfile(index: number, profile: string) {
   markDirty()
 }
 
+/**
+ * 改卷级元数据：来源卷种 / 年份 / 地区。
+ *
+ * [applyToAll] 用于批量修改：把这三项同步写到当前组里的每一张工作表；
+ * 只改元数据，不碰题目、科目、作答记录和 scope。
+ */
+export function setSheetMetadata(
+  index: number,
+  meta: { sourceKind?: string; examYear?: string; examRegion?: string },
+  applyToAll = false,
+) {
+  if (!state.paper) return
+  const targets = applyToAll ? state.paper.sheets : [state.paper.sheets[index]].filter(Boolean)
+  for (const sheet of targets) {
+    if (!sheet) continue
+    if (meta.sourceKind !== undefined) sheet.sourceKind = meta.sourceKind
+    if (meta.examYear !== undefined) sheet.examYear = meta.examYear.trim()
+    if (meta.examRegion !== undefined) sheet.examRegion = meta.examRegion.trim()
+  }
+  markDirty()
+}
+
 /** 停用一张工作表（不是删）：发布后后端只把卷标成停用，题与记录都留着 */
 export function removeSheet(index: number) {
   if (!state.paper || state.paper.sheets.length <= 1) return
@@ -1738,7 +1760,13 @@ export function confirmImport(): void {
     } else {
       for (const s of sheets) {
         if (!s.questions.length) continue
-        state.paper!.sheets.push({ name: uniqueSheetName(s.name), questions: s.questions })
+        state.paper!.sheets.push({
+          name: uniqueSheetName(s.name),
+          questions: s.questions,
+          ...(s.sourceKind ? { sourceKind: s.sourceKind } : {}),
+          ...(s.examYear ? { examYear: s.examYear } : {}),
+          ...(s.examRegion ? { examRegion: s.examRegion } : {}),
+        })
       }
       const added = sheets.filter((s) => s.questions.length).length
       // 指到新加的第一张表，让用户立刻看到导进来的东西

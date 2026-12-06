@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fenbi/contracts": "file:../contracts",
     "@markmap/core": "1.1.1",
     "@markmap/render": "1.1.1",
     "@markmap/view": "1.1.1",

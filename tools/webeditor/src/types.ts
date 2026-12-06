@@ -7,6 +7,16 @@ export const PAPER_PROFILES = [
 ] as const
 export type PaperProfile = (typeof PAPER_PROFILES)[number]
 
+export const PAPER_KINDS = ['real', 'mock', 'section', 'exercise', 'other'] as const
+export type PaperKind = (typeof PAPER_KINDS)[number]
+export const PAPER_KIND_LABEL: Record<PaperKind, string> = {
+  real: '真题',
+  mock: '模拟',
+  section: '专项',
+  exercise: '练习',
+  other: '其他',
+}
+
 /** 复杂规格可直接传对象，也可传 JSON 字符串；旧字段 responseJson/gradingJson 同义。 */
 export type SpecJson = Record<string, unknown> | string
 
@@ -73,6 +83,14 @@ export interface Sheet {
   /** 卷级配置，JSON 对象或 JSON 字符串。 */
   configJson?: SpecJson | null
   config?: Record<string, unknown> | null
+  /** 来源卷种：真题 / 模拟 / 专项 / 练习 / 其他；缺省 other，不按卷名猜。 */
+  sourceKind?: PaperKind | string | null
+  /** 考试年份显示值（如 2024、2024下半年）；空表示未填。 */
+  examYear?: string
+  /** 考试地区显示值（如 国考、浙江省考）；与题目的 region 独立。 */
+  examRegion?: string
+  /** 内容修订/指纹版本。 */
+  contentRev?: number
   questions: Question[]
   /** 服务端卷 gid：在线练习交卷时写记录用 */
   serverGid?: string
@@ -149,6 +167,9 @@ export interface WireSheet {
   profile?: PaperProfile | string | null
   configJson?: SpecJson | null
   config?: Record<string, unknown> | null
+  sourceKind?: PaperKind | string | null
+  examYear?: string
+  examRegion?: string
   questions: WireQuestion[]
   [key: string]: unknown
 }

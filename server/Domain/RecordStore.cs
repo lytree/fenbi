@@ -22,6 +22,55 @@ public static class RecordStore
         if (payload.TryGetProperty("correctRate", out _)) row.CorrectRate = Api.Number(payload, "correctRate", row.CorrectRate);
         var marked = Api.JsonText(payload, "markedJson", "marked");
         if (marked.Length > 0) row.MarkedJson = marked;
+
+        JsonElement session = default;
+        var hasSession = payload.TryGetProperty("session", out session)
+            && session.ValueKind == JsonValueKind.Object;
+        JsonElement Field(string name) =>
+            payload.TryGetProperty(name, out var value) ? value
+            : hasSession && session.TryGetProperty(name, out var nested) ? nested
+            : default;
+        string Text(string name, string fallback)
+        {
+            var value = Field(name);
+            return value.ValueKind == JsonValueKind.String ? value.GetString() ?? fallback : fallback;
+        }
+        long Number(string name, long fallback)
+        {
+            var value = Field(name);
+            return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var n) ? n : fallback;
+        }
+
+        row.ClientSessionId = Text("clientSessionId", row.ClientSessionId);
+        row.SessionMode = Text("sessionMode", row.SessionMode);
+        row.SourceType = Text("sourceType", row.SourceType);
+        row.SourceKey = Text("sourceKey", row.SourceKey);
+        row.Preset = Text("preset", row.Preset);
+        row.GradingStatus = Text("gradingStatus", row.GradingStatus);
+        row.ContentFingerprint = Text("contentFingerprint", row.ContentFingerprint);
+        row.PaperKindSnapshot = Text("paperKindSnapshot", row.PaperKindSnapshot);
+        row.ProfileSnapshot = Text("profileSnapshot", row.ProfileSnapshot);
+        row.LastPosition = (int)Number("lastPosition", row.LastPosition);
+        row.LastSavedAt = Number("lastSavedAt", row.LastSavedAt);
+
+        // 旧客户端不传会话字段：落安全默认值，避免新库出现空模式/空来源导致统计与筛选漏记。
+        if (row.SessionMode.Length == 0) row.SessionMode = SessionContract.SessionModeExam;
+        if (row.SourceType.Length == 0) row.SourceType = SessionContract.SourceTypePaper;
+        if (row.GradingStatus.Length == 0) row.GradingStatus = SessionContract.GradingStatusNotRequired;
+
+        var settings = Text("settingsJson", "");
+        if (settings.Length == 0 && Field("settings") is { ValueKind: JsonValueKind.Object } settingsNode)
+        {
+            settings = settingsNode.GetRawText();
+        }
+        if (settings.Length > 0) row.SettingsJson = settings;
+        var selection = Text("selectionJson", "");
+        if (selection.Length == 0 && Field("selection") is { ValueKind: JsonValueKind.Object } selectionNode)
+        {
+            selection = selectionNode.GetRawText();
+        }
+        if (selection.Length > 0) row.SelectionJson = selection;
+
         row.UpdatedAt = now;
     }
 
@@ -84,10 +133,18 @@ public static class RecordStore
     public static object ToDto(RecordRow r) => new
     {
         gid = r.Gid,
+        clientSessionId = r.ClientSessionId,
         paperGid = r.PaperGid,
         paperName = r.PaperName,
         name = r.Name,
         mode = r.Mode,
+        sessionMode = r.SessionMode,
+        sourceType = r.SourceType,
+        sourceKey = r.SourceKey,
+        preset = r.Preset,
+        gradingStatus = r.GradingStatus,
+        paperKindSnapshot = r.PaperKindSnapshot,
+        profileSnapshot = r.ProfileSnapshot,
         status = r.Status,
         scope = r.Scope,
         startedAt = r.StartedAt,
@@ -96,9 +153,78 @@ public static class RecordStore
         score = r.Score,
         fullScore = r.FullScore,
         correctRate = r.CorrectRate,
+        lastPosition = r.LastPosition,
+        lastSavedAt = r.LastSavedAt,
+        contentFingerprint = r.ContentFingerprint,
+        settingsJson = Api.ParseJson(r.SettingsJson, null),
+        selectionJson = Api.ParseJson(r.SelectionJson, null),
         markedJson = Api.ParseJson(r.MarkedJson, null),
         rev = r.Rev,
         updatedAt = r.UpdatedAt,
+    };
+
+    public static object ToDto(RecordItemRow i) => new
+    {
+        recordGid = i.RecordGid,
+        questionGid = i.QuestionGid,
+        position = i.Position,
+        sourcePaperGid = i.SourcePaperGid,
+        sourcePaperNameSnapshot = i.SourcePaperNameSnapshot,
+        sourceSubjectSnapshot = i.SourceSubjectSnapshot,
+        sourceProfileSnapshot = i.SourceProfileSnapshot,
+        sourcePaperKindSnapshot = i.SourcePaperKindSnapshot,
+        sourceScopeKey = i.SourceScopeKey,
+        contentFingerprint = i.ContentFingerprint,
+        rev = i.Rev,
+        updatedAt = i.UpdatedAt,
+    };
+
+    public static object ToDto(DraftAnswerRow d) => new
+    {
+        recordGid = d.RecordGid,
+        questionGid = d.QuestionGid,
+        answerJson = Api.ParseJson(d.AnswerJson, null),
+        marked = d.Marked != 0,
+        spentSec = d.SpentSec,
+        baseRev = d.BaseRev,
+        rev = d.Rev,
+        dirty = d.Dirty != 0,
+        localUpdatedAt = d.LocalUpdatedAt,
+        deviceId = d.DeviceId,
+        updatedAt = d.UpdatedAt,
+    };
+
+    public static object ToDto(ReviewEventRow e) => new
+    {
+        eventId = e.EventId,
+        accountSeq = e.AccountSeq,
+        dedupeKey = e.DedupeKey,
+        eventType = e.EventType,
+        outcome = e.Outcome,
+        recordGid = e.RecordGid,
+        questionGid = e.QuestionGid,
+        recordAnswerRev = e.RecordAnswerRev,
+        actionId = e.ActionId,
+        occurredAt = e.OccurredAt,
+        deviceId = e.DeviceId,
+        payload = Api.ParseJson(e.PayloadJson, null),
+    };
+
+    public static object ToDto(ReviewPreferenceRow p) => new
+    {
+        key = p.Key,
+        value = p.Value,
+        rev = p.Rev,
+        updatedAt = p.UpdatedAt,
+    };
+
+    public static object ToDto(RecordTombstoneRow t) => new
+    {
+        recordGid = t.RecordGid,
+        clientSessionId = t.ClientSessionId,
+        deletedAt = t.DeletedAt,
+        rev = t.Rev,
+        createdAt = t.CreatedAt,
     };
 
     public static async Task<RecordAnswerRow?> LoadAnswerAsync(QBankDbContext db, string accountId, string questionGid) =>

@@ -38,6 +38,11 @@ export interface ServerPaperSummary {
   setGid: string
   name: string
   profile: string
+  /** 来源卷种：real / mock / section / exercise / other。 */
+  sourceKind?: string
+  examYear?: string
+  examRegion?: string
+  contentRev?: number
   durationMin: number
   totalScore: number
   rev: number
@@ -215,12 +220,48 @@ export async function serverSets(session: ServerSession, libraryGid: string): Pr
   return data.sets ?? []
 }
 
-export async function serverPapers(session: ServerSession, setGid: string): Promise<ServerPaperSummary[]> {
+export async function serverPapers(
+  session: ServerSession,
+  setGid: string,
+  filter: {
+    sourceKind?: string
+    examYear?: string
+    examRegion?: string
+    profile?: string
+    subject?: string
+    includeDisabled?: boolean
+  } = {},
+): Promise<ServerPaperSummary[]> {
+  const qs = new URLSearchParams({ setGid })
+  if (filter.sourceKind && filter.sourceKind !== 'all') qs.set('sourceKind', filter.sourceKind)
+  if (filter.examYear?.trim()) qs.set('examYear', filter.examYear.trim())
+  if (filter.examRegion?.trim()) qs.set('examRegion', filter.examRegion.trim())
+  if (filter.profile && filter.profile !== 'all') qs.set('profile', filter.profile)
+  if (filter.subject?.trim()) qs.set('subject', filter.subject.trim())
+  if (filter.includeDisabled) qs.set('includeDisabled', 'true')
   const data = await request<{ papers: ServerPaperSummary[] }>(
     session,
-    `/v1/papers?setGid=${encodeURIComponent(setGid)}`,
+    `/v1/papers?${qs.toString()}`,
   )
   return data.papers ?? []
+}
+
+/** 只改卷级元数据（来源卷种 / 年份 / 地区），不碰题目与历史记录。 */
+export async function serverUpdatePaperMetadata(
+  session: ServerSession,
+  paperGid: string,
+  baseRev: number,
+  payload: { sourceKind?: string; examYear?: string; examRegion?: string },
+): Promise<{ gid: string; rev: number }> {
+  return request<{ gid: string; rev: number }>(
+    session,
+    `/v1/papers/${encodeURIComponent(paperGid)}/config`,
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ baseRev, payload }),
+    },
+  )
 }
 
 export async function serverPaper(session: ServerSession, paperGid: string): Promise<ServerPaper> {
@@ -335,6 +376,10 @@ export interface ServerRecordAnswer {
   correct: boolean
   partial: boolean
   pending: boolean
+  pendingReview?: boolean
+  reviewStatus?: string
+  /** 评分修订号：人工改分后递增，复习事件按它幂等 */
+  rev?: number
   earned: number
   full: number
 }
@@ -384,4 +429,79 @@ export async function serverRecords(session: ServerSession, setGid?: string): Pr
 /** 一条作答记录的逐题明细（只读）。 */
 export async function serverRecord(session: ServerSession, recordGid: string): Promise<ServerRecordDetail> {
   return request<ServerRecordDetail>(session, `/v1/records/${encodeURIComponent(recordGid)}`)
+}
+
+/* ------------ 复习事件 / 偏好 / 通用同步上行（Task 10） ------------ */
+
+export interface ServerReviewEvent {
+  eventId: string
+  accountSeq: number
+  dedupeKey: string
+  eventType: string
+  outcome: string
+  recordGid: string
+  questionGid: string
+  recordAnswerRev: number
+  actionId?: string
+  occurredAt: number
+  deviceId?: string
+  payload?: unknown
+}
+
+export async function serverFavorites(session: ServerSession): Promise<{
+  items: { questionGid: string; rev: number; updatedAt: number }[]
+}> {
+  return request(session, '/v1/favorites')
+}
+
+export async function serverReviewEvents(
+  session: ServerSession,
+  sinceSeq = 0,
+  limit = 1000,
+): Promise<{ events: ServerReviewEvent[]; nextSeq: number; hasMore: boolean }> {
+  return request(session, `/v1/review/events?sinceSeq=${sinceSeq}&limit=${limit}`)
+}
+
+export async function serverReviewPreferences(session: ServerSession): Promise<{
+  preferences: Record<string, string>
+  items: { key: string; value: string; rev: number; updatedAt: number }[]
+}> {
+  return request(session, '/v1/review/preferences')
+}
+
+export async function serverReviewPreferencesSave(
+  session: ServerSession,
+  preferences: Record<string, string>,
+): Promise<{
+  preferences: Record<string, string>
+  items: { key: string; value: string; rev: number; updatedAt: number }[]
+}> {
+  return request(session, '/v1/review/preferences', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preferences, deviceId: 'web' }),
+  })
+}
+
+export async function serverSyncPush(
+  session: ServerSession,
+  items: { entity: string; gid: string; op: string; baseRev: number; payload: unknown }[],
+): Promise<{
+  results: {
+    index: number
+    status: 'applied' | 'merged' | 'conflict' | 'rejected'
+    rev: number
+    seq: number
+    serverRev?: number
+    serverPayload?: unknown
+    error?: { code: string; message?: string }
+    value?: { accountSeq?: number; dedupeKey?: string }
+  }[]
+  serverTime: number
+}> {
+  return request(session, '/v1/sync/push', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-qbank-device': 'web' },
+    body: JSON.stringify({ batchId: `web-${Date.now()}`, items }),
+  })
 }

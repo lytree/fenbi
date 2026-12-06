@@ -55,6 +55,9 @@ android {
     testOptions {
         animationsDisabled = true
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.systemProperty("qbank.workspaceRoot", rootProject.projectDir.absolutePath)
+        }
     }
 
     // 静态检查：CI 里跑 `lintDebug`，error 直接让构建失败，warning 用 baseline 冻结。
@@ -100,6 +103,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+        // ReviewScheduler 用 java.time 做本地时区到期计算；minSdk 24 需要脱糖才能运行。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -117,6 +122,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

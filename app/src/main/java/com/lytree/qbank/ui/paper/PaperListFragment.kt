@@ -12,6 +12,7 @@ import com.lytree.qbank.R
 import com.lytree.qbank.data.db.PaperSet
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Paper
+import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.databinding.FragmentListBinding
@@ -85,6 +86,8 @@ class PaperListFragment : Fragment(), Refreshable {
         adapter.onGroupAnswer = { set -> answerGroup(set) }
         adapter.onToggleSet = { set, fold -> toggle(set, fold) }
         adapter.onSetLongClick = { set -> showSetActions(set) }
+        adapter.onPaperLongClick = { paper -> showPaperMetaActions(paper) }
+        adapter.onProfileClick = { paper -> showPaperMetaActions(paper) }
         binding.emptyAction.setText(R.string.action_server_settings)
         binding.emptyAction.setOnClickListener { openSettings() }
     }
@@ -186,6 +189,62 @@ class PaperListFragment : Fragment(), Refreshable {
      * 长按标题：整组作答 / 重命名 / 归档 / 删除整组。
      * 「未分组」是兜底伪组（没有组行），只能改名以外的删除，也没有整组作答与归档。
      */
+    /** 单卷元数据编辑：来源卷种 / 考试年份 / 考试地区，只改卷头，不动题目与历史成绩。 */
+    private fun showPaperMetaActions(paper: Paper) {
+        val actions = arrayOf(
+            "改来源卷种（${paper.sourceKind.label}）",
+            "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
+            "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
+        )
+        FbDialog.list(requireContext(), title = paper.name, items = actions) { index ->
+            when (index) {
+                0 -> FbDialog.list(
+                    requireContext(),
+                    title = "来源卷种",
+                    message = "旧卷默认「其他」，不会按卷名自动猜真题",
+                    items = PaperKind.entries.map { it.label }.toTypedArray(),
+                ) { pick ->
+                    updatePaperMeta(paper.id, sourceKind = PaperKind.entries[pick])
+                }
+                1 -> FbDialog.input(
+                    requireContext(),
+                    title = "考试年份",
+                    initial = paper.examYear,
+                    hint = "如 2024、2024下半年；留空表示清除",
+                    multiline = false,
+                    onOk = { text -> updatePaperMeta(paper.id, examYear = text) },
+                )
+                2 -> FbDialog.input(
+                    requireContext(),
+                    title = "考试地区",
+                    initial = paper.examRegion,
+                    hint = "如 国考、浙江省考；留空表示清除",
+                    multiline = false,
+                    onOk = { text -> updatePaperMeta(paper.id, examRegion = text) },
+                )
+            }
+        }
+    }
+
+    private fun updatePaperMeta(
+        paperId: Long,
+        sourceKind: PaperKind? = null,
+        examYear: String? = null,
+        examRegion: String? = null,
+    ) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                db.updatePaperMetadata(
+                    paperId,
+                    sourceKind = sourceKind,
+                    examYear = examYear,
+                    examRegion = examRegion,
+                )
+            }
+            refresh()
+        }
+    }
+
     private fun showSetActions(set: PaperSet) {
         val canAnswerGroup = set.id > 0 && set.papers.isNotEmpty()
         val items = ArrayList<String>()

@@ -89,7 +89,9 @@ public static class LibraryEndpoints
             return Results.Json(new { sets });
         });
 
-        app.MapGet("/v1/papers", async (HttpRequest request, QBankDbContext db, string? setGid) =>
+        app.MapGet("/v1/papers", async (HttpRequest request, QBankDbContext db, string? setGid,
+            string? sourceKind, string? examYear, string? examRegion, string? profile, string? subject,
+            bool? includeDisabled) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
@@ -99,6 +101,42 @@ public static class LibraryEndpoints
             if (!string.IsNullOrWhiteSpace(setGid))
             {
                 query = query.Where(p => p.SetGid == setGid);
+            }
+            if (includeDisabled != true)
+            {
+                query = query.Where(p => p.Disabled == 0);
+            }
+            if (!string.IsNullOrWhiteSpace(sourceKind))
+            {
+                var normalized = SessionContract.NormalizePaperKind(sourceKind);
+                if (normalized is null)
+                {
+                    return Api.Error(400, "VALIDATION_FAILED",
+                        "sourceKind 必须是 real / mock / section / exercise / other",
+                        new { field = "sourceKind" });
+                }
+                query = query.Where(p => p.SourceKind == normalized);
+            }
+            if (!string.IsNullOrWhiteSpace(examYear))
+            {
+                var year = examYear.Trim();
+                query = query.Where(p => p.ExamYear == year);
+            }
+            if (!string.IsNullOrWhiteSpace(examRegion))
+            {
+                var region = examRegion.Trim();
+                query = query.Where(p => p.ExamRegion == region);
+            }
+            if (!string.IsNullOrWhiteSpace(profile))
+            {
+                var normalizedProfile = profile.Trim().ToUpperInvariant();
+                query = query.Where(p => p.Profile == normalizedProfile);
+            }
+            if (!string.IsNullOrWhiteSpace(subject))
+            {
+                var module = subject.Trim();
+                query = query.Where(p => db.Questions.Any(q =>
+                    q.PaperGid == p.Gid && q.Disabled == 0 && q.Subject == module));
             }
             var papers = await query
                 .OrderByDescending(p => p.UpdatedAt)
@@ -113,6 +151,10 @@ public static class LibraryEndpoints
                     totalScore = p.TotalScore,
                     profile = p.Profile,
                     configJson = p.ConfigJson,
+                    sourceKind = p.SourceKind,
+                    examYear = p.ExamYear,
+                    examRegion = p.ExamRegion,
+                    contentRev = p.ContentRev,
                     disabled = p.Disabled != 0,
                     rev = p.Rev,
                     updatedAt = p.UpdatedAt,

@@ -7,9 +7,8 @@ import org.json.JSONObject
  * 题型。对齐主流刷题 App 的题型体系：
  * 单选 / 多选 / 不定项 / 判断 / 填空 / 主观（申论、材料分析）。
  *
- * 注：当前版本答题页只完整支持**选择题**（单选 / 多选 / 不定项 / 判断）。
- * 填空与主观题在数据层保留（导入、组卷、判题口径不变），
- * 但不作为正式答题流程的题型，等后续迭代再接。
+ * 单选、多选、不定项、判断、填空、主观、配对和排序均有对应的结构化作答与评分流程；
+ * 不同学科的工具与评分方式由 PaperProfile / ResponseSpec / GradingSpec 决定。
  */
 enum class QuestionType(val code: String, val label: String, val hasOptions: Boolean, val objective: Boolean) {
     SINGLE("single", "单选题", true, true),
@@ -21,9 +20,9 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
     MATCH("match", "配对题", false, true),
     ORDER("order", "排序题", false, true);
 
-    /** 是否为当前答题流程支持的题型（仅选择题） */
+    /** 是否可进入作答流程；所有已定义题型均可作答，主观题需人工确认评分。 */
     val answerable: Boolean
-        get() = hasOptions
+        get() = true
 
     companion object {
         /** 宽松解析：兼容中英文/别名/数字。 */
@@ -170,6 +169,14 @@ data class Paper(
     val disabled: Boolean = false,
     /** 学科卷型；与题目模块 subject 独立，同一题被多卷复用时以试卷配置为准。 */
     val profile: PaperProfile = PaperProfile.GENERAL,
+    /** 来源卷种：真题 / 模拟 / 专项 / 练习 / 其他。旧卷统一 OTHER，不按名称猜。 */
+    val sourceKind: PaperKind = PaperKind.OTHER,
+    /** 考试年份显示值（可写「2024下半年」）；空串表示未填。 */
+    val examYear: String = "",
+    /** 考试地区显示值（如「国考」「浙江省考」）；与题目的 region 独立。 */
+    val examRegion: String = "",
+    /** 内容修订/指纹版本；用于会话提示，不替代 Server 的 rev。 */
+    val contentRev: Int = 0,
     /** 卷级可编辑配置（字数口径、材料布局等），JSON 对象。 */
     val configJson: String = "{}",
     val questions: List<Question> = emptyList()
@@ -245,6 +252,16 @@ data class ExamRecord(
      */
     val scope: String = "",
     val correctRate: Double = 0.0,
+    /** v21 会话标识；旧记录为空，按旧 mode 兼容展示。 */
+    val clientSessionId: String = "",
+    /** v21 会话模式；旧记录为空，按旧 mode 兼容展示。 */
+    val sessionMode: String = "",
+    /** v21 题目来源；旧记录为空。 */
+    val sourceType: String = "",
+    /** 开考模板（如 paper_exam / wrong_redo）；旧记录为空。 */
+    val preset: String = "",
+    /** not_required / pending_review / complete；旧记录为空。 */
+    val gradingStatus: String = "",
     val results: List<AnswerResult> = emptyList()
 ) {
     /** 待补答案的题数（这些题不参与判分） */

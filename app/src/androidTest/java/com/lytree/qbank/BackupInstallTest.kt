@@ -188,7 +188,7 @@ class BackupInstallTest {
             digest.joinToString("") { b -> "%02x".format(b) }
         }
         val manifest = BackupArchive.Manifest(
-            schema = 1, createdAt = 1, versionName = "test", versionCode = 1,
+            schema = 1, contractVersion = "1", createdAt = 1, versionName = "test", versionCode = 1,
             dbVersion = version, device = "test", counts = emptyMap(),
             imageCount = if (image) 1 else 0, hasImages = image,
             dbBytes = db.length(), totalBytes = 0, dbMd5 = md5

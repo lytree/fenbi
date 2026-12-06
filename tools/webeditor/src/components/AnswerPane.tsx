@@ -1,6 +1,7 @@
 import { defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
 import type { Group, Question } from '../types'
-import { currentQuestions, editNote, focusQuestion, groupsOf, state, TYPE_LABEL } from '../store'
+import { currentQuestions, currentSheet, editNote, focusQuestion, groupsOf, state, toast, TYPE_LABEL } from '../store'
+import { questionGidOf, reviewUi, setFavorite } from '../review'
 import { esc } from '../util'
 import { renderMaterial, renderStem } from '../markdown'
 import { LEVEL_NONE, level1Of, level2Of } from '../xingce'
@@ -66,7 +67,14 @@ export default defineComponent({
         hasTypeTree ? esc(lv1 || LEVEL_NONE) : TYPE_LABEL[q.type]
       }</span>`
       if (hasTypeTree) h += `<span class="pv-tag lv2">${esc(lv2 || LEVEL_NONE)}</span>`
-      h += `<span class="pv-acts">${noteActionHtml(!!q.note?.trim())}${q.id ? LESSON_ACT : ''}</span>`
+      const gid = questionGidOf(q)
+      const favOn = !!gid && reviewUi.favoriteGids.includes(gid)
+      const favAct = gid
+        ? `<button class="pv-act${favOn ? ' on' : ''}" data-act="fav" title="${
+          favOn ? '取消收藏' : '收藏（进入复习中心的收藏题）'
+        }" aria-label="收藏">★</button>`
+        : ''
+      h += `<span class="pv-acts">${noteActionHtml(!!q.note?.trim())}${q.id ? LESSON_ACT : ''}${favAct}</span>`
       h += '</div>'
 
       h += `<div class="pv-stem">${renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}</div>`
@@ -178,6 +186,28 @@ export default defineComponent({
       const fold = target.closest('.mfold') as HTMLElement | null
       if (fold) {
         fold.closest('.pv-mat')?.classList.toggle('collapsed')
+        return
+      }
+      // 收藏星标：只改本地收藏，不触发跳题
+      const favHit = target.closest('[data-act="fav"]') as HTMLElement | null
+      if (favHit) {
+        const card = favHit.closest('.pv-q') as HTMLElement | null
+        const uid = Number(card?.dataset.uid)
+        const q = currentQuestions().find((item) => item._uid === uid)
+        if (q) {
+          const gid = questionGidOf(q)
+          const next = !(gid && reviewUi.favoriteGids.includes(gid))
+          if (setFavorite(q, next, {
+            stem: q.stem,
+            type: q.type,
+            knowledge: q.knowledge,
+            paperName: currentSheet()?.name ?? '',
+          })) {
+            toast(next ? '已收藏' : '已取消收藏', 'ok')
+          } else {
+            toast('这题还没发布到手机，发布后再收藏', 'err')
+          }
+        }
         return
       }
       // 笔记入口（题号行那支笔）与笔记条：打开笔记弹框，不触发跳题

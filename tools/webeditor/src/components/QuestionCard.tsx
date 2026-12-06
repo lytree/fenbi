@@ -178,7 +178,7 @@ export default defineComponent({
                 <div class="row">
                   <label>作答</label>
                   <select
-                    class="field small" style="max-width:110px"
+                    class="field small" style="max-width:110px" aria-label="作答类型"
                     onChange={(e) => setQuestionType(q, (e.target as HTMLSelectElement).value as Question['type'])}
                   >
                     {typeOptions}
@@ -197,7 +197,7 @@ export default defineComponent({
                   />
                   <label>难度</label>
                   <select
-                    class="field small" style="max-width:86px" value={q.difficulty}
+                    class="field small" style="max-width:86px" aria-label="难度" value={q.difficulty}
                     onChange={field('difficulty')}
                   >
                     <option value="">未标</option>

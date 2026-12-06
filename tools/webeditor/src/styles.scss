@@ -39,8 +39,9 @@ $bg-fill-strong: rgba(109, 76, 224, .095);
 $bg-mask: rgba(26, 17, 48, .42);
 
 $text: rgba(32, 23, 56, .9);
-$text-secondary: rgba(32, 23, 56, .6);
-$text-tertiary: rgba(32, 23, 56, .42);
+$text-secondary: rgba(32, 23, 56, .66);
+/* 三级文字也承载计数/卷次等可用信息：必须过 WCAG AA（≥4.5），不能为了“淡”牺牲可读性 */
+$text-tertiary: #5c5668;
 /* 四级：元信息 / 提示，必须可读（对齐 App 的 fb_text_meta / fb_text_hint） */
 $text-meta: #6f6977;
 /* 装饰：占位、chevron、拖拽把手（对齐 App 的 fb_text_placeholder），不可承载可操作提示 */
@@ -50,7 +51,7 @@ $border: #e8e6ee;
 $border-secondary: #f1eff5;
 
 $primary: #6d4ce0;
-$primary-hover: #7c5cfc;
+$primary-hover: #6643d6;
 $primary-active: #5a3ad6;
 $primary-bg: #f5f1ff;
 $primary-border: #ece1ff;
@@ -59,7 +60,7 @@ $primary-border: #ece1ff;
 $success: #21b36b;
 $success-bg: #e8f8f0;
 $success-border: #c6e9d3;
-$success-text: #17864f;
+$success-text: #0f7a45;
 
 $warning: #f5a623;
 $warning-bg: #fff6e6;
@@ -210,8 +211,8 @@ $shadow-tertiary: 0 12px 28px -18px rgba(44, 24, 96, .2), 0 4px 12px -8px rgba(4
   --bg-mask: rgba(6, 3, 14, .7);
 
   --text: rgba(244, 240, 255, .9);
-  --text-secondary: rgba(244, 240, 255, .62);
-  --text-tertiary: rgba(244, 240, 255, .42);
+  --text-secondary: rgba(244, 240, 255, .74);
+  --text-tertiary: rgba(244, 240, 255, .6);
   --text-meta: #908e9d;
   --text-placeholder: #56545c;
   --text-quaternary: var(--text-placeholder);
@@ -2566,6 +2567,9 @@ button {
   b { font-size: 14px; }
 }
 .srv-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.srv-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.srv-filters .field { font-size: 12px; padding: 4px 6px; }
+.srv-filters .field:first-child { grid-column: 1 / -1; }
 .srv-col {
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius);
@@ -2729,6 +2733,8 @@ button {
   flex-direction: column;
   min-height: 0;
   position: relative;
+  /* 页签 + 工具条在窄预览里要换行：以预览自身宽度为准，而不是窗口宽度 */
+  container-type: inline-size;
   transition: background-color .2s ease, border-color .2s ease;
 }
 
@@ -2813,6 +2819,7 @@ body.pane-dragging {
   box-shadow: none;
   height: 48px;
   flex: 0 0 auto;
+  min-width: 44px;
   padding: 0;
   margin-right: 18px;
   border-radius: 0;
@@ -2863,6 +2870,15 @@ body.pane-dragging {
   border-left: 1px solid var(--border-secondary);
 }
 
+.exam-startbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  .field { height: 26px; font-size: 12px; padding: 0 4px; }
+  .primary { height: 26px; padding: 0 10px; font-size: 12px; }
+}
+
 .tool-tab {
   height: 26px;
   padding: 0 4px 0 10px;
@@ -2888,6 +2904,56 @@ body.pane-dragging {
     font-weight: 500;
 
     &:hover { color: var(--error-text); border-color: var(--error); }
+  }
+}
+
+/* 预览窄于 560：工具条独占第二行，页签不会再被「开考」压住。
+   必须写在 .exam-startbar / .tool-tab 基础尺寸之后，否则同权重被覆盖。
+   触屏目标统一 ≥44，工具条可横向滚动 */
+@container (max-width: 560px) {
+  .ptabs-wrap {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 4px 10px 0 16px;
+  }
+
+  .ptabs {
+    flex: 1 1 auto;
+    min-width: max-content;
+    height: 44px;
+  }
+
+  .ptabs-wrap > .icon-btn {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+
+  .tool-tabs {
+    flex: 1 0 100%;
+    margin-left: 0;
+    padding: 6px 0;
+    border-left: none;
+    border-top: 1px solid var(--border-secondary);
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tool-tabs::-webkit-scrollbar { display: none; }
+
+  .tool-tabs .tool-tab {
+    min-height: 44px;
+    flex: none;
+  }
+
+  .exam-startbar {
+    flex: none;
+  }
+
+  .exam-startbar select.field,
+  .exam-startbar .primary {
+    height: 44px;
   }
 }
 
@@ -3978,7 +4044,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   position: fixed;
   inset: 0;
   background: var(--bg-mask);
-  z-index: 100;
+  /* 高于全屏练习层（1000）：交卷确认、退出确认必须能盖住答题页 */
+  z-index: 2000;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -5883,6 +5950,99 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   text-align: center;
 }
 
+// ---- 复习中心：到期 / 薄弱 / 收藏 / 已掌握 / 不再复习 ----------------------
+// 右栏窄，页签允许换行；所有可点目标不低于 44px，触屏也能点中。
+
+.review-pane {
+  padding-bottom: 32px;
+}
+
+.review-hint {
+  @include label;
+  color: var(--text-tertiary);
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+
+.review-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+
+  .seg-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
+
+.review-toggle {
+  width: 100%;
+  min-height: 44px;
+  margin: 2px 0 8px;
+  border: 1px dashed var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+
+  &:hover { border-color: var(--primary-border); color: var(--primary); }
+}
+
+.review-start {
+  width: 100%;
+  min-height: 48px;
+  margin: 4px 0 12px;
+}
+
+.review-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--bg-container);
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+
+  &:hover { border-color: var(--primary-border); }
+}
+
+.review-row-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.review-stem {
+  display: block;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.review-meta {
+  display: block;
+  margin-top: 4px;
+  @include label;
+  color: var(--text-tertiary);
+}
+
+.review-act {
+  flex: none;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
 // ---- 状态胶囊：和 .pv-tag 同高同圆角 ---------------------------------------
 
 .rec-chip {
@@ -6574,7 +6734,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
   .dt-sub {
     font-size: 12px;
-    opacity: .82;
+    opacity: 1;
     @include tabular;
 
     i { font-style: normal; margin: 0 1px; opacity: .7; }
@@ -6702,6 +6862,25 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 // Web 在线练习（做题 / 交卷 / 报告）与单题讲解播放器
 // 与 App 共用 .pv-* 题面骨架，这里只补外层壳、作答控件与报告。
 // =============================================================================
+
+.exam-conflict {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+
+  .ghost.sm { min-height: 36px; }
+}
+
+@media (max-width: 900px) {
+  .exam-conflict .ghost.sm { min-height: 44px; }
+}
 
 .exam-root {
   position: fixed;
@@ -6991,7 +7170,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   cursor: pointer;
 
   .dt-name { font-size: 15px; font-weight: 600; }
-  .dt-sub { @include label; opacity: .82; i { font-style: normal; margin: 0 1px; } }
+  .dt-sub { @include label; opacity: 1; i { font-style: normal; margin: 0 1px; } }
   .dt-spacer { flex: 1; }
 }
 
@@ -7071,6 +7250,10 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 .exam-hero-ops { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; }
+
+.exam-confirm-row { margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.exam-reveal { margin-top: 10px; }
+.exam-draft-err { max-width: 980px; margin: 8px auto 0; }
 
 .exam-report-list { width: 100%; max-width: 980px; margin: 0 auto; }
 

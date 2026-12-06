@@ -1,9 +1,11 @@
-import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  closeExam, exam, expectedBlankCount, isAnswered, matchItems, orderItems, responseOf, responseSpec,
-  retryWrongFromResults, scoreOf, submitExam,
+  canShowAnswer, closeExam, confirmQuestion, exam, expectedBlankCount, isAnswered, markExamPosition,
+  matchItems, orderItems, persistExamDraft, resolveDraftConflict, responseOf, responseSpec,
+  restoreExamDraft, retryWrongFromResults, scoreOf, submitExam,
 } from '../exam'
 import { askConfirm, toast, TYPE_LABEL } from '../store'
+import { PRESET_LABEL } from '../session'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
 import { answerText, gridHtml, isBlank, normKeys, optionListHtml } from '../qview'
 import type { Question } from '../types'
@@ -31,12 +33,46 @@ export default defineComponent({
   setup() {
     const now = ref(Date.now())
     let timer: number | undefined
+    let draftTimer: number | undefined
+    let stopDraftWatch: (() => void) | undefined
     const dockOpen = ref(false)
     const selectedLeft = ref<Record<number, string>>({})
 
     const tick = () => { now.value = Date.now() }
-    onMounted(() => { timer = window.setInterval(tick, 1000) })
-    onBeforeUnmount(() => { if (timer) window.clearInterval(timer) })
+    const scheduleDraftSave = () => {
+      if (!exam.open || exam.submitted) return
+      if (draftTimer) window.clearTimeout(draftTimer)
+      // 300–800ms 防抖：连续输入不每键写 IndexedDB。
+      draftTimer = window.setTimeout(() => { void persistExamDraft() }, 500)
+    }
+    const scrollToSaved = () => {
+      document.getElementById(`exam-q-${exam.position}`)?.scrollIntoView({ block: 'start' })
+    }
+    const onExamScroll = () => {
+      if (!exam.open || exam.submitted) return
+      const blocks = exam.questions
+        .map((_, i) => document.getElementById(`exam-q-${i}`))
+        .filter((el): el is HTMLElement => !!el)
+      if (!blocks.length) return
+      const top = blocks[0].getBoundingClientRect().top
+      let nearest = 0
+      let distance = Number.POSITIVE_INFINITY
+      blocks.forEach((el, i) => {
+        const d = Math.abs(el.getBoundingClientRect().top - top)
+        if (d < distance) { distance = d; nearest = i }
+      })
+      markExamPosition(nearest)
+    }
+    onMounted(() => {
+      timer = window.setInterval(tick, 1000)
+      void restoreExamDraft().then((restored) => { if (restored) scrollToSaved() })
+      stopDraftWatch = watch(() => exam.answers, scheduleDraftSave, { deep: true })
+    })
+    onBeforeUnmount(() => {
+      if (timer) window.clearInterval(timer)
+      if (draftTimer) window.clearTimeout(draftTimer)
+      stopDraftWatch?.()
+    })
 
     const elapsed = computed(() => {
       const started = exam.startedAt || now.value
@@ -407,6 +443,38 @@ export default defineComponent({
     const escOrPlaceholder = (text: string): string =>
       text.trim() ? escText(text) : '<span class="pv-ph">未作答</span>'
 
+    /** 练习/复习确认后、背题始终显示；考试永远不进入这里。 */
+    const reveal = (q: Question) => {
+      const r = exam.confirmedResults[q._uid]
+      return (
+        <div class="exam-reveal">
+          <div innerHTML={gridHtml([
+            {
+              k: '参考答案',
+              v: answerText(q.type, q.answer) || '待补',
+              cls: 'g',
+              long: isBlank(q.type),
+            },
+          ])}></div>
+          {q.analysis.trim()
+            ? (
+              <div class="sol-box">
+                <div class="sol-h"><span class="bar"></span><span class="t">解析</span></div>
+                <div class="sol-body" innerHTML={renderStem(q.analysis)}></div>
+              </div>
+            )
+            : null}
+          {r ? (
+            <div class={['exam-note', r.correct ? 'ok' : r.pendingReview ? '' : 'err']}>
+              {r.pendingReview
+                ? '主观题已记录，待人工评分'
+                : r.correct ? '本题答对' : r.partial ? '部分正确' : '本题答错'}
+            </div>
+          ) : null}
+        </div>
+      )
+    }
+
     /* ---------------------------------------------------------- 壳 */
 
     const report = () => {
@@ -444,7 +512,7 @@ export default defineComponent({
             {exam.saveError ? <div class="exam-note err">{exam.saveError}</div> : null}
             {exam.saved ? <div class="exam-note ok">成绩已写入服务端记录。</div> : null}
             <div class="exam-hero-ops">
-              <button class="ghost" onClick={closeExam}>结束练习</button>
+              <button class="ghost" onClick={() => closeExam(false)}>结束练习</button>
               <button class="primary" onClick={retryWrongFromResults}>错题重练</button>
             </div>
           </section>
@@ -458,7 +526,7 @@ export default defineComponent({
 
     const taking = () => (
       <>
-        <main class="exam-main">
+        <main class="exam-main" onScroll={onExamScroll}>
           {exam.questions.map((q, i) => {
             const prev = exam.questions[i - 1]
             const showMaterial = q.material.trim() && (!prev || prev.material !== q.material)
@@ -483,6 +551,15 @@ export default defineComponent({
                   </div>
                   <div class="pv-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}></div>
                   <AnswerBlock q={q} />
+                  {exam.settings.confirmEachQuestion && !exam.confirmed[q._uid] && !exam.submitted
+                    ? (
+                      <div class="exam-confirm-row">
+                        <button class="primary" onClick={() => confirmQuestion(q)}>确认本题</button>
+                        <span class="mini-hint">确认后显示答案与解析；多选题需点完选项再确认。</span>
+                      </div>
+                    )
+                    : null}
+                  {canShowAnswer(q) ? reveal(q) : null}
                 </article>
               </section>
             )
@@ -530,17 +607,34 @@ export default defineComponent({
               <span class="exam-logo">练</span>
               <div class="exam-brand-text">
                 <b>{exam.title}</b>
-                <span>{exam.paperName} · {exam.questions.length} 题{exam.wrongOnly ? ' · 错题重练' : ''}</span>
+                <span>{exam.paperName} · {exam.questions.length} 题 · {PRESET_LABEL[exam.preset]}{exam.wrongOnly ? ' · 错题重练' : ''}</span>
               </div>
             </div>
             <div class="exam-timer" title="本次练习用时">
-              {exam.submitted ? '已交卷' : '用时'} <b>{fmtDuration(exam.submitted ? exam.durationSec : elapsed.value)}</b>
+              {exam.submitted ? '已交卷' : exam.settings.mode === 'recite' ? '浏览' : '用时'}
+              <b>{fmtDuration(exam.submitted ? exam.durationSec : elapsed.value)}</b>
             </div>
             <div class="exam-actions">
               <button class="ghost" onClick={() => void quit()}>{exam.submitted ? '结束' : '退出'}</button>
-              {!exam.submitted ? <button class="primary" onClick={() => void doSubmit()}>交卷</button> : null}
+              {!exam.submitted && exam.settings.createsRecord
+                ? <button class="primary" onClick={() => void doSubmit()}>交卷</button>
+                : null}
             </div>
           </header>
+          {exam.draftError ? <div class="exam-note err exam-draft-err">{exam.draftError}</div> : null}
+          {exam.remoteNote ? <div class="exam-note exam-draft-err">{exam.remoteNote}</div> : null}
+          {(() => {
+            const uid = Number(Object.keys(exam.draftConflicts)[0] ?? Number.NaN)
+            if (!Number.isFinite(uid)) return null
+            const idx = exam.questions.findIndex((q) => q._uid === uid)
+            return (
+              <div class="exam-note exam-conflict">
+                <span>第 {idx + 1} 题的云端草稿有更新，保留本机还是使用云端？</span>
+                <button class="ghost sm" onClick={() => void resolveDraftConflict(uid, false)}>保留本机</button>
+                <button class="ghost sm" onClick={() => void resolveDraftConflict(uid, true)}>使用云端</button>
+              </div>
+            )
+          })()}
           {exam.submitted ? report() : taking()}
         </div>
       )

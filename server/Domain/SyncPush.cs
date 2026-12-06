@@ -1,5 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using QBank.Server.Contracts;
+using QBank.Server.Data.Entities;
 
 namespace QBank.Server.Domain;
 
@@ -28,6 +31,9 @@ public static class SyncPush
             "library" => await db.Libraries.AnyAsync(l => l.Gid == gid && l.AccountId == accountId),
             "record" => await RecordStore.OwnsRecordAsync(db, accountId, gid),
             "record_answer" => await RecordStore.LoadAnswerAsync(db, accountId, gid) is not null,
+            "record_tombstone" => await db.RecordTombstones.AnyAsync(t => t.RecordGid == gid && t.AccountId == accountId),
+            "review_event" => await db.ReviewEvents.AnyAsync(e => e.EventId == gid && e.AccountId == accountId),
+            "review_preference" => await db.ReviewPreferences.AnyAsync(p => p.Key == gid && p.AccountId == accountId),
             _ => false,
         };
 
@@ -106,6 +112,41 @@ public static class SyncPush
                 var row = await RecordStore.LoadAnswerAsync(db, accountId, gid);
                 return row is null ? null : RecordStore.ToDto(row);
             }
+            case "record_item":
+            {
+                var ids = SplitPair(gid);
+                if (ids is null) return null;
+                var row = await db.RecordItems.AsNoTracking().FirstOrDefaultAsync(i =>
+                    i.RecordGid == ids.Value.Record && i.QuestionGid == ids.Value.Question);
+                return row is null ? null : RecordStore.ToDto(row);
+            }
+            case "draft_answer":
+            {
+                var ids = SplitPair(gid);
+                if (ids is null) return null;
+                var row = await db.DraftAnswers.AsNoTracking().FirstOrDefaultAsync(d =>
+                    d.RecordGid == ids.Value.Record && d.QuestionGid == ids.Value.Question
+                    && db.Records.Any(r => r.Gid == d.RecordGid && r.AccountId == accountId));
+                return row is null ? null : RecordStore.ToDto(row);
+            }
+            case "review_event":
+            {
+                var row = await db.ReviewEvents.AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.EventId == gid && e.AccountId == accountId);
+                return row is null ? null : RecordStore.ToDto(row);
+            }
+            case "review_preference":
+            {
+                var row = await db.ReviewPreferences.AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.Key == gid && p.AccountId == accountId);
+                return row is null ? null : RecordStore.ToDto(row);
+            }
+            case "record_tombstone":
+            {
+                var row = await db.RecordTombstones.AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.RecordGid == gid && t.AccountId == accountId);
+                return row is null ? null : RecordStore.ToDto(row);
+            }
             default:
                 return null;
         }
@@ -141,6 +182,14 @@ public static class SyncPush
         {
             paper.ConfigJson = Api.JsonText(payload, "configJson", "config");
         }
+        if (payload.TryGetProperty("sourceKind", out var sourceKind))
+        {
+            paper.SourceKind = SessionContract.NormalizePaperKind(
+                sourceKind.ValueKind == JsonValueKind.String ? sourceKind.GetString() : null) ?? "other";
+        }
+        if (payload.TryGetProperty("examYear", out _)) paper.ExamYear = Api.Text(payload, "examYear").Trim();
+        if (payload.TryGetProperty("examRegion", out _)) paper.ExamRegion = Api.Text(payload, "examRegion").Trim();
+        if (payload.TryGetProperty("contentRev", out _)) paper.ContentRev = Math.Max(0, Api.Int(payload, "contentRev"));
         if (payload.TryGetProperty("disabled", out var disabled))
         {
             paper.Disabled = disabled.ValueKind == JsonValueKind.True ? 1 : 0;
@@ -164,6 +213,79 @@ public static class SyncPush
         library.Name = Api.Text(payload, "name", library.Name);
         library.Visibility = Api.Text(payload, "visibility", library.Visibility);
         library.UpdatedAt = now;
+    }
+
+    /// <summary>重试同一条记录时判断是否为同一份内容；指纹优先，没有指纹时比对卷头与时间。</summary>
+    private static bool SameRecordContent(RecordRow row, JsonElement payload)
+    {
+        var fingerprint = Api.Text(payload, "contentFingerprint",
+            payload.TryGetProperty("session", out var sessionNode)
+            && sessionNode.ValueKind == JsonValueKind.Object
+                ? Api.Text(sessionNode, "contentFingerprint")
+                : "");
+        if (fingerprint.Length > 0 && row.ContentFingerprint.Length > 0)
+        {
+            return fingerprint == row.ContentFingerprint;
+        }
+
+        return Api.Text(payload, "paperGid", row.PaperGid) == row.PaperGid
+            && Api.Text(payload, "name", row.Name) == row.Name
+            && Api.Text(payload, "status", row.Status) == row.Status
+            && (payload.TryGetProperty("startedAt", out var startNode) is false
+                || startNode.ValueKind != JsonValueKind.Number
+                || startNode.GetInt64() == row.StartedAt)
+            && (payload.TryGetProperty("submittedAt", out var submitNode) is false
+                || submitNode.ValueKind != JsonValueKind.Number
+                || submitNode.GetInt64() == row.SubmittedAt);
+    }
+
+    private static (string Record, string Question)? SplitPair(string gid)
+    {
+        var at = gid.IndexOf(':');
+        if (at <= 0 || at >= gid.Length - 1) return null;
+        return (gid[..at], gid[(at + 1)..]);
+    }
+
+    public static void ApplyRecordItem(RecordItemRow row, JsonElement payload, long now)
+    {
+        row.QuestionGid = Api.Text(payload, "questionGid", row.QuestionGid);
+        if (payload.TryGetProperty("position", out _)) row.Position = Math.Max(0, Api.Int(payload, "position", row.Position));
+        row.SourcePaperGid = Api.Text(payload, "sourcePaperGid", row.SourcePaperGid);
+        row.SourcePaperNameSnapshot = Api.Text(payload, "sourcePaperNameSnapshot", row.SourcePaperNameSnapshot);
+        row.SourceSubjectSnapshot = Api.Text(payload, "sourceSubjectSnapshot", row.SourceSubjectSnapshot);
+        row.SourceProfileSnapshot = Api.Text(payload, "sourceProfileSnapshot", row.SourceProfileSnapshot);
+        row.SourcePaperKindSnapshot = Api.Text(payload, "sourcePaperKindSnapshot", row.SourcePaperKindSnapshot);
+        row.SourceScopeKey = Api.Text(payload, "sourceScopeKey", row.SourceScopeKey);
+        row.ContentFingerprint = Api.Text(payload, "contentFingerprint", row.ContentFingerprint);
+        row.UpdatedAt = now;
+    }
+
+    public static void ApplyDraftAnswer(DraftAnswerRow row, JsonElement payload, long now)
+    {
+        if (payload.TryGetProperty("answerJson", out var answerJson))
+        {
+            row.AnswerJson = answerJson.ValueKind switch
+            {
+                JsonValueKind.String => answerJson.GetString() ?? "{}",
+                JsonValueKind.Null or JsonValueKind.Undefined => "{}",
+                _ => answerJson.GetRawText(),
+            };
+        }
+        else if (payload.TryGetProperty("answer", out var answer) && answer.ValueKind != JsonValueKind.Null)
+        {
+            row.AnswerJson = answer.GetRawText();
+        }
+        row.Marked = payload.TryGetProperty("marked", out var marked) && marked.ValueKind == JsonValueKind.True ? 1 : 0;
+        if (payload.TryGetProperty("spentSec", out _)) row.SpentSec = Math.Max(0, Api.Int(payload, "spentSec", row.SpentSec));
+        row.Dirty = payload.TryGetProperty("dirty", out var dirty) && dirty.ValueKind == JsonValueKind.False ? 0 : 1;
+        if (payload.TryGetProperty("localUpdatedAt", out var localUpdatedAt)
+            && localUpdatedAt.ValueKind == JsonValueKind.Number
+            && localUpdatedAt.TryGetInt64(out var localStamp))
+        {
+            row.LocalUpdatedAt = Math.Max(0, localStamp);
+        }
+        row.DeviceId = Api.Text(payload, "deviceId", row.DeviceId);
+        row.UpdatedAt = now;
     }
 
     public static async Task<PushResult> ApplyPushItemAsync(QBankDbContext db, Account account, int index,
@@ -222,6 +344,15 @@ public static class SyncPush
             }
             case "paper":
             {
+                if (payload.TryGetProperty("sourceKind", out var rawKind))
+                {
+                    var kindText = rawKind.ValueKind == JsonValueKind.String ? rawKind.GetString() : null;
+                    if (SessionContract.NormalizePaperKind(kindText) is null)
+                    {
+                        return PushRejected(index, "VALIDATION_FAILED",
+                            "sourceKind 必须是 real / mock / section / exercise / other");
+                    }
+                }
                 var existing = await ContentStore.LoadPaperAsync(db, account.Id, gid);
                 if (existing is null)
                 {
@@ -443,20 +574,53 @@ public static class SyncPush
                 if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "记录只支持 upsert");
                 var existing = await db.Records
                     .FirstOrDefaultAsync(r => r.AccountId == account.Id && r.Gid == gid);
+                var clientSessionId = Api.Text(payload, "clientSessionId",
+                    payload.TryGetProperty("session", out var sessionNode)
+                    && sessionNode.ValueKind == JsonValueKind.Object
+                        ? Api.Text(sessionNode, "clientSessionId")
+                        : "");
+                if (existing is null && clientSessionId.Length > 0)
+                {
+                    var bySession = await db.Records.AsNoTracking().FirstOrDefaultAsync(r =>
+                        r.AccountId == account.Id && r.ClientSessionId == clientSessionId);
+                    if (bySession is not null)
+                    {
+                        if (SameRecordContent(bySession, payload))
+                        {
+                            return new PushResult(index, "merged", Rev: bySession.Rev,
+                                Value: new { recordGid = bySession.Gid, clientSessionId });
+                        }
+
+                        return PushConflict(index, bySession.Rev, RecordStore.ToDto(bySession));
+                    }
+                }
                 if (existing is null)
                 {
                     if (baseRev != 0) return PushConflict(index, 0);
                     var record = new RecordRow { Gid = gid, AccountId = account.Id, Rev = 1 };
                     RecordStore.ApplyRecord(record, payload, now);
                     db.Records.Add(record);
+                    if (record.Status == SessionContract.RecordStatusDone)
+                    {
+                        db.DraftAnswers.RemoveRange(db.DraftAnswers.Where(d => d.RecordGid == gid));
+                    }
                     var change = Accounts.RecordChange(db, account.Id, "record", gid, "upsert", 1, now);
                     RecordRevision(db, account.Id, "record", gid, 1, RecordStore.ToDto(record), deviceId, now);
                     await db.SaveChangesAsync();
                     return PushApplied(index, 1, change.Seq);
                 }
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                if (clientSessionId.Length > 0 && existing.ClientSessionId.Length > 0
+                    && clientSessionId != existing.ClientSessionId)
+                {
+                    return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                }
                 RecordStore.ApplyRecord(existing, payload, now);
                 existing.Rev += 1;
+                if (existing.Status == SessionContract.RecordStatusDone)
+                {
+                    db.DraftAnswers.RemoveRange(db.DraftAnswers.Where(d => d.RecordGid == gid));
+                }
                 var recordChange = Accounts.RecordChange(db, account.Id, "record", gid, "upsert", existing.Rev, now);
                 RecordRevision(db, account.Id, "record", gid, existing.Rev, RecordStore.ToDto(existing), deviceId, now);
                 await db.SaveChangesAsync();
@@ -491,6 +655,287 @@ public static class SyncPush
                 RecordRevision(db, account.Id, "record_answer", gid, existing.Rev, RecordStore.ToDto(existing), deviceId, now);
                 await db.SaveChangesAsync();
                 return PushApplied(index, existing.Rev, answerChange.Seq);
+            }
+            case "record_item":
+            {
+                if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "会话题集只支持 upsert");
+                var ids = SplitPair(gid);
+                var recordGid = Api.Text(payload, "recordGid", ids?.Record ?? "");
+                var questionGid = Api.Text(payload, "questionGid", ids?.Question ?? "");
+                if (recordGid.Length == 0 || questionGid.Length == 0)
+                {
+                    return PushRejected(index, "VALIDATION_FAILED", "会话题集需要 recordGid 与 questionGid");
+                }
+                if (!await RecordStore.OwnsRecordAsync(db, account.Id, recordGid))
+                {
+                    return PushRejected(index, "NOT_FOUND", "找不到对应作答记录");
+                }
+                var existing = await db.RecordItems.FirstOrDefaultAsync(i =>
+                    i.RecordGid == recordGid && i.QuestionGid == questionGid);
+                if (existing is null)
+                {
+                    if (baseRev != 0) return PushConflict(index, 0);
+                    var row = new RecordItemRow
+                    {
+                        RecordGid = recordGid,
+                        QuestionGid = questionGid,
+                        Rev = 1,
+                    };
+                    ApplyRecordItem(row, payload, now);
+                    db.RecordItems.Add(row);
+                    var change = Accounts.RecordChange(db, account.Id, "record_item", gid, "upsert", 1, now);
+                    RecordRevision(db, account.Id, "record_item", gid, 1, RecordStore.ToDto(row), deviceId, now);
+                    await db.SaveChangesAsync();
+                    return PushApplied(index, 1, change.Seq);
+                }
+                if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                ApplyRecordItem(existing, payload, now);
+                existing.Rev += 1;
+                var itemChange = Accounts.RecordChange(db, account.Id, "record_item", gid, "upsert", existing.Rev, now);
+                RecordRevision(db, account.Id, "record_item", gid, existing.Rev, RecordStore.ToDto(existing), deviceId, now);
+                await db.SaveChangesAsync();
+                return PushApplied(index, existing.Rev, itemChange.Seq);
+            }
+            case "draft_answer":
+            {
+                if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "草稿只支持 upsert");
+                var ids = SplitPair(gid);
+                var recordGid = Api.Text(payload, "recordGid", ids?.Record ?? "");
+                var questionGid = Api.Text(payload, "questionGid", ids?.Question ?? "");
+                if (recordGid.Length == 0 || questionGid.Length == 0)
+                {
+                    return PushRejected(index, "VALIDATION_FAILED", "草稿需要 recordGid 与 questionGid");
+                }
+                if (await db.RecordTombstones.AnyAsync(t => t.RecordGid == recordGid && t.AccountId == account.Id))
+                {
+                    return PushRejected(index, "GONE", "记录已删除，不再接收草稿");
+                }
+                if (!await RecordStore.OwnsRecordAsync(db, account.Id, recordGid))
+                {
+                    return PushRejected(index, "NOT_FOUND", "找不到对应作答记录");
+                }
+                var existing = await db.DraftAnswers.FirstOrDefaultAsync(d =>
+                    d.RecordGid == recordGid && d.QuestionGid == questionGid);
+                var resolution = Api.Text(payload, "resolution").Trim().ToLowerInvariant();
+                if (existing is null)
+                {
+                    if (baseRev != 0) return PushConflict(index, 0);
+                    var draft = new DraftAnswerRow
+                    {
+                        RecordGid = recordGid,
+                        QuestionGid = questionGid,
+                        BaseRev = 0,
+                        Rev = 1,
+                    };
+                    ApplyDraftAnswer(draft, payload, now);
+                    db.DraftAnswers.Add(draft);
+                    var change = Accounts.RecordChange(db, account.Id, "draft_answer", gid, "upsert", 1, now);
+                    await db.SaveChangesAsync();
+                    return PushApplied(index, 1, change.Seq);
+                }
+
+                if (baseRev != existing.Rev)
+                {
+                    // 显式选择云端：清掉本地 dirty，返回服务端值；显式选择本地才允许覆盖。
+                    if (resolution == "use_cloud")
+                    {
+                        return new PushResult(index, "merged", Rev: existing.Rev,
+                            Value: RecordStore.ToDto(existing));
+                    }
+                    if (resolution != "use_local")
+                    {
+                        return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                    }
+                }
+
+                existing.BaseRev = baseRev;
+                ApplyDraftAnswer(existing, payload, now);
+                existing.Rev += 1;
+                var draftChange = Accounts.RecordChange(db, account.Id, "draft_answer", gid, "upsert", existing.Rev, now);
+                await db.SaveChangesAsync();
+                return PushApplied(index, existing.Rev, draftChange.Seq);
+            }
+            case "review_event":
+            {
+                if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "复习事件只支持 upsert");
+                JsonObject normalized;
+                try
+                {
+                    normalized = SessionContract.NormalizeReviewEvent(JsonNode.Parse(payload.GetRawText()));
+                }
+                catch (ContractValidationException ex)
+                {
+                    return PushRejected(index, "VALIDATION_FAILED", ex.Message, new { field = ex.Field });
+                }
+
+                var eventId = normalized["eventId"]!.GetValue<string>();
+                if (gid != eventId)
+                {
+                    return PushRejected(index, "VALIDATION_FAILED", "复习事件的 gid 必须等于 eventId");
+                }
+                var eventType = normalized["eventType"]!.GetValue<string>();
+                var recordGid = normalized["recordGid"]!.GetValue<string>();
+                var questionGid = normalized["questionGid"]!.GetValue<string>();
+                var dedupeKey = normalized["dedupeKey"]!.GetValue<string>();
+                var outcome = normalized["outcome"]!.GetValue<string>();
+                var occurredAt = normalized["occurredAt"]!.GetValue<long>();
+                var answerRev = normalized["recordAnswerRev"] is JsonValue revValue
+                    && revValue.TryGetValue<int>(out var revInt) ? revInt : 0;
+                var actionId = normalized["actionId"]?.GetValue<string>() ?? "";
+
+                var existing = await db.ReviewEvents.FirstOrDefaultAsync(e =>
+                    e.AccountId == account.Id && e.DedupeKey == dedupeKey);
+                if (existing is not null)
+                {
+                    return new PushResult(index, "applied", Rev: 1, Seq: 0,
+                        Value: new { accountSeq = existing.AccountSeq, dedupeKey = existing.DedupeKey });
+                }
+
+                var ownsRecord = await RecordStore.OwnsRecordAsync(db, account.Id, recordGid);
+                if (!ownsRecord)
+                {
+                    var tombstoned = await db.RecordTombstones
+                        .AnyAsync(t => t.RecordGid == recordGid && t.AccountId == account.Id);
+                    if (eventType != SessionContract.ReviewEventTypeWithdrawn || !tombstoned)
+                    {
+                        return PushRejected(index, "NOT_FOUND", "找不到对应作答记录");
+                    }
+                }
+
+                var seq = (await db.ReviewEvents.Where(e => e.AccountId == account.Id)
+                    .MaxAsync(e => (long?)e.AccountSeq) ?? 0) + 1;
+                var row = new ReviewEventRow
+                {
+                    AccountId = account.Id,
+                    EventId = eventId,
+                    DedupeKey = dedupeKey,
+                    RecordGid = recordGid,
+                    QuestionGid = questionGid,
+                    EventType = eventType,
+                    Outcome = outcome,
+                    RecordAnswerRev = answerRev,
+                    ActionId = actionId,
+                    OccurredAt = occurredAt,
+                    AccountSeq = seq,
+                    DeviceId = deviceId,
+                    PayloadJson = normalized.ToJsonString(),
+                    CreatedAt = now,
+                };
+                db.ReviewEvents.Add(row);
+                var eventChange = Accounts.RecordChange(db, account.Id, "review_event", eventId, "upsert", 1, now);
+                await db.SaveChangesAsync();
+                return new PushResult(index, "applied", Rev: 1, Seq: eventChange.Seq,
+                    Value: new { accountSeq = seq, dedupeKey });
+            }
+            case "review_preference":
+            {
+                if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "复习偏好只支持 upsert");
+                if (gid.Length == 0 || gid.Length > 160)
+                {
+                    return PushRejected(index, "VALIDATION_FAILED", "复习偏好键不合法");
+                }
+                var value = payload.TryGetProperty("value", out var valueNode)
+                    ? valueNode.ValueKind switch
+                    {
+                        JsonValueKind.String => valueNode.GetString() ?? "",
+                        JsonValueKind.True => "true",
+                        JsonValueKind.False => "false",
+                        JsonValueKind.Null or JsonValueKind.Undefined => "",
+                        _ => valueNode.GetRawText(),
+                    }
+                    : "";
+                var existing = await db.ReviewPreferences.FirstOrDefaultAsync(p =>
+                    p.AccountId == account.Id && p.Key == gid);
+                if (existing is null)
+                {
+                    if (baseRev != 0) return PushConflict(index, 0);
+                    existing = new ReviewPreferenceRow { AccountId = account.Id, Key = gid, Rev = 1 };
+                    db.ReviewPreferences.Add(existing);
+                }
+                else
+                {
+                    if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                    existing.Rev += 1;
+                }
+                existing.Value = value;
+                existing.UpdatedAt = now;
+                var preferenceChange = Accounts.RecordChange(db, account.Id, "review_preference", gid, "upsert", existing.Rev, now);
+                RecordRevision(db, account.Id, "review_preference", gid, existing.Rev,
+                    RecordStore.ToDto(existing), deviceId, now);
+                await db.SaveChangesAsync();
+                return PushApplied(index, existing.Rev, preferenceChange.Seq);
+            }
+            case "record_tombstone":
+            {
+                if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "墓碑只支持 upsert");
+                var recordGid = Api.Text(payload, "recordGid", gid);
+                if (recordGid.Length == 0) return PushRejected(index, "VALIDATION_FAILED", "墓碑缺少 recordGid");
+                var existing = await db.RecordTombstones
+                    .FirstOrDefaultAsync(t => t.RecordGid == recordGid && t.AccountId == account.Id);
+                if (existing is not null)
+                {
+                    return PushApplied(index, existing.Rev, 0);
+                }
+                var record = await db.Records
+                    .FirstOrDefaultAsync(r => r.Gid == recordGid && r.AccountId == account.Id);
+                if (record is null) return PushRejected(index, "NOT_FOUND", "找不到对应作答记录");
+
+                var deletedAt = payload.TryGetProperty("deletedAt", out var deleted)
+                    && deleted.TryGetInt64(out var deletedStamp) ? deletedStamp : now;
+                var tombstone = new RecordTombstoneRow
+                {
+                    RecordGid = recordGid,
+                    AccountId = account.Id,
+                    ClientSessionId = Api.Text(payload, "clientSessionId", record.ClientSessionId),
+                    DeletedAt = deletedAt,
+                    Rev = 1,
+                    CreatedAt = now,
+                };
+                db.RecordTombstones.Add(tombstone);
+
+                db.RecordAnswers.RemoveRange(db.RecordAnswers.Where(a => a.RecordGid == recordGid));
+                db.RecordItems.RemoveRange(db.RecordItems.Where(i => i.RecordGid == recordGid));
+                db.DraftAnswers.RemoveRange(db.DraftAnswers.Where(d => d.RecordGid == recordGid));
+                db.Records.Remove(record);
+
+                // 同事务补 withdraw：其他端即使拉到旧 result 事件，投影也会把这题作废。
+                var seq = (await db.ReviewEvents.Where(e => e.AccountId == account.Id)
+                    .MaxAsync(e => (long?)e.AccountSeq) ?? 0) + 1;
+                var questionGids = await db.ReviewEvents
+                    .Where(e => e.AccountId == account.Id && e.RecordGid == recordGid
+                        && e.EventType == SessionContract.ReviewEventTypeResult)
+                    .Select(e => e.QuestionGid)
+                    .Distinct()
+                    .ToListAsync();
+                foreach (var questionGid in questionGids)
+                {
+                    var dedupeKey = SessionContract.ReviewDedupeKey(
+                        SessionContract.ReviewEventTypeWithdrawn, recordGid, questionGid);
+                    if (await db.ReviewEvents.AnyAsync(e =>
+                        e.AccountId == account.Id && e.DedupeKey == dedupeKey)) continue;
+                    var eventId = $"withdraw:{recordGid}:{questionGid}";
+                    db.ReviewEvents.Add(new ReviewEventRow
+                    {
+                        AccountId = account.Id,
+                        EventId = eventId,
+                        DedupeKey = dedupeKey,
+                        RecordGid = recordGid,
+                        QuestionGid = questionGid,
+                        EventType = SessionContract.ReviewEventTypeWithdrawn,
+                        Outcome = "",
+                        OccurredAt = deletedAt,
+                        AccountSeq = seq++,
+                        DeviceId = deviceId,
+                        PayloadJson = "{}",
+                        CreatedAt = now,
+                    });
+                    Accounts.RecordChange(db, account.Id, "review_event", eventId, "upsert", 1, now);
+                }
+
+                Accounts.RecordChange(db, account.Id, "record", recordGid, "delete", 0, now);
+                var tombstoneChange = Accounts.RecordChange(db, account.Id, "record_tombstone", recordGid, "upsert", 1, now);
+                await db.SaveChangesAsync();
+                return PushApplied(index, 1, tombstoneChange.Seq);
             }
             default:
                 return PushRejected(index, "VALIDATION_FAILED", $"暂不支持的实体：{entity}");

@@ -7,6 +7,7 @@ import MaterialList from './components/MaterialList'
 import GroupBoard from './components/GroupBoard'
 import AnswerPane from './components/AnswerPane'
 import RecordsPane from './components/RecordsPane'
+import ReviewPane from './components/ReviewPane'
 import ToolDialog from './components/ToolDialog'
 import RecitePane from './components/RecitePane'
 import LibraryPane from './components/LibraryPane'
@@ -28,6 +29,10 @@ import {
 import { isFullPane, openFullPage } from './fullview'
 import type { FullPane } from './fullview'
 import type { QuestionType } from './types'
+import type { SessionPreset } from './session'
+import { PRESET_LABEL } from './session'
+import { startExamForCurrentSheet } from './exam'
+import { refreshReviewUi, reviewUi } from './review'
 import { handleFileInput } from './images'
 import { initTheme } from './theme'
 import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './scale'
@@ -41,6 +46,8 @@ export default defineComponent({
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
     const previewHidden = ref(typeof window !== 'undefined' && window.innerWidth <= NARROW_PREVIEW)
+    /** Web 开考模板：整卷考试 / 即时练习 / 背题；错题/收藏/复习走各自入口。 */
+    const examPreset = ref<SessionPreset>('paper_practice')
     let previewManual: boolean | null = null
 
     /** 左侧套卷列表整体折叠：和右栏预览的收起/展开对称，记到 localStorage，下次打开还保持 */
@@ -57,6 +64,17 @@ export default defineComponent({
     const syncViewport = () => {
       const narrow = window.innerWidth <= NARROW_PREVIEW
       previewHidden.value = previewManual ?? narrow
+    }
+
+    /**
+     * 手机软键盘弹起会缩可视区，但不会自动把输入框带回视野。
+     * 只在焦点是表单控件时滚一次，避免打断阅读位置。
+     */
+    const keepFocusedVisible = () => {
+      const el = document.activeElement
+      if (!(el instanceof HTMLElement)) return
+      if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return
+      requestAnimationFrame(() => el.scrollIntoView({ block: 'center', inline: 'nearest' }))
     }
 
     const setPreviewHidden = (hidden: boolean) => {
@@ -100,10 +118,15 @@ export default defineComponent({
       window.addEventListener('keydown', onKeydown)
       window.addEventListener('beforeunload', onBeforeUnload)
       window.addEventListener('resize', syncViewport)
+      window.addEventListener('resize', keepFocusedVisible)
+      window.visualViewport?.addEventListener('resize', keepFocusedVisible)
       document.addEventListener('visibilitychange', onVisibility)
       syncViewport()
       // 停手 700ms 存一次之外，每 30 秒再兜一次底；关页面时立刻落盘
       startDraftAutoSave()
+      refreshReviewUi()
+      window.addEventListener('qbank:review-changed', refreshReviewUi)
+      window.addEventListener('qbank:records-changed', refreshReviewUi)
       try {
         await loadSets()
       } catch {
@@ -136,7 +159,11 @@ export default defineComponent({
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('beforeunload', onBeforeUnload)
       window.removeEventListener('resize', syncViewport)
+      window.removeEventListener('resize', keepFocusedVisible)
+      window.visualViewport?.removeEventListener('resize', keepFocusedVisible)
       document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('qbank:review-changed', refreshReviewUi)
+      window.removeEventListener('qbank:records-changed', refreshReviewUi)
       stopDraftAutoSave()
     })
 
@@ -474,10 +501,36 @@ export default defineComponent({
                     >
                       记录
                     </button>
+                    <button
+                      class={['ptab', state.pane === 'review' && 'active']}
+                      title="到期 / 薄弱 / 收藏 / 已掌握 / 不再复习"
+                      onClick={() => { state.pane = 'review' }}
+                    >
+                      复习{reviewUi.dueCount ? ` ${reviewUi.dueCount}` : ''}
+                    </button>
                   </div>
                   {/* 校验 / 版本 / 资源：弹框入口。挂页签条右端、带计数徽标——
                       有发布拦停错误时红底白字，比塞在页签里醒目得多 */}
                   <div class="tool-tabs">
+                    <div class="exam-startbar">
+                      <select
+                        class="field"
+                        value={examPreset.value}
+                        onChange={(e) => { examPreset.value = (e.target as HTMLSelectElement).value as SessionPreset }}
+                        title="选择开考模板"
+                      >
+                        {(Object.keys(PRESET_LABEL) as SessionPreset[]).map((p) => (
+                          <option value={p}>{PRESET_LABEL[p]}</option>
+                        ))}
+                      </select>
+                      <button
+                        class="primary"
+                        data-exam-start
+                        onClick={() => startExamForCurrentSheet(examPreset.value)}
+                      >
+                        开考
+                      </button>
+                    </div>
                     <button
                       class={['tool-tab', ui.tool === 'issue' && 'open', counts().errors > 0 && 'alarm']}
                       data-tool-tab="issue"
@@ -528,7 +581,9 @@ export default defineComponent({
                     : null}
                   <button class="icon-btn" title="收起预览" onClick={() => setPreviewHidden(true)}>⟩</button>
                 </div>
-                {state.pane === 'answer' ? <AnswerPane /> : <RecordsPane />}
+                {state.pane === 'answer'
+                  ? <AnswerPane />
+                  : state.pane === 'records' ? <RecordsPane /> : <ReviewPane />}
               </aside>
             )
             : null}

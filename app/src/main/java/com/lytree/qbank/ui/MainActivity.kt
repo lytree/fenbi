@@ -7,6 +7,7 @@ import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMainBinding
 import com.lytree.qbank.ui.paper.PaperListFragment
 import com.lytree.qbank.ui.record.RecordListFragment
+import com.lytree.qbank.ui.review.ReviewCenterFragment
 
 /**
  * 主框架：只有两页——试卷（做题入口）与记录（复盘入口）。
@@ -28,6 +29,7 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment: Fragment = when (item.itemId) {
                 R.id.nav_records -> RecordListFragment()
+                R.id.nav_review -> ReviewCenterFragment()
                 else -> PaperListFragment()
             }
             supportFragmentManager.beginTransaction()
@@ -40,6 +42,7 @@ class MainActivity : AppCompatActivity() {
             val current = supportFragmentManager.findFragmentById(R.id.container)
             val home = when (item.itemId) {
                 R.id.nav_records -> if (current is RecordListFragment) null else RecordListFragment()
+                R.id.nav_review -> if (current is ReviewCenterFragment) null else ReviewCenterFragment()
                 else -> if (current is PaperListFragment) null else PaperListFragment()
             } ?: return@setOnItemReselectedListener
             supportFragmentManager.beginTransaction()

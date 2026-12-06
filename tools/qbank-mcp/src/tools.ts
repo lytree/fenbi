@@ -288,6 +288,9 @@ export interface AddQuestionsArgs {
   sheet?: string
   profile?: string
   configJson?: unknown
+  sourceKind?: string
+  examYear?: string
+  examRegion?: string
   questions: WireQuestion[]
 }
 
@@ -312,6 +315,9 @@ export async function addQuestions(client: QbankClient, args: AddQuestionsArgs):
       name,
       ...(args.profile === undefined ? {} : { profile: args.profile }),
       ...(args.configJson === undefined ? {} : { configJson: args.configJson }),
+      ...(args.sourceKind === undefined ? {} : { sourceKind: args.sourceKind }),
+      ...(args.examYear === undefined ? {} : { examYear: args.examYear }),
+      ...(args.examRegion === undefined ? {} : { examRegion: args.examRegion }),
       questions: args.questions,
     }])
     return [
@@ -329,6 +335,9 @@ export async function addQuestions(client: QbankClient, args: AddQuestionsArgs):
       name,
       ...(args.profile === undefined ? {} : { profile: args.profile }),
       ...(args.configJson === undefined ? {} : { configJson: args.configJson }),
+      ...(args.sourceKind === undefined ? {} : { sourceKind: args.sourceKind }),
+      ...(args.examYear === undefined ? {} : { examYear: args.examYear }),
+      ...(args.examRegion === undefined ? {} : { examRegion: args.examRegion }),
       questions: [],
     }
     sheets.push(target)
@@ -336,6 +345,9 @@ export async function addQuestions(client: QbankClient, args: AddQuestionsArgs):
     target.profile = args.profile
   }
   if (args.configJson !== undefined) target.configJson = args.configJson
+  if (args.sourceKind !== undefined) target.sourceKind = args.sourceKind
+  if (args.examYear !== undefined) target.examYear = args.examYear
+  if (args.examRegion !== undefined) target.examRegion = args.examRegion
 
   // 去重：上一次调用可能已经写进去了（比如超时后重试），同题干再加一遍就是双份。
   // 按题干判定，和 App「重复题会被去掉」的导入口径一致。

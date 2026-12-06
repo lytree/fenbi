@@ -11,6 +11,15 @@ import { currentQuestions, currentSheet, openSet, state, toast } from './store'
 import { api, serverMode } from './api'
 import { responseSpecOf, specItems, specObject } from './spec'
 import { normKeys } from './qview'
+import {
+  canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
+} from './session'
+import {
+  clearDraftPointer, deleteDraft, loadDraft, newSessionId, readDraftPointer, saveDraft,
+  writeDraftPointer, type ExamDraft,
+} from './exam-draft'
+import { questionGidOf, recordExamResults } from './review'
+import type { ServerRecordInput } from './server-edit'
 
 export interface ExamResponse {
   /** 选择题 / 判断题：`A,C` 形式；填空 / 主观题：用户原文 */
@@ -61,6 +70,30 @@ export const exam = reactive({
   /** 这份练习来自哪条记录（0 = 不是错题重练） */
   recordSource: 0,
   wrongOnly: false,
+  /** 开考模板与解析后的设置；所有答案可见性/计时/记录行为都从它派生。 */
+  preset: 'paper_practice' as SessionPreset,
+  settings: resolveSession('paper_practice'),
+  /** 浏览器草稿键；刷新/意外关闭后按它恢复答案与位置。 */
+  sessionId: '',
+  /** 每题是否已点「确认本题」；只有练习/复习会用到。 */
+  confirmed: {} as Record<number, boolean>,
+  confirmedResults: {} as Record<number, ExamResult>,
+  /** 这份卷在组内的稳定 key，草稿指针按它找。 */
+  sheetKey: '',
+  /** 最后停在第几题（0 起算）。 */
+  position: 0,
+  draftError: '',
+  /** 服务端 ongoing 记录 gid / rev；开考时建立，交卷复用同一条 */
+  recordGid: '',
+  recordRev: 0,
+  /** 云端会话建立失败时的非阻塞提示（本地草稿与交卷兜底仍可用） */
+  remoteNote: '',
+  /** 每道题云端草稿的 rev，用于分题乐观锁 */
+  draftRevs: {} as Record<string, number>,
+  /** 同一道题云端与本机都改过：等用户选保留哪边 */
+  draftConflicts: {} as Record<number, { serverAnswer: ExamResponse; serverRev: number }>,
+  draftSyncing: false,
+  lastDraftPush: 0,
   questions: [] as Question[],
   answers: {} as Record<number, ExamResponse>,
   startedAt: 0,
@@ -155,9 +188,21 @@ function labelOf(q: Question, index: number): string {
   return `第 ${index + 1} 题`
 }
 
-export function startExam(questions: Question[], title: string, opts: { recordSource?: number; wrongOnly?: boolean } = {}) {
+export function startExam(
+  questions: Question[],
+  title: string,
+  opts: {
+    recordSource?: number
+    wrongOnly?: boolean
+    preset?: SessionPreset
+    overrides?: SessionOverrides
+  } = {},
+) {
   const sheet = currentSheet()
+  const preset = opts.preset ?? 'paper_practice'
   exam.open = true
+  exam.preset = preset
+  exam.settings = resolveSession(preset, opts.overrides)
   exam.title = title
   exam.paperName = sheet?.name ?? state.paper?.name ?? ''
   exam.paperGid = String((sheet as { serverGid?: string } | null)?.serverGid ?? '')
@@ -165,6 +210,22 @@ export function startExam(questions: Question[], title: string, opts: { recordSo
   exam.wrongOnly = opts.wrongOnly ?? false
   exam.questions = questions
   exam.answers = {}
+  exam.confirmed = {}
+  exam.confirmedResults = {}
+  exam.position = 0
+  exam.draftError = ''
+  exam.recordGid = ''
+  exam.recordRev = 0
+  exam.remoteNote = ''
+  exam.draftRevs = {}
+  exam.draftConflicts = {}
+  exam.draftSyncing = false
+  exam.lastDraftPush = 0
+  const sheetKey = String(sheet?.id ?? sheet?.name ?? 'sheet')
+  exam.sheetKey = sheetKey
+  const lastSession = readDraftPointer(exam.paperGid, sheetKey)
+  exam.sessionId = lastSession || newSessionId()
+  writeDraftPointer(exam.paperGid, sheetKey, exam.sessionId)
   questions.forEach((q, i) => {
     const resp = emptyResponse()
     if (q.type === 'fill') resp.blanks = Array(expectedBlankCount(q)).fill('')
@@ -180,26 +241,274 @@ export function startExam(questions: Question[], title: string, opts: { recordSo
   exam.saveError = ''
   exam.results = []
   exam.summary = null
+  void beginRemoteSession()
+}
+
+/** 开考即建服务端 ongoing 会话：Android/其他 Web 能把它当作进行中的记录。 */
+async function beginRemoteSession(): Promise<void> {
+  if (!serverMode() || !exam.open || !exam.paperGid || !exam.settings.createsRecord) return
+  if (!exam.sessionId || exam.recordGid) return
+  if (exam.questions.some((q) => !q.serverGid)) return
+  const sid = exam.sessionId
+  try {
+    const saved = await api.recordSave({
+      paperGid: exam.paperGid,
+      paperName: exam.paperName,
+      name: exam.title,
+      mode: exam.settings.mode,
+      status: 'ongoing',
+      scope: exam.wrongOnly ? 'wrong' : 'sheet',
+      startedAt: exam.startedAt,
+      submittedAt: 0,
+      durationSec: 0,
+      score: 0,
+      fullScore: exam.questions.reduce((n, q) => n + scoreOf(q), 0),
+      correctRate: 0,
+      markedJson: '',
+      session: sessionHeader(),
+    }, [], { recordGid: `web-${sid.replace(/[^A-Za-z0-9_-]/g, '-')}`, baseRev: 0 })
+    if (exam.open && exam.sessionId === sid && !exam.submitted) {
+      exam.recordGid = saved.recordGid
+      exam.recordRev = saved.rev
+    }
+  } catch {
+    if (exam.open && exam.sessionId === sid) {
+      exam.remoteNote = '本次云端进行中会话没建起来；作答仍保存在本机，交卷时会重新写入记录。'
+    }
+  }
+}
+
+function sessionHeader(): NonNullable<ServerRecordInput['session']> {
+  return {
+    clientSessionId: exam.sessionId,
+    sessionMode: exam.settings.mode,
+    sourceType: exam.settings.sourceType,
+    preset: exam.preset,
+    settingsJson: JSON.stringify(exam.settings),
+    selectionJson: JSON.stringify({ questionGids: exam.questions.map((q) => questionGidOf(q)) }),
+    contentFingerprint: `${exam.paperGid}:${exam.sessionId}:${exam.questions.map((q) => questionGidOf(q)).join(',')}`,
+    paperKindSnapshot: String((currentSheet() as { sourceKind?: string } | null)?.sourceKind ?? ''),
+    profileSnapshot: String((currentSheet() as { profile?: string } | null)?.profile ?? ''),
+    lastPosition: exam.position,
+    lastSavedAt: Date.now(),
+  }
 }
 
 /** 用当前打开的那份卷开始练习。 */
-export function startExamForCurrentSheet(): void {
+export function startExamForCurrentSheet(
+  preset: SessionPreset = 'paper_practice',
+  overrides: SessionOverrides = {},
+): void {
   const sheet = currentSheet()
   const qs = currentQuestions().filter((q) => !q.disabled)
   if (!sheet || !qs.length) {
     toast('这份卷还没有可练习的题目', 'err')
     return
   }
-  startExam(qs, `${sheet.name} · 在线练习`)
+  startExam(qs, `${sheet.name} · 在线练习`, { preset, overrides })
 }
 
-export function closeExam(): void {
+/**
+ * 关闭答题页。[discardDraft] 默认 true：用户主动退出时丢掉本会话草稿；
+ * 交卷后关闭可传 false（草稿已在交卷成功时清理）。
+ */
+export function closeExam(discardDraft = true): void {
+  if (discardDraft) void clearExamDraft()
   exam.open = false
   exam.submitted = false
   exam.questions = []
   exam.answers = {}
+  exam.confirmed = {}
+  exam.confirmedResults = {}
   exam.results = []
   exam.summary = null
+}
+
+/** 当前题是否可显示答案/解析。 */
+export function canShowAnswer(q: Question): boolean {
+  return canReveal(exam.settings, !!exam.confirmed[q._uid])
+}
+
+/** 练习/复习的「确认本题」：确认后才揭示答案，并单独判这一题。 */
+export function confirmQuestion(q: Question): void {
+  if (!exam.settings.confirmEachQuestion || exam.confirmed[q._uid]) return
+  exam.confirmed[q._uid] = true
+  try {
+    exam.confirmedResults[q._uid] = judgeOne(q, responseOf(q))
+  } catch {
+    // 单题判分失败不让整页崩；仍允许看答案。
+  }
+}
+
+/** 记录最后一题位置，供刷新/意外关闭后恢复。 */
+export function markExamPosition(index: number): void {
+  exam.position = Math.max(0, index)
+}
+
+function draftSnapshot(): ExamDraft {
+  return {
+    sessionId: exam.sessionId,
+    paperGid: exam.paperGid,
+    sheetKey: exam.sheetKey,
+    title: exam.title,
+    startedAt: exam.startedAt,
+    answers: JSON.parse(JSON.stringify(exam.answers)) as Record<number, ExamResponse>,
+    position: exam.position,
+    updatedAt: Date.now(),
+  }
+}
+
+/** 保存浏览器草稿；失败时不静默丢失，把原因放到 exam.draftError。 */
+export async function persistExamDraft(): Promise<void> {
+  if (!exam.open || exam.submitted || !exam.sessionId) return
+  if (!exam.settings.createsRecord) return
+  try {
+    await saveDraft(draftSnapshot())
+    exam.draftError = ''
+    void pushDrafts()
+  } catch (e) {
+    exam.draftError = e instanceof Error
+      ? `${e.message}。请先用「导出」保存当前作答，避免刷新丢失。`
+      : '浏览器草稿保存失败，请先导出当前作答。'
+  }
+}
+
+const draftGid = (questionGid: string): string =>
+  `${exam.recordGid}:${questionGid}`
+
+function normalizeDraftAnswer(raw: unknown): ExamResponse {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<ExamResponse>
+  return {
+    text: typeof src.text === 'string' ? src.text : '',
+    blanks: Array.isArray(src.blanks) ? src.blanks.map((x) => String(x ?? '')) : [],
+    pairs: src.pairs && typeof src.pairs === 'object'
+      ? Object.fromEntries(Object.entries(src.pairs).map(([k, v]) => [k, String(v ?? '')]))
+      : {},
+    order: Array.isArray(src.order) ? src.order.map((x) => String(x ?? '')) : [],
+  }
+}
+
+/**
+ * 把本机已作答的草稿分题上行到 ongoing 记录。
+ * 冲突不自动覆盖：留到 `resolveDraftConflict`，由用户选云端或本机。
+ */
+async function pushDrafts(force = false): Promise<void> {
+  if (!serverMode() || !exam.open || exam.submitted || !exam.recordGid || exam.draftSyncing) return
+  const now = Date.now()
+  if (!force && now - exam.lastDraftPush < 2500) return
+  exam.lastDraftPush = now
+  const targets = exam.questions.filter((q) => q.serverGid && isAnswered(q, responseOf(q)))
+  if (!targets.length) return
+  exam.draftSyncing = true
+  try {
+    const res = await api.syncPush(targets.map((q) => {
+      const qg = String(q.serverGid)
+      return {
+        entity: 'draft_answer',
+        gid: draftGid(qg),
+        op: 'upsert',
+        baseRev: exam.draftRevs[qg] ?? 0,
+        payload: {
+          recordGid: exam.recordGid,
+          questionGid: qg,
+          answerJson: JSON.stringify(responseOf(q)),
+          localUpdatedAt: now,
+          dirty: true,
+        },
+      }
+    }))
+    res.results.forEach((row) => {
+      const q = targets[row.index]
+      if (!q?.serverGid) return
+      const qg = String(q.serverGid)
+      if (row.status === 'applied' || row.status === 'merged') {
+        exam.draftRevs[qg] = row.rev
+        delete exam.draftConflicts[q._uid]
+        return
+      }
+      if (row.status !== 'conflict') return
+      const payload = row.serverPayload as { answerJson?: string } | undefined
+      let serverAnswer: ExamResponse
+      try {
+        serverAnswer = normalizeDraftAnswer(JSON.parse(payload?.answerJson || '{}'))
+      } catch {
+        serverAnswer = emptyResponse()
+      }
+      exam.draftConflicts[q._uid] = { serverAnswer, serverRev: row.serverRev ?? row.rev ?? 0 }
+    })
+  } catch {
+    // 离线：本机 IndexedDB 已保存，下次输入或刷新会再试。
+  } finally {
+    exam.draftSyncing = false
+  }
+}
+
+/** 草稿冲突：使用云端覆盖本机，或保留本机并显式覆盖云端。 */
+export async function resolveDraftConflict(uid: number, useCloud: boolean): Promise<void> {
+  const conflict = exam.draftConflicts[uid]
+  const q = exam.questions.find((x) => x._uid === uid)
+  if (!conflict || !q?.serverGid) return
+  const qg = String(q.serverGid)
+  delete exam.draftConflicts[uid]
+  if (useCloud) {
+    exam.answers[uid] = conflict.serverAnswer
+    exam.draftRevs[qg] = conflict.serverRev
+    await persistExamDraft()
+    return
+  }
+  exam.draftRevs[qg] = conflict.serverRev
+  try {
+    const res = await api.syncPush([{
+      entity: 'draft_answer',
+      gid: draftGid(qg),
+      op: 'upsert',
+      baseRev: conflict.serverRev,
+      payload: {
+        recordGid: exam.recordGid,
+        questionGid: qg,
+        answerJson: JSON.stringify(responseOf(q)),
+        localUpdatedAt: Date.now(),
+        dirty: true,
+        resolution: 'use_local',
+      },
+    }])
+    const row = res.results[0]
+    if (row && (row.status === 'applied' || row.status === 'merged')) {
+      exam.draftRevs[qg] = row.rev
+    }
+  } catch {
+    exam.draftError = '保留本机草稿失败：云端仍然保留另一份，请检查网络后再试。'
+  }
+}
+
+export async function restoreExamDraft(): Promise<boolean> {
+  if (!exam.sessionId) return false
+  try {
+    const draft = await loadDraft(exam.sessionId)
+    if (!draft) return false
+    if (draft.paperGid !== exam.paperGid || draft.sheetKey !== exam.sheetKey) return false
+    for (const q of exam.questions) {
+      const saved = draft.answers[q._uid]
+      if (saved) exam.answers[q._uid] = saved
+    }
+    exam.position = draft.position
+    exam.startedAt = draft.startedAt || exam.startedAt
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function clearExamDraft(): Promise<void> {
+  const id = exam.sessionId
+  if (!id) return
+  clearDraftPointer(exam.paperGid, exam.sheetKey)
+  exam.sessionId = ''
+  try {
+    await deleteDraft(id)
+  } catch {
+    // 删不掉不阻塞退出；下次新会话不会复用这个指针。
+  }
 }
 
 /**
@@ -249,6 +558,7 @@ export async function startWrongRetry(recordId: number): Promise<void> {
   startExam(qs, `错题重练 · ${detail.paperName || detail.name || '本卷'}`, {
     recordSource: recordId,
     wrongOnly: true,
+    preset: 'wrong_redo',
   })
 }
 
@@ -390,7 +700,15 @@ function proportional(
   return { question: q, response: resp, correct: allHit, partial, pending: false, pendingReview: false, earned, full }
 }
 
-function judgeOne(q: Question, resp: ExamResponse): ExamResult {
+export interface JudgePolicy {
+  multiPartial?: boolean
+  uncertainPartial?: boolean
+  fillPartial?: boolean
+  matchPartial?: boolean
+  orderPartial?: boolean
+}
+
+function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = {}): ExamResult {
   const full = scoreOf(q)
   const base = (patch: Partial<ExamResult> = {}): ExamResult => ({
     question: q, response: resp, correct: false, partial: false, pending: false,
@@ -410,8 +728,8 @@ function judgeOne(q: Question, resp: ExamResponse): ExamResult {
       const actual = choiceKeys(q.type, resp.text)
       const ok = actual.length > 0 && sameKeys(actual, expected)
       const subset = actual.length > 0 && actual.every((k) => expected.includes(k))
-      const partial = !ok && subset && q.type === 'uncertain'
-      const multiPartial = !ok && subset && q.type === 'multi'
+      const partial = !ok && subset && q.type === 'uncertain' && policy.uncertainPartial !== false
+      const multiPartial = !ok && subset && q.type === 'multi' && policy.multiPartial !== false
       const earned = ok ? full : partial ? full * 0.5 : multiPartial ? (full * actual.length) / Math.max(expected.length, 1) : 0
       return base({ correct: ok, partial: partial || multiPartial, earned })
     }
@@ -422,20 +740,20 @@ function judgeOne(q: Question, resp: ExamResponse): ExamResult {
       return base({ correct: ok, earned: ok ? full : 0 })
     }
     case 'fill':
-      return judgeFill(q, resp, base)
+      return judgeFill(q, resp, base, policy)
     case 'subjective':
       if (!answered) return base()
       return base({ pendingReview: true })
     case 'match':
-      return judgeMatch(q, resp, base)
+      return judgeMatch(q, resp, base, policy)
     case 'order':
-      return judgeOrder(q, resp, base)
+      return judgeOrder(q, resp, base, policy)
     default:
       return base()
   }
 }
 
-function judgeFill(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamResult>) => ExamResult): ExamResult {
+function judgeFill(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamResult>) => ExamResult, policy: JudgePolicy): ExamResult {
   const standard = standardBlanks(q.answer)
   const spec = responseSpec(q)
   const declaredNumber = specObject(spec.number)
@@ -456,26 +774,31 @@ function judgeFill(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamR
     }
     return accepted.some((e) => matchesText(raw, e, spec))
   })
-  return proportional(q, resp, scoreOf(q), hits.filter(Boolean).length, standard.length, true)
+  return proportional(q, resp, scoreOf(q), hits.filter(Boolean).length, standard.length, policy.fillPartial !== false)
 }
 
-function judgeMatch(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamResult>) => ExamResult): ExamResult {
+function judgeMatch(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamResult>) => ExamResult, policy: JudgePolicy): ExamResult {
   const expected = expectedPairs(q.answer)
   const actual = Object.keys(resp.pairs).length ? resp.pairs : expectedPairs(resp.text)
   if (!Object.keys(expected).length) return base({ pending: true })
   const values = Object.values(actual)
   if (!values.length || new Set(values).size !== values.length) return base()
   const hit = Object.entries(expected).filter(([left, right]) => actual[left] === right).length
-  return proportional(q, resp, scoreOf(q), hit, Object.keys(expected).length, false)
+  return proportional(q, resp, scoreOf(q), hit, Object.keys(expected).length, policy.matchPartial === true)
 }
 
-function judgeOrder(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamResult>) => ExamResult): ExamResult {
+function judgeOrder(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamResult>) => ExamResult, policy: JudgePolicy): ExamResult {
   const expected = parseOrderIds(q.answer)
   const actual = resp.order.length ? resp.order : parseOrderIds(resp.text)
   if (!expected.length) return base({ pending: true })
   if (!actual.length || actual.some((x) => !x.trim()) || new Set(actual).size !== actual.length) return base()
   const hit = expected.filter((id, i) => actual[i] === id).length
-  return proportional(q, resp, scoreOf(q), hit, expected.length, false)
+  return proportional(q, resp, scoreOf(q), hit, expected.length, policy.orderPartial === true)
+}
+
+/** Pure bridge for shared contract vectors; production judgeExam keeps its historical defaults. */
+export function judgeResponseForContract(q: Question, resp: ExamResponse, policy: JudgePolicy = {}): ExamResult {
+  return judgeOne(q, resp, policy)
 }
 
 export function judgeExam(): { results: ExamResult[]; summary: ExamSummary } {
@@ -489,6 +812,7 @@ export function judgeExam(): { results: ExamResult[]; summary: ExamSummary } {
   const pendingReview = results.filter((r) => r.pendingReview).length
   const score = scored.reduce((n, r) => n + r.earned, 0)
   const fullScore = scored.reduce((n, r) => n + r.full, 0)
+  const denominator = correct + partial + wrong
   return {
     results,
     summary: {
@@ -502,7 +826,7 @@ export function judgeExam(): { results: ExamResult[]; summary: ExamSummary } {
       pendingReview,
       score,
       fullScore,
-      correctRate: answered.length ? correct / answered.length : 0,
+      correctRate: denominator ? correct / denominator : 0,
     },
   }
 }
@@ -519,6 +843,7 @@ const userAnswerText = (q: Question, resp: ExamResponse): string => {
 /** 交卷：先本地判分出报告，再尝试把记录上行到服务端。 */
 export async function submitExam(): Promise<void> {
   if (exam.submitted) return
+  if (exam.settings.mode === 'recite') return
   const { results, summary } = judgeExam()
   exam.results = results
   exam.summary = summary
@@ -529,6 +854,7 @@ export async function submitExam(): Promise<void> {
 
   if (!serverMode() || !exam.paperGid) {
     exam.saveError = '当前不是服务端模式，本卷成绩只显示在页面上，没有写入记录。'
+    void clearExamDraft()
     return
   }
   const unansweredGid = exam.questions.filter((q) => !q.serverGid)
@@ -539,36 +865,73 @@ export async function submitExam(): Promise<void> {
 
   const now = Date.now()
   try {
-    await api.recordSave(
-      {
-        paperGid: exam.paperGid,
-        paperName: exam.paperName,
-        name: exam.title,
-        mode: 'practice',
-        status: 'done',
-        scope: exam.wrongOnly ? 'wrong' : 'sheet',
-        startedAt: exam.startedAt,
-        submittedAt: now,
-        durationSec: exam.durationSec,
-        score: summary.score,
-        fullScore: summary.fullScore,
-        correctRate: summary.correctRate,
-        markedJson: '',
-      },
-      results.map((r, i) => ({
-        questionGid: String(r.question.serverGid),
-        position: i,
-        userAnswer: userAnswerText(r.question, r.response),
-        earned: r.earned,
-        full: r.full,
-        correct: r.correct,
-        partial: r.partial,
-        pending: r.pending,
-        pendingReview: r.pendingReview,
-        reviewStatus: r.pendingReview ? 'pending_review' : 'auto',
-      })),
+    const input: ServerRecordInput = {
+      paperGid: exam.paperGid,
+      paperName: exam.paperName,
+      name: exam.title,
+      mode: exam.settings.mode,
+      status: 'done',
+      scope: exam.wrongOnly ? 'wrong' : 'sheet',
+      startedAt: exam.startedAt,
+      submittedAt: now,
+      durationSec: exam.durationSec,
+      score: summary.score,
+      fullScore: summary.fullScore,
+      correctRate: summary.correctRate,
+      markedJson: '',
+      session: { ...sessionHeader(), lastSavedAt: now },
+    }
+    const answers = results.map((r, i) => ({
+      questionGid: String(r.question.serverGid),
+      position: i,
+      userAnswer: userAnswerText(r.question, r.response),
+      earned: r.earned,
+      full: r.full,
+      correct: r.correct,
+      partial: r.partial,
+      pending: r.pending,
+      pendingReview: r.pendingReview,
+      reviewStatus: r.pendingReview ? 'pending_review' : 'auto',
+    }))
+    // 开考时已建 ongoing 记录就复用；并发下 rev 落后一档时重试一次。
+    const persist = (baseRev: number) => api.recordSave(
+      input,
+      answers,
+      exam.recordGid ? { recordGid: exam.recordGid, baseRev } : {},
     )
+    let saved
+    try {
+      saved = await persist(exam.recordRev)
+    } catch (e) {
+      if (!exam.recordGid) throw e
+      saved = await persist(exam.recordRev + 1)
+    }
+    exam.recordGid = saved.recordGid
+    exam.recordRev = saved.rev
+    const recordGid = saved.recordGid
     exam.saved = true
+    // 交卷同时写复习事件：未答、待评、缺答案和背题不产生事件（Task 9）。
+    if (exam.settings.writesReview && recordGid) {
+      recordExamResults(
+        recordGid,
+        exam.settings.sourceType,
+        results.map((r) => ({
+          questionGid: questionGidOf(r.question),
+          correct: r.correct,
+          partial: r.partial,
+          pending: r.pending,
+          pendingReview: r.pendingReview,
+          answered: isAnswered(r.question, r.response),
+          stem: r.question.stem,
+          type: r.question.type,
+          knowledge: r.question.knowledge,
+        })),
+        now,
+        1,
+        exam.paperName,
+      )
+    }
+    void clearExamDraft()
     toast('已交卷，成绩已写入记录', 'ok')
     window.dispatchEvent(new CustomEvent('qbank:records-changed'))
   } catch (e) {

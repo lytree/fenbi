@@ -134,6 +134,14 @@ class RecordListFragment : Fragment(), Refreshable {
                         record.paperName.ifBlank { record.displayTitle }
                     )
                     putExtra(ExamActivity.EXTRA_SCOPE_KEY, record.scope)
+                    // 新记录按当时的开考模板续做；旧记录没有 preset，保持原行为。
+                    if (record.preset.isNotBlank()) {
+                        putExtra(ExamActivity.EXTRA_SESSION_PRESET, record.preset)
+                    }
+                    // 续做必须显式带会话键：同卷不同模板/两次重练不能只靠 paper+scope 猜。
+                    if (record.isOngoing && record.clientSessionId.isNotBlank()) {
+                        putExtra(ExamActivity.EXTRA_CLIENT_SESSION_ID, record.clientSessionId)
+                    }
                 })
             } else {
                 FbDialog.alert(ctx, "这份试卷已经删掉了，这条记录只看得到当时做了多少题。")

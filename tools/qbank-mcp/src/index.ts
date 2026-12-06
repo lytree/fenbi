@@ -14,7 +14,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { configFromEnv, redact } from './config.js'
 import { QbankClient } from './client.js'
-import { PAPER_PROFILES, questionSchema, sheetSchema } from './schema.js'
+import { PAPER_KINDS, PAPER_PROFILES, questionSchema, sheetSchema } from './schema.js'
 import { lessonScriptSchema } from './lesson-schema.js'
 import {
   addQuestions,
@@ -377,6 +377,9 @@ server.registerTool(
       sheet: z.string().optional().describe('卷名；不传就加到第一张卷，组是新建的则默认叫「试卷」'),
       profile: z.enum(PAPER_PROFILES).optional().describe('卷型 GENERAL/XINGCE/SHENLUN/CHINESE/MATH/ENGLISH/CUSTOM；新建卷或显式修改时传入'),
       configJson: z.union([z.record(z.unknown()), z.string()]).optional().describe('卷级 JSON 对象配置；未知键原样保留'),
+      sourceKind: z.enum(PAPER_KINDS).optional().describe('来源卷种 real/mock/section/exercise/other；不传保留旧值'),
+      examYear: z.string().optional().describe('考试年份显示值，如 2024、2024下半年'),
+      examRegion: z.string().optional().describe('考试地区显示值，如 国考、浙江省考'),
       questions: z.array(questionSchema).min(1).describe('要追加的题目，按卷面顺序'),
     },
     annotations: { destructiveHint: true },

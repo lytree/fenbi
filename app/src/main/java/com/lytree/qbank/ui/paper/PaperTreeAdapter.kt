@@ -212,8 +212,10 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         holder.binding.title.text = p.name
         holder.binding.subtitle.text = buildString {
             val count = if (p.questionCount > 0) p.questionCount else p.questions.size
-            append(p.profile.label).append(" · ")
+            append(p.profile.label).append(" · ").append(p.sourceKind.label).append(" · ")
             append("$count 题")
+            if (p.examYear.isNotBlank()) append(" · ${p.examYear}")
+            if (p.examRegion.isNotBlank()) append(" · ${p.examRegion}")
             if (p.totalScore > 0) append(" · 总分 ${formatScore(p.totalScore)}")
             if (p.durationMin > 0) append(" · 限时 ${p.durationMin} 分钟")
             if (node.moduleCount > 1) append(" · ${node.moduleCount} 个模块")

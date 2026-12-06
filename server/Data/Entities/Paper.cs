@@ -15,6 +15,10 @@ public sealed class Paper
     [Column("total_score")] public double TotalScore { get; set; }
     [Column("profile")] public string Profile { get; set; } = "GENERAL";
     [Column("config_json")] public string ConfigJson { get; set; } = "";
+    [Column("source_kind")] public string SourceKind { get; set; } = "other";
+    [Column("exam_year")] public string ExamYear { get; set; } = "";
+    [Column("exam_region")] public string ExamRegion { get; set; } = "";
+    [Column("content_rev")] public int ContentRev { get; set; }
     [Column("disabled")] public int Disabled { get; set; }
     [Column("rev")] public int Rev { get; set; } = 1;
     [Column("updated_at")] public long UpdatedAt { get; set; }

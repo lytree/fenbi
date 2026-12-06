@@ -21,6 +21,8 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
     db.Database.EnsureCreated();
     db.EnsureExtraSchema();
+    db.EnsureRecordSessionColumns();
+    db.EnsurePaperMetadataColumns();
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode = WAL;");
     var bootstrap = await Accounts.EnsureBootstrapAdminAsync(db, builder.Configuration, Api.Now());
     if (bootstrap is { } created)
@@ -46,6 +48,10 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+
+// 统一兜底异常：500 只回固定文案 + requestId，内部异常/上游消息只进服务端日志。
+// 放在 CORS 之后，错误响应仍带跨域头；放在限流与所有端点之前，覆盖整个 /v1 与 /mcp。
+app.UseMiddleware<UnifiedExceptionMiddleware>();
 
 app.MapGet("/healthz", () => Results.Json(new { ok = true }));
 
@@ -121,6 +127,7 @@ app.MapDedupeEndpoints();
 app.MapImportEndpoints();
 app.MapAiEndpoints();
 app.MapRecordEndpoints();
+app.MapReviewEndpoints();
 app.MapAuditEndpoints();
 app.MapMcpEndpoints();
 app.MapBackupEndpoints();

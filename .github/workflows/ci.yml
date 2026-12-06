@@ -27,6 +27,35 @@ env:
   DOTNET_VERSION: '10.0.x'
 
 jobs:
+  contracts:
+    name: 共享会话契约与答案/复习向量
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tools/contracts/pnpm-lock.yaml
+
+      - name: 安装依赖
+        working-directory: tools/contracts
+        run: pnpm install --frozen-lockfile
+
+      - name: 校验 Schema、枚举和向量
+        working-directory: tools/contracts
+        run: pnpm test
+
   web:
     name: Web 编辑器 typecheck + 单测 + 构建
     runs-on: ubuntu-latest
@@ -147,6 +176,9 @@ jobs:
 
       - name: 编译（Release）
         run: dotnet build server/QBank.Server.csproj -c Release --no-restore
+
+      - name: 运行共享契约测试
+        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
       - name: 发布

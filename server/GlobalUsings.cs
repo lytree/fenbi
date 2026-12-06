@@ -1,3 +1,4 @@
+global using QBank.Server.Contracts;
 global using QBank.Server.Data;
 global using QBank.Server.Data.Entities;
 global using QBank.Server.Domain;

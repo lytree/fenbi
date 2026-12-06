@@ -407,6 +407,10 @@ class QBankDbV17Test {
         db.execSQL("DROP TABLE lesson_inks")
         db.execSQL("DROP TABLE lesson_states")
         db.execSQL("DROP TABLE lesson_scripts")
+        listOf(
+            "session_items", "draft_answers", "review_events", "question_review_state",
+            "review_preferences", "record_tombstones",
+        ).forEach { db.execSQL("DROP TABLE IF EXISTS $it") }
 
         // Robolectric 的 legacy SQLite 不支持 DROP COLUMN；按 v16 列定义重建三张表。
         db.execSQL(
@@ -480,6 +484,44 @@ class QBankDbV17Test {
         )
         db.execSQL("DROP TABLE record_answers")
         db.execSQL("ALTER TABLE record_answers_v16 RENAME TO record_answers")
+
+        // v20 之后 records 也加过列；真实 v16 库里没有这些列，测试夹具同步退回 v16 形状，
+        // 否则快照会把升级时才回填的新列误判成「旧列被改写」。
+        db.execSQL(
+            """CREATE TABLE records_v16(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                paper_id INTEGER DEFAULT 0,
+                name TEXT DEFAULT '',
+                mode TEXT DEFAULT '',
+                started_at INTEGER DEFAULT 0,
+                submitted_at INTEGER DEFAULT 0,
+                duration_sec INTEGER DEFAULT 0,
+                total_count INTEGER DEFAULT 0,
+                answered_count INTEGER DEFAULT 0,
+                correct_count INTEGER DEFAULT 0,
+                partial_count INTEGER DEFAULT 0,
+                score REAL DEFAULT 0.0,
+                full_score REAL DEFAULT 0.0,
+                marked TEXT DEFAULT '',
+                status TEXT DEFAULT 'done',
+                scope TEXT DEFAULT ''
+            )"""
+        )
+        db.execSQL(
+            """INSERT INTO records_v16(
+                   id, paper_id, name, mode, started_at, submitted_at, duration_sec,
+                   total_count, answered_count, correct_count, partial_count,
+                   score, full_score, marked, status, scope
+               )
+               SELECT id, paper_id, name, mode, started_at, submitted_at, duration_sec,
+                   total_count, answered_count, correct_count, partial_count,
+                   score, full_score, marked, status, scope
+               FROM records"""
+        )
+        db.execSQL("DROP TABLE records")
+        db.execSQL("ALTER TABLE records_v16 RENAME TO records")
+        db.execSQL("CREATE INDEX idx_record_status ON records(status)")
+        db.execSQL("CREATE INDEX idx_record_scope ON records(paper_id, status, scope)")
     }
 
     private fun insertLegacyData(db: SQLiteDatabase) {
