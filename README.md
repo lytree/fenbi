@@ -42,7 +42,9 @@ Web 编辑器构建产物直接写入 `server/wwwroot/editor/`：
 cd tools/webeditor && npx vite build
 ```
 
-环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。
+环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。推送 `v*` tag 发版时，
+除 APK 外还会产出 8 个平台（Linux glibc / musl、Windows、macOS，amd64 + arm64）的**自包含服务端包**，
+解压后 `./run.sh` 即可运行，无需安装 .NET。
 
 ## 文档
 
