@@ -2,19 +2,24 @@ package com.lytree.qbank
 
 import android.content.Context
 import android.content.Intent
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.ui.ExamActivity
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
+/**
+ * 答题页公式渲染：题干 / 选项 / 解析都必须是原生 TextView，禁止出现 WebView。
+ */
 @RunWith(AndroidJUnit4::class)
 class ExamFormulaInstrumentedTest {
     private val ctx = ApplicationProvider.getApplicationContext<Context>()
@@ -39,7 +44,7 @@ class ExamFormulaInstrumentedTest {
     }
 
     @Test
-    fun exam_stem_option_and_analysis_render_offline_katex() {
+    fun exam_stem_option_and_analysis_use_native_formula_text() {
         val db = QBankDb(ctx)
         val w = db.writableDatabase
         w.execSQL(
@@ -80,61 +85,46 @@ class ExamFormulaInstrumentedTest {
         }
         instrumentation.runOnMainSync {
             activity.findViewById<androidx.core.widget.NestedScrollView>(R.id.pageScroll)
-                ?.fullScroll(android.view.View.FOCUS_DOWN)
+                ?.fullScroll(View.FOCUS_DOWN)
         }
-        val webViews = waitForFormulaWebViews(activity)
-        assertTrue(
-            "题干、选项、解析应各有一个公式 WebView，实际 ${webViews.size}",
-            webViews.size == 3
-        )
 
-        webViews.forEachIndexed { index, webView ->
-            var result = "null"
-            val deadline = System.currentTimeMillis() + 8000
-            while (System.currentTimeMillis() < deadline && !result.contains("katex\\\":true")) {
-                val latch = CountDownLatch(1)
-                instrumentation.runOnMainSync {
-                    webView.evaluateJavascript(
-                        "JSON.stringify({katex:!!document.querySelector('.katex')," +
-                            "overflow:document.body.scrollWidth<=document.documentElement.clientWidth+1})"
-                    ) { value ->
-                        result = value ?: "null"
-                        latch.countDown()
-                    }
-                }
-                latch.await(2, TimeUnit.SECONDS)
-                if (!result.contains("katex\\\":true")) Thread.sleep(200)
+        val texts = arrayListOf<String>()
+        instrumentation.runOnMainSync {
+            listOf(R.id.stemRich, R.id.optionsBox, R.id.analysisRichContainer).forEach { id ->
+                val container = activity.findViewById<ViewGroup>(id) ?: return@forEach
+                assertFalse("视图树里不应出现 WebView：$id", containsWebView(container))
+                texts += collectTextViews(container).map { it.text.toString() }
             }
-            assertTrue("公式 $index 应渲染 KaTeX：$result", result.contains("katex\\\":true"))
-            assertTrue("公式 $index 不应横向溢出：$result", result.contains("overflow\\\":true"))
         }
+
+        val joined = texts.joinToString(" ")
+        assertTrue("题干应转成 1/2：$joined", joined.contains("1/2"))
+        assertTrue("选项应转成 1/4：$joined", joined.contains("1/4"))
+        assertTrue("解析应保留求和符号：$joined", joined.contains("∑"))
         activity.finish()
     }
 
-    private fun waitForFormulaWebViews(activity: ExamActivity): List<WebView> {
-        val deadline = System.currentTimeMillis() + 12_000
-        var found = emptyList<WebView>()
-        while (System.currentTimeMillis() < deadline) {
-            instrumentation.runOnMainSync {
-                val all = ArrayList<WebView>()
-                listOf(R.id.stemRich, R.id.optionsBox, R.id.analysisRichContainer).forEach { id ->
-                    val container = activity.findViewById<android.view.ViewGroup>(id)
-                    if (container != null) {
-                        fun collect(view: android.view.View) {
-                            if (view is WebView) all += view
-                            if (view is android.view.ViewGroup) {
-                                for (i in 0 until view.childCount) collect(view.getChildAt(i))
-                            }
-                        }
-                        collect(container)
-                    }
-                }
-                found = all
+    private fun collectTextViews(group: ViewGroup): List<TextView> {
+        val result = ArrayList<TextView>()
+        fun walk(view: View) {
+            if (view is TextView) result += view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i))
             }
-            if (found.size == 3) return found
-            Thread.sleep(200)
         }
-        return found
+        walk(group)
+        return result
+    }
+
+    private fun containsWebView(group: ViewGroup): Boolean {
+        fun walk(view: View): Boolean {
+            if (view is WebView) return true
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) if (walk(view.getChildAt(i))) return true
+            }
+            return false
+        }
+        return walk(group)
     }
 
     private fun field(activity: ExamActivity, name: String): Any? =

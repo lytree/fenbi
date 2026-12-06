@@ -274,7 +274,6 @@ object QuestionCardBinder {
         // 2. 只有文字 + 夹图：图片摘到 stemMedia 里渲染，文字留在 TextView 上
         // 3. 纯文字：照旧
         // 文字走 TextView 时字号缩放、行距、笔迹锚点（取题干顶边）全都还是原来那套。
-        MathRenderer.destroyWebViews(b.stemRich)
         if (MaterialRenderer.stemHasTable(q.stem)) {
             b.tvStem.visibility = View.GONE
             b.tvStem.text = ""
@@ -346,7 +345,6 @@ object QuestionCardBinder {
         bindRail(b, showMaterial, rail, night)
 
         // ---- 选项 / 文字作答 ----
-        MathRenderer.destroyWebViews(b.optionsBox)
         b.optionsBox.removeAllViews()
         if (q.isLongTextAnswer()) {
             buildLongTextAnswer(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly, showInk, position + 1)
