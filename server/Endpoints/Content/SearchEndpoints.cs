@@ -22,8 +22,6 @@ public static class SearchEndpoints
                 from x in db.Questions.AsNoTracking()
                 join p in db.Papers on x.PaperGid equals p.Gid
                 join s in db.PaperSets on p.SetGid equals s.Gid
-                join l in db.Libraries on s.LibraryGid equals l.Gid
-                where l.AccountId == account.Id
                 select new SearchHit(x, p.Name, s.Gid, s.Title, p.Profile);
 
             if (includeDisabled != true) query = query.Where(hit => hit.Question.Disabled == 0);

@@ -22,6 +22,10 @@ public sealed class RecordRow
     [Column("full_score")] public double FullScore { get; set; }
     [Column("correct_rate")] public double CorrectRate { get; set; }
     [Column("marked_json")] public string MarkedJson { get; set; } = "";
+    [Column("teacher_comment")] public string TeacherComment { get; set; } = "";
+    [Column("graded_at")] public long? GradedAt { get; set; }
+    [Column("graded_by")] public string GradedBy { get; set; } = "";
+    [Column("grading_status")] public string GradingStatus { get; set; } = "";
     [Column("rev")] public int Rev { get; set; } = 1;
     [Column("updated_at")] public long UpdatedAt { get; set; }
 }

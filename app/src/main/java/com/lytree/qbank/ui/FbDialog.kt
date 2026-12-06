@@ -210,6 +210,7 @@ object FbDialog {
         initial: CharSequence = "",
         hint: CharSequence? = null,
         multiline: Boolean = true,
+        password: Boolean = false,
         okText: CharSequence = context.getString(R.string.action_confirm),
         onOk: (String) -> Unit,
         onCancel: (() -> Unit)? = null
@@ -222,10 +223,10 @@ object FbDialog {
         b.tvTitle.visibility = if (title.isNullOrBlank()) View.GONE else View.VISIBLE
         b.etInput.setText(initial)
         if (!hint.isNullOrBlank()) b.etInput.hint = hint
-        b.etInput.inputType = if (multiline) {
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        } else {
-            InputType.TYPE_CLASS_TEXT
+        b.etInput.inputType = when {
+            password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            multiline -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            else -> InputType.TYPE_CLASS_TEXT
         }
         b.etInput.minLines = if (multiline) 4 else 1
         b.etInput.setSelection(b.etInput.text?.length ?: 0)

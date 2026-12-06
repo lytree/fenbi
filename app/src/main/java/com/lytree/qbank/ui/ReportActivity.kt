@@ -130,6 +130,11 @@ class ReportActivity : AppCompatActivity() {
             binding.tvPendingHint.setOnClickListener(null)
         }
 
+        // 教师总评：只有同步回评语时才出现，避免空卡占位
+        val teacherComment = record.teacherComment.trim()
+        binding.teacherCommentCard.visibility = if (teacherComment.isEmpty()) View.GONE else View.VISIBLE
+        binding.tvTeacherComment.text = teacherComment
+
         // 四宫格（复刻粉笔「考试情况」）：值上色——答对绿 / 答错红 / 用时主紫
         binding.tvStatTotal.text = metric("一共", "${record.results.size}", R.color.fb_text_title)
         binding.tvStatRight.text = metric("答对", "${record.correctCount}", R.color.fb_success)

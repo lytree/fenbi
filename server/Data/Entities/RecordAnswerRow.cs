@@ -21,6 +21,7 @@ public sealed class RecordAnswerRow
     [Column("rubric_scores_json")] public string? RubricScoresJson { get; set; }
     [Column("ai_suggestion_json")] public string? AiSuggestionJson { get; set; }
     [Column("answer_state_json")] public string? AnswerStateJson { get; set; }
+    [Column("teacher_comment")] public string TeacherComment { get; set; } = "";
     [Column("rev")] public int Rev { get; set; } = 1;
     [Column("updated_at")] public long UpdatedAt { get; set; }
 }

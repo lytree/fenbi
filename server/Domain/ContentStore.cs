@@ -7,26 +7,16 @@ namespace QBank.Server.Domain;
 /// <summary>题库领域逻辑：归属校验、DTO 映射、载荷铺写、备份恢复。</summary>
 public static class ContentStore
 {
+    // V2：题库为单机构共享内容。accountId 仅保留调用兼容，不再作为内容归属边界；
+    // 写权限由端点角色守卫控制，学生可读但不能写。
     public static async Task<Paper?> LoadPaperAsync(QBankDbContext db, string accountId, string gid) =>
-        await db.Papers
-            .Where(p => p.Gid == gid
-                && db.PaperSets.Any(s => s.Gid == p.SetGid
-                    && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId)))
-            .FirstOrDefaultAsync();
+        await db.Papers.FirstOrDefaultAsync(p => p.Gid == gid);
 
     public static async Task<Question?> LoadQuestionAsync(QBankDbContext db, string accountId, string gid) =>
-        await db.Questions
-            .Where(q => q.Gid == gid
-                && db.Papers.Any(p => p.Gid == q.PaperGid
-                    && db.PaperSets.Any(s => s.Gid == p.SetGid
-                        && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId))))
-            .FirstOrDefaultAsync();
+        await db.Questions.FirstOrDefaultAsync(q => q.Gid == gid);
 
     public static async Task<PaperSet?> LoadSetAsync(QBankDbContext db, string accountId, string gid) =>
-        await db.PaperSets
-            .Where(s => s.Gid == gid
-                && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId))
-            .FirstOrDefaultAsync();
+        await db.PaperSets.FirstOrDefaultAsync(s => s.Gid == gid);
 
     public static PaperDto PaperDto(Paper paper) => new(
         paper.Gid, paper.SetGid, paper.Name, paper.Description, paper.Mode, paper.DurationMin,

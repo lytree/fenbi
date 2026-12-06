@@ -110,6 +110,32 @@ if (Directory.Exists(editorRoot))
     app.MapGet("/", () => Results.Redirect("/web/"));
 }
 
+// 学生只允许设备登记、修改本人密码和作答记录上行；其余写操作统一拒绝。
+// 角色/班级/对象级权限仍由各端点继续校验。
+app.Use(async (ctx, next) =>
+{
+    if (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method)
+        || HttpMethods.IsOptions(ctx.Request.Method) || !ctx.Request.Path.StartsWithSegments("/v1"))
+    {
+        await next();
+        return;
+    }
+    var path = ctx.Request.Path.Value ?? "";
+    if (path is "/v1/auth/login" or "/v1/auth/password" or "/v1/sync/push" or "/v1/devices")
+    {
+        await next();
+        return;
+    }
+    var db = ctx.RequestServices.GetRequiredService<QBankDbContext>();
+    var account = await Api.Auth(ctx.Request, db, Api.Now());
+    if (account is { Role: "student" })
+    {
+        await Api.Error(403, "FORBIDDEN", "学生账号只能同步作答记录").ExecuteAsync(ctx);
+        return;
+    }
+    await next();
+});
+
 app.MapAuthEndpoints();
 app.MapDeviceEndpoints();
 app.MapLibraryEndpoints();
@@ -121,6 +147,7 @@ app.MapDedupeEndpoints();
 app.MapImportEndpoints();
 app.MapAiEndpoints();
 app.MapRecordEndpoints();
+app.MapManagementEndpoints();
 app.MapAuditEndpoints();
 app.MapMcpEndpoints();
 app.MapBackupEndpoints();

@@ -76,6 +76,8 @@ class QuestionPagerAdapter(
     private val stats: Map<Long, QuestionStats>? = null,
     /** 解析页笔记（题目 id → 正文）；传了（哪怕全空）才画笔记卡 */
     private val notes: Map<Long, String>? = null,
+    /** 解析页教师逐题评语（题目 id → 评语）；有值时附在解析正文后 */
+    private val teacherComments: Map<Long, String>? = null,
     onMarkToggle: (Question) -> Unit,
     onFavoriteToggle: (Question) -> Unit,
     onNoteClicked: (Question) -> Unit,
@@ -354,7 +356,9 @@ class QuestionPagerAdapter(
                 showInk = showInk,
                 stats = stats,
                 notes = notes,
+                teacherComments = teacherComments,
                 answerState = answerStateProvider?.invoke(questions[qi])
+
             )
         }
     }
@@ -479,7 +483,9 @@ class QuestionPagerAdapter(
                 showInk = showInk,
                 stats = stats,
                 notes = notes,
+                teacherComments = teacherComments,
                 answerState = answerStateProvider?.invoke(questions[qi])
+
             )
         }
     }

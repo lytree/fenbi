@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.lytree.qbank.R
+import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.db.DbWrites
 import com.lytree.qbank.data.db.ExamProgress
 import com.lytree.qbank.data.db.QBankDb
@@ -68,6 +69,8 @@ class ExamActivity : AppCompatActivity() {
          * 进来之后题号、答题卡、判分、记录都只看这一截；返回记录列表续做时也从记录里带回这个值。
          */
         const val EXTRA_SCOPE_KEY = "scope_key"
+        /** 从记录列表续做时传入；用于沿用该记录的账号归属。 */
+        const val EXTRA_RECORD_ID = "record_id"
         private const val REQ_CARD = 1001
         private const val REQ_WRITING = 1002
 
@@ -115,6 +118,8 @@ class ExamActivity : AppCompatActivity() {
     private var paperId = 0L
     /** 本次作答的记录 id（草稿）：一进页面就落库，标注与每题用时都按它存，交卷时转正 */
     private var recordId = 0L
+    /** 进入答题页时的账号快照；草稿与新记录始终使用它，不受页面期间登录状态变化影响。 */
+    private var ownerAccountId = ""
     /** 记录标题（题头卷名，记录列表里显示的就是它） */
     private var recordName = ""
     /** 卷名：进页面时随试卷一起读回，顶栏缺 EXTRA_PAPER_NAME 时用它兜底（不再为标题再查一次库） */
@@ -252,6 +257,10 @@ class ExamActivity : AppCompatActivity() {
         binding = ActivityExamBinding.inflate(layoutInflater)
         setContentView(binding.root)
         db = QBankDb.get(this)
+        ownerAccountId = CloudSync.load(this)?.accountId.orEmpty()
+        intent.getLongExtra(EXTRA_RECORD_ID, 0L).takeIf { it > 0L }?.let { rid ->
+            db.recordById(rid)?.ownerAccountId?.let { ownerAccountId = it }
+        }
 
         loadPrefs()
 
@@ -278,7 +287,8 @@ class ExamActivity : AppCompatActivity() {
                 // 中途退出也能在记录列表里看到并点回来接着做；标注与每题用时都挂在它上面。
                 // 记录按「卷 + 范围」找：整卷与各模块各挂各的未完成，互不抢占
                 val rid = db.ensureDraftRecord(
-                    paperId, DRAFT_SOURCE, wall, name, scoped.key, scopedQuestions.size
+                    paperId, DRAFT_SOURCE, wall, name, scoped.key, scopedQuestions.size,
+                    ownerAccountId = ownerAccountId
                 )
                 // 续做时沿用最初那次的开始时间，别每进一次就把「开始时间」刷成今天
                 val firstStart = db.recordStartedAt(rid).takeIf { it > 0L } ?: wall
@@ -294,7 +304,7 @@ class ExamActivity : AppCompatActivity() {
                     sessionStartWall = wall,
                     // 收藏跨会话保留：从库里读出本卷题目的收藏状态（对齐参考应用「我的收藏」）
                     favorites = db.listFavoriteIds(),
-                    progress = db.getProgress(paperId, scoped.key),
+                    progress = db.getProgress(paperId, scoped.key, ownerAccountId),
                     policy = db.getPolicy(),
                     paperConfigJson = paper.configJson
                 )
@@ -1427,7 +1437,8 @@ class ExamActivity : AppCompatActivity() {
             db.saveProgress(
                 paperId, answersCopy, markedCopy, elapsed,
                 scope = scope, answerStates = statesCopy,
-                mergeAnswers = true, mergeMarked = false
+                mergeAnswers = true, mergeMarked = false,
+                ownerAccountId = ownerAccountId
             )
         }
     }
@@ -1458,7 +1469,7 @@ class ExamActivity : AppCompatActivity() {
                 // 清进度也走写队列；restartDraftRecord 会先 flush，保证「清进度」早于「中止旧记录 / 开新记录」
                 // 只清本范围的进度：重新开始「资料分析模块」不该把整卷的进度一起清掉
                 val scope = scopeKey
-                DbWrites.submit { db.clearProgress(paperId, scope) }
+                DbWrites.submit { db.clearProgress(paperId, scope, ownerAccountId) }
                 ExamOrder.clear(this@ExamActivity, paperId, scope)
                 ExamOrder.clearPosition(this@ExamActivity, paperId, scope, recordId)
                 binding.switchRandomOrder.setChecked(false, animate = false)
@@ -1482,10 +1493,11 @@ class ExamActivity : AppCompatActivity() {
         DbWrites.flush()
         // 不看来源，但只看本范围：这份卷当前这个范围进行中的那条改成「未完成（已中断）」，
         // 整卷 / 其它模块的草稿不受影响
-        db.abandonDraftRecords(paperId, scope = scopeKey)
+        db.abandonDraftRecords(paperId, scope = scopeKey, ownerAccountId = ownerAccountId)
         startedAt = System.currentTimeMillis()
         recordId = db.ensureDraftRecord(
-            paperId, DRAFT_SOURCE, startedAt, recordName, scopeKey, questions.size
+            paperId, DRAFT_SOURCE, startedAt, recordName, scopeKey, questions.size,
+            ownerAccountId = ownerAccountId
         )
         questionTimer.bindRecord(recordId)
         binding.inkOverlay.recordId = recordId
@@ -1552,7 +1564,9 @@ class ExamActivity : AppCompatActivity() {
         // 读库放后台；回来时页面已销毁 / 已交卷就丢弃这次结果
         lifecycleScope.launch {
             val scope = scopeKey
-            val p = withContext(Dispatchers.IO) { db.getProgress(paperId, scope) } ?: return@launch
+            val p = withContext(Dispatchers.IO) {
+                db.getProgress(paperId, scope, ownerAccountId)
+            } ?: return@launch
             if (isFinishing || isDestroyed || submitted) return@launch
             mergeProgressFromDb(p)
             marked.addAll(p.marked)
@@ -1987,7 +2001,9 @@ class ExamActivity : AppCompatActivity() {
         // 交卷收成一个事务：记录转正 + 逐题作答 + 清进度一起提交。
         // 失败就整体回滚（记录还是进行中、进度还在），把 submitted 放回去让用户重试，别把答案弄丢。
         val rid = try {
-            db.finishSubmission(paperId, recordId, record, results, scopeKey, answerStates)
+            db.finishSubmission(
+                paperId, recordId, record, results, scopeKey, answerStates, ownerAccountId
+            )
         } catch (e: Exception) {
             submitted = false
             // 计时接回去：倒计时按剩余时间重挂（到点自动交卷继续有效），每题用时也续上，

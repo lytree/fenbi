@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
+import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.data.model.PaperRef
@@ -134,6 +135,7 @@ class RecordListFragment : Fragment(), Refreshable {
                         record.paperName.ifBlank { record.displayTitle }
                     )
                     putExtra(ExamActivity.EXTRA_SCOPE_KEY, record.scope)
+                    putExtra(ExamActivity.EXTRA_RECORD_ID, record.id)
                 })
             } else {
                 FbDialog.alert(ctx, "这份试卷已经删掉了，这条记录只看得到当时做了多少题。")
@@ -150,7 +152,7 @@ class RecordListFragment : Fragment(), Refreshable {
                 // 未完成的记录删掉等于放弃这一轮：连进度一起清，别让下次进卷又弹「继续答题」
                 // 只清这条记录所属范围的那一份进度（整卷 / 某个模块各存一份）
                 if (!record.isDone) {
-                    db.clearProgress(record.paperId, record.scope)
+                    db.clearProgress(record.paperId, record.scope, record.ownerAccountId)
                     com.lytree.qbank.engine.ExamOrder.clear(
                         requireContext(), record.paperId, record.scope
                     )
@@ -180,9 +182,10 @@ class RecordListFragment : Fragment(), Refreshable {
         if (_binding == null) return
         refreshJob?.cancel()
         val want = loaded.coerceAtLeast(RecordAdapter.PAGE_SIZE)
+        val owner = CloudSync.load(requireContext())?.accountId.orEmpty()
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
             val page = withContext(Dispatchers.IO) {
-                db.countRecords() to db.listRecords(want, 0)
+                db.countRecords(owner) to db.listRecords(want, 0, owner)
             }
             if (_binding == null) return@launch
             total = page.first
@@ -205,9 +208,10 @@ class RecordListFragment : Fragment(), Refreshable {
         if (_binding == null || loadingMore || loaded >= total) return
         loadingMore = true
         adapter.setLoading(true)
+        val owner = CloudSync.load(requireContext())?.accountId.orEmpty()
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
             val more = withContext(Dispatchers.IO) {
-                db.listRecords(RecordAdapter.PAGE_SIZE, loaded)
+                db.listRecords(RecordAdapter.PAGE_SIZE, loaded, owner)
             }
             loadingMore = false
             if (_binding == null) return@launch

@@ -65,6 +65,7 @@ class SettingsFragment : Fragment(), Refreshable {
 
         binding.btnLogin.setOnClickListener { login() }
         binding.btnLogout.setOnClickListener { logout() }
+        binding.btnChangePassword.setOnClickListener { changePassword() }
         binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
         binding.btnSyncRecords.setOnClickListener { syncRecords() }
         binding.btnUpload.setOnClickListener { uploadBackup() }
@@ -88,12 +89,17 @@ class SettingsFragment : Fragment(), Refreshable {
         }
         runTask("正在登录…") {
             val session = CloudSync.login(requireContext(), base, identifier, password)
-            binding.etPassword.setText("")
-            withContext(Dispatchers.Main) {
-                renderSession()
-                refreshSnapshots()
+            if (session.accountId.isBlank()) {
+                val profile = CloudSync.fetchMe(requireContext(), session)
+                if (profile.accountId.isBlank()) error("服务器未返回账号 id，暂时无法同步记录")
             }
-            session
+            val current = CloudSync.load(requireContext()) ?: session
+            withContext(Dispatchers.IO) { db.claimUnownedRecords(current.accountId) }
+            withContext(Dispatchers.Main) {
+                binding.etPassword.setText("")
+                renderSession()
+                if (current.isAdmin) refreshSnapshots()
+            }
         }
     }
 
@@ -106,16 +112,70 @@ class SettingsFragment : Fragment(), Refreshable {
 
     private fun renderSession() {
         val session = CloudSync.load(requireContext())
-        binding.tvSession.text = if (session != null) {
-            "已登录：${session.identifier}"
-        } else {
-            "未登录。登录后可以下载题库、同步作答记录与上传备份。"
+        binding.tvSession.text = when {
+            session == null -> "未登录也可以做题、查看本机记录。登录后可下载题库并同步本人记录。"
+            session.isStudent -> buildString {
+                append("学号：").append(session.identifier)
+                if (session.displayName.isNotBlank()) append("\n姓名：").append(session.displayName)
+                if (session.className.isNotBlank()) append("\n班级：").append(session.className)
+            }
+            else -> "已登录：${session.displayName.ifBlank { session.identifier }}" +
+                if (session.role.isNotBlank()) "（${session.role}）" else ""
         }
+        binding.etIdentifier.isEnabled = session == null && !busy
+        binding.etPassword.isEnabled = session == null && !busy
+        binding.btnLogin.visibility = if (session == null) View.VISIBLE else View.GONE
+        binding.btnLogin.isEnabled = !busy
         binding.btnSyncLibrary.isEnabled = session != null && !busy
-        binding.btnSyncRecords.isEnabled = session != null && !busy
-        binding.btnUpload.isEnabled = session != null && !busy
-        binding.btnRefresh.isEnabled = session != null && !busy
+        binding.btnSyncRecords.isEnabled = session?.accountId?.isNotBlank() == true && !busy
+        binding.btnUpload.isEnabled = session?.isAdmin == true && !busy
+        binding.btnRefresh.isEnabled = session?.isAdmin == true && !busy
+        binding.btnChangePassword.visibility = if (session != null) View.VISIBLE else View.GONE
+        binding.btnChangePassword.isEnabled = !busy
         binding.btnLogout.visibility = if (session != null) View.VISIBLE else View.GONE
+        // 学生绝不能看到整库上传/恢复；未知角色也按最小权限隐藏，仅 admin 保留旧功能。
+        val admin = session?.isAdmin == true
+        binding.boxCloudBackup.visibility = if (admin) View.VISIBLE else View.GONE
+        binding.boxLocalBackup.visibility = if (admin) View.VISIBLE else View.GONE
+    }
+
+    private fun changePassword() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        FbDialog.input(
+            requireContext(),
+            title = "修改密码",
+            hint = "当前密码",
+            multiline = false,
+            password = true,
+            okText = "下一步",
+            onOk = { oldPassword ->
+                if (oldPassword.isBlank()) {
+                    toast("请输入当前密码")
+                    return@input
+                }
+                FbDialog.input(
+                    requireContext(),
+                    title = "设置新密码",
+                    hint = "新密码（至少 6 位）",
+                    multiline = false,
+                    password = true,
+                    onOk = { newPassword ->
+                        if (newPassword.length < 6) {
+                            toast("新密码至少 6 位")
+                            return@input
+                        }
+                        updatePassword(session, oldPassword, newPassword)
+                    }
+                )
+            }
+        )
+    }
+
+    private fun updatePassword(session: CloudSync.Session, oldPassword: String, newPassword: String) {
+        runTask("正在修改密码…") {
+            CloudSync.changePassword(session, oldPassword, newPassword)
+            withContext(Dispatchers.Main) { toast("密码已修改") }
+        }
     }
 
     // ---------------------------------------------------------------- 题库

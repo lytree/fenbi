@@ -56,12 +56,14 @@ object AnswerBlock {
         stats: QuestionStats? = null,
         /** 配对/排序可显示片段正文；为空时仍显示原始 id 摘要。判分始终用 userAnswer。 */
         displayCorrectAnswer: String? = null,
-        displayUserAnswer: String? = null
+        displayUserAnswer: String? = null,
+        /** 教师对本题的评语；有值时附在解析正文之后，不参与判分。 */
+        teacherComment: String = ""
     ) {
         val r = Judge.judge(q, userAnswer, policy)
         AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer)
         bindStats(b, stats)
-        AnalysisCard.bind(b.analysis, analysisText(b.root.resources, q, r), night)
+        AnalysisCard.bind(b.analysis, analysisText(b.root.resources, q, r, teacherComment), night)
         b.root.visibility = View.VISIBLE
     }
 
@@ -88,14 +90,18 @@ object AnswerBlock {
         b.root.visibility = View.GONE
     }
 
-    /** 解析正文：待补答案时换成补录说明——题没有标准答案，也就无解析可看 */
-    private fun analysisText(res: Resources, q: Question, r: AnswerResult): String =
-        if (r.pending) {
+    /** 解析正文：待补答案时换成补录说明；教师评语有值时追加在解析之后。 */
+    private fun analysisText(res: Resources, q: Question, r: AnswerResult, teacherComment: String): String {
+        val base = if (r.pending) {
             res.getString(R.string.pending_answer_empty) + "\n" +
                 res.getString(R.string.pending_answer_hint)
         } else {
             q.analysis.trim()
         }
+        if (teacherComment.isBlank()) return base
+        val comment = res.getString(R.string.teacher_comment_prefix, teacherComment.trim())
+        return if (base.isBlank()) comment else "$base\n\n$comment"
+    }
 }
 
 /**

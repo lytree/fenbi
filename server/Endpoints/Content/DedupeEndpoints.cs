@@ -24,8 +24,6 @@ public static class DedupeEndpoints
                 from x in db.Questions.AsNoTracking()
                 join p in db.Papers on x.PaperGid equals p.Gid
                 join s in db.PaperSets on p.SetGid equals s.Gid
-                join l in db.Libraries on s.LibraryGid equals l.Gid
-                where l.AccountId == account.Id
                 select new DedupeCandidate(x.Gid, x.Stem, p.Gid, p.Name, x.Position);
 
             // 投影里不带 Disabled，改用子查询过滤

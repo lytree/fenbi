@@ -180,6 +180,8 @@ object QuestionCardBinder {
          * 正文编辑走 [Callbacks.onNoteClicked]，保存后调用方更新这份映射并重绑。
          */
         notes: Map<Long, String>? = null,
+        /** 教师逐题评语（解析页传：题目 id → 评语）；有值时附在解析正文后。 */
+        teacherComments: Map<Long, String>? = null,
         /** 当前题的结构化作答；旧记录/解析页可为 null，此时从 answers 摘要回退。 */
         answerState: com.lytree.qbank.data.model.AnswerState? = null
     ) {
@@ -377,7 +379,8 @@ object QuestionCardBinder {
                 b.answerBlock, q, rawAnswer, policy, night,
                 stats?.get(q.id),
                 displayCorrectAnswer = structuredCorrectDisplay(q),
-                displayUserAnswer = structuredUserDisplay(q, rawAnswer, answerState)
+                displayUserAnswer = structuredUserDisplay(q, rawAnswer, answerState),
+                teacherComment = teacherComments?.get(q.id).orEmpty()
             )
             bindSolutionMeta(b, q, night)
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）

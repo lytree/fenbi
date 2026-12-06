@@ -29,31 +29,39 @@ class SyncEngine(
 
     suspend fun sync(session: CloudSync.Session): Report {
         db.ensureSyncSchema()
+        val accountId = session.accountId.trim()
+        if (accountId.isBlank()) {
+            return Report(0, 0, 0, 0, listOf("账号资料尚未加载，请重新登录后再同步"))
+        }
         // 收藏 / 笔记已改为纯本地，清掉旧版本可能留下的待上行记录
         db.purgePendingChanges(listOf("note", "favorite"))
         val errors = ArrayList<String>()
-        val pushResult = pushPending(session, errors)
-        val pullResult = pullChanges(session, errors)
+        val pushResult = pushPending(session, accountId, errors)
+        val pullResult = pullChanges(session, accountId, errors)
         return Report(
             pushed = pushResult.first,
             pulled = pullResult,
             conflicts = pushResult.second,
-            cursor = db.syncState(KEY_CURSOR)?.toLongOrNull() ?: 0L,
+            cursor = db.syncState(cursorKey(accountId))?.toLongOrNull() ?: 0L,
             errors = errors,
         )
     }
+
+    private fun cursorKey(accountId: String) = "$KEY_CURSOR:$accountId"
+    private fun lastSyncKey(accountId: String) = "$KEY_LAST_SYNC:$accountId"
 
     // ---------------------------------------------------------------- 上行
 
     private suspend fun pushPending(
         session: CloudSync.Session,
+        accountId: String,
         errors: MutableList<String>,
     ): Pair<Int, Int> {
         var pushed = 0
         var conflicts = 0
         var guard = 0
         while (guard++ < 100) {
-            val pending = db.pendingChanges(200, pushable)
+            val pending = db.pendingChanges(200, pushable, accountId)
             if (pending.isEmpty()) break
             // 同一实体同一 gid 只上行最后一次；记录逐题再按本地记录 id 区分
             val groups = pending.groupBy {
@@ -61,13 +69,15 @@ class SyncEngine(
             }
             val items = JSONArray()
             val groupList = ArrayList<List<SyncChange>>()
+            var hasUnresolved = false
             groups.values.forEach { group ->
                 if (group.isEmpty()) return@forEach
                 val change = group.last()
-                val item = buildItem(change)
+                val item = buildItem(accountId, change)
                 if (item == null) {
-                    db.markChangesPushed(group.map { it.id })
-                    errors.add("${change.entity} ${change.gid}：本地数据缺失，已跳过")
+                    // 不能标记 pushed：记录/题目映射补齐后还要重试，也不能让后续游标掩盖它。
+                    hasUnresolved = true
+                    errors.add("${change.entity} ${change.gid}：本地数据缺失，已保留待同步")
                     return@forEach
                 }
                 items.put(item)
@@ -81,49 +91,54 @@ class SyncEngine(
                 errors.add("上行失败：${e.message ?: e.javaClass.simpleName}")
                 break
             }
+            var needsRetry = hasUnresolved || outcomes.size < groupList.size
             outcomes.forEachIndexed { index, outcome ->
                 val group = groupList.getOrNull(index) ?: return@forEachIndexed
                 val change = group.last()
                 when (outcome.status) {
                     "applied", "merged" -> {
                         db.markChangesPushed(group.map { it.id })
-                        db.setSyncRev(change.entity, change.gid, outcome.rev)
+                        db.setSyncRev(accountId, change.entity, change.gid, outcome.rev)
                         pushed++
                     }
                     "conflict" -> {
                         // 冲突不阻塞后续：以服务端 rev 为准，下一次拉取会把内容覆盖回来
                         db.markChangesPushed(group.map { it.id })
-                        db.setSyncRev(change.entity, change.gid, outcome.serverRev)
+                        db.setSyncRev(accountId, change.entity, change.gid, outcome.serverRev)
                         conflicts++
                     }
                     else -> {
-                        db.markChangesPushed(group.map { it.id })
+                        // 失败项保持 pushed=0，下次同步继续重试，绝不能当成已推送。
+                        needsRetry = true
                         val message = outcome.error?.optString("message").orEmpty()
                         errors.add("${change.entity} ${change.gid}：${message.ifBlank { outcome.status }}")
                     }
                 }
             }
+            if (needsRetry) break
         }
         return pushed to conflicts
     }
 
-    private fun buildItem(change: SyncChange): JSONObject? {
+    private fun buildItem(accountId: String, change: SyncChange): JSONObject? {
+        if (change.accountId != accountId) return null
         val item = JSONObject()
             .put("entity", change.entity)
             .put("gid", change.gid)
             .put("op", change.op)
-            .put("baseRev", db.syncRevOf(change.entity, change.gid))
+            .put("baseRev", db.syncRevOf(accountId, change.entity, change.gid))
             .put("clientUpdatedAt", change.updatedAt)
         val payload = when (change.entity) {
-            "record" -> recordPayload(change.localId) ?: return null
-            "record_answer" -> answerPayload(change) ?: return null
+            "record" -> recordPayload(accountId, change.localId) ?: return null
+            "record_answer" -> answerPayload(accountId, change) ?: return null
             else -> return null
         }
         return item.put("payload", payload)
     }
 
-    private fun recordPayload(localId: Long): JSONObject? {
+    private fun recordPayload(accountId: String, localId: Long): JSONObject? {
         val record = db.recordById(localId) ?: return null
+        if (record.ownerAccountId != accountId) return null
         val paperGid = if (record.paperId > 0) db.gidOf("paper", record.paperId).orEmpty() else ""
         val marked = JSONArray()
         record.marked.forEach { qid -> db.gidOf("question", qid)?.let { marked.put(it) } }
@@ -147,8 +162,9 @@ class SyncEngine(
             .put("marked", marked)
     }
 
-    private fun answerPayload(change: SyncChange): JSONObject? {
+    private fun answerPayload(accountId: String, change: SyncChange): JSONObject? {
         val record = db.getRecord(change.localId) ?: return null
+        if (record.ownerAccountId != accountId) return null
         val index = record.results.indexOfFirst { it.question.id == change.refId }
         if (index < 0) return null
         val result = record.results[index]
@@ -177,8 +193,13 @@ class SyncEngine(
 
     // ---------------------------------------------------------------- 下拉
 
-    private suspend fun pullChanges(session: CloudSync.Session, errors: MutableList<String>): Int {
-        var cursor = db.syncState(KEY_CURSOR)?.toLongOrNull() ?: 0L
+    private suspend fun pullChanges(
+        session: CloudSync.Session,
+        accountId: String,
+        errors: MutableList<String>,
+    ): Int {
+        val stateCursorKey = cursorKey(accountId)
+        var cursor = db.syncState(stateCursorKey)?.toLongOrNull() ?: 0L
         var pulled = 0
         var more: Boolean
         do {
@@ -189,23 +210,24 @@ class SyncEngine(
                 break
             }
             page.changes.forEach { change ->
-                if (applyRemote(change)) pulled++
-                db.setSyncRev(change.entity, change.gid, change.rev)
+                if (applyRemote(accountId, change)) pulled++
+                db.setSyncRev(accountId, change.entity, change.gid, change.rev)
             }
             cursor = page.nextCursor
-            db.setSyncState(KEY_CURSOR, cursor.toString())
+            db.setSyncState(stateCursorKey, cursor.toString())
             more = page.hasMore
         } while (more)
         if (pulled > 0 || cursor > 0) {
-            db.setSyncState(KEY_LAST_SYNC, System.currentTimeMillis().toString())
+            db.setSyncState(lastSyncKey(accountId), System.currentTimeMillis().toString())
         }
         return pulled
     }
 
-    private fun applyRemote(change: CloudSync.Change): Boolean {
+    private fun applyRemote(accountId: String, change: CloudSync.Change): Boolean {
         val payload = change.payload ?: return false
         return when (change.entity) {
             "record" -> db.applyRemoteRecord(
+                accountId = accountId,
                 gid = change.gid,
                 paperGid = payload.optString("paperGid"),
                 paperName = payload.optString("paperName"),
@@ -218,9 +240,15 @@ class SyncEngine(
                 durationSec = payload.optInt("durationSec"),
                 score = payload.optDouble("score", 0.0),
                 fullScore = payload.optDouble("fullScore", 0.0),
-                marked = markedToLocal(payload.opt("markedJson")),
+                marked = markedToLocal(
+                    if (payload.has("markedJson")) payload.opt("markedJson") else payload.opt("marked")
+                ),
+                teacherComment = payload.optOptionalString("teacherComment"),
+                gradedAt = payload.optOptionalLong("gradedAt"),
+                gradedBy = payload.optOptionalString("gradedBy"),
             )
             "record_answer" -> db.applyRemoteRecordAnswer(
+                accountId = accountId,
                 recordGid = payload.optString("recordGid"),
                 questionGid = change.gid,
                 userAnswer = payload.optString("userAnswer"),
@@ -234,6 +262,7 @@ class SyncEngine(
                 rubricScoresJson = payload.optJsonText("rubricScoresJson"),
                 aiSuggestionJson = payload.optJsonText("aiSuggestionJson"),
                 answerStateJson = payload.optJsonText("answerStateJson"),
+                teacherComment = payload.optOptionalString("teacherComment"),
                 updatedAt = payload.optLong("updatedAt", change.updatedAt),
             )
             "question" -> db.applyRemoteQuestion(
@@ -286,6 +315,13 @@ class SyncEngine(
         val value = opt(name) ?: return null
         return if (value is String) value else value.toString()
     }
+
+    /** null = 服务端未提供该字段，本地合并时保留原值；空串表示明确清空。 */
+    private fun JSONObject.optOptionalString(name: String): String? =
+        if (has(name) && !isNull(name)) optString(name) else null
+
+    private fun JSONObject.optOptionalLong(name: String): Long? =
+        if (has(name) && !isNull(name)) optLong(name) else null
 
     companion object {
         const val KEY_CURSOR = "changeCursor"

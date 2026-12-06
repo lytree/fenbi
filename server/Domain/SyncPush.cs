@@ -25,13 +25,14 @@ public static class SyncPush
                 await ContentStore.LoadQuestionAsync(db, accountId, gid) is not null,
             "paper" => await ContentStore.LoadPaperAsync(db, accountId, gid) is not null,
             "set" => await ContentStore.LoadSetAsync(db, accountId, gid) is not null,
-            "library" => await db.Libraries.AnyAsync(l => l.Gid == gid && l.AccountId == accountId),
+            "library" => await db.Libraries.AnyAsync(l => l.Gid == gid),
             "record" => await RecordStore.OwnsRecordAsync(db, accountId, gid),
             "record_answer" => await RecordStore.LoadAnswerAsync(db, accountId, gid) is not null,
             _ => false,
         };
 
-    public static async Task<object?> LoadChangePayloadAsync(QBankDbContext db, string accountId, string entity, string gid)
+    public static async Task<object?> LoadChangePayloadAsync(QBankDbContext db, string accountId, string entity,
+        string gid, string contextGid = "")
     {
         switch (entity)
         {
@@ -61,8 +62,7 @@ public static class SyncPush
             }
             case "library":
             {
-                var library = await db.Libraries.AsNoTracking()
-                    .FirstOrDefaultAsync(l => l.Gid == gid && l.AccountId == accountId);
+                var library = await db.Libraries.AsNoTracking().FirstOrDefaultAsync(l => l.Gid == gid);
                 return library is null ? null : new
                 {
                     gid = library.Gid,
@@ -103,7 +103,14 @@ public static class SyncPush
             }
             case "record_answer":
             {
-                var row = await RecordStore.LoadAnswerAsync(db, accountId, gid);
+                RecordAnswerRow? row = null;
+                if (contextGid.Length > 0)
+                {
+                    row = await db.RecordAnswers.AsNoTracking()
+                        .FirstOrDefaultAsync(a => a.RecordGid == contextGid && a.QuestionGid == gid
+                            && db.Records.Any(r => r.Gid == contextGid && r.AccountId == accountId));
+                }
+                row ??= await RecordStore.LoadAnswerAsync(db, accountId, gid);
                 return row is null ? null : RecordStore.ToDto(row);
             }
             default:
@@ -182,6 +189,10 @@ public static class SyncPush
         {
             return PushRejected(index, "VALIDATION_FAILED", $"未知操作：{op}");
         }
+        if (account.IsStudent() && entity is not ("record" or "record_answer"))
+        {
+            return PushRejected(index, "FORBIDDEN", "学生只能同步作答记录");
+        }
 
         switch (entity)
         {
@@ -259,7 +270,7 @@ public static class SyncPush
                     if (baseRev != 0) return PushConflict(index, 0);
                     var libraryGid = Api.Text(payload, "libraryGid");
                     var library = libraryGid.Length == 0 ? null : await db.Libraries
-                        .FirstOrDefaultAsync(l => l.Gid == libraryGid && l.AccountId == account.Id);
+                        .FirstOrDefaultAsync(l => l.Gid == libraryGid);
                     if (library is null) return PushRejected(index, "VALIDATION_FAILED", "新组需要有效的 libraryGid");
                     var set = new PaperSet { Gid = gid, LibraryGid = libraryGid, Rev = 1 };
                     ApplySet(set, payload, now);
@@ -299,8 +310,7 @@ public static class SyncPush
             }
             case "library":
             {
-                var existing = await db.Libraries
-                    .FirstOrDefaultAsync(l => l.Gid == gid && l.AccountId == account.Id);
+                var existing = await db.Libraries.FirstOrDefaultAsync(l => l.Gid == gid);
                 if (existing is null)
                 {
                     if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "新题库只能 upsert");
@@ -455,6 +465,9 @@ public static class SyncPush
                     return PushApplied(index, 1, change.Seq);
                 }
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                // 教师已批改的成绩不能被学生旧端再次上报覆盖；只返回服务端版本。
+                if (account.IsStudent() && existing.GradedAt is not null)
+                    return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 RecordStore.ApplyRecord(existing, payload, now);
                 existing.Rev += 1;
                 var recordChange = Accounts.RecordChange(db, account.Id, "record", gid, "upsert", existing.Rev, now);
@@ -485,6 +498,9 @@ public static class SyncPush
                     return PushApplied(index, 1, change.Seq);
                 }
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
+                var parentRecord = await db.Records.AsNoTracking().FirstOrDefaultAsync(r => r.Gid == recordGid);
+                if (account.IsStudent() && parentRecord?.GradedAt is not null)
+                    return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 RecordStore.ApplyAnswer(existing, payload, now);
                 existing.Rev += 1;
                 var answerChange = Accounts.RecordChange(db, account.Id, "record_answer", gid, "upsert", existing.Rev, now);

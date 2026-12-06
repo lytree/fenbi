@@ -64,7 +64,7 @@ public static class SyncEndpoints
             }
         });
 
-        app.MapGet("/v1/sync/changes", async (HttpRequest request, QBankDbContext db, long? cursor, int? limit, bool? expand) =>
+        app.MapGet("/v1/sync/changes", async (HttpRequest request, QBankDbContext db, long? cursor, int? limit, string? expand) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
@@ -72,20 +72,23 @@ public static class SyncEndpoints
             var take = Math.Clamp(limit ?? 200, 1, 500);
             var rows = await db.Changes.AsNoTracking()
                 .Where(c => c.AccountId == account.Id && c.Seq > from)
+                .Where(c => !account.IsStudent() || (c.Entity == "record" || c.Entity == "record_answer"))
                 .OrderBy(c => c.Seq)
                 .Take(take)
                 .ToListAsync();
             var changes = new List<object>();
             foreach (var change in rows)
             {
-                object? payload = expand == true
-                    ? await SyncPush.LoadChangePayloadAsync(db, account.Id, change.Entity, change.Gid)
+                var expanded = expand is "1" or "true" or "True" or "TRUE";
+                object? payload = expanded
+                    ? await SyncPush.LoadChangePayloadAsync(db, account.Id, change.Entity, change.Gid, change.ContextGid)
                     : null;
                 changes.Add(new
                 {
                     seq = change.Seq,
                     entity = change.Entity,
                     gid = change.Gid,
+                    contextGid = change.ContextGid,
                     op = change.Op,
                     rev = change.Rev,
                     updatedAt = change.UpdatedAt,
@@ -121,6 +124,8 @@ public static class SyncEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             entity = entity.Trim().ToLowerInvariant();
+            if (account.IsStudent() && entity is not ("record" or "record_answer"))
+                return Api.Error(403, "FORBIDDEN", "学生只能查看作答记录修订");
             if (!await SyncPush.OwnsEntityAsync(db, account.Id, entity, gid))
             {
                 return Api.Error(404, "NOT_FOUND", "找不到这个对象的修订历史");

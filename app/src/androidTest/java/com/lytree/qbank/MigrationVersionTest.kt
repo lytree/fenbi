@@ -89,8 +89,8 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_20() {
-        assertEquals("v20 让记录与逐题结果进入同步变更队列", 20, QBankDb.DB_VERSION)
+    fun db_version_is_21() {
+        assertEquals("v21 增加学生账号隔离与教师评语", 21, QBankDb.DB_VERSION)
     }
 
     @Test

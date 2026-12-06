@@ -196,7 +196,9 @@ data class AnswerResult(
     /** 最近一次 AI 初评建议原文；仅作建议，不等于 [selfEarned]。 */
     val aiSuggestionJson: String? = null,
     /** 已交卷记录中的结构化作答；旧记录或普通选择题可能为 null。 */
-    val answerState: AnswerState? = null
+    val answerState: AnswerState? = null,
+    /** 教师对这道题的评语；仅同步/展示，不参与判分。 */
+    val teacherComment: String = ""
 ) {
     /** 状态：right/partial/wrong/blank/pending_key/pending_review。 */
     val status: String
@@ -245,7 +247,13 @@ data class ExamRecord(
      */
     val scope: String = "",
     val correctRate: Double = 0.0,
-    val results: List<AnswerResult> = emptyList()
+    val results: List<AnswerResult> = emptyList(),
+    /** 本地记录归属的账号；空串表示尚未被任何登录账号认领。 */
+    val ownerAccountId: String = "",
+    /** 教师对整场记录的总评语。 */
+    val teacherComment: String = "",
+    val gradedAt: Long = 0L,
+    val gradedBy: String = ""
 ) {
     /** 待补答案的题数（这些题不参与判分） */
     val pendingCount: Int get() = results.count { it.pending }

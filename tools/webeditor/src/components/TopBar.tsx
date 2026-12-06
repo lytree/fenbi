@@ -150,6 +150,15 @@ export default defineComponent({
             )}
 
           <div class="top-actions">
+            {serverHosted ? (
+              <button
+                class="ghost sm"
+                title="返回教师 / 管理员工作台"
+                onClick={() => { window.location.hash = '#/records' }}
+              >
+                ← 返回工作台
+              </button>
+            ) : null}
             {/* 界面缩放：字号连着间距一起放大缩小，百分比点一下回 100% */}
             <div class="scale-seg" role="group" aria-label="界面缩放" title="界面缩放：字号等一起放大缩小">
               <button

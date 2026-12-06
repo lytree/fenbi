@@ -41,6 +41,7 @@ public static class Api
         return await db.Tokens.AsNoTracking()
             .Where(t => t.Value == token && t.ExpiresAt > now)
             .Join(db.Accounts.AsNoTracking(), t => t.AccountId, a => a.Id, (t, a) => a)
+            .Where(a => a.Status == "active")
             .FirstOrDefaultAsync();
     }
 

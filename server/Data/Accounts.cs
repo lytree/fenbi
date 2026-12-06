@@ -25,14 +25,21 @@ public static class Accounts
         return expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual);
     }
 
-    public static async Task<Account> CreateAsync(QBankDbContext db, string identifier, string password, long now)
+    public static async Task<Account> CreateAsync(QBankDbContext db, string identifier, string password, long now,
+        string role = "admin", string displayName = "", string? classId = null)
     {
         var account = new Account
         {
             Id = Guid.NewGuid().ToString(),
             Identifier = identifier,
             PasswordHash = HashPassword(password),
+            Role = role,
+            DisplayName = string.IsNullOrWhiteSpace(displayName) ? identifier : displayName.Trim(),
+            ClassId = role == "student" ? classId : null,
+            Status = "active",
             CreatedAt = now,
+            UpdatedAt = now,
+            PasswordChangedAt = now,
         };
         db.Accounts.Add(account);
         await db.SaveChangesAsync();
@@ -57,13 +64,14 @@ public static class Accounts
 
     /// <summary>登记到变更表；调用方 SaveChanges 后可通过返回值的 Seq 拿到游标。</summary>
     public static Change RecordChange(QBankDbContext db, string accountId, string entity, string gid, string op,
-        int rev, long now)
+        int rev, long now, string contextGid = "")
     {
         var change = new Change
         {
             AccountId = accountId,
             Entity = entity,
             Gid = gid,
+            ContextGid = contextGid,
             Op = op,
             Rev = rev,
             UpdatedAt = now,

@@ -59,6 +59,8 @@ data class SyncChange(
     val updatedAt: Long,
     /** 记录逐题变更时的题目本地 id；其它实体为 0。 */
     val refId: Long = 0,
+    /** 记录类变更所属账号；内容类变更为空，不进入学生记录同步。 */
+    val accountId: String = "",
 )
 
 /** 检索命中：题目本体 + 首个关联卷位置，Web 用它决定「打开哪一卷、跳到哪一题」。 */
@@ -96,6 +98,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV18Columns(db)
         createV19Schema(db)
         createV20SyncColumns(db)
+        createV21AccountIsolation(db)
     }
 
     /**
@@ -216,6 +219,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 18) createV18Columns(db)
         if (oldVersion < 19) createV19Schema(db)
         if (oldVersion < 20) createV20SyncColumns(db)
+        if (oldVersion < 21) createV21AccountIsolation(db)
     }
 
     /** v3：收藏表 + 答题进度表（对齐参考应用「收藏跨会话保留 / 中途退出可续做」） */
@@ -604,10 +608,100 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_change_log_gid ON change_log(entity, gid)")
     }
 
+    /**
+     * v21：学生账号隔离与教师批改。
+     *
+     * 记录和变更队列都冗余 owner，避免上行时跨表猜测；草稿主键加入 owner，
+     * 防止同一台设备切换账号后把上一位学生的未交卷答案交给下一位。
+     */
+    private fun createV21AccountIsolation(db: SQLiteDatabase) {
+        if (!hasColumn(db, "records", "owner_account_id")) {
+            db.execSQL("ALTER TABLE records ADD COLUMN owner_account_id TEXT NOT NULL DEFAULT ''")
+        }
+        if (!hasColumn(db, "records", "teacher_comment")) {
+            db.execSQL("ALTER TABLE records ADD COLUMN teacher_comment TEXT NOT NULL DEFAULT ''")
+        }
+        if (!hasColumn(db, "records", "graded_at")) {
+            db.execSQL("ALTER TABLE records ADD COLUMN graded_at INTEGER NOT NULL DEFAULT 0")
+        }
+        if (!hasColumn(db, "records", "graded_by")) {
+            db.execSQL("ALTER TABLE records ADD COLUMN graded_by TEXT NOT NULL DEFAULT ''")
+        }
+        if (!hasColumn(db, "record_answers", "teacher_comment")) {
+            db.execSQL("ALTER TABLE record_answers ADD COLUMN teacher_comment TEXT NOT NULL DEFAULT ''")
+        }
+        if (!hasColumn(db, "change_log", "account_id")) {
+            db.execSQL("ALTER TABLE change_log ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
+        }
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_records_owner ON records(owner_account_id, id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_change_log_account_pending ON change_log(account_id, pushed, id)")
+
+        if (!hasColumn(db, "exam_progress", "owner_account_id")) {
+            db.execSQL("ALTER TABLE exam_progress RENAME TO exam_progress_pre_v21")
+            db.execSQL(
+                """CREATE TABLE exam_progress(
+                    owner_account_id TEXT NOT NULL DEFAULT '',
+                    paper_id INTEGER NOT NULL,
+                    scope TEXT NOT NULL DEFAULT '',
+                    answers TEXT DEFAULT '',
+                    marked TEXT DEFAULT '',
+                    elapsed_sec INTEGER DEFAULT 0,
+                    updated_at INTEGER DEFAULT 0,
+                    PRIMARY KEY(owner_account_id, paper_id, scope)
+                )""".trimIndent()
+            )
+            db.execSQL(
+                """INSERT OR IGNORE INTO exam_progress(
+                       owner_account_id, paper_id, scope, answers, marked, elapsed_sec, updated_at
+                   )
+                   SELECT '', paper_id, scope, answers, marked, elapsed_sec, updated_at
+                   FROM exam_progress_pre_v21""".trimIndent()
+            )
+            db.execSQL("DROP TABLE exam_progress_pre_v21")
+        }
+        // 老队列按记录当前 owner 回填；内容类变更保持空 owner，不进入记录同步。
+        db.execSQL(
+            """UPDATE change_log SET account_id = COALESCE(
+                   (SELECT r.owner_account_id FROM records r WHERE r.id = change_log.local_id), '')
+               WHERE entity IN ('record', 'record_answer')
+                 AND IFNULL(account_id, '') = ''""".trimIndent()
+        )
+    }
+
     /** 备份恢复 / 老库升级后幂等补同步表；同步引擎启动时也可以直接调用。 */
     fun ensureSyncSchema() {
         createV19Schema(writableDatabase)
         createV20SyncColumns(writableDatabase)
+        createV21AccountIsolation(writableDatabase)
+    }
+
+    /** 首次登录：只认领明确无主的旧记录，绝不改动其它账号的记录。 */
+    fun claimUnownedRecords(accountId: String) {
+        if (accountId.isBlank()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                "UPDATE records SET owner_account_id = ? WHERE IFNULL(owner_account_id, '') = ''",
+                arrayOf<Any>(accountId)
+            )
+            db.execSQL(
+                """UPDATE change_log SET account_id = ?
+                   WHERE entity IN ('record', 'record_answer') AND pushed = 0
+                     AND local_id IN (SELECT id FROM records WHERE owner_account_id = ?)
+                     AND IFNULL(account_id, '') = ''""".trimIndent(),
+                arrayOf<Any>(accountId, accountId)
+            )
+            // 草稿同样只认领无主行；若该账号已有同卷同范围草稿，保留账号自己的进度。
+            db.execSQL(
+                "UPDATE OR IGNORE exam_progress SET owner_account_id = ? WHERE IFNULL(owner_account_id, '') = ''",
+                arrayOf<Any>(accountId)
+            )
+            db.execSQL("DELETE FROM exam_progress WHERE IFNULL(owner_account_id, '') = ''")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     // ---------------- gid 映射与变更日志（docs/20 P4） ----------------
@@ -720,6 +814,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val db = writableDatabase
         val resolved = gid.ifBlank { resolveGid(db, entity, localId, refId) }
         if (resolved.isBlank()) return 0
+        val owner = if (entity == "record" || entity == "record_answer") {
+            recordOwnerInTx(db, localId)
+        } else {
+            ""
+        }
         val values = ContentValues().apply {
             put("entity", entity)
             put("local_id", localId)
@@ -727,11 +826,24 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             put("op", op)
             put("rev", rev)
             put("ref_id", refId)
+            put("account_id", owner)
             put("updated_at", System.currentTimeMillis())
             put("pushed", 0)
         }
         return db.insert("change_log", null, values)
     }
+
+    private fun recordOwnerInTx(db: SQLiteDatabase, recordId: Long): String =
+        db.rawQuery(
+            "SELECT IFNULL(owner_account_id, '') FROM records WHERE id = ?",
+            arrayOf(recordId.toString())
+        ).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
+
+    private fun answerTeacherCommentInTx(db: SQLiteDatabase, recordId: Long, questionId: Long): String =
+        db.rawQuery(
+            "SELECT IFNULL(teacher_comment, '') FROM record_answers WHERE record_id = ? AND question_id = ?",
+            arrayOf(recordId.toString(), questionId.toString())
+        ).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
 
     private fun appendChange(
         db: SQLiteDatabase,
@@ -745,6 +857,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (localId <= 0) return
         val resolved = gid.ifBlank { resolveGid(db, entity, localId, refId) }
         if (resolved.isBlank()) return
+        val owner = if (entity == "record" || entity == "record_answer") {
+            recordOwnerInTx(db, localId)
+        } else {
+            ""
+        }
         db.insert("change_log", null, ContentValues().apply {
             put("entity", entity)
             put("local_id", localId)
@@ -752,28 +869,62 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             put("op", op)
             put("rev", rev)
             put("ref_id", refId)
+            put("account_id", owner)
             put("updated_at", System.currentTimeMillis())
             put("pushed", 0)
         })
     }
 
-    /** 服务端上行成功后记下 rev，下一次改动用它当 baseRev。 */
-    fun syncRevOf(entity: String, gid: String): Int =
-        syncState("rev:$entity:$gid")?.toIntOrNull() ?: 0
+    /** 服务端上行成功后记下 rev；账号前缀防止 A/B 的同 gid 修订号互相覆盖。 */
+    fun syncRevOf(accountId: String, entity: String, gid: String): Int =
+        syncState(revKey(accountId, entity, gid))?.toIntOrNull() ?: 0
 
-    fun setSyncRev(entity: String, gid: String, rev: Int) {
-        if (gid.isNotBlank()) setSyncState("rev:$entity:$gid", rev.toString())
+    fun setSyncRev(accountId: String, entity: String, gid: String, rev: Int) {
+        if (gid.isNotBlank()) setSyncState(revKey(accountId, entity, gid), rev.toString())
     }
 
-    /** 待上行变更，按 id 升序。 */
-    fun pendingChanges(limit: Int = 200, entities: Collection<String>? = null): List<SyncChange> {
+    /** 题库等共享内容仍使用全局 rev；记录同步必须传 accountId。 */
+    fun setSyncRev(entity: String, gid: String, rev: Int) =
+        setSyncRev("", entity, gid, rev)
+
+    private fun revKey(accountId: String, entity: String, gid: String): String =
+        if (accountId.isBlank()) "rev:$entity:$gid" else "rev:$accountId:$entity:$gid"
+
+    /**
+     * 待上行变更，按 id 升序。记录类必须同时匹配队列 owner 与记录当前 owner；
+     * 记录已删除或归属变化的行不会被选中，更不会被标记成已推送。
+     */
+    fun pendingChanges(
+        limit: Int = 200,
+        entities: Collection<String>? = null,
+        accountId: String? = null,
+    ): List<SyncChange> {
         val out = ArrayList<SyncChange>()
-        val filter = entities?.takeIf { it.isNotEmpty() }
-            ?.joinToString(",") { "'${it.replace("'", "''")}'" }
-        val where = if (filter != null) "pushed = 0 AND entity IN ($filter)" else "pushed = 0"
+        val args = ArrayList<String>()
+        val where = StringBuilder("c.pushed = 0")
+        entities?.takeIf { it.isNotEmpty() }?.let { values ->
+            where.append(" AND c.entity IN (")
+            where.append(values.joinToString(",") { "?" })
+            where.append(")")
+            args.addAll(values)
+        }
+        if (accountId != null) {
+            where.append(" AND IFNULL(c.account_id, '') = ?")
+            args.add(accountId)
+            where.append(
+                """ AND (c.entity NOT IN ('record', 'record_answer') OR EXISTS(
+                        SELECT 1 FROM records r
+                        WHERE r.id = c.local_id AND IFNULL(r.owner_account_id, '') = ?
+                    ))"""
+            )
+            args.add(accountId)
+        }
+        args.add(limit.toString())
         readableDatabase.rawQuery(
-            "SELECT id, entity, local_id, gid, op, rev, updated_at, ref_id FROM change_log WHERE $where ORDER BY id LIMIT ?",
-            arrayOf(limit.toString())
+            """SELECT c.id, c.entity, c.local_id, c.gid, c.op, c.rev, c.updated_at, c.ref_id,
+                      IFNULL(c.account_id, '')
+               FROM change_log c WHERE $where ORDER BY c.id LIMIT ?""",
+            args.toTypedArray()
         ).use { c ->
             while (c.moveToNext()) {
                 out.add(
@@ -786,6 +937,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         rev = c.getInt(5),
                         updatedAt = c.getLong(6),
                         refId = c.getLong(7),
+                        accountId = c.getString(8) ?: "",
                     )
                 )
             }
@@ -3009,7 +3161,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         startedAt: Long,
         name: String = "",
         scope: String = "",
-        total: Int = 0
+        total: Int = 0,
+        ownerAccountId: String = "",
     ): Long {
         val db = writableDatabase
         // 「查有没有 + 没有就插」放进同一个事务：答题页与分屏页先后进入同一份卷时，
@@ -3020,8 +3173,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             db.rawQuery(
                 """SELECT id FROM records
                    WHERE paper_id = ? AND IFNULL(scope, '') = ? AND submitted_at = 0 AND status = ?
+                     AND IFNULL(owner_account_id, '') = ?
                    ORDER BY id DESC LIMIT 1""",
-                arrayOf(paperId.toString(), scope, STATUS_ONGOING)
+                arrayOf(paperId.toString(), scope, STATUS_ONGOING, ownerAccountId)
             ).use { c ->
                 if (c.moveToFirst()) {
                     db.setTransactionSuccessful()
@@ -3038,6 +3192,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 put("submitted_at", 0)
                 put("total_count", if (total > 0) total else countQuestions(paperId))
                 put("status", STATUS_ONGOING)
+                put("owner_account_id", ownerAccountId)
             }
             val id = db.insert("records", null, cv)
             db.setTransactionSuccessful()
@@ -3081,10 +3236,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      * [scope] 传空串以外的值时只动这个范围的那条：在「资料分析模块」点重新开始，
      * 不该把整卷的草稿一起作废。
      */
-    fun abandonDraftRecords(paperId: Long, source: String? = null, scope: String? = null) {
+    fun abandonDraftRecords(
+        paperId: Long,
+        source: String? = null,
+        scope: String? = null,
+        ownerAccountId: String? = null,
+    ) {
         val cv = ContentValues().apply { put("status", STATUS_ABANDONED) }
         val where = StringBuilder("paper_id = ? AND submitted_at = 0 AND status = ?")
         val args = arrayListOf(paperId.toString(), STATUS_ONGOING)
+        if (ownerAccountId != null) {
+            where.append(" AND IFNULL(owner_account_id, '') = ?")
+            args.add(ownerAccountId)
+        }
         if (!source.isNullOrBlank()) {
             where.append(" AND mode = ?")
             args.add(source)
@@ -3267,7 +3431,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         record: ExamRecord,
         results: List<com.lytree.qbank.data.model.AnswerResult>,
         scope: String = "",
-        answerStates: Map<Long, AnswerState> = emptyMap()
+        answerStates: Map<Long, AnswerState> = emptyMap(),
+        ownerAccountId: String? = null,
     ): Long {
         val db = writableDatabase
         db.beginTransaction()
@@ -3276,11 +3441,16 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 // 已交过：只清残留进度，不再重写成绩、不再追加作答行
                 recordId
             } else {
-                finalizeRecordInTransaction(db, recordId, record, results, answerStates)
+                finalizeRecordInTransaction(
+                    db, recordId, record, results, answerStates, ownerAccountId.orEmpty()
+                )
             }
-            // 只清本范围的进度：整卷交卷不该把「资料分析模块」的未交卷进度一起抹掉
+            // 只清当前账号、本范围的进度，不能误删同设备另一账号的草稿。
+            val progressOwner = ownerAccountId ?: recordOwnerInTx(db, rid)
             db.delete(
-                "exam_progress", "paper_id = ? AND scope = ?", arrayOf(paperId.toString(), scope)
+                "exam_progress",
+                "owner_account_id = ? AND paper_id = ? AND scope = ?",
+                arrayOf(progressOwner, paperId.toString(), scope)
             )
             db.setTransactionSuccessful()
             return rid
@@ -3318,7 +3488,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         recordId: Long,
         record: ExamRecord,
         results: List<com.lytree.qbank.data.model.AnswerResult>,
-        answerStates: Map<Long, AnswerState> = emptyMap()
+        answerStates: Map<Long, AnswerState> = emptyMap(),
+        ownerAccountId: String = "",
     ): Long {
         val summary = Judge.summarize(results)
         val values = recordValues(record.copy(
@@ -3329,10 +3500,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             fullScore = summary.fullScore
         ))
         val rid = if (recordId > 0L && recordExists(db, recordId)) {
+            // 归属只能由认领/远程同步改变；答题与交卷不能把已有记录转给当前登录账号。
             db.update("records", values, "id = ?", arrayOf(recordId.toString()))
             db.delete("record_answers", "record_id = ?", arrayOf(recordId.toString()))
             recordId
         } else {
+            values.put("owner_account_id", ownerAccountId)
             // 用 insertOrThrow：insert() 会把 SQL 异常吞掉、返回 -1，交卷就会「静默半成功」
             db.insertOrThrow("records", null, values)
         }
@@ -3402,7 +3575,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      *
      * 按记录 id 倒序，最新练的在最上面；未完成的点进去就能接着做。
      */
-    fun listRecords(): List<ExamRecord> = queryRecords()
+    fun listRecords(ownerAccountId: String? = null): List<ExamRecord> =
+        queryRecords(
+            where = ownerFilter(ownerAccountId),
+            args = ownerArgs(ownerAccountId)
+        )
 
     /**
      * 分页取一页记录：从第 [offset] 条起取 [limit] 条（顺序同上，最新在前）。
@@ -3410,17 +3587,35 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      * 记录只会越攒越多（每进一次答题页就落一条），全量读会一天天变慢；记录列表改成
      * 一页一页取，配 [countRecords] 判断还有没有下一页。
      */
-    fun listRecords(limit: Int, offset: Int): List<ExamRecord> =
-        queryRecords(limit = limit.coerceAtLeast(1), offset = offset.coerceAtLeast(0))
+    fun listRecords(limit: Int, offset: Int, ownerAccountId: String? = null): List<ExamRecord> =
+        queryRecords(
+            where = ownerFilter(ownerAccountId),
+            args = ownerArgs(ownerAccountId),
+            limit = limit.coerceAtLeast(1),
+            offset = offset.coerceAtLeast(0)
+        )
 
     /** 记录总条数：列表分页用来判断「到底了没有」 */
-    fun countRecords(): Int = readableDatabase
-        .rawQuery("SELECT COUNT(*) FROM records", null)
-        .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    fun countRecords(ownerAccountId: String? = null): Int {
+        val where = ownerFilter(ownerAccountId)
+        val sql = "SELECT COUNT(*) FROM records r" + if (where.isNullOrBlank()) "" else " WHERE $where"
+        return readableDatabase.rawQuery(sql, ownerArgs(ownerAccountId))
+            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    private fun ownerFilter(ownerAccountId: String?): String? =
+        if (ownerAccountId == null) null else "IFNULL(r.owner_account_id, '') = ?"
+
+    private fun ownerArgs(ownerAccountId: String?): Array<String>? =
+        ownerAccountId?.let { arrayOf(it) }
 
     /** 按 id 取单条记录（不带逐题作答）：报告页 / 继续答题只用得上这一条，不必为此读全表 */
-    fun recordById(id: Long): ExamRecord? =
-        queryRecords(where = "r.id = ?", args = arrayOf(id.toString()), limit = 1).firstOrNull()
+    fun recordById(id: Long, ownerAccountId: String? = null): ExamRecord? {
+        val ownership = ownerFilter(ownerAccountId)
+        val where = "r.id = ?" + if (ownership.isNullOrBlank()) "" else " AND $ownership"
+        val args = arrayOf(id.toString()) + (ownerArgs(ownerAccountId) ?: emptyArray())
+        return queryRecords(where = where, args = args, limit = 1).firstOrNull()
+    }
 
     private fun queryRecords(
         where: String? = null,
@@ -3436,7 +3631,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             """SELECT r.id, r.paper_id, r.name, r.mode, r.started_at, r.submitted_at,
                       r.duration_sec, r.total_count, r.answered_count, r.correct_count,
                       r.partial_count, r.score, r.full_score, r.marked,
-                      IFNULL(r.status, ''), IFNULL(p.name, ''), IFNULL(r.scope, '')
+                      IFNULL(r.status, ''), IFNULL(p.name, ''), IFNULL(r.scope, ''),
+                      IFNULL(r.owner_account_id, ''), IFNULL(r.teacher_comment, ''),
+                      IFNULL(r.graded_at, 0), IFNULL(r.graded_by, '')
                FROM records r LEFT JOIN papers p ON p.id = r.paper_id$filter
                ORDER BY r.id DESC$page""",
             args
@@ -3452,7 +3649,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         marked = parseIdTextSet(c.getString(13) ?: ""),
                         status = c.getString(14).orEmpty().ifBlank { STATUS_DONE },
                         paperName = c.getString(15) ?: "",
-                        scope = c.getString(16) ?: ""
+                        scope = c.getString(16) ?: "",
+                        ownerAccountId = c.getString(17) ?: "",
+                        teacherComment = c.getString(18) ?: "",
+                        gradedAt = c.getLong(19),
+                        gradedBy = c.getString(20) ?: ""
                     )
                 )
             }
@@ -3461,12 +3662,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     /** 载入一条记录及其逐题作答 */
-    fun getRecord(id: Long): ExamRecord? {
-        val base = recordById(id) ?: return null
+    fun getRecord(id: Long, ownerAccountId: String? = null): ExamRecord? {
+        val base = recordById(id, ownerAccountId) ?: return null
         val results = ArrayList<com.lytree.qbank.data.model.AnswerResult>()
         readableDatabase.rawQuery(
             """SELECT q.*, ra.user_answer, ra.answer_json, ra.earned, ra.correct,
-                      ra.review_status, ra.self_earned, ra.rubric_scores_json, ra.ai_suggestion_json
+                      ra.review_status, ra.self_earned, ra.rubric_scores_json, ra.ai_suggestion_json,
+                      IFNULL(ra.teacher_comment, '') AS teacher_comment
                FROM record_answers ra
                JOIN questions q ON q.id = ra.question_id
                WHERE ra.record_id = ? ORDER BY q.id""",
@@ -3515,7 +3717,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         } else {
                             null
                         },
-                        answerState = answerState
+                        answerState = answerState,
+                        teacherComment = c.getString(c.getColumnIndexOrThrow("teacher_comment")) ?: ""
                     )
                 )
             }
@@ -3695,6 +3898,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
     /** 服务端记录落到本地：有 gid 映射就更新，没有就新建；卷 gid 找不到时跳过。 */
     fun applyRemoteRecord(
+        accountId: String,
         gid: String,
         paperGid: String,
         paperName: String,
@@ -3708,8 +3912,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         score: Double,
         fullScore: Double,
         marked: String,
+        teacherComment: String? = null,
+        gradedAt: Long? = null,
+        gradedBy: String? = null,
     ): Boolean {
-        if (gid.isBlank()) return false
+        if (gid.isBlank() || accountId.isBlank()) return false
         val paperId = if (paperGid.isBlank()) 0L else (localIdOf("paper", paperGid) ?: return false)
         val db = writableDatabase
         val values = ContentValues().apply {
@@ -3725,12 +3932,18 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             put("marked", marked)
             put("status", status.ifBlank { STATUS_DONE })
             put("gid", gid)
+            teacherComment?.let { put("teacher_comment", it) }
+            gradedAt?.let { put("graded_at", it) }
+            gradedBy?.let { put("graded_by", it) }
         }
         val existing = localIdOf("record", gid)
         val rid = if (existing != null) {
+            val owner = recordOwnerInTx(db, existing)
+            if (owner != accountId) return false
             db.update("records", values, "id = ?", arrayOf(existing.toString()))
             existing
         } else {
+            values.put("owner_account_id", accountId)
             db.insert("records", null, values)
         }
         if (rid <= 0) return false
@@ -3740,6 +3953,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
     /** 服务端逐题结果落到本地；题目或记录没有映射时跳过（等下次全量下载补映射）。 */
     fun applyRemoteRecordAnswer(
+        accountId: String,
         recordGid: String,
         questionGid: String,
         userAnswer: String,
@@ -3753,11 +3967,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         rubricScoresJson: String?,
         aiSuggestionJson: String?,
         answerStateJson: String?,
+        teacherComment: String? = null,
         updatedAt: Long,
     ): Boolean {
+        if (accountId.isBlank()) return false
         val rid = localIdOf("record", recordGid) ?: return false
         val qid = localIdOf("question", questionGid) ?: return false
         val db = writableDatabase
+        if (recordOwnerInTx(db, rid) != accountId) return false
         val values = ContentValues().apply {
             put("record_id", rid)
             put("question_id", qid)
@@ -3769,6 +3986,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             if (selfEarned == null) putNull("self_earned") else put("self_earned", selfEarned)
             put("rubric_scores_json", rubricScoresJson)
             put("ai_suggestion_json", aiSuggestionJson)
+            put("teacher_comment", teacherComment ?: answerTeacherCommentInTx(db, rid, qid))
             put("updated_at", updatedAt)
         }
         db.insertWithOnConflict("record_answers", null, values, SQLiteDatabase.CONFLICT_REPLACE)
@@ -3829,10 +4047,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      *
      * [scope] 为空串 = 整卷；分模块答题时每个范围各存一份（见 [com.lytree.qbank.data.model.ExamScope]）。
      */
-    fun getProgress(paperId: Long, scope: String = ""): ExamProgress? {
+    fun getProgress(paperId: Long, scope: String = "", ownerAccountId: String = ""): ExamProgress? {
         readableDatabase.rawQuery(
-            "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE paper_id = ? AND scope = ?",
-            arrayOf(paperId.toString(), scope)
+            """SELECT answers, marked, elapsed_sec FROM exam_progress
+               WHERE owner_account_id = ? AND paper_id = ? AND scope = ?""",
+            arrayOf(ownerAccountId, paperId.toString(), scope)
         ).use { c ->
             if (!c.moveToFirst()) return null
             val decoded = decodeAnswerProgress(c.getString(0) ?: "")
@@ -3894,7 +4113,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         scope: String = "",
         answerStates: Map<Long, AnswerState> = emptyMap(),
         mergeAnswers: Boolean = merge,
-        mergeMarked: Boolean = merge
+        mergeMarked: Boolean = merge,
+        ownerAccountId: String = "",
     ): Map<Long, String> {
         val incomingStates = answers.mapValues { (id, value) ->
             answerStates[id]?.takeIf { it.questionId == id }
@@ -3912,8 +4132,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             // 旧页面的整卷快照既不能覆盖较新的同题输入，也不能抹掉刚新增的其它题。
             // marked 只有分屏 merge=true 时取并集；主页面传 false 仍可正常取消星标。
             db.rawQuery(
-                "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE paper_id = ? AND scope = ?",
-                arrayOf(paperId.toString(), scope)
+                """SELECT answers, marked, elapsed_sec FROM exam_progress
+                   WHERE owner_account_id = ? AND paper_id = ? AND scope = ?""",
+                arrayOf(ownerAccountId, paperId.toString(), scope)
             ).use { c ->
                 if (c.moveToFirst()) {
                     val oldDecoded = decodeAnswerProgress(c.getString(0) ?: "")
@@ -3939,7 +4160,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 }
             }
             writeProgress(
-                paperId, scope, encodeAnswerProgress(mergedStates, mergedAnswers),
+                ownerAccountId, paperId, scope, encodeAnswerProgress(mergedStates, mergedAnswers),
                 mergedMarked.joinToString(","), mergedElapsedSec
             )
             db.setTransactionSuccessful()
@@ -3950,6 +4171,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     private fun writeProgress(
+        ownerAccountId: String,
         paperId: Long,
         scope: String,
         answersText: String,
@@ -3959,6 +4181,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         writableDatabase.insertWithOnConflict(
             "exam_progress", null,
             ContentValues().apply {
+                put("owner_account_id", ownerAccountId)
                 put("paper_id", paperId)
                 put("scope", scope)
                 put("answers", answersText)
@@ -3970,9 +4193,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         )
     }
 
-    fun clearProgress(paperId: Long, scope: String = "") {
+    fun clearProgress(paperId: Long, scope: String = "", ownerAccountId: String = "") {
         writableDatabase.delete(
-            "exam_progress", "paper_id = ? AND scope = ?", arrayOf(paperId.toString(), scope)
+            "exam_progress",
+            "owner_account_id = ? AND paper_id = ? AND scope = ?",
+            arrayOf(ownerAccountId, paperId.toString(), scope)
         )
     }
 
@@ -4003,7 +4228,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          * v16：`questions` / `papers` 各加 `disabled` 列（题目、卷都不再物理删除，只停用）。
          * 纯增列、默认 0；老 App 拒绝恢复 v16 备份，但当前库里已有的题与记录一条不少。
          */
-        const val DB_VERSION = 20
+        const val DB_VERSION = 21
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

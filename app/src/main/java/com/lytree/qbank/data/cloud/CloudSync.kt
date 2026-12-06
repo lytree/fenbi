@@ -29,6 +29,11 @@ object CloudSync {
     private const val KEY_ID = "identifier"
     private const val KEY_TOKEN = "token"
     private const val KEY_EXPIRES = "expiresAt"
+    private const val KEY_ACCOUNT_ID = "accountId"
+    private const val KEY_ROLE = "role"
+    private const val KEY_DISPLAY_NAME = "displayName"
+    private const val KEY_CLASS_ID = "classId"
+    private const val KEY_CLASS_NAME = "className"
 
     private const val CONNECT_TIMEOUT = 15_000
     private const val READ_TIMEOUT = 60_000
@@ -38,7 +43,15 @@ object CloudSync {
         val identifier: String,
         val token: String,
         val expiresAt: Long,
-    )
+        val accountId: String = "",
+        val role: String = "",
+        val displayName: String = "",
+        val classId: String = "",
+        val className: String = "",
+    ) {
+        val isAdmin: Boolean get() = role == "admin"
+        val isStudent: Boolean get() = role == "student"
+    }
 
     data class Snapshot(
         val id: String,
@@ -92,7 +105,17 @@ object CloudSync {
         val token = p.getString(KEY_TOKEN, null) ?: return null
         val expires = p.getLong(KEY_EXPIRES, 0L)
         if (token.isBlank() || expires in 1..System.currentTimeMillis()) return null
-        return Session(base, id, token, expires)
+        return Session(
+            baseUrl = base,
+            identifier = id,
+            token = token,
+            expiresAt = expires,
+            accountId = p.getString(KEY_ACCOUNT_ID, "").orEmpty(),
+            role = p.getString(KEY_ROLE, "").orEmpty(),
+            displayName = p.getString(KEY_DISPLAY_NAME, "").orEmpty(),
+            classId = p.getString(KEY_CLASS_ID, "").orEmpty(),
+            className = p.getString(KEY_CLASS_NAME, "").orEmpty(),
+        )
     }
 
     fun save(context: Context, session: Session) {
@@ -101,12 +124,60 @@ object CloudSync {
             .putString(KEY_ID, session.identifier)
             .putString(KEY_TOKEN, session.token)
             .putLong(KEY_EXPIRES, session.expiresAt)
+            .putString(KEY_ACCOUNT_ID, session.accountId)
+            .putString(KEY_ROLE, session.role)
+            .putString(KEY_DISPLAY_NAME, session.displayName)
+            .putString(KEY_CLASS_ID, session.classId)
+            .putString(KEY_CLASS_NAME, session.className)
             .apply()
     }
 
+    /** 退出只清账号/令牌；服务器地址与设备 id 保留，方便下次登录。 */
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_ID)
+            .remove(KEY_TOKEN)
+            .remove(KEY_EXPIRES)
+            .remove(KEY_ACCOUNT_ID)
+            .remove(KEY_ROLE)
+            .remove(KEY_DISPLAY_NAME)
+            .remove(KEY_CLASS_ID)
+            .remove(KEY_CLASS_NAME)
+            .apply()
     }
+
+    /** 旧版本只存了 token 时，用 /v1/me 补齐 accountId/role；否则无法安全隔离同步。 */
+    suspend fun fetchMe(context: Context, session: Session): Session =
+        withContext(Dispatchers.IO) {
+            val json = getJson("${session.baseUrl}/v1/me", session.token)
+            val updated = session.copy(
+                accountId = json.optString("accountId", session.accountId),
+                identifier = json.optString("identifier", session.identifier),
+                role = json.optString("role", session.role),
+                displayName = json.optString("displayName", session.displayName),
+                classId = json.optString("classId", session.classId),
+                className = json.optString("className", session.className),
+            )
+            save(context, updated)
+            updated
+        }
+
+    suspend fun changePassword(session: Session, oldPassword: String, newPassword: String): Unit =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("oldPassword", oldPassword)
+                .put("newPassword", newPassword)
+                .toString()
+            val conn = open("${session.baseUrl}/v1/auth/password", "POST", session.token)
+            try {
+                conn.doOutput = true
+                conn.setRequestProperty("content-type", "application/json; charset=utf-8")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                readText(conn)
+            } finally {
+                conn.disconnect()
+            }
+        }
 
     /** 允许只填主机名：没有协议时补 http://；末尾斜杠去掉。 */
     internal fun normalizeBaseUrl(raw: String): String? {
@@ -143,6 +214,11 @@ object CloudSync {
                     identifier = json.optString("identifier", identifier.trim()),
                     token = json.getString("accessToken"),
                     expiresAt = json.optLong("expiresAt", System.currentTimeMillis() + 24 * 60 * 60 * 1000),
+                    accountId = json.optString("accountId"),
+                    role = json.optString("role"),
+                    displayName = json.optString("displayName"),
+                    classId = json.optString("classId"),
+                    className = json.optString("className"),
                 )
                 save(context, session)
                 session

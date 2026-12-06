@@ -75,9 +75,9 @@
                     style="@style/FbEditText"
                     android:layout_marginTop="@dimen/fb_space_8"
                     android:background="@drawable/bg_fb_answer_input"
-                    android:hint="账号（邮箱 / 手机号）"
+                    android:hint="学号 / 账号"
                     android:importantForAutofill="no"
-                    android:inputType="textEmailAddress"
+                    android:inputType="text"
                     android:minHeight="44dp"
                     android:paddingHorizontal="@dimen/fb_space_12"
                     android:singleLine="true" />
@@ -107,12 +107,26 @@
                     android:layout_marginTop="@dimen/fb_space_8"
                     tools:text="已登录：teacher@example.com" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnLogout"
-                    style="@style/FbTextButton"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_4"
-                    android:text="退出登录" />
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnChangePassword"
+                        style="@style/FbTextButton"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="修改密码" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnLogout"
+                        style="@style/FbTextButton"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="退出登录" />
+                </LinearLayout>
 
                 <View style="@style/FbDividerInset" />
 
@@ -138,6 +152,13 @@
                     android:layout_marginTop="@dimen/fb_space_8"
                     android:text="同步作答记录到服务器" />
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/boxCloudBackup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
 
             <TextView
                 style="@style/FbGroupTitle"
@@ -193,6 +214,14 @@
                     android:text="登录后可查看云端快照。"
                     android:visibility="visible" />
             </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/boxLocalBackup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
 
             <TextView
                 style="@style/FbGroupTitle"
@@ -218,6 +247,7 @@
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/fb_space_12"
                     android:text="打开本地备份" />
+            </LinearLayout>
             </LinearLayout>
 
             <TextView

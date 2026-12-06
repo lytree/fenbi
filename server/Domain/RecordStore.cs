@@ -20,6 +20,10 @@ public static class RecordStore
         if (payload.TryGetProperty("score", out _)) row.Score = Api.Number(payload, "score", row.Score);
         if (payload.TryGetProperty("fullScore", out _)) row.FullScore = Api.Number(payload, "fullScore", row.FullScore);
         if (payload.TryGetProperty("correctRate", out _)) row.CorrectRate = Api.Number(payload, "correctRate", row.CorrectRate);
+        if (payload.TryGetProperty("teacherComment", out _))
+            row.TeacherComment = Api.Text(payload, "teacherComment", row.TeacherComment);
+        if (payload.TryGetProperty("gradingStatus", out _))
+            row.GradingStatus = Api.Text(payload, "gradingStatus", row.GradingStatus);
         var marked = Api.JsonText(payload, "markedJson", "marked");
         if (marked.Length > 0) row.MarkedJson = marked;
         row.UpdatedAt = now;
@@ -37,6 +41,8 @@ public static class RecordStore
         row.Pending = Bool(payload, "pending") ? 1 : 0;
         row.PendingReview = Bool(payload, "pendingReview") ? 1 : 0;
         row.ReviewStatus = Api.Text(payload, "reviewStatus", row.ReviewStatus);
+        if (payload.TryGetProperty("teacherComment", out _))
+            row.TeacherComment = Api.Text(payload, "teacherComment", row.TeacherComment);
         if (payload.TryGetProperty("selfEarned", out var selfEarned) && selfEarned.ValueKind == JsonValueKind.Number
             && selfEarned.TryGetDouble(out var earnedValue))
         {
@@ -73,6 +79,7 @@ public static class RecordStore
         pending = a.Pending != 0,
         pendingReview = a.PendingReview != 0,
         reviewStatus = a.ReviewStatus,
+        teacherComment = a.TeacherComment,
         selfEarned = a.SelfEarned,
         rubricScoresJson = Api.ParseJson(a.RubricScoresJson ?? "", null),
         aiSuggestionJson = Api.ParseJson(a.AiSuggestionJson ?? "", null),
@@ -96,6 +103,10 @@ public static class RecordStore
         score = r.Score,
         fullScore = r.FullScore,
         correctRate = r.CorrectRate,
+        teacherComment = r.TeacherComment,
+        gradingStatus = r.GradingStatus,
+        gradedAt = r.GradedAt,
+        gradedBy = r.GradedBy,
         markedJson = Api.ParseJson(r.MarkedJson, null),
         rev = r.Rev,
         updatedAt = r.UpdatedAt,

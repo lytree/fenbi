@@ -116,6 +116,9 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 本卷笔记（题目 id → 正文）：进页时批读；编辑后就地更新这份映射再重绑 */
     private var notes: MutableMap<Long, String> = mutableMapOf()
 
+    /** 教师逐题评语（题目 id → 评语）：来自同步回来的记录，只读展示。 */
+    private var teacherComments: Map<Long, String> = emptyMap()
+
     /**
      * 临时标记：最多一道题，换题就清。
      *
@@ -232,6 +235,9 @@ class QuestionReviewActivity : AppCompatActivity() {
         this.policy = policy
         this.stats = data.stats
         this.notes = data.notes
+        this.teacherComments = record.results
+            .filter { it.teacherComment.isNotBlank() }
+            .associate { it.question.id to it.teacherComment }
         if (record.results.isEmpty()) {
             finish(); return
         }
@@ -327,6 +333,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             showInk = true,
             stats = stats,
             notes = notes,
+            teacherComments = teacherComments,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
@@ -381,6 +388,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             showInk = true,
             stats = stats,
             notes = notes,
+            teacherComments = teacherComments,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
@@ -578,7 +586,8 @@ class QuestionReviewActivity : AppCompatActivity() {
             showMarkFavorite = true,
             showInk = true,
             stats = stats,
-            notes = notes
+            notes = notes,
+            teacherComments = teacherComments
         )
     }
 

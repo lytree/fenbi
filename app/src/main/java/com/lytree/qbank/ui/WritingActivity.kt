@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.lytree.qbank.R
+import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.db.DbWrites
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.AnswerState
@@ -236,7 +237,12 @@ class WritingActivity : Activity() {
         val states = mapOf(q.id to state)
         val scope = scopeKey
         DbWrites.submit {
-            QBankDb.get(this).saveProgress(
+            val db = QBankDb.get(this)
+            // 草稿归属沿用记录原 owner；新草稿取当前登录学生，未登录留空等首次登录认领。
+            val owner = recordId.takeIf { it > 0L }?.let { db.recordById(it)?.ownerAccountId }
+                ?.takeIf { it.isNotEmpty() }
+                ?: CloudSync.load(this)?.accountId.orEmpty()
+            db.saveProgress(
                 paperId = paperId,
                 answers = answers,
                 marked = emptySet(),
@@ -244,7 +250,8 @@ class WritingActivity : Activity() {
                 scope = scope,
                 answerStates = states,
                 mergeAnswers = true,
-                mergeMarked = true
+                mergeMarked = true,
+                ownerAccountId = owner
             )
         }
         if (flush) DbWrites.flush()

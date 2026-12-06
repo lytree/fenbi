@@ -153,6 +153,34 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- 教师总评：同步回批改结果后显示；没有评语时整卡不出现 -->
+            <LinearLayout
+                android:id="@+id/teacherCommentCard"
+                style="@style/FbCard"
+                android:layout_marginTop="@dimen/fb_card_gap_v"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:text="@string/teacher_comment_card_title"
+                    android:textColor="@color/fb_text_title"
+                    android:textSize="@dimen/fb_text_item_title"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvTeacherComment"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/fb_text_secondary"
+                    android:textSize="@dimen/fb_text_body_sm"
+                    tools:text="整体不错，注意第 3 题的论证结构。" />
+            </LinearLayout>
+
             <!-- ===== 卡2「答题卡」：橙徽标 + 图例 + 题号网格 ===== -->
             <LinearLayout
                 style="@style/FbCard"

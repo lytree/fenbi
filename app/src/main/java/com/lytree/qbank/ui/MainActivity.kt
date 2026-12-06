@@ -3,8 +3,14 @@ package com.lytree.qbank.ui
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
+import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.databinding.ActivityMainBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.lytree.qbank.ui.paper.PaperListFragment
 import com.lytree.qbank.ui.record.RecordListFragment
 
@@ -57,9 +63,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshVisibleFragments()
+        ensureLegacySessionProfile()
+    }
+
+    private fun refreshVisibleFragments() {
         // 让当前 fragment 刷新数据（view 还没建好的跳过，避免 refresh 里拿空 binding）
         supportFragmentManager.fragments.forEach { f ->
             if (f is Refreshable && f.view != null) f.refresh()
+        }
+    }
+
+    /** 旧版本 session 没有 accountId/role：在线时补齐并认领无主记录，失败不影响离线使用。 */
+    private fun ensureLegacySessionProfile() {
+        val session = CloudSync.load(this) ?: return
+        if (session.accountId.isNotBlank() && session.role.isNotBlank()) return
+        lifecycleScope.launch {
+            val updated = runCatching {
+                withContext(Dispatchers.IO) { CloudSync.fetchMe(this@MainActivity, session) }
+            }.getOrNull() ?: return@launch
+            withContext(Dispatchers.IO) { QBankDb.get(this@MainActivity).claimUnownedRecords(updated.accountId) }
+            refreshVisibleFragments()
         }
     }
 }

@@ -11,7 +11,6 @@ public static class LibraryEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var libraries = await db.Libraries.AsNoTracking()
-                .Where(l => l.AccountId == account.Id)
                 .OrderByDescending(l => l.UpdatedAt)
                 .Select(l => new
                 {
@@ -35,6 +34,7 @@ public static class LibraryEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (!account.CanTeach()) return Api.Error(403, "FORBIDDEN", "仅教师或管理员可创建题库");
             var body = await Api.ReadJson(request, Api.MaxJsonBytes);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
             var name = Api.Text(body.Value, "name").Trim();
@@ -64,8 +64,7 @@ public static class LibraryEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var query = db.PaperSets.AsNoTracking()
-                .Where(s => db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id));
+            var query = db.PaperSets.AsNoTracking();
             if (!string.IsNullOrWhiteSpace(libraryGid))
             {
                 query = query.Where(s => s.LibraryGid == libraryGid);
@@ -93,9 +92,7 @@ public static class LibraryEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var query = db.Papers.AsNoTracking()
-                .Where(p => db.PaperSets.Any(s => s.Gid == p.SetGid
-                    && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id)));
+            var query = db.Papers.AsNoTracking();
             if (!string.IsNullOrWhiteSpace(setGid))
             {
                 query = query.Where(p => p.SetGid == setGid);

@@ -17,6 +17,7 @@ public static class ImportEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (!account.CanTeach()) return Api.Error(403, "FORBIDDEN", "仅教师或管理员可导入题目");
 
             string fileName;
             byte[] bytes;
@@ -92,8 +93,9 @@ public static class ImportEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var row = await db.Imports.AsNoTracking()
-                .FirstOrDefaultAsync(i => i.ImportId == importId && i.AccountId == account.Id);
+            var row = account.CanTeach()
+                ? await db.Imports.AsNoTracking().FirstOrDefaultAsync(i => i.ImportId == importId)
+                : null;
             if (row is null) return Api.Error(404, "NOT_FOUND", "找不到这次导入任务");
 
             return Results.Json(new
