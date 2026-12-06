@@ -18,49 +18,54 @@ public static class SearchEndpoints
             var skip = Math.Max(offset ?? 0, 0);
             var take = Math.Clamp(limit ?? 50, 1, 200);
 
-            var query =
-                from x in db.Questions.AsNoTracking()
-                join p in db.Papers on x.PaperGid equals p.Gid
-                join s in db.PaperSets on p.SetGid equals s.Gid
-                join l in db.Libraries on s.LibraryGid equals l.Gid
-                where l.AccountId == account.Id
-                select new SearchHit(x, p.Name, s.Gid, s.Title, p.Profile);
+            // 过滤条件统一作用在实体上，避免先投影成 record 再访问其成员导致 EF 无法翻译
+            var scoped = db.Questions.AsNoTracking().Where(x =>
+                db.Papers.Any(p => p.Gid == x.PaperGid &&
+                    db.PaperSets.Any(s => s.Gid == p.SetGid &&
+                        db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id))));
 
-            if (includeDisabled != true) query = query.Where(hit => hit.Question.Disabled == 0);
-            if (!string.IsNullOrWhiteSpace(type) && type != "all") query = query.Where(hit => hit.Question.Type == type);
-            if (!string.IsNullOrWhiteSpace(profile) && profile != "all") query = query.Where(hit => hit.Profile == profile);
-            if (!string.IsNullOrWhiteSpace(subject)) query = query.Where(hit => hit.Question.Subject == subject);
-            if (difficulty is > 0) query = query.Where(hit => hit.Question.Difficulty == difficulty);
-            if (!string.IsNullOrWhiteSpace(setId)) query = query.Where(hit => hit.SetGid == setId);
-            if (!string.IsNullOrWhiteSpace(paperId)) query = query.Where(hit => hit.Question.PaperGid == paperId);
+            if (includeDisabled != true) scoped = scoped.Where(x => x.Disabled == 0);
+            if (!string.IsNullOrWhiteSpace(type) && type != "all") scoped = scoped.Where(x => x.Type == type);
+            if (!string.IsNullOrWhiteSpace(profile) && profile != "all")
+                scoped = scoped.Where(x => db.Papers.Any(p => p.Gid == x.PaperGid && p.Profile == profile));
+            if (!string.IsNullOrWhiteSpace(subject)) scoped = scoped.Where(x => x.Subject == subject);
+            if (difficulty is > 0) scoped = scoped.Where(x => x.Difficulty == difficulty);
+            if (!string.IsNullOrWhiteSpace(setId))
+                scoped = scoped.Where(x => db.Papers.Any(p => p.Gid == x.PaperGid && p.SetGid == setId));
+            if (!string.IsNullOrWhiteSpace(paperId)) scoped = scoped.Where(x => x.PaperGid == paperId);
             if (!string.IsNullOrWhiteSpace(missing) && missing != "all")
             {
-                query = missing switch
+                scoped = missing switch
                 {
-                    "answer" => query.Where(hit => hit.Question.Answer.Trim() == ""),
-                    "analysis" => query.Where(hit => hit.Question.Analysis.Trim() == ""),
-                    "knowledge" => query.Where(hit => hit.Question.Knowledge.Trim() == ""),
-                    _ => query,
+                    "answer" => scoped.Where(x => x.Answer.Trim() == ""),
+                    "analysis" => scoped.Where(x => x.Analysis.Trim() == ""),
+                    "knowledge" => scoped.Where(x => x.Knowledge.Trim() == ""),
+                    _ => scoped,
                 };
             }
             if (keyword.Length > 0)
             {
                 var like = $"%{Api.EscapeLike(keyword)}%";
-                query = query.Where(hit =>
-                    EF.Functions.Like(hit.Question.Stem, like, "\\") ||
-                    EF.Functions.Like(hit.Question.Material, like, "\\") ||
-                    EF.Functions.Like(hit.Question.Analysis, like, "\\") ||
-                    EF.Functions.Like(hit.Question.OptionsJson, like, "\\") ||
-                    EF.Functions.Like(hit.Question.Knowledge, like, "\\") ||
-                    EF.Functions.Like(hit.Question.Keywords, like, "\\"));
+                scoped = scoped.Where(x =>
+                    EF.Functions.Like(x.Stem, like, "\\") ||
+                    EF.Functions.Like(x.Material, like, "\\") ||
+                    EF.Functions.Like(x.Analysis, like, "\\") ||
+                    EF.Functions.Like(x.OptionsJson, like, "\\") ||
+                    EF.Functions.Like(x.Knowledge, like, "\\") ||
+                    EF.Functions.Like(x.Keywords, like, "\\"));
             }
 
-            var total = await query.CountAsync();
-            var rows = await query
-                .OrderByDescending(hit => hit.Question.UpdatedAt)
-                .Skip(skip)
-                .Take(take)
-                .ToListAsync();
+            var total = await scoped.CountAsync();
+            var rows = await (from x in scoped
+                              join p in db.Papers on x.PaperGid equals p.Gid
+                              join s in db.PaperSets on p.SetGid equals s.Gid
+                              join l in db.Libraries on s.LibraryGid equals l.Gid
+                              where l.AccountId == account.Id
+                              orderby x.UpdatedAt descending
+                              select new SearchHit(x, p.Name, s.Gid, s.Title, p.Profile))
+                             .Skip(skip)
+                             .Take(take)
+                             .ToListAsync();
 
             var items = rows.Select(hit =>
             {

@@ -20,30 +20,26 @@ public static class DedupeEndpoints
             var minSimilarity = Math.Clamp(threshold ?? 0.82, 0.3, 1.0);
             var maxGroups = Math.Clamp(limit ?? 50, 1, 200);
 
-            var query =
-                from x in db.Questions.AsNoTracking()
-                join p in db.Papers on x.PaperGid equals p.Gid
-                join s in db.PaperSets on p.SetGid equals s.Gid
-                join l in db.Libraries on s.LibraryGid equals l.Gid
-                where l.AccountId == account.Id
-                select new DedupeCandidate(x.Gid, x.Stem, p.Gid, p.Name, x.Position);
+            // 过滤条件统一作用在实体上，避免先投影成 record 再访问其成员导致 EF 无法翻译
+            var scoped = db.Questions.AsNoTracking().Where(x =>
+                db.Papers.Any(p => p.Gid == x.PaperGid &&
+                    db.PaperSets.Any(s => s.Gid == p.SetGid &&
+                        db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id))));
 
-            // 投影里不带 Disabled，改用子查询过滤
-            if (includeDisabled != true)
-            {
-                query = query.Where(c => db.Questions.Any(q => q.Gid == c.Gid && q.Disabled == 0));
-            }
+            if (includeDisabled != true) scoped = scoped.Where(x => x.Disabled == 0);
             var scopeName = (scope ?? (paperGid is { Length: > 0 } ? "paper" : "set")).Trim().ToLowerInvariant();
-            if (paperGid is { Length: > 0 }) query = query.Where(c => c.PaperGid == paperGid);
+            if (paperGid is { Length: > 0 }) scoped = scoped.Where(x => x.PaperGid == paperGid);
             else if (setId is { Length: > 0 } && scopeName != "library")
             {
-                query = query.Where(c => db.Papers.Any(p => p.Gid == c.PaperGid && p.SetGid == setId));
+                scoped = scoped.Where(x => db.Papers.Any(p => p.Gid == x.PaperGid && p.SetGid == setId));
             }
 
-            var rows = await query
-                .OrderBy(c => c.PaperGid).ThenBy(c => c.Position)
-                .Take(3000)
-                .ToListAsync();
+            var rows = await (from x in scoped
+                              join p in db.Papers on x.PaperGid equals p.Gid
+                              orderby x.PaperGid, x.Position
+                              select new DedupeCandidate(x.Gid, x.Stem, x.PaperGid, p.Name, x.Position))
+                             .Take(3000)
+                             .ToListAsync();
 
             var prepared = rows
                 .Where(c => !string.IsNullOrWhiteSpace(c.Stem))
