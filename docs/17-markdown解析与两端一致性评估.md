@@ -62,7 +62,7 @@
 | B. 引入 Markwon（commonmark-java） | 标准 CommonMark、Span 原生渲染 | `:::chart`/`:::figure` 要写自定义扩展节点；与 FitTableLayout 列宽自适应、笔迹锚点、AdaptiveImageView 的整合成本高；依赖 +300KB | ❌ 收益撑不起成本 |
 | C. 两端都走 WebView 渲染 HTML | 一致性最强（同一段 HTML） | 材料左右分屏、手写笔迹锚点、夜间配色、字号缩放、本地图片加载器全部要重做；WebView 内存与首帧成本 | ❌ 工程量最大，否 |
 
-### 3.3 数学公式（Web 用 KaTeX，App 用原生符号化文本）
+### 3.3 数学公式（Web 用 KaTeX，App 用 RaTeX 原生排版）
 
 写法约定：行内 `$E=mc^2$`、块级 `$$...$$`（各占一行）；`\(...\)` / `\[...\]` 暂不认，减少误伤。
 公式源是纯文本，随题目字段存储即可，**不涉及资源文件与导入链路改动**。
@@ -71,15 +71,14 @@
 |---|---|---|
 | **Web：KaTeX** | 轻量（比 MathJax 小一个量级）、同步渲染快，适合预览里大量小公式；公式源先 `esc()` 再喂 KaTeX，关掉 `trust`，无 XSS 风险 | ✅ 推荐 |
 | Web：MathJax | 语法覆盖最全 | 太重（首屏 MB 级），预览场景用不到全量 TeX；❌ 不采用 |
-| **App：原生符号化文本（shiroha-quiz 方案）** | `\frac{a}{b}` → `a/b`、`\sqrt{x}` → `√(x)`、上下标 → Unicode、常用符号 → 符号字符，继续交给 TextView；零 WebView，字号 / 行距 / 夜间配色天然一致 | ✅ 已采用 |
-| App：JLatexMath-Android | 原生库，TeX → Bitmap/Drawable，可嵌 TextView 行内 Span 或 ImageView 排块级公式 | 暂未引入（包体积与夜间重着色成本待评估） |
+| **App：RaTeX（shiroha-quiz 同款）** | `io.github.erweixin:ratex-android` 提供 `RaTeXSpan`，TeX 在 TextView 里由原生库直接排版，分式 / 根号 / 上下标 / 矩阵都是真排版；零 WebView，字号与夜间配色跟随 TextView | ✅ 已采用 |
 | App：WebView + KaTeX | 与 Web 端同内核同视觉 | ❌ 禁止：Android 端不使用 WebView |
 
 **一致性口径**：两端内核不同（KaTeX vs JLatexMath），TeX 子集覆盖不完全一致——
 
 1. 规范先限定常用子集：上下标、分式、根号、希腊字母、常见符号（≤ ≥ ≠ × ± ∑ ∫）、简单括号自适应；矩阵 / 化学式等冷门特性列为不支持。
 2. 对拍用例里放一组公式样例，两端渲染结果只要求「结构正确」（分子分母、根号位置对），不追求像素级一致。
-3. 解析顺序：Web 端**先提取公式占位再走 markdown 行内解析**，渲染时回填 KaTeX；App 端先用 `LatexDisplayFormatter` 把公式片段转成符号化文本，再走 TextView（不占位、不出图）。
+3. 解析顺序：Web 端**先提取公式占位再走 markdown 行内解析**，渲染时回填 KaTeX；App 端用 `LatexSegmenter` 只做公式边界识别，公式片段**全部交给 `RaTeXSpan` 原生排版**；失败时按原始 LaTeX 显示（不占位、不出图）。
 
 ### 3.4 Web 端输入（「输入支持 markdown」）
 

@@ -22,7 +22,7 @@
 * **多种练习方式**：Android 试卷长按菜单新增「即时练习（逐题确认）」「背题（直接看答案）」「随机练习（打乱顺序）」
 * **学习概览**：Android 记录页顶部展示完成场次、累计答题、平均正确率、错题、收藏与连续学习天数
 * **题库概览与难度筛选**：Web 编辑器新增难度筛选、题库概览条（题量 / 难度分布 / 缺答案 / 缺解析 / 缺知识点），折叠题卡直接标出难度、知识点与来源年份
-* **公式渲染改为原生方案**：Android 参考 shiroha-quiz 把 LaTeX 转成可读符号文本（分式 / 根号 / 上下标 / 常用符号 / cases），继续用 TextView 显示；移除 WebView 与 KaTeX 资源
+* **公式渲染改为原生方案**：Android 参考 shiroha-quiz 接入 RaTeX（`io.github.erweixin:ratex-android`），公式以 `RaTeXSpan` 在 TextView 中原生排版，分式 / 根号 / 上下标 / 矩阵不再依赖 WebView；**公式排版完全由 RaTeX 负责**，失败时按原始 LaTeX 显示，移除符号化转换、WebView 与 KaTeX 资源
 
 ### 优化
 

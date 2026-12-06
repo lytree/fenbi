@@ -136,6 +136,9 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // 原生公式渲染（shiroha-quiz 同款 RaTeX）：TeX → ReplacementSpan，纯本地排版，不依赖 WebView
+    implementation("io.github.erweixin:ratex-android:0.1.15")
+
     // Excel 解析（XlsxReader）走 XmlPullParserFactory，JVM 侧需要 kxml2 提供实现；
     // 导入器核心逻辑不碰 Android API，用 JVM 单元测试跑最快
     testImplementation("junit:junit:4.13.2")

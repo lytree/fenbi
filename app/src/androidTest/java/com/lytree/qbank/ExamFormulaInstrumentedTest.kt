@@ -88,20 +88,33 @@ class ExamFormulaInstrumentedTest {
                 ?.fullScroll(View.FOCUS_DOWN)
         }
 
-        val texts = arrayListOf<String>()
+        val textViews = ArrayList<TextView>()
         instrumentation.runOnMainSync {
             listOf(R.id.stemRich, R.id.optionsBox, R.id.analysisRichContainer).forEach { id ->
                 val container = activity.findViewById<ViewGroup>(id) ?: return@forEach
                 assertFalse("视图树里不应出现 WebView：$id", containsWebView(container))
-                texts += collectTextViews(container).map { it.text.toString() }
+                textViews += collectTextViews(container)
             }
         }
 
-        val joined = texts.joinToString(" ")
-        assertTrue("题干应转成 1/2：$joined", joined.contains("1/2"))
-        assertTrue("选项应转成 1/4：$joined", joined.contains("1/4"))
-        assertTrue("解析应保留求和符号：$joined", joined.contains("∑"))
+        assertTrue(
+            "题干、选项、解析应各自生成原生公式 Span（RaTeX）",
+            waitUntil(8_000) { textViews.sumOf { replacementSpanCount(it) } >= 3 }
+        )
         activity.finish()
+    }
+
+    private fun replacementSpanCount(tv: TextView): Int {
+        var count = 0
+        instrumentation.runOnMainSync {
+            val text = tv.text
+            if (text is android.text.Spanned) {
+                count = text.getSpans(
+                    0, text.length, android.text.style.ReplacementSpan::class.java
+                ).size
+            }
+        }
+        return count
     }
 
     private fun collectTextViews(group: ViewGroup): List<TextView> {
@@ -130,12 +143,12 @@ class ExamFormulaInstrumentedTest {
     private fun field(activity: ExamActivity, name: String): Any? =
         ExamActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(activity)
 
-    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) {
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (condition()) return
+            if (condition()) return true
             Thread.sleep(100)
         }
-        assertTrue("等待条件超时", condition())
+        return condition()
     }
 }

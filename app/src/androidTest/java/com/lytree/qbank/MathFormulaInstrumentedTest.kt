@@ -1,6 +1,8 @@
 package com.lytree.qbank
 
 import android.content.Context
+import android.text.Spanned
+import android.text.style.ReplacementSpan
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -17,7 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 公式渲染的仪器测试：Android 端走原生 TextView，不允许出现 WebView。
+ * 公式渲染的仪器测试：原生 RaTeX Span 排版，不允许出现 WebView。
  */
 @RunWith(AndroidJUnit4::class)
 class MathFormulaInstrumentedTest {
@@ -25,7 +27,7 @@ class MathFormulaInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun native_math_formats_symbols_and_keeps_invalid_formula() {
+    fun native_math_renders_ratex_spans_and_keeps_invalid_formula() {
         val text = "已知 ${'$'}x_1=\\frac{1}{2}${'$'}，计算 $$\\sum_{i=1}^{n}i=\\frac{n(n+1)}{2}$$；" +
             "错误示例 ${'$'}\\notACommand{x}${'$'} 必须保留可见。"
 
@@ -38,27 +40,56 @@ class MathFormulaInstrumentedTest {
         assertTrue("公式段落应使用原生 TextView", tv != null)
         assertFalse("安卓端不允许使用 WebView", rendered is WebView)
 
-        val plain = tv!!.text.toString()
-        assertTrue("分式应转成 1/2：$plain", plain.contains("1/2"))
-        assertTrue("求和符号应保留：$plain", plain.contains("∑"))
-        assertTrue("复合分式应转成 n(n+1)/2：$plain", plain.contains("n(n+1)/2"))
-        assertTrue("非法公式源码必须保留：$plain", plain.contains("notACommand"))
-        assertFalse("定界符不应原样露出：$plain", plain.contains("$"))
+        assertTrue(
+            "应为公式生成原生 ReplacementSpan（RaTeX）",
+            waitUntil(8_000) { replacementSpanCount(tv!!) >= 2 }
+        )
+        val content = readText(tv!!)
+        assertTrue("非法公式源码必须保留：$content", content.contains("notACommand"))
     }
 
     @Test
-    fun rich_stem_renders_native_text_view_only() {
-        val text = "普通文本 ${'$'}5 未闭合，" +
-            "完整公式 ${'$'}x^2+\\sqrt{4}${'$'}。"
+    fun rich_stem_renders_native_span_only() {
+        val text = "完整公式 ${'$'}x^2+\\sqrt{4}${'$'}。"
         val container = LinearLayout(ctx)
 
         instrumentation.runOnMainSync {
             MaterialRenderer.renderStemRich(ctx, container, text)
         }
 
-        assertTrue("应渲染出内容", container.childCount > 0)
-        assertTrue("应包含原生 TextView", collectTextViews(container).isNotEmpty())
+        val textViews = collectTextViews(container)
+        assertTrue("应渲染出原生 TextView", textViews.isNotEmpty())
+        assertTrue(
+            "题干公式应生成原生 ReplacementSpan",
+            waitUntil(8_000) { textViews.any { replacementSpanCount(it) > 0 } }
+        )
         assertFalse("视图树里不应出现 WebView", containsWebView(container))
+    }
+
+    private fun replacementSpanCount(tv: TextView): Int {
+        var count = 0
+        instrumentation.runOnMainSync {
+            val text = tv.text
+            if (text is Spanned) {
+                count = text.getSpans(0, text.length, ReplacementSpan::class.java).size
+            }
+        }
+        return count
+    }
+
+    private fun readText(tv: TextView): String {
+        var value = ""
+        instrumentation.runOnMainSync { value = tv.text.toString() }
+        return value
+    }
+
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(100)
+        }
+        return condition()
     }
 
     private fun collectTextViews(group: ViewGroup): List<TextView> {
