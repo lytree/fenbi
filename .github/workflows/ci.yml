@@ -4,7 +4,7 @@ name: CI
 #   Web 编辑器：typecheck + 单测 + 构建（产物供 Android / Server 任务复用）
 #   MCP server：typecheck + 单测
 #   Server：编译 + 发布包（带上 Web 构建产物）
-#   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试
+#   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V0.X / V1.X / V2.X 发布分支只编译，不跑测试）
 # tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
   push:
@@ -232,14 +232,16 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: 单元测试
+        if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
       # 静态检查：error 让构建失败；warning 由 app/lint-baseline.xml 冻结，只报新引入的
       - name: 静态检查（Lint）
+        if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
         run: ./gradlew --no-daemon --stacktrace lintDebug
 
       - name: 上传单元测试报告
-        if: always()
+        if: always() && !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name)
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-report-${{ github.sha }}
@@ -248,7 +250,7 @@ jobs:
           retention-days: 7
 
       - name: 上传 Lint 报告
-        if: always()
+        if: always() && !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name)
         uses: actions/upload-artifact@v4
         with:
           name: lint-report-${{ github.sha }}
@@ -268,6 +270,7 @@ jobs:
   instrumented:
     name: connectedDebugAndroidTest（模拟器）
     needs: web
+    if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -308,9 +311,6 @@ jobs:
         run: chmod +x gradlew
 
       - name: 仪器测试（API 34 模拟器）
-        # 发布分支的仪器测试门禁由 release.yml 负责；这里保留结果与报告，但不阻断分支 CI。
-        # 只对 V0.X / V1.X / V2.X 这类发布分支生效，功能分支仍按失败处理。
-        continue-on-error: ${{ contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
