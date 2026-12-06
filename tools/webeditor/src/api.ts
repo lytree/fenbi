@@ -6,8 +6,10 @@ import type {
 } from './types'
 import type { LessonScript } from './lesson'
 import {
-  loadServerSession, serverDeleteFile, serverFavorites, serverFiles, serverReviewEvents,
-  serverReviewPreferences, serverReviewPreferencesSave, serverSyncPush, serverUploadFile,
+  loadServerSession, serverDeleteFile, serverFavorites, serverFiles, serverLibrary, serverLibraryReset,
+  serverLibrarySave, serverMindMap, serverMindMapReset, serverMindMapSave, serverReciteCatalog,
+  serverReciteReset, serverReciteSave, serverReciteSubjects, serverReviewEvents, serverReviewPreferences,
+  serverReviewPreferencesSave, serverSyncPush, serverUploadFile, serverWordDelete, serverWordSave, serverWords,
 } from './server-api'
 import {
   loadServerLessonScript, loadServerLessonScriptByGid, loadServerPaper, loadServerSets, publishServer,
@@ -571,51 +573,83 @@ export const api = {
 
   /* ------------ 背诵词库（政治 / 常识） ------------ */
 
-  reciteSubjects: () =>
-    request<{ subjects: ReciteSubjectInfo[] }>('/api/recite/subjects'),
+  reciteSubjects: () => (
+    serverMode()
+      ? serverReciteSubjects(loadServerSession()!)
+      : request<{ subjects: ReciteSubjectInfo[] }>('/api/recite/subjects')
+  ),
 
-  reciteCatalog: (subject: string) =>
-    request<ReciteCatalog>(`/api/recite/catalog?subject=${encodeURIComponent(subject)}`),
+  reciteCatalog: (subject: string) => (
+    serverMode()
+      ? serverReciteCatalog(loadServerSession()!, subject)
+      : request<ReciteCatalog>(`/api/recite/catalog?subject=${encodeURIComponent(subject)}`)
+  ),
 
   /**
    * 整份保存背诵词库。响应和发布一样分两路：
    * AI（带 key）直发拿到 `ReciteSaveResult`；网页拿到 `ConfirmRequired`，
    * 轮询 /api/publish/status（那条接口按请求 id 查，对任何操作都通用）。
    */
-  reciteSave: (payload: Partial<ReciteCatalog> & { subject: string }) =>
-    request<ReciteSaveResult | ConfirmRequired>('/api/recite/save', jsonPost(payload)),
+  reciteSave: (payload: Partial<ReciteCatalog> & { subject: string }) => (
+    serverMode()
+      ? serverReciteSave(loadServerSession()!, payload)
+      : request<ReciteSaveResult | ConfirmRequired>('/api/recite/save', jsonPost(payload))
+  ),
 
-  reciteReset: (subject: string) =>
-    request<ReciteSaveResult | ConfirmRequired>('/api/recite/reset', jsonPost({ subject })),
+  reciteReset: (subject: string) => (
+    serverMode()
+      ? serverReciteReset(loadServerSession()!, subject)
+      : request<ReciteSaveResult | ConfirmRequired>('/api/recite/reset', jsonPost({ subject }))
+  ),
 
   /* ------------ 思维导图（整份读、整份写） ------------ */
 
-  mindmap: () => request<MindMapCatalog>('/api/mindmap'),
+  mindmap: () => (
+    serverMode()
+      ? serverMindMap(loadServerSession()!)
+      : request<MindMapCatalog>('/api/mindmap')
+  ),
 
   /**
    * 整份保存导图。响应和背诵一样分两路：
    * AI（带 key）直发拿到 `MindMapSaveResult`；网页拿到 `ConfirmRequired`，
    * 轮询 /api/publish/status（按请求 id 查，对任何操作都通用）。
    */
-  mindmapSave: (payload: MindMapCatalog) =>
-    request<MindMapSaveResult | ConfirmRequired>('/api/mindmap/save', jsonPost(payload)),
+  mindmapSave: (payload: MindMapCatalog) => (
+    serverMode()
+      ? serverMindMapSave(loadServerSession()!, payload)
+      : request<MindMapSaveResult | ConfirmRequired>('/api/mindmap/save', jsonPost(payload))
+  ),
 
-  mindmapReset: () =>
-    request<MindMapSaveResult | ConfirmRequired>('/api/mindmap/reset', jsonPost({})),
+  mindmapReset: () => (
+    serverMode()
+      ? serverMindMapReset(loadServerSession()!)
+      : request<MindMapSaveResult | ConfirmRequired>('/api/mindmap/reset', jsonPost({}))
+  ),
 
   /* ------------ 政治理论大纲（统一库，整份读整份写） ------------ */
 
-  library: () => request<LibraryCatalog>('/api/library'),
+  library: () => (
+    serverMode()
+      ? serverLibrary(loadServerSession()!)
+      : request<LibraryCatalog>('/api/library')
+  ),
 
   /**
    * 整份保存大纲。响应同样分两路：AI（带 key）直发拿到 `LibrarySaveResult`；
    * 网页拿到 `ConfirmRequired`，轮询 /api/publish/status。
    */
-  librarySave: (payload: LibraryCatalog) =>
-    request<LibrarySaveResult | ConfirmRequired>('/api/library/save', jsonPost(payload)),
+  librarySave: (payload: LibraryCatalog) => (
+    serverMode()
+      ? serverLibrarySave(loadServerSession()!, payload)
+      : request<LibrarySaveResult | ConfirmRequired>('/api/library/save', jsonPost(payload))
+  ),
 
-  libraryReset: () =>
-    request<LibrarySaveResult | ConfirmRequired>('/api/library/reset', jsonPost({})),
+  libraryReset: () => (
+    serverMode()
+      ? serverLibraryReset(loadServerSession()!)
+      : request<LibrarySaveResult | ConfirmRequired>('/api/library/reset', jsonPost({}))
+  ),
 
   /* ------------ 词库（词条 CRUD） ------------ */
 
@@ -625,14 +659,22 @@ export const api = {
     if (opts.category && opts.category !== 'all') qs.set('category', opts.category)
     if (opts.tag && opts.tag !== 'all') qs.set('tag', opts.tag)
     const s = qs.toString()
-    return request<WordsResponse>('/api/words' + (s ? `?${s}` : ''))
+    return serverMode()
+      ? serverWords(loadServerSession()!, opts)
+      : request<WordsResponse>('/api/words' + (s ? `?${s}` : ''))
   },
 
-  wordSave: (w: Partial<WordItem>) =>
-    request<WordItem>('/api/word', jsonPost(w)),
+  wordSave: (w: Partial<WordItem>) => (
+    serverMode()
+      ? serverWordSave(loadServerSession()!, w)
+      : request<WordItem>('/api/word', jsonPost(w))
+  ),
 
-  wordDelete: (id: number) =>
-    request<{ ok: boolean; id: number }>(`/api/word?id=${id}`, { method: 'DELETE' }),
+  wordDelete: (id: number) => (
+    serverMode()
+      ? serverWordDelete(loadServerSession()!, id)
+      : request<{ ok: boolean; id: number }>(`/api/word?id=${id}`, { method: 'DELETE' })
+  ),
 
   /**
    * 申请 MCP 配置（含写入口令）。

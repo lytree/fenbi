@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  复习设置：集中管理收藏题、复习偏好与复习状态。
+  版式沿用设置页：标题栏 + 分组标题 + 卡片。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            style="@style/FbPageColumn"
+            android:paddingBottom="@dimen/fb_space_32">
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_20"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="收藏题" />
+
+            <TextView
+                android:id="@+id/tvFavCount"
+                style="@style/FbRowSub"
+                android:layout_marginTop="0dp"
+                android:text="共 0 题" />
+
+            <EditText
+                android:id="@+id/etFavSearch"
+                style="@style/FbEditText"
+                android:layout_marginTop="@dimen/fb_space_8"
+                android:background="@drawable/bg_fb_answer_input"
+                android:hint="搜索收藏题干 / 知识点"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:minHeight="44dp"
+                android:paddingHorizontal="@dimen/fb_space_12"
+                android:singleLine="true" />
+
+            <LinearLayout
+                android:id="@+id/favList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_8"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/tvFavEmpty"
+                style="@style/FbRowSub"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:text="还没有收藏题目，可在答题页点星标收藏。" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnClearFavorites"
+                style="@style/FbGhostButton"
+                android:layout_width="match_parent"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:text="清空全部收藏"
+                android:visibility="gone" />
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="复习偏好" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <LinearLayout
+                    style="@style/FbSwitchRow"
+                    android:background="@null">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/FbRowTitle"
+                            android:text="薄弱题包含部分正确" />
+
+                        <TextView
+                            style="@style/FbRowSub"
+                            android:text="关闭后只把答错的题算作薄弱题" />
+                    </LinearLayout>
+
+                    <com.lytree.qbank.ui.FbSwitchView
+                        android:id="@+id/swPartial"
+                        style="@style/FbSwitch" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="数据" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:text="重建复习状态" />
+
+                <TextView
+                    style="@style/FbRowSub"
+                    android:text="按本机复习事件重新计算到期、薄弱与已掌握；不会删除作答记录。" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRebuild"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="立即重建" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

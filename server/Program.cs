@@ -125,6 +125,7 @@ app.MapLessonEndpoints();
 app.MapSearchEndpoints();
 app.MapDedupeEndpoints();
 app.MapImportEndpoints();
+app.MapReciteEndpoints();
 app.MapAiEndpoints();
 app.MapRecordEndpoints();
 app.MapReviewEndpoints();

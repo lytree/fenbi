@@ -3,20 +3,19 @@ package com.lytree.qbank.ui.review
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Question
+import com.lytree.qbank.databinding.FragmentReviewCenterBinding
+import com.lytree.qbank.databinding.ItemReviewQuestionBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.Refreshable
@@ -26,27 +25,27 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
- * 复习中心：到期 / 薄弱 / 已掌握 / 不再复习。
+ * 复习中心：到期 / 薄弱 / 收藏 / 已掌握 / 不再复习。
  *
  * 只做本地投影查询与入口，不发送通知、不做每日任务；空状态只说明事实。
  * 开考时把当前列表固化进会话，之后的新结果不会增减当次题集。
+ *
+ * 版式与 Web「复习」页一致：标题栏 + 说明 + 五档胶囊页签 + 主按钮 + 题目卡；
+ * 标题栏右侧的齿轮进入「复习设置」，集中管理收藏题与复习偏好。
  */
 class ReviewCenterFragment : Fragment(), Refreshable {
 
+    private var _binding: FragmentReviewCenterBinding? = null
+    private val binding get() = _binding!!
     private lateinit var db: QBankDb
-    private lateinit var root: LinearLayout
-    private lateinit var tabs: LinearLayout
-    private lateinit var startButton: Button
-    private lateinit var partialFilter: Button
-    private lateinit var list: LinearLayout
     private var mode = "due"
     private var current: List<Question> = emptyList()
-    private val tabButtons = LinkedHashMap<String, Button>()
+    private val tabButtons = LinkedHashMap<String, TextView>()
 
     private val modeLabels = linkedMapOf(
-        "due" to "到期复习",
-        "weak" to "薄弱错题",
-        "favorite" to "收藏题",
+        "due" to "到期",
+        "weak" to "薄弱",
+        "favorite" to "收藏",
         "mastered" to "已掌握",
         "suspended" to "不再复习",
     )
@@ -56,93 +55,52 @@ class ReviewCenterFragment : Fragment(), Refreshable {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
-        db = QBankDb(requireContext())
-        val ctx = requireContext()
-        root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-            setBackgroundColor(ContextCompat.getColor(ctx, R.color.fb_page_bg))
-        }
-        root.addView(TextView(ctx).apply {
-            text = "复习中心"
-            textSize = 24f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(ContextCompat.getColor(ctx, R.color.fb_text_primary))
-        })
-        root.addView(TextView(ctx).apply {
-            text = "按固定阶梯安排到期题；未作答、待评和背题不会进入复习。"
-            textSize = 13f
-            setPadding(0, dp(6), 0, dp(14))
-            setTextColor(ContextCompat.getColor(ctx, R.color.fb_text_secondary))
-        })
-        tabs = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.START
-        }
-        modeLabels.forEach { (key, label) ->
-            val b = Button(ctx).apply {
-                text = label
-                isAllCaps = false
-                minHeight = dp(44)
-                setOnClickListener { switchMode(key) }
-            }
-            tabButtons[key] = b
-            tabs.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        root.addView(tabs)
+        _binding = FragmentReviewCenterBinding.inflate(inflater, container, false)
+        return binding.root
+    }
 
-        partialFilter = Button(ctx).apply {
-            isAllCaps = false
-            minHeight = dp(44)
-            setOnClickListener {
-                val next = if (db.reviewPreference("includePartialWrong", "1") == "1") "0" else "1"
-                db.setReviewPreference("includePartialWrong", next)
-                load()
-            }
-        }
-        root.addView(partialFilter)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        db = QBankDb.get(requireContext())
+        binding.titleBar.usePageTitleStyle()
+        binding.titleBar.setTitle("复习中心")
+        binding.titleBar.addIconAction(R.drawable.ic_fb_settings, "复习设置") { openSettings() }
 
-        startButton = Button(ctx).apply {
-            text = "开始复习"
-            isAllCaps = false
-            minHeight = dp(48)
-            setOnClickListener { startSelected() }
+        tabButtons["due"] = binding.tabDue
+        tabButtons["weak"] = binding.tabWeak
+        tabButtons["favorite"] = binding.tabFavorite
+        tabButtons["mastered"] = binding.tabMastered
+        tabButtons["suspended"] = binding.tabSuspended
+        tabButtons.forEach { (key, button) ->
+            button.setOnClickListener { switchMode(key) }
         }
-        root.addView(startButton, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = dp(12) })
 
-        val scroll = ScrollView(ctx)
-        list = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(24))
-        }
-        scroll.addView(list)
-        root.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
-        ))
+        binding.btnStart.setOnClickListener { startSelected() }
         switchMode("due")
-        return root
     }
 
     override fun onDestroyView() {
-        db.close()
+        _binding = null
         super.onDestroyView()
     }
 
     override fun refresh() {
-        if (view != null) load()
+        if (_binding != null) load()
     }
 
     private fun switchMode(next: String) {
         mode = next
+        val activeColor = ContextCompat.getColor(requireContext(), R.color.fb_text_on_primary)
+        val normalColor = ContextCompat.getColor(requireContext(), R.color.fb_text_secondary)
         tabButtons.forEach { (key, button) ->
             val active = key == mode
-            button.alpha = if (active) 1f else 0.55f
+            button.setBackgroundResource(
+                if (active) R.drawable.bg_fb_chip_selected else R.drawable.bg_fb_chip,
+            )
+            button.setTextColor(if (active) activeColor else normalColor)
             button.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
         }
-        startButton.visibility = if (mode == "due" || mode == "weak" || mode == "favorite") View.VISIBLE else View.GONE
-        partialFilter.visibility = if (mode == "weak") View.VISIBLE else View.GONE
+        binding.btnStart.visibility =
+            if (mode == "due" || mode == "weak" || mode == "favorite") View.VISIBLE else View.GONE
         load()
     }
 
@@ -163,13 +121,11 @@ class ReviewCenterFragment : Fragment(), Refreshable {
                         else -> db.reviewQuestionIds(it).size
                     }
                 }
-                val questions = db.getQuestionsInOrder(ids)
-                Triple(questions, counts, includePartial)
+                db.getQuestionsInOrder(ids) to counts
             }
-            if (!isAdded || view == null) return@launch
-            val (questions, counts, includePartial) = rows
+            if (_binding == null) return@launch
+            val (questions, counts) = rows
             current = questions
-            partialFilter.text = "包含部分正确：${if (includePartial) "开" else "关"}"
             updateTabs(counts)
             render(questions)
         }
@@ -182,60 +138,59 @@ class ReviewCenterFragment : Fragment(), Refreshable {
     }
 
     private fun render(questions: List<Question>) {
-        val ctx = requireContext()
-        list.removeAllViews()
+        binding.listContainer.removeAllViews()
         if (questions.isEmpty()) {
-            list.addView(TextView(ctx).apply {
-                text = when (mode) {
-                    "due" -> "今天没有到期题目。"
-                    "weak" -> "没有需要重练的错题。"
-                    "favorite" -> "还没有收藏题目，可在答题页点收藏。"
-                    "mastered" -> "还没有标记为已掌握的题。"
-                    else -> "没有暂停复习的题。"
-                }
-                textSize = 15f
-                gravity = Gravity.CENTER
-                setPadding(0, dp(40), 0, dp(40))
-                setTextColor(ContextCompat.getColor(ctx, R.color.fb_text_secondary))
-            })
+            binding.tvEmpty.visibility = View.VISIBLE
+            binding.tvEmpty.text = when (mode) {
+                "due" -> "今天没有到期题目。"
+                "weak" -> "没有需要重练的错题。"
+                "favorite" -> "还没有收藏题目，可在答题页点收藏。"
+                "mastered" -> "还没有标记为已掌握的题。"
+                else -> "没有暂停复习的题。"
+            }
             return
         }
+        binding.tvEmpty.visibility = View.GONE
         questions.forEachIndexed { index, q ->
-            val card = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                setBackgroundColor(ContextCompat.getColor(ctx, R.color.fb_card_bg))
-                setOnClickListener {
-                    startQuestions(listOf(q), "单题复习")
-                }
-            }
-            card.addView(TextView(ctx).apply {
-                text = "${index + 1}. ${q.stem.take(120)}"
-                textSize = 15f
-                setTextColor(ContextCompat.getColor(ctx, R.color.fb_text_primary))
-            })
-            val meta = buildList {
+            val item = ItemReviewQuestionBinding.inflate(layoutInflater, binding.listContainer, false)
+            item.tvStem.text = "${index + 1}. ${q.stem.take(120)}"
+            item.tvMeta.text = buildList {
                 if (q.subject.isNotBlank()) add(q.subject)
                 if (q.knowledge.isNotBlank()) add(q.knowledge)
-                add(if (mode == "suspended") "已暂停" else "复习中")
+                add(
+                    when (mode) {
+                        "suspended" -> "已暂停复习"
+                        "favorite" -> "收藏"
+                        else -> "复习中"
+                    },
+                )
             }.joinToString(" · ")
-            card.addView(TextView(ctx).apply {
-                text = meta
-                textSize = 12f
-                setPadding(0, dp(4), 0, dp(6))
-                setTextColor(ContextCompat.getColor(ctx, R.color.fb_text_secondary))
-            })
-            if (mode != "favorite") {
-                card.addView(Button(ctx).apply {
-                    text = if (mode == "suspended") "恢复复习" else "不再复习"
-                    isAllCaps = false
-                    minHeight = dp(44)
-                    setOnClickListener { toggleReview(q.id) }
-                })
+            item.root.setOnClickListener { startQuestions(listOf(q), "单题复习") }
+            when (mode) {
+                "favorite" -> {
+                    item.btnAction.text = "取消收藏"
+                    item.btnAction.setOnClickListener { removeFavorite(q.id) }
+                }
+                "mastered" -> item.btnAction.visibility = View.GONE
+                "suspended" -> {
+                    item.btnAction.text = "恢复复习"
+                    item.btnAction.setOnClickListener { toggleReview(q.id) }
+                }
+                else -> {
+                    item.btnAction.text = "不再复习"
+                    item.btnAction.setOnClickListener { toggleReview(q.id) }
+                }
             }
-            list.addView(card, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(10) })
+            binding.listContainer.addView(item.root)
+        }
+    }
+
+    private fun removeFavorite(questionId: Long) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) { db.setFavorite(questionId, false) }
+            if (_binding == null) return@launch
+            toast("已取消收藏")
+            load()
         }
     }
 
@@ -246,6 +201,7 @@ class ReviewCenterFragment : Fragment(), Refreshable {
                 val action = if (mode == "suspended") "resume" else "suspend"
                 db.applyManualReview(recordId, questionId, action, "ui:" + UUID.randomUUID())
             }
+            if (_binding == null) return@launch
             load()
         }
     }
@@ -276,6 +232,15 @@ class ReviewCenterFragment : Fragment(), Refreshable {
         })
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density + 0.5f).toInt()
+    private fun openSettings() {
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.container, ReviewSettingsFragment())
+            .addToBackStack(null)
+            .commit()
+    }
+
+    private fun toast(text: CharSequence) {
+        if (_binding == null) return
+        Toast.makeText(requireContext(), text, Toast.LENGTH_SHORT).show()
+    }
 }

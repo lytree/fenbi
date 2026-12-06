@@ -16,6 +16,14 @@
       } catch (e) {
         // 隐私模式下读不到：按白天的冷纸面走
       }
+      // 环境光：晨雾 / 晨光 / 暮色，先落到 <html> 上，避免首帧闪一下默认雾面
+      try {
+        var atmo = localStorage.getItem('fenbi.lan-editor.atmosphere')
+        if (atmo !== 'dawn' && atmo !== 'dusk') atmo = 'mist'
+        document.documentElement.setAttribute('data-atmosphere', atmo)
+      } catch (e) {
+        document.documentElement.setAttribute('data-atmosphere', 'mist')
+      }
       // 界面缩放也一样：读到合法档位就先作用到 <html>，别先按 100% 画一帧再跳档
       try {
         var s = parseFloat(localStorage.getItem('fenbi.lan-editor.ui-scale') || '')
@@ -23,8 +31,8 @@
       } catch (e) {}
     })()
   </script>
-  <script type="module" crossorigin src="/web/assets/index-C5tVEs4g.js"></script>
-  <link rel="stylesheet" crossorigin href="/web/assets/index-K-Df4ZYU.css">
+  <script type="module" crossorigin src="/web/assets/index-BvhFGHXA.js"></script>
+  <link rel="stylesheet" crossorigin href="/web/assets/index-mna2xuny.css">
 </head>
 <body>
   <div id="app"></div>

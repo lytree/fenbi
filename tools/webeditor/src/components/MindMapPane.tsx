@@ -145,7 +145,7 @@ export default defineComponent({
           <div class="empty-state">
             <div class="empty-card">
               <h2>{mindmap.loading ? '读取中…' : '读不到导图'}</h2>
-              <p>确认手机端局域网编辑器还开着、已登录，再点左边「思维导图」。</p>
+              <p>确认数据源可用（服务端已登录 / 手机编辑器开着），再点左边「思维导图」。</p>
             </div>
           </div>
         )

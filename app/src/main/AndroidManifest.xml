@@ -62,6 +62,9 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:resizeableActivity="true" />
 
+        <!-- 词库导入：选文档 → 预览 → 入库；返回时 MainActivity 会回调 Refreshable 刷新词库列表 -->
+        <activity android:name=".ui.word.WordImportActivity" android:exported="false" />
+
         <!-- 备份包分享：把 cacheDir/backups 下那份 zip 交给系统选择器，能直接存进网盘 App -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -49,34 +49,67 @@ function readScss() {
   return { vars, light, dark: collect(darkPart), scss }
 }
 
-/** 判分 / 品牌语义色：Android 名 → Web SCSS 变量名 */
+/**
+ * 判分语义色：跨端同一份作答记录，答卷上「对 / 部分分 / 错」不能变色，必须同值。
+ * 品牌色不在此列——Web 按《雾白紫 V2》换成烟霞紫，属于有意差异（见 INTENTIONAL）。
+ */
 const SEMANTIC_PAIRS = [
-  ['fb_primary', '$primary', '主色·填充'],
-  ['fb_primary_deep', '$primary-active', '主色·按下'],
   ['fb_success', '$success', '对'],
   ['fb_warning', '$warning', '部分分'],
   ['fb_danger', '$error', '错'],
 ]
 
-/** 亮色底面 / 中性：Android 名 → Web 自定义属性名 */
-const LIGHT_SURFACE_PAIRS = [
-  ['fb_page_bg', 'bg-layout', '页面底'],
-  ['fb_card_bg', 'bg-container', '卡面'],
-  ['fb_sheet_bg', 'bg-elevated', '浮层'],
-  ['fb_fill', 'bg-sunken', '内衬'],
-  ['fb_border', 'border', '描边'],
-  ['fb_divider', 'border-secondary', '分割线'],
+/**
+ * 有意差异：Web 品牌 / 底面按设计文档重做，不动 Android。
+ * 这里把「哪一边是什么值」写清楚，脚本只做存在性检查，不做强一致。
+ */
+const INTENTIONAL = [
+  ['fb_primary', '$primary', '品牌主色：App 粉笔紫 → Web 烟霞紫 #9d8ec7'],
+  ['fb_primary_deep', '$primary-active', '主色按下：Web 取紫阶 700'],
+  ['fb_page_bg', '$bg-layout', '画布：App 冷白 → Web 晨雾白 #f6f5f8'],
+  ['fb_fill', '$bg-sunken', '内衬：Web 取画布再深一档'],
+  ['fb_border', '$border', '描边：Web 带紫'],
+  ['fb_divider', '$border-secondary', '分割线：Web 更淡'],
 ]
 
-/** 夜间底面 / 中性：Android 名 → Web 自定义属性名 */
-const DARK_SURFACE_PAIRS = [
-  ['fb_night_bg', 'bg-layout', '夜间页面底'],
-  ['fb_night_card', 'bg-container', '夜间卡面'],
-  ['fb_night_panel_bg', 'bg-elevated', '夜间浮层'],
-  ['fb_night_note_bg', 'bg-sunken', '夜间内衬'],
-  ['fb_night_divider', 'border', '夜间描边'],
-  ['fb_night_question_divider', 'border-secondary', '夜间分割线'],
-]
+/** 冻结的 V2 品牌值：文档改版时必须同时改这里，防止颜色悄悄漂移 */
+const FROZEN_LIGHT = {
+  '$primary': '#9d8ec7',
+  '$primary-hover': '#8776b5',
+  '$primary-active': '#6f5fa0',
+  '$bg-layout': '#f6f5f8',
+  '$bg-container': '#ffffff',
+  '$success': '#21b36b',
+  '$warning': '#f5a623',
+  '$error': '#ff430f',
+}
+
+const FROZEN_DARK_VARS = {
+  'primary': '#b3a4db',
+  'primary-solid': '#b3a4db',
+  'bg-layout': '#14111f',
+  'bg-container': '#1b1729',
+}
+
+/** 品牌阶必须齐备：紫 11 阶 + 金 5 阶（文档 2.1） */
+const BRAND_SCALES = {
+  'violet-50': '#f6f5f8',
+  'violet-100': '#ede9f3',
+  'violet-200': '#dcd7e8',
+  'violet-300': '#c4b7de',
+  'violet-400': '#b3a4db',
+  'violet-500': '#9d8ec7',
+  'violet-600': '#8776b5',
+  'violet-700': '#6f5fa0',
+  'violet-800': '#3b3355',
+  'violet-900': '#221d33',
+  'violet-950': '#120f1c',
+  'gold-100': '#fbf6ee',
+  'gold-300': '#eed8b7',
+  'gold-500': '#e2c89f',
+  'gold-700': '#a88654',
+  'gold-900': '#3d2e17',
+}
 
 /** Web 亮/暗两块都必须存在的题面与状态令牌 */
 const REQUIRED_CUSTOM = [
@@ -90,7 +123,7 @@ const REQUIRED_CUSTOM = [
   'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5',
 ]
 
-/** 文字层级：只管语义名存在与可读性，数值允许平台实现不同 */
+/** 文字层级：语义名必须齐备，四级 / 装饰两级跨端同值 */
 const TEXT_LEVELS = [
   ['fb_text_title', 'text', '文字一级'],
   ['fb_text_secondary', 'text-secondary', '文字二级'],
@@ -99,7 +132,6 @@ const TEXT_LEVELS = [
   ['fb_text_placeholder', 'text-placeholder', '文字装饰（占位）'],
 ]
 
-/** 这两级在 App 与 Web 必须完全同值 */
 const TEXT_EXACT = [
   ['fb_text_meta', 'text-meta', '文字四级'],
   ['fb_text_placeholder', 'text-placeholder', '文字装饰'],
@@ -137,20 +169,24 @@ for (const [androidName, webName, label] of SEMANTIC_PAIRS) {
   if (norm(a) !== norm(w)) failures.push(`${label} 不一致：${androidName}=${a} ≠ ${webName}=${w}`)
 }
 
-for (const [androidName, webName, label] of LIGHT_SURFACE_PAIRS) {
-  const a = android[androidName]
-  const w = web.light[webName]
-  if (!a) { failures.push(`Android 缺少 ${androidName}（${label}）`); continue }
-  if (!w) { failures.push(`Web 亮色缺少 --${webName}（${label}）`); continue }
-  if (norm(a) !== norm(w)) failures.push(`${label} 不一致：${androidName}=${a} ≠ --${webName}=${w}`)
+/* 有意差异：只要两边都定义了即可，不要求相等 */
+for (const [androidName, webName, note] of INTENTIONAL) {
+  if (!android[androidName]) failures.push(`Android 缺少 ${androidName}（${note}）`)
+  if (!web.vars[webName.slice(1)]) failures.push(`Web 缺少 ${webName}（${note}）`)
 }
 
-for (const [androidName, webName, label] of DARK_SURFACE_PAIRS) {
-  const a = android[androidName]
-  const w = web.dark[webName]
-  if (!a) { failures.push(`Android 缺少 ${androidName}（${label}）`); continue }
-  if (!w) { failures.push(`Web 暗色缺少 --${webName}（${label}）`); continue }
-  if (norm(a) !== norm(w)) failures.push(`${label} 不一致：${androidName}=${a} ≠ --${webName}=${w}`)
+/* 冻结 V2 品牌值：防止改版时色值悄悄漂移 */
+for (const [name, want] of Object.entries(FROZEN_LIGHT)) {
+  const got = web.vars[name.slice(1)]
+  if (got !== want) failures.push(`冻结品牌值 ${name} 应为 ${want}，当前 ${got ?? '缺失'}`)
+}
+for (const [name, want] of Object.entries(FROZEN_DARK_VARS)) {
+  const got = web.dark[name]
+  if (got !== want) failures.push(`暗色冻结值 --${name} 应为 ${want}，当前 ${got ?? '缺失'}`)
+}
+for (const [name, want] of Object.entries(BRAND_SCALES)) {
+  const got = web.light[name]
+  if (got !== want) failures.push(`品牌阶 --${name} 应为 ${want}，当前 ${got ?? '缺失'}`)
 }
 
 for (const [androidName, webName, label] of TEXT_LEVELS) {
@@ -180,8 +216,9 @@ for (const name of REQUIRED_CUSTOM) {
   if (total < 2) failures.push(`--${name} 未在亮/暗两块同时定义（当前 ${total} 处）`)
 }
 
-if (!/--primary:\s*#b39dff/.test(web.scss)) {
-  failures.push('暗色 --primary 应为 #b39dff（对齐 fb_night_tag_text）')
+/* 暗色主色必须是紫阶 400，不再沿用 Android 的 #b39dff */
+if (!/--primary:\s*#b3a4db/.test(web.scss)) {
+  failures.push('暗色 --primary 应为 #b3a4db（紫阶 400）')
 }
 
 if (failures.length) {
@@ -190,8 +227,9 @@ if (failures.length) {
   process.exit(1)
 }
 
-const total = SEMANTIC_PAIRS.length + LIGHT_SURFACE_PAIRS.length + DARK_SURFACE_PAIRS.length
 console.log(
-  `令牌校验通过：${total} 组色彩与 Android 一致，${TEXT_LEVELS.length} 级文字语义齐备，` +
-    `${REQUIRED_CUSTOM.length} 个组件令牌亮/暗齐备，四级文字对比度达标。`,
+  `令牌校验通过：${SEMANTIC_PAIRS.length} 个判分语义色与 Android 一致，` +
+    `${TEXT_LEVELS.length} 级文字语义齐备，${REQUIRED_CUSTOM.length} 个组件令牌亮/暗齐备，` +
+    `V2 品牌阶与冻结值未漂移，四级文字对比度达标。`,
 )
+console.log(`有意差异（Web 雾白紫 V2，不改 Android）：${INTENTIONAL.map((x) => x[2]).join('；')}`)

@@ -134,4 +134,33 @@ describe('复习中心（Task 8 / Task 9 Web）', () => {
     expect(wrapper.find('.pv-empty').text()).toContain('还没有收藏题目')
     wrapper.unmount()
   })
+
+  it('复习设置可搜索收藏、取消收藏并切换部分正确偏好', async () => {
+    setFavoriteByGid('local:101', true, {
+      stem: '第一道收藏题', type: 'single', knowledge: '资料分析', paperName: '行测',
+    })
+    setFavoriteByGid('local:102', true, {
+      stem: '第二道收藏题', type: 'single', knowledge: '判断推理', paperName: '行测',
+    })
+    const wrapper = mount(ReviewPane)
+    await flushPromises()
+    await flushPromises()
+
+    await wrapper.find('.review-gear').trigger('click')
+    expect(wrapper.find('.review-settings').exists()).toBe(true)
+    expect(wrapper.find('.rs-count').text()).toContain('2')
+
+    await wrapper.find('.rs-search').setValue('第二')
+    expect(wrapper.findAll('.rs-fav').length).toBe(1)
+
+    await wrapper.find('.rs-fav-act').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.rs-count').text()).toContain('1')
+
+    const pref = () => wrapper.find('.rs-row')
+    expect(pref().classes()).toContain('on')
+    await pref().trigger('click')
+    expect(pref().classes()).not.toContain('on')
+    wrapper.unmount()
+  })
 })

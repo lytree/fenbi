@@ -34,6 +34,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
     public DbSet<ImportRow> Imports => Set<ImportRow>();
     public DbSet<DeviceRow> Devices => Set<DeviceRow>();
+    public DbSet<ReciteDocRow> ReciteDocs => Set<ReciteDocRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -63,6 +64,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<AuditLogRow>().HasIndex(a => new { a.AccountId, a.Id });
         model.Entity<ImportRow>().HasIndex(i => new { i.AccountId, i.CreatedAt });
         model.Entity<DeviceRow>().HasIndex(d => new { d.AccountId, d.CreatedAt });
+        model.Entity<ReciteDocRow>().HasKey(d => new { d.AccountId, d.Subject });
     }
 
     /// <summary>
@@ -288,6 +290,14 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
           revoked_at INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_devices_account ON devices(account_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS recite_docs(
+          account_id TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          payload_json TEXT NOT NULL DEFAULT '{{}}',
+          rev INTEGER NOT NULL DEFAULT 1,
+          updated_at INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(account_id, subject)
+        );
         """);
 
     /// <summary>

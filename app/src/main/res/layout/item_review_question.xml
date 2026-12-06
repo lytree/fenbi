@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 复习题卡：题干 + 来源 / 状态 + 行内动作，整张卡可点开单题复习 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/FbCard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="@dimen/fb_card_gap_v">
+
+    <TextView
+        android:id="@+id/tvStem"
+        style="@style/FbRowTitle"
+        android:ellipsize="end"
+        android:maxLines="3"
+        tools:text="1. 我国最大的淡水湖是____。" />
+
+    <TextView
+        android:id="@+id/tvMeta"
+        style="@style/FbRowSub"
+        tools:text="常识判断 · 复习中" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAction"
+        style="@style/FbTextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:minHeight="44dp"
+        android:text="不再复习" />
+</LinearLayout>

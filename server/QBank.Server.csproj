@@ -10,4 +10,18 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
   </ItemGroup>
+
+  <!-- 背诵内容与 App 共用同一份内置资产：构建/发布时复制到输出目录的 Assets/ -->
+  <ItemGroup>
+    <Content Include="..\app\src\main\assets\recite_library.json" Link="Assets\recite_library.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\app\src\main\assets\recite_common.json" Link="Assets\recite_common.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\app\src\main\assets\recite_mindmap.json" Link="Assets\recite_mindmap.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\app\src\main\assets\pinyin.txt" Link="Assets\pinyin.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\app\src\main\assets\builtin\words.csv" Link="Assets\builtin\words.csv"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

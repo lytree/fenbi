@@ -4987,6 +4987,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return out
     }
 
+    /** 清空全部收藏，返回删除条数；复习设置里的「清空全部收藏」用。 */
+    fun clearFavorites(): Int = writableDatabase.delete("favorites", null, null)
+
     // ---------------- 服务端变更落到本地（不产生新的 change_log） ----------------
 
     fun questionIdOfGid(gid: String): Long? = localIdOf("question", gid)

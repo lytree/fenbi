@@ -769,6 +769,26 @@ export function setFavoriteByGid(
   return true
 }
 
+/**
+ * 清空全部收藏。先清本地再按 gid 逐个上行（服务端没有批量删除接口），
+ * 返回清掉的条数；离线时本地已生效，下次同步以服务端列表为准。
+ */
+export function clearFavorites(): number {
+  const data = loadReviewData()
+  const gids = [...data.favorites]
+  if (!gids.length) return 0
+  data.favorites = []
+  saveReviewData(data)
+  refreshReviewUi()
+  window.dispatchEvent(new CustomEvent('qbank:review-changed'))
+  if (serverMode()) {
+    gids.forEach((gid) => {
+      if (!gid.startsWith('local:') && !gid.startsWith('rec:')) void pushFavorite(gid, false)
+    })
+  }
+  return gids.length
+}
+
 /** 收藏也走服务端乐观锁；冲突时用服务端 rev 重试一次，失败留到下次打开复习页再拉。 */
 async function pushFavorite(gid: string, on: boolean): Promise<void> {
   const baseRev = loadReviewData().favoriteRevs[gid] ?? 0

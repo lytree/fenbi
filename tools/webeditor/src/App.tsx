@@ -1,5 +1,6 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import TopBar from './components/TopBar'
+import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
 import SheetBar from './components/SheetBar'
 import QuestionList from './components/QuestionList'
@@ -21,7 +22,7 @@ import ExamOverlay from './components/ExamOverlay'
 import LessonPlayer from './components/LessonPlayer'
 import {
   TYPE_SHORT, addQuestion, cancelWaiting, closeModal, closeTool, currentQuestions, currentSheet, filtersActive, flushDraft,
-  handleImportFiles, issueCounts, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
+  handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   openSet, openTool, publish, recite, resetFilters, saveLibrary,
   saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes,
@@ -50,16 +51,10 @@ export default defineComponent({
     const examPreset = ref<SessionPreset>('paper_practice')
     let previewManual: boolean | null = null
 
-    /** 左侧套卷列表整体折叠：和右栏预览的收起/展开对称，记到 localStorage，下次打开还保持 */
-    const SIDEBAR_KEY = 'webeditor.sidebarHidden'
-    const sidebarHidden = ref(false)
-    try {
-      sidebarHidden.value = localStorage.getItem(SIDEBAR_KEY) === '1'
-    } catch { /* 隐私模式读不到 localStorage：当作展开 */ }
-    const setSidebarHidden = (hidden: boolean) => {
-      sidebarHidden.value = hidden
-      try { localStorage.setItem(SIDEBAR_KEY, hidden ? '1' : '0') } catch { /* 忽略 */ }
-    }
+    /** 套卷列表改成左侧抽屉：默认收起，按导航轨的「套卷」拉出来 */
+    const setsOpen = ref(false)
+    const toggleSets = () => { setsOpen.value = !setsOpen.value }
+    const closeSets = () => { setsOpen.value = false }
 
     const syncViewport = () => {
       const narrow = window.innerWidth <= NARROW_PREVIEW
@@ -80,6 +75,19 @@ export default defineComponent({
     const setPreviewHidden = (hidden: boolean) => {
       previewManual = hidden
       previewHidden.value = hidden
+    }
+
+    /**
+     * 记录 / 复习不再挤在 330px 的右栏里：切成宽幅工作区，
+     * 编辑区让位，右栏铺满剩下的整块版面（.pane-wide）。
+     */
+    const paneWide = () => state.mode === 'paper' && state.pane !== 'answer'
+
+    /** 左侧导航轨切视图：窄屏收起过右栏的，也一并拉出来 */
+    const onRailPane = (pane: 'answer' | 'records' | 'review') => {
+      state.pane = pane
+      setsOpen.value = false
+      setPreviewHidden(false)
     }
 
     /** 拖过左侧分隔条后按像素记住预览宽度；没拖过就交给 CSS 的 clamp 自适应 */
@@ -206,6 +214,11 @@ export default defineComponent({
         e.preventDefault()
         closeTool()
       }
+      if (e.key === 'Escape' && setsOpen.value) {
+        e.preventDefault()
+        setsOpen.value = false
+        return
+      }
       // 界面缩放：Ctrl +/− 逐档、Ctrl 0 回 100%（截下来别让浏览器自己缩页面）
       if (mod && (e.key === '=' || e.key === '+')) {
         e.preventDefault()
@@ -226,8 +239,6 @@ export default defineComponent({
       }
     }
 
-    const counts = () => issueCounts()
-
     // 搜索防抖：过滤一次要扫整卷（逐题算校验），按字实时过滤在千题规模下会明显掉帧
     const queryInput = ref(state.query)
     let queryTimer: number | undefined
@@ -245,39 +256,24 @@ export default defineComponent({
     return () => (
       <div class="app-root">
         <TopBar />
+        <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={setsOpen.value} />
 
         <main
           class={[
             'layout',
             state.mode === 'recite' && 'recite-layout',
-            previewHidden.value && 'no-preview',
-            sidebarHidden.value && 'no-sidebar',
+            paneWide() && 'pane-wide',
+            previewHidden.value && !paneWide() && 'no-preview',
+            setsOpen.value && 'sets-open',
           ]}
           style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
-          {/* 侧栏右缘的收起拉手：贴在侧栏和编辑区的缝上，不占格子 */}
-          {!sidebarHidden.value
-            ? (
-              <button
-                class="sidebar-tab"
-                title="收起左侧列表（编辑区变大）"
-                onClick={() => setSidebarHidden(true)}
-              >
-                ⟨
-              </button>
-            )
-            : (
-              // 收起后左边缘留一个小拉手，点一下把列表拉回来
-              <button
-                class="sidebar-fab"
-                title="展开左侧列表"
-                onClick={() => setSidebarHidden(false)}
-              >
-                ⟩
-              </button>
-            )}
+          {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
+          {setsOpen.value
+            ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
+            : null}
 
-          <Sidebar />
+          <Sidebar afterPick={closeSets} />
 
           {state.mode === 'recite'
             ? (
@@ -455,7 +451,7 @@ export default defineComponent({
                   ? (
                     <div class="empty-state">
                       <div class="empty-card">
-                        <h2>左边选一组，或者新建一组</h2>
+                        <h2>点左侧「套卷」选一组，或者新建一组</h2>
                         <p>
                           「一组」就是 App 首页最上面那一层标题，组里的每份卷对应工作表列表里的一项。
                           改完点<strong>发布到 App</strong>，题目直接入库，手机上就能刷。
@@ -483,10 +479,12 @@ export default defineComponent({
             )
             : null}
 
-          {state.mode === 'paper' && !previewHidden.value
+          {state.mode === 'paper' && (!previewHidden.value || paneWide())
             ? (
-              <aside class="preview">
-                <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>
+              <aside class={['preview', paneWide() && 'workspace']}>
+                {paneWide()
+                  ? null
+                  : <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>}
                 <div class="ptabs-wrap">
                   <div class="ptabs">
                     <button
@@ -509,8 +507,8 @@ export default defineComponent({
                       复习{reviewUi.dueCount ? ` ${reviewUi.dueCount}` : ''}
                     </button>
                   </div>
-                  {/* 校验 / 版本 / 资源：弹框入口。挂页签条右端、带计数徽标——
-                      有发布拦停错误时红底白字，比塞在页签里醒目得多 */}
+                  {/* 校验 / 版本 / 资源已经挪到左侧导航轨的「工具」组；
+                      这里只留开考与整页查看，页签条不再挂一排徽标 */}
                   <div class="tool-tabs">
                     <div class="exam-startbar">
                       <select
@@ -531,37 +529,6 @@ export default defineComponent({
                         开考
                       </button>
                     </div>
-                    <button
-                      class={['tool-tab', ui.tool === 'issue' && 'open', counts().errors > 0 && 'alarm']}
-                      data-tool-tab="issue"
-                      title="校验：发布会被拦下 / 静默丢掉的坑"
-                      onClick={() => openTool('issue')}
-                    >
-                      校验
-                      {(() => {
-                        const n = counts().errors + counts().warns
-                        if (!n) return <span class="tool-tab-badge ok">✓</span>
-                        return <span class={['tool-tab-badge', counts().errors > 0 && 'hot']}>{n}</span>
-                      })()}
-                    </button>
-                    <button
-                      class={['tool-tab', ui.tool === 'version' && 'open']}
-                      data-tool-tab="version"
-                      title="版本：覆盖发布 / 回滚前的自动存档"
-                      onClick={() => openTool('version')}
-                    >
-                      版本
-                      {state.versions.length ? <span class="tool-tab-badge">{state.versions.length}</span> : null}
-                    </button>
-                    <button
-                      class={['tool-tab', ui.tool === 'resource' && 'open']}
-                      data-tool-tab="resource"
-                      title="资源：本组图片的上传 / 替换 / 清理"
-                      onClick={() => openTool('resource')}
-                    >
-                      资源
-                      {state.resources.length ? <span class="tool-tab-badge">{state.resources.length}</span> : null}
-                    </button>
                   </div>
                   {/* 窄栏里整卷过一遍太憋屈：这三页都能整页铺开看（新标签页，只读） */}
                   {isFullPane(state.pane)
@@ -579,7 +546,10 @@ export default defineComponent({
                       </button>
                     )
                     : null}
-                  <button class="icon-btn" title="收起预览" onClick={() => setPreviewHidden(true)}>⟩</button>
+                  {/* 宽幅工作区没有「收起来」这回事：点左侧「编辑」回三栏即可 */}
+                  {paneWide()
+                    ? null
+                    : <button class="icon-btn pane-collapse" title="收起预览" onClick={() => setPreviewHidden(true)}>⟩</button>}
                 </div>
                 {state.pane === 'answer'
                   ? <AnswerPane />
@@ -588,7 +558,7 @@ export default defineComponent({
             )
             : null}
 
-          {(state.mode === 'paper' || state.mode === 'recite') && previewHidden.value
+          {(state.mode === 'paper' || state.mode === 'recite') && previewHidden.value && !paneWide()
             ? <button class="preview-fab" title="展开预览" onClick={() => setPreviewHidden(false)}>⟨</button>
             : null}
         </main>

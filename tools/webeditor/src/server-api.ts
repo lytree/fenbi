@@ -5,6 +5,11 @@
  * 只做题库 / 组 / 卷 / 题浏览，不参与编辑与发布。
  */
 
+import type {
+  LibraryCatalog, LibrarySaveResult, MindMapCatalog, MindMapSaveResult,
+  ReciteCatalog, ReciteSaveResult, ReciteSubjectInfo, WordItem, WordsResponse,
+} from './types'
+
 export interface ServerSession {
   baseUrl: string
   identifier: string
@@ -205,6 +210,99 @@ export async function serverLogin(baseUrl: string, identifier: string, password:
   }
   saveServerSession(session)
   return session
+}
+
+/* ------------------------------------------------------------------ 背诵内容（服务端存储） */
+
+export async function serverReciteSubjects(session: ServerSession): Promise<{ subjects: ReciteSubjectInfo[] }> {
+  return request<{ subjects: ReciteSubjectInfo[] }>(session, '/v1/recite/subjects')
+}
+
+export async function serverReciteCatalog(session: ServerSession, subject: string): Promise<ReciteCatalog> {
+  return request<ReciteCatalog>(session, `/v1/recite/catalog?subject=${encodeURIComponent(subject)}`)
+}
+
+export async function serverReciteSave(
+  session: ServerSession,
+  payload: Partial<ReciteCatalog> & { subject: string },
+): Promise<ReciteSaveResult> {
+  return request<ReciteSaveResult>(session, '/v1/recite/save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function serverReciteReset(session: ServerSession, subject: string): Promise<ReciteSaveResult> {
+  return request<ReciteSaveResult>(session, '/v1/recite/reset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ subject }),
+  })
+}
+
+export async function serverLibrary(session: ServerSession): Promise<LibraryCatalog> {
+  return request<LibraryCatalog>(session, '/v1/library')
+}
+
+export async function serverLibrarySave(session: ServerSession, payload: LibraryCatalog): Promise<LibrarySaveResult> {
+  return request<LibrarySaveResult>(session, '/v1/library/save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function serverLibraryReset(session: ServerSession): Promise<LibrarySaveResult> {
+  return request<LibrarySaveResult>(session, '/v1/library/reset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+}
+
+export async function serverMindMap(session: ServerSession): Promise<MindMapCatalog> {
+  return request<MindMapCatalog>(session, '/v1/mindmap')
+}
+
+export async function serverMindMapSave(session: ServerSession, payload: MindMapCatalog): Promise<MindMapSaveResult> {
+  return request<MindMapSaveResult>(session, '/v1/mindmap/save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function serverMindMapReset(session: ServerSession): Promise<MindMapSaveResult> {
+  return request<MindMapSaveResult>(session, '/v1/mindmap/reset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+}
+
+export async function serverWords(
+  session: ServerSession,
+  opts: { q?: string; category?: string; tag?: string } = {},
+): Promise<WordsResponse> {
+  const qs = new URLSearchParams()
+  if (opts.q) qs.set('q', opts.q)
+  if (opts.category && opts.category !== 'all') qs.set('category', opts.category)
+  if (opts.tag && opts.tag !== 'all') qs.set('tag', opts.tag)
+  const suffix = qs.toString()
+  return request<WordsResponse>(session, '/v1/words' + (suffix ? `?${suffix}` : ''))
+}
+
+export async function serverWordSave(session: ServerSession, word: Partial<WordItem>): Promise<WordItem> {
+  return request<WordItem>(session, '/v1/word', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(word),
+  })
+}
+
+export async function serverWordDelete(session: ServerSession, id: number): Promise<{ ok: boolean; id: number }> {
+  return request<{ ok: boolean; id: number }>(session, `/v1/word?id=${id}`, { method: 'DELETE' })
 }
 
 export async function serverLibraries(session: ServerSession): Promise<ServerLibrary[]> {

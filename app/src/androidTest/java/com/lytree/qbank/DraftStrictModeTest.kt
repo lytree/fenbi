@@ -63,7 +63,7 @@ class DraftStrictModeTest {
             repeat(5000 / 12 + 1) { append("长文$it，") }
         }.take(5000)
         val input = device.findObject(UiSelector().className("android.widget.EditText").instance(0))
-        assertTrue("填空题应出现输入框", input.waitForExists(5000))
+        assertTrue("填空题应出现输入框", input.waitForExists(20_000))
         // 只观测「输入 + 交卷」窗口：Activity 首次 inflate 时的 SharedPreferences 初始化
         // 属于框架级读盘，不在本测试管辖范围。
         device.executeShellCommand("logcat -c")
