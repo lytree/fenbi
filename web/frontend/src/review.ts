@@ -16,6 +16,8 @@ import type { Question, Sheet } from './types'
 
 export const REVIEW_INTERVALS = [1, 2, 4, 7, 15, 30] as const
 export const REVIEW_DUE_SOURCE = 'review_due'
+/** 没有成绩记录可挂载时，手动复习状态使用的保留 recordGid。 */
+export const MANUAL_RECORD_GID = 'manual'
 
 export type ReviewOutcome = 'correct' | 'partial' | 'wrong' | 'skipped'
 export type ReviewAction = 'result' | 'manual_fuzzy' | 'skip_today' | 'suspend' | 'resume' | 'master' | 'restore'
@@ -283,8 +285,11 @@ export function projectReviewStates(data: ReviewData): Map<string, ReviewState> 
   )
   const grouped = new Map<string, ReviewEvent[]>()
   for (const event of data.events) {
-    if (event.eventType !== 'result' || !event.questionGid) continue
-    if (withdrawn.has(pairKey(event.recordGid, event.questionGid))) continue
+    // 本地的手动动作也以 eventType='result' 存储，真正区别在 action；
+    // 服务端拉回的 manual_override 会经 fromServerEvent 转成同一结构。
+    if (event.eventType === 'withdraw' || !event.questionGid) continue
+    // 撤回只作废对应成绩结果，不能连带撤回之后手动设置的斩题/暂停。
+    if (event.action === 'result' && withdrawn.has(pairKey(event.recordGid, event.questionGid))) continue
     const list = grouped.get(event.questionGid) ?? []
     list.push(event)
     grouped.set(event.questionGid, list)
@@ -410,9 +415,9 @@ export function appendManualAction(
 ): boolean {
   const data = loadReviewData()
   const latest = [...data.events]
-    .filter((e) => e.eventType === 'result' && e.questionGid === questionGid)
+    .filter((e) => e.eventType === 'result' && e.action === 'result' && e.questionGid === questionGid)
     .sort((a, b) => b.accountSeq - a.accountSeq)[0]
-  const recordGid = latest?.recordGid || fallbackRecordGid || 'web-manual'
+  const recordGid = latest?.recordGid || fallbackRecordGid || MANUAL_RECORD_GID
   const key = reviewDedupeKey({
     eventType: 'manual_override',
     recordGid,
@@ -677,8 +682,8 @@ export function queryReview(data: ReviewData, view: ReviewView, now = Date.now()
         case 'due':
           return s.status === 'active' && s.dueAt > 0 && s.dueAt <= now
         case 'weak':
-          // 错题本包含暂停的题，便于恢复；已掌握单独放在「已掌握」。
-          return s.status !== 'mastered' &&
+          // 页签互斥：暂停题只出现在「不再复习」，已掌握题只出现在「已掌握」。
+          return s.status === 'active' &&
             (s.lastOutcome === 'wrong' || (includePartial && s.lastOutcome === 'partial'))
         case 'mastered':
           return s.status === 'mastered'

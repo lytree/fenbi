@@ -3880,7 +3880,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
     }
 
-    /** 手动动作：skip_today / suspend / resume / manual_fuzzy。 */
+    /**
+     * 手动动作：skip_today / suspend / resume / manual_fuzzy / master / restore。
+     * [recordId] 为 0 表示题目还没有成绩记录，使用保留的 manual 占位 gid，
+     * 这样斩题/恢复仍能进入同步队列，又不需要伪造一条作答记录。
+     */
     fun applyManualReview(
         recordId: Long,
         questionId: Long,
@@ -3888,11 +3892,21 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         actionId: String,
         occurredAt: Long = System.currentTimeMillis(),
     ): Boolean {
+        if (questionId <= 0L || recordId < 0L || actionId.isBlank()) return false
         val outcome = if (action == "manual_fuzzy") "wrong" else "skipped"
-        return appendReviewEvent(
-            recordId, questionId, "manual_override", outcome,
-            actionId = actionId, action = action, occurredAt = occurredAt,
-        )
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val inserted = insertReviewEvent(
+                db, recordId, questionId, "manual_override", outcome,
+                actionId = actionId, action = action, occurredAt = occurredAt,
+                standalone = recordId == 0L,
+            )
+            if (inserted) db.setTransactionSuccessful()
+            return inserted
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /** 到期复习题 id（依赖投影 due_at，不发送通知）。 */
@@ -3941,30 +3955,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      */
     fun setQuestionMastered(questionId: Long, mastered: Boolean): Boolean {
         if (questionId <= 0) return false
-        val gid = ensureGid("question", questionId)
-        if (gid.isBlank()) return false
-        val db = writableDatabase
-        val now = System.currentTimeMillis()
-        val values = ContentValues().apply {
-            put("mastered", if (mastered) 1 else 0)
-            put("updated_at", now)
-            if (mastered) put("due_at", 0)
-        }
-        val updated = db.update(
-            "question_review_state", values, "question_gid = ?", arrayOf(gid),
+        val recordId = latestReviewSource(questionId) ?: 0L
+        val action = if (mastered) "master" else "restore"
+        return applyManualReview(
+            recordId = recordId,
+            questionId = questionId,
+            action = action,
+            actionId = "${UUID.randomUUID()}:$action",
         )
-        if (updated == 0) {
-            // 没有复习投影的题（例如从没做过）斩题时补一行；due_at 默认 0，不会再进到期队列。
-            values.put("question_gid", gid)
-            values.put("box", 0)
-            values.put("due_at", 0)
-            values.put("last_outcome", "")
-            values.put("last_reviewed_at", 0)
-            values.put("result_rev", 0)
-            values.put("suspended", 0)
-            db.insert("question_review_state", null, values)
-        }
-        return true
     }
 
     /** 把 AI 生成的讲解写回题目解析；只改 analysis，不动答案与题干。 */
@@ -4049,8 +4047,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         action: String,
         occurredAt: Long,
         payload: org.json.JSONObject,
+        standalone: Boolean = false,
     ): Boolean {
-        val recordGid = ensureGid(db, "record", recordId, "")
+        val recordGid = if (standalone) {
+            com.lytree.qbank.data.contract.ExamContract.MANUAL_RECORD_GID
+        } else {
+            ensureGid(db, "record", recordId, "")
+        }
         val questionGid = ensureGid(
             db, "question", questionId,
             db.rawQuery("SELECT IFNULL(gid,'') FROM questions WHERE id = ?", arrayOf(questionId.toString()))
@@ -4069,10 +4072,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             }
             else -> "result:$recordGid:$questionGid:$rev"
         }
-        val source = db.rawQuery(
-            "SELECT IFNULL(source_type, 'paper') FROM records WHERE id = ?",
-            arrayOf(recordId.toString()),
-        ).use { if (it.moveToFirst()) it.getString(0).orEmpty().ifBlank { "paper" } else "paper" }
+        val source = if (standalone) {
+            "manual"
+        } else {
+            db.rawQuery(
+                "SELECT IFNULL(source_type, 'paper') FROM records WHERE id = ?",
+                arrayOf(recordId.toString()),
+            ).use { if (it.moveToFirst()) it.getString(0).orEmpty().ifBlank { "paper" } else "paper" }
+        }
         val seq = db.rawQuery("SELECT IFNULL(MAX(account_seq), 0) + 1 FROM review_events", null)
             .use { if (it.moveToFirst()) it.getLong(0) else 1L }
         val body = org.json.JSONObject(payload.toString()).apply {
@@ -5391,8 +5398,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             val rev = c.getInt(4)
             if (eventType == "result") body.put("recordAnswerRev", rev.coerceAtLeast(1))
             if (eventType == "manual_override") {
-                val actionId = dedupe.split(':').getOrNull(3).orEmpty()
-                if (actionId.isNotBlank()) body.put("actionId", actionId)
+                // actionId 自身可能含冒号（UUID:master），只能去掉固定的前三段前缀。
+                val prefix = "manual:${c.getString(2).orEmpty()}:${c.getString(3).orEmpty()}:"
+                val actionId = dedupe.removePrefix(prefix)
+                if (actionId.isNotBlank() && actionId != dedupe) body.put("actionId", actionId)
             }
             return body
         }

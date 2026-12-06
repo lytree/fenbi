@@ -99,7 +99,7 @@ public static class LatexSegmenter
                     if (char.IsWhiteSpace(tex[^1])) return null;
                     if (end < text.Length && (text[end] == '$' || char.IsAsciiDigit(text[end]))) return null;
                 }
-                return new ParsedFormula(new FormulaSpan(tex, display, text[rawStart..end]), end);
+                return new ParsedFormula(new FormulaSpan(tex, display, text[rawStart..end], rawStart), end);
             }
             var ch = text[cursor];
             if (!allowNewline && ch is '\n' or '\r') return null;

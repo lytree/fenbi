@@ -53,7 +53,7 @@ public sealed record FormulaRequest(
     bool Display = false,
     string Theme = FormulaThemes.Light);
 
-public sealed record FormulaSpan(string Tex, bool Display, string Raw);
+public sealed record FormulaSpan(string Tex, bool Display, string Raw, int Start = 0);
 
 public sealed record FormulaAsset
 {

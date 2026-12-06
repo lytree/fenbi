@@ -103,7 +103,6 @@ public static class AiEndpoints
             var body = await Api.ReadJson(request, Api.MaxJsonBytes);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
             var questionGid = Api.Text(body.Value, "questionGid");
-            if (questionGid.Length == 0) return Api.Error(400, "BAD_REQUEST", "缺少 questionGid");
             var question = await ResolveQuestionAsync(db, account.Id, body.Value, questionGid);
             if (question is null) return Api.Error(400, "BAD_REQUEST", "缺少 questionGid 或 question 题面快照");
 

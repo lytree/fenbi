@@ -42,6 +42,9 @@ public static class SessionContract
     public const string SourceTypeReviewDue = "review_due";
     public const string SourceTypeManual = "manual";
 
+    /// <summary>没有成绩记录可挂载时，手动复习状态使用的保留 recordGid。</summary>
+    public const string ManualRecordGid = "manual";
+
     public const string RecordStatusOngoing = "ongoing";
     public const string RecordStatusDone = "done";
     public const string RecordStatusAbandoned = "abandoned";

@@ -791,7 +791,11 @@ public static class SyncPush
                         Value: new { accountSeq = existing.AccountSeq, dedupeKey = existing.DedupeKey });
                 }
 
-                var ownsRecord = await RecordStore.OwnsRecordAsync(db, account.Id, recordGid);
+                // 斩题可能发生在从未交卷的题上。这类手动状态没有可挂载的成绩记录，
+                // 使用保留的 manual 占位 gid；普通结果与撤回仍必须对应真实记录。
+                var standaloneManual = eventType == SessionContract.ReviewEventTypeManualOverride
+                    && recordGid == SessionContract.ManualRecordGid;
+                var ownsRecord = standaloneManual || await RecordStore.OwnsRecordAsync(db, account.Id, recordGid);
                 if (!ownsRecord)
                 {
                     var tombstoned = await db.RecordTombstones

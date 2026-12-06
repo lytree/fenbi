@@ -546,14 +546,17 @@ export default defineComponent({
                     </span>
                   )
                   : activeView.value === 'mastered' && mode.value === 'wrong'
-                    ? <button class="link-btn review-act" onClick={() => masterRow(row, false)}>恢复练习</button>
-                    : (
-                      <button class="link-btn review-act" onClick={() => toggleSuspend(row)}>
-                        {activeView.value === 'mastered'
-                          ? '重新加入复习'
-                          : activeView.value === 'suspended' ? '恢复复习' : '不再复习'}
-                      </button>
-                    )}
+                    ? (
+                    <span class="review-row-actions">
+                      <button class="link-btn review-act" onClick={() => masterRow(row, false)}>恢复练习</button>
+                      <button class="link-btn review-act" onClick={() => toggleSuspend(row)}>重新加入复习</button>
+                    </span>
+                  )
+                  : (
+                    <button class="link-btn review-act" onClick={() => toggleSuspend(row)}>
+                      {activeView.value === 'suspended' ? '恢复复习' : '不再复习'}
+                    </button>
+                  )}
             </div>
           ))}
         </div>

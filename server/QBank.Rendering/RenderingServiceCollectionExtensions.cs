@@ -27,6 +27,7 @@ public static class RenderingServiceCollectionExtensions
         services.AddSingleton<PaperFingerprint>();
         services.AddSingleton<PaperRenderModelBuilder>();
         services.AddSingleton<IPaperLayoutRenderer, TypstPaperRenderer>();
+        services.AddSingleton<PaperExportService>();
         return services;
     }
 }
