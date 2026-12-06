@@ -5074,6 +5074,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return out
     }
 
+    /** 已有有效作答的题目；空白答案和尚未交卷的草稿不算“已做过”。 */
+    fun answeredQuestionIds(): Set<Long> {
+        val out = HashSet<Long>()
+        readableDatabase.rawQuery(
+            """SELECT DISTINCT question_id FROM record_answers
+               WHERE IFNULL(TRIM(user_answer), '') <> ''""",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) out.add(c.getLong(0))
+        }
+        return out
+    }
+
     /** 清空全部收藏，返回删除条数；复习设置里的「清空全部收藏」用。 */
     fun clearFavorites(): Int = writableDatabase.delete("favorites", null, null)
 

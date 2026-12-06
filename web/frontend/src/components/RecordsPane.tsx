@@ -1,8 +1,9 @@
-import { defineComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import { api } from '../api'
 import type { RecordAnswer, RecordDetail, RecordInfo } from '../api'
 import { currentSheet, editNote, state, TYPE_LABEL } from '../store'
+import { loadReviewData, queryReview, reviewUi } from '../review'
 import { esc, formatTime } from '../util'
 import { renderMaterial, renderStem } from '../markdown'
 import { openFullPage } from '../fullview'
@@ -74,6 +75,37 @@ export default defineComponent({
     const total = ref(0)
     const loading = ref(false)
     const loadError = ref('')
+    const overview = computed(() => {
+      // 收藏/到期角标是响应式的；其余两项来自当前已加载的记录列表。
+      void reviewUi.favoriteGids
+      void reviewUi.dueCount
+      const now = new Date()
+      const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+      const todayRecords = records.value.filter((r) =>
+        r.status === 'done' && (r.submittedAt || r.startedAt) >= dayStart)
+      const review = loadReviewData()
+      return {
+        todaySessions: todayRecords.length,
+        todayAnswered: todayRecords.reduce((sum, r) => sum + (r.answered || 0), 0),
+        due: queryReview(review, 'due').length,
+        favorites: review.favorites.length,
+      }
+    })
+    const openReview = (view: 'due' | 'favorite') => {
+      if (props.standalone) return
+      reviewUi.requestedView = view
+      state.pane = 'review'
+    }
+
+    const reviewCell = (view: 'due' | 'favorite', label: string, value: number) => {
+      const content = (<><strong>{value}</strong><span>{label}{props.standalone ? '' : ' ›'}</span></>)
+      if (props.standalone) return <div class="rec-overview-cell">{content}</div>
+      return (
+        <button type="button" class="rec-overview-cell" onClick={() => openReview(view)}>
+          {content}
+        </button>
+      )
+    }
 
     /** 非空 = 当前在详情视图，值就是那条记录的完整明细 */
     const detail = ref<RecordDetail | null>(null)
@@ -576,6 +608,22 @@ export default defineComponent({
               )}
           </>,
         )}
+
+        <section class="rec-overview" aria-label="学习概览（仅统计已加载的最近记录）">
+          <div class="rec-overview-title">今日学习 <small>按最近 {records.value.length} 条已完成记录统计</small></div>
+          <div class="rec-overview-grid">
+          <div class="rec-overview-cell">
+            <strong>{overview.value.todaySessions}</strong>
+            <span>今日交卷</span>
+          </div>
+          <div class="rec-overview-cell">
+            <strong>{overview.value.todayAnswered}</strong>
+            <span>今日作答</span>
+          </div>
+          {reviewCell('due', '到期复习', overview.value.due)}
+          {reviewCell('favorite', '我的收藏', overview.value.favorites)}
+          </div>
+        </section>
 
         {loading.value ? <div class="pv-empty">读取中…</div> : null}
 

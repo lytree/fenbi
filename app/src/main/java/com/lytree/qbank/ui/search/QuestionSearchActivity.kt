@@ -20,6 +20,7 @@ import com.lytree.qbank.data.db.QuestionSearchQuery
 import com.lytree.qbank.databinding.ActivityQuestionSearchBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
+import com.lytree.qbank.ui.StartExamDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -235,13 +236,24 @@ class QuestionSearchActivity : AppCompatActivity() {
     private fun startPractice() {
         val ids = adapter.selectedIds()
         if (ids.isEmpty()) return
-        startActivity(
-            Intent(this, ExamActivity::class.java).apply {
-                putExtra(ExamActivity.EXTRA_QUESTION_IDS, ids.toLongArray())
-                putExtra(ExamActivity.EXTRA_PAPER_NAME, "题目检索")
-                putExtra(ExamActivity.EXTRA_SESSION_PRESET, SessionPreset.CUSTOM_SCOPE.code)
-            }
-        )
+        StartExamDialog.show(
+            this, "检索勾选", ids.size, SessionPreset.CUSTOM_SCOPE, allowPresetChange = false,
+        ) { result ->
+            startActivity(
+                Intent(this, ExamActivity::class.java).apply {
+                    putExtra(ExamActivity.EXTRA_QUESTION_IDS, ids.toLongArray())
+                    putExtra(ExamActivity.EXTRA_PAPER_NAME, "题目检索")
+                    putExtra(ExamActivity.EXTRA_SESSION_PRESET, SessionPreset.CUSTOM_SCOPE.code)
+                    putExtra(ExamActivity.EXTRA_NEW_SESSION, true)
+                    putExtra(ExamActivity.EXTRA_COUNT, result.options.count)
+                    putExtra(ExamActivity.EXTRA_UNANSWERED_ONLY, result.options.unansweredOnly)
+                    putExtra(
+                        ExamActivity.EXTRA_ORDER,
+                        if (result.options.randomOrder) "random" else "paper",
+                    )
+                }
+            )
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

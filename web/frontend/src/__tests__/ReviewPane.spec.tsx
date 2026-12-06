@@ -3,7 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ReviewPane from '../components/ReviewPane'
 import { state } from '../store'
 import { closeExam, exam } from '../exam'
-import { clearReviewStorage, setFavoriteByGid } from '../review'
+import {
+  clearReviewStorage, loadReviewData, projectReviewStates, queryReview,
+  recordExamResults, setFavoriteByGid,
+} from '../review'
 
 const RECORD = {
   id: 7,
@@ -113,6 +116,38 @@ describe('复习中心（Task 8 / Task 9 Web）', () => {
     await wrapper.findAll('.review-act').find((b) => b.text() === '恢复复习')!.trigger('click')
     await flushPromises()
     expect(tab(wrapper, '薄弱').text()).toBe('薄弱 1')
+    wrapper.unmount()
+  })
+
+  it('已掌握题可重新加入复习，并回到明天到期队列', async () => {
+    recordExamResults('r-master', 'review_due', [{
+      questionGid: 'mastered-q', answered: true, correct: true, partial: false,
+      pending: false, pendingReview: false, stem: '已经掌握的题', type: 'single',
+    }], Date.now())
+    // box 5 的下一次复习答对才掌握；直接构造足够多的晋级事件。
+    for (let box = 1; box < 6; box += 1) {
+      recordExamResults('r-master', 'review_due', [{
+        questionGid: 'mastered-q', answered: true, correct: true, partial: false,
+        pending: false, pendingReview: false,
+      }], Date.now() + box * 1000, box + 1)
+    }
+    expect(queryReview(loadReviewData(), 'mastered')).toHaveLength(1)
+
+    const wrapper = mount(ReviewPane)
+    await flushPromises()
+    await flushPromises()
+    await tab(wrapper, '已掌握').trigger('click')
+    const restart = wrapper.findAll('.review-act').find((b) => b.text() === '重新加入复习')
+    expect(restart).toBeDefined()
+    await restart!.trigger('click')
+    await flushPromises()
+
+    expect(tab(wrapper, '已掌握').text()).toBe('已掌握 0')
+    const stateAfter = projectReviewStates(loadReviewData()).get('mastered-q')!
+    expect(stateAfter.status).toBe('active')
+    expect(stateAfter.box).toBe(0)
+    expect(stateAfter.dueAt).toBeGreaterThan(Date.now())
+    expect(queryReview(loadReviewData(), 'mastered')).toHaveLength(0)
     wrapper.unmount()
   })
 

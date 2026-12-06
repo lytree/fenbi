@@ -92,6 +92,13 @@ class ExamActivity : AppCompatActivity() {
         const val EXTRA_TIMING_ENABLED = "timing_enabled"
         const val EXTRA_DURATION_MIN = "duration_min"
         const val EXTRA_ORDER = "order_mode"
+
+        /** 仅用于明确的新会话：题量 <= 0 表示全部；过滤掉已有有效作答的题。 */
+        const val EXTRA_COUNT = "question_count"
+        const val EXTRA_UNANSWERED_ONLY = "unanswered_only"
+
+        /** 用户从开考配置明确开始；记录页续做不传，进程重建由 resumeSessionId 排除。 */
+        const val EXTRA_NEW_SESSION = "new_session"
         private const val REQ_CARD = 1001
         private const val REQ_WRITING = 1002
 
@@ -300,6 +307,8 @@ class ExamActivity : AppCompatActivity() {
         // 续做键：记录列表显式传入；进程重建时从 savedInstanceState 拿回来。
         val resumeSessionId = savedInstanceState?.getString(KEY_STATE_SESSION_ID)
             ?: intent.getStringExtra(EXTRA_CLIENT_SESSION_ID).orEmpty()
+        val explicitNewSelection = resumeSessionId.isBlank() &&
+            intent.getBooleanExtra(EXTRA_NEW_SESSION, false)
         // 启动时的必要读**合并成一批**放 IO：读卷 + 建/取草稿记录 + 首次开始时间 + 收藏 + 未交卷进度 + 判题规则。
         // 原来除了读卷以外都在主线程串行查库，进卷时首帧要等这几次查询；现在主线程只做装配。
         lifecycleScope.launch {
@@ -323,8 +332,28 @@ class ExamActivity : AppCompatActivity() {
                 // （范围对不上时 resolve() 会逐级退回，不会给出一张空卷）
                 val full = PaperStructure(paper.questions)
                 val scoped = ExamScope.fromKey(scopeKey)
-                val scopedQuestions = scoped.resolve(full)
+                val scopeQuestions = scoped.resolve(full)
                 val scopeTitle = scoped.label(full)
+                // 从记录页续做时，题集已由 session_items 固化，绝不能再按新条件截取。
+                val hasLaunchSelection = explicitNewSelection
+                val scopedQuestions = if (hasLaunchSelection) {
+                    com.lytree.qbank.engine.ExamSelection.select(
+                        scopeQuestions,
+                        if (intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false)) {
+                            db.answeredQuestionIds()
+                        } else {
+                            emptySet()
+                        },
+                        com.lytree.qbank.engine.ExamSelectionOptions(
+                            randomOrder = intent.getStringExtra(EXTRA_ORDER) == "random",
+                            count = intent.getIntExtra(EXTRA_COUNT, 0).coerceAtLeast(0),
+                            unansweredOnly = intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false),
+                        ),
+                    )
+                } else {
+                    scopeQuestions
+                }
+                if (scopedQuestions.isEmpty()) return@withContext null
                 val wall = System.currentTimeMillis()
                 val base = intent.getStringExtra(EXTRA_PAPER_NAME)?.takeIf { it.isNotBlank() }
                     ?: paper.name.ifBlank { "练习记录" }
@@ -369,7 +398,7 @@ class ExamActivity : AppCompatActivity() {
                     SessionPreset.WRONG_REDO, SessionPreset.FAVORITE_REDO,
                     SessionPreset.REVIEW_DUE, SessionPreset.CUSTOM_SCOPE,
                 )
-                val launchSession = if (resumeSessionId.isBlank() && !dynamic) {
+                val launchSession = if (resumeSessionId.isBlank() && !dynamic && !hasLaunchSelection) {
                     db.findOngoingSessionForLaunch(
                         paperId, scoped.key, settings.mode.code, settings.preset.code,
                     )
@@ -388,7 +417,12 @@ class ExamActivity : AppCompatActivity() {
                         sourceType = settings.sourceType.code,
                         preset = settings.preset.code,
                         settingsJson = settings.toJson(),
-                        selectionJson = """{"scope":"${scoped.key}","count":${scopedQuestions.size}}""",
+                        selectionJson = org.json.JSONObject()
+                            .put("scope", scoped.key)
+                            .put("count", scopedQuestions.size)
+                            .put("requestedCount", intent.getIntExtra(EXTRA_COUNT, 0))
+                            .put("unansweredOnly", intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false))
+                            .toString(),
                         paperKindSnapshot = paper.sourceKind.code,
                         profileSnapshot = paper.profile.code,
                         // 开考即固化题集：之后原卷改序/停题/删题，旧会话仍按当时的题与顺序恢复。
@@ -429,7 +463,7 @@ class ExamActivity : AppCompatActivity() {
             }
             if (isFinishing || isDestroyed) return@launch
             if (data == null) {
-                android.widget.Toast.makeText(this@ExamActivity, "试卷不存在或为空", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this@ExamActivity, "没有符合条件的题目", android.widget.Toast.LENGTH_SHORT).show()
                 finish()
                 return@launch
             }
@@ -498,7 +532,7 @@ class ExamActivity : AppCompatActivity() {
                     syncInkQuestion()
                     startTimer(((data.sessionStartWall - data.startedAt) / 1000).toInt().coerceAtLeast(0))
                 }
-                data.settings.createsRecord -> maybeResume(data.progress)
+                data.settings.createsRecord && !explicitNewSelection -> maybeResume(data.progress)
                 else -> startTimer()
             }
         }

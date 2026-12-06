@@ -50,7 +50,8 @@ const GearIcon = () => (
 export default defineComponent({
   name: 'ReviewPane',
   setup() {
-    const view = ref<ReviewView>('due')
+    const view = ref<ReviewView>(reviewUi.requestedView || 'due')
+    reviewUi.requestedView = ''
     const data = ref<ReviewData>(loadReviewData())
     const loading = ref(false)
     const syncing = ref(false)
@@ -206,12 +207,21 @@ export default defineComponent({
     }
 
     const toggleSuspend = (row: ReviewState) => {
-      const action = view.value === 'suspended' ? 'resume' : 'suspend'
-      if (appendManualAction(row.questionGid, action, `web:${Date.now()}:${Math.random()}`)) {
-        toast(action === 'suspend' ? '已暂停这道题的复习' : '已恢复复习', 'ok')
+      const restart = view.value === 'mastered'
+      const action = view.value === 'suspended' || restart ? 'resume' : 'suspend'
+      const stamp = Date.now()
+      const random = Math.random().toString(36).slice(2)
+      const resumed = appendManualAction(row.questionGid, action, `web:${stamp}:${random}:resume`)
+      // 已掌握的题只 resume 仍会保留 box 5 / dueAt 0；再标记模糊，
+      // 才会回到 box 0 并从明天重新排期。暂停题恢复时不能重置原进度。
+      const restarted = !restart || appendManualAction(
+        row.questionGid, 'manual_fuzzy', `web:${stamp}:${random}:fuzzy`,
+      )
+      if (resumed && restarted) {
+        toast(restart ? '已重新加入复习，明天到期' : action === 'suspend' ? '已暂停这道题的复习' : '已恢复复习', 'ok')
         reload()
       } else {
-        toast('这道题还没有复习记录，无法暂停', 'err')
+        toast('这道题还没有复习记录，无法更改复习状态', 'err')
       }
     }
 
@@ -414,11 +424,11 @@ export default defineComponent({
                     取消收藏
                   </button>
                 )
-                : view.value === 'mastered'
-                ? null
                 : (
                   <button class="link-btn review-act" onClick={() => toggleSuspend(row)}>
-                    {view.value === 'suspended' ? '恢复复习' : '不再复习'}
+                    {view.value === 'mastered'
+                      ? '重新加入复习'
+                      : view.value === 'suspended' ? '恢复复习' : '不再复习'}
                   </button>
                 )}
             </div>

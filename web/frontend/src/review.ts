@@ -835,6 +835,8 @@ export const reviewUi = reactive({
   favoriteGids: [] as string[],
   includePartialWrong: true,
   dueCount: 0,
+  /** 记录页快捷入口指定的页签；复习面板挂载/切换时消费。 */
+  requestedView: '' as ReviewView | '',
 })
 
 export function refreshReviewUi(): void {

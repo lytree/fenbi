@@ -5,7 +5,7 @@
  * 多空按空给分（支持数值容差）、配对 / 排序按命中比例、主观题默认转人工。
  * 这里只负责纯逻辑与一份内存状态，界面在 `components/ExamOverlay.tsx`。
  */
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import type { Question } from './types'
 import { currentQuestions, currentSheet, openSet, state, toast } from './store'
 import { api, serverMode } from './api'
@@ -59,6 +59,40 @@ export interface ExamSummary {
 }
 
 const emptyResponse = (): ExamResponse => ({ text: '', blanks: [], pairs: {}, order: [] })
+
+const AUTO_NEXT_KEY = 'qbank.exam.auto-next'
+
+function readAutoNextPreference(): boolean {
+  try {
+    return localStorage.getItem(AUTO_NEXT_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+/** 「答对自动下一题」是本机偏好；默认开，隐私模式读不到时仍按开处理。 */
+export const autoNext = ref(readAutoNextPreference())
+
+export function setAutoNext(value: boolean): void {
+  autoNext.value = value
+  try {
+    localStorage.setItem(AUTO_NEXT_KEY, value ? '1' : '0')
+  } catch {
+    // 存储不可用只影响下次打开，本次会话仍按用户选择执行。
+  }
+}
+
+export const examSetup = reactive({
+  open: false,
+})
+
+export function openExamSetup(): void {
+  examSetup.open = true
+}
+
+export function closeExamSetup(): void {
+  examSetup.open = false
+}
 
 export const exam = reactive({
   open: false,
@@ -295,6 +329,74 @@ function sessionHeader(): NonNullable<ServerRecordInput['session']> {
 }
 
 /** 用当前打开的那份卷开始练习。 */
+export interface CurrentSheetExamOptions {
+  preset?: Extract<SessionPreset, 'paper_practice' | 'paper_exam' | 'recite'>
+  order?: 'paper' | 'random'
+  /** 0 / 不传 = 全部；否则在排序、洗牌之后截取前 N 题。 */
+  count?: number
+  feedback?: 'immediate' | 'after_confirm'
+}
+
+/** 开考配置只开放整卷来源；错题、收藏、复习仍由各自入口直接 startExam。 */
+export function selectSheetQuestions(
+  source: Question[],
+  order: 'paper' | 'random' = 'paper',
+  count = 0,
+  random: () => number = Math.random,
+): Question[] {
+  const limit = Number.isFinite(count) ? Math.floor(count) : 0
+  if (order === 'random') {
+    // 以连续材料为最小随机单位；材料内部题序不变，避免同一篇资料的小题被拆散。
+    const groups: Question[][] = []
+    for (const question of source) {
+      const previous = groups[groups.length - 1]
+      if (question.material.trim() && previous?.[0]?.material === question.material) {
+        previous.push(question)
+      } else {
+        groups.push([question])
+      }
+    }
+    for (let i = groups.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(random() * (i + 1))
+      ;[groups[i], groups[j]] = [groups[j], groups[i]]
+    }
+    const shuffled = groups.flat()
+    return limit > 0 ? shuffled.slice(0, Math.min(limit, shuffled.length)) : shuffled
+  }
+  return limit > 0 ? source.slice(0, Math.min(limit, source.length)) : source.slice()
+}
+
+export function startConfiguredExam(options: CurrentSheetExamOptions = {}): boolean {
+  const sheet = currentSheet()
+  const available = currentQuestions().filter((q) => !q.disabled)
+  if (!sheet || !available.length) {
+    toast('这份卷还没有可练习的题目', 'err')
+    return false
+  }
+  const preset = options.preset ?? 'paper_practice'
+  const order = options.order ?? 'paper'
+  const qs = selectSheetQuestions(available, order, options.count ?? 0)
+  if (!qs.length) {
+    toast('题量设置无效，请至少选择 1 题', 'err')
+    return false
+  }
+  const feedback = preset === 'paper_practice' ? options.feedback ?? 'immediate' : undefined
+  const modeLabel = preset === 'paper_exam' ? '在线考试' : preset === 'recite' ? '背题' : '在线练习'
+  startExam(qs, `${sheet.name} · ${modeLabel}`, {
+    preset,
+    overrides: {
+      order,
+      ...(feedback === 'immediate'
+        ? { feedback: 'immediate' as const, showAnalysis: 'immediate' as const }
+        : feedback === 'after_confirm'
+          ? { feedback: 'after_confirm' as const, showAnalysis: 'after_confirm' as const }
+          : {}),
+    },
+  })
+  return true
+}
+
+/** 旧的直接开考入口：保持原有参数与“不传 overrides 就确认后揭示”的行为。 */
 export function startExamForCurrentSheet(
   preset: SessionPreset = 'paper_practice',
   overrides: SessionOverrides = {},
@@ -324,20 +426,59 @@ export function closeExam(discardDraft = true): void {
   exam.summary = null
 }
 
-/** 当前题是否可显示答案/解析。 */
+function isImmediateReveal(): boolean {
+  return exam.settings.mode !== 'exam' && exam.settings.mode !== 'recite'
+    && exam.settings.feedback === 'immediate' && exam.settings.showAnalysis === 'immediate'
+}
+
+/** 即时模式里只有单选 / 判断在点选项后自动判；多选及其他题型仍要手动确认。 */
+export function isAutoJudgedChoice(q: Question): boolean {
+  return isImmediateReveal() && (q.type === 'single' || q.type === 'truefalse')
+}
+
+/** 是否还要显示「确认本题」；考试和背题都没有这个动作。 */
+export function needsQuestionConfirmation(q: Question): boolean {
+  if (exam.settings.mode === 'exam' || exam.settings.mode === 'recite') return false
+  if (exam.confirmed[q._uid]) return false
+  return exam.settings.confirmEachQuestion || (isImmediateReveal() && !isAutoJudgedChoice(q))
+}
+
+/** 当前题是否可显示答案/解析。即时模式也必须先作答或确认，不能直接泄题。 */
 export function canShowAnswer(q: Question): boolean {
+  if (exam.settings.mode === 'exam') return false
+  if (exam.settings.mode === 'recite') return true
+  if (isImmediateReveal()) return !!exam.confirmed[q._uid]
   return canReveal(exam.settings, !!exam.confirmed[q._uid])
 }
 
-/** 练习/复习的「确认本题」：确认后才揭示答案，并单独判这一题。 */
-export function confirmQuestion(q: Question): void {
-  if (!exam.settings.confirmEachQuestion || exam.confirmed[q._uid]) return
-  exam.confirmed[q._uid] = true
+function judgeCurrentQuestion(q: Question): ExamResult | null {
+  const existing = exam.confirmedResults[q._uid]
+  if (existing) return existing
   try {
-    exam.confirmedResults[q._uid] = judgeOne(q, responseOf(q))
+    const result = judgeOne(q, responseOf(q))
+    exam.confirmedResults[q._uid] = result
+    // reactive 会把对象包成代理；统一从状态里取，重复调用返回同一份结果。
+    return exam.confirmedResults[q._uid]
   } catch {
     // 单题判分失败不让整页崩；仍允许看答案。
+    return null
   }
+}
+
+/** 练习/复习的「确认本题」：确认后才揭示答案，并单独判这一题。 */
+export function confirmQuestion(q: Question): ExamResult | null {
+  if (!needsQuestionConfirmation(q)) return exam.confirmedResults[q._uid] ?? null
+  exam.confirmed[q._uid] = true
+  return judgeCurrentQuestion(q)
+}
+
+/** 单选 / 判断点选项后的即时判题；同一题只判一次，也不允许判后改选。 */
+export function judgeChoiceImmediately(q: Question): ExamResult | null {
+  if (!isAutoJudgedChoice(q) || exam.confirmed[q._uid]) {
+    return exam.confirmedResults[q._uid] ?? null
+  }
+  exam.confirmed[q._uid] = true
+  return judgeCurrentQuestion(q)
 }
 
 /** 记录最后一题位置，供刷新/意外关闭后恢复。 */

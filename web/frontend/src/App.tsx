@@ -19,6 +19,7 @@ import ModalHost from './components/ModalHost'
 import Toast from './components/Toast'
 import SearchResults from './components/SearchResults'
 import ExamOverlay from './components/ExamOverlay'
+import ExamSetupDialog from './components/ExamSetupDialog'
 import LessonPlayer from './components/LessonPlayer'
 import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, cancelWaiting, closeModal, closeTool,
@@ -31,9 +32,7 @@ import {
 import { isFullPane, openFullPage } from './fullview'
 import type { FullPane } from './fullview'
 import type { QuestionType } from './types'
-import type { SessionPreset } from './session'
-import { PRESET_LABEL } from './session'
-import { startExamForCurrentSheet } from './exam'
+import { openExamSetup } from './exam'
 import { refreshReviewUi } from './review'
 import { handleFileInput } from './images'
 import { initTheme } from './theme'
@@ -48,8 +47,6 @@ export default defineComponent({
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
     const previewHidden = ref(typeof window !== 'undefined' && window.innerWidth <= NARROW_PREVIEW)
-    /** Web 开考模板：整卷考试 / 即时练习 / 背题；错题/收藏/复习走各自入口。 */
-    const examPreset = ref<SessionPreset>('paper_practice')
     let previewManual: boolean | null = null
 
     /** 套卷列表改成左侧抽屉：默认收起，按导航轨的「套卷」拉出来 */
@@ -568,24 +565,14 @@ export default defineComponent({
                       答案解析
                     </button>
                   </div>
-                  {/* 校验 / 版本 / 资源已经挪到左侧导航轨的「工具」组；
-                      这里只留开考与整页查看，页签条不再挂一排徽标 */}
+                  {/* 普通整卷入口统一先进开考设置；错题 / 收藏 / 复习仍直接开始。 */}
                   <div class="tool-tabs">
                     <div class="exam-startbar">
-                      <select
-                        class="field"
-                        value={examPreset.value}
-                        onChange={(e) => { examPreset.value = (e.target as HTMLSelectElement).value as SessionPreset }}
-                        title="选择开考模板"
-                      >
-                        {(Object.keys(PRESET_LABEL) as SessionPreset[]).map((p) => (
-                          <option value={p}>{PRESET_LABEL[p]}</option>
-                        ))}
-                      </select>
                       <button
                         class="primary"
                         data-exam-start
-                        onClick={() => startExamForCurrentSheet(examPreset.value)}
+                        title="设置模板、顺序、题量与判题方式后开考"
+                        onClick={openExamSetup}
                       >
                         开考
                       </button>
@@ -627,6 +614,7 @@ export default defineComponent({
         <ModalHost />
         <ToolDialog />
         <Toast />
+        <ExamSetupDialog />
         <ExamOverlay />
         <LessonPlayer />
 

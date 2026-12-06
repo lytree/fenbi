@@ -1,8 +1,9 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  canShowAnswer, closeExam, confirmQuestion, exam, expectedBlankCount, isAnswered, markExamPosition,
-  matchItems, orderItems, persistExamDraft, resolveDraftConflict, responseOf, responseSpec,
-  restoreExamDraft, retryWrongFromResults, scoreOf, submitExam,
+  autoNext, canShowAnswer, closeExam, confirmQuestion, exam, expectedBlankCount, isAnswered,
+  isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition, matchItems, needsQuestionConfirmation,
+  orderItems, persistExamDraft, resolveDraftConflict, responseOf, responseSpec, restoreExamDraft,
+  retryWrongFromResults, scoreOf, setAutoNext, submitExam,
 } from '../exam'
 import { askConfirm, toast, TYPE_LABEL } from '../store'
 import { PRESET_LABEL } from '../session'
@@ -34,6 +35,7 @@ export default defineComponent({
     const now = ref(Date.now())
     let timer: number | undefined
     let draftTimer: number | undefined
+    let autoNextTimer: number | undefined
     let stopDraftWatch: (() => void) | undefined
     const dockOpen = ref(false)
     const selectedLeft = ref<Record<number, string>>({})
@@ -71,6 +73,7 @@ export default defineComponent({
     onBeforeUnmount(() => {
       if (timer) window.clearInterval(timer)
       if (draftTimer) window.clearTimeout(draftTimer)
+      cancelAutoNext()
       stopDraftWatch?.()
     })
 
@@ -100,7 +103,44 @@ export default defineComponent({
 
     /* ---------------------------------------------------------- 作答交互 */
 
+    const cancelAutoNext = () => {
+      if (autoNextTimer !== undefined) {
+        window.clearTimeout(autoNextTimer)
+        autoNextTimer = undefined
+      }
+    }
+
+    // 交卷、退出或另开一份卷时，旧会话的延时滚动不能影响新会话。
+    watch(() => exam.submitted, (submitted) => { if (submitted) cancelAutoNext() })
+    watch(() => exam.open, (open) => { if (!open) cancelAutoNext() })
+    watch(() => exam.startedAt, cancelAutoNext)
+
+    const scheduleAutoNext = (q: Question, result: { correct: boolean } | null) => {
+      cancelAutoNext()
+      if (!result?.correct || !autoNext.value || exam.submitted) return
+      const index = exam.questions.findIndex((x) => x._uid === q._uid)
+      // 最后一题不滚；找不到题目或已被切掉也不设置定时器。
+      if (index < 0 || index >= exam.questions.length - 1) return
+      const sessionId = exam.sessionId
+      autoNextTimer = window.setTimeout(() => {
+        autoNextTimer = undefined
+        if (!exam.open || exam.submitted || exam.sessionId !== sessionId || !autoNext.value) return
+        const currentIndex = exam.questions.findIndex((x) => x._uid === q._uid)
+        if (currentIndex < 0 || currentIndex >= exam.questions.length - 1) return
+        const next = document.getElementById(`exam-q-${currentIndex + 1}`)
+        next?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        markExamPosition(currentIndex + 1)
+      }, 650)
+    }
+
+    const confirmCurrent = (q: Question) => {
+      const result = confirmQuestion(q)
+      scheduleAutoNext(q, result)
+    }
+
     const pickOption = (q: Question, key: string) => {
+      // 已判题的单选 / 判断不能改答案；多选确认前仍可自由增减。
+      if (exam.confirmed[q._uid] && isAutoJudgedChoice(q)) return
       const r = responseOf(q)
       if (isMulti(q.type)) {
         const set = new Set(r.text ? r.text.split(',').filter(Boolean) : [])
@@ -109,6 +149,10 @@ export default defineComponent({
         r.text = [...set].sort().join(',')
       } else {
         r.text = key
+        if (isAutoJudgedChoice(q)) {
+          const result = judgeChoiceImmediately(q)
+          scheduleAutoNext(q, result)
+        }
       }
     }
 
@@ -195,6 +239,7 @@ export default defineComponent({
               type="button"
               key={o.key}
               class={['pv-opt', 'exam-opt', selected.has(o.key.toUpperCase()) && 'on']}
+              disabled={exam.confirmed[q._uid] && isAutoJudgedChoice(q)}
               onClick={() => pickOption(q, o.key.toUpperCase())}
             >
               <span class="pv-key">{glyph(q, o.key.toUpperCase())}</span>
@@ -551,11 +596,15 @@ export default defineComponent({
                   </div>
                   <div class="pv-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}></div>
                   <AnswerBlock q={q} />
-                  {exam.settings.confirmEachQuestion && !exam.confirmed[q._uid] && !exam.submitted
+                  {!exam.submitted && needsQuestionConfirmation(q)
                     ? (
                       <div class="exam-confirm-row">
-                        <button class="primary" onClick={() => confirmQuestion(q)}>确认本题</button>
-                        <span class="mini-hint">确认后显示答案与解析；多选题需点完选项再确认。</span>
+                        <button class="primary" onClick={() => confirmCurrent(q)}>确认本题</button>
+                        <span class="mini-hint">
+                          {exam.settings.feedback === 'immediate'
+                            ? '多选题及其他题型确认后显示答案与解析。'
+                            : '确认后显示答案与解析；多选题需点完选项再确认。'}
+                        </span>
                       </div>
                     )
                     : null}
@@ -615,6 +664,22 @@ export default defineComponent({
               <b>{fmtDuration(exam.submitted ? exam.durationSec : elapsed.value)}</b>
             </div>
             <div class="exam-actions">
+              {!exam.submitted && (exam.settings.mode === 'practice' || exam.settings.mode === 'review')
+                ? (
+                  <label class="exam-auto-next" title="单选 / 判断答对，或手动确认后答对时，自动平滑滚动到下一题">
+                    <input
+                      type="checkbox"
+                      checked={autoNext.value}
+                      onChange={(e) => {
+                        const checked = (e.target as HTMLInputElement).checked
+                        setAutoNext(checked)
+                        if (!checked) cancelAutoNext()
+                      }}
+                    />
+                    <span>答对自动下一题</span>
+                  </label>
+                )
+                : null}
               <button class="ghost" onClick={() => void quit()}>{exam.submitted ? '结束' : '退出'}</button>
               {!exam.submitted && exam.settings.createsRecord
                 ? <button class="primary" onClick={() => void doSubmit()}>交卷</button>

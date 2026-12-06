@@ -112,18 +112,22 @@ class FbSwitchView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val h = height.toFloat()
-        val w = width.toFloat()
-        rect.set(0f, 0f, w, h)
-        val r = h / 2f
+        // View 可以为满足 44dp 触控目标而放大；轨道仍保持 38×22dp 并居中。
+        val trackW = minOf(width.toFloat(), 38f * density)
+        val trackH = minOf(height.toFloat(), 22f * density)
+        val left = (width - trackW) / 2f
+        val top = (height - trackH) / 2f
+        rect.set(left, top, left + trackW, top + trackH)
+        val r = trackH / 2f
 
         // 轨道：关 → 灰，开 → 主蓝（按 fraction 混色）
         trackPaint.color = blend(offColor, onColor, fraction)
         canvas.drawRoundRect(rect, r, r, trackPaint)
 
         // 滑块
-        val cx = (thumbR + inset) + (w - (thumbR + inset) * 2) * fraction
-        canvas.drawCircle(cx, h / 2f, thumbR, thumbPaint)
+        val cx = left + (thumbR + inset) +
+            (trackW - (thumbR + inset) * 2) * fraction
+        canvas.drawCircle(cx, top + trackH / 2f, thumbR, thumbPaint)
     }
 
     private fun blend(from: Int, to: Int, t: Float): Int {

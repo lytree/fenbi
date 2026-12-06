@@ -128,6 +128,10 @@ export function resolveSession(preset: SessionPreset, overrides: SessionOverride
   const showAnalysis = base.mode === 'exam'
     ? 'after_submit'
     : base.mode === 'recite' ? 'immediate' : overrides.showAnalysis ?? base.showAnalysis
+  // 即时反馈与即时解析是一组开关：单选 / 判断选择后就判题、看答案，不再要求
+  // 再点一次「确认本题」。考试在上面已强制 after_submit，绝不能走到这里。
+  const immediateReveal = base.mode !== 'exam' && base.mode !== 'recite'
+    && feedback === 'immediate' && showAnalysis === 'immediate'
   return {
     ...base,
     timingEnabled: base.mode === 'recite' ? false : timingEnabled,
@@ -135,6 +139,10 @@ export function resolveSession(preset: SessionPreset, overrides: SessionOverride
     order,
     feedback,
     showAnalysis,
+    confirmEachQuestion: base.mode === 'exam' || base.mode === 'recite'
+      ? base.confirmEachQuestion
+      : !immediateReveal,
+    canRevealBeforeSubmit: base.canRevealBeforeSubmit || immediateReveal,
     calculator: overrides.calculator ?? base.calculator,
     materialLayout: overrides.materialLayout ?? base.materialLayout,
   }

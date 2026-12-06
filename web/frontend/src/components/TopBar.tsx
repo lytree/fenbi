@@ -6,7 +6,7 @@ import {
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { copyText, formatTime } from '../util'
-import { startExamForCurrentSheet } from '../exam'
+import { openExamSetup } from '../exam'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {
@@ -220,7 +220,7 @@ export default defineComponent({
                     class="ghost"
                     disabled={!state.paper}
                     title="用当前卷在线做题：选答案、交卷、出报告，成绩写入记录"
-                    onClick={() => startExamForCurrentSheet('paper_practice')}
+                    onClick={openExamSetup}
                   >
                     练习本卷
                   </button>

@@ -75,7 +75,15 @@ class ReviewCenterFragment : Fragment(), Refreshable {
         }
 
         binding.btnStart.setOnClickListener { startSelected() }
-        switchMode("due")
+        switchMode(arguments?.getString(ARG_MODE)?.takeIf { it in modeLabels.keys } ?: "due")
+    }
+
+    companion object {
+        private const val ARG_MODE = "initial_mode"
+
+        fun newInstance(mode: String): ReviewCenterFragment = ReviewCenterFragment().apply {
+            arguments = Bundle().apply { putString(ARG_MODE, mode) }
+        }
     }
 
     override fun onDestroyView() {
@@ -171,7 +179,11 @@ class ReviewCenterFragment : Fragment(), Refreshable {
                     item.btnAction.text = "取消收藏"
                     item.btnAction.setOnClickListener { removeFavorite(q.id) }
                 }
-                "mastered" -> item.btnAction.visibility = View.GONE
+                "mastered" -> {
+                    item.btnAction.text = "重新加入复习"
+                    item.btnAction.visibility = View.VISIBLE
+                    item.btnAction.setOnClickListener { restartMastered(q.id) }
+                }
                 "suspended" -> {
                     item.btnAction.text = "恢复复习"
                     item.btnAction.setOnClickListener { toggleReview(q.id) }
@@ -203,6 +215,21 @@ class ReviewCenterFragment : Fragment(), Refreshable {
             }
             if (_binding == null) return@launch
             load()
+        }
+    }
+
+    /** 先解除 mastered，再标记模糊：明天重新进入到期队列；不能用 fuzzy 单独覆盖 box=5。 */
+    private fun restartMastered(questionId: Long) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val changed = withContext(Dispatchers.IO) {
+                val recordId = db.latestReviewSource(questionId) ?: return@withContext false
+                val key = UUID.randomUUID().toString()
+                db.applyManualReview(recordId, questionId, "resume", "$key:resume") &&
+                    db.applyManualReview(recordId, questionId, "manual_fuzzy", "$key:fuzzy")
+            }
+            if (_binding == null) return@launch
+            toast(if (changed) "已重新加入复习，明天到期" else "找不到原作答记录，暂时无法恢复")
+            if (changed) load()
         }
     }
 
