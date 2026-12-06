@@ -16,9 +16,11 @@ import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.databinding.FragmentListBinding
+import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.Refreshable
+import com.lytree.qbank.ui.search.QuestionSearchActivity
 import com.lytree.qbank.ui.settings.SettingsFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,6 +73,7 @@ class PaperListFragment : Fragment(), Refreshable {
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle(getString(R.string.page_papers))
         archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) { showArchivedSets() }
+        binding.titleBar.addIconAction(R.drawable.ic_search, "题目检索") { openQuestionSearch() }
         binding.titleBar.addIconAction(
             R.drawable.ic_fb_settings,
             getString(R.string.action_settings)
@@ -100,15 +103,33 @@ class PaperListFragment : Fragment(), Refreshable {
             .commit()
     }
 
+    /** 全库检索：在手机上直接搜题，选中的题按顺序开一场自选题集 */
+    private fun openQuestionSearch() {
+        startActivity(Intent(requireContext(), QuestionSearchActivity::class.java))
+    }
+
     // ---------------------------------------------------------------- 开练
 
-    /** 开一场答题：整卷 / 整组都走这里，范围（大类 / 材料）按需带过去 */
-    private fun startExam(paperId: Long, name: String, scopeKey: String = "") {
+    /**
+     * 开一场答题：整卷 / 整组都走这里，范围（大类 / 材料）按需带过去。
+     *
+     * [preset] / [order] 只在首页长按菜单换开考方式时传：即时练习、背题、随机练习
+     * 都复用同一份卷，只是会话模板与题序不同。
+     */
+    private fun startExam(
+        paperId: Long,
+        name: String,
+        scopeKey: String = "",
+        preset: SessionPreset? = null,
+        order: String? = null,
+    ) {
         startActivity(Intent(requireContext(), ExamActivity::class.java).apply {
             putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
             // 卷名不带范围，范围单独带：答题页自己拼「卷名 · 资料分析」
             putExtra(ExamActivity.EXTRA_PAPER_NAME, name)
             putExtra(ExamActivity.EXTRA_SCOPE_KEY, scopeKey)
+            preset?.let { putExtra(ExamActivity.EXTRA_SESSION_PRESET, it.code) }
+            order?.let { putExtra(ExamActivity.EXTRA_ORDER, it) }
         })
     }
 
@@ -186,19 +207,29 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     /**
-     * 长按标题：整组作答 / 重命名 / 归档 / 删除整组。
-     * 「未分组」是兜底伪组（没有组行），只能改名以外的删除，也没有整组作答与归档。
+     * 单卷操作：开考方式（即时练习 / 背题 / 随机练习）+ 元数据编辑。
+     * 开考方式只影响本次会话模板，不改卷面与历史成绩。
      */
-    /** 单卷元数据编辑：来源卷种 / 考试年份 / 考试地区，只改卷头，不动题目与历史成绩。 */
     private fun showPaperMetaActions(paper: Paper) {
         val actions = arrayOf(
+            "即时练习（逐题确认）",
+            "背题（直接看答案）",
+            "随机练习（打乱顺序）",
             "改来源卷种（${paper.sourceKind.label}）",
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
         )
         FbDialog.list(requireContext(), title = paper.name, items = actions) { index ->
             when (index) {
-                0 -> FbDialog.list(
+                0 -> startExam(paper.id, paper.name, preset = SessionPreset.PAPER_PRACTICE)
+                1 -> startExam(paper.id, paper.name, preset = SessionPreset.RECITE)
+                2 -> startExam(
+                    paper.id,
+                    paper.name,
+                    preset = SessionPreset.PAPER_PRACTICE,
+                    order = "random",
+                )
+                3 -> FbDialog.list(
                     requireContext(),
                     title = "来源卷种",
                     message = "旧卷默认「其他」，不会按卷名自动猜真题",
@@ -206,7 +237,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 ) { pick ->
                     updatePaperMeta(paper.id, sourceKind = PaperKind.entries[pick])
                 }
-                1 -> FbDialog.input(
+                4 -> FbDialog.input(
                     requireContext(),
                     title = "考试年份",
                     initial = paper.examYear,
@@ -214,7 +245,7 @@ class PaperListFragment : Fragment(), Refreshable {
                     multiline = false,
                     onOk = { text -> updatePaperMeta(paper.id, examYear = text) },
                 )
-                2 -> FbDialog.input(
+                5 -> FbDialog.input(
                     requireContext(),
                     title = "考试地区",
                     initial = paper.examRegion,

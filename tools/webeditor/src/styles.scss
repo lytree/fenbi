@@ -1426,6 +1426,45 @@ button {
 
 .tb-filters .select { max-width: 158px; }
 
+/* 题库概览：一行可点的统计胶囊（难度分布 + 缺项），点一下直接套筛选项 */
+.tb-overview { margin-top: -2px; }
+
+.bank-overview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ov-total {
+  @include label;
+  color: var(--text-meta);
+  white-space: nowrap;
+  margin-right: 2px;
+}
+
+.ov-chip {
+  @include label;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color .18s, background-color .18s, color .18s;
+
+  &:hover:not(:disabled) { border-color: var(--primary-border); color: var(--primary); }
+  &.on {
+    border-color: var(--primary-border);
+    background: var(--primary-bg);
+    color: var(--primary);
+  }
+  &:disabled { opacity: .45; cursor: default; }
+}
+
 /* 工具条右侧的动作组：整组跟着换行，不会被拆成两行 */
 .toolbar-actions {
   display: flex;
@@ -1804,6 +1843,32 @@ button {
     color: var(--text-meta);
 
     & + .chip::before { content: "· "; }
+  }
+
+  /* 难度徽章：折叠态就能看出易/中/难，不用展开 */
+  .chip.diff {
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-sunken);
+    color: var(--text-secondary);
+
+    &::before { content: none; }
+    &.d1 {
+      border-color: var(--success-border);
+      background: var(--success-bg);
+      color: var(--success-text);
+    }
+    &.d2 {
+      border-color: var(--warning-border);
+      background: var(--warning-bg);
+      color: var(--warning-text);
+    }
+    &.d3 {
+      border-color: var(--error-border);
+      background: var(--error-bg);
+      color: var(--error-text);
+    }
   }
 }
 

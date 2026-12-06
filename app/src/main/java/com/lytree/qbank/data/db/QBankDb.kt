@@ -65,6 +65,18 @@ data class PaperFilter(
     val includeDisabled: Boolean = false,
 )
 
+/** 学习概览：记录页顶部的一排汇总指标（只读，不参与同步）。 */
+data class StudyOverview(
+    val doneSessions: Int = 0,
+    val answeredTotal: Int = 0,
+    /** 0..1，没有作答时为 0 */
+    val correctRate: Double = 0.0,
+    val wrongCount: Int = 0,
+    val favoriteCount: Int = 0,
+    /** 连续学习天数：今天或昨天有记录才算连着 */
+    val streakDays: Int = 0,
+)
+
 /** 一条会话草稿：结构化答案 + 标记/用时，按 `record_id + question_id` 隔离。 */
 data class DraftAnswerRow(
     val questionId: Long,
@@ -4717,6 +4729,81 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun countRecords(): Int = readableDatabase
         .rawQuery("SELECT COUNT(*) FROM records", null)
         .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /**
+     * 学习概览：记录页顶部那一排指标。
+     *
+     * 全部用聚合查询现算，不落新表；日期按**本地时区**取，跨时区也不会把连续天数算错。
+     * 空库 / 从未作答时返回全 0，界面照常显示。
+     */
+    fun studyOverview(today: java.time.LocalDate = java.time.LocalDate.now()): StudyOverview {
+        val db = readableDatabase
+        val done = db.rawQuery(
+            "SELECT COUNT(*) FROM records WHERE status = 'done'", null
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+        var answered = 0
+        var correct = 0
+        db.rawQuery(
+            """SELECT COUNT(*), IFNULL(SUM(correct), 0) FROM record_answers
+               WHERE IFNULL(TRIM(user_answer), '') <> ''""",
+            null
+        ).use {
+            if (it.moveToFirst()) {
+                answered = it.getInt(0)
+                correct = it.getInt(1)
+            }
+        }
+
+        val wrong = db.rawQuery(
+            """SELECT COUNT(*) FROM question_review_state
+               WHERE mastered = 0 AND suspended = 0 AND last_outcome IN ('wrong','partial')""",
+            null
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+        val favorites = db.rawQuery("SELECT COUNT(*) FROM favorites", null)
+            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+        // 有记录的本地日期（新 → 旧），连续天数从今天或昨天往前数
+        val days = db.rawQuery(
+            """SELECT DISTINCT date(started_at / 1000, 'unixepoch', 'localtime') AS d
+               FROM records WHERE started_at > 0 ORDER BY d DESC""",
+            null
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    c.getString(0)?.let { raw ->
+                        runCatching { java.time.LocalDate.parse(raw) }.getOrNull()?.let(::add)
+                    }
+                }
+            }
+        }
+        var cursor = when {
+            days.firstOrNull() == today -> today
+            days.firstOrNull() == today.minusDays(1) -> today.minusDays(1)
+            else -> null
+        }
+        var streak = 0
+        if (cursor != null) {
+            for (d in days) {
+                if (d == cursor) {
+                    streak++
+                    cursor = cursor.minusDays(1)
+                } else if (d < cursor) {
+                    break
+                }
+            }
+        }
+
+        return StudyOverview(
+            doneSessions = done,
+            answeredTotal = answered,
+            correctRate = if (answered > 0) correct.toDouble() / answered else 0.0,
+            wrongCount = wrong,
+            favoriteCount = favorites,
+            streakDays = streak,
+        )
+    }
 
     /** 按 id 取单条记录（不带逐题作答）：报告页 / 继续答题只用得上这一条，不必为此读全表 */
     fun recordById(id: Long): ExamRecord? =

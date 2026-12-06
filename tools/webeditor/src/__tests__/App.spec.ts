@@ -54,7 +54,7 @@ const PAPER = {
       id: 11,
       name: '行测',
       questions: [
-        QUESTION('第一题：没有语病的一项', { id: 101 }),
+        QUESTION('第一题：没有语病的一项', { id: 101, difficulty: '1' }),
         QUESTION('第二题：同比增加多少', { id: 102, material: '2025年1—2月，总收入5280.0亿元。', subject: '资料分析' }),
         QUESTION('第三题：占比约多少', { id: 103, material: '2025年1—2月，总收入5280.0亿元。', subject: '资料分析' }),
       ],
@@ -502,9 +502,9 @@ describe('局域网题库编辑器', () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
 
-    // 工具栏上多了「本卷 / 本组 / 全库」检索范围，状态 / 作答形式 / 一级 / 二级仍是四个筛选项
+    // 工具栏：检索范围 + 状态 / 作答形式 / 一级 / 二级 / 难度五个筛选项
     const selects = wrapper.findAll('.toolbar select')
-    expect(selects).toHaveLength(5)
+    expect(selects).toHaveLength(6)
 
     // 一级题型选项从当前这卷的 subject 归一后现算：言语理解 1 题、资料分析 2 题
     const subjects = selects[3].findAll('option').map((o) => o.text())
@@ -514,6 +514,27 @@ describe('局域网题库编辑器', () => {
     // 二级题型取知识点，这卷都没填 → 合成一项「未填二级」
     const topics = selects[4].findAll('option').map((o) => o.text())
     expect(topics).toContain('未填二级（3）')
+
+    // 难度下拉带计数：第一题标了「易」，其余未标
+    const difficulty = selects[5].findAll('option').map((o) => o.text())
+    expect(difficulty).toContain('易（1）')
+    expect(difficulty).toContain('未标（2）')
+
+    // 题库概览：总题量、难度分布与缺项一眼可见
+    const overview = wrapper.find('.bank-overview')
+    expect(overview.text()).toContain('共 3 题')
+    expect(overview.text()).toContain('易 1')
+    expect(overview.text()).toContain('缺解析 3')
+
+    // 点概览里的难度直接套筛选
+    const easyChip = overview.findAll('.ov-chip').find((b) => b.text().includes('易'))
+    expect(easyChip).toBeTruthy()
+    await easyChip!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.qcard')).toHaveLength(1)
+    await easyChip!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.qcard')).toHaveLength(3)
 
     // 作答形式下拉也带题数
     const types = selects[2].findAll('option').map((o) => o.text())

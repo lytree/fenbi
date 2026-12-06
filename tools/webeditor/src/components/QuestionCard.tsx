@@ -2,7 +2,7 @@ import { defineComponent, onMounted, onUpdated, ref } from 'vue'
 import type { PropType } from 'vue'
 import type { Group, Question } from '../types'
 import {
-  CHOICE, TYPE_LABEL, TYPE_SHORT, addOption, addQuestion, adoptPreviousMaterial,
+  CHOICE, DIFFICULTY_LEVELS, TYPE_LABEL, TYPE_SHORT, addOption, addQuestion, adoptPreviousMaterial,
   ansSet, ansValues, currentQuestions, disableQuestion, duplicateQuestion, enableQuestion,
   isExpanded, localIssues, markDirty,
   moveQuestion, removeOption, setQuestionType, toggleAnswer,
@@ -107,6 +107,10 @@ export default defineComponent({
       const hasTypeTree = !!lv1 || !!lv2
       const lv1ListId = `xc-lv1-${q._uid}`
       const lv2ListId = `xc-lv2-${q._uid}`
+      // 折叠态直接标出难度 / 知识点 / 来源年份，不用展开逐个看
+      const diff = DIFFICULTY_LEVELS.find((d) => d.value === q.difficulty)
+        ?? DIFFICULTY_LEVELS.find((d) => d.label === q.difficulty)
+      const sourceYear = [q.source.trim(), q.year.trim()].filter(Boolean).join(' · ')
 
       return (
         <article
@@ -143,6 +147,11 @@ export default defineComponent({
                   : <span class="ans empty">待补答案</span>}
                 {optCount ? <span>{optCount} 选项</span> : null}
                 {hasTypeTree ? <span class="chip">{TYPE_SHORT[q.type]}</span> : null}
+                {diff ? <span class={['chip', 'diff', `d${diff.value}`]}>{diff.label}</span> : null}
+                {!hasTypeTree && q.knowledge.trim()
+                  ? <span class="chip" title={q.knowledge.trim()}>{q.knowledge.trim()}</span>
+                  : null}
+                {sourceYear ? <span class="chip" title="来源 / 年份">{sourceYear}</span> : null}
                 {group ? <span class="chip">材料组</span> : null}
                 {hasImage ? <span class="chip">有图</span> : null}
                 {q.disabled ? <span class="chip off">已禁用</span> : null}

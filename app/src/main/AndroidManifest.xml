@@ -55,6 +55,11 @@
             android:exported="false"
             android:theme="@style/Theme.QBank.Popup" />
         <activity android:name=".ui.ReportActivity" android:exported="false" />
+        <!-- 题目检索：全库关键词 + 题型/难度/缺项筛选，勾选后直接开练 -->
+        <activity
+            android:name=".ui.search.QuestionSearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateUnchanged" />
         <!-- 解析页：与答题页同一套卷面，只读 + 答案解析（错题解析 / 全部解析 / 点题号进入） -->
         <activity
             android:name=".ui.QuestionReviewActivity"

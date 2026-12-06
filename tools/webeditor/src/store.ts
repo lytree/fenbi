@@ -7,6 +7,7 @@ import type {
   ConfirmRequired, DedupeResponse, McpKeyResult, PublishResponse, SearchHit, SearchResponse,
 } from './api'
 import type {
+  BankOverview, DifficultyFilter,
   EditorPaper, EditorView, Filter, Group, Issue, LibraryCatalog, LibraryItem, LibrarySaveResult,
   LibraryTag, MindMapCatalog, MindMapNode, MindMapSaveResult,
   MindMapSection, MindMapTopic, PaperSetInfo,
@@ -119,6 +120,8 @@ export const state = reactive({
   subjectFilter: 'all' as SubjectFilter,
   /** 二级题型筛（值取归一后的知识点名） */
   subTopicFilter: 'all' as SubjectFilter,
+  /** 难度筛：1/2/3 对应易/中/难，none = 未标注 */
+  difficultyFilter: 'all' as DifficultyFilter,
   // 右栏只留「答案解析 / 记录 / 复习」：卷面预览整页看（⤢），窄栏里那点宽度放不下卷面
   // 校验 / 版本 / 资源改走弹框（ui.tool），也不再占页签
   pane: 'answer' as 'answer' | 'records' | 'review',
@@ -1361,6 +1364,60 @@ export function typeCounts(): Partial<Record<QuestionType, number>> {
   return out
 }
 
+/** 难度档位（与题目字段 `difficulty` 一一对应） */
+export const DIFFICULTY_LEVELS: { value: DifficultyFilter; label: string }[] = [
+  { value: '1', label: '易' },
+  { value: '2', label: '中' },
+  { value: '3', label: '难' },
+  { value: 'none', label: '未标' },
+]
+
+/** 难度字段可能来自 Excel 的中文「易/中/难」，统一成筛选值 */
+function difficultyKey(raw: string): DifficultyFilter {
+  if (raw === '1' || raw === '2' || raw === '3') return raw
+  if (raw === '易') return '1'
+  if (raw === '中') return '2'
+  if (raw === '难') return '3'
+  return 'none'
+}
+
+/** 当前这卷各难度题数：下拉里带计数，省得盲选 */
+export function difficultyCounts(): Record<DifficultyFilter, number> {
+  const out: Record<DifficultyFilter, number> = { all: 0, '1': 0, '2': 0, '3': 0, none: 0 }
+  for (const q of currentQuestions()) {
+    out.all += 1
+    out[difficultyKey(q.difficulty)] += 1
+  }
+  return out
+}
+
+/**
+ * 题库概览：当前工作表的题量、难度分布与缺项计数。
+ *
+ * 只统计未禁用题——禁用题不参与卷面与统计，算进来会让「缺答案」看起来永远清不掉。
+ */
+export function bankOverview(): BankOverview {
+  const counts: Record<DifficultyFilter, number> = { all: 0, '1': 0, '2': 0, '3': 0, none: 0 }
+  let missingAnswer = 0
+  let missingAnalysis = 0
+  let missingKnowledge = 0
+  for (const q of currentQuestions()) {
+    if (q.disabled) continue
+    counts.all += 1
+    counts[difficultyKey(q.difficulty)] += 1
+    if (!q.answer.trim()) missingAnswer += 1
+    if (!q.analysis.trim()) missingAnalysis += 1
+    if (!q.knowledge.trim()) missingKnowledge += 1
+  }
+  return {
+    total: counts.all,
+    difficulty: DIFFICULTY_LEVELS.map((d) => ({ ...d, count: counts[d.value] })),
+    missingAnswer,
+    missingAnalysis,
+    missingKnowledge,
+  }
+}
+
 /**
  * 一级题型下拉：值取归一后的科目名（`行测·资料分析` → `资料分析`），
  * 所以同一大类的不同写法会并成一项；认不出的自由文本原样列出来。
@@ -1414,7 +1471,8 @@ export function level2Options(): { value: string; label: string; count: number }
 /** 除搜索外还有筛选条件生效（工具栏据此显示筛出题数和「清除筛选」） */
 export function filtersActive(): boolean {
   return state.filter !== 'all' || state.typeFilter !== 'all' ||
-    state.subjectFilter !== 'all' || state.subTopicFilter !== 'all'
+    state.subjectFilter !== 'all' || state.subTopicFilter !== 'all' ||
+    state.difficultyFilter !== 'all'
 }
 
 /** 切卷 / 换组时清掉筛选项：题型每一卷各算各的，留着上一卷的选项只会筛出空列表 */
@@ -1423,6 +1481,7 @@ export function resetFilters() {
   state.typeFilter = 'all'
   state.subjectFilter = 'all'
   state.subTopicFilter = 'all'
+  state.difficultyFilter = 'all'
 }
 
 /** 筛选结果按依赖缓存：列表每次渲染都要这份索引，直接算等于每帧扫全卷 */
@@ -1433,6 +1492,7 @@ const visibleCache = computed(() => {
   const type = state.typeFilter
   const subject = state.subjectFilter
   const topic = state.subTopicFilter
+  const difficulty = state.difficultyFilter
   const out: number[] = []
   qs.forEach((q, i) => {
     if (type !== 'all' && q.type !== type) return
@@ -1444,12 +1504,15 @@ const visibleCache = computed(() => {
       const t = typeName(q.knowledge)
       if (topic === TYPE_NONE_VALUE ? t !== '' : t !== topic) return
     }
+    if (difficulty !== 'all' && difficultyKey(q.difficulty) !== difficulty) return
     if (state.filter !== 'all') {
       // 看「有问题的题 / 缺答案」时跳过禁用题：它不参与发布，列出来只是噪音
       if (q.disabled) return
       const hasIssue = localIssues(q).length > 0
       if (state.filter === 'issue' && !hasIssue) return
       if (state.filter === 'noanswer' && q.answer.trim()) return
+      if (state.filter === 'noanalysis' && q.analysis.trim()) return
+      if (state.filter === 'noknowledge' && q.knowledge.trim()) return
       if (state.filter === 'group' && !groupAt(groups, i)) return
       if (state.filter === 'image') {
         const blob = `${q.material}${q.stem}${q.options.map((o) => o.text).join('')}`

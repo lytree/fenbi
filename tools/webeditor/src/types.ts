@@ -136,7 +136,23 @@ export interface Issue {
   message: string
 }
 
-export type Filter = 'all' | 'issue' | 'noanswer' | 'image' | 'group'
+export type Filter =
+  | 'all' | 'issue' | 'noanswer' | 'noanalysis' | 'noknowledge' | 'image' | 'group'
+
+/**
+ * 难度筛选：值直接对齐题目字段 `difficulty`（'1' 易 / '2' 中 / '3' 难），
+ * `none` 表示未标注（空串或 0）。
+ */
+export type DifficultyFilter = 'all' | '1' | '2' | '3' | 'none'
+
+/** 题库概览：当前工作表的题量、难度分布与缺项计数（只统计未禁用题）。 */
+export interface BankOverview {
+  total: number
+  difficulty: { value: DifficultyFilter; label: string; count: number }[]
+  missingAnswer: number
+  missingAnalysis: number
+  missingKnowledge: number
+}
 
 /** 编辑视图：题目卡列表 / 以材料为中心的编辑模式 / 拖拽分组板 */
 export type EditorView = 'list' | 'material' | 'board'

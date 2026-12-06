@@ -190,13 +190,16 @@ class RecordListFragment : Fragment(), Refreshable {
         val want = loaded.coerceAtLeast(RecordAdapter.PAGE_SIZE)
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
             val page = withContext(Dispatchers.IO) {
-                db.countRecords() to db.listRecords(want, 0)
+                val count = db.countRecords()
+                val rows = db.listRecords(want, 0)
+                Triple(count, rows, db.studyOverview())
             }
             if (_binding == null) return@launch
             total = page.first
             loaded = page.second.size
             loadingMore = false
             adapter.submit(page.second, hasMore = loaded < total)
+            bindOverview(page.third)
             binding.emptyBox.visibility = if (page.second.isEmpty()) View.VISIBLE else View.GONE
             binding.empty.setText(
                 if (page.second.isEmpty()) getString(R.string.empty_records_hint) else ""
@@ -206,6 +209,17 @@ class RecordListFragment : Fragment(), Refreshable {
                 if (_binding != null && !binding.list.canScrollVertically(1)) loadMore()
             }
         }
+    }
+
+    /** 学习概览：记录页顶部六项指标，全部由数据库聚合现算 */
+    private fun bindOverview(overview: com.lytree.qbank.data.db.StudyOverview) {
+        binding.overviewBox.visibility = View.VISIBLE
+        binding.ovSessions.text = overview.doneSessions.toString()
+        binding.ovAnswered.text = overview.answeredTotal.toString()
+        binding.ovAccuracy.text = "${(overview.correctRate * 100).toInt()}%"
+        binding.ovWrong.text = overview.wrongCount.toString()
+        binding.ovFavorite.text = overview.favoriteCount.toString()
+        binding.ovStreak.text = "${overview.streakDays} 天"
     }
 
     /** 取下一页：接在已加载的条数后面，取完了把 hasMore 交回适配器决定尾部写什么 */

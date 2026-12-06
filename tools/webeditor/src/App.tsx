@@ -21,7 +21,8 @@ import SearchResults from './components/SearchResults'
 import ExamOverlay from './components/ExamOverlay'
 import LessonPlayer from './components/LessonPlayer'
 import {
-  TYPE_SHORT, addQuestion, cancelWaiting, closeModal, closeTool, currentQuestions, currentSheet, filtersActive, flushDraft,
+  DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, cancelWaiting, closeModal, closeTool,
+  currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   openSet, openTool, publish, recite, resetFilters, saveLibrary,
   saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
@@ -253,7 +254,10 @@ export default defineComponent({
       }, 150)
     }
 
-    return () => (
+    return () => {
+      const overview = bankOverview()
+      const diffCounts = difficultyCounts()
+      return (
       <div class="app-root">
         <TopBar />
         <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={setsOpen.value} />
@@ -377,6 +381,8 @@ export default defineComponent({
                           <option value="all">全部题目</option>
                           <option value="issue">只看有问题</option>
                           <option value="noanswer">只看缺答案</option>
+                          <option value="noanalysis">只看缺解析</option>
+                          <option value="noknowledge">只看缺知识点</option>
                           <option value="image">只看带图</option>
                           <option value="group">只看材料组</option>
                         </select>
@@ -422,6 +428,24 @@ export default defineComponent({
                             <option key={o.value} value={o.value}>{o.label}（{o.count}）</option>
                           ))}
                         </select>
+                        <select
+                          class="select"
+                          title="按难度筛（易 / 中 / 难 / 未标）"
+                          value={state.difficultyFilter}
+                          onChange={(e) => {
+                            state.difficultyFilter = (e.target as HTMLSelectElement).value as typeof state.difficultyFilter
+                          }}
+                        >
+                          <option value="all">全部难度</option>
+                          {DIFFICULTY_LEVELS.map((d) => {
+                            const n = diffCounts[d.value]
+                            return (
+                              <option key={d.value} value={d.value} disabled={!n}>
+                                {d.label}（{n}）
+                              </option>
+                            )
+                          })}
+                        </select>
                         {filtersActive()
                           ? (
                             <>
@@ -432,6 +456,56 @@ export default defineComponent({
                             </>
                           )
                           : null}
+                      </div>
+
+                      {/* 题库概览：难度分布与缺项一眼可见，点一项直接套上对应筛选 */}
+                      <div class="tb-row tb-overview">
+                        <span class="tb-label">概览</span>
+                        <div class="bank-overview">
+                          <span class="ov-total">共 {overview.total} 题</span>
+                          {overview.difficulty.map((d) => (
+                            <button
+                              class={['ov-chip', state.difficultyFilter === d.value && 'on']}
+                              title={`只看难度「${d.label}」的题`}
+                              disabled={!d.count}
+                              onClick={() => {
+                                state.difficultyFilter = state.difficultyFilter === d.value ? 'all' : d.value
+                              }}
+                            >
+                              {d.label} {d.count}
+                            </button>
+                          ))}
+                          <button
+                            class={['ov-chip', state.filter === 'noanswer' && 'on']}
+                            title="只看还没填标准答案的题"
+                            disabled={!overview.missingAnswer}
+                            onClick={() => {
+                              state.filter = state.filter === 'noanswer' ? 'all' : 'noanswer'
+                            }}
+                          >
+                            缺答案 {overview.missingAnswer}
+                          </button>
+                          <button
+                            class={['ov-chip', state.filter === 'noanalysis' && 'on']}
+                            title="只看还没写解析的题"
+                            disabled={!overview.missingAnalysis}
+                            onClick={() => {
+                              state.filter = state.filter === 'noanalysis' ? 'all' : 'noanalysis'
+                            }}
+                          >
+                            缺解析 {overview.missingAnalysis}
+                          </button>
+                          <button
+                            class={['ov-chip', state.filter === 'noknowledge' ? 'on' : '']}
+                            title="只看还没填知识点的题"
+                            disabled={!overview.missingKnowledge}
+                            onClick={() => {
+                              state.filter = state.filter === 'noknowledge' ? 'all' : 'noknowledge'
+                            }}
+                          >
+                            缺知识点 {overview.missingKnowledge}
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -586,6 +660,7 @@ export default defineComponent({
           onChange={(e) => { void handleImportFiles((e.target as HTMLInputElement).files) }}
         />
       </div>
-    )
+      )
+    }
   },
 })

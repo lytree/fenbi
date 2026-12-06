@@ -16,7 +16,7 @@
 已有能力：
 
 - 组 / 卷树（`components/Sidebar.tsx`）、卷头与卷型下拉（`components/SheetBar.tsx`）
-- 卷内搜索与四档筛选（`App.tsx`）
+- 卷内搜索与题型 / 难度筛选、题库概览（题量 / 难度分布 / 缺项，点选即筛）（`App.tsx`）
 - 题目卡、材料多题编辑、分组板（`components/QuestionCard.tsx`、`MaterialList.tsx`、`GroupBoard.tsx`）
 - 校验汇总与跳转（`components/IssuePane.tsx`）
 - 粘贴 / Excel 导入（`importx.ts`、`paste.ts`）
