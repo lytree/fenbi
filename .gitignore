@@ -121,7 +121,8 @@ TestResults/
 *.snupkg
 
 # ---- 服务端运行时数据（默认 data/qbank.sqlite + data/media，可用 QBANK_DB / Files:Path 覆盖）----
-/server/data/
+# 只忽略运行时 media；不要忽略整个 data/，否则 Windows 大小写不敏感会误伤 server/Data 源码。
+/server/data/media/
 /data/
 *.sqlite
 *.sqlite-wal
