@@ -21,6 +21,8 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
     db.Database.EnsureCreated();
     db.EnsureExtraSchema();
+    db.EnsureRecordSessionColumns();
+    db.EnsurePaperMetadataColumns();
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode = WAL;");
     var bootstrap = await Accounts.EnsureBootstrapAdminAsync(db, builder.Configuration, Api.Now());
     if (bootstrap is { } created)
@@ -47,7 +49,34 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// 统一兜底异常：500 只回固定文案 + requestId，内部异常/上游消息只进服务端日志。
+// 放在 CORS 之后，错误响应仍带跨域头；放在限流与所有端点之前，覆盖整个 /v1 与 /mcp。
+app.UseMiddleware<UnifiedExceptionMiddleware>();
+
 app.MapGet("/healthz", () => Results.Json(new { ok = true }));
+
+// 限流：读 600/min、写 120/min、sync push 60/min、检索 60/min（docs/21 §13）。
+// 放在端点映射之前、鉴权之前：未登录的暴力请求同样按来源 IP 计数。
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path;
+    if (!path.StartsWithSegments("/v1") && !path.StartsWithSegments("/mcp"))
+    {
+        await next();
+        return;
+    }
+    if (!RateLimits.TryAcquire(ctx.Request, Api.Now(), out var retryAfterSec, out var rule))
+    {
+        ctx.Response.Headers["Retry-After"] = retryAfterSec.ToString();
+        await Api.Error(429, "RATE_LIMITED", "请求过于频繁，请稍后再试", new
+        {
+            retryAfterSec,
+            rule,
+        }).ExecuteAsync(ctx);
+        return;
+    }
+    await next();
+});
 
 // ---------------------------------------------------------------- Web 编辑器托管
 // 题目编辑已从手机端搬到服务器：构建产物在 wwwroot/editor，浏览器打开 /web/ 即可编辑。
@@ -88,11 +117,20 @@ if (Directory.Exists(editorRoot))
 }
 
 app.MapAuthEndpoints();
+app.MapDeviceEndpoints();
 app.MapLibraryEndpoints();
 app.MapPaperEndpoints();
 app.MapQuestionEndpoints();
 app.MapLessonEndpoints();
 app.MapSearchEndpoints();
+app.MapDedupeEndpoints();
+app.MapImportEndpoints();
+app.MapReciteEndpoints();
+app.MapAiEndpoints();
+app.MapRecordEndpoints();
+app.MapReviewEndpoints();
+app.MapAuditEndpoints();
+app.MapMcpEndpoints();
 app.MapBackupEndpoints();
 app.MapSyncEndpoints();
 app.MapFileEndpoints();

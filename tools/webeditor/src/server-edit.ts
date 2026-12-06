@@ -7,13 +7,18 @@
  *
  * 数字 id 用 gid 的稳定哈希生成，刷新页面不会变；真正的 gid / rev 在内存表里维护。
  */
-import { loadServerSession, serverLibraries, serverPaper, serverPapers, serverSets } from './server-api'
+import {
+  idOfGid, loadServerSession, serverDedupe, serverLibraries, serverPaper, serverPapers, serverRecord,
+  serverRecords, serverSearch, serverSets,
+} from './server-api'
 import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
 import type { LessonScript } from './lesson'
 import type {
   PaperProfile, PaperSetInfo, Question, QuestionType, SetPaperInfo, Sheet, WireSheet, WireQuestion,
 } from './types'
-import type { PaperResponse, SetsResponse } from './api'
+import type {
+  DedupeResponse, PaperResponse, RecordDetail, RecordInfo, SearchParams, SearchResponse, SetsResponse,
+} from './api'
 
 const DIFFICULTY_TEXT = ['', '易', '中', '难']
 
@@ -32,21 +37,12 @@ const paperGidById = new Map<number, string>()
 const paperRev = new Map<string, number>()
 const questionRev = new Map<string, number>()
 const questionGidById = new Map<number, string>()
+const recordGidById = new Map<number, string>()
 
 function session(): ServerSession {
   const s = loadServerSession()
   if (!s) throw new Error('还没有登录服务器：先点工具条「服务器」登录，再刷新这个页面')
   return s
-}
-
-/** 稳定数字 id：同一 gid 每次算出来一样，方便草稿 / 打开记录跨刷新复用。 */
-export function idOfGid(gid: string): number {
-  let h = 2166136261
-  for (let i = 0; i < gid.length; i += 1) {
-    h ^= gid.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return ((h >>> 0) % 1_000_000_000) + 1
 }
 
 function difficultyOf(value: string | number | undefined): number {
@@ -163,6 +159,10 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
       name: detail.name,
       profile: detail.profile as PaperProfile,
       configJson: detail.configJson as never,
+      sourceKind: detail.sourceKind,
+      examYear: detail.examYear,
+      examRegion: detail.examRegion,
+      contentRev: detail.contentRev,
       durationMin: detail.durationMin,
       totalScore: detail.totalScore,
       questions: detail.questions.map(mapQuestion),
@@ -189,11 +189,26 @@ export async function setServerArchived(setId: number, archived: boolean): Promi
 }
 
 interface PushItem {
-  entity: 'set' | 'paper' | 'question'
+  entity: 'set' | 'paper' | 'question' | 'note' | 'record' | 'record_answer'
   gid: string
   baseRev: number
   op?: 'upsert' | 'disable' | 'enable'
   payload: Record<string, unknown>
+  clientUpdatedAt?: number
+}
+
+/** 写一道题的笔记：按题目 gid 合并，冲突取较新。 */
+export async function saveServerNote(questionId: number, note: string): Promise<{ ok: boolean; note: string }> {
+  const gid = questionGidById.get(questionId)
+  if (!gid) throw new Error('这道题还没有发布到服务器，先发布题目再写笔记')
+  await push(session(), [{
+    entity: 'note',
+    gid,
+    baseRev: 0,
+    clientUpdatedAt: Date.now(),
+    payload: { text: note },
+  }])
+  return { ok: true, note }
 }
 
 async function requestJson<T>(s: ServerSession, path: string, init?: RequestInit): Promise<T> {
@@ -216,7 +231,10 @@ async function requestJson<T>(s: ServerSession, path: string, init?: RequestInit
 
 /** 读取某题在服务端保存的讲解脚本。 */
 export async function loadServerLessonScript(questionId: number): Promise<{
-  script: LessonScript | null
+  script: (LessonScript & {
+    currentContentVersion?: string
+    invalidOptionReferences?: string[]
+  }) | null
   currentContentVersion?: string
   invalidOptionReferences?: string[]
 }> {
@@ -224,7 +242,10 @@ export async function loadServerLessonScript(questionId: number): Promise<{
   if (!gid) return { script: null }
   const data = await requestJson<any>(session(), `/v1/lessons/${encodeURIComponent(gid)}`)
   return {
-    script: (data?.script ?? data?.saved ?? null) as LessonScript | null,
+    script: (data?.script ?? data?.saved ?? null) as (LessonScript & {
+      currentContentVersion?: string
+      invalidOptionReferences?: string[]
+    }) | null,
     currentContentVersion: data?.currentContentVersion ?? data?.script?.currentContentVersion,
     invalidOptionReferences: data?.invalidOptionRefs ?? [],
   }
@@ -245,8 +266,105 @@ export async function saveServerLessonScript(
   return { ok: true, script }
 }
 
-async function push(s: ServerSession, items: PushItem[]): Promise<void> {
-  if (!items.length) return
+/** 按题目 gid 读讲解脚本（记录详情里没有数字 id 映射时用）。 */
+export async function loadServerLessonScriptByGid(questionGid: string): Promise<{
+  script: (LessonScript & {
+    currentContentVersion?: string
+    invalidOptionReferences?: string[]
+  }) | null
+  currentContentVersion?: string
+  invalidOptionReferences?: string[]
+}> {
+  if (!questionGid) return { script: null }
+  const data = await requestJson<any>(session(), `/v1/lessons/${encodeURIComponent(questionGid)}`)
+  return {
+    script: (data?.script ?? data?.saved ?? null) as (LessonScript & {
+      currentContentVersion?: string
+      invalidOptionReferences?: string[]
+    }) | null,
+    currentContentVersion: data?.currentContentVersion ?? data?.script?.currentContentVersion,
+    invalidOptionReferences: data?.invalidOptionRefs ?? [],
+  }
+}
+
+export interface ServerRecordInput {
+  paperGid: string
+  paperName: string
+  name: string
+  mode: string
+  status: string
+  scope: string
+  startedAt: number
+  submittedAt: number
+  durationSec: number
+  score: number
+  fullScore: number
+  correctRate: number
+  markedJson: string
+  /** 会话头：与 Android 共用 clientSessionId / 设置 / 题序快照。 */
+  session?: {
+    clientSessionId: string
+    sessionMode: string
+    sourceType: string
+    preset: string
+    settingsJson: string
+    selectionJson: string
+    contentFingerprint?: string
+    paperKindSnapshot?: string
+    profileSnapshot?: string
+    lastPosition?: number
+    lastSavedAt?: number
+  }
+}
+
+export interface ServerRecordAnswerInput {
+  questionGid: string
+  position: number
+  userAnswer: string
+  earned: number
+  full: number
+  correct: boolean
+  partial: boolean
+  pending: boolean
+  pendingReview: boolean
+  reviewStatus: string
+}
+
+/**
+ * 把一次 Web 练习写成服务端记录。
+ *
+ * 记录走 `/v1/sync/push` 的 record / record_answer 实体，和 Android 上行同一条链路：
+ * 记录首次写入 baseRev=0，之后不可变（评分修订才递增 rev）。
+ */
+export async function saveServerRecord(
+  record: ServerRecordInput,
+  answers: ServerRecordAnswerInput[],
+  opts: { recordGid?: string; baseRev?: number } = {},
+): Promise<{ recordGid: string; rev: number }> {
+  const recordGid = opts.recordGid || uuid()
+  const baseRev = opts.baseRev ?? 0
+  const items: PushItem[] = [{
+    entity: 'record',
+    gid: recordGid,
+    baseRev,
+    payload: { ...record },
+  }]
+  for (const answer of answers) {
+    items.push({
+      entity: 'record_answer',
+      gid: answer.questionGid,
+      baseRev: 0,
+      payload: { ...answer, recordGid },
+    })
+  }
+  const body = await push(session(), items)
+  const rec = (body?.results ?? []).find((r: any) =>
+    r.entity === 'record' && (r.status === 'applied' || r.status === 'merged'))
+  return { recordGid, rev: Number(rec?.rev ?? baseRev + 1) }
+}
+
+async function push(s: ServerSession, items: PushItem[]): Promise<any> {
+  if (!items.length) return null
   const res = await fetch(`${s.baseUrl}/v1/sync/push`, {
     method: 'POST',
     headers: {
@@ -262,11 +380,12 @@ async function push(s: ServerSession, items: PushItem[]): Promise<void> {
   if (!res.ok) {
     throw new Error(body?.error?.message || `发布失败（${res.status}）`)
   }
-  const bad = (body?.results ?? []).find((r: any) => r.status !== 'applied')
+  const bad = (body?.results ?? []).find((r: any) => r.status !== 'applied' && r.status !== 'merged')
   if (bad) {
     const why = bad.error?.message || (bad.status === 'conflict' ? '服务端内容已被别人改过，刷新后再发' : '服务端拒绝了这次发布')
     throw new Error(why)
   }
+  return body
 }
 
 function uuid(): string {
@@ -340,6 +459,9 @@ export async function publishServer(title: string, replace: boolean, sheets: Wir
         totalScore: (sheet as any).totalScore ?? 0,
         profile: typeof sheet.profile === 'string' ? sheet.profile : 'GENERAL',
         configJson: sheet.configJson ?? sheet.config ?? {},
+        sourceKind: typeof sheet.sourceKind === 'string' ? sheet.sourceKind : 'other',
+        examYear: typeof sheet.examYear === 'string' ? sheet.examYear : '',
+        examRegion: typeof sheet.examRegion === 'string' ? sheet.examRegion : '',
       },
     })
 
@@ -427,5 +549,170 @@ export async function publishServer(title: string, replace: boolean, sheets: Wir
       name: sh.name,
       questionCount: sh.questions.filter((q) => q.disabled !== true).length,
     })),
+  }
+}
+
+/* ---------------------------------------------------------------- 检索 / 查重 / 记录 */
+
+/** 全库检索：把编辑器里的数字 id 换回服务端 gid，再把结果映射回数字 id。 */
+export async function serverSearchMapped(params: SearchParams): Promise<SearchResponse> {
+  const s = session()
+  const qs = new URLSearchParams()
+  if (params.q) qs.set('q', params.q)
+  if (params.type && params.type !== 'all') qs.set('type', params.type)
+  if (params.profile && params.profile !== 'all') qs.set('profile', params.profile)
+  if (params.subject) qs.set('subject', params.subject)
+  if (params.difficulty !== undefined && params.difficulty > 0) qs.set('difficulty', String(params.difficulty))
+  if (params.missing && params.missing !== 'all') qs.set('missing', params.missing)
+  if (params.includeDisabled) qs.set('includeDisabled', '1')
+  if (params.setId && params.setId > 0) {
+    const gid = setGidById.get(params.setId)
+    if (gid) qs.set('setId', gid)
+  }
+  if (params.paperId && params.paperId > 0) {
+    const gid = paperGidById.get(params.paperId)
+    if (gid) qs.set('paperId', gid)
+  }
+  if (params.offset) qs.set('offset', String(params.offset))
+  if (params.limit) qs.set('limit', String(params.limit))
+
+  const data = await serverSearch(s, qs)
+  return {
+    total: data.total,
+    offset: params.offset ?? 0,
+    limit: params.limit ?? 50,
+    hits: data.items.map((item) => ({
+      id: idOfGid(item.questionGid),
+      uid: item.questionGid,
+      type: item.type,
+      subject: item.subject,
+      difficulty: item.difficulty,
+      stem: item.stem,
+      snippet: item.snippet,
+      hasAnswer: item.hasAnswer,
+      hasAnalysis: item.hasAnalysis,
+      disabled: item.disabled,
+      paperId: idOfGid(item.paperGid),
+      paperName: item.paperName,
+      setId: idOfGid(item.setGid),
+      setTitle: item.setTitle,
+      position: item.position,
+    })),
+  }
+}
+
+/** 查重：范围用编辑器数字 id 表达，服务端按 gid 扫描。 */
+export async function serverDedupeMapped(opts: {
+  paperId?: number
+  setId?: number
+  threshold?: number
+  includeDisabled?: boolean
+} = {}): Promise<DedupeResponse> {
+  const s = session()
+  const qs = new URLSearchParams()
+  if (opts.paperId && opts.paperId > 0) {
+    const gid = paperGidById.get(opts.paperId)
+    if (gid) qs.set('paperGid', gid)
+  } else if (opts.setId && opts.setId > 0) {
+    const gid = setGidById.get(opts.setId)
+    if (gid) qs.set('setId', gid)
+  }
+  qs.set('threshold', String(opts.threshold ?? 0.82))
+  if (opts.includeDisabled) qs.set('includeDisabled', '1')
+
+  const data = await serverDedupe(s, qs)
+  return {
+    scanned: data.scanned,
+    threshold: data.threshold,
+    groups: data.groups.map((group) => ({
+      similarity: group.similarity,
+      items: group.items.map((item) => ({
+        questionId: idOfGid(item.questionGid),
+        stem: item.stem,
+        paperId: idOfGid(item.paperGid),
+        paperName: item.paperName,
+        position: item.position,
+      })),
+    })),
+  }
+}
+
+/** 记录列表：只读，记录里保存 gid ↔ 数字 id 以便打开明细。 */
+export async function serverRecordList(): Promise<{ records: RecordInfo[]; total: number }> {
+  const s = session()
+  const data = await serverRecords(s)
+  const records = data.records.map((r) => {
+    const id = idOfGid(r.gid)
+    recordGidById.set(id, r.gid)
+    return {
+      id,
+      paperId: idOfGid(r.paperGid),
+      name: r.name,
+      paperName: r.paperName,
+      mode: r.mode,
+      status: r.status,
+      startedAt: r.startedAt,
+      submittedAt: r.submittedAt,
+      durationSec: r.durationSec,
+      total: r.total,
+      answered: r.answered,
+      correct: r.correct,
+      partial: r.partial,
+      score: r.score,
+      fullScore: r.fullScore,
+      pendingReview: r.pendingReviewCount,
+      pendingAnswer: r.pendingAnswerCount,
+    }
+  })
+  return { records, total: data.total }
+}
+
+/** 一条记录的逐题明细。 */
+export async function serverRecordDetail(id: number): Promise<RecordDetail> {
+  const gid = recordGidById.get(id)
+  if (!gid) throw new Error('找不到这条记录，回到列表刷新后再试')
+  const s = session()
+  const detail = await serverRecord(s, gid)
+  const answers = detail.answers.map((a) => ({
+    id: idOfGid(a.questionGid),
+    gid: a.questionGid,
+    no: a.position + 1,
+    type: a.type,
+    stem: a.stem,
+    material: a.material,
+    options: (a.options ?? []).map((o) => ({
+      key: o.key ?? o.k ?? '',
+      text: o.text ?? o.t ?? '',
+    })),
+    answer: a.answer,
+    analysis: a.analysis,
+    knowledge: a.knowledge,
+    note: a.note,
+    userAnswer: a.userAnswer,
+    correct: a.correct,
+    partial: a.partial,
+    pending: a.pending,
+    pendingReview: a.pendingReview,
+    rev: a.rev,
+    earned: a.earned,
+    full: a.full,
+  }))
+  return {
+    id,
+    paperId: idOfGid(detail.paperGid),
+    name: detail.name,
+    paperName: detail.paperName,
+    mode: detail.mode,
+    status: detail.status,
+    startedAt: detail.startedAt,
+    submittedAt: detail.submittedAt,
+    durationSec: detail.durationSec,
+    total: answers.length,
+    answered: answers.filter((a) => a.userAnswer.trim().length > 0).length,
+    correct: answers.filter((a) => a.correct).length,
+    partial: answers.filter((a) => a.partial).length,
+    score: detail.score,
+    fullScore: detail.fullScore,
+    answers,
   }
 }

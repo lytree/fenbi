@@ -1,7 +1,7 @@
 import { computed, defineComponent, ref, watch } from 'vue'
 import type { PropType } from 'vue'
-import { PROFILE_LABEL, setSheetConfig, setSheetProfile, state } from '../store'
-import { PAPER_PROFILES } from '../types'
+import { PROFILE_LABEL, setSheetConfig, setSheetMetadata, setSheetProfile, state } from '../store'
+import { PAPER_KINDS, PAPER_KIND_LABEL, PAPER_PROFILES } from '../types'
 import { specObject, specSyntaxError, specText, type SpecObject } from '../spec'
 
 const MATERIAL_LAYOUTS = [
@@ -37,6 +37,8 @@ export default defineComponent({
     const rawDraft = ref(specText(config.value))
     const rawError = ref('')
     const editingRaw = ref(false)
+    /** 批量修改：把来源卷种 / 年份 / 地区同步到本组所有卷 */
+    const applyToAll = ref(false)
 
     watch(() => specText(config.value), (value) => {
       if (!editingRaw.value) rawDraft.value = value
@@ -102,6 +104,61 @@ export default defineComponent({
                   </select>
                 </label>
                 <div class="mini-hint">改卷型不会批量改题目的科目 / 模块，也不会动作答记录。</div>
+              </div>
+
+              <div class="spec-section">
+                <div class="spec-section-head"><b>来源信息</b><span class="mini-hint">只影响筛选与开考默认值</span></div>
+                <div class="spec-grid-row">
+                  <label class="spec-field">
+                    <span>卷种 sourceKind</span>
+                    <select
+                      class="field"
+                      value={String(s.sourceKind ?? 'other')}
+                      onChange={(e) => setSheetMetadata(
+                        props.index,
+                        { sourceKind: (e.target as HTMLSelectElement).value },
+                        applyToAll.value,
+                      )}
+                    >
+                      {PAPER_KINDS.map((kind) => <option value={kind}>{PAPER_KIND_LABEL[kind]}</option>)}
+                    </select>
+                  </label>
+                  <label class="spec-field">
+                    <span>考试年份 examYear</span>
+                    <input
+                      class="field"
+                      value={String(s.examYear ?? '')}
+                      placeholder="如 2024、2024下半年；留空不填"
+                      onInput={(e) => setSheetMetadata(
+                        props.index,
+                        { examYear: (e.target as HTMLInputElement).value },
+                        applyToAll.value,
+                      )}
+                    />
+                  </label>
+                  <label class="spec-field">
+                    <span>考试地区 examRegion</span>
+                    <input
+                      class="field"
+                      value={String(s.examRegion ?? '')}
+                      placeholder="如 国考、浙江省考；留空不填"
+                      onInput={(e) => setSheetMetadata(
+                        props.index,
+                        { examRegion: (e.target as HTMLInputElement).value },
+                        applyToAll.value,
+                      )}
+                    />
+                  </label>
+                </div>
+                <label class="spec-check">
+                  <input
+                    type="checkbox"
+                    checked={applyToAll.value}
+                    onChange={(e) => { applyToAll.value = (e.target as HTMLInputElement).checked }}
+                  />
+                  <span>把来源卷种 / 年份 / 地区应用到本组所有卷（批量修改）</span>
+                </label>
+                <div class="mini-hint">旧卷默认「其他」，不会按卷名猜真题；改元数据不重判历史成绩。</div>
               </div>
 
               <div class="spec-section">

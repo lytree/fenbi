@@ -1,4 +1,4 @@
-/** 与手机端 LanEditorStore 的 JSON 约定，一一对应 */
+/** 与 Server 契约（docs/21）对应的 JSON 约定 */
 export type QuestionType =
   | 'single' | 'multi' | 'uncertain' | 'truefalse' | 'fill' | 'subjective' | 'match' | 'order'
 
@@ -6,6 +6,16 @@ export const PAPER_PROFILES = [
   'GENERAL', 'XINGCE', 'SHENLUN', 'CHINESE', 'MATH', 'ENGLISH', 'CUSTOM',
 ] as const
 export type PaperProfile = (typeof PAPER_PROFILES)[number]
+
+export const PAPER_KINDS = ['real', 'mock', 'section', 'exercise', 'other'] as const
+export type PaperKind = (typeof PAPER_KINDS)[number]
+export const PAPER_KIND_LABEL: Record<PaperKind, string> = {
+  real: '真题',
+  mock: '模拟',
+  section: '专项',
+  exercise: '练习',
+  other: '其他',
+}
 
 /** 复杂规格可直接传对象，也可传 JSON 字符串；旧字段 responseJson/gradingJson 同义。 */
 export type SpecJson = Record<string, unknown> | string
@@ -59,6 +69,8 @@ export interface Question {
    */
   disabled?: boolean
   id?: number
+  /** 服务端题目 gid：交卷写记录、读讲解脚本时用 */
+  serverGid?: string
 }
 
 /** Web 端的一张工作表 = App 里的一份卷 */
@@ -71,7 +83,20 @@ export interface Sheet {
   /** 卷级配置，JSON 对象或 JSON 字符串。 */
   configJson?: SpecJson | null
   config?: Record<string, unknown> | null
+  /** 来源卷种：真题 / 模拟 / 专项 / 练习 / 其他；缺省 other，不按卷名猜。 */
+  sourceKind?: PaperKind | string | null
+  /** 考试年份显示值（如 2024、2024下半年）；空表示未填。 */
+  examYear?: string
+  /** 考试地区显示值（如 国考、浙江省考）；与题目的 region 独立。 */
+  examRegion?: string
+  /** 内容修订/指纹版本。 */
+  contentRev?: number
   questions: Question[]
+  /** 服务端卷 gid：在线练习交卷时写记录用 */
+  serverGid?: string
+  /** 建议时长（分钟）与总分，来自服务端卷头 */
+  durationMin?: number
+  totalScore?: number
   /** 未声明的卷字段同样不能在往返中丢失。 */
   [key: string]: unknown
 }
@@ -111,7 +136,23 @@ export interface Issue {
   message: string
 }
 
-export type Filter = 'all' | 'issue' | 'noanswer' | 'image' | 'group'
+export type Filter =
+  | 'all' | 'issue' | 'noanswer' | 'noanalysis' | 'noknowledge' | 'image' | 'group'
+
+/**
+ * 难度筛选：值直接对齐题目字段 `difficulty`（'1' 易 / '2' 中 / '3' 难），
+ * `none` 表示未标注（空串或 0）。
+ */
+export type DifficultyFilter = 'all' | '1' | '2' | '3' | 'none'
+
+/** 题库概览：当前工作表的题量、难度分布与缺项计数（只统计未禁用题）。 */
+export interface BankOverview {
+  total: number
+  difficulty: { value: DifficultyFilter; label: string; count: number }[]
+  missingAnswer: number
+  missingAnalysis: number
+  missingKnowledge: number
+}
 
 /** 编辑视图：题目卡列表 / 以材料为中心的编辑模式 / 拖拽分组板 */
 export type EditorView = 'list' | 'material' | 'board'
@@ -142,6 +183,9 @@ export interface WireSheet {
   profile?: PaperProfile | string | null
   configJson?: SpecJson | null
   config?: Record<string, unknown> | null
+  sourceKind?: PaperKind | string | null
+  examYear?: string
+  examRegion?: string
   questions: WireQuestion[]
   [key: string]: unknown
 }

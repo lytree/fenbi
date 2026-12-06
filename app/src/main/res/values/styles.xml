@@ -696,4 +696,24 @@
         <item name="android:textColor">@color/fb_text_body</item>
         <item name="android:textSize">@dimen/fb_question_text_size</item>
     </style>
+
+    <!-- ===== 基础计算 · 数字键盘 ===== -->
+    <style name="FbCalcKey">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">4dp</item>
+        <item name="android:background">@drawable/bg_calc_key</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/fb_text_title</item>
+        <item name="android:textSize">20sp</item>
+    </style>
+
+    <style name="FbCalcKeyPrimary" parent="FbCalcKey">
+        <item name="android:background">@drawable/bg_fb_btn_primary</item>
+        <item name="android:textColor">@color/fb_text_on_primary</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
 </resources>

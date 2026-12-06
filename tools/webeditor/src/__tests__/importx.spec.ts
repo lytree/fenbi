@@ -43,6 +43,45 @@ describe('表头归一', () => {
   })
 })
 
+describe('卷级元数据模板（TR-2.4）', () => {
+  const BASE = ['题型', '题干', '选项A', '选项B', '答案']
+
+  it('旧模板没有元数据列时导入结果不变', () => {
+    const res = parseWorkbook(toXlsx([
+      BASE,
+      ['单选', '旧模板题目', '甲', '乙', 'A'],
+    ]), '旧模板')
+    expect(res.kind).toBe('questions')
+    if (res.kind !== 'questions') return
+    expect(res.sheets[0].sourceKind).toBeUndefined()
+    expect(res.sheets[0].examYear).toBeUndefined()
+    expect(res.sheets[0].examRegion).toBeUndefined()
+  })
+
+  it('新模板读取卷种、考试年份与考试地区', () => {
+    const res = parseWorkbook(toXlsx([
+      [...BASE, '卷种', '考试年份', '考试地区'],
+      ['单选', '新模板题目', '甲', '乙', 'A', '真题', '2024', '国考'],
+    ]), '新模板')
+    expect(res.kind).toBe('questions')
+    if (res.kind !== 'questions') return
+    expect(res.sheets[0].sourceKind).toBe('real')
+    expect(res.sheets[0].examYear).toBe('2024')
+    expect(res.sheets[0].examRegion).toBe('国考')
+  })
+
+  it('未知卷种给出明确错误且不猜测', () => {
+    const res = parseWorkbook(toXlsx([
+      [...BASE, '卷种'],
+      ['单选', '未知卷种题目', '甲', '乙', 'A', '科幻卷'],
+    ]), '坏卷种')
+    expect(res.kind).toBe('questions')
+    if (res.kind !== 'questions') return
+    expect(res.sheets[0].sourceKind).toBeUndefined()
+    expect(res.notes.some((n) => n.level === 'error' && n.message.includes('未知卷种'))).toBe(true)
+  })
+})
+
 describe('题目导入（parseWorkbook）', () => {
   const HEADER = ['题型', '题干', '选项A', '选项B', '选项C', '选项D', '答案', '解析', '科目', '材料']
 
@@ -95,16 +134,31 @@ describe('题目导入（parseWorkbook）', () => {
     expect(res.sheets[0].questions[0].answer).toBe('A')
   })
 
-  it('填空 / 主观不带选项整题跳过（App 只答选择题）', () => {
+  it('只有题型/题干/答案的填空表按题目导入，不当作答案后补', () => {
+    const res = parseWorkbook(toXlsx([
+      ['题型', '题干', '答案'],
+      ['填空', '鄱阳湖位于哪个省？', '江西'],
+      ['主观', '请论述这道主观的要点。', '参考答案'],
+    ]), '测试')
+    expect(res.kind).toBe('questions')
+    if (res.kind !== 'questions') return
+    const questions = res.sheets[0].questions
+    expect(questions.map((x) => x.type)).toEqual(['fill', 'subjective'])
+    expect(questions.map((x) => x.answer)).toEqual(['江西', '参考答案'])
+  })
+
+  it('填空 / 主观不带选项也按原题型导入', () => {
     const res = parseWorkbook(toXlsx([
       HEADER,
-      ['填空', '请填写这道填空的答案。', '', '', '', '', '', '', '', ''],
-      ['主观', '请论述这道主观的要点。', '', '', '', '', '', '', '', ''],
+      ['填空', '鄱阳湖位于哪个省？', '', '', '', '', '江西', '', '行测·常识', ''],
+      ['主观', '请论述这道主观的要点。', '', '', '', '', '参考答案', '', '申论', ''],
     ]), '测试')
-    // 一题都没解析出来 → 走报错路径，错误清单里说明原因
-    expect(res.kind).toBe('empty')
-    if (res.kind !== 'empty') return
-    expect(res.error).toContain('仅支持选择题')
+    expect(res.kind).toBe('questions')
+    if (res.kind !== 'questions') return
+    const questions = res.sheets[0].questions
+    expect(questions.map((x) => x.type)).toEqual(['fill', 'subjective'])
+    expect(questions.map((x) => x.answer)).toEqual(['江西', '参考答案'])
+    expect(questions.every((x) => x.options.length === 0)).toBe(true)
   })
 
   it('「试卷」列按行拆卷，空单元格沿用上一行', () => {

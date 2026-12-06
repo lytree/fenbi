@@ -41,8 +41,8 @@ android {
         applicationId = "com.lytree.qbank"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 90
-        versionName = versionNameOverride ?: "0.5.12"
+        versionCode = versionCodeOverride ?: 93
+        versionName = versionNameOverride ?: "1.0.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 云端凭证编进 BuildConfig；空串表示未配置，运行时回落到 App 内手填的值
@@ -55,6 +55,9 @@ android {
     testOptions {
         animationsDisabled = true
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.systemProperty("qbank.workspaceRoot", rootProject.projectDir.absolutePath)
+        }
     }
 
     // 静态检查：CI 里跑 `lintDebug`，error 直接让构建失败，warning 用 baseline 冻结。
@@ -100,6 +103,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+        // ReviewScheduler 用 java.time 做本地时区到期计算；minSdk 24 需要脱糖才能运行。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -117,6 +122,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
@@ -129,6 +135,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // 原生公式渲染（shiroha-quiz 同款 RaTeX）：TeX → ReplacementSpan，纯本地排版，不依赖 WebView
+    implementation("io.github.erweixin:ratex-android:0.1.15")
 
     // Excel 解析（XlsxReader）走 XmlPullParserFactory，JVM 侧需要 kxml2 提供实现；
     // 导入器核心逻辑不碰 Android API，用 JVM 单元测试跑最快

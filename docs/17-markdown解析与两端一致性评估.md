@@ -1,6 +1,6 @@
 # 17 · Markdown 解析与两端一致性评估
 
-> 背景：Web 端（局域网编辑器）输入时要支持 markdown，两端（Web 预览 / App）的解析展示要补齐、对齐。
+> 背景：Web 端（Web 编辑器）输入时要支持 markdown，两端（Web 预览 / App）的解析展示要补齐、对齐。
 > 本文盘点现状、列出缺口，给出选型结论与优先级，作为后续改造的依据。
 >
 > **决策更新（2026-11-22）**：`:::chart` / `:::figure` / 裸表格从未实际使用，已整体下线（0.5.1）——
@@ -62,23 +62,23 @@
 | B. 引入 Markwon（commonmark-java） | 标准 CommonMark、Span 原生渲染 | `:::chart`/`:::figure` 要写自定义扩展节点；与 FitTableLayout 列宽自适应、笔迹锚点、AdaptiveImageView 的整合成本高；依赖 +300KB | ❌ 收益撑不起成本 |
 | C. 两端都走 WebView 渲染 HTML | 一致性最强（同一段 HTML） | 材料左右分屏、手写笔迹锚点、夜间配色、字号缩放、本地图片加载器全部要重做；WebView 内存与首帧成本 | ❌ 工程量最大，否 |
 
-### 3.3 数学公式（两端都缺，需引入渲染内核）
+### 3.3 数学公式（Web 用 KaTeX，App 用 RaTeX 原生排版）
 
-写法约定：行内 `$E=mc^2$`、块级 `$$...$$`（各占一行）；`\(...\)` / `\[...\]` 暂不认，减少误伤。
+写法约定：行内 `$E=mc^2$`、块级 `$$...$$`（各占一行）；`\(...\)` / `\[...\]` 同样识别，代码块内不处理。
 公式源是纯文本，随题目字段存储即可，**不涉及资源文件与导入链路改动**。
 
 | 方案 | 说明 | 结论 |
 |---|---|---|
 | **Web：KaTeX** | 轻量（比 MathJax 小一个量级）、同步渲染快，适合预览里大量小公式；公式源先 `esc()` 再喂 KaTeX，关掉 `trust`，无 XSS 风险 | ✅ 推荐 |
 | Web：MathJax | 语法覆盖最全 | 太重（首屏 MB 级），预览场景用不到全量 TeX；❌ 不采用 |
-| **App：JLatexMath-Android** | 原生库，TeX → Bitmap/Drawable，可直接嵌 TextView 行内（Span）或当 ImageView 排块级公式，与现有 AdaptiveImageView / 夜间配色（可重着色）兼容；零 WebView | ✅ 推荐 |
-| App：WebView + KaTeX（每个公式一个离线 WebView 渲染成图） | 与 Web 端**同内核同视觉** | 每个公式起一次渲染，滚动列表里开销大、生命周期管理麻烦；⚠️ 备选 |
+| **App：RaTeX（shiroha-quiz 同款）** | `io.github.erweixin:ratex-android` 提供 `RaTeXSpan`，TeX 在 TextView 里由原生库直接排版，分式 / 根号 / 上下标 / 矩阵都是真排版；零 WebView，字号与夜间配色跟随 TextView；公式宽于容器时按比例缩字号 | ✅ 已采用 |
+| App：WebView + KaTeX | 与 Web 端同内核同视觉 | ❌ 禁止：Android 端不使用 WebView |
 
-**一致性口径**：两端内核不同（KaTeX vs JLatexMath），TeX 子集覆盖不完全一致——
+**一致性口径**：两端内核不同（KaTeX vs RaTeX），TeX 子集覆盖不完全一致——
 
 1. 规范先限定常用子集：上下标、分式、根号、希腊字母、常见符号（≤ ≥ ≠ × ± ∑ ∫）、简单括号自适应；矩阵 / 化学式等冷门特性列为不支持。
 2. 对拍用例里放一组公式样例，两端渲染结果只要求「结构正确」（分子分母、根号位置对），不追求像素级一致。
-3. 解析顺序（两端同规则）：**先提取公式占位再走 markdown 行内解析**（粗体/代码/图片正则不得吞公式内容），渲染时回填——Web 端占位节点后调 KaTeX，App 端占位 Span 后用 JLatexMath 出图。
+3. 解析顺序：Web 端**先提取公式占位再走 markdown 行内解析**，渲染时回填 KaTeX；App 端用 `LatexSegmenter` 只做公式边界识别，公式片段**全部交给 `RaTeXSpan` 原生排版**；宽于容器时按宽度比例缩小字号；失败时按原始 LaTeX 显示（不占位、不出图）。
 
 ### 3.4 Web 端输入（「输入支持 markdown」）
 
@@ -100,7 +100,7 @@
 - **P1 · Web 输入增强**：工具栏加语法按钮（含「插入公式」$ 按钮与 `$$` 块按钮）+ 题干即时预览。
 - **P1 · 数学公式展示（独立小项）**：Web 端接 KaTeX、App 端接 JLatexMath-Android，按 3.3 节口径先支持常用子集（上下标/分式/根号/希腊字母）；解析上两端同规则「先提取公式占位，再走 markdown 行内解析」。
 - ~~P2 · Web 端真画 chart~~：随 `:::chart` 下线关闭。
-- **P3 · 引用块、分隔线、删除线**：低频，按需再加。
+- ~~**P3 · 引用块、分隔线、删除线**~~：已完成（2026-12-05）——App `MaterialRenderer` 的 `Block.Quote` / `Block.Divider` + `InlineMarkdown` 的 `~~删除线~~`；Web `markdown.ts` 同口径输出 `<blockquote>` / `<hr>` / `<del>`，两端只认行首写法。
 
 ## 5. 一致性保障
 

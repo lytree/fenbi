@@ -89,8 +89,8 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_18() {
-        assertEquals("v18 增加量表维度评分明细", 18, QBankDb.DB_VERSION)
+    fun db_version_is_22() {
+        assertEquals("v22 补齐草稿结构化字段与同步版本", 22, QBankDb.DB_VERSION)
     }
 
     @Test
@@ -255,6 +255,8 @@ class MigrationVersionTest {
             )"""
         )
         db.execSQL("CREATE TABLE paper_questions(paper_id INTEGER, question_id INTEGER, position INTEGER)")
+        db.execSQL("CREATE TABLE paper_sets(id INTEGER PRIMARY KEY)")
+        db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY, paper_id INTEGER)")
         db.execSQL(
             """CREATE TABLE record_answers(
                 record_id INTEGER, question_id INTEGER, user_answer TEXT,

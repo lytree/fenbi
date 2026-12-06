@@ -1,7 +1,8 @@
 name: Release
 
-# 推送 v* tag（或手动指定 tag）时：先跑完整测试（单测 + Lint + 模拟器仪器测试），
-# 全部通过后再编译 release 包、生成校验和、发布 GitHub Release
+# 推送 v* tag（或手动指定 tag）时：先跑 Web / MCP / Server 测试，通过后编译 release APK、
+# 按 8 个平台发布自包含 Server 包（附 .sha256 校验和）、发布 GitHub Release。
+# Android 单测 + Lint + 仪器测试只在功能分支的 ci.yml 运行，发布标签不再重复执行。
 on:
   push:
     tags:
@@ -20,89 +21,14 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  PNPM_VERSION: '12.23.0'
+  NODE_VERSION: '22'
+  DOTNET_VERSION: '10.0.x'
+
 jobs:
-  test:
-    name: 单测 + Lint + 仪器测试
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装 JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-
-      # ubuntu-latest 自带 Android SDK（ANDROID_HOME 已设置、licenses 已接受），只补齐 platform 35
-      - name: 补齐 Android SDK platform 35
-        run: |
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          fi
-          if [ -n "$SDKMANAGER" ]; then
-            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" \
-              || echo "::warning::sdkmanager 安装未成功，交给 Gradle 自动下载"
-          else
-            echo "::warning::未找到 sdkmanager，交给 Gradle 自动下载缺失的 SDK 组件"
-          fi
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-
-      - name: 启用 KVM 加速
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: 赋执行权限
-        run: chmod +x gradlew
-
-      - name: 单元测试
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
-
-      # 静态检查：error 让构建失败；warning 由 app/lint-baseline.xml 冻结，只报新引入的
-      - name: 静态检查（Lint）
-        run: ./gradlew --no-daemon --stacktrace lintDebug
-
-      - name: 仪器测试（API 34 模拟器）
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_5
-          disable-animations: true
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
-
-      - name: 上传单元测试报告
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-unit-test-report-${{ github.sha }}
-          path: app/build/reports/tests/testDebugUnitTest
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: 上传仪器测试报告
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-instrumented-report-${{ github.sha }}
-          path: |
-            app/build/outputs/androidTest-results/connected
-            app/build/reports/androidTests/connected
-          if-no-files-found: ignore
-          retention-days: 7
-
   web:
-    name: Web 编辑器 + MCP 门禁
+    name: Web 编辑器 typecheck + 单测 + 构建
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -113,57 +39,291 @@ jobs:
       - name: 安装 pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: ${{ env.PNPM_VERSION }}
 
-      - name: 安装 Node 22
+      - name: 安装 Node
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: |
-            tools/webeditor/pnpm-lock.yaml
-            tools/qbank-mcp/pnpm-lock.yaml
+          cache-dependency-path: tools/webeditor/pnpm-lock.yaml
 
-      - name: 安装 Web 编辑器依赖
+      - name: 安装依赖
         working-directory: tools/webeditor
         run: pnpm install --frozen-lockfile
 
-      - name: 类型 / 令牌 / 硬编码 / 单元测试 / 构建
+      - name: 类型检查
         working-directory: tools/webeditor
-        run: |
-          pnpm typecheck
-          pnpm check:style
-          pnpm test
-          pnpm build
+        run: pnpm typecheck
 
-      - name: 安装 MCP 依赖
-        working-directory: tools/qbank-mcp
-        run: pnpm install --frozen-lockfile
+      # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
+      - name: 令牌与硬编码守护
+        working-directory: tools/webeditor
+        run: pnpm check:style
 
-      - name: MCP 构建与测试
-        working-directory: tools/qbank-mcp
-        run: pnpm build && pnpm test
+      - name: 单元测试
+        working-directory: tools/webeditor
+        run: pnpm test
 
-  server:
-    name: Server 构建门禁
+      - name: 构建（产物写进 server/wwwroot/editor）
+        working-directory: tools/webeditor
+        run: pnpm build
+
+      - name: 上传 Web 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: server/wwwroot/editor
+          if-no-files-found: error
+          retention-days: 14
+
+  mcp:
+    name: MCP server typecheck + 单测
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 安装 .NET 10
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tools/qbank-mcp/pnpm-lock.yaml
+
+      - name: 安装依赖
+        working-directory: tools/qbank-mcp
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        working-directory: tools/qbank-mcp
+        run: pnpm typecheck
+
+      - name: 编译
+        working-directory: tools/qbank-mcp
+        run: pnpm build
+
+      - name: 单元测试
+        working-directory: tools/qbank-mcp
+        run: pnpm test
+
+  server:
+    name: Server 编译 + 发布包
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: version
+        run: |
+          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: 构建服务端
-        run: dotnet build server/QBank.Server.csproj -c Release --nologo
+      # Server 托管 Web 编辑器：/web/ 直接读 wwwroot/editor
+      - name: 清理旧 Web 产物
+        run: rm -rf server/wwwroot/editor
+
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: server/wwwroot/editor
+
+      - name: 还原依赖
+        run: dotnet restore server/QBank.Server.csproj
+
+      - name: 发布 Server
+        run: |
+          NAME="${{ steps.version.outputs.name }}"
+          dotnet publish server/QBank.Server.csproj -c Release -o out/server \
+            -p:Version="$NAME" --no-restore
+          mkdir -p out/package
+          cp -r out/server out/package/qbank-server
+          cd out/package
+          zip -r "../qbank-server-$NAME.zip" qbank-server
+
+      - name: 上传 Server 发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-server-release-${{ github.sha }}
+          path: out/qbank-server-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  # 8 个平台的自包含单文件包：目标机器不需要装 .NET，解压后 run.sh / run.bat 直接启动。
+  # 包名形如 qbank-server-1.0.1-linux-x64.tar.gz，每个包旁边跟一个同名 .sha256。
+  bundles:
+    name: Server 自包含包（${{ matrix.rid }}）
+    needs: [web, mcp, server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            archive: tar.gz
+          - rid: linux-arm64
+            archive: tar.gz
+          - rid: linux-musl-x64
+            archive: tar.gz
+          - rid: linux-musl-arm64
+            archive: tar.gz
+          - rid: win-x64
+            archive: zip
+          - rid: win-arm64
+            archive: zip
+          - rid: osx-x64
+            archive: tar.gz
+          - rid: osx-arm64
+            archive: tar.gz
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: version
+        run: |
+          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: 清理旧 Web 产物
+        run: rm -rf server/wwwroot/editor
+
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: server/wwwroot/editor
+
+      # wwwroot/editor 是内容文件，会和 exe 一起躺在 app/ 里；单文件打包只把托管程序集塞进 exe。
+      - name: 发布自包含单文件
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          BUNDLE="qbank-server-${NAME}-${{ matrix.rid }}"
+          echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
+          dotnet publish server/QBank.Server.csproj -c Release -o "$BUNDLE/app" \
+            -r "${{ matrix.rid }}" --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:DebugType=none -p:DebugSymbols=false \
+            -p:Version="$NAME"
+          rm -f "$BUNDLE/app/web.config" "$BUNDLE/app/appsettings.Development.json"
+          {
+            echo "rid=${{ matrix.rid }}"
+            echo "version=$NAME"
+            echo "sha=${{ github.sha }}"
+          } > "$BUNDLE/VERSION"
+          if [ -f "$BUNDLE/app/QBank.Server" ]; then chmod +x "$BUNDLE/app/QBank.Server"; fi
+
+      - name: 写启动脚本与说明
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          cd "$BUNDLE"
+          case "${{ matrix.rid }}" in
+            win-*)
+              cat > run.bat <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          if not defined ASPNETCORE_URLS set ASPNETCORE_URLS=http://0.0.0.0:8787
+          app\QBank.Server.exe
+          EOF
+              ;;
+            *)
+              cat > run.sh <<'EOF'
+          #!/usr/bin/env sh
+          set -eu
+          cd "$(dirname "$0")"
+          : "${ASPNETCORE_URLS:=http://0.0.0.0:8787}"
+          export ASPNETCORE_URLS
+          exec ./app/QBank.Server
+          EOF
+              chmod +x run.sh
+              ;;
+          esac
+          cat > README.txt <<EOF
+          $BUNDLE（${{ matrix.rid }}）
+          =========================
+          版本：$NAME（commit ${{ github.sha }}）
+
+          启动：
+            Linux / macOS：./run.sh
+            Windows：      run.bat
+          启动后浏览器打开 http://<本机地址>:8787/web/ 进入题库编辑器。
+
+          目录：
+            app/             QBank.Server 自包含单文件（无需安装 .NET）+ wwwroot/editor
+            data/            首次启动自动创建：qbank.sqlite（题库）与 media/（图片）
+            run.sh / run.bat 启动脚本，默认监听 0.0.0.0:8787
+
+          环境变量：
+            ASPNETCORE_URLS       监听地址，默认 http://0.0.0.0:8787
+            QBANK_DB              数据库文件路径，默认 data/qbank.sqlite
+            QBANK_ADMIN_ID        管理员账号，默认 admin
+            QBANK_ADMIN_PASSWORD  管理员初始密码；不设则首次启动随机生成并打印到控制台
+
+          同目录下的 .sha256 是压缩包校验和：
+            Linux / macOS：sha256sum -c 压缩包名.sha256
+            Windows：      certutil -hashfile 压缩包名 SHA256
+          EOF
+
+      - name: 打包并生成校验和
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          if [ "$ARCHIVE" = "zip" ]; then
+            zip -r "$BUNDLE.zip" "$BUNDLE"
+            FILE="$BUNDLE.zip"
+          else
+            tar -czf "$BUNDLE.tar.gz" "$BUNDLE"
+            FILE="$BUNDLE.tar.gz"
+          fi
+          sha256sum "$FILE" > "$FILE.sha256"
+          cat "$FILE.sha256"
+
+      - name: 上传自包含包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-bundle-${{ steps.version.outputs.name }}-${{ matrix.rid }}
+          path: |
+            ${{ env.BUNDLE }}.${{ matrix.archive }}
+            ${{ env.BUNDLE }}.${{ matrix.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 7
 
   release:
     name: assembleRelease + 发布
-    needs: [test, web, server]
+    needs: [web, mcp, server, bundles]
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -179,6 +339,19 @@ jobs:
           TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 下载 Server 发布包
+        uses: actions/download-artifact@v4
+        with:
+          name: qbank-server-release-${{ github.sha }}
+          path: out
+
+      - name: 下载各平台自包含包
+        uses: actions/download-artifact@v4
+        with:
+          pattern: qbank-bundle-*
+          path: out/bundles
+          merge-multiple: true
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -233,9 +406,22 @@ jobs:
         run: |
           mkdir -p out
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          echo "产物：$APK"
+          echo "APK 产物：$APK"
           cp "$APK" "out/qbank-${{ steps.version.outputs.name }}.apk"
-          cd out && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+          # 混淆映射：线上崩溃栈回溯用，随版本长期留存
+          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
+            cp app/build/outputs/mapping/release/mapping.txt \
+              "out/mapping-${{ steps.version.outputs.name }}.txt"
+          fi
+          cd out
+          {
+            sha256sum *.apk *.zip
+            sha256sum bundles/*.tar.gz bundles/*.zip
+          } > SHA256SUMS.txt
+          if ls mapping-*.txt >/dev/null 2>&1; then
+            sha256sum mapping-*.txt >> SHA256SUMS.txt
+          fi
+          cat SHA256SUMS.txt
 
       # Release 正文优先取 CHANGELOG.md 里这一版的段落（原文照发，保留 Markdown），
       # 取不到才走下面「回退」那个 step。分两个 step 而不是一个，
@@ -268,7 +454,16 @@ jobs:
               print(f"CHANGELOG.md 的 {ver} 那一节是空的，本次用自动生成的说明")
               sys.exit(0)
 
-          pathlib.Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          appendix = f"""
+
+          ## 服务端发布包
+
+          `qbank-server-{ver}-<平台>.tar.gz` / `.zip` 是自包含单文件包（Linux glibc / musl、Windows、macOS，amd64 + arm64），
+          目标机器无需安装 .NET：解压后执行 `./run.sh`（Windows 用 `run.bat`）即可启动。
+          每个压缩包旁附带同名 `.sha256` 校验和。
+          """
+
+          pathlib.Path("release-notes.md").write_text(body + appendix + "\n", encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("has_notes=true\n")
           print(f"已取到 {ver} 的更新说明：{len(body)} 字")
@@ -284,6 +479,11 @@ jobs:
           make_latest: true
           files: |
             out/*.apk
+            out/*.zip
+            out/bundles/*.tar.gz
+            out/bundles/*.zip
+            out/bundles/*.sha256
+            out/mapping-*.txt
             out/SHA256SUMS.txt
 
       - name: 发布 GitHub Release（回退自动生成）
@@ -296,4 +496,9 @@ jobs:
           make_latest: true
           files: |
             out/*.apk
+            out/*.zip
+            out/bundles/*.tar.gz
+            out/bundles/*.zip
+            out/bundles/*.sha256
+            out/mapping-*.txt
             out/SHA256SUMS.txt

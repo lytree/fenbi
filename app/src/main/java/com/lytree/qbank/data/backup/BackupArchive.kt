@@ -54,6 +54,7 @@ object BackupArchive {
 
     private const val BUFFER = 64 * 1024
     private const val AI_SETTINGS_PREFS = "ai_grading_settings"
+    private const val CONTRACT_VERSION = "1"
 
     class BackupException(message: String) : Exception(message)
 
@@ -65,6 +66,8 @@ object BackupArchive {
         val versionName: String,
         val versionCode: Int,
         val dbVersion: Int,
+        /** 会话 / 复习事件契约版本；恢复时用于判断能否按事件重建投影 */
+        val contractVersion: String,
         val device: String,
         val counts: Map<String, Int>,
         val imageCount: Int,
@@ -81,6 +84,7 @@ object BackupArchive {
             put("versionName", versionName)
             put("versionCode", versionCode)
             put("dbVersion", dbVersion)
+            put("contractVersion", contractVersion)
             put("device", device)
             put("counts", JSONObject().apply { counts.forEach { (k, v) -> put(k, v) } })
             put("imageCount", imageCount)
@@ -108,6 +112,7 @@ object BackupArchive {
                     versionName = o.optString("versionName"),
                     versionCode = o.optInt("versionCode"),
                     dbVersion = o.optInt("dbVersion"),
+                    contractVersion = o.optString("contractVersion", "1"),
                     device = o.optString("device"),
                     counts = counts,
                     imageCount = o.optInt("imageCount"),
@@ -166,6 +171,7 @@ object BackupArchive {
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
             dbVersion = QBankDb.DB_VERSION,
+            contractVersion = CONTRACT_VERSION,
             device = deviceLabel(),
             counts = tableCounts(db),
             imageCount = images.size,
@@ -363,6 +369,27 @@ object BackupArchive {
         onProgress(0.85f, "恢复偏好设置")
         opened.prefsJson?.let { runCatching { prefsFromJson(context, it) } }
 
+        // 复习投影以事件为准（spec 10.3）：恢复后重放一次，避免备份里的旧投影与事件不一致。
+        // 重建失败必须整体回滚：不能留下「新库已换上、复习状态却是备份里的旧投影」的半成品。
+        onProgress(0.92f, "重建复习状态")
+        try {
+            val restored = QBankDb.get(context)
+            try {
+                restored.rebuildReviewProjection()
+            } finally {
+                QBankDb.closeInstance()
+            }
+        } catch (e: Exception) {
+            QBankDb.closeInstance()
+            dbTarget.delete()
+            wal.delete()
+            shm.delete()
+            if (dbBackup.exists()) dbBackup.renameTo(dbTarget)
+            pkgTarget.deleteRecursively()
+            if (hadPkg) pkgOld.renameTo(pkgTarget)
+            throw if (e is BackupException) e else BackupException("复习状态重建失败，已回滚：${e.message}")
+        }
+
         onProgress(1f, "恢复完成")
         dbBackup.delete()
         pkgOld.deleteRecursively()
@@ -381,7 +408,9 @@ object BackupArchive {
         val out = LinkedHashMap<String, Int>()
         listOf(
             "questions", "papers", "paper_sets", "records", "words",
-            "lesson_scripts", "lesson_states", "lesson_inks"
+            "lesson_scripts", "lesson_states", "lesson_inks",
+            "session_items", "draft_answers", "review_events",
+            "question_review_state", "review_preferences", "record_tombstones"
         ).forEach { table ->
             runCatching {
                 db.readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->

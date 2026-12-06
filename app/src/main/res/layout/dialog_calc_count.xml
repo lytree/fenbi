@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 题量弹窗：快速 10 / 正常 15 / 自定义 5–100 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbDialogCard">
+
+    <TextView
+        style="@style/FbDialogTitle"
+        android:text="@string/calc_count_dialog_title" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_16"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/chipFast"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/chipNormal"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/chipCustom"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/customPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_12"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etCount"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/fb_btn_h"
+                android:layout_weight="1"
+                android:background="@drawable/bg_fb_input"
+                android:gravity="center_vertical"
+                android:importantForAutofill="no"
+                android:inputType="number"
+                android:maxLines="1"
+                android:paddingStart="@dimen/fb_space_12"
+                android:paddingEnd="@dimen/fb_space_12"
+                android:textColor="@color/fb_text_title"
+                android:textColorHint="@color/fb_text_hint"
+                android:textSize="@dimen/fb_text_item_title" />
+
+            <TextView
+                style="@style/FbBodySm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/fb_space_8"
+                android:text="@string/calc_count_unit" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/sbCount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_8"
+            android:max="95"
+            android:progress="25" />
+
+        <TextView
+            android:id="@+id/tvError"
+            style="@style/FbCaption"
+            android:layout_marginTop="@dimen/fb_space_4"
+            android:textColor="@color/fb_danger"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_20"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnCancel"
+            style="@style/FbDialogAction"
+            android:text="@string/action_cancel" />
+
+        <TextView
+            android:id="@+id/btnOk"
+            style="@style/FbDialogActionPrimary"
+            android:layout_marginStart="@dimen/fb_space_12"
+            android:text="@string/action_confirm" />
+    </LinearLayout>
+</LinearLayout>

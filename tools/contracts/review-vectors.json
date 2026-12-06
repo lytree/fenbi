@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "intervalsDays": [1, 2, 4, 7, 15, 30],
+  "note": "到期日按设备本地日历加天；accountSeq 决定跨记录顺序，occurredAt 仅展示。",
+  "cases": [
+    {"id": "first_wrong", "source": "paper", "box": 0, "status": "active", "outcome": "wrong", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 0, "expectedDue": "2026-12-06T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "first_partial", "source": "paper", "box": 2, "status": "active", "outcome": "partial", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 1, "expectedDue": "2026-12-07T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "ordinary_correct_does_not_advance", "source": "paper", "box": 2, "status": "active", "outcome": "correct", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 2, "expectedDue": "2026-12-09T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "review_correct_advances", "source": "review_due", "box": 2, "status": "active", "outcome": "correct", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 3, "expectedDue": "2026-12-12T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "final_review_correct_masters", "source": "review_due", "box": 5, "status": "active", "outcome": "correct", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 5, "expectedDue": null, "expectedStatus": "mastered"},
+    {"id": "fuzzy_resets", "source": "review_due", "box": 4, "status": "active", "outcome": "wrong", "action": "manual_fuzzy", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 0, "expectedDue": "2026-12-06T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "skip_keeps_due", "source": "review_due", "box": 3, "status": "active", "outcome": "skipped", "action": "skip_today", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 3, "expectedDue": "2026-12-12T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "suspend_keeps_history", "source": "review_due", "box": 3, "status": "active", "outcome": "skipped", "action": "suspend", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 3, "expectedDue": "2026-12-12T09:00:00+08:00", "expectedStatus": "suspended"},
+    {"id": "result_does_not_resume", "source": "paper", "box": 3, "status": "suspended", "outcome": "wrong", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "expectedBox": 0, "expectedDue": "2026-12-06T09:00:00+08:00", "expectedStatus": "suspended"},
+    {"id": "blank_ignored", "source": "exam", "box": 2, "status": "active", "outcome": "blank", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "ignored": true, "expectedBox": 2, "expectedDue": "2026-12-09T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "pending_review_ignored", "source": "exam", "box": 2, "status": "active", "outcome": "pending_review", "action": "result", "localDate": "2026-12-05T09:00:00+08:00", "ignored": true, "expectedBox": 2, "expectedDue": "2026-12-09T09:00:00+08:00", "expectedStatus": "active"},
+    {"id": "timezone_local_calendar", "source": "paper", "box": 0, "status": "active", "outcome": "wrong", "action": "result", "localDate": "2026-03-07T23:30:00-05:00", "timeZone": "America/New_York", "expectedBox": 0, "expectedDue": "2026-03-08T23:30:00-04:00", "expectedStatus": "active"}
+  ],
+  "dedupeCases": [
+    {"recordGid": "r1", "questionGid": "q1", "answerRev": 1, "eventType": "result", "expectedKey": "result:r1:q1:1"},
+    {"recordGid": "r1", "questionGid": "q2", "answerRev": 1, "eventType": "result", "expectedKey": "result:r1:q2:1"},
+    {"recordGid": "r1", "questionGid": "q1", "answerRev": 2, "eventType": "result", "expectedKey": "result:r1:q1:2"},
+    {"recordGid": "r1", "questionGid": "q1", "answerRev": 1, "eventType": "withdrawn", "expectedKey": "withdraw:r1:q1"}
+  ]
+}

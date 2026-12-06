@@ -7,11 +7,13 @@ import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMainBinding
 import com.lytree.qbank.ui.paper.PaperListFragment
 import com.lytree.qbank.ui.record.RecordListFragment
+import com.lytree.qbank.ui.review.ReviewCenterFragment
+import com.lytree.qbank.ui.word.WordListFragment
 
 /**
- * 主框架：只有两页——试卷（做题入口）与记录（复盘入口）。
+ * 主框架：试卷（做题入口）、背诵（词库 / 政治 / 常识）、记录（复盘入口）与复习中心。
  *
- * 题库编辑已迁移到 Web / Server，手机端只负责离线作答与记录复盘。
+ * 题库编辑已迁移到 Web / Server，手机端负责离线作答、背诵与记录复盘。
  */
 class MainActivity : AppCompatActivity() {
 
@@ -27,7 +29,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment: Fragment = when (item.itemId) {
+                R.id.nav_recite -> WordListFragment()
                 R.id.nav_records -> RecordListFragment()
+                R.id.nav_review -> ReviewCenterFragment()
                 else -> PaperListFragment()
             }
             supportFragmentManager.beginTransaction()
@@ -39,7 +43,9 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setOnItemReselectedListener { item ->
             val current = supportFragmentManager.findFragmentById(R.id.container)
             val home = when (item.itemId) {
+                R.id.nav_recite -> if (current is WordListFragment) null else WordListFragment()
                 R.id.nav_records -> if (current is RecordListFragment) null else RecordListFragment()
+                R.id.nav_review -> if (current is ReviewCenterFragment) null else ReviewCenterFragment()
                 else -> if (current is PaperListFragment) null else PaperListFragment()
             } ?: return@setOnItemReselectedListener
             supportFragmentManager.beginTransaction()

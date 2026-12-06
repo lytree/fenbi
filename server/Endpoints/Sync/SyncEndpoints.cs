@@ -36,8 +36,12 @@ public static class SyncEndpoints
                 var deviceId = request.Headers["x-qbank-device"].ToString();
                 foreach (var item in items.EnumerateArray())
                 {
-                    results.Add(await SyncPush.ApplyPushItemAsync(db, account, index++, item, deviceId, Api.Now()));
+                    var result = await SyncPush.ApplyPushItemAsync(db, account, index++, item, deviceId, Api.Now());
+                    results.Add(result);
+                    Audit.Write(db, account.Id, deviceId, "sync.push", Api.Text(item, "entity"), Api.Text(item, "gid"),
+                        result.Status, Api.Now());
                 }
+                await db.SaveChangesAsync();
                 var body = JsonSerializer.Serialize(new { results, serverTime = Api.Now() }, Api.PushJson);
                 if (key.Length > 0)
                 {

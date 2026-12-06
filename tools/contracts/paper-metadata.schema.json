@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qbank.local/contracts/paper-metadata.schema.json",
+  "title": "PaperMetadata",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["sourceKind"],
+  "properties": {
+    "sourceKind": {"enum": ["real", "mock", "section", "exercise", "other"], "default": "other"},
+    "examYear": {"type": "string", "maxLength": 40, "default": ""},
+    "examRegion": {"type": "string", "maxLength": 80, "default": ""},
+    "contentRev": {"type": "integer", "minimum": 0, "default": 0},
+    "launchDefaults": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "durationMin": {"type": "number", "minimum": 0},
+        "timingEnabled": {"type": "boolean"},
+        "order": {"enum": ["paper", "random"]},
+        "feedback": {"enum": ["immediate", "after_confirm", "after_submit", "none"]},
+        "showAnalysis": {"enum": ["immediate", "after_confirm", "after_submit", "none"]},
+        "calculator": {"type": "boolean"},
+        "materialLayout": {"enum": ["auto", "inline", "split", "drawer"]}
+      }
+    }
+  }
+}

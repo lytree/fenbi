@@ -1,5 +1,6 @@
 import { defineComponent, ref } from 'vue'
 import { closeTool, TYPE_SHORT } from '../store'
+import { PAPER_KINDS, PAPER_KIND_LABEL } from '../types'
 import {
   clearServerSession, loadServerSession, serverLibraries, serverLogin, serverPaper, serverPapers,
   serverSets, type ServerLibrary, type ServerPaper, type ServerPaperSummary, type ServerSession,
@@ -25,6 +26,10 @@ export default defineComponent({
     const sets = ref<ServerSet[]>([])
     const papers = ref<ServerPaperSummary[]>([])
     const paper = ref<ServerPaper | null>(null)
+    const currentSet = ref<ServerSet | null>(null)
+    const filterKind = ref('all')
+    const filterYear = ref('')
+    const filterRegion = ref('')
     const loading = ref(false)
     const error = ref('')
 
@@ -108,13 +113,23 @@ export default defineComponent({
       loading.value = true
       error.value = ''
       try {
-        papers.value = await serverPapers(session.value, set.gid)
+        currentSet.value = set
+        papers.value = await serverPapers(session.value, set.gid, {
+          sourceKind: filterKind.value,
+          examYear: filterYear.value,
+          examRegion: filterRegion.value,
+        })
         paper.value = null
       } catch (e) {
         fail(e)
       } finally {
         loading.value = false
       }
+    }
+
+    const reloadPapers = async () => {
+      if (!currentSet.value) return
+      await openSet(currentSet.value)
     }
 
     const openPaper = async (summary: ServerPaperSummary) => {
@@ -220,9 +235,45 @@ export default defineComponent({
 
                 <section class="srv-col">
                   <div class="srv-col-head">卷 {papers.value.length}</div>
+                  <div class="srv-filters">
+                    <select
+                      class="field"
+                      value={filterKind.value}
+                      onChange={(e) => {
+                        filterKind.value = (e.target as HTMLSelectElement).value
+                        void reloadPapers()
+                      }}
+                    >
+                      <option value="all">全部卷种</option>
+                      {PAPER_KINDS.map((kind) => (
+                        <option value={kind}>{PAPER_KIND_LABEL[kind]}</option>
+                      ))}
+                    </select>
+                    <input
+                      class="field"
+                      value={filterYear.value}
+                      placeholder="年份"
+                      onInput={(e) => { filterYear.value = (e.target as HTMLInputElement).value }}
+                      onChange={() => void reloadPapers()}
+                    />
+                    <input
+                      class="field"
+                      value={filterRegion.value}
+                      placeholder="地区"
+                      onInput={(e) => { filterRegion.value = (e.target as HTMLInputElement).value }}
+                      onChange={() => void reloadPapers()}
+                    />
+                  </div>
                   {papers.value.map((item) => listButton(
                     item.name,
-                    `${item.profile} · 题 ${item.questionCount}${item.missingAnswers ? ` · 缺答案 ${item.missingAnswers}` : ''}`,
+                    [
+                      item.profile,
+                      item.sourceKind ? item.sourceKind : '',
+                      item.examYear || '',
+                      item.examRegion || '',
+                      `题 ${item.questionCount}`,
+                      item.missingAnswers ? `缺答案 ${item.missingAnswers}` : '',
+                    ].filter(Boolean).join(' · '),
                     () => void openPaper(item),
                   ))}
                   {!papers.value.length ? <div class="srv-empty">选一个组看卷</div> : null}
@@ -241,7 +292,11 @@ export default defineComponent({
               <div class="srv-paper-head">
                 <b>{paper.value.name}</b>
                 <span class="mini-hint">
-                  卷型 {paper.value.profile} · {paper.value.questions.length} 题
+                  卷型 {paper.value.profile}
+                  {paper.value.sourceKind ? ` · 卷种 ${paper.value.sourceKind}` : ''}
+                  {paper.value.examYear ? ` · ${paper.value.examYear}` : ''}
+                  {paper.value.examRegion ? ` · ${paper.value.examRegion}` : ''}
+                  {' '}· {paper.value.questions.length} 题
                   {paper.value.durationMin ? ` · ${paper.value.durationMin} 分钟` : ''}
                 </span>
               </div>

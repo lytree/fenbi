@@ -67,6 +67,7 @@ export function renderInline(text: string): string {
   )
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
+  s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>')
   s = s.replace(/\n/g, '<br>')
   return restoreFormulas(s, protectedFormula.formulas)
 }
@@ -110,6 +111,8 @@ function parseImageLine(line: string): ImageRef | null {
 
 const HEADING_RE = /^(#{1,6})\s+(.+)$/
 const LIST_RE = /^\s*([-*+]|\d+[.)])\s+(.+)$/
+const QUOTE_RE = /^>\s?(.+)$/
+const DIVIDER_RE = /^(?:-{3,}|\*{3,}|_{3,})$/
 
 /** 行首标题：`#` ~ `######`，与 App 的 MaterialRenderer 同一口径（只认行首）。 */
 function headingHtml(level: number, text: string): string {
@@ -228,6 +231,31 @@ function renderBlocks(text: string, paraClass = ''): string {
     if (!line) {
       flush()
       i++
+      continue
+    }
+
+    // 分隔线：独占一行的 `---` / `***` / `___`
+    if (DIVIDER_RE.test(line)) {
+      flush()
+      out.push('<hr class="pv-hr">')
+      i++
+      continue
+    }
+
+    // 行首引用：连续的 `> ` 行合成一段
+    const quote = QUOTE_RE.exec(line)
+    if (quote) {
+      flush()
+      const quoted: string[] = []
+      let j = i
+      while (j < lines.length) {
+        const match = QUOTE_RE.exec(lines[j].trim())
+        if (!match) break
+        quoted.push(match[1].trim())
+        j++
+      }
+      out.push(`<blockquote class="pv-quote">${renderInline(quoted.join('\n'))}</blockquote>`)
+      i = j
       continue
     }
 

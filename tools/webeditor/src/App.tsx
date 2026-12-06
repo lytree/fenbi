@@ -1,5 +1,6 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import TopBar from './components/TopBar'
+import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
 import SheetBar from './components/SheetBar'
 import QuestionList from './components/QuestionList'
@@ -7,6 +8,7 @@ import MaterialList from './components/MaterialList'
 import GroupBoard from './components/GroupBoard'
 import AnswerPane from './components/AnswerPane'
 import RecordsPane from './components/RecordsPane'
+import ReviewPane from './components/ReviewPane'
 import ToolDialog from './components/ToolDialog'
 import RecitePane from './components/RecitePane'
 import LibraryPane from './components/LibraryPane'
@@ -16,9 +18,12 @@ import RecitePreview from './components/RecitePreview'
 import ModalHost from './components/ModalHost'
 import Toast from './components/Toast'
 import SearchResults from './components/SearchResults'
+import ExamOverlay from './components/ExamOverlay'
+import LessonPlayer from './components/LessonPlayer'
 import {
-  TYPE_SHORT, addQuestion, cancelWaiting, closeModal, closeTool, currentQuestions, currentSheet, filtersActive, flushDraft,
-  handleImportFiles, issueCounts, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
+  DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, cancelWaiting, closeModal, closeTool,
+  currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
+  handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   openSet, openTool, publish, recite, resetFilters, saveLibrary,
   saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes,
@@ -26,6 +31,10 @@ import {
 import { isFullPane, openFullPage } from './fullview'
 import type { FullPane } from './fullview'
 import type { QuestionType } from './types'
+import type { SessionPreset } from './session'
+import { PRESET_LABEL } from './session'
+import { startExamForCurrentSheet } from './exam'
+import { refreshReviewUi, reviewUi } from './review'
 import { handleFileInput } from './images'
 import { initTheme } from './theme'
 import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './scale'
@@ -39,27 +48,47 @@ export default defineComponent({
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
     const previewHidden = ref(typeof window !== 'undefined' && window.innerWidth <= NARROW_PREVIEW)
+    /** Web 开考模板：整卷考试 / 即时练习 / 背题；错题/收藏/复习走各自入口。 */
+    const examPreset = ref<SessionPreset>('paper_practice')
     let previewManual: boolean | null = null
 
-    /** 左侧套卷列表整体折叠：和右栏预览的收起/展开对称，记到 localStorage，下次打开还保持 */
-    const SIDEBAR_KEY = 'webeditor.sidebarHidden'
-    const sidebarHidden = ref(false)
-    try {
-      sidebarHidden.value = localStorage.getItem(SIDEBAR_KEY) === '1'
-    } catch { /* 隐私模式读不到 localStorage：当作展开 */ }
-    const setSidebarHidden = (hidden: boolean) => {
-      sidebarHidden.value = hidden
-      try { localStorage.setItem(SIDEBAR_KEY, hidden ? '1' : '0') } catch { /* 忽略 */ }
-    }
+    /** 套卷列表改成左侧抽屉：默认收起，按导航轨的「套卷」拉出来 */
+    const setsOpen = ref(false)
+    const toggleSets = () => { setsOpen.value = !setsOpen.value }
+    const closeSets = () => { setsOpen.value = false }
 
     const syncViewport = () => {
       const narrow = window.innerWidth <= NARROW_PREVIEW
       previewHidden.value = previewManual ?? narrow
     }
 
+    /**
+     * 手机软键盘弹起会缩可视区，但不会自动把输入框带回视野。
+     * 只在焦点是表单控件时滚一次，避免打断阅读位置。
+     */
+    const keepFocusedVisible = () => {
+      const el = document.activeElement
+      if (!(el instanceof HTMLElement)) return
+      if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return
+      requestAnimationFrame(() => el.scrollIntoView({ block: 'center', inline: 'nearest' }))
+    }
+
     const setPreviewHidden = (hidden: boolean) => {
       previewManual = hidden
       previewHidden.value = hidden
+    }
+
+    /**
+     * 记录 / 复习不再挤在 330px 的右栏里：切成宽幅工作区，
+     * 编辑区让位，右栏铺满剩下的整块版面（.pane-wide）。
+     */
+    const paneWide = () => state.mode === 'paper' && state.pane !== 'answer'
+
+    /** 左侧导航轨切视图：窄屏收起过右栏的，也一并拉出来 */
+    const onRailPane = (pane: 'answer' | 'records' | 'review') => {
+      state.pane = pane
+      setsOpen.value = false
+      setPreviewHidden(false)
     }
 
     /** 拖过左侧分隔条后按像素记住预览宽度；没拖过就交给 CSS 的 clamp 自适应 */
@@ -98,10 +127,15 @@ export default defineComponent({
       window.addEventListener('keydown', onKeydown)
       window.addEventListener('beforeunload', onBeforeUnload)
       window.addEventListener('resize', syncViewport)
+      window.addEventListener('resize', keepFocusedVisible)
+      window.visualViewport?.addEventListener('resize', keepFocusedVisible)
       document.addEventListener('visibilitychange', onVisibility)
       syncViewport()
       // 停手 700ms 存一次之外，每 30 秒再兜一次底；关页面时立刻落盘
       startDraftAutoSave()
+      refreshReviewUi()
+      window.addEventListener('qbank:review-changed', refreshReviewUi)
+      window.addEventListener('qbank:records-changed', refreshReviewUi)
       try {
         await loadSets()
       } catch {
@@ -134,7 +168,11 @@ export default defineComponent({
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('beforeunload', onBeforeUnload)
       window.removeEventListener('resize', syncViewport)
+      window.removeEventListener('resize', keepFocusedVisible)
+      window.visualViewport?.removeEventListener('resize', keepFocusedVisible)
       document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('qbank:review-changed', refreshReviewUi)
+      window.removeEventListener('qbank:records-changed', refreshReviewUi)
       stopDraftAutoSave()
     })
 
@@ -177,6 +215,11 @@ export default defineComponent({
         e.preventDefault()
         closeTool()
       }
+      if (e.key === 'Escape' && setsOpen.value) {
+        e.preventDefault()
+        setsOpen.value = false
+        return
+      }
       // 界面缩放：Ctrl +/− 逐档、Ctrl 0 回 100%（截下来别让浏览器自己缩页面）
       if (mod && (e.key === '=' || e.key === '+')) {
         e.preventDefault()
@@ -197,8 +240,6 @@ export default defineComponent({
       }
     }
 
-    const counts = () => issueCounts()
-
     // 搜索防抖：过滤一次要扫整卷（逐题算校验），按字实时过滤在千题规模下会明显掉帧
     const queryInput = ref(state.query)
     let queryTimer: number | undefined
@@ -213,42 +254,30 @@ export default defineComponent({
       }, 150)
     }
 
-    return () => (
+    return () => {
+      const overview = bankOverview()
+      const diffCounts = difficultyCounts()
+      return (
       <div class="app-root">
         <TopBar />
+        <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={setsOpen.value} />
 
         <main
           class={[
             'layout',
             state.mode === 'recite' && 'recite-layout',
-            previewHidden.value && 'no-preview',
-            sidebarHidden.value && 'no-sidebar',
+            paneWide() && 'pane-wide',
+            previewHidden.value && !paneWide() && 'no-preview',
+            setsOpen.value && 'sets-open',
           ]}
           style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
-          {/* 侧栏右缘的收起拉手：贴在侧栏和编辑区的缝上，不占格子 */}
-          {!sidebarHidden.value
-            ? (
-              <button
-                class="sidebar-tab"
-                title="收起左侧列表（编辑区变大）"
-                onClick={() => setSidebarHidden(true)}
-              >
-                ⟨
-              </button>
-            )
-            : (
-              // 收起后左边缘留一个小拉手，点一下把列表拉回来
-              <button
-                class="sidebar-fab"
-                title="展开左侧列表"
-                onClick={() => setSidebarHidden(false)}
-              >
-                ⟩
-              </button>
-            )}
+          {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
+          {setsOpen.value
+            ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
+            : null}
 
-          <Sidebar />
+          <Sidebar afterPick={closeSets} />
 
           {state.mode === 'recite'
             ? (
@@ -352,6 +381,8 @@ export default defineComponent({
                           <option value="all">全部题目</option>
                           <option value="issue">只看有问题</option>
                           <option value="noanswer">只看缺答案</option>
+                          <option value="noanalysis">只看缺解析</option>
+                          <option value="noknowledge">只看缺知识点</option>
                           <option value="image">只看带图</option>
                           <option value="group">只看材料组</option>
                         </select>
@@ -397,6 +428,24 @@ export default defineComponent({
                             <option key={o.value} value={o.value}>{o.label}（{o.count}）</option>
                           ))}
                         </select>
+                        <select
+                          class="select"
+                          title="按难度筛（易 / 中 / 难 / 未标）"
+                          value={state.difficultyFilter}
+                          onChange={(e) => {
+                            state.difficultyFilter = (e.target as HTMLSelectElement).value as typeof state.difficultyFilter
+                          }}
+                        >
+                          <option value="all">全部难度</option>
+                          {DIFFICULTY_LEVELS.map((d) => {
+                            const n = diffCounts[d.value]
+                            return (
+                              <option key={d.value} value={d.value} disabled={!n}>
+                                {d.label}（{n}）
+                              </option>
+                            )
+                          })}
+                        </select>
                         {filtersActive()
                           ? (
                             <>
@@ -407,6 +456,56 @@ export default defineComponent({
                             </>
                           )
                           : null}
+                      </div>
+
+                      {/* 题库概览：难度分布与缺项一眼可见，点一项直接套上对应筛选 */}
+                      <div class="tb-row tb-overview">
+                        <span class="tb-label">概览</span>
+                        <div class="bank-overview">
+                          <span class="ov-total">共 {overview.total} 题</span>
+                          {overview.difficulty.map((d) => (
+                            <button
+                              class={['ov-chip', state.difficultyFilter === d.value && 'on']}
+                              title={`只看难度「${d.label}」的题`}
+                              disabled={!d.count}
+                              onClick={() => {
+                                state.difficultyFilter = state.difficultyFilter === d.value ? 'all' : d.value
+                              }}
+                            >
+                              {d.label} {d.count}
+                            </button>
+                          ))}
+                          <button
+                            class={['ov-chip', state.filter === 'noanswer' && 'on']}
+                            title="只看还没填标准答案的题"
+                            disabled={!overview.missingAnswer}
+                            onClick={() => {
+                              state.filter = state.filter === 'noanswer' ? 'all' : 'noanswer'
+                            }}
+                          >
+                            缺答案 {overview.missingAnswer}
+                          </button>
+                          <button
+                            class={['ov-chip', state.filter === 'noanalysis' && 'on']}
+                            title="只看还没写解析的题"
+                            disabled={!overview.missingAnalysis}
+                            onClick={() => {
+                              state.filter = state.filter === 'noanalysis' ? 'all' : 'noanalysis'
+                            }}
+                          >
+                            缺解析 {overview.missingAnalysis}
+                          </button>
+                          <button
+                            class={['ov-chip', state.filter === 'noknowledge' ? 'on' : '']}
+                            title="只看还没填知识点的题"
+                            disabled={!overview.missingKnowledge}
+                            onClick={() => {
+                              state.filter = state.filter === 'noknowledge' ? 'all' : 'noknowledge'
+                            }}
+                          >
+                            缺知识点 {overview.missingKnowledge}
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -426,7 +525,7 @@ export default defineComponent({
                   ? (
                     <div class="empty-state">
                       <div class="empty-card">
-                        <h2>左边选一组，或者新建一组</h2>
+                        <h2>点左侧「套卷」选一组，或者新建一组</h2>
                         <p>
                           「一组」就是 App 首页最上面那一层标题，组里的每份卷对应工作表列表里的一项。
                           改完点<strong>发布到 App</strong>，题目直接入库，手机上就能刷。
@@ -454,10 +553,12 @@ export default defineComponent({
             )
             : null}
 
-          {state.mode === 'paper' && !previewHidden.value
+          {state.mode === 'paper' && (!previewHidden.value || paneWide())
             ? (
-              <aside class="preview">
-                <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>
+              <aside class={['preview', paneWide() && 'workspace']}>
+                {paneWide()
+                  ? null
+                  : <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>}
                 <div class="ptabs-wrap">
                   <div class="ptabs">
                     <button
@@ -472,41 +573,36 @@ export default defineComponent({
                     >
                       记录
                     </button>
+                    <button
+                      class={['ptab', state.pane === 'review' && 'active']}
+                      title="到期 / 薄弱 / 收藏 / 已掌握 / 不再复习"
+                      onClick={() => { state.pane = 'review' }}
+                    >
+                      复习{reviewUi.dueCount ? ` ${reviewUi.dueCount}` : ''}
+                    </button>
                   </div>
-                  {/* 校验 / 版本 / 资源：弹框入口。挂页签条右端、带计数徽标——
-                      有发布拦停错误时红底白字，比塞在页签里醒目得多 */}
+                  {/* 校验 / 版本 / 资源已经挪到左侧导航轨的「工具」组；
+                      这里只留开考与整页查看，页签条不再挂一排徽标 */}
                   <div class="tool-tabs">
-                    <button
-                      class={['tool-tab', ui.tool === 'issue' && 'open', counts().errors > 0 && 'alarm']}
-                      data-tool-tab="issue"
-                      title="校验：发布会被拦下 / 静默丢掉的坑"
-                      onClick={() => openTool('issue')}
-                    >
-                      校验
-                      {(() => {
-                        const n = counts().errors + counts().warns
-                        if (!n) return <span class="tool-tab-badge ok">✓</span>
-                        return <span class={['tool-tab-badge', counts().errors > 0 && 'hot']}>{n}</span>
-                      })()}
-                    </button>
-                    <button
-                      class={['tool-tab', ui.tool === 'version' && 'open']}
-                      data-tool-tab="version"
-                      title="版本：覆盖发布 / 回滚前的自动存档"
-                      onClick={() => openTool('version')}
-                    >
-                      版本
-                      {state.versions.length ? <span class="tool-tab-badge">{state.versions.length}</span> : null}
-                    </button>
-                    <button
-                      class={['tool-tab', ui.tool === 'resource' && 'open']}
-                      data-tool-tab="resource"
-                      title="资源：本组图片的上传 / 替换 / 清理"
-                      onClick={() => openTool('resource')}
-                    >
-                      资源
-                      {state.resources.length ? <span class="tool-tab-badge">{state.resources.length}</span> : null}
-                    </button>
+                    <div class="exam-startbar">
+                      <select
+                        class="field"
+                        value={examPreset.value}
+                        onChange={(e) => { examPreset.value = (e.target as HTMLSelectElement).value as SessionPreset }}
+                        title="选择开考模板"
+                      >
+                        {(Object.keys(PRESET_LABEL) as SessionPreset[]).map((p) => (
+                          <option value={p}>{PRESET_LABEL[p]}</option>
+                        ))}
+                      </select>
+                      <button
+                        class="primary"
+                        data-exam-start
+                        onClick={() => startExamForCurrentSheet(examPreset.value)}
+                      >
+                        开考
+                      </button>
+                    </div>
                   </div>
                   {/* 窄栏里整卷过一遍太憋屈：这三页都能整页铺开看（新标签页，只读） */}
                   {isFullPane(state.pane)
@@ -524,14 +620,19 @@ export default defineComponent({
                       </button>
                     )
                     : null}
-                  <button class="icon-btn" title="收起预览" onClick={() => setPreviewHidden(true)}>⟩</button>
+                  {/* 宽幅工作区没有「收起来」这回事：点左侧「编辑」回三栏即可 */}
+                  {paneWide()
+                    ? null
+                    : <button class="icon-btn pane-collapse" title="收起预览" onClick={() => setPreviewHidden(true)}>⟩</button>}
                 </div>
-                {state.pane === 'answer' ? <AnswerPane /> : <RecordsPane />}
+                {state.pane === 'answer'
+                  ? <AnswerPane />
+                  : state.pane === 'records' ? <RecordsPane /> : <ReviewPane />}
               </aside>
             )
             : null}
 
-          {(state.mode === 'paper' || state.mode === 'recite') && previewHidden.value
+          {(state.mode === 'paper' || state.mode === 'recite') && previewHidden.value && !paneWide()
             ? <button class="preview-fab" title="展开预览" onClick={() => setPreviewHidden(false)}>⟨</button>
             : null}
         </main>
@@ -539,6 +640,8 @@ export default defineComponent({
         <ModalHost />
         <ToolDialog />
         <Toast />
+        <ExamOverlay />
+        <LessonPlayer />
 
         <input
           id="file-image"
@@ -557,6 +660,7 @@ export default defineComponent({
           onChange={(e) => { void handleImportFiles((e.target as HTMLInputElement).files) }}
         />
       </div>
-    )
+      )
+    }
   },
 })

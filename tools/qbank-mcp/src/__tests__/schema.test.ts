@@ -28,6 +28,28 @@ test('学科 profile 与五种作答规格可通过 schema', () => {
   assert.equal(parsed.questions[3].type, 'match')
 })
 
+test('卷种元数据可省略、可往返，非法值给出明确错误', () => {
+  const parsed = sheetSchema.parse({
+    name: '真题卷',
+    sourceKind: 'real',
+    examYear: '2024下半年',
+    examRegion: '国考',
+    questions: [baseQuestion],
+  })
+  assert.equal(parsed.sourceKind, 'real')
+  assert.equal(parsed.examYear, '2024下半年')
+  assert.equal(parsed.examRegion, '国考')
+
+  const old = sheetSchema.parse({ name: '旧卷', questions: [baseQuestion] })
+  assert.equal(old.sourceKind, undefined)
+
+  const bad = sheetSchema.safeParse({ name: '坏卷种', sourceKind: 'guessed', questions: [baseQuestion] })
+  assert.equal(bad.success, false)
+  if (bad.success) return
+  const messages = bad.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('\n')
+  assert.match(messages, /sourceKind/)
+})
+
 test('非法 profile、kind、taskKind、字数和容差返回明确路径', () => {
   const result = sheetSchema.safeParse({
     name: '坏卷',

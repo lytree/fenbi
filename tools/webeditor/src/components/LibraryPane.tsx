@@ -45,7 +45,7 @@ export default defineComponent({
     const confirmRemove = async (item: LibraryItem) => {
       const ok = await askConfirm(
         '删掉这一条？',
-        `「${item.text.slice(0, 40)}${item.text.length > 40 ? '…' : ''}」\n\n保存到手机后才真正从大纲里消失。`,
+        `「${item.text.slice(0, 40)}${item.text.length > 40 ? '…' : ''}」\n\n保存后才真正从大纲里消失。`,
         '删掉',
       )
       if (ok) removeLibraryItem(item.id)
@@ -222,14 +222,14 @@ export default defineComponent({
               disabled={ui.busy || !library.dirty}
               onClick={() => void saveLibrary()}
             >
-              保存到手机
+              保存
             </button>
           </div>
 
           {library.loading && !cat
             ? <div class="side-empty">正在读大纲…</div>
             : !cat
-            ? <div class="side-empty">读不到大纲<br />确认手机端局域网编辑器还开着</div>
+            ? <div class="side-empty">读不到大纲<br />确认当前数据源可用（服务端已登录 / 手机编辑器开着）</div>
             : libraryVisibleItems.value.length === 0
             ? <div class="side-empty">这个筛选下没有条目</div>
             : <div class="lib-groups">{libraryGroups.value.map(Group)}</div>}

@@ -1,4 +1,5 @@
 import { defineComponent } from 'vue'
+import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
   askConfirm, askText, loadReciteSubjects, loadSets, mindmap, newPaper, openReciteSubject,
@@ -9,7 +10,11 @@ import { hasUnsavedLessonDrafts } from '../lesson-draft'
 /** 左侧：题库模式 = App 里的「导入组」列表；背诵模式 = 词库 / 政治 / 常识 / 思维导图 四块内容 */
 export default defineComponent({
   name: 'Sidebar',
-  setup() {
+  props: {
+    /** 选中一组 / 一块背诵内容后，通知外层把抽屉收起来 */
+    afterPick: { type: Function as PropType<() => void>, default: null },
+  },
+  setup(props) {
     const create = async () => {
       if (state.dirty || hasUnsavedLessonDrafts()) {
         const ok = await askConfirm('当前这组还有没保存的内容', '新建会丢掉刚才的题目或讲解改动，确定吗？', '丢掉改动')
@@ -23,6 +28,7 @@ export default defineComponent({
       })
       if (!name || !name.trim()) return
       newPaper(name.trim())
+      props.afterPick?.()
       toast('点「＋ 新题」开始，加完发布到 App', 'ok')
     }
 
@@ -49,6 +55,7 @@ export default defineComponent({
       if (state.paper && state.paper.id === id) return
       try {
         await openSet(id)
+        props.afterPick?.()
       } catch (e) {
         toast(e instanceof Error ? e.message : '打开失败', 'err')
       }
@@ -96,7 +103,7 @@ export default defineComponent({
             <div class="side-list">
               <div
                 class={['side-item', recite.subject === 'words' && 'active']}
-                onClick={() => void openReciteSubject('words')}
+                onClick={() => { void openReciteSubject('words'); props.afterPick?.() }}
               >
                 <div>
                   <div class="nm">词库</div>
@@ -108,7 +115,7 @@ export default defineComponent({
                   key={s.id}
                   class={['side-item', recite.subject === s.id && 'active']}
                   title={s.intro}
-                  onClick={() => void openReciteSubject(s.id)}
+                  onClick={() => { void openReciteSubject(s.id); props.afterPick?.() }}
                 >
                   <div>
                     <div class="nm">{s.title}</div>
@@ -124,7 +131,7 @@ export default defineComponent({
               <div
                 class={['side-item', recite.subject === 'mindmap' && 'active']}
                 title="原书 10 个板块的导图，按板块 / 主题 / 层级浏览和编辑"
-                onClick={() => void openReciteSubject('mindmap')}
+                onClick={() => { void openReciteSubject('mindmap'); props.afterPick?.() }}
               >
                 <div>
                   <div class="nm">思维导图</div>
@@ -137,12 +144,12 @@ export default defineComponent({
                 </div>
               </div>
               {recite.subjects.length === 0
-                ? <div class="side-empty">读不到背诵词库<br />确认手机端局域网编辑器还开着</div>
+                ? <div class="side-empty">读不到背诵内容<br />服务端模式确认已登录，局域网模式确认手机编辑器还开着</div>
                 : null}
             </div>
             <div class="side-foot">
               <span class="dot"></span>
-              <span>大纲 / 常识整份保存要手机确认</span>
+              <span>大纲 / 常识整份保存在当前数据源</span>
             </div>
           </aside>
         )

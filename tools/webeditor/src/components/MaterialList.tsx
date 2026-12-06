@@ -161,6 +161,11 @@ export default defineComponent({
                 <button title="行首标题" onClick={() => snippet(g.start, '\n## ')}>H2</button>
                 <button title="无序列表" onClick={() => snippet(g.start, '\n- ')}>列表</button>
                 <button title="行内公式" onClick={() => snippet(g.start, ' $', '$', 'x_1')}>公式</button>
+                <button title="块级公式（独占一行）" onClick={() => snippet(g.start, '\n$$\n', '\n$$\n', 'x^2')}>$$</button>
+                <button
+                  title="插入 Markdown 表格"
+                  onClick={() => snippet(g.start, '\n| 列1 | 列2 |\n| --- | --- |\n|  |  |\n')}
+                >表格</button>
                 <button title="把图片插入光标处" onClick={() => addImage(g.start)}>插图</button>
                 <span class="grow"></span>
                 <span class="mini-hint">截图可直接 Ctrl+V</span>

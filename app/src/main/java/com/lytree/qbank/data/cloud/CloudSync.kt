@@ -5,6 +5,7 @@ import android.util.Base64
 import com.lytree.qbank.data.db.PaperImport
 import com.lytree.qbank.data.db.SetImport
 import com.lytree.qbank.data.model.Option
+import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperProfile
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
@@ -51,6 +52,37 @@ object CloudSync {
     )
 
     class CloudSyncException(message: String, val code: String? = null) : Exception(message)
+
+    /** 服务端变更流里的一条（docs/21 6.1）；payload 只有 expand=true 时才内联。 */
+    data class Change(
+        val seq: Long,
+        val entity: String,
+        val gid: String,
+        val op: String,
+        val rev: Int,
+        val updatedAt: Long,
+        val payload: JSONObject? = null,
+    )
+
+    data class ChangesPage(
+        val changes: List<Change>,
+        val nextCursor: Long,
+        val hasMore: Boolean,
+    )
+
+    /** 幂等上行的逐条结果（docs/21 6.2）。 */
+    data class PushOutcome(
+        val index: Int,
+        val status: String,
+        val rev: Int = 0,
+        val seq: Long = 0,
+        val serverRev: Int = 0,
+        val error: JSONObject? = null,
+        /** merged 时服务端保留的值（笔记 / 收藏）。 */
+        val value: JSONObject? = null,
+        /** conflict 时服务端的当前内容。 */
+        val serverPayload: JSONObject? = null,
+    )
 
     // ---------------------------------------------------------------- 本地会话
 
@@ -197,6 +229,81 @@ object CloudSync {
         }
     }
 
+    // ---------------------------------------------------------------- 增量同步（docs/20 P4）
+
+    /** 拉取增量变更：cursor=0 表示首次同步；返回新游标与是否还有更多。 */
+    suspend fun changes(
+        session: Session,
+        cursor: Long,
+        limit: Int = 200,
+        expand: Boolean = false,
+    ): ChangesPage = withContext(Dispatchers.IO) {
+        val url = "${session.baseUrl}/v1/sync/changes?cursor=$cursor&limit=$limit" +
+            if (expand) "&expand=1" else ""
+        val json = getJson(url, session.token)
+        val array = json.optJSONArray("changes") ?: JSONArray()
+        val list = (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            Change(
+                seq = item.optLong("seq", 0),
+                entity = item.optString("entity"),
+                gid = item.optString("gid"),
+                op = item.optString("op", "upsert"),
+                rev = item.optInt("rev", 0),
+                updatedAt = item.optLong("updatedAt", 0),
+                payload = item.optJSONObject("payload"),
+            )
+        }
+        ChangesPage(
+            changes = list,
+            nextCursor = json.optString("nextCursor").toLongOrNull() ?: cursor,
+            hasMore = json.optBoolean("hasMore", false),
+        )
+    }
+
+    /**
+     * 幂等上行：items 里每条形如
+     * `{entity, gid, op, baseRev, clientUpdatedAt, payload}`。
+     */
+    suspend fun push(
+        session: Session,
+        items: JSONArray,
+        idempotencyKey: String? = null,
+        deviceId: String = "",
+    ): List<PushOutcome> = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("items", items).toString()
+        val conn = open("${session.baseUrl}/v1/sync/push", "POST", session.token)
+        try {
+            conn.doOutput = true
+            conn.setRequestProperty("content-type", "application/json; charset=utf-8")
+            if (!idempotencyKey.isNullOrBlank()) conn.setRequestProperty("Idempotency-Key", idempotencyKey)
+            if (deviceId.isNotBlank()) conn.setRequestProperty("x-qbank-device", deviceId)
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val json = JSONObject(readText(conn))
+            val array = json.optJSONArray("results") ?: JSONArray()
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                PushOutcome(
+                    index = item.optInt("index", i),
+                    status = item.optString("status"),
+                    rev = item.optInt("rev", 0),
+                    seq = item.optLong("seq", 0),
+                    serverRev = item.optInt("serverRev", 0),
+                    error = item.optJSONObject("error"),
+                    value = item.optJSONObject("value"),
+                    serverPayload = item.optJSONObject("serverPayload"),
+                )
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 同步状态：设置页展示 latestSeq / deviceCursor / pendingConflicts。 */
+    suspend fun syncStatus(session: Session, cursor: Long): JSONObject = withContext(Dispatchers.IO) {
+        getJson("${session.baseUrl}/v1/sync/status?cursor=$cursor", session.token)
+    }
+
     /**
      * 从服务器拉取全部题库内容（题库 → 组 → 卷 → 题），转成端上导入模型。
      *
@@ -248,6 +355,12 @@ object CloudSync {
                                 detail.optString("profile", paper.optString("profile"))
                             ),
                             configJson = detail.optString("configJson", "{}").ifBlank { "{}" },
+                            gid = paperGid,
+                            sourceKind = PaperKind.parse(
+                                detail.optString("sourceKind", paper.optString("sourceKind"))
+                            ),
+                            examYear = detail.optString("examYear", paper.optString("examYear")),
+                            examRegion = detail.optString("examRegion", paper.optString("examRegion")),
                         )
                     )
                 }
@@ -257,6 +370,7 @@ object CloudSync {
                             title = set.optString("title", "未命名组"),
                             source = set.optString("source"),
                             papers = papers,
+                            gid = setGid,
                         )
                     )
                 }
@@ -293,6 +407,7 @@ object CloudSync {
             responseJson = jsonText(json, "responseJson", "responseSpec"),
             gradingJson = jsonText(json, "gradingJson", "gradingSpec"),
             disabled = json.optBoolean("disabled", false),
+            gid = json.optString("gid"),
         )
     }
 

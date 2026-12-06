@@ -18,6 +18,7 @@ import com.lytree.qbank.BuildConfig
 import com.lytree.qbank.R
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.cloud.SyncEngine
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.databinding.FragmentSettingsBinding
 import com.lytree.qbank.ui.FbDialog
@@ -29,11 +30,12 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 /**
  * 设置：只保留「服务器账号」与「云端快照」。
  *
- * 题目编辑已经迁到 Web / Server：这里负责登录、从服务器下载最新题库，
+ * 题目编辑已经迁到 Web / Server：这里负责登录、从服务器下载最新题库、把作答记录同步上去，
  * 以及把本机整库备份上传 / 下载恢复。判题与作答逻辑仍全部在端上。
  */
 class SettingsFragment : Fragment(), Refreshable {
@@ -64,8 +66,10 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.btnLogin.setOnClickListener { login() }
         binding.btnLogout.setOnClickListener { logout() }
         binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
+        binding.btnSyncRecords.setOnClickListener { syncRecords() }
         binding.btnUpload.setOnClickListener { uploadBackup() }
         binding.btnRefresh.setOnClickListener { refreshSnapshots() }
+        binding.btnLocalBackup.setOnClickListener { openLocalBackup() }
         binding.tvSnapshotEmpty.visibility = View.GONE
 
         renderVersion()
@@ -105,9 +109,10 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.tvSession.text = if (session != null) {
             "已登录：${session.identifier}"
         } else {
-            "未登录。登录后可以下载题库与上传备份。"
+            "未登录。登录后可以下载题库、同步作答记录与上传备份。"
         }
         binding.btnSyncLibrary.isEnabled = session != null && !busy
+        binding.btnSyncRecords.isEnabled = session != null && !busy
         binding.btnUpload.isEnabled = session != null && !busy
         binding.btnRefresh.isEnabled = session != null && !busy
         binding.btnLogout.visibility = if (session != null) View.VISIBLE else View.GONE
@@ -135,6 +140,41 @@ class SettingsFragment : Fragment(), Refreshable {
                 toast("已下载 ${imported.size} 个题库组 / $questions 道题")
             }
         }
+    }
+
+    /** 作答记录增量同步：上行本地新记录，拉取服务器上的变更。 */
+    private fun syncRecords() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在同步作答记录…") {
+            val report = withContext(Dispatchers.IO) {
+                SyncEngine(db, serverDeviceId()).sync(session)
+            }
+            val text = buildString {
+                append("同步完成：上行 ${report.pushed} 条")
+                if (report.conflicts > 0) append("，冲突 ${report.conflicts} 条")
+                if (report.pulled > 0) append("，拉取 ${report.pulled} 条")
+                if (report.errors.isNotEmpty()) append("；${report.errors.first()}")
+            }
+            withContext(Dispatchers.Main) { toast(text) }
+        }
+    }
+
+    /** 设备标识：首次同步时生成并固定下来，服务端用它标记变更来源。 */
+    private fun serverDeviceId(): String {
+        val prefs = requireContext().getSharedPreferences("qbank-cloud", android.content.Context.MODE_PRIVATE)
+        prefs.getString("deviceId", null)?.let { return it }
+        val id = UUID.randomUUID().toString()
+        prefs.edit().putString("deviceId", id).apply()
+        return id
+    }
+
+    // ---------------------------------------------------------------- 本地备份
+
+    private fun openLocalBackup() {
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.container, com.lytree.qbank.ui.backup.LocalBackupFragment())
+            .addToBackStack(null)
+            .commit()
     }
 
     // ---------------------------------------------------------------- 快照

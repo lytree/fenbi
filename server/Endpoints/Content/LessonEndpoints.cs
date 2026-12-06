@@ -77,6 +77,8 @@ public static class LessonEndpoints
             Accounts.RecordChange(db, account.Id, "lesson_script", questionGid, "upsert", row.Rev, now);
             SyncPush.RecordRevision(db, account.Id, "lesson_script", questionGid, row.Rev, Api.ParseJson(scriptJson, null),
                 request.Headers["x-qbank-device"].ToString(), now);
+            Audit.Write(db, account.Id, request.Headers["x-qbank-device"].ToString(), "lesson.save",
+                "lesson_script", questionGid, "applied", now);
             await db.SaveChangesAsync();
             return Results.Json(new { ok = true, gid = questionGid, rev = row.Rev, updatedAt = now, currentContentVersion = fingerprint });
         });

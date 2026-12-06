@@ -30,7 +30,8 @@ public static class ContentStore
 
     public static PaperDto PaperDto(Paper paper) => new(
         paper.Gid, paper.SetGid, paper.Name, paper.Description, paper.Mode, paper.DurationMin,
-        paper.TotalScore, paper.Profile, paper.ConfigJson, paper.Disabled != 0, paper.Rev, paper.UpdatedAt);
+        paper.TotalScore, paper.Profile, paper.ConfigJson, paper.SourceKind, paper.ExamYear,
+        paper.ExamRegion, paper.ContentRev, paper.Disabled != 0, paper.Rev, paper.UpdatedAt);
 
     public static QuestionDto QuestionDto(Question question) => new(
         question.Gid,
@@ -57,19 +58,41 @@ public static class ContentStore
         question.Rev,
         question.UpdatedAt);
 
-    public static PaperDto NormalizePaper(JsonElement payload, Paper existing, string gid) => new(
-        gid,
-        existing.SetGid,
-        Api.Text(payload, "name", existing.Name),
-        Api.Text(payload, "description", existing.Description),
-        Api.Text(payload, "mode", existing.Mode),
-        Api.Int(payload, "durationMin", existing.DurationMin),
-        Api.Number(payload, "totalScore", existing.TotalScore),
-        Api.Text(payload, "profile", existing.Profile),
-        Api.JsonText(payload, "configJson", "config") is { Length: > 0 } config ? config : existing.ConfigJson,
-        payload.TryGetProperty("disabled", out var disabled) ? disabled.ValueKind == JsonValueKind.True : existing.Disabled != 0,
-        existing.Rev,
-        existing.UpdatedAt);
+    public static PaperDto NormalizePaper(JsonElement payload, Paper existing, string gid)
+    {
+        var sourceKind = payload.TryGetProperty("sourceKind", out var kindNode)
+            ? SessionContract.NormalizePaperKind(
+                kindNode.ValueKind == JsonValueKind.String ? kindNode.GetString() : null)
+            : existing.SourceKind;
+        if (sourceKind is null)
+        {
+            throw new ContractValidationException(
+                "sourceKind", "must be one of: real, mock, section, exercise, other");
+        }
+        var contentRev = Api.Int(payload, "contentRev", existing.ContentRev);
+        if (contentRev < 0)
+        {
+            throw new ContractValidationException("contentRev", "must be a non-negative integer");
+        }
+
+        return new(
+            gid,
+            existing.SetGid,
+            Api.Text(payload, "name", existing.Name),
+            Api.Text(payload, "description", existing.Description),
+            Api.Text(payload, "mode", existing.Mode),
+            Api.Int(payload, "durationMin", existing.DurationMin),
+            Api.Number(payload, "totalScore", existing.TotalScore),
+            Api.Text(payload, "profile", existing.Profile),
+            Api.JsonText(payload, "configJson", "config") is { Length: > 0 } config ? config : existing.ConfigJson,
+            sourceKind,
+            Api.Text(payload, "examYear", existing.ExamYear).Trim(),
+            Api.Text(payload, "examRegion", existing.ExamRegion).Trim(),
+            contentRev,
+            payload.TryGetProperty("disabled", out var disabled) ? disabled.ValueKind == JsonValueKind.True : existing.Disabled != 0,
+            existing.Rev,
+            existing.UpdatedAt);
+    }
 
     public static Question NewQuestion(JsonElement q, string paperGid, int position, long now)
     {
@@ -230,6 +253,10 @@ public static class ContentStore
                             TotalScore = Api.Number(paper, "totalScore"),
                             Profile = Api.Text(paper, "profile", "GENERAL"),
                             ConfigJson = Api.JsonText(paper, "configJson", "config"),
+                            SourceKind = SessionContract.NormalizePaperKind(Api.Text(paper, "sourceKind")) ?? "other",
+                            ExamYear = Api.Text(paper, "examYear").Trim(),
+                            ExamRegion = Api.Text(paper, "examRegion").Trim(),
+                            ContentRev = Math.Max(0, Api.Int(paper, "contentRev", 0)),
                             Disabled = paper.TryGetProperty("disabled", out var d) && d.ValueKind == JsonValueKind.True ? 1 : 0,
                             Rev = 1,
                             UpdatedAt = stamp,
@@ -260,7 +287,9 @@ public static class ContentStore
 }
 
 public sealed record PaperDto(string Gid, string SetGid, string Name, string Description, string Mode,
-    int DurationMin, double TotalScore, string Profile, string ConfigJson, bool Disabled, int Rev, long UpdatedAt);
+    int DurationMin, double TotalScore, string Profile, string ConfigJson,
+    string SourceKind, string ExamYear, string ExamRegion, int ContentRev,
+    bool Disabled, int Rev, long UpdatedAt);
 
 public sealed record QuestionDto(
     string Gid, string PaperGid, int Position, string Type, string Stem, string Material,

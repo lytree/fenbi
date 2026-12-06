@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  背诵页（政治 / 常识共用：资产与进度不同，界面一致）
+  顶栏（含背诵模式开关）+ 三段切换（词库 / 政治 / 常识）+ 范围/进度 + 背诵卡（左右滑动切题，无底部按钮）
+  版式与全站一致：白底卡片 + 主蓝强调 + 底部白底操作条
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <!-- 词库 / 政治 / 常识 三段切换（背诵页与词库共用这条，不占底部导航） -->
+    <include
+        android:id="@+id/librarySwitch"
+        layout="@layout/view_library_switch"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <!--
+      筛选行：与词库页同一条口径——左边一排胶囊、右边计数。
+      背诵模式的开关在顶栏（睁眼图标），范围面板从「范围」胶囊进。
+    -->
+    <LinearLayout
+        android:id="@+id/modeRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="2dp"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:paddingBottom="8dp">
+
+        <!-- 当前范围：点开考点范围面板；有筛选时变主蓝实心，一眼看出不是「全部考点」 -->
+        <TextView
+            android:id="@+id/scopeChip"
+            style="@style/FbChip"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="180dp"
+            android:text="@string/recite_catalog_all"
+            tools:text="四中全会·十五五" />
+
+        <!-- 只看重点：开关式胶囊，与面板里的那一项同一个状态 -->
+        <TextView
+            android:id="@+id/favChip"
+            style="@style/FbChip"
+            android:layout_marginStart="6dp"
+            android:text="@string/recite_filter_favorite" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <!-- 当前第几张 / 本范围共几张，滑一张动一下 -->
+        <TextView
+            android:id="@+id/tvProgress"
+            style="@style/FbGroupTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingEnd="10dp"
+            tools:text="12 / 86" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_4"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:paddingBottom="@dimen/fb_space_16">
+
+        <FrameLayout
+            android:id="@+id/card"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_fb_card"
+            android:clickable="true"
+            android:focusable="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="@dimen/fb_card_pad">
+
+                <!-- 正文可纵向滚动：背诵模式展开答案后卡片会变长，不能截断 -->
+                <ScrollView
+                    android:id="@+id/cardScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:fillViewport="true"
+                    android:scrollbars="none">
+
+                    <com.lytree.qbank.ui.recite.ReciteRichView
+                        android:id="@+id/cardText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingEnd="@dimen/fb_space_24" />
+                </ScrollView>
+
+                <TextView
+                    android:id="@+id/cardHint"
+                    style="@style/FbCaption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:gravity="center"
+                    android:text="@string/recite_hint_reveal" />
+            </LinearLayout>
+
+            <!-- 星标：视觉 22dp，热区 44dp（margin+padding 内缩，位置与原来一致） -->
+            <ImageView
+                android:id="@+id/btnStar"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="5dp"
+                android:layout_marginEnd="5dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/recite_favorite"
+                android:padding="11dp"
+                android:src="@drawable/ic_fb_star" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/emptyText"
+            style="@style/FbEmptyText"
+            android:layout_gravity="center"
+            android:paddingBottom="0dp"
+            android:text="@string/recite_empty_scope"
+            android:visibility="gone"
+            tools:visibility="visible" />
+    </FrameLayout>
+</LinearLayout>

@@ -30,6 +30,10 @@ export interface ParsedSheet {
   missing: number
   /** 题干重复被跳过的行数 */
   dupSkipped: number
+  /** 可选卷级元数据：模板没写就留空，旧模板导入结果不变。 */
+  sourceKind?: string
+  examYear?: string
+  examRegion?: string
 }
 
 /** 答案后补文件里的一条：题号可有可无，题干可用来精确匹配 */
@@ -93,6 +97,10 @@ const FIELD_ALIASES: Record<string, string[]> = {
   score: ['分值', '分', '分数', '每题分值', 'score', 'points', 'value', 'mark'],
   keywords: ['得分点', '关键词', '采分点', 'keywords', 'keyPoints', 'scoringPoints'],
   paper: ['试卷', '试卷名', '试卷名称', '卷名', '卷子', '套卷', '题卷', '卷号', 'paper', 'examName', 'testName'],
+  // 卷级元数据：用独立表头，避免和题目的「年份 / 地区」列混在一起。
+  sourceKind: ['卷种', '来源卷种', '试卷类型', 'sourceKind', 'paperKind'],
+  examYear: ['考试年份', '考年', 'examYear'],
+  examRegion: ['考试地区', '考区', 'examRegion'],
 }
 
 /** 选项 A–H 列的别名：A / 选项A / A选项 / optionA / 选A，也认 选项1…选项8、1…8 */
@@ -111,6 +119,7 @@ const FIELD_CLAIM_ORDER = [
   ...OPTION_LETTERS.map((l) => `option_${l.toLowerCase()}`),
   'answer', 'analysis', 'knowledge', 'difficulty', 'region',
   'subject', 'source', 'year', 'score', 'keywords', 'paper',
+  'sourceKind', 'examYear', 'examRegion',
 ]
 
 const ALIAS_LOOKUP: Map<string, string> = (() => {
@@ -157,6 +166,20 @@ export function parseType(raw: unknown): QuestionType | null {
   return key ? TYPE_BY_NAME[key] ?? null : null
 }
 
+/** 卷种列的取值 → 小写 code；认不出返回 null（调用方给出明确错误）。 */
+export function parsePaperKind(raw: unknown): string | null {
+  const key = normHeader(raw)
+  if (!key) return null
+  const byName: Record<string, string> = {
+    real: 'real', 真题: 'real', 历年真题: 'real',
+    mock: 'mock', 模拟: 'mock', 模拟题: 'mock', 模考: 'mock',
+    section: 'section', 专项: 'section', 专项练习: 'section',
+    exercise: 'exercise', 练习: 'exercise', 练习集: 'exercise',
+    other: 'other', 其他: 'other',
+  }
+  return byName[key] ?? null
+}
+
 /** 与手机端 LanEditorStore 同一张表：判断题答案统一成「正确 / 错误」 */
 const TF_TRUE = new Set(['A', 'T', 'TRUE', 'Y', 'YES', '正确', '对', '√', '1'])
 const TF_FALSE = new Set(['B', 'F', 'FALSE', 'N', 'NO', '错误', '错', '×', '0'])
@@ -195,6 +218,10 @@ interface SheetParsed {
   missing: number
   papers: Map<string, Question[]>
   hasPaperCol: boolean
+  /** 整张表只有一份卷时的卷级元数据 */
+  meta: { sourceKind?: string; examYear?: string; examRegion?: string }
+  /** 「试卷」列拆卷时，每份卷各自的元数据 */
+  paperMeta: Map<string, { sourceKind?: string; examYear?: string; examRegion?: string }>
 }
 
 function blankFrom(row: Record<string, string>): Question {
@@ -251,7 +278,7 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
   const notes: ImportNote[] = []
   const out: SheetParsed = {
     questions: [], notes, skipped: 0, dupSkipped: 0, missing: 0,
-    papers: new Map(), hasPaperCol: false,
+    papers: new Map(), hasPaperCol: false, meta: {}, paperMeta: new Map(),
   }
 
   const firstRow = rows.find((r) => (r ?? []).some((c) => String(c ?? '').trim())) ?? []
@@ -270,6 +297,25 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
   const get = (row: unknown[], field: string): string => {
     const col = map.get(field)
     return col === undefined ? '' : String(row?.[col] ?? '').trim()
+  }
+
+  /** 读一行里的卷级元数据；未知卷种给明确错误，但不阻断其他题。 */
+  const readMeta = (row: unknown[], lineNo: number) => {
+    const meta: { sourceKind?: string; examYear?: string; examRegion?: string } = {}
+    const kindRaw = get(row, 'sourceKind')
+    if (kindRaw) {
+      const kind = parsePaperKind(kindRaw)
+      if (kind) meta.sourceKind = kind
+      else notes.push({
+        level: 'error',
+        message: `第 ${lineNo} 行 · 未知卷种「${kindRaw}」，请用 真题/模拟/专项/练习/其他 或 real/mock/section/exercise/other`,
+      })
+    }
+    const year = get(row, 'examYear')
+    if (year) meta.examYear = year
+    const region = get(row, 'examRegion')
+    if (region) meta.examRegion = region
+    return meta
   }
 
   const dataRows = (hasHeader ? rowsAfterHeader(rows, firstRow) : nonEmptyRows(rows))
@@ -314,15 +360,12 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
       notes.push({ level: 'warn', message: `第 ${lineNo} 行 · 判断题选项沿用 A/B（正确 / 错误），实际按中文判题` })
     }
 
-    // App 口径：当前只答选择题。填空 / 主观带选项降级单选，不带选项整题跳过
-    if ((type === 'fill' || type === 'subjective') && !options.length) {
-      out.skipped++
-      notes.push({ level: 'error', message: `第 ${lineNo} 行 · 当前版本仅支持选择题，该题已跳过` })
-      continue
-    }
+    // 填空 / 主观题不需要选项；即使模板里带了选项也保留原题型，避免把主观题误判成单选。
+    // 判分由填空逐空/主观人工确认流程负责，导入只负责保留题型与答案。
     if ((type === 'fill' || type === 'subjective') && options.length) {
-      notes.push({ level: 'warn', message: `第 ${lineNo} 行 · 填空/主观题带选项，已降级为单选题` })
-      type = 'single'
+      const label = type === 'fill' ? '填空' : '主观'
+      notes.push({ level: 'warn', message: `第 ${lineNo} 行 · ${label}题不需要选项，已忽略选项列` })
+      options = []
     }
     if (!options.length && type !== 'fill' && type !== 'subjective' && type !== 'match' && type !== 'order') {
       const letters = answerRaw.toUpperCase().match(/[A-H]/g) ?? []
@@ -366,6 +409,7 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
 
     // 「试卷」列拆卷：留空沿用上一行（合并单元格只写首行是常态）
     const paperRaw = get(row, 'paper')
+    const rowMeta = readMeta(row, lineNo)
     if (map.has('paper')) {
       out.hasPaperCol = true
       if (paperRaw) {
@@ -375,8 +419,11 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
         out.papers.set(fallbackName, [])
         currentPaper = fallbackName
       }
+      const merged = { ...(out.paperMeta.get(currentPaper) ?? {}), ...rowMeta }
+      out.paperMeta.set(currentPaper, merged)
       out.papers.get(currentPaper)!.push(q)
     } else {
+      out.meta = { ...out.meta, ...rowMeta }
       out.questions.push(q)
     }
   }
@@ -467,8 +514,9 @@ export function parseWorkbook(data: ArrayBuffer, fileName: string): ImportResult
 
     const header = nonEmpty[0] ?? []
     const map = mapHeaderRow(header)
-    // 答案后补文件：认得出表头，有答案/解析列，但没有任何选项列
-    if (isHeaderish(map) && !map.has('options')
+    // 答案后补文件：认得出表头，有答案/解析列，但没有任何选项列，且没有题型列。
+    // 有题型列时（哪怕没有选项）是正常建题表，填空/主观必须按题目导入而不是回填旧题。
+    if (isHeaderish(map) && !map.has('type') && !map.has('options')
       && !OPTION_LETTERS.some((l) => map.has(`option_${l.toLowerCase()}`))
       && (map.has('answer') || map.has('analysis'))) {
       sawData = true
@@ -498,10 +546,10 @@ export function parseWorkbook(data: ArrayBuffer, fileName: string): ImportResult
     notes.push(...parsed.notes)
     if (parsed.papers.size) {
       for (const [paperName, qs] of parsed.papers) {
-        sheets.push(finishSheet(paperName, qs, parsed))
+        sheets.push(finishSheet(paperName, qs, parsed, parsed.paperMeta.get(paperName)))
       }
     } else if (parsed.questions.length) {
-      sheets.push(finishSheet(base, parsed.questions, parsed))
+      sheets.push(finishSheet(base, parsed.questions, parsed, parsed.meta))
     }
   }
 
@@ -513,12 +561,20 @@ export function parseWorkbook(data: ArrayBuffer, fileName: string): ImportResult
   return { kind: 'empty', error: notes.length ? notes.map((n) => n.message).join('\n') : '没解析出题目' }
 }
 
-function finishSheet(name: string, questions: Question[], parsed: SheetParsed): ParsedSheet {
+function finishSheet(
+  name: string,
+  questions: Question[],
+  parsed: SheetParsed,
+  meta?: { sourceKind?: string; examYear?: string; examRegion?: string },
+): ParsedSheet {
   return {
     name,
     questions,
     missing: questions.filter((q) => !q.answer).length,
     dupSkipped: parsed.dupSkipped,
+    ...(meta?.sourceKind ? { sourceKind: meta.sourceKind } : {}),
+    ...(meta?.examYear ? { examYear: meta.examYear } : {}),
+    ...(meta?.examRegion ? { examRegion: meta.examRegion } : {}),
   }
 }
 

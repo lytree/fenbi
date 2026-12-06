@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -29,15 +30,24 @@ import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.model.SessionItemSpec
 import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.data.model.TaskKind
 import com.lytree.qbank.databinding.ActivityExamBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
+import com.lytree.qbank.data.db.DraftAnswerRow
 import com.lytree.qbank.engine.ExamOrder
+import com.lytree.qbank.engine.SessionMode
+import com.lytree.qbank.engine.SessionPolicy
+import com.lytree.qbank.engine.SessionPreferences
+import com.lytree.qbank.engine.SessionPreset
+import com.lytree.qbank.engine.SessionRequest
+import com.lytree.qbank.engine.SessionSettings
 import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -68,6 +78,20 @@ class ExamActivity : AppCompatActivity() {
          * 进来之后题号、答题卡、判分、记录都只看这一截；返回记录列表续做时也从记录里带回这个值。
          */
         const val EXTRA_SCOPE_KEY = "scope_key"
+
+        /** 开考模板：paper_exam / paper_practice / recite / wrong_redo / favorite_redo / review_due / custom_scope。 */
+        const val EXTRA_SESSION_PRESET = "session_preset"
+
+        /** 续做既有会话：记录列表点「继续」时传入，绝不能只靠卷 + 范围猜。 */
+        const val EXTRA_CLIENT_SESSION_ID = "client_session_id"
+
+        /** 动态题集：按给定题目 id 顺序开考（错题/收藏/到期复习中心使用），优先于整卷。 */
+        const val EXTRA_QUESTION_IDS = "question_ids"
+
+        /** 本次会话显式覆盖项（可选）：不支持时按模板默认值。 */
+        const val EXTRA_TIMING_ENABLED = "timing_enabled"
+        const val EXTRA_DURATION_MIN = "duration_min"
+        const val EXTRA_ORDER = "order_mode"
         private const val REQ_CARD = 1001
         private const val REQ_WRITING = 1002
 
@@ -84,6 +108,7 @@ class ExamActivity : AppCompatActivity() {
          * 答题页与分屏页各用一份，标注 / 续做互不串记录。
          */
         private const val DRAFT_SOURCE = "exam"
+        private const val KEY_STATE_SESSION_ID = "exam_client_session_id"
         private const val PROGRESS_SAVE_DEBOUNCE_MS = 500L
 
         /** 字号档位：小 / 中 / 大（整组比最初放大一号，默认「中」= 1.15，做题字太小看不清） */
@@ -153,7 +178,10 @@ class ExamActivity : AppCompatActivity() {
         val favorites: Set<Long>,
         val progress: ExamProgress?,
         val policy: Policy,
-        val paperConfigJson: String
+        val paperConfigJson: String,
+        val settings: SessionSettings,
+        val sessionKey: String,
+        val drafts: List<DraftAnswerRow>,
     )
     private var durationMin = 0
     private var startedAt = 0L
@@ -164,6 +192,10 @@ class ExamActivity : AppCompatActivity() {
     private var practiceMode = false
     /** 背题模式：只读展示答案，不把查看答案计作作答；仅本次会话有效。 */
     private var reciteMode = false
+    /** 本次开考的不可变设置；UI 的模式判断都从它派生，不再散落字符串。 */
+    private var sessionSettings: SessionSettings? = null
+    /** 随记录保存的客户端会话 id：题序、位置、续做都按它隔离。 */
+    private var sessionKey = ""
     /** 「笔」按钮的用法提示只在本次进入页面时弹一次，别每点一下都弹 */
     private var inkHintShown = false
 
@@ -245,6 +277,14 @@ class ExamActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // 进程被杀后重建：带上本场会话，才能回到原记录而不是另起一场。
+        if (sessionKey.isNotBlank()) {
+            outState.putString(KEY_STATE_SESSION_ID, sessionKey)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 手机继续锁竖屏（答题页是按竖屏设计的）；平板不能锁——见 ScreenAdapt 里的说明
@@ -257,11 +297,27 @@ class ExamActivity : AppCompatActivity() {
 
         paperId = intent.getLongExtra(EXTRA_PAPER_ID, 0L)
         scopeKey = intent.getStringExtra(EXTRA_SCOPE_KEY).orEmpty()
+        // 续做键：记录列表显式传入；进程重建时从 savedInstanceState 拿回来。
+        val resumeSessionId = savedInstanceState?.getString(KEY_STATE_SESSION_ID)
+            ?: intent.getStringExtra(EXTRA_CLIENT_SESSION_ID).orEmpty()
         // 启动时的必要读**合并成一批**放 IO：读卷 + 建/取草稿记录 + 首次开始时间 + 收藏 + 未交卷进度 + 判题规则。
         // 原来除了读卷以外都在主线程串行查库，进卷时首帧要等这几次查询；现在主线程只做装配。
         lifecycleScope.launch {
             val data = withContext(Dispatchers.IO) {
-                val paper = db.getPaperOrGroup(paperId) ?: return@withContext null
+                val paper = run {
+                    val ids = intent.getLongArrayExtra(EXTRA_QUESTION_IDS)
+                    if (ids != null && ids.isNotEmpty()) {
+                        val qs = db.getQuestionsInOrder(ids.toList())
+                        if (qs.isEmpty()) null else Paper(
+                            id = 0L,
+                            name = intent.getStringExtra(EXTRA_PAPER_NAME).orEmpty().ifBlank { "动态题集" },
+                            sourceKind = com.lytree.qbank.data.model.PaperKind.OTHER,
+                            questions = qs,
+                        )
+                    } else {
+                        db.getPaperOrGroup(paperId)
+                    }
+                } ?: return@withContext null
                 if (paper.questions.isEmpty()) return@withContext null
                 // 答题范围：整卷 / 一个大类 / 一则材料。先按整卷建结构，再切出这次要做的那些题
                 // （范围对不上时 resolve() 会逐级退回，不会给出一张空卷）
@@ -274,29 +330,101 @@ class ExamActivity : AppCompatActivity() {
                     ?: paper.name.ifBlank { "练习记录" }
                 // 记录名带范围：「资料分析模块」在记录列表里能一眼看出只做了这一截
                 val name = if (scopeTitle.isBlank()) base else "$base · $scopeTitle"
-                // **一进卷就有记录**：先落一条「未完成」（status = ongoing），作答数 / 用时随答题回写，
-                // 中途退出也能在记录列表里看到并点回来接着做；标注与每题用时都挂在它上面。
-                // 记录按「卷 + 范围」找：整卷与各模块各挂各的未完成，互不抢占
-                val rid = db.ensureDraftRecord(
-                    paperId, DRAFT_SOURCE, wall, name, scoped.key, scopedQuestions.size
+                val preset = SessionPreset.parse(
+                    intent.getStringExtra(EXTRA_SESSION_PRESET)
+                        ?: if (practiceMode) SessionPreset.PAPER_PRACTICE.code
+                        else SessionPreset.PAPER_EXAM.code
                 )
+                val explicit = SessionPreferences(
+                    timingEnabled = if (intent.hasExtra(EXTRA_TIMING_ENABLED)) {
+                        intent.getBooleanExtra(EXTRA_TIMING_ENABLED, true)
+                    } else null,
+                    durationMin = if (intent.hasExtra(EXTRA_DURATION_MIN)) {
+                        intent.getIntExtra(EXTRA_DURATION_MIN, 0).coerceAtLeast(0)
+                    } else null,
+                    order = intent.getStringExtra(EXTRA_ORDER)?.takeIf { it.isNotBlank() },
+                )
+                // 限时卷按题量折算：20 题的资料分析模块只给整卷时长的 20 分之一，别让「时间到」把模块卷逼死
+                val scaled = scaledDuration(paper.durationMin, scopedQuestions.size, paper.questions.size)
+                val launchDefaults = SessionPolicy.paperDefaults(paper.configJson)
+                val paperDefaults = launchDefaults.copy(
+                    durationMin = launchDefaults.durationMin ?: scaled.coerceAtLeast(0),
+                )
+                val settings = SessionPolicy.resolve(
+                    SessionRequest(
+                        preset = preset,
+                        paperKind = paper.sourceKind.code,
+                        profile = paper.profile.code,
+                        scopeKey = scoped.key,
+                        sourceKey = scoped.key,
+                        explicit = explicit,
+                        paperDefaults = paperDefaults,
+                        randomSeed = wall,
+                    )
+                )
+                // 背题不创建作答记录；其余模板一进卷就落一条未完成记录。
+                // 优先显式续做键；否则同卷同范围且模板/模式兼容的未完成会话可续做；
+                // 动态题集（错题/收藏/到期/自选）必须新建，否则两次重练会串答案。
+                val dynamic = settings.preset in setOf(
+                    SessionPreset.WRONG_REDO, SessionPreset.FAVORITE_REDO,
+                    SessionPreset.REVIEW_DUE, SessionPreset.CUSTOM_SCOPE,
+                )
+                val launchSession = if (resumeSessionId.isBlank() && !dynamic) {
+                    db.findOngoingSessionForLaunch(
+                        paperId, scoped.key, settings.mode.code, settings.preset.code,
+                    )
+                } else null
+                val cid = if (settings.createsRecord) {
+                    resumeSessionId.ifBlank {
+                        launchSession?.second?.takeIf { it.isNotBlank() }
+                            ?: if (launchSession != null) "" else "local:" + java.util.UUID.randomUUID()
+                    }
+                } else ""
+                val rid = if (settings.createsRecord) {
+                    db.ensureDraftRecord(
+                        paperId, DRAFT_SOURCE, wall, name, scoped.key, scopedQuestions.size,
+                        clientSessionId = cid,
+                        sessionMode = settings.mode.code,
+                        sourceType = settings.sourceType.code,
+                        preset = settings.preset.code,
+                        settingsJson = settings.toJson(),
+                        selectionJson = """{"scope":"${scoped.key}","count":${scopedQuestions.size}}""",
+                        paperKindSnapshot = paper.sourceKind.code,
+                        profileSnapshot = paper.profile.code,
+                        // 开考即固化题集：之后原卷改序/停题/删题，旧会话仍按当时的题与顺序恢复。
+                        items = scopedQuestions.map {
+                            SessionItemSpec(
+                                questionId = it.id,
+                                sourcePaperId = paper.id,
+                                sourceKind = settings.sourceType.code,
+                                paperKindSnapshot = paper.sourceKind.code,
+                                profileSnapshot = paper.profile.code,
+                            )
+                        },
+                    )
+                } else 0L
                 // 续做时沿用最初那次的开始时间，别每进一次就把「开始时间」刷成今天
-                val firstStart = db.recordStartedAt(rid).takeIf { it > 0L } ?: wall
+                val firstStart = if (rid > 0L) {
+                    db.recordStartedAt(rid).takeIf { it > 0L } ?: wall
+                } else wall
+                val sessionKey = if (rid > 0L) db.recordClientSessionId(rid).ifBlank { cid } else ""
                 StartupData(
                     paperName = paper.name,
                     displayTitle = name,
                     questions = scopedQuestions,
-                    // 限时卷按题量折算：20 题的资料分析模块只给整卷时长的 20 分之一，别让「时间到」把模块卷逼死
-                    durationMin = scaledDuration(paper.durationMin, scopedQuestions.size, paper.questions.size),
+                    durationMin = settings.durationMin,
                     recordName = name,
                     recordId = rid,
                     startedAt = firstStart,
                     sessionStartWall = wall,
                     // 收藏跨会话保留：从库里读出本卷题目的收藏状态（对齐参考应用「我的收藏」）
                     favorites = db.listFavoriteIds(),
-                    progress = db.getProgress(paperId, scoped.key),
+                    progress = if (settings.createsRecord && paper.id > 0L) db.getProgress(paper.id, scoped.key) else null,
                     policy = db.getPolicy(),
-                    paperConfigJson = paper.configJson
+                    paperConfigJson = paper.configJson,
+                    settings = settings,
+                    sessionKey = sessionKey,
+                    drafts = if (rid > 0L) db.loadDraftAnswers(rid) else emptyList(),
                 )
             }
             if (isFinishing || isDestroyed) return@launch
@@ -307,9 +435,27 @@ class ExamActivity : AppCompatActivity() {
             }
             paperName = data.paperName
             paperOrder = data.questions.toList()
-            questions.addAll(
-                ExamOrder.load(this@ExamActivity, paperId, scopeKey, data.questions) ?: data.questions
-            )
+            sessionSettings = data.settings
+            sessionKey = data.sessionKey
+            practiceMode = data.settings.mode == SessionMode.PRACTICE ||
+                data.settings.mode == SessionMode.REVIEW
+            reciteMode = data.settings.mode == SessionMode.RECITE
+            val savedOrder = if (sessionKey.isNotBlank()) {
+                ExamOrder.loadSession(this@ExamActivity, sessionKey, data.questions)
+            } else {
+                ExamOrder.load(this@ExamActivity, paperId, scopeKey, data.questions)
+            }
+            val ordered = savedOrder ?: if (data.settings.order == "random") {
+                val shuffled = ExamOrder.groupedRandom(data.questions)
+                if (sessionKey.isNotBlank()) ExamOrder.saveSession(this@ExamActivity, sessionKey, shuffled)
+                shuffled
+            } else {
+                data.questions
+            }
+            questions.addAll(ordered)
+            // 新会话草稿按 recordId + questionId 恢复；旧记录没有草稿时仍走 exam_progress。
+            val hasDrafts = data.drafts.isNotEmpty()
+            if (hasDrafts) applyDrafts(data.drafts)
             structure = PaperStructure(questions)
             // 范围的标题在 IO 批里按**整卷结构**算好（材料序号要数整卷里的第几则），这里直接用
             scope = ExamScope.fromKey(scopeKey)
@@ -344,7 +490,17 @@ class ExamActivity : AppCompatActivity() {
             applyNightMode()
             updateHeader()
             // 有未交卷进度先问「继续 / 重新开始」，再起倒计时（剩余时间要从上次退出的地方接）
-            maybeResume(data.progress)
+            // 背题不读写作答记录，不弹续做。
+            when {
+                hasDrafts -> {
+                    currentPos = lastSavedPosition()
+                    applyBrowseMode()
+                    syncInkQuestion()
+                    startTimer(((data.sessionStartWall - data.startedAt) / 1000).toInt().coerceAtLeast(0))
+                }
+                data.settings.createsRecord -> maybeResume(data.progress)
+                else -> startTimer()
+            }
         }
     }
 
@@ -514,14 +670,24 @@ class ExamActivity : AppCompatActivity() {
         binding.btnSingleBrowse.setOnClickListener { setBrowseMode(false) }
         binding.rowLesson.setOnClickListener { openCurrentLesson() }
 
-        binding.switchRandomOrder.setChecked(ExamOrder.load(this, paperId, scopeKey, questions) != null, animate = false)
+        val randomReady = sessionSettings?.order == "random" ||
+            (if (sessionKey.isNotBlank()) {
+                ExamOrder.loadSession(this, sessionKey, questions) != null
+            } else {
+                ExamOrder.load(this, paperId, scopeKey, questions) != null
+            })
+        binding.switchRandomOrder.setChecked(randomReady, animate = false)
         binding.switchRandomOrder.onCheckedChange = { on ->
             if (!submitted) {
                 if (on) {
                     val random = ExamOrder.groupedRandom(questions)
                     if (random != questions) {
                         applyQuestionOrder(random)
-                        ExamOrder.save(this, paperId, scopeKey, questions)
+                        if (sessionKey.isNotBlank()) {
+                            ExamOrder.saveSession(this, sessionKey, questions)
+                        } else {
+                            ExamOrder.save(this, paperId, scopeKey, questions)
+                        }
                         Toast.makeText(this, "已随机排列题组；退出续做时保持本题序", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(this, "当前试卷没有可打乱的题组", Toast.LENGTH_SHORT).show()
@@ -529,7 +695,11 @@ class ExamActivity : AppCompatActivity() {
                     }
                 } else {
                     applyQuestionOrder(paperOrder)
-                    ExamOrder.clear(this, paperId, scopeKey)
+                    if (sessionKey.isNotBlank()) {
+                        ExamOrder.clearSession(this, sessionKey)
+                    } else {
+                        ExamOrder.clear(this, paperId, scopeKey)
+                    }
                 }
             }
         }
@@ -578,6 +748,8 @@ class ExamActivity : AppCompatActivity() {
             binding.morePanel.visibility = View.GONE
             inkToolbar.setInkMode(on)
         }
+        // 从入口直接以背题打开时，交卷入口必须一开始就隐藏。
+        binding.btnSubmitTop.visibility = if (reciteMode) View.GONE else View.VISIBLE
         refreshMorePanelState()
     }
 
@@ -1413,9 +1585,15 @@ class ExamActivity : AppCompatActivity() {
 
     /** 把当前作答 / 标记 / 已用时长投递到写队列（顺序由队列保证，落库由 flush 保证） */
     private fun enqueueSaveProgress() {
+        // 背题不写作答进度，也不改原草稿。
+        if (reciteMode) return
         if (!PaperRef.isValid(paperId)) return
         questions.getOrNull(currentPos)?.id?.let { qid ->
-            ExamOrder.savePosition(this, paperId, scopeKey, recordId, qid)
+            if (sessionKey.isNotBlank()) {
+                ExamOrder.saveSessionPosition(this, sessionKey, recordId, qid)
+            } else {
+                ExamOrder.savePosition(this, paperId, scopeKey, recordId, qid)
+            }
         }
         binding.root.removeCallbacks(progressSaveRunnable)
         val answersCopy = answers.toMap()
@@ -1423,12 +1601,46 @@ class ExamActivity : AppCompatActivity() {
         val markedCopy = marked.toSet()
         val elapsed = elapsedSec()
         val scope = scopeKey
+        val sessionRecord = recordId
+        val persistDraft = sessionKey.isNotBlank() && sessionRecord > 0L
+        val questionsCopy = questions.toList()
+        val current = currentPos
+        val savedAt = System.currentTimeMillis()
         DbWrites.submit {
-            db.saveProgress(
-                paperId, answersCopy, markedCopy, elapsed,
-                scope = scope, answerStates = statesCopy,
-                mergeAnswers = true, mergeMarked = false
-            )
+            if (persistDraft && db.canWriteDraft(sessionRecord)) {
+                // 新会话草稿按 recordId + questionId 存，不写 paperId + scope 的旧进度，
+                // 同卷多次重练的答案/标记/位置互不覆盖。
+                val times = db.getQuestionTimes(sessionRecord)
+                val saveStarted = System.currentTimeMillis()
+                for (q in questionsCopy) {
+                    val answer = answersCopy[q.id].orEmpty()
+                    val state = statesCopy[q.id]?.copy(updatedAt = savedAt)
+                        ?: if (answer.isNotBlank()) AnswerState.text(q.id, answer, updatedAt = savedAt) else null
+                    db.saveDraftAnswer(
+                        recordId = sessionRecord,
+                        questionId = q.id,
+                        answerJson = state?.toEnvelopeJson()?.toString() ?: "{}",
+                        userAnswer = answer,
+                        marked = q.id in markedCopy,
+                        spentSec = times[q.id] ?: 0,
+                        clientUpdatedAt = savedAt,
+                    )
+                }
+                db.updateSessionPosition(sessionRecord, current)
+                // 保存耗时留在 logcat，供真机验收采集；不在主线程做任何 DB 写。
+                Log.d(
+                    "QBankDraft",
+                    "device=${android.os.Build.MODEL} api=${android.os.Build.VERSION.SDK_INT} " +
+                        "record=$sessionRecord questions=${questionsCopy.size} " +
+                        "ms=${System.currentTimeMillis() - saveStarted}",
+                )
+            } else {
+                db.saveProgress(
+                    paperId, answersCopy, markedCopy, elapsed,
+                    scope = scope, answerStates = statesCopy,
+                    mergeAnswers = true, mergeMarked = false
+                )
+            }
         }
     }
 
@@ -1459,8 +1671,13 @@ class ExamActivity : AppCompatActivity() {
                 // 只清本范围的进度：重新开始「资料分析模块」不该把整卷的进度一起清掉
                 val scope = scopeKey
                 DbWrites.submit { db.clearProgress(paperId, scope) }
-                ExamOrder.clear(this@ExamActivity, paperId, scope)
-                ExamOrder.clearPosition(this@ExamActivity, paperId, scope, recordId)
+                if (sessionKey.isNotBlank()) {
+                    ExamOrder.clearSession(this@ExamActivity, sessionKey)
+                    ExamOrder.clearSessionPosition(this@ExamActivity, sessionKey, recordId)
+                } else {
+                    ExamOrder.clear(this@ExamActivity, paperId, scope)
+                    ExamOrder.clearPosition(this@ExamActivity, paperId, scope, recordId)
+                }
                 binding.switchRandomOrder.setChecked(false, animate = false)
                 applyQuestionOrder(paperOrder)
                 restartDraftRecord()
@@ -1476,6 +1693,7 @@ class ExamActivity : AppCompatActivity() {
      * 删掉的话反而像是没来过，而且它身上还挂着那一轮的圈画。
      */
     private fun restartDraftRecord() {
+        if (reciteMode) return
         if (::questionTimer.isInitialized) questionTimer.stop()
         // 先把队列里排着的作答 / 进度写落完（含上面刚投递的 clearProgress），
         // 再中断旧记录、开新记录——否则旧的进度写可能晚到，下次进卷又弹「继续答题」
@@ -1484,26 +1702,67 @@ class ExamActivity : AppCompatActivity() {
         // 整卷 / 其它模块的草稿不受影响
         db.abandonDraftRecords(paperId, scope = scopeKey)
         startedAt = System.currentTimeMillis()
+        val settings = sessionSettings
+        val cid = if (settings?.createsRecord != false) "local:" + java.util.UUID.randomUUID() else ""
         recordId = db.ensureDraftRecord(
-            paperId, DRAFT_SOURCE, startedAt, recordName, scopeKey, questions.size
+            paperId, DRAFT_SOURCE, startedAt, recordName, scopeKey, questions.size,
+            clientSessionId = cid,
+            sessionMode = settings?.mode?.code.orEmpty(),
+            sourceType = settings?.sourceType?.code.orEmpty(),
+            preset = settings?.preset?.code.orEmpty(),
+            settingsJson = settings?.toJson() ?: "{}",
+            selectionJson = """{"scope":"$scopeKey","count":${questions.size}}""",
         )
+        sessionKey = db.recordClientSessionId(recordId).ifBlank { cid }
         questionTimer.bindRecord(recordId)
         binding.inkOverlay.recordId = recordId
         syncInkQuestion()
+    }
+
+    private fun applyDrafts(drafts: List<DraftAnswerRow>) {
+        for (draft in drafts) {
+            val state = AnswerState.fromEnvelopeJson(draft.answerJson, draft.questionId)
+            if (state != null) {
+                answerStates[draft.questionId] = state
+                answers[draft.questionId] = legacyAnswerText(state)
+            } else {
+                // 单题 envelope 损坏时只隔离这一题；兼容旧版纯文本草稿。
+                answers[draft.questionId] = draft.userAnswer
+            }
+            if (draft.marked) marked.add(draft.questionId)
+        }
+    }
+
+    private fun legacyAnswerText(state: AnswerState): String = when (val payload = state.payload) {
+        is List<*> -> when (state.kind) {
+            AnswerState.KIND_ORDER -> payload.joinToString(",") { it?.toString().orEmpty() }
+            else -> payload.joinToString("||") { it?.toString().orEmpty() }
+        }
+        is Map<*, *> -> payload.entries.sortedBy { it.key?.toString() }
+            .joinToString(";") { "${it.key}=${it.value}" }
+        else -> state.summary
+    }
+
+    private fun lastSavedPosition(): Int {
+        val lastQid = if (sessionKey.isNotBlank()) {
+            ExamOrder.restoreSessionPosition(
+                this, sessionKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        } else {
+            ExamOrder.restorePosition(
+                this, paperId, scopeKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        }
+        return lastQid?.let { id -> questions.indexOfFirst { it.id == id } }
+            ?.takeIf { it >= 0 }
+            ?: questions.indexOfFirst { !hasVisibleAnswer(it) }.takeIf { it >= 0 } ?: 0
     }
 
     private fun restoreProgress(p: com.lytree.qbank.data.db.ExamProgress) {
         answers.putAll(p.answers)
         answerStates.putAll(p.answerStates)
         p.answerStates.forEach { (id, state) ->
-            when (val payload = state.payload) {
-                is List<*> -> answers[id] = when (state.kind) {
-                    AnswerState.KIND_ORDER -> payload.joinToString(",") { item -> item?.toString().orEmpty() }
-                    else -> payload.joinToString("||") { item -> item?.toString().orEmpty() }
-                }
-                is Map<*, *> -> answers[id] = payload.entries.sortedBy { it.key?.toString() }
-                    .joinToString(";") { "${it.key}=${it.value}" }
-            }
+            answers[id] = legacyAnswerText(state)
         }
         p.recoverableIssues.firstOrNull()?.let {
             android.widget.Toast.makeText(this, "部分答案数据已修复：$it", android.widget.Toast.LENGTH_LONG).show()
@@ -1511,9 +1770,15 @@ class ExamActivity : AppCompatActivity() {
         marked.addAll(p.marked)
         refreshCards()
         // 优先回到上次离开时的题；旧版本没有位置记录时，仍定位第一道未答题。
-        val lastQid = ExamOrder.restorePosition(
-            this, paperId, scopeKey, recordId, questions.mapTo(HashSet()) { it.id }
-        )
+        val lastQid = if (sessionKey.isNotBlank()) {
+            ExamOrder.restoreSessionPosition(
+                this, sessionKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        } else {
+            ExamOrder.restorePosition(
+                this, paperId, scopeKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        }
         currentPos = lastQid?.let { id -> questions.indexOfFirst { it.id == id } }
             ?.takeIf { it >= 0 }
             ?: questions.indexOfFirst { !hasVisibleAnswer(it) }.takeIf { it >= 0 } ?: 0
@@ -1552,13 +1817,36 @@ class ExamActivity : AppCompatActivity() {
         // 读库放后台；回来时页面已销毁 / 已交卷就丢弃这次结果
         lifecycleScope.launch {
             val scope = scopeKey
-            val p = withContext(Dispatchers.IO) { db.getProgress(paperId, scope) } ?: return@launch
-            if (isFinishing || isDestroyed || submitted) return@launch
-            mergeProgressFromDb(p)
-            marked.addAll(p.marked)
+            val rid = recordId
+            val useDraft = sessionKey.isNotBlank() && rid > 0L
+            if (useDraft) {
+                val drafts = withContext(Dispatchers.IO) { db.loadDraftAnswers(rid) }
+                if (isFinishing || isDestroyed || submitted) return@launch
+                mergeDraftsFromDb(drafts)
+            } else {
+                val p = withContext(Dispatchers.IO) { db.getProgress(paperId, scope) } ?: return@launch
+                if (isFinishing || isDestroyed || submitted) return@launch
+                mergeProgressFromDb(p)
+                marked.addAll(p.marked)
+            }
             refreshCards()
             syncInkQuestion()
             binding.inkOverlay.reload()
+        }
+    }
+
+    /** 分屏/多页面回来后只合并不比内存旧的单题草稿。 */
+    private fun mergeDraftsFromDb(drafts: List<DraftAnswerRow>) {
+        for (draft in drafts) {
+            val state = AnswerState.fromEnvelopeJson(draft.answerJson, draft.questionId)
+            val localTs = answerStates[draft.questionId]?.updatedAt ?: 0L
+            if (state != null && state.updatedAt >= localTs) {
+                answerStates[draft.questionId] = state
+                answers[draft.questionId] = legacyAnswerText(state)
+            } else if (state == null && draft.userAnswer.isNotBlank()) {
+                answers[draft.questionId] = draft.userAnswer
+            }
+            if (draft.marked) marked.add(draft.questionId) else marked.remove(draft.questionId)
         }
     }
 
@@ -1568,7 +1856,7 @@ class ExamActivity : AppCompatActivity() {
         // 笔迹是节流合并后再写的：离开页面前必须把没落库的最后一笔写出去，
         // 否则切后台 / 被系统回收就丢笔了（交卷后也照样 flush，标注不会因为交卷丢）
         binding.inkOverlay.flush()
-        if (!submitted && PaperRef.isValid(paperId)) {
+        if (!submitted && !reciteMode && PaperRef.isValid(paperId)) {
             // 先停表再落库：这一步之后的时间不该再算到「正在看的那道题」上
             if (::questionTimer.isInitialized) questionTimer.stop()
             syncLiveRecord()
@@ -1610,11 +1898,13 @@ class ExamActivity : AppCompatActivity() {
     // ---------------- 标记 / 收藏 / 笔记 ----------------
 
     private fun toggleMark(q: Question) {
+        if (reciteMode) return
         if (!marked.add(q.id)) marked.remove(q.id)
         refreshCard(q)
     }
 
     private fun toggleFavorite(q: Question) {
+        if (reciteMode) return
         val fav = q.id !in favorites
         if (fav) favorites.add(q.id) else favorites.remove(q.id)
         // 收藏跨会话保留：落库（对齐参考应用「我的收藏」）
@@ -1907,6 +2197,8 @@ class ExamActivity : AppCompatActivity() {
 
     private fun confirmExit() {
         if (submitted) { finish(); return }
+        // 背题是只读浏览：不保存进度、不改原草稿，退出即返回。
+        if (reciteMode) { finish(); return }
         val unanswered = questions.count { !hasVisibleAnswer(it) }
         // 对齐参考应用：退出即保存进度，下次进入可「继续答题」接着做
         val msg = if (unanswered > 0) {
@@ -1986,25 +2278,45 @@ class ExamActivity : AppCompatActivity() {
         )
         // 交卷收成一个事务：记录转正 + 逐题作答 + 清进度一起提交。
         // 失败就整体回滚（记录还是进行中、进度还在），把 submitted 放回去让用户重试，别把答案弄丢。
-        val rid = try {
-            db.finishSubmission(paperId, recordId, record, results, scopeKey, answerStates)
-        } catch (e: Exception) {
-            submitted = false
-            // 计时接回去：倒计时按剩余时间重挂（到点自动交卷继续有效），每题用时也续上，
-            // 否则失败后用户只能干等手动重试
-            resumeTimersAfterFailure(submitStartedAt)
-            // 记录页的「答了几题 / 已用多久」跟着回滚后的实际状态刷新
-            syncLiveRecord()
-            android.util.Log.e("ExamActivity", "交卷失败，已整体回滚，可重试", e)
-            android.widget.Toast.makeText(
-                this, "交卷失败，答案与进度已保留，请重试交卷", android.widget.Toast.LENGTH_LONG
-            ).show()
-            return
+        // 事务放到 IO 线程：交卷会写 records / record_answers / session_items，
+        // 不能卡主线程（TR-5.5；真机 StrictMode 已复现过主线程写库）。
+        // 阻塞 UI 线程等待 IO 事务：事务本身不在主线程写库（StrictMode 0 违规），
+        // 但保留「交卷失败立即回滚、计时立即恢复」的同步语义，避免用户重复点击或看到半状态。
+        val outcome = runBlocking {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    db.finishSubmission(paperId, recordId, record, results, scopeKey, answerStates)
+                }
+            }
         }
+        outcome.onFailure { onSubmissionFailed(it, submitStartedAt) }
+        outcome.onSuccess { onSubmissionSaved(it) }
+    }
 
+    private fun onSubmissionFailed(e: Throwable, submitStartedAt: Long) {
+        if (isFinishing || isDestroyed) return
+        submitted = false
+        // 计时接回去：倒计时按剩余时间重挂（到点自动交卷继续有效），每题用时也续上，
+        // 否则失败后用户只能干等手动重试
+        resumeTimersAfterFailure(submitStartedAt)
+        // 记录页的「答了几题 / 已用多久」跟着回滚后的实际状态刷新
+        syncLiveRecord()
+        android.util.Log.e("ExamActivity", "交卷失败，已整体回滚，可重试", e)
+        android.widget.Toast.makeText(
+            this, "交卷失败，答案与进度已保留，请重试交卷", android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun onSubmissionSaved(rid: Long) {
+        if (isFinishing || isDestroyed) return
         // 只有交卷事务成功后才清除随机题序与阅读位置；失败重试仍能恢复同一顺序。
-        ExamOrder.clear(this, paperId, scopeKey)
-        ExamOrder.clearPosition(this, paperId, scopeKey, recordId)
+        if (sessionKey.isNotBlank()) {
+            ExamOrder.clearSession(this, sessionKey)
+            ExamOrder.clearSessionPosition(this, sessionKey, recordId)
+        } else {
+            ExamOrder.clear(this, paperId, scopeKey)
+            ExamOrder.clearPosition(this, paperId, scopeKey, recordId)
+        }
         revealAnswers = true
         adapter.revealAnswers = true
         adapter.notifyDataSetChanged()

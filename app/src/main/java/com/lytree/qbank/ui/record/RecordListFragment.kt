@@ -34,8 +34,8 @@ import kotlinx.coroutines.withContext
  * 记录只增不减（每进一次卷就留一条），列表**分页往下取**（每页 [RecordAdapter.PAGE_SIZE] 条），
  * 滚到接近底部自动补下一页，不一次读全表。
  *
- * 设置（判题规则 / 笔迹颜色）从底部导航挪到本页右上角齿轮进入——设置是低频配置，
- * 占一个一级 Tab 不划算，腾出的位置留给真正高频的页面。
+ * 设置（服务器登录 / 题库下载 / 云端快照）从底部导航挪到本页右上角齿轮进入——
+ * 设置是低频配置，占一个一级 Tab 不划算，腾出的位置留给真正高频的页面。
  */
 class RecordListFragment : Fragment(), Refreshable {
 
@@ -134,6 +134,14 @@ class RecordListFragment : Fragment(), Refreshable {
                         record.paperName.ifBlank { record.displayTitle }
                     )
                     putExtra(ExamActivity.EXTRA_SCOPE_KEY, record.scope)
+                    // 新记录按当时的开考模板续做；旧记录没有 preset，保持原行为。
+                    if (record.preset.isNotBlank()) {
+                        putExtra(ExamActivity.EXTRA_SESSION_PRESET, record.preset)
+                    }
+                    // 续做必须显式带会话键：同卷不同模板/两次重练不能只靠 paper+scope 猜。
+                    if (record.isOngoing && record.clientSessionId.isNotBlank()) {
+                        putExtra(ExamActivity.EXTRA_CLIENT_SESSION_ID, record.clientSessionId)
+                    }
                 })
             } else {
                 FbDialog.alert(ctx, "这份试卷已经删掉了，这条记录只看得到当时做了多少题。")
@@ -182,13 +190,16 @@ class RecordListFragment : Fragment(), Refreshable {
         val want = loaded.coerceAtLeast(RecordAdapter.PAGE_SIZE)
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
             val page = withContext(Dispatchers.IO) {
-                db.countRecords() to db.listRecords(want, 0)
+                val count = db.countRecords()
+                val rows = db.listRecords(want, 0)
+                Triple(count, rows, db.studyOverview())
             }
             if (_binding == null) return@launch
             total = page.first
             loaded = page.second.size
             loadingMore = false
             adapter.submit(page.second, hasMore = loaded < total)
+            bindOverview(page.third)
             binding.emptyBox.visibility = if (page.second.isEmpty()) View.VISIBLE else View.GONE
             binding.empty.setText(
                 if (page.second.isEmpty()) getString(R.string.empty_records_hint) else ""
@@ -198,6 +209,17 @@ class RecordListFragment : Fragment(), Refreshable {
                 if (_binding != null && !binding.list.canScrollVertically(1)) loadMore()
             }
         }
+    }
+
+    /** 学习概览：记录页顶部六项指标，全部由数据库聚合现算 */
+    private fun bindOverview(overview: com.lytree.qbank.data.db.StudyOverview) {
+        binding.overviewBox.visibility = View.VISIBLE
+        binding.ovSessions.text = overview.doneSessions.toString()
+        binding.ovAnswered.text = overview.answeredTotal.toString()
+        binding.ovAccuracy.text = "${(overview.correctRate * 100).toInt()}%"
+        binding.ovWrong.text = overview.wrongCount.toString()
+        binding.ovFavorite.text = overview.favoriteCount.toString()
+        binding.ovStreak.text = "${overview.streakDays} 天"
     }
 
     /** 取下一页：接在已加载的条数后面，取完了把 hasMore 交回适配器决定尾部写什么 */

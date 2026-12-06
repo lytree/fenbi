@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "minAndroidDbVersion": 21,
+  "previousAndroidDbVersion": 20,
+  "minServerContractVersion": 1,
+  "syncContractVersion": 2,
+  "unknownFields": "preserve",
+  "canonicalJudgeType": "judge",
+  "acceptedQuestionTypeAliases": {
+    "truefalse": "judge",
+    "true_false": "judge"
+  },
+  "recordStatuses": ["ongoing", "done", "abandoned"],
+  "legacyRecordStatus": "done",
+  "notes": [
+    "Android v20 and older records remain readable; v21 adds session fields without rejudging history.",
+    "Server stores answer/result JSON from clients and does not become the judge.",
+    "Unknown JSON fields must be retained by editor/sync round trips."
+  ]
+}

@@ -53,18 +53,39 @@ qbank_out/
 *.log
 *.tmp
 *.swp
+*.bak
+*.orig
+*.rej
+*.hprof
 *~
 tmp/
 .temp/
+release-notes.md
 /gen_exam_csv.py
+
+# ---- Python 工具脚本 ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
 
 # ---- PaddleOCR 推理模型（约 28MB，按 tools/ocr_pdf.cs 头部说明自行下载）----
 tools/qbank/models/
+
+# ---- 验收截图证据（本地生成，不入库）----
+.trae/specs/**/evidence/*.png
+.trae/specs/**/evidence/**/*.png
 
 # ---- 工具与会话目录 ----
 .codebuddy/
 .workbuddy/
 .agent/
+.trae-html-share-packages/
+.screenshots/
 .DS_Store
 Thumbs.db
 desktop.ini
@@ -74,15 +95,39 @@ desktop.ini
 .env.local
 
 # ---- 局域网编辑器前端（Vue 3 + TSX，pnpm）----
+node_modules/
 tools/webeditor/node_modules/
 tools/webeditor/dist/
 tools/webeditor/.pnpm-debug.log
+*.tsbuildinfo
+.pnpm-store/
+coverage/
 # 锁文件要提交：pnpm-lock.yaml / pnpm-workspace.yaml
 
 # ---- 题库 MCP server（Node + TS）----
 tools/qbank-mcp/node_modules/
 tools/qbank-mcp/dist/
 tools/qbank-mcp/.pnpm-debug.log
+
+# ---- C# / .NET（server、tools、spike 的编译产物）----
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+*.nupkg
+*.snupkg
+
+# ---- 服务端运行时数据（默认 data/qbank.sqlite + data/media，可用 QBANK_DB / Files:Path 覆盖）----
+# 只忽略运行时 media；不要忽略整个 data/，否则 Windows 大小写不敏感会误伤 server/Data 源码。
+/server/data/media/
+/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
 
 # ---- C# 版 spike（实验工程，只留源码与设计稿）----
 spike/**/obj/

@@ -16,6 +16,9 @@
     int computeVerticalScrollRange();
 }
 
+# RaTeX 公式渲染：JNI 按类名 / 方法签名查 Java 侧实现，整包保留，避免 release 混淆后公式无法渲染
+-keep class io.ratex.** { *; }
+
 # 保留行号，便于 release 崩溃栈配合 mapping.txt 定位；源码文件名统一符号化，不泄露本地路径
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

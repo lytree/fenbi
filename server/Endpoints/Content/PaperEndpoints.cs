@@ -30,6 +30,10 @@ public static class PaperEndpoints
                 paper.TotalScore,
                 paper.Profile,
                 paper.ConfigJson,
+                paper.SourceKind,
+                paper.ExamYear,
+                paper.ExamRegion,
+                paper.ContentRev,
                 paper.Disabled,
                 paper.Rev,
                 paper.UpdatedAt,
@@ -62,7 +66,15 @@ public static class PaperEndpoints
                 return Api.Error(400, "BAD_REQUEST", "缺少 payload");
             }
 
-            var next = ContentStore.NormalizePaper(payload, existing, gid);
+            PaperDto next;
+            try
+            {
+                next = ContentStore.NormalizePaper(payload, existing, gid);
+            }
+            catch (ContractValidationException ex)
+            {
+                return Api.Error(400, "VALIDATION_FAILED", ex.Message, new { field = ex.Field });
+            }
             var now = Api.Now();
             await using var tx = await db.Database.BeginTransactionAsync();
             try
@@ -74,6 +86,10 @@ public static class PaperEndpoints
                 existing.TotalScore = next.TotalScore;
                 existing.Profile = next.Profile;
                 existing.ConfigJson = next.ConfigJson;
+                existing.SourceKind = next.SourceKind;
+                existing.ExamYear = next.ExamYear;
+                existing.ExamRegion = next.ExamRegion;
+                existing.ContentRev = next.ContentRev;
                 existing.Disabled = next.Disabled ? 1 : 0;
                 existing.Rev += 1;
                 existing.UpdatedAt = now;
@@ -133,13 +149,123 @@ public static class PaperEndpoints
             {
                 paper.ConfigJson = Api.JsonText(payload, "configJson", "config");
             }
+            if (payload.TryGetProperty("sourceKind", out var kindNode))
+            {
+                var normalized = SessionContract.NormalizePaperKind(
+                    kindNode.ValueKind == JsonValueKind.String ? kindNode.GetString() : null);
+                if (normalized is null)
+                {
+                    return Api.Error(400, "VALIDATION_FAILED",
+                        "sourceKind 必须是 real / mock / section / exercise / other",
+                        new { field = "sourceKind" });
+                }
+                paper.SourceKind = normalized;
+            }
+            if (payload.TryGetProperty("examYear", out _)) paper.ExamYear = Api.Text(payload, "examYear").Trim();
+            if (payload.TryGetProperty("examRegion", out _)) paper.ExamRegion = Api.Text(payload, "examRegion").Trim();
+            if (payload.TryGetProperty("contentRev", out _))
+            {
+                var contentRev = Api.Int(payload, "contentRev", paper.ContentRev);
+                if (contentRev < 0)
+                {
+                    return Api.Error(400, "VALIDATION_FAILED", "contentRev 不能是负数",
+                        new { field = "contentRev" });
+                }
+                paper.ContentRev = contentRev;
+            }
             paper.Rev += 1;
             paper.UpdatedAt = now;
             Accounts.RecordChange(db, account.Id, "paper", gid, "upsert", paper.Rev, now);
             SyncPush.RecordRevision(db, account.Id, "paper", gid, paper.Rev, ContentStore.PaperDto(paper),
                 request.Headers["x-qbank-device"].ToString(), now);
             await db.SaveChangesAsync();
-            return Results.Json(new { gid, rev = paper.Rev, updatedAt = now, paper.Profile, paper.ConfigJson });
+            return Results.Json(new
+            {
+                gid, rev = paper.Rev, updatedAt = now, paper.Profile, paper.ConfigJson,
+                paper.SourceKind, paper.ExamYear, paper.ExamRegion, paper.ContentRev,
+            });
+        });
+
+        // 批量改卷级元数据：来源卷种 / 年份 / 地区。逐卷 baseRev 校验，不碰题目与记录。
+        app.MapPut("/v1/papers/metadata", async (HttpRequest request, QBankDbContext db) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var root = await Api.ReadJson(request, Api.MaxJsonBytes);
+            if (root is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
+            if (!root.Value.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+            {
+                return Api.Error(400, "BAD_REQUEST", "缺少 items");
+            }
+
+            var now = Api.Now();
+            var deviceId = request.Headers["x-qbank-device"].ToString();
+            var applied = new List<object>();
+            var conflicts = new List<object>();
+            var papers = new List<(Paper Paper, string Gid)>();
+            foreach (var item in items.EnumerateArray())
+            {
+                var gid = Api.Text(item, "gid");
+                if (gid.Length == 0) return Api.Error(400, "BAD_REQUEST", "items[].gid 不能为空");
+                var paper = await ContentStore.LoadPaperAsync(db, account.Id, gid);
+                if (paper is null) return Api.Error(404, "NOT_FOUND", $"找不到试卷 {gid}");
+                var baseRev = Api.Int(item, "baseRev", -1);
+                if (baseRev != paper.Rev)
+                {
+                    conflicts.Add(new
+                    {
+                        gid,
+                        serverRev = paper.Rev,
+                        serverPayload = ContentStore.PaperDto(paper),
+                    });
+                    continue;
+                }
+                if (item.TryGetProperty("sourceKind", out var kindNode))
+                {
+                    var normalized = SessionContract.NormalizePaperKind(
+                        kindNode.ValueKind == JsonValueKind.String ? kindNode.GetString() : null);
+                    if (normalized is null)
+                    {
+                        return Api.Error(400, "VALIDATION_FAILED",
+                            "sourceKind 必须是 real / mock / section / exercise / other",
+                            new { field = "sourceKind", gid });
+                    }
+                    paper.SourceKind = normalized;
+                }
+                if (item.TryGetProperty("examYear", out _)) paper.ExamYear = Api.Text(item, "examYear").Trim();
+                if (item.TryGetProperty("examRegion", out _)) paper.ExamRegion = Api.Text(item, "examRegion").Trim();
+                paper.Rev += 1;
+                paper.UpdatedAt = now;
+                papers.Add((paper, gid));
+            }
+            if (conflicts.Count > 0) return Api.Error(409, "REVISION_CONFLICT", "部分试卷已被更新", new { conflicts });
+
+            await using var tx = await db.Database.BeginTransactionAsync();
+            try
+            {
+                foreach (var (paper, gid) in papers)
+                {
+                    Accounts.RecordChange(db, account.Id, "paper", gid, "upsert", paper.Rev, now);
+                    SyncPush.RecordRevision(db, account.Id, "paper", gid, paper.Rev,
+                        ContentStore.PaperDto(paper), deviceId, now);
+                    applied.Add(new
+                    {
+                        gid,
+                        rev = paper.Rev,
+                        paper.SourceKind,
+                        paper.ExamYear,
+                        paper.ExamRegion,
+                    });
+                }
+                await db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                throw;
+            }
+            return Results.Json(new { papers = applied });
         });
 
         // 追加题目：题号接在卷尾，卷 rev 同时 +1，避免后续整卷覆盖写踩掉新题

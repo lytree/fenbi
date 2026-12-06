@@ -4,7 +4,7 @@
   "version": "0.0.40",
   "packageManager": "pnpm@12.23.0",
   "type": "module",
-  "description": "局域网题库编辑器前端（Vue 3 + TSX，禁模板），构建产物直接打进 App assets",
+  "description": "中心服务端题库编辑器前端（Vue 3 + TSX，禁模板），构建产物输出到 server/wwwroot/editor",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fenbi/contracts": "file:../contracts",
     "@markmap/core": "1.1.1",
     "@markmap/render": "1.1.1",
     "@markmap/view": "1.1.1",

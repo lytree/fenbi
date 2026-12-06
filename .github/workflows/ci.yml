@@ -1,6 +1,10 @@
 name: CI
 
-# 分支推送 / 合入 main 的 PR / 手动触发：编译 debug 包，跑单元测试、Lint 与模拟器仪器测试
+# 分支推送 / 合入 main 的 PR / 手动触发：全量编译 + 测试
+#   Web 编辑器：typecheck + 单测 + 构建（产物供 Android / Server 任务复用）
+#   MCP server：typecheck + 单测
+#   Server：编译 + 发布包（带上 Web 构建产物）
+#   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V0.X / V1.X / V2.X 发布分支只编译，不跑测试）
 # tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
   push:
@@ -17,9 +21,180 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  PNPM_VERSION: '12.23.0'
+  NODE_VERSION: '22'
+  DOTNET_VERSION: '10.0.x'
+
 jobs:
+  contracts:
+    name: 共享会话契约与答案/复习向量
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tools/contracts/pnpm-lock.yaml
+
+      - name: 安装依赖
+        working-directory: tools/contracts
+        run: pnpm install --frozen-lockfile
+
+      - name: 校验 Schema、枚举和向量
+        working-directory: tools/contracts
+        run: pnpm test
+
+  web:
+    name: Web 编辑器 typecheck + 单测 + 构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tools/webeditor/pnpm-lock.yaml
+
+      - name: 安装依赖
+        working-directory: tools/webeditor
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        working-directory: tools/webeditor
+        run: pnpm typecheck
+
+      # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
+      - name: 令牌与硬编码守护
+        working-directory: tools/webeditor
+        run: pnpm check:style
+
+      - name: 单元测试
+        working-directory: tools/webeditor
+        run: pnpm test
+
+      # 产物写进 server/wwwroot/editor（App 已不再内置编辑器）；Server 任务下载这份产物，
+      # 避免 CI 打出来的包还在用仓库里过期的前端资源。
+      - name: 构建（产物写进 server/wwwroot/editor）
+        working-directory: tools/webeditor
+        run: pnpm build
+
+      - name: 上传 Web 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: server/wwwroot/editor
+          if-no-files-found: error
+          retention-days: 14
+
+  mcp:
+    name: MCP server typecheck + 单测
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: tools/qbank-mcp/pnpm-lock.yaml
+
+      - name: 安装依赖
+        working-directory: tools/qbank-mcp
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        working-directory: tools/qbank-mcp
+        run: pnpm typecheck
+
+      # 测试脚本跑的是 dist/__tests__/*.test.js，必须先编译
+      - name: 编译
+        working-directory: tools/qbank-mcp
+        run: pnpm build
+
+      - name: 单元测试
+        working-directory: tools/qbank-mcp
+        run: pnpm test
+
+  server:
+    name: Server 编译 + 发布包
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # Server 托管 Web 编辑器：/web/ 直接读 wwwroot/editor
+      - name: 清理旧 Web 产物
+        run: rm -rf server/wwwroot/editor
+
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: server/wwwroot/editor
+
+      - name: 还原依赖
+        run: dotnet restore server/QBank.Server.csproj
+
+      - name: 编译（Release）
+        run: dotnet build server/QBank.Server.csproj -c Release --no-restore
+
+      - name: 运行共享契约测试
+        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo
+
+      # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
+      - name: 发布
+        run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore
+
+      - name: 上传 Server 发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-server-${{ github.sha }}
+          path: out/server
+          if-no-files-found: error
+          retention-days: 14
+
   build:
     name: assembleDebug + 单测 + Lint
+    needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -57,14 +232,16 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: 单元测试
+        if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
       # 静态检查：error 让构建失败；warning 由 app/lint-baseline.xml 冻结，只报新引入的
       - name: 静态检查（Lint）
+        if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
         run: ./gradlew --no-daemon --stacktrace lintDebug
 
       - name: 上传单元测试报告
-        if: always()
+        if: always() && !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name)
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-report-${{ github.sha }}
@@ -73,7 +250,7 @@ jobs:
           retention-days: 7
 
       - name: 上传 Lint 报告
-        if: always()
+        if: always() && !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name)
         uses: actions/upload-artifact@v4
         with:
           name: lint-report-${{ github.sha }}
@@ -90,77 +267,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  web:
-    name: Web 编辑器 + MCP（类型 / 令牌 / 测试 / 构建）
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - name: 安装 Node 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: pnpm
-          cache-dependency-path: |
-            tools/webeditor/pnpm-lock.yaml
-            tools/qbank-mcp/pnpm-lock.yaml
-
-      - name: 安装 Web 编辑器依赖
-        working-directory: tools/webeditor
-        run: pnpm install --frozen-lockfile
-
-      - name: 类型检查
-        working-directory: tools/webeditor
-        run: pnpm typecheck
-
-      # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
-      - name: 令牌与硬编码守护
-        working-directory: tools/webeditor
-        run: pnpm check:style
-
-      - name: Web 单元测试
-        working-directory: tools/webeditor
-        run: pnpm test
-
-      - name: Web 构建
-        working-directory: tools/webeditor
-        run: pnpm build
-
-      - name: 安装 MCP 依赖
-        working-directory: tools/qbank-mcp
-        run: pnpm install --frozen-lockfile
-
-      - name: MCP 构建与测试
-        working-directory: tools/qbank-mcp
-        run: pnpm build && pnpm test
-
-  server:
-    name: Server 构建（.NET 10）
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装 .NET 10
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: 构建服务端
-        run: dotnet build server/QBank.Server.csproj -c Release --nologo
-
   instrumented:
     name: connectedDebugAndroidTest（模拟器）
+    needs: web
+    if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

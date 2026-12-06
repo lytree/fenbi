@@ -2,46 +2,124 @@ using Microsoft.EntityFrameworkCore;
 
 namespace QBank.Server.Endpoints.Content;
 
-internal sealed record SearchHit(Question Question, string PaperName, string SetTitle);
+internal sealed record SearchHit(Question Question, string PaperName, string SetGid, string SetTitle, string Profile);
 
 public static class SearchEndpoints
 {
     public static IEndpointRouteBuilder MapSearchEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/v1/search", async (HttpRequest request, QBankDbContext db, string? q, int? limit) =>
+        app.MapGet("/v1/search", async (HttpRequest request, QBankDbContext db,
+            string? q, string? type, string? profile, string? subject, int? difficulty, string? missing,
+            bool? includeDisabled, string? setId, string? paperId, int? offset, int? limit) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var keyword = (q ?? "").Trim();
-            var take = Math.Clamp(limit ?? 30, 1, 100);
+            var skip = Math.Max(offset ?? 0, 0);
+            var take = Math.Clamp(limit ?? 50, 1, 200);
 
-            var query =
-                from x in db.Questions.AsNoTracking()
-                join p in db.Papers on x.PaperGid equals p.Gid
-                join s in db.PaperSets on p.SetGid equals s.Gid
-                join l in db.Libraries on s.LibraryGid equals l.Gid
-                where l.AccountId == account.Id && x.Disabled == 0
-                select new SearchHit(x, p.Name, s.Title);
+            // 过滤条件统一作用在实体上，避免先投影成 record 再访问其成员导致 EF 无法翻译
+            var scoped = db.Questions.AsNoTracking().Where(x =>
+                db.Papers.Any(p => p.Gid == x.PaperGid &&
+                    db.PaperSets.Any(s => s.Gid == p.SetGid &&
+                        db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id))));
 
+            if (includeDisabled != true) scoped = scoped.Where(x => x.Disabled == 0);
+            if (!string.IsNullOrWhiteSpace(type) && type != "all") scoped = scoped.Where(x => x.Type == type);
+            if (!string.IsNullOrWhiteSpace(profile) && profile != "all")
+                scoped = scoped.Where(x => db.Papers.Any(p => p.Gid == x.PaperGid && p.Profile == profile));
+            if (!string.IsNullOrWhiteSpace(subject)) scoped = scoped.Where(x => x.Subject == subject);
+            if (difficulty is > 0) scoped = scoped.Where(x => x.Difficulty == difficulty);
+            if (!string.IsNullOrWhiteSpace(setId))
+                scoped = scoped.Where(x => db.Papers.Any(p => p.Gid == x.PaperGid && p.SetGid == setId));
+            if (!string.IsNullOrWhiteSpace(paperId)) scoped = scoped.Where(x => x.PaperGid == paperId);
+            if (!string.IsNullOrWhiteSpace(missing) && missing != "all")
+            {
+                scoped = missing switch
+                {
+                    "answer" => scoped.Where(x => x.Answer.Trim() == ""),
+                    "analysis" => scoped.Where(x => x.Analysis.Trim() == ""),
+                    "knowledge" => scoped.Where(x => x.Knowledge.Trim() == ""),
+                    _ => scoped,
+                };
+            }
             if (keyword.Length > 0)
             {
                 var like = $"%{Api.EscapeLike(keyword)}%";
-                query = query.Where(hit =>
-                    EF.Functions.Like(hit.Question.Stem, like, "\\") ||
-                    EF.Functions.Like(hit.Question.Material, like, "\\") ||
-                    EF.Functions.Like(hit.Question.Analysis, like, "\\"));
+                scoped = scoped.Where(x =>
+                    EF.Functions.Like(x.Stem, like, "\\") ||
+                    EF.Functions.Like(x.Material, like, "\\") ||
+                    EF.Functions.Like(x.Analysis, like, "\\") ||
+                    EF.Functions.Like(x.OptionsJson, like, "\\") ||
+                    EF.Functions.Like(x.Knowledge, like, "\\") ||
+                    EF.Functions.Like(x.Keywords, like, "\\"));
             }
 
-            var rows = await query
-                .OrderByDescending(hit => hit.Question.UpdatedAt)
-                .Take(take)
-                .ToListAsync();
-            var hits = rows
-                .Select(hit => ContentStore.QuestionDto(hit.Question) with { PaperName = hit.PaperName, SetTitle = hit.SetTitle })
-                .ToList();
-            return Results.Json(new { total = hits.Count, hits });
+            var total = await scoped.CountAsync();
+            var rows = await (from x in scoped
+                              join p in db.Papers on x.PaperGid equals p.Gid
+                              join s in db.PaperSets on p.SetGid equals s.Gid
+                              join l in db.Libraries on s.LibraryGid equals l.Gid
+                              where l.AccountId == account.Id
+                              orderby x.UpdatedAt descending
+                              select new SearchHit(x, p.Name, s.Gid, s.Title, p.Profile))
+                             .Skip(skip)
+                             .Take(take)
+                             .ToListAsync();
+
+            var items = rows.Select(hit =>
+            {
+                var question = hit.Question;
+                var missingAnswer = question.Answer.Trim().Length == 0;
+                var missingAnalysis = question.Analysis.Trim().Length == 0;
+                var missingKnowledge = question.Knowledge.Trim().Length == 0;
+                return new
+                {
+                    questionGid = question.Gid,
+                    paperGid = question.PaperGid,
+                    paperName = hit.PaperName,
+                    setGid = hit.SetGid,
+                    setTitle = hit.SetTitle,
+                    type = question.Type,
+                    subject = question.Subject,
+                    difficulty = question.Difficulty,
+                    stem = question.Stem,
+                    snippet = Snippet(question.Stem, keyword),
+                    position = question.Position,
+                    missingAnswer,
+                    missingAnalysis,
+                    missingKnowledge,
+                    hasAnswer = !missingAnswer,
+                    hasAnalysis = !missingAnalysis,
+                    disabled = question.Disabled != 0,
+                    rev = question.Rev,
+                    updatedAt = question.UpdatedAt,
+                };
+            }).ToList();
+
+            return Results.Json(new
+            {
+                total,
+                offset = skip,
+                limit = take,
+                items,
+                // 兼容文档早期的 hits 命名
+                hits = items,
+            });
         });
 
         return app;
+    }
+
+    private static string Snippet(string stem, string keyword)
+    {
+        var text = (stem ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        if (text.Length <= 140) return text;
+        if (keyword.Length > 0)
+        {
+            var index = text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase);
+            if (index > 40) text = "…" + text[(index - 30)..];
+        }
+        return text.Length <= 140 ? text : text[..140] + "…";
     }
 }

@@ -12,6 +12,7 @@ export const QUESTION_TYPES = [
 export const PAPER_PROFILES = [
   'GENERAL', 'XINGCE', 'SHENLUN', 'CHINESE', 'MATH', 'ENGLISH', 'CUSTOM',
 ] as const
+export const PAPER_KINDS = ['real', 'mock', 'section', 'exercise', 'other'] as const
 
 export const optionSchema = z.object({
   key: z.string().trim().min(1).max(2).describe('选项字母，如 A'),
@@ -272,6 +273,11 @@ export const sheetSchema = z.object({
     if (value == null || parseJsonObject(value)) return
     issue(ctx, [], 'configJson 必须是 JSON 对象或可解析为 JSON 对象的字符串（空白表示默认配置）')
   }),
+  sourceKind: z.enum(PAPER_KINDS, {
+    errorMap: () => ({ message: `sourceKind 必须是：${PAPER_KINDS.join(' / ')}` }),
+  }).optional().describe('来源卷种：真题 / 模拟 / 专项 / 练习 / 其他；缺省保留旧值，新卷 other'),
+  examYear: z.string().optional().describe('考试年份显示值，如 2024、2024下半年；留空不填'),
+  examRegion: z.string().optional().describe('考试地区显示值，如 国考、浙江省考；与题目 region 独立'),
   questions: z.array(questionSchema).min(1).describe('这份卷的题目，按卷面顺序'),
 }).passthrough()
 
@@ -327,6 +333,9 @@ export interface SetDetail {
     name: string
     profile?: string
     configJson?: unknown
+    sourceKind?: string
+    examYear?: string
+    examRegion?: string
     questions: StoredQuestion[]
     [key: string]: unknown
   }[]

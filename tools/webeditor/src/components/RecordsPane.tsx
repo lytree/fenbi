@@ -10,6 +10,8 @@ import { answerText, gridHtml, isBlank, materialCardHtml, normKeys, optionListHt
 import type { GridCell } from '../qview'
 import { useSplitGroup } from '../splitpane'
 import PaperDock from './PaperDock'
+import { openLesson } from '../lesson-player'
+import { startWrongRetry } from '../exam'
 
 /**
  * 右栏「记录」页：全库的作答记录，按记录逐条成组展示。
@@ -138,9 +140,15 @@ export default defineComponent({
     }
 
     watch(detail, () => { void bindSplit() })
+
+    // Web 练习交卷后会广播一次：记录页开着的话立即刷新列表，不用等重新进页
+    const onRecordsChanged = () => { if (!detail.value) void load() }
+    window.addEventListener('qbank:records-changed', onRecordsChanged)
+
     onBeforeUnmount(() => {
       bound?.removeEventListener('scroll', onScrollCapture, true)
       bound = null
+      window.removeEventListener('qbank:records-changed', onRecordsChanged)
     })
 
     /** 整页看：列表页 / 当前这条记录，地址里带全，刷新也停在原地 */
@@ -238,7 +246,7 @@ export default defineComponent({
               ? <span class="rec-score">{a.pending ? `0/${a.full} 分` : `${a.earned}/${a.full} 分`}</span>
               : null}
             <span class={['rec-result', result.cls]}>{result.text}</span>
-            {/* 粉笔卡片右上角那支笔：笔记入口，有笔记时染蓝 */}
+            {/* 粉笔卡片右上角那支笔：笔记入口，有笔记时染蓝；右边是讲解播放 */}
             <span class="pv-acts">
               <button
                 class={['pv-act', !!a.note?.trim() && 'on']}
@@ -255,6 +263,26 @@ export default defineComponent({
                     stroke-linejoin="round"
                   />
                 </svg>
+              </button>
+              <button
+                class="pv-act"
+                title="打开单题讲解"
+                aria-label="讲解"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  openLesson({
+                    id: a.id,
+                    gid: a.gid,
+                    type: a.type,
+                    stem: a.stem,
+                    material: a.material,
+                    options: a.options,
+                    answer: a.answer,
+                    analysis: a.analysis,
+                  })
+                }}
+              >
+                ▶
               </button>
             </span>
           </div>
@@ -416,6 +444,7 @@ export default defineComponent({
     const detailView = () => {
       const d = detail.value!
       const answers = d.answers || []
+      const hasWrong = answers.some((a) => !a.pending && !a.correct && a.userAnswer.trim().length > 0)
       return (
         <>
         <div
@@ -427,6 +456,17 @@ export default defineComponent({
           {head(
             <>
               <button class="link-btn" onClick={back}>‹ 返回列表</button>
+              {hasWrong
+                ? (
+                  <button
+                    class="link-btn"
+                    title="把这条记录里答错的题重新做一遍（交卷后另存一条新记录）"
+                    onClick={() => void startWrongRetry(d.id)}
+                  >
+                    错题重练
+                  </button>
+                )
+                : null}
               {props.standalone
                 ? null
                 : (
@@ -560,6 +600,12 @@ export default defineComponent({
             <div class="rec-card-meta">
               {r.paperName && r.paperName !== r.name ? <span>{r.paperName}</span> : null}
               {r.mode ? <span>{r.mode}</span> : null}
+              {(r.pendingReview ?? 0) > 0
+                ? <span class="rec-chip pending">{r.pendingReview} 待评分</span>
+                : null}
+              {(r.pendingAnswer ?? 0) > 0
+                ? <span class="rec-chip pending">{r.pendingAnswer} 待补答案</span>
+                : null}
               <span>{formatTime(r.submittedAt || r.startedAt)}</span>
             </div>
             <StatsBar r={r} />

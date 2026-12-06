@@ -6,6 +6,7 @@ import {
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { copyText, formatTime } from '../util'
+import { startExamForCurrentSheet } from '../exam'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {
@@ -66,7 +67,7 @@ export default defineComponent({
       const reciteMode = state.mode === 'recite'
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
-      // 服务器托管（/web）时只保留题库编辑：背诵 / 词库 / 导图已从 App 移除
+      // 服务器托管（/web）时题库与背诵都走服务端存储
       const serverHosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
 
       return (
@@ -75,28 +76,24 @@ export default defineComponent({
             <span class="logo">题</span>
             <div class="brand-text">
               <b>题库编辑器</b>
-              <span class="ws">{serverHosted ? '中心服务端题库 · Web 编辑' : '手机里的题库 · 局域网直连'}</span>
+              <span class="ws">{serverHosted ? '中心服务端 · 题库与背诵' : '手机里的题库 · 局域网直连'}</span>
             </div>
           </div>
 
-          {serverHosted
-            ? null
-            : (
-              <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
-                <button
-                  class={['seg-btn', !reciteMode && 'on']}
-                  onClick={() => void switchMode('paper')}
-                >
-                  题库
-                </button>
-                <button
-                  class={['seg-btn', reciteMode && 'on']}
-                  onClick={() => void switchMode('recite')}
-                >
-                  背诵
-                </button>
-              </div>
-            )}
+          <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
+            <button
+              class={['seg-btn', !reciteMode && 'on']}
+              onClick={() => void switchMode('paper')}
+            >
+              题库
+            </button>
+            <button
+              class={['seg-btn', reciteMode && 'on']}
+              onClick={() => void switchMode('recite')}
+            >
+              背诵
+            </button>
+          </div>
 
           {reciteMode
             ? (
@@ -120,7 +117,9 @@ export default defineComponent({
                     />
                   )}
                 {recite.dirty ? <span class="dirty">未保存</span> : null}
-                {catalog?.hasEdits && !recite.dirty ? <span class="draft-saved">手机上有覆盖版</span> : null}
+                {catalog?.hasEdits && !recite.dirty
+                  ? <span class="draft-saved">{serverHosted ? '服务端有覆盖版' : '手机上有覆盖版'}</span>
+                  : null}
               </div>
             )
             : (
@@ -202,10 +201,12 @@ export default defineComponent({
                         <button
                           class="primary"
                           disabled={ui.busy}
-                          title="整份覆盖手机上的这块内容，点完还要在手机上点「确认保存」"
+                          title={serverHosted
+                            ? '整份覆盖服务端上的这块内容'
+                            : '整份覆盖手机上的这块内容，点完还要在手机上点「确认保存」'}
                           onClick={() => void saveRecite()}
                         >
-                          {ui.busy ? '保存中…' : '保存到手机'}
+                          {ui.busy ? '保存中…' : serverHosted ? '保存到服务端' : '保存到手机'}
                           <kbd>Ctrl S</kbd>
                         </button>
                       </>
@@ -215,6 +216,14 @@ export default defineComponent({
               )
               : (
                 <>
+                  <button
+                    class="ghost"
+                    disabled={!state.paper}
+                    title="用当前卷在线做题：选答案、交卷、出报告，成绩写入记录"
+                    onClick={() => startExamForCurrentSheet('paper_practice')}
+                  >
+                    练习本卷
+                  </button>
                   <button class="ghost" disabled={!state.paper} onClick={check}>校验</button>
                   <button
                     class="primary"

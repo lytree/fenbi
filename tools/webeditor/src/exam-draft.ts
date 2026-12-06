@@ -1,0 +1,108 @@
+/**
+ * Web 会话草稿：IndexedDB 按 `clientSessionId` 保存结构化答案与位置。
+ *
+ * localStorage 只放一个「最近会话」指针（小、同步可读）；真正的答案不进 localStorage，
+ * 避免 5MB 配额被长文撑爆。存储不可用/配额不足时抛错，由界面明确提示导出。
+ */
+import type { ExamResponse } from './exam'
+
+const DB_NAME = 'qbank-exam'
+const DB_VERSION = 1
+const STORE = 'drafts'
+const POINTER_PREFIX = 'qbank.exam.last.'
+
+export interface ExamDraft {
+  sessionId: string
+  paperGid: string
+  sheetKey: string
+  title: string
+  startedAt: number
+  answers: Record<number, ExamResponse>
+  position: number
+  updatedAt: number
+}
+
+export function newSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `web:${crypto.randomUUID()}`
+  }
+  return `web:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function draftPointerKey(paperGid: string, sheetKey: string): string {
+  return `${POINTER_PREFIX}${paperGid || 'local'}.${sheetKey || 'sheet'}`
+}
+
+export function readDraftPointer(paperGid: string, sheetKey: string): string {
+  try {
+    return localStorage.getItem(draftPointerKey(paperGid, sheetKey)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function writeDraftPointer(paperGid: string, sheetKey: string, sessionId: string): void {
+  try {
+    localStorage.setItem(draftPointerKey(paperGid, sheetKey), sessionId)
+  } catch {
+    // 指针写不了不影响本次作答；IndexedDB 保存失败会单独提示。
+  }
+}
+
+export function clearDraftPointer(paperGid: string, sheetKey: string): void {
+  try {
+    localStorage.removeItem(draftPointerKey(paperGid, sheetKey))
+  } catch {
+    /* ignore */
+  }
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('当前浏览器不支持 IndexedDB，无法保存草稿'))
+      return
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'sessionId' })
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error ?? new Error('打开 IndexedDB 失败'))
+    req.onblocked = () => reject(new Error('IndexedDB 被其他标签页占用'))
+  })
+}
+
+export async function saveDraft(draft: ExamDraft): Promise<void> {
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite')
+    tx.objectStore(STORE).put(draft)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('草稿保存失败'))
+    tx.onabort = () => reject(tx.error ?? new Error('草稿保存失败（可能空间不足）'))
+  }).finally(() => db.close())
+}
+
+export async function loadDraft(sessionId: string): Promise<ExamDraft | null> {
+  if (!sessionId) return null
+  const db = await openDb()
+  return new Promise<ExamDraft | null>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly')
+    const req = tx.objectStore(STORE).get(sessionId)
+    req.onsuccess = () => resolve((req.result as ExamDraft | undefined) ?? null)
+    req.onerror = () => reject(req.error ?? new Error('读取草稿失败'))
+  }).finally(() => db.close())
+}
+
+export async function deleteDraft(sessionId: string): Promise<void> {
+  if (!sessionId) return
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite')
+    tx.objectStore(STORE).delete(sessionId)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('删除草稿失败'))
+  }).finally(() => db.close())
+}
