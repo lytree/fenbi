@@ -636,7 +636,21 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_records_owner ON records(owner_account_id, id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_change_log_account_pending ON change_log(account_id, pushed, id)")
 
-        if (!hasColumn(db, "exam_progress", "owner_account_id")) {
+        if (!hasTable(db, "exam_progress")) {
+            // 备份导入的旧库可能整张表都没有：直接按新结构建空表。
+            db.execSQL(
+                """CREATE TABLE exam_progress(
+                    owner_account_id TEXT NOT NULL DEFAULT '',
+                    paper_id INTEGER NOT NULL,
+                    scope TEXT NOT NULL DEFAULT '',
+                    answers TEXT DEFAULT '',
+                    marked TEXT DEFAULT '',
+                    elapsed_sec INTEGER DEFAULT 0,
+                    updated_at INTEGER DEFAULT 0,
+                    PRIMARY KEY(owner_account_id, paper_id, scope)
+                )""".trimIndent()
+            )
+        } else if (!hasColumn(db, "exam_progress", "owner_account_id")) {
             db.execSQL("ALTER TABLE exam_progress RENAME TO exam_progress_pre_v21")
             db.execSQL(
                 """CREATE TABLE exam_progress(
@@ -650,6 +664,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     PRIMARY KEY(owner_account_id, paper_id, scope)
                 )""".trimIndent()
             )
+            // 旧进度串原样搬进 '' owner 桶，由读取侧继续兼容旧编码。
             db.execSQL(
                 """INSERT OR IGNORE INTO exam_progress(
                        owner_account_id, paper_id, scope, answers, marked, elapsed_sec, updated_at
@@ -1007,6 +1022,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         return false
     }
+
+    /** 备份导入的旧库可能缺表（例如 v16 备份没有 exam_progress），迁移前先确认。 */
+    private fun hasTable(db: SQLiteDatabase, table: String): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+            arrayOf(table)
+        ).use { it.moveToFirst() }
 
     /**
      * v5：清掉历史词条里重复拼接的细分标签（「A·对比辨析·A」）；
