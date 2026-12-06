@@ -1,6 +1,6 @@
 import { defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
 import type { Group, Question } from '../types'
-import { currentQuestions, currentSheet, editNote, focusQuestion, groupsOf, state, toast, TYPE_LABEL } from '../store'
+import { currentQuestions, currentSheet, editNote, focusQuestion, groupsOf, state, toast, TYPE_LABEL } from '../paper-store'
 import { questionGidOf, reviewUi, setFavorite } from '../review'
 import { esc } from '../util'
 import { renderMaterial, renderStem } from '../markdown'
@@ -10,7 +10,8 @@ import type { GridCell } from '../qview'
 import { splitGroupHtml, useSplitGroup } from '../splitpane'
 import type { SplitTab } from '../splitpane'
 import PaperDock from './PaperDock'
-import { openLesson } from '../lesson-player'
+import { openLesson, openLessonDeck } from '../lesson-player'
+import { questionToLessonTarget } from '../lesson-deck'
 
 const LESSON_ACT = '<button class="pv-act" data-act="lesson" title="打开单题讲解" aria-label="讲解">▶</button>'
 
@@ -136,7 +137,10 @@ export default defineComponent({
       let out = '<div class="pv-head"><span class="pv-head-t">答案解析</span>' +
         `<span class="pv-head-n">${qs.length} 题${
           missing ? ` · ${missing} 题待补答案` : ' · 答案齐全'
-        }</span></div>`
+        }</span>` +
+        '<span class="pv-head-ops">' +
+        '<button type="button" class="ghost sm" data-act="deck" title="按题目顺序分步展示题干、选项、答案与讲解">▶ 整套 PPT 讲解</button>' +
+        '</span></div>'
       let i = 0
       while (i < qs.length) {
         const g = groups.find((x) => x.start === i)
@@ -210,25 +214,26 @@ export default defineComponent({
         }
         return
       }
-      // 笔记入口（题号行那支笔）与笔记条：打开笔记弹框，不触发跳题
+      // 整套题入口：从当前选中题开始，按卷面顺序逐题播放。
+      const deckHit = target.closest('[data-act="deck"]') as HTMLElement | null
+      if (deckHit) {
+        const qs = currentQuestions()
+        const focused = qs.findIndex(q => q._uid === state.focused)
+        openLessonDeck(qs.map((q, i) => questionToLessonTarget(q, i + 1)), {
+          title: currentSheet()?.name ? `${currentSheet()?.name} · 题目讲解` : '整套题讲解',
+          startIndex: focused >= 0 ? focused : 0,
+        })
+        return
+      }
+      // 单题讲解入口（题号行的播放键）。
       const lessonHit = target.closest('[data-act="lesson"]') as HTMLElement | null
       if (lessonHit) {
         const card = lessonHit.closest('.pv-q') as HTMLElement | null
         const uid = Number(card?.dataset.uid)
-        const q = currentQuestions().find((item) => item._uid === uid)
-        if (q) {
-          openLesson({
-            id: q.id,
-            gid: q.serverGid,
-            type: q.type,
-            stem: q.stem,
-            material: q.material,
-            options: q.options,
-            answer: q.answer,
-            analysis: q.analysis,
-            keywords: q.keywords,
-          })
-        }
+        const qs = currentQuestions()
+        const index = qs.findIndex((item) => item._uid === uid)
+        const q = index >= 0 ? qs[index] : null
+        if (q) openLesson(questionToLessonTarget(q, index + 1))
         return
       }
       const noteHit = target.closest('[data-act="note"], [data-note-row]') as HTMLElement | null

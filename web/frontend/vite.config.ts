@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 import vueJsx from 'vue-jsx/vite'
 
@@ -38,6 +39,12 @@ export default defineConfig({
     target: 'es2020',
     assetsDir: 'assets',
     chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      input: {
+        editor: resolve(import.meta.dirname, 'index.html'),
+        client: resolve(import.meta.dirname, 'client.html'),
+      },
+    },
   },
   test: {
     environment: 'jsdom',

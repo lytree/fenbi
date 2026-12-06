@@ -7,8 +7,8 @@
  */
 import { reactive, ref } from 'vue'
 import type { Question } from './types'
-import { currentQuestions, currentSheet, openSet, state, toast } from './store'
-import { api, serverMode } from './api'
+import { currentQuestions, currentSheet, openClientSet, state, toast } from './paper-store'
+import { clientApi as api, serverMode } from './client-api'
 import { responseSpecOf, specItems, specObject } from './spec'
 import { normKeys } from './qview'
 import {
@@ -111,6 +111,11 @@ export const exam = reactive({
   sessionId: '',
   /** 每题是否已点「确认本题」；只有练习/复习会用到。 */
   confirmed: {} as Record<number, boolean>,
+  /** 批量模式：每 5 题为一组，组内确认后统一判分。 */
+  batchMode: false,
+  batchSize: 5,
+  /** 斩题只移出本次练习；复习事件与收藏仍保留，可在错题本恢复。 */
+  excludedUids: [] as number[],
   confirmedResults: {} as Record<number, ExamResult>,
   /** 这份卷在组内的稳定 key，草稿指针按它找。 */
   sheetKey: '',
@@ -232,6 +237,12 @@ export function startExam(
     overrides?: SessionOverrides
   } = {},
 ) {
+  try {
+    localStorage.setItem('qbank-last-exam-gids', JSON.stringify(questions.map(questionGidOf).filter(Boolean)))
+    localStorage.setItem('qbank-last-exam-name', title)
+  } catch {
+    // 隐私模式下仅不保留「当前试卷」筛选，不影响开考。
+  }
   const sheet = currentSheet()
   const preset = opts.preset ?? 'paper_practice'
   exam.open = true
@@ -422,25 +433,69 @@ export function closeExam(discardDraft = true): void {
   exam.answers = {}
   exam.confirmed = {}
   exam.confirmedResults = {}
+  exam.excludedUids = []
   exam.results = []
   exam.summary = null
 }
 
 function isImmediateReveal(): boolean {
-  return exam.settings.mode !== 'exam' && exam.settings.mode !== 'recite'
+  return !exam.batchMode && exam.settings.mode !== 'exam' && exam.settings.mode !== 'recite'
     && exam.settings.feedback === 'immediate' && exam.settings.showAnalysis === 'immediate'
 }
 
-/** 即时模式里只有单选 / 判断在点选项后自动判；多选及其他题型仍要手动确认。 */
+/** 即时模式里只有单选 / 判断在点选项后自动判；批量模式整组统一确认。 */
 export function isAutoJudgedChoice(q: Question): boolean {
   return isImmediateReveal() && (q.type === 'single' || q.type === 'truefalse')
+}
+
+export function batchStartIndex(q: Question): number {
+  const index = exam.questions.findIndex((item) => item._uid === q._uid)
+  return Math.max(0, Math.floor(index / exam.batchSize) * exam.batchSize)
+}
+
+export function batchQuestions(q: Question): Question[] {
+  const start = batchStartIndex(q)
+  return exam.questions.slice(start, start + exam.batchSize)
+}
+
+export function isBatchConfirmed(q: Question): boolean {
+  return batchQuestions(q).every((item) => !!exam.confirmed[item._uid])
+}
+
+/** 整组确认：未作答也允许，与交卷前确认空题一致；结果只作为练习反馈。 */
+export function confirmBatch(q: Question): ExamResult[] {
+  const affected = batchQuestions(q)
+  return affected.map((item) => {
+    exam.confirmed[item._uid] = true
+    return judgeCurrentQuestion(item)
+  }).filter((result): result is ExamResult => !!result)
+}
+
+export function toggleBatchMode(on: boolean): void {
+  exam.batchMode = on
+  // 切换判分方式时清掉本轮已揭晓结果，避免旧模式的答案状态泄漏到新模式。
+  exam.confirmed = {}
+  exam.confirmedResults = {}
+}
+
+export function slashQuestion(q: Question): void {
+  if (!exam.excludedUids.includes(q._uid)) exam.excludedUids.push(q._uid)
 }
 
 /** 是否还要显示「确认本题」；考试和背题都没有这个动作。 */
 export function needsQuestionConfirmation(q: Question): boolean {
   if (exam.settings.mode === 'exam' || exam.settings.mode === 'recite') return false
   if (exam.confirmed[q._uid]) return false
+  if (exam.batchMode) return false
   return exam.settings.confirmEachQuestion || (isImmediateReveal() && !isAutoJudgedChoice(q))
+}
+
+/** 批量模式只在每组最后一题显示一次整组确认。 */
+export function needsBatchConfirmation(q: Question): boolean {
+  if (!exam.batchMode || exam.submitted || exam.settings.mode === 'exam' ||
+      exam.settings.mode === 'recite' || isBatchConfirmed(q)) return false
+  const group = batchQuestions(q)
+  return group[group.length - 1]?._uid === q._uid
 }
 
 /** 当前题是否可显示答案/解析。即时模式也必须先作答或确认，不能直接泄题。 */
@@ -482,6 +537,19 @@ export function judgeChoiceImmediately(q: Question): ExamResult | null {
 }
 
 /** 记录最后一题位置，供刷新/意外关闭后恢复。 */
+function countAnsweredForToday(): void {
+  try {
+    const day = new Date()
+    const key = `qbank-today-answers:${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`
+    const raw = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, number>
+    // 草稿按会话保存「已作答题数」；更新而不是累加，避免每次输入都重复计数。
+    raw[exam.sessionId] = exam.questions.filter((q) => isAnswered(q, responseOf(q))).length
+    localStorage.setItem(key, JSON.stringify(raw))
+  } catch {
+    // 统计失败不影响答题与草稿。
+  }
+}
+
 export function markExamPosition(index: number): void {
   exam.position = Math.max(0, index)
 }
@@ -504,6 +572,7 @@ export async function persistExamDraft(): Promise<void> {
   if (!exam.open || exam.submitted || !exam.sessionId) return
   if (!exam.settings.createsRecord) return
   try {
+    countAnsweredForToday()
     await saveDraft(draftSnapshot())
     exam.draftError = ''
     void pushDrafts()
@@ -682,7 +751,7 @@ export async function startWrongRetry(recordId: number): Promise<void> {
       return
     }
     try {
-      await openSet(targetSet.id, { force: true })
+      await openClientSet(targetSet.id)
     } catch (e) {
       toast(e instanceof Error ? e.message : '打不开题库', 'err')
       return
@@ -990,6 +1059,7 @@ export async function submitExam(): Promise<void> {
   exam.summary = summary
   exam.durationSec = Math.max(1, Math.round((Date.now() - exam.startedAt) / 1000))
   exam.submitted = true
+  countAnsweredForToday()
   exam.saveError = ''
   exam.saved = false
 

@@ -1,8 +1,8 @@
 import { computed, defineComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { PropType } from 'vue'
-import { api } from '../api'
+import { clientApi as api } from '../client-api'
 import type { RecordAnswer, RecordDetail, RecordInfo } from '../api'
-import { currentSheet, editNote, state, TYPE_LABEL } from '../store'
+import { currentSheet, editNote, state, TYPE_LABEL } from '../paper-store'
 import { loadReviewData, queryReview, reviewUi } from '../review'
 import { esc, formatTime } from '../util'
 import { renderMaterial, renderStem } from '../markdown'
@@ -11,7 +11,8 @@ import { answerText, gridHtml, isBlank, materialCardHtml, normKeys, optionListHt
 import type { GridCell } from '../qview'
 import { useSplitGroup } from '../splitpane'
 import PaperDock from './PaperDock'
-import { openLesson } from '../lesson-player'
+import { openLesson, openLessonDeck } from '../lesson-player'
+import type { LessonTarget } from '../lesson-deck'
 import { startWrongRetry } from '../exam'
 
 /**
@@ -84,20 +85,27 @@ export default defineComponent({
       const todayRecords = records.value.filter((r) =>
         r.status === 'done' && (r.submittedAt || r.startedAt) >= dayStart)
       const review = loadReviewData()
+      const dayKey = `qbank-today-answers:${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
+      let draftAnswered = 0
+      try {
+        const local = JSON.parse(localStorage.getItem(dayKey) || '{}') as Record<string, number>
+        draftAnswered = Object.values(local).reduce((sum, n) => sum + (Number(n) || 0), 0)
+      } catch { /* 忽略损坏的本地统计 */ }
       return {
         todaySessions: todayRecords.length,
-        todayAnswered: todayRecords.reduce((sum, r) => sum + (r.answered || 0), 0),
+        todayAnswered: todayRecords.reduce((sum, r) => sum + (r.answered || 0), 0) + draftAnswered,
         due: queryReview(review, 'due').length,
         favorites: review.favorites.length,
+        wrong: queryReview(review, 'weak').length,
       }
     })
-    const openReview = (view: 'due' | 'favorite') => {
+    const openReview = (view: 'due' | 'favorite' | 'weak') => {
       if (props.standalone) return
       reviewUi.requestedView = view
       state.pane = 'review'
     }
 
-    const reviewCell = (view: 'due' | 'favorite', label: string, value: number) => {
+    const reviewCell = (view: 'due' | 'favorite' | 'weak', label: string, value: number) => {
       const content = (<><strong>{value}</strong><span>{label}{props.standalone ? '' : ' ›'}</span></>)
       if (props.standalone) return <div class="rec-overview-cell">{content}</div>
       return (
@@ -472,6 +480,27 @@ export default defineComponent({
       </div>
     )
 
+    const recordTargets = (answers: RecordAnswer[]): LessonTarget[] => answers.map((a, i) => ({
+      id: a.id,
+      gid: a.gid,
+      type: a.type,
+      typeLabel: typeLabel(a.type),
+      number: a.no || i + 1,
+      stem: a.stem,
+      material: a.material,
+      options: a.options || [],
+      answer: a.answer,
+      analysis: a.analysis,
+    }))
+
+    const openRecordDeck = (answers: RecordAnswer[]) => {
+      if (!answers.length) return
+      const d = detail.value
+      openLessonDeck(recordTargets(answers), {
+        title: `${d?.name || d?.paperName || '练习记录'} · 题目讲解`,
+      })
+    }
+
     /* ---------------- 详情视图 ---------------- */
     const detailView = () => {
       const d = detail.value!
@@ -488,6 +517,9 @@ export default defineComponent({
           {head(
             <>
               <button class="link-btn" onClick={back}>‹ 返回列表</button>
+              {answers.length
+                ? <button class="link-btn" onClick={() => openRecordDeck(answers)}>整套 PPT 讲解</button>
+                : null}
               {hasWrong
                 ? (
                   <button
@@ -621,6 +653,7 @@ export default defineComponent({
             <span>今日作答</span>
           </div>
           {reviewCell('due', '到期复习', overview.value.due)}
+          {reviewCell('weak', '错题本', overview.value.wrong)}
           {reviewCell('favorite', '我的收藏', overview.value.favorites)}
           </div>
         </section>

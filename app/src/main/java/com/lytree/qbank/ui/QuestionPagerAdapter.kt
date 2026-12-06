@@ -47,6 +47,8 @@ class QuestionPagerAdapter(
     private val favorites: MutableSet<Long>,
     private val policyProvider: () -> Policy,
     var fontScale: Float = 1f,
+    /** 紧凑模式：收紧行距与选项留白 */
+    var compact: Boolean = false,
     var revealAnswers: Boolean = false,
     /** 练习模式：已触发即时判分的题 id（作答后立即出对错与解析） */
     var revealed: Set<Long> = emptySet(),
@@ -322,6 +324,7 @@ class QuestionPagerAdapter(
                 revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
+                compact = compact,
                 cb = cb,
                 night = night,
                 // 组页里材料只在第一题渲染一次，后面的小题接着往下排
@@ -467,6 +470,7 @@ class QuestionPagerAdapter(
                 revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
+                compact = compact,
                 cb = cb,
                 night = night,
                 // 材料已在上区整块展示，题目卡不再重复渲染（「弹出材料」入口随之收起）

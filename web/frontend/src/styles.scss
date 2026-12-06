@@ -1,3 +1,5 @@
+@use './lesson-deck.scss';
+
 // =============================================================================
 // 题库编辑器 · 雾白紫（Mist White & Violet V2）
 // =============================================================================
@@ -2518,7 +2520,7 @@ button {
   border-radius: var(--radius);
   background: var(--bg-container);
   overflow: hidden;
-}
+
 .lp-head {
   display: flex;
   align-items: center;
@@ -2616,6 +2618,7 @@ button {
   padding: 8px 10px;
   border-top: 1px solid var(--border-secondary);
   .lp-count { @include tabular; font-size: 12px; color: var(--text-tertiary); }
+}
 }
 
 /* 卷配置抽屉 */
@@ -6360,6 +6363,28 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   white-space: nowrap;
 }
 
+.review-scope-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.review-scope,
+.review-wrong-filter {
+  display: flex;
+  gap: 6px;
+
+  .seg-btn {
+    flex: 1 1 0;
+    min-height: 38px;
+    font-size: 12px;
+  }
+}
+
+.review-view-select { min-height: 38px; }
+.review-row-actions { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+
 // ---- 复习设置：齿轮入口 + 收藏管理 / 偏好 / 数据 ---------------------------
 // 与安卓「复习设置」页同一套骨架：分组卡片、44px 以上触控目标、主紫选中态。
 
@@ -6670,6 +6695,12 @@ body.split-dragging { cursor: col-resize; user-select: none; }
       outline: none;
     }
   }
+}
+
+.rec-overview-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+@media (max-width: 680px) {
+  .rec-overview-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 420px) {
@@ -7606,7 +7637,33 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   width: 100%;
   max-width: 980px;
   margin: 0 auto 16px;
+
+  &.compact {
+    margin-bottom: 8px;
+
+    .pv-q { padding: 14px 16px; }
+    .pv-stem { margin: 8px 0 10px; line-height: 1.55; }
+    .pv-opts { gap: 6px; }
+    .pv-opt { padding-top: 7px; padding-bottom: 7px; }
+    .sol-box { margin-top: 10px; }
+  }
 }
+
+.exam-setting-btn {
+  min-height: 36px;
+  padding: 0 10px;
+  white-space: nowrap;
+
+  &.on {
+    border-color: var(--primary-border);
+    background: var(--primary-bg);
+    color: var(--primary);
+  }
+}
+
+.exam-fav.on { color: var(--warning-text, var(--primary)); }
+.exam-batch-row { padding: 10px 12px; border-radius: var(--radius); background: var(--primary-bg); }
+.exam-batch-done { margin-top: 10px; color: var(--success-text, var(--primary)); font-size: 12px; }
 
 .exam-q { cursor: default; }
 
@@ -7893,271 +7950,6 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .exam-draft-err { max-width: 980px; margin: 8px auto 0; }
 
 .exam-report-list { width: 100%; max-width: 980px; margin: 0 auto; }
-
-/* ---------------------------------------------------------------- 讲解播放器 */
-
-.lp-root {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-layout);
-}
-
-.lp-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 16px;
-  background: var(--bg-container);
-  border-bottom: 1px solid var(--border-secondary);
-}
-
-.lp-brand { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 180px; }
-
-.lp-logo {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius);
-  display: grid;
-  place-items: center;
-  background: var(--primary-solid);
-  color: var(--on-primary);
-  font-weight: 600;
-}
-
-.lp-brand-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-
-  b { font-size: 14px; }
-  span { @include label; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
-
-.lp-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-
-.lp-main {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  overflow: hidden;
-}
-
-.lp-stage {
-  width: min(1100px, 100%);
-  height: 100%;
-  display: flex;
-  gap: 16px;
-  align-items: stretch;
-  justify-content: center;
-
-  &.layout-teleprompter {
-    flex-direction: column;
-
-    .lp-slide { flex: 1 1 38%; }
-    .lp-script { flex: 1 1 62%; }
-    .lp-script-body { font-size: 20px; line-height: 1.9; }
-  }
-
-  &.layout-original .lp-slide { flex: 1; }
-  &.layout-focus .lp-slide { flex: 1.4; }
-}
-
-.lp-slide {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 22px 24px;
-  background: var(--bg-container);
-  border: 1px solid var(--border-secondary);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-}
-
-.lp-slide-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-
-  .lp-step-type {
-    @include label;
-    padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    background: var(--primary-bg);
-    color: var(--primary);
-  }
-
-  .lp-step-title { font-weight: 600; }
-  .lp-key { @include label; color: var(--warning-text); background: var(--warning-bg); padding: 2px 8px; border-radius: 999px; }
-  .lp-page { margin-left: auto; @include label; color: var(--text-tertiary); }
-}
-
-.lp-material {
-  margin-bottom: 14px;
-  background: var(--material-bg);
-  border: 1px solid var(--border-secondary);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-
-  summary { cursor: pointer; @include label; color: var(--primary); }
-}
-
-.lp-body { font-size: 18px; line-height: 1.9; }
-.lp-body.is-stem { font-size: 19px; }
-.lp-body.is-option { font-size: 18px; color: var(--primary); }
-
-.lp-answer {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--success-bg);
-  border: 1px solid var(--success-border);
-
-  .k { @include label; color: var(--success-text); margin-right: 8px; }
-  .v { color: var(--success-text); font-weight: 600; }
-}
-
-.lp-hint { margin-top: 10px; @include label; color: var(--text-tertiary); }
-
-.lp-script {
-  flex: 1;
-  min-width: 220px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-container);
-  border: 1px solid var(--border-secondary);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-
-.lp-script-h {
-  flex: none;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-secondary);
-  @include label;
-  color: var(--text-tertiary);
-}
-
-.lp-script-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 14px 16px;
-  font-size: 16px;
-  line-height: 1.9;
-}
-
-.lp-catalog {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  bottom: 20px;
-  width: 280px;
-  overflow-y: auto;
-  padding: 10px;
-  background: var(--bg-container);
-  border: 1px solid var(--border-secondary);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-secondary);
-  z-index: 2;
-}
-
-.lp-catalog-h { @include label; color: var(--text-tertiary); padding: 4px 8px 8px; }
-
-.lp-cat-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-
-  &:hover { background: var(--bg-fill); }
-  &.on { background: var(--primary-bg); color: var(--primary); }
-
-  .n { flex: none; width: 22px; @include label; color: var(--text-tertiary); }
-  .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .star { color: var(--warning); }
-}
-
-.lp-foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 10px 16px 14px;
-}
-
-.lp-progress {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 40vw;
-  overflow: hidden;
-
-  i {
-    width: 7px;
-    height: 7px;
-    flex: none;
-    border-radius: 50%;
-    background: var(--border);
-    cursor: pointer;
-
-    &.key { background: var(--warning); }
-    &.on { background: var(--primary); transform: scale(1.35); }
-  }
-}
-
-.lp-empty { @include label; color: var(--text-tertiary); padding: 40px; }
-
-@media (max-width: 860px) {
-  .exambar { flex-wrap: wrap; }
-  .exam-timer { order: 3; }
-  .exam-main { padding: 12px 12px 96px; }
-  .lp-stage, .lp-stage.layout-teleprompter { flex-direction: column; overflow-y: auto; }
-  .lp-script { min-height: 180px; }
-  .lp-catalog { left: 12px; right: 12px; width: auto; }
-}
-
-// 触屏设备：练习页和讲解播放器的可点区域抬到 44dp 以上，避免小按钮点不中
-@media (pointer: coarse) {
-  .exambar button,
-  .lp-bar button,
-  .lp-foot button,
-  .exam-hero-ops button {
-    min-height: 44px;
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
-  .exam-opt,
-  .exam-match-left,
-  .exam-match-right,
-  .exam-order-row .ghost.sm,
-  .exam-input,
-  .exam-dock .dock-cell {
-    min-height: 44px;
-  }
-
-  .exam-dock .dock-cell { min-width: 44px; }
-  .lp-cat-item { min-height: 44px; }
-}
 
 /* =============================================================================
    V2 版式骨架：左侧图标导航轨 + 记录/复习的宽幅工作区

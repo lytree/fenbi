@@ -9,7 +9,10 @@ import { normalizeBaseUrl, serverLogin } from '../server-api'
  */
 export default defineComponent({
   name: 'ServerLogin',
-  setup() {
+  props: {
+    productName: { type: String, default: '题库编辑器' },
+  },
+  setup(props) {
     const baseUrl = ref(normalizeBaseUrl(window.location.origin) || window.location.origin)
     const identifier = ref('')
     const password = ref('')
@@ -79,7 +82,7 @@ export default defineComponent({
               fontWeight: 700,
             }}>题</span>
             <div style={{ lineHeight: 1.3 }}>
-              <b style={{ fontSize: '16px' }}>题库编辑器</b>
+              <b style={{ fontSize: '16px' }}>{props.productName}</b>
               <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>登录中心服务端</div>
             </div>
           </div>

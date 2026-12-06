@@ -81,10 +81,19 @@ public static class ReviewProjection
     {
         var action = ReadAction(row, out var source, out var timeZone);
         var status = state.Status;
+        long? dueAt = null;
         if (action == "suspend") status = "suspended";
-        else if (action == "resume") status = "active";
+        else if (action is "resume" or "restore") status = "active";
+        else if (action == "master")
+        {
+            status = "mastered";
+            dueAt = 0;
+        }
 
-        if (action is "skip_today" or "suspend" or "resume") return state with { Status = status };
+        if (action is "skip_today" or "suspend" or "resume" or "master" or "restore")
+        {
+            return state with { Status = status, DueAt = dueAt ?? state.DueAt };
+        }
         if (string.IsNullOrEmpty(row.Outcome)) return state with { Status = status };
 
         var next = state with

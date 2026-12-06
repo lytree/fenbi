@@ -80,6 +80,9 @@ tools/qbank/models/
 .trae/specs/**/evidence/*.png
 .trae/specs/**/evidence/**/*.png
 
+# ---- 原生渲染器下载缓存（固定版本，由 tools/rendering 获取）----
+tools/rendering/.cache/
+
 # ---- 工具与会话目录 ----
 .codebuddy/
 .workbuddy/

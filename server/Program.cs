@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using QBank.Server.Http;
+using QBank.Rendering;
 
 var builder = WebApplication.CreateBuilder(args);
 var dbPath = builder.Configuration["Db:Path"]
@@ -11,6 +12,7 @@ var mediaPath = builder.Configuration["Files:Path"]
     ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath)) ?? ".", "media");
 builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddSingleton(new MediaStore(mediaPath));
+builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(Path.GetFullPath(dbPath)));
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
 var app = builder.Build();
 
@@ -82,24 +84,8 @@ app.Use(async (ctx, next) =>
 // 构建产物默认在 wwwroot/editor；QBank.Web 会传入自己的 dist 目录。
 app.UseWebEditor();
 
-app.MapAuthEndpoints();
-app.MapDeviceEndpoints();
-app.MapLibraryEndpoints();
-app.MapPaperEndpoints();
-app.MapQuestionEndpoints();
-app.MapLessonEndpoints();
-app.MapSearchEndpoints();
-app.MapDedupeEndpoints();
-app.MapImportEndpoints();
-app.MapReciteEndpoints();
-app.MapAiEndpoints();
-app.MapRecordEndpoints();
-app.MapReviewEndpoints();
-app.MapAuditEndpoints();
-app.MapMcpEndpoints();
-app.MapBackupEndpoints();
-app.MapSyncEndpoints();
-app.MapFileEndpoints();
+app.MapClientEndpoints();
+app.MapEditorEndpoints();
 
 // 客户端 / 编辑器路由别名：/v1/client/** 与 /v1/editor/**（保留原 /v1/**）。
 app.MapRoleAliases();

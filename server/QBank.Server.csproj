@@ -8,7 +8,17 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <ProjectReference Include="..\shared\QBank.Server.Core\QBank.Server.Core.csproj" />
+    <ProjectReference Include="..\client\QBank.Client\QBank.Client.csproj" />
+    <ProjectReference Include="QBank.Rendering\QBank.Rendering.csproj" />
+  </ItemGroup>
+
+  <!-- 子目录中的独立项目均由 ProjectReference 引入，避免被 Web SDK 递归 glob 重复编译。 -->
+  <ItemGroup>
+    <Compile Remove="QBank.Server.ContractTests\**\*.cs" />
+    <Compile Remove="QBank.Rendering\**\*.cs" />
+    <Content Remove="QBank.Rendering\**\*" />
+    <None Remove="QBank.Rendering\**\*" />
   </ItemGroup>
 
   <!-- 背诵内容与 App 共用同一份内置资产：构建/发布时复制到输出目录的 Assets/ -->

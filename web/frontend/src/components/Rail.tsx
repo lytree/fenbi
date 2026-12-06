@@ -1,6 +1,7 @@
 import { defineComponent } from 'vue'
 import type { PropType } from 'vue'
 import { issueCounts, openTool, state, switchMode } from '../store'
+import { reviewUi } from '../review'
 import { ATMOSPHERE_HINT, ATMOSPHERE_LABEL, atmosphere, cycleAtmosphere, theme, toggleTheme } from '../theme'
 import type { Atmosphere } from '../theme'
 
@@ -124,12 +125,17 @@ export default defineComponent({
                     </button>
                     <button
                       class={['rail-item', state.pane === 'review' && 'on']}
-                      title="复习：到期 / 薄弱 / 收藏 / 已掌握"
+                      title="复习日程、错题本、收藏夹；支持全部题库 / 最近开考卷筛选"
                       aria-current={state.pane === 'review' ? 'page' : undefined}
-                      onClick={() => goPane('review')}
+                      onClick={() => {
+                        // 已在复习页时也回到日程；错题/收藏可从学习概览或页内切换。
+                        if (state.pane === 'review') reviewUi.requestedView = 'due'
+                        goPane('review')
+                      }}
                     >
                       <Ico d={ICONS.repeat} />
-                      <span class="rl">复习</span>
+                      <span class="rl">学习</span>
+                      {reviewUi.dueCount > 0 ? <span class="rail-badge">{reviewUi.dueCount}</span> : null}
                     </button>
                   </div>
 

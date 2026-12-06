@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "ratex": {
+    "version": "0.1.16",
+    "repository": "https://github.com/erweixin/RaTeX",
+    "license": "MIT; KaTeX fonts SIL OFL 1.1",
+    "targets": {
+      "win-x64": {
+        "asset": "ratex-cli-v0.1.16-x86_64-pc-windows-msvc.zip",
+        "sha256": "30c6f9374da978af7f6e361b4dbf1d722526e7098d7617c89dd793357dd68340",
+        "directory": "ratex-cli-v0.1.16-x86_64-pc-windows-msvc",
+        "exe": "render-svg.exe"
+      },
+      "win-arm64": {
+        "asset": "ratex-cli-v0.1.16-aarch64-pc-windows-msvc.zip",
+        "sha256": "fd9fcc7cc0cca2eb4cbcd5da055000ab5106dae684d040a95370efda724d3543",
+        "directory": "ratex-cli-v0.1.16-aarch64-pc-windows-msvc",
+        "exe": "render-svg.exe"
+      },
+      "linux-x64": {
+        "asset": "ratex-cli-v0.1.16-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "5eac31a091068f51dfafba64ebb1758b2c118c5e6066c0534cbd07775872fa85",
+        "directory": "ratex-cli-v0.1.16-x86_64-unknown-linux-musl",
+        "exe": "render-svg"
+      },
+      "linux-musl-x64": {
+        "asset": "ratex-cli-v0.1.16-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "5eac31a091068f51dfafba64ebb1758b2c118c5e6066c0534cbd07775872fa85",
+        "directory": "ratex-cli-v0.1.16-x86_64-unknown-linux-musl",
+        "exe": "render-svg"
+      },
+      "linux-arm64": {
+        "asset": "ratex-cli-v0.1.16-aarch64-unknown-linux-musl.tar.gz",
+        "sha256": "505d963c1ef117f2e557ee8392623fd847b03cf19ae7bc4e8f59e687456de826",
+        "directory": "ratex-cli-v0.1.16-aarch64-unknown-linux-musl",
+        "exe": "render-svg"
+      },
+      "linux-musl-arm64": {
+        "asset": "ratex-cli-v0.1.16-aarch64-unknown-linux-musl.tar.gz",
+        "sha256": "505d963c1ef117f2e557ee8392623fd847b03cf19ae7bc4e8f59e687456de826",
+        "directory": "ratex-cli-v0.1.16-aarch64-unknown-linux-musl",
+        "exe": "render-svg"
+      },
+      "osx-x64": {
+        "asset": "ratex-cli-v0.1.16-x86_64-apple-darwin.tar.gz",
+        "sha256": "70122660a5944d6dac073d0f4d199cba116e37445b85a78acdb22b73c6935090",
+        "directory": "ratex-cli-v0.1.16-x86_64-apple-darwin",
+        "exe": "render-svg"
+      },
+      "osx-arm64": {
+        "asset": "ratex-cli-v0.1.16-aarch64-apple-darwin.tar.gz",
+        "sha256": "5f4545377ca6f97de36a00c34ff8699cb325a35c8662d6cd7d1da9759e30510e",
+        "directory": "ratex-cli-v0.1.16-aarch64-apple-darwin",
+        "exe": "render-svg"
+      }
+    }
+  },
+  "typst": {
+    "version": "0.15.1",
+    "repository": "https://github.com/typst/typst",
+    "license": "Apache-2.0",
+    "targets": {
+      "win-x64": {
+        "asset": "typst-x86_64-pc-windows-msvc.zip",
+        "sha256": "19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736",
+        "directory": "typst-x86_64-pc-windows-msvc",
+        "exe": "typst.exe"
+      },
+      "win-arm64": {
+        "asset": "typst-aarch64-pc-windows-msvc.zip",
+        "sha256": "4ab28e1b71ec3184d38d580ab797f499b6770d952b6b19167be5cea5c2662e14",
+        "directory": "typst-aarch64-pc-windows-msvc",
+        "exe": "typst.exe"
+      },
+      "linux-x64": {
+        "asset": "typst-x86_64-unknown-linux-musl.tar.xz",
+        "sha256": "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c",
+        "directory": "typst-x86_64-unknown-linux-musl",
+        "exe": "typst"
+      },
+      "linux-musl-x64": {
+        "asset": "typst-x86_64-unknown-linux-musl.tar.xz",
+        "sha256": "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c",
+        "directory": "typst-x86_64-unknown-linux-musl",
+        "exe": "typst"
+      },
+      "linux-arm64": {
+        "asset": "typst-aarch64-unknown-linux-musl.tar.xz",
+        "sha256": "5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee",
+        "directory": "typst-aarch64-unknown-linux-musl",
+        "exe": "typst"
+      },
+      "linux-musl-arm64": {
+        "asset": "typst-aarch64-unknown-linux-musl.tar.xz",
+        "sha256": "5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee",
+        "directory": "typst-aarch64-unknown-linux-musl",
+        "exe": "typst"
+      },
+      "osx-x64": {
+        "asset": "typst-x86_64-apple-darwin.tar.xz",
+        "sha256": "7f9fdd9584866245de9a79e0add8f9236fae6f40a8a45e2c4771ccc14db4e0fa",
+        "directory": "typst-x86_64-apple-darwin",
+        "exe": "typst"
+      },
+      "osx-arm64": {
+        "asset": "typst-aarch64-apple-darwin.tar.xz",
+        "sha256": "48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a",
+        "directory": "typst-aarch64-apple-darwin",
+        "exe": "typst"
+      }
+    }
+  },
+  "fonts": [
+    {
+      "id": "noto-sans-sc-regular",
+      "file": "NotoSansSC-Regular.otf",
+      "family": "Noto Sans SC",
+      "weight": 400,
+      "version": "Sans2.004",
+      "archive": "18_NotoSansSC.zip",
+      "url": "https://github.com/notofonts/noto-cjk/releases/download/Sans2.004/18_NotoSansSC.zip",
+      "sha256": "faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9",
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSansSC-OFL.txt"
+    },
+    {
+      "id": "noto-sans-sc-bold",
+      "file": "NotoSansSC-Bold.otf",
+      "family": "Noto Sans SC",
+      "weight": 700,
+      "version": "Sans2.004",
+      "archive": "18_NotoSansSC.zip",
+      "url": "https://github.com/notofonts/noto-cjk/releases/download/Sans2.004/18_NotoSansSC.zip",
+      "sha256": "c6cb5a93abaa9edc8ee7463b7ebb7f42d618d40e6ed2f7a5371c97b0b64767c0",
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSansSC-OFL.txt"
+    }
+  ]
+}

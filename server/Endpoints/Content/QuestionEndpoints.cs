@@ -7,14 +7,6 @@ public static class QuestionEndpoints
 {
     public static IEndpointRouteBuilder MapQuestionEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/v1/questions/{gid}", async (HttpRequest request, QBankDbContext db, string gid) =>
-        {
-            var account = await Api.Auth(request, db, Api.Now());
-            if (account is null) return Api.Unauthorized();
-            var question = await ContentStore.LoadQuestionAsync(db, account.Id, gid);
-            return question is null ? Api.Error(404, "NOT_FOUND", "找不到这道题") : Results.Json(ContentStore.QuestionDto(question));
-        });
-
         // 单题整份覆盖写（带 baseRev），不改所属卷与题号；题号可显式传 position
         app.MapPut("/v1/questions/{gid}", async (HttpRequest request, QBankDbContext db, string gid) =>
         {

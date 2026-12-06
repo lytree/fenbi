@@ -2,7 +2,7 @@ import {
   defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch,
 } from 'vue'
 import type { Group, Question } from '../types'
-import { currentQuestions, focusQuestion, groupsOf, state, TYPE_LABEL } from '../store'
+import { currentQuestions, focusQuestion, groupsOf, state, TYPE_LABEL } from '../paper-store'
 import { esc } from '../util'
 import { renderMaterial, renderStem } from '../markdown'
 import { chaptersOf, optionListHtml, writeZoneHtml } from '../qview'

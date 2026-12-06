@@ -18,7 +18,7 @@ export const REVIEW_INTERVALS = [1, 2, 4, 7, 15, 30] as const
 export const REVIEW_DUE_SOURCE = 'review_due'
 
 export type ReviewOutcome = 'correct' | 'partial' | 'wrong' | 'skipped'
-export type ReviewAction = 'result' | 'manual_fuzzy' | 'skip_today' | 'suspend' | 'resume'
+export type ReviewAction = 'result' | 'manual_fuzzy' | 'skip_today' | 'suspend' | 'resume' | 'master' | 'restore'
 export type ReviewStatus = 'active' | 'mastered' | 'suspended'
 export type ReviewView = 'due' | 'weak' | 'favorite' | 'mastered' | 'suspended'
 
@@ -218,9 +218,14 @@ const blankState = (questionGid: string): ReviewState => ({
 export function applyReviewEvent(state: ReviewState, event: ReviewEvent): ReviewState {
   const next: ReviewState = { ...state }
   if (event.action === 'suspend') next.status = 'suspended'
-  else if (event.action === 'resume') next.status = 'active'
+  else if (event.action === 'resume' || event.action === 'restore') next.status = 'active'
+  else if (event.action === 'master') {
+    next.status = 'mastered'
+    next.dueAt = 0
+  }
 
-  if (event.action === 'skip_today' || event.action === 'suspend' || event.action === 'resume') {
+  if (event.action === 'skip_today' || event.action === 'suspend' || event.action === 'resume' ||
+      event.action === 'master' || event.action === 'restore') {
     next.updatedAt = event.occurredAt
     return next
   }
@@ -399,29 +404,31 @@ export function withdrawRecord(recordGid: string): number {
 /** 复习中心的手动动作：暂停 / 恢复 / 模糊 / 跳过。同一 actionId 重放不重复。 */
 export function appendManualAction(
   questionGid: string,
-  action: 'suspend' | 'resume' | 'manual_fuzzy' | 'skip_today',
+  action: 'suspend' | 'resume' | 'manual_fuzzy' | 'skip_today' | 'master' | 'restore',
   actionId: string,
+  fallbackRecordGid = '',
 ): boolean {
   const data = loadReviewData()
   const latest = [...data.events]
     .filter((e) => e.eventType === 'result' && e.questionGid === questionGid)
     .sort((a, b) => b.accountSeq - a.accountSeq)[0]
-  if (!latest) return false
+  const recordGid = latest?.recordGid || fallbackRecordGid || 'web-manual'
   const key = reviewDedupeKey({
     eventType: 'manual_override',
-    recordGid: latest.recordGid,
+    recordGid,
     questionGid,
     actionId,
   })
-  const outcome: ReviewOutcome | '' = action === 'manual_fuzzy' ? 'wrong' : action === 'skip_today' ? 'skipped' : ''
+  // 服务端契约要求 manual_override 也带合法 outcome；暂停/恢复用 skipped，投影会提前返回。
+  const outcome: ReviewOutcome = action === 'manual_fuzzy' ? 'wrong' : 'skipped'
   const added = pushEvent(data, {
     key,
     eventType: 'result',
-    recordGid: latest.recordGid,
+    recordGid,
     questionGid,
     answerRev: 0,
     outcome,
-    sourceType: latest.sourceType,
+    sourceType: latest?.sourceType || 'manual',
     action,
     occurredAt: Date.now(),
   })
@@ -594,13 +601,19 @@ export async function syncReviewFromServer(): Promise<{
         payload: {
           eventId: event.key,
           dedupeKey: event.key,
-          eventType: event.eventType === 'withdraw' ? 'withdrawn' : 'result',
+          eventType: event.eventType === 'withdraw'
+            ? 'withdrawn'
+            : event.key.startsWith('manual:') ? 'manual_override' : 'result',
           outcome: event.outcome || 'skipped',
           recordGid: event.recordGid,
           questionGid: event.questionGid,
           recordAnswerRev: Math.max(1, event.answerRev),
           ...(event.key.startsWith('manual:')
-            ? { actionId: event.key.split(':').slice(3).join(':') || 'web' }
+            ? {
+                actionId: event.key.startsWith(`manual:${event.recordGid}:${event.questionGid}:`)
+                  ? event.key.slice(`manual:${event.recordGid}:${event.questionGid}:`.length)
+                  : 'web',
+              }
             : {}),
           occurredAt: event.occurredAt,
           payload: { action: event.action, source: event.sourceType },
@@ -664,7 +677,8 @@ export function queryReview(data: ReviewData, view: ReviewView, now = Date.now()
         case 'due':
           return s.status === 'active' && s.dueAt > 0 && s.dueAt <= now
         case 'weak':
-          return s.status === 'active' &&
+          // 错题本包含暂停的题，便于恢复；已掌握单独放在「已掌握」。
+          return s.status !== 'mastered' &&
             (s.lastOutcome === 'wrong' || (includePartial && s.lastOutcome === 'partial'))
         case 'mastered':
           return s.status === 'mastered'

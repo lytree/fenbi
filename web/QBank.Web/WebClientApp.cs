@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using QBank.Server.Http;
+using QBank.Rendering;
 
 namespace QBank.Web;
 
@@ -36,6 +37,7 @@ public static class WebClientApp
         var connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
         builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
         builder.Services.AddSingleton(new MediaStore(mediaPath));
+        builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(dbPath));
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
         var app = builder.Build();
 
@@ -105,24 +107,11 @@ public static class WebClientApp
         // Web 客户端静态资源：默认 web/frontend/dist，浏览器打开 /web/。
         app.UseWebEditor(assetsPath);
 
-        app.MapAuthEndpoints();
-        app.MapDeviceEndpoints();
-        app.MapLibraryEndpoints();
-        app.MapPaperEndpoints();
-        app.MapQuestionEndpoints();
-        app.MapLessonEndpoints();
-        app.MapSearchEndpoints();
-        app.MapDedupeEndpoints();
-        app.MapImportEndpoints();
-        app.MapReciteEndpoints();
-        app.MapAiEndpoints();
-        app.MapRecordEndpoints();
-        app.MapReviewEndpoints();
-        app.MapAuditEndpoints();
-        app.MapMcpEndpoints();
-        app.MapBackupEndpoints();
-        app.MapSyncEndpoints();
-        app.MapFileEndpoints();
+        app.MapClientEndpoints();
+        app.MapEditorEndpoints();
+
+        // 仅本地 Web / 桌面宿主提供回环自动会话；中心 Server 不映射。
+        app.MapLocalSessionEndpoints();
 
         // 本机 → 中心服务端的显式快照上传（可选能力）。
         app.MapRemoteSyncEndpoints();

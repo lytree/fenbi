@@ -277,11 +277,16 @@ class GradingActivity : Activity() {
             try {
                 val store = AiSettingsStore(this@GradingActivity)
                 val settings = withContext(Dispatchers.IO) { store.load() }
-                val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
-                settings.validateForRequest()
-                if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
-                val client = AiGradingClient(this@GradingActivity, settings, apiKey)
-                val suggestion = client.request(request, requestedAt = startedAt)
+                val suggestion = if (settings.useServerGateway) {
+                    com.lytree.qbank.data.ai.CloudAi(this@GradingActivity)
+                        .grade(request, r.question.gid)
+                } else {
+                    val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
+                    settings.validateForRequest()
+                    if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
+                    AiGradingClient(this@GradingActivity, settings, apiKey)
+                        .request(request, requestedAt = startedAt)
+                }
                 if (!ready() || isFinishing || current().question.id != questionId) return@launch
                 val json = suggestion.toJsonString()
                 withContext(Dispatchers.IO) {
@@ -351,13 +356,19 @@ class GradingActivity : Activity() {
             try {
                 val store = AiSettingsStore(this@GradingActivity)
                 val settings = withContext(Dispatchers.IO) { store.load() }
-                val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
-                settings.validateForRequest()
-                if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
-                val client = AiGradingClient(this@GradingActivity, settings, apiKey)
+                val client = if (settings.useServerGateway) null else {
+                    val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
+                    settings.validateForRequest()
+                    if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
+                    AiGradingClient(this@GradingActivity, settings, apiKey)
+                }
+                val cloud = com.lytree.qbank.data.ai.CloudAi(this@GradingActivity)
                 val runner = com.lytree.qbank.engine.AiBatchRunner(
                     coroutineContext = coroutineContext,
-                    request = { request -> client.request(request) },
+                    request = { request ->
+                        if (client != null) client.request(request)
+                        else cloud.grade(request)
+                    },
                     saveSuggestion = { item, suggestion ->
                         val json = suggestion.toJsonString()
                         withContext(Dispatchers.IO) {

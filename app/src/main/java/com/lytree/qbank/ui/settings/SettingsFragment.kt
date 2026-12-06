@@ -70,6 +70,7 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.btnUpload.setOnClickListener { uploadBackup() }
         binding.btnRefresh.setOnClickListener { refreshSnapshots() }
         binding.btnLocalBackup.setOnClickListener { openLocalBackup() }
+        binding.btnAiSettings.setOnClickListener { com.lytree.qbank.ui.AiSettingsDialog.show(requireContext()) }
         binding.tvSnapshotEmpty.visibility = View.GONE
 
         renderVersion()

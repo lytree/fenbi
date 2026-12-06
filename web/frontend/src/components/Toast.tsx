@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue'
-import { ui } from '../store'
+import { ui } from '../paper-store'
 
 export default defineComponent({
   name: 'Toast',

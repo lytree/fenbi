@@ -1,6 +1,7 @@
-import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, serverMode } from '../api'
-import { askConfirm, state, toast } from '../store'
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// watch 用于记录页/首页在复习面板已打开时再次指定「错题本 / 收藏夹」。
+import { clientApi as api, serverMode } from '../client-api'
+import { askConfirm, loadQuestionSheetsForGids, state, toast } from '../paper-store'
 import { startExam } from '../exam'
 import type { SessionPreset } from '../session'
 import type { Question } from '../types'
@@ -35,9 +36,13 @@ const VIEW_HINT: Record<ReviewView, string> = {
   due: '今天没有到期题目。',
   weak: '没有需要重练的错题。',
   favorite: '还没有收藏题目，可在答案解析页点星标。',
-  mastered: '还没有标记为已掌握的题。',
+  mastered: '还没有已掌握的错题；可在错题本里斩题。',
   suspended: '没有暂停复习的题。',
 }
+
+type CollectionMode = 'schedule' | 'wrong' | 'favorite'
+type WrongFilter = 'open' | 'mastered'
+type Scope = 'all' | 'paper'
 
 const GearIcon = () => (
   <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.4"
@@ -50,7 +55,8 @@ const GearIcon = () => (
 export default defineComponent({
   name: 'ReviewPane',
   setup() {
-    const view = ref<ReviewView>(reviewUi.requestedView || 'due')
+    const requested = reviewUi.requestedView
+    const view = ref<ReviewView>(requested || 'due')
     reviewUi.requestedView = ''
     const data = ref<ReviewData>(loadReviewData())
     const loading = ref(false)
@@ -58,6 +64,10 @@ export default defineComponent({
     const syncError = ref('')
     const settingsOpen = ref(false)
     const favQuery = ref('')
+    const mode = ref<CollectionMode>(requested === 'favorite' ? 'favorite'
+      : requested === 'weak' ? 'wrong' : requested === 'mastered' ? 'wrong' : 'schedule')
+    const wrongFilter = ref<WrongFilter>(requested === 'mastered' ? 'mastered' : 'open')
+    const scope = ref<Scope>('all')
 
     const reload = () => {
       refreshReviewUi()
@@ -83,17 +93,39 @@ export default defineComponent({
       favoriteQuestionGids(data.value).map((gid) => states.value.get(gid) ?? blankRow(gid)),
     )
 
-    const rows = computed<ReviewState[]>(() =>
-      view.value === 'favorite' ? favoriteRows.value : queryReview(data.value, view.value),
-    )
+    // 「当前试卷」按最近一次真实开考的题集记录，而不是编辑器里正在浏览的卷。
+    const lastExamGids = ref<string[]>(loadLastExamGids())
+    const paperGids = computed(() => new Set(lastExamGids.value))
+    const inScope = (gid: string) => scope.value === 'all' || paperGids.value.has(gid)
+    const scoped = <T extends { questionGid: string }>(list: T[]) => list.filter((row) => inScope(row.questionGid))
+
+    function loadLastExamGids(): string[] {
+      try {
+        return JSON.parse(localStorage.getItem('qbank-last-exam-gids') || '[]') as string[]
+      } catch {
+        return []
+      }
+    }
+
+    const activeView = computed<ReviewView>(() => view.value)
+    const rows = computed<ReviewState[]>(() => scoped(
+      activeView.value === 'favorite'
+        ? favoriteRows.value
+        : queryReview(data.value, activeView.value),
+    ))
 
     const counts = computed<Record<ReviewView, number>>(() => ({
-      due: queryReview(data.value, 'due').length,
-      weak: queryReview(data.value, 'weak').length,
-      favorite: favoriteRows.value.length,
-      mastered: queryReview(data.value, 'mastered').length,
-      suspended: queryReview(data.value, 'suspended').length,
+      due: scoped(queryReview(data.value, 'due')).length,
+      weak: scoped(queryReview(data.value, 'weak')).length,
+      favorite: scoped(favoriteRows.value).length,
+      mastered: scoped(queryReview(data.value, 'mastered')).length,
+      suspended: scoped(queryReview(data.value, 'suspended')).length,
     }))
+
+    const weakTabLabel = computed(() => `薄弱 ${counts.value.weak}`)
+    const favoriteTabLabel = computed(() => `收藏 ${counts.value.favorite}`)
+    const currentPaperName = computed(() => examPaperName.value || '最近开考')
+    const examPaperName = ref(localStorage.getItem('qbank-last-exam-name') || '')
 
     /**
      * 服务端模式优先拉复习事件（跨端权威）；服务端还没有事件时，
@@ -146,25 +178,39 @@ export default defineComponent({
     }
 
     const presetOf = (): SessionPreset => {
-      if (view.value === 'due') return 'review_due'
-      if (view.value === 'favorite') return 'favorite_redo'
+      if (activeView.value === 'due') return 'review_due'
+      if (activeView.value === 'favorite') return 'favorite_redo'
       return 'wrong_redo'
     }
 
-    const startReview = (gids: string[]) => {
-      const { questions, missing } = collectReviewQuestions(gids, state.paper?.sheets ?? [])
-      if (!questions.length) {
-        toast('这些题不在当前打开的组里：先打开对应题库再复习', 'err')
-        return
+    const startReview = async (gids: string[]) => {
+      if (syncing.value) return
+      syncing.value = true
+      try {
+        const sheets = await loadQuestionSheetsForGids(gids)
+        const { questions, missing } = collectReviewQuestions(gids, sheets)
+        if (!questions.length) {
+          toast('没有找到可练习的题目；可能已删除或禁用', 'err')
+          return
+        }
+        if (missing) toast(`${missing} 道题已删除或禁用，已跳过`, 'ok')
+        startExam(questions, `${labelOf(activeView.value)} · ${questions.length} 题`, {
+          preset: presetOf(),
+          wrongOnly: activeView.value === 'weak',
+        })
+      } catch (e) {
+        toast(e instanceof Error ? e.message : '读取题目失败', 'err')
+      } finally {
+        syncing.value = false
       }
-      if (missing) toast(`${missing} 道题不在当前组，已跳过`, 'ok')
-      startExam(questions, `${labelOf(view.value)} · ${questions.length} 题`, {
-        preset: presetOf(),
-        wrongOnly: view.value === 'weak',
-      })
     }
 
-    const labelOf = (v: ReviewView): string => VIEWS.find((x) => x.key === v)?.label ?? '复习'
+    const labelOf = (v: ReviewView): string => {
+      if (v === 'weak') return '薄弱'
+      if (mode.value === 'wrong') return wrongFilter.value === 'mastered' ? '已掌握错题' : '错题本'
+      if (mode.value === 'favorite') return '收藏夹'
+      return VIEWS.find((x) => x.key === v)?.label ?? '复习'
+    }
 
     const metaOf = (gid: string): string => {
       const meta = data.value.metas[gid]
@@ -273,7 +319,45 @@ export default defineComponent({
 
     const switchView = (next: ReviewView) => {
       view.value = next
+      if (next === 'favorite') mode.value = 'favorite'
+      else if (next === 'weak' || next === 'mastered') {
+        mode.value = 'wrong'
+        wrongFilter.value = next === 'mastered' ? 'mastered' : 'open'
+      } else {
+        mode.value = 'schedule'
+      }
     }
+
+    const masterRow = (row: ReviewState, mastered: boolean) => {
+      const stamp = Date.now()
+      const nonce = Math.random().toString(36).slice(2)
+      const action = mastered ? 'master' : 'restore'
+      const ok = appendManualAction(
+        row.questionGid,
+        action,
+        `web:${stamp}:${nonce}:${action}`,
+        row.recordGid,
+      )
+      if (!ok) {
+        toast('状态没有变化，请刷新后重试', 'err')
+        return
+      }
+      toast(mastered ? '已斩题；题目、记录和收藏仍保留，可在「已掌握」恢复' : '已恢复到错题练习', 'ok')
+      reload()
+    }
+
+    watch(() => reviewUi.requestedView, (requested) => {
+      if (!requested) return
+      view.value = requested
+      if (requested === 'favorite') mode.value = 'favorite'
+      else if (requested === 'weak' || requested === 'mastered') {
+        mode.value = 'wrong'
+        wrongFilter.value = requested === 'mastered' ? 'mastered' : 'open'
+      } else {
+        mode.value = 'schedule'
+      }
+      reviewUi.requestedView = ''
+    })
 
     return () => (
       <div class="ppane review-pane">
@@ -379,25 +463,53 @@ export default defineComponent({
           )
           : null}
 
-        <div class="seg review-tabs">
+        <div class="seg review-tabs" aria-label="学习功能">
           {VIEWS.map((item) => (
             <button
+              key={item.key}
               class={['seg-btn', view.value === item.key && 'on']}
               onClick={() => switchView(item.key)}
             >
-              {item.label} {counts.value[item.key]}
+              {item.key === 'weak' ? weakTabLabel.value
+                : item.key === 'favorite' ? favoriteTabLabel.value
+                  : `${item.label} ${counts.value[item.key]}`}
             </button>
           ))}
         </div>
 
-        {view.value === 'due' || view.value === 'weak' || view.value === 'favorite'
+        <div class="review-scope-row">
+          <div class="seg review-scope" aria-label="题目范围">
+            <button class={['seg-btn', scope.value === 'all' && 'on']} onClick={() => { scope.value = 'all' }}>
+              全部题库
+            </button>
+            <button class={['seg-btn', scope.value === 'paper' && 'on']} onClick={() => { scope.value = 'paper' }}>
+              {examPaperName.value ? `当前试卷：${currentPaperName.value}` : '当前试卷'}
+            </button>
+          </div>
+          {mode.value === 'wrong'
+            ? (
+              <div class="seg review-wrong-filter" aria-label="错题状态">
+                <button class={['seg-btn', wrongFilter.value === 'open' && 'on']}
+                  onClick={() => switchView('weak')}>
+                  未掌握 {counts.value.weak}
+                </button>
+                <button class={['seg-btn', wrongFilter.value === 'mastered' && 'on']}
+                  onClick={() => switchView('mastered')}>
+                  已掌握 {counts.value.mastered}
+                </button>
+              </div>
+            )
+            : null}
+        </div>
+
+        {activeView.value === 'due' || activeView.value === 'weak' || activeView.value === 'favorite'
           ? (
             <button
               class="primary review-start"
               disabled={!rows.value.length}
               onClick={() => startReview(rows.value.map((r) => r.questionGid))}
             >
-              开始{labelOf(view.value)}（{rows.value.length} 题）
+              {activeView.value === 'favorite' ? '整组重练' : `开始${labelOf(activeView.value)}`}（{rows.value.length} 题）
             </button>
           )
           : null}
@@ -418,19 +530,30 @@ export default defineComponent({
                   {[dueHint(row), metaOf(row.questionGid)].filter(Boolean).join(' · ')}
                 </span>
               </button>
-              {view.value === 'favorite'
+              {activeView.value === 'favorite'
                 ? (
                   <button class="link-btn review-act" onClick={() => removeFavorite(row)}>
                     取消收藏
                   </button>
                 )
-                : (
-                  <button class="link-btn review-act" onClick={() => toggleSuspend(row)}>
-                    {view.value === 'mastered'
-                      ? '重新加入复习'
-                      : view.value === 'suspended' ? '恢复复习' : '不再复习'}
-                  </button>
-                )}
+                : activeView.value === 'weak'
+                  ? (
+                    <span class="review-row-actions">
+                      <button class="link-btn review-act" onClick={() => masterRow(row, true)}>斩题</button>
+                      <button class="link-btn review-act" onClick={() => toggleSuspend(row)}>
+                        {row.status === 'suspended' ? '恢复复习' : '不再复习'}
+                      </button>
+                    </span>
+                  )
+                  : activeView.value === 'mastered' && mode.value === 'wrong'
+                    ? <button class="link-btn review-act" onClick={() => masterRow(row, false)}>恢复练习</button>
+                    : (
+                      <button class="link-btn review-act" onClick={() => toggleSuspend(row)}>
+                        {activeView.value === 'mastered'
+                          ? '重新加入复习'
+                          : activeView.value === 'suspended' ? '恢复复习' : '不再复习'}
+                      </button>
+                    )}
             </div>
           ))}
         </div>

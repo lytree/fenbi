@@ -15,27 +15,32 @@
  */
 
 export type FullPane = 'preview' | 'answer' | 'records'
+export type ClientPane = FullPane | 'review'
+export type ViewPane = ClientPane
 
 export const FULL_PANES: FullPane[] = ['preview', 'answer', 'records']
+export const CLIENT_PANES: ClientPane[] = ['preview', 'answer', 'records', 'review']
 
-export const FULL_PANE_LABEL: Record<FullPane, string> = {
+export const FULL_PANE_LABEL: Record<ViewPane, string> = {
   preview: '卷面预览',
   answer: '答案解析',
   records: '练习记录',
+  review: '复习中心',
 }
 
 /** 副标题里那句「这页是只读的」 */
-export const FULL_PANE_HINT: Record<FullPane, string> = {
+export const FULL_PANE_HINT: Record<ViewPane, string> = {
   preview: '与 App 答题页同版式 · 只读',
   answer: '题目 / 答案 / 解析 / 知识点 · 只读',
   records: '全库作答记录 · 只读',
+  review: '到期、薄弱、收藏与掌握状态',
 }
 
 export const isFullPane = (v: unknown): v is FullPane =>
   typeof v === 'string' && (FULL_PANES as readonly string[]).includes(v)
 
 export interface FullQuery {
-  pane: FullPane
+  pane: ViewPane
   /** 0 = 没指定：打开列表里第一组未归档的 */
   setId: number
   /** 卷（工作表）id，0 = 这一组的第一份卷 */
@@ -49,14 +54,17 @@ const positiveInt = (v: string | null): number => {
   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0
 }
 
-/** 解析地址；不是单独查看页就返回 null（当普通编辑器处理） */
-export function readFullQuery(search?: string): FullQuery | null {
+/** 解析地址；学习端额外接受 review，编辑器只接受三个只读页面。 */
+export function readFullQuery(search?: string, client = false): FullQuery | null {
   const raw = search ?? (typeof window === 'undefined' ? '' : window.location.search)
   const q = new URLSearchParams(raw.startsWith('?') ? raw.slice(1) : raw)
   const view = q.get('view')
-  if (!isFullPane(view)) return null
+  const valid = client
+    ? (CLIENT_PANES as readonly string[]).includes(view ?? '')
+    : isFullPane(view)
+  if (!valid) return null
   return {
-    pane: view,
+    pane: view as ViewPane,
     setId: positiveInt(q.get('setId')),
     sheetId: positiveInt(q.get('sheet')),
     recordId: positiveInt(q.get('recordId')),
@@ -71,7 +79,7 @@ export function editorUrl(): string {
 
 /** 拼单独查看页的地址（相对当前站点根，手机端是 `/`，静态托管带 index.html 也能用） */
 export function fullUrl(
-  pane: FullPane,
+  pane: ViewPane,
   opts: { setId?: number; sheetId?: number; recordId?: number } = {},
 ): string {
   const q = new URLSearchParams({ view: pane })
@@ -86,7 +94,7 @@ export function fullUrl(
  * 别让新窗口通过 window.opener 反手拿住编辑器。
  */
 export function openFullPage(
-  pane: FullPane,
+  pane: ViewPane,
   opts: { setId?: number; sheetId?: number; recordId?: number } = {},
 ) {
   window.open(fullUrl(pane, opts), '_blank', 'noopener')

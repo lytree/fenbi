@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI 单题解析 / 追问：上方是讲解正文，下方是追问输入与操作 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_fb_dialog"
+    android:orientation="vertical"
+    android:padding="@dimen/fb_dialog_pad">
+
+    <TextView
+        android:id="@+id/tvAiTitle"
+        style="@style/FbDialogTitle"
+        android:text="AI 解析本题" />
+
+    <TextView
+        android:id="@+id/tvAiHint"
+        style="@style/FbRowSub"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:text="讲解内容会发送到你配置的 AI 服务；结果仅作参考。" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="300dp"
+        android:layout_marginTop="@dimen/fb_space_12"
+        android:background="@drawable/bg_fb_answer_input"
+        android:fillViewport="true"
+        android:scrollbars="vertical">
+
+        <TextView
+            android:id="@+id/tvAiOutput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="@dimen/fb_space_12"
+            android:textColor="@color/fb_text_body"
+            android:textIsSelectable="true"
+            android:textSize="@dimen/fb_text_body_size" />
+    </ScrollView>
+
+    <EditText
+        android:id="@+id/etAiFollowUp"
+        style="@style/FbEditText"
+        android:layout_marginTop="@dimen/fb_space_8"
+        android:background="@drawable/bg_fb_answer_input"
+        android:hint="继续追问，例如：为什么 B 不对？"
+        android:maxLines="3"
+        android:minHeight="44dp"
+        android:paddingHorizontal="@dimen/fb_space_12"
+        android:paddingVertical="@dimen/fb_space_8" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_12"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAiSend"
+            style="@style/FbGhostButton"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="发送追问" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAiSave"
+            style="@style/FbPrimaryButton"
+            android:layout_width="0dp"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:layout_weight="1"
+            android:text="保存到解析" />
+    </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAiClose"
+        style="@style/FbTextButton"
+        android:layout_width="match_parent"
+        android:layout_gravity="center_horizontal"
+        android:text="关闭" />
+</LinearLayout>

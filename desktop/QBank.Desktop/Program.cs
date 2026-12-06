@@ -42,12 +42,12 @@ app.Options.OnAfterStart = () =>
     app.CreateWebviewWindow(new WebviewWindowOptions
     {
         Name = "main",
-        Title = "题库",
+        Title = "题库学习端",
         Width = 1440,
         Height = 900,
         MinWidth = 1024,
         MinHeight = 720,
-        URL = baseUrl + "/web/",
+        URL = baseUrl + "/client/",
     });
 };
 app.Options.PostShutdown = () => webApp.StopAsync().GetAwaiter().GetResult();

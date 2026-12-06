@@ -1,6 +1,6 @@
 import { defineComponent, ref } from 'vue'
 import type { PropType } from 'vue'
-import { currentQuestions, focusQuestion, state } from '../store'
+import { currentQuestions, focusQuestion, state } from '../paper-store'
 import { chaptersOf } from '../qview'
 
 /** 答题卡的一组题号（科目 / 整卷），下标与题目在卷里的位置一致（0-based） */

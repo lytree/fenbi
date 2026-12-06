@@ -75,6 +75,10 @@ data class StudyOverview(
     val favoriteCount: Int = 0,
     /** 连续学习天数：今天或昨天有记录才算连着 */
     val streakDays: Int = 0,
+    /** 今天开始的会话里已作答的题数（草稿中的有效答案也计入） */
+    val todayAnswered: Int = 0,
+    /** 其中判为完全正确的题数 */
+    val todayCorrect: Int = 0,
 )
 
 /** 一条会话草稿：结构化答案 + 标记/用时，按 `record_id + question_id` 隔离。 */
@@ -3918,6 +3922,62 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
     }
 
+    /** 已掌握（斩题）的题目 id；可在错题本「已掌握」里一键恢复。 */
+    fun masteredQuestionIds(limit: Int = 500): List<Long> {
+        return readableDatabase.rawQuery(
+            """SELECT q.id FROM question_review_state s
+               JOIN questions q ON q.gid = s.question_gid
+               WHERE s.mastered = 1
+               ORDER BY s.updated_at DESC, q.id LIMIT ?""",
+            arrayOf(limit.coerceAtLeast(1).toString()),
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+    }
+
+    /**
+     * 斩题 / 取消斩题：直接改复习投影的 mastered 标记。
+     *
+     * 斩题只是把题移出练习与到期队列，题目、历史作答、收藏、笔迹都保留；
+     * 复习中心「已掌握」里可以随时恢复。
+     */
+    fun setQuestionMastered(questionId: Long, mastered: Boolean): Boolean {
+        if (questionId <= 0) return false
+        val gid = ensureGid("question", questionId)
+        if (gid.isBlank()) return false
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        val values = ContentValues().apply {
+            put("mastered", if (mastered) 1 else 0)
+            put("updated_at", now)
+            if (mastered) put("due_at", 0)
+        }
+        val updated = db.update(
+            "question_review_state", values, "question_gid = ?", arrayOf(gid),
+        )
+        if (updated == 0) {
+            // 没有复习投影的题（例如从没做过）斩题时补一行；due_at 默认 0，不会再进到期队列。
+            values.put("question_gid", gid)
+            values.put("box", 0)
+            values.put("due_at", 0)
+            values.put("last_outcome", "")
+            values.put("last_reviewed_at", 0)
+            values.put("result_rev", 0)
+            values.put("suspended", 0)
+            db.insert("question_review_state", null, values)
+        }
+        return true
+    }
+
+    /** 把 AI 生成的讲解写回题目解析；只改 analysis，不动答案与题干。 */
+    fun updateQuestionAnalysis(questionId: Long, analysis: String): Boolean {
+        if (questionId <= 0) return false
+        return writableDatabase.update(
+            "questions",
+            ContentValues().apply { put("analysis", analysis) },
+            "id = ?",
+            arrayOf(questionId.toString()),
+        ) > 0
+    }
+
     /** 复习中心四个视图：due / weak / mastered / suspended。 */
     fun reviewQuestionIds(mode: String, limit: Int = 500): List<Long> {
         val where = when (mode) {
@@ -4764,6 +4824,31 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val favorites = db.rawQuery("SELECT COUNT(*) FROM favorites", null)
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
+        var todayAnswered = 0
+        var todayCorrect = 0
+        // 已交卷答案在 record_answers，未交卷的作答在 draft_answers；按会话+题号去重。
+        db.rawQuery(
+            """SELECT COUNT(*) FROM (
+                   SELECT ra.record_id, ra.question_id
+                   FROM record_answers ra JOIN records r ON r.id = ra.record_id
+                   WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
+                     AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')
+                   UNION
+                   SELECT da.record_id, da.question_id
+                   FROM draft_answers da JOIN records r ON r.id = da.record_id
+                   WHERE IFNULL(TRIM(da.user_answer), '') <> ''
+                     AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')
+               )""",
+            null,
+        ).use { if (it.moveToFirst()) todayAnswered = it.getInt(0) }
+        db.rawQuery(
+            """SELECT IFNULL(SUM(CASE WHEN ra.correct = 1 THEN 1 ELSE 0 END), 0)
+               FROM record_answers ra JOIN records r ON r.id = ra.record_id
+               WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
+                 AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')""",
+            null,
+        ).use { if (it.moveToFirst()) todayCorrect = it.getInt(0) }
+
         // 有记录的本地日期（新 → 旧），连续天数从今天或昨天往前数
         val days = db.rawQuery(
             """SELECT DISTINCT date(started_at / 1000, 'unixepoch', 'localtime') AS d
@@ -4802,6 +4887,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             wrongCount = wrong,
             favoriteCount = favorites,
             streakDays = streak,
+            todayAnswered = todayAnswered,
+            todayCorrect = todayCorrect,
         )
     }
 

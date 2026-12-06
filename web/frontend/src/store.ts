@@ -1,5 +1,17 @@
 import { computed, reactive } from 'vue'
+import {
+  CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
+  currentSheet, focusQuestion, groupAt, loadSets, refreshGroups, resetFilters,
+  showErrors, state, toast, ui,
+} from './paper-store'
 import { api } from './api'
+
+export { state, ui } from './paper-store'
+export {
+  CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
+  currentSheet, editNote, focusQuestion, groupAt, groupsOf, loadSets, refreshGroups,
+  resetFilters, showErrors, toast,
+} from './paper-store'
 import {
   loadServerSession, serverDeleteFile, serverFiles, serverFileUrl, serverUploadFile,
 } from './server-api'
@@ -30,35 +42,8 @@ import { hasBlockingIssues, reviewQuestions } from './import-review'
 
 /* ------------------------------------------------------------------ 常量 */
 
-export const TYPE_LABEL: Record<QuestionType, string> = {
-  single: '单选题',
-  multi: '多选题',
-  uncertain: '不定项',
-  truefalse: '判断题',
-  fill: '填空题',
-  subjective: '主观题',
-  match: '配对题',
-  order: '排序题',
-}
-
-export const TYPE_SHORT: Record<QuestionType, string> = {
-  single: '单选',
-  multi: '多选',
-  uncertain: '不定项',
-  truefalse: '判断',
-  fill: '填空',
-  subjective: '主观',
-  match: '配对',
-  order: '排序',
-}
-
-export const PROFILE_LABEL: Record<string, string> = {
-  GENERAL: '通用', XINGCE: '行测', SHENLUN: '申论', CHINESE: '语文',
-  MATH: '数学', ENGLISH: '英语', CUSTOM: '其他',
-}
-
-export const CHOICE: QuestionType[] = ['single', 'multi', 'uncertain', 'truefalse']
-export const LETTERS = 'ABCDEFGH'.split('')
+export { TYPE_LABEL, TYPE_SHORT, PROFILE_LABEL } from './paper-store'
+export type { ModalState, ImportPreview } from './paper-store'
 
 /** 等手机确认的动作；发布 / 回滚共用一套轮询，背诵词库的保存 / 重置也走同一条路 */
 type WaitingKind =
@@ -68,91 +53,6 @@ type WaitingKind =
   | 'library-save' | 'library-reset'
   | 'lesson-save'
   | 'mcp'
-
-/* ------------------------------------------------------------------ 状态 */
-
-export interface ModalState {
-  /** waiting = 等手机确认（发布 / 回滚 / 删除），没有输入框，只有状态文案 */
-  kind: 'text' | 'confirm' | 'errors' | 'paste' | 'waiting' | 'import'
-  title: string
-  label?: string
-  message?: string
-  value?: string
-  rows?: number
-  okText?: string
-  resolve: (v: any) => void
-}
-
-/** 「导入文件」弹层的预览数据：文件解析完在这里等用户确认 */
-export interface ImportPreview {
-  fileName: string
-  mode: 'questions' | 'backfill'
-  /** questions 模式：解析出的各份卷 */
-  sheets: ParsedSheet[]
-  /** backfill 模式：文件条目与匹配结果 */
-  entries: BackfillEntry[]
-  plan: BackfillPlan | null
-  notes: ImportNote[]
-  /** questions 模式：落到新工作表，还是追加进当前工作表（只有一份卷时可选） */
-  target: 'new' | 'current'
-  /** 预览工作台里勾选跳过的题目 _uid / 后补文件行号；只影响本次导入 */
-  skipQuestions?: number[]
-  skipEntries?: number[]
-}
-
-export const state = reactive({
-  /** 顶层工作模式：题库编辑 / 背诵词库编辑（两边的状态互不覆盖） */
-  mode: 'paper' as 'paper' | 'recite',
-  sets: [] as PaperSetInfo[],
-  questionTotal: 0,
-  paper: null as EditorPaper | null,
-  sheet: 0,
-  /** 题目列表 / 材料模式 / 分组板；只影响编辑区呈现，不改数据 */
-  view: 'list' as EditorView,
-  /** 分组板里多选的题目（_uid） */
-  selected: [] as number[],
-  dirty: false,
-  expanded: [] as number[],
-  query: '',
-  filter: 'all' as Filter,
-  typeFilter: 'all' as TypeFilter,
-  /** 一级题型筛（值取归一后的科目名，不取科目原文） */
-  subjectFilter: 'all' as SubjectFilter,
-  /** 二级题型筛（值取归一后的知识点名） */
-  subTopicFilter: 'all' as SubjectFilter,
-  /** 难度筛：1/2/3 对应易/中/难，none = 未标注 */
-  difficultyFilter: 'all' as DifficultyFilter,
-  // 右栏只留「答案解析 / 记录 / 复习」：卷面预览整页看（⤢），窄栏里那点宽度放不下卷面
-  // 校验 / 版本 / 资源改走弹框（ui.tool），也不再占页签
-  pane: 'answer' as 'answer' | 'records' | 'review',
-  versions: [] as VersionInfo[],
-  versionLoading: false,
-  /** 当前这组的图片资源（右栏「资源」页签） */
-  resources: [] as ResourceFile[],
-  resourceLoading: false,
-  /** 资源列表对应的组；换组后旧列表不能拿来当新组的计数 */
-  resourceSetId: 0,
-  focused: null as number | null,
-  groups: [] as Group[],
-})
-
-export const ui = reactive({
-  toastText: '',
-  toastKind: '' as '' | 'ok' | 'err',
-  toastShow: false,
-  modal: null as ModalState | null,
-  busy: false,
-  /** 正在等手机确认的请求 id（空 = 没在等） */
-  waitingId: null as string | null,
-  /** 等的是哪一类：撤回时调不同接口，文案也不同 */
-  waitingKind: null as WaitingKind | null,
-  /** 最近一次草稿落盘时间（0 = 当前没有草稿），顶栏据此显示「已自动保存」 */
-  draftSavedAt: 0,
-  /** 「导入文件」的解析结果，弹层开着期间持有 */
-  importPreview: null as ImportPreview | null,
-  /** 工具弹框：校验 / 版本 / 资源，null = 没开。以前是右栏页签，太挤也容易被忽略 */
-  tool: null as 'issue' | 'version' | 'resource' | 'dedupe' | 'server' | null,
-})
 
 /* ------------------------------------------------------------------ 全库检索 / 查重 */
 
@@ -189,97 +89,7 @@ export function closeTool() {
   ui.tool = null
 }
 
-let toastTimer: number | undefined
-export function toast(text: string, kind: '' | 'ok' | 'err' = '') {
-  ui.toastText = text
-  ui.toastKind = kind
-  ui.toastShow = true
-  window.clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => { ui.toastShow = false }, 3200)
-}
-
-/* ------------------------------------------------------------------ 笔记 */
-
-/**
- * 改一道题的笔记（粉笔解析页那支笔）。
- *
- * 笔记挂在题目 id 上、和 App 答题页 / 解析页共用一张表，所以它不参与发布：
- * 存完就落库，不走手机确认。刚在网页上新建还没发布的题没有 id，只能先发布再写。
- *
- * `target` 直接是响应式对象（题目 / 记录里的一题），保存成功就地改 `note`，
- * 三页都会立刻刷成新内容，不用整卷重读。
- */
-export async function editNote(target: { id?: number; note?: string }, where: string): Promise<void> {
-  const text = await askText({
-    title: `笔记 · ${where}`,
-    label: '笔记只挂在题目上，不参与发布；App 答题页和解析页读的是同一份。',
-    value: target.note ?? '',
-    rows: 6,
-    okText: '保存笔记',
-  })
-  if (text === null) return
-  if (!target.id) {
-    toast('这题还没发布到手机，发布后再写笔记', 'err')
-    return
-  }
-  try {
-    const res = await api.note(target.id, text)
-    target.note = res.note
-    toast(res.note ? '笔记已保存' : '笔记已清空', 'ok')
-  } catch (e) {
-    toast(e instanceof Error ? e.message : '保存笔记失败', 'err')
-  }
-}
-
-/* ------------------------------------------------------------------ 弹层 */
-
-export function askText(opts: {
-  title: string
-  label?: string
-  value?: string
-  rows?: number
-  okText?: string
-}): Promise<string | null> {
-  return new Promise((resolve) => {
-    ui.modal = {
-      kind: 'text',
-      title: opts.title,
-      label: opts.label,
-      value: opts.value ?? '',
-      rows: opts.rows ?? 1,
-      okText: opts.okText ?? '确定',
-      resolve,
-    }
-  })
-}
-
-export function askConfirm(title: string, message: string, okText = '确定'): Promise<boolean> {
-  return new Promise((resolve) => {
-    ui.modal = { kind: 'confirm', title, message, okText, resolve }
-  })
-}
-
-export function showErrors(title: string, message: string): Promise<void> {
-  return new Promise((resolve) => {
-    ui.modal = { kind: 'errors', title, message, resolve }
-  })
-}
-
-export function closeModal(value?: unknown) {
-  const m = ui.modal
-  ui.modal = null
-  m?.resolve(value)
-}
-
 /* ------------------------------------------------------------------ 基础工具 */
-
-export function currentSheet(): Sheet | null {
-  return state.paper ? state.paper.sheets[state.sheet] ?? null : null
-}
-
-export function currentQuestions(): Question[] {
-  return currentSheet()?.questions ?? []
-}
 
 export function blankQuestion(type: QuestionType = 'single'): Question {
   const tf = type === 'truefalse'
@@ -307,28 +117,6 @@ export function blankQuestion(type: QuestionType = 'single'): Question {
     disabled: false,
     _issues: null,
   }
-}
-
-export function groupsOf(qs: Question[]): Group[] {
-  const out: Group[] = []
-  let i = 0
-  while (i < qs.length) {
-    const material = (qs[i].material || '').trim()
-    if (!material) { i++; continue }
-    let j = i
-    while (j + 1 < qs.length && (qs[j + 1].material || '').trim() === material) j++
-    out.push({ start: i, end: j, material: qs[i].material })
-    i = j + 1
-  }
-  return out
-}
-
-export function groupAt(groups: Group[], index: number): Group | null {
-  return groups.find((g) => index >= g.start && index <= g.end) ?? null
-}
-
-export function refreshGroups() {
-  state.groups = groupsOf(currentQuestions())
 }
 
 export function ansSet(q: Question): string[] {
@@ -486,10 +274,6 @@ export function selectMany(uids: number[]) {
   state.selected = [...new Set(uids)]
 }
 
-export function clearSelection() {
-  state.selected = []
-}
-
 /** 按卷面顺序返回选中的 uid（拖动 / 批量操作都按卷面顺序处理） */
 export function selectedUids(): number[] {
   return currentQuestions()
@@ -498,12 +282,6 @@ export function selectedUids(): number[] {
 }
 
 /* ------------------------------------------------------------------ 载入 / 发布 */
-
-export async function loadSets() {
-  const r = await api.sets()
-  state.sets = r.sets ?? []
-  state.questionTotal = r.questionTotal ?? 0
-}
 
 /**
  * 归档 / 恢复一组。
@@ -548,41 +326,9 @@ export async function openSet(id: number, opts: { force?: boolean } = {}): Promi
   }
   // 讲解草稿按临时题目 uid 保存；换卷后 uid 会重建，不能跨组复用。
   clearAllLessonDrafts()
-  const p = await api.paper(id)
-  state.paper = {
-    id: p.id,
-    name: p.title,
-    sheets: (p.sheets ?? []).map((s) => ({
-      // 卷 id 要一路带到发布：卷名改了也能认出是同一卷，卷上的记录不会变成孤儿
-      ...s,
-      id: s.id,
-      name: s.name,
-      // 老数据里没有 optionLayout：补成 ''（单列），后面每题切换时才有初值可读
-      questions: (s.questions ?? []).map((q) => ({
-        ...q,
-        optionLayout: q.optionLayout ?? '',
-        disabled: q.disabled ?? false,
-        _uid: nextUid(),
-        _issues: null,
-      })),
-    })),
-  }
-  state.resources = []
-  state.resourceSetId = 0
-  if (!state.paper.sheets.length) state.paper.sheets = [{ name: '试卷', questions: [] }]
-  state.sheet = 0
-  state.expanded = []
-  state.focused = null
-  state.dirty = false
-  clearSelection()
-  resetFilters()
+  const { loadPaperIntoState } = await import('./paper-store')
+  await loadPaperIntoState(id)
   clearDraft()
-  refreshGroups()
-  const first = currentQuestions()[0]
-  if (first) {
-    state.expanded = [first._uid]
-    state.focused = first._uid
-  }
   void loadVersions()
   return true
 }
@@ -1475,15 +1221,6 @@ export function filtersActive(): boolean {
     state.difficultyFilter !== 'all'
 }
 
-/** 切卷 / 换组时清掉筛选项：题型每一卷各算各的，留着上一卷的选项只会筛出空列表 */
-export function resetFilters() {
-  state.filter = 'all'
-  state.typeFilter = 'all'
-  state.subjectFilter = 'all'
-  state.subTopicFilter = 'all'
-  state.difficultyFilter = 'all'
-}
-
 /** 筛选结果按依赖缓存：列表每次渲染都要这份索引，直接算等于每帧扫全卷 */
 const visibleCache = computed(() => {
   const qs = currentQuestions()
@@ -1657,18 +1394,6 @@ export async function runDedupe() {
 }
 
 /* ------------------------------------------------------------------ 定位 / 批量插入 */
-
-export function focusQuestion(index: number) {
-  const q = currentQuestions()[index]
-  if (!q) return
-  if (!state.expanded.includes(q._uid)) state.expanded = [...state.expanded, q._uid]
-  state.focused = q._uid
-  requestAnimationFrame(() => {
-    document
-      .querySelector(`.qcard[data-uid="${q._uid}"]`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  })
-}
 
 export function insertQuestions(list: Question[]) {
   if (!list.length) return

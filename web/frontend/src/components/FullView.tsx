@@ -2,14 +2,20 @@ import { defineComponent, onMounted, ref } from 'vue'
 import PreviewPane from './PreviewPane'
 import AnswerPane from './AnswerPane'
 import RecordsPane from './RecordsPane'
+import ReviewPane from './ReviewPane'
 import Toast from './Toast'
+import ClientModalHost from './ClientModalHost'
 import ExamOverlay from './ExamOverlay'
+import ExamSetupDialog from './ExamSetupDialog'
 import LessonPlayer from './LessonPlayer'
-import { currentQuestions, loadSets, openSet, state } from '../store'
+import { currentQuestions, loadSets, openClientSet, state } from '../paper-store'
+import { openExamSetup } from '../exam'
 import { initTheme, theme, toggleTheme } from '../theme'
 import { initScale } from '../scale'
-import { FULL_PANES, FULL_PANE_HINT, FULL_PANE_LABEL, editorUrl, fullUrl } from '../fullview'
-import type { FullPane, FullQuery } from '../fullview'
+import {
+  CLIENT_PANES, FULL_PANES, FULL_PANE_HINT, FULL_PANE_LABEL, editorUrl, fullUrl,
+} from '../fullview'
+import type { FullQuery, ViewPane } from '../fullview'
 
 /**
  * 单独查看页：把右栏的「卷面预览 / 答案解析 / 记录」整页铺开看。
@@ -24,9 +30,11 @@ export default defineComponent({
   name: 'FullView',
   props: {
     query: { type: Object as () => FullQuery, required: true },
+    /** /client 学习端：显示题库切换、复习与开考；编辑器的只读页保持原样。 */
+    client: { type: Boolean, default: false },
   },
   setup(props) {
-    const pane = ref<FullPane>(props.query.pane)
+    const pane = ref<ViewPane>(props.query.pane)
     const ready = ref(false)
     const error = ref('')
     /** 记录页当前落在哪条记录上（0 = 在列表）：跟着地址走，刷新还能停在同一条 */
@@ -69,8 +77,13 @@ export default defineComponent({
         return
       }
       try {
-        // force：这是只读页，不该弹「还没发布」的确认框
-        await openSet(id, { force: true })
+        if (props.client) {
+          await openClientSet(id)
+        } else {
+          // 编辑器的整页只读入口仍保留原有草稿清理和版本加载流程。
+          const { openSet } = await import('../store')
+          await openSet(id, { force: true })
+        }
       } catch (e) {
         error.value = e instanceof Error ? e.message : '打不开题库'
         return
@@ -86,9 +99,17 @@ export default defineComponent({
       ready.value = true
     }
 
-    const switchPane = (p: FullPane) => {
+    const switchPane = (p: ViewPane) => {
       pane.value = p
       syncUrl()
+    }
+
+    const onSetChange = async (e: Event) => {
+      const id = Number((e.target as HTMLSelectElement).value)
+      if (!id || id === state.paper?.id) return
+      props.query.setId = id
+      props.query.sheetId = 0
+      await load()
     }
 
     const onSheetChange = (e: Event) => {
@@ -99,8 +120,8 @@ export default defineComponent({
     const backToEditor = () => {
       // 编辑器就是不带 view 的那个地址。用 window.open 打开时带了 noopener，
       // 这边拿不到 opener，所以统一走跳转（不依赖「关窗口」这种会被拦的动作）
-      if (window.opener) { window.close(); return }
-      window.location.href = editorUrl()
+      if (!props.client && window.opener) { window.close(); return }
+      window.location.href = props.client ? '/web/' : editorUrl()
     }
 
     onMounted(() => {
@@ -125,13 +146,18 @@ export default defineComponent({
               <p>{error.value}</p>
               <div class="full-fallback-ops">
                 <button class="ghost sm" onClick={() => void load()}>重试</button>
-                <button class="primary sm" onClick={backToEditor}>回到编辑器</button>
+                <button class="primary sm" onClick={backToEditor}>
+                  {props.client ? '进入题库管理' : '回到编辑器'}
+                </button>
               </div>
             </div>
           </div>
         )
       }
-      if (!ready.value) return <div class="full-loading">读取中…</div>
+      if (!ready.value && pane.value !== 'review') return <div class="full-loading">读取中…</div>
+      if (pane.value === 'review') {
+        return <div class="fullsheet is-review"><ReviewPane /></div>
+      }
       if (!state.paper || !sheet()) return <div class="full-loading">这份卷还不存在</div>
       return (
         <div class={['fullsheet', `is-${pane.value}`]}>
@@ -156,7 +182,7 @@ export default defineComponent({
           <div class="full-brand">
             <span class="full-logo">题</span>
             <div class="full-brand-text">
-              <b>{FULL_PANE_LABEL[pane.value]}</b>
+              <b>{props.client ? `题库学习 · ${FULL_PANE_LABEL[pane.value]}` : FULL_PANE_LABEL[pane.value]}</b>
               <span class="full-meta">
                 {FULL_PANE_HINT[pane.value]}
                 {state.paper ? ` · ${meta()}` : ''}
@@ -165,7 +191,7 @@ export default defineComponent({
           </div>
 
           <div class="seg full-tabs" title="换一页看">
-            {FULL_PANES.map((p) => (
+            {(props.client ? CLIENT_PANES : FULL_PANES).map((p) => (
               <button
                 key={p}
                 class={['seg-btn', pane.value === p && 'on']}
@@ -177,6 +203,20 @@ export default defineComponent({
           </div>
 
           <div class="full-actions">
+            {props.client && state.sets.length
+              ? (
+                <select
+                  class="select client-set-select"
+                  title="选择题库组"
+                  value={String(state.paper?.id ?? 0)}
+                  onChange={onSetChange}
+                >
+                  {state.sets.filter((s) => s.id > 0 && !s.archived).map((s) => (
+                    <option key={s.id} value={s.id}>{s.title}</option>
+                  ))}
+                </select>
+              )
+              : null}
             {state.paper && state.paper.sheets.length > 1
               ? (
                 <select class="select" title="换一份卷" value={String(state.sheet)} onChange={onSheetChange}>
@@ -184,6 +224,17 @@ export default defineComponent({
                     <option key={`${s.id}-${i}`} value={String(i)}>{s.name}</option>
                   ))}
                 </select>
+              )
+              : null}
+            {props.client && pane.value !== 'review'
+              ? (
+                <button
+                  class="primary sm"
+                  disabled={!ready.value || !currentQuestions().some((q) => !q.disabled)}
+                  onClick={openExamSetup}
+                >
+                  开始练习
+                </button>
               )
               : null}
             <button
@@ -194,13 +245,17 @@ export default defineComponent({
               {theme.mode === 'dark' ? '白天' : '夜间'}
             </button>
             <button class="ghost sm" disabled={!ready.value} onClick={() => void load()}>刷新</button>
-            <button class="primary sm" title="回到编辑器（改题、发布都在那边）" onClick={backToEditor}>回到编辑器</button>
+            <button class={props.client ? 'ghost sm' : 'primary sm'} title="进入题库管理" onClick={backToEditor}>
+              {props.client ? '题库管理' : '回到编辑器'}
+            </button>
           </div>
         </header>
 
         <main class="fullmain">{body()}</main>
         <Toast />
+        {props.client ? <ClientModalHost /> : null}
         <ExamOverlay />
+        {props.client ? <ExamSetupDialog /> : null}
         <LessonPlayer />
       </div>
     )

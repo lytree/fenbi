@@ -1,16 +1,22 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  autoNext, canShowAnswer, closeExam, confirmQuestion, exam, expectedBlankCount, isAnswered,
-  isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition, matchItems, needsQuestionConfirmation,
-  orderItems, persistExamDraft, resolveDraftConflict, responseOf, responseSpec, restoreExamDraft,
-  retryWrongFromResults, scoreOf, setAutoNext, submitExam,
+  autoNext, canShowAnswer, closeExam, confirmBatch, confirmQuestion, exam, expectedBlankCount,
+  isAnswered, isAutoJudgedChoice, isBatchConfirmed, judgeChoiceImmediately, markExamPosition,
+  matchItems, needsBatchConfirmation, needsQuestionConfirmation, orderItems, persistExamDraft,
+  resolveDraftConflict, responseOf, responseSpec, restoreExamDraft, retryWrongFromResults, scoreOf,
+  setAutoNext, slashQuestion, submitExam, toggleBatchMode,
 } from '../exam'
-import { askConfirm, toast, TYPE_LABEL } from '../store'
+import { askConfirm, toast, TYPE_LABEL } from '../paper-store'
 import { PRESET_LABEL } from '../session'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
 import { answerText, gridHtml, isBlank, normKeys, optionListHtml } from '../qview'
 import type { Question } from '../types'
-import { openLesson } from '../lesson-player'
+import { openLesson, openLessonDeck } from '../lesson-player'
+import { questionToLessonTarget } from '../lesson-deck'
+import {
+  appendManualAction, questionGidOf, reviewUi, setFavorite,
+} from '../review'
+import AiExplainDialog from './AiExplainDialog'
 
 const fmtDuration = (sec: number): string => {
   const h = Math.floor(sec / 3600)
@@ -39,6 +45,53 @@ export default defineComponent({
     let stopDraftWatch: (() => void) | undefined
     const dockOpen = ref(false)
     const selectedLeft = ref<Record<number, string>>({})
+    const aiQuestion = ref<Question | null>(null)
+    const compact = ref(localStorage.getItem('qbank-exam-compact') === '1')
+
+    const toggleCompact = () => {
+      compact.value = !compact.value
+      localStorage.setItem('qbank-exam-compact', compact.value ? '1' : '0')
+    }
+
+    const isFavorite = (q: Question) => {
+      const gid = questionGidOf(q)
+      return !!gid && reviewUi.favoriteGids.includes(gid)
+    }
+
+    const toggleFavorite = (q: Question) => {
+      const gid = questionGidOf(q)
+      if (!gid) {
+        toast('题目尚未保存，暂不能收藏', 'err')
+        return
+      }
+      const on = !isFavorite(q)
+      setFavorite(q, on, {
+        stem: q.stem.replace(/<[^>]+>/g, '').slice(0, 160),
+        type: q.type,
+        knowledge: q.knowledge,
+        paperName: exam.paperName,
+      })
+      toast(on ? '已收藏' : '已取消收藏', 'ok')
+    }
+
+    const slash = (q: Question) => {
+      if (!exam.confirmed[q._uid] && !exam.submitted) {
+        // 未作答也允许斩题，但先给一次明确确认，避免误移出本次练习。
+        void askConfirm('斩掉这道题？', '它只会移出本次练习；答题记录和收藏仍保留，可在错题本「已掌握」恢复。', '斩题')
+          .then((ok) => { if (ok) doSlash(q) })
+        return
+      }
+      doSlash(q)
+    }
+
+    const doSlash = (q: Question) => {
+      const gid = questionGidOf(q)
+      if (gid) {
+        appendManualAction(gid, 'master', `web:slash:${Date.now()}:${q._uid}`, exam.recordGid)
+      }
+      slashQuestion(q)
+      toast('已斩题，可在错题本「已掌握」恢复', 'ok')
+    }
 
     const tick = () => { now.value = Date.now() }
     const scheduleDraftSave = () => {
@@ -207,16 +260,16 @@ export default defineComponent({
     }
 
     const lessonOf = (q: Question) => {
-      openLesson({
-        id: q.id,
-        gid: q.serverGid,
-        type: q.type,
-        stem: q.stem,
-        material: q.material,
-        options: q.options,
-        answer: q.answer,
-        analysis: q.analysis,
-        keywords: q.keywords,
+      const index = exam.questions.findIndex(item => item._uid === q._uid)
+      openLesson(questionToLessonTarget(q, index + 1))
+    }
+
+    const lessonDeck = (start?: Question) => {
+      if (!exam.questions.length) return
+      const startIndex = Math.max(0, exam.questions.findIndex(item => item._uid === start?._uid))
+      openLessonDeck(exam.questions.map((item, i) => questionToLessonTarget(item, i + 1)), {
+        title: `${exam.title || '练习'} · 题目讲解`,
+        startIndex,
       })
     }
 
@@ -558,6 +611,7 @@ export default defineComponent({
             {exam.saved ? <div class="exam-note ok">成绩已写入服务端记录。</div> : null}
             <div class="exam-hero-ops">
               <button class="ghost" onClick={() => closeExam(false)}>结束练习</button>
+              <button class="ghost" onClick={() => lessonDeck()}>整套 PPT 讲解</button>
               <button class="primary" onClick={retryWrongFromResults}>错题重练</button>
             </div>
           </section>
@@ -573,10 +627,11 @@ export default defineComponent({
       <>
         <main class="exam-main" onScroll={onExamScroll}>
           {exam.questions.map((q, i) => {
+            if (exam.excludedUids.includes(q._uid)) return null
             const prev = exam.questions[i - 1]
             const showMaterial = q.material.trim() && (!prev || prev.material !== q.material)
             return (
-              <section key={q._uid} id={`exam-q-${i}`} class="exam-block">
+              <section key={q._uid} id={`exam-q-${i}`} class={['exam-block', compact.value && 'compact']}>
                 {showMaterial
                   ? (
                     <div class="exam-material">
@@ -591,11 +646,31 @@ export default defineComponent({
                     <span class="pv-tag">{TYPE_LABEL[q.type]}</span>
                     {scoreOf(q) > 0 ? <span class="exam-full">{scoreOf(q)} 分</span> : null}
                     <span class="pv-acts">
+                      <button class={['link-btn', 'exam-fav', isFavorite(q) && 'on']}
+                        title={isFavorite(q) ? '取消收藏' : '收藏本题'}
+                        onClick={() => toggleFavorite(q)}>
+                        {isFavorite(q) ? '★ 已藏' : '☆ 收藏'}
+                      </button>
+                      {!exam.submitted && exam.settings.mode !== 'exam'
+                        ? <button class="link-btn" title="斩题并移出本次练习" onClick={() => slash(q)}>斩题</button>
+                        : null}
+                      <button class="link-btn" title="AI 解析与追问" onClick={() => { aiQuestion.value = q }}>AI</button>
                       <button class="link-btn" title="打开单题讲解" onClick={() => lessonOf(q)}>讲解</button>
                     </span>
                   </div>
                   <div class="pv-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}></div>
                   <AnswerBlock q={q} />
+                  {!exam.submitted && needsBatchConfirmation(q)
+                    ? (
+                      <div class="exam-confirm-row exam-batch-row">
+                        <button class="primary" onClick={() => confirmBatch(q)}>确认本组 5 题</button>
+                        <span class="mini-hint">每 5 题一组，整组答完后统一判分并显示解析。</span>
+                      </div>
+                    )
+                    : null}
+                  {exam.batchMode && isBatchConfirmed(q) && i % exam.batchSize === exam.batchSize - 1
+                    ? <div class="exam-batch-done">本组已统一判分，可继续下一组</div>
+                    : null}
                   {!exam.submitted && needsQuestionConfirmation(q)
                     ? (
                       <div class="exam-confirm-row">
@@ -664,6 +739,16 @@ export default defineComponent({
               <b>{fmtDuration(exam.submitted ? exam.durationSec : elapsed.value)}</b>
             </div>
             <div class="exam-actions">
+              <button class={['ghost', 'exam-setting-btn', exam.batchMode && 'on']}
+                disabled={exam.submitted || exam.settings.mode === 'exam' || exam.settings.mode === 'recite'}
+                title="每 5 题一组，整组确认后统一判分；切换会清空本次已揭晓状态"
+                onClick={() => toggleBatchMode(!exam.batchMode)}>
+                批量判分
+              </button>
+              <button class={['ghost', 'exam-setting-btn', compact.value && 'on']}
+                title="收紧题干行距和选项留白" onClick={toggleCompact}>
+                紧凑
+              </button>
               {!exam.submitted && (exam.settings.mode === 'practice' || exam.settings.mode === 'review')
                 ? (
                   <label class="exam-auto-next" title="单选 / 判断答对，或手动确认后答对时，自动平滑滚动到下一题">
@@ -688,6 +773,9 @@ export default defineComponent({
           </header>
           {exam.draftError ? <div class="exam-note err exam-draft-err">{exam.draftError}</div> : null}
           {exam.remoteNote ? <div class="exam-note exam-draft-err">{exam.remoteNote}</div> : null}
+          {aiQuestion.value
+            ? <AiExplainDialog question={aiQuestion.value} onClose={() => { aiQuestion.value = null }} />
+            : null}
           {(() => {
             const uid = Number(Object.keys(exam.draftConflicts)[0] ?? Number.NaN)
             if (!Number.isFinite(uid)) return null

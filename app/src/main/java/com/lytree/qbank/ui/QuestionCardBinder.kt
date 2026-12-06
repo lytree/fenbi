@@ -117,6 +117,8 @@ object QuestionCardBinder {
         revealAnswers: Boolean,
         policy: Policy,
         fontScale: Float,
+        /** 紧凑模式：收紧题干行距与选项上下留白 */
+        compact: Boolean = false,
         cb: Callbacks,
         /** 夜间模式：只换颜色与背景资源，版式、字号、间距一律不动 */
         night: Boolean = false,
@@ -296,7 +298,7 @@ object QuestionCardBinder {
                 )
             )
             b.tvStem.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
-            b.tvStem.setLineSpacing(7f * density * fontScale, 1f)
+            b.tvStem.setLineSpacing((if (compact) 4f else 7f) * density * fontScale, 1f)
             if (stem.hasImages) {
                 b.stemMedia.visibility = View.VISIBLE
                 MaterialRenderer.renderOptionImages(
@@ -364,7 +366,7 @@ object QuestionCardBinder {
             }
             b.optionsBox.addView(structured)
         } else {
-            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly)
+            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact)
         }
 
         // ---- 作答小结 + 解析（交卷后 / 练习模式即时判分后）----
@@ -1158,7 +1160,8 @@ object QuestionCardBinder {
         cb: Callbacks,
         night: Boolean,
         revealNow: Boolean,
-        readOnly: Boolean = false
+        readOnly: Boolean = false,
+        compact: Boolean = false
     ) {
         val ctx = b.root.context
         val inflater = LayoutInflater.from(ctx)
@@ -1218,6 +1221,12 @@ object QuestionCardBinder {
         /** 绑定单个选项行 */
         fun bindOption(opt: com.lytree.qbank.data.model.Option): ItemOptionBinding {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
+            if (compact) {
+                val pad = (5 * ctx.resources.displayMetrics.density).toInt()
+                item.root.setPadding(
+                    item.root.paddingLeft, pad, item.root.paddingRight, pad
+                )
+            }
             item.tvKey.text = opt.key
             item.tvKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
             val key = opt.key.uppercase()

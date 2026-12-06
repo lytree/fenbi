@@ -100,8 +100,14 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun openReview(mode: String) {
+        // 错题 / 收藏走独立页（带作用域与掌握状态筛选），到期仍进复习中心。
+        val target = when (mode) {
+            "weak" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("wrong")
+            "favorite" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("favorite")
+            else -> com.lytree.qbank.ui.review.ReviewCenterFragment.newInstance(mode)
+        }
         parentFragmentManager.beginTransaction()
-            .replace(R.id.container, com.lytree.qbank.ui.review.ReviewCenterFragment.newInstance(mode))
+            .replace(R.id.container, target)
             .addToBackStack(null)
             .commit()
     }
@@ -120,10 +126,15 @@ class PaperListFragment : Fragment(), Refreshable {
                 )
             }
             if (_binding == null) return@launch
+            binding.tvToday.text = if (stats.first.todayAnswered > 0) {
+                "今日已练 ${stats.first.todayAnswered} 题 · 正确 ${stats.first.todayCorrect}"
+            } else {
+                "今日还未练题"
+            }
             binding.tvStreak.text = "连续 ${stats.first.streakDays} 天"
-            binding.btnDue.text = "到期 ${stats.second}"
-            binding.btnWrong.text = "错题 ${stats.third.first}"
-            binding.btnFavorite.text = "收藏 ${stats.third.second}"
+            binding.btnDue.text = "到期复习\n${stats.second}"
+            binding.btnWrong.text = "错题本\n${stats.third.first}"
+            binding.btnFavorite.text = "收藏夹\n${stats.third.second}"
         }
     }
 
@@ -184,6 +195,11 @@ class PaperListFragment : Fragment(), Refreshable {
         order: String?,
         selection: com.lytree.qbank.engine.ExamSelectionOptions?,
     ) {
+        // 错题本 / 收藏夹的「当前试卷」筛选靠它：真实试卷才记，整组虚拟卷（负数）不记。
+        if (paperId > 0) {
+            requireContext().getSharedPreferences("exam_prefs", android.content.Context.MODE_PRIVATE)
+                .edit().putLong("last_paper_id", paperId).apply()
+        }
         startActivity(Intent(requireContext(), ExamActivity::class.java).apply {
             putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
             // 卷名不带范围，范围单独带：答题页自己拼「卷名 · 资料分析」

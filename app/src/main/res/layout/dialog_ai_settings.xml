@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI 接入：服务端统一网关或自定义 OpenAI 兼容 Responses API -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="@dimen/fb_dialog_pad">
+
+    <TextView
+        style="@style/FbDialogTitle"
+        android:text="AI 设置" />
+
+    <RadioGroup
+        android:id="@+id/rgAiSource"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_8"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/rbAiSourceDirect"
+            style="@style/FbCheckBox"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:checked="true"
+            android:text="自定义模型" />
+
+        <RadioButton
+            android:id="@+id/rbAiSourceServer"
+            style="@style/FbCheckBox"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="服务端 AI" />
+    </RadioGroup>
+
+    <TextView
+        android:id="@+id/tvAiServerHint"
+        style="@style/FbRowSub"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:text="使用云同步登录的中心服务端。模型与密钥由服务端配置，本地题面也可发送；无需在手机上保存第三方 Key。"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/boxAiDirect"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            style="@style/FbRowSub"
+            android:layout_marginTop="@dimen/fb_space_4"
+            android:text="直连 OpenAI 兼容的 Responses 接口。密钥用 Android Keystore 加密保存，不进入备份。" />
+
+        <EditText
+            android:id="@+id/etAiBaseUrl"
+            style="@style/FbEditText"
+            android:layout_marginTop="@dimen/fb_space_12"
+            android:background="@drawable/bg_fb_answer_input"
+            android:hint="接口地址，如 https://api.openai.com/v1"
+            android:importantForAutofill="no"
+            android:inputType="textUri"
+            android:minHeight="44dp"
+            android:paddingHorizontal="@dimen/fb_space_12"
+            android:singleLine="true" />
+
+        <EditText
+            android:id="@+id/etAiModel"
+            style="@style/FbEditText"
+            android:layout_marginTop="@dimen/fb_space_8"
+            android:background="@drawable/bg_fb_answer_input"
+            android:hint="模型名，如 gpt-4.1-mini"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:minHeight="44dp"
+            android:paddingHorizontal="@dimen/fb_space_12"
+            android:singleLine="true" />
+
+        <EditText
+            android:id="@+id/etAiKey"
+            style="@style/FbEditText"
+            android:layout_marginTop="@dimen/fb_space_8"
+            android:background="@drawable/bg_fb_answer_input"
+            android:hint="API Key（留空表示保持已保存的密钥）"
+            android:importantForAutofill="no"
+            android:inputType="textPassword"
+            android:minHeight="44dp"
+            android:paddingHorizontal="@dimen/fb_space_12"
+            android:singleLine="true" />
+
+        <CheckBox
+            android:id="@+id/cbAllowHttp"
+            style="@style/FbCheckBox"
+            android:layout_marginTop="@dimen/fb_space_8"
+            android:text="允许 HTTP 明文地址（仅限可信内网）" />
+
+        <TextView
+            style="@style/FbRowSub"
+            android:layout_marginTop="@dimen/fb_space_4"
+            android:text="单题 AI 解析会把题干、选项、答案与解析发送给该服务；请勿在不可信网络中启用明文 HTTP。" />
+    </LinearLayout>
+</LinearLayout>

@@ -13,6 +13,8 @@
     "./enums.json": "./enums.json",
     "./answer-vectors.json": "./answer-vectors.json",
     "./review-vectors.json": "./review-vectors.json",
+    "./formula-vectors.json": "./formula-vectors.json",
+    "./formula": "./formula.mjs",
     "./compatibility.json": "./compatibility.json"
   },
   "scripts": {
