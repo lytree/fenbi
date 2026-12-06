@@ -12,4 +12,4 @@ declare module 'node:path' {
   export default path
 }
 
-declare const process: { cwd(): string }
+declare const process: { cwd(): string; env: Record<string, string | undefined> }

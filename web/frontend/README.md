@@ -1,10 +1,11 @@
 # Web 题库编辑器（前端）
 
-中心服务端网页编辑器的前端源码：**Vue 3 + TSX，禁模板**（仓库里没有 `.vue` 文件，
+Web 客户端前端源码：**Vue 3 + TSX，禁模板**（仓库里没有 `.vue` 文件，
 所有组件都是 `defineComponent` + 渲染函数/JSX）。
 
-产物由服务端在 `/web/` 下托管；`api.ts` 保留了对旧手机局域网接口（`/api/*`）的兼容分支，
-仅在本地直连调试时使用（手机端局域网服务已下线）。
+默认产物在 `web/frontend/dist`，由 `web/QBank.Web` 本地服务或桌面端托管；
+也可用 `WEB_OUT_DIR=../../server/wwwroot/editor` 构建后交给中心服务端 `/web/` 托管。
+`api.ts` 保留了对旧手机局域网接口（`/api/*`）的兼容分支，仅本地直连调试时使用（手机端局域网服务已下线）。
 
 编译器用 [**vue-jsx**](https://vuejsx.dev/)（Rust / Oxc，Vite 插件 `vue-jsx/vite`），
 不是官方的 Babel 版 `@vitejs/plugin-vue-jsx`：同样的 TSX，构建快一个量级，
@@ -17,13 +18,13 @@
 
 ## 为什么要单独一个工程
 
-产物写进 `server/wwwroot/editor/`，服务端把 `/web/**` 映射到该目录直接吐给浏览器。
-所以这里只做一件事：把 `src/` 编成 `index.html + assets/*.js|css`。
+默认产物写进 `web/frontend/dist/`，`web/QBank.Web` 与中心服务端都把 `/web/**`
+映射到构建目录直接吐给浏览器。所以这里只做一件事：把 `src/` 编成 `index.html + assets/*.js|css`。
 
 ```
-tools/webeditor/
+web/frontend/
   index.html              # 入口（Vite 用）
-  vite.config.ts          # base=/web/、outDir 指向 server/wwwroot/editor
+  vite.config.ts          # base=/web/、outDir 默认 dist（可用 WEB_OUT_DIR 覆盖）
   src/
     main.tsx              # createApp（按 ?view= 决定挂编辑器还是整页视图）
     App.tsx               # 模式切换（题库 / 背诵）+ 三栏布局 + 快捷键 + 文件选择器

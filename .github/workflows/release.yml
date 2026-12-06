@@ -28,7 +28,7 @@ env:
 
 jobs:
   web:
-    name: Web 编辑器 typecheck + 单测 + 构建
+    name: Web 客户端 typecheck + 单测 + 构建
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -46,34 +46,34 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: tools/webeditor/pnpm-lock.yaml
+          cache-dependency-path: web/frontend/pnpm-lock.yaml
 
       - name: 安装依赖
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm install --frozen-lockfile
 
       - name: 类型检查
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm typecheck
 
       # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
       - name: 令牌与硬编码守护
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm check:style
 
       - name: 单元测试
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm test
 
-      - name: 构建（产物写进 server/wwwroot/editor）
-        working-directory: tools/webeditor
+      - name: 构建（产物 web/frontend/dist）
+        working-directory: web/frontend
         run: pnpm build
 
       - name: 上传 Web 构建产物
         uses: actions/upload-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: server/wwwroot/editor
+          path: web/frontend/dist
           if-no-files-found: error
           retention-days: 14
 

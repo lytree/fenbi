@@ -34,7 +34,7 @@ import type { QuestionType } from './types'
 import type { SessionPreset } from './session'
 import { PRESET_LABEL } from './session'
 import { startExamForCurrentSheet } from './exam'
-import { refreshReviewUi, reviewUi } from './review'
+import { refreshReviewUi } from './review'
 import { handleFileInput } from './images'
 import { initTheme } from './theme'
 import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './scale'
@@ -566,19 +566,6 @@ export default defineComponent({
                       onClick={() => { state.pane = 'answer' }}
                     >
                       答案解析
-                    </button>
-                    <button
-                      class={['ptab', state.pane === 'records' && 'active']}
-                      onClick={() => { state.pane = 'records' }}
-                    >
-                      记录
-                    </button>
-                    <button
-                      class={['ptab', state.pane === 'review' && 'active']}
-                      title="到期 / 薄弱 / 收藏 / 已掌握 / 不再复习"
-                      onClick={() => { state.pane = 'review' }}
-                    >
-                      复习{reviewUi.dueCount ? ` ${reviewUi.dueCount}` : ''}
                     </button>
                   </div>
                   {/* 校验 / 版本 / 资源已经挪到左侧导航轨的「工具」组；

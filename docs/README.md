@@ -2,9 +2,11 @@
 
 「自定义试卷」的完整说明按主题拆在这里。根目录的 [README](../README.md) 只留一张总览和入口。
 
-> **当前架构（2026-12）**：题库编辑统一放在中心服务端，浏览器打开 `http://<server>:8787/web/` 使用；
+> **当前架构（2026-12）**：Server、Web 客户端、Android 三端拆分。
+> Web 客户端是独立客户端（`web/frontend` + `web/QBank.Web`，本地 SQLite 优先），
+> 也可登录中心服务端同步 / 备份；桌面端用 Wails.Net 套壳（`desktop/QBank.Desktop`）。
+> 服务端路由按角色拆为 `/v1/editor/**` 与 `/v1/client/**`，并保留 `/v1/**` 兼容。
 > Android 端只保留「做题 + 记录复盘」，不再内置导入、局域网编辑器、背诵 / 词库 / 速算、讲解编辑。
-> 手机在「设置 → 服务器」登录后，可下载最新题库；备份分两种：本机 zip（可分享 / 选文件恢复）与云端快照。
 >
 > **文档状态约定**：现行文档描述当前实现；历史文档只作追溯，顶部都带「已下线」说明，
 > 不再随代码更新。新增 / 下线功能时，先改 [21 契约](21-Server端schema与API契约.md) 或对应现行文档，
@@ -54,7 +56,9 @@
 |---|---|
 | [app/](../app/) | Android 工程（Kotlin + 原生 View + ViewBinding）：做题 + 记录 + 服务器下载 + 备份 |
 | [server/](../server/) | 中心服务端（.NET 10 + EF Core + SQLite）：账号、检索、同步、快照、导入、AI 代理、MCP，并托管 `/web/` |
-| [tools/webeditor/](../tools/webeditor/) | Web 编辑器前端（Vue 3 + TSX），构建产物落在 `server/wwwroot/editor/` |
+| [web/frontend/](../web/frontend/) | Web 客户端（Vue 3 + TSX），构建产物在 `web/frontend/dist/` |
+| [web/QBank.Web/](../web/QBank.Web/) | Web 客户端本地服务（.NET 10，本地 SQLite，复用 Server 领域层） |
+| [desktop/](../desktop/) | Wails.Net 桌面端套壳与构建脚本 |
 | [tools/qbank-mcp/](../tools/qbank-mcp/) | 旧版局域网接口的 MCP 封装（随局域网编辑器下线，服务端已内置 `/mcp`） |
 | [templates/](../templates/) | 可直接导入的空模板：试卷模板（xlsx）+ 答案 / 解析模板 |
 | [sample/](../sample/) | 有内容的完整示例（行测 11 题、资料分析试卷包） |

@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.StaticFiles;
+using QBank.Server.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 var dbPath = builder.Configuration["Db:Path"]
@@ -78,43 +78,9 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-// ---------------------------------------------------------------- Web 编辑器托管
-// 题目编辑已从手机端搬到服务器：构建产物在 wwwroot/editor，浏览器打开 /web/ 即可编辑。
-var webRoot = app.Environment.WebRootPath
-    ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
-var editorRoot = Path.GetFullPath(Path.Combine(webRoot, "editor"));
-if (Directory.Exists(editorRoot))
-{
-    var contentTypes = new FileExtensionContentTypeProvider();
-    var rootPrefix = editorRoot + Path.DirectorySeparatorChar;
-    app.Use(async (ctx, next) =>
-    {
-        var requestPath = ctx.Request.Path;
-        if (!requestPath.StartsWithSegments("/web"))
-        {
-            await next();
-            return;
-        }
-        if (requestPath == "/web")
-        {
-            ctx.Response.Redirect("/web/");
-            return;
-        }
-        var relative = requestPath.Value!.Substring("/web".Length).TrimStart('/');
-        if (relative.Length == 0) relative = "index.html";
-        var full = Path.GetFullPath(Path.Combine(editorRoot, relative.Replace('\\', '/')));
-        if (!full.StartsWith(rootPrefix, StringComparison.Ordinal) || !File.Exists(full))
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        ctx.Response.ContentType = contentTypes.TryGetContentType(full, out var contentType)
-            ? contentType
-            : "application/octet-stream";
-        await ctx.Response.SendFileAsync(full);
-    });
-    app.MapGet("/", () => Results.Redirect("/web/"));
-}
+// ---------------------------------------------------------------- Web 客户端托管
+// 构建产物默认在 wwwroot/editor；QBank.Web 会传入自己的 dist 目录。
+app.UseWebEditor();
 
 app.MapAuthEndpoints();
 app.MapDeviceEndpoints();
@@ -134,6 +100,9 @@ app.MapMcpEndpoints();
 app.MapBackupEndpoints();
 app.MapSyncEndpoints();
 app.MapFileEndpoints();
+
+// 客户端 / 编辑器路由别名：/v1/client/** 与 /v1/editor/**（保留原 /v1/**）。
+app.MapRoleAliases();
 
 app.Run();
 

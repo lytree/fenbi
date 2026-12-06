@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@fenbi/contracts':
-        specifier: file:../contracts
-        version: file:../contracts
+        specifier: file:../../tools/contracts
+        version: file:../../tools/contracts
       '@markmap/core':
         specifier: 1.1.1
         version: 1.1.1
@@ -275,8 +275,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@fenbi/contracts@file:../contracts':
-    resolution: {directory: ../contracts, type: directory}
+  '@fenbi/contracts@file:../../tools/contracts':
+    resolution: {directory: ../../tools/contracts, type: directory}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1462,7 +1462,7 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@fenbi/contracts@file:../contracts': {}
+  '@fenbi/contracts@file:../../tools/contracts': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

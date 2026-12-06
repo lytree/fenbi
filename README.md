@@ -1,10 +1,13 @@
 # 自定义试卷刷题 App
 
-一个「**服务端编题、手机做题复盘**」的刷题应用：
+一个「**服务端编题、客户端做题复盘**」的刷题应用，按三端拆分：
 
-- **Server / Web**：题库、试卷、题目统一在中心服务端编辑，浏览器打开 `http://<server>:8787/web/` 加题改题；
-- **Android**：只保留做题与记录复盘——限时答题、手写标注、成绩报告、错题解析、讲解回放；
-- **同步**：手机在「设置 → 服务器」登录后下载最新题库；整库备份既可留在本机（分享 / 选文件恢复），也能上传云端、换机整份恢复。
+- **Server**：中心服务端，提供题库编辑与预览、检索查重、同步、快照、MCP；
+  路由按角色拆为 `/v1/editor/**`（编辑）与 `/v1/client/**`（作答/同步），并保留 `/v1/**` 兼容。
+- **Web 客户端**（`web/frontend` + `web/QBank.Web`）：独立客户端，本地优先（本机 SQLite），
+  也可登录中心服务端做同步与备份上传；浏览器打开 `http://127.0.0.1:8787/web/`。
+- **Android**：本地 SQLite 优先，可登录服务端下载题库、上传备份；做题、手写标注、成绩报告、讲解回放。
+- **桌面端**（`desktop/QBank.Desktop`）：Wails.Net 套壳，直接加载 Web 客户端并内嵌本地服务。
 
 > 2026-12 起，Android 端已移除 Excel 导入、局域网编辑器、背诵 / 词库 / 速算与讲解编辑。
 
@@ -36,10 +39,18 @@
 dotnet build server/QBank.Server.csproj
 ```
 
-Web 编辑器构建产物直接写入 `server/wwwroot/editor/`：
+Web 客户端：
 
 ```bash
-cd tools/webeditor && npx vite build
+cd web/frontend && corepack pnpm install && corepack pnpm build   # 产物 web/frontend/dist
+dotnet run --project web/QBank.Web                                 # 本地优先服务，打开 http://127.0.0.1:8787/web/
+```
+
+需要让中心服务端继续托管 `/web/` 时，把前端产物复制到 `server/wwwroot/editor/` 再启动 Server。
+桌面端（Windows）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop/build.ps1
 ```
 
 环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。推送 `v*` tag 发版时，

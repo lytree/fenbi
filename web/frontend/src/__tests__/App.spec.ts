@@ -962,7 +962,8 @@ describe('局域网题库编辑器', () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
 
-    await wrapper.findAll('button').find((b) => b.text() === '记录')!.trigger('click')
+    // 记录 / 复习只在左侧导航轨切，右栏页签不再重复入口
+    state.pane = 'records'
     await flushPromises()
 
     // 列表：页头用 .pv-head，卡片跟 .pv-q 一样的瓷片 + 统计条

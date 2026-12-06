@@ -12,13 +12,14 @@ const require = createRequire(import.meta.url)
 const jsxHelper = (name: string) => require.resolve(`@vue-jsx/runtime/dist/${name}.js`)
 
 /**
- * 构建产物直接落进中心服务端的静态目录：
- *   server/wwwroot/editor/index.html
- *   server/wwwroot/editor/assets/*.js|css
+ * Web 端是独立客户端：默认构建到 web/frontend/dist，由 web/QBank.Web 或
+ * 桌面端（Wails.Net）直接托管；需要兼容中心服务端 `/web/` 托管时，
+ * 用 WEB_OUT_DIR 指向 server/wwwroot/editor 再构建即可。
  *
- * 题目编辑已从手机端搬到服务器，App 不再内置编辑器。
- * base 写 `/web/`：服务端把 `/web/**` 映射到 editor 目录，打包出来的引用路径不用改代码就能命中。
+ * base 写 `/web/`：QBank.Web 与中心服务端都把 `/web/**` 映射到构建目录，
+ * 打包出来的引用路径不用改代码就能命中。
  */
+const outDir = process.env.WEB_OUT_DIR || 'dist'
 export default defineConfig({
   base: '/web/',
   plugins: [vueJsx()],
@@ -32,7 +33,7 @@ export default defineConfig({
   },
   // Vite 8 起 sass 只剩现代编译 API，不再需要 api: 'modern-compiler'
   build: {
-    outDir: '../../server/wwwroot/editor',
+    outDir,
     emptyOutDir: true,
     target: 'es2020',
     assetsDir: 'assets',

@@ -3,8 +3,8 @@ import { closeTool, TYPE_SHORT } from '../store'
 import { PAPER_KINDS, PAPER_KIND_LABEL } from '../types'
 import {
   clearServerSession, loadServerSession, serverLibraries, serverLogin, serverPaper, serverPapers,
-  serverSets, type ServerLibrary, type ServerPaper, type ServerPaperSummary, type ServerSession,
-  type ServerSet,
+  serverSets, serverUploadLocalToRemote, type ServerLibrary, type ServerPaper,
+  type ServerPaperSummary, type ServerSession, type ServerSet,
 } from '../server-api'
 
 /**
@@ -32,6 +32,12 @@ export default defineComponent({
     const filterRegion = ref('')
     const loading = ref(false)
     const error = ref('')
+    // 本机（QBank.Web）→ 中心服务端：只在当前会话就是本机服务时出现。
+    const remoteBaseUrl = ref('')
+    const remoteIdentifier = ref('')
+    const remotePassword = ref('')
+    const uploading = ref(false)
+    const uploadMessage = ref('')
 
     const fail = (e: unknown) => { error.value = e instanceof Error ? e.message : '请求失败' }
 
@@ -145,6 +151,41 @@ export default defineComponent({
       }
     }
 
+    const isLocalService = () => {
+      const s = session.value
+      if (!s) return false
+      try {
+        return new URL(s.baseUrl).origin === window.location.origin
+      } catch {
+        return false
+      }
+    }
+
+    const uploadLocal = async () => {
+      const s = session.value
+      if (!s || uploading.value) return
+      if (!remoteBaseUrl.value.trim() || !remoteIdentifier.value.trim() || !remotePassword.value) {
+        error.value = '把目标服务地址、账号、密码都填上'
+        return
+      }
+      uploading.value = true
+      error.value = ''
+      uploadMessage.value = ''
+      try {
+        const result = await serverUploadLocalToRemote(s, {
+          baseUrl: remoteBaseUrl.value.trim(),
+          identifier: remoteIdentifier.value.trim(),
+          password: remotePassword.value,
+        })
+        uploadMessage.value = `已上传并恢复，快照 ${result.snapshotId}`
+        remotePassword.value = ''
+      } catch (e) {
+        fail(e)
+      } finally {
+        uploading.value = false
+      }
+    }
+
     const listButton = (label: string, sub: string, onClick: () => void) => (
       <button type="button" class="srv-item" onClick={onClick}>
         <span class="srv-item-title">{label}</span>
@@ -160,7 +201,7 @@ export default defineComponent({
               <div class="spec-section">
                 <div class="spec-section-head">
                   <b>登录中心服务端</b>
-                  <span class="mini-hint">只读浏览；编辑仍在手机局域网编辑器</span>
+                  <span class="mini-hint">登录后可浏览与编辑当前服务端题库</span>
                 </div>
                 <label class="spec-field">
                   <span>服务地址</span>
@@ -195,7 +236,7 @@ export default defineComponent({
                   <button class="primary sm" disabled={loading.value} onClick={() => void login()}>
                     {loading.value ? '登录中…' : '登录'}
                   </button>
-                  <span class="mini-hint">服务端需先启动：`dotnet run --project server/QBank.Server.csproj`</span>
+                  <span class="mini-hint">本机服务：`dotnet run --project web/QBank.Web`</span>
                 </div>
               </div>
             </div>
@@ -279,6 +320,51 @@ export default defineComponent({
                   {!papers.value.length ? <div class="srv-empty">选一个组看卷</div> : null}
                 </section>
               </div>
+
+              {isLocalService()
+                ? (
+                  <section class="spec-section">
+                    <div class="spec-section-head">
+                      <b>本机 → 中心服务端</b>
+                      <span class="mini-hint">上传本机题库快照并恢复到目标服务端，目标端原有题库会被替换</span>
+                    </div>
+                    <label class="spec-field">
+                      <span>目标服务地址</span>
+                      <input
+                        class="field"
+                        value={remoteBaseUrl.value}
+                        placeholder="如 https://qbank.example.com"
+                        onInput={(e) => { remoteBaseUrl.value = (e.target as HTMLInputElement).value }}
+                      />
+                    </label>
+                    <div class="spec-grid-row">
+                      <label class="spec-field">
+                        <span>账号</span>
+                        <input
+                          class="field"
+                          value={remoteIdentifier.value}
+                          onInput={(e) => { remoteIdentifier.value = (e.target as HTMLInputElement).value }}
+                        />
+                      </label>
+                      <label class="spec-field">
+                        <span>密码</span>
+                        <input
+                          class="field"
+                          type="password"
+                          value={remotePassword.value}
+                          onInput={(e) => { remotePassword.value = (e.target as HTMLInputElement).value }}
+                        />
+                      </label>
+                    </div>
+                    <div class="srv-actions">
+                      <button class="primary sm" disabled={uploading.value} onClick={() => void uploadLocal()}>
+                        {uploading.value ? '上传中…' : '上传本机题库'}
+                      </button>
+                      {uploadMessage.value ? <span class="mini-hint">{uploadMessage.value}</span> : null}
+                    </div>
+                  </section>
+                )
+                : null}
             </>
           )}
 

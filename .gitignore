@@ -96,9 +96,12 @@ desktop.ini
 
 # ---- 局域网编辑器前端（Vue 3 + TSX，pnpm）----
 node_modules/
-tools/webeditor/node_modules/
-tools/webeditor/dist/
-tools/webeditor/.pnpm-debug.log
+web/frontend/node_modules/
+web/frontend/dist/
+web/frontend/.pnpm-debug.log
+desktop/QBank.Desktop/web-dist/
+web/QBank.Web/data/
+web/QBank.Web/media/
 *.tsbuildinfo
 .pnpm-store/
 coverage/

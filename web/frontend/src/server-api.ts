@@ -212,6 +212,21 @@ export async function serverLogin(baseUrl: string, identifier: string, password:
   return session
 }
 
+/**
+ * 本机（QBank.Web）→ 中心服务端：显式上传本机题库快照并恢复。
+ * 仅当 QBank.Web 本地服务提供 /v1/client/remote/upload 时可用。
+ */
+export async function serverUploadLocalToRemote(
+  session: ServerSession,
+  target: { baseUrl: string; identifier: string; password: string },
+): Promise<{ ok: boolean; snapshotId: string; restored: unknown }> {
+  return request(session, '/v1/client/remote/upload', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(target),
+  })
+}
+
 /* ------------------------------------------------------------------ 背诵内容（服务端存储） */
 
 export async function serverReciteSubjects(session: ServerSession): Promise<{ subjects: ReciteSubjectInfo[] }> {
