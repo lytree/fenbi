@@ -167,7 +167,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # 8 个平台的自包含单文件包：目标机器不需要装 .NET，解压后 run.sh / run.bat 直接启动。
+  # 8 个平台的自包含包：目标机器不需要装 .NET，解压后 run.sh / run.bat 直接启动。
   # 包名形如 qbank-server-1.0.1-linux-x64.tar.gz，每个包旁边跟一个同名 .sha256。
   bundles:
     name: Server 自包含包（${{ matrix.rid }}）
@@ -221,8 +221,8 @@ jobs:
           name: webeditor-dist-${{ github.sha }}
           path: server/wwwroot/editor
 
-      # wwwroot/editor 是内容文件，会和 exe 一起躺在 app/ 里；单文件打包只把托管程序集塞进 exe。
-      - name: 发布自包含单文件
+      # wwwroot/editor 是内容文件，会和可执行文件、托管程序集一起躺在 app/ 里。
+      - name: 发布自包含包
         env:
           NAME: ${{ steps.version.outputs.name }}
         run: |
@@ -231,8 +231,6 @@ jobs:
           echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
           dotnet publish server/QBank.Server.csproj -c Release -o "$BUNDLE/app" \
             -r "${{ matrix.rid }}" --self-contained true \
-            -p:PublishSingleFile=true \
-            -p:IncludeNativeLibrariesForSelfExtract=true \
             -p:DebugType=none -p:DebugSymbols=false \
             -p:Version="$NAME"
           rm -f "$BUNDLE/app/web.config" "$BUNDLE/app/appsettings.Development.json"
@@ -281,7 +279,7 @@ jobs:
           启动后浏览器打开 http://<本机地址>:8787/web/ 进入题库编辑器。
 
           目录：
-            app/             QBank.Server 自包含单文件（无需安装 .NET）+ wwwroot/editor
+            app/             QBank.Server 自包含发布（无需安装 .NET）+ wwwroot/editor
             data/            首次启动自动创建：qbank.sqlite（题库）与 media/（图片）
             run.sh / run.bat 启动脚本，默认监听 0.0.0.0:8787
 
@@ -458,7 +456,7 @@ jobs:
 
           ## 服务端发布包
 
-          `qbank-server-{ver}-<平台>.tar.gz` / `.zip` 是自包含单文件包（Linux glibc / musl、Windows、macOS，amd64 + arm64），
+          `qbank-server-{ver}-<平台>.tar.gz` / `.zip` 是自包含发布包（Linux glibc / musl、Windows、macOS，amd64 + arm64），
           目标机器无需安装 .NET：解压后执行 `./run.sh`（Windows 用 `run.bat`）即可启动。
           每个压缩包旁附带同名 `.sha256` 校验和。
           """
