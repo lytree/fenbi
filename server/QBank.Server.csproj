@@ -13,6 +13,9 @@
     <ProjectReference Include="QBank.Rendering\QBank.Rendering.csproj" />
   </ItemGroup>
 
+  <!-- 渲染资产（模板 / 许可 / 按 RID 的原生工具与字体）随 Server 包分发。 -->
+  <Import Project="QBank.Rendering\RenderingAssets.props" />
+
   <!-- 子目录中的独立项目均由 ProjectReference 引入，避免被 Web SDK 递归 glob 重复编译。 -->
   <ItemGroup>
     <Compile Remove="QBank.Server.ContractTests\**\*.cs" />

@@ -5,7 +5,7 @@ namespace QBank.Server.Http;
 
 /// <summary>
 /// 编辑、导入、查重、背诵、审计、备份、MCP 与写文件端点的唯一映射目录。
-/// 非编辑 GET 由 QBank.Client 的 ClientEndpointCatalog 负责。
+/// 非编辑 GET 与公式渲染 / 整卷导出由 QBank.Client 的 ClientEndpointCatalog 负责。
 /// </summary>
 public static class EditorEndpointCatalog
 {
@@ -24,7 +24,6 @@ public static class EditorEndpointCatalog
         app.MapMcpEndpoints();
         app.MapBackupEndpoints();
         app.MapFileEndpoints();
-        app.MapRenderingEndpoints();
 
         return app;
     }

@@ -23,6 +23,9 @@ public static class ClientEndpointCatalog
         app.MapSyncEndpoints();
         app.MapFileReadEndpoints();
 
+        // 公式 SVG、内容指纹清单与整卷导出：只要「看卷 / 打印」就需要，属于非编辑链路。
+        app.MapRenderingEndpoints();
+
         return app;
     }
 }

@@ -10,9 +10,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Assets\licenses\**\*" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-  <ItemGroup>
     <PackageReference Include="Markdig" Version="1.6.0" />
   </ItemGroup>
+
+  <!-- 模板、许可与按 RID 的原生工具复制规则；宿主项目 Import 同一份文件。 -->
+  <Import Project="RenderingAssets.props" />
 </Project>

@@ -24,6 +24,9 @@
     <ProjectReference Include="..\..\web\QBank.Web\QBank.Web.csproj" />
   </ItemGroup>
 
+  <!-- 本地排版同样按 RID 复制模板、许可与原生工具（与本机架构无关的 RID 只是空通配）。 -->
+  <Import Project="..\..\server\QBank.Rendering\RenderingAssets.props" />
+
   <!-- build.ps1 会把 web/frontend/dist 复制到这里，随桌面程序一起发布。 -->
   <ItemGroup>
     <Content Include="web-dist\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

@@ -10,5 +10,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\shared\QBank.Server.Core\QBank.Server.Core.csproj" />
+    <!-- 公式 SVG、渲染清单与整卷导出属于非编辑试卷链路，学习端（Web / 桌面 / 中心 Server）共用。 -->
+    <ProjectReference Include="..\..\server\QBank.Rendering\QBank.Rendering.csproj" />
   </ItemGroup>
 </Project>

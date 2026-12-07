@@ -12,6 +12,9 @@
     <ProjectReference Include="..\..\server\QBank.Server.csproj" />
   </ItemGroup>
 
+  <!-- 本机托管同样需要排版工具与模板：与中心 Server 共用同一份复制规则。 -->
+  <Import Project="..\..\server\QBank.Rendering\RenderingAssets.props" />
+
   <!-- 背诵与词库资产与 App / Server 共用同一份内置文件。 -->
   <ItemGroup>
     <Content Include="..\..\app\src\main\assets\recite_library.json" Link="Assets\recite_library.json"
