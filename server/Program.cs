@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.StaticFiles;
+using QBank.Server.Http;
+using QBank.Rendering;
 
 var builder = WebApplication.CreateBuilder(args);
 var dbPath = builder.Configuration["Db:Path"]
@@ -11,6 +12,7 @@ var mediaPath = builder.Configuration["Files:Path"]
     ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath)) ?? ".", "media");
 builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddSingleton(new MediaStore(mediaPath));
+builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(Path.GetFullPath(dbPath)));
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
 var app = builder.Build();
 
@@ -53,7 +55,19 @@ app.Use(async (ctx, next) =>
 // 放在 CORS 之后，错误响应仍带跨域头；放在限流与所有端点之前，覆盖整个 /v1 与 /mcp。
 app.UseMiddleware<UnifiedExceptionMiddleware>();
 
-app.MapGet("/healthz", () => Results.Json(new { ok = true }));
+// 渲染可用性只报能力与版本，不暴露工具路径或配置（docs/25 FR-2.5）：
+// 缺 RaTeX / Typst 时公式和导出会失败，但题库 CRUD、登录与同步照常，健康检查能看出来。
+app.MapGet("/healthz", (IFormulaRenderer formula, IPaperLayoutRenderer paper) => Results.Json(new
+{
+    ok = true,
+    rendering = new
+    {
+        formula = formula.IsAvailable,
+        paper = paper.IsAvailable,
+        renderer = $"{FormulaContract.RendererName}@{FormulaContract.RendererVersion}",
+        template = PaperRenderModel.CurrentTemplateVersion,
+    },
+}));
 
 // 限流：读 600/min、写 120/min、sync push 60/min、检索 60/min（docs/21 §13）。
 // 放在端点映射之前、鉴权之前：未登录的暴力请求同样按来源 IP 计数。
@@ -78,62 +92,15 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-// ---------------------------------------------------------------- Web 编辑器托管
-// 题目编辑已从手机端搬到服务器：构建产物在 wwwroot/editor，浏览器打开 /web/ 即可编辑。
-var webRoot = app.Environment.WebRootPath
-    ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
-var editorRoot = Path.GetFullPath(Path.Combine(webRoot, "editor"));
-if (Directory.Exists(editorRoot))
-{
-    var contentTypes = new FileExtensionContentTypeProvider();
-    var rootPrefix = editorRoot + Path.DirectorySeparatorChar;
-    app.Use(async (ctx, next) =>
-    {
-        var requestPath = ctx.Request.Path;
-        if (!requestPath.StartsWithSegments("/web"))
-        {
-            await next();
-            return;
-        }
-        if (requestPath == "/web")
-        {
-            ctx.Response.Redirect("/web/");
-            return;
-        }
-        var relative = requestPath.Value!.Substring("/web".Length).TrimStart('/');
-        if (relative.Length == 0) relative = "index.html";
-        var full = Path.GetFullPath(Path.Combine(editorRoot, relative.Replace('\\', '/')));
-        if (!full.StartsWith(rootPrefix, StringComparison.Ordinal) || !File.Exists(full))
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        ctx.Response.ContentType = contentTypes.TryGetContentType(full, out var contentType)
-            ? contentType
-            : "application/octet-stream";
-        await ctx.Response.SendFileAsync(full);
-    });
-    app.MapGet("/", () => Results.Redirect("/web/"));
-}
+// ---------------------------------------------------------------- Web 客户端托管
+// 构建产物默认在 wwwroot/editor；QBank.Web 会传入自己的 dist 目录。
+app.UseWebEditor();
 
-app.MapAuthEndpoints();
-app.MapDeviceEndpoints();
-app.MapLibraryEndpoints();
-app.MapPaperEndpoints();
-app.MapQuestionEndpoints();
-app.MapLessonEndpoints();
-app.MapSearchEndpoints();
-app.MapDedupeEndpoints();
-app.MapImportEndpoints();
-app.MapReciteEndpoints();
-app.MapAiEndpoints();
-app.MapRecordEndpoints();
-app.MapReviewEndpoints();
-app.MapAuditEndpoints();
-app.MapMcpEndpoints();
-app.MapBackupEndpoints();
-app.MapSyncEndpoints();
-app.MapFileEndpoints();
+app.MapClientEndpoints();
+app.MapEditorEndpoints();
+
+// 客户端 / 编辑器路由别名：/v1/client/** 与 /v1/editor/**（保留原 /v1/**）。
+app.MapRoleAliases();
 
 app.Run();
 

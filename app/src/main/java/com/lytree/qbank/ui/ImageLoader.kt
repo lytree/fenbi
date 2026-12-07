@@ -10,6 +10,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.util.LruCache
+import com.lytree.qbank.data.media.MediaCache
+import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -62,13 +64,27 @@ object ImageLoader {
         }
         executor.execute {
             val loaded = try {
-                decode(app, src, width)
+                // 服务端媒体（/v1/files/{id}）先落成本地文件再解码；未登录或下载失败按原逻辑返回 null
+                val local = resolveServerMedia(app, src)
+                decode(app, local, width)
             } catch (_: Throwable) {
                 null
             }
             if (loaded != null) cache.put(key, loaded)
             main.post { onReady(loaded) }
         }
+    }
+
+    /**
+     * 把 `/v1/files/{id}` 这类服务端引用换成本地缓存文件路径。
+     * 不是服务端媒体、或确实拿不到文件时原样返回，让 [openStream] 走原有分支（通常会失败并显示错误态）。
+     */
+    private fun resolveServerMedia(context: Context, src: String): String {
+        val fileId = MediaCache.fileIdOf(src) ?: return src
+        val cached = MediaCache.cachedFile(context, fileId)
+            ?: runBlocking { MediaCache.ensureOne(context, fileId) }
+            ?: return src
+        return cached.absolutePath
     }
 
     private fun decode(context: Context, src: String, reqWidth: Int): Loaded? {

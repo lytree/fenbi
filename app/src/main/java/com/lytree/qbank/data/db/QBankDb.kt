@@ -75,6 +75,10 @@ data class StudyOverview(
     val favoriteCount: Int = 0,
     /** 连续学习天数：今天或昨天有记录才算连着 */
     val streakDays: Int = 0,
+    /** 今天开始的会话里已作答的题数（草稿中的有效答案也计入） */
+    val todayAnswered: Int = 0,
+    /** 其中判为完全正确的题数 */
+    val todayCorrect: Int = 0,
 )
 
 /** 一条会话草稿：结构化答案 + 标记/用时，按 `record_id + question_id` 隔离。 */
@@ -3876,7 +3880,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
     }
 
-    /** 手动动作：skip_today / suspend / resume / manual_fuzzy。 */
+    /**
+     * 手动动作：skip_today / suspend / resume / manual_fuzzy / master / restore。
+     * [recordId] 为 0 表示题目还没有成绩记录，使用保留的 manual 占位 gid，
+     * 这样斩题/恢复仍能进入同步队列，又不需要伪造一条作答记录。
+     */
     fun applyManualReview(
         recordId: Long,
         questionId: Long,
@@ -3884,11 +3892,21 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         actionId: String,
         occurredAt: Long = System.currentTimeMillis(),
     ): Boolean {
+        if (questionId <= 0L || recordId < 0L || actionId.isBlank()) return false
         val outcome = if (action == "manual_fuzzy") "wrong" else "skipped"
-        return appendReviewEvent(
-            recordId, questionId, "manual_override", outcome,
-            actionId = actionId, action = action, occurredAt = occurredAt,
-        )
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val inserted = insertReviewEvent(
+                db, recordId, questionId, "manual_override", outcome,
+                actionId = actionId, action = action, occurredAt = occurredAt,
+                standalone = recordId == 0L,
+            )
+            if (inserted) db.setTransactionSuccessful()
+            return inserted
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /** 到期复习题 id（依赖投影 due_at，不发送通知）。 */
@@ -3916,6 +3934,46 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                ORDER BY s.updated_at DESC, q.id LIMIT ?""",
             arrayOf(limit.coerceAtLeast(1).toString()),
         ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+    }
+
+    /** 已掌握（斩题）的题目 id；可在错题本「已掌握」里一键恢复。 */
+    fun masteredQuestionIds(limit: Int = 500): List<Long> {
+        return readableDatabase.rawQuery(
+            """SELECT q.id FROM question_review_state s
+               JOIN questions q ON q.gid = s.question_gid
+               WHERE s.mastered = 1
+               ORDER BY s.updated_at DESC, q.id LIMIT ?""",
+            arrayOf(limit.coerceAtLeast(1).toString()),
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+    }
+
+    /**
+     * 斩题 / 取消斩题：直接改复习投影的 mastered 标记。
+     *
+     * 斩题只是把题移出练习与到期队列，题目、历史作答、收藏、笔迹都保留；
+     * 复习中心「已掌握」里可以随时恢复。
+     */
+    fun setQuestionMastered(questionId: Long, mastered: Boolean): Boolean {
+        if (questionId <= 0) return false
+        val recordId = latestReviewSource(questionId) ?: 0L
+        val action = if (mastered) "master" else "restore"
+        return applyManualReview(
+            recordId = recordId,
+            questionId = questionId,
+            action = action,
+            actionId = "${UUID.randomUUID()}:$action",
+        )
+    }
+
+    /** 把 AI 生成的讲解写回题目解析；只改 analysis，不动答案与题干。 */
+    fun updateQuestionAnalysis(questionId: Long, analysis: String): Boolean {
+        if (questionId <= 0) return false
+        return writableDatabase.update(
+            "questions",
+            ContentValues().apply { put("analysis", analysis) },
+            "id = ?",
+            arrayOf(questionId.toString()),
+        ) > 0
     }
 
     /** 复习中心四个视图：due / weak / mastered / suspended。 */
@@ -3988,9 +4046,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         actionId: String,
         action: String,
         occurredAt: Long,
-        payload: org.json.JSONObject,
+        payload: org.json.JSONObject = org.json.JSONObject(),
+        standalone: Boolean = false,
     ): Boolean {
-        val recordGid = ensureGid(db, "record", recordId, "")
+        val recordGid = if (standalone) {
+            com.lytree.qbank.data.contract.ExamContract.MANUAL_RECORD_GID
+        } else {
+            ensureGid(db, "record", recordId, "")
+        }
         val questionGid = ensureGid(
             db, "question", questionId,
             db.rawQuery("SELECT IFNULL(gid,'') FROM questions WHERE id = ?", arrayOf(questionId.toString()))
@@ -4009,10 +4072,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             }
             else -> "result:$recordGid:$questionGid:$rev"
         }
-        val source = db.rawQuery(
-            "SELECT IFNULL(source_type, 'paper') FROM records WHERE id = ?",
-            arrayOf(recordId.toString()),
-        ).use { if (it.moveToFirst()) it.getString(0).orEmpty().ifBlank { "paper" } else "paper" }
+        val source = if (standalone) {
+            "manual"
+        } else {
+            db.rawQuery(
+                "SELECT IFNULL(source_type, 'paper') FROM records WHERE id = ?",
+                arrayOf(recordId.toString()),
+            ).use { if (it.moveToFirst()) it.getString(0).orEmpty().ifBlank { "paper" } else "paper" }
+        }
         val seq = db.rawQuery("SELECT IFNULL(MAX(account_seq), 0) + 1 FROM review_events", null)
             .use { if (it.moveToFirst()) it.getLong(0) else 1L }
         val body = org.json.JSONObject(payload.toString()).apply {
@@ -4043,7 +4110,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
     /**
      * 投影：同一 record+question 只取最后一条结果，按 account_seq 重放所有记录的最新结果；
-     * 有撤回事件的 record+question 整体剔除。occurred_at 不参与排序。
+     * 有撤回事件的 record+question 整体剔除（包括挂在该记录上的手动动作）。
+     * 没有成绩记录的斩题使用独立的 manual recordGid，不受其他记录撤回影响。
+     * occurred_at 不参与排序。
      */
     private fun rebuildReviewState(db: SQLiteDatabase, questionGid: String) {
         val withdrawn = HashSet<String>()
@@ -4764,6 +4833,31 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val favorites = db.rawQuery("SELECT COUNT(*) FROM favorites", null)
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
+        var todayAnswered = 0
+        var todayCorrect = 0
+        // 已交卷答案在 record_answers，未交卷的作答在 draft_answers；按会话+题号去重。
+        db.rawQuery(
+            """SELECT COUNT(*) FROM (
+                   SELECT ra.record_id, ra.question_id
+                   FROM record_answers ra JOIN records r ON r.id = ra.record_id
+                   WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
+                     AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')
+                   UNION
+                   SELECT da.record_id, da.question_id
+                   FROM draft_answers da JOIN records r ON r.id = da.record_id
+                   WHERE IFNULL(TRIM(da.user_answer), '') <> ''
+                     AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')
+               )""",
+            null,
+        ).use { if (it.moveToFirst()) todayAnswered = it.getInt(0) }
+        db.rawQuery(
+            """SELECT IFNULL(SUM(CASE WHEN ra.correct = 1 THEN 1 ELSE 0 END), 0)
+               FROM record_answers ra JOIN records r ON r.id = ra.record_id
+               WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
+                 AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')""",
+            null,
+        ).use { if (it.moveToFirst()) todayCorrect = it.getInt(0) }
+
         // 有记录的本地日期（新 → 旧），连续天数从今天或昨天往前数
         val days = db.rawQuery(
             """SELECT DISTINCT date(started_at / 1000, 'unixepoch', 'localtime') AS d
@@ -4802,6 +4896,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             wrongCount = wrong,
             favoriteCount = favorites,
             streakDays = streak,
+            todayAnswered = todayAnswered,
+            todayCorrect = todayCorrect,
         )
     }
 
@@ -5074,6 +5170,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return out
     }
 
+    /** 已有有效作答的题目；空白答案和尚未交卷的草稿不算“已做过”。 */
+    fun answeredQuestionIds(): Set<Long> {
+        val out = HashSet<Long>()
+        readableDatabase.rawQuery(
+            """SELECT DISTINCT question_id FROM record_answers
+               WHERE IFNULL(TRIM(user_answer), '') <> ''""",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) out.add(c.getLong(0))
+        }
+        return out
+    }
+
     /** 清空全部收藏，返回删除条数；复习设置里的「清空全部收藏」用。 */
     fun clearFavorites(): Int = writableDatabase.delete("favorites", null, null)
 
@@ -5291,8 +5400,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             val rev = c.getInt(4)
             if (eventType == "result") body.put("recordAnswerRev", rev.coerceAtLeast(1))
             if (eventType == "manual_override") {
-                val actionId = dedupe.split(':').getOrNull(3).orEmpty()
-                if (actionId.isNotBlank()) body.put("actionId", actionId)
+                // actionId 自身可能含冒号（UUID:master），只能去掉固定的前三段前缀。
+                val prefix = "manual:${c.getString(2).orEmpty()}:${c.getString(3).orEmpty()}:"
+                val actionId = dedupe.removePrefix(prefix)
+                if (actionId.isNotBlank() && actionId != dedupe) body.put("actionId", actionId)
             }
             return body
         }

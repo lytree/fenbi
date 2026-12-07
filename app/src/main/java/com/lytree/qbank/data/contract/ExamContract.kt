@@ -12,6 +12,9 @@ object ExamContract {
     const val SCHEMA_VERSION = 1
     const val SYNC_CONTRACT_VERSION = 2
 
+    /** 没有成绩记录可挂载时，手动复习状态使用的保留 recordGid。 */
+    const val MANUAL_RECORD_GID = "manual"
+
     val PAPER_PROFILES = linkedSetOf(
         "GENERAL", "XINGCE", "SHENLUN", "CHINESE", "MATH", "ENGLISH", "CUSTOM",
     )

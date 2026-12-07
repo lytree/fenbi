@@ -1,0 +1,8 @@
+<Project>
+  <!-- Wails.Net 的 SDK props 在部分 MSBuild 评估阶段拿不到 TargetFramework，
+       会误判为 linux 并输出平台警告；这里在目录级提前声明平台。 -->
+  <PropertyGroup>
+    <WailsNetPlatform>windows</WailsNetPlatform>
+    <WailsNetSkipPlatformCheck>true</WailsNetSkipPlatformCheck>
+  </PropertyGroup>
+</Project>

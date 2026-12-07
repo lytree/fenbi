@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.ColorRes
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -144,15 +145,29 @@ class GradingActivity : Activity() {
             r.pendingReview -> "待人工确认；未确认前总分按暂计显示"
             else -> "参考答案如下，请人工判定"
         }
-        b.tvStem.text = q.stem.ifBlank { q.material.take(800) }
+        bindMathText(
+            plain = b.tvStem,
+            rich = b.stemRich,
+            text = q.stem.ifBlank { q.material.take(800) },
+            colorRes = R.color.fb_text_title,
+            fontSp = 16f,
+            lineSpacingDp = 4f,
+        )
         b.tvMyAnswer.text = r.userAnswer.ifBlank { "（未输入文字；请返回题目解析查看手写）" }
-        if (q.answer.isNotBlank()) {
-            b.tvReference.visibility = View.VISIBLE
-            b.tvReference.text = "参考答案 / 评分要点\n${q.answer}" +
+        val reference = if (q.answer.isNotBlank()) {
+            "参考答案 / 评分要点\n${q.answer}" +
                 if (q.keywords.isNotBlank()) "\n关键词（仅提示）：${q.keywords}" else ""
         } else {
-            b.tvReference.visibility = View.GONE
+            ""
         }
+        bindMathText(
+            plain = b.tvReference,
+            rich = b.referenceRich,
+            text = reference,
+            colorRes = R.color.fb_text_tertiary,
+            fontSp = 14f,
+            lineSpacingDp = 4f,
+        )
         val suggestion = r.aiSuggestionJson
         applyingAi = suggestion?.takeIf { it.isNotBlank() }?.let {
             runCatching { AiSuggestion.fromStoredJson(it) }.getOrNull()
@@ -277,11 +292,16 @@ class GradingActivity : Activity() {
             try {
                 val store = AiSettingsStore(this@GradingActivity)
                 val settings = withContext(Dispatchers.IO) { store.load() }
-                val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
-                settings.validateForRequest()
-                if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
-                val client = AiGradingClient(this@GradingActivity, settings, apiKey)
-                val suggestion = client.request(request, requestedAt = startedAt)
+                val suggestion = if (settings.useServerGateway) {
+                    com.lytree.qbank.data.ai.CloudAi(this@GradingActivity)
+                        .grade(request, r.question.gid)
+                } else {
+                    val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
+                    settings.validateForRequest()
+                    if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
+                    AiGradingClient(this@GradingActivity, settings, apiKey)
+                        .request(request, requestedAt = startedAt)
+                }
                 if (!ready() || isFinishing || current().question.id != questionId) return@launch
                 val json = suggestion.toJsonString()
                 withContext(Dispatchers.IO) {
@@ -351,13 +371,19 @@ class GradingActivity : Activity() {
             try {
                 val store = AiSettingsStore(this@GradingActivity)
                 val settings = withContext(Dispatchers.IO) { store.load() }
-                val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
-                settings.validateForRequest()
-                if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
-                val client = AiGradingClient(this@GradingActivity, settings, apiKey)
+                val client = if (settings.useServerGateway) null else {
+                    val apiKey = withContext(Dispatchers.IO) { store.loadApiKey() }
+                    settings.validateForRequest()
+                    if (apiKey.isNullOrBlank()) throw com.lytree.qbank.data.ai.AiNotConfigured()
+                    AiGradingClient(this@GradingActivity, settings, apiKey)
+                }
+                val cloud = com.lytree.qbank.data.ai.CloudAi(this@GradingActivity)
                 val runner = com.lytree.qbank.engine.AiBatchRunner(
                     coroutineContext = coroutineContext,
-                    request = { request -> client.request(request) },
+                    request = { request ->
+                        if (client != null) client.request(request)
+                        else cloud.grade(request)
+                    },
                     saveSuggestion = { item, suggestion ->
                         val json = suggestion.toJsonString()
                         withContext(Dispatchers.IO) {
@@ -554,6 +580,34 @@ class GradingActivity : Activity() {
             insets
         }
         ViewCompat.requestApplyInsets(b.root)
+    }
+
+    /**
+     * 题干 / 参考答案里可能带 `$...$` 公式：含公式时改用 [MathRenderer]，纯文本仍走原来的 TextView。
+     * 两条路径字号、行距、字色一致，切换不跳版；空文本两边都隐藏。
+     */
+    private fun bindMathText(
+        plain: TextView,
+        rich: LinearLayout,
+        text: String,
+        @ColorRes colorRes: Int,
+        fontSp: Float,
+        lineSpacingDp: Float,
+    ) {
+        rich.removeAllViews()
+        if (text.isNotBlank() && MathRenderer.containsFormula(text)) {
+            plain.visibility = View.GONE
+            plain.text = ""
+            val view = MathRenderer.buildParagraph(this, text, false, fontSp, lineSpacingDp, colorRes)
+            // 公式 Span 没有文字层，读屏仍需要原始 TeX
+            view.contentDescription = text
+            rich.addView(view)
+            rich.visibility = View.VISIBLE
+            return
+        }
+        rich.visibility = View.GONE
+        plain.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+        plain.text = text
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

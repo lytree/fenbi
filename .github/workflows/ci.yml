@@ -57,7 +57,7 @@ jobs:
         run: pnpm test
 
   web:
-    name: Web 编辑器 typecheck + 单测 + 构建
+    name: Web 客户端 typecheck + 单测 + 构建
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -75,36 +75,35 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: tools/webeditor/pnpm-lock.yaml
+          cache-dependency-path: web/frontend/pnpm-lock.yaml
 
       - name: 安装依赖
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm install --frozen-lockfile
 
       - name: 类型检查
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm typecheck
 
       # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
       - name: 令牌与硬编码守护
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm check:style
 
       - name: 单元测试
-        working-directory: tools/webeditor
+        working-directory: web/frontend
         run: pnpm test
 
-      # 产物写进 server/wwwroot/editor（App 已不再内置编辑器）；Server 任务下载这份产物，
-      # 避免 CI 打出来的包还在用仓库里过期的前端资源。
-      - name: 构建（产物写进 server/wwwroot/editor）
-        working-directory: tools/webeditor
+      # 产物在 web/frontend/dist；Server 任务下载后放进 server/wwwroot/editor。
+      - name: 构建（产物 web/frontend/dist）
+        working-directory: web/frontend
         run: pnpm build
 
       - name: 上传 Web 构建产物
         uses: actions/upload-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: server/wwwroot/editor
+          path: web/frontend/dist
           if-no-files-found: error
           retention-days: 14
 
@@ -174,15 +173,47 @@ jobs:
       - name: 还原依赖
         run: dotnet restore server/QBank.Server.csproj
 
+      # 公式 SVG 与 A4 导出依赖外部原生工具：预取到 tools/rendering/.cache 后，
+      # 构建会把它们按 RID 复制进输出目录，渲染测试也才有真实对象可测。
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 预取渲染工具与字体（linux-x64）
+        run: node tools/rendering/fetch-assets.mjs --rid linux-x64
+
+      - name: 冒烟验证渲染工具
+        run: |
+          set -euo pipefail
+          tools/rendering/.cache/linux-x64/bin/render-svg --help > /dev/null
+          tools/rendering/.cache/linux-x64/bin/typst --version
+
       - name: 编译（Release）
         run: dotnet build server/QBank.Server.csproj -c Release --no-restore
 
+      # Web 客户端本地服务复用 Server 领域层，单独编译验证装配与端点引用。
+      - name: 编译 Web 客户端服务
+        run: dotnet build web/QBank.Web/QBank.Web.csproj -c Release
+
+      # 工具已预取，不允许再以「工具缺失」为由跳过真实渲染（TR-9.3）。
       - name: 运行共享契约测试
+        env:
+          QBANK_REQUIRE_RENDERING: '1'
         run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
       - name: 发布
         run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore
+
+      - name: 校验发布包内含渲染资产
+        run: |
+          set -euo pipefail
+          test -x out/server/rendering/bin/render-svg
+          test -x out/server/rendering/bin/typst
+          test -f out/server/rendering/templates/paper.typ
+          test -d out/server/rendering/fonts
+          test -d out/server/rendering/licenses
 
       - name: 上传 Server 发布包
         uses: actions/upload-artifact@v4

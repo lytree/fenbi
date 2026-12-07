@@ -1,0 +1,44 @@
+<Project>
+
+  <!--
+    渲染资产随宿主输出/发布：Typst 模板、第三方许可、以及按 RID 预取的原生工具。
+
+    - 模板与许可是纯文本，始终复制，保证 `rendering/templates`、`rendering/licenses` 存在；
+    - RaTeX / Typst 可执行文件与中文字体体积大且不入库，只在
+      `tools/rendering/.cache/<rid>/{bin,fonts}` 存在时复制（先运行 tools/rendering/fetch-assets.mjs）；
+    - 目录不存在时通配为空，`dotnet build` 不会因此失败——缺少工具时渲染按
+      `RENDERER_UNAVAILABLE` 降级，题库、答题与同步不受影响。
+
+    由中心 Server 与 QBank.Web / 桌面宿主共同 Import，避免两边各写一份复制规则。
+  -->
+  <PropertyGroup>
+    <RenderingRid Condition="'$(RenderingRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</RenderingRid>
+    <RenderingRid Condition="'$(RenderingRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</RenderingRid>
+    <RenderingCacheDir>$(MSBuildThisFileDirectory)..\..\tools\rendering\.cache\$(RenderingRid)</RenderingCacheDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)TypstTemplates\**\*"
+          Link="rendering\templates\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)Assets\licenses\**\*"
+          Link="rendering\licenses\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(RenderingCacheDir)\bin\**\*"
+          Link="rendering\bin\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(RenderingCacheDir)\fonts\**\*"
+          Link="rendering\fonts\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="QBankRenderingAssetsCheck" AfterTargets="Publish">
+    <Warning Condition="!Exists('$(PublishDir)rendering\bin')"
+             Text="发布包缺少 rendering/bin（RID=$(RenderingRid)）：公式 SVG 与整卷导出会返回 RENDERER_UNAVAILABLE。先运行 node tools/rendering/fetch-assets.mjs --rid $(RenderingRid)。" />
+  </Target>
+
+</Project>

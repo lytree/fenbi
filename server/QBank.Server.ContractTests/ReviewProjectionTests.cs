@@ -86,6 +86,22 @@ public sealed class ReviewProjectionTests
     }
 
     [Fact]
+    public void Standalone_manual_master_action_survives_other_record_withdrawal()
+    {
+        var events = new[]
+        {
+            Event(1, "r1", "q1", "wrong"),
+            Event(2, "r1", "q1", "skipped", eventType: "withdrawn"),
+            Event(3, "manual", "q1", "skipped", action: "master", eventType: "manual_override"),
+        };
+
+        var state = ReviewProjection.Project(events)["q1"];
+        Assert.Equal("mastered", state.Status);
+        Assert.Equal(0, state.DueAt);
+        Assert.Equal("", state.LastOutcome);
+    }
+
+    [Fact]
     public void Account_seq_not_occurred_at_decides_the_latest_result()
     {
         var events = new[]

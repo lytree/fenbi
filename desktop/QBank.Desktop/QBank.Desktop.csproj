@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>QBank.Desktop</RootNamespace>
+    <AssemblyName>QBank.Desktop</AssemblyName>
+    <!-- 显式指定平台，避免 SDK 在部分 MSBuild 评估阶段把 Windows TFM 误判成 linux。 -->
+    <WailsNetPlatform>windows</WailsNetPlatform>
+    <WailsNetSkipFrontendBuild>true</WailsNetSkipFrontendBuild>
+    <WailsNetSkipPlatformCheck>true</WailsNetSkipPlatformCheck>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Wails.Net.Sdk" Version="1.0.1-alpha.10" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- 桌面端直接复用 Web 端本地服务（同一套 /v1 与 SQLite）。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\web\QBank.Web\QBank.Web.csproj" />
+  </ItemGroup>
+
+  <!-- 本地排版同样按 RID 复制模板、许可与原生工具（与本机架构无关的 RID 只是空通配）。 -->
+  <Import Project="..\..\server\QBank.Rendering\RenderingAssets.props" />
+
+  <!-- build.ps1 会把 web/frontend/dist 复制到这里，随桌面程序一起发布。 -->
+  <ItemGroup>
+    <Content Include="web-dist\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

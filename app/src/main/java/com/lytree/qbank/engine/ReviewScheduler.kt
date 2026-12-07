@@ -51,12 +51,18 @@ object ReviewScheduler {
         var status = state.status
         when (action) {
             "suspend" -> status = SUSPENDED
-            "resume" -> status = ACTIVE
+            "resume", "restore" -> status = ACTIVE
+            "master" -> status = MASTERED
         }
 
-        // 暂停/恢复/跳过都不改 box、due 与最近学习结果，只更新状态。
-        if (action == "skip_today" || action == "suspend" || action == "resume") {
-            return state.copy(status = status)
+        // 暂停/恢复/跳过/斩题都不改 box 与最近学习结果；斩题额外清空到期日。
+        if (action == "skip_today" || action == "suspend" || action == "resume" ||
+            action == "restore" || action == "master"
+        ) {
+            return state.copy(
+                status = status,
+                dueAt = if (action == "master") 0L else state.dueAt,
+            )
         }
         if (outcome == "skipped") {
             return state

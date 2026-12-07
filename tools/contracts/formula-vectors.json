@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "renderer": "ratex-svg",
+  "rendererVersion": "0.1.16",
+  "fontSize": 40,
+  "padding": 0,
+  "strokeWidth": 1.5,
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "cases": [
+    {
+      "id": "inline-x",
+      "input": "Given $x^2$ here",
+      "tex": "x^2",
+      "display": false,
+      "key": "af38ce6ec8f775405815bb2c0d3e5f1f92f05a604accf775b6af4ac6d9dabf3d",
+      "darkKey": "629531dbbe89eacd961bdee9b36522217fab1d4ee83cda7bafafd2009e920ed9"
+    },
+    {
+      "id": "display-frac",
+      "input": "$$\\frac{1}{2}$$",
+      "tex": "\\frac{1}{2}",
+      "display": true,
+      "key": "f786f751626b9179dd87a2c6c2dfc04e3443b04dfb8ddfec33a20584ae8b6846",
+      "darkKey": "52de896585a26fcb993fe3f2bd8a0d8a71e0bcfbf5de3de1e7aaa59b9002fef1"
+    },
+    {
+      "id": "paren",
+      "input": "\\(a+b\\)",
+      "tex": "a+b",
+      "display": false,
+      "key": "3307538ab61f409f3668b387e352ec5d9befc71a13d95930d22ba969c3713597",
+      "darkKey": "5ab7c3ec0b42c332056d353678db9fc893a665aa85a7102b131c2a816d383d82"
+    },
+    {
+      "id": "bracket",
+      "input": "\\[\\int_0^1 x\\,dx\\]",
+      "tex": "\\int_0^1 x\\,dx",
+      "display": true,
+      "key": "3754e5601a3d902c9ceac5ddd705cbe63312f9f14faecb843140ca549f331b88",
+      "darkKey": "1bef37990f699cebbf2d1c4b7fc29b24de4e13530e0a59b983ece6b6e7dd1a4a"
+    },
+    {
+      "id": "trim-crlf",
+      "input": "\\(  x  \\)",
+      "tex": "  x  ",
+      "normalizedTex": "x",
+      "display": false,
+      "key": "3aa6efb8d87dd9b567691250039a82f66063e6d9d479059ed917ffc9ef20f6c9",
+      "darkKey": "6cda174f799340013311092bf5c8deecea9f85d3892bdc3e9ce127f1345961f4"
+    },
+    {
+      "id": "matrix",
+      "input": "$\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}$",
+      "tex": "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}",
+      "display": false,
+      "key": "f6ff80afb75814620b89f2e7e3f4d8d422d55e3894f62a9cf5471ee4fef90fc5",
+      "darkKey": "a846199e6f8db1beabd9c9fe7561df8ceb3378a81d003c0d059b23ca4d4d1e2a"
+    },
+    {
+      "id": "chinese",
+      "input": "$\\text{面积} = \\pi r^2$",
+      "tex": "\\text{面积} = \\pi r^2",
+      "display": false,
+      "key": "b4e14d2ab8660af6e9a7efcecbb42339c6afb20f4c2d3a6db1e1191e22a5b417",
+      "darkKey": "9f72be7d333c7553a8e9610326a686c04a6333e92ccc7a2abacbc2912d5b32a5"
+    },
+    {
+      "id": "chemistry",
+      "input": "$\\ce{H2SO4}$",
+      "tex": "\\ce{H2SO4}",
+      "display": false,
+      "key": "57a62028dd545254c6215bcc6ba3228630a6853ac64987abf80c767f01ed3396",
+      "darkKey": "2cdc084fdf06ec3eaa2ec452080b83d1e447ad42a7addafa0c230ae24688f4e0"
+    },
+    {
+      "id": "escaped-dollar",
+      "input": "价格 \\$5 与 $x$",
+      "tex": "x",
+      "display": false,
+      "key": "3aa6efb8d87dd9b567691250039a82f66063e6d9d479059ed917ffc9ef20f6c9",
+      "darkKey": "6cda174f799340013311092bf5c8deecea9f85d3892bdc3e9ce127f1345961f4"
+    },
+    {
+      "id": "unclosed",
+      "input": "a $x+1",
+      "formulas": 0
+    },
+    {
+      "id": "empty",
+      "input": "a $$ $$ b",
+      "formulas": 0
+    },
+    {
+      "id": "currency",
+      "input": "价格 $5 和 $6",
+      "formulas": 0
+    },
+    {
+      "id": "inline-code",
+      "input": "`$x$` 与 $y$",
+      "tex": "y",
+      "display": false,
+      "key": "ba0a2d75e777c126e759c906cf889ff3ea9c4f422a64b0ce035ff66869973c0d",
+      "darkKey": "c83e49518a55af6e6e17f5926ee2145f95bec7f633829cc7daff633c8b0d0861"
+    },
+    {
+      "id": "fence",
+      "input": "```\n$x$\n```\n$z$",
+      "tex": "z",
+      "display": false,
+      "key": "2ce59d7d8935fac54feb7dec06389eec5c21fd749b6930cad471a8ca28fcee61",
+      "darkKey": "b865c3d5d5b34bdea7b25dbff71d79d124c9b43f98d9d7437a197199157e15fc"
+    },
+    {
+      "id": "two",
+      "input": "$a$ and $$b$$",
+      "tex": "a",
+      "secondTex": "b",
+      "display": false,
+      "secondDisplay": true,
+      "key": "422992415b803c478f541883d785b144dc9ed5ccede8ef0e9ebad9033beb01c1",
+      "darkKey": "2ddaa20fd1ac85fe93fd1194b6ccaa70b7d421d474d2c484f4434d511e6673b8",
+      "secondKey": "3948ecb15db11d4e618f734cf08e20bad942af9661147fd2a35c6c7500592ac3",
+      "secondDarkKey": "cebd75be23dd626b3a9aff08194ee200c0d7ff9d05514b9312b0478f85d69548"
+    },
+    {
+      "id": "inline-newline",
+      "input": "$a\nb$",
+      "formulas": 0
+    },
+    {
+      "id": "display-newline",
+      "input": "$$a\nb$$",
+      "tex": "a\nb",
+      "display": true,
+      "key": "f07a1e655aa0d297d398ee5d45270bf6e32b3f23e123393fd9a08e2d6cac60cc",
+      "darkKey": "4f99bfc1372b7b9e14ef545af227b60960b9136e297f8c3063cd3038eba2c595"
+    },
+    {
+      "id": "backslash-dollar",
+      "input": "\\$x",
+      "formulas": 0
+    },
+    {
+      "id": "empty-paren",
+      "input": "\\( \\)",
+      "formulas": 0
+    },
+    {
+      "id": "trailing-digit",
+      "input": "$x$2",
+      "formulas": 0
+    },
+    {
+      "id": "punctuation",
+      "input": "若 $x>0$，则 $y=2$",
+      "tex": "x>0",
+      "secondTex": "y=2",
+      "display": false,
+      "secondDisplay": false,
+      "key": "45479ef074d1fa7382f54d52cecf530604b6f81e93a6a9acd3f23fdf05c5fda1",
+      "darkKey": "51f6da641f2a0e08d6d82f37e1833fb831c6e028fc124a351da63f6133eec950",
+      "secondKey": "018fdae0fd5c40c6f8ba2251ec19677befbb38094de2061810c9f055c90f3d58",
+      "secondDarkKey": "27c1115f858956d0b22c691893bb31f3642bf54073a9cbdfdfbc1eb40eb25158"
+    }
+  ]
+}

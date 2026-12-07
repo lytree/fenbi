@@ -80,6 +80,9 @@ tools/qbank/models/
 .trae/specs/**/evidence/*.png
 .trae/specs/**/evidence/**/*.png
 
+# ---- 原生渲染器下载缓存（固定版本，由 tools/rendering 获取）----
+tools/rendering/.cache/
+
 # ---- 工具与会话目录 ----
 .codebuddy/
 .workbuddy/
@@ -96,9 +99,12 @@ desktop.ini
 
 # ---- 局域网编辑器前端（Vue 3 + TSX，pnpm）----
 node_modules/
-tools/webeditor/node_modules/
-tools/webeditor/dist/
-tools/webeditor/.pnpm-debug.log
+web/frontend/node_modules/
+web/frontend/dist/
+web/frontend/.pnpm-debug.log
+desktop/QBank.Desktop/web-dist/
+web/QBank.Web/data/
+web/QBank.Web/media/
 *.tsbuildinfo
 .pnpm-store/
 coverage/

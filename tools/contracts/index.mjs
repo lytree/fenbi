@@ -10,6 +10,8 @@ export const enums = readContract('enums.json')
 export const compatibility = readContract('compatibility.json')
 export const answerVectors = readContract('answer-vectors.json')
 export const reviewVectors = readContract('review-vectors.json')
+export const formulaVectors = readContract('formula-vectors.json')
+export * from './formula.mjs'
 
 export const normalizeQuestionType = (raw) => {
   const value = String(raw ?? '').trim()

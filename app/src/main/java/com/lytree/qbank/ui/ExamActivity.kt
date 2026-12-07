@@ -92,6 +92,13 @@ class ExamActivity : AppCompatActivity() {
         const val EXTRA_TIMING_ENABLED = "timing_enabled"
         const val EXTRA_DURATION_MIN = "duration_min"
         const val EXTRA_ORDER = "order_mode"
+
+        /** 仅用于明确的新会话：题量 <= 0 表示全部；过滤掉已有有效作答的题。 */
+        const val EXTRA_COUNT = "question_count"
+        const val EXTRA_UNANSWERED_ONLY = "unanswered_only"
+
+        /** 用户从开考配置明确开始；记录页续做不传，进程重建由 resumeSessionId 排除。 */
+        const val EXTRA_NEW_SESSION = "new_session"
         private const val REQ_CARD = 1001
         private const val REQ_WRITING = 1002
 
@@ -102,6 +109,8 @@ class ExamActivity : AppCompatActivity() {
         /** 平板新版式（材料组一题一页）只清一次老的「多题浏览」标记 */
         private const val KEY_TABLET_SPLIT_SEEN = "tablet_split_seen"
         private const val KEY_PRACTICE = "practice_mode"
+        private const val KEY_BATCH_PRACTICE = "batch_practice"
+        private const val KEY_COMPACT = "compact_mode"
 
         /**
          * 草稿记录的来源标记（存在 records.mode）。
@@ -190,6 +199,10 @@ class ExamActivity : AppCompatActivity() {
     private var inkMode = false
     /** 练习模式开关（更多面板），持久化偏好 */
     private var practiceMode = false
+    /** 批量练习：每 [BATCH_SIZE] 题成组，答完一组再统一判分。 */
+    private var batchPractice = false
+    /** 紧凑模式：收紧题干行距与选项留白。 */
+    private var compactMode = false
     /** 背题模式：只读展示答案，不把查看答案计作作答；仅本次会话有效。 */
     private var reciteMode = false
     /** 本次开考的不可变设置；UI 的模式判断都从它派生，不再散落字符串。 */
@@ -201,6 +214,8 @@ class ExamActivity : AppCompatActivity() {
 
     /** 字号缩放系数 */
     private var fontScale = 1f
+    /** 批量练习每组题数（固定 5 题，避免再增加一层设置）。 */
+    private val batchSize = 5
     /** 是否多题浏览（参考应用默认多题） */
     private var multiBrowse = true
     /** 夜间模式 */
@@ -300,6 +315,8 @@ class ExamActivity : AppCompatActivity() {
         // 续做键：记录列表显式传入；进程重建时从 savedInstanceState 拿回来。
         val resumeSessionId = savedInstanceState?.getString(KEY_STATE_SESSION_ID)
             ?: intent.getStringExtra(EXTRA_CLIENT_SESSION_ID).orEmpty()
+        val explicitNewSelection = resumeSessionId.isBlank() &&
+            intent.getBooleanExtra(EXTRA_NEW_SESSION, false)
         // 启动时的必要读**合并成一批**放 IO：读卷 + 建/取草稿记录 + 首次开始时间 + 收藏 + 未交卷进度 + 判题规则。
         // 原来除了读卷以外都在主线程串行查库，进卷时首帧要等这几次查询；现在主线程只做装配。
         lifecycleScope.launch {
@@ -323,8 +340,28 @@ class ExamActivity : AppCompatActivity() {
                 // （范围对不上时 resolve() 会逐级退回，不会给出一张空卷）
                 val full = PaperStructure(paper.questions)
                 val scoped = ExamScope.fromKey(scopeKey)
-                val scopedQuestions = scoped.resolve(full)
+                val scopeQuestions = scoped.resolve(full)
                 val scopeTitle = scoped.label(full)
+                // 从记录页续做时，题集已由 session_items 固化，绝不能再按新条件截取。
+                val hasLaunchSelection = explicitNewSelection
+                val scopedQuestions = if (hasLaunchSelection) {
+                    com.lytree.qbank.engine.ExamSelection.select(
+                        scopeQuestions,
+                        if (intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false)) {
+                            db.answeredQuestionIds()
+                        } else {
+                            emptySet()
+                        },
+                        com.lytree.qbank.engine.ExamSelectionOptions(
+                            randomOrder = intent.getStringExtra(EXTRA_ORDER) == "random",
+                            count = intent.getIntExtra(EXTRA_COUNT, 0).coerceAtLeast(0),
+                            unansweredOnly = intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false),
+                        ),
+                    )
+                } else {
+                    scopeQuestions
+                }
+                if (scopedQuestions.isEmpty()) return@withContext null
                 val wall = System.currentTimeMillis()
                 val base = intent.getStringExtra(EXTRA_PAPER_NAME)?.takeIf { it.isNotBlank() }
                     ?: paper.name.ifBlank { "练习记录" }
@@ -369,7 +406,7 @@ class ExamActivity : AppCompatActivity() {
                     SessionPreset.WRONG_REDO, SessionPreset.FAVORITE_REDO,
                     SessionPreset.REVIEW_DUE, SessionPreset.CUSTOM_SCOPE,
                 )
-                val launchSession = if (resumeSessionId.isBlank() && !dynamic) {
+                val launchSession = if (resumeSessionId.isBlank() && !dynamic && !hasLaunchSelection) {
                     db.findOngoingSessionForLaunch(
                         paperId, scoped.key, settings.mode.code, settings.preset.code,
                     )
@@ -388,7 +425,12 @@ class ExamActivity : AppCompatActivity() {
                         sourceType = settings.sourceType.code,
                         preset = settings.preset.code,
                         settingsJson = settings.toJson(),
-                        selectionJson = """{"scope":"${scoped.key}","count":${scopedQuestions.size}}""",
+                        selectionJson = org.json.JSONObject()
+                            .put("scope", scoped.key)
+                            .put("count", scopedQuestions.size)
+                            .put("requestedCount", intent.getIntExtra(EXTRA_COUNT, 0))
+                            .put("unansweredOnly", intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false))
+                            .toString(),
                         paperKindSnapshot = paper.sourceKind.code,
                         profileSnapshot = paper.profile.code,
                         // 开考即固化题集：之后原卷改序/停题/删题，旧会话仍按当时的题与顺序恢复。
@@ -429,7 +471,7 @@ class ExamActivity : AppCompatActivity() {
             }
             if (isFinishing || isDestroyed) return@launch
             if (data == null) {
-                android.widget.Toast.makeText(this@ExamActivity, "试卷不存在或为空", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this@ExamActivity, "没有符合条件的题目", android.widget.Toast.LENGTH_SHORT).show()
                 finish()
                 return@launch
             }
@@ -498,7 +540,7 @@ class ExamActivity : AppCompatActivity() {
                     syncInkQuestion()
                     startTimer(((data.sessionStartWall - data.startedAt) / 1000).toInt().coerceAtLeast(0))
                 }
-                data.settings.createsRecord -> maybeResume(data.progress)
+                data.settings.createsRecord && !explicitNewSelection -> maybeResume(data.progress)
                 else -> startTimer()
             }
         }
@@ -531,6 +573,7 @@ class ExamActivity : AppCompatActivity() {
             readOnly = reciteMode,
             policyProvider = { judgePolicy },
             fontScale = fontScale,
+            compact = compactMode,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
@@ -578,6 +621,7 @@ class ExamActivity : AppCompatActivity() {
             favorites = favorites,
             policyProvider = { judgePolicy },
             fontScale = fontScale,
+            compact = compactMode,
             revealAnswers = revealAnswers || reciteMode || submitted,
             revealed = revealed,
             readOnly = reciteMode,
@@ -630,6 +674,10 @@ class ExamActivity : AppCompatActivity() {
             revealed.add(q.id)
             refreshCard(q)
         }
+        if (batchPractice && !submitted) {
+            // 批量练习：这一组（最多 5 题）全部作答后才统一判分
+            revealCompletedBatch()
+        }
         if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
         val next = currentPos + 1
         if (next >= questions.size) return
@@ -646,6 +694,59 @@ class ExamActivity : AppCompatActivity() {
             binding.pager.postDelayed(
                 { binding.pager.setCurrentItem(pagerAdapter.pageOfQuestion(next), true) }, 220
             )
+        }
+    }
+
+    /**
+     * 批量练习的判分时机：当前这一组（按题序每 [batchSize] 题一组）全部作答后，
+     * 才把整组加入 [revealed]，与逐题即时判分互斥。
+     */
+    private fun revealCompletedBatch() {
+        if (questions.isEmpty()) return
+        val groupStart = (currentPos / batchSize) * batchSize
+        val groupEnd = (groupStart + batchSize).coerceAtMost(questions.size)
+        if (groupStart >= groupEnd) return
+        val group = questions.subList(groupStart, groupEnd)
+        if (group.any { !hasVisibleAnswer(it) }) return
+        var changed = false
+        group.forEach { item ->
+            if (item.id !in revealed) {
+                revealed.add(item.id)
+                changed = true
+            }
+        }
+        if (changed) refreshCards()
+    }
+
+    /** 斩题：只改复习投影，不删题、不删记录；可在「已掌握」里恢复。 */
+    private fun slashCurrentQuestion() {
+        val q = currentQuestion() ?: return
+        FbDialog.confirm(
+            this,
+            "把本题移出练习池？题目、历史作答和收藏都会保留，可在复习中心「已掌握」恢复。",
+            okText = "斩题",
+            onOk = {
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) { db.setQuestionMastered(q.id, true) }
+                    if (isFinishing || isDestroyed) return@launch
+                    Toast.makeText(
+                        this@ExamActivity,
+                        if (ok) "已斩题，可在复习中心「已掌握」恢复" else "操作失败，请稍后重试",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
+    }
+
+    /** AI 单题解析与追问；未配置时给出明确入口提示。 */
+    private fun openAiExplain(q: Question) {
+        com.lytree.qbank.ui.AiExplainDialog.show(this, q) { analysis ->
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { db.updateQuestionAnalysis(q.id, analysis) }
+                if (isFinishing || isDestroyed) return@launch
+                Toast.makeText(this@ExamActivity, "已保存到本题解析", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -738,9 +839,58 @@ class ExamActivity : AppCompatActivity() {
                 binding.btnSubmitTop.visibility = View.VISIBLE
             }
             practiceMode = on
-            if (!on) revealed.clear()
+            // 逐题判分与整组判分互斥：开一个就关另一个，避免「答一题亮一题」和「攒组」打架。
+            if (on && batchPractice) {
+                batchPractice = false
+                binding.switchBatchPractice.setChecked(false, animate = false)
+                // 两种判分口径切换时清空已揭晓，避免上一模式的判色残留到新模式。
+                if (!submitted) revealed.clear()
+            }
+            if (!on && !batchPractice) revealed.clear()
             savePrefs()
             refreshCards()
+        }
+
+        // 批量练习：每 5 题成组，答完一组再统一判分
+        binding.switchBatchPractice.setChecked(batchPractice, animate = false)
+        binding.switchBatchPractice.onCheckedChange = { on ->
+            if (on && reciteMode) {
+                reciteMode = false
+                binding.switchReciteMode.setChecked(false, animate = false)
+                binding.btnSubmitTop.visibility = View.VISIBLE
+            }
+            batchPractice = on
+            if (on && practiceMode) {
+                practiceMode = false
+                binding.switchPracticeMode.setChecked(false, animate = false)
+                if (!submitted) revealed.clear()
+            }
+            if (!on && !practiceMode) revealed.clear()
+            savePrefs()
+            refreshCards()
+            if (on) revealCompletedBatch()
+        }
+
+        // 紧凑模式：只收行距/选项留白，题面结构不动
+        binding.switchCompactMode.setChecked(compactMode, animate = false)
+        binding.switchCompactMode.onCheckedChange = { on ->
+            compactMode = on
+            savePrefs()
+            if (::adapter.isInitialized) adapter.compact = on
+            if (::pagerAdapter.isInitialized) pagerAdapter.compact = on
+            if (::adapter.isInitialized) refreshCards()
+        }
+
+        // 斩题：把当前题移出练习池（可在复习中心 / 错题本「已掌握」恢复）
+        binding.rowSlash.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            slashCurrentQuestion()
+        }
+
+        // AI 单题解析与追问
+        binding.rowAiExplain.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            currentQuestion()?.let { q -> openAiExplain(q) }
         }
         // 手写标注：打开就是「给题目盖一张可写的薄纸」，收起面板直接开写
         binding.switchInkMode.setChecked(inkMode, animate = false)
@@ -1932,6 +2082,8 @@ class ExamActivity : AppCompatActivity() {
         pagerAdapter.revealAnswers = showAllAnswers
         adapter.revealed = revealed
         pagerAdapter.revealed = revealed
+        adapter.compact = compactMode
+        pagerAdapter.compact = compactMode
         adapter.readOnly = reciteMode
         pagerAdapter.readOnly = reciteMode
         adapter.showMarkFavorite = !reciteMode
@@ -2136,6 +2288,8 @@ class ExamActivity : AppCompatActivity() {
             p.edit().putBoolean(KEY_TABLET_SPLIT_SEEN, true).apply()
         }
         practiceMode = p.getBoolean(KEY_PRACTICE, false)
+        batchPractice = p.getBoolean(KEY_BATCH_PRACTICE, false)
+        compactMode = p.getBoolean(KEY_COMPACT, false)
     }
 
     private fun savePrefs() {
@@ -2144,6 +2298,8 @@ class ExamActivity : AppCompatActivity() {
             putBoolean(KEY_NIGHT, nightMode)
             putBoolean(KEY_MULTI_BROWSE, multiBrowse)
             putBoolean(KEY_PRACTICE, practiceMode)
+            putBoolean(KEY_BATCH_PRACTICE, batchPractice)
+            putBoolean(KEY_COMPACT, compactMode)
         }.apply()
     }
 

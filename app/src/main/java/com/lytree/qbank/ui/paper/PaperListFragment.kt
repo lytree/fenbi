@@ -93,6 +93,49 @@ class PaperListFragment : Fragment(), Refreshable {
         adapter.onProfileClick = { paper -> showPaperMetaActions(paper) }
         binding.emptyAction.setText(R.string.action_server_settings)
         binding.emptyAction.setOnClickListener { openSettings() }
+        binding.homeStudyBox.visibility = View.VISIBLE
+        binding.btnDue.setOnClickListener { openReview("due") }
+        binding.btnWrong.setOnClickListener { openReview("weak") }
+        binding.btnFavorite.setOnClickListener { openReview("favorite") }
+    }
+
+    private fun openReview(mode: String) {
+        // 错题 / 收藏走独立页（带作用域与掌握状态筛选），到期仍进复习中心。
+        val target = when (mode) {
+            "weak" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("wrong")
+            "favorite" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("favorite")
+            else -> com.lytree.qbank.ui.review.ReviewCenterFragment.newInstance(mode)
+        }
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.container, target)
+            .addToBackStack(null)
+            .commit()
+    }
+
+    private fun loadHomeStudy() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val stats = withContext(Dispatchers.IO) {
+                Triple(
+                    db.studyOverview(),
+                    db.reviewQuestionIds("due").size,
+                    Triple(
+                        db.wrongQuestionIds(db.reviewPreference("includePartialWrong", "1") == "1").size,
+                        db.listFavoriteIds().size,
+                        0,
+                    ),
+                )
+            }
+            if (_binding == null) return@launch
+            binding.tvToday.text = if (stats.first.todayAnswered > 0) {
+                "今日已练 ${stats.first.todayAnswered} 题 · 正确 ${stats.first.todayCorrect}"
+            } else {
+                "今日还未练题"
+            }
+            binding.tvStreak.text = "连续 ${stats.first.streakDays} 天"
+            binding.btnDue.text = "到期复习\n${stats.second}"
+            binding.btnWrong.text = "错题本\n${stats.third.first}"
+            binding.btnFavorite.text = "收藏夹\n${stats.third.second}"
+        }
     }
 
     /** 服务器 / 云端恢复：题库内容在 Web 端编辑，手机端只负责下载与做题 */
@@ -123,13 +166,53 @@ class PaperListFragment : Fragment(), Refreshable {
         preset: SessionPreset? = null,
         order: String? = null,
     ) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val total = withContext(Dispatchers.IO) {
+                if (scopeKey.isBlank()) {
+                    db.getPaperOrGroup(paperId)?.questions?.size ?: 0
+                } else {
+                    val paper = db.getPaperOrGroup(paperId) ?: return@withContext 0
+                    val structure = com.lytree.qbank.data.model.PaperStructure(paper.questions)
+                    com.lytree.qbank.data.model.ExamScope.fromKey(scopeKey)
+                        .resolve(structure).size
+                }
+            }
+            if (_binding == null || !isAdded) return@launch
+            com.lytree.qbank.ui.StartExamDialog.show(
+                requireContext(), name, total, preset ?: SessionPreset.PAPER_PRACTICE,
+            ) { result ->
+                val options = if (order == "random") result.options.copy(randomOrder = true) else result.options
+                launchExam(paperId, name, scopeKey, result.preset, order, options)
+            }
+        }
+    }
+
+    private fun launchExam(
+        paperId: Long,
+        name: String,
+        scopeKey: String,
+        preset: SessionPreset?,
+        order: String?,
+        selection: com.lytree.qbank.engine.ExamSelectionOptions?,
+    ) {
+        // 错题本 / 收藏夹的「当前试卷」筛选靠它：真实试卷才记，整组虚拟卷（负数）不记。
+        if (paperId > 0) {
+            requireContext().getSharedPreferences("exam_prefs", android.content.Context.MODE_PRIVATE)
+                .edit().putLong("last_paper_id", paperId).apply()
+        }
         startActivity(Intent(requireContext(), ExamActivity::class.java).apply {
             putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
             // 卷名不带范围，范围单独带：答题页自己拼「卷名 · 资料分析」
             putExtra(ExamActivity.EXTRA_PAPER_NAME, name)
             putExtra(ExamActivity.EXTRA_SCOPE_KEY, scopeKey)
             preset?.let { putExtra(ExamActivity.EXTRA_SESSION_PRESET, it.code) }
-            order?.let { putExtra(ExamActivity.EXTRA_ORDER, it) }
+            val selectedOrder = selection?.randomOrder?.let { if (it) "random" else "paper" } ?: order
+            selectedOrder?.let { putExtra(ExamActivity.EXTRA_ORDER, it) }
+            if (selection != null) {
+                putExtra(ExamActivity.EXTRA_NEW_SESSION, true)
+                putExtra(ExamActivity.EXTRA_COUNT, selection.count)
+                putExtra(ExamActivity.EXTRA_UNANSWERED_ONLY, selection.unansweredOnly)
+            }
         })
     }
 
@@ -215,6 +298,7 @@ class PaperListFragment : Fragment(), Refreshable {
             "即时练习（逐题确认）",
             "背题（直接看答案）",
             "随机练习（打乱顺序）",
+            "打印版（A4 / PDF）",
             "改来源卷种（${paper.sourceKind.label}）",
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
@@ -229,7 +313,9 @@ class PaperListFragment : Fragment(), Refreshable {
                     preset = SessionPreset.PAPER_PRACTICE,
                     order = "random",
                 )
-                3 -> FbDialog.list(
+                // 三个开考入口都保留配置能力；打印版之后仍是元数据。
+                3 -> openPrintPreview(paper)
+                4 -> FbDialog.list(
                     requireContext(),
                     title = "来源卷种",
                     message = "旧卷默认「其他」，不会按卷名自动猜真题",
@@ -237,7 +323,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 ) { pick ->
                     updatePaperMeta(paper.id, sourceKind = PaperKind.entries[pick])
                 }
-                4 -> FbDialog.input(
+                5 -> FbDialog.input(
                     requireContext(),
                     title = "考试年份",
                     initial = paper.examYear,
@@ -245,7 +331,7 @@ class PaperListFragment : Fragment(), Refreshable {
                     multiline = false,
                     onOk = { text -> updatePaperMeta(paper.id, examYear = text) },
                 )
-                5 -> FbDialog.input(
+                6 -> FbDialog.input(
                     requireContext(),
                     title = "考试地区",
                     initial = paper.examRegion,
@@ -254,6 +340,20 @@ class PaperListFragment : Fragment(), Refreshable {
                     onOk = { text -> updatePaperMeta(paper.id, examRegion = text) },
                 )
             }
+        }
+    }
+
+    /** 打印版：只读 PDF，由服务端排版；需要该卷已发布到服务器。 */
+    private fun openPrintPreview(paper: Paper) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val gid = withContext(Dispatchers.IO) { db.gidOf("paper", paper.id) }
+            if (!isAdded) return@launch
+            PaperPrintPreview.show(
+                requireContext(),
+                viewLifecycleOwner.lifecycleScope,
+                paper.name,
+                gid,
+            )
         }
     }
 
@@ -457,6 +557,7 @@ class PaperListFragment : Fragment(), Refreshable {
     override fun onResume() {
         super.onResume()
         refresh()
+        if (_binding != null) loadHomeStudy()
     }
 
     private fun prefs() = requireContext().getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)

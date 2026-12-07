@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>题库学习端</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('fenbi.lan-editor.theme')
+        var dark = saved === 'dark' || (saved !== 'light' &&
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+      } catch (e) {}
+      try {
+        var atmo = localStorage.getItem('fenbi.lan-editor.atmosphere')
+        if (atmo !== 'dawn' && atmo !== 'dusk') atmo = 'mist'
+        document.documentElement.setAttribute('data-atmosphere', atmo)
+      } catch (e) {
+        document.documentElement.setAttribute('data-atmosphere', 'mist')
+      }
+      try {
+        var s = parseFloat(localStorage.getItem('fenbi.lan-editor.ui-scale') || '')
+        if (s >= 0.5 && s <= 2 && s !== 1) document.documentElement.style.setProperty('zoom', String(s))
+      } catch (e) {}
+    })()
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/client-main.tsx"></script>
+</body>
+</html>

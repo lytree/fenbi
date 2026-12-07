@@ -226,6 +226,70 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="离线资源" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <LinearLayout
+                    style="@style/FbSwitchRow"
+                    android:background="@null">
+
+                    <TextView
+                        style="@style/FbRowTitle"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="仅 Wi-Fi 预取配图" />
+
+                    <com.lytree.qbank.ui.FbSwitchView
+                        android:id="@+id/swWifiOnlyImages"
+                        style="@style/FbSwitch" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvMediaCache"
+                    style="@style/FbRowSub"
+                    android:text="同步题库时会把公式和配图一并下到本机，断网也能完整显示题干与选项。公式体积小，始终预取；配图按上面的开关决定。" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearMediaCache"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="清理离线缓存" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="AI 解析" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:text="单题 AI 解析与追问" />
+
+                <TextView
+                    style="@style/FbRowSub"
+                    android:text="配置 OpenAI 兼容的 Responses 接口后，可在答题页「更多 → AI 解析本题」生成讲解并继续追问；API Key 加密保存在本机。" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAiSettings"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="AI 设置" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
                 android:text="关于" />
 
             <LinearLayout style="@style/FbCard">

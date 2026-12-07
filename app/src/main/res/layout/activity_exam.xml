@@ -446,11 +446,51 @@
             android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/tvBatchPracticeLabel"
+                style="@style/FbCaption"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="批量练习（5 题一组）"
+                android:textColor="@color/fb_text_primary" />
+
+            <com.lytree.qbank.ui.FbSwitchView
+                android:id="@+id/switchBatchPractice"
+                style="@style/FbSwitch" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_8"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvCompactModeLabel"
+                style="@style/FbCaption"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="紧凑模式"
+                android:textColor="@color/fb_text_primary" />
+
+            <com.lytree.qbank.ui.FbSwitchView
+                android:id="@+id/switchCompactMode"
+                style="@style/FbSwitch" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_12"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
                 android:id="@+id/tvReciteModeLabel"
                 style="@style/FbCaption"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="背题模式：直接看答案，只读且不计作答"
+                android:text="背题模式（只看答案）"
                 android:textColor="@color/fb_text_primary" />
 
             <com.lytree.qbank.ui.FbSwitchView
@@ -481,6 +521,26 @@
         <View
             style="@style/FbDivider"
             android:layout_marginTop="@dimen/fb_space_8" />
+
+        <TextView
+            android:id="@+id/rowAiExplain"
+            style="@style/FbCaption"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:text="AI 解析本题"
+            android:textColor="@color/fb_text_primary" />
+
+        <TextView
+            android:id="@+id/rowSlash"
+            style="@style/FbCaption"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:text="斩题（移出练习池）"
+            android:textColor="@color/fb_text_primary" />
 
         <TextView
             android:id="@+id/rowLesson"

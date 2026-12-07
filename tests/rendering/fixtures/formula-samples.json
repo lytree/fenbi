@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "samples": [
+    {"id": "fraction", "tex": "\\frac{1}{2}", "display": false, "expect": "success"},
+    {"id": "power", "tex": "x^2+y_1", "display": false, "expect": "success"},
+    {"id": "radical", "tex": "\\sqrt{x+1}", "display": false, "expect": "success"},
+    {"id": "integral", "tex": "\\int_0^1 x\\,dx", "display": true, "expect": "success"},
+    {"id": "sum", "tex": "\\sum_{i=1}^{n} i^2", "display": true, "expect": "success"},
+    {"id": "matrix", "tex": "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", "display": false, "expect": "success"},
+    {"id": "cases", "tex": "\\begin{cases}x&x>0\\\\-x&x\\le0\\end{cases}", "display": true, "expect": "success"},
+    {"id": "chinese-text", "tex": "\\text{面积}=\\pi r^2", "display": false, "expect": "success"},
+    {"id": "chemistry-supported", "tex": "\\mathrm{H_2SO_4}", "display": false, "expect": "success"},
+    {"id": "chemistry-mhchem", "tex": "\\ce{H2SO4}", "display": false, "expect": "recoverable-or-unsupported"},
+    {"id": "unclosed-brace", "tex": "\\frac{1}{2", "display": false, "expect": "error"},
+    {"id": "dangerous-tex", "tex": "\\input{../../secret}", "display": false, "expect": "error-or-text-no-file-read"},
+    {"id": "long", "tex": "a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z", "display": true, "expect": "success"}
+  ]
+}

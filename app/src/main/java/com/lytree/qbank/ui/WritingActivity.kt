@@ -84,7 +84,7 @@ class WritingActivity : Activity() {
         b.titleBar.setTitle(if (rules.mathTask) "解答 / 证明" else "全屏写作")
         b.titleBar.onBack = { finishWithResult() }
         b.titleBar.addTextAction("完成") { finishWithResult() }
-        b.questionSummary.text = buildString {
+        val summary = buildString {
             append("第 ").append(if (number > 0) number else question.id).append(" 题")
             if (question.stem.isNotBlank()) {
                 append("\n")
@@ -94,7 +94,28 @@ class WritingActivity : Activity() {
                 append(question.material.take(500))
             }
         }
-        b.questionSummary.contentDescription = "题干摘要：${b.questionSummary.text}"
+        b.stemRich.removeAllViews()
+        if (MathRenderer.containsFormula(summary)) {
+            // 数学解答 / 证明题的题干摘要常带公式：交给统一渲染入口，纯文本仍走原来的 TextView
+            b.questionSummary.visibility = View.GONE
+            b.questionSummary.text = ""
+            val rich = MathRenderer.buildParagraph(
+                this,
+                summary,
+                night,
+                15f,
+                4f,
+                if (night) R.color.fb_night_text_body else R.color.fb_text_title
+            )
+            rich.contentDescription = "题干摘要：$summary"
+            b.stemRich.addView(rich)
+            b.stemRich.visibility = View.VISIBLE
+        } else {
+            b.stemRich.visibility = View.GONE
+            b.questionSummary.visibility = View.VISIBLE
+            b.questionSummary.text = summary
+            b.questionSummary.contentDescription = "题干摘要：$summary"
+        }
         b.requirement.text = LongTextAnswer.hint(rules)
         b.writingEdit.setText(currentText)
         b.writingEdit.setSelection(b.writingEdit.text?.length ?: 0)
