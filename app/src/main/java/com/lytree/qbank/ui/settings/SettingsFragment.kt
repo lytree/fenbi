@@ -72,10 +72,12 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.btnRefresh.setOnClickListener { refreshSnapshots() }
         binding.btnLocalBackup.setOnClickListener { openLocalBackup() }
         binding.btnAiSettings.setOnClickListener { com.lytree.qbank.ui.AiSettingsDialog.show(requireContext()) }
+        binding.btnClearMediaCache.setOnClickListener { confirmClearMediaCache() }
         binding.tvSnapshotEmpty.visibility = View.GONE
 
         renderVersion()
         renderSession()
+        refreshMediaCacheSize()
     }
 
     // ---------------------------------------------------------------- 账号
@@ -189,6 +191,52 @@ class SettingsFragment : Fragment(), Refreshable {
             .replace(R.id.container, com.lytree.qbank.ui.backup.LocalBackupFragment())
             .addToBackStack(null)
             .commit()
+    }
+
+    // ---------------------------------------------------------------- 离线资源缓存
+
+    /**
+     * 显示公式 SVG 与 `/v1/files` 配图占用的空间。
+     *
+     * 这两份缓存只影响「断网时能否显示」，题库、作答记录、笔迹都不在这里，
+     * 所以清理是安全的；统计在后台线程做，避免目录遍历卡住首屏。
+     */
+    private fun refreshMediaCacheSize() {
+        val context = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                com.lytree.qbank.data.formula.FormulaStore.sizeBytes(context) +
+                    com.lytree.qbank.data.media.MediaCache.sizeBytes(context)
+            }
+            val text = if (bytes <= 0) {
+                "当前没有离线缓存。同步题库时会自动下载公式和配图。"
+            } else {
+                "已占用 ${humanSize(bytes)}（公式 SVG + 配图）。清理只删这两类缓存，" +
+                    "不影响题库、作答记录与笔迹。"
+            }
+            _binding?.tvMediaCache?.text = text
+        }
+    }
+
+    private fun confirmClearMediaCache() {
+        val context = requireContext().applicationContext
+        FbDialog.confirm(
+            requireContext(),
+            message = "会删除本机已下载的公式 SVG 与配图，题库和作答记录不受影响。" +
+                "清理后断网时这些内容可能显示原始 TeX 或占位。",
+            okText = "清理",
+            cancelText = "取消",
+            onOk = {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        com.lytree.qbank.data.formula.FormulaStore.clear(context)
+                        com.lytree.qbank.data.media.MediaCache.clear(context)
+                    }
+                    toast("离线缓存已清理")
+                    refreshMediaCacheSize()
+                }
+            },
+        )
     }
 
     // ---------------------------------------------------------------- 快照

@@ -226,6 +226,33 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="离线资源" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <TextView
+                    style="@style/FbRowTitle"
+                    android:text="公式与配图缓存" />
+
+                <TextView
+                    android:id="@+id/tvMediaCache"
+                    style="@style/FbRowSub"
+                    android:text="同步题库时会把公式和配图一并下到本机，断网也能完整显示题干与选项。" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearMediaCache"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="清理离线缓存" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_section_gap"
+                android:layout_marginBottom="@dimen/fb_space_8"
                 android:text="AI 解析" />
 
             <LinearLayout style="@style/FbCard">
