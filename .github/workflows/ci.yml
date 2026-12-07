@@ -268,6 +268,12 @@ jobs:
       - name: 预取渲染工具（${{ matrix.rid }}）
         run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
 
+      # .NET for macOS 工作负载要求 Xcode 26.0，镜像默认是最新 Xcode；
+      # macos-26 镜像同时预装了 26.0，切换过去避免版本校验失败。
+      - name: 选择 Xcode 26.0
+        if: runner.os == 'macOS'
+        run: sudo xcode-select -s /Applications/Xcode_26.0.app
+
       # net10.0-macos 需要 macOS SDK 与 macos 工作负载，只能在 macOS 主机编译
       - name: 安装 macOS 工作负载
         if: runner.os == 'macOS'
