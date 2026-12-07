@@ -83,7 +83,19 @@ public static class WebClientApp
         });
         app.UseMiddleware<UnifiedExceptionMiddleware>();
 
-        app.MapGet("/healthz", () => Results.Json(new { ok = true, mode = "web-client" }));
+        // 与中心 Server 同一口径：本地宿主也报告渲染可用性，缺工具时公式/导出降级但题库照常。
+        app.MapGet("/healthz", (IFormulaRenderer formula, IPaperLayoutRenderer paper) => Results.Json(new
+        {
+            ok = true,
+            mode = "web-client",
+            rendering = new
+            {
+                formula = formula.IsAvailable,
+                paper = paper.IsAvailable,
+                renderer = $"{FormulaContract.RendererName}@{FormulaContract.RendererVersion}",
+                template = PaperRenderModel.CurrentTemplateVersion,
+            },
+        }));
 
         // 限流口径与中心服务端一致，避免本地服务被脚本刷爆。
         app.Use(async (ctx, next) =>

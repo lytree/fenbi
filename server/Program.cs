@@ -55,7 +55,19 @@ app.Use(async (ctx, next) =>
 // 放在 CORS 之后，错误响应仍带跨域头；放在限流与所有端点之前，覆盖整个 /v1 与 /mcp。
 app.UseMiddleware<UnifiedExceptionMiddleware>();
 
-app.MapGet("/healthz", () => Results.Json(new { ok = true }));
+// 渲染可用性只报能力与版本，不暴露工具路径或配置（docs/25 FR-2.5）：
+// 缺 RaTeX / Typst 时公式和导出会失败，但题库 CRUD、登录与同步照常，健康检查能看出来。
+app.MapGet("/healthz", (IFormulaRenderer formula, IPaperLayoutRenderer paper) => Results.Json(new
+{
+    ok = true,
+    rendering = new
+    {
+        formula = formula.IsAvailable,
+        paper = paper.IsAvailable,
+        renderer = $"{FormulaContract.RendererName}@{FormulaContract.RendererVersion}",
+        template = PaperRenderModel.CurrentTemplateVersion,
+    },
+}));
 
 // 限流：读 600/min、写 120/min、sync push 60/min、检索 60/min（docs/21 §13）。
 // 放在端点映射之前、鉴权之前：未登录的暴力请求同样按来源 IP 计数。

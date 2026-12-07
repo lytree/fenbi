@@ -124,7 +124,7 @@ public sealed class PaperRenderModelBuilder
             Resources = resources,
             MissingResources = [],
             RendererVersion = $"{FormulaContract.RendererName}@{FormulaContract.RendererVersion}",
-            TemplateVersion = "typst-a4-v1",
+            TemplateVersion = PaperRenderModel.CurrentTemplateVersion,
         };
     }
 
@@ -221,6 +221,9 @@ public sealed class PaperRenderQuestion
 
 public sealed class PaperRenderModel
 {
+    /// <summary>Typst 模板版本；健康检查与清单共用，改模板时一起改。</summary>
+    public const string CurrentTemplateVersion = "typst-a4-v1";
+
     public int SchemaVersion { get; init; }
     public string PaperGid { get; init; } = "";
     public string Title { get; init; } = "";
