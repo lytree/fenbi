@@ -55,6 +55,13 @@
             android:exported="false"
             android:theme="@style/Theme.QBank.Popup" />
         <activity android:name=".ui.ReportActivity" android:exported="false" />
+        <!-- 看原题：从解析页 / 报告进入，题目清单 + 本次作答对错（0.5.x 版式） -->
+        <activity android:name=".ui.paper.PaperDetailActivity" android:exported="false" />
+        <!-- 补录答案：逐题填标准答案（键盘弹出时列表要能被顶上去） -->
+        <activity
+            android:name=".ui.AnswerEntryActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <!-- 题目检索：全库关键词 + 题型/难度/缺项筛选，勾选后直接开练 -->
         <activity
             android:name=".ui.search.QuestionSearchActivity"

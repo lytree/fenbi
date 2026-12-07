@@ -16,10 +16,12 @@ import androidx.viewpager2.widget.ViewPager2
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamRecord
+import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityQuestionReviewBinding
 import com.lytree.qbank.engine.Policy
+import com.lytree.qbank.ui.paper.PaperDetailActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -295,13 +297,9 @@ class QuestionReviewActivity : AppCompatActivity() {
                 }
             }
         }
-        // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全
-        binding.titleBar.addTextAction("讲解") {
-            val q = questions.getOrNull(currentPos) ?: return@addTextAction
-            startActivityForResult(
-                LessonPlayerActivity.intent(this, q.id, recordId, allowAnswers = true),
-                REQUEST_LESSON
-            )
+        // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全（0.5.x 的「看原题」）
+        binding.titleBar.addTextAction(getString(R.string.report_action_open_paper)) {
+            openInPaper(currentPos)
         }
         binding.titleBar.addIconAction(R.drawable.ic_fb_more, getString(R.string.action_more)) {
             toggleMorePanel()
@@ -743,6 +741,24 @@ class QuestionReviewActivity : AppCompatActivity() {
         ContextCompat.getColor(this, if (night) nightRes else dayRes)
 
     private fun color(res: Int): Int = ContextCompat.getColor(this, res)
+
+    /** 「看原题」：进试卷详情，定位到这道题并带上本次记录，能看到题目、你的答案与对错。 */
+    private fun openInPaper(position: Int) {
+        val rec = record ?: return
+        val qid = rec.results.getOrNull(numbers.getOrNull(position) ?: -1)?.question?.id ?: return
+        if (!PaperRef.isValid(rec.paperId)) {
+            Toast.makeText(this, R.string.report_paper_missing, Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(
+            Intent(this, PaperDetailActivity::class.java).apply {
+                putExtra(PaperDetailActivity.EXTRA_PAPER_ID, rec.paperId)
+                putExtra(PaperDetailActivity.EXTRA_PAPER_NAME, rec.displayTitle)
+                putExtra(PaperDetailActivity.EXTRA_FOCUS_QUESTION_ID, qid)
+                putExtra(PaperDetailActivity.EXTRA_RECORD_ID, rec.id)
+            }
+        )
+    }
 
     // ---------------- 标记 / 收藏（只读页里唯一还能改的两件事） ----------------
 

@@ -292,6 +292,18 @@ class ExamActivity : AppCompatActivity() {
         }
     }
 
+    /** 补答案：选一个答案文件，解析匹配后写回本卷题目（0.5.x 的「导入答案」） */
+    private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importAnswers(uri)
+    }
+
+    /** 补录答案：不用答案文件，直接在补录页逐题填；回来后整页重建，卷面就有标准答案了 */
+    private val answerEntryLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) recreate()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         // 进程被杀后重建：带上本场会话，才能回到原记录而不是另起一场。
@@ -769,7 +781,24 @@ class ExamActivity : AppCompatActivity() {
         binding.btnNight.setOnClickListener { setNightMode(true) }
         binding.btnMultiBrowse.setOnClickListener { setBrowseMode(true) }
         binding.btnSingleBrowse.setOnClickListener { setBrowseMode(false) }
-        binding.rowLesson.setOnClickListener { openCurrentLesson() }
+        // 讲解入口已下线：人工讲解只在 Server 端编辑器提供 PPT 播放；
+        // 播放器页面与 openCurrentLesson 保留，需要恢复时放开下面这一行。
+        // binding.rowLesson.setOnClickListener { openCurrentLesson() }
+        // 补答案：试卷先导入、答案后补是这个 App 的常态，入口与 0.5.x 一致
+        binding.rowImportAnswer.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            launchAnswerPicker()
+        }
+        // 没有答案文件也能补：进补录页逐题填，回来卷面立刻可判
+        binding.rowFillAnswer.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            answerEntryLauncher.launch(
+                Intent(this, AnswerEntryActivity::class.java).apply {
+                    putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, paperId)
+                    putExtra(AnswerEntryActivity.EXTRA_RECORD_ID, recordId)
+                }
+            )
+        }
 
         val randomReady = sessionSettings?.order == "random" ||
             (if (sessionKey.isNotBlank()) {
@@ -903,6 +932,31 @@ class ExamActivity : AppCompatActivity() {
         refreshMorePanelState()
     }
 
+    private fun launchAnswerPicker() {
+        try {
+            answerPicker.launch(AnswerImportUi.MIME)
+        } catch (_: Exception) {
+            answerPicker.launch(arrayOf("*/*"))
+        }
+    }
+
+    private fun importAnswers(uri: Uri) {
+        // 答案文件是按**整卷题号**排的，匹配必须拿整卷题目来对——分模块答题时 pages 里只有一截，
+        // 拿它去匹配会把「第 21 题」套到模块的第 1 题上。所以这里单独读一次整卷（IO）。
+        lifecycleScope.launch {
+            val paperQuestions = withContext(Dispatchers.IO) {
+                db.getPaperOrGroup(paperId)?.questions
+            } ?: questions.toList()
+            if (isFinishing || isDestroyed) return@launch
+            AnswerImportUi.handle(this@ExamActivity, db, paperQuestions, uri) {
+                // 答案已写库：整页重建，按新的标准答案重新出答卷与判分
+                recreate()
+            }
+        }
+    }
+
+    /** 讲解入口已从「更多」面板下线，暂时只保留实现供恢复；恢复时把 setupMorePanel 里注释的行放开。 */
+    @Suppress("unused")
     private fun openCurrentLesson() {
         binding.morePanel.visibility = View.GONE
         currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
@@ -2092,6 +2146,17 @@ class ExamActivity : AppCompatActivity() {
         pagerAdapter.showInk = !reciteMode
         adapter.notifyDataSetChanged()
         pagerAdapter.notifyDataSetChanged()
+        refreshAnswerEntry()
+    }
+
+    /** 「导入答案」行标出还差多少题没答案，免得补完不知道有没有补全。 */
+    private fun refreshAnswerEntry() {
+        val missing = questions.count { !Judge.hasStandard(it) }
+        binding.tvImportAnswerLabel.text = if (missing > 0) {
+            getString(R.string.more_import_answer_missing, missing)
+        } else {
+            getString(R.string.more_import_answer_ready)
+        }
     }
 
     private fun showNoteDialog(q: Question) {
