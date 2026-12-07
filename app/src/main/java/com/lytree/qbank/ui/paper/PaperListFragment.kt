@@ -298,6 +298,7 @@ class PaperListFragment : Fragment(), Refreshable {
             "即时练习（逐题确认）",
             "背题（直接看答案）",
             "随机练习（打乱顺序）",
+            "打印版（A4 / PDF）",
             "改来源卷种（${paper.sourceKind.label}）",
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
@@ -312,8 +313,9 @@ class PaperListFragment : Fragment(), Refreshable {
                     preset = SessionPreset.PAPER_PRACTICE,
                     order = "random",
                 )
-                // 三个开考入口都保留配置能力；原菜单第 3 项起仍为元数据。
-                3 -> FbDialog.list(
+                // 三个开考入口都保留配置能力；打印版之后仍是元数据。
+                3 -> openPrintPreview(paper)
+                4 -> FbDialog.list(
                     requireContext(),
                     title = "来源卷种",
                     message = "旧卷默认「其他」，不会按卷名自动猜真题",
@@ -321,7 +323,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 ) { pick ->
                     updatePaperMeta(paper.id, sourceKind = PaperKind.entries[pick])
                 }
-                4 -> FbDialog.input(
+                5 -> FbDialog.input(
                     requireContext(),
                     title = "考试年份",
                     initial = paper.examYear,
@@ -329,7 +331,7 @@ class PaperListFragment : Fragment(), Refreshable {
                     multiline = false,
                     onOk = { text -> updatePaperMeta(paper.id, examYear = text) },
                 )
-                5 -> FbDialog.input(
+                6 -> FbDialog.input(
                     requireContext(),
                     title = "考试地区",
                     initial = paper.examRegion,
@@ -338,6 +340,20 @@ class PaperListFragment : Fragment(), Refreshable {
                     onOk = { text -> updatePaperMeta(paper.id, examRegion = text) },
                 )
             }
+        }
+    }
+
+    /** 打印版：只读 PDF，由服务端排版；需要该卷已发布到服务器。 */
+    private fun openPrintPreview(paper: Paper) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val gid = withContext(Dispatchers.IO) { db.gidOf("paper", paper.id) }
+            if (!isAdded) return@launch
+            PaperPrintPreview.show(
+                requireContext(),
+                viewLifecycleOwner.lifecycleScope,
+                paper.name,
+                gid,
+            )
         }
     }
 
