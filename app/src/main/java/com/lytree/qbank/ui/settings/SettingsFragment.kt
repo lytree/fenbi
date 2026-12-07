@@ -18,6 +18,7 @@ import com.lytree.qbank.BuildConfig
 import com.lytree.qbank.R
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.cloud.LibraryPrefetch
 import com.lytree.qbank.data.cloud.SyncEngine
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.databinding.FragmentSettingsBinding
@@ -137,8 +138,20 @@ class SettingsFragment : Fragment(), Refreshable {
                 db.importSets(sets, replace = true, reuseQuestionIds = true)
             }
             val questions = imported.sumOf { it.questionCount }
+
+            // 题库落库后预取公式与配图，断网也能完整显示；失败只提示，不回滚已导入内容
+            val prefetch = runCatching {
+                LibraryPrefetch.prefetch(requireContext(), sets) { label ->
+                    Handler(Looper.getMainLooper()).post { setProgress(-1f, label) }
+                }
+            }.getOrNull()
+
             withContext(Dispatchers.Main) {
-                toast("已下载 ${imported.size} 个题库组 / $questions 道题")
+                val extra = prefetch?.let {
+                    if (it.failures > 0) "；公式 ${it.formulas} 条、图片 ${it.images} 张，${it.failures} 项待联网补取"
+                    else "；已预取公式 ${it.formulas} 条、图片 ${it.images} 张"
+                }.orEmpty()
+                toast("已下载 ${imported.size} 个题库组 / $questions 道题$extra")
             }
         }
     }
