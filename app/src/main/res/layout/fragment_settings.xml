@@ -230,14 +230,25 @@
 
             <LinearLayout style="@style/FbCard">
 
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:text="公式与配图缓存" />
+                <LinearLayout
+                    style="@style/FbSwitchRow"
+                    android:background="@null">
+
+                    <TextView
+                        style="@style/FbRowTitle"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="仅 Wi-Fi 预取配图" />
+
+                    <com.lytree.qbank.ui.FbSwitchView
+                        android:id="@+id/swWifiOnlyImages"
+                        style="@style/FbSwitch" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvMediaCache"
                     style="@style/FbRowSub"
-                    android:text="同步题库时会把公式和配图一并下到本机，断网也能完整显示题干与选项。" />
+                    android:text="同步题库时会把公式和配图一并下到本机，断网也能完整显示题干与选项。公式体积小，始终预取；配图按上面的开关决定。" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnClearMediaCache"

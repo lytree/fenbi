@@ -73,6 +73,15 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.btnLocalBackup.setOnClickListener { openLocalBackup() }
         binding.btnAiSettings.setOnClickListener { com.lytree.qbank.ui.AiSettingsDialog.show(requireContext()) }
         binding.btnClearMediaCache.setOnClickListener { confirmClearMediaCache() }
+        binding.swWifiOnlyImages.setChecked(
+            com.lytree.qbank.data.media.MediaPrefs.wifiOnlyImages(requireContext()),
+            animate = false,
+        )
+        binding.swWifiOnlyImages.onCheckedChange = { checked ->
+            com.lytree.qbank.data.media.MediaPrefs.setWifiOnlyImages(requireContext(), checked)
+            toast(if (checked) "配图只在 Wi-Fi 下预取" else "允许移动网络预取配图")
+            refreshMediaCacheSize()
+        }
         binding.tvSnapshotEmpty.visibility = View.GONE
 
         renderVersion()
@@ -150,8 +159,11 @@ class SettingsFragment : Fragment(), Refreshable {
 
             withContext(Dispatchers.Main) {
                 val extra = prefetch?.let {
-                    if (it.failures > 0) "；公式 ${it.formulas} 条、图片 ${it.images} 张，${it.failures} 项待联网补取"
-                    else "；已预取公式 ${it.formulas} 条、图片 ${it.images} 张"
+                    buildString {
+                        if (it.failures > 0) append("；公式 ${it.formulas} 条、图片 ${it.images} 张，${it.failures} 项待联网补取")
+                        else append("；已预取公式 ${it.formulas} 条、图片 ${it.images} 张")
+                        if (it.skipped > 0) append("，${it.skipped} 张配图按设置留到 Wi-Fi")
+                    }
                 }.orEmpty()
                 toast("已下载 ${imported.size} 个题库组 / $questions 道题$extra")
             }

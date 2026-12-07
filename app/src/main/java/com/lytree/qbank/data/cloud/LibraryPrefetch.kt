@@ -5,6 +5,7 @@ import com.lytree.qbank.data.db.SetImport
 import com.lytree.qbank.data.formula.FormulaRepository
 import com.lytree.qbank.data.formula.FormulaRequest
 import com.lytree.qbank.data.media.MediaCache
+import com.lytree.qbank.data.media.MediaPrefs
 import com.lytree.qbank.ui.LatexSegment
 import com.lytree.qbank.ui.LatexSegmenter
 
@@ -20,6 +21,8 @@ object LibraryPrefetch {
         val formulas: Int,
         val images: Int,
         val failures: Int,
+        /** 因为「仅 Wi-Fi 预取配图」被跳过的图片数；不计入失败。 */
+        val skipped: Int = 0,
     )
 
     /** 只扫题目正文相关的字段；用户输入与外部链接不参与。 */
@@ -34,13 +37,21 @@ object LibraryPrefetch {
         val images = collectImageIds(sets)
         if (formulas.isEmpty() && images.isEmpty()) return Report(0, 0, 0)
 
-        onProgress("预取公式 ${formulas.size} 条 / 图片 ${images.size} 张…")
+        // 公式体积小，始终预取；配图按设置决定是否在移动网络下下载
+        val allowImages = MediaPrefs.allowImagePrefetch(context)
+        val imageTargets = if (allowImages) images else emptySet()
+        val skipped = images.size - imageTargets.size
+
+        onProgress(
+            if (skipped > 0) "预取公式 ${formulas.size} 条（配图按设置跳过 $skipped 张）…"
+            else "预取公式 ${formulas.size} 条 / 图片 ${images.size} 张…"
+        )
         val readyFormulas = if (formulas.isEmpty()) 0 else {
             runCatching { FormulaRepository.ensure(context, formulas) }.getOrDefault(emptySet()).size
         }
-        val readyImages = if (images.isEmpty()) 0 else {
+        val readyImages = if (imageTargets.isEmpty()) 0 else {
             runCatching {
-                MediaCache.ensure(context, images) { done, total ->
+                MediaCache.ensure(context, imageTargets) { done, total ->
                     if (done == total) onProgress("图片 $done/$total")
                 }
             }.getOrDefault(0)
@@ -48,7 +59,8 @@ object LibraryPrefetch {
         return Report(
             formulas = readyFormulas,
             images = readyImages,
-            failures = (formulas.size - readyFormulas) + (images.size - readyImages),
+            failures = (formulas.size - readyFormulas) + (imageTargets.size - readyImages),
+            skipped = skipped,
         )
     }
 
