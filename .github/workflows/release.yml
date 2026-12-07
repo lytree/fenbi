@@ -442,11 +442,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # macOS SDK 默认产出 .app / .pkg，这里改为平铺输出，由打包步骤统一组装
+          EXTRA=""
+          case "${{ matrix.rid }}" in
+            osx-*) EXTRA="-p:CreateAppBundle=false -p:CreatePackage=false" ;;
+          esac
           dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
             -p:RenderingRid="${{ matrix.rid }}" \
             -p:Version="$NAME" \
-            -p:DebugType=none -p:DebugSymbols=false \
+            -p:DebugType=none -p:DebugSymbols=false $EXTRA \
             -o out/desktop
 
       - name: 整理发布目录
