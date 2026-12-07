@@ -117,6 +117,9 @@ object MathRenderer {
                     if (generation != renderGeneration) return@launch
                     // 渲染期间宽度又变了：放弃这次结果，等新的 onSizeChanged
                     if (currentAvailableWidth() != availableWidthPx) return@launch
+                    // 已被移出界面（列表复用 / 切题 / Activity 销毁）：不再回填，避免给
+                    // 一棵已经不在屏幕上的视图做排版；重新挂上来时 onAttachedToWindow 会补一次。
+                    if (!isAttachedToWindow) return@launch
                     setText(rich.text)
                     renderedWidth = availableWidthPx
                     if (rich.pending.isNotEmpty()) {
@@ -155,6 +158,18 @@ object MathRenderer {
                 val available = (w - compoundPaddingLeft - compoundPaddingRight).coerceAtLeast(0)
                 if (available <= 0 || available == renderedWidth) return
                 mainHandler.post { renderForWidth(available) }
+            }
+
+            /**
+             * 重新挂到界面上（列表滚回来、切回前台）时补一次排版。
+             *
+             * 已经排过且宽度没变的会被 [renderForWidth] 的 `available == renderedWidth` 提前返回，
+             * 所以这里不会重复 setText；只有「离开时还没排完」的情况才真正干活。
+             */
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                if (!hasMath || renderedWidth >= 0) return
+                mainHandler.post { renderForWidth(currentAvailableWidth()) }
             }
         }
 
