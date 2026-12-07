@@ -257,6 +257,7 @@ export function startExam(
   exam.answers = {}
   exam.confirmed = {}
   exam.confirmedResults = {}
+  exam.excludedUids = []
   exam.position = 0
   exam.draftError = ''
   exam.recordGid = ''
@@ -296,7 +297,7 @@ async function beginRemoteSession(): Promise<void> {
   if (exam.questions.some((q) => !q.serverGid)) return
   const sid = exam.sessionId
   try {
-    const saved = await api.recordSave({
+    const input: ServerRecordInput = {
       paperGid: exam.paperGid,
       paperName: exam.paperName,
       name: exam.title,
@@ -311,26 +312,41 @@ async function beginRemoteSession(): Promise<void> {
       correctRate: 0,
       markedJson: '',
       session: sessionHeader(),
-    }, [], { recordGid: `web-${sid.replace(/[^A-Za-z0-9_-]/g, '-')}`, baseRev: 0 })
+    }
+    const recordGid = `web-${sid.replace(/[^A-Za-z0-9_-]/g, '-')}`
+    let saved = await api.recordSave(input, [], { recordGid, baseRev: 0 })
+    if (saved.conflictRev !== undefined) {
+      // 同一草稿刷新/重开后，固定 recordGid 已存在；核对客户端会话后以当前 rev 接管。
+      const existing = await api.recordByGid(recordGid)
+      if (existing.clientSessionId && existing.clientSessionId !== sid) {
+        throw new Error('该成绩记录属于另一个练习会话')
+      }
+      saved = await api.recordSave(input, [], { recordGid, baseRev: saved.conflictRev })
+    }
     if (exam.open && exam.sessionId === sid && !exam.submitted) {
       exam.recordGid = saved.recordGid
       exam.recordRev = saved.rev
     }
-  } catch {
+  } catch (e) {
     if (exam.open && exam.sessionId === sid) {
-      exam.remoteNote = '本次云端进行中会话没建起来；作答仍保存在本机，交卷时会重新写入记录。'
+      const reason = e instanceof Error ? `（${e.message}）` : ''
+      exam.remoteNote = `本次云端进行中会话没建起来${reason}；作答仍保存在本机，交卷时会重新写入记录。`
     }
   }
 }
 
 function sessionHeader(): NonNullable<ServerRecordInput['session']> {
+  const selection = { questionGids: exam.questions.map((q) => questionGidOf(q)) }
   return {
+    schemaVersion: 1,
     clientSessionId: exam.sessionId,
     sessionMode: exam.settings.mode,
     sourceType: exam.settings.sourceType,
     preset: exam.preset,
+    settings: { ...exam.settings },
+    selection,
     settingsJson: JSON.stringify(exam.settings),
-    selectionJson: JSON.stringify({ questionGids: exam.questions.map((q) => questionGidOf(q)) }),
+    selectionJson: JSON.stringify(selection),
     contentFingerprint: `${exam.paperGid}:${exam.sessionId}:${exam.questions.map((q) => questionGidOf(q)).join(',')}`,
     paperKindSnapshot: String((currentSheet() as { sourceKind?: string } | null)?.sourceKind ?? ''),
     profileSnapshot: String((currentSheet() as { profile?: string } | null)?.profile ?? ''),
@@ -426,6 +442,7 @@ export function startExamForCurrentSheet(
  * 交卷后关闭可传 false（草稿已在交卷成功时清理）。
  */
 export function closeExam(discardDraft = true): void {
+  if (discardDraft && !exam.submitted) forgetAnsweredForToday()
   if (discardDraft) void clearExamDraft()
   exam.open = false
   exam.submitted = false
@@ -448,14 +465,24 @@ export function isAutoJudgedChoice(q: Question): boolean {
   return isImmediateReveal() && (q.type === 'single' || q.type === 'truefalse')
 }
 
+/** 本次练习仍可见的题；斩题只从这里移除，原始题目与历史记录保持不变。 */
+export function activeExamQuestions(): Question[] {
+  return exam.questions.filter((item) => !exam.excludedUids.includes(item._uid))
+}
+
 export function batchStartIndex(q: Question): number {
-  const index = exam.questions.findIndex((item) => item._uid === q._uid)
+  const index = activeExamQuestions().findIndex((item) => item._uid === q._uid)
   return Math.max(0, Math.floor(index / exam.batchSize) * exam.batchSize)
 }
 
 export function batchQuestions(q: Question): Question[] {
   const start = batchStartIndex(q)
-  return exam.questions.slice(start, start + exam.batchSize)
+  return activeExamQuestions().slice(start, start + exam.batchSize)
+}
+
+export function isBatchLast(q: Question): boolean {
+  const group = batchQuestions(q)
+  return group[group.length - 1]?._uid === q._uid
 }
 
 export function isBatchConfirmed(q: Question): boolean {
@@ -494,8 +521,7 @@ export function needsQuestionConfirmation(q: Question): boolean {
 export function needsBatchConfirmation(q: Question): boolean {
   if (!exam.batchMode || exam.submitted || exam.settings.mode === 'exam' ||
       exam.settings.mode === 'recite' || isBatchConfirmed(q)) return false
-  const group = batchQuestions(q)
-  return group[group.length - 1]?._uid === q._uid
+  return isBatchLast(q)
 }
 
 /** 当前题是否可显示答案/解析。即时模式也必须先作答或确认，不能直接泄题。 */
@@ -536,17 +562,38 @@ export function judgeChoiceImmediately(q: Question): ExamResult | null {
   return judgeCurrentQuestion(q)
 }
 
-/** 记录最后一题位置，供刷新/意外关闭后恢复。 */
+function todayAnswerKey(): string {
+  const day = new Date()
+  return `qbank-today-answers:${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`
+}
+
+/** 按会话保存今日已作答数；更新同一会话而不是每次输入重复累加。 */
 function countAnsweredForToday(): void {
   try {
-    const day = new Date()
-    const key = `qbank-today-answers:${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`
+    const key = todayAnswerKey()
     const raw = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, number>
     // 草稿按会话保存「已作答题数」；更新而不是累加，避免每次输入都重复计数。
-    raw[exam.sessionId] = exam.questions.filter((q) => isAnswered(q, responseOf(q))).length
+    raw[exam.sessionId] = activeExamQuestions().filter((q) => isAnswered(q, responseOf(q))).length
     localStorage.setItem(key, JSON.stringify(raw))
+    window.dispatchEvent(new CustomEvent('qbank:today-answers-changed'))
   } catch {
     // 统计失败不影响答题与草稿。
+  }
+}
+
+/** 草稿被丢弃或成绩已改由记录汇总时，移除今天该会话的本机计数，避免重复统计。 */
+function forgetAnsweredForToday(): void {
+  if (!exam.sessionId) return
+  try {
+    const key = todayAnswerKey()
+    const raw = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, number>
+    if (exam.sessionId in raw) {
+      delete raw[exam.sessionId]
+      localStorage.setItem(key, JSON.stringify(raw))
+    }
+    window.dispatchEvent(new CustomEvent('qbank:today-answers-changed'))
+  } catch {
+    // 忽略损坏或不可用的本地统计。
   }
 }
 
@@ -1012,7 +1059,7 @@ export function judgeResponseForContract(q: Question, resp: ExamResponse, policy
 }
 
 export function judgeExam(): { results: ExamResult[]; summary: ExamSummary } {
-  const results = exam.questions.map((q) => judgeOne(q, responseOf(q)))
+  const results = activeExamQuestions().map((q) => judgeOne(q, responseOf(q)))
   const scored = results.filter((r) => !r.pending)
   const answered = scored.filter((r) => isAnswered(r.question, r.response))
   const correct = scored.filter((r) => r.correct && !r.pendingReview).length
@@ -1142,6 +1189,7 @@ export async function submitExam(): Promise<void> {
         exam.paperName,
       )
     }
+    forgetAnsweredForToday()
     void clearExamDraft()
     toast('已交卷，成绩已写入记录', 'ok')
     window.dispatchEvent(new CustomEvent('qbank:records-changed'))

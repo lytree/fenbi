@@ -72,21 +72,24 @@ export default defineComponent({
         return
       }
       const id = pickSetId()
-      if (!id) {
-        error.value = '题库里还没有试卷组，先去手机上导入一份卷。'
+      const globalPane = props.client && (pane.value === 'records' || pane.value === 'review')
+      if (!id && !globalPane) {
+        error.value = '题库里还没有试卷组，先导入或发布一份卷。'
         return
       }
-      try {
-        if (props.client) {
-          await openClientSet(id)
-        } else {
-          // 编辑器的整页只读入口仍保留原有草稿清理和版本加载流程。
-          const { openSet } = await import('../store')
-          await openSet(id, { force: true })
+      if (id) {
+        try {
+          if (props.client) {
+            await openClientSet(id)
+          } else {
+            // 编辑器的整页只读入口仍保留原有草稿清理和版本加载流程。
+            const { openSet } = await import('../store')
+            await openSet(id, { force: true })
+          }
+        } catch (e) {
+          error.value = e instanceof Error ? e.message : '打不开题库'
+          return
         }
-      } catch (e) {
-        error.value = e instanceof Error ? e.message : '打不开题库'
-        return
       }
       const sheets = state.paper?.sheets ?? []
       const want = props.query.sheetId
@@ -157,6 +160,13 @@ export default defineComponent({
       if (!ready.value && pane.value !== 'review') return <div class="full-loading">读取中…</div>
       if (pane.value === 'review') {
         return <div class="fullsheet is-review"><ReviewPane /></div>
+      }
+      if (pane.value === 'records' && props.client && (!state.paper || !sheet())) {
+        return (
+          <div class="fullsheet is-records">
+            <RecordsPane standalone onRecordChange={(id) => { recordId.value = id; syncUrl() }} />
+          </div>
+        )
       }
       if (!state.paper || !sheet()) return <div class="full-loading">这份卷还不存在</div>
       return (

@@ -4,6 +4,7 @@ import FullView from './components/FullView'
 import ServerLogin from './components/ServerLogin'
 import { FULL_PANE_LABEL, readFullQuery } from './fullview'
 import { loadServerSession } from './server-api'
+import { installFormulaRuntime } from './formula-runtime'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
 
@@ -16,6 +17,8 @@ import './styles.scss'
  * 由中心服务端托管（/web）且还没有登录会话时，先挂登录页；
  * 登录成功会写入 localStorage 并整页刷新，之后才进编辑器。
  */
+installFormulaRuntime()
+
 const hostedOnServer = window.location.pathname.startsWith('/web')
 const signedIn = loadServerSession() !== null
 const full = readFullQuery()

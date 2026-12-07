@@ -1,6 +1,6 @@
 import { defineComponent, nextTick, ref } from 'vue'
 import {
-  clearAiSessionKey, explainQuestion, hasDirectKey, loadAiSettings, saveAiSettings,
+  explainQuestion, hasDirectKey, loadAiSettings, saveAiSettings,
   type AIChatMessage, type AiSource,
 } from '../ai'
 import { toast } from '../paper-store'
@@ -51,8 +51,13 @@ export default defineComponent({
         error.value = '请填写接口地址'
         return
       }
+      if (settings.value.source === 'direct' && !settings.value.model.trim()) {
+        error.value = '请填写模型名'
+        return
+      }
       saveAiSettings(settings.value, apiKey.value)
-      if (!apiKey.value.trim()) clearAiSessionKey()
+      // 留空表示保留当前会话 Key；切换到服务端也不应清掉直连配置。
+      apiKey.value = ''
       showSettings.value = false
       error.value = ''
       toast('AI 设置已保存', 'ok')
@@ -95,16 +100,20 @@ export default defineComponent({
                     <>
                       <label class="field-label">
                         接口地址（OpenAI 兼容 Responses）
-                        <input class="field" v-model={settings.value.baseUrl}
+                        <input class="field" value={settings.value.baseUrl}
+                          onInput={(e) => { settings.value.baseUrl = (e.target as HTMLInputElement).value }}
                           placeholder="https://api.openai.com/v1" />
                       </label>
                       <label class="field-label">
                         模型
-                        <input class="field" v-model={settings.value.model} placeholder="gpt-4.1-mini" />
+                        <input class="field" value={settings.value.model}
+                          onInput={(e) => { settings.value.model = (e.target as HTMLInputElement).value }}
+                          placeholder="gpt-4.1-mini" />
                       </label>
                       <label class="field-label">
                         本次会话 API Key
-                        <input class="field" type="password" autocomplete="off" v-model={apiKey.value}
+                        <input class="field" type="password" autocomplete="off" value={apiKey.value}
+                          onInput={(e) => { apiKey.value = (e.target as HTMLInputElement).value }}
                           placeholder={hasDirectKey() ? '已保存；留空保持不变' : '仅保存在当前标签页会话中'} />
                       </label>
                       <p class="mini-hint">题目会直接发送到你填写的端点；请勿在不可信网络使用 HTTP。</p>
@@ -129,7 +138,8 @@ export default defineComponent({
           </div>
 
           <footer class="ai-chat-foot">
-            <textarea class="exam-textarea ai-followup" rows={2} v-model={followUp.value}
+            <textarea class="exam-textarea ai-followup" rows={2} value={followUp.value}
+              onInput={(e) => { followUp.value = (e.target as HTMLTextAreaElement).value }}
               placeholder="继续追问这道题…"
               onKeydown={(e: KeyboardEvent) => {
                 if (e.key === 'Enter' && !e.shiftKey) {

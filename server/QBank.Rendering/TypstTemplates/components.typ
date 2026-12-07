@@ -1,3 +1,9 @@
+#let answer-mode-label(mode) = {
+  if mode == "teacher" { "教师版" }
+  else if mode == "practice" { "练习解析版" }
+  else { "学生版" }
+}
+
 #let formula-image(node) = {
   let path = node.at("imagePath", default: none)
   if path != none {
@@ -21,7 +27,11 @@
     else if kind == "strong" { strong(render-inline(node.children)) }
     else if kind == "emphasis" { emph(render-inline(node.children)) }
     else if kind == "code" { raw(node.text) }
-    else if kind == "formula" { formula-image(node) }
+    else if kind == "formula" {
+      if node.at("display", default: false) {
+        align(center)[#formula-image(node)]
+      } else { formula-image(node) }
+    }
     else if kind == "link" { render-inline(node.children) }
     else if kind == "image" {
       image(node.path, max-width: 100%, max-height: 9cm)
@@ -41,9 +51,9 @@
       heading(level: level)[#render-inline(block.children)]
     } else if kind == "list" {
       if block.ordered {
-        enum { for item in block.items { enum.item(render-blocks(item)) } }
+        enum(..block.items.map(item => enum.item(render-blocks(item))))
       } else {
-        list { for item in block.items { list.item(render-blocks(item)) } }
+        list(..block.items.map(item => list.item(render-blocks(item))))
       }
     } else if kind == "quote" {
       block(
@@ -60,7 +70,7 @@
           stroke: 0.5pt + rgb("#b9c0cc"),
           inset: 5pt,
           fill: (_, y) => if y == 0 { rgb("#eef1f5") } else { none },
-          ..rows.map(row => table.cell[#render-blocks(row)]),
+          ..rows.map(row => row.map(cell => table.cell(render-blocks(cell)))).flatten(),
         )
       }
     } else if kind == "code" {
@@ -97,7 +107,7 @@
         column-gutter: 12pt,
         ..question.options.enumerate().map(((i, option)) => {
           let letter = if kind == "judge" { if i == 0 { "√" } else { "×" } } else { str.from-unicode(65 + i) }
-          [#letter. #render-inline(option)]
+          [#letter. #render-blocks(option)]
         }),
       )
     }
@@ -161,30 +171,26 @@
   v(6pt)
 
   for question in data.questions {
-    block(breakable: false, above: 10pt, below: 8pt)[
-      grid(columns: (26pt, 1fr), column-gutter: 4pt,
-        [#text(weight: "bold")[#question.number.]],
-        [
-          #if question.score > 0 { text(size: 9pt, fill: rgb("#687386"))[（#question.score 分）] }
-          #render-blocks(question.blocks)
-          #response-area(question)
-          if data.answerMode != "student" and question.at("answerBlocks", default: ()).len() > 0 {
-            block(width: 100%, fill: rgb("#eef6ef"), inset: 7pt, radius: 3pt, above: 6pt)[
-              #text(weight: "bold", size: 9.5pt)[答案与解析]
-              #render-blocks(question.answerBlocks)
-              if question.gradingBlocks.len() > 0 {
-                #text(weight: "bold", size: 9.5pt)[评分要点]
-                #render-blocks(question.gradingBlocks)
-              }
-            ]
-          }
-        ])
+    block(above: 12pt, below: 4pt, breakable: false)[
+      #text(weight: "bold")[#question.number.]
+      #h(6pt)
+      #if question.score > 0 { text(size: 9pt, fill: rgb("#687386"))[（#question.score 分）] }
+    ]
+    pad(left: 26pt, right: 2pt)[
+      #render-blocks(question.blocks)
+      #response-area(question)
+      #if data.answerMode != "student" and question.at("answerBlocks", default: ()).len() > 0 {
+        block(width: 100%, fill: rgb("#eef6ef"), inset: 7pt, radius: 3pt, above: 6pt)[
+          #text(weight: "bold", size: 9.5pt)[答案与解析]
+          #render-blocks(question.answerBlocks)
+          #if question.gradingBlocks.len() > 0 [
+            #text(weight: "bold", size: 9.5pt)[评分要点]
+            #render-blocks(question.gradingBlocks)
+          ]
+        ]
+      }
+      #v(8pt)
     ]
   }
 }
 
-#let answer-mode-label(mode) = {
-  if mode == "teacher" { "教师版" }
-  else if mode == "practice" { "练习解析版" }
-  else { "学生版" }
-}

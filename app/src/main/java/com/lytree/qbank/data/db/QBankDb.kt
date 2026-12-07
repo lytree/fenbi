@@ -4046,7 +4046,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         actionId: String,
         action: String,
         occurredAt: Long,
-        payload: org.json.JSONObject,
+        payload: org.json.JSONObject = org.json.JSONObject(),
         standalone: Boolean = false,
     ): Boolean {
         val recordGid = if (standalone) {
@@ -4110,7 +4110,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
     /**
      * 投影：同一 record+question 只取最后一条结果，按 account_seq 重放所有记录的最新结果；
-     * 有撤回事件的 record+question 整体剔除。occurred_at 不参与排序。
+     * 有撤回事件的 record+question 整体剔除（包括挂在该记录上的手动动作）。
+     * 没有成绩记录的斩题使用独立的 manual recordGid，不受其他记录撤回影响。
+     * occurred_at 不参与排序。
      */
     private fun rebuildReviewState(db: SQLiteDatabase, questionGid: String) {
         val withdrawn = HashSet<String>()

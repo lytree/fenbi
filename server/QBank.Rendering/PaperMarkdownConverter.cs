@@ -93,7 +93,7 @@ public static partial class PaperMarkdownConverter
                 case EmphasisInline emphasis:
                     result.Add(new JsonObject
                     {
-                        ["type"] = emphasis.IsStrong ? "strong" : "emphasis",
+                        ["type"] = emphasis.DelimiterCount >= 2 ? "strong" : "emphasis",
                         ["children"] = Inlines(emphasis, formulaPaths, imagePaths),
                     });
                     break;
@@ -128,11 +128,11 @@ public static partial class PaperMarkdownConverter
         if (text.Length == 0) return;
         if (protectedFormulas is not null)
         {
-            var position = 0;
+            var protectedPosition = 0;
             foreach (Match match in ProtectedTokenRegex().Matches(text))
             {
-                if (match.Index > position) nodes.Add(Text(text[position..match.Index]));
-                if (protectedFormulas.TryGetValue(match.Groups[1].Value, out var formula))
+                if (match.Index > protectedPosition) nodes.Add(Text(text[protectedPosition..match.Index]));
+                if (protectedFormulas.TryGetValue(match.Value, out var formula))
                 {
                     var tex = FormulaContract.NormalizeTex(formula.Tex);
                     nodes.Add(new JsonObject
@@ -141,9 +141,9 @@ public static partial class PaperMarkdownConverter
                         ["display"] = formula.Display, ["tex"] = tex,
                     });
                 }
-                position = match.Index + match.Length;
+                protectedPosition = match.Index + match.Length;
             }
-            if (position < text.Length) nodes.Add(Text(text[position..]));
+            if (protectedPosition < text.Length) nodes.Add(Text(text[protectedPosition..]));
             return;
         }
         var position = 0;
@@ -224,16 +224,17 @@ public static partial class PaperMarkdownConverter
         {
             if (span.Start < position || span.Start + span.Raw.Length > markdown.Length) continue;
             builder.Append(markdown, position, span.Start - position);
-            var id = $"QBF{index++}END";
+            // 纯字母数字占位符不会被 Markdown 定界符拆成多个节点。
+            var id = $"qbfplaceholder{index++}end";
             formulas[id] = span;
-            builder.Append("QBF").Append(id);
+            builder.Append(id);
             position = span.Start + span.Raw.Length;
         }
         builder.Append(markdown, position, markdown.Length - position);
         return builder.ToString();
     }
 
-    [GeneratedRegex(@"QBF(\d+END)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"qbfplaceholder\d+end", RegexOptions.CultureInvariant)]
     private static partial Regex ProtectedTokenRegex();
 
     [GeneratedRegex(@"\$\$(.+?)\$\$|(?<!\\)\$([^$\r\n]+?)(?<!\\)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)",

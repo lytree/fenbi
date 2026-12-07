@@ -79,4 +79,9 @@ public sealed record FormulaAsset
 
 public sealed record FormulaBatchResult(IReadOnlyList<FormulaAsset> Items);
 
-public sealed class RenderingUnavailableException(string message) : Exception(message);
+public class RenderingException(string message, string internalDiagnostic = "") : Exception(message)
+{
+    public string InternalDiagnostic { get; } = internalDiagnostic;
+}
+
+public sealed class RenderingUnavailableException(string message) : RenderingException(message);

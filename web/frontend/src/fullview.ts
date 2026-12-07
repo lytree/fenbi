@@ -86,7 +86,12 @@ export function fullUrl(
   if (opts.setId && opts.setId > 0) q.set('setId', String(opts.setId))
   if (opts.sheetId && opts.sheetId > 0) q.set('sheet', String(opts.sheetId))
   if (opts.recordId && opts.recordId > 0) q.set('recordId', String(opts.recordId))
-  return `${editorUrl()}?${q.toString()}`
+  // 从 /client 打开的新窗口必须留在学习端，不能跳进编辑器。
+  const inClient = typeof window !== 'undefined' && /\/client(?:\/|$)/.test(window.location.pathname)
+  const base = inClient
+    ? window.location.pathname.replace(/\/client(?:\/index\.html)?\/?$/, '/client/')
+    : editorUrl()
+  return `${base}?${q.toString()}`
 }
 
 /**

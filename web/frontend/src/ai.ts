@@ -119,7 +119,8 @@ export async function explainQuestion(
           material: q.material,
         },
         history: history.slice(-12),
-        followUp: followUp?.trim() || '',
+        followUp: followUp?.trim()
+          || (!followUp?.trim() && history.length ? '请不重复上一条回答，重新讲解本题。' : ''),
         timeoutSec: 90,
       }),
     })
@@ -133,7 +134,9 @@ export async function explainQuestion(
   const conversation = [
     questionPrompt(q),
     history.length ? `之前的对话：\n${history.map((m) => `${m.role}: ${m.content}`).join('\n')}` : '',
-    followUp?.trim() ? `追问：${followUp.trim()}` : '',
+    followUp?.trim()
+      ? `追问：${followUp.trim()}`
+      : history.length ? '请不重复上一条回答，重新讲解本题。' : '',
   ].filter(Boolean).join('\n\n')
   const response = await fetch(directEndpoint(settings.baseUrl), {
     method: 'POST',

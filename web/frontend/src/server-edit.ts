@@ -67,10 +67,13 @@ function mapQuestion(q: ServerQuestion): Question {
     material: q.material ?? '',
     images: '',
     stem: q.stem ?? '',
-    options: (q.options ?? []).map((o) => ({
-      key: o.key ?? (o as { k?: string }).k ?? '',
-      text: o.text ?? (o as { t?: string }).t ?? '',
-    })),
+    options: (q.options ?? []).map((raw, index) => {
+      // /v1 题库可能返回 ["A 文本", ...]，也可能返回 {key,text} / {k,t}。
+      const o = raw as unknown as string | { key?: string; text?: string; k?: string; t?: string }
+      const text = typeof o === 'string' ? o : (o.text ?? o.t ?? '')
+      const key = typeof o === 'string' ? String.fromCharCode(65 + index) : (o.key ?? o.k ?? '')
+      return { key: key || String.fromCharCode(65 + index), text }
+    }),
     answer: q.answer ?? '',
     analysis: q.analysis ?? '',
     knowledge: q.knowledge ?? '',
@@ -309,6 +312,10 @@ export interface ServerRecordInput {
     preset: string
     settingsJson: string
     selectionJson: string
+    /** /v1 会话合同：schemaVersion=1，settings 必须是对象。 */
+    schemaVersion?: number
+    settings?: Record<string, unknown>
+    selection?: { questionGids: string[] }
     contentFingerprint?: string
     paperKindSnapshot?: string
     profileSnapshot?: string
@@ -340,7 +347,7 @@ export async function saveServerRecord(
   record: ServerRecordInput,
   answers: ServerRecordAnswerInput[],
   opts: { recordGid?: string; baseRev?: number } = {},
-): Promise<{ recordGid: string; rev: number }> {
+): Promise<{ recordGid: string; rev: number; conflictRev?: number }> {
   const recordGid = opts.recordGid || uuid()
   const baseRev = opts.baseRev ?? 0
   const items: PushItem[] = [{
@@ -357,13 +364,17 @@ export async function saveServerRecord(
       payload: { ...answer, recordGid },
     })
   }
-  const body = await push(session(), items)
-  const rec = (body?.results ?? []).find((r: any) =>
-    r.entity === 'record' && (r.status === 'applied' || r.status === 'merged'))
+  const body = await push(session(), items, true)
+  const results = body?.results ?? []
+  // SyncPush 的结果只有 index/status/rev；record 固定放在 items[0]。
+  const rec = results.find((r: any) =>
+    r.index === 0 && (r.status === 'applied' || r.status === 'merged'))
+  const conflict = results.find((r: any) => r.index === 0 && r.status === 'conflict')
+  if (conflict) return { recordGid, rev: baseRev, conflictRev: Number(conflict.serverRev ?? 0) }
   return { recordGid, rev: Number(rec?.rev ?? baseRev + 1) }
 }
 
-async function push(s: ServerSession, items: PushItem[]): Promise<any> {
+async function push(s: ServerSession, items: PushItem[], allowResultConflict = false): Promise<any> {
   if (!items.length) return null
   const res = await fetch(`${s.baseUrl}/v1/sync/push`, {
     method: 'POST',
@@ -380,7 +391,9 @@ async function push(s: ServerSession, items: PushItem[]): Promise<any> {
   if (!res.ok) {
     throw new Error(body?.error?.message || `发布失败（${res.status}）`)
   }
-  const bad = (body?.results ?? []).find((r: any) => r.status !== 'applied' && r.status !== 'merged')
+  const bad = (body?.results ?? []).find((r: any) =>
+    r.status !== 'applied' && r.status !== 'merged'
+    && !(allowResultConflict && r.index === 0 && r.status === 'conflict'))
   if (bad) {
     const why = bad.error?.message || (bad.status === 'conflict' ? '服务端内容已被别人改过，刷新后再发' : '服务端拒绝了这次发布')
     throw new Error(why)

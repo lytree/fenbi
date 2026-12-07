@@ -1,6 +1,7 @@
 import katex from 'katex'
 import { api } from './api'
 import { esc } from './util'
+import { formulaKey, normalizeFormulaTex } from '@fenbi/contracts/formula'
 
 /**
  * 图片地址 → <img>。网络图片 App 读不了，只提示不加载。
@@ -47,7 +48,10 @@ function protectFormulas(text: string): { text: string; formulas: string[] } {
     } catch {
       html = `<span class="pv-formula-error">${esc(tex)}</span>`
     }
-    formulas.push(html)
+    const normalizedTex = normalizeFormulaTex(tex)
+    const key = formulaKey(normalizedTex, display)
+    const wrapped = `<span class="qbf-formula${display ? ' qbf-display' : ''}" data-qbf-key="${key}" data-qbf-tex="${esc(normalizedTex)}" data-qbf-display="${display ? '1' : '0'}" data-qbf-state="fallback">${html}</span>`
+    formulas.push(wrapped)
     return `QBOOKFORMULA${formulas.length - 1}END`
   })
   return { text: protectedText, formulas }

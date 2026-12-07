@@ -275,6 +275,28 @@ public static class RendererPaths
         return candidates.FirstOrDefault(File.Exists);
     }
 
+    public static string? FindFontsDirectory(RenderingOptions options)
+    {
+        if (!string.IsNullOrWhiteSpace(options.FontsDirectory) && Directory.Exists(options.FontsDirectory))
+            return Path.GetFullPath(options.FontsDirectory);
+        var regular = ResolveOptionalFont(options);
+        return regular is null ? null : Path.GetDirectoryName(regular);
+    }
+
+    public static string? FindTemplatesDirectory()
+    {
+        var candidates = new List<string>
+        {
+            Path.Combine(AppContext.BaseDirectory, "rendering", "templates"),
+            Path.Combine(Directory.GetCurrentDirectory(), "rendering", "templates"),
+            Path.Combine(AppContext.BaseDirectory, "TypstTemplates"),
+        };
+        var directory = new DirectoryInfo(Directory.GetCurrentDirectory());
+        for (var i = 0; i < 6 && directory is not null; i++, directory = directory.Parent)
+            candidates.Add(Path.Combine(directory.FullName, "server", "QBank.Rendering", "TypstTemplates"));
+        return candidates.FirstOrDefault(Directory.Exists);
+    }
+
     public static string CurrentRid()
     {
         var arch = RuntimeInformation.ProcessArchitecture switch

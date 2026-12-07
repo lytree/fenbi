@@ -19,7 +19,7 @@ import java.net.URL
  * 中心服务端统一 AI 网关。
  *
  * 客户端只持有云同步登录令牌；第三方 AI 的地址、模型与密钥都由服务端配置，
- * 不再读取或保存端上的 API Key。题目以服务端题库中的 gid 为准。
+ * 不再读取或保存端上的第三方 API Key。已同步题可按 gid 读取，未同步题发送题面快照。
  */
 class CloudAi(private val context: Context) {
 

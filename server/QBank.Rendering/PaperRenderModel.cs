@@ -99,6 +99,14 @@ public sealed class PaperRenderModelBuilder
             }
             foreach (var image in MarkdownResourceScanner.ImageReferences(field.Text)) images.Add(image);
         }
+        var resources = formulas.Values.OrderBy(f => f.Key).Select(f => new RenderResource
+        {
+            Kind = "formula", Reference = f.Tex, Key = f.Key,
+            Url = $"/v1/rendering/formulas/{f.Key}", Status = "pending",
+        }).Concat(images.Select(image => new RenderResource
+        {
+            Kind = "image", Reference = image, Url = image, Status = "pending",
+        })).ToList();
         return new PaperRenderModel
         {
             SchemaVersion = 1,
@@ -113,6 +121,8 @@ public sealed class PaperRenderModelBuilder
             Questions = questions,
             Formulas = formulas.Values.OrderBy(f => f.Key).ToList(),
             Images = images.ToList(),
+            Resources = resources,
+            MissingResources = [],
             RendererVersion = $"{FormulaContract.RendererName}@{FormulaContract.RendererVersion}",
             TemplateVersion = "typst-a4-v1",
         };
@@ -178,6 +188,20 @@ public sealed record ContentField(string Name, string Text);
 
 public sealed record FormulaResource(string Key, string Tex, bool Display);
 
+public sealed class RenderResource
+{
+    public required string Kind { get; init; }
+    public required string Reference { get; init; }
+    public string? Key { get; init; }
+    public string? Url { get; init; }
+    public string Status { get; set; } = "pending";
+    public string? ErrorCode { get; set; }
+    public double WidthEm { get; set; }
+    public double HeightEm { get; set; }
+    public double DepthEm { get; set; }
+    public double BaselineEm { get; set; }
+}
+
 public sealed class PaperRenderQuestion
 {
     public required string Gid { get; init; }
@@ -209,6 +233,8 @@ public sealed class PaperRenderModel
     public IReadOnlyList<PaperRenderQuestion> Questions { get; init; } = [];
     public IReadOnlyList<FormulaResource> Formulas { get; init; } = [];
     public IReadOnlyList<string> Images { get; init; } = [];
+    public IReadOnlyList<RenderResource> Resources { get; init; } = [];
+    public IReadOnlyList<string> MissingResources { get; init; } = [];
     public string RendererVersion { get; init; } = "";
     public string TemplateVersion { get; init; } = "";
 }

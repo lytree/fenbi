@@ -1,7 +1,8 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  autoNext, canShowAnswer, closeExam, confirmBatch, confirmQuestion, exam, expectedBlankCount,
-  isAnswered, isAutoJudgedChoice, isBatchConfirmed, judgeChoiceImmediately, markExamPosition,
+  activeExamQuestions, autoNext, batchQuestions, canShowAnswer, closeExam, confirmBatch,
+  confirmQuestion, exam, expectedBlankCount, isAnswered, isAutoJudgedChoice, isBatchConfirmed,
+  judgeChoiceImmediately, markExamPosition,
   matchItems, needsBatchConfirmation, needsQuestionConfirmation, orderItems, persistExamDraft,
   resolveDraftConflict, responseOf, responseSpec, restoreExamDraft, retryWrongFromResults, scoreOf,
   setAutoNext, slashQuestion, submitExam, toggleBatchMode,
@@ -101,12 +102,13 @@ export default defineComponent({
       draftTimer = window.setTimeout(() => { void persistExamDraft() }, 500)
     }
     const scrollToSaved = () => {
-      document.getElementById(`exam-q-${exam.position}`)?.scrollIntoView({ block: 'start' })
+      const q = activeExamQuestions()[exam.position]
+      if (q) document.getElementById(`exam-q-${q._uid}`)?.scrollIntoView({ block: 'start' })
     }
     const onExamScroll = () => {
       if (!exam.open || exam.submitted) return
-      const blocks = exam.questions
-        .map((_, i) => document.getElementById(`exam-q-${i}`))
+      const blocks = activeExamQuestions()
+        .map((q) => document.getElementById(`exam-q-${q._uid}`))
         .filter((el): el is HTMLElement => !!el)
       if (!blocks.length) return
       const top = blocks[0].getBoundingClientRect().top
@@ -136,8 +138,9 @@ export default defineComponent({
     })
 
     const answeredCount = computed(() =>
-      exam.questions.filter((q) => isAnswered(q, responseOf(q))).length,
+      activeExamQuestions().filter((q) => isAnswered(q, responseOf(q))).length,
     )
+    const visibleCount = computed(() => activeExamQuestions().length)
 
     const quit = async () => {
       if (exam.submitted) { closeExam(); return }
@@ -146,7 +149,7 @@ export default defineComponent({
     }
 
     const doSubmit = async () => {
-      const blank = exam.questions.length - answeredCount.value
+      const blank = visibleCount.value - answeredCount.value
       if (blank > 0) {
         const ok = await askConfirm('还有题目没作答', `还有 ${blank} 题没有作答，交卷后不能修改答案。确定交卷吗？`, '仍然交卷')
         if (!ok) return
@@ -171,16 +174,18 @@ export default defineComponent({
     const scheduleAutoNext = (q: Question, result: { correct: boolean } | null) => {
       cancelAutoNext()
       if (!result?.correct || !autoNext.value || exam.submitted) return
-      const index = exam.questions.findIndex((x) => x._uid === q._uid)
-      // 最后一题不滚；找不到题目或已被切掉也不设置定时器。
-      if (index < 0 || index >= exam.questions.length - 1) return
+      const questions = activeExamQuestions()
+      const index = questions.findIndex((x) => x._uid === q._uid)
+      // 最后一题不滚；找不到题目或已被斩掉也不设置定时器。
+      if (index < 0 || index >= questions.length - 1) return
       const sessionId = exam.sessionId
       autoNextTimer = window.setTimeout(() => {
         autoNextTimer = undefined
         if (!exam.open || exam.submitted || exam.sessionId !== sessionId || !autoNext.value) return
-        const currentIndex = exam.questions.findIndex((x) => x._uid === q._uid)
-        if (currentIndex < 0 || currentIndex >= exam.questions.length - 1) return
-        const next = document.getElementById(`exam-q-${currentIndex + 1}`)
+        const currentQuestions = activeExamQuestions()
+        const currentIndex = currentQuestions.findIndex((x) => x._uid === q._uid)
+        if (currentIndex < 0 || currentIndex >= currentQuestions.length - 1) return
+        const next = document.getElementById(`exam-q-${currentQuestions[currentIndex + 1]._uid}`)
         next?.scrollIntoView({ behavior: 'smooth', block: 'start' })
         markExamPosition(currentIndex + 1)
       }, 650)
@@ -254,20 +259,21 @@ export default defineComponent({
     }
 
     /** 答题卡：有作答就点亮，当前题单独描边 */
-    const jumpTo = (i: number) => {
-      document.getElementById(`exam-q-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const jumpTo = (uid: number) => {
+      document.getElementById(`exam-q-${uid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       dockOpen.value = false
     }
 
     const lessonOf = (q: Question) => {
-      const index = exam.questions.findIndex(item => item._uid === q._uid)
+      const index = activeExamQuestions().findIndex(item => item._uid === q._uid)
       openLesson(questionToLessonTarget(q, index + 1))
     }
 
     const lessonDeck = (start?: Question) => {
-      if (!exam.questions.length) return
-      const startIndex = Math.max(0, exam.questions.findIndex(item => item._uid === start?._uid))
-      openLessonDeck(exam.questions.map((item, i) => questionToLessonTarget(item, i + 1)), {
+      const questions = exam.submitted ? exam.results.map((r) => r.question) : activeExamQuestions()
+      if (!questions.length) return
+      const startIndex = Math.max(0, questions.findIndex(item => item._uid === start?._uid))
+      openLessonDeck(questions.map((item, i) => questionToLessonTarget(item, i + 1)), {
         title: `${exam.title || '练习'} · 题目讲解`,
         startIndex,
       })
@@ -510,6 +516,7 @@ export default defineComponent({
             <span class={['rec-result', cls]}>{resultLabel(q)}</span>
             {hit && hit.full > 0 ? <span class="rec-score">{hit.earned}/{hit.full} 分</span> : null}
             <span class="pv-acts">
+              <button class="link-btn" title="AI 解析与追问" onClick={() => { aiQuestion.value = q }}>AI</button>
               <button class="link-btn" title="打开单题讲解" onClick={() => lessonOf(q)}>讲解</button>
             </span>
           </div>
@@ -617,7 +624,7 @@ export default defineComponent({
           </section>
 
           <section class="exam-report-list">
-            {exam.questions.map((q, i) => <ReportQuestion q={q} index={i} key={q._uid} />)}
+            {exam.results.map((r, i) => <ReportQuestion q={r.question} index={i} key={r.question._uid} />)}
           </section>
         </main>
       )
@@ -626,12 +633,11 @@ export default defineComponent({
     const taking = () => (
       <>
         <main class="exam-main" onScroll={onExamScroll}>
-          {exam.questions.map((q, i) => {
-            if (exam.excludedUids.includes(q._uid)) return null
-            const prev = exam.questions[i - 1]
+          {activeExamQuestions().map((q, i) => {
+            const prev = activeExamQuestions()[i - 1]
             const showMaterial = q.material.trim() && (!prev || prev.material !== q.material)
             return (
-              <section key={q._uid} id={`exam-q-${i}`} class={['exam-block', compact.value && 'compact']}>
+              <section key={q._uid} id={`exam-q-${q._uid}`} class={['exam-block', compact.value && 'compact']}>
                 {showMaterial
                   ? (
                     <div class="exam-material">
@@ -663,13 +669,18 @@ export default defineComponent({
                   {!exam.submitted && needsBatchConfirmation(q)
                     ? (
                       <div class="exam-confirm-row exam-batch-row">
-                        <button class="primary" onClick={() => confirmBatch(q)}>确认本组 5 题</button>
-                        <span class="mini-hint">每 5 题一组，整组答完后统一判分并显示解析。</span>
+                        <button class="primary" onClick={() => confirmBatch(q)}>
+                          确认本组 {batchQuestions(q).length} 题
+                        </button>
+                        <span class="mini-hint">每 5 题一组，整组确认后统一判分并显示解析。</span>
                       </div>
                     )
                     : null}
-                  {exam.batchMode && isBatchConfirmed(q) && i % exam.batchSize === exam.batchSize - 1
-                    ? <div class="exam-batch-done">本组已统一判分，可继续下一组</div>
+                  {exam.batchMode && isBatchConfirmed(q) &&
+                    (i % exam.batchSize === exam.batchSize - 1 || i === visibleCount.value - 1)
+                    ? <div class="exam-batch-done">
+                      {i === visibleCount.value - 1 ? '本组已统一判分' : '本组已统一判分，可继续下一组'}
+                    </div>
                     : null}
                   {!exam.submitted && needsQuestionConfirmation(q)
                     ? (
@@ -696,14 +707,14 @@ export default defineComponent({
               <div class="exam-dock-body">
                 <div class="exam-dock-h">
                   <span>答题卡</span>
-                  <span>{answeredCount.value} / {exam.questions.length}</span>
+                  <span>{answeredCount.value} / {visibleCount.value}</span>
                 </div>
                 <div class="exam-dock-grid">
-                  {exam.questions.map((q, i) => (
+                  {activeExamQuestions().map((q, i) => (
                     <button
                       key={q._uid}
                       class={['dock-cell', isAnswered(q, responseOf(q)) && 'done']}
-                      onClick={() => jumpTo(i)}
+                      onClick={() => jumpTo(q._uid)}
                     >
                       {i + 1}
                     </button>
@@ -714,7 +725,7 @@ export default defineComponent({
             : null}
           <button class="dock-tag" onClick={() => { dockOpen.value = !dockOpen.value }}>
             <span class="dt-name">答题卡</span>
-            <span class="dt-sub">{answeredCount.value}<i>/</i>{exam.questions.length}</span>
+            <span class="dt-sub">{answeredCount.value}<i>/</i>{visibleCount.value}</span>
             <span class="dt-spacer" />
             <span class="dock-chev">❯</span>
           </button>
@@ -731,7 +742,7 @@ export default defineComponent({
               <span class="exam-logo">练</span>
               <div class="exam-brand-text">
                 <b>{exam.title}</b>
-                <span>{exam.paperName} · {exam.questions.length} 题 · {PRESET_LABEL[exam.preset]}{exam.wrongOnly ? ' · 错题重练' : ''}</span>
+                <span>{exam.paperName} · {visibleCount.value} 题 · {PRESET_LABEL[exam.preset]}{exam.wrongOnly ? ' · 错题重练' : ''}</span>
               </div>
             </div>
             <div class="exam-timer" title="本次练习用时">

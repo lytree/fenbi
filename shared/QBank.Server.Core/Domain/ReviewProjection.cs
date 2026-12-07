@@ -31,6 +31,7 @@ public static class ReviewProjection
         foreach (var row in list)
         {
             if (row.EventType == "withdrawn") continue;
+            // 删除来源记录时，该 record+question 的结果与挂载的手动动作一起撤回。
             if (withdrawn.Contains(Pair(row.RecordGid, row.QuestionGid))) continue;
             if (row.QuestionGid.Length == 0) continue;
             var current = states.TryGetValue(row.QuestionGid, out var existing)

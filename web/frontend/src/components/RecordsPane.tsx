@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import { clientApi as api } from '../client-api'
 import type { RecordAnswer, RecordDetail, RecordInfo } from '../api'
@@ -73,6 +73,7 @@ export default defineComponent({
   },
   setup(props) {
     const records = ref<RecordInfo[]>([])
+    const todayAnswerTick = ref(0)
     const total = ref(0)
     const loading = ref(false)
     const loadError = ref('')
@@ -80,6 +81,7 @@ export default defineComponent({
       // 收藏/到期角标是响应式的；其余两项来自当前已加载的记录列表。
       void reviewUi.favoriteGids
       void reviewUi.dueCount
+      void todayAnswerTick.value
       const now = new Date()
       const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
       const todayRecords = records.value.filter((r) =>
@@ -183,12 +185,16 @@ export default defineComponent({
 
     // Web 练习交卷后会广播一次：记录页开着的话立即刷新列表，不用等重新进页
     const onRecordsChanged = () => { if (!detail.value) void load() }
+    const onTodayAnswersChanged = () => { todayAnswerTick.value += 1 }
     window.addEventListener('qbank:records-changed', onRecordsChanged)
+    window.addEventListener('qbank:today-answers-changed', onTodayAnswersChanged)
+    onMounted(onTodayAnswersChanged)
 
     onBeforeUnmount(() => {
       bound?.removeEventListener('scroll', onScrollCapture, true)
       bound = null
       window.removeEventListener('qbank:records-changed', onRecordsChanged)
+      window.removeEventListener('qbank:today-answers-changed', onTodayAnswersChanged)
     })
 
     /** 整页看：列表页 / 当前这条记录，地址里带全，刷新也停在原地 */

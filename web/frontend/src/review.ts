@@ -288,8 +288,8 @@ export function projectReviewStates(data: ReviewData): Map<string, ReviewState> 
     // 本地的手动动作也以 eventType='result' 存储，真正区别在 action；
     // 服务端拉回的 manual_override 会经 fromServerEvent 转成同一结构。
     if (event.eventType === 'withdraw' || !event.questionGid) continue
-    // 撤回只作废对应成绩结果，不能连带撤回之后手动设置的斩题/暂停。
-    if (event.action === 'result' && withdrawn.has(pairKey(event.recordGid, event.questionGid))) continue
+    // 与 Android / 服务端一致：撤回该 record+question 的全部事件。
+    if (withdrawn.has(pairKey(event.recordGid, event.questionGid))) continue
     const list = grouped.get(event.questionGid) ?? []
     list.push(event)
     grouped.set(event.questionGid, list)
@@ -417,7 +417,11 @@ export function appendManualAction(
   const latest = [...data.events]
     .filter((e) => e.eventType === 'result' && e.action === 'result' && e.questionGid === questionGid)
     .sort((a, b) => b.accountSeq - a.accountSeq)[0]
-  const recordGid = latest?.recordGid || fallbackRecordGid || MANUAL_RECORD_GID
+  const candidateGid = latest?.recordGid || fallbackRecordGid || ''
+  // rec:<本地ID> 只是 Web 本地成绩的临时键，不能冒充服务端 recordGid。
+  const recordGid = candidateGid && !candidateGid.startsWith('rec:') && candidateGid !== 'web-manual'
+    ? candidateGid
+    : MANUAL_RECORD_GID
   const key = reviewDedupeKey({
     eventType: 'manual_override',
     recordGid,

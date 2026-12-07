@@ -183,6 +183,18 @@ describe('事件幂等与撤回（TR-9.2 / TR-9.3）', () => {
     expect(projectReviewStates(data).get('q1')?.box).toBe(0)
   })
 
+  it('没有成绩记录也能斩题，并使用独立 manual 来源参与同步', () => {
+    expect(appendManualAction('q-new', 'master', 'slash-1')).toBe(true)
+    let state = projectReviewStates(loadReviewData()).get('q-new')
+    expect(state?.status).toBe('mastered')
+    expect(state?.dueAt).toBe(0)
+    expect(loadReviewData().events.at(-1)?.recordGid).toBe('manual')
+
+    expect(appendManualAction('q-new', 'restore', 'restore-1')).toBe(true)
+    state = projectReviewStates(loadReviewData()).get('q-new')
+    expect(state?.status).toBe('active')
+  })
+
   it('手动模糊回到 box 0，跳过保持原计划', () => {
     recordExamResults('r1', 'review_due', [result('q1', { correct: true })], Date.now())
     const before = projectReviewStates(loadReviewData()).get('q1')!
@@ -294,6 +306,40 @@ describe('服务端事件同步（TR-10.3）', () => {
     const local = data.events.find((e) => e.questionGid === 'q1')!
     expect(local.accountSeq).toBe(8)
     expect(data.nextSeq).toBe(9)
+  })
+
+  it('手动斩题上行携带独立 action/source 与 actionId', async () => {
+    appendManualAction('q-new', 'master', 'web:slash:1')
+    const pushes: any[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: any, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/v1/review/events')) return json({ events: [], nextSeq: 0, hasMore: false })
+      if (url.includes('/v1/review/preferences')) return json({ preferences: {}, items: [] })
+      if (url.includes('/v1/favorites')) return json({ items: [] })
+      if (url.includes('/v1/sync/push')) {
+        const body = JSON.parse(String(init?.body))
+        pushes.push(...body.items)
+        return json({
+          results: body.items.map((item: any, index: number) => ({
+            index, status: 'applied', rev: 1, seq: 1,
+            value: { accountSeq: 1, dedupeKey: item.payload.dedupeKey },
+          })),
+        })
+      }
+      return json({ error: 'unexpected ' + url })
+    }))
+
+    await syncReviewFromServer()
+    expect(pushes).toHaveLength(1)
+    const event = pushes[0].payload
+    expect(event).toMatchObject({
+      eventType: 'manual_override',
+      recordGid: 'manual',
+      questionGid: 'q-new',
+      actionId: 'web:slash:1',
+      payload: { action: 'master', source: 'manual' },
+    })
+    expect(event.dedupeKey).toBe('manual:manual:q-new:web:slash:1')
   })
 
   it('服务端没有事件时 usedServer=false，交给记录补建', async () => {

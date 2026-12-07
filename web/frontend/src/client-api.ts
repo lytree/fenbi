@@ -5,12 +5,19 @@
  * 为了作答、记录和复习去调用发布、导入、删除等编辑方法。
  */
 import { api, serverMode } from './api'
+import { serverRecord } from './server-api'
+import { loadServerSession } from './server-api'
 
 export const clientApi = {
   sets: api.sets,
   paper: api.paper,
   records: api.records,
   record: api.record,
+  recordByGid: async (gid: string) => {
+    const session = loadServerSession()
+    if (!session) throw new Error('当前没有登录会话')
+    return serverRecord(session, gid)
+  },
   favorites: api.favorites,
   reviewEvents: api.reviewEvents,
   reviewPreferences: api.reviewPreferences,

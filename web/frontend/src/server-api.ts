@@ -62,7 +62,7 @@ export interface ServerQuestion {
   type: string
   stem: string
   material: string
-  options: { key?: string; text?: string }[]
+  options: ({ key?: string; text?: string; k?: string; t?: string } | string)[]
   answer: string
   analysis: string
   knowledge: string
@@ -498,6 +498,7 @@ export interface ServerRecordAnswer {
 }
 
 export interface ServerRecordDetail extends ServerRecordSummary {
+  clientSessionId?: string
   answers: ServerRecordAnswer[]
 }
 

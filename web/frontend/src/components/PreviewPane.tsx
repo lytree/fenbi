@@ -9,6 +9,8 @@ import { chaptersOf, optionListHtml, writeZoneHtml } from '../qview'
 import { splitGroupHtml, useSplitGroup } from '../splitpane'
 import type { SplitTab } from '../splitpane'
 import PaperDock from './PaperDock'
+import PaperExportDialog, { currentPaperGid, openPaperExport } from './PaperExportDialog'
+import { loadServerSession } from '../server-api'
 
 /**
  * 整页版「卷面预览」：照粉笔试卷作答页（`spa.fenbi.com/ti/exam/exercise/…`）实测的版式排。
@@ -164,6 +166,13 @@ export default defineComponent({
 
     return () => (
       <>
+        {loadServerSession() && currentPaperGid() ? (
+          <div class="paper-print-entry">
+            <button class="ghost sm" onClick={() => openPaperExport(currentPaperGid(), state.paper?.name || '整卷')}>
+              A4 打印 / PDF
+            </button>
+          </div>
+        ) : null}
         <div
           class="ppane paper"
           ref={pane}
@@ -172,6 +181,7 @@ export default defineComponent({
           onPointerdown={split.onPointerDown}
         ></div>
         <PaperDock />
+        <PaperExportDialog />
       </>
     )
   },

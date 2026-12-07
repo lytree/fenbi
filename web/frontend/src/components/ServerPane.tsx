@@ -405,7 +405,8 @@ export default defineComponent({
                         <ol class="srv-options">
                           {q.options.map((option, i) => (
                             <li>
-                              <b>{option.key ?? String.fromCharCode(65 + i)}.</b> {option.text ?? ''}
+                              <b>{typeof option === 'string' ? String.fromCharCode(65 + i) : (option.key ?? String.fromCharCode(65 + i))}.</b>{' '}
+                              {typeof option === 'string' ? option : (option.text ?? option.t ?? '')}
                             </li>
                           ))}
                         </ol>

@@ -136,9 +136,18 @@ describe('单独查看页 · 地址约定', () => {
   })
 
   it('拼地址时不带 0，刷新也落在原地', () => {
+    window.history.replaceState(null, '', '/?view=preview')
     expect(fullUrl('preview')).toBe('/?view=preview')
     expect(fullUrl('answer', { setId: 1, sheetId: 11 })).toBe('/?view=answer&setId=1&sheet=11')
     expect(fullUrl('records', { setId: 0, recordId: 9 })).toBe('/?view=records&recordId=9')
+  })
+
+  it('学习端接受复习页，并且新窗口链接留在 /client', () => {
+    expect(readFullQuery('?view=review', true)?.pane).toBe('review')
+    expect(readFullQuery('?view=review')).toBeNull()
+    window.history.replaceState(null, '', '/client/?view=answer')
+    expect(fullUrl('records', { recordId: 9 })).toBe('/client/?view=records&recordId=9')
+    window.history.replaceState(null, '/?view=preview')
   })
 })
 

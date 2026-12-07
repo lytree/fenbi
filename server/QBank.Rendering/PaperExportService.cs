@@ -64,6 +64,9 @@ public sealed class PaperExportService
     private static string ErrorCode(AggregateException? exception)
     {
         var error = exception?.Flatten().InnerExceptions.FirstOrDefault();
-        return error is RenderingUnavailableException ? "RENDERER_UNAVAILABLE" : "EXPORT_FAILED";
+        if (error is RenderingUnavailableException) return "RENDERER_UNAVAILABLE";
+        if (error is RenderingException renderingError)
+            Console.Error.WriteLine("paper export failed: " + renderingError.InternalDiagnostic);
+        return "EXPORT_FAILED";
     }
 }

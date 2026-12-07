@@ -91,7 +91,7 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
             var run = await _process.RunAsync(_executable, arguments, work, null,
                 _options.TypstTimeoutSeconds, cancellationToken);
             if (run.ExitCode != 0 || !File.Exists(pdfPath))
-                throw new InvalidOperationException("整卷排版失败");
+                throw new RenderingException("整卷排版失败", run.StandardError);
 
             var svgPattern = Path.Combine(work, "page-{p}.svg");
             var svgRun = await _process.RunAsync(_executable,
@@ -100,7 +100,8 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
                 "--font-path", fonts ?? Path.Combine(work, "fonts"),
                 Path.Combine(work, "paper.typ"), svgPattern,
             ], work, null, _options.TypstTimeoutSeconds, cancellationToken);
-            if (svgRun.ExitCode != 0) throw new InvalidOperationException("逐页 SVG 排版失败");
+            if (svgRun.ExitCode != 0)
+                throw new RenderingException("逐页 SVG 排版失败", svgRun.StandardError);
             var pages = Directory.GetFiles(work, "page-*.svg")
                 .OrderBy(PageNumber).ToList();
             var pagesDirectory = Path.Combine(artifactDirectory, "pages");
@@ -140,9 +141,12 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
             var blocks = new JsonArray();
             foreach (var field in question.ContentFields.Where(f => f.Name is "material" or "stem"))
                 AddBlocks(blocks, field.Text, formulas, images);
-            for (var i = 0; i < question.Options.Count; i++)
+            var optionBlocks = new JsonArray();
+            foreach (var option in question.Options)
             {
-                // 选项由模板单独排版，这里不重复加入题干。
+                var cells = new JsonArray();
+                AddBlocks(cells, option, formulas, images);
+                optionBlocks.Add(cells);
             }
             var answerBlocks = new JsonArray();
             if (question.Answer is not null) AddBlocks(answerBlocks, "【答案】" + question.Answer, formulas, images);
@@ -155,7 +159,7 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
                 ["number"] = question.Number,
                 ["type"] = question.Type,
                 ["score"] = question.Score,
-                ["options"] = new JsonArray(question.Options.Select(o => (JsonNode)o).ToArray()),
+                ["options"] = optionBlocks,
                 ["response"] = question.Response?.DeepClone(),
                 ["blocks"] = blocks,
                 ["answerBlocks"] = answerBlocks,

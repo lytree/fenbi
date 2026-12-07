@@ -46,7 +46,7 @@ public static class AiEndpoints
                 "你的结果只是建议，不是最终分。";
             var includeMaterial = !body.Value.TryGetProperty("includeMaterial", out var im) ||
                                   im.ValueKind != JsonValueKind.False;
-            var user = strictRequest ? requestNode.GetRawText() : BuildPrompt(question, text, includeMaterial);
+            var user = strictRequest ? requestNode.GetRawText() : BuildPrompt(question!, text, includeMaterial);
             var started = Api.Now();
             try
             {

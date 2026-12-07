@@ -4,8 +4,11 @@ import ServerLogin from './components/ServerLogin'
 import { FULL_PANE_LABEL, readFullQuery } from './fullview'
 import { loadServerSession } from './server-api'
 import { ensureClientSession } from './local-session'
+import { installFormulaRuntime } from './formula-runtime'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
+
+installFormulaRuntime()
 
 /**
  * /client 非编辑学习端：与 /web 编辑器共享试卷组件、判分、记录和复习模块。

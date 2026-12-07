@@ -1,4 +1,20 @@
-import { loadServerSession, saveServerSession, type ServerSession } from './server-api'
+import {
+  clearServerSession, loadServerSession, saveServerSession, type ServerSession,
+} from './server-api'
+
+const isLoopback = () => /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(window.location.hostname)
+
+async function validSession(session: ServerSession): Promise<boolean> {
+  try {
+    const res = await fetch(`${session.baseUrl}/v1/me`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${session.token}` },
+    })
+    return res.ok
+  } catch {
+    // 网络离线时保留会话，让已有草稿/错误提示正常工作，不误清登录态。
+    return true
+  }
+}
 
 /**
  * QBank.Web / Desktop 的本机自动登录。
@@ -8,8 +24,10 @@ import { loadServerSession, saveServerSession, type ServerSession } from './serv
  */
 export async function ensureClientSession(): Promise<ServerSession | null> {
   const existing = loadServerSession()
-  if (existing) return existing
-  if (!window.location.hostname.match(/^(127\.0\.0\.1|localhost|\[::1\])$/i)) return null
+  if (existing && await validSession(existing)) return existing
+  const local = isLoopback()
+  if (existing) clearServerSession()
+  if (!local) return null
   try {
     const res = await fetch('/v1/client/local-session', {
       headers: { accept: 'application/json' },
