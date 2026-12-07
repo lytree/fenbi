@@ -26,14 +26,29 @@
         android:fillViewport="true"
         android:scrollbars="vertical">
 
-        <TextView
-            android:id="@+id/tvAiOutput"
+        <!-- 讲解正文：纯文字走 tvAiOutput（可选中复制），含 $...$ 公式时改由
+             aiOutputRich 承载 MathRenderer 的段落，两者同一位置、同一字号，切换不跳版。 -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="@dimen/fb_space_12"
-            android:textColor="@color/fb_text_body"
-            android:textIsSelectable="true"
-            android:textSize="@dimen/fb_text_body_size" />
+            android:orientation="vertical"
+            android:padding="@dimen/fb_space_12">
+
+            <TextView
+                android:id="@+id/tvAiOutput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/fb_text_body"
+                android:textIsSelectable="true"
+                android:textSize="@dimen/fb_text_body_size" />
+
+            <LinearLayout
+                android:id="@+id/aiOutputRich"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+        </LinearLayout>
     </ScrollView>
 
     <EditText

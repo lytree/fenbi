@@ -200,17 +200,23 @@
   - 显示下载进度、失败重试和“答案模式”提示；PDF 缓存按账号、试卷、内容指纹和模式隔离，不把教师版放入公共下载目录。
   - 对 Task 6 未覆盖的页面做全量审计：材料弹窗/分屏、答案块、评分、AI 题目讲解、PPT 式讲解、收藏、复习、背诵和搜索结果预览；必要时补充统一组件调用。
   - 完成 320dp 手机、360dp、横屏、800dp 平板、大字号、夜间模式、键盘弹起和材料分屏的回归。
-公式入口审计（2026-12-07）：
+公式入口审计（2026-12-08 复核，含本次补漏）：
 
 | 入口 | 现状 |
 |---|---|
-| `QuestionCardBinder`（卷面/选项/解析） | 统一走 `MathRenderer.buildParagraph`，SVG→RaTeX→TeX |
-| `MaterialRenderer`（材料与分屏） | 同上 |
-| `AnswerBlock`（答案与解析块） | 同上 |
-| `LessonPlayerActivity`（讲解播放） | 同上 |
-| 背诵 / 收藏 / 复习 / 搜索预览 | 复用上面四个组件，不各自解析公式 |
+| `QuestionCardBinder`（卷面/选项/解析） | 已有：题干含公式或表格即转 `MaterialRenderer.renderStemRich` → `MathRenderer.buildParagraph` |
+| `MaterialRenderer`（材料与分屏） | 已有：材料块、列表、引用统一走 `MathRenderer.buildParagraph` |
+| `AnswerBlock`（答案与解析块） | 已有：复用上面两个入口 |
+| `LessonPlayerActivity`（单题讲解播放） | 已有：`addTextTo` 里 `containsFormula` 判定后走 `buildParagraph` |
+| `GradingActivity`（主观题判分） | **本次新增**：题干与「参考答案/评分要点」原先直接赋 `TextView.text`，含公式即裸露；改为 `bindMathText`，含公式时用 `buildParagraph`，纯文本仍走原 TextView（字号/行距/字色一致，不跳版） |
+| `WritingActivity`（全屏写作题干摘要） | **本次新增**：数学解答/证明题摘要常带公式，同样按 `containsFormula` 分流出 `stemRich` 容器 |
+| `AiExplainDialog`（AI 单题讲解与追问） | **本次新增**：`render()` 含公式时渲染进 `aiOutputRich`，纯文字仍留在可选中复制的 `tvAiOutput` |
+| `MaterialPopupActivity`（材料弹窗） | 已有：直接调 `MaterialRenderer.render` |
+| `AnswerCardActivity` / `ReportActivity` | 无公式场景：只显示题号、统计与知识点标签，不展示题干正文 |
+| 搜索预览 `QuestionSearchAdapter` | **已知未接入**：单行省略号预览，公式显示原始 TeX；点击进详情页后由 `QuestionCardBinder` 正常渲染。刻意不做，避免单行控件里塞块级视图 |
+| 背诵 `ReciteRichView` | **已知未接入**：内置 `recite_*.json` 资产公式数为 0；挖空（`____`）与公式 Span 的叠加未设计，暂不改，若后续导入带公式的背诵内容需先定叠加规则 |
 | 打印版 PDF | 服务端 Typst 排版，端上只下载，不参与渲染 |
-| Web 端 | `formula-runtime.ts` 统一升级，KaTeX 回退 |
+| Web 端 | `formula-runtime.ts` 统一升级（`.qbf-formula` → SVG，失败回退 KaTeX），`markdown.ts` 是唯一产出点，双入口均 `installFormulaRuntime()` |
 
 - **Acceptance Criteria Addressed**: AC-4, AC-5, AC-7
 - **Test Requirements**:

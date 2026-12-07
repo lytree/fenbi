@@ -44,6 +44,21 @@ object AiExplainDialog {
         var busy = false
 
         fun render(text: String) {
+            // AI 的讲解里常带 `$...$`：含公式时交给 MathRenderer（SVG → RaTeX → 原始 TeX），
+            // 纯文字仍用可选中复制的 TextView。两条路径字号与边距一致，切换不跳版。
+            b.aiOutputRich.removeAllViews()
+            if (text.isNotBlank() && MathRenderer.containsFormula(text)) {
+                val view = MathRenderer.buildParagraph(context, text, false, 15f, 6f)
+                // 公式 Span 没有文字层，读屏仍需要原始文本
+                view.contentDescription = text
+                b.aiOutputRich.addView(view)
+                b.aiOutputRich.visibility = android.view.View.VISIBLE
+                b.tvAiOutput.visibility = android.view.View.GONE
+                b.tvAiOutput.text = ""
+                return
+            }
+            b.aiOutputRich.visibility = android.view.View.GONE
+            b.tvAiOutput.visibility = android.view.View.VISIBLE
             b.tvAiOutput.text = text
         }
 

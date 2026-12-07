@@ -54,6 +54,15 @@
                 android:textColor="@color/fb_text_title"
                 android:textSize="16sp" />
 
+            <!-- 题干含公式时让位给 MathRenderer，纯文本仍用上面的 TextView，样式与它保持一致 -->
+            <LinearLayout
+                android:id="@+id/stemRich"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/tvMyAnswerLabel"
                 android:layout_width="match_parent"
@@ -96,6 +105,16 @@
                 android:padding="12dp"
                 android:textColor="@color/fb_text_tertiary"
                 android:textSize="14sp"
+                android:visibility="gone" />
+
+            <!-- 参考答案里带公式时同上，仍保留 12dp 内边距与原 TextView 对齐 -->
+            <LinearLayout
+                android:id="@+id/referenceRich"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:padding="12dp"
                 android:visibility="gone" />
 
             <TextView

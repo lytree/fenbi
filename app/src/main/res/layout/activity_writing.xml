@@ -37,6 +37,14 @@
                 android:textColor="@color/fb_text_title"
                 android:textSize="15sp" />
 
+            <!-- 题干含公式（数学解答 / 证明题常见）时让位给 MathRenderer，纯文本仍用上面的 TextView -->
+            <LinearLayout
+                android:id="@+id/stemRich"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/requirement"
                 android:layout_width="match_parent"
