@@ -23,6 +23,8 @@ export default defineComponent({
     const manifest = ref<RenderManifest | null>(null)
     const pages = ref<string[]>([])
     const showPreview = ref(false)
+    /** 逐页预览缩放：只改图片显示宽度，放大后由容器横向滚动 */
+    const zoom = ref(1)
     let controller: AbortController | null = null
 
     const close = () => {
@@ -98,7 +100,7 @@ export default defineComponent({
           <div class="modal paper-export-dialog" role="dialog" aria-modal="true" aria-label="A4 整卷导出">
             <h3>A4 打印 / PDF · {state.title}</h3>
             <div class="mbody">
-              <div class="paper-export-modes" role="group" aria-label="答案模式">
+              <div class="seg paper-export-modes" role="group" aria-label="答案模式">
                 {([['student', '学生版'], ['practice', '练习解析版'], ['teacher', '教师版']] as const).map(([value, label]) => (
                   <button key={value} class={['seg-btn', mode.value === value && 'on']} disabled={busy.value}
                     onClick={() => { mode.value = value }}>{label}</button>
@@ -116,11 +118,19 @@ export default defineComponent({
               {error.value ? <div class="form-error" role="alert">{error.value}</div> : null}
               {busy.value ? <p class="paper-export-progress" aria-live="polite">正在生成 PDF 和逐页预览，请稍候…</p> : null}
               {showPreview.value && pages.value.length ? (
-                <div class="paper-export-preview">
-                  {pages.value.map((url, i) => (
-                    <figure key={url}><img src={url} alt={`第 ${i + 1} 页`} /><figcaption>第 {i + 1} 页</figcaption></figure>
-                  ))}
-                </div>
+                <>
+                  <div class="seg sm paper-export-zoom" role="group" aria-label="预览缩放">
+                    {[0.75, 1, 1.25].map(z => (
+                      <button key={z} class={['seg-btn', zoom.value === z && 'on']}
+                        onClick={() => { zoom.value = z }}>{Math.round(z * 100)}%</button>
+                    ))}
+                  </div>
+                  <div class="paper-export-preview" style={{ '--pe-zoom': String(zoom.value) } as Record<string, string>}>
+                    {pages.value.map((url, i) => (
+                      <figure key={url}><img src={url} alt={`第 ${i + 1} 页`} /><figcaption>第 {i + 1} 页</figcaption></figure>
+                    ))}
+                  </div>
+                </>
               ) : null}
             </div>
             <div class="mfoot">
