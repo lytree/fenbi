@@ -222,6 +222,15 @@ jobs:
           path: server/wwwroot/editor
 
       # wwwroot/editor 是内容文件，会和可执行文件、托管程序集一起躺在 app/ 里。
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # 公式 SVG 与 A4 PDF 依赖 RaTeX / Typst：按 RID 预取后由 RenderingAssets.props 复制进包。
+      - name: 预取渲染工具（${{ matrix.rid }}）
+        run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
+
       - name: 发布自包含包
         env:
           NAME: ${{ steps.version.outputs.name }}
@@ -240,6 +249,25 @@ jobs:
             echo "sha=${{ github.sha }}"
           } > "$BUNDLE/VERSION"
           if [ -f "$BUNDLE/app/QBank.Server" ]; then chmod +x "$BUNDLE/app/QBank.Server"; fi
+
+      # 缺工具时包仍能启动（渲染降级为 RENDERER_UNAVAILABLE），但发布包必须是完整的。
+      - name: 校验渲染资产已入包
+        run: |
+          set -euo pipefail
+          case "${{ matrix.rid }}" in
+            win-*) BIN="$BUNDLE/app/rendering/bin/render-svg.exe" ;;
+            *)     BIN="$BUNDLE/app/rendering/bin/render-svg" ;;
+          esac
+          test -f "$BIN"
+          test -f "$BUNDLE/app/rendering/templates/paper.typ"
+          test -f "$BUNDLE/app/rendering/templates/components.typ"
+          test -d "$BUNDLE/app/rendering/fonts"
+          test -d "$BUNDLE/app/rendering/licenses"
+          # 跨平台包不能混入其他平台的二进制
+          case "${{ matrix.rid }}" in
+            win-*) ! compgen -G "$BUNDLE/app/rendering/bin/render-svg" > /dev/null ;;
+            *)     ! compgen -G "$BUNDLE/app/rendering/bin/render-svg.exe" > /dev/null ;;
+          esac
 
       - name: 写启动脚本与说明
         env:
