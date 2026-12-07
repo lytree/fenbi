@@ -349,12 +349,37 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # 桌面端是 Windows 自包含包：内嵌本地服务与 Web 产物，目标机器无需安装 .NET。
+  # 桌面端自包含包：Windows / Linux / macOS 各自发布，目标机器无需安装 .NET。
+  # Linux 运行时还需要系统自带的 GTK4 + WebKitGTK 6.0；macOS 只能在 macOS 主机编译 .app。
   desktop:
-    name: 桌面端自包含包（win-x64）
+    name: 桌面端自包含包（${{ matrix.rid }}）
     needs: [web, mcp, server]
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            framework: net10.0-windows10.0.19041.0
+            archive: zip
+          - os: ubuntu-latest
+            rid: linux-x64
+            framework: net10.0
+            archive: tar.gz
+          - os: ubuntu-latest
+            rid: linux-arm64
+            framework: net10.0
+            archive: tar.gz
+          - os: macos-latest
+            rid: osx-arm64
+            framework: net10.0-macos
+            archive: zip
+          - os: macos-latest
+            rid: osx-x64
+            framework: net10.0-macos
+            archive: zip
 
     steps:
       - name: 检出代码
@@ -385,50 +410,67 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: 预取渲染工具（win-x64）
-        run: node tools/rendering/fetch-assets.mjs --rid win-x64
+      - name: 预取渲染工具（${{ matrix.rid }}）
+        run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
+
+      - name: 安装 macOS 工作负载
+        if: runner.os == 'macOS'
+        run: dotnet workload install macos
 
       - name: 发布自包含桌面端
         env:
           NAME: ${{ steps.version.outputs.name }}
-        shell: pwsh
+        shell: bash
         run: |
-          $bundle = "qbank-desktop-$env:NAME-win-x64"
-          echo "BUNDLE=$bundle" >> $env:GITHUB_ENV
-          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release `
-            -r win-x64 --self-contained true `
-            -p:RenderingRid=win-x64 `
-            -p:Version=$env:NAME `
-            -p:DebugType=none -p:DebugSymbols=false `
-            -o "$bundle/app"
+          set -euo pipefail
+          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
+            -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
+            -p:RenderingRid="${{ matrix.rid }}" \
+            -p:Version="$NAME" \
+            -p:DebugType=none -p:DebugSymbols=false \
+            -o out/desktop
+
+      - name: 整理发布目录
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE="qbank-desktop-$NAME-${{ matrix.rid }}"
+          echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
+          rm -rf "$BUNDLE"
+          mkdir -p "$BUNDLE"
+          mv out/desktop "$BUNDLE/app"
+          {
+            echo "version=$NAME"
+            echo "rid=${{ matrix.rid }}"
+            echo "sha=${{ github.sha }}"
+          } > "$BUNDLE/VERSION"
 
       - name: 校验发布包内含渲染资产
-        shell: pwsh
+        shell: bash
         run: |
-          $required = @(
-            "$env:BUNDLE/app/QBank.Desktop.exe",
-            "$env:BUNDLE/app/web-dist/index.html",
-            "$env:BUNDLE/app/web-dist/client.html",
-            "$env:BUNDLE/app/rendering/templates/paper.typ",
-            "$env:BUNDLE/app/rendering/bin/render-svg.exe",
-            "$env:BUNDLE/app/rendering/bin/typst.exe"
-          )
-          $missing = $required | Where-Object { !(Test-Path $_) }
-          if ($missing) {
-            Write-Error "桌面端发布包缺少文件：`n$($missing -join "`n")"
-            exit 1
-          }
+          set -euo pipefail
+          EXE="$BUNDLE/app/QBank.Desktop"
+          RENDER_SVG="$BUNDLE/app/rendering/bin/render-svg"
+          TYPST="$BUNDLE/app/rendering/bin/typst"
+          case "${{ matrix.rid }}" in
+            win-*) EXE="$EXE.exe"; RENDER_SVG="$RENDER_SVG.exe"; TYPST="$TYPST.exe" ;;
+          esac
+          for f in "$EXE" \
+                   "$BUNDLE/app/web-dist/index.html" \
+                   "$BUNDLE/app/web-dist/client.html" \
+                   "$BUNDLE/app/rendering/templates/paper.typ" \
+                   "$RENDER_SVG" "$TYPST"; do
+            test -e "$f" || { echo "桌面端发布包缺少：$f"; exit 1; }
+          done
 
-      - name: 写版本信息与说明
+      - name: 打包 Windows 桌面端
+        if: runner.os == 'Windows'
         env:
           NAME: ${{ steps.version.outputs.name }}
         shell: pwsh
         run: |
-          @"
-          version=$env:NAME
-          sha=${{ github.sha }}
-          rid=win-x64
-          "@ | Set-Content -Path "$env:BUNDLE/VERSION" -Encoding utf8
           @"
           qbank-desktop-$env:NAME-win-x64
           ================================
@@ -445,22 +487,129 @@ jobs:
           目录：
             app/   自包含桌面程序（无需安装 .NET）+ Web 学习端 / 编辑器产物
           "@ | Set-Content -Path "$env:BUNDLE/README.txt" -Encoding utf8
-
-      - name: 打包并生成校验和
-        shell: pwsh
-        run: |
           Compress-Archive -Path "$env:BUNDLE" -DestinationPath "$env:BUNDLE.zip"
           $hash = (Get-FileHash "$env:BUNDLE.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $env:BUNDLE.zip" | Set-Content -Path "$env:BUNDLE.zip.sha256" -Encoding ascii
           Get-Content "$env:BUNDLE.zip.sha256"
 
+      - name: 打包 Linux 桌面端
+        if: runner.os == 'Linux'
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$BUNDLE/run.sh" <<'EOF'
+          #!/usr/bin/env sh
+          set -eu
+          cd "$(dirname "$0")"
+          exec ./app/QBank.Desktop "$@"
+          EOF
+          chmod +x "$BUNDLE/run.sh"
+          cat > "$BUNDLE/README.txt" <<EOF
+          qbank-desktop-$NAME-${{ matrix.rid }}
+          ================================
+          版本：$NAME（commit ${{ github.sha }}）
+
+          启动：
+            ./run.sh
+
+          依赖：
+            系统需要安装 GTK4 + WebKitGTK 6.0，例如 Ubuntu/Debian：
+              sudo apt install libgtk-4-1 libwebkitgtk-6.0-4
+            （无需安装 .NET）
+
+          说明：
+            桌面端内嵌本地服务，默认打开 /client/ 学习端；
+            数据写入 ~/.local/share/QBank（web-desktop.sqlite 与 media/）。
+
+          目录：
+            app/   自包含桌面程序 + Web 学习端 / 编辑器产物
+          EOF
+          tar -czf "$BUNDLE.tar.gz" "$BUNDLE"
+          sha256sum "$BUNDLE.tar.gz" > "$BUNDLE.tar.gz.sha256"
+          cat "$BUNDLE.tar.gz.sha256"
+
+      - name: 打包 macOS 桌面端
+        if: runner.os == 'macOS'
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          NUMERIC_VERSION="${NAME%%-*}"
+          APP="$BUNDLE/QBank Desktop.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          mv "$BUNDLE/app"/* "$APP/Contents/MacOS"/
+          rm -rf "$BUNDLE/app"
+          chmod +x "$APP/Contents/MacOS/QBank.Desktop"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>zh_CN</string>
+              <key>CFBundleDisplayName</key>
+              <string>题库学习端</string>
+              <key>CFBundleExecutable</key>
+              <string>QBank.Desktop</string>
+              <key>CFBundleIdentifier</key>
+              <string>io.qbank.desktop</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>QBank Desktop</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>$NAME</string>
+              <key>CFBundleVersion</key>
+              <string>$NUMERIC_VERSION</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>12.0</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+              <key>NSPrincipalClass</key>
+              <string>NSApplication</string>
+              <key>NSAppTransportSecurity</key>
+              <dict>
+                  <key>NSAllowsLocalNetworking</key>
+                  <true/>
+              </dict>
+          </dict>
+          </plist>
+          EOF
+          echo "APPL????" > "$APP/Contents/PkgInfo"
+          cat > "$BUNDLE/README.txt" <<EOF
+          qbank-desktop-$NAME-${{ matrix.rid }}
+          ================================
+          版本：$NAME（commit ${{ github.sha }}）
+
+          启动：
+            双击 QBank Desktop.app（首次打开如被 Gatekeeper 拦截，
+            可在「系统设置 → 隐私与安全性」里选择“仍要打开”）
+
+          说明：
+            桌面端内嵌本地服务，默认打开 /client/ 学习端；
+            数据写入 ~/Library/Application Support/QBank。
+            产物为 ad-hoc 签名，未做 Apple 公证。
+
+          目录：
+            QBank Desktop.app   自包含桌面程序（无需安装 .NET）
+          EOF
+          # ditto 才能保留 .app 内的可执行位与符号链接
+          ditto -c -k --sequesterRsrc --keepParent "$BUNDLE" "$BUNDLE.zip"
+          shasum -a 256 "$BUNDLE.zip" > "$BUNDLE.zip.sha256"
+          cat "$BUNDLE.zip.sha256"
+
       - name: 上传桌面端发布包
         uses: actions/upload-artifact@v4
         with:
-          name: qbank-desktop-release-${{ github.sha }}
+          name: qbank-desktop-${{ matrix.rid }}-release-${{ github.sha }}
           path: |
-            ${{ env.BUNDLE }}.zip
-            ${{ env.BUNDLE }}.zip.sha256
+            ${{ env.BUNDLE }}.${{ matrix.archive }}
+            ${{ env.BUNDLE }}.${{ matrix.archive }}.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -499,8 +648,9 @@ jobs:
       - name: 下载桌面端发布包
         uses: actions/download-artifact@v4
         with:
-          name: qbank-desktop-release-${{ github.sha }}
-          path: out
+          pattern: qbank-desktop-*-release-${{ github.sha }}
+          path: out/desktop
+          merge-multiple: true
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -566,6 +716,7 @@ jobs:
           {
             sha256sum *.apk *.zip
             sha256sum bundles/*.tar.gz bundles/*.zip
+            sha256sum desktop/*.tar.gz desktop/*.zip
           } > SHA256SUMS.txt
           if ls mapping-*.txt >/dev/null 2>&1; then
             sha256sum mapping-*.txt >> SHA256SUMS.txt
@@ -611,8 +762,10 @@ jobs:
           目标机器无需安装 .NET：解压后执行 `./run.sh`（Windows 用 `run.bat`）即可启动。
           每个压缩包旁附带同名 `.sha256` 校验和。
 
-          `qbank-desktop-{ver}-win-x64.zip` 是 Windows 自包含桌面端（Wails.Net + 本地服务），
-          解压后双击 `app/QBank.Desktop.exe` 即可打开学习端，无需安装 .NET。
+          `qbank-desktop-{ver}-<平台>.<后缀>` 是自包含桌面端（Wails.Net + 本地服务）：
+           Windows / Linux 为 `.zip` / `.tar.gz`，macOS 为包含 `.app` 的 `.zip`。
+           解压后双击（Windows/macOS）或执行 `./run.sh`（Linux）即可打开学习端，无需安装 .NET。
+           Linux 需要系统自带 GTK4 + WebKitGTK 6.0。
           """
 
           pathlib.Path("release-notes.md").write_text(body + appendix + "\n", encoding="utf-8")
@@ -632,10 +785,12 @@ jobs:
           files: |
             out/*.apk
             out/*.zip
-            out/*.zip.sha256
             out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256
+            out/desktop/*.zip
+            out/desktop/*.tar.gz
+            out/desktop/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt
 
@@ -650,9 +805,11 @@ jobs:
           files: |
             out/*.apk
             out/*.zip
-            out/*.zip.sha256
             out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256
+            out/desktop/*.zip
+            out/desktop/*.tar.gz
+            out/desktop/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt
