@@ -5,10 +5,13 @@ import { FULL_PANE_LABEL, readFullQuery } from './fullview'
 import { loadServerSession } from './server-api'
 import { ensureClientSession } from './local-session'
 import { installFormulaRuntime } from './formula-runtime'
+import { markClientEnd } from './platform'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
 
 installFormulaRuntime()
+// 学习端（桌面端壳与远程 /client/ 共用）：讲解只留在 Server 端编辑器，这里先关掉。
+markClientEnd()
 
 /**
  * /client 非编辑学习端：与 /web 编辑器共享试卷组件、判分、记录和复习模块。

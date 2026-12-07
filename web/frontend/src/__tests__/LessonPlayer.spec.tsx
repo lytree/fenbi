@@ -4,6 +4,7 @@ import LessonPlayer from '../components/LessonPlayer'
 import { closeLesson, lessonPlayer, openLessonDeck, openLesson } from '../lesson-player'
 import { defaultLessonSteps, type LessonScript } from '../lesson'
 import type { LessonTarget } from '../lesson-deck'
+import { clientEnd } from '../platform'
 
 function target(id: number, stem: string): LessonTarget {
   return {
@@ -137,5 +138,17 @@ describe('题目 PPT 播放器', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(wrapper.find('.lp-slide').text()).toContain('未保存题')
     wrapper.unmount()
+  })
+
+  it('学习端（/client）即使被旧链接调用也不会打开播放器', () => {
+    clientEnd.value = true
+    try {
+      openLessonDeck([target(101, '学习端第一题')], { title: '学习端 · 讲解' })
+      expect(lessonPlayer.open).toBe(false)
+      openLesson(target(102, '学习端第二题'))
+      expect(lessonPlayer.open).toBe(false)
+    } finally {
+      clientEnd.value = false
+    }
   })
 })

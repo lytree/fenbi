@@ -13,6 +13,7 @@ import { useSplitGroup } from '../splitpane'
 import PaperDock from './PaperDock'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import type { LessonTarget } from '../lesson-deck'
+import { clientEnd } from '../platform'
 import { startWrongRetry } from '../exam'
 
 /**
@@ -310,26 +311,30 @@ export default defineComponent({
                   />
                 </svg>
               </button>
-              <button
-                class="pv-act"
-                title="打开单题讲解"
-                aria-label="讲解"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  openLesson({
-                    id: a.id,
-                    gid: a.gid,
-                    type: a.type,
-                    stem: a.stem,
-                    material: a.material,
-                    options: a.options,
-                    answer: a.answer,
-                    analysis: a.analysis,
-                  })
-                }}
-              >
-                ▶
-              </button>
+              {clientEnd.value
+                ? null
+                : (
+                  <button
+                    class="pv-act"
+                    title="打开单题讲解"
+                    aria-label="讲解"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openLesson({
+                        id: a.id,
+                        gid: a.gid,
+                        type: a.type,
+                        stem: a.stem,
+                        material: a.material,
+                        options: a.options,
+                        answer: a.answer,
+                        analysis: a.analysis,
+                      })
+                    }}
+                  >
+                    ▶
+                  </button>
+                )}
             </span>
           </div>
 
@@ -523,7 +528,7 @@ export default defineComponent({
           {head(
             <>
               <button class="link-btn" onClick={back}>‹ 返回列表</button>
-              {answers.length
+              {answers.length && !clientEnd.value
                 ? <button class="link-btn" onClick={() => openRecordDeck(answers)}>整套 PPT 讲解</button>
                 : null}
               {hasWrong

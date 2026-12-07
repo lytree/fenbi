@@ -12,6 +12,7 @@ import type { SplitTab } from '../splitpane'
 import PaperDock from './PaperDock'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import { questionToLessonTarget } from '../lesson-deck'
+import { clientEnd } from '../platform'
 
 const LESSON_ACT = '<button class="pv-act" data-act="lesson" title="打开单题讲解" aria-label="讲解">▶</button>'
 
@@ -75,7 +76,9 @@ export default defineComponent({
           favOn ? '取消收藏' : '收藏（进入复习中心的收藏题）'
         }" aria-label="收藏">★</button>`
         : ''
-      h += `<span class="pv-acts">${noteActionHtml(!!q.note?.trim())}${q.id ? LESSON_ACT : ''}${favAct}</span>`
+      // 讲解只在 Server 端编辑器提供，学习端不出现这枚播放键
+      const lessonAct = q.id && !clientEnd.value ? LESSON_ACT : ''
+      h += `<span class="pv-acts">${noteActionHtml(!!q.note?.trim())}${lessonAct}${favAct}</span>`
       h += '</div>'
 
       h += `<div class="pv-stem">${renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}</div>`
@@ -139,7 +142,9 @@ export default defineComponent({
           missing ? ` · ${missing} 题待补答案` : ' · 答案齐全'
         }</span>` +
         '<span class="pv-head-ops">' +
-        '<button type="button" class="ghost sm" data-act="deck" title="按题目顺序分步展示题干、选项、答案与讲解">▶ 整套 PPT 讲解</button>' +
+        (clientEnd.value
+          ? ''
+          : '<button type="button" class="ghost sm" data-act="deck" title="按题目顺序分步展示题干、选项、答案与讲解">▶ 整套 PPT 讲解</button>') +
         '</span></div>'
       let i = 0
       while (i < qs.length) {
@@ -214,9 +219,9 @@ export default defineComponent({
         }
         return
       }
-      // 整套题入口：从当前选中题开始，按卷面顺序逐题播放。
+      // 整套题入口：从当前选中题开始，按卷面顺序逐题播放（学习端不提供讲解）。
       const deckHit = target.closest('[data-act="deck"]') as HTMLElement | null
-      if (deckHit) {
+      if (deckHit && !clientEnd.value) {
         const qs = currentQuestions()
         const focused = qs.findIndex(q => q._uid === state.focused)
         openLessonDeck(qs.map((q, i) => questionToLessonTarget(q, i + 1)), {
@@ -225,9 +230,9 @@ export default defineComponent({
         })
         return
       }
-      // 单题讲解入口（题号行的播放键）。
+      // 单题讲解入口（题号行的播放键）——只在 Server 端编辑器渲染。
       const lessonHit = target.closest('[data-act="lesson"]') as HTMLElement | null
-      if (lessonHit) {
+      if (lessonHit && !clientEnd.value) {
         const card = lessonHit.closest('.pv-q') as HTMLElement | null
         const uid = Number(card?.dataset.uid)
         const qs = currentQuestions()
