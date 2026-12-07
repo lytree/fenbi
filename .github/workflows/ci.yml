@@ -190,7 +190,7 @@ jobs:
           tools/rendering/.cache/linux-x64/bin/typst --version
 
       - name: 编译（Release）
-        run: dotnet build server/QBank.Server.csproj -c Release --no-restore
+        run: dotnet build server/QBank.Server.csproj -c Release --no-restore -p:RenderingRid=linux-x64
 
       # Web 客户端本地服务复用 Server 领域层，单独编译验证装配与端点引用。
       - name: 编译 Web 客户端服务
@@ -200,11 +200,11 @@ jobs:
       - name: 运行共享契约测试
         env:
           QBANK_REQUIRE_RENDERING: '1'
-        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo
+        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
       - name: 发布
-        run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore
+        run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore -p:RenderingRid=linux-x64
 
       - name: 校验发布包内含渲染资产
         run: |

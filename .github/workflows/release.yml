@@ -241,6 +241,7 @@ jobs:
           dotnet publish server/QBank.Server.csproj -c Release -o "$BUNDLE/app" \
             -r "${{ matrix.rid }}" --self-contained true \
             -p:DebugType=none -p:DebugSymbols=false \
+            -p:RenderingRid="${{ matrix.rid }}" \
             -p:Version="$NAME"
           rm -f "$BUNDLE/app/web.config" "$BUNDLE/app/appsettings.Development.json"
           {
