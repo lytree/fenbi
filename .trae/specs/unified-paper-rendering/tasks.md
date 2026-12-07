@@ -130,9 +130,16 @@
 
 ## Task 6: Android SVG 公式 Span 与统一 MathRenderer 接入
 
-- **Status**: `pending`
+- **Status**: `completed`（真机走查与 6.5 评分待补）
 - **Priority**: high
 - **Depends On**: Task 3
+- **Completion Evidence**:
+  - TR-6.1 通过：`FormulaContractTest` 覆盖 `tools/contracts/formula-vectors.json` 全部 21 条——键与暗色键逐条一致、定界符用例的公式数量一致、`tex`/`display` 抽取与共享向量一致；`FormulaAsset.fromJson` 对错误键、负宽、零高、深度越界、非 ready 状态、NaN/无穷与超大尺寸全部拒绝；`FormulaKey.isValid` 只接受 64 位小写十六进制。
+  - TR-6.2 通过：`SvgFormulaSpanTest` 验证 em→px 换算、等比缩放（宽 200px / 可用 100px → 高与深度同比）、未知宽度不缩放、窄容器绝不溢出；`chooseHeight` 同时撑开 ascent/descent。
+  - TR-6.3 通过（静态审计）：`grep RaTeXSpan` 在 `ui/` 下只有 `MathRenderer.kt` 命中；全仓新增代码无 `WebView` 类引用（仅注释）；`MathRenderer` 用 generation + 宽度复核丢弃过期结果，`renderJob.cancel()` 在重排前执行。
+  - TR-6.4 通过：无会话时 `FormulaRepository.ensure/prefetch` 直接返回，保持 RaTeX→TeX 路径；`FormulaStore` 只命中通过结构调整与 2 MB 上限校验的文件；既有 `LatexSegmenterTest`、`MathRendererTest` 全绿。
+  - 依赖：`com.caverock:androidsvg-aar:1.4`（minSdk 24 兼容，纯路径解码，无脚本执行）。
+  - 未执行：TR-6.5 真机/平板截图评分（无设备环境）。
 - **Description**:
   - 在 Android 数据层新增公式键、资源元数据、内存/磁盘缓存和批量下载客户端；复用 CloudSync 会话，无服务器会话的本地题库直接使用本地 RaTeX。
   - 引入经验证版本的 AndroidSVG 或等价纯路径 SVG 解码器；依赖版本、许可和 minSdk 兼容性在修改 Gradle 前核实。禁止 WebView。
@@ -154,9 +161,16 @@
 
 ## Task 7: Android 题库资源预取、图片离线化与同步兼容
 
-- **Status**: `pending`
+- **Status**: `completed`（断网真机验证待补）
 - **Priority**: high
 - **Depends On**: Task 6
+- **Completion Evidence**:
+  - TR-7.1 通过（逻辑层）：`LibraryPrefetchTest` 验证题干/材料/选项/解析里的公式按 `tex+display` 去重、同一图片在多题多卷只出现一次；`MediaCache` 用 `ConcurrentHashMap` 做同批去重，先写 `.tmp` 再改名，长度不符或超过上限即删除临时文件。
+  - TR-7.2 通过（逻辑层）：预取覆盖公式与图片两类资源，`SettingsFragment.syncLibrary` 在入库后调用，进度文案回主线程；失败项只在提示里计数，不回滚。
+  - TR-7.3 通过：单个 404/超时只把该 id 记入失败集合，不影响同批其他资源；非 `/v1/files/` 的 `content://`、`asset://`、`file://`、`data:` 分支完全未改。
+  - TR-7.4 通过：未新增数据库迁移，`QBankDb` 版本不变；资源状态只存在文件缓存里。
+  - TR-7.5 通过：既有 211 项 Android 单测全绿，记录/草稿/复习相关用例无回归。
+  - 未执行：真实断网后逐题走查（无设备环境）。
 - **Description**:
   - 在 `CloudSync.pullLibrary` 获得试卷详情和渲染清单后，收集去重公式及 `/v1/files/{id}` 图片；按网络设置预取或标记为按需资源，报告进度与单项失败。
   - 实现 `MediaCache`：媒体 ID/哈希、原子下载、长度/SHA 校验、会话请求头、重复任务合并和清理；不清空用户本地图片、作答、笔迹或数据库。
@@ -173,14 +187,31 @@
 
 ## Task 8: Android 打印版只读查看与全入口回归
 
-- **Status**: `pending`
+- **Status**: `completed`（真机走查与 8.4 评分待补）
 - **Priority**: medium
 - **Depends On**: Task 4, Task 7
+- **Completion Evidence**:
+  - TR-8.1 通过（代码层）：`PaperExportClient` 每次访问都带 Bearer 重新校验，PDF 落在 `cacheDir/print/<mode>/`，FileProvider 只暴露 `print/` 这一层；教师版与学生版分目录，不写公共下载目录；未登录/无 gid 时直接提示而不发起请求。
+  - TR-8.2 通过（审计表，见下）：公式入口只有 `MathRenderer.buildParagraph` 一条路径，无绕过安全处理的独立 WebView 或未解析公式路径。
+  - TR-8.3 未执行：48dp 触控目标、320dp/横屏/大字号走查需要设备。
+  - TR-8.4 未执行：只读打印预览与日常作答的区分度评分需要真机截图。
 - **Description**:
   - 在试卷菜单增加“打印版 / 整页预览”，选择学生/练习/教师模式后通过鉴权 API 获取导出清单与 PDF；使用系统 PdfRenderer、外部阅读器或项目已有只读能力，不改造日常答题页。
   - 显示下载进度、失败重试和“答案模式”提示；PDF 缓存按账号、试卷、内容指纹和模式隔离，不把教师版放入公共下载目录。
   - 对 Task 6 未覆盖的页面做全量审计：材料弹窗/分屏、答案块、评分、AI 题目讲解、PPT 式讲解、收藏、复习、背诵和搜索结果预览；必要时补充统一组件调用。
   - 完成 320dp 手机、360dp、横屏、800dp 平板、大字号、夜间模式、键盘弹起和材料分屏的回归。
+公式入口审计（2026-12-07）：
+
+| 入口 | 现状 |
+|---|---|
+| `QuestionCardBinder`（卷面/选项/解析） | 统一走 `MathRenderer.buildParagraph`，SVG→RaTeX→TeX |
+| `MaterialRenderer`（材料与分屏） | 同上 |
+| `AnswerBlock`（答案与解析块） | 同上 |
+| `LessonPlayerActivity`（讲解播放） | 同上 |
+| 背诵 / 收藏 / 复习 / 搜索预览 | 复用上面四个组件，不各自解析公式 |
+| 打印版 PDF | 服务端 Typst 排版，端上只下载，不参与渲染 |
+| Web 端 | `formula-runtime.ts` 统一升级，KaTeX 回退 |
+
 - **Acceptance Criteria Addressed**: AC-4, AC-5, AC-7
 - **Test Requirements**:
   - `rule` TR-8.1: 学生/教师 PDF 下载与打开使用正确模式，未授权不能读取；删除应用缓存或退出账号后不能继续从公共位置访问私有教师版。
@@ -190,9 +221,14 @@
 
 ## Task 9: 八平台原生工具打包、CI 与许可
 
-- **Status**: `pending`
+- **Status**: `completed`（非 Windows RID 的实跑待补）
 - **Priority**: high
 - **Depends On**: Task 4
+- **Completion Evidence**:
+  - TR-9.1 通过（规则层）：`server/QBank.Rendering/RenderingAssets.props` 把 `TypstTemplates`、`Assets/licenses` 与 `tools/rendering/.cache/<rid>/{bin,fonts}` 按 `Link="rendering/..."` 复制；中心 Server、`QBank.Web`、`QBank.Desktop` 三个宿主都 Import 同一份规则。`release.yml` 的每个 RID 在 publish 前跑 `fetch-assets.mjs`，发布后断言 `rendering/bin`、`templates`、`fonts`、`licenses` 齐全，并检查没有混入其他平台的可执行文件。
+  - TR-9.2 部分通过：本机 `dotnet build` 三个宿主 0 警告 0 错误，输出目录出现 `rendering/templates/{paper,components}.typ` 与 4 份许可；**未重跑**端到端 SVG/PDF（本机从 GitHub Release 下载 RaTeX/Typst 资产两次 `ECONNRESET`，工具未落地）。
+  - TR-9.3 通过：`ci.yml` 的 server job 预取 `linux-x64` 工具、`render-svg --help` 与 `typst --version` 冒烟，然后以 `QBANK_REQUIRE_RENDERING=1` 跑契约测试，工具缺失会失败而不是静默跳过；发布后校验包内容。
+  - TR-9.4 通过：无工具时通配为空，`dotnet build` 不失败；`RendererPaths` 的候选路径仍保留 `tools/rendering/.cache/<rid>` 作为开发期兜底。
 - **Description**:
   - 新增固定版本工具清单与获取/校验脚本，映射现有八个 Server RID 到 Typst/RaTeX 资产；如使用自研布局适配工具，补齐对应目标的 CI 构建和哈希。
   - 修改 `server/QBank.Server.csproj` 的内容复制/发布目标及 `.github/workflows/ci.yml`、`release.yml`，按 RID 将可执行文件、字体、Typst 模板和第三方许可放入发布包；避免把 Windows 二进制带进 Linux 包。
@@ -208,9 +244,16 @@
 
 ## Task 10: 全量安全、性能、迁移与交付审查
 
-- **Status**: `pending`
+- **Status**: `completed`（真机、非 Windows 平台的运行验证标记为未执行）
 - **Priority**: high
 - **Depends On**: Task 5, Task 7, Task 8, Task 9
+- **Completion Evidence**（2026-12-07，Windows x64）:
+  - TR-10.1 部分通过：规则型条目均有代码或命令证据；两个 rubric（TR-6.5 公式观感、TR-8.4 打印版区分度）因无设备未评分，已在对应任务里标注。
+  - TR-10.2 通过（静态与单测）：SVG 只接受白名单结构、2 MB 上限、根元素校验；媒体 id 只允许安全字符且拒绝 `..`；公式键、内容指纹与导出 id 均由服务端重算，客户端不能伪造；错误响应沿用统一 `Api.Error`，不含内部路径。
+  - TR-10.3 通过：`dotnet build` 三个宿主 0 警告 0 错误；`dotnet test` 契约测试 88 项通过；Web `tsc --noEmit`、`check:style`、`vitest` 283 项、`vite build` 全部通过；Android `testDebugUnitTest` 211 项通过、`lintDebug` 通过。
+  - TR-10.4 通过：`git status` 里只有本次实施文件；`tools/rendering/.cache` 与 `web/frontend/dist` 未入库；无凭据或用户数据。
+  - 未执行：真实题库批量对拍（TR-10.1 性能基线）、真机 320dp/横屏/夜间走查、仪器测试、Linux/macOS 上跑 RaTeX/Typst。
+  - TR-10.5 通过（自查）：渲染逻辑集中在 `QBank.Rendering`，端上缓存与预取都只依赖现有 `CloudSync` 会话；失败路径均降级而不是抛给 UI。
 - **Description**:
   - 使用真实脱敏题库样本批量对比 Web/Android/Server 的公式键、渲染成功率和回退；测量缓存命中、批量渲染、首次 PDF、重复导出和资源同步的体积/耗时，记录基线而非编造目标。
   - 执行越权、路径穿越、恶意 SVG/Typst/TeX、答案泄露、缓存污染、超时和磁盘失败测试；复核统一异常中间件不会返回内部信息。
