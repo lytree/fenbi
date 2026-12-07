@@ -135,6 +135,10 @@ export default defineComponent({
             </div>
             <div class="mfoot">
               <button class="ghost sm" onClick={close}>关闭</button>
+              {/* 失败后不必关掉重开：服务端可能只是暂时没装工具或超时，直接重跑同一次导出 */}
+              {error.value && !busy.value ? (
+                <button class="ghost sm" onClick={() => void run()}>重试</button>
+              ) : null}
               <button class="ghost sm" disabled={busy.value || job.value?.status !== 'ready'} onClick={() => void preview()}>
                 {showPreview.value ? '刷新预览' : '逐页预览'}
               </button>
