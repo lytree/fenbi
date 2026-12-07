@@ -118,8 +118,12 @@ async function ensureDownload(url, destination, expectedHash) {
 }
 
 async function extractArchive(archive, destination) {
-  const tool = archive.endsWith('.zip') ? 'tar' : 'tar'
-  await run(tool, ['-xf', archive, '-C', destination])
+  // Ubuntu（CI）自带的是 GNU tar，不支持解 zip；Windows 的 bsdtar 才支持。
+  if (archive.endsWith('.zip') && process.platform !== 'win32') {
+    await run('unzip', ['-q', '-o', archive, '-d', destination])
+    return
+  }
+  await run('tar', ['-xf', archive, '-C', destination])
 }
 
 function run(command, commandArgs) {
