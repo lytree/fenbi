@@ -4,6 +4,7 @@ name: CI
 #   Web 编辑器：typecheck + 单测 + 构建（产物供 Android / Server 任务复用）
 #   MCP server：typecheck + 单测
 #   Server：编译 + 发布包（带上 Web 构建产物）
+#   Desktop：Windows 自包含发布 + 产物校验（复用 Web 构建产物与 win-x64 渲染工具）
 #   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V0.X / V1.X / V2.X 发布分支只编译，不跑测试）
 # tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
@@ -220,6 +221,74 @@ jobs:
         with:
           name: qbank-server-${{ github.sha }}
           path: out/server
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop:
+    name: 桌面端发布（win-x64）
+    needs: web
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # 桌面端与 Web 客户端共用同一份前端产物（index.html 编辑器、client.html 学习端）
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: desktop/QBank.Desktop/web-dist
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # 桌面端内嵌本地服务，公式 SVG 与整卷导出同样依赖这些原生工具
+      - name: 预取渲染工具（win-x64）
+        run: node tools/rendering/fetch-assets.mjs --rid win-x64
+
+      - name: 发布自包含桌面端
+        run: >
+          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release
+          -r win-x64 --self-contained true
+          -p:RenderingRid=win-x64
+          -p:DebugType=none -p:DebugSymbols=false
+          -o out/desktop
+
+      - name: 校验桌面端产物
+        shell: pwsh
+        run: |
+          $required = @(
+            "out/desktop/QBank.Desktop.exe",
+            "out/desktop/web-dist/index.html",
+            "out/desktop/web-dist/client.html",
+            "out/desktop/rendering/templates/paper.typ",
+            "out/desktop/rendering/bin/render-svg.exe",
+            "out/desktop/rendering/bin/typst.exe"
+          )
+          $missing = $required | Where-Object { !(Test-Path $_) }
+          if ($missing) {
+            Write-Error "桌面端发布包缺少文件：`n$($missing -join "`n")"
+            exit 1
+          }
+
+      - name: 打包桌面端
+        shell: pwsh
+        run: Compress-Archive -Path out/desktop/* -DestinationPath out/qbank-desktop-win-x64.zip
+
+      - name: 上传桌面端发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-desktop-${{ github.sha }}
+          path: out/qbank-desktop-win-x64.zip
           if-no-files-found: error
           retention-days: 14
 

@@ -1,7 +1,8 @@
 name: Release
 
 # 推送 v* tag（或手动指定 tag）时：先跑 Web / MCP / Server 测试，通过后编译 release APK、
-# 按 8 个平台发布自包含 Server 包（附 .sha256 校验和）、发布 GitHub Release。
+# 按 8 个平台发布自包含 Server 包（附 .sha256 校验和）、发布 Windows 自包含桌面端包，
+# 最后发布 GitHub Release。
 # Android 单测 + Lint + 仪器测试只在功能分支的 ci.yml 运行，发布标签不再重复执行。
 on:
   push:
@@ -348,9 +349,123 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # 桌面端是 Windows 自包含包：内嵌本地服务与 Web 产物，目标机器无需安装 .NET。
+  desktop:
+    name: 桌面端自包含包（win-x64）
+    needs: [web, mcp, server]
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: version
+        run: |
+          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # 桌面端默认打开 /client/ 学习端，编辑器 /web/ 也由同一份产物托管
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: desktop/QBank.Desktop/web-dist
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 预取渲染工具（win-x64）
+        run: node tools/rendering/fetch-assets.mjs --rid win-x64
+
+      - name: 发布自包含桌面端
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: pwsh
+        run: |
+          $bundle = "qbank-desktop-$env:NAME-win-x64"
+          echo "BUNDLE=$bundle" >> $env:GITHUB_ENV
+          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release `
+            -r win-x64 --self-contained true `
+            -p:RenderingRid=win-x64 `
+            -p:Version=$env:NAME `
+            -p:DebugType=none -p:DebugSymbols=false `
+            -o "$bundle/app"
+
+      - name: 校验发布包内含渲染资产
+        shell: pwsh
+        run: |
+          $required = @(
+            "$env:BUNDLE/app/QBank.Desktop.exe",
+            "$env:BUNDLE/app/web-dist/index.html",
+            "$env:BUNDLE/app/web-dist/client.html",
+            "$env:BUNDLE/app/rendering/templates/paper.typ",
+            "$env:BUNDLE/app/rendering/bin/render-svg.exe",
+            "$env:BUNDLE/app/rendering/bin/typst.exe"
+          )
+          $missing = $required | Where-Object { !(Test-Path $_) }
+          if ($missing) {
+            Write-Error "桌面端发布包缺少文件：`n$($missing -join "`n")"
+            exit 1
+          }
+
+      - name: 写版本信息与说明
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: pwsh
+        run: |
+          @"
+          version=$env:NAME
+          sha=${{ github.sha }}
+          rid=win-x64
+          "@ | Set-Content -Path "$env:BUNDLE/VERSION" -Encoding utf8
+          @"
+          qbank-desktop-$env:NAME-win-x64
+          ================================
+          版本：$env:NAME（commit ${{ github.sha }}）
+
+          启动：
+            双击 app\QBank.Desktop.exe
+
+          说明：
+            桌面端内嵌本地服务，默认打开 /client/ 学习端；
+            数据写入 %LOCALAPPDATA%\QBank（web-desktop.sqlite 与 media/）。
+            需要系统已安装 Microsoft Edge WebView2 Runtime（Win10/11 通常自带）。
+
+          目录：
+            app/   自包含桌面程序（无需安装 .NET）+ Web 学习端 / 编辑器产物
+          "@ | Set-Content -Path "$env:BUNDLE/README.txt" -Encoding utf8
+
+      - name: 打包并生成校验和
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "$env:BUNDLE" -DestinationPath "$env:BUNDLE.zip"
+          $hash = (Get-FileHash "$env:BUNDLE.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:BUNDLE.zip" | Set-Content -Path "$env:BUNDLE.zip.sha256" -Encoding ascii
+          Get-Content "$env:BUNDLE.zip.sha256"
+
+      - name: 上传桌面端发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-desktop-release-${{ github.sha }}
+          path: |
+            ${{ env.BUNDLE }}.zip
+            ${{ env.BUNDLE }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: assembleRelease + 发布
-    needs: [web, mcp, server, bundles]
+    needs: [web, mcp, server, bundles, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -379,6 +494,12 @@ jobs:
           pattern: qbank-bundle-*
           path: out/bundles
           merge-multiple: true
+
+      - name: 下载桌面端发布包
+        uses: actions/download-artifact@v4
+        with:
+          name: qbank-desktop-release-${{ github.sha }}
+          path: out
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -483,11 +604,14 @@ jobs:
 
           appendix = f"""
 
-          ## 服务端发布包
+          ## 服务端与桌面端发布包
 
           `qbank-server-{ver}-<平台>.tar.gz` / `.zip` 是自包含发布包（Linux glibc / musl、Windows、macOS，amd64 + arm64），
           目标机器无需安装 .NET：解压后执行 `./run.sh`（Windows 用 `run.bat`）即可启动。
           每个压缩包旁附带同名 `.sha256` 校验和。
+
+          `qbank-desktop-{ver}-win-x64.zip` 是 Windows 自包含桌面端（Wails.Net + 本地服务），
+          解压后双击 `app/QBank.Desktop.exe` 即可打开学习端，无需安装 .NET。
           """
 
           pathlib.Path("release-notes.md").write_text(body + appendix + "\n", encoding="utf-8")
@@ -507,6 +631,7 @@ jobs:
           files: |
             out/*.apk
             out/*.zip
+            out/*.zip.sha256
             out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256
@@ -524,6 +649,7 @@ jobs:
           files: |
             out/*.apk
             out/*.zip
+            out/*.zip.sha256
             out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256

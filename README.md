@@ -55,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File desktop/build.ps1
 
 环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。推送 `v*` tag 发版时，
 除 APK 外还会产出 8 个平台（Linux glibc / musl、Windows、macOS，amd64 + arm64）的**自包含服务端包**，
-解压后 `./run.sh` 即可运行，无需安装 .NET。
+以及 **Windows 自包含桌面端包**（`qbank-desktop-<版本>-win-x64.zip`），解压运行均无需安装 .NET。
 
 ## 文档
 
