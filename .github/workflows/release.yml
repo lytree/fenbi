@@ -413,11 +413,24 @@ jobs:
       - name: 预取渲染工具（${{ matrix.rid }}）
         run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
 
-      # .NET for macOS 工作负载要求 Xcode 26.0，镜像默认是最新 Xcode；
-      # macos-26 镜像同时预装了 26.0，切换过去避免版本校验失败。
-      - name: 选择 Xcode 26.0
+      # .NET for macOS 工作负载要求 Xcode 26.0，镜像默认是最新 Xcode。
+      # 选 26.0.1 后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
+      - name: 准备 Xcode 26.0
         if: runner.os == 'macOS'
-        run: sudo xcode-select -s /Applications/Xcode_26.0.app
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode_26.0.1.app /Applications/Xcode_26.0.app 2>/dev/null | head -n 1)"
+          test -n "$XCODE"
+          sudo xcode-select -s "$XCODE"
+          sudo xcodebuild -version
+          SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
+          ls "$SDK_DIR"
+          if [ ! -e "$SDK_DIR/MacOSX.sdk" ]; then
+            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX*.sdk | head -n 1)"
+            sudo ln -sfn "$REAL_SDK" "$SDK_DIR/MacOSX.sdk"
+          fi
+          xcrun --sdk macosx --show-sdk-path
 
       - name: 安装 macOS 工作负载
         if: runner.os == 'macOS'
@@ -457,16 +470,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXE="$BUNDLE/app/QBank.Desktop"
-          RENDER_SVG="$BUNDLE/app/rendering/bin/render-svg"
-          TYPST="$BUNDLE/app/rendering/bin/typst"
+          BASE="$BUNDLE/app"
+          # macOS 的 .NET SDK 可能直接产出 .app，也可能产出平铺目录
+          case "${{ matrix.rid }}" in
+            osx-*)
+              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit)"
+              if [ -n "$APP_BUNDLE" ]; then BASE="$APP_BUNDLE/Contents/MacOS"; fi
+              ;;
+          esac
+          EXE="$BASE/QBank.Desktop"
+          RENDER_SVG="$BASE/rendering/bin/render-svg"
+          TYPST="$BASE/rendering/bin/typst"
           case "${{ matrix.rid }}" in
             win-*) EXE="$EXE.exe"; RENDER_SVG="$RENDER_SVG.exe"; TYPST="$TYPST.exe" ;;
           esac
           for f in "$EXE" \
-                   "$BUNDLE/app/web-dist/index.html" \
-                   "$BUNDLE/app/web-dist/client.html" \
-                   "$BUNDLE/app/rendering/templates/paper.typ" \
+                   "$BASE/web-dist/index.html" \
+                   "$BASE/web-dist/client.html" \
+                   "$BASE/rendering/templates/paper.typ" \
                    "$RENDER_SVG" "$TYPST"; do
             test -e "$f" || { echo "桌面端发布包缺少：$f"; exit 1; }
           done
@@ -545,9 +566,17 @@ jobs:
           set -euo pipefail
           NUMERIC_VERSION="${NAME%%-*}"
           APP="$BUNDLE/QBank Desktop.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          mv "$BUNDLE/app"/* "$APP/Contents/MacOS"/
-          rm -rf "$BUNDLE/app"
+          APP_SRC="$(find "$BUNDLE/app" -maxdepth 1 -name '*.app' -print -quit)"
+          rm -rf "$APP"
+          if [ -n "$APP_SRC" ]; then
+            # SDK 已生成 .app，改名后直接使用
+            mv "$APP_SRC" "$APP"
+            rm -rf "$BUNDLE/app"
+          else
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+            mv "$BUNDLE/app"/* "$APP/Contents/MacOS"/
+            rm -rf "$BUNDLE/app"
+          fi
           chmod +x "$APP/Contents/MacOS/QBank.Desktop"
           cat > "$APP/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
