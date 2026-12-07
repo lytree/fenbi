@@ -137,6 +137,7 @@
   - TR-6.1 通过：`FormulaContractTest` 覆盖 `tools/contracts/formula-vectors.json` 全部 21 条——键与暗色键逐条一致、定界符用例的公式数量一致、`tex`/`display` 抽取与共享向量一致；`FormulaAsset.fromJson` 对错误键、负宽、零高、深度越界、非 ready 状态、NaN/无穷与超大尺寸全部拒绝；`FormulaKey.isValid` 只接受 64 位小写十六进制。
   - TR-6.2 通过：`SvgFormulaSpanTest` 验证 em→px 换算、等比缩放（宽 200px / 可用 100px → 高与深度同比）、未知宽度不缩放、窄容器绝不溢出；`chooseHeight` 同时撑开 ascent/descent。
   - TR-6.3 通过（静态审计）：`grep RaTeXSpan` 在 `ui/` 下只有 `MathRenderer.kt` 命中；全仓新增代码无 `WebView` 类引用（仅注释）；`MathRenderer` 用 generation + 宽度复核丢弃过期结果，`renderJob.cancel()` 在重排前执行。
+  - TR-6.3 补充（2026-12-08）：原先只做到「丢弃过期结果」，异步排版完成后仍会回填已移除的视图。现加 `isAttachedToWindow` 判定——离开界面就放弃 setText，`onAttachedToWindow` 在 `renderedWidth < 0`（离开时没排完）时补一次排版；已排过的因宽度相等直接提前返回，不会重复 setText。真机上的滚动复用仍需走查。
   - TR-6.4 通过：无会话时 `FormulaRepository.ensure/prefetch` 直接返回，保持 RaTeX→TeX 路径；`FormulaStore` 只命中通过结构调整与 2 MB 上限校验的文件；既有 `LatexSegmenterTest`、`MathRendererTest` 全绿。
   - 依赖：`com.caverock:androidsvg-aar:1.4`（minSdk 24 兼容，纯路径解码，无脚本执行）。
   - 未执行：TR-6.5 真机/平板截图评分（无设备环境）。
@@ -167,6 +168,7 @@
 - **Completion Evidence**:
   - TR-7.1 通过（逻辑层）：`LibraryPrefetchTest` 验证题干/材料/选项/解析里的公式按 `tex+display` 去重、同一图片在多题多卷只出现一次；`MediaCache` 用 `ConcurrentHashMap` 做同批去重，先写 `.tmp` 再改名，长度不符或超过上限即删除临时文件。
   - TR-7.2 通过（逻辑层）：预取覆盖公式与图片两类资源，`SettingsFragment.syncLibrary` 在入库后调用，进度文案回主线程；失败项只在提示里计数，不回滚。
+  - TR-7.2 补充（2026-12-08）：FR-5.7 的网络设置原先缺失，现补 `data/media/MediaPrefs.kt` 与设置页「仅 Wi-Fi 预取配图」开关（默认开）。`LibraryPrefetch.prefetch` 在计费网络下只预取公式、跳过配图，并把跳过数量写进 `Report.skipped` 与同步完成的 toast；取不到网络信息按「不允许」处理。开关存 `qbank_media_prefs`，不进备份包。
   - TR-7.3 通过：单个 404/超时只把该 id 记入失败集合，不影响同批其他资源；非 `/v1/files/` 的 `content://`、`asset://`、`file://`、`data:` 分支完全未改。
   - TR-7.4 通过：未新增数据库迁移，`QBankDb` 版本不变；资源状态只存在文件缓存里。
   - TR-7.5 通过：既有 211 项 Android 单测全绿，记录/草稿/复习相关用例无回归。
@@ -192,6 +194,7 @@
 - **Depends On**: Task 4, Task 7
 - **Completion Evidence**:
   - TR-8.1 通过（代码层）：`PaperExportClient` 每次访问都带 Bearer 重新校验，PDF 落在 `cacheDir/print/<mode>/`，FileProvider 只暴露 `print/` 这一层；教师版与学生版分目录，不写公共下载目录；未登录/无 gid 时直接提示而不发起请求。
+  - TR-8.1 补充（2026-12-08，FR-4.5「失败可重试」）：Web 导出对话框之前在报错后只能关掉重开，现在错误态下多一个「重试」按钮，直接重跑 manifest + 导出 + 轮询，不必重新选模式。
   - TR-8.2 通过（审计表，见下）：公式入口只有 `MathRenderer.buildParagraph` 一条路径，无绕过安全处理的独立 WebView 或未解析公式路径。
   - TR-8.3 未执行：48dp 触控目标、320dp/横屏/大字号走查需要设备。
   - TR-8.4 未执行：只读打印预览与日常作答的区分度评分需要真机截图。
