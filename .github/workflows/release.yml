@@ -362,6 +362,7 @@ jobs:
 
       - name: 解析版本号
         id: version
+        shell: bash
         run: |
           TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
