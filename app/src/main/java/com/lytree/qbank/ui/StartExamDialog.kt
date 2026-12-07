@@ -25,7 +25,7 @@ object StartExamDialog {
         context: Context,
         scopeName: String,
         totalCount: Int,
-        initialPreset: SessionPreset = SessionPreset.PAPER_PRACTICE,
+        initialPreset: SessionPreset = SessionPreset.PAPER_EXAM,
         allowPresetChange: Boolean = true,
         onStart: (Result) -> Unit,
     ): Dialog {

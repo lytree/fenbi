@@ -55,6 +55,12 @@ export const enums: {
 }
 export const compatibility: Record<string, unknown>
 export const answerVectors: { schemaVersion: number; cases: any[] }
+export const attemptPackageVectors: {
+  schemaVersion: number
+  packages: Array<{ id: string; valid: boolean; errors?: string[]; package: Record<string, unknown> }>
+  gradingRevisions: any[]
+  annotations: any[]
+}
 export const reviewVectors: { schemaVersion: number; intervalsDays: number[]; cases: any[]; dedupeCases: any[] }
 export function normalizeQuestionType(raw: unknown): string | null
 export function normalizePaperKind(raw: unknown): string | null

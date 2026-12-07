@@ -179,7 +179,7 @@ class PaperListFragment : Fragment(), Refreshable {
             }
             if (_binding == null || !isAdded) return@launch
             com.lytree.qbank.ui.StartExamDialog.show(
-                requireContext(), name, total, preset ?: SessionPreset.PAPER_PRACTICE,
+                requireContext(), name, total, preset ?: SessionPreset.PAPER_EXAM,
             ) { result ->
                 val options = if (order == "random") result.options.copy(randomOrder = true) else result.options
                 launchExam(paperId, name, scopeKey, result.preset, order, options)

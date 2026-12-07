@@ -73,6 +73,8 @@ class QuestionListAdapter(
     onMaterialExpand: ((Question) -> Unit)? = null,
     /** 当前题的结构化草稿；未传时从 answers 旧摘要恢复。 */
     private val answerStateProvider: ((Question) -> com.lytree.qbank.data.model.AnswerState?)? = null,
+    private val resultProvider: ((Question) -> com.lytree.qbank.data.model.AnswerResult?)? = null,
+    private val snapshotCompatible: Boolean = true,
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
     private val paperTextConfig: PaperTextConfig = PaperTextConfig()
 ) : RecyclerView.Adapter<QuestionListAdapter.VH>() {
@@ -172,7 +174,9 @@ class QuestionListAdapter(
             showInk = showInk,
             stats = stats,
             notes = notes,
-            answerState = answerStateProvider?.invoke(q)
+            answerState = answerStateProvider?.invoke(q),
+            savedResult = resultProvider?.invoke(q),
+            snapshotCompatible = snapshotCompatible,
         )
     }
 

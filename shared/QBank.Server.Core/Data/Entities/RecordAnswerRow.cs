@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace QBank.Server.Data.Entities;
@@ -21,6 +22,11 @@ public sealed class RecordAnswerRow
     [Column("rubric_scores_json")] public string? RubricScoresJson { get; set; }
     [Column("ai_suggestion_json")] public string? AiSuggestionJson { get; set; }
     [Column("answer_state_json")] public string? AnswerStateJson { get; set; }
+    [Column("grading_version")] public string GradingVersion { get; set; } = "";
+    [Column("grading_source")] public string GradingSource { get; set; } = "";
+    [Column("graded_at")] public long GradedAt { get; set; }
+    [Column("comment")] public string Comment { get; set; } = "";
+    [ConcurrencyCheck]
     [Column("rev")] public int Rev { get; set; } = 1;
     [Column("updated_at")] public long UpdatedAt { get; set; }
 }

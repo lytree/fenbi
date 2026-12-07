@@ -109,6 +109,10 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 作答（题目 id → 用户答案）：解析块里「你的答案 / 结果」由 binder 判 */
     private val answers = HashMap<Long, String>()
 
+    /** 交卷时保存的评分；服务端确认分/评语不能被当前题库重判覆盖。 */
+    private val resultsByQuestion = HashMap<Long, com.lytree.qbank.data.model.AnswerResult>()
+    private var snapshotCompatible = true
+
     /** 本次卷面结构：材料组划分与材料序号都从这里取（与答题页同一份口径） */
     private lateinit var paper: PaperStructure
 
@@ -246,7 +250,13 @@ class QuestionReviewActivity : AppCompatActivity() {
 
         // 作答按题 id 带进卡片：解析块里的「你的答案 / 结果」直接由 binder 判
         answers.clear()
-        record.results.forEach { answers[it.question.id] = it.userAnswer }
+        resultsByQuestion.clear()
+        record.results.forEach {
+            answers[it.question.id] = it.userAnswer
+            resultsByQuestion[it.question.id] = it
+        }
+        // 只有建立过本机会话题集的记录不提示；v21 迁移补建的题集不代表冻结了题干。
+        snapshotCompatible = record.hasQuestionSnapshot || record.contentFingerprint.isNotBlank()
         // 材料锚点用「组首题 id」：同一则材料带的几道题共用一份材料笔迹（与答题页一致）
         val firstOfMaterial = HashMap<String, Long>()
         val firstIdByQuestion = HashMap<Long, Long>()
@@ -341,7 +351,10 @@ class QuestionReviewActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = {},
-            onMaterialExpand = { q -> openMaterial(q) }
+            onMaterialExpand = { q -> openMaterial(q) },
+            answerStateProvider = { q -> resultsByQuestion[q.id]?.answerState },
+            resultProvider = { q -> resultsByQuestion[q.id] },
+            snapshotCompatible = snapshotCompatible,
         )
         this.listAdapter = listAdapter
 
@@ -395,7 +408,10 @@ class QuestionReviewActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = {},
-            onMaterialExpand = { q -> openMaterial(q) }
+            onMaterialExpand = { q -> openMaterial(q) },
+            answerStateProvider = { q -> resultsByQuestion[q.id]?.answerState },
+            resultProvider = { q -> resultsByQuestion[q.id] },
+            snapshotCompatible = snapshotCompatible,
         )
         this.pagerAdapter = pagerAdapter
 
@@ -587,7 +603,10 @@ class QuestionReviewActivity : AppCompatActivity() {
             showMarkFavorite = true,
             showInk = true,
             stats = stats,
-            notes = notes
+            notes = notes,
+            answerState = resultsByQuestion[q.id]?.answerState,
+            savedResult = resultsByQuestion[q.id],
+            snapshotCompatible = snapshotCompatible,
         )
     }
 

@@ -36,6 +36,7 @@ import com.lytree.qbank.data.model.TaskKind
 import com.lytree.qbank.databinding.ActivityExamBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
 import com.lytree.qbank.data.db.DraftAnswerRow
+import com.lytree.qbank.engine.ExamBaselinePolicy
 import com.lytree.qbank.engine.ExamOrder
 import com.lytree.qbank.engine.SessionMode
 import com.lytree.qbank.engine.SessionPolicy
@@ -145,6 +146,8 @@ class ExamActivity : AppCompatActivity() {
     private val favorites = HashSet<Long>()
     /** 练习模式：作答后立即判分出解析的题 id（对齐参考应用「练习」口径） */
     private val revealed = HashSet<Long>()
+    /** 缺答案引导后，导入/补录成功只自动继续这一次交卷。 */
+    private var submitAfterAnswerEntry = false
     private var timer: CountDownTimer? = null
     private var paperId = 0L
     /** 本次作答的记录 id（草稿）：一进页面就落库，标注与每题用时都按它存，交卷时转正 */
@@ -191,6 +194,8 @@ class ExamActivity : AppCompatActivity() {
         val settings: SessionSettings,
         val sessionKey: String,
         val drafts: List<DraftAnswerRow>,
+        val elapsedSec: Int,
+        val lastPosition: Int?,
     )
     private var durationMin = 0
     private var startedAt = 0L
@@ -236,6 +241,8 @@ class ExamActivity : AppCompatActivity() {
     private var sessionStartWall = 0L
     /** 倒计时当前剩余秒数（onTick 维护，-1 表示还没起表） */
     private var lastRemainingSec = -1
+    /** 本次起表时的剩余秒数；限时累计只能加“本次实际走过”的秒数。 */
+    private var timerStartRemainingSec = -1
 
     // ---------------- 弹出材料：就地左右分屏 ----------------
 
@@ -294,14 +301,18 @@ class ExamActivity : AppCompatActivity() {
 
     /** 补答案：选一个答案文件，解析匹配后写回本卷题目（0.5.x 的「导入答案」） */
     private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importAnswers(uri)
+        if (uri != null) importAnswers(uri) else submitAfterAnswerEntry = false
     }
 
     /** 补录答案：不用答案文件，直接在补录页逐题填；回来后整页重建，卷面就有标准答案了 */
     private val answerEntryLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == RESULT_OK) recreate()
+        if (result.resultCode == RESULT_OK) {
+            reloadQuestions(afterAnswerEntry = true)
+        } else {
+            submitAfterAnswerEntry = false
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -379,19 +390,35 @@ class ExamActivity : AppCompatActivity() {
                     ?: paper.name.ifBlank { "练习记录" }
                 // 记录名带范围：「资料分析模块」在记录列表里能一眼看出只做了这一截
                 val name = if (scopeTitle.isBlank()) base else "$base · $scopeTitle"
-                val preset = SessionPreset.parse(
-                    intent.getStringExtra(EXTRA_SESSION_PRESET)
-                        ?: if (practiceMode) SessionPreset.PAPER_PRACTICE.code
-                        else SessionPreset.PAPER_EXAM.code
+                val storedHeader = if (resumeSessionId.isNotBlank()) {
+                    db.findOngoingSession(resumeSessionId)?.let { db.sessionHeader(it) }
+                } else null
+                val storedPreset = storedHeader?.preset?.takeIf { it.isNotBlank() }
+                    ?: when (storedHeader?.sessionMode) {
+                        SessionMode.PRACTICE.code -> SessionPreset.PAPER_PRACTICE.code
+                        SessionMode.REVIEW.code -> SessionPreset.REVIEW_DUE.code
+                        SessionMode.RECITE.code -> SessionPreset.RECITE.code
+                        else -> null
+                    }
+                // 普通卷无显式模板时固定回退考试；旧 practice_mode 等全局偏好不参与开考。
+                val preset = ExamBaselinePolicy.launchPreset(
+                    intent.getStringExtra(EXTRA_SESSION_PRESET), storedPreset,
                 )
+                val storedSettings = storedHeader?.settingsJson?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
                 val explicit = SessionPreferences(
                     timingEnabled = if (intent.hasExtra(EXTRA_TIMING_ENABLED)) {
                         intent.getBooleanExtra(EXTRA_TIMING_ENABLED, true)
+                    } else if (storedSettings?.has("timingEnabled") == true) {
+                        storedSettings.optBoolean("timingEnabled")
                     } else null,
                     durationMin = if (intent.hasExtra(EXTRA_DURATION_MIN)) {
                         intent.getIntExtra(EXTRA_DURATION_MIN, 0).coerceAtLeast(0)
+                    } else if (storedSettings?.has("durationMin") == true) {
+                        storedSettings.optInt("durationMin", 0).coerceAtLeast(0)
                     } else null,
-                    order = intent.getStringExtra(EXTRA_ORDER)?.takeIf { it.isNotBlank() },
+                    order = intent.getStringExtra(EXTRA_ORDER)?.takeIf { it.isNotBlank() }
+                        ?: storedSettings?.optString("order")?.takeIf { it.isNotBlank() },
                 )
                 // 限时卷按题量折算：20 题的资料分析模块只给整卷时长的 20 分之一，别让「时间到」把模块卷逼死
                 val scaled = scaledDuration(paper.durationMin, scopedQuestions.size, paper.questions.size)
@@ -461,6 +488,8 @@ class ExamActivity : AppCompatActivity() {
                 val firstStart = if (rid > 0L) {
                     db.recordStartedAt(rid).takeIf { it > 0L } ?: wall
                 } else wall
+                val ongoingRecord = if (rid > 0L) db.recordById(rid) else null
+                val header = if (rid > 0L) db.sessionHeader(rid) else null
                 val sessionKey = if (rid > 0L) db.recordClientSessionId(rid).ifBlank { cid } else ""
                 StartupData(
                     paperName = paper.name,
@@ -479,6 +508,11 @@ class ExamActivity : AppCompatActivity() {
                     settings = settings,
                     sessionKey = sessionKey,
                     drafts = if (rid > 0L) db.loadDraftAnswers(rid) else emptyList(),
+                    elapsedSec = ExamBaselinePolicy.restoredElapsedSec(
+                        ongoingRecord?.durationSec ?: 0,
+                    ),
+                    // 只有存在草稿时才消费此位置；此时至少完成过一次进度保存，0 也是有效位置。
+                    lastPosition = header?.lastPosition,
                 )
             }
             if (isFinishing || isDestroyed) return@launch
@@ -547,10 +581,12 @@ class ExamActivity : AppCompatActivity() {
             // 背题不读写作答记录，不弹续做。
             when {
                 hasDrafts -> {
-                    currentPos = lastSavedPosition()
+                    currentPos = lastSavedPosition(data.lastPosition)
                     applyBrowseMode()
                     syncInkQuestion()
-                    startTimer(((data.sessionStartWall - data.startedAt) / 1000).toInt().coerceAtLeast(0))
+                    // duration_sec 是上次 onPause/退出时已落库的累计做题秒数；
+                    // started_at 是首次开考墙钟，直接相减会把两次会话之间的空档算进去。
+                    startTimer(data.elapsedSec)
                 }
                 data.settings.createsRecord && !explicitNewSelection -> maybeResume(data.progress)
                 else -> startTimer()
@@ -765,8 +801,33 @@ class ExamActivity : AppCompatActivity() {
     private fun setupTopBar() {
         // 左上角不再挂关闭图标：退出走系统返回（onBackPressed → confirmExit）
         binding.btnCard.setOnClickListener { openAnswerCard() }
+        binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
         binding.btnMore.setOnClickListener { toggleMorePanel() }
+    }
+
+    /** 顶栏「下载」：导出当前整卷为可再次导入的 xlsx；不改变作答与草稿。 */
+    private fun exportPaper() {
+        lifecycleScope.launch {
+            try {
+                val paper = withContext(Dispatchers.IO) { db.getPaperOrGroup(paperId) }
+                    ?: return@launch
+                val dir = java.io.File(getExternalFilesDir(null) ?: filesDir, "paper").apply { mkdirs() }
+                val name = (intent.getStringExtra(EXTRA_PAPER_NAME) ?: paperName.ifBlank { "试卷" })
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val file = java.io.File(dir, "$name.xlsx")
+                withContext(Dispatchers.IO) {
+                    com.lytree.qbank.data.importer.XlsxWriter.writeToFile(paper.questions, file)
+                }
+                Toast.makeText(
+                    this@ExamActivity, "已导出：${file.absolutePath}", Toast.LENGTH_LONG,
+                ).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@ExamActivity, "导出失败：${e.message}", Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     /**
@@ -787,11 +848,13 @@ class ExamActivity : AppCompatActivity() {
         // 补答案：试卷先导入、答案后补是这个 App 的常态，入口与 0.5.x 一致
         binding.rowImportAnswer.setOnClickListener {
             binding.morePanel.visibility = View.GONE
+            submitAfterAnswerEntry = false
             launchAnswerPicker()
         }
         // 没有答案文件也能补：进补录页逐题填，回来卷面立刻可判
         binding.rowFillAnswer.setOnClickListener {
             binding.morePanel.visibility = View.GONE
+            submitAfterAnswerEntry = false
             answerEntryLauncher.launch(
                 Intent(this, AnswerEntryActivity::class.java).apply {
                     putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, paperId)
@@ -949,8 +1012,8 @@ class ExamActivity : AppCompatActivity() {
             } ?: questions.toList()
             if (isFinishing || isDestroyed) return@launch
             AnswerImportUi.handle(this@ExamActivity, db, paperQuestions, uri) {
-                // 答案已写库：整页重建，按新的标准答案重新出答卷与判分
-                recreate()
+                // 原地重读，保留当前作答、草稿、题号位置和正在走的计时；不能 recreate 另起一场。
+                reloadQuestions(afterAnswerEntry = true)
             }
         }
     }
@@ -983,6 +1046,53 @@ class ExamActivity : AppCompatActivity() {
         structure = PaperStructure(questions)
         if (::adapter.isInitialized) adapter.updateStructure(structure)
         if (::pagerAdapter.isInitialized) pagerAdapter.updateStructure(structure)
+    }
+
+    /**
+     * 补答案后原地重读题库：只替换题干/标准答案等内容，不清空 answers、marked、
+     * answerStates，也不重建 Activity，因此当前题与累计计时都不会丢。
+     */
+    private fun reloadQuestions(afterAnswerEntry: Boolean = false) {
+        lifecycleScope.launch {
+            val fresh = withContext(Dispatchers.IO) {
+                val all = db.getPaperOrGroup(paperId)?.questions ?: return@withContext null
+                val byId = all.associateBy { it.id }
+                val scoped = scope.resolve(PaperStructure(all))
+                val displayed = questions.mapNotNull { byId[it.id] }
+                    .takeIf { it.size == questions.size } ?: scoped
+                val ordered = paperOrder.map { byId[it.id] ?: it }
+                displayed to ordered
+            } ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            val currentQid = questions.getOrNull(currentPos)?.id
+            questions.clear()
+            questions.addAll(fresh.first)
+            paperOrder = fresh.second
+            currentPos = currentQid?.let { qid -> questions.indexOfFirst { it.id == qid } }
+                ?.takeIf { it >= 0 } ?: currentPos.coerceIn(0, questions.lastIndex)
+            rebuildStructure()
+            currentQid?.let {
+                binding.pager.post {
+                    if (!isFinishing && !isDestroyed) showQuestion(currentPos, false)
+                }
+            }
+            refreshAnswerEntry()
+            updateHeader()
+            refreshCards()
+            if (revealAnswers || submitted) {
+                adapter.revealAnswers = true
+                pagerAdapter.revealAnswers = true
+            }
+            if (afterAnswerEntry && submitAfterAnswerEntry) {
+                submitAfterAnswerEntry = false
+                if (questions.none { !Judge.hasStandard(it) }) {
+                    submit(auto = false)
+                } else {
+                    // 只补齐一部分时仍明确告知 pending，不把剩余缺答案题静默按 0 分交卷。
+                    confirmSubmit()
+                }
+            }
+        }
     }
 
     /** 切换题序后原地更新共享列表，保持答案/标记/收藏按题号关联。 */
@@ -1597,6 +1707,7 @@ class ExamActivity : AppCompatActivity() {
         // 进度太久远导致「一进来就没时间」时，至少给一分钟缓冲，避免闪交
         if (remaining <= 0) remaining = 60_000L
         lastRemainingSec = (remaining / 1000).toInt()
+        timerStartRemainingSec = lastRemainingSec
         armCountDown(remaining)
     }
 
@@ -1654,7 +1765,13 @@ class ExamActivity : AppCompatActivity() {
             binding.tvTimer.text = "00:00"
             return
         }
+        // 先把失败前已经走过的这段并入历史基数，再以当前剩余作为新起点；
+        // 否则 arm 后 elapsedSec() 会沿用旧起点，把失败等待窗口也算进用时。
+        elapsedBaseSec = ExamBaselinePolicy.timedElapsedSec(
+            elapsedBaseSec, durationMin, timerStartRemainingSec, lastRemainingSec,
+        )
         lastRemainingSec = (remainingMs / 1000).toInt()
+        timerStartRemainingSec = lastRemainingSec
         binding.tvTimer.text = String.format(
             Locale.CHINA, "%02d:%02d", remainingMs / 60_000L, remainingMs / 1000L % 60
         )
@@ -1667,9 +1784,11 @@ class ExamActivity : AppCompatActivity() {
             // 不限时卷按自然流逝记录，方便「用时」统计
             return elapsedBaseSec + ((System.currentTimeMillis() - sessionStartWall) / 1000).toInt()
         }
-        // 限时卷：倒计时走过的时间（onTick 实时维护 lastRemainingSec，后台暂停时不误计）
-        val consumed = if (lastRemainingSec < 0) 0 else durationMin * 60 - lastRemainingSec
-        return (elapsedBaseSec + consumed.coerceAtLeast(0)).coerceAtMost(durationMin * 60)
+        // 限时卷：只算本次倒计时实际走过的时间。startRemaining 已扣除 elapsedBase，
+        // 不能再用“整卷总时长 - 当前剩余”，否则续做时会把上次用时重复加一遍。
+        return ExamBaselinePolicy.timedElapsedSec(
+            elapsedBaseSec, durationMin, timerStartRemainingSec, lastRemainingSec,
+        )
     }
 
     /**
@@ -1947,7 +2066,7 @@ class ExamActivity : AppCompatActivity() {
         else -> state.summary
     }
 
-    private fun lastSavedPosition(): Int {
+    private fun lastSavedPosition(dbPosition: Int? = null): Int {
         val lastQid = if (sessionKey.isNotBlank()) {
             ExamOrder.restoreSessionPosition(
                 this, sessionKey, recordId, questions.mapTo(HashSet()) { it.id }
@@ -1957,9 +2076,12 @@ class ExamActivity : AppCompatActivity() {
                 this, paperId, scopeKey, recordId, questions.mapTo(HashSet()) { it.id }
             )
         }
-        return lastQid?.let { id -> questions.indexOfFirst { it.id == id } }
+        val prefPosition = lastQid?.let { id -> questions.indexOfFirst { it.id == id } }
             ?.takeIf { it >= 0 }
-            ?: questions.indexOfFirst { !hasVisibleAnswer(it) }.takeIf { it >= 0 } ?: 0
+        if (prefPosition != null) return prefPosition
+        val firstUnanswered = questions.indexOfFirst { !hasVisibleAnswer(it) }
+            .takeIf { it >= 0 } ?: 0
+        return ExamBaselinePolicy.restoredPosition(dbPosition, questions.size, firstUnanswered)
     }
 
     private fun restoreProgress(p: com.lytree.qbank.data.db.ExamProgress) {
@@ -2352,9 +2474,11 @@ class ExamActivity : AppCompatActivity() {
             multiBrowse = false
             p.edit().putBoolean(KEY_TABLET_SPLIT_SEEN, true).apply()
         }
-        practiceMode = p.getBoolean(KEY_PRACTICE, false)
-        batchPractice = p.getBoolean(KEY_BATCH_PRACTICE, false)
-        compactMode = p.getBoolean(KEY_COMPACT, false)
+        // 0.5.x 只有用户当场打开的练习开关；新版模板由开考入口显式传入。
+        // 旧版本可能留下 true，普通卷冷启动一律不恢复，避免泄题和批量反馈。
+        practiceMode = false
+        batchPractice = false
+        compactMode = false
     }
 
     private fun savePrefs() {
@@ -2442,12 +2566,37 @@ class ExamActivity : AppCompatActivity() {
         }
         val unanswered = questions.count { !hasVisibleAnswer(it) }
         val missing = questions.count { !Judge.hasStandard(it) }
-        val msg = buildString {
-            if (unanswered > 0) append("你还有 $unanswered 道题目未作答。\n\n")
-            if (missing > 0) {
-                append("本卷有 $missing 题缺少标准答案，交卷后这些题按 0 分计。\n\n")
-            }
-            append("确定交卷并查看结果吗？")
+        if (missing > 0) {
+            FbDialog.list(
+                context = this,
+                title = getString(R.string.pending_answer),
+                message = ExamBaselinePolicy.missingAnswersMessage(unanswered, missing),
+                items = arrayOf("导入答案文件", "逐题补录答案", "继续交卷"),
+                onPick = { which ->
+                    when (which) {
+                        0 -> {
+                            submitAfterAnswerEntry = true
+                            launchAnswerPicker()
+                        }
+                        1 -> {
+                            submitAfterAnswerEntry = true
+                            answerEntryLauncher.launch(
+                                Intent(this, AnswerEntryActivity::class.java).apply {
+                                    putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, paperId)
+                                    putExtra(AnswerEntryActivity.EXTRA_RECORD_ID, recordId)
+                                }
+                            )
+                        }
+                        else -> submit(auto = false)
+                    }
+                },
+            )
+            return
+        }
+        val msg = if (unanswered > 0) {
+            "你还有 $unanswered 道题目未作答，确定交卷吗？"
+        } else {
+            "确定交卷并查看结果吗？"
         }
         FbDialog.confirm(this, msg, onOk = { submit(auto = false) })
     }

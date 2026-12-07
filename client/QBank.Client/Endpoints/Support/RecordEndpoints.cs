@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using QBank.Server.Domain;
 
@@ -73,6 +74,9 @@ public static class RecordEndpoints
                     sourceType = r.SourceType,
                     preset = r.Preset,
                     gradingStatus = r.GradingStatus,
+                    gradingVersion = r.GradingVersion,
+                    gradingSource = r.GradingSource,
+                    gradedAt = r.GradedAt,
                     paperKindSnapshot = r.PaperKindSnapshot,
                     profileSnapshot = r.ProfileSnapshot,
                     status = r.Status,
@@ -130,6 +134,10 @@ public static class RecordEndpoints
                 .Where(n => n.AccountId == account.Id && questionGids.Contains(n.QuestionGid))
                 .ToDictionaryAsync(n => n.QuestionGid);
 
+            var snapshots = await db.RecordQuestionSnapshots.AsNoTracking()
+                .Where(s => s.RecordGid == gid)
+                .ToDictionaryAsync(s => s.QuestionGid);
+
             var items = await db.RecordItems.AsNoTracking()
                 .Where(i => i.RecordGid == gid)
                 .OrderBy(i => i.Position).ThenBy(i => i.QuestionGid)
@@ -143,17 +151,31 @@ public static class RecordEndpoints
             {
                 questions.TryGetValue(a.QuestionGid, out var q);
                 notes.TryGetValue(a.QuestionGid, out var note);
+                JsonElement? snapshot = null;
+                if (snapshots.TryGetValue(a.QuestionGid, out var frozen))
+                {
+                    try { snapshot = JsonDocument.Parse(frozen.ContentJson).RootElement.Clone(); }
+                    catch (JsonException) { snapshot = null; }
+                }
+                string SnapshotText(string name, string fallback = "") =>
+                    snapshot is { } element && element.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.String
+                        ? node.GetString() ?? fallback : fallback;
                 return new
                 {
                     questionGid = a.QuestionGid,
                     position = a.Position,
-                    type = q?.Type ?? "",
-                    stem = q?.Stem ?? "",
-                    material = q?.Material ?? "",
-                    options = Api.ParseJson(q?.OptionsJson ?? "[]", Array.Empty<object>()),
-                    answer = q?.Answer ?? "",
-                    analysis = q?.Analysis ?? "",
-                    knowledge = q?.Knowledge ?? "",
+                    type = SnapshotText("type", q?.Type ?? ""),
+                    stem = SnapshotText("stem", q?.Stem ?? ""),
+                    material = SnapshotText("material", q?.Material ?? ""),
+                    options = snapshot is { } snap && snap.TryGetProperty("options", out var optionsNode)
+                        ? optionsNode.Clone() : Api.ParseJson(q?.OptionsJson ?? "[]", Array.Empty<object>()),
+                    answer = SnapshotText("answer", q?.Answer ?? ""),
+                    analysis = SnapshotText("analysis", q?.Analysis ?? ""),
+                    knowledge = SnapshotText("knowledge", q?.Knowledge ?? ""),
+                    score = snapshot is { } scoreSnap && scoreSnap.TryGetProperty("score", out var scoreNode)
+                        && scoreNode.ValueKind == JsonValueKind.Number ? scoreNode.GetDouble() : q?.Score ?? 0,
+                    snapshotVersion = frozen?.SchemaVersion ?? 0,
+                    snapshotFingerprint = frozen?.ContentFingerprint ?? "",
                     note = note?.Text ?? "",
                     userAnswer = a.UserAnswer,
                     correct = a.Correct != 0,
@@ -167,6 +189,10 @@ public static class RecordEndpoints
                     rubricScoresJson = Api.ParseJson(a.RubricScoresJson ?? "", null),
                     aiSuggestionJson = Api.ParseJson(a.AiSuggestionJson ?? "", null),
                     answerStateJson = Api.ParseJson(a.AnswerStateJson ?? "", null),
+                    gradingVersion = a.GradingVersion,
+                    gradingSource = a.GradingSource,
+                    gradedAt = a.GradedAt,
+                    comment = a.Comment,
                     rev = a.Rev,
                     updatedAt = a.UpdatedAt,
                 };
@@ -176,6 +202,7 @@ public static class RecordEndpoints
             {
                 gid = record.Gid,
                 clientSessionId = record.ClientSessionId,
+                submissionId = record.SubmissionId,
                 paperGid = record.PaperGid,
                 paperName = record.PaperName,
                 name = record.Name,
@@ -185,6 +212,9 @@ public static class RecordEndpoints
                 sourceKey = record.SourceKey,
                 preset = record.Preset,
                 gradingStatus = record.GradingStatus,
+                gradingVersion = record.GradingVersion,
+                gradingSource = record.GradingSource,
+                gradedAt = record.GradedAt,
                 paperKindSnapshot = record.PaperKindSnapshot,
                 profileSnapshot = record.ProfileSnapshot,
                 status = record.Status,
@@ -200,7 +230,7 @@ public static class RecordEndpoints
                 contentFingerprint = record.ContentFingerprint,
                 settingsJson = Api.ParseJson(record.SettingsJson, null),
                 selectionJson = Api.ParseJson(record.SelectionJson, null),
-                markedJson = Api.ParseJson(record.MarkedJson, null),
+                markedJson = record.MarkedJson,
                 rev = record.Rev,
                 updatedAt = record.UpdatedAt,
                 answers = rows,

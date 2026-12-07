@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using QBank.Server.Domain;
 
 namespace QBank.Server.Endpoints.Content;
 
@@ -35,6 +36,14 @@ public static class QuestionEndpoints
 
             var now = Api.Now();
             ContentStore.FillQuestion(question, payload, now);
+            var completeness = QuestionCompleteness.Evaluate(question);
+            if (!completeness.StructurallyValid)
+            {
+                return Api.Error(400, "QUESTION_INVALID", "题目结构或答案不合法，请按字段提示修正", new
+                {
+                    issues = completeness.Issues.Where(i => i.Severity == "error"),
+                });
+            }
             if (payload.TryGetProperty("position", out var position) && position.TryGetInt32(out var pos))
             {
                 question.Position = pos;
@@ -118,6 +127,12 @@ public static class QuestionEndpoints
             var now = Api.Now();
             question.ResponseJson = Api.JsonText(payload, "responseJson", "responseSpec");
             question.GradingJson = Api.JsonText(payload, "gradingJson", "gradingSpec");
+            var specReport = QuestionCompleteness.Evaluate(question);
+            if (!specReport.StructurallyValid)
+                return Api.Error(400, "QUESTION_INVALID", "作答或评分规格不合法", new
+                {
+                    issues = specReport.Issues.Where(i => i.Field is "responseJson" or "gradingJson"),
+                });
             question.Rev += 1;
             question.UpdatedAt = now;
             var revisionPayload = new { question.ResponseJson, question.GradingJson };

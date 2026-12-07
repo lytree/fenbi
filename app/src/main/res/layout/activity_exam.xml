@@ -84,6 +84,15 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
+            <ImageView
+                android:id="@+id/btnDownload"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_download"
+                android:padding="12dp"
+                android:src="@drawable/ic_fb_download" />
+
             <!-- 交卷：图标 + 文字两行（对齐粉笔 top bar 的「✓ 交卷」） -->
             <LinearLayout
                 android:id="@+id/btnSubmitTop"

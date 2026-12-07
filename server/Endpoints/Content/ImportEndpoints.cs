@@ -121,6 +121,78 @@ public static class ImportEndpoints
             }, Json);
         });
 
+        // 确认入库：候选可在浏览器中逐题修改；整批事务，不覆盖未包含的既有题目。
+        app.MapPost("/v1/imports/{importId}/commit", async (HttpRequest request, QBankDbContext db, string importId) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var import = await db.Imports.FirstOrDefaultAsync(i =>
+                i.ImportId == importId && i.AccountId == account.Id);
+            if (import is null) return Api.Error(404, "NOT_FOUND", "找不到这次导入任务");
+
+            var root = await Api.ReadJson(request, Api.MaxJsonBytes);
+            if (root is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
+            var now = Api.Now();
+            var (results, error) = await ImportCommitService.CommitAsync(
+                db, account, import, root.Value, request.Headers["x-qbank-device"].ToString(), now,
+                request.HttpContext.RequestAborted);
+            if (error is not null)
+            {
+                var code = error == "IMPORT_REVISION_CONFLICT" ? "REVISION_CONFLICT" :
+                    error == "DUPLICATE_CHOICE_REQUIRED" ? "DUPLICATE_CHOICE_REQUIRED" : "IMPORT_COMMIT_INVALID";
+                var status = code == "REVISION_CONFLICT" ? 409 : 400;
+                return Api.Error(status, code, error, new { results });
+            }
+
+            return Results.Json(new
+            {
+                importId,
+                status = "confirmed",
+                confirmedAt = import.ConfirmedAt,
+                targetPaperGid = import.TargetPaperGid,
+                results,
+            }, Json);
+        });
+
+        app.MapGet("/v1/imports/{importId}/duplicates", async (
+            HttpRequest request, QBankDbContext db, string importId, string paperGid) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var import = await db.Imports.AsNoTracking().FirstOrDefaultAsync(i =>
+                i.ImportId == importId && i.AccountId == account.Id);
+            if (import is null) return Api.Error(404, "NOT_FOUND", "找不到这次导入任务");
+            var paper = await ContentStore.LoadPaperAsync(db, account.Id, paperGid);
+            if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到目标试卷");
+
+            var questions = await db.Questions.AsNoTracking().Where(q => q.PaperGid == paperGid).ToListAsync();
+            var byStem = questions.GroupBy(q => StemKey(q.Stem))
+                .Where(g => g.Key.Length > 0).ToDictionary(g => g.Key, g => g.First());
+            using var doc = JsonDocument.Parse(import.CandidatesJson);
+            var candidates = doc.RootElement.EnumerateArray().FirstOrDefault();
+            var matches = new List<object>();
+            if (candidates.ValueKind != JsonValueKind.Undefined)
+            {
+                foreach (var item in candidates.GetProperty("questions").EnumerateArray())
+                {
+                    var stem = Api.Text(item, "stem");
+                    if (!byStem.TryGetValue(StemKey(stem), out var duplicate)) continue;
+                    matches.Add(new
+                    {
+                        tempId = Api.Text(item, "tempId"),
+                        duplicateOf = duplicate.Gid,
+                        baseRev = duplicate.Rev,
+                        position = duplicate.Position,
+                        stem = duplicate.Stem,
+                    });
+                }
+            }
+            return Results.Json(new { paperGid, matches }, Json);
+        });
+
         return app;
     }
+
+    private static string StemKey(string stem) =>
+        new((stem ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
 }

@@ -9,6 +9,7 @@ export const readContract = (name) => JSON.parse(readFileSync(contractPath(name)
 export const enums = readContract('enums.json')
 export const compatibility = readContract('compatibility.json')
 export const answerVectors = readContract('answer-vectors.json')
+export const attemptPackageVectors = readContract('attempt-package-vectors.json')
 export const reviewVectors = readContract('review-vectors.json')
 export const formulaVectors = readContract('formula-vectors.json')
 export * from './formula.mjs'

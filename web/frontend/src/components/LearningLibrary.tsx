@@ -1,0 +1,330 @@
+import {
+  computed, defineComponent, onMounted, ref,
+} from 'vue'
+import type { PropType } from 'vue'
+import type { Question } from '../types'
+import { currentQuestions, loadQuestionSheetsForGids, state, toast } from '../paper-store'
+import type { SessionPreset } from '../session'
+import {
+  appendManualAction, collectReviewQuestions, loadReviewData, projectReviewStates,
+  queryReview, refreshReviewUi, reviewUi, setFavoriteByGid,
+} from '../review'
+import { learningApi, type LearningRecordSummary } from '../learning-api'
+import { summarizeLearningRecord } from '../learning-model'
+import type { LearningRecord } from '../learning-model'
+
+type LibraryTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
+
+/** 学习端首页：试卷入口、成绩记录、错题/收藏/掌握共用一个外壳。 */
+export default defineComponent({
+  name: 'LearningLibrary',
+  props: {
+    initialTab: { type: String as PropType<LibraryTab>, default: 'papers' },
+    onOpenRecord: { type: Function as PropType<(gid: string) => void>, required: true },
+    onStart: {
+      type: Function as PropType<(questions: Question[], title: string, options: {
+        preset?: SessionPreset
+        wrongOnly?: boolean
+        scope?: string
+      }) => void>,
+      required: true,
+    },
+    onOpenPaper: { type: Function as PropType<() => void>, required: true },
+  },
+  setup(props) {
+    const tab = ref<LibraryTab>(props.initialTab)
+    const records = ref<LearningRecordSummary[]>([])
+    const loading = ref(false)
+    const error = ref('')
+    const search = ref('')
+    const paperFilter = ref('all')
+    const typeFilter = ref('all')
+    const masteryFilter = ref('open')
+    const timeFilter = ref('all')
+    const pendingOnly = ref(false)
+    const reviewVersion = ref(0)
+    const startingGids = ref(false)
+
+    const sheets = computed(() => state.paper?.sheets ?? [])
+    const availableQuestions = computed(() => currentQuestions().filter((q) => !q.disabled))
+
+    const reviewRows = computed(() => {
+      // 显式读取 reviewUi，收藏/手动动作后触发重算。
+      void reviewUi.favoriteGids
+      void reviewVersion.value
+      const data = loadReviewData()
+      const states = projectReviewStates(data)
+      const metas = data.metas
+      const favorites = new Set(data.favorites)
+      let gids: string[] = []
+      if (tab.value === 'favorites') gids = data.favorites
+      else if (tab.value === 'mastered') gids = queryReview(data, 'mastered').map((s) => s.questionGid)
+      else {
+        gids = [...states.values()]
+          .filter((s) => s.status !== 'suspended' && (masteryFilter.value === 'mastered'
+            ? s.status === 'mastered'
+            : masteryFilter.value === 'active'
+              ? s.status === 'active'
+              : s.status !== 'mastered'))
+          .filter((s) => s.lastOutcome === 'wrong' || s.lastOutcome === 'partial')
+          .map((s) => s.questionGid)
+      }
+      const now = Date.now()
+      const cutoff = timeFilter.value === '7d' ? now - 7 * 86400_000
+        : timeFilter.value === '30d' ? now - 30 * 86400_000 : 0
+      return gids.map((gid) => ({
+        gid,
+        state: states.get(gid),
+        meta: metas[gid],
+        favorite: favorites.has(gid),
+      })).filter((row) => {
+        const meta = row.meta
+        const haystack = `${meta?.stem ?? ''} ${meta?.knowledge ?? ''} ${meta?.paperName ?? ''}`.toLowerCase()
+        if (search.value.trim() && !haystack.includes(search.value.trim().toLowerCase())) return false
+        if (paperFilter.value !== 'all' && meta?.paperName !== paperFilter.value) return false
+        if (typeFilter.value !== 'all' && meta?.type !== typeFilter.value) return false
+        if (cutoff && Math.max(row.state?.updatedAt ?? 0, meta?.updatedAt ?? 0) < cutoff) return false
+        if (pendingOnly.value && row.state?.lastOutcome) return false
+        return true
+      }).sort((a, b) => (b.state?.updatedAt ?? b.meta?.updatedAt ?? 0) - (a.state?.updatedAt ?? a.meta?.updatedAt ?? 0))
+    })
+
+    const paperNames = computed(() => [...new Set(reviewRows.value.map((r) => r.meta?.paperName).filter(Boolean))])
+    const recordPaperNames = computed(() => [...new Set(records.value.map((r) => r.paperName).filter(Boolean))])
+
+    const filteredRecords = computed(() => records.value.filter((r) => {
+      if (paperFilter.value !== 'all' && r.paperName !== paperFilter.value) return false
+      if (search.value.trim()) {
+        const text = `${r.name} ${r.paperName}`.toLowerCase()
+        if (!text.includes(search.value.trim().toLowerCase())) return false
+      }
+      if (timeFilter.value !== 'all') {
+        const days = timeFilter.value === '7d' ? 7 : 30
+        if ((r.submittedAt || r.startedAt) < Date.now() - days * 86400_000) return false
+      }
+      if (pendingOnly.value && r.gradingStatus !== 'pending_review') return false
+      return true
+    }))
+
+    const loadRecords = async () => {
+      loading.value = true
+      error.value = ''
+      try {
+        records.value = await learningApi.records()
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : '读取记录失败'
+      } finally {
+        loading.value = false
+      }
+    }
+
+    const switchTab = (next: LibraryTab) => {
+      tab.value = next
+      search.value = ''
+      paperFilter.value = 'all'
+      pendingOnly.value = false
+      if (next === 'records') void loadRecords()
+      refreshReviewUi()
+      reviewVersion.value += 1
+    }
+
+    const startCurrentPaper = (preset: 'paper_practice' | 'paper_exam') => {
+      if (!availableQuestions.value.length) { toast('这份卷还没有可作答题目', 'err'); return }
+      props.onStart(availableQuestions.value, `${state.paper?.name ?? '试卷'} · ${preset === 'paper_exam' ? '考试' : '练习'}`, { preset })
+    }
+
+    const startReview = async (gids: string[], singleGid?: string) => {
+      if (startingGids.value || !gids.length) return
+      startingGids.value = true
+      try {
+        const sheets = await loadQuestionSheetsForGids(gids)
+        const collected = collectReviewQuestions(gids, sheets)
+        if (!collected.questions.length) {
+          toast('没有找到可重做题；题目可能已删除、禁用或属于其他未同步题库', 'err')
+          return
+        }
+        if (collected.missing) toast(`${collected.missing} 道题已删除或禁用，已跳过`, 'ok')
+        const preset: SessionPreset = tab.value === 'favorites'
+          ? 'favorite_redo'
+          : tab.value === 'mastered' ? 'wrong_redo' : 'wrong_redo'
+        props.onStart(collected.questions, `${tab.value === 'favorites' ? '收藏重做' : '错题重做'} · ${collected.questions.length} 题`, {
+          preset,
+          wrongOnly: preset === 'wrong_redo',
+          scope: singleGid,
+        })
+      } catch (e) {
+        toast(e instanceof Error ? e.message : '读取重练题目失败', 'err')
+      } finally {
+        startingGids.value = false
+      }
+    }
+
+    const removeFavorite = (gid: string) => {
+      if (setFavoriteByGid(gid, false)) { reviewVersion.value += 1; toast('已取消收藏，历史记录仍保留', 'ok') }
+    }
+
+    const master = (gid: string, value: boolean, recordGid?: string) => {
+      const nonce = Math.random().toString(36).slice(2)
+      const ok = appendManualAction(gid, value ? 'master' : 'restore', `web:${Date.now()}:${nonce}`, recordGid)
+      if (ok) {
+        reviewVersion.value += 1
+        toast(value ? '已标记掌握；原记录与学习事件仍保留' : '已恢复到错题练习', 'ok')
+      } else toast('这道题还没有复习事件，请先完成一次有效作答', 'err')
+    }
+
+    const recordStatus = (r: LearningRecordSummary) => {
+      if (r.gradingStatus === 'pending_review' || r.pendingReview > 0) return '待人工评分'
+      if (r.gradingStatus === 'complete') return '成绩已确认'
+      return r.status === 'ongoing' ? '进行中' : r.gradingStatus || '已交卷'
+    }
+
+    onMounted(() => {
+      refreshReviewUi()
+      if (tab.value === 'records') void loadRecords()
+      window.addEventListener('qbank:review-changed', () => { reviewVersion.value += 1 })
+      window.addEventListener('qbank:records-changed', () => { if (tab.value === 'records') void loadRecords() })
+    })
+
+    const FilterBar = ({ showMastery = false }: { showMastery?: boolean }) => (
+      <div class="ll-filters">
+        <input type="search" value={search.value} placeholder="搜索题干、知识点或试卷" aria-label="搜索题目或记录"
+          onInput={(e) => { search.value = (e.target as HTMLInputElement).value }} />
+        <select value={paperFilter.value} aria-label="按试卷筛选"
+          onChange={(e) => { paperFilter.value = (e.target as HTMLSelectElement).value }}>
+          <option value="all">全部试卷</option>
+          {(tab.value === 'records' ? recordPaperNames.value : paperNames.value).map((name) => <option value={name}>{name}</option>)}
+        </select>
+        {tab.value !== 'records' ? (
+          <select value={typeFilter.value} aria-label="按题型筛选"
+            onChange={(e) => { typeFilter.value = (e.target as HTMLSelectElement).value }}>
+            <option value="all">全部题型</option>
+            {['single', 'multi', 'uncertain', 'truefalse', 'fill', 'subjective', 'match', 'order'].map((type) => (
+              <option value={type}>{type}</option>
+            ))}
+          </select>
+        ) : null}
+        {showMastery && tab.value === 'wrong' ? (
+          <select value={masteryFilter.value} aria-label="按掌握状态筛选"
+            onChange={(e) => { masteryFilter.value = (e.target as HTMLSelectElement).value }}>
+            <option value="open">未掌握 / 待巩固</option>
+            <option value="active">复习中</option>
+            <option value="mastered">已掌握</option>
+            <option value="all">全部掌握状态</option>
+          </select>
+        ) : null}
+        <select value={timeFilter.value} aria-label="按时间筛选"
+          onChange={(e) => { timeFilter.value = (e.target as HTMLSelectElement).value }}>
+          <option value="all">全部时间</option>
+          <option value="7d">近 7 天</option>
+          <option value="30d">近 30 天</option>
+        </select>
+        <label class="ll-pending"><input type="checkbox" checked={pendingOnly.value}
+          onChange={(e) => { pendingOnly.value = (e.target as HTMLInputElement).checked }} />只看待评</label>
+      </div>
+    )
+
+    return () => (
+      <div class="learning-library">
+        <nav class="ll-tabs" aria-label="学习栏目">
+          {([
+            ['papers', '试卷练习'], ['records', '成绩报告'], ['wrong', '错题本'],
+            ['favorites', '收藏夹'], ['mastered', '已掌握'],
+          ] as [LibraryTab, string][]).map(([key, label]) => (
+            <button class={tab.value === key ? 'on' : ''} aria-current={tab.value === key ? 'page' : undefined}
+              onClick={() => switchTab(key)}>{label}</button>
+          ))}
+        </nav>
+
+        {tab.value === 'papers' ? (
+          <section class="ll-papers">
+            <header class="ll-section-head">
+              <div><h1>{state.paper?.name || '题库'}</h1><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
+              <button class="ghost" onClick={props.onOpenPaper}>查看卷面</button>
+            </header>
+            {!sheets.value.length ? <div class="learning-empty">这个题库组还没有试卷，请在题库管理中导入或发布。</div> : null}
+            <div class="ll-paper-grid">
+              {sheets.value.map((sheet, i) => {
+                const count = sheet.questions.filter((q) => !q.disabled).length
+                return (
+                  <article class="ll-paper-card" key={`${sheet.id}-${i}`}>
+                    <div><span class="ll-kicker">试卷 {i + 1}</span><h2>{sheet.name}</h2>
+                      <p>{count} 题{sheet.durationMin ? ` · 建议 ${sheet.durationMin} 分钟` : ''}{sheet.totalScore ? ` · ${sheet.totalScore} 分` : ''}</p></div>
+                    <div class="ll-paper-actions">
+                      <button class="primary" disabled={!count} onClick={() => {
+                        const qs = sheet.questions.filter((q) => !q.disabled)
+                        props.onStart(qs, `${sheet.name} · 练习`, { preset: 'paper_practice' })
+                      }}>开始练习</button>
+                      <button class="ghost" disabled={!count} onClick={() => {
+                        const qs = sheet.questions.filter((q) => !q.disabled)
+                        props.onStart(qs, `${sheet.name} · 考试`, { preset: 'paper_exam' })
+                      }}>模拟考试</button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {tab.value === 'records' ? (
+          <section>
+            <header class="ll-section-head"><div><h1>成绩报告</h1><p>待评成绩单独显示；教师修订后重新打开即可同步。</p></div>
+              <button class="ghost" disabled={loading.value} onClick={() => void loadRecords()}>{loading.value ? '读取中…' : '刷新'}</button></header>
+            <FilterBar />
+            {error.value ? <div class="learning-empty" role="alert">{error.value}<button class="primary" onClick={() => void loadRecords()}>重试</button></div> : null}
+            {!loading.value && !filteredRecords.value.length && !error.value ? <div class="learning-empty">还没有符合条件的成绩记录。完成一次练习或考试后会出现在这里。</div> : null}
+            <div class="ll-record-list">
+              {filteredRecords.value.map((r) => (
+                <button class="ll-record-card" key={r.gid} onClick={() => props.onOpenRecord(r.gid)}>
+                  <div class="ll-record-main"><h2>{r.name || r.paperName}</h2><p>{r.paperName} · {new Date(r.submittedAt || r.startedAt).toLocaleString()} · 用时 {Math.round(r.durationSec / 60)} 分钟</p></div>
+                  <div class="ll-record-score"><b>{r.score}</b><span>/ {r.fullScore}</span></div>
+                  <div class="ll-record-stats"><span>{r.correct} 对</span><span>{r.partial} 部分</span><span>{r.answered}/{r.total} 已答</span>
+                    {r.pendingReview ? <span class="is-pending">{r.pendingReview} 待评</span> : null}</div>
+                  <span class={['ll-record-status', r.gradingStatus === 'pending_review' && 'is-pending']}>{recordStatus(r)}</span>
+                  <span class="ll-chevron" aria-hidden="true">›</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {tab.value === 'wrong' || tab.value === 'favorites' || tab.value === 'mastered' ? (
+          <section>
+            <header class="ll-section-head">
+              <div><h1>{tab.value === 'wrong' ? '错题本' : tab.value === 'favorites' ? '收藏夹' : '已掌握'}</h1>
+                <p>{reviewRows.value.length} 道题 · 重做会创建新记录，不删除历史和复习事件。</p></div>
+              <button class="primary" disabled={!reviewRows.value.length || startingGids.value}
+                onClick={() => void startReview(reviewRows.value.map((r) => r.gid))}>
+                {startingGids.value ? '读取题目…' : `全部重做（${reviewRows.value.length}）`}
+              </button>
+            </header>
+            <FilterBar showMastery />
+            {!reviewRows.value.length ? <div class="learning-empty">
+              {tab.value === 'favorites' ? '还没有收藏题目。答题或复盘时点星标即可加入。' : tab.value === 'mastered' ? '还没有标记为已掌握的题。' : '当前筛选下没有错题；待评分主观题不会提前记为错误。'}
+            </div> : null}
+            <div class="ll-review-list">
+              {reviewRows.value.map((row, index) => (
+                <article class="ll-review-card" key={row.gid}>
+                  <button class="ll-review-main" onClick={() => void startReview([row.gid], row.gid)}>
+                    <span class="ll-review-no">{index + 1}</span>
+                    <span class="ll-review-content">
+                      <b>{row.meta?.stem || '题干摘要暂未同步，点重做读取题目'}</b>
+                      <small>{[row.meta?.paperName, row.meta?.knowledge, row.state?.lastOutcome === 'wrong' ? '答错' : row.state?.lastOutcome === 'partial' ? '部分分' : row.state?.status === 'mastered' ? '已掌握' : ''].filter(Boolean).join(' · ')}</small>
+                    </span>
+                  </button>
+                  <div class="ll-review-actions">
+                    <button class="primary sm" disabled={startingGids.value} onClick={() => void startReview([row.gid], row.gid)}>重做</button>
+                    {tab.value === 'favorites' ? <button class="ghost sm" onClick={() => removeFavorite(row.gid)}>取消收藏</button> : null}
+                    {row.state?.status === 'mastered' || tab.value === 'mastered'
+                      ? <button class="ghost sm" onClick={() => master(row.gid, false, row.state?.recordGid)}>恢复错题</button>
+                      : <button class="ghost sm" onClick={() => master(row.gid, true, row.state?.recordGid)}>已掌握</button>}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </div>
+    )
+  },
+})

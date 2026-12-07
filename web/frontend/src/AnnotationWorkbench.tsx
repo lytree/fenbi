@@ -1,0 +1,1303 @@
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import AnnotationCanvas from './annotation-canvas'
+import {
+  conflictDetails, errorMessage, isConflict, loadAnnotation, loadAnnotationContext,
+  loadAnnotationPaper, loadAnnotationRecord, loadAnnotationScript, saveAnnotation,
+  type AnnotationContext, type AnnotationQuestion, type AnnotationRecordDetail,
+} from './annotation-api'
+import {
+  ANNOTATION_COLORS, ANNOTATION_LIMITS, cloneDoc, createId, docJson, emptyDoc,
+  fallbackFingerprint, parseAnnotationDoc, scopeKey, strokeNearPoint,
+  type AnnotationDoc, type AnnotationPoint, type AnnotationScope, type AnnotationTextNote,
+  type AnnotationTool,
+} from './annotation-model'
+import { annotationHref, readAnnotationQuery, updateAnnotationQuery } from './annotation-route'
+import type { LessonStep } from './lesson'
+import { defaultLessonSteps, visibleSteps } from './lesson'
+import { renderMaterial, renderStem, plain } from './markdown'
+import { answerText, optionListHtml } from './qview'
+import { loadServerSession, serverLibraries, serverPapers, serverRecords, serverSets } from './server-api'
+import type { ServerPaperSummary, ServerRecordSummary } from './server-api'
+import './annotation-workbench.scss'
+
+type ViewMode = 'question' | 'answer' | 'analysis'
+type SaveStatus = 'loading' | 'ready' | 'unsaved' | 'saving' | 'saved' | 'error' | 'conflict'
+type WorkbenchQuestion = AnnotationQuestion & { keywords?: string; snapshotFingerprint?: string }
+
+interface PageState {
+  scope: AnnotationScope
+  doc: AnnotationDoc
+  rev: number
+  status: SaveStatus
+  message: string
+  loaded: boolean
+  saving: boolean
+  dirty: boolean
+  conflictServer: unknown
+  history: AnnotationDoc[]
+  redo: AnnotationDoc[]
+  timer?: number
+  retryTimer?: number
+  savedJson?: string
+}
+
+interface ScriptState {
+  status: 'loading' | 'ready' | 'error'
+  steps: LessonStep[]
+  message?: string
+}
+
+interface PickerPaper extends ServerPaperSummary {
+  libraryTitle?: string
+}
+
+const TOOL_LABELS: Record<AnnotationTool, string> = {
+  browse: '浏览',
+  pen: '画笔',
+  highlighter: '荧光',
+  eraser: '橡皮',
+  text: '文字',
+}
+
+const VIEW_LABELS: Record<ViewMode, string> = {
+  question: '题干与选项',
+  answer: '参考答案',
+  analysis: '解析',
+}
+
+function normalizeOptions(options: WorkbenchQuestion['options']): { key: string; text: string }[] {
+  return (options ?? []).map((raw, index) => {
+    if (typeof raw === 'string') return { key: String.fromCharCode(65 + index), text: raw }
+    return {
+      key: raw.key ?? raw.k ?? String.fromCharCode(65 + index),
+      text: raw.text ?? raw.t ?? '',
+    }
+  })
+}
+
+function questionFromRecord(answer: AnnotationRecordDetail['answers'][number]): WorkbenchQuestion {
+  return {
+    gid: answer.questionGid,
+    paperGid: '',
+    position: answer.position,
+    type: answer.type,
+    stem: answer.stem,
+    material: answer.material,
+    options: answer.options,
+    answer: answer.answer,
+    analysis: answer.analysis,
+    knowledge: answer.knowledge,
+    snapshotFingerprint: answer.snapshotFingerprint,
+    score: answer.full,
+  }
+}
+
+/**
+ * Server 管理端独立讲解工作台。与 /client 学习入口完全分开：
+ * 所有数据来自 /v1/editor 或既有管理读取 API，批注只保存在当前账号下。
+ */
+export default defineComponent({
+  name: 'AnnotationWorkbench',
+  setup() {
+    const route = readAnnotationQuery()!
+    const session = loadServerSession()
+    const accountKey = session?.identifier || 'account'
+    const loading = ref(true)
+    const loadError = ref('')
+    const questions = ref<WorkbenchQuestion[]>([])
+    const record = ref<AnnotationRecordDetail | null>(null)
+    const context = ref<AnnotationContext | null>(null)
+    const paperName = ref('')
+    const qIndex = ref(0)
+    const stepIndex = ref(-1)
+    const sequence = ref<'questions' | 'lesson'>('questions')
+    const view = ref<ViewMode>('question')
+    const catalogOpen = ref(true)
+    const focusMode = ref(false)
+    const tool = ref<AnnotationTool>('pen')
+    const color = ref<string>(ANNOTATION_COLORS[0])
+    const strokeWidth = ref(3)
+    const zoom = ref(1)
+    const fitMode = ref(true)
+    const pageHeight = ref(760)
+    const viewport = ref<HTMLElement | null>(null)
+    const pageSurface = ref<HTMLElement | null>(null)
+    const root = ref<HTMLElement | null>(null)
+    const textEditor = ref<{ id?: string; x: number; y: number; text: string } | null>(null)
+    const globalMessage = ref('')
+
+    const pages = reactive(new Map<string, PageState>())
+    const activePage = ref<PageState | null>(null)
+    const scripts = new Map<string, ScriptState>()
+    const activeScript = ref<ScriptState | null>(null)
+    const questionPositions = new Map<string, number>()
+    let loadGeneration = 0
+    let pageGeneration = 0
+    let viewportObserver: ResizeObserver | null = null
+    let surfaceObserver: ResizeObserver | null = null
+    let touchStart: { x: number; y: number; id: number } | null = null
+
+    const currentQuestion = computed(() => questions.value[qIndex.value] ?? null)
+    const currentSteps = computed<LessonStep[]>(() => {
+      const q = currentQuestion.value
+      if (!q) return []
+      const state = activeScript.value
+      if (state?.status === 'ready') return state.steps
+      return defaultLessonSteps(q)
+    })
+    const currentStep = computed(() => sequence.value === 'lesson' ? currentSteps.value[stepIndex.value] ?? null : null)
+    const totalQuestions = computed(() => questions.value.length)
+    const statusText = computed(() => {
+      const state = activePage.value
+      if (!state) return '尚未加载'
+      switch (state.status) {
+        case 'loading': return '正在读取本页批注…'
+        case 'saving': return '正在保存…'
+        case 'saved': return '已自动保存'
+        case 'unsaved': return '有未同步批注'
+        case 'error': return state.message || '保存失败，将自动重试'
+        case 'conflict': return '服务器版本已更新，请处理冲突'
+        default: return state.dirty ? '等待保存' : '本页无批注'
+      }
+    })
+    const canUndo = computed(() => !!activePage.value?.history.length)
+    const canRedo = computed(() => !!activePage.value?.redo.length)
+    const progressText = computed(() => {
+      if (sequence.value === 'lesson') {
+        return `第 ${qIndex.value + 1}/${totalQuestions.value} 题 · 步骤 ${Math.max(0, stepIndex.value + 1)}/${currentSteps.value.length || 1}`
+      }
+      return `第 ${qIndex.value + 1} / ${totalQuestions.value} 页`
+    })
+
+    const fingerprintFor = (q: WorkbenchQuestion): string => {
+      if (record.value) {
+        return context.value?.snapshotFingerprints[q.gid] ||
+          context.value?.itemFingerprints[q.gid] ||
+          q.snapshotFingerprint ||
+          fallbackFingerprint({ ...q, recordGid: record.value.gid })
+      }
+      return context.value?.fingerprints[q.gid] || fallbackFingerprint(q)
+    }
+
+    const scopeFor = (q: WorkbenchQuestion, step: LessonStep | null, index: number): AnnotationScope => {
+      const stepPart = sequence.value === 'lesson' && step ? step.stepId : `page-${view.value}`
+      return {
+        paperGid: context.value?.paperGid || q.paperGid || record.value?.paperGid || '',
+        recordGid: record.value?.gid || '',
+        questionGid: q.gid,
+        pageKey: `${q.gid}:${stepPart}`,
+        lessonStep: sequence.value === 'lesson' ? index : -1,
+        contentFingerprint: fingerprintFor(q),
+      }
+    }
+
+    const currentScope = computed<AnnotationScope | null>(() => {
+      const q = currentQuestion.value
+      if (!q) return null
+      return scopeFor(q, currentStep.value, stepIndex.value)
+    })
+
+    const draftKey = (scope: AnnotationScope) =>
+      `qbank-annotation-pending:${encodeURIComponent(accountKey)}:${scopeKey(scope)}`
+
+    const readLocalDraft = (scope: AnnotationScope): { doc: AnnotationDoc; baseRev: number; savedAt: number } | null => {
+      try {
+        const raw = localStorage.getItem(draftKey(scope))
+        if (!raw) return null
+        const value = JSON.parse(raw) as { doc?: unknown; baseRev?: number; savedAt?: number }
+        return {
+          doc: parseAnnotationDoc(value.doc),
+          baseRev: Number.isInteger(value.baseRev) ? Number(value.baseRev) : 0,
+          savedAt: Number(value.savedAt) || 0,
+        }
+      } catch {
+        return null
+      }
+    }
+
+    const writeLocalDraft = (state: PageState): boolean => {
+      try {
+        localStorage.setItem(draftKey(state.scope), JSON.stringify({
+          doc: state.doc,
+          baseRev: state.rev,
+          savedAt: Date.now(),
+          dirty: state.dirty,
+        }))
+        return true
+      } catch {
+        globalMessage.value = '浏览器本机副本空间不足；请立即手动保存，不要关闭页面。'
+        return false
+      }
+    }
+
+    const clearLocalDraft = (state: PageState) => {
+      try { localStorage.removeItem(draftKey(state.scope)) } catch { /* ignore */ }
+    }
+
+    const newPageState = (scope: AnnotationScope, rev = 0, doc = emptyDoc(pageHeight.value)): PageState => ({
+      scope,
+      doc,
+      rev,
+      status: 'loading',
+      message: '',
+      loaded: false,
+      saving: false,
+      dirty: false,
+      conflictServer: null,
+      history: [],
+      redo: [],
+    })
+
+    const stopTimers = (state: PageState) => {
+      if (state.timer !== undefined) window.clearTimeout(state.timer)
+      if (state.retryTimer !== undefined) window.clearTimeout(state.retryTimer)
+      state.timer = undefined
+      state.retryTimer = undefined
+    }
+
+    const scheduleSave = (state: PageState, delay: number = ANNOTATION_LIMITS.autoSaveMs) => {
+      if (state.status === 'conflict' || state.status === 'loading') return
+      if (state.timer !== undefined) window.clearTimeout(state.timer)
+      state.timer = window.setTimeout(() => {
+        state.timer = undefined
+        void savePage(state)
+      }, delay)
+    }
+
+    const scheduleRetry = (state: PageState) => {
+      if (state.retryTimer !== undefined || state.status === 'conflict') return
+      state.retryTimer = window.setTimeout(() => {
+        state.retryTimer = undefined
+        void savePage(state)
+      }, ANNOTATION_LIMITS.retryMs)
+    }
+
+    const savePage = async (state: PageState, options: { overwrite?: boolean; manual?: boolean } = {}) => {
+      if (!state.loaded || state.saving || state.status === 'conflict') return
+      if (state.retryTimer !== undefined) {
+        window.clearTimeout(state.retryTimer)
+        state.retryTimer = undefined
+      }
+      const json = docJson(state.doc)
+      if (json.length > ANNOTATION_LIMITS.requestBytes * 0.9) {
+        state.status = 'error'
+        state.message = '批注接近 1MB 上限，请拆分或删除部分笔迹'
+        return
+      }
+      state.saving = true
+      state.status = 'saving'
+      state.message = ''
+      const baseRev = state.rev
+      try {
+        const result = await saveAnnotation(state.scope, state.doc, baseRev, { overwrite: options.overwrite })
+        state.rev = result.rev
+        state.saving = false
+        state.conflictServer = null
+        state.savedJson = json
+        if (docJson(state.doc) === json) {
+          state.dirty = false
+          state.status = 'saved'
+          clearLocalDraft(state)
+        } else {
+          // 请求期间又有新笔画：保留本机新版本并继续下一轮，不能误删待同步副本。
+          state.dirty = true
+          state.status = 'unsaved'
+          writeLocalDraft(state)
+          scheduleSave(state)
+        }
+      } catch (error) {
+        state.saving = false
+        if (isConflict(error)) {
+          const details = conflictDetails(error)
+          state.status = 'conflict'
+          state.dirty = true
+          state.conflictServer = details?.server ?? details?.annotation ?? null
+          if (details?.currentRev !== undefined) state.rev = baseRev
+          state.message = '其他标签页已保存不同内容；请选择保留本地、采用服务器或备份本地副本。'
+          writeLocalDraft(state)
+          return
+        }
+        state.status = 'error'
+        state.message = errorMessage(error)
+        state.dirty = true
+        writeLocalDraft(state)
+        scheduleRetry(state)
+        if (options.manual) globalMessage.value = `保存失败：${state.message}`
+      }
+    }
+
+    const saveActiveNow = () => {
+      const state = activePage.value
+      if (!state) return
+      if (state.status === 'conflict') {
+        globalMessage.value = '请先处理保存冲突'
+        return
+      }
+      if (state.timer !== undefined) {
+        window.clearTimeout(state.timer)
+        state.timer = undefined
+      }
+      void savePage(state, { manual: true })
+    }
+
+    const loadPage = async (scope: AnnotationScope) => {
+      const key = scopeKey(scope)
+      const existing = pages.get(key)
+      if (existing) {
+        activePage.value = existing
+        if (existing.dirty && existing.status === 'ready') scheduleSave(existing)
+        return
+      }
+      const state = newPageState(scope)
+      pages.set(key, state)
+      activePage.value = state
+      const generation = ++pageGeneration
+      const local = readLocalDraft(scope)
+      try {
+        const result = await loadAnnotation(scope)
+        if (generation !== pageGeneration || activePage.value !== state) return
+        const serverDoc = result.annotation?.payload ? parseAnnotationDoc(result.annotation.payload) : emptyDoc(pageHeight.value)
+        const serverRev = result.rev ?? result.annotation?.rev ?? 0
+        state.rev = serverRev
+        state.loaded = true
+        if (local && docJson(local.doc) !== docJson(serverDoc)) {
+          state.doc = local.doc
+          state.dirty = true
+          if (local.baseRev === serverRev) {
+            state.status = 'unsaved'
+            writeLocalDraft(state)
+            scheduleSave(state, 300)
+          } else {
+            state.status = 'conflict'
+            state.conflictServer = result.annotation
+            state.message = '本机有未同步副本，且服务器版本已经变化。'
+          }
+        } else {
+          state.doc = serverDoc
+          state.status = 'ready'
+          if (local) clearLocalDraft(state)
+        }
+        state.savedJson = docJson(serverDoc)
+      } catch (error) {
+        if (generation !== pageGeneration || activePage.value !== state) return
+        state.loaded = true
+        state.status = 'error'
+        state.message = errorMessage(error)
+        if (local) {
+          state.doc = local.doc
+          state.rev = local.baseRev
+          state.dirty = true
+          state.status = 'unsaved'
+          scheduleRetry(state)
+        }
+        // 没有服务器副本也没有本机草稿时保持只读错误态，绝不能把读取失败当成空白页覆盖。
+      }
+    }
+
+    const ensureActivePage = () => {
+      const scope = currentScope.value
+      if (!scope) return
+      void loadPage(scope)
+    }
+
+    const rememberHistory = (state: PageState) => {
+      try {
+        state.history.push(cloneDoc(state.doc))
+        if (state.history.length > ANNOTATION_LIMITS.history) state.history.shift()
+        state.redo = []
+      } catch {
+        // 极端大页的历史快照失败时不影响当前书写；撤销只保留更早的可用快照。
+      }
+    }
+
+    const markChanged = (final: boolean) => {
+      const state = activePage.value
+      if (!state || !state.loaded || state.status === 'conflict' ||
+        (state.status === 'error' && !state.dirty)) return
+      state.dirty = true
+      state.status = 'unsaved'
+      if (final) {
+        writeLocalDraft(state)
+        scheduleSave(state)
+      }
+    }
+
+    const beforeEdit = () => {
+      const state = activePage.value
+      if (state) rememberHistory(state)
+    }
+
+    const eraseAt = (point: AnnotationPoint) => {
+      const state = activePage.value
+      if (!state) return
+      const before = state.doc.strokes.length
+      state.doc.strokes = state.doc.strokes.filter(stroke =>
+        !strokeNearPoint(stroke, point, pageHeight.value, 22 + stroke.width * 2))
+      if (state.doc.strokes.length !== before) markChanged(false)
+    }
+
+    const undo = () => {
+      const state = activePage.value
+      if (!state?.history.length || state.status === 'conflict') return
+      state.redo.push(cloneDoc(state.doc))
+      state.doc = state.history.pop()!
+      markChanged(true)
+    }
+
+    const redo = () => {
+      const state = activePage.value
+      if (!state?.redo.length || state.status === 'conflict') return
+      state.history.push(cloneDoc(state.doc))
+      state.doc = state.redo.pop()!
+      markChanged(true)
+    }
+
+    const clearPage = () => {
+      const state = activePage.value
+      if (!state || state.status === 'conflict') return
+      if (!window.confirm('确定清空当前页的全部笔迹和文字吗？此操作可撤销，清空后会自动保存。')) return
+      rememberHistory(state)
+      state.doc = emptyDoc(pageHeight.value)
+      markChanged(true)
+    }
+
+    const saveLocalBackup = (name: string, doc: unknown) => {
+      const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `annotation-${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
+
+    const useServerCopy = () => {
+      const state = activePage.value
+      const server = state?.conflictServer as { payload?: unknown; rev?: number } | null
+      if (!state || !server?.payload) return
+      try {
+        state.doc = parseAnnotationDoc(server.payload)
+        state.rev = server.rev ?? state.rev
+        state.dirty = false
+        state.status = 'saved'
+        state.conflictServer = null
+        state.history = []
+        state.redo = []
+        clearLocalDraft(state)
+        globalMessage.value = '已采用服务器版本'
+      } catch {
+        globalMessage.value = '服务器版本格式不受支持，仍可先下载本机备份。'
+      }
+    }
+
+    const overwriteWithLocal = () => {
+      const state = activePage.value
+      if (!state) return
+      const server = state.conflictServer as { rev?: number; currentRev?: number } | null
+      const latest = server?.rev ?? (conflictDetails(null) as never)
+      void latest
+      // conflictServer 是完整 annotation；409 details.currentRev 另存在 message 中不可靠，
+      // 因此优先用服务端 DTO rev，缺失时先重新读取，避免拿旧 rev 再次冲突。
+      if (typeof server?.rev === 'number') state.rev = server.rev
+      state.status = 'unsaved'
+      state.dirty = true
+      void savePage(state, { overwrite: true, manual: true })
+    }
+
+    const retryLoad = () => {
+      const scope = currentScope.value
+      if (!scope) return
+      const key = scopeKey(scope)
+      const state = pages.get(key)
+      if (state) {
+        stopTimers(state)
+        pages.delete(key)
+      }
+      void loadPage(scope)
+    }
+
+    const ensureScript = async (q: WorkbenchQuestion) => {
+      const old = scripts.get(q.gid)
+      if (old?.status === 'ready' || old?.status === 'loading') {
+        activeScript.value = old
+        return
+      }
+      const state: ScriptState = { status: 'loading', steps: [] }
+      scripts.set(q.gid, state)
+      activeScript.value = state
+      try {
+        const result = await loadAnnotationScript(q.gid)
+        state.steps = result.script ? visibleSteps(result.script) : defaultLessonSteps(q)
+        state.status = 'ready'
+      } catch (error) {
+        state.steps = defaultLessonSteps(q)
+        state.status = 'error'
+        state.message = errorMessage(error)
+      }
+      if (currentQuestion.value?.gid === q.gid) activeScript.value = state
+    }
+
+    const selectQuestion = (index: number, step?: number) => {
+      if (index < 0 || index >= questions.value.length) return
+      const previous = currentQuestion.value
+      if (previous) questionPositions.set(previous.gid, stepIndex.value)
+      qIndex.value = index
+      const q = questions.value[index]
+      stepIndex.value = sequence.value === 'lesson'
+        ? Math.min(Math.max(step ?? 0, 0), Math.max(0, currentStepsFor(q).length - 1))
+        : -1
+      textEditor.value = null
+      if (sequence.value === 'lesson') void ensureScript(q)
+      updateQuery()
+    }
+
+    const currentStepsFor = (q: WorkbenchQuestion): LessonStep[] => {
+      const state = scripts.get(q.gid)
+      return state?.status === 'ready' ? state.steps : defaultLessonSteps(q)
+    }
+
+    const next = () => {
+      if (!currentQuestion.value) return
+      if (sequence.value === 'lesson' && activeScript.value?.status === 'loading') return
+      if (sequence.value === 'lesson' && currentStep.value && stepIndex.value < currentSteps.value.length - 1) {
+        stepIndex.value += 1
+        textEditor.value = null
+        updateQuery()
+        return
+      }
+      if (qIndex.value < questions.value.length - 1) selectQuestion(qIndex.value + 1)
+    }
+
+    const prev = () => {
+      if (!currentQuestion.value) return
+      if (sequence.value === 'lesson' && activeScript.value?.status === 'loading') return
+      if (sequence.value === 'lesson' && stepIndex.value > 0) {
+        stepIndex.value -= 1
+        textEditor.value = null
+        updateQuery()
+        return
+      }
+      if (qIndex.value > 0) {
+        const previous = questions.value[qIndex.value - 1]
+        selectQuestion(qIndex.value - 1, sequence.value === 'lesson' ? currentStepsFor(previous).length - 1 : -1)
+      }
+    }
+
+    const jumpStep = (index: number) => {
+      stepIndex.value = index
+      textEditor.value = null
+      updateQuery()
+    }
+
+    const setSequence = (mode: 'questions' | 'lesson') => {
+      sequence.value = mode
+      if (mode === 'lesson') {
+        stepIndex.value = Math.max(0, questionPositions.get(currentQuestion.value?.gid ?? '') ?? 0)
+        if (currentQuestion.value) void ensureScript(currentQuestion.value)
+      } else {
+        stepIndex.value = -1
+      }
+      textEditor.value = null
+      updateQuery()
+    }
+
+    const setView = (nextView: ViewMode) => {
+      view.value = nextView
+      textEditor.value = null
+    }
+
+    const updateQuery = () => {
+      const q = currentQuestion.value
+      if (!q) return
+      updateAnnotationQuery({
+        paperGid: context.value?.paperGid || q.paperGid,
+        recordGid: record.value?.gid,
+        questionGid: q.gid,
+        step: sequence.value === 'lesson' ? stepIndex.value : -1,
+      })
+    }
+
+    const openTextEditor = (point: AnnotationPoint, note?: AnnotationTextNote) => {
+      if (!activePage.value || activePage.value.status === 'conflict') return
+      textEditor.value = {
+        id: note?.id,
+        x: note?.x ?? point[0],
+        y: note?.y ?? point[1],
+        text: note?.text ?? '',
+      }
+    }
+
+    const saveText = () => {
+      const state = activePage.value
+      const editor = textEditor.value
+      if (!state || !editor) return
+      const text = editor.text.trim()
+      if (!text) return
+      if (text.length > ANNOTATION_LIMITS.textCharsPerNote) {
+        globalMessage.value = `单条文字不能超过 ${ANNOTATION_LIMITS.textCharsPerNote} 字`
+        return
+      }
+      beforeEdit()
+      const existing = state.doc.textNotes.find(note => note.id === editor.id)
+      if (existing) {
+        existing.text = text
+      } else {
+        if (state.doc.textNotes.length >= ANNOTATION_LIMITS.textNotes) {
+          globalMessage.value = `每页最多 ${ANNOTATION_LIMITS.textNotes} 条文字`
+          return
+        }
+        state.doc.textNotes.push({
+          id: createId('text'), x: editor.x, y: editor.y, text, color: color.value, fontSize: 22,
+        })
+      }
+      textEditor.value = null
+      markChanged(true)
+    }
+
+    const deleteText = () => {
+      const state = activePage.value
+      const editor = textEditor.value
+      if (!state || !editor?.id) {
+        textEditor.value = null
+        return
+      }
+      beforeEdit()
+      state.doc.textNotes = state.doc.textNotes.filter(note => note.id !== editor.id)
+      textEditor.value = null
+      markChanged(true)
+    }
+
+    const fitWidth = () => {
+      const width = viewport.value?.clientWidth ?? 1000
+      zoom.value = Math.min(2.2, Math.max(0.32, (width - 56) / 1000))
+      fitMode.value = true
+    }
+
+    const changeZoom = (delta: number) => {
+      fitMode.value = false
+      zoom.value = Math.min(3, Math.max(0.3, Math.round((zoom.value + delta) * 100) / 100))
+    }
+
+    const actualSize = () => {
+      fitMode.value = false
+      zoom.value = 1
+    }
+
+    const toggleFullscreen = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen()
+        else await root.value?.requestFullscreen()
+      } catch {
+        focusMode.value = !focusMode.value
+      }
+    }
+
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
+      const mod = event.ctrlKey || event.metaKey
+      if (mod && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        saveActiveNow()
+        return
+      }
+      if (mod && event.key.toLowerCase() === 'z' && !typing) {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+        return
+      }
+      if (mod && event.key.toLowerCase() === 'y' && !typing) {
+        event.preventDefault()
+        redo()
+        return
+      }
+      if (typing) return
+      if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+        event.preventDefault(); prev()
+      } else if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+        if (target?.closest('button, a, summary')) return
+        event.preventDefault(); next()
+      } else if (event.key === 'Home' && questions.value.length) {
+        event.preventDefault(); selectQuestion(0, 0)
+      } else if (event.key === 'End' && questions.value.length) {
+        event.preventDefault(); selectQuestion(questions.value.length - 1)
+      } else if (event.key === 'Escape') {
+        if (textEditor.value) textEditor.value = null
+        else if (focusMode.value) focusMode.value = false
+      }
+    }
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (tool.value !== 'browse' || event.touches.length !== 1) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('button, a, input, textarea, select, .awb-text-note, .awb-question-content')) return
+      touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY, id: event.touches[0].identifier }
+    }
+    const onTouchEnd = (event: TouchEvent) => {
+      if (!touchStart) return
+      const touch = Array.from(event.changedTouches).find(item => item.identifier === touchStart?.id)
+      if (!touch) return
+      const dx = touch.clientX - touchStart.x
+      const dy = touch.clientY - touchStart.y
+      touchStart = null
+      if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        if (dx < 0) next()
+        else prev()
+      }
+    }
+
+    const flushAll = () => {
+      for (const state of pages.values()) {
+        if (state.dirty && state.loaded) {
+          writeLocalDraft(state)
+          if (document.visibilityState === 'hidden' && state.timer !== undefined) {
+            window.clearTimeout(state.timer)
+            state.timer = undefined
+          }
+          if (state.timer === undefined && !state.saving && state.status !== 'conflict') void savePage(state)
+        }
+      }
+    }
+
+    const onOnline = () => {
+      for (const state of pages.values()) {
+        if (state.dirty && state.status === 'error') void savePage(state)
+      }
+    }
+
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!Array.from(pages.values()).some(state => state.dirty)) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    const initialize = async () => {
+      loading.value = true
+      loadError.value = ''
+      try {
+        if (!route.paperGid && !route.recordGid && !route.questionGid) {
+          loading.value = false
+          return
+        }
+        const ctx = await loadAnnotationContext({
+          paperGid: route.paperGid,
+          recordGid: route.recordGid,
+          questionGid: route.questionGid,
+        })
+        context.value = ctx
+        if (route.recordGid) {
+          const detail = await loadAnnotationRecord(route.recordGid)
+          record.value = detail
+          questions.value = [...detail.answers]
+            .sort((a, b) => a.position - b.position)
+            .map(questionFromRecord)
+          paperName.value = detail.paperName || ctx.paperName || '作答记录讲解'
+        } else {
+          const paperGid = ctx.paperGid || route.paperGid
+          if (!paperGid) throw new Error('无法确定试卷，请从试卷重新进入')
+          const paper = await loadAnnotationPaper(paperGid)
+          questions.value = [...paper.questions].sort((a, b) => a.position - b.position)
+          paperName.value = paper.name || ctx.paperName
+        }
+        if (!questions.value.length) throw new Error('这份试卷或记录没有题目')
+        const requested = route.questionGid
+        const found = requested ? questions.value.findIndex(q => q.gid === requested) : 0
+        qIndex.value = found >= 0 ? found : 0
+        stepIndex.value = route.lessonStep >= 0 ? route.lessonStep : -1
+        if (route.lessonStep >= 0) {
+          sequence.value = 'lesson'
+          await ensureScript(questions.value[qIndex.value])
+        }
+        updateQuery()
+        await nextTick()
+        fitWidth()
+        ensureActivePage()
+      } catch (error) {
+        loadError.value = errorMessage(error)
+      } finally {
+        loading.value = false
+      }
+    }
+
+    watch([qIndex, stepIndex, sequence, view], () => {
+      if (loading.value || !questions.value.length) return
+      updateQuery()
+      ensureActivePage()
+      const q = currentQuestion.value
+      if (q && sequence.value === 'lesson') void ensureScript(q)
+    })
+
+    watch(currentQuestion, (q) => {
+      if (!q) return
+      if (sequence.value === 'lesson') void ensureScript(q)
+    })
+
+    watch(pageSurface, async (element, old) => {
+      surfaceObserver?.disconnect()
+      if (!element) return
+      surfaceObserver = new ResizeObserver(() => {
+        const height = Math.max(720, Math.ceil(element.getBoundingClientRect().height / Math.max(zoom.value, 0.01)))
+        if (Math.abs(height - pageHeight.value) > 2) pageHeight.value = height
+      })
+      surfaceObserver.observe(element)
+      await nextTick()
+      const height = Math.max(720, Math.ceil(element.getBoundingClientRect().height / Math.max(zoom.value, 0.01)))
+      pageHeight.value = height
+      void old
+    })
+
+    watch(zoom, async () => {
+      await nextTick()
+      const element = pageSurface.value
+      if (element) {
+        const height = Math.max(720, Math.ceil(element.getBoundingClientRect().height / Math.max(zoom.value, 0.01)))
+        pageHeight.value = height
+      }
+    })
+
+    onMounted(async () => {
+      window.addEventListener('keydown', onKeydown)
+      window.addEventListener('online', onOnline)
+      window.addEventListener('beforeunload', beforeUnload)
+      document.addEventListener('visibilitychange', flushAll)
+      if (viewport.value) {
+        viewportObserver = new ResizeObserver(() => { if (fitMode.value) fitWidth() })
+        viewportObserver.observe(viewport.value)
+      }
+      await initialize()
+    })
+
+    onBeforeUnmount(() => {
+      window.removeEventListener('keydown', onKeydown)
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('beforeunload', beforeUnload)
+      document.removeEventListener('visibilitychange', flushAll)
+      viewportObserver?.disconnect()
+      surfaceObserver?.disconnect()
+      flushAll()
+      for (const state of pages.values()) stopTimers(state)
+    })
+
+    return () => {
+      if (loading.value) {
+        return <div class="awb-root awb-center" role="status">正在打开私有讲解工作台…</div>
+      }
+      if (loadError.value) {
+        return (
+          <div class="awb-root awb-center">
+            <section class="awb-error-card" role="alert">
+              <h1>讲解工作台暂时打不开</h1>
+              <p>{loadError.value}</p>
+              <div class="awb-error-actions">
+                <button class="primary" onClick={() => void initialize()}>重试</button>
+                <a class="ghost" href="/web/">返回题库</a>
+              </div>
+            </section>
+          </div>
+        )
+      }
+      if (!questions.value.length) return <AnnotationPicker />
+
+      const q = currentQuestion.value!
+      const state = activePage.value
+      const steps = currentSteps.value
+      const step = currentStep.value
+      const options = normalizeOptions(q.options)
+      const body = view.value === 'answer'
+        ? answerText(q.type, q.answer || '待补')
+        : view.value === 'analysis'
+          ? q.analysis || '暂无解析'
+          : q.stem || '（题干为空）'
+      const material = q.material
+      const pageStyle = {
+        width: '1000px',
+        minHeight: `${pageHeight.value}px`,
+        transform: `scale(${zoom.value})`,
+      }
+      const holderStyle = {
+        width: `${1000 * zoom.value}px`,
+        height: `${pageHeight.value * zoom.value}px`,
+      }
+
+      return (
+        <div
+          ref={root}
+          class={['awb-root', focusMode.value && 'awb-focus']}
+          onTouchstart={onTouchStart}
+          onTouchend={onTouchEnd}
+        >
+          <header class="awb-topbar">
+            <a class="awb-back" href="/web/" title="返回题库编辑器">← 题库</a>
+            <div class="awb-title">
+              <b>{paperName.value || '私有讲解'}</b>
+              <span>{record.value ? `作答记录 · ${record.value.name || record.value.gid}` : '整卷讲解'} · 仅当前账号可见</span>
+            </div>
+            <div class="awb-save" role="status" data-status={state?.status}>
+              <span class="awb-save-dot" />
+              <span title={state?.message}>{statusText.value}</span>
+              {state?.status === 'error' || state?.status === 'unsaved'
+                ? <button type="button" class="link-btn" onClick={saveActiveNow}>立即重试</button>
+                : null}
+            </div>
+            <div class="awb-top-actions">
+              <button type="button" class={['ghost sm', catalogOpen.value && 'on']}
+                onClick={() => { catalogOpen.value = !catalogOpen.value }}>目录</button>
+              <button type="button" class="ghost sm" onClick={() => { focusMode.value = !focusMode.value }}>
+                {focusMode.value ? '退出专注' : '专注'}
+              </button>
+              <button type="button" class="ghost sm" onClick={() => void toggleFullscreen()}>全屏</button>
+              <button type="button" class="primary sm" onClick={saveActiveNow}>保存</button>
+            </div>
+          </header>
+
+          <div class="awb-body">
+            {catalogOpen.value && !focusMode.value
+              ? (
+                <aside class="awb-catalog" aria-label="讲解目录">
+                  <div class="awb-catalog-tabs">
+                    <button class={sequence.value === 'questions' ? 'on' : ''}
+                      onClick={() => setSequence('questions')}>题目页</button>
+                    <button class={sequence.value === 'lesson' ? 'on' : ''}
+                      onClick={() => setSequence('lesson')}>讲稿步骤</button>
+                  </div>
+                  <div class="awb-catalog-progress">{progressText.value}</div>
+                  <div class="awb-catalog-list">
+                    {questions.value.map((item, index) => (
+                      <div>
+                        <button
+                          type="button"
+                          key={item.gid}
+                          class={['awb-cat-q', index === qIndex.value && 'on']}
+                          aria-current={index === qIndex.value ? 'page' : undefined}
+                          onClick={() => selectQuestion(index)}
+                        >
+                          <span class="n">{index + 1}</span>
+                          <span>{plain(item.stem, 34) || '题干为空'}</span>
+                        </button>
+                        {index === qIndex.value && sequence.value === 'lesson'
+                          ? (
+                            <div class="awb-step-list">
+                              {steps.map((itemStep, stepIdx) => (
+                                <button
+                                  type="button"
+                                  key={itemStep.stepId}
+                                  class={stepIdx === stepIndex.value ? 'on' : ''}
+                                  onClick={() => jumpStep(stepIdx)}
+                                >
+                                  {stepIdx + 1}. {itemStep.title || itemStep.type}
+                                </button>
+                              ))}
+                              {activeScript.value?.status === 'loading'
+                                ? <span class="awb-muted">读取已保存讲稿…</span> : null}
+                              {activeScript.value?.status === 'error'
+                                ? <span class="awb-muted">讲稿读取失败，已使用默认步骤。</span> : null}
+                            </div>
+                          )
+                          : null}
+                      </div>
+                    ))}
+                  </div>
+                </aside>
+              )
+              : null}
+
+            <main class="awb-main">
+              <div class="awb-tools" aria-label="批注工具">
+                <div class="awb-tool-group">
+                  {(['browse', 'pen', 'highlighter', 'eraser', 'text'] as AnnotationTool[]).map(item => (
+                    <button
+                      type="button"
+                      class={['awb-tool', tool.value === item && 'on']}
+                      aria-pressed={tool.value === item}
+                      title={TOOL_LABELS[item]}
+                      onClick={() => { tool.value = item; textEditor.value = null }}
+                    >
+                      <span aria-hidden="true">
+                        {item === 'browse' ? '↖' : item === 'pen' ? '✎' : item === 'highlighter' ? '▰'
+                          : item === 'eraser' ? '⌫' : 'T'}
+                      </span>
+                      {TOOL_LABELS[item]}
+                    </button>
+                  ))}
+                </div>
+                <div class="awb-tool-group awb-colors" aria-label="批注颜色">
+                  {ANNOTATION_COLORS.map(item => (
+                    <button
+                      type="button"
+                      key={item}
+                      class={['awb-color', color.value === item && 'on']}
+                      style={{ '--ink-color': item } as Record<string, string>}
+                      aria-label={`颜色 ${item}`}
+                      aria-pressed={color.value === item}
+                      onClick={() => { color.value = item; if (tool.value === 'eraser' || tool.value === 'browse') tool.value = 'pen' }}
+                    />
+                  ))}
+                  <label class="awb-width">
+                    粗细
+                    <input
+                      type="range"
+                      min="1"
+                      max="24"
+                      step="1"
+                      value={strokeWidth.value}
+                      aria-label="画笔粗细"
+                      onInput={(event) => { strokeWidth.value = Number((event.target as HTMLInputElement).value) }}
+                    />
+                    <span>{strokeWidth.value}</span>
+                  </label>
+                </div>
+                <div class="awb-tool-group">
+                  <button type="button" class="ghost sm" disabled={!canUndo.value} onClick={undo} title="撤销 Ctrl+Z">撤销</button>
+                  <button type="button" class="ghost sm" disabled={!canRedo.value} onClick={redo} title="重做 Ctrl+Shift+Z">重做</button>
+                  <button type="button" class="ghost sm danger" onClick={clearPage}>清空本页</button>
+                </div>
+                <div class="awb-tool-group awb-zoom">
+                  <button type="button" class="ghost sm" onClick={() => changeZoom(-0.1)} aria-label="缩小">−</button>
+                  <span>{Math.round(zoom.value * 100)}%</span>
+                  <button type="button" class="ghost sm" onClick={() => changeZoom(0.1)} aria-label="放大">＋</button>
+                  <button type="button" class="ghost sm" onClick={fitWidth}>适应宽度</button>
+                  <button type="button" class="ghost sm" onClick={actualSize}>100%</button>
+                </div>
+              </div>
+
+              <div class="awb-view-tabs">
+                <div class="seg">
+                  {(['question', 'answer', 'analysis'] as ViewMode[]).map(item => (
+                    <button type="button" class={['seg-btn', view.value === item && 'on']}
+                      aria-pressed={view.value === item} onClick={() => setView(item)}>
+                      {VIEW_LABELS[item]}
+                    </button>
+                  ))}
+                </div>
+                <span class="awb-page-label">
+                  第 {qIndex.value + 1} 题{step ? ` · ${step.title || step.type}` : ''}
+                  {record.value ? ' · 记录快照' : ' · 当前试卷'}
+                </span>
+              </div>
+
+              {state?.status === 'conflict'
+                ? (
+                  <section class="awb-conflict" role="alert">
+                    <div>
+                      <b>这页批注存在两个版本</b>
+                      <p>{state.message}</p>
+                    </div>
+                    <div class="awb-conflict-actions">
+                      <button type="button" class="primary sm" onClick={overwriteWithLocal}>保留本地并覆盖</button>
+                      <button type="button" class="ghost sm" onClick={useServerCopy}>采用服务器版本</button>
+                      <button type="button" class="ghost sm"
+                        onClick={() => saveLocalBackup('local', state.doc)}>下载本地备份</button>
+                      {state.conflictServer
+                        ? <button type="button" class="ghost sm"
+                          onClick={() => saveLocalBackup('server', state.conflictServer)}>下载服务器备份</button>
+                        : null}
+                    </div>
+                  </section>
+                )
+                : null}
+
+              <div ref={viewport} class="awb-viewport">
+                <div class="awb-page-holder" style={holderStyle}>
+                  <div
+                    ref={pageSurface}
+                    class={['awb-page', `view-${view.value}`, `tool-${tool.value}`, state?.status === 'loading' && 'is-loading']}
+                    style={pageStyle}
+                  >
+                    <div class="awb-question-content">
+                      <div class="awb-slide-head">
+                        <span class="awb-q-no">{qIndex.value + 1}</span>
+                        <span>{q.type}</span>
+                        {q.score ? <span>{q.score} 分</span> : null}
+                        {step?.isKeyPoint ? <span class="awb-key">★ 重点</span> : null}
+                      </div>
+                      {material && (view.value === 'question' || step?.showMaterial)
+                        ? <details class="awb-material" open><summary>材料</summary>
+                          <div innerHTML={renderMaterial(material)} /></details>
+                        : null}
+                      {sequence.value === 'lesson' && step
+                        ? (
+                          <div class="awb-step-body">
+                            <h2>{step.title || step.type}</h2>
+                            <div innerHTML={renderStem(
+                              step.type === 'ANSWER' ? answerText(q.type, step.text || q.answer) : (step.text || body),
+                            )} />
+                            {step.script ? <aside class="awb-script-note">{step.script}</aside> : null}
+                          </div>
+                        )
+                        : (
+                          <div class={['awb-body-html', view.value === 'answer' && 'is-answer']}
+                            innerHTML={renderStem(body)} />
+                        )}
+                      {view.value === 'question' && options.length
+                        ? <div class="awb-options" innerHTML={optionListHtml({ ...q, options })} />
+                        : null}
+                      {view.value === 'answer' && q.analysis
+                        ? <details class="awb-analysis-preview"><summary>查看解析</summary>
+                          <div innerHTML={renderStem(q.analysis)} /></details>
+                        : null}
+                    </div>
+
+                    <div class="awb-text-layer">
+                      {state?.doc.textNotes.map(note => (
+                        <button
+                          type="button"
+                          key={note.id}
+                          class="awb-text-note"
+                          style={{
+                            left: `${note.x * 100}%`,
+                            top: `${note.y * 100}%`,
+                            color: note.color,
+                            fontSize: `${note.fontSize}px`,
+                          }}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            if (tool.value === 'text') openTextEditor([note.x, note.y], note)
+                          }}
+                        >{note.text}</button>
+                      ))}
+                    </div>
+
+                    {state?.loaded
+                      ? (
+                        <AnnotationCanvas
+                          key={scopeKey(state.scope)}
+                          doc={state.doc}
+                          tool={state.status === 'error' && !state.dirty ? 'browse' : tool.value}
+                          color={color.value}
+                          width={strokeWidth.value}
+                          pageHeight={pageHeight.value}
+                          onBefore-edit={beforeEdit}
+                          onChange={markChanged}
+                          onErase={eraseAt}
+                          onText={(point) => openTextEditor(point)}
+                        />
+                      )
+                      : <div class="awb-page-loading">正在读取本页私有批注…</div>}
+
+                    {textEditor.value
+                      ? (
+                        <section class="awb-text-editor" role="dialog" aria-label="文字批注">
+                          <textarea
+                            autofocus
+                            maxlength={ANNOTATION_LIMITS.textCharsPerNote}
+                            value={textEditor.value.text}
+                            placeholder="输入仅自己可见的讲解文字…"
+                            onInput={(event) => {
+                              textEditor.value = { ...textEditor.value!, text: (event.target as HTMLTextAreaElement).value }
+                            }}
+                          />
+                          <div class="awb-text-editor-actions">
+                            {textEditor.value.id
+                              ? <button type="button" class="ghost sm danger" onClick={deleteText}>删除</button> : null}
+                            <button type="button" class="ghost sm" onClick={() => { textEditor.value = null }}>取消</button>
+                            <button type="button" class="primary sm" onClick={saveText}>确定</button>
+                          </div>
+                        </section>
+                      )
+                      : null}
+                  </div>
+                </div>
+              </div>
+
+              <footer class="awb-footer">
+                <button type="button" class="ghost" onClick={prev}
+                  disabled={qIndex.value === 0 && (!sequence.value || stepIndex.value <= 0)}>← 上一页</button>
+                <span>{progressText.value} · 方向键翻页 / Ctrl+S 保存</span>
+                <button type="button" class="primary" onClick={next}
+                  disabled={qIndex.value >= questions.value.length - 1 &&
+                    (sequence.value !== 'lesson' || stepIndex.value >= currentSteps.value.length - 1)}>
+                  下一页 →
+                </button>
+              </footer>
+            </main>
+          </div>
+          {globalMessage.value
+            ? <div class="awb-toast" role="status" onClick={() => { globalMessage.value = '' }}>{globalMessage.value}</div>
+            : null}
+        </div>
+      )
+    }
+  },
+})
+
+/** 无定位参数时的管理端入口：选择当前账号的试卷或记录，不提供任何公开/共享入口。 */
+function AnnotationPicker() {
+  const papers = ref<PickerPaper[]>([])
+  const records = ref<ServerRecordSummary[]>([])
+  const paperGid = ref('')
+  const recordGid = ref('')
+  const questionGid = ref('')
+  const loading = ref(true)
+  const error = ref('')
+
+  onMounted(async () => {
+    const session = loadServerSession()
+    if (!session) {
+      error.value = '请先登录 Server 管理账号'
+      loading.value = false
+      return
+    }
+    try {
+      const libraries = await serverLibraries(session)
+      const all: PickerPaper[] = []
+      for (const library of libraries) {
+        const sets = await serverSets(session, library.gid)
+        for (const set of sets) {
+          const list = await serverPapers(session, set.gid)
+          all.push(...list.map(paper => ({ ...paper, libraryTitle: library.name })))
+        }
+      }
+      papers.value = all
+      const recordResult = await serverRecords(session)
+      records.value = recordResult.records
+      if (all[0]) paperGid.value = all[0].gid
+      if (recordResult.records[0]) recordGid.value = recordResult.records[0].gid
+    } catch (e) {
+      error.value = errorMessage(e)
+    } finally {
+      loading.value = false
+    }
+  })
+
+  const openPaper = () => {
+    if (!paperGid.value) return
+    window.location.href = annotationHref({ paperGid: paperGid.value, questionGid: questionGid.value || undefined })
+  }
+  const openRecord = () => {
+    if (!recordGid.value) return
+    window.location.href = annotationHref({ recordGid: recordGid.value })
+  }
+
+  return (
+    <div class="awb-root awb-picker">
+      <header class="awb-picker-head">
+        <a class="awb-back" href="/web/">← 返回题库</a>
+        <h1>私有讲解工作台</h1>
+        <p>选择试卷或作答记录进入。笔迹与文字仅当前账号可见，不会发布到学习端。</p>
+      </header>
+      {loading.value ? <p role="status">正在读取试卷与记录…</p> : null}
+      {error.value ? <p class="awb-error" role="alert">{error.value}</p> : null}
+      <div class="awb-picker-grid">
+        <section>
+          <h2>从试卷进入</h2>
+          <select class="field" value={paperGid.value} onChange={(e) => { paperGid.value = (e.target as HTMLSelectElement).value }}>
+            {papers.value.map(paper => <option value={paper.gid}>{paper.libraryTitle} / {paper.name}</option>)}
+          </select>
+          <input class="field" value={questionGid.value} placeholder="可选：题目 Gid"
+            onInput={(e) => { questionGid.value = (e.target as HTMLInputElement).value }} />
+          <button class="primary" disabled={!paperGid.value} onClick={openPaper}>开始整卷讲解</button>
+        </section>
+        <section>
+          <h2>从作答记录进入</h2>
+          <select class="field" value={recordGid.value} onChange={(e) => { recordGid.value = (e.target as HTMLSelectElement).value }}>
+            {records.value.map(item => <option value={item.gid}>{item.paperName} · {item.name || item.gid}</option>)}
+          </select>
+          <button class="primary" disabled={!recordGid.value} onClick={openRecord}>讲解这条记录</button>
+        </section>
+      </div>
+      <p class="awb-muted">也可使用带 paperGid、recordGid、questionGid 的管理链接进入。</p>
+    </div>
+  )
+}

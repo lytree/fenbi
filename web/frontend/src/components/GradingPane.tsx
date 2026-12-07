@@ -1,0 +1,336 @@
+import { computed, defineComponent, onMounted, ref, watch } from 'vue'
+import {
+  loadServerSession, serverConfirmGrade, serverGradingQueue, serverGradingRecord,
+  serverSuggestGrade, serverPreviewAttempt, serverConfirmAttempt,
+  type GradingQueueItem, type ServerSession,
+} from '../server-api'
+import { renderStem } from '../markdown'
+
+type Filter = 'pending' | 'confirmed' | 'pending_key' | 'all'
+
+interface Suggestion {
+  score?: number
+  confidence?: number
+  reason?: string
+  rubricHits?: string[]
+  model?: string
+  status?: string
+}
+
+function suggestionOf(raw: unknown): Suggestion | null {
+  if (!raw || typeof raw !== 'object') return null
+  return raw as Suggestion
+}
+
+function answerText(raw: unknown): string {
+  if (typeof raw === 'string') return raw
+  if (raw == null) return '（未作答）'
+  try {
+    if (typeof raw === 'object' && raw !== null) {
+      const state = raw as Record<string, unknown>
+      if (typeof state.text === 'string') return state.text || '（未作答）'
+      if (Array.isArray(state.keys)) return state.keys.join('、')
+    }
+    return JSON.stringify(raw, null, 2)
+  } catch { return String(raw) }
+}
+
+/** Server 管理端批改台；不挂载到 /client/。AI 建议只能填入输入框，必须人工确认。 */
+export default defineComponent({
+  name: 'GradingPane',
+  setup() {
+    const session = ref<ServerSession | null>(loadServerSession())
+    const filter = ref<Filter>('pending')
+    const items = ref<GradingQueueItem[]>([])
+    const total = ref(0)
+    const index = ref(0)
+    const loading = ref(false)
+    const saving = ref(false)
+    const suggesting = ref(false)
+    const error = ref('')
+    const notice = ref('')
+    const score = ref('')
+    const comment = ref('')
+    const baseRev = ref(0)
+    const history = ref<Record<string, unknown>[]>([])
+    const aiConfigured = ref(false)
+    const packageFile = ref<File | null>(null)
+    const importingPackage = ref(false)
+    const packagePreview = ref('')
+
+    const current = computed(() => items.value[index.value] ?? null)
+    const suggestion = computed(() => suggestionOf(current.value?.aiSuggestionJson))
+    const content = computed(() => current.value?.snapshot?.content ?? null)
+    const progress = computed(() => items.value.length ? `${index.value + 1} / ${items.value.length}` : '0 / 0')
+    const full = computed(() => Number(current.value?.full ?? content.value?.score ?? 0))
+
+    const syncEditor = (item: GradingQueueItem | null) => {
+      score.value = item?.selfEarned != null ? String(item.selfEarned) : ''
+      comment.value = item?.comment ?? ''
+      baseRev.value = item?.rev ?? 0
+      history.value = []
+      if (item?.recordGid) {
+        void serverGradingRecord(session.value!, item.recordGid).then((detail) => {
+          history.value = detail.revisions.filter((r) => r.questionGid === item.questionGid).slice(0, 20)
+          aiConfigured.value = detail.aiConfigured
+        }).catch(() => { /* 历史加载失败不阻塞评分 */ })
+      }
+    }
+
+    const load = async () => {
+      if (!session.value) { error.value = '请先在「服务器」中登录'; return }
+      loading.value = true
+      error.value = ''
+      try {
+        const status = filter.value === 'all' ? undefined : filter.value
+        const res = await serverGradingQueue(session.value, { status, limit: 100 })
+        items.value = res.items
+        total.value = res.total
+        index.value = Math.min(index.value, Math.max(0, res.items.length - 1))
+        syncEditor(current.value)
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : '读取待评队列失败'
+      } finally { loading.value = false }
+    }
+
+    watch(filter, () => { index.value = 0; void load() })
+    watch(index, () => { notice.value = ''; syncEditor(current.value) })
+    onMounted(load)
+
+    const select = (next: number) => {
+      if (next < 0 || next >= items.value.length) return
+      index.value = next
+    }
+
+    const applySuggestion = () => {
+      const s = suggestion.value
+      if (typeof s?.score === 'number' && Number.isFinite(s.score)) score.value = String(s.score)
+      if (s?.reason && !comment.value.trim()) comment.value = `AI 建议：${s.reason}`
+      notice.value = '已填入建议分；请核对后点击“确认成绩”，AI 不会直接定分。'
+    }
+
+    const requestSuggestion = async () => {
+      if (!current.value || !session.value || suggesting.value) return
+      suggesting.value = true
+      error.value = ''
+      try {
+        const res = await serverSuggestGrade(session.value, current.value.recordGid,
+          current.value.questionGid, baseRev.value)
+        const updated = res.answer as unknown as GradingQueueItem
+        items.value[index.value] = { ...current.value!, ...updated }
+        baseRev.value = Number(updated.rev ?? baseRev.value)
+        notice.value = 'AI 建议已生成，最终成绩仍需人工确认。'
+        syncEditor(current.value)
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : 'AI 暂不可用，请直接人工评分'
+      } finally { suggesting.value = false }
+    }
+
+    const confirm = async (goNext: boolean) => {
+      if (!current.value || !session.value || saving.value) return
+      const numeric = Number(score.value)
+      if (!Number.isFinite(numeric) || numeric < 0 || numeric > full.value + 1e-9) {
+        error.value = `请输入 0–${full.value} 之间的分数`
+        return
+      }
+      saving.value = true
+      error.value = ''
+      notice.value = ''
+      try {
+        await serverConfirmGrade(session.value, current.value.recordGid, current.value.questionGid, {
+          score: numeric, comment: comment.value, baseRev: baseRev.value,
+        })
+        notice.value = '成绩已确认并写入修订历史。'
+        const wasLast = index.value >= items.value.length - 1
+        if (filter.value === 'pending') {
+          items.value.splice(index.value, 1)
+          total.value = Math.max(0, total.value - 1)
+          if (!items.value.length) syncEditor(null)
+          else {
+            index.value = Math.min(index.value, items.value.length - 1)
+            syncEditor(current.value)
+          }
+        } else {
+          const fresh = await serverGradingQueue(session.value, { status: filter.value === 'all' ? undefined : filter.value, limit: 100 })
+          items.value = fresh.items
+          total.value = fresh.total
+          syncEditor(current.value)
+        }
+        if (goNext && filter.value !== 'pending' && !wasLast) select(index.value + 1)
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : '保存失败'
+        if (e instanceof Error && 'status' in e && (e as { status?: number }).status === 409) await load()
+      } finally { saving.value = false }
+    }
+
+    const previewPackage = async () => {
+      if (!packageFile.value || !session.value) { error.value = '请先选择 JSON 或 ZIP 作答包并登录'; return }
+      importingPackage.value = true
+      error.value = ''
+      try {
+        const result = await serverPreviewAttempt(session.value, packageFile.value) as {
+          preview?: { paperName?: string; matchedCount?: number; unmatchedCount?: number; existingRecord?: boolean; alreadySubmitted?: boolean }
+          issues?: Array<{ message?: string }>
+        }
+        const p = result.preview
+        packagePreview.value = p
+          ? `匹配试卷：${p.paperName || ''}；可匹配 ${p.matchedCount ?? 0} 题，未匹配 ${p.unmatchedCount ?? 0} 题${p.existingRecord ? '；该提交/记录已存在，确认会按幂等规则返回或保护已确认成绩' : ''}`
+          : '预览完成'
+        if (result.issues?.length) packagePreview.value += `；${result.issues.map((i) => i.message).filter(Boolean).join('；')}`
+      } catch (e) { error.value = e instanceof Error ? e.message : '预览失败' }
+      finally { importingPackage.value = false }
+    }
+
+    const confirmPackage = async () => {
+      if (!packageFile.value || !session.value || importingPackage.value) return
+      importingPackage.value = true
+      error.value = ''
+      notice.value = ''
+      try {
+        const result = await serverConfirmAttempt(session.value, packageFile.value)
+        notice.value = result.duplicate
+          ? `该作答包已导入，返回原记录 ${result.recordGid}，不会重复计分。`
+          : `已导入记录 ${result.recordGid}；客观题已自动判分，主观题进入待评。`
+        packageFile.value = null
+        packagePreview.value = ''
+        filter.value = 'pending'
+        await load()
+      } catch (e) { error.value = e instanceof Error ? e.message : '导入失败' }
+      finally { importingPackage.value = false }
+    }
+
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void confirm(false) }
+      if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); select(index.value + 1) }
+      if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); select(index.value - 1) }
+    }
+
+    return () => (
+      <section class="grading-pane" aria-label="人工批改" onKeydown={onKey}>
+        <header class="grading-toolbar">
+          <div>
+            <strong>批改工作台</strong>
+            <span class="mini-hint">客观题自动判分；主观题由 AI 提供建议、人工最终确认。共 {total} 条</span>
+          </div>
+          <label>
+            筛选
+            <select value={filter.value} onChange={(e) => { filter.value = (e.target as HTMLSelectElement).value as Filter }}>
+              <option value="pending">待人工评阅</option>
+              <option value="pending_key">待补标准答案</option>
+              <option value="confirmed">已确认</option>
+              <option value="all">全部作答</option>
+            </select>
+          </label>
+          <button type="button" class="btn" onClick={() => void load()} disabled={loading.value}>刷新</button>
+        </header>
+        <details class="grading-package-import">
+          <summary>从文件导入作答包（JSON / ZIP）</summary>
+          <div class="grading-package-row">
+            <input type="file" accept=".json,.zip,application/json,application/zip"
+              aria-label="选择结构化作答包"
+              onChange={(e) => { packageFile.value = (e.target as HTMLInputElement).files?.[0] ?? null; packagePreview.value = '' }} />
+            <button type="button" class="btn" disabled={importingPackage.value || !packageFile.value}
+              onClick={() => void previewPackage()}>预览匹配</button>
+            <button type="button" class="btn primary" disabled={importingPackage.value || !packageFile.value}
+              onClick={() => void confirmPackage()}>确认导入并批改</button>
+          </div>
+          {packagePreview.value && <p class="mini-hint" role="status">{packagePreview.value}</p>}
+          <p class="mini-hint">重复 submissionId 返回原记录；ZIP 首版只读取 manifest.json，不导入包内图片，附件须为当前账号已有 mediaId。</p>
+        </details>
+        {!session.value && <p class="form-error">请先在「服务器」工具登录后再批改。</p>}
+        {error.value && <p class="form-error" role="alert">{error.value}</p>}
+        {notice.value && <p class="form-ok" role="status">{notice.value}</p>}
+        {loading.value ? <p class="mini-hint">正在读取…</p> : current.value ? (
+          <div class="grading-grid">
+            <nav class="grading-questions" aria-label="待评题目">
+              <div class="grading-progress">{progress.value}</div>
+              <div class="grading-question-list">
+                {items.value.map((item, i) => (
+                  <button type="button" key={`${item.recordGid}:${item.questionGid}`}
+                    class={['grading-question', i === index.value && 'on']}
+                    aria-current={i === index.value ? 'true' : undefined}
+                    onClick={() => select(i)}>
+                    <span>第 {item.position + 1} 题</span>
+                    <small>{item.pending ? '缺答案' : item.pendingReview ? '待评' : item.reviewStatus === 'confirmed' ? '已确认' : `${item.earned}/${item.full}`}</small>
+                  </button>
+                ))}
+              </div>
+            </nav>
+            <article class="grading-answer-sheet">
+              <div class="grading-meta">
+                <span>{current.value.paperName || '未命名试卷'}</span>
+                <span>第 {current.value.position + 1} 题 · 满分 {full.value}</span>
+                <span>rev {baseRev.value}</span>
+              </div>
+              <div class="grading-columns">
+                <section>
+                  <h4>题目与参考答案</h4>
+                  {content.value?.material && <div class="grading-material">{content.value.material}</div>}
+                  <div class="grading-stem" innerHTML={renderStem(content.value?.stem || '（快照缺少题干，请核对题库）')} />
+                  {Array.isArray(content.value?.options) && (
+                    <ol class="grading-options">
+                      {(content.value.options as Array<string | { key?: string; text?: string }>).map((option, i) => {
+                        const text = typeof option === 'string' ? option : option.text ?? ''
+                        const key = typeof option === 'object' ? option.key : ''
+                        return <li key={i}>{key || String.fromCharCode(65 + i)}. {text}</li>
+                      })}
+                    </ol>
+                  )}
+                  <div class="grading-reference"><b>参考答案：</b>{content.value?.answer || '（缺失）'}</div>
+                  <div class="grading-reference"><b>解析：</b>{content.value?.analysis || '（暂无）'}</div>
+                  <div class="grading-reference"><b>评分要点：</b>{content.value?.keywords || '（暂无）'}</div>
+                </section>
+                <section>
+                  <h4>考生答案</h4>
+                  <pre class="grading-user-answer">{answerText(current.value.answerStateJson ?? current.value.userAnswer)}</pre>
+                  {suggestion.value && (
+                    <div class="grading-ai">
+                      <div class="grading-ai-head"><b>AI 建议</b><span>置信度 {Math.round((suggestion.value.confidence ?? 0) * 100)}%</span></div>
+                      <strong>{suggestion.value.score ?? '—'} / {full.value}</strong>
+                      <p>{suggestion.value.reason || '未提供理由'}</p>
+                      {!!suggestion.value.rubricHits?.length && <ul>{suggestion.value.rubricHits.map((hit) => <li key={hit}>{hit}</li>)}</ul>}
+                      <button type="button" class="btn" onClick={applySuggestion}>采用到分数输入框</button>
+                    </div>
+                  )}
+                  <button type="button" class="btn" disabled={suggesting.value || !aiConfigured.value}
+                    title={aiConfigured.value ? '仅生成建议，不直接定分' : '管理员未配置 Server AI，可直接人工评分'}
+                    onClick={() => void requestSuggestion()}>
+                    {suggesting.value ? '正在请求 AI…' : '生成 AI 建议'}
+                  </button>
+                </section>
+              </div>
+              <div class="grading-score-box">
+                <label>得分（0–{full.value}）
+                  <input type="number" min="0" max={full.value} step="0.5" value={score.value}
+                    onInput={(e) => { score.value = (e.target as HTMLInputElement).value }} />
+                </label>
+                <label class="grading-comment">教师评语
+                  <textarea rows={3} value={comment.value} maxlength={4000}
+                    onInput={(e) => { comment.value = (e.target as HTMLTextAreaElement).value }}
+                    placeholder="说明扣分原因、评分要点或订正建议" />
+                </label>
+              </div>
+              <footer class="grading-actions">
+                <button type="button" class="btn" disabled={index.value <= 0} onClick={() => select(index.value - 1)}>上一题</button>
+                <button type="button" class="btn" disabled={index.value >= items.value.length - 1} onClick={() => select(index.value + 1)}>下一题</button>
+                <span class="spacer" />
+                <button type="button" class="btn primary" disabled={saving.value} onClick={() => void confirm(false)}>确认成绩（Ctrl+Enter）</button>
+                <button type="button" class="btn" disabled={saving.value} onClick={() => void confirm(true)}>保存并继续</button>
+              </footer>
+              {!!history.value.length && (
+                <details class="grading-history">
+                  <summary>这道题的评分修订（{history.value.length}）</summary>
+                  <ol>
+                    {history.value.map((h, i) => (
+                      <li key={i}>{String(h.createdAt ?? '')} · {String(h.source ?? '')} · rev {String(h.answerRev ?? '')} · {String(h.comment || h.reason || '')}</li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+            </article>
+          </div>
+        ) : <div class="empty-state"><p>当前筛选下没有作答。</p><span class="mini-hint">正式提交的结构化作答包和记录同步会进入这里。</span></div>}
+      </section>
+    )
+  },
+})

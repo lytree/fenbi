@@ -4,7 +4,10 @@ import VersionPane from './VersionPane'
 import ResourcePane from './ResourcePane'
 import DedupePane from './DedupePane'
 import ServerPane from './ServerPane'
-import { closeTool, dedupeUi, issueCounts, state, ui } from '../store'
+import ImportPane from './ImportPane'
+import GradingPane from './GradingPane'
+import CompletenessPane from './CompletenessPane'
+import { closeTool, dedupeUi, editorUi, issueCounts, state } from '../store'
 
 /**
  * 工具弹框：校验 / 版本 / 资源。
@@ -17,19 +20,22 @@ import { closeTool, dedupeUi, issueCounts, state, ui } from '../store'
  * 窄了就得换行。Esc / 点遮罩 / 右上角 × 都能关。
  */
 
-const TITLE: Record<'issue' | 'version' | 'resource' | 'dedupe' | 'server', string> = {
+const TITLE = {
   issue: '校验',
   version: '版本',
   resource: '资源',
   dedupe: '查重',
   server: '服务器',
-}
+  import: '导入试卷',
+  grading: '批改工作台',
+  completeness: '答案与解析完整度',
+} as const
 
 export default defineComponent({
   name: 'ToolDialog',
   setup() {
     return () => {
-      const tool = ui.tool
+      const tool = editorUi.tool
       if (!tool || state.mode !== 'paper') return null
       const counts = issueCounts()
 
@@ -47,13 +53,13 @@ export default defineComponent({
           const n = dedupeUi.result?.groups.length ?? 0
           return n ? <span class="tool-badge">{n}</span> : null
         }
-        if (tool === 'server') return null
+        if (tool === 'server' || tool === 'import' || tool === 'grading') return null
         return state.resources.length ? <span class="tool-badge">{state.resources.length}</span> : null
       }
 
       return (
         <div class="modal-mask tool-mask" onClick={(e) => { if (e.target === e.currentTarget) closeTool() }}>
-          <div class="modal tool-dialog" data-tool={tool}>
+          <div class={['modal', 'tool-dialog', tool === 'import' && 'tool-dialog-import', tool === 'grading' && 'tool-dialog-grading']} data-tool={tool}>
             <h3 class="tool-head">
               <span class="tool-title">{TITLE[tool]}</span>
               {badge()}
@@ -68,7 +74,11 @@ export default defineComponent({
                     ? <DedupePane />
                     : tool === 'server'
                       ? <ServerPane />
-                      : <ResourcePane />}
+                      : tool === 'import'
+                        ? <ImportPane />
+                        : tool === 'grading'
+                          ? <GradingPane />
+                          : <ResourcePane />}
             </div>
           </div>
         </div>

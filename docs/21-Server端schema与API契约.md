@@ -4,7 +4,7 @@
 
 字段命名尽量沿用安卓端现有模型与 `tools/qbank-mcp` 的 zod schema，避免三端漂移。
 
-> **实现状态（2026-12-05）**：已落地身份与内容读写、讲解脚本、同步 push/changes/status、修订历史、检索与查重、记录只读、审计、**限流（读 600/min、写 120/min、push 60/min、检索 60/min）**、备份快照；**§3 设备管理 `/v1/devices`**、**§8 导入解析 `/v1/imports`**（csv / tsv / txt / xlsx / docx，异常码对齐 Web 预览）、**§11 AI 代理 `/v1/ai/grade`**（配置 `AI:BaseUrl` / `AI:ApiKey` / `AI:Model`，密钥不落库）、**§12 MCP 网关 `POST /mcp`**（Streamable HTTP JSON-RPC）均已接入。
+> **实现状态（2026-12-07）**：已落地身份与内容读写、讲解脚本、同步 push/changes/status、修订历史、检索与查重、记录读取、审计、**限流（读 600/min、写 120/min、push 60/min、检索 60/min）**、备份快照；**§3 设备管理 `/v1/devices`**、**§8 导入解析与确认入库 `/v1/imports`**（csv / tsv / txt / xlsx / docx，异常码对齐 Web 预览）、**§10 作答包、Server 判分与人工确认**、**§11 AI 代理 `/v1/ai/grade`**（原有学习讲解配置 `AI:BaseUrl` / `AI:ApiKey` / `AI:Model`；主观题批改建议另用 `QBANK_AI_*`）、**§12 MCP 网关 `POST /mcp`**（Streamable HTTP JSON-RPC）均已接入。新功能的验证边界以 `.trae/specs/shared-learning-grading-workbench/tasks.md` 的证据为准。
 
 ## 0 通用约定
 
@@ -59,8 +59,11 @@
 | `paper_questions` | (`paperGid`,`questionGid`) | `position` | 多对多（错题重练复用题目行时必需） |
 | `revisions` | (`entity`,`gid`,`rev`) | `payloadJson`、`actorDeviceId`、`createdAt` | 内容修订历史，用于冲突对比与回滚 |
 | `changes` | `seq` | `accountId`、`entity`、`gid`、`op`(upsert/disable/enable)、`rev`、`updatedAt`、`actorDeviceId` | 增量变更流 |
-| `records` | `gid` | `accountId`、`clientSessionId`、`sessionMode`、`sourceType`、`sourceKey`、`preset`、`gradingStatus`、`settingsJson`、`selectionJson`、`contentFingerprint`、`lastPosition`、`lastSavedAt`、`paperKindSnapshot`、`profileSnapshot`、`paperGid`、`name`、`mode`、`status`、`scope`、`startedAt`、`submittedAt`、`durationSec`、`score`、`fullScore`、`correctRate`、`markedJson`、`rev` | 作答记录（上行后不可变，除评分修订）；`(accountId, clientSessionId)` 非空时唯一 |
-| `record_answers` | (`recordGid`,`questionGid`) | `userAnswer`、`earned`、`full`、`correct`、`partial`、`pending`、`pendingReview`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`aiSuggestionJson`、`answerStateJson`、`rev` | 逐题结果 |
+| `records` | `gid` | `accountId`、`clientSessionId`、`submissionId`、`sessionMode`、`sourceType`、`sourceKey`、`preset`、`gradingStatus`、`gradingVersion`、`gradingSource`、`gradedAt`、`settingsJson`、`selectionJson`、`contentFingerprint`、`lastPosition`、`lastSavedAt`、`paperKindSnapshot`、`profileSnapshot`、`paperGid`、`name`、`mode`、`status`、`scope`、`startedAt`、`submittedAt`、`durationSec`、`score`、`fullScore`、`correctRate`、`markedJson`、`rev` | 作答记录（原始答案不可被评分覆盖）；`(accountId, clientSessionId)` 非空时唯一，`(accountId, submissionId)` 局部唯一 |
+| `record_answers` | (`recordGid`,`questionGid`) | `userAnswer`、`earned`、`full`、`correct`、`partial`、`pending`、`pendingReview`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`aiSuggestionJson`、`answerStateJson`、`gradingVersion`、`gradingSource`、`gradedAt`、`comment`、`rev` | 逐题结果；已确认成绩受服务端来源保护 |
+| `record_question_snapshots` | (`recordGid`,`questionGid`) | `contentJson`、`schemaVersion`、`contentFingerprint`、`sourceQuestionRev`、`frozenAt` | 交卷/首次批改时冻结题干、选项、答案、解析、分值和 grading/response；first-write-wins |
+| `grading_revisions` | `id` | `accountId`、`recordGid`、`questionGid`、`answerRev`、`beforeJson`、`afterJson`、`source`、`actorAccountId`、`model`、`gradingVersion`、`reason`、`createdAt` | 只追加的评分/建议/人工修订历史；AI 建议不改变最终成绩 |
+| `lesson_annotations` | `id` / 账号+试卷+记录+题+页+步骤+指纹 | `accountId`、`payloadJson`、`rev`、`updatedAt` | 当前账号私有的 Server 讲解批注，不进入学习端同步或公开分享 |
 | `record_items` | (`recordGid`,`questionGid`) | `position`、`sourcePaperGid`、`sourcePaperNameSnapshot`、`sourceSubjectSnapshot`、`sourceProfileSnapshot`、`sourcePaperKindSnapshot`、`sourceScopeKey`、`contentFingerprint`、`rev` | 会话题集与来源快照；同会话题目唯一、position 连续 |
 | `draft_answers` | (`recordGid`,`questionGid`) | `answerJson`、`marked`、`spentSec`、`baseRev`、`rev`、`dirty`、`localUpdatedAt`、`deviceId` | 按题合并的草稿；同一题按 rev 冲突 |
 | `review_events` | `id` / (`accountId`,`dedupeKey`) | `eventId`、`eventType`、`outcome`、`recordGid`、`questionGid`、`recordAnswerRev`、`actionId`、`occurredAt`、`accountSeq`、`deviceId`、`payloadJson` | 追加式复习事件；`accountSeq` 服务端分配 |
@@ -286,7 +289,11 @@
 
 异常码（对齐端上与 Web 预览）：`MISSING_STEM`、`MISSING_OPTIONS`、`MISSING_ANSWER`、`ANSWER_OUT_OF_RANGE`、`SINGLE_WITH_MULTI_ANSWER`、`MULTI_WITH_SINGLE_ANSWER`、`JUDGE_UNMAPPABLE`、`ANSWER_MARK_IN_STEM`、`OPTIONS_STUCK`、`BLANK_COUNT_MISMATCH`。
 
-选定候选后由 Web/端上组装成试卷，走第 4 节写接口；服务端不直接写题库。
+选定候选后仍可由 Web/端上组装成试卷，走第 4 节写接口；Server 管理端另提供原子确认入库：
+
+- `POST /v1/imports/{importId}/commit`：`{targetPaperGid?, targetSetGid?, title?, duplicateStrategy:"ask|skip|new|overwrite", decisions?, baseRev?}`。新建或追加试卷；`ask` 遇到重复题干返回 `needs_choice`，`overwrite` 必须带 `duplicateOf/baseRev` 且 rev 匹配；整批事务，结构错误不建卷，重复确认已完成 import 幂等返回。
+- `GET /v1/imports/{importId}/duplicates?paperGid=`：返回同账号目标卷/题库中的疑似重复题及 rev。
+- `GET /v1/papers/{paperGid}/completeness`：逐题 `contentComplete/answerReady/autoGradable/analysisMissing/rubricMissing/scoreValid/issues[]` 和汇总。缺答案、缺解析、主观题缺评分要点是可保存 warning；非法选项、答案、分值、response/grading 是 error。`PUT /v1/questions/{gid}` 保存完整题时拒绝 error，局部规格保存同样校验对应字段；旧客户端缺省字段仍兼容。
 
 ## 9 备份快照
 
@@ -308,7 +315,28 @@
 `GET /v1/records?paperGid=&setId=&status=&limit=&offset=` → 列表（`gid`、`clientSessionId`、`paperName`、`sessionMode`、`sourceType`、`preset`、`paperKindSnapshot`、`status`、`score`、`fullScore`、`correctRate`、`submittedAt`、`pendingReviewCount`）
 `GET /v1/records/{recordGid}` → 详情（含 `results[]`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`answerState`）
 
-**不提供**单独改分或人工确认端点；记录与评分修订由端上经 `/v1/sync/push` 上行，服务端不重新判分。
+记录与学习草稿仍可经 `/v1/sync/push` 上行；此外 Server 管理端提供显式批改能力。普通客户端不能通过同步伪造 `server_auto/server_confirmed/human` 来源，也不能覆盖这些来源已确认的分数、评语、rubric 和原始答案。
+
+### 10.0 作答包与 Server 批改
+
+`attempt-package/v1` 的 JSON Schema、正反向样本位于 `tools/contracts/`。网络 JSON、单个 `.json` 或含 `manifest.json` 的 `.zip` 均可：
+
+- `POST /v1/attempts/preview`：只校验和匹配，不写正式记录；返回未知题、版本差异、重复 submission、附件和可批改状态。
+- `POST /v1/attempts/confirm`：同一账号 `submissionId` 重试幂等；未知当前题不会因携带快照而自动并入。首次写入冻结题目快照，同记录同题快照 first-write-wins。`done` 确认后执行客观题自动判分，主观题与不可判定答案进入待评；`ongoing` 草稿不覆盖已确认成绩。ZIP 限制 50MB、解压总量 100MB、200 entries，路径必须安全；首版不导入 ZIP 内图片，附件仅接受当前账号已有 `mediaId`。
+
+批改端点均要求登录且按记录所属账号隔离：
+
+| 端点 | 说明 |
+|---|---|
+| `GET /v1/grading/queue?paperGid=&recordGid=&status=pending\|confirmed\|pending_key&limit=&offset=` | 逐题队列，含考生答案、快照、建议、评语和答案 rev |
+| `GET /v1/grading/records/{recordGid}` | 记录、答案、最近 500 条评分修订与 `aiConfigured` |
+| `POST /v1/grading/records/{recordGid}/run` | 幂等重跑自动判分，默认保留人工确认 |
+| `POST /v1/grading/records/{recordGid}/questions/{questionGid}/suggest` | 生成 AI 建议并追加 `ai_suggestion` 历史，不改最终分 |
+| `POST /v1/grading/records/{recordGid}/questions/{questionGid}/confirm` | `{score,comment,rubricScoresJson?,baseRev}`；0 是有效分，越界/非有限数拒绝；旧 rev 返回 409 与最新答案 |
+
+汇总口径：正确率 `correct/(correct+partial+wrong)`；未答、`pendingReview`、`pendingKey` 不进分母。`pendingKey` 暂排除出 score/fullScore，`pendingReview` 保留满分但不计对错。存在任一待评/缺答案时记录为 `pending_review` 且成绩 provisional，全部完成才是 `complete`。人工改分追加 `review_event` 修正事件（新 `recordAnswerRev`），不删除原始事件。
+
+AI 使用管理员环境变量 `QBANK_AI_BASE_URL`、`QBANK_AI_MODEL`、`QBANK_AI_API_KEY`、可选 `QBANK_AI_TIMEOUT_SECONDS`，走 OpenAI 兼容 `/chat/completions`。未配置返回 503 `AI_NOT_CONFIGURED`，上游失败/超时/非法 JSON/越界分返回 502 `AI_UNAVAILABLE`，均可直接人工评分。密钥不回读，上游响应、地址和堆栈不进入客户端错误体。
 
 ### 10.1 会话与复习端点
 

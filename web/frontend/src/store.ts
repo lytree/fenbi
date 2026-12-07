@@ -78,9 +78,15 @@ export const dedupeUi = reactive({
   result: null as DedupeResponse | null,
 })
 
+/** 管理端工具；import 只出现在试卷编辑模式，不进入共享学习端。 */
+export type EditorTool = 'issue' | 'version' | 'resource' | 'dedupe' | 'server' | 'import' | 'grading' | 'completeness'
+
+/** 同一 ui 的管理端视图；import 不进入共享学习端的工具类型。 */
+export const editorUi = ui as Omit<typeof ui, 'tool'> & { tool: EditorTool | null }
+
 /** 打开工具弹框；版本页顺手拉一次列表（和以前切页签时的口径一致） */
-export function openTool(kind: 'issue' | 'version' | 'resource' | 'dedupe' | 'server') {
-  ui.tool = kind
+export function openTool(kind: EditorTool) {
+  editorUi.tool = kind
   if (kind === 'version') void loadVersions()
   if (kind === 'dedupe' && !dedupeUi.result && !dedupeUi.loading) void runDedupe()
 }
