@@ -30,9 +30,15 @@
 
 ## Task 2: 建立 Server 渲染模块、公式契约与安全缓存
 
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 1
+- **Completion Evidence**:
+  - TR-2.1 通过：C# `FormulaContract` 与 Node 共享向量对拍一致；键覆盖 schema 版本、`ratex-svg@0.1.16`、主题、display、字号、padding、描边；账号缓存目录使用账号 SHA-256 前 24 位，不落原始账号。
+  - TR-2.2 通过：`FormulaRenderingTests` 覆盖成功/失败混合批次、缓存命中与重复写；合法公式返回正数宽高与合理 depth，错误 TeX 逐项返回错误码（5/5 通过）。
+  - TR-2.3 通过：`SvgSafety` 白名单禁止 script、foreignObject、动画、样式、外部 href 与事件属性；进程调用不经 shell，设置超时、并发与输出上限；失败详情只写服务端日志。
+  - TR-2.4 通过：渲染器缺失时 `IsAvailable=false`，导出返回 `RENDERER_UNAVAILABLE`；Server Release 构建 0 警告 0 错误，既有 ContractTests 无回归。
+  - TR-2.5 通过：共享公式向量在 C# 端全部通过；端点错误统一使用 `Api.Error` 格式。
 - **Description**:
   - 新增 `server/QBank.Rendering/QBank.Rendering.csproj`（net10.0，不依赖 EF Core/端点）及必要的 `Models`、`FormulaKey`、`LatexSegmenter`、`IFormulaRenderer`、`IFormulaCatalog`、`IRendererRuntime`、`IRenderArtifactStore`。
   - 在 `QBank.Server.csproj`、`web/QBank.Web/QBank.Web.csproj` 和桌面实际使用的宿主中注册同一实现；配置项支持外部工具路径、缓存目录、超时、并发和大小限制，默认值指向发布包工具目录。
@@ -49,9 +55,15 @@
 
 ## Task 3: 公式 API、试卷内容指纹与发布清单
 
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 2
+- **Completion Evidence**:
+  - TR-3.1 通过：`PaperRenderModelTests` 验证题干、答案、位置变化均改变指纹；`ContentRev`、`Rev`、更新时间等元数据不参与。
+  - TR-3.2 通过：单元测试与 PDF 文本层断言一致——学生版不含答案/解析/评分，练习版含答案解析不含评分，教师版三者全含。
+  - TR-3.3 通过：HTTP 冒烟——匿名 401；跨账号试卷与产物 404；非法或路径穿越公式 key 404；内容变化后旧导出 409。
+  - TR-3.4 通过：同一试卷连续两次 manifest 指纹一致；未新增数据库字段或迁移，旧 `contentRev` 行为不变。
+  - TR-3.5 通过：`Resources` 对公式按 key、图片按引用去重；manifest 返回 `ready/error/missing`、URL 与 em 尺寸，缺失图片显式标记。
 - **Description**:
   - 新增 `RenderingEndpoints`：批量获取/生成公式、读取单个 SVG、按试卷获取公式与图片资源清单；所有端点使用现有 `Api.Auth`、账号归属、限流和统一错误格式。
   - 实现规范 JSON 内容指纹，覆盖卷级排版相关配置、题目顺序及全部题目内容字段；不要只信任客户端 `contentRev`。保留并返回现有 `contentRev` 以兼容旧客户端。
@@ -68,9 +80,15 @@
 
 ## Task 4: Typst 模板、A4 PDF 与逐页 SVG 导出
 
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 3
+- **Completion Evidence**:
+  - TR-4.1 通过：三种模式均生成 PDF 与逐页 SVG，与清单一致；PDF 文本层断言学生版不含答案/解析/评分；跨账号下载 404。
+  - TR-4.2 通过：真实样本生成两页以上 PDF，逐页检查中文、题号、分值、公式、表格、列表、答案块与页码；过程中修复题号 grid 缺少 `#`、公式占位符被 Markdown 拆分、长题 `breakable:false` 裁切三个问题。
+  - TR-4.3 通过：相同指纹与模式重复导出复用同一 PDF 路径；修改题目后旧导出返回 409，新导出 ID 与产物路径均不同。
+  - TR-4.4 通过：包含 `#import`、`#read`、`calc` 与 shell 元字符的题干仅作为文本输出，未读取工作区外文件。
+  - TR-4.5 评分 4/5：内容完整，题号、分值、答题区、答案区与页码可直接打印；扣 1 分因样本量有限，材料组与复杂跨页尚未用真实大卷做压力测试。
 - **Description**:
   - 新增版本化 `server/QBank.Rendering/TypstTemplates`：入口、试卷、题目、选项、材料、表格、答题区、页眉页脚和三种答案模式；模板不执行用户输入。
   - 实现 Markdown 块到受控 Typst 数据/标记的转换、文本转义、公式 SVG 映射、图片安全复制与路径映射、表格和列表转换；不把原始用户字符串直接插入 Typst 代码执行上下文。
@@ -90,6 +108,7 @@
 - **Status**: `pending`
 - **Priority**: high
 - **Depends On**: Task 3；Typst 导出界面依赖 Task 4
+- **Progress (2026-12-07)**: `markdown.ts` 已增加稳定公式包装；`formula-runtime.ts` 已实现批量升级、Blob URL、主题切换与失败保留 KaTeX；`paper-export.ts` 与 `PaperExportDialog.tsx` 已接入卷面预览入口；`tsc --noEmit` 通过。剩余：导出对话框样式、响应式与深浅色截图验收、Vitest 与生产构建、对象 URL 释放复核。
 - **Description**:
   - 修改 `web/frontend/src/markdown.ts`，为现有 KaTeX 输出增加稳定公式包装、键、TeX 替代文本和 display/主题信息，保持同步函数签名与现有测试兼容。
   - 新增 `formula-runtime.ts` 及必要的 API 客户端：批量收集当前页面公式、按试卷预取、内存缓存、并发/去重、401/错误处理和资源到达后的局部升级；使用 MutationObserver 或等价统一机制覆盖所有通过 `innerHTML` 渲染的组件，避免逐组件遗漏。

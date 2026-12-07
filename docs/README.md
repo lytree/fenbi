@@ -6,6 +6,8 @@
 > Web 客户端是独立客户端（`web/frontend` + `web/QBank.Web`，本地 SQLite 优先），
 > 也可登录中心服务端同步 / 备份；桌面端用 Wails.Net 套壳（`desktop/QBank.Desktop`）。
 > 服务端路由按角色拆为 `/v1/editor/**` 与 `/v1/client/**`，并保留 `/v1/**` 兼容。
+> 非编辑学习链路（C# + 前端）由 `shared/`、`client/` 与同一前端源码共享：
+> `/web/` 是编辑器，`/client/` 是学习端，桌面端默认打开学习端。
 > Android 端只保留「做题 + 记录复盘」，不再内置导入、局域网编辑器、背诵 / 词库 / 速算、讲解编辑。
 >
 > **文档状态约定**：现行文档描述当前实现；历史文档只作追溯，顶部都带「已下线」说明，
@@ -29,6 +31,8 @@
 | [21 Server 端 schema 与 API 契约](21-Server端schema与API契约.md) | 表结构、字段映射、`/v1` 契约、错误码、同步、记录统计 / 导出、导入、AI、MCP、审计限流 | 写服务端 / Web / MCP 的必读 |
 | [22 界面设计规范（Android 与 Web）](22-界面设计规范.md) | 两端色彩 / 字号 / 间距 / 组件尺寸令牌、断点、无障碍、动效、检查表 | 改界面或做视觉验收 |
 | [23 令牌映射与统一方案](23-令牌映射与统一方案.md) | 两端令牌漂移清单、语义映射、迁移批次、对比度与 token 校验守护 | 统一配色或修色差 |
+| [24 共享学习端](24-共享学习端.md) | 三端拆分后的学习链路：Core/Client 复用、端点目录、本机会话、前端共享状态、双入口托管与验证 | 改学习端或复用客户端代码 |
+| [25 公式与整卷渲染](25-公式与整卷渲染.md) | RaTeX SVG 公式契约、Server 渲染模块与端点、Typst A4 PDF / 逐页 SVG、Web 运行时与导出、回退与限制 | 改公式渲染或导出试卷 |
 | [fenbi-ui](fenbi-ui/README.md) | 粉笔原版「练习报告 / 解析页 / 错题解析」逐像素复刻：截图、色板、尺寸表、可交互 HTML | 参考粉笔的版式改界面 |
 | [fenbi-ui-web](fenbi-ui-web/README.md) | 粉笔 **Web 端**答题 / 解析界面复刻：官网 CSS 实测色板、答题卡三态、左题右卡 + 材料分屏 | 参考网页版版式 |
 | [fenbi-exam-ui-research](fenbi-exam-ui-research.md) | 粉笔 App 导航、组卷、做题、报告界面的外部调研笔记 | 参考类竞品资料，非本项目实现 |
@@ -55,8 +59,10 @@
 | 目录 | 内容 |
 |---|---|
 | [app/](../app/) | Android 工程（Kotlin + 原生 View + ViewBinding）：做题 + 记录 + 服务器下载 + 备份 |
-| [server/](../server/) | 中心服务端（.NET 10 + EF Core + SQLite）：账号、检索、同步、快照、导入、AI 代理、MCP，并托管 `/web/` |
-| [web/frontend/](../web/frontend/) | Web 客户端（Vue 3 + TSX），构建产物在 `web/frontend/dist/` |
+| [shared/QBank.Server.Core/](../shared/QBank.Server.Core/) | 三端共享的 C# 领域层：数据、实体、合同、存储、同步与复习逻辑 |
+| [client/QBank.Client/](../client/QBank.Client/) | 非编辑学习端点实现与 `ClientEndpointCatalog` |
+| [server/](../server/) | 中心服务端（.NET 10 + EF Core + SQLite）：账号、检索、同步、快照、导入、AI 代理、MCP，并托管 `/web/` 与 `/client/` |
+| [web/frontend/](../web/frontend/) | Web 客户端（Vue 3 + TSX），双入口构建；默认产物在 `web/frontend/dist/`，发布时写入 `server/wwwroot/editor/` |
 | [web/QBank.Web/](../web/QBank.Web/) | Web 客户端本地服务（.NET 10，本地 SQLite，复用 Server 领域层） |
 | [desktop/](../desktop/) | Wails.Net 桌面端套壳与构建脚本 |
 | [tools/qbank-mcp/](../tools/qbank-mcp/) | 旧版局域网接口的 MCP 封装（随局域网编辑器下线，服务端已内置 `/mcp`） |
