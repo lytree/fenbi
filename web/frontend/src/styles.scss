@@ -8763,6 +8763,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
  * Server 人工批改工作台：队列 + 题目/考生答案对照 + 评分与历史
  * ========================================================================== */
 .tool-dialog-grading { width: min(1240px, 97vw); max-height: 94vh; }
+.tool-dialog-completeness { width: min(1040px, 96vw); max-height: 92vh; }
+.tool-dialog-completeness .tool-body { max-height: calc(92vh - 56px); overflow: auto; }
 .tool-dialog-grading .tool-body { max-height: calc(94vh - 56px); overflow: auto; }
 .grading-pane { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--text); }
 .grading-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }

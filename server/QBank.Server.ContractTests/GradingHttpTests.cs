@@ -139,6 +139,17 @@ public sealed class GradingHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Management_routes_are_not_exposed_as_client_aliases()
+    {
+        Assert.True(RouteRoles.IsEditorOnly("/v1/grading/queue"));
+        Assert.True(RouteRoles.IsEditorOnly("/v1/attempts/confirm"));
+        Assert.True(RouteRoles.IsEditorOnly("/v1/imports/i1/commit"));
+        Assert.True(RouteRoles.IsEditorOnly("/v1/papers/p1/completeness"));
+        Assert.False(RouteRoles.IsEditorOnly("/v1/records/r1"));
+        Assert.False(RouteRoles.IsEditorOnly("/v1/sync/push"));
+    }
+
+    [Fact]
     public async Task Attempt_upload_is_idempotent_and_zip_rejects_traversal()
     {
         var package = JsonSerializer.Serialize(new

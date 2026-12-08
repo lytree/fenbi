@@ -112,6 +112,8 @@ public static class AnnotationEndpoints
             // 只有用户在冲突面板明确选择“保留本地并覆盖”时才允许基于最新 rev 覆盖。
             // 普通自动保存 / 重试永远不能带这个标记，因此不会静默覆盖其他标签页。
             if (!overwriteConflict) return Conflict(row);
+            // 用户已明确选择覆盖：以刚读到的最新 rev 作为原子更新条件。
+            expectedRev = row.Rev;
         }
         if (row is null && expectedRev != 0)
         {

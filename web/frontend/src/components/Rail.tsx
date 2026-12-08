@@ -61,7 +61,7 @@ export default defineComponent({
       props.pickPane(pane)
     }
 
-    const tool = (kind: Extract<EditorTool, 'issue' | 'version' | 'resource' | 'server' | 'import' | 'grading'>) => () => openTool(kind)
+    const tool = (kind: Extract<EditorTool, 'issue' | 'version' | 'resource' | 'server' | 'import' | 'grading' | 'completeness'>) => () => openTool(kind)
     const errCount = () => {
       const c = issueCounts()
       return c.errors + c.warns
@@ -190,6 +190,11 @@ export default defineComponent({
                       onClick={tool('import')}>
                       <Ico d={ICONS.import} />
                       <span class="rl">导入试卷</span>
+                    </button>
+                    <button class={['rail-item', editorUi.tool === 'completeness' && 'on']} data-tool-tab="completeness"
+                      title="完整度：逐题补答案、解析、评分要点和分值" onClick={tool('completeness')}>
+                      <Ico d={ICONS.edit} />
+                      <span class="rl">完整度</span>
                     </button>
                     <button class={['rail-item', editorUi.tool === 'grading' && 'on']} data-tool-tab="grading"
                       title="批改：主观题待评、AI 建议与人工确认" onClick={tool('grading')}>

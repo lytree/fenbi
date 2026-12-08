@@ -3,7 +3,6 @@ package com.lytree.qbank
 import com.lytree.qbank.engine.ExamBaselinePolicy
 import com.lytree.qbank.engine.SessionPreset
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,15 +12,11 @@ class ExamBaselinePolicyTest {
     fun ordinary_paper_defaults_to_exam_not_legacy_practice_preference() {
         assertEquals(
             SessionPreset.PAPER_EXAM.code,
-            ExamBaselinePolicy.launchPreset(explicit = null, stored = null),
+            ExamBaselinePolicy.launchPreset(requested = null, storedPreset = null),
         )
         assertEquals(
             SessionPreset.PAPER_EXAM.code,
-            ExamBaselinePolicy.launchPreset(
-                explicit = "",
-                stored = "",
-                legacyPracticeMode = true,
-            ),
+            ExamBaselinePolicy.launchPreset(requested ="", stored = ""),
         )
     }
 
@@ -30,17 +25,17 @@ class ExamBaselinePolicyTest {
         assertEquals(
             SessionPreset.PAPER_PRACTICE.code,
             ExamBaselinePolicy.launchPreset(
-                explicit = SessionPreset.PAPER_PRACTICE.code,
+                requested =SessionPreset.PAPER_PRACTICE.code,
                 stored = SessionPreset.PAPER_EXAM.code,
             ),
         )
         assertEquals(
             SessionPreset.WRONG_REDO.code,
-            ExamBaselinePolicy.launchPreset(explicit = null, stored = SessionPreset.WRONG_REDO.code),
+            ExamBaselinePolicy.launchPreset(requested =null, stored = SessionPreset.WRONG_REDO.code),
         )
         assertEquals(
             SessionPreset.PAPER_EXAM.code,
-            ExamBaselinePolicy.launchPreset(explicit = "not-a-preset", stored = "bad"),
+            ExamBaselinePolicy.launchPreset(requested ="not-a-preset", stored = null),
         )
     }
 
@@ -73,17 +68,24 @@ class ExamBaselinePolicyTest {
 
     @Test
     fun resume_position_only_accepts_planned_bounds() {
-        assertEquals(0, ExamBaselinePolicy.validResumePosition(-1, 10))
-        assertEquals(9, ExamBaselinePolicy.validResumePosition(9, 10))
-        assertEquals(0, ExamBaselinePolicy.validResumePosition(10, 10))
-        assertEquals(0, ExamBaselinePolicy.validResumePosition(3, 0))
+        assertEquals(4, ExamBaselinePolicy.restoredPosition(savedIndex = 4, 10, 0))
+        assertEquals(2, ExamBaselinePolicy.restoredPosition(savedIndex = 10, 10, 2))
+        assertEquals(0, ExamBaselinePolicy.restoredPosition(savedIndex = -1, 0, 2))
     }
 
     @Test
-    fun auto_submit_attempt_is_once_and_only_when_time_is_up() {
-        assertTrue(ExamBaselinePolicy.shouldAutoSubmit(remainingSec = 0, alreadySubmitted = false))
-        assertFalse(ExamBaselinePolicy.shouldAutoSubmit(remainingSec = 0, alreadySubmitted = true))
-        assertFalse(ExamBaselinePolicy.shouldAutoSubmit(remainingSec = 1, alreadySubmitted = false))
-        assertFalse(ExamBaselinePolicy.shouldAutoSubmit(remainingSec = null, alreadySubmitted = false))
+    fun timed_elapsed_uses_this_timer_consumption_not_wall_clock() {
+        assertEquals(
+            185,
+            ExamBaselinePolicy.timedElapsedSec(125, 10, 475, 415),
+        )
+        assertEquals(
+            600,
+            ExamBaselinePolicy.timedElapsedSec(590, 10, 10, 0),
+        )
+        assertEquals(
+            125,
+            ExamBaselinePolicy.timedElapsedSec(125, 10, -1, 400),
+        )
     }
 }

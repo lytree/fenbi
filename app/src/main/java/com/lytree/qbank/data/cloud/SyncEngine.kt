@@ -323,8 +323,7 @@ class SyncEngine(
             "record_answer" -> {
                 val recordGid = payload.optString("recordGid")
                 // change.gid 是 recordGid:questionGid；绝不能拿复合 ID 查题目映射。
-                val questionGid = payload.optString("questionGid")
-                    .ifBlank { change.gid.substringAfter(':', "") }
+                val questionGid = remoteQuestionGid(change.gid, payload.optString("questionGid"))
                 if (recordGid.isBlank() || questionGid.isBlank()) false else db.applyRemoteRecordAnswer(
                     recordGid = recordGid,
                     questionGid = questionGid,
@@ -451,5 +450,11 @@ class SyncEngine(
     companion object {
         const val KEY_CURSOR = "changeCursor"
         const val KEY_LAST_SYNC = "lastSyncAt"
+
+        /** record_answer 的 change.gid 是 `recordGid:questionGid`，题目以 payload 为准。 */
+        internal fun remoteQuestionGid(changeGid: String, payloadQuestionGid: String): String =
+            payloadQuestionGid.trim().ifBlank {
+                changeGid.substringAfter(':', "").trim()
+            }
     }
 }

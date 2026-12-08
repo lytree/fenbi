@@ -29,6 +29,8 @@ export interface LearningStartOptions {
   paperName?: string
   sheetKey?: string
   scope?: string
+  sourceKey?: string
+  contentFingerprint?: string
 }
 
 export interface LearningSessionExtras {
@@ -38,6 +40,9 @@ export interface LearningSessionExtras {
 }
 
 const EXTRA_PREFIX = 'qbank.learning.session.'
+let sessionPaperGid = ''
+let sessionSourceKey = ''
+let sessionContentFingerprint = ''
 
 export const learningSubmit = reactive({
   busy: false,
@@ -115,6 +120,9 @@ export function startLearningExam(questions: Question[], title: string, options:
   exam.draftSyncing = false
   exam.lastDraftPush = 0
   exam.sheetKey = sheetKey
+  sessionPaperGid = paperGid
+  sessionSourceKey = options.sourceKey ?? options.scope ?? ''
+  sessionContentFingerprint = options.contentFingerprint ?? ''
   const previous = readDraftPointer(paperGid, sheetKey)
   exam.sessionId = previous || newSessionId()
   writeDraftPointer(paperGid, sheetKey, exam.sessionId)
@@ -175,6 +183,7 @@ function userAnswerText(q: Question, response: ExamResponse): string {
 }
 
 function contentFingerprint(): string {
+  if (sessionContentFingerprint) return sessionContentFingerprint
   const sheet = currentSheet() as { contentRev?: number } | null
   const gids = exam.questions.map(questionGidOf).filter(Boolean).join(',')
   return `${exam.paperGid}:rev=${sheet?.contentRev ?? 0}:${gids}`

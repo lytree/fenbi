@@ -17,6 +17,16 @@ public static class RouteRoles
     public const string EditorPrefix = "/v1/editor";
     public const string ClientPrefix = "/v1/client";
 
+    /// <summary>这些是 Server 管理能力，不得生成 /v1/client 别名；裸 /v1 仅保留旧兼容。</summary>
+    private static readonly string[] EditorOnlyPaths =
+    [
+        "/v1/grading/", "/v1/attempts/", "/v1/imports/",
+    ];
+
+    public static bool IsEditorOnly(string path) =>
+        EditorOnlyPaths.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        || path.Contains("/completeness", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// 在全部端点映射完成后调用：为每个 `/v1/**` 端点补上编辑器与客户端两个角色别名。
     /// 这里使用 RouteEndpoint 的 RequestDelegate 复制端点，避免改动 60+ 处硬编码路径。
@@ -47,6 +57,7 @@ public static class RouteRoles
 
             foreach (var prefix in new[] { EditorPrefix, ClientPrefix })
             {
+                if (prefix == ClientPrefix && IsEditorOnly(pattern)) continue;
                 app.MapMethods(prefix + suffix, methods, handler);
             }
         }
