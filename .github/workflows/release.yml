@@ -479,16 +479,30 @@ jobs:
               cp -R "$(dirname "$FLAT")"/. out/desktop/
             fi
           fi
-          # 部分 SDK 版本把 Content 资源放进 Contents/Resources，而运行时按
-          # AppContext.BaseDirectory 找 web-dist / rendering，必须与可执行文件同级
+          # SDK 把 Content 资源放进 Contents/Resources、托管产物放进 Contents/MonoBundle，
+          # 而桌面宿主按 AppContext.BaseDirectory 找 web-dist / rendering，统一挪到可执行文件同级
           APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
           if [ -n "$APP_BUNDLE" ]; then
+            MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
             for d in web-dist rendering; do
-              if [ ! -e "$APP_BUNDLE/Contents/MacOS/$d" ] && [ -e "$APP_BUNDLE/Contents/Resources/$d" ]; then
-                echo "同步 ${d}：Contents/Resources → Contents/MacOS"
-                cp -R "$APP_BUNDLE/Contents/Resources/$d" "$APP_BUNDLE/Contents/MacOS/"
+              if [ ! -e "$MACOS_DIR/$d" ]; then
+                SRC="$(find "$APP_BUNDLE/Contents" -maxdepth 2 -type d -name "$d" -print -quit 2>/dev/null || true)"
+                if [ -n "$SRC" ]; then
+                  echo "同步 ${d}：$SRC → Contents/MacOS"
+                  cp -R "$SRC" "$MACOS_DIR/"
+                fi
               fi
             done
+            # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
+            if [ ! -e "$MACOS_DIR/rendering/templates/paper.typ" ]; then
+              echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
+              mkdir -p "$MACOS_DIR/rendering/templates" "$MACOS_DIR/rendering/licenses" "$MACOS_DIR/rendering/bin"
+              cp -R server/QBank.Rendering/TypstTemplates/. "$MACOS_DIR/rendering/templates/"
+              cp -R server/QBank.Rendering/Assets/licenses/. "$MACOS_DIR/rendering/licenses/"
+              if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
+                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$MACOS_DIR/rendering/bin/"
+              fi
+            fi
           fi
           ls -la out/desktop
 
