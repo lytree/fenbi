@@ -46,6 +46,65 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun pkg_images_land_where_install_reads_them() {
+        workDir.deleteRecursively()
+        workDir.mkdirs()
+        val zip = File(workDir, "pkg-only.zip")
+        ZipOutputStream(zip.outputStream()).use { z ->
+            z.putNextEntry(ZipEntry("manifest.json"))
+            z.write("""{"app":"qbank","schema":2,"dbBytes":16}""".toByteArray())
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("qbank.db"))
+            z.write(ByteArray(16))
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("pkg/unit-pack/images/pic-1.png"))
+            z.write(byteArrayOf(1, 2, 3, 4))
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("editor/7/pic-2.png"))
+            z.write(byteArrayOf(5, 6, 7, 8))
+            z.closeEntry()
+        }
+
+        val opened = BackupArchive.open(zip, File(workDir, "pkg-out"))
+
+        // 解包落在 `<前缀去掉斜杠>/…`，install 读的就是这个目录：
+        // 0.5.12 在这里把目录名写成了源目录名 qbank_pkg，配图永远对不上，恢复后图片全丢。
+        assertTrue("材料配图要落在 pkgDir 下", File(opened.pkgDir, "unit-pack/images/pic-1.png").isFile)
+        assertTrue("编辑器题图要落在 editorImageDir 下", File(opened.editorImageDir, "7/pic-2.png").isFile)
+    }
+
+    @Test
+    fun both_image_dirs_are_packed() {
+        workDir.deleteRecursively()
+        workDir.mkdirs()
+        val tag = "unit-test-${System.nanoTime()}"
+        val pkgImg = File(ctx.filesDir, "${BackupArchive.PKG_DIR}/$tag/images/pic-a.png")
+        val editorImg = File(ctx.filesDir, "${BackupArchive.EDITOR_IMAGE_DIR}/$tag/pic-b.png")
+
+        try {
+            pkgImg.parentFile?.mkdirs()
+            pkgImg.writeBytes(byteArrayOf(9, 9, 9))
+            editorImg.parentFile?.mkdirs()
+            editorImg.writeBytes(byteArrayOf(8, 8, 8))
+
+            val zip = File(workDir, "both.zip")
+            val manifest = BackupArchive.create(ctx, zip) { _, _ -> }
+            // 测试机上可能还留着别的图（导入用例、真机使用），所以只断言「至少收进来这两张」
+            assertTrue("配图张数要算上两处目录", manifest.imageCount >= 2)
+            assertTrue("编辑器题图要单独记一份", manifest.editorImageCount >= 1)
+            assertTrue("有图就要标出来", manifest.hasImages)
+
+            val opened = BackupArchive.open(zip, File(workDir, "both-out"))
+            assertTrue("解包后 manifest 字段要还原", opened.manifest.editorImageCount >= 1)
+            assertTrue("材料配图要解到 install 读的位置", File(opened.pkgDir, "$tag/images/pic-a.png").isFile)
+            assertTrue("编辑器题图要解到 install 读的位置", File(opened.editorImageDir, "$tag/pic-b.png").isFile)
+        } finally {
+            File(ctx.filesDir, "${BackupArchive.PKG_DIR}/$tag").deleteRecursively()
+            File(ctx.filesDir, "${BackupArchive.EDITOR_IMAGE_DIR}/$tag").deleteRecursively()
+        }
+    }
+
+    @Test
     fun junk_zip_is_rejected() {
         workDir.mkdirs()
         val bad = File(workDir, "junk.zip")
