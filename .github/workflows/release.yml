@@ -442,10 +442,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # macOS SDK 默认产出 .app / .pkg，这里改为平铺输出，由打包步骤统一组装
+          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop
           EXTRA=""
           case "${{ matrix.rid }}" in
-            osx-*) EXTRA="-p:CreateAppBundle=false -p:CreatePackage=false" ;;
+            osx-*) EXTRA="-p:CreatePackage=false" ;;
           esac
           dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
@@ -453,6 +453,33 @@ jobs:
             -p:Version="$NAME" \
             -p:DebugType=none -p:DebugSymbols=false $EXTRA \
             -o out/desktop
+
+      # macOS 的 .NET SDK 把自包含产物装进 QBank.Desktop.app 放到
+      # bin/<配置>/<TFM>/<RID>/ 下，-o 目录里往往只剩附属文件（甚至为空）；
+      # 这里统一把产物归拢到 out/desktop，后面的整理 / 校验 / 打包都以它为准。
+      - name: 归拢 macOS 产物
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "== 发布目录 out/desktop =="
+          ls -la out/desktop || true
+          mkdir -p out/desktop
+          # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
+          if [ ! -e out/desktop/QBank.Desktop ] &&
+             [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
+            APP="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
+            FLAT="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
+            echo "bin 下的 .app：${APP:-未找到}"
+            echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
+            if [ -n "$APP" ]; then
+              rm -rf "out/desktop/$(basename "$APP")"
+              cp -R "$APP" out/desktop/
+            elif [ -n "$FLAT" ]; then
+              cp -R "$(dirname "$FLAT")"/. out/desktop/
+            fi
+          fi
+          ls -la out/desktop
 
       - name: 整理发布目录
         env:
@@ -479,7 +506,7 @@ jobs:
           # macOS 的 .NET SDK 可能直接产出 .app，也可能产出平铺目录
           case "${{ matrix.rid }}" in
             osx-*)
-              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit)"
+              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
               if [ -n "$APP_BUNDLE" ]; then BASE="$APP_BUNDLE/Contents/MacOS"; fi
               ;;
           esac
@@ -494,7 +521,7 @@ jobs:
                    "$BASE/web-dist/client.html" \
                    "$BASE/rendering/templates/paper.typ" \
                    "$RENDER_SVG" "$TYPST"; do
-            test -e "$f" || { echo "桌面端发布包缺少：$f"; exit 1; }
+            test -e "$f" || { echo "桌面端发布包缺少：$f"; ls -la "$BASE" | head -40; exit 1; }
           done
 
       - name: 打包 Windows 桌面端
