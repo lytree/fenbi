@@ -299,9 +299,9 @@ jobs:
               ;;
           esac
           cat > README.txt <<EOF
-          $BUNDLE（${{ matrix.rid }}）
+          ${BUNDLE}（${{ matrix.rid }}）
           =========================
-          版本：$NAME（commit ${{ github.sha }}）
+          版本：${NAME}（commit ${{ github.sha }}）
 
           启动：
             Linux / macOS：./run.sh
@@ -485,7 +485,7 @@ jobs:
           if [ -n "$APP_BUNDLE" ]; then
             for d in web-dist rendering; do
               if [ ! -e "$APP_BUNDLE/Contents/MacOS/$d" ] && [ -e "$APP_BUNDLE/Contents/Resources/$d" ]; then
-                echo "同步 $d：Contents/Resources → Contents/MacOS"
+                echo "同步 ${d}：Contents/Resources → Contents/MacOS"
                 cp -R "$APP_BUNDLE/Contents/Resources/$d" "$APP_BUNDLE/Contents/MacOS/"
               fi
             done
@@ -590,7 +590,7 @@ jobs:
           cat > "$BUNDLE/README.txt" <<EOF
           qbank-desktop-$NAME-${{ matrix.rid }}
           ================================
-          版本：$NAME（commit ${{ github.sha }}）
+          版本：${NAME}（commit ${{ github.sha }}）
 
           启动：
             ./run.sh
@@ -673,7 +673,7 @@ jobs:
           cat > "$BUNDLE/README.txt" <<EOF
           qbank-desktop-$NAME-${{ matrix.rid }}
           ================================
-          版本：$NAME（commit ${{ github.sha }}）
+          版本：${NAME}（commit ${{ github.sha }}）
 
           启动：
             双击 QBank Desktop.app（首次打开如被 Gatekeeper 拦截，
