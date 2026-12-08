@@ -331,6 +331,17 @@ jobs:
               cp -R "$(dirname "$FLAT")"/. out/desktop/
             fi
           fi
+          # 部分 SDK 版本把 Content 资源放进 Contents/Resources，而运行时按
+          # AppContext.BaseDirectory 找 web-dist / rendering，必须与可执行文件同级
+          APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
+          if [ -n "$APP_BUNDLE" ]; then
+            for d in web-dist rendering; do
+              if [ ! -e "$APP_BUNDLE/Contents/MacOS/$d" ] && [ -e "$APP_BUNDLE/Contents/Resources/$d" ]; then
+                echo "同步 $d：Contents/Resources → Contents/MacOS"
+                cp -R "$APP_BUNDLE/Contents/Resources/$d" "$APP_BUNDLE/Contents/MacOS/"
+              fi
+            done
+          fi
           ls -la out/desktop
 
       - name: 校验桌面端产物
@@ -356,7 +367,18 @@ jobs:
                    "$BASE/web-dist/client.html" \
                    "$BASE/rendering/templates/paper.typ" \
                    "$RENDER_SVG" "$TYPST"; do
-            test -e "$f" || { echo "桌面端发布包缺少：$f"; ls -la "$BASE" | head -40; exit 1; }
+            if [ ! -e "$f" ]; then
+              echo "桌面端发布包缺少：$f"
+              # 失败时把实际布局打成 ::error 注解，CI 日志权限受限时也能直接读原因
+              DUMP="$( { echo "BASE=$BASE"
+                         echo "--- ls out/desktop ---"; ls -la out/desktop
+                         echo "--- find out/desktop ---"; find out/desktop -maxdepth 4 -mindepth 1
+                         echo "--- find bin ---"; find desktop/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
+                       } 2>&1 | head -n 80 || true)"
+              echo "$DUMP"
+              echo "::error title=桌面端产物缺失::缺少 $f | $(printf '%s' "$DUMP" | tr '\n' '|' | cut -c1-3000)"
+              exit 1
+            fi
           done
 
       - name: 上传桌面端发布包
