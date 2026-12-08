@@ -26,7 +26,8 @@ import java.util.zip.ZipOutputStream
  * ├── manifest.json     # 谁备的、什么时候、库版本、条数、体积、校验值
  * ├── qbank.db          # 试卷 + 作答 + 笔迹 + 设置（整库）
  * ├── prefs.json        # shared_prefs 全量（笔色、浏览模式等）
- * └── pkg/…             # filesDir/qbank_pkg 下的材料配图
+ * ├── pkg/…             # filesDir/qbank_pkg 下的材料配图
+ * └── editor/…          # filesDir/lan_editor/images 下的网页编辑器题图
  * ```
  *
  * 为什么整库拷而不是「导出成 JSON」：库里有 12 张表、几千题、笔迹是长字符串，
@@ -39,7 +40,7 @@ import java.util.zip.ZipOutputStream
 object BackupArchive {
 
     /** 备份包格式版本。字段有增删时 +1，老包仍按老逻辑读 */
-    const val SCHEMA = 1
+    const val SCHEMA = 2
 
     /** 包标记，避免把别的 App 的 zip 认成自己的备份 */
     const val APP_TAG = "qbank"
@@ -47,10 +48,28 @@ object BackupArchive {
     const val MANIFEST_ENTRY = "manifest.json"
     const val DB_ENTRY = "qbank.db"
     const val PREFS_ENTRY = "prefs.json"
+
+    /** 导入试卷包解出来的材料配图，来源目录 `filesDir/qbank_pkg` */
     const val PKG_PREFIX = "pkg/"
+
+    /** 局域网网页编辑器上传的题图，来源目录 `filesDir/lan_editor/images` */
+    const val EDITOR_PREFIX = "editor/"
 
     /** 材料配图目录，与 ImportActivity 里的 `filesDir/qbank_pkg` 同源 */
     const val PKG_DIR = "qbank_pkg"
+
+    /** 编辑器题图目录（相对 filesDir），与 LanEditorStore.imageDir 同源 */
+    const val EDITOR_IMAGE_DIR = "lan_editor/images"
+
+    /**
+     * 包内前缀 → 解包后的子目录名（`pkg/` → `pkg`）。
+     *
+     * **打包写哪个前缀、解包落到哪个目录、落地时从哪个目录读，这三处必须同源。**
+     * 0.5.12 及以前这里把「解包目录」手写成了源目录名 `qbank_pkg`，可条目名是 `pkg/…`，
+     * 于是 [install] 里 `source.isDirectory` 永远为假：旧配图被改名后清掉，新的却是个空目录，
+     * 恢复完所有配图都加载不出来。前缀只留一处定义，别再手抄第二遍。
+     */
+    private fun entryDirName(prefix: String): String = prefix.trimEnd('/')
 
     private const val BUFFER = 64 * 1024
 
@@ -67,6 +86,8 @@ object BackupArchive {
         val device: String,
         val counts: Map<String, Int>,
         val imageCount: Int,
+        /** 其中网页编辑器上传的题图张数（`lan_editor/images`）；老包没有这个字段，读成 0 */
+        val editorImageCount: Int,
         val hasImages: Boolean,
         val dbBytes: Long,
         val totalBytes: Long,
@@ -83,6 +104,7 @@ object BackupArchive {
             put("device", device)
             put("counts", JSONObject().apply { counts.forEach { (k, v) -> put(k, v) } })
             put("imageCount", imageCount)
+            put("editorImageCount", editorImageCount)
             put("hasImages", hasImages)
             put("dbBytes", dbBytes)
             put("totalBytes", totalBytes)
@@ -110,6 +132,7 @@ object BackupArchive {
                     device = o.optString("device"),
                     counts = counts,
                     imageCount = o.optInt("imageCount"),
+                    editorImageCount = o.optInt("editorImageCount"),
                     hasImages = o.optBoolean("hasImages"),
                     dbBytes = o.optLong("dbBytes"),
                     totalBytes = o.optLong("totalBytes"),
@@ -126,7 +149,11 @@ object BackupArchive {
         val dbFile: File,
         val prefsJson: JSONObject?
     ) {
-        val pkgDir: File get() = File(dir, PKG_DIR)
+        /** 包内 `pkg/…` 解出来的目录，落地时整份换进 `filesDir/qbank_pkg` */
+        val pkgDir: File get() = File(dir, entryDirName(PKG_PREFIX))
+
+        /** 包内 `editor/…` 解出来的目录，落地时整份换进 `filesDir/lan_editor/images` */
+        val editorImageDir: File get() = File(dir, entryDirName(EDITOR_PREFIX))
     }
 
     // ---------------------------------------------------------------- 打包
@@ -151,14 +178,22 @@ object BackupArchive {
         }
 
         val prefsBytes = prefsToJson(context).toString().toByteArray(Charsets.UTF_8)
-        val pkgDir = File(context.filesDir, PKG_DIR)
-        val images = if (pkgDir.isDirectory) {
-            pkgDir.walkTopDown().filter { it.isFile }.sortedBy { it.absolutePath }.toList()
-        } else {
-            emptyList()
-        }
 
-        val total = dbFile.length() + prefsBytes.size + images.sumOf { it.length() }
+        // 两处配图都要打包：导入试卷包解出来的 `qbank_pkg`，和网页编辑器上传到
+        // `lan_editor/images` 的题图。库里这两种图都是绝对路径，少打一处，
+        // 换机恢复后题目里的图就永远加载不出来。
+        val imageRoots = listOf(
+            ImageRoot(PKG_PREFIX, File(context.filesDir, PKG_DIR)),
+            ImageRoot(EDITOR_PREFIX, File(context.filesDir, EDITOR_IMAGE_DIR))
+        )
+        val imageEntries = imageRoots.flatMap { root ->
+            filesUnder(root.dir).map { file ->
+                (root.prefix + file.relativeTo(root.dir).invariantSeparatorsPath) to file
+            }
+        }
+        val editorCount = imageEntries.count { it.first.startsWith(EDITOR_PREFIX) }
+
+        val total = dbFile.length() + prefsBytes.size + imageEntries.sumOf { it.second.length() }
         val manifest = Manifest(
             schema = SCHEMA,
             createdAt = System.currentTimeMillis(),
@@ -167,8 +202,9 @@ object BackupArchive {
             dbVersion = QBankDb.DB_VERSION,
             device = deviceLabel(),
             counts = tableCounts(db),
-            imageCount = images.size,
-            hasImages = images.isNotEmpty(),
+            imageCount = imageEntries.size,
+            editorImageCount = editorCount,
+            hasImages = imageEntries.isNotEmpty(),
             dbBytes = dbFile.length(),
             totalBytes = total,
             dbMd5 = md5Of(dbFile)
@@ -195,13 +231,12 @@ object BackupArchive {
                     zip.closeEntry()
                 }
 
-                images.forEachIndexed { index, file ->
-                    val rel = file.relativeTo(pkgDir).invariantSeparatorsPath
-                    zip.putNextEntry(ZipEntry(PKG_PREFIX + rel))
+                imageEntries.forEachIndexed { index, (entryName, file) ->
+                    zip.putNextEntry(ZipEntry(entryName))
                     written += pump(FileInputStream(file), zip)
                     zip.closeEntry()
                     val ratio = if (total <= 0) 1f else (written.toFloat() / total).coerceIn(0f, 1f)
-                    onProgress(ratio, "打包配图 ${index + 1}/${images.size}")
+                    onProgress(ratio, "打包配图 ${index + 1}/${imageEntries.size}")
                 }
             }
             if (dest.exists()) dest.delete()
@@ -253,7 +288,9 @@ object BackupArchive {
                                 JSONObject(zin.readBytes().toString(Charsets.UTF_8))
                             }.getOrNull()
 
-                        name == DB_ENTRY || name.startsWith(PKG_PREFIX) -> {
+                        name == DB_ENTRY ||
+                            name.startsWith(PKG_PREFIX) ||
+                            name.startsWith(EDITOR_PREFIX) -> {
                             val out = File(destDir, name)
                             // zip slip：条目里的 ../ 一律拒绝
                             if (!out.canonicalPath.startsWith(root)) {
@@ -297,7 +334,7 @@ object BackupArchive {
      * 把解开的包换进本机：库文件、配图目录、偏好。
      *
      * 顺序上先把当前库改名留底（`qbank.db.before-restore`），中途出错能回滚；
-     * 配图目录同理（`qbank_pkg.old`）。成功后清掉留底。
+     * 两处配图目录同理（`qbank_pkg.old` / `lan_editor/images.old`）。成功后清掉留底。
      *
      * **调用前必须先 [QBankDb.closeInstance]**。
      */
@@ -306,25 +343,17 @@ object BackupArchive {
 
         // 先换配图，再换库：配图这步失败时数据库还没动，整个恢复等于没发生；
         // 反过来（先换库）一旦配图失败就留下「新库配旧图」的半截状态，更难收拾。
-        onProgress(0.1f, "替换材料配图")
-        val pkgTarget = File(context.filesDir, PKG_DIR)
-        val pkgOld = File(context.filesDir, "$PKG_DIR.old")
-        pkgOld.deleteRecursively()
-        val hadPkg = pkgTarget.exists()
-        if (hadPkg && !pkgTarget.renameTo(pkgOld)) {
-            throw BackupException("配图目录无法替换（可能被占用），恢复已中止")
-        }
+        val swapped = ArrayList<SwappedDir>()
         try {
-            val source = opened.pkgDir
-            if (source.isDirectory) {
-                source.copyRecursively(pkgTarget, overwrite = true)
-            } else {
-                pkgTarget.mkdirs()
-            }
+            onProgress(0.1f, "替换材料配图")
+            swapDir(File(context.filesDir, PKG_DIR), opened.pkgDir, "材料配图")?.let { swapped += it }
+
+            onProgress(0.25f, "替换编辑器配图")
+            swapDir(File(context.filesDir, EDITOR_IMAGE_DIR), opened.editorImageDir, "编辑器配图")
+                ?.let { swapped += it }
         } catch (e: Exception) {
-            pkgTarget.deleteRecursively()
-            if (hadPkg) pkgOld.renameTo(pkgTarget)
-            throw BackupException("配图写入失败，已回滚：${e.message}")
+            swapped.asReversed().forEach { it.rollback() }
+            throw e
         }
 
         onProgress(0.45f, "替换数据库")
@@ -335,8 +364,7 @@ object BackupArchive {
 
         dbBackup.delete()
         if (dbTarget.exists() && !dbTarget.renameTo(dbBackup)) {
-            pkgTarget.deleteRecursively()
-            if (hadPkg) pkgOld.renameTo(pkgTarget)
+            swapped.asReversed().forEach { it.rollback() }
             throw BackupException("旧库无法留底（可能仍被占用），恢复已中止")
         }
         try {
@@ -348,8 +376,7 @@ object BackupArchive {
         } catch (e: Exception) {
             dbTarget.delete()
             dbBackup.renameTo(dbTarget)
-            pkgTarget.deleteRecursively()
-            if (hadPkg) pkgOld.renameTo(pkgTarget)
+            swapped.asReversed().forEach { it.rollback() }
             throw BackupException("数据库写入失败，已回滚：${e.message}")
         }
 
@@ -358,8 +385,61 @@ object BackupArchive {
 
         onProgress(1f, "恢复完成")
         dbBackup.delete()
-        pkgOld.deleteRecursively()
+        swapped.forEach { it.commit() }
     }
+
+    // ---------------------------------------------------------------- 图片目录落地
+
+    /** 一个媒体目录：包内前缀 + 本机真身 */
+    private data class ImageRoot(val prefix: String, val dir: File)
+
+    /** 换过的目录，留着旧目录的名字，中途出错能原样换回去 */
+    private class SwappedDir(
+        private val target: File,
+        private val old: File,
+        private val hadOld: Boolean
+    ) {
+        fun rollback() {
+            target.deleteRecursively()
+            if (hadOld) old.renameTo(target)
+        }
+
+        /** 落地成功：留底不再需要，删掉 */
+        fun commit() = old.deleteRecursively()
+    }
+
+    /**
+     * 把一个媒体目录整份换成 [source]。
+     *
+     * [source] 不存在（这份包里没有这类图）时**不动本机目录**，返回 null：
+     * 老包（schema 1）压根没打网页编辑器的题图，而它带来的那份库里可能正引用着本机现有的图，
+     * 一刀切清空反而把还能显示的图删了。包里有的才换，没有的保留原样。
+     */
+    private fun swapDir(target: File, source: File, label: String): SwappedDir? {
+        if (!source.isDirectory) return null
+        val old = File(target.parentFile, target.name + ".old")
+        old.deleteRecursively()
+        val hadOld = target.exists()
+        if (hadOld && !target.renameTo(old)) {
+            throw BackupException("$label 目录无法替换（可能被占用），恢复已中止")
+        }
+        val swapped = SwappedDir(target, old, hadOld)
+        try {
+            source.copyRecursively(target, overwrite = true)
+        } catch (e: Exception) {
+            swapped.rollback()
+            throw BackupException("$label 写入失败，已回滚：${e.message}")
+        }
+        return swapped
+    }
+
+    /** 目录下所有普通文件，按路径排序（打包顺序稳定，同样的数据打出来的包一致） */
+    private fun filesUnder(dir: File): List<File> =
+        if (dir.isDirectory) {
+            dir.walkTopDown().filter { it.isFile }.sortedBy { it.absolutePath }.toList()
+        } else {
+            emptyList()
+        }
 
     // ---------------------------------------------------------------- 内部工具
 
