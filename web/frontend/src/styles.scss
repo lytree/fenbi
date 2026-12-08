@@ -8779,6 +8779,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .grading-question small { color: var(--muted); }
 .grading-answer-sheet { min-width: 0; }
 .grading-meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+.grading-evidence-warning { margin: 0 0 12px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--warning, #b26a00) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--warning, #b26a00) 10%, var(--surface)); color: var(--text); font-size: 13px; line-height: 1.6; }
 .grading-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(240px, .85fr); gap: 18px; }
 .grading-columns section { min-width: 0; }
 .grading-columns h4 { margin: 0 0 8px; }

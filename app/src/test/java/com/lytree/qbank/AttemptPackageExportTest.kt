@@ -173,7 +173,7 @@ class AttemptPackageExportTest {
         val state = AnswerState.blanks(7, listOf("甲", ""))
         val json = state.toEnvelopeJson()
         assertTrue(json.get("payload") is org.json.JSONArray)
-        assertEquals("甲||", json.getString("summary"))
+        assertEquals("甲|", json.getString("summary"))
     }
 
     private fun header(clientSessionId: String = "session-003", status: String = "done") = SessionHeader(

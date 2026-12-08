@@ -110,7 +110,6 @@ class ExamActivity : AppCompatActivity() {
         /** 平板新版式（材料组一题一页）只清一次老的「多题浏览」标记 */
         private const val KEY_TABLET_SPLIT_SEEN = "tablet_split_seen"
         private const val KEY_PRACTICE = "practice_mode"
-        private const val KEY_BATCH_PRACTICE = "batch_practice"
         private const val KEY_COMPACT = "compact_mode"
 
         /**
@@ -526,7 +525,8 @@ class ExamActivity : AppCompatActivity() {
             sessionSettings = data.settings
             sessionKey = data.sessionKey
             practiceMode = data.settings.mode == SessionMode.PRACTICE ||
-                data.settings.mode == SessionMode.REVIEW
+                data.settings.mode == SessionMode.REVIEW ||
+                (data.settings.mode == SessionMode.EXAM && practiceMode)
             reciteMode = data.settings.mode == SessionMode.RECITE
             val savedOrder = if (sessionKey.isNotBlank()) {
                 ExamOrder.loadSession(this@ExamActivity, sessionKey, data.questions)
@@ -908,7 +908,6 @@ class ExamActivity : AppCompatActivity() {
                     onOk = {
                         reciteMode = true
                         practiceMode = false
-                        binding.switchPracticeMode.setChecked(false, animate = false)
                         binding.switchReciteMode.setChecked(true, animate = false)
                         binding.btnSubmitTop.visibility = View.GONE
                         refreshCards()
@@ -922,7 +921,8 @@ class ExamActivity : AppCompatActivity() {
             }
         }
 
-        // 练习模式：作答后立即判对错并展开解析（参考应用「练习」作答口径）
+        // 0.5.X 已有的练习开关保留在“更多”中；批量练习是后续实验能力，不恢复入口。
+        // 普通试卷仍默认考试，只有用户当场或旧偏好明确打开练习时才逐题揭示答案。
         binding.switchPracticeMode.setChecked(practiceMode, animate = false)
         binding.switchPracticeMode.onCheckedChange = { on ->
             if (on && reciteMode) {
@@ -931,36 +931,9 @@ class ExamActivity : AppCompatActivity() {
                 binding.btnSubmitTop.visibility = View.VISIBLE
             }
             practiceMode = on
-            // 逐题判分与整组判分互斥：开一个就关另一个，避免「答一题亮一题」和「攒组」打架。
-            if (on && batchPractice) {
-                batchPractice = false
-                binding.switchBatchPractice.setChecked(false, animate = false)
-                // 两种判分口径切换时清空已揭晓，避免上一模式的判色残留到新模式。
-                if (!submitted) revealed.clear()
-            }
             if (!on && !batchPractice) revealed.clear()
             savePrefs()
             refreshCards()
-        }
-
-        // 批量练习：每 5 题成组，答完一组再统一判分
-        binding.switchBatchPractice.setChecked(batchPractice, animate = false)
-        binding.switchBatchPractice.onCheckedChange = { on ->
-            if (on && reciteMode) {
-                reciteMode = false
-                binding.switchReciteMode.setChecked(false, animate = false)
-                binding.btnSubmitTop.visibility = View.VISIBLE
-            }
-            batchPractice = on
-            if (on && practiceMode) {
-                practiceMode = false
-                binding.switchPracticeMode.setChecked(false, animate = false)
-                if (!submitted) revealed.clear()
-            }
-            if (!on && !practiceMode) revealed.clear()
-            savePrefs()
-            refreshCards()
-            if (on) revealCompletedBatch()
         }
 
         // 紧凑模式：只收行距/选项留白，题面结构不动
@@ -2474,9 +2447,9 @@ class ExamActivity : AppCompatActivity() {
             multiBrowse = false
             p.edit().putBoolean(KEY_TABLET_SPLIT_SEEN, true).apply()
         }
-        // 0.5.x 只有用户当场打开的练习开关；新版模板由开考入口显式传入。
-        // 旧版本可能留下 true，普通卷冷启动一律不恢复，避免泄题和批量反馈。
-        practiceMode = false
+        // 练习开关是 v0.5.12 已有偏好，按基线恢复；批量练习是后续实验，始终不自动恢复。
+        // 显式考试/错题/复习模板在启动后仍会覆盖 practiceMode，避免续做串模式。
+        practiceMode = p.getBoolean(KEY_PRACTICE, false)
         batchPractice = false
         compactMode = false
     }
@@ -2487,7 +2460,6 @@ class ExamActivity : AppCompatActivity() {
             putBoolean(KEY_NIGHT, nightMode)
             putBoolean(KEY_MULTI_BROWSE, multiBrowse)
             putBoolean(KEY_PRACTICE, practiceMode)
-            putBoolean(KEY_BATCH_PRACTICE, batchPractice)
             putBoolean(KEY_COMPACT, compactMode)
         }.apply()
     }

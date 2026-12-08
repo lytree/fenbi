@@ -426,7 +426,6 @@
                 style="@style/FbSwitch" />
         </LinearLayout>
 
-        <!-- 练习模式：作答后立即判对错并展示解析 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -444,26 +443,6 @@
 
             <com.lytree.qbank.ui.FbSwitchView
                 android:id="@+id/switchPracticeMode"
-                style="@style/FbSwitch" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/fb_space_12"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tvBatchPracticeLabel"
-                style="@style/FbCaption"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:text="批量练习（5 题一组）"
-                android:textColor="@color/fb_text_primary" />
-
-            <com.lytree.qbank.ui.FbSwitchView
-                android:id="@+id/switchBatchPractice"
                 style="@style/FbSwitch" />
         </LinearLayout>
 

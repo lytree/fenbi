@@ -104,6 +104,11 @@ public sealed class GradingHttpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, own.StatusCode);
         using var doc = JsonDocument.Parse(await own.Content.ReadAsStringAsync());
         Assert.Equal(1, doc.RootElement.GetProperty("total").GetInt32());
+        var queueItem = doc.RootElement.GetProperty("items")[0];
+        Assert.Equal("current", queueItem.GetProperty("evidenceSource").GetString());
+        Assert.Equal(JsonValueKind.Null, queueItem.GetProperty("snapshot").ValueKind);
+        Assert.Equal("题", queueItem.GetProperty("currentQuestion").GetProperty("stem").GetString());
+        Assert.Equal("A", queueItem.GetProperty("currentQuestion").GetProperty("answer").GetString());
         var other = await _client.SendAsync(Request(HttpMethod.Get, "/v1/grading/queue", OtherToken));
         using var otherDoc = JsonDocument.Parse(await other.Content.ReadAsStringAsync());
         Assert.Equal(0, otherDoc.RootElement.GetProperty("total").GetInt32());

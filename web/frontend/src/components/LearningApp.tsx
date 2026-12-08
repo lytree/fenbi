@@ -141,7 +141,7 @@ export default defineComponent({
             {learningRoute.view === 'library' ? (
               <LearningLibrary
                 initialTab={learningRoute.tab}
-                onOpenRecord={(gid) => openLearningReport(gid)}
+                onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
                 onStart={start}
                 onOpenPaper={() => {
                   classicQuery.value = { pane: 'answer', setId: 0, sheetId: 0, recordId: 0 }

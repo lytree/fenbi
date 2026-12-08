@@ -1,5 +1,5 @@
 import {
-  computed, defineComponent, onMounted, ref,
+  computed, defineComponent, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
 import type { Question } from '../types'
@@ -7,20 +7,30 @@ import { currentQuestions, loadQuestionSheetsForGids, state, toast } from '../pa
 import type { SessionPreset } from '../session'
 import {
   appendManualAction, collectReviewQuestions, loadReviewData, projectReviewStates,
-  queryReview, refreshReviewUi, reviewUi, setFavoriteByGid,
+  queryReview, refreshReviewUi, reviewUi, setFavoriteByGid, syncReviewFromServer,
 } from '../review'
 import { learningApi, type LearningRecordSummary } from '../learning-api'
-import { summarizeLearningRecord } from '../learning-model'
-import type { LearningRecord } from '../learning-model'
+import { serverMode } from '../api'
 
 type LibraryTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
+
+interface PendingQuestionRow {
+  gid: string
+  recordGid: string
+  recordName: string
+  paperName: string
+  position: number
+  stem: string
+  type: string
+  updatedAt: number
+}
 
 /** 学习端首页：试卷入口、成绩记录、错题/收藏/掌握共用一个外壳。 */
 export default defineComponent({
   name: 'LearningLibrary',
   props: {
     initialTab: { type: String as PropType<LibraryTab>, default: 'papers' },
-    onOpenRecord: { type: Function as PropType<(gid: string) => void>, required: true },
+    onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
         preset?: SessionPreset
@@ -44,6 +54,11 @@ export default defineComponent({
     const pendingOnly = ref(false)
     const reviewVersion = ref(0)
     const startingGids = ref(false)
+    const reviewSyncing = ref(false)
+    const reviewSyncError = ref('')
+    const pendingQuestions = ref<PendingQuestionRow[]>([])
+    const loadingPending = ref(false)
+    let reviewRequestSeq = 0
 
     const sheets = computed(() => state.paper?.sheets ?? [])
     const availableQuestions = computed(() => currentQuestions().filter((q) => !q.disabled))
@@ -84,12 +99,28 @@ export default defineComponent({
         if (paperFilter.value !== 'all' && meta?.paperName !== paperFilter.value) return false
         if (typeFilter.value !== 'all' && meta?.type !== typeFilter.value) return false
         if (cutoff && Math.max(row.state?.updatedAt ?? 0, meta?.updatedAt ?? 0) < cutoff) return false
-        if (pendingOnly.value && row.state?.lastOutcome) return false
         return true
       }).sort((a, b) => (b.state?.updatedAt ?? b.meta?.updatedAt ?? 0) - (a.state?.updatedAt ?? a.meta?.updatedAt ?? 0))
     })
 
+    const pendingRows = computed(() => {
+      const now = Date.now()
+      const cutoff = timeFilter.value === '7d' ? now - 7 * 86400_000
+        : timeFilter.value === '30d' ? now - 30 * 86400_000 : 0
+      return pendingQuestions.value.filter((row) => {
+        const haystack = `${row.stem} ${row.paperName} ${row.recordName}`.toLowerCase()
+        if (search.value.trim() && !haystack.includes(search.value.trim().toLowerCase())) return false
+        if (paperFilter.value !== 'all' && row.paperName !== paperFilter.value) return false
+        if (typeFilter.value !== 'all' && row.type !== typeFilter.value) return false
+        if (cutoff && row.updatedAt < cutoff) return false
+        return true
+      })
+    })
+    const showingPending = computed(() => pendingOnly.value && tab.value !== 'records')
+    const visibleReviewCount = computed(() => showingPending.value ? pendingRows.value.length : reviewRows.value.length)
+
     const paperNames = computed(() => [...new Set(reviewRows.value.map((r) => r.meta?.paperName).filter(Boolean))])
+    const pendingPaperNames = computed(() => [...new Set(pendingQuestions.value.map((r) => r.paperName).filter(Boolean))])
     const recordPaperNames = computed(() => [...new Set(records.value.map((r) => r.paperName).filter(Boolean))])
 
     const filteredRecords = computed(() => records.value.filter((r) => {
@@ -118,14 +149,68 @@ export default defineComponent({
       }
     }
 
+    const loadPendingQuestions = async (requestSeq: number) => {
+      const summaries = tab.value === 'records'
+        ? records.value
+        : await learningApi.records()
+      if (requestSeq !== reviewRequestSeq) return
+      const targets = summaries.filter((r) => r.pendingReview > 0 || r.gradingStatus === 'pending_review')
+      const details = await Promise.all(targets.map((r) => learningApi.record(r.gid)))
+      if (requestSeq !== reviewRequestSeq) return
+      pendingQuestions.value = details.flatMap((detail) => detail.answers
+        .filter((a) => a.pendingReview || a.pending)
+        .map((a) => ({
+          gid: a.gid,
+          recordGid: detail.gid,
+          recordName: detail.name || detail.paperName,
+          paperName: detail.paperName,
+          position: a.position ?? Math.max(0, a.no - 1),
+          stem: a.stem,
+          type: a.type,
+          updatedAt: a.gradedAt || detail.submittedAt || detail.updatedAt,
+        })))
+    }
+
+    const refreshReview = async () => {
+      if (tab.value === 'papers') return
+      const requestSeq = ++reviewRequestSeq
+      reviewSyncing.value = true
+      reviewSyncError.value = ''
+      loadingPending.value = pendingOnly.value
+      try {
+        if (tab.value === 'records') await loadRecords()
+        else if (serverMode()) {
+          const result = await syncReviewFromServer()
+          if (requestSeq !== reviewRequestSeq) return
+          if (result.failed) reviewSyncError.value = '复习事件暂未完全同步，当前先显示本机缓存；请稍后刷新。'
+        }
+        if (requestSeq !== reviewRequestSeq) return
+        reviewVersion.value += 1
+        if (pendingOnly.value) await loadPendingQuestions(requestSeq)
+        else pendingQuestions.value = []
+      } catch (e) {
+        if (requestSeq === reviewRequestSeq) {
+          reviewSyncError.value = e instanceof Error ? e.message : '同步学习记录失败'
+        }
+      } finally {
+        if (requestSeq === reviewRequestSeq) {
+          reviewSyncing.value = false
+          loadingPending.value = false
+        }
+      }
+    }
+
     const switchTab = (next: LibraryTab) => {
       tab.value = next
       search.value = ''
       paperFilter.value = 'all'
+      typeFilter.value = 'all'
+      masteryFilter.value = 'open'
+      timeFilter.value = 'all'
       pendingOnly.value = false
-      if (next === 'records') void loadRecords()
+      pendingQuestions.value = []
       refreshReviewUi()
-      reviewVersion.value += 1
+      void refreshReview()
     }
 
     const startCurrentPaper = (preset: 'paper_practice' | 'paper_exam') => {
@@ -178,11 +263,25 @@ export default defineComponent({
       return r.status === 'ongoing' ? '进行中' : r.gradingStatus || '已交卷'
     }
 
+    const onReviewChanged = () => { reviewVersion.value += 1 }
+    const onRecordsChanged = () => { void refreshReview() }
+
     onMounted(() => {
       refreshReviewUi()
-      if (tab.value === 'records') void loadRecords()
-      window.addEventListener('qbank:review-changed', () => { reviewVersion.value += 1 })
-      window.addEventListener('qbank:records-changed', () => { if (tab.value === 'records') void loadRecords() })
+      void refreshReview()
+      window.addEventListener('qbank:review-changed', onReviewChanged)
+      window.addEventListener('qbank:records-changed', onRecordsChanged)
+    })
+
+    onUnmounted(() => {
+      reviewRequestSeq += 1
+      window.removeEventListener('qbank:review-changed', onReviewChanged)
+      window.removeEventListener('qbank:records-changed', onRecordsChanged)
+    })
+
+    watch(pendingOnly, (enabled) => {
+      pendingQuestions.value = []
+      if (enabled) void refreshReview()
     })
 
     const FilterBar = ({ showMastery = false }: { showMastery?: boolean }) => (
@@ -192,7 +291,10 @@ export default defineComponent({
         <select value={paperFilter.value} aria-label="按试卷筛选"
           onChange={(e) => { paperFilter.value = (e.target as HTMLSelectElement).value }}>
           <option value="all">全部试卷</option>
-          {(tab.value === 'records' ? recordPaperNames.value : paperNames.value).map((name) => <option value={name}>{name}</option>)}
+          {(tab.value === 'records'
+            ? recordPaperNames.value
+            : showingPending.value ? pendingPaperNames.value : paperNames.value
+          ).map((name) => <option value={name}>{name}</option>)}
         </select>
         {tab.value !== 'records' ? (
           <select value={typeFilter.value} aria-label="按题型筛选"
@@ -269,7 +371,7 @@ export default defineComponent({
         {tab.value === 'records' ? (
           <section>
             <header class="ll-section-head"><div><h1>成绩报告</h1><p>待评成绩单独显示；教师修订后重新打开即可同步。</p></div>
-              <button class="ghost" disabled={loading.value} onClick={() => void loadRecords()}>{loading.value ? '读取中…' : '刷新'}</button></header>
+              <button class="ghost" disabled={loading.value || reviewSyncing.value} onClick={() => void refreshReview()}>{loading.value || reviewSyncing.value ? '同步中…' : '刷新'}</button></header>
             <FilterBar />
             {error.value ? <div class="learning-empty" role="alert">{error.value}<button class="primary" onClick={() => void loadRecords()}>重试</button></div> : null}
             {!loading.value && !filteredRecords.value.length && !error.value ? <div class="learning-empty">还没有符合条件的成绩记录。完成一次练习或考试后会出现在这里。</div> : null}
@@ -291,19 +393,35 @@ export default defineComponent({
         {tab.value === 'wrong' || tab.value === 'favorites' || tab.value === 'mastered' ? (
           <section>
             <header class="ll-section-head">
-              <div><h1>{tab.value === 'wrong' ? '错题本' : tab.value === 'favorites' ? '收藏夹' : '已掌握'}</h1>
-                <p>{reviewRows.value.length} 道题 · 重做会创建新记录，不删除历史和复习事件。</p></div>
-              <button class="primary" disabled={!reviewRows.value.length || startingGids.value}
+              <div><h1>{showingPending.value ? '待人工评分' : tab.value === 'wrong' ? '错题本' : tab.value === 'favorites' ? '收藏夹' : '已掌握'}</h1>
+                <p>{visibleReviewCount.value} 道题 · {showingPending.value ? '待评题不提前记为错误，确认后可回到报告查看最终结果。' : '重做会创建新记录，不删除历史和复习事件。'}</p></div>
+              {!showingPending.value ? <button class="primary" disabled={!reviewRows.value.length || startingGids.value}
                 onClick={() => void startReview(reviewRows.value.map((r) => r.gid))}>
                 {startingGids.value ? '读取题目…' : `全部重做（${reviewRows.value.length}）`}
-              </button>
+              </button> : null}
             </header>
-            <FilterBar showMastery />
-            {!reviewRows.value.length ? <div class="learning-empty">
+            <FilterBar showMastery={!showingPending.value} />
+            {reviewSyncError.value ? <div class="la-connection-warning" role="status">{reviewSyncError.value}</div> : null}
+            {showingPending.value && loadingPending.value ? <div class="learning-empty" role="status">正在读取待评题目…</div> : null}
+            {showingPending.value && !loadingPending.value && !pendingRows.value.length ? <div class="learning-empty">当前筛选下没有待评题。待评主观题不会提前记为错误。</div> : null}
+            {!showingPending.value && !reviewRows.value.length ? <div class="learning-empty">
               {tab.value === 'favorites' ? '还没有收藏题目。答题或复盘时点星标即可加入。' : tab.value === 'mastered' ? '还没有标记为已掌握的题。' : '当前筛选下没有错题；待评分主观题不会提前记为错误。'}
             </div> : null}
             <div class="ll-review-list">
-              {reviewRows.value.map((row, index) => (
+              {showingPending.value ? pendingRows.value.map((row, index) => (
+                <article class="ll-review-card" key={`${row.recordGid}:${row.gid}`}>
+                  <button class="ll-review-main" onClick={() => props.onOpenRecord(row.recordGid, row.position)}>
+                    <span class="ll-review-no">{index + 1}</span>
+                    <span class="ll-review-content">
+                      <b>{row.stem || '主观题作答'}</b>
+                      <small>{[row.paperName, `第 ${row.position + 1} 题`, '待人工评分'].filter(Boolean).join(' · ')}</small>
+                    </span>
+                  </button>
+                  <div class="ll-review-actions">
+                    <button class="primary sm" onClick={() => props.onOpenRecord(row.recordGid, row.position)}>查看报告</button>
+                  </div>
+                </article>
+              )) : reviewRows.value.map((row, index) => (
                 <article class="ll-review-card" key={row.gid}>
                   <button class="ll-review-main" onClick={() => void startReview([row.gid], row.gid)}>
                     <span class="ll-review-no">{index + 1}</span>

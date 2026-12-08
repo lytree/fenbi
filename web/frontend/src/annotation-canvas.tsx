@@ -114,7 +114,7 @@ export default defineComponent({
         width: props.width,
         points: [point],
       })
-      emit('change')
+      emit('change', false)
       redraw()
     }
 
@@ -133,13 +133,13 @@ export default defineComponent({
       // 过滤亚像素级重复点，避免慢速触屏迅速耗尽单笔点数上限。
       if (Math.abs(last[0] - point[0]) < 0.00015 && Math.abs(last[1] - point[1]) < 0.00015) return
       stroke.points.push(point)
-      emit('change')
+      emit('change', false)
       redraw()
     }
 
     const finish = (event: PointerEvent) => {
       if (event.pointerId !== activePointer) return
-      if (drawing) emit('change')
+      if (drawing) emit('change', true)
       drawing = false
       currentStrokeId = ''
       activePointer = null

@@ -1,7 +1,8 @@
 import { computed, defineComponent, onMounted, reactive, ref, watch } from 'vue'
 import {
-  ServerRequestError, loadServerSession, serverLibraries, serverPaper, serverPaperCompleteness,
-  serverPapers, serverSaveQuestion, serverSets, type CompletenessIssue, type CompletenessItem,
+  ServerRequestError, loadServerSession, serverBatchQuestions, serverLibraries, serverPaper,
+  serverPaperCompleteness, serverPapers, serverSaveQuestion, serverSets,
+  type CompletenessIssue, type CompletenessItem,
   type PaperCompleteness, type ServerLibrary, type ServerPaper, type ServerPaperSummary,
   type ServerQuestion, type ServerSession, type ServerSet,
 } from '../server-api'
@@ -139,10 +140,19 @@ export default defineComponent({
     const conflictGid = ref('')
     const saveIssues = ref<CompletenessIssue[]>([])
     const locatedGid = ref('')
+    const selectedGids = ref<Set<string>>(new Set())
+    const batchAction = ref<'set_score' | 'set_type'>('set_score')
+    const batchScore = ref('0')
+    const batchType = ref('subjective')
+    const batchSaving = ref(false)
     const draft = reactive<QuestionDraftChanges>({ answer: '', analysis: '', keywords: '', score: '0' })
     let loadSequence = 0
 
     const visibleItems = computed(() => filterCompletenessItems(report.value?.items, filter.value))
+    const selectedItems = computed(() => (report.value?.items ?? [])
+      .filter((item) => selectedGids.value.has(item.questionGid)))
+    const allVisibleSelected = computed(() => visibleItems.value.length > 0
+      && visibleItems.value.every((item) => selectedGids.value.has(item.questionGid)))
     const questionByGid = computed(() => new Map(
       (paperDetail.value?.questions ?? []).map((question) => [question.gid, question]),
     ))
@@ -211,6 +221,7 @@ export default defineComponent({
     const clearReport = (keepConflict = false) => {
       report.value = null
       paperDetail.value = null
+      selectedGids.value = new Set()
       editingGid.value = ''
       if (!keepConflict) conflictGid.value = ''
       saveIssues.value = []
@@ -298,6 +309,61 @@ export default defineComponent({
     const locate = (item: CompletenessItem) => {
       locatedGid.value = item.questionGid
       emit('locate', item.questionGid)
+    }
+
+    const toggleSelected = (gid: string, checked: boolean) => {
+      const next = new Set(selectedGids.value)
+      if (checked) next.add(gid)
+      else next.delete(gid)
+      selectedGids.value = next
+    }
+
+    const toggleAllVisible = (checked: boolean) => {
+      const next = new Set(selectedGids.value)
+      for (const item of visibleItems.value) {
+        if (checked) next.add(item.questionGid)
+        else next.delete(item.questionGid)
+      }
+      selectedGids.value = next
+    }
+
+    const applyBatch = async () => {
+      const s = session.value
+      const targets = selectedItems.value
+      if (!s || batchSaving.value || !targets.length) return
+      const questions = targets.map((item) => questionByGid.value.get(item.questionGid))
+      if (questions.some((q) => !q)) {
+        error.value = '部分题目详情未载入，请刷新完整度后重试'
+        return
+      }
+      if (batchAction.value === 'set_score') {
+        const scoreError = validateScore(batchScore.value)
+        if (scoreError) { error.value = scoreError; return }
+      }
+      batchSaving.value = true
+      error.value = ''
+      notice.value = ''
+      try {
+        const result = await serverBatchQuestions(s, paperGid.value, {
+          action: batchAction.value,
+          ...(batchAction.value === 'set_score'
+            ? { score: Number(batchScore.value) }
+            : { type: batchType.value }),
+          questions: questions.map((q) => ({ gid: q!.gid, baseRev: q!.rev })),
+        })
+        notice.value = `已批量更新 ${result.updated.length} 题，正在刷新完整度…`
+        selectedGids.value = new Set()
+        await loadReport()
+        notice.value = `已批量更新 ${result.updated.length} 题，完整度已刷新`
+      } catch (e) {
+        fail(e)
+        if (e instanceof ServerRequestError && e.status === 409) {
+          conflictGid.value = targets[0]?.questionGid ?? ''
+          error.value = '部分题目版本已变化，整批未修改；请刷新完整度后重新选择'
+        }
+      } finally {
+        batchSaving.value = false
+      }
     }
 
     const startEdit = (item: CompletenessItem) => {
@@ -500,6 +566,51 @@ export default defineComponent({
                 <span class="mini-hint">当前 {visibleItems.value.length} 题</span>
               </div>
 
+              <section class="completeness-batch" aria-label="批量设置题目">
+                <div class="srv-actions">
+                  <label class="batch-check">
+                    <input type="checkbox" aria-label="全选当前筛选题目"
+                      checked={allVisibleSelected.value}
+                      onChange={(e) => toggleAllVisible((e.target as HTMLInputElement).checked)} />
+                    全选当前筛选
+                  </label>
+                  <span class="mini-hint">已选 {selectedItems.value.length} 题（切换筛选不会清空已选）</span>
+                  <label class="spec-field">
+                    <span>批量操作</span>
+                    <select class="field" value={batchAction.value}
+                      onChange={(e) => { batchAction.value = (e.target as HTMLSelectElement).value as typeof batchAction.value }}>
+                      <option value="set_score">统一设置分值</option>
+                      <option value="set_type">统一设置题型</option>
+                    </select>
+                  </label>
+                  {batchAction.value === 'set_score' ? (
+                    <label class="spec-field">
+                      <span>分值（0–10000）</span>
+                      <input class="field" type="number" min="0" max="10000" step="0.5" value={batchScore.value}
+                        onInput={(e) => { batchScore.value = (e.target as HTMLInputElement).value }} />
+                    </label>
+                  ) : (
+                    <label class="spec-field">
+                      <span>题型</span>
+                      <select class="field" value={batchType.value}
+                        onChange={(e) => { batchType.value = (e.target as HTMLSelectElement).value }}>
+                        {[
+                          ['single', '单选'], ['multi', '多选'], ['uncertain', '不定项'], ['judge', '判断'],
+                          ['fill', '填空'], ['numeric', '数值'], ['subjective', '主观题'],
+                          ['match', '配对'], ['order', '排序'],
+                        ].map(([value, label]) => <option value={value}>{label}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <button type="button" class="primary" data-action="apply-batch"
+                    disabled={batchSaving.value || !selectedItems.value.length || loading.value}
+                    onClick={() => void applyBatch()}>
+                    {batchSaving.value ? '整批保存中…' : `应用到已选 ${selectedItems.value.length} 题`}
+                  </button>
+                </div>
+                <p class="mini-hint">每题使用当前 baseRev；任一题版本冲突或改型后缺少必要选项/答案时，整批不保存。</p>
+              </section>
+
               <div class="srv-questions" style={{ maxHeight: '52vh' }}>
                 {visibleItems.value.map((item) => {
                   const question = questionByGid.value.get(item.questionGid)
@@ -510,6 +621,9 @@ export default defineComponent({
                     <article class={['srv-q', !item.contentComplete && 'has-error']}
                       key={item.questionGid} data-completeness-item={item.questionGid}>
                       <div class="srv-q-head" style={{ flexWrap: 'wrap' }}>
+                        <input type="checkbox" aria-label={`选择第 ${item.position + 1} 题用于批量设置`}
+                          checked={selectedGids.value.has(item.questionGid)}
+                          onChange={(e) => toggleSelected(item.questionGid, (e.target as HTMLInputElement).checked)} />
                         <span class="srv-q-no">第 {item.position + 1} 题</span>
                         <span class="srv-q-type">{TYPE_LABELS[item.type] || item.type || '未设题型'}</span>
                         {!item.answerReady ? <span class="import-tag warn">缺答案</span> : null}
@@ -586,7 +700,7 @@ export default defineComponent({
                   ? <div class="srv-empty">当前筛选下没有题目。可切换到「全部」查看其他完整度状态。</div>
                   : null}
               </div>
-              <p class="mini-hint">批量设置未在本面板提供；请逐题保存，避免不可靠地批量覆盖答案或评分要点。</p>
+              <p class="mini-hint">批量操作只统一设置分值或题型，不会覆盖答案、解析、评分要点或题干；这些字段仍需逐题校对。</p>
             </>
             : !loading.value
               ? <div class="srv-empty">选择试卷或输入 paperGid 后读取完整度。</div>

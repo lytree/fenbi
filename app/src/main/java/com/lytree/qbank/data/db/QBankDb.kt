@@ -278,6 +278,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      */
     private fun createV23GradingColumns(db: SQLiteDatabase) {
         listOf(
+            // 旧版逐题满分列从未进入基础建表；同步/批改写入前必须补齐。
+            Triple("record_answers", "full", "REAL NOT NULL DEFAULT 0"),
             Triple("record_answers", "partial", "INTEGER NOT NULL DEFAULT 0"),
             Triple("record_answers", "pending", "INTEGER NOT NULL DEFAULT 0"),
             Triple("record_answers", "pending_review", "INTEGER NOT NULL DEFAULT 0"),

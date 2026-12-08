@@ -46,9 +46,18 @@ public static class GradingEndpoints
                 .Distinct()
                 .ToDictionary(k => k, k => snapshots.FirstOrDefault(s =>
                     s.RecordGid == k.RecordGid && s.QuestionGid == k.QuestionGid));
+            // 旧记录没有快照时允许用当前题目辅助人工评分，但必须显式标记 current；
+            // 通过试卷 → 题组 → 题库校验归属，不能仅凭全局 questionGid 读取他人题目。
+            var currentQuestions = await db.Questions.AsNoTracking()
+                .Where(q => gids.Contains(q.Gid) && db.Papers.Any(p => p.Gid == q.PaperGid
+                    && db.PaperSets.Any(s => s.Gid == p.SetGid
+                        && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id))))
+                .ToDictionaryAsync(q => q.Gid);
             var result = rows.Select(x =>
             {
                 snapshotMap.TryGetValue((x.a.RecordGid, x.a.QuestionGid), out var snapshot);
+                Question? current = null;
+                if (snapshot is null) currentQuestions.TryGetValue(x.a.QuestionGid, out current);
                 return new
                 {
                     recordGid = x.a.RecordGid,
@@ -70,6 +79,8 @@ public static class GradingEndpoints
                     aiSuggestionJson = Api.ParseJson(x.a.AiSuggestionJson ?? "", null),
                     rev = x.a.Rev,
                     snapshot = snapshot is null ? null : RecordEvidence.ToDto(snapshot),
+                    currentQuestion = current is null ? null : ContentStore.QuestionDto(current),
+                    evidenceSource = snapshot is not null ? "snapshot" : current is not null ? "current" : "missing",
                 };
             });
             return Results.Json(new { total, offset = skip, limit = take, items = result }, JsonSerializerOptions.Web);

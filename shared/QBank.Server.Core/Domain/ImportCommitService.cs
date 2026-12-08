@@ -284,14 +284,31 @@ public static class ImportCommitService
     private static List<JsonElement> ReadItems(JsonElement root, ImportRow import)
     {
         if (root.TryGetProperty("questions", out var q) && q.ValueKind == JsonValueKind.Array)
-            return q.EnumerateArray().Select(x => x.Clone()).ToList();
+            return FlattenQuestionElements(q);
         if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
-            return items.EnumerateArray().Select(x => x.Clone()).ToList();
+            return FlattenQuestionElements(items);
 
         using var doc = JsonDocument.Parse(import.CandidatesJson);
         var first = doc.RootElement.EnumerateArray().FirstOrDefault();
         if (first.ValueKind == JsonValueKind.Undefined) return [];
-        return first.GetProperty("questions").EnumerateArray().Select(x => x.Clone()).ToList();
+        return FlattenQuestionElements(first.GetProperty("questions"));
+    }
+
+    /// <summary>GET candidates 是组数组 {questions}；确认请求既接受平铺题，也接受原样回传组。</summary>
+    private static List<JsonElement> FlattenQuestionElements(JsonElement array)
+    {
+        var result = new List<JsonElement>();
+        foreach (var element in array.EnumerateArray())
+        {
+            if (element.ValueKind != JsonValueKind.Object) continue;
+            if (element.TryGetProperty("questions", out var nested) && nested.ValueKind == JsonValueKind.Array
+                && !element.TryGetProperty("stem", out _))
+            {
+                result.AddRange(FlattenQuestionElements(nested));
+            }
+            else result.Add(element.Clone());
+        }
+        return result;
     }
 
     private static List<ImportCommitItemResult>? DeserializeResults(string json) =>

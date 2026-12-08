@@ -60,12 +60,16 @@ export default defineComponent({
 
     const current = computed(() => items.value[index.value] ?? null)
     const suggestion = computed(() => suggestionOf(current.value?.aiSuggestionJson))
-    const content = computed(() => current.value?.snapshot?.content ?? null)
+    const content = computed(() => current.value?.snapshot?.content ?? current.value?.currentQuestion ?? null)
+    const evidenceSource = computed(() => current.value?.evidenceSource
+      ?? (current.value?.snapshot ? 'snapshot' : current.value?.currentQuestion ? 'current' : 'missing'))
     const progress = computed(() => items.value.length ? `${index.value + 1} / ${items.value.length}` : '0 / 0')
     const full = computed(() => Number(current.value?.full ?? content.value?.score ?? 0))
 
     const syncEditor = (item: GradingQueueItem | null) => {
-      score.value = item?.selfEarned != null ? String(item.selfEarned) : ''
+      score.value = item?.reviewStatus === 'confirmed'
+        ? String(item.earned)
+        : item?.selfEarned != null ? String(item.selfEarned) : ''
       comment.value = item?.comment ?? ''
       baseRev.value = item?.rev ?? 0
       history.value = []
@@ -210,7 +214,7 @@ export default defineComponent({
         <header class="grading-toolbar">
           <div>
             <strong>批改工作台</strong>
-            <span class="mini-hint">客观题自动判分；主观题由 AI 提供建议、人工最终确认。共 {total} 条</span>
+            <span class="mini-hint">客观题自动判分；主观题由 AI 提供建议、人工最终确认。共 {total.value} 条</span>
           </div>
           <label>
             筛选
@@ -262,6 +266,11 @@ export default defineComponent({
                 <span>第 {current.value.position + 1} 题 · 满分 {full.value}</span>
                 <span>rev {baseRev.value}</span>
               </div>
+              {evidenceSource.value === 'current' ? (
+                <p class="grading-evidence-warning" role="note">本题没有历史快照，以下为当前题库内容，题目可能已更新；原始作答和既有成绩保持不变。</p>
+              ) : evidenceSource.value === 'missing' ? (
+                <p class="grading-evidence-warning" role="note">缺少历史快照和当前题目，无法核对参考答案；请谨慎评分或先补录题目。</p>
+              ) : null}
               <div class="grading-columns">
                 <section>
                   <h4>题目与参考答案</h4>

@@ -3,14 +3,12 @@ package com.lytree.qbank.engine
 /**
  * 普通试卷的 0.5.x 基线口径。
  *
- * 新版的练习、背题、批量和紧凑模式只能由明确入口或同一场会话的模板启用；
- * 旧版全局 `exam_prefs` 不得把下一场普通试卷静默变成练习。
+ * 新版的背题、批量和紧凑模式只能由明确入口或同一场会话的模板启用；
+ * 旧全局 `exam_prefs` 不得决定下一场普通试卷的会话模板。v0.5.12 已有的
+ * “练习即时反馈”偏好仍由 ExamActivity 恢复，它不会把考试记录改成练习模板。
  */
 object ExamBaselinePolicy {
     val DEFAULT_PAPER_PRESET = SessionPreset.PAPER_EXAM
-
-    /** 旧全局偏好中的练习/批量/紧凑开关均不参与普通卷冷启动。 */
-    const val RESTORE_LEGACY_EXPERIMENT_PREFS = false
 
     fun launchPreset(requested: String?, storedPreset: String? = null): SessionPreset {
         val raw = requested?.takeIf { it.isNotBlank() }
@@ -59,10 +57,13 @@ object ExamBaselinePolicy {
     }
 
     /** 缺标准答案不等于 0 分或答错：与 Judge.pending / Judge.summarize 的排除口径一致。 */
-    fun missingAnswersMessage(unanswered: Int, missing: Int): String = buildString {
+    fun missingAnswersMessage(unanswered: Int, missing: Int): String {
+        if (unanswered <= 0 && missing <= 0) return ""
+        return buildString {
         if (unanswered > 0) append("你还有 $unanswered 道题目未作答。\n\n")
         append("本卷有 $missing 题缺少标准答案。交卷后这些题不会按答错或 0 分定案，")
         append("将保留“待补答案/核对”状态；补录标准答案后可按原作答重新判分。\n\n")
-        append("你可以先补答案，也可以继续交卷。")
+            append("你可以先补答案，也可以继续交卷。")
+        }
     }
 }

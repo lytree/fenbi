@@ -3,6 +3,7 @@ package com.lytree.qbank
 import com.lytree.qbank.engine.ExamBaselinePolicy
 import com.lytree.qbank.engine.SessionPreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,11 +13,11 @@ class ExamBaselinePolicyTest {
     fun ordinary_paper_defaults_to_exam_not_legacy_practice_preference() {
         assertEquals(
             SessionPreset.PAPER_EXAM.code,
-            ExamBaselinePolicy.launchPreset(requested = null, storedPreset = null),
+            ExamBaselinePolicy.launchPreset(requested = null, storedPreset = null).code,
         )
         assertEquals(
             SessionPreset.PAPER_EXAM.code,
-            ExamBaselinePolicy.launchPreset(requested ="", stored = ""),
+            ExamBaselinePolicy.launchPreset(requested = "", storedPreset = "").code,
         )
     }
 
@@ -25,17 +26,17 @@ class ExamBaselinePolicyTest {
         assertEquals(
             SessionPreset.PAPER_PRACTICE.code,
             ExamBaselinePolicy.launchPreset(
-                requested =SessionPreset.PAPER_PRACTICE.code,
-                stored = SessionPreset.PAPER_EXAM.code,
-            ),
+                requested = SessionPreset.PAPER_PRACTICE.code,
+                storedPreset = SessionPreset.PAPER_EXAM.code,
+            ).code,
         )
         assertEquals(
             SessionPreset.WRONG_REDO.code,
-            ExamBaselinePolicy.launchPreset(requested =null, stored = SessionPreset.WRONG_REDO.code),
+            ExamBaselinePolicy.launchPreset(requested = null, storedPreset = SessionPreset.WRONG_REDO.code).code,
         )
         assertEquals(
             SessionPreset.PAPER_EXAM.code,
-            ExamBaselinePolicy.launchPreset(requested ="not-a-preset", stored = null),
+            ExamBaselinePolicy.launchPreset(requested = "not-a-preset", storedPreset = null).code,
         )
     }
 
@@ -44,8 +45,8 @@ class ExamBaselinePolicyTest {
         val message = ExamBaselinePolicy.missingAnswersMessage(unanswered = 3, missing = 2)
         assertTrue(message.contains("3"))
         assertTrue(message.contains("2"))
-        assertTrue(message.contains("缺标准答案"))
-        assertFalse(message.contains("0 分"))
+        assertTrue(message.contains("缺少标准答案"))
+        assertFalse(message.contains("按 0 分计"))
         assertEquals("", ExamBaselinePolicy.missingAnswersMessage(0, 0))
     }
 

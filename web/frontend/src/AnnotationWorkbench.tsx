@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue'
 import AnnotationCanvas from './annotation-canvas'
 import {
   conflictDetails, errorMessage, isConflict, loadAnnotation, loadAnnotationContext,
@@ -299,11 +299,11 @@ export default defineComponent({
           state.status = 'saved'
           clearLocalDraft(state)
         } else {
-          // 请求期间又有新笔画：保留本机新版本并继续下一轮，不能误删待同步副本。
+          // 请求期间又有新笔画：rev 已推进，保留本机新版本并继续下一轮，不能用旧 rev 再 PUT。
           state.dirty = true
           state.status = 'unsaved'
           writeLocalDraft(state)
-          scheduleSave(state)
+          scheduleSave(state, 300)
         }
       } catch (error) {
         state.saving = false
@@ -348,14 +348,17 @@ export default defineComponent({
         if (existing.dirty && existing.status === 'ready') scheduleSave(existing)
         return
       }
-      const state = newPageState(scope)
+      // 所有异步加载/保存都直接修改 state，因此它本身必须是响应式代理；
+      // 只把 raw 对象放进 reactive Map/ref 不会让后续 state.status 变化触发渲染。
+      const state = reactive(newPageState(scope))
       pages.set(key, state)
       activePage.value = state
       const generation = ++pageGeneration
       const local = readLocalDraft(scope)
       try {
         const result = await loadAnnotation(scope)
-        if (generation !== pageGeneration || activePage.value !== state) return
+        // ref 会把 state 包装成 reactive proxy；必须比较 raw，否则同一页也会被误判为已切走。
+        if (generation !== pageGeneration || toRaw(activePage.value) !== toRaw(state)) return
         const serverDoc = result.annotation?.payload ? parseAnnotationDoc(result.annotation.payload) : emptyDoc(pageHeight.value)
         const serverRev = result.rev ?? result.annotation?.rev ?? 0
         state.rev = serverRev
@@ -379,7 +382,7 @@ export default defineComponent({
         }
         state.savedJson = docJson(serverDoc)
       } catch (error) {
-        if (generation !== pageGeneration || activePage.value !== state) return
+        if (generation !== pageGeneration || toRaw(activePage.value) !== toRaw(state)) return
         state.loaded = true
         state.status = 'error'
         state.message = errorMessage(error)
@@ -410,13 +413,15 @@ export default defineComponent({
       }
     }
 
-    const markChanged = (final: boolean) => {
+    const markChanged = (final?: boolean | Event) => {
       const state = activePage.value
       if (!state || !state.loaded || state.status === 'conflict' ||
         (state.status === 'error' && !state.dirty)) return
+      // Canvas 明确传 false=移动/起笔、true=抬笔或离散编辑；原生 Event 不视为完成。
+      const isFinal = final === true
       state.dirty = true
       state.status = 'unsaved'
-      if (final) {
+      if (isFinal || state.timer === undefined) {
         writeLocalDraft(state)
         scheduleSave(state)
       }

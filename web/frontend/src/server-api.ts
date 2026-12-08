@@ -144,6 +144,18 @@ export async function serverSaveQuestion(
   })
 }
 
+export async function serverBatchQuestions(
+  session: ServerSession,
+  paperGid: string,
+  input: { action: 'set_score' | 'set_type'; score?: number; type?: string; questions: { gid: string; baseRev: number }[] },
+): Promise<{ paperGid: string; updated: { gid: string; rev: number; updatedAt: number }[] }> {
+  return request(session, `/v1/papers/${encodeURIComponent(paperGid)}/questions/batch`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
 export async function serverPaperCompleteness(
   session: ServerSession,
   paperGid: string,
@@ -647,6 +659,9 @@ export interface GradingQueueItem {
   aiSuggestionJson?: unknown
   rev: number
   snapshot?: GradingSnapshotDto | null
+  /** 旧记录无快照时的当前题目兜底；不得当作交卷时冻结内容。 */
+  currentQuestion?: GradingSnapshotDto['content'] | null
+  evidenceSource?: 'snapshot' | 'current' | 'missing'
 }
 
 export interface GradingRecordDetail {

@@ -107,8 +107,12 @@ public static class ImportParser
     private static readonly Regex QuestionStart = new(@"^(?:第\s*)?(\d+)\s*[.、．)）]\s*(.+)$", RegexOptions.Compiled);
     private static readonly Regex QuestionStartAlt = new(@"^[（(]\s*(\d+)\s*[)）]\s*(.+)$", RegexOptions.Compiled);
     private static readonly Regex OptionLine = new(@"^([A-Ha-h])\s*[.、．)）]\s*(.*)$", RegexOptions.Compiled);
-    private static readonly Regex AnswerLine = new(@"^(?:参考)?答案\s*[:：]?\s*(.*)$", RegexOptions.Compiled);
-    private static readonly Regex AnalysisLine = new(@"^(?:答案解析|解析|说明)\s*[:：]?\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex AnalysisLine = new(@"^(?:答案解析|解析|说明)\s*[:：]\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex AnswerLine = new(@"^(?:参考)?答案\s*[:：]\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex TypeLine = new(@"^题型\s*[:：]\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex MaterialLine = new(@"^材料\s*[:：]\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex ScoreLine = new(@"^(?:分值|分数)\s*[:：]\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex KeywordsLine = new(@"^(?:得分点|评分要点|采分点|关键词)\s*[:：]\s*(.*)$", RegexOptions.Compiled);
     private static readonly Regex AnswerMarkInStem = new(@"[（(]?\s*(?:参考)?答案\s*[:：]", RegexOptions.Compiled);
     private static readonly Regex OptionsStuck = new(@"(?:^|\s)A\s*[.、．]\s*\S.*\s+B\s*[.、．]", RegexOptions.Compiled);
 
@@ -427,16 +431,41 @@ public static class ImportParser
                     option.Groups[2].Value.Trim()));
                 continue;
             }
+            // “答案解析”必须先于“答案”匹配，且元信息行必须带冒号，避免把普通说明误当字段。
+            var analysis = AnalysisLine.Match(text);
+            if (analysis.Success)
+            {
+                current.Analysis = AppendBlockText(current.Analysis, analysis.Groups[1].Value.Trim());
+                continue;
+            }
             var answer = AnswerLine.Match(text);
             if (answer.Success)
             {
                 current.Answer = answer.Groups[1].Value.Trim();
                 continue;
             }
-            var analysis = AnalysisLine.Match(text);
-            if (analysis.Success)
+            var type = TypeLine.Match(text);
+            if (type.Success)
             {
-                current.Analysis = analysis.Groups[1].Value.Trim();
+                current.Type = ParseType(type.Groups[1].Value.Trim()) ?? "";
+                continue;
+            }
+            var material = MaterialLine.Match(text);
+            if (material.Success)
+            {
+                current.Material = AppendBlockText(current.Material, material.Groups[1].Value.Trim());
+                continue;
+            }
+            var score = ScoreLine.Match(text);
+            if (score.Success)
+            {
+                current.Score = score.Groups[1].Value.Trim();
+                continue;
+            }
+            var keywords = KeywordsLine.Match(text);
+            if (keywords.Success)
+            {
+                current.Keywords = keywords.Groups[1].Value.Trim();
                 continue;
             }
 
@@ -452,6 +481,9 @@ public static class ImportParser
         Flush();
         return (questions, issues);
     }
+
+    private static string AppendBlockText(string current, string addition) =>
+        current.Length > 0 ? $"{current}\n{addition}" : addition;
 
     // ---------------------------------------------------------------- 归一与校验
 

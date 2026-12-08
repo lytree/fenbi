@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  * 全库题目检索：关键词 + 题型 / 难度 / 缺项筛选，勾选后直接开一场自选题集。
  *
  * 查询走 [QBankDb.searchQuestions]（同一道题只出现一次，取它最近所在的那份卷），
- * 结果默认全选；点「开始练习」按列表顺序把选中题 id 交给答题页，走 `custom_scope` 模板。
+ * 结果默认全选；点「开始考试」按列表顺序把选中题 id 交给答题页，按考试模板判分。
  */
 class QuestionSearchActivity : AppCompatActivity() {
 
@@ -229,21 +229,20 @@ class QuestionSearchActivity : AppCompatActivity() {
 
     private fun updateStartButton() {
         val count = adapter.selectedCount()
-        binding.btnStart.text = "开始练习（$count 题）"
+        binding.btnStart.text = "开始考试（$count 题）"
         binding.btnStart.isEnabled = count > 0
     }
 
     private fun startPractice() {
         val ids = adapter.selectedIds()
         if (ids.isEmpty()) return
-        StartExamDialog.show(
-            this, "检索勾选", ids.size, SessionPreset.CUSTOM_SCOPE, allowPresetChange = false,
-        ) { result ->
+        StartExamDialog.show(this, "检索勾选", ids.size) { result ->
             startActivity(
                 Intent(this, ExamActivity::class.java).apply {
                     putExtra(ExamActivity.EXTRA_QUESTION_IDS, ids.toLongArray())
                     putExtra(ExamActivity.EXTRA_PAPER_NAME, "题目检索")
-                    putExtra(ExamActivity.EXTRA_SESSION_PRESET, SessionPreset.CUSTOM_SCOPE.code)
+                    // 安卓端统一考试模式：检索勾选的题也按整卷考试口径判分。
+                    putExtra(ExamActivity.EXTRA_SESSION_PRESET, SessionPreset.PAPER_EXAM.code)
                     putExtra(ExamActivity.EXTRA_NEW_SESSION, true)
                     putExtra(ExamActivity.EXTRA_COUNT, result.options.count)
                     putExtra(ExamActivity.EXTRA_UNANSWERED_ONLY, result.options.unansweredOnly)

@@ -78,6 +78,37 @@ public sealed class ImportCommitTests
     }
 
     [Fact]
+    public async Task Candidate_groups_from_GET_can_be_committed_without_manual_flattening()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        using var db = NewDb(connection);
+        await db.Database.EnsureCreatedAsync();
+        db.EnsureExtraSchema();
+        db.Accounts.Add(new Account { Id = "a1", Identifier = "a" });
+        var import = ReadyImport("grouped");
+        db.Imports.Add(import);
+        await db.SaveChangesAsync();
+
+        var root = Payload($$"""
+        {
+          "target": { "paperName": "候选组试卷" },
+          "duplicateStrategy": "new",
+          "items": [{
+            "strategy": "standard_blocks",
+            "questions": [{{Question("t1", "组内第一题")}}, {{Question("t2", "组内第二题")}}]
+          }]
+        }
+        """);
+        var (results, error) = await ImportCommitService.CommitAsync(
+            db, db.Accounts.Single(), import, root, "dev", 200);
+        Assert.Null(error);
+        Assert.Equal(2, results!.Count);
+        Assert.Equal(2, results.Count(r => r.Action == "created"));
+        Assert.Equal(2, await db.Questions.CountAsync());
+    }
+
+    [Fact]
     public async Task Invalid_question_prevents_whole_batch_from_creating_a_paper()
     {
         using var connection = new SqliteConnection("DataSource=:memory:");

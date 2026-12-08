@@ -25,7 +25,8 @@ public static class RouteRoles
 
     public static bool IsEditorOnly(string path) =>
         EditorOnlyPaths.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        || path.Contains("/completeness", StringComparison.OrdinalIgnoreCase);
+        || path.Contains("/completeness", StringComparison.OrdinalIgnoreCase)
+        || path.Contains("/questions/batch", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 在全部端点映射完成后调用：为每个 `/v1/**` 端点补上编辑器与客户端两个角色别名。
