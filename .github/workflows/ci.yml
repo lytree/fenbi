@@ -5,6 +5,7 @@ name: CI
 #   MCP server：typecheck + 单测
 #   Server：编译 + 发布包（带上 Web 构建产物）
 #   Desktop：Windows / Linux / macOS 自包含发布 + 产物校验（复用 Web 构建产物与对应 RID 渲染工具）
+#   Admin：桌面管理端（Avalonia）编译，仅做编译期校验，不产出发布包
 #   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V0.X / V1.X / V2.X 发布分支只编译，不跑测试）
 # tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
@@ -402,6 +403,25 @@ jobs:
           path: out/desktop
           if-no-files-found: error
           retention-days: 14
+
+  admin:
+    name: 桌面管理端编译（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # 管理端只托管 Server 子进程、不引用它的程序集（ProjectReference 只表达构建顺序），
+      # 这里编一遍就能挡住 XAML / 绑定 / 托盘 API 这类错误。产物不入 Release。
+      - name: 编译管理端
+        run: dotnet build admin/QBank.Admin/QBank.Admin.csproj -c Release
 
   build:
     name: assembleDebug + 单测 + Lint

@@ -19,6 +19,7 @@
 | Web / Server | 账号登录、增量同步、全局 ID 与冲突处理、图片上传、快照备份 | [20](docs/20-三端拆分与同步设计.md) |
 | Web / Server | 做题记录只读回看：记录列表、逐题对错 / 用户答案 / 标准答案 / 解析 / 笔记；检索与查重 | [21](docs/21-Server端schema与API契约.md) |
 | MCP 网关 | AI 客户端通过 `POST /mcp` 直连服务端：列题库 / 组 / 卷、读题、加题、改题、体检、批改、讲解脚本 | [21 §12](docs/21-Server端schema与API契约.md) |
+| 桌面管理端 | 看服务状态 / 延迟 / 库大小 / 日志、启停服务端子进程、托盘常驻与后台运行 | [26](docs/26-桌面管理端.md) |
 | Android | 试卷树按题库组 / 卷 / 大类 / 材料逐层开练；整卷计时、答题卡、中途续做 | [01](docs/01-快速开始.md) |
 | Android | 手写标注：手指 / 触控笔直接写，四档遮盖、五色笔迹，钉在题目 / 材料上不跑位 | [05](docs/05-界面与交互.md) |
 | Android | 交卷判分与成绩报告：全卷对错、分模块正确率、每题用时、错题解析、讲解回放 | [01](docs/01-快速开始.md) |
@@ -56,6 +57,13 @@ powershell -ExecutionPolicy Bypass -File desktop/build.ps1
 桌面工程是多目标：Windows 用 WebView2，Linux 用 GTK4 + WebKitGTK 6.0，macOS 用 AppKit + WKWebView
 （`net10.0-macos` 只能在 macOS 主机编译）。发版时 CI 会分别产出 win-x64、linux-x64 / arm64、
 osx-arm64 / x64 的自包含包。
+
+桌面管理端（Avalonia，管服务端进程的那个壳）：
+
+```bash
+dotnet run --project admin/QBank.Admin                    # 起界面
+dotnet run --project admin/QBank.Admin -- --minimized      # 直接进托盘，后台跑服务端
+```
 
 环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。推送 `v*` tag 发版时，
 除 APK 外还会产出 8 个平台（Linux glibc / musl、Windows、macOS，amd64 + arm64）的**自包含服务端包**，

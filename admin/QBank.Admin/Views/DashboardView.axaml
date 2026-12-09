@@ -1,0 +1,273 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:QBank.Admin.ViewModels"
+             x:Class="QBank.Admin.Views.DashboardView"
+             x:DataType="vm:DashboardViewModel">
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="26,22,26,24">
+    <StackPanel Spacing="16" MaxWidth="1080" HorizontalAlignment="Stretch">
+
+      <!-- ===== 页头 ===== -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="5">
+          <TextBlock Classes="eyebrow" Text="OVERVIEW" />
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <TextBlock Classes="display" Text="服务概览" />
+            <Border Classes="status-pill" Classes.off="{Binding !IsRunning}" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Panel Width="7" Height="7" VerticalAlignment="Center">
+                  <Ellipse Width="7" Height="7" Fill="{DynamicResource Brush.Success}"
+                           IsVisible="{Binding IsRunning}" />
+                  <Ellipse Width="7" Height="7" Fill="{DynamicResource Brush.Danger}"
+                           IsVisible="{Binding !IsRunning}" />
+                </Panel>
+                <TextBlock Text="{Binding StatusText}" FontSize="12" FontWeight="SemiBold" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <TextBlock Classes="muted" Text="{Binding StatusDetail}" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="btn btn-secondary" Command="{Binding StartCommand}"
+                  IsVisible="{Binding IsLocal}" IsEnabled="{Binding CanStart}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="icon success" Data="{StaticResource I.Play}" Width="12" Height="12" />
+              <TextBlock Text="启动" />
+            </StackPanel>
+          </Button>
+          <Button Classes="btn btn-secondary" Command="{Binding StopCommand}"
+                  IsVisible="{Binding IsLocal}" IsEnabled="{Binding CanStop}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="icon danger" Data="{StaticResource I.Stop}" Width="12" Height="12" />
+              <TextBlock Text="停止" />
+            </StackPanel>
+          </Button>
+          <Button Classes="btn btn-secondary" Command="{Binding RestartCommand}"
+                  IsVisible="{Binding IsLocal}" IsEnabled="{Binding CanStop}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="icon secondary" Data="{StaticResource I.Restart}" Width="12" Height="12" />
+              <TextBlock Text="重启" />
+            </StackPanel>
+          </Button>
+          <Button Classes="btn btn-secondary" Command="{Binding RefreshNowCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="icon secondary" Data="{StaticResource I.Refresh}" Width="12" Height="12" />
+              <TextBlock Text="刷新" />
+            </StackPanel>
+          </Button>
+          <Button Classes="btn btn-primary" Command="{Binding OpenEditorCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="icon on-accent" Data="{StaticResource I.Globe}" Width="13" Height="13" />
+              <TextBlock Text="打开管理台" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- ===== 题库规模 ===== -->
+      <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
+        <Border Classes="stat-tile">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="eyebrow" Text="题库" />
+            <TextBlock Classes="metric" Text="{Binding LibraryCount, StringFormat='{}{0:N0}'}" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Classes="stat-tile">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="eyebrow" Text="套组" />
+            <TextBlock Classes="metric" Text="{Binding SetCount, StringFormat='{}{0:N0}'}" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2" Classes="stat-tile">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="eyebrow" Text="试卷" />
+            <TextBlock Classes="metric" Text="{Binding PaperCount, StringFormat='{}{0:N0}'}" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="3" Classes="stat-tile">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="eyebrow" Text="题目" />
+            <TextBlock Classes="metric" Text="{Binding QuestionCount, StringFormat='{}{0:N0}'}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ===== 两栏 ===== -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+
+        <!-- 服务信息 -->
+        <Border Classes="card">
+          <StackPanel Spacing="14">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Border Classes="icon-chip">
+                <Path Classes="icon on-accent" Data="{StaticResource I.Server}" Width="16" Height="16" />
+              </Border>
+              <TextBlock Classes="card-title" Text="服务端" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="86,*">
+                <TextBlock Classes="tertiary" Text="地址" />
+                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Endpoint}"
+                           TextTrimming="CharacterEllipsis" />
+              </Grid>
+              <Grid ColumnDefinitions="86,*">
+                <TextBlock Classes="tertiary" Text="延迟 / 运行" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                  <TextBlock Classes="mono" Text="{Binding LatencyText}" />
+                  <TextBlock Classes="mono" Text="{Binding UptimeText}" />
+                </StackPanel>
+              </Grid>
+              <Grid ColumnDefinitions="86,*">
+                <TextBlock Classes="tertiary" Text="数据库" />
+                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding DbSizeText}" />
+              </Grid>
+              <Grid ColumnDefinitions="86,*">
+                <TextBlock Classes="tertiary" Text="数据目录" />
+                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding DataDirText}"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DataDirText}" />
+              </Grid>
+              <Grid ColumnDefinitions="86,*">
+                <TextBlock Classes="tertiary" Text="程序位置" />
+                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding ServerPathText}"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ServerPathText}" />
+              </Grid>
+            </StackPanel>
+
+            <Border Classes="rule" />
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="btn btn-secondary" Command="{Binding OpenDataDirCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <Path Classes="icon secondary" Data="{StaticResource I.Folder}" Width="13" Height="13" />
+                  <TextBlock Text="数据目录" />
+                </StackPanel>
+              </Button>
+              <Button Classes="btn btn-secondary" Command="{Binding OpenClientCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <Path Classes="icon secondary" Data="{StaticResource I.Globe}" Width="13" Height="13" />
+                  <TextBlock Text="学习端" />
+                </StackPanel>
+              </Button>
+              <Button Classes="btn btn-secondary" Command="{Binding CopyEndpointCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <Path Classes="icon secondary" Data="{StaticResource I.Copy}" Width="13" Height="13" />
+                  <TextBlock Text="复制地址" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- 右列 -->
+        <StackPanel Grid.Column="1" Spacing="12">
+
+          <!-- 渲染能力 -->
+          <Border Classes="card">
+            <StackPanel Spacing="13">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Border Classes="icon-chip">
+                  <Path Classes="icon on-accent" Data="{StaticResource I.Check}" Width="16" Height="16" />
+                </Border>
+                <TextBlock Classes="card-title" Text="渲染能力" VerticalAlignment="Center" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Border Classes="subcard">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="tertiary" Text="公式（RaTeX）" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Success}" IsVisible="{Binding FormulaReady}" />
+                      <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Danger}" IsVisible="{Binding !FormulaReady}" />
+                      <TextBlock Text="{Binding FormulaText}" FontSize="13" FontWeight="SemiBold" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Classes="subcard">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="tertiary" Text="整卷导出（Typst）" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Success}" IsVisible="{Binding PaperReady}" />
+                      <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Danger}" IsVisible="{Binding !PaperReady}" />
+                      <TextBlock Text="{Binding PaperText}" FontSize="13" FontWeight="SemiBold" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="86,*">
+                  <TextBlock Classes="tertiary" Text="渲染器" />
+                  <TextBlock Grid.Column="1" Classes="mono" Text="{Binding RendererText}" />
+                </Grid>
+                <Grid ColumnDefinitions="86,*">
+                  <TextBlock Classes="tertiary" Text="模板版本" />
+                  <TextBlock Grid.Column="1" Classes="mono" Text="{Binding TemplateText}" />
+                </Grid>
+                <Grid ColumnDefinitions="86,*">
+                  <TextBlock Classes="tertiary" Text="设备 / 快照" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <TextBlock Classes="mono" Text="{Binding DeviceCount, StringFormat='{}{0:N0}'}" />
+                    <TextBlock Classes="mono" Text="设备" />
+                    <TextBlock Classes="mono" Text="{Binding SnapshotCount, StringFormat='{}{0:N0}'}" />
+                    <TextBlock Classes="mono" Text="快照" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- 管理员凭据 -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Border Classes="icon-chip">
+                  <Path Classes="icon on-accent" Data="{StaticResource I.Info}" Width="16" Height="16" />
+                </Border>
+                <TextBlock Classes="card-title" Text="管理员凭据" VerticalAlignment="Center" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <TextBlock Classes="tertiary" Text="账号" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding AdminIdentifier}" />
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <TextBlock Classes="tertiary" Text="密码" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding PasswordMasked}" />
+                <Button Grid.Column="2" Classes="btn btn-secondary" Padding="10,4" MinHeight="28"
+                        Command="{Binding CopyPasswordCommand}" IsEnabled="{Binding HasPassword}">
+                  <TextBlock Text="复制" FontSize="12" />
+                </Button>
+              </Grid>
+
+              <TextBlock Classes="tertiary" TextWrapping="Wrap"
+                         Text="密码只在首次建号时由服务端打印一次（日志里能翻到），管理端捕获后存本机设置。改密码请到 Web 管理台。" />
+
+              <TextBlock Classes="tertiary" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Warning}"
+                         IsVisible="{Binding HasLoginHint}"
+                         Text="{Binding LoginHint}" />
+
+              <Border Classes="rule" />
+              <TextBlock Classes="tertiary" Text="{Binding StatsHint}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+
+      <!-- 远程模式提示 -->
+      <Border Classes="subcard" IsVisible="{Binding IsRemote}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Path Classes="icon accent" Data="{StaticResource I.Alert}" Width="15" Height="15"
+                VerticalAlignment="Center" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="当前是远程连接模式：管理端只连到对端服务端，不负责它的进程。启停请在对端主机上操作。" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
