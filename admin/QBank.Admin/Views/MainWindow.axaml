@@ -1,0 +1,241 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:QBank.Admin.ViewModels"
+        xmlns:views="using:QBank.Admin.Views"
+        x:Class="QBank.Admin.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="题库管理端"
+        Icon="/Assets/app.ico"
+        Width="1180" Height="760"
+        MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Brush.Canvas}">
+
+  <Window.Styles>
+    <!-- ===== 侧栏导航 ===== -->
+    <Style Selector="ListBox.nav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0,2" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="10,2" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.SidebarHover}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.SidebarActive}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SidebarMuted}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SidebarText}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:pointerover TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SidebarText}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem Path.icon">
+      <Setter Property="Stroke" Value="{DynamicResource Brush.SidebarMuted}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:selected Path.icon">
+      <Setter Property="Stroke" Value="{DynamicResource Brush.SidebarAccent}" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem Rectangle.navbar">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ListBox.nav > ListBoxItem:selected Rectangle.navbar">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+
+    <!-- ===== 侧栏幽灵按钮 ===== -->
+    <Style Selector="Button.sidebar-btn">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SidebarMuted}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.sidebar-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.SidebarHover}" />
+    </Style>
+    <Style Selector="Button.sidebar-btn:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SidebarText}" />
+    </Style>
+  </Window.Styles>
+
+  <Grid ColumnDefinitions="228,*">
+
+    <!-- ===== 侧边栏 ===== -->
+    <Border Background="{DynamicResource Brush.Sidebar}"
+            BorderBrush="{DynamicResource Brush.SidebarBorder}" BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+        <!-- 品牌区 -->
+        <StackPanel Grid.Row="0" Margin="20,24,20,20" Spacing="0">
+          <StackPanel Orientation="Horizontal" Spacing="11">
+            <Border Width="34" Height="34" CornerRadius="10"
+                    Background="{DynamicResource Brush.AccentGradient}"
+                    BoxShadow="0 8 20 -8 #809D8EC7">
+              <Path Data="M9 10h14 M9 17h14 M9 24h8" Stroke="{DynamicResource Brush.AccentFg}"
+                    StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round" />
+            </Border>
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="题库" FontSize="16" FontWeight="Bold" LetterSpacing="0.2"
+                         FontFamily="{DynamicResource Font.Display}"
+                         Foreground="{DynamicResource Brush.SidebarText}" />
+              <TextBlock Text="ADMIN CONSOLE" FontSize="8" FontWeight="SemiBold" LetterSpacing="1.9"
+                         Foreground="{DynamicResource Brush.SidebarMuted}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <TextBlock Grid.Row="1" Text="菜单" Margin="24,0,0,4" FontSize="9"
+                   FontWeight="SemiBold" LetterSpacing="2"
+                   Foreground="{DynamicResource Brush.SidebarMuted}" />
+
+        <!-- 导航 -->
+        <ListBox Grid.Row="2" Classes="nav"
+                 ItemsSource="{Binding Pages}"
+                 SelectedItem="{Binding SelectedPage}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:NavItem">
+              <Grid>
+                <Rectangle Classes="navbar" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5"
+                           HorizontalAlignment="Left" VerticalAlignment="Center"
+                           Fill="{DynamicResource Brush.SidebarAccent}" />
+                <StackPanel Orientation="Horizontal" Spacing="11"
+                            HorizontalAlignment="Left" Margin="15,10">
+                  <Path Classes="icon sidebar" Data="{Binding Icon}" Width="17" Height="17"
+                        VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- 页脚：服务状态 + 主题 + 仓库 -->
+        <StackPanel Grid.Row="3" Margin="12,6,12,14" Spacing="8">
+          <Border CornerRadius="12" Background="{DynamicResource Brush.SidebarCard}"
+                  BorderBrush="{DynamicResource Brush.SidebarBorder}" BorderThickness="1"
+                  Padding="12,10">
+            <Grid ColumnDefinitions="Auto,*">
+              <Panel Width="10" Height="10" VerticalAlignment="Center">
+                <Ellipse Width="10" Height="10" Fill="{DynamicResource Brush.Success}" Opacity="0.25"
+                         IsVisible="{Binding Dashboard.IsRunning}" />
+                <Ellipse Width="5" Height="5" Fill="{DynamicResource Brush.Success}"
+                         IsVisible="{Binding Dashboard.IsRunning}" />
+                <Ellipse Width="5" Height="5" Fill="{DynamicResource Brush.Danger}"
+                         IsVisible="{Binding !Dashboard.IsRunning}" />
+              </Panel>
+              <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="1">
+                <TextBlock Text="SERVER" FontSize="8" FontWeight="SemiBold" LetterSpacing="1.6"
+                           Foreground="{DynamicResource Brush.SidebarMuted}" />
+                <TextBlock Text="{Binding Dashboard.StatusText}" FontSize="12" FontWeight="Medium"
+                           Foreground="{DynamicResource Brush.SidebarText}" />
+                <TextBlock Text="{Binding Dashboard.Endpoint}" FontSize="10"
+                           FontFamily="{DynamicResource Font.Mono}"
+                           Foreground="{DynamicResource Brush.SidebarMuted}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Classes="sidebar-btn" Command="{Binding ToggleThemeCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <Panel Width="15" Height="15" VerticalAlignment="Center">
+                  <Path Classes="icon sidebar" Data="{StaticResource I.Sun}" Width="15" Height="15"
+                        IsVisible="{Binding !IsDarkTheme}" />
+                  <Path Classes="icon sidebar" Data="{StaticResource I.Moon}" Width="15" Height="15"
+                        IsVisible="{Binding IsDarkTheme}" />
+                </Panel>
+                <TextBlock Text="{Binding ThemeToggleText}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="1" Classes="btn-icon" Margin="4,0,0,0"
+                    Command="{Binding OpenRepoCommand}" ToolTip.Tip="打开仓库">
+              <Path Classes="icon sidebar" Data="{StaticResource I.Github}" Width="17" Height="17" />
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- ===== 内容区 ===== -->
+    <Grid Grid.Column="1" ClipToBounds="True">
+      <Border Background="{DynamicResource Brush.Canvas}" />
+      <Border Background="{DynamicResource Brush.ContentWash}" IsHitTestVisible="False" />
+
+      <ContentControl Content="{Binding SelectedPage.Page}">
+        <ContentControl.DataTemplates>
+          <DataTemplate DataType="vm:DashboardViewModel">
+            <views:DashboardView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:LogsViewModel">
+            <views:LogsView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:SettingsViewModel">
+            <views:SettingsView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:AboutViewModel">
+            <views:AboutView />
+          </DataTemplate>
+        </ContentControl.DataTemplates>
+      </ContentControl>
+    </Grid>
+
+    <!-- ===== 通知浮层 ===== -->
+    <!-- 不要给 ItemsControl 绑 IsVisible：Items.Count 是 int，绑到 bool 不会隐式转换，
+         会让整个浮层恒隐藏；空集合本身不渲染任何内容。 -->
+    <ItemsControl Grid.ColumnSpan="2"
+                  x:CompileBindings="False"
+                  ItemsSource="{Binding Notifications.Items}"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Width="360" Margin="0,0,20,20">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Classes="toast"
+                  Classes.info="{Binding IsInfo}"
+                  Classes.success="{Binding IsSuccess}"
+                  Classes.warning="{Binding IsWarning}"
+                  Classes.error="{Binding IsError}"
+                  Margin="0,8,0,0">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Spacing="3">
+                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextMain}" />
+                <TextBlock Text="{Binding Body}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="btn-icon" Padding="5" VerticalAlignment="Top"
+                      Command="{Binding $parent[ItemsControl].DataContext.Notifications.DismissCommand}"
+                      CommandParameter="{Binding}">
+                <Path Classes="icon tertiary" Data="{StaticResource I.X}" Width="11" Height="11" />
+              </Button>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </Grid>
+</Window>

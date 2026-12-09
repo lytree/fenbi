@@ -19,6 +19,7 @@ import com.lytree.qbank.R
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.cloud.LibraryPrefetch
+import com.lytree.qbank.data.cloud.ServerDiscovery
 import com.lytree.qbank.data.cloud.SyncEngine
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.databinding.FragmentSettingsBinding
@@ -80,6 +81,7 @@ class SettingsFragment : Fragment(), Refreshable {
 
         binding.btnLogin.setOnClickListener { login() }
         binding.btnLogout.setOnClickListener { logout() }
+        binding.btnDiscover.setOnClickListener { discoverAndFill(manual = true) }
         binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
         binding.btnSyncRecords.setOnClickListener { syncRecords() }
         binding.btnUpload.setOnClickListener { uploadBackup() }
@@ -101,6 +103,75 @@ class SettingsFragment : Fragment(), Refreshable {
         renderVersion()
         renderSession()
         refreshMediaCacheSize()
+
+        // 还没登录、地址也空着：静默搜一次局域网，省掉「去电脑上查 IP」这一步。
+        if (session == null && binding.etBaseUrl.text.isNullOrBlank()) {
+            discoverAndFill(manual = false)
+        }
+    }
+
+    // ---------------------------------------------------------------- 自动发现
+
+    /**
+     * 局域网自动发现（docs/21 §16）：同一 Wi-Fi 下广播找服务端，命中后把地址填进输入框。
+     * [manual] 为 false 时是进页面时的静默搜索——找不到就什么都不做，不打扰用户。
+     */
+    private fun discoverAndFill(manual: Boolean) {
+        if (busy) return
+        // 协程里拿不到 Fragment 的 context 时不能炸：进页面就先取好 applicationContext。
+        val appContext = requireContext().applicationContext
+        runTask(if (manual) "正在搜索局域网服务器…" else "正在搜索局域网…") {
+            val found = ServerDiscovery.discover(appContext) { label ->
+                Handler(Looper.getMainLooper()).post { setProgress(-1f, label) }
+            }
+            withContext(Dispatchers.Main) { onDiscovered(found, manual) }
+        }
+    }
+
+    private fun onDiscovered(found: List<ServerDiscovery.Server>, manual: Boolean) {
+        if (_binding == null) return
+        if (found.isEmpty()) {
+            binding.tvDiscoverHint.visibility = View.GONE
+            if (manual) {
+                FbDialog.alert(
+                    requireContext(),
+                    "没找到服务器。可以逐项确认：\n\n" +
+                        "· 手机和电脑连的是同一个 Wi-Fi\n" +
+                        "· 服务端用 http://0.0.0.0:8787 启动（只听 127.0.0.1 时手机连不上）\n" +
+                        "· 电脑防火墙放行 TCP 8787 与 UDP 48787\n" +
+                        "· 路由器没开「AP 隔离」\n\n" +
+                        "仍然找不到时，手动填写电脑的局域网 IP 即可。",
+                    title = "未发现服务器",
+                    okText = "知道了",
+                )
+            }
+            return
+        }
+        if (found.size == 1) {
+            applyServer(found[0])
+            return
+        }
+        FbDialog.list(
+            requireContext(),
+            title = "选择服务器",
+            items = found.map { it.label }.toTypedArray(),
+        ) { index -> applyServer(found[index]) }
+    }
+
+    private fun applyServer(server: ServerDiscovery.Server) {
+        if (_binding == null) return
+        binding.etBaseUrl.setText(server.baseUrl)
+        binding.tvDiscoverHint.visibility = View.VISIBLE
+        binding.tvDiscoverHint.text = buildString {
+            append("已发现：")
+            append(server.label)
+            if (server.version.isNotBlank()) append("（v${server.version}）")
+            if (!server.verified) append("，健康检查没通过")
+        }
+        toast(
+            if (server.verified) "已填入服务器地址，输入账号密码登录即可"
+            else "已填入地址，但 /healthz 没通过，可能端口或防火墙有问题"
+        )
     }
 
     // ---------------------------------------------------------------- 账号
@@ -142,6 +213,7 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.btnSyncRecords.isEnabled = session != null && !busy
         binding.btnUpload.isEnabled = session != null && !busy
         binding.btnRefresh.isEnabled = session != null && !busy
+        binding.btnDiscover.isEnabled = !busy
         binding.btnLogout.visibility = if (session != null) View.VISIBLE else View.GONE
     }
 

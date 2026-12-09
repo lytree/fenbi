@@ -12,6 +12,36 @@
 
 ---
 
+## [未发布]
+
+## [1.2.1] - 2026-12-09
+
+### 新增
+
+* **管理端自包含包**：`qbank-admin-<版本>-<平台>.zip` / `.tar.gz`，管理端与服务端放进**同一个包根目录**（结构照 OpenList.Net 的 desktop 包），启动管理端就自动拉起同级 `QBank.Server`，无需安装 .NET；覆盖 Linux / Windows / macOS 的 x64 与 arm64（GUI 不出 musl）。服务端内容复用已校验的 `qbank-server-*` 包，不重复构建 Web 与渲染工具
+
+### 优化
+
+* `admin/build.ps1` 一条命令产出与发版一致的 `out/admin`：支持 `-SelfContained` / `-Runtime` / `-Web`（顺带把题库编辑器打进 `wwwroot/editor`），本地试打包不用手抄 dotnet publish 参数
+* CI 的管理端任务改成发布到同一 `out/admin` 并断言两个 exe 同级，布局错了当场失败
+
+### 修复
+
+* 管理端单实例的窗口唤醒只在 Windows 上建命名事件，其它平台不再调平台不支持的 API（单实例仍由互斥体保证，第二个实例退回「已经在运行」提示）
+
+## [1.2.0] - 2026-12-09
+
+### 新增
+
+* **局域网自动发现**：服务端在 UDP 48787 上应答探测包（`app=qbank` + 机器名 + Kestrel 实际监听端口），Android 设置页新增「自动发现局域网服务器」，首次进设置页且地址为空时静默搜一次；广播被防火墙 / AP 隔离拦住时退回 /24 扫描 + `/healthz` 校验，两端都不用再手抄 IP
+* **mDNS / DNS-SD 广告**：服务端把 `_qbank._tcp.local` 广播出去（PTR / SRV / TXT / A·AAAA，TXT 带 `app=qbank`、版本与 tls 标记），dns-sd / Avahi / Bonjour Browser 这类现成工具可直接列出服务端；Android 端同时用系统 `NsdManager` 浏览该服务，广播被路由器过滤时仍能发现
+* **桌面管理端（`admin/QBank.Admin`）**：Avalonia 单窗口壳，托管 `QBank.Server` 子进程——概览看服务状态 / 延迟 / 库大小 / 规模统计，日志按级别过滤并可导出，随时启停服务；关闭窗口缩到托盘继续后台跑，带 `--minimized` 开机静默进托盘，托盘菜单直接启停服务 / 进设置 / 退出，重复点图标会把托盘里的窗口叫回来；不随 Release 打包，本地 `dotnet run --project admin/QBank.Admin` 运行
+
+### 优化
+
+* `/healthz` 增加 `app` / `name` / `version`，供自动发现校验对端与在选择列表里区分多台机器；服务端只监听回环地址时启动日志会告警
+* CI 新增管理端编译校验（仅编译，产物不入 Release），XAML / 绑定 / 托盘 API 这类错误在合入前就能挡住
+
 ## [1.1.0] - 2026-12-07
 
 ### 新增

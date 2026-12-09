@@ -13,6 +13,10 @@ var mediaPath = builder.Configuration["Files:Path"]
 builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddSingleton(new MediaStore(mediaPath));
 builder.Services.AddHttpClient("grading-ai");
+// 局域网自动发现：UDP 48787 应答探测包 + mDNS 广告 _qbank._tcp.local，
+// 前者给客户端一条最短路，后者让 dns-sd / Avahi / Bonjour 这类工具也能看到服务端。
+builder.Services.AddHostedService<DiscoveryService>();
+builder.Services.AddHostedService<MdnsAdvertiserService>();
 builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(Path.GetFullPath(dbPath)));
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
 var app = builder.Build();
@@ -58,9 +62,13 @@ app.UseMiddleware<UnifiedExceptionMiddleware>();
 
 // 渲染可用性只报能力与版本，不暴露工具路径或配置（docs/25 FR-2.5）：
 // 缺 RaTeX / Typst 时公式和导出会失败，但题库 CRUD、登录与同步照常，健康检查能看出来。
+// app / name / version 同时是自动发现的校验依据：客户端连上后用 /healthz 确认对端是本项目。
 app.MapGet("/healthz", (IFormulaRenderer formula, IPaperLayoutRenderer paper) => Results.Json(new
 {
     ok = true,
+    app = "qbank",
+    name = Environment.MachineName,
+    version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
     rendering = new
     {
         formula = formula.IsAvailable,
