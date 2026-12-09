@@ -14,11 +14,18 @@
 
 ## [未发布]
 
+## [1.2.0] - 2026-12-09
+
 ### 新增
 
 * **局域网自动发现**：服务端在 UDP 48787 上应答探测包（`app=qbank` + 机器名 + Kestrel 实际监听端口），Android 设置页新增「自动发现局域网服务器」，首次进设置页且地址为空时静默搜一次；广播被防火墙 / AP 隔离拦住时退回 /24 扫描 + `/healthz` 校验，两端都不用再手抄 IP
 * **mDNS / DNS-SD 广告**：服务端把 `_qbank._tcp.local` 广播出去（PTR / SRV / TXT / A·AAAA，TXT 带 `app=qbank`、版本与 tls 标记），dns-sd / Avahi / Bonjour Browser 这类现成工具可直接列出服务端；Android 端同时用系统 `NsdManager` 浏览该服务，广播被路由器过滤时仍能发现
+* **桌面管理端（`admin/QBank.Admin`）**：Avalonia 单窗口壳，托管 `QBank.Server` 子进程——概览看服务状态 / 延迟 / 库大小 / 规模统计，日志按级别过滤并可导出，随时启停服务；关闭窗口缩到托盘继续后台跑，带 `--minimized` 开机静默进托盘，托盘菜单直接启停服务 / 进设置 / 退出，重复点图标会把托盘里的窗口叫回来；不随 Release 打包，本地 `dotnet run --project admin/QBank.Admin` 运行
+
+### 优化
+
 * `/healthz` 增加 `app` / `name` / `version`，供自动发现校验对端与在选择列表里区分多台机器；服务端只监听回环地址时启动日志会告警
+* CI 新增管理端编译校验（仅编译，产物不入 Release），XAML / 绑定 / 托盘 API 这类错误在合入前就能挡住
 
 ## [1.1.0] - 2026-12-07
 
