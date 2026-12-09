@@ -5,6 +5,7 @@ name: CI
 #   MCP server：typecheck + 单测
 #   Server：编译 + 发布包（带上 Web 构建产物）
 #   Desktop：Windows / Linux / macOS 自包含发布 + 产物校验（复用 Web 构建产物与对应 RID 渲染工具）
+#   Admin：桌面管理端（Avalonia）编译，仅做编译期校验，不产出发布包
 #   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V0.X / V1.X / V2.X 发布分支只编译，不跑测试）
 # tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
@@ -402,6 +403,43 @@ jobs:
           path: out/desktop
           if-no-files-found: error
           retention-days: 14
+
+  admin:
+    name: 桌面管理端 + 服务端同目录构建（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # 管理端与服务端发布到同一个目录，布局与 Release 里的 qbank-admin-* 包一致：
+      # 两个 exe 同级，管理端启动时按自己所在目录找到 QBank.Server。
+      # 这里既挡住 XAML / 绑定 / 托盘 API 这类编译错误，也保证「一起构建」不会退化成两个孤立产物。
+      - name: 发布管理端与服务端
+        run: |
+          dotnet publish admin/QBank.Admin/QBank.Admin.csproj -c Release -o out/admin
+          dotnet publish server/QBank.Server.csproj -c Release -o out/admin
+
+      - name: 校验同目录布局
+        run: |
+          if (-not (Test-Path out/admin/QBank.Admin.exe)) { throw "缺 QBank.Admin.exe" }
+          if (-not (Test-Path out/admin/QBank.Server.exe)) { throw "缺 QBank.Server.exe" }
+          if (-not (Test-Path out/admin/QBank.Server.runtimeconfig.json)) { throw "缺服务端 runtimeconfig" }
+          Get-ChildItem out/admin/QBank.*.exe | Select-Object Name, Length
+
+      - name: 上传同目录产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-admin-bundle-${{ github.sha }}
+          path: out/admin
+          if-no-files-found: error
+          retention-days: 7
 
   build:
     name: assembleDebug + 单测 + Lint

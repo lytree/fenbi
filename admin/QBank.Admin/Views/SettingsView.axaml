@@ -1,0 +1,169 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:QBank.Admin.ViewModels"
+             x:Class="QBank.Admin.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.field-label">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.field-hint">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="26,22,26,20" RowSpacing="14">
+
+    <!-- ===== 页头 ===== -->
+    <StackPanel Spacing="5">
+      <TextBlock Classes="eyebrow" Text="SETTINGS" />
+      <TextBlock Classes="display" Text="设置" />
+      <TextBlock Classes="muted" Text="改完点右下角「保存」才会写盘；端口、数据目录、账号这类要重启服务端才生效。" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12" MaxWidth="920" HorizontalAlignment="Stretch">
+
+        <!-- 连接 -->
+        <Border Classes="card">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="card-title" Text="连接方式" />
+
+            <Grid ColumnDefinitions="130,260,*" ColumnSpacing="12">
+              <TextBlock Classes="field-label" Text="模式" />
+              <ComboBox Grid.Column="1" SelectedIndex="{Binding ModeIndex}">
+                <ComboBoxItem Content="本地托管（由管理端拉起服务端）" />
+                <ComboBoxItem Content="远程连接（连已有的服务端）" />
+              </ComboBox>
+              <TextBlock Grid.Column="2" Classes="field-hint"
+                         Text="本地托管会自己启停 QBank.Server；远程连接只做查看与改配置。" />
+            </Grid>
+
+            <Grid ColumnDefinitions="130,260,*" ColumnSpacing="12" IsVisible="{Binding IsRemoteMode}">
+              <TextBlock Classes="field-label" Text="服务端地址" />
+              <TextBox Grid.Column="1" Text="{Binding RemoteUrl}"
+                       PlaceholderText="http://192.168.1.10:8787" />
+              <TextBlock Grid.Column="2" Classes="field-hint" Text="含协议与端口，末尾不要带斜杠。" />
+            </Grid>
+
+            <Grid ColumnDefinitions="130,260,*" ColumnSpacing="12" IsVisible="{Binding !IsRemoteMode}">
+              <TextBlock Classes="field-label" Text="监听端口" />
+              <TextBox Grid.Column="1" Text="{Binding PortText}" PlaceholderText="8787" />
+              <TextBlock Grid.Column="2" Classes="field-hint"
+                         Text="服务端监听 0.0.0.0，局域网里的手机 / 其它电脑按「本机 IP:端口」访问。" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- 服务进程 -->
+        <Border Classes="card">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="card-title" Text="服务进程" />
+
+            <Grid ColumnDefinitions="130,*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="field-label" Text="服务端程序" />
+              <TextBox Grid.Column="1" Text="{Binding ServerExePath}"
+                       PlaceholderText="留空自动探测（开发态取 server/bin，发布态取 exe 同级）" />
+              <Button Grid.Column="2" Classes="btn btn-secondary" Command="{Binding ProbeCommand}">
+                <TextBlock Text="探测" />
+              </Button>
+            </Grid>
+            <TextBlock Classes="field-hint" Margin="142,0,0,0" Text="{Binding ResolvedServerPath}" />
+
+            <Grid ColumnDefinitions="130,*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="field-label" Text="数据目录" />
+              <TextBox Grid.Column="1" Text="{Binding DataDir}"
+                       PlaceholderText="留空用管理端同级的 data/（数据库与图片都在这里）" />
+              <Button Grid.Column="2" Classes="btn btn-secondary" Command="{Binding OpenDataDirCommand}">
+                <TextBlock Text="打开" />
+              </Button>
+            </Grid>
+            <TextBlock Classes="field-hint" Margin="142,0,0,0" Text="{Binding ResolvedDataDir}" />
+
+            <Border Classes="rule" />
+
+            <CheckBox Content="管理端启动时自动拉起服务端" IsChecked="{Binding AutoStartServer}" />
+            <CheckBox Content="服务端意外退出时自动重启（指数退避，最多 5 次）" IsChecked="{Binding AutoRestartServer}" />
+          </StackPanel>
+        </Border>
+
+        <!-- 管理员账号 -->
+        <Border Classes="card">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="card-title" Text="管理员账号" />
+
+            <Grid ColumnDefinitions="130,260,*" ColumnSpacing="12">
+              <TextBlock Classes="field-label" Text="账号" />
+              <TextBox Grid.Column="1" Text="{Binding AdminIdentifier}" PlaceholderText="admin" />
+              <TextBlock Grid.Column="2" Classes="field-hint"
+                         Text="首次启动会用这个账号 + 下面的口令引导建号。" />
+            </Grid>
+
+            <Grid ColumnDefinitions="130,260,*" ColumnSpacing="12">
+              <TextBlock Classes="field-label" Text="口令" />
+              <TextBox Grid.Column="1" Text="{Binding AdminPassword}" PasswordChar="●"
+                       PlaceholderText="留空则由服务端生成并打印到日志" />
+              <TextBlock Grid.Column="2" Classes="field-hint"
+                         Text="只保存在本机设置里；服务端数据库只有哈希，忘了只能重建账号。" />
+            </Grid>
+
+            <CheckBox Content="服务端就绪后自动登录（概览页的统计依赖它）" IsChecked="{Binding AutoLogin}" />
+          </StackPanel>
+        </Border>
+
+        <!-- 外观与行为 -->
+        <Border Classes="card">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="card-title" Text="外观与行为" />
+
+            <Grid ColumnDefinitions="130,260,*" ColumnSpacing="12">
+              <TextBlock Classes="field-label" Text="刷新间隔（秒）" />
+              <TextBox Grid.Column="1" Text="{Binding HealthIntervalText}" PlaceholderText="5" />
+              <TextBlock Grid.Column="2" Classes="field-hint"
+                         Text="概览页探活与统计的节奏，2–120 秒；改完立即生效。" />
+            </Grid>
+
+            <CheckBox Content="开机自启（Windows，写入当前用户 Run 键）" IsChecked="{Binding LaunchOnSystemStartup}" />
+
+            <Border Classes="rule" />
+
+            <CheckBox Content="关闭窗口时最小化到托盘，管理端与服务端继续在后台跑"
+                      IsChecked="{Binding CloseToTray}" />
+            <CheckBox Content="启动时直接进托盘（开机自启建议打开）" IsChecked="{Binding StartMinimized}" />
+
+            <TextBlock Classes="field-hint" TextWrapping="Wrap"
+                       Text="托盘菜单里可以显示主界面、启停服务、打开管理台；真正退出请用托盘菜单的「退出」，那样才会停掉服务端子进程。" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="subcard">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon accent" Data="{StaticResource I.Info}" Width="15" Height="15"
+                  VerticalAlignment="Center" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="设置文件按用户存：Windows 在 %APPDATA%\QBank.Admin\settings.json，Linux 在 ~/.config/QBank.Admin/。" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- ===== 底部动作条 ===== -->
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto">
+      <Button Classes="btn btn-secondary" Command="{Binding ReloadCommand}" HorizontalAlignment="Left">
+        <TextBlock Text="重新读取" />
+      </Button>
+      <Button Grid.Column="1" Classes="btn btn-secondary" Command="{Binding OpenSettingsFileCommand}"
+              HorizontalAlignment="Left" Margin="8,0,0,0">
+        <TextBlock Text="定位设置文件" />
+      </Button>
+      <Button Grid.Column="2" Classes="btn btn-primary" Command="{Binding SaveCommand}">
+        <TextBlock Text="保存" />
+      </Button>
+    </Grid>
+  </Grid>
+</UserControl>

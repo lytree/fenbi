@@ -1,0 +1,62 @@
+using System.Collections.Concurrent;
+
+namespace QBank.Admin.Services;
+
+/// <summary>日志级别常量，避免散落的字符串字面量。</summary>
+public static class LogLevels
+{
+    public const string Info = "INFO";
+    public const string Warn = "WARN";
+    public const string Error = "ERROR";
+}
+
+/// <summary>日志来源标识。日志页按来源筛选时比对这里的小写形态，显示时统一大写。</summary>
+public static class LogSources
+{
+    public const string Server = "server";
+    public const string Admin = "admin";
+}
+
+/// <summary>一条日志事件：时间 + 来源 + 级别 + 正文。</summary>
+public sealed record LogEvent(DateTimeOffset Timestamp, string Level, string Source, string Message)
+{
+    public string TimeText => Timestamp.ToString("HH:mm:ss");
+
+    public string SourceUpper => Source.ToUpperInvariant();
+
+    public bool IsError => Level == LogLevels.Error;
+
+    public bool IsWarn => Level == LogLevels.Warn;
+
+    public override string ToString() => $"[{Timestamp:HH:mm:ss.fff}] [{Level}] [{SourceUpper}] {Message}";
+}
+
+/// <summary>
+/// 进程内日志总线：QBank.Server 子进程的 stdout/stderr 与管理端自身事件都汇到这里，
+/// 日志页订阅显示、导出时读快照。
+/// </summary>
+public sealed class LogBus
+{
+    private const int Capacity = 5000;
+
+    private readonly ConcurrentQueue<LogEvent> _recent = new();
+
+    /// <summary>事件可能来自子进程读取线程，订阅方需自行切到 UI 线程。</summary>
+    public event Action<LogEvent>? OnEvent;
+
+    public void Info(string source, string message) => Emit(new LogEvent(DateTimeOffset.Now, LogLevels.Info, source, message));
+
+    public void Warn(string source, string message) => Emit(new LogEvent(DateTimeOffset.Now, LogLevels.Warn, source, message));
+
+    public void Error(string source, string message) => Emit(new LogEvent(DateTimeOffset.Now, LogLevels.Error, source, message));
+
+    public void Emit(LogEvent evt)
+    {
+        _recent.Enqueue(evt);
+        while (_recent.Count > Capacity && _recent.TryDequeue(out _)) { }
+        try { OnEvent?.Invoke(evt); } catch { /* 订阅方异常不影响发射方 */ }
+    }
+
+    /// <summary>回放缓冲区里的历史日志（页面初始化 / 导出用）。</summary>
+    public IReadOnlyList<LogEvent> Snapshot() => [.. _recent];
+}
