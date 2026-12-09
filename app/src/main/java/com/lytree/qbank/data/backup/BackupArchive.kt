@@ -47,9 +47,24 @@ object BackupArchive {
     const val MANIFEST_ENTRY = "manifest.json"
     const val DB_ENTRY = "qbank.db"
     const val PREFS_ENTRY = "prefs.json"
-    const val PKG_PREFIX = "pkg/"
 
-    /** 材料配图目录，与 ImportActivity 里的 `filesDir/qbank_pkg` 同源 */
+    /**
+     * 包内配图目录名：既是 zip 条目前缀，也是解包后的子目录名（`<temp>/pkg/…`）。
+     *
+     * 打包写 `pkg/…`、解包落 `<temp>/pkg/…`、[Opened.pkgDir] 取 `<temp>/pkg`——三处都从这里派生，
+     * 避免各自手抄一份字符串。**不要**拿 [PKG_DIR]（本机目录名 `qbank_pkg`）去拼解包路径：
+     * 那样 [install] 里的 `source.isDirectory` 永远为假，只会建个空目录顶上，
+     * 而本机旧图在此之前已被改名留底、落地成功后又删掉——恢复完配图全丢。
+     */
+    const val PKG_ENTRY_DIR = "pkg"
+    const val PKG_PREFIX = "$PKG_ENTRY_DIR/"
+
+    /**
+     * 本机材料配图目录名（`filesDir/qbank_pkg`），库里存的是这个目录下的绝对路径。
+     *
+     * 1.0 起本地题库包导入下线，新图走服务端媒体 + `media-cache`；但这个目录不能不管：
+     * 从 0.5.x 升级上来的用户，历史配图仍在这里，且被老记录以绝对路径引用。
+     */
     const val PKG_DIR = "qbank_pkg"
 
     private const val BUFFER = 64 * 1024
@@ -132,7 +147,12 @@ object BackupArchive {
         val dbFile: File,
         val prefsJson: JSONObject?
     ) {
-        val pkgDir: File get() = File(dir, PKG_DIR)
+        /**
+         * 解包后的配图目录 `<temp>/pkg`。
+         *
+         * 必须与 [open] 的落盘位置同源（[PKG_ENTRY_DIR]），**不是**本机目录名 [PKG_DIR]。
+         */
+        val pkgDir: File get() = File(dir, PKG_ENTRY_DIR)
     }
 
     // ---------------------------------------------------------------- 打包
@@ -306,6 +326,9 @@ object BackupArchive {
      * 顺序上先把当前库改名留底（`qbank.db.before-restore`），中途出错能回滚；
      * 配图目录同理（`qbank_pkg.old`）。成功后清掉留底。
      *
+     * 包里没有配图时落一个空目录：新库不该继续引用本机旧图，否则「新库配旧图」更难查。
+     * 但包**声明有图**却解不出目录，一律中止——那说明包残缺，继续下去只会把旧图清空。
+     *
      * **调用前必须先 [QBankDb.closeInstance]**。
      */
     fun install(
@@ -320,6 +343,12 @@ object BackupArchive {
         // 先换配图，再换库：配图这步失败时数据库还没动，整个恢复等于没发生；
         // 反过来（先换库）一旦配图失败就留下「新库配旧图」的半截状态，更难收拾。
         onProgress(0.1f, "替换材料配图")
+        val source = opened.pkgDir
+        if (!source.isDirectory && (opened.manifest.hasImages || opened.manifest.imageCount > 0)) {
+            throw BackupException(
+                "备份包登记了 ${opened.manifest.imageCount} 张配图，却没解开配图目录（包可能不完整），恢复已中止"
+            )
+        }
         val pkgTarget = File(context.filesDir, PKG_DIR)
         val pkgOld = File(context.filesDir, "$PKG_DIR.old")
         pkgOld.deleteRecursively()
@@ -328,7 +357,6 @@ object BackupArchive {
             throw BackupException("配图目录无法替换（可能被占用），恢复已中止")
         }
         try {
-            val source = opened.pkgDir
             if (source.isDirectory) {
                 source.copyRecursively(pkgTarget, overwrite = true)
             } else {
