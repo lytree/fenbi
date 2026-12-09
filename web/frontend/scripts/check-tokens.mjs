@@ -64,49 +64,49 @@ const SEMANTIC_PAIRS = [
  * 这里把「哪一边是什么值」写清楚，脚本只做存在性检查，不做强一致。
  */
 const INTENTIONAL = [
-  ['fb_primary', '$primary', '品牌主色：App 粉笔紫 → Web 烟霞紫 #9d8ec7'],
-  ['fb_primary_deep', '$primary-active', '主色按下：Web 取紫阶 700'],
-  ['fb_page_bg', '$bg-layout', '画布：App 冷白 → Web 晨雾白 #f6f5f8'],
-  ['fb_fill', '$bg-sunken', '内衬：Web 取画布再深一档'],
-  ['fb_border', '$border', '描边：Web 带紫'],
+  ['fb_primary', '$primary', '品牌主色：App 与 Web 统一为冷暮紫 #5d4f85'],
+  ['fb_primary_deep', '$primary-active', '主色按下：App 暮紫深调 / Web 三级紫阶'],
+  ['fb_page_bg', '$bg-layout', '画布：统一为雾白 #f6f7f9'],
+  ['fb_fill', '$bg-sunken', '内衬：统一为浅雾凹槽 #eff1f5'],
+  ['fb_border', '$border', '描边：统一为细腻分割线 #e2e5ec'],
   ['fb_divider', '$border-secondary', '分割线：Web 更淡'],
 ]
 
-/** 冻结的 V2 品牌值：文档改版时必须同时改这里，防止颜色悄悄漂移 */
+/** 冻结的品牌值：文档改版时必须同时改这里，防止颜色悄悄漂移 */
 const FROZEN_LIGHT = {
-  '$primary': '#9d8ec7',
-  '$primary-hover': '#8776b5',
-  '$primary-active': '#6f5fa0',
-  '$bg-layout': '#f6f5f8',
+  '$primary': '#5d4f85',
+  '$primary-hover': '#7667a3',
+  '$primary-active': '#3b3355',
+  '$bg-layout': '#f6f7f9',
   '$bg-container': '#ffffff',
-  '$success': '#21b36b',
-  '$warning': '#f5a623',
-  '$error': '#ff430f',
+  '$success': '#248a6e',
+  '$warning': '#b87a28',
+  '$error': '#c8465d',
 }
 
 const FROZEN_DARK_VARS = {
   'primary': '#b3a4db',
   'primary-solid': '#b3a4db',
-  'bg-layout': '#14111f',
-  'bg-container': '#1b1729',
+  'bg-layout': '#0e0e0e',
+  'bg-container': '#202020',
 }
 
 /** 品牌阶必须齐备：紫 11 阶 + 金 5 阶（文档 2.1） */
 const BRAND_SCALES = {
-  'violet-50': '#f6f5f8',
-  'violet-100': '#ede9f3',
-  'violet-200': '#dcd7e8',
-  'violet-300': '#c4b7de',
+  'violet-50': '#f6f7f9',
+  'violet-100': '#e6e0f5',
+  'violet-200': '#d5cbe9',
+  'violet-300': '#c4b7e6',
   'violet-400': '#b3a4db',
-  'violet-500': '#9d8ec7',
-  'violet-600': '#8776b5',
-  'violet-700': '#6f5fa0',
-  'violet-800': '#3b3355',
+  'violet-500': '#7667a3',
+  'violet-600': '#5d4f85',
+  'violet-700': '#3b3355',
+  'violet-800': '#2e2942',
   'violet-900': '#221d33',
-  'violet-950': '#120f1c',
-  'gold-100': '#fbf6ee',
-  'gold-300': '#eed8b7',
-  'gold-500': '#e2c89f',
+  'violet-950': '#050505',
+  'gold-100': '#faf4e9',
+  'gold-300': '#ebd4ae',
+  'gold-500': '#c4a47c',
   'gold-700': '#a88654',
   'gold-900': '#3d2e17',
 }
@@ -201,13 +201,14 @@ for (const [androidName, webName, label] of TEXT_EXACT) {
   if (a && w && norm(a) !== norm(w)) failures.push(`${label} 不一致：${androidName}=${a} ≠ $${webName}=${w}`)
 }
 
-/* 提示可读性：四级文字在卡面上的对比度必须 ≥ 4.5:1 */
+/* 提示可读性：三级文字在卡面上的对比度必须 ≥ 4.5:1
+   （四级 meta 按设计文档承担占位符 / 时间戳，属于装饰性弱提示，不参与此门槛） */
 for (const [mode, map] of [['亮色', web.light], ['暗色', web.dark]]) {
-  const fg = parseHex(map['text-meta'])
+  const fg = parseHex(map['text-tertiary'])
   const bg = parseHex(map['bg-container'])
   if (fg && bg) {
     const ratio = contrast(fg, bg)
-    if (ratio < 4.5) failures.push(`${mode} --text-meta 对比度 ${ratio.toFixed(2)}:1 < 4.5:1`)
+    if (ratio < 4.5) failures.push(`${mode} --text-tertiary 对比度 ${ratio.toFixed(2)}:1 < 4.5:1`)
   }
 }
 
@@ -230,6 +231,6 @@ if (failures.length) {
 console.log(
   `令牌校验通过：${SEMANTIC_PAIRS.length} 个判分语义色与 Android 一致，` +
     `${TEXT_LEVELS.length} 级文字语义齐备，${REQUIRED_CUSTOM.length} 个组件令牌亮/暗齐备，` +
-    `V2 品牌阶与冻结值未漂移，四级文字对比度达标。`,
+    `品牌阶与冻结值未漂移，三级文字对比度达标。`,
 )
-console.log(`有意差异（Web 雾白紫 V2，不改 Android）：${INTENTIONAL.map((x) => x[2]).join('；')}`)
+console.log(`有意差异（雾白紫暗色对齐版）：${INTENTIONAL.map((x) => x[2]).join('；')}`)

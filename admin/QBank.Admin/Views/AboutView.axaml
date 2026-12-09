@@ -18,7 +18,7 @@
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
           <Border Width="52" Height="52" CornerRadius="14"
                   Background="{DynamicResource Brush.AccentGradient}"
-                  BoxShadow="0 10 24 -10 #809D8EC7">
+                  BoxShadow="0 10 24 -10 #805D4F85">
             <Path Data="M9 10h14 M9 17h14 M9 24h8" Stroke="{DynamicResource Brush.AccentFg}"
                   StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" />
           </Border>

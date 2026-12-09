@@ -32,76 +32,76 @@
 
       <ResourceDictionary.ThemeDictionaries>
 
-        <!-- ===== 浅色：雾白纸底 + 烟霞紫锚点 ===== -->
+        <!-- ===== 浅色：雾白纸底 + 冷暮紫锚点 ===== -->
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="Brush.TextMain">#2A2636</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.TextSecondary">#635D73</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.TextTertiary">#736C87</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.TextMain">#1E2028</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.TextSecondary">#5A6070</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.TextTertiary">#5A6070</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.BgPrimary">#FFFFFF</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BgSecondary">#F6F5F8</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BgTertiary">#EDE9F3</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Border">#E8E5F0</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BorderSecondary">#EDE9F3</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Accent">#9D8EC7</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentHover">#B3A4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentFg">#221D33</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Accent10">#1A9D8EC7</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentBorder">#409D8EC7</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Success">#5D9685</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Warning">#C99557</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Danger">#C25E70</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BgSecondary">#F6F7F9</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BgTertiary">#EFF1F5</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Border">#E2E5EC</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BorderSecondary">#ECEFF3</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Accent">#5D4F85</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentHover">#7667A3</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentFg">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Accent10">#1A5D4F85</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentBorder">#405D4F85</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Success">#248A6E</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Warning">#B87A28</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Danger">#C8465D</SolidColorBrush>
 
-          <SolidColorBrush x:Key="Brush.SidebarText">#2A2636</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarMuted">#635D73</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarAccent">#9D8EC7</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarHover">#0F9D8EC7</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarText">#1E2028</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarMuted">#5A6070</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarAccent">#5D4F85</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarHover">#0F5D4F85</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.SidebarActive">#FFFFFF</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.SidebarCard">#CCFFFFFF</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarBorder">#E8E5F0</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarBorder">#E2E5EC</SolidColorBrush>
 
           <LinearGradientBrush x:Key="Brush.Canvas" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#F7F6F9" Offset="0" />
-            <GradientStop Color="#EDE9F3" Offset="1" />
+            <GradientStop Color="#F6F7F9" Offset="0" />
+            <GradientStop Color="#EFF1F5" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.CardSurface" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Color="#FFFFFF" Offset="0" />
-            <GradientStop Color="#FBFAFD" Offset="1" />
+            <GradientStop Color="#FBFBFC" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.Sidebar" StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#EFEDF4" Offset="0" />
-            <GradientStop Color="#EDE9F3" Offset="1" />
+            <GradientStop Color="#EFF1F5" Offset="0" />
+            <GradientStop Color="#E9ECF1" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.AccentGradient" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#9D8EC7" Offset="0" />
-            <GradientStop Color="#B3A4DB" Offset="1" />
+            <GradientStop Color="#5D4F85" Offset="0" />
+            <GradientStop Color="#7667A3" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.ContentWash" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#0A9D8EC7" Offset="0" />
-            <GradientStop Color="#009D8EC7" Offset="0.6" />
+            <GradientStop Color="#0A5D4F85" Offset="0" />
+            <GradientStop Color="#005D4F85" Offset="0.6" />
           </LinearGradientBrush>
         </ResourceDictionary>
 
-        <!-- ===== 深色：紫调实色海拔 ===== -->
+        <!-- ===== 深色：五级中性黑实色海拔 ===== -->
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="Brush.TextMain">#ECE9F2</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.TextSecondary">#A9A2BA</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.TextTertiary">#938CA6</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BgPrimary">#221D33</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BgSecondary">#2A243D</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BgTertiary">#120F1C</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Border">#352E4A</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BorderSecondary">#2B253E</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.TextMain">#EDEDED</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.TextSecondary">#B3B3B3</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.TextTertiary">#969696</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BgPrimary">#202020</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BgSecondary">#171717</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BgTertiary">#0E0E0E</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Border">#2E2E2E</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BorderSecondary">#242424</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Accent">#B3A4DB</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.AccentHover">#C4B7E6</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentFg">#1B1729</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Accent10">#26B3A4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentBorder">#55B3A4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentFg">#050505</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Accent10">#29B3A4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentBorder">#47B3A4DB</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Success">#7BB5A3</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Warning">#E0B075</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Danger">#DE7E8F</SolidColorBrush>
 
-          <SolidColorBrush x:Key="Brush.SidebarText">#ECE9F2</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarMuted">#938CA6</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarText">#EDEDED</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarMuted">#969696</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.SidebarAccent">#C4B7E6</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.SidebarHover">#0DB3A4DB</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.SidebarActive">#16B3A4DB</SolidColorBrush>
@@ -109,16 +109,16 @@
           <SolidColorBrush x:Key="Brush.SidebarBorder">#14B3A4DB</SolidColorBrush>
 
           <LinearGradientBrush x:Key="Brush.Canvas" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#1B1729" Offset="0" />
-            <GradientStop Color="#120F1C" Offset="1" />
+            <GradientStop Color="#171717" Offset="0" />
+            <GradientStop Color="#0E0E0E" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.CardSurface" StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#221D33" Offset="0" />
-            <GradientStop Color="#1E1A2B" Offset="1" />
+            <GradientStop Color="#202020" Offset="0" />
+            <GradientStop Color="#171717" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.Sidebar" StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#120F1C" Offset="0" />
-            <GradientStop Color="#1B1729" Offset="1" />
+            <GradientStop Color="#0E0E0E" Offset="0" />
+            <GradientStop Color="#171717" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.AccentGradient" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#B3A4DB" Offset="0" />
