@@ -33,8 +33,7 @@ import com.lytree.qbank.data.model.ReciteCatalog
 import com.lytree.qbank.data.model.ReciteCategory
 import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteBinding
-import com.lytree.qbank.ui.LibrarySwitch
-import com.lytree.qbank.ui.word.WordListFragment
+import com.lytree.qbank.ui.FbTitleBar
 import java.text.Collator
 import java.util.Locale
 import kotlin.math.abs
@@ -56,10 +55,13 @@ import kotlin.math.abs
  * 掌握、重点、背诵模式、字号、上次停在哪张卡都按「模块 + 考点 id」存库，退出重进仍在；
  * 分词正文与答案来自 assets（常识 recite_common.json；政治卡片已退场，那块走大纲页）。
  */
-class ReciteFragment : Fragment() {
+class ReciteFragment : Fragment(), RecitePage {
 
     private var _binding: FragmentReciteBinding? = null
     private val binding get() = _binding!!
+
+    /** 标题栏由背诵工作台统一持有 */
+    private var sharedBar: FbTitleBar? = null
 
     /** 本页背的是哪一块：政治（原考点背诵）还是常识 */
     private lateinit var subject: ReciteSubject
@@ -109,37 +111,13 @@ class ReciteFragment : Fragment() {
             ?.takeIf { id -> isValidScope(id) }
         restoreState(savedInstanceState)
 
-        binding.titleBar.usePageTitleStyle()
-        binding.titleBar.setTitle(getString(subject.titleRes))
-        // 顶栏第一颗图标就是「背诵模式」开关：睁眼=答案常显，一眼看得出当前是不是在背诵模式
-        modeAction = binding.titleBar.addIconAction(
-            R.drawable.ic_recite_mode,
-            getString(R.string.recite_mode)
-        ) { setReciteMode(!reciteMode) }
-        fontAction = binding.titleBar.addTextAction("") { chooseFont() }
-        fontAction.setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
-
         // 范围入口就在筛选行的胶囊上（与词库页的胶囊同一个位置），顶栏不再重复放图标
         binding.scopeChip.setOnClickListener { showCatalog() }
         binding.favChip.setOnClickListener { applyFilter(categoryFilter, !favoriteOnly) }
 
-        // 词库 / 政治 / 常识 三段切换：当前已在这一段，点另外两段把本页换掉
-        LibrarySwitch.bind(
-            binding.librarySwitch,
-            when (subject) {
-                ReciteSubject.POLITICS -> LibrarySwitch.PAGE_POLITICS
-                ReciteSubject.COMMON -> LibrarySwitch.PAGE_COMMON
-            },
-            onWords = { openWords() },
-            onPolitics = { if (subject != ReciteSubject.POLITICS) openRecite(ReciteSubject.POLITICS) },
-            onCommon = { if (subject != ReciteSubject.COMMON) openRecite(ReciteSubject.COMMON) }
-        )
-
         binding.btnStar.setOnClickListener { toggleFavorite() }
 
-        updateModeAction()
         setupCardGestures()
-        updateFontAction()
         render(animate = false)
     }
 
@@ -177,26 +155,22 @@ class ReciteFragment : Fragment() {
         _binding = null
     }
 
-    // ---------------------------------------------------------------- 页面切换
+    // ---------------------------------------------------------------- 标题栏
 
-    /** 换回词库页：仍在「背诵」这个底部 Tab 里，只是页面内容换了 */
-    private fun openWords() {
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, WordListFragment())
-            .commit()
-    }
-
-    /** 换到另一块背诵内容（政治 / 常识）：同上，仍留在「背诵」Tab 里 */
-    private fun openRecite(target: ReciteSubject) {
-        // 政治换成了统一库的大纲页，本页只服务常识
-        val page = if (target == ReciteSubject.POLITICS) {
-            ReciteOutlineFragment()
-        } else {
-            newInstance(target)
-        }
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, page)
-            .commit()
+    override fun bindTitleBar(bar: FbTitleBar) {
+        sharedBar = bar
+        bar.clearActions()
+        bar.usePageTitleStyle()
+        bar.setTitle(getString(subject.titleRes))
+        // 顶栏第一颗图标就是「背诵模式」开关：睁眼=答案常显，一眼看得出当前是不是在背诵模式
+        modeAction = bar.addIconAction(
+            R.drawable.ic_recite_mode,
+            getString(R.string.recite_mode)
+        ) { setReciteMode(!reciteMode) }
+        fontAction = bar.addTextAction("") { chooseFont() }
+        fontAction.setTextColor(ContextCompat.getColor(requireContext(), R.color.fb_text_secondary))
+        updateModeAction()
+        updateFontAction()
     }
 
     // ---------------------------------------------------------------- 渲染
@@ -547,6 +521,8 @@ class ReciteFragment : Fragment() {
     }
 
     private fun updateModeAction() {
+        // 标题栏还没由宿主挂上时先不动：bindTitleBar 里会补一次
+        if (!this::modeAction.isInitialized) return
         val context = requireContext()
         modeAction.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(context, if (reciteMode) R.color.fb_primary else R.color.fb_icon)
@@ -564,6 +540,7 @@ class ReciteFragment : Fragment() {
     // ---------------------------------------------------------------- 字号
 
     private fun updateFontAction() {
+        if (!this::fontAction.isInitialized) return
         val labels = arrayOf(
             R.string.recite_font_small,
             R.string.recite_font_medium,

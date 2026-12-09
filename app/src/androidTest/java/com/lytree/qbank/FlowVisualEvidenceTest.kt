@@ -73,7 +73,9 @@ class FlowVisualEvidenceTest {
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         Thread.sleep(1000)
-        device.findObject(By.res("com.lytree.qbank", "nav_review")).click()
+        device.findObject(By.res("com.lytree.qbank", "nav_records")).click()
+        Thread.sleep(800)
+        device.findObject(By.res("com.lytree.qbank", "segReview")).click()
         Thread.sleep(1200)
         screenshot("$screen-review")
     }

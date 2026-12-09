@@ -1,11 +1,11 @@
 import { defineComponent } from 'vue'
 import {
-  issueCounts, markDirty, markReciteDirty, openTool, publish, recite, requestMcpConfig, resetRecite, saveRecite,
-  showErrors, state, switchMode, toast, ui,
+  issueCounts, markDirty, markReciteDirty, openTool, publish, recite, resetRecite, saveRecite,
+  state, switchMode, toast, ui,
 } from '../store'
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
-import { copyText, formatTime } from '../util'
+import { formatTime } from '../util'
 import { openExamSetup } from '../exam'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
@@ -41,26 +41,6 @@ export default defineComponent({
 
     const runPublish = async () => {
       await publish()
-    }
-
-    /**
-     * 复制 MCP 配置（含写入口令）。
-     *
-     * 口令要手机上点「确认提供」才会给：这里先发申请，等手机同意后再复制。
-     * 拒绝 / 超时就直接跳过；剪贴板被拦时把配置弹出来让人手动抄。
-     * key 不回显在按钮旁边：口令只落在剪贴板和一次性弹层里，不常驻页面。
-     */
-    const copyMcp = async () => {
-      const config = await requestMcpConfig()
-      if (!config) return
-      if (await copyText(config)) {
-        toast('MCP 配置已复制（含写入口令），粘到客户端的 mcpServers 里', 'ok')
-        return
-      }
-      await showErrors(
-        '复制失败，请手动复制',
-        `${config}\n\n（写入口令 QBANK_KEY 就在上面 JSON 里。）`,
-      )
     }
 
     return () => {
@@ -174,13 +154,6 @@ export default defineComponent({
                 A+
               </button>
             </div>
-            <button
-              class="ghost sm"
-              title="复制 AI（MCP）配置 JSON：写入口令要手机上点「确认提供」才会给"
-              onClick={() => void copyMcp()}
-            >
-              复制 MCP
-            </button>
             <button
               class="theme-btn"
               title={theme.mode === 'dark' ? '切到白天' : '切到夜间'}

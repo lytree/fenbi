@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 补录答案的行内输入框：浅底 + 1dp 描边 + 8dp 圆角，聚焦态由 selector 换成主蓝 -->
+<!-- 补录答案的行内输入框：浅底 + 1dp 描边 + 8dp 圆角，聚焦态由 selector 换成远山紫 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">

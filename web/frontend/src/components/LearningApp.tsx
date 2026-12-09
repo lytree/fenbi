@@ -18,6 +18,24 @@ import FullView from './FullView'
 import ServerLogin from './ServerLogin'
 import { loadServerSession } from '../server-api'
 import { clearServerSession } from '../server-api'
+import { initTheme, theme, toggleTheme } from '../theme'
+
+/** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
+const ThemeIcon = () => {
+  const dark = theme.mode === 'dark'
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true">
+      {dark
+        ? (
+          <>
+            <circle cx="8" cy="8" r="3.1" />
+            <path d="M8 1.4v1.3M8 13.3v1.3M1.4 8h1.3M13.3 8h1.3M3.3 3.3l.9.9M11.8 11.8l.9.9M12.7 3.3l-.9.9M4.2 11.8l-.9.9" />
+          </>
+        )
+        : <path d="M13.4 9.8A5.8 5.8 0 0 1 6.2 2.6a5.9 5.9 0 1 0 7.2 7.2Z" />}
+    </svg>
+  )
+}
 
 /**
  * /client/ 共用学习壳。
@@ -90,6 +108,7 @@ export default defineComponent({
     }
 
     onMounted(() => {
+      initTheme()
       window.addEventListener('popstate', onPopState)
       void prepare()
     })
@@ -130,6 +149,14 @@ export default defineComponent({
             </nav>
             <div class="la-user">
               <span>{loadServerSession()?.identifier || '本地学习者'}</span>
+              <button
+                class="theme-btn"
+                title={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
+                aria-label={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
+                onClick={toggleTheme}
+              >
+                <ThemeIcon />
+              </button>
               {loadServerSession() ? <button class="ghost sm" onClick={() => {
                 clearServerSession()
                 window.location.reload()

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 底部导航：未选 #8A9095 / 选中主蓝 -->
+<!-- 底部导航：未选灰岩紫 / 选中远山紫 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_checked="true" android:color="@color/fb_nav_selected" />
     <item android:color="@color/fb_nav_normal" />

@@ -264,7 +264,7 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 b.tvNum.text = (row.position + 1).toString()
                 b.root.contentDescription = "第 ${row.position + 1} 题"
 
-                // 底色：当前题 / 已答 → 蓝实心；其余 → 浅灰蓝实心（夜间换深一档）
+                // 底色：当前题 / 已答 → 烟霞紫实心；其余 → 浅灰紫实心（夜间换深一档）
                 b.tvNum.setBackgroundResource(
                     when {
                         isCurrent -> R.drawable.bg_num_current
@@ -277,7 +277,7 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     androidx.core.content.ContextCompat.getColor(
                         ctx,
                         when {
-                            isCurrent || row.answered -> android.R.color.white
+                            isCurrent || row.answered -> R.color.fb_text_on_primary
                             night -> R.color.fb_night_text_body
                             else -> R.color.fb_card_num_blank_text
                         }

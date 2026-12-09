@@ -10,18 +10,6 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
-        android:id="@+id/titleBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
-    <!-- 词库 / 政治 / 常识 三段切换：本页是「政治」那一段 -->
-    <include
-        android:id="@+id/librarySwitch"
-        layout="@layout/view_library_switch"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
     <!-- 搜索：默认收起，顶栏放大镜点开；命中条目正文 / 答案 / 来源 / 主题 -->
     <LinearLayout
         android:id="@+id/searchRow"
