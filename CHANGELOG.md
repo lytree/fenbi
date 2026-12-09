@@ -12,6 +12,14 @@
 
 ---
 
+## [未发布]
+
+### 新增
+
+* **局域网自动发现**：服务端在 UDP 48787 上应答探测包（`app=qbank` + 机器名 + Kestrel 实际监听端口），Android 设置页新增「自动发现局域网服务器」，首次进设置页且地址为空时静默搜一次；广播被防火墙 / AP 隔离拦住时退回 /24 扫描 + `/healthz` 校验，两端都不用再手抄 IP
+* **mDNS / DNS-SD 广告**：服务端把 `_qbank._tcp.local` 广播出去（PTR / SRV / TXT / A·AAAA，TXT 带 `app=qbank`、版本与 tls 标记），dns-sd / Avahi / Bonjour Browser 这类现成工具可直接列出服务端；Android 端同时用系统 `NsdManager` 浏览该服务，广播被路由器过滤时仍能发现
+* `/healthz` 增加 `app` / `name` / `version`，供自动发现校验对端与在选择列表里区分多台机器；服务端只监听回环地址时启动日志会告警
+
 ## [1.1.0] - 2026-12-07
 
 ### 新增

@@ -70,6 +70,22 @@
                     android:paddingHorizontal="@dimen/fb_space_12"
                     android:singleLine="true" />
 
+                <!-- 自动发现：同 Wi-Fi 下广播找服务器，找到后直接填进上面的地址框 -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDiscover"
+                    style="@style/FbTextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:text="自动发现局域网服务器" />
+
+                <TextView
+                    android:id="@+id/tvDiscoverHint"
+                    style="@style/FbCaption"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:text="发现结果会填写到上面的地址框"
+                    android:visibility="gone"
+                    tools:text="已发现：DESKTOP-123 · 192.168.1.10:8787" />
+
                 <EditText
                     android:id="@+id/etIdentifier"
                     style="@style/FbEditText"

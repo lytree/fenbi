@@ -8,6 +8,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 局域网 mDNS / DNS-SD 广告：让 dns-sd、Avahi、Bonjour Browser 这类工具直接看到服务端。
+         只依赖托管代码，自包含发布不需要额外的原生库。 -->
+    <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\shared\QBank.Server.Core\QBank.Server.Core.csproj" />
     <ProjectReference Include="..\client\QBank.Client\QBank.Client.csproj" />
     <ProjectReference Include="QBank.Rendering\QBank.Rendering.csproj" />

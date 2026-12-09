@@ -429,3 +429,49 @@ Android 报告页「导出」支持 JSON/CSV（`RecordExport`）：两类文件�
 - **同步用例**：冲突（`baseRev` 过期）、幂等重放、游标失效、软删传播、记录不可变、评分修订追加。
 - **快照用例**：上传校验失败、`sha256` 不匹配、加密模式、保留策略清理、恢复回滚。
 - CI 增加 Server 契约测试与 `tools/qbank-mcp`、`tools/webeditor` 测试 job。
+
+## 16 局域网自动发现（UDP 广播 + mDNS）
+
+手机与电脑在同一 Wi-Fi 时，安卓端不必再手输 IP。服务端同时开两条「被找到」的路，
+客户端按「UDP / mDNS 并行 → 同网段扫描」依次尝试，任何一条通就够。
+
+### 16.1 UDP 广播（客户端最快路径）
+
+- **端口**：UDP `48787`（`Discovery:Port` 覆盖）；`Discovery:Enabled=false` 关闭，绑定失败只记 warning，不影响 HTTP 服务。
+- **探测包**：ASCII `QBANK/1 DISCOVER`，客户端发往各在用网卡的广播地址与 `255.255.255.255`。
+- **应答**（单播回探测来源）：
+
+```json
+{"app":"qbank","proto":1,"name":"LYTREE","version":"1.2.0",
+ "port":8787,"tls":false,"ports":[{"port":8787,"tls":false}]}
+```
+
+- `port` 取自 Kestrel 实际监听地址，不写死 8787；客户端用「报文源 IP + port」拼 `http://<源 IP>:<port>`，因此经过 NAT / 多网卡也不需要服务端上报自身 IP。
+- `app=qbank` 是唯一判据：同网段别的服务回包一律丢弃。
+
+### 16.2 mDNS / DNS-SD（给现成工具用）
+
+- **服务类型**：`_qbank._tcp.local`；`Discovery:MdnsEnabled=false` 关闭，`Discovery:Name` 覆盖实例名（默认机器名）。
+- **记录**：PTR（类型 → 实例）、SRV（实例 → `<实例>.local` + 实际端口）、TXT、A / AAAA（各网卡地址）。
+- **TXT**：`app=qbank`、`proto=1`、`version=<服务端版本>`、`tls=0|1`（库另加 `txtvers=1`）。
+- 实例名里的非字母数字字符替换成 `-`（上限 63），避免中文机器名 / 空格让部分解析器报错。
+- 同时听 http 与 https 时优先广告 **http**：局域网里自签证书会让客户端先撞证书错误。
+- 进程退出时发一次 TTL=0 的 goodbye；5353 被占用 / 无网卡时只记 warning，UDP 与手填地址照常。
+- 验证（装了 Bonjour 或 avahi-utils 的机器）：
+
+```bash
+dns-sd -B _qbank._tcp            # macOS / Windows(Bonjour)
+avahi-browse -rt _qbank._tcp     # Linux
+```
+
+### 16.3 客户端
+
+- 先并行跑「UDP 广播」与「系统 `NsdManager` 浏览 `_qbank._tcp`」（浏览期间持 MulticastLock，2 秒上限，最多解析 4 个实例）；
+- 都没有结果再按 /24 逐个试 `TCP 8787`；
+- 所有候选最后都要 `GET /healthz` 且 `ok=true` 才算数，`app` / `name` / `version` 用于选择列表与「发现但连不上」判断。这条校验不依赖服务端版本，老服务端也能被扫到。
+
+### 16.4 部署
+
+- 服务端须监听 `0.0.0.0`（只听 `127.0.0.1` 时手机连不上，启动日志会告警）。
+- 防火墙放行 **UDP 48787**（广播）、**UDP 5353**（mDNS 组播）、**TCP 8787**。
+- 实现：服务端 `server/Http/DiscoveryService.cs`（UDP）与 `server/Http/MdnsAdvertiserService.cs`（mDNS），共用 `DiscoveryEndpoints` 解析监听端口；安卓端 `data/cloud/ServerDiscovery.kt`（设置页「自动发现局域网服务器」）。

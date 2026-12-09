@@ -4,6 +4,9 @@
     <!-- 连接中心服务器（登录、云端快照、题库下载） -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 自动发现：mDNS 组播接收需要 MulticastLock（部分机型息屏后会过滤组播） -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:allowBackup="true"
