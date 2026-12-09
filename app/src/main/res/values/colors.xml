@@ -76,15 +76,15 @@
     <!-- 次级正文：选项正文、释义 -->
     <color name="fb_text_secondary">#403C4F</color>
     <!-- 三级正文：说明条、提示（手机端画布上仍需过 AA） -->
-    <color name="fb_text_tertiary">#635D73</color>
+    <color name="fb_text_tertiary">#615D67</color>
     <!-- 元信息：副标题、计数 -->
-    <color name="fb_text_meta">#635D73</color>
+    <color name="fb_text_meta">#6F6977</color>
     <!-- 分组标题（答题卡分组 / 列表分组头），与 meta 同值 -->
-    <color name="fb_text_group">#635D73</color>
+    <color name="fb_text_group">#6F6977</color>
     <!-- 输入提示也承载操作说明，不能用过浅的装饰色；禁用态可单独降低 alpha -->
-    <color name="fb_text_hint">#635D73</color>
+    <color name="fb_text_hint">#6F6977</color>
     <!-- 空态图标、chevron 这类装饰性线条 -->
-    <color name="fb_text_placeholder">#A6A0B5</color>
+    <color name="fb_text_placeholder">#C5C1CE</color>
     <!-- 烟霞紫实心上的文字：深紫 #221D33（5.52:1） -->
     <color name="fb_text_on_primary">#221D33</color>
 
