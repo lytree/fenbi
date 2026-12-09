@@ -295,10 +295,10 @@ jobs:
       - name: 发布自包含桌面端
         shell: bash
         run: |
-          # macOS SDK 默认产出 .app / .pkg，这里改为平铺输出，由打包步骤统一组装
+          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop
           EXTRA=""
           case "${{ matrix.rid }}" in
-            osx-*) EXTRA="-p:CreateAppBundle=false -p:CreatePackage=false" ;;
+            osx-*) EXTRA="-p:CreatePackage=false" ;;
           esac
           dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
@@ -306,15 +306,67 @@ jobs:
             -p:DebugType=none -p:DebugSymbols=false $EXTRA \
             -o out/desktop
 
+      # macOS 的 .NET SDK 把自包含产物装进 QBank.Desktop.app 放到
+      # bin/<配置>/<TFM>/<RID>/ 下，-o 目录里往往只剩附属文件（甚至为空）；
+      # 这里统一把产物归拢到 out/desktop，后续校验与上传都以它为准。
+      - name: 归拢 macOS 产物
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "== 发布目录 out/desktop =="
+          ls -la out/desktop || true
+          mkdir -p out/desktop
+          # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
+          if [ ! -e out/desktop/QBank.Desktop ] &&
+             [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
+            APP="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
+            FLAT="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
+            echo "bin 下的 .app：${APP:-未找到}"
+            echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
+            if [ -n "$APP" ]; then
+              rm -rf "out/desktop/$(basename "$APP")"
+              cp -R "$APP" out/desktop/
+            elif [ -n "$FLAT" ]; then
+              cp -R "$(dirname "$FLAT")"/. out/desktop/
+            fi
+          fi
+          # SDK 把 Content 资源放进 Contents/Resources、托管产物放进 Contents/MonoBundle，
+          # 而桌面宿主按 AppContext.BaseDirectory 找 web-dist / rendering，统一挪到可执行文件同级
+          APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
+          if [ -n "$APP_BUNDLE" ]; then
+            MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
+            for d in web-dist rendering; do
+              if [ ! -e "$MACOS_DIR/$d" ]; then
+                SRC="$(find "$APP_BUNDLE/Contents" -maxdepth 2 -type d -name "$d" -print -quit 2>/dev/null || true)"
+                if [ -n "$SRC" ]; then
+                  echo "同步 ${d}：$SRC → Contents/MacOS"
+                  cp -R "$SRC" "$MACOS_DIR/"
+                fi
+              fi
+            done
+            # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
+            if [ ! -e "$MACOS_DIR/rendering/templates/paper.typ" ]; then
+              echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
+              mkdir -p "$MACOS_DIR/rendering/templates" "$MACOS_DIR/rendering/licenses" "$MACOS_DIR/rendering/bin"
+              cp -R server/QBank.Rendering/TypstTemplates/. "$MACOS_DIR/rendering/templates/"
+              cp -R server/QBank.Rendering/Assets/licenses/. "$MACOS_DIR/rendering/licenses/"
+              if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
+                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$MACOS_DIR/rendering/bin/"
+              fi
+            fi
+          fi
+          ls -la out/desktop
+
       - name: 校验桌面端产物
         shell: bash
         run: |
           set -euo pipefail
           BASE="out/desktop"
-          # macOS 的 .NET SDK 可能直接产出 .app，也可能产出平铺目录
+          # macOS 上 BASE 可能是平铺目录，也可能是 x.app/Contents/MacOS
           case "${{ matrix.rid }}" in
             osx-*)
-              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit)"
+              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
               if [ -n "$APP_BUNDLE" ]; then BASE="$APP_BUNDLE/Contents/MacOS"; fi
               ;;
           esac
@@ -329,7 +381,18 @@ jobs:
                    "$BASE/web-dist/client.html" \
                    "$BASE/rendering/templates/paper.typ" \
                    "$RENDER_SVG" "$TYPST"; do
-            test -e "$f" || { echo "桌面端发布包缺少：$f"; exit 1; }
+            if [ ! -e "$f" ]; then
+              echo "桌面端发布包缺少：$f"
+              # 失败时把实际布局打成 ::error 注解，CI 日志权限受限时也能直接读原因
+              DUMP="$( { echo "BASE=$BASE"
+                         echo "--- ls out/desktop ---"; ls -la out/desktop
+                         echo "--- find out/desktop ---"; find out/desktop -maxdepth 4 -mindepth 1
+                         echo "--- find bin ---"; find desktop/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
+                       } 2>&1 | head -n 80 || true)"
+              echo "$DUMP"
+              echo "::error title=桌面端产物缺失::缺少 $f | $(printf '%s' "$DUMP" | tr '\n' '|' | cut -c1-3000)"
+              exit 1
+            fi
           done
 
       - name: 上传桌面端发布包
