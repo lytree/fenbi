@@ -326,7 +326,7 @@
         <item name="android:textSize">@dimen/fb_text_item_sub</item>
     </style>
 
-    <!-- 筛选胶囊（选中）：主蓝实心白字 -->
+    <!-- 筛选胶囊（选中）：烟霞紫实心、深紫字 -->
     <style name="FbChipSelected" parent="FbChip">
         <item name="android:background">@drawable/bg_fb_chip_selected</item>
         <item name="android:textColor">@color/fb_text_on_primary</item>
@@ -336,7 +336,7 @@
          5. 按钮
          ============================================================ -->
 
-    <!-- 主按钮：46dp 高 / 23dp 胶囊 / 主蓝白字 -->
+    <!-- 主按钮：46dp 高 / 23dp 胶囊 / 烟霞紫实心 + 深紫字 -->
     <style name="FbPrimaryButton" parent="Widget.MaterialComponents.Button">
         <item name="android:layout_height">@dimen/fb_btn_h</item>
         <item name="android:textSize">@dimen/fb_btn_text_size</item>
@@ -348,7 +348,7 @@
         <item name="android:stateListAnimator">@null</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="backgroundTint">@color/fb_primary</item>
+        <item name="backgroundTint">@color/fb_primary_solid</item>
         <item name="cornerRadius">@dimen/fb_btn_radius</item>
         <item name="elevation">0dp</item>
         <item name="rippleColor">#33FFFFFF</item>

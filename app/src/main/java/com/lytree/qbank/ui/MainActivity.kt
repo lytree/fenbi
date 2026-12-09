@@ -6,13 +6,14 @@ import androidx.fragment.app.Fragment
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMainBinding
 import com.lytree.qbank.ui.paper.PaperListFragment
-import com.lytree.qbank.ui.record.RecordListFragment
-import com.lytree.qbank.ui.review.ReviewCenterFragment
-import com.lytree.qbank.ui.word.WordListFragment
+import com.lytree.qbank.ui.recite.ReciteHubFragment
+import com.lytree.qbank.ui.settings.SettingsFragment
+import com.lytree.qbank.ui.study.StudyFragment
 
 /**
- * 主框架：试卷（做题入口）、背诵（词库 / 政治 / 常识）、记录（复盘入口）与复习中心。
+ * 主框架：试卷（做题入口）、背诵（词库 / 政治 / 常识）、记录（学习中心）与设置。
  *
+ * 「记录」Tab 就是学习中心：概览、复习任务与练习记录同页切换，不再拆成两个页面。
  * 题库编辑已迁移到 Web / Server，手机端负责离线作答、背诵与记录复盘。
  */
 class MainActivity : AppCompatActivity() {
@@ -29,9 +30,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment: Fragment = when (item.itemId) {
-                R.id.nav_recite -> WordListFragment()
-                R.id.nav_records -> RecordListFragment()
-                R.id.nav_review -> ReviewCenterFragment()
+                R.id.nav_recite -> ReciteHubFragment()
+                R.id.nav_records -> StudyFragment()
+                R.id.nav_settings -> SettingsFragment.newRootTab()
                 else -> PaperListFragment()
             }
             supportFragmentManager.beginTransaction()
@@ -43,9 +44,13 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setOnItemReselectedListener { item ->
             val current = supportFragmentManager.findFragmentById(R.id.container)
             val home = when (item.itemId) {
-                R.id.nav_recite -> if (current is WordListFragment) null else WordListFragment()
-                R.id.nav_records -> if (current is RecordListFragment) null else RecordListFragment()
-                R.id.nav_review -> if (current is ReviewCenterFragment) null else ReviewCenterFragment()
+                R.id.nav_recite ->
+                    if (current is ReciteHubFragment) null else ReciteHubFragment()
+                // 停在学习中心二级页（复习设置）时再点「记录」：回到学习中心默认态
+                R.id.nav_records ->
+                    if (current is StudyFragment) null else StudyFragment()
+                R.id.nav_settings ->
+                    if (current is SettingsFragment) null else SettingsFragment.newRootTab()
                 else -> if (current is PaperListFragment) null else PaperListFragment()
             } ?: return@setOnItemReselectedListener
             supportFragmentManager.beginTransaction()

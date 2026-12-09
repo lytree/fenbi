@@ -47,6 +47,15 @@ class SettingsFragment : Fragment(), Refreshable {
     private lateinit var db: QBankDb
     private var busy = false
 
+    companion object {
+        private const val ARG_ROOT_TAB = "root_tab"
+
+        /** 作为底部「设置」Tab 的首页：不显示返回键，返回键交还给系统。 */
+        fun newRootTab(): SettingsFragment = SettingsFragment().apply {
+            arguments = Bundle().apply { putBoolean(ARG_ROOT_TAB, true) }
+        }
+    }
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, s: Bundle?): View {
         _binding = FragmentSettingsBinding.inflate(inflater, container, false)
         return binding.root
@@ -56,10 +65,15 @@ class SettingsFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle(getString(R.string.page_settings))
-        binding.titleBar.showBack(true)
-        val back = { parentFragmentManager.popBackStack() }
-        binding.titleBar.onBack = back
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { back() }
+        // 一级 Tab 没有上一页可退；从记录页齿轮进来时仍是带返回键的二级页。
+        if (arguments?.getBoolean(ARG_ROOT_TAB) == true) {
+            binding.titleBar.showBack(false)
+        } else {
+            binding.titleBar.showBack(true)
+            val back = { parentFragmentManager.popBackStack() }
+            binding.titleBar.onBack = back
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { back() }
+        }
 
         val session = CloudSync.load(requireContext())
         binding.etBaseUrl.setText(session?.baseUrl.orEmpty())

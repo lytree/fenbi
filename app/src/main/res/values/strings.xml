@@ -8,7 +8,7 @@
     <string name="switch_common">常识</string>
     <string name="tab_papers">试卷</string>
     <string name="tab_records">记录</string>
-    <string name="tab_review">复习</string>
+    <string name="tab_settings">设置</string>
 
     <!-- 页面大标题 -->
     <string name="page_words">我的词库</string>

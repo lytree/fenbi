@@ -92,11 +92,11 @@ class InkToolbarController(
         renderShade()
     }
 
-    /** 笔 / 橡皮互斥高亮：选中的那枚用主色 */
+    /** 笔 / 橡皮互斥高亮：选中的那枚用主色（夜间提亮一档） */
     private fun renderTool() {
         val pen = inkOverlay.tool == InkOverlay.Tool.PEN
-        tint(btnPen, if (pen) R.color.fb_primary else iconColor())
-        tint(btnEraser, if (pen) iconColor() else R.color.fb_primary)
+        tint(btnPen, if (pen) accentColor() else iconColor())
+        tint(btnEraser, if (pen) iconColor() else accentColor())
     }
 
     /** 撤销 / 重做：没得操作时变淡，按了也不会有反应 */
@@ -116,11 +116,13 @@ class InkToolbarController(
     /** 遮盖：没铺纸时是灰的，铺了纸用主色 —— 一眼看出题目为什么变淡了 */
     private fun renderShade() {
         val on = inkOverlay.shade != InkOverlay.Shade.NONE
-        tint(btnShade, if (on) R.color.fb_primary else iconColor())
+        tint(btnShade, if (on) accentColor() else iconColor())
         btnShade.contentDescription = "题目遮盖：${inkOverlay.shade.label}"
     }
 
     private fun iconColor() = if (night) R.color.fb_night_icon else R.color.fb_icon
+
+    private fun accentColor() = if (night) R.color.fb_night_tag_text else R.color.fb_primary
 
     /** 矢量图标换色：imageTintList 会盖掉 vector 里写死的 strokeColor */
     private fun tint(v: ImageView, colorRes: Int) {

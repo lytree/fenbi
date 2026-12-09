@@ -22,6 +22,7 @@ import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
 import com.lytree.qbank.ui.settings.SettingsFragment
+import com.lytree.qbank.ui.study.StudyFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -100,11 +101,11 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun openReview(mode: String) {
-        // 错题 / 收藏走独立页（带作用域与掌握状态筛选），到期仍进复习中心。
+        // 错题 / 收藏走独立页（带作用域与掌握状态筛选），到期进学习中心。
         val target = when (mode) {
             "weak" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("wrong")
             "favorite" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("favorite")
-            else -> com.lytree.qbank.ui.review.ReviewCenterFragment.newInstance(mode)
+            else -> StudyFragment()
         }
         parentFragmentManager.beginTransaction()
             .replace(R.id.container, target)

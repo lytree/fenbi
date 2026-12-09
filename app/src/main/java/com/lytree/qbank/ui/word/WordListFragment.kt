@@ -18,14 +18,12 @@ import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.data.BuiltinWords
 import com.lytree.qbank.data.db.QBankDb
-import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.data.model.WordCategory
 import com.lytree.qbank.databinding.FragmentWordsBinding
-import com.lytree.qbank.ui.LibrarySwitch
+import com.lytree.qbank.ui.FbTitleBar
 import com.lytree.qbank.ui.Refreshable
-import com.lytree.qbank.ui.recite.ReciteFragment
-import com.lytree.qbank.ui.recite.ReciteOutlineFragment
+import com.lytree.qbank.ui.recite.RecitePage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -44,10 +42,14 @@ import kotlinx.coroutines.withContext
  * 用顶部的「词库 / 政治 / 常识」切换在三个页面之间换，切换只是 replace，
  * 不改底部导航的选中项。
  */
-class WordListFragment : Fragment(), Refreshable {
+class WordListFragment : Fragment(), Refreshable, RecitePage {
 
     private var _binding: FragmentWordsBinding? = null
     private val binding get() = _binding!!
+
+    /** 标题栏由背诵工作台统一持有，本页只往里挂标题和动作 */
+    private var sharedBar: FbTitleBar? = null
+    private val titleBar get() = requireNotNull(sharedBar) { "标题栏还没由宿主挂载" }
 
     private val adapter = WordAdapter()
     private lateinit var db: QBankDb
@@ -75,19 +77,7 @@ class WordListFragment : Fragment(), Refreshable {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         db = QBankDb.get(requireContext())
 
-        binding.titleBar.usePageTitleStyle()
         pageTitle = getString(R.string.page_words)
-        binding.titleBar.setTitle(pageTitle)
-        // 顶栏不再放「导入」：统一从试卷页的导入入口进，再选「导入词表」
-
-        // 词库 / 政治 / 常识 三段切换：当前已在词库，点另外两段只是把本页换掉
-        LibrarySwitch.bind(
-            binding.librarySwitch,
-            LibrarySwitch.PAGE_WORDS,
-            onWords = {},
-            onPolitics = { openRecite(ReciteSubject.POLITICS) },
-            onCommon = { openRecite(ReciteSubject.COMMON) }
-        )
 
         binding.search.doAfterTextChanged { text ->
             val next = text?.toString()?.trim().orEmpty()
@@ -129,17 +119,13 @@ class WordListFragment : Fragment(), Refreshable {
         startActivity(Intent(requireContext(), WordImportActivity::class.java))
     }
 
-    /** 换成背诵页（政治 / 常识）：同样留在「背诵」Tab 里，三块内容共用一条切换条 */
-    private fun openRecite(subject: ReciteSubject) {
-        // 政治现在是一棵大纲（统一库 + 标签分支），常识仍是填空卡流
-        val page = if (subject == ReciteSubject.POLITICS) {
-            ReciteOutlineFragment()
-        } else {
-            ReciteFragment.newInstance(subject)
-        }
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, page)
-            .commit()
+    override fun bindTitleBar(bar: FbTitleBar) {
+        sharedBar = bar
+        // 切走再回来时把多选模式收掉，避免顶栏显示「已选 N」却没有可见的勾选来源
+        if (adapter.isSelecting) adapter.exitSelection()
+        bar.clearActions()
+        bar.usePageTitleStyle()
+        bar.setTitle(pageTitle)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -197,14 +183,14 @@ class WordListFragment : Fragment(), Refreshable {
 
     private fun enterSelection(word: Word) {
         adapter.startSelection(word)
-        binding.titleBar.clearActions()
-        binding.titleBar.addTextAction(getString(R.string.word_select_all)) {
+        titleBar.clearActions()
+        titleBar.addTextAction(getString(R.string.word_select_all)) {
             adapter.toggleSelectAll()
         }
-        binding.titleBar.addTextAction(getString(R.string.word_select_delete)) {
+        titleBar.addTextAction(getString(R.string.word_select_delete)) {
             confirmDeleteSelected()
         }
-        binding.titleBar.addTextAction(getString(R.string.action_cancel)) {
+        titleBar.addTextAction(getString(R.string.action_cancel)) {
             adapter.exitSelection()
         }
     }
@@ -215,12 +201,12 @@ class WordListFragment : Fragment(), Refreshable {
             if (adapter.isSelecting) {
                 adapter.exitSelection()
             } else {
-                binding.titleBar.clearActions()
-                binding.titleBar.setTitle(pageTitle)
+                titleBar.clearActions()
+                titleBar.setTitle(pageTitle)
             }
             return
         }
-        binding.titleBar.setTitle(getString(R.string.word_select_title, count))
+        titleBar.setTitle(getString(R.string.word_select_title, count))
     }
 
     private fun confirmDeleteSelected() {

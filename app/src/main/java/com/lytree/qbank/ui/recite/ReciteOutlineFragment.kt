@@ -28,13 +28,11 @@ import com.lytree.qbank.data.ReciteLibraryRepository
 import com.lytree.qbank.data.ReciteRepository
 import com.lytree.qbank.data.model.LibraryItem
 import com.lytree.qbank.data.model.ReciteLibrary
-import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteOutlineBinding
 import com.lytree.qbank.databinding.ItemOutlineLineBinding
 import com.lytree.qbank.databinding.ItemOutlineSourceBinding
 import com.lytree.qbank.databinding.ItemOutlineTagBinding
-import com.lytree.qbank.ui.LibrarySwitch
-import com.lytree.qbank.ui.word.WordListFragment
+import com.lytree.qbank.ui.FbTitleBar
 import kotlinx.coroutines.launch
 
 /**
@@ -58,10 +56,13 @@ import kotlinx.coroutines.launch
  * * 顶栏划掉的眼睛 = 遮答预览（默认关，打开才遮挖空、点行揭示）；
  * * 折叠状态、已背进度、字号都落库，切到词库再回来还是原样。
  */
-class ReciteOutlineFragment : Fragment() {
+class ReciteOutlineFragment : Fragment(), RecitePage {
 
     private var _binding: FragmentReciteOutlineBinding? = null
     private val binding get() = _binding!!
+
+    /** 标题栏由背诵工作台统一持有 */
+    private var sharedBar: FbTitleBar? = null
 
     private lateinit var library: ReciteLibrary
     private lateinit var adapter: RowAdapter
@@ -113,28 +114,8 @@ class ReciteOutlineFragment : Fragment() {
             onlyUnmastered = ReciteLibraryRepository.onlyUnmastered(context)
             folded += ReciteLibraryRepository.foldedTags(context) ?: defaultFolded()
 
-            binding.titleBar.usePageTitleStyle()
-            binding.titleBar.setTitle(
-                library.title.ifBlank { getString(R.string.title_recite_politics) }
-            )
-
-            // 划掉的眼睛 = 遮答预览：点了才把挖空遮起来，默认整篇可读
-            modeAction = binding.titleBar.addIconAction(
-                R.drawable.ic_recite_blind,
-                getString(R.string.lib_blind)
-            ) { setBlind(!blind) }
-            fontAction = binding.titleBar.addTextAction("") { chooseFont() }
-            fontAction.setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
-            // addIconAction 的回调不带视图参数，先用空回调拿下这颗图标，再自己绑一次当菜单锚点
-            searchAction = binding.titleBar.addIconAction(
-                R.drawable.ic_search,
-                getString(R.string.lib_search)
-            ) { setSearching(!binding.searchRow.isVisible) }
-            val more = binding.titleBar.addIconAction(
-                R.drawable.ic_fb_more,
-                getString(R.string.lib_more)
-            ) {}
-            more.setOnClickListener { showMore(more) }
+            // 库读完再补一次标题与动作：宿主可能在本页读盘前就先把标题栏挂上来了
+            if (!isHidden) applyTitleBar()
 
             binding.searchInput.doAfterTextChanged { text ->
                 val next = text?.toString().orEmpty()
@@ -144,14 +125,6 @@ class ReciteOutlineFragment : Fragment() {
                 binding.list.scrollToPosition(0)
             }
             binding.searchCancel.setOnClickListener { setSearching(false) }
-
-            LibrarySwitch.bind(
-                binding.librarySwitch,
-                LibrarySwitch.PAGE_POLITICS,
-                onWords = { openWords() },
-                onPolitics = { /* 已在本段 */ },
-                onCommon = { openRecite(ReciteSubject.COMMON) },
-            )
 
             binding.chipUnmastered.setOnClickListener { setOnlyUnmastered(!onlyUnmastered) }
 
@@ -189,32 +162,53 @@ class ReciteOutlineFragment : Fragment() {
         _binding = null
     }
 
-    // ---------------------------------------------------------------- 页面切换
+    // ---------------------------------------------------------------- 标题栏 / 页面切换
 
-    private fun openWords() {
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, WordListFragment())
-            .commit()
+    override fun bindTitleBar(bar: FbTitleBar) {
+        sharedBar = bar
+        applyTitleBar()
     }
 
-    private fun openRecite(subject: ReciteSubject) {
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, ReciteFragment.newInstance(subject))
-            .commit()
+    /** 标题与右侧动作：库还没读出来时先给兜底标题，读完再补一次。 */
+    private fun applyTitleBar() {
+        val bar = sharedBar ?: return
+        bar.clearActions()
+        bar.usePageTitleStyle()
+        if (!::library.isInitialized) {
+            bar.setTitle(getString(R.string.title_recite_politics))
+            return
+        }
+        bar.setTitle(library.title.ifBlank { getString(R.string.title_recite_politics) })
+
+        // 划掉的眼睛 = 遮答预览：点了才把挖空遮起来，默认整篇可读
+        modeAction = bar.addIconAction(
+            R.drawable.ic_recite_blind,
+            getString(R.string.lib_blind)
+        ) { setBlind(!blind) }
+        fontAction = bar.addTextAction("") { chooseFont() }
+        fontAction.setTextColor(ContextCompat.getColor(requireContext(), R.color.fb_text_secondary))
+        // addIconAction 的回调不带视图参数，先用空回调拿下这颗图标，再自己绑一次当菜单锚点
+        searchAction = bar.addIconAction(
+            R.drawable.ic_search,
+            getString(R.string.lib_search)
+        ) { setSearching(!binding.searchRow.isVisible) }
+        val more = bar.addIconAction(
+            R.drawable.ic_fb_more,
+            getString(R.string.lib_more)
+        ) {}
+        more.setOnClickListener { showMore(more) }
+        updateModeAction()
+        updateFontAction()
     }
 
-    /** 鸟瞰：原来的图形导图，退出主路径后从这里进 */
+    /** 鸟瞰：导图是政治段位里的二级页，由宿主原位切过去 */
     private fun openGraph() {
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, MindMapFragment())
-            .commit()
+        (parentFragment as? ReciteHost)?.showPoliticsPage(PoliticsPage.MINDMAP)
     }
 
     /** 聚焦背诵：范围由背诵页按「同标签同来源 / 同主题」自己算，这里只给起始那条 */
     private fun openDrill(anchorId: String) {
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, ReciteDrillFragment.newInstance(anchorId))
-            .commit()
+        (parentFragment as? ReciteHost)?.openDrill(anchorId)
     }
 
     /** 继续上次：`lib_last` 记的是上次切到的那条，找不到（资产重建过）就提示一句 */

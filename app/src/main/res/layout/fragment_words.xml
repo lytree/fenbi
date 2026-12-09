@@ -9,18 +9,6 @@
     android:background="@color/fb_page_bg"
     android:orientation="vertical">
 
-    <com.lytree.qbank.ui.FbTitleBar
-        android:id="@+id/titleBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
-    <!-- 词库 / 政治 / 常识 三段切换 -->
-    <include
-        android:id="@+id/librarySwitch"
-        layout="@layout/view_library_switch"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
     <!-- 搜索：词条 / 拼音 / 释义 / 标签都能命中（原成语页的搜索框挪到这里） -->
     <EditText
         android:id="@+id/search"

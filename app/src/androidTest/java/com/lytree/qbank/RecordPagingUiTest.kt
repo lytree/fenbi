@@ -19,7 +19,8 @@ import org.junit.runner.RunWith
  * 练习记录分页的界面联动测试。
  *
  * 数据层分页有 [RecordPagingTest] 兜底，这一条管的是「页面确实一页一页地取」：
- * 首屏只装一页，滑到底之后适配器条数要变多（`loadMore()` 真的被滚动回调拉起来了）。
+ * 学习中心默认停在复习任务，切到「练习记录」后首屏只装一页，滑到底之后适配器条数要变多
+ * （`loadMore()` 真的被滚动回调拉起来了）。
  */
 @RunWith(AndroidJUnit4::class)
 class RecordPagingUiTest {
@@ -58,6 +59,8 @@ class RecordPagingUiTest {
             scenario.onActivity { act ->
                 act.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId = R.id.nav_records
             }
+            // 学习中心默认停在「复习任务」，先切到「练习记录」再看分页
+            clickWhenReady(scenario, R.id.segRecords)
 
             val firstPage = waitForCount(scenario) { it >= RecordAdapter.PAGE_SIZE }
             // 首屏只装一页（+1 是尾部状态行），不会把几十条一次读进来
@@ -78,6 +81,24 @@ class RecordPagingUiTest {
                 afterScroll > firstPage
             )
         }
+    }
+
+    /** 轮询到控件挂载后点一下（BottomNavigation 的 Fragment 事务是异步提交的） */
+    private fun clickWhenReady(scenario: ActivityScenario<MainActivity>, id: Int) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            inst.waitForIdleSync()
+            Thread.sleep(100)
+            var clicked = false
+            scenario.onActivity { act ->
+                act.findViewById<android.widget.TextView>(id)?.let {
+                    it.performClick()
+                    clicked = true
+                }
+            }
+            if (clicked) return
+        }
+        throw AssertionError("等不到控件 $id")
     }
 
     /** 轮询适配器条数直到满足条件（或超时），返回最后看到的条数 */

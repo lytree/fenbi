@@ -11,11 +11,6 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
-        android:id="@+id/titleBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
     <!-- 面包屑（在哪一组）+ 序号：切条时只动这两行 -->
     <LinearLayout
         android:layout_width="match_parent"

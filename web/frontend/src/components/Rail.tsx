@@ -5,8 +5,6 @@ import type { EditorTool } from '../store'
 import { reviewUi } from '../review'
 import { annotationHref } from '../annotation-route'
 import { currentSheet } from '../paper-store'
-import { ATMOSPHERE_HINT, ATMOSPHERE_LABEL, atmosphere, cycleAtmosphere, theme, toggleTheme } from '../theme'
-import type { Atmosphere } from '../theme'
 
 /**
  * 左侧图标导航轨：整套界面的「功能地图」。
@@ -15,7 +13,6 @@ import type { Atmosphere } from '../theme'
  *   工作区  题库 / 背诵（服务端托管时背诵走服务端存储）
  *   视图    编辑 / 记录 / 复习（编辑回到三栏，记录与复习铺成宽幅工作区）
  *   工具    校验 / 版本 / 资源 / 服务器（弹层，不占版面）
- * 底部是环境光（晨雾→晨光→暮色）与明暗切换。
  *
  * 窄屏时整条轨换成底部导航（见 styles.scss `.rail`）。
  */
@@ -66,7 +63,6 @@ export default defineComponent({
       const c = issueCounts()
       return c.errors + c.warns
     }
-    const atmosphereLabel = (a: Atmosphere) => ATMOSPHERE_LABEL[a]
     const annotationEntryHref = () => {
       const sheet = currentSheet()
       const focused = sheet?.questions.find(q => q._uid === state.focused) ??
@@ -210,26 +206,6 @@ export default defineComponent({
                 </>
               )
               : null}
-          </div>
-
-          <div class="rail-foot">
-            <button
-              class="rail-item"
-              title={ATMOSPHERE_HINT[atmosphere.mode]}
-              onClick={cycleAtmosphere}
-            >
-              <Ico d={ICONS.sparkle} />
-              <span class="rl">{atmosphereLabel(atmosphere.mode)}</span>
-            </button>
-            <button
-              class="rail-item"
-              title={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
-              aria-label={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
-              onClick={toggleTheme}
-            >
-              <Ico d={theme.mode === 'dark' ? ICONS.sun : ICONS.moon} />
-              <span class="rl">{theme.mode === 'dark' ? '白天' : '夜间'}</span>
-            </button>
           </div>
         </nav>
       )

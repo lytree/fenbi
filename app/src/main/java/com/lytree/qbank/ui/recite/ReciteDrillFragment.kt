@@ -12,7 +12,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.activity.addCallback
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
@@ -24,6 +23,7 @@ import com.lytree.qbank.data.ReciteRepository
 import com.lytree.qbank.data.model.LibraryItem
 import com.lytree.qbank.data.model.ReciteLibrary
 import com.lytree.qbank.databinding.FragmentReciteDrillBinding
+import com.lytree.qbank.ui.FbTitleBar
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -53,10 +53,14 @@ import kotlin.math.abs
  *
  * 会话结束（背到最后一条再往后）不另开页面，卡片原地换成小结，可以再背一遍或回大纲。
  */
-class ReciteDrillFragment : Fragment() {
+class ReciteDrillFragment : Fragment(), RecitePage {
 
     private var _binding: FragmentReciteDrillBinding? = null
     private val binding get() = _binding!!
+
+    /** 标题栏由背诵工作台统一持有 */
+    private var sharedBar: FbTitleBar? = null
+    private var pageTitle: CharSequence? = null
 
     private lateinit var library: ReciteLibrary
     private lateinit var modeAction: ImageView
@@ -101,21 +105,8 @@ class ReciteDrillFragment : Fragment() {
             fontLevel = ReciteRepository.fontLevel(context)
             reciteMode = ReciteRepository.reciteMode(context)
 
-            binding.titleBar.showBack(true)
-            binding.titleBar.onBack = { openOutline() }
-            // 系统返回键同样回大纲：本页是从大纲顶上开出来的一层，一按就退出 App 太粗暴
-            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { openOutline() }
-
-            // 背诵页也能切「答案常显」：常识页开着它就带着进来，这里没开关的话没法改回去
-            modeAction = binding.titleBar.addIconAction(
-                R.drawable.ic_recite_mode,
-                getString(R.string.recite_mode)
-            ) { setReciteMode(!reciteMode) }
-            updateModeAction()
-
-            fontAction = binding.titleBar.addTextAction("") { chooseFont() }
-            fontAction.setTextColor(ContextCompat.getColor(context, R.color.fb_text_secondary))
-            updateFontAction()
+            // 宿主可能在本页读盘前就先把标题栏挂上来了，读完补一次
+            if (!isHidden) applyTitleBar()
 
             binding.btnHard.setOnClickListener {
                 // 点「还不熟」就是明确表态这条没记住：记下来，小结里可以只过这几条
@@ -135,7 +126,8 @@ class ReciteDrillFragment : Fragment() {
 
             scope = buildScope(anchor)
             index = scope.indexOfFirst { it.id == anchor.id }.coerceAtLeast(0)
-            binding.titleBar.setTitle(groupTitle(anchor))
+            pageTitle = groupTitle(anchor)
+            sharedBar?.setTitle(pageTitle)
             setupGestures()
             render()
         }
@@ -144,6 +136,31 @@ class ReciteDrillFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    // ---------------------------------------------------------------- 标题栏
+
+    override fun bindTitleBar(bar: FbTitleBar) {
+        sharedBar = bar
+        applyTitleBar()
+    }
+
+    private fun applyTitleBar() {
+        val bar = sharedBar ?: return
+        bar.clearActions()
+        bar.usePageTitleStyle()
+        bar.showBack(true)
+        bar.onBack = { (parentFragment as? ReciteHost)?.closeDrill() }
+        bar.setTitle(pageTitle ?: getString(R.string.drill_title))
+        // 背诵页也能切「答案常显」：常识页开着它就带着进来，这里没开关的话没法改回去
+        modeAction = bar.addIconAction(
+            R.drawable.ic_recite_mode,
+            getString(R.string.recite_mode)
+        ) { setReciteMode(!reciteMode) }
+        updateModeAction()
+        fontAction = bar.addTextAction("") { chooseFont() }
+        fontAction.setTextColor(ContextCompat.getColor(requireContext(), R.color.fb_text_secondary))
+        updateFontAction()
     }
 
     // ---------------------------------------------------------------- 范围
@@ -337,7 +354,8 @@ class ReciteDrillFragment : Fragment() {
     }
 
     private fun showUnavailable() {
-        binding.titleBar.setTitle(getString(R.string.drill_title))
+        pageTitle = getString(R.string.drill_title)
+        sharedBar?.setTitle(pageTitle)
         binding.tvText.bind(
             text = getString(R.string.drill_empty),
             answers = emptyList(),
@@ -468,6 +486,7 @@ class ReciteDrillFragment : Fragment() {
     }
 
     private fun updateModeAction() {
+        if (!this::modeAction.isInitialized) return
         val context = requireContext()
         modeAction.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(context, if (reciteMode) R.color.fb_primary else R.color.fb_icon)
@@ -485,6 +504,7 @@ class ReciteDrillFragment : Fragment() {
     // ---------------------------------------------------------------- 字号 / 导航
 
     private fun updateFontAction() {
+        if (!this::fontAction.isInitialized) return
         val labels = arrayOf(
             R.string.recite_font_small,
             R.string.recite_font_medium,
@@ -503,10 +523,7 @@ class ReciteDrillFragment : Fragment() {
     }
 
     private fun openOutline() {
-        if (!isAdded) return
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, ReciteOutlineFragment())
-            .commit()
+        (parentFragment as? ReciteHost)?.closeDrill()
     }
 
     // ---------------------------------------------------------------- 小工具

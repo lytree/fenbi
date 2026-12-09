@@ -8176,16 +8176,6 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 
-.rail-foot {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
-  margin-top: 4px;
-  border-top: 1px solid var(--border-secondary);
-}
-
 /* 记录 / 复习：编辑区让位，右栏铺满整块工作面 */
 .layout.pane-wide {
   grid-template-columns: clamp(204px, 14vw, 244px) minmax(0, 1fr);
@@ -8466,17 +8456,6 @@ body.split-dragging { cursor: col-resize; user-select: none; }
       height: 3px;
       transform: translateX(-50%);
     }
-  }
-
-  .rail-foot {
-    flex-direction: row;
-    align-items: stretch;
-    gap: 2px;
-    padding-top: 0;
-    margin-top: 0;
-    padding-left: 6px;
-    border-top: none;
-    border-left: 1px solid var(--border-secondary);
   }
 
   .rail-badge { top: 3px; right: 3px; }

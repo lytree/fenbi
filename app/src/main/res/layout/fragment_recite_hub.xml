@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  背诵工作台：一个标题栏 + 一级段位胶囊 + 政治二级胶囊 + 内容容器。
+  词库 / 政治 / 常识三个内容页在这里原位切换（show/hide），不再整页 replace。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <!-- 一级段位：词库 / 政治 / 常识 -->
+    <LinearLayout
+        android:id="@+id/sectionTabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_12"
+        android:paddingEnd="@dimen/fb_page_pad">
+
+        <TextView
+            android:id="@+id/segWords"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:text="词库"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segPolitics"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:text="政治"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segCommon"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:text="常识"
+            android:textAllCaps="false" />
+    </LinearLayout>
+
+    <!-- 政治二级页：大纲 / 导图（只有政治段位显示） -->
+    <LinearLayout
+        android:id="@+id/politicsTabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_8"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/segOutline"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:text="大纲"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segMindMap"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:text="导图"
+            android:textAllCaps="false" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/reciteContent"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>

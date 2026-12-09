@@ -9,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
@@ -20,12 +19,10 @@ import com.lytree.qbank.data.MindMapRepository
 import com.lytree.qbank.data.model.MindMapCatalog
 import com.lytree.qbank.data.model.MindMapSection
 import com.lytree.qbank.data.model.MindMapTopic
-import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentMindmapBinding
 import com.lytree.qbank.databinding.ItemMindmapPageBinding
 import com.lytree.qbank.databinding.ItemMindmapSectionBinding
-import com.lytree.qbank.ui.LibrarySwitch
-import com.lytree.qbank.ui.word.WordListFragment
+import com.lytree.qbank.ui.FbTitleBar
 
 /**
  * 思维导图列表页（政治背诵顶栏的「导图」入口）。
@@ -42,10 +39,13 @@ import com.lytree.qbank.ui.word.WordListFragment
  * · 「内涵连线」不挂在列表上，进导图页后单独配对自测
  * · 板块筛选跟着上次选的那一个（落库），退出重进不用从头再筛
  */
-class MindMapFragment : Fragment() {
+class MindMapFragment : Fragment(), RecitePage {
 
     private var _binding: FragmentMindmapBinding? = null
     private val binding get() = _binding!!
+
+    /** 标题栏由背诵工作台统一持有 */
+    private var sharedBar: FbTitleBar? = null
 
     private lateinit var catalog: MindMapCatalog
     private lateinit var adapter: RowAdapter
@@ -69,32 +69,6 @@ class MindMapFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         catalog = MindMapRepository.catalog(requireContext())
-
-        binding.titleBar.usePageTitleStyle()
-        binding.titleBar.setTitle(getString(R.string.mindmap_title))
-        // 顶栏返回键：本页是从大纲页「鸟瞰导图」开出来的二级页，切回政治大纲
-        binding.titleBar.showBack(true)
-        binding.titleBar.onBack = { backToOutline() }
-        // 系统返回键同样回政治背诵：别一按就退出 App
-        requireActivity().onBackPressedDispatcher.addCallback(
-            viewLifecycleOwner,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    // 先关掉自己再换页：否则事务排队期间又按一次会连着导航两次
-                    isEnabled = false
-                    backToOutline()
-                }
-            }
-        )
-
-        // 三段切换与词库 / 政治 / 常识同一套：导图算政治这一段的二级页
-        LibrarySwitch.bind(
-            binding.librarySwitch,
-            LibrarySwitch.PAGE_POLITICS,
-            onWords = { openWords() },
-            onPolitics = { openRecite() },
-            onCommon = { openRecite(ReciteSubject.COMMON) }
-        )
 
         val empty = catalog.isEmpty
         binding.tvIntro.text = if (empty) {
@@ -126,31 +100,11 @@ class MindMapFragment : Fragment() {
         _binding = null
     }
 
-    /** 回政治大纲：本页是从大纲页「鸟瞰导图」开出来的二级页 */
-    private fun backToOutline() {
-        if (!isAdded || parentFragmentManager.isStateSaved) return
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, ReciteOutlineFragment())
-            .commit()
-    }
-
-    private fun openRecite(subject: ReciteSubject = ReciteSubject.POLITICS) {
-        if (!isAdded || parentFragmentManager.isStateSaved) return
-        val page = if (subject == ReciteSubject.POLITICS) {
-            ReciteOutlineFragment()
-        } else {
-            ReciteFragment.newInstance(subject)
-        }
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, page)
-            .commit()
-    }
-
-    private fun openWords() {
-        if (!isAdded || parentFragmentManager.isStateSaved) return
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, WordListFragment())
-            .commit()
+    override fun bindTitleBar(bar: FbTitleBar) {
+        sharedBar = bar
+        bar.clearActions()
+        bar.usePageTitleStyle()
+        bar.setTitle(getString(R.string.mindmap_title))
     }
 
     // ---------------------------------------------------------------- 板块筛选
