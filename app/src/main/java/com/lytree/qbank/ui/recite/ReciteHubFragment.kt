@@ -8,6 +8,8 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.data.ReciteLibraryRepository
@@ -155,6 +157,21 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     }
 
     private fun bindTitle(page: Fragment) {
+        // 宿主首帧里新加的子页只到 CREATED（视图和页面自己的标题数据都还没就绪），
+        // 这时候挂标题会拿到空串；等页面 STARTED（onViewCreated 已跑完）再挂
+        if (page.view == null) {
+            page.lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    owner.lifecycle.removeObserver(this)
+                    if (_binding != null) bindTitleNow(page)
+                }
+            })
+            return
+        }
+        bindTitleNow(page)
+    }
+
+    private fun bindTitleNow(page: Fragment) {
         binding.titleBar.clearActions()
         binding.titleBar.showBack(false)
         binding.titleBar.onBack = null
