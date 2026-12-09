@@ -41,7 +41,7 @@ android {
         applicationId = "com.lytree.qbank"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 96
+        versionCode = versionCodeOverride ?: 94
         versionName = versionNameOverride ?: "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
