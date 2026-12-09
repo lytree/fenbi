@@ -14,13 +14,20 @@
 
 ## [未发布]
 
+## [1.2.1] - 2026-12-09
+
 ### 新增
 
-* **管理端自包含包**：`qbank-admin-<版本>-<平台>.zip` / `.tar.gz` 把管理端与服务端放进**同一个包根目录**（结构照 OpenList.Net 的 desktop 包），启动管理端就自动拉起同级 `QBank.Server`；服务端内容复用已校验的 `qbank-server-*` 包，不重复构建 Web 与渲染工具。本地 `admin/build.ps1` 一条命令产出同样的 `out/admin`，CI 也改成把两者发布到同一目录并断言两个 exe 同级
+* **管理端自包含包**：`qbank-admin-<版本>-<平台>.zip` / `.tar.gz`，管理端与服务端放进**同一个包根目录**（结构照 OpenList.Net 的 desktop 包），启动管理端就自动拉起同级 `QBank.Server`，无需安装 .NET；覆盖 Linux / Windows / macOS 的 x64 与 arm64（GUI 不出 musl）。服务端内容复用已校验的 `qbank-server-*` 包，不重复构建 Web 与渲染工具
+
+### 优化
+
+* `admin/build.ps1` 一条命令产出与发版一致的 `out/admin`：支持 `-SelfContained` / `-Runtime` / `-Web`（顺带把题库编辑器打进 `wwwroot/editor`），本地试打包不用手抄 dotnet publish 参数
+* CI 的管理端任务改成发布到同一 `out/admin` 并断言两个 exe 同级，布局错了当场失败
 
 ### 修复
 
-* 管理端单实例的窗口唤醒只在 Windows 上建命名事件，其它平台不再因平台不支持的调用退化（单实例仍由互斥体保证，第二个实例退回「已经在运行」提示）
+* 管理端单实例的窗口唤醒只在 Windows 上建命名事件，其它平台不再调平台不支持的 API（单实例仍由互斥体保证，第二个实例退回「已经在运行」提示）
 
 ## [1.2.0] - 2026-12-09
 
