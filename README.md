@@ -65,10 +65,17 @@ dotnet run --project admin/QBank.Admin                    # 起界面
 dotnet run --project admin/QBank.Admin -- --minimized      # 直接进托盘，后台跑服务端
 ```
 
+管理端与服务端要一起构建（两个 exe 必须同级，管理端才找得到服务端）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File admin/build.ps1   # 产物在 out/admin
+```
+
 环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。推送 `v*` tag 发版时，
 除 APK 外还会产出 8 个平台（Linux glibc / musl、Windows、macOS，amd64 + arm64）的**自包含服务端包**，
 以及 **Windows / Linux / macOS 自包含桌面端包**（`qbank-desktop-<版本>-<平台>.zip` / `.tar.gz`），
-解压运行均无需安装 .NET。
+解压运行均无需安装 .NET。同一批还会产出 **桌面管理端包**（`qbank-admin-<版本>-<平台>`）：
+管理端与服务端在同一个包根目录，启动管理端即自动拉起同级服务端。
 
 ## 文档
 

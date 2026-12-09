@@ -136,6 +136,10 @@ public partial class App : Application
     /// <summary>监听「第二实例戳我」的事件，收到就把窗口显示出来。</summary>
     private void StartActivationListener(MainWindow window)
     {
+        // 命名事件只有 Windows 上有；别的平台单实例靠互斥体仍然生效，
+        // 只是第二个实例没法把窗口叫回来（会退到提示弹窗）。
+        if (!OperatingSystem.IsWindows()) return;
+
         try
         {
             _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ActivateEventName);

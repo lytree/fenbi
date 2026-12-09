@@ -85,17 +85,22 @@ internal static class Program
     /// <summary>戳一下已有实例把窗口叫回来；事件不可用时退回系统弹窗。</summary>
     private static void ActivateRunningInstance()
     {
-        try
+        // 命名事件是 Windows 独有的通道（Unix 上 EventWaitHandle 建不起来）：
+        // 别的平台只能退到「已经在运行」的提示，用户自己从托盘 / 任务栏切回去。
+        if (OperatingSystem.IsWindows())
         {
-            if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var handle))
+            try
             {
-                using (handle) handle.Set();
-                return;
+                if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var handle))
+                {
+                    using (handle) handle.Set();
+                    return;
+                }
             }
-        }
-        catch
-        {
-            // 落到下面的弹窗
+            catch
+            {
+                // 落到下面的弹窗
+            }
         }
 
         NotifyAlreadyRunning();
