@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 速算模式卡：未选中白底细描边，选中浅紫底主紫描边 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:drawable="@drawable/bg_calc_mode_selected" />
+    <item android:drawable="@drawable/bg_calc_mode_normal" />
+</selector>

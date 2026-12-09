@@ -92,6 +92,18 @@ class LanEditorServer(
     var lastRequest: String = ""
         private set
 
+    /** 最后一次有请求的时间：服务用它判断「是否长时间没人用」，进而自动收工省电 */
+    @Volatile
+    var lastActivityAt: Long = System.currentTimeMillis()
+        private set
+
+    /**
+     * 每次进来请求时回调一次（在分发之前）。
+     * 服务借此短暂握住 CPU 锁——只在真要干活时占 CPU，空闲时不占。
+     */
+    @Volatile
+    var onRequest: (() -> Unit)? = null
+
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
     private var workers: ExecutorService = newWorkers()
@@ -186,6 +198,8 @@ class LanEditorServer(
                     return
                 } ?: return
                 lastRequest = "${req.method} ${req.path}"
+                lastActivityAt = System.currentTimeMillis()
+                runCatching { onRequest?.invoke() }
                 val resp = try {
                     dispatch(req)
                 } catch (e: IllegalArgumentException) {

@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 速算 · 结果页：四项统计 + 重做错题 / 再来一组 + 题目明细 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:scrollbars="none">
+
+    <LinearLayout
+        style="@style/FbPageColumn"
+        android:paddingTop="@dimen/fb_space_16"
+        android:paddingBottom="@dimen/fb_space_32">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                style="@style/FbCard"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <TextView
+                    style="@style/FbCaption"
+                    android:text="@string/calc_result_correct" />
+
+                <TextView
+                    android:id="@+id/tvCorrect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/fb_text_title"
+                    android:textSize="@dimen/fb_text_page_title"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/FbCard"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/fb_card_gap_v"
+                android:layout_weight="1">
+
+                <TextView
+                    style="@style/FbCaption"
+                    android:text="@string/calc_result_accuracy" />
+
+                <TextView
+                    android:id="@+id/tvAccuracy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/fb_text_title"
+                    android:textSize="@dimen/fb_text_page_title"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_card_gap_v"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                style="@style/FbCard"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <TextView
+                    style="@style/FbCaption"
+                    android:text="@string/calc_result_total_time" />
+
+                <TextView
+                    android:id="@+id/tvTotalTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/fb_text_title"
+                    android:textSize="@dimen/fb_text_page_title"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/FbCard"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/fb_card_gap_v"
+                android:layout_weight="1">
+
+                <TextView
+                    style="@style/FbCaption"
+                    android:text="@string/calc_result_avg_time" />
+
+                <TextView
+                    android:id="@+id/tvAvgTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/fb_text_title"
+                    android:textSize="@dimen/fb_text_page_title"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_16"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRedoWrong"
+                style="@style/FbPrimaryButton"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="@string/calc_result_redo_wrong" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAgain"
+                style="@style/FbGhostButton"
+                android:layout_width="0dp"
+                android:layout_marginStart="@dimen/fb_space_12"
+                android:layout_weight="1"
+                android:text="@string/calc_result_again" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/FbCard"
+            android:layout_marginTop="@dimen/fb_space_16">
+
+            <TextView
+                style="@style/FbCardTitle"
+                android:text="@string/calc_result_details" />
+
+            <LinearLayout
+                android:id="@+id/detailList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_8"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

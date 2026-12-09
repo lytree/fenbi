@@ -477,4 +477,82 @@
     <string name="page_lan_editor">局域网编辑器</string>
     <string name="lan_editor_title">电脑上加题</string>
     <string name="lan_editor_sub">手机开一个网页服务，同一 Wi-Fi 的电脑浏览器加题，发布后直接进 App</string>
+
+    <!-- ===== 速算训练 ===== -->
+    <string name="tab_calc">速算</string>
+    <string name="calc_title">速算训练</string>
+    <string name="calc_setup_subtitle">每天 10 分钟，提升资料分析的计算速度</string>
+
+    <!-- 四种模式 -->
+    <string name="calc_mode_fraction">百化分</string>
+    <string name="calc_mode_fraction_desc">常用分数与百分数互化，训练资料分析高频换算</string>
+    <string name="calc_mode_chain">隔空运算</string>
+    <string name="calc_mode_chain_desc">多步连算，直接在脑内完成中间结果</string>
+    <string name="calc_mode_estimate">资料估算</string>
+    <string name="calc_mode_estimate_desc">百分数乘法估算，快速判断数量级</string>
+    <string name="calc_mode_custom">自定义速算</string>
+    <string name="calc_mode_custom_desc">自选运算、位数和题量，针对薄弱项加练</string>
+    <string name="calc_answer_choice">四选一</string>
+    <string name="calc_answer_input">填空</string>
+
+    <!-- 练习设置 -->
+    <string name="calc_setup_title">练习设置</string>
+    <string name="calc_setup_desc">选择本次练习题量，自定义模式还可以配置运算范围</string>
+    <string name="calc_count_label">题量</string>
+    <string name="calc_count_fmt">%1$d 题</string>
+    <string name="calc_custom_ops">运算类型</string>
+    <string name="calc_custom_operands">运算个数</string>
+    <string name="calc_custom_digits">数字位数</string>
+    <string name="calc_operand_count_fmt">%1$d 个数</string>
+    <string name="calc_digit_count_fmt">%1$d 位</string>
+    <string name="calc_auto_next">答对自动下一题</string>
+    <string name="calc_auto_next_hint">答对后自动进入下一题，缩短等待</string>
+    <string name="calc_start">开始练习</string>
+    <string name="calc_setup_hint">百化分、资料估算为四选一；隔空运算、自定义速算为填空输入。开启「答对自动下一题」后，答对会自动进入下一题。</string>
+
+    <!-- 练习过程 -->
+    <string name="calc_exit">退出</string>
+    <string name="calc_exit_confirm">退出后本次练习记录将丢失，确定退出吗？</string>
+    <string name="calc_progress_fmt">第 %1$d / %2$d 题</string>
+    <string name="calc_clock_fmt">%1$02d:%2$02d</string>
+    <string name="calc_input_hint">输入计算结果</string>
+    <string name="calc_input_hint_sub">支持整数和小数，空格、逗号和百分号会被忽略。</string>
+    <string name="calc_submit">提交</string>
+    <string name="calc_skip">跳过</string>
+    <string name="calc_next">下一题</string>
+    <string name="calc_view_result">查看结果</string>
+    <string name="calc_correct">回答正确</string>
+    <string name="calc_wrong_fmt">回答错误，正确答案：%1$s</string>
+    <string name="calc_option_fmt">%1$s. %2$s</string>
+
+    <!-- 结果 -->
+    <string name="calc_result_title">练习结果</string>
+    <string name="calc_back_setup">返回设置</string>
+    <string name="calc_result_correct">正确</string>
+    <string name="calc_result_accuracy">正确率</string>
+    <string name="calc_result_total_time">总用时</string>
+    <string name="calc_result_avg_time">平均每题</string>
+    <string name="calc_result_correct_fmt">%1$d/%2$d</string>
+    <string name="calc_percent_fmt">%1$d%%</string>
+    <string name="calc_avg_seconds_fmt">%1$ss</string>
+    <string name="calc_zero_seconds">0s</string>
+    <string name="calc_result_redo_wrong">重做错题</string>
+    <string name="calc_result_redo_wrong_fmt">重做错题（%1$d）</string>
+    <string name="calc_result_again">再来一组</string>
+    <string name="calc_result_details">题目明细</string>
+    <string name="calc_question_no_fmt">第 %1$d 题</string>
+    <string name="calc_your_answer_fmt">你的答案：%1$s</string>
+    <string name="calc_correct_answer_fmt">正确答案：%1$s</string>
+    <string name="calc_explain_label_fmt">解析：%1$s</string>
+    <string name="calc_correct_label">正确</string>
+    <string name="calc_wrong_label">错误</string>
+    <string name="calc_unanswered">未作答</string>
+
+    <!-- 解析文案（动态拼接，参数由出题器传入） -->
+    <string name="calc_explain_fraction">%1$s = %2$s。常用分数与百分数互化要熟记。</string>
+    <string name="calc_explain_estimate">%1$s = %2$s，所以 %3$s × %4$s ≈ %5$s。</string>
+    <string name="calc_explain_chain">按括号顺序计算，中间结果可先凑整：%1$s = %2$s。</string>
+    <string name="calc_explain_custom_steps">按顺序计算：%1$s。</string>
+    <string name="calc_explain_custom_direct">直接计算：%1$s = %2$s。</string>
+    <string name="calc_step_fmt">%1$s %2$s %3$s = %4$s</string>
 </resources>
