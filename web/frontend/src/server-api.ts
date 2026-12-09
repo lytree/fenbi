@@ -89,6 +89,181 @@ export interface ServerPaper extends ServerPaperSummary {
   questions: ServerQuestion[]
 }
 
+/* -------------------------------------------------------- 试卷完整度 / 单题保存 */
+
+export interface CompletenessIssue {
+  code?: string
+  field?: string
+  message?: string
+  severity?: string
+}
+
+export interface CompletenessItem {
+  questionGid: string
+  position: number
+  type: string
+  contentComplete: boolean
+  answerReady: boolean
+  autoGradable: boolean
+  analysisMissing: boolean
+  rubricMissing: boolean
+  scoreValid: boolean
+  issues: CompletenessIssue[]
+}
+
+export interface PaperCompleteness {
+  paperGid: string
+  total: number
+  contentComplete: number
+  answerReady: number
+  autoGradable: number
+  analysisMissing: number
+  rubricMissing: number
+  errors: number
+  warnings: number
+  items: CompletenessItem[]
+}
+
+export interface QuestionSaveResult {
+  gid: string
+  rev: number
+  updatedAt?: number
+}
+
+/** PUT /v1/questions/{gid}：整题覆盖写，payload 必须带齐原题字段和最新 rev。 */
+export async function serverSaveQuestion(
+  session: ServerSession,
+  gid: string,
+  baseRev: number,
+  payload: Record<string, unknown>,
+): Promise<QuestionSaveResult> {
+  return request<QuestionSaveResult>(session, `/v1/questions/${encodeURIComponent(gid)}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ baseRev, payload }),
+  })
+}
+
+export async function serverBatchQuestions(
+  session: ServerSession,
+  paperGid: string,
+  input: { action: 'set_score' | 'set_type'; score?: number; type?: string; questions: { gid: string; baseRev: number }[] },
+): Promise<{ paperGid: string; updated: { gid: string; rev: number; updatedAt: number }[] }> {
+  return request(session, `/v1/papers/${encodeURIComponent(paperGid)}/questions/batch`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export async function serverPaperCompleteness(
+  session: ServerSession,
+  paperGid: string,
+): Promise<PaperCompleteness> {
+  return request<PaperCompleteness>(
+    session,
+    `/v1/papers/${encodeURIComponent(paperGid)}/completeness`,
+  )
+}
+
+/* ---------------------------------------------------------------- 试卷导入 */
+
+export type ImportDuplicateStrategy = 'ask' | 'skip' | 'new' | 'overwrite'
+export type ImportDuplicateAction = 'new' | 'skip' | 'overwrite' | 'needs_choice'
+
+export interface ImportIssueDto {
+  tempId?: string | null
+  level?: string
+  severity?: string
+  code?: string
+  field?: string
+  message?: string
+}
+
+export interface ImportCommitResultDto {
+  tempId?: string
+  questionGid?: string
+  action?: string
+  position?: number
+  issues?: ImportIssueDto[]
+}
+
+export interface ImportCommitResponse {
+  importId: string
+  status: string
+  confirmedAt?: number
+  targetPaperGid?: string
+  results?: ImportCommitResultDto[]
+}
+
+export interface ImportCandidateQuestionDto {
+  tempId?: string
+  type?: string
+  stem?: string
+  material?: string
+  options?: ({ key?: string; text?: string } | string)[] | string
+  answer?: string
+  analysis?: string
+  knowledge?: string
+  difficulty?: string | number
+  region?: string
+  subject?: string
+  source?: string
+  year?: string
+  score?: string | number
+  keywords?: string
+}
+
+export interface ImportCandidateDto {
+  strategy?: string
+  score?: number
+  questionCount?: number
+  issues?: number
+  questions?: ImportCandidateQuestionDto[]
+}
+
+export interface ImportDetailResponse {
+  importId: string
+  status: string
+  fileName: string
+  error?: string | null
+  createdAt?: number
+  updatedAt?: number
+  candidates?: ImportCandidateDto[]
+  issues?: ImportIssueDto[]
+}
+
+export interface ImportUploadResponse {
+  importId: string
+  status: string
+  fileName: string
+  error?: string | null
+  candidateCount?: number
+  issueCount?: number
+}
+
+export interface ImportDuplicateMatch {
+  tempId: string
+  duplicateOf: string
+  baseRev: number
+  position?: number
+  stem?: string
+}
+
+export interface ImportCommitQuestion extends Record<string, unknown> {
+  tempId: string
+  selected: boolean
+  action?: ImportDuplicateAction | 'skip'
+  duplicateOf?: string
+  baseRev?: number
+}
+
+export interface ImportCommitPayload {
+  target: { paperGid: string } | { paperName: string }
+  duplicateStrategy: ImportDuplicateStrategy
+  questions: ImportCommitQuestion[]
+}
+
 /** 中心服务端的媒体文件（图片 / 音频 / 视频）。 */
 export interface ServerMedia {
   id: string
@@ -155,6 +330,22 @@ export function clearServerSession(): void {
   }
 }
 
+export class ServerRequestError extends Error {
+  status: number
+  code?: string
+  details?: { results?: ImportCommitResultDto[] } & Record<string, unknown>
+
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message)
+    this.name = 'ServerRequestError'
+    this.status = status
+    this.code = code
+    this.details = details && typeof details === 'object'
+      ? details as ServerRequestError['details']
+      : undefined
+  }
+}
+
 export async function request<T>(session: ServerSession, path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
@@ -177,9 +368,17 @@ export async function request<T>(session: ServerSession, path: string, init?: Re
     body = null
   }
   if (!response.ok) {
-    const message = (body as { error?: { message?: string } } | null)?.error?.message
-    if (response.status === 401) throw new Error('登录已失效，请重新登录')
-    throw new Error(message || `服务端返回 ${response.status}`)
+    const apiError = (body as {
+      error?: { message?: string; code?: string; details?: unknown }
+    } | null)?.error
+    const message = apiError?.message
+    if (response.status === 401) throw new ServerRequestError('登录已失效，请重新登录', 401, apiError?.code)
+    throw new ServerRequestError(
+      message || `服务端返回 ${response.status}`,
+      response.status,
+      apiError?.code,
+      apiError?.details,
+    )
   }
   return body as T
 }
@@ -381,6 +580,141 @@ export async function serverPaper(session: ServerSession, paperGid: string): Pro
   return request<ServerPaper>(session, `/v1/papers/${encodeURIComponent(paperGid)}`)
 }
 
+/* ---------------------------------------------------------------- 试卷导入 */
+
+export async function serverUploadImport(session: ServerSession, file: File): Promise<ImportUploadResponse> {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  return request<ImportUploadResponse>(session, '/v1/imports', { method: 'POST', body: form })
+}
+
+export async function serverImport(session: ServerSession, importId: string): Promise<ImportDetailResponse> {
+  return request<ImportDetailResponse>(session, `/v1/imports/${encodeURIComponent(importId)}`)
+}
+
+export async function serverImportDuplicates(
+  session: ServerSession,
+  importId: string,
+  paperGid: string,
+): Promise<{ paperGid: string; matches: ImportDuplicateMatch[] }> {
+  const query = new URLSearchParams({ paperGid })
+  const data = await request<{ paperGid: string; matches?: ImportDuplicateMatch[] }>(
+    session,
+    `/v1/imports/${encodeURIComponent(importId)}/duplicates?${query.toString()}`,
+  )
+  return { paperGid: data.paperGid, matches: data.matches ?? [] }
+}
+
+export async function serverCommitImport(
+  session: ServerSession,
+  importId: string,
+  payload: ImportCommitPayload,
+): Promise<ImportCommitResponse> {
+  return request<ImportCommitResponse>(session, `/v1/imports/${encodeURIComponent(importId)}/commit`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+/* ---------------------------------------------------------------- 批改工作台 */
+
+export interface GradingSnapshotDto {
+  recordGid?: string
+  questionGid?: string
+  position?: number
+  content?: {
+    type?: string
+    stem?: string
+    material?: string
+    options?: unknown
+    answer?: string
+    analysis?: string
+    score?: number
+    keywords?: string
+    gradingJson?: unknown
+    responseJson?: unknown
+  } | null
+  contentFingerprint?: string
+  frozenAt?: number
+}
+
+export interface GradingQueueItem {
+  recordGid: string
+  paperGid?: string
+  paperName?: string
+  submittedAt?: number
+  gradingStatus?: string
+  questionGid: string
+  position: number
+  userAnswer?: string
+  answerStateJson?: unknown
+  earned: number
+  full: number
+  pending: boolean
+  pendingReview: boolean
+  reviewStatus?: string
+  selfEarned?: number | null
+  comment?: string
+  aiSuggestionJson?: unknown
+  rev: number
+  snapshot?: GradingSnapshotDto | null
+  /** 旧记录无快照时的当前题目兜底；不得当作交卷时冻结内容。 */
+  currentQuestion?: GradingSnapshotDto['content'] | null
+  evidenceSource?: 'snapshot' | 'current' | 'missing'
+}
+
+export interface GradingRecordDetail {
+  record: Record<string, unknown>
+  answers: Record<string, unknown>[]
+  revisions: Record<string, unknown>[]
+  aiConfigured: boolean
+}
+
+export async function serverGradingQueue(
+  session: ServerSession,
+  filter: { paperGid?: string; recordGid?: string; status?: 'pending' | 'confirmed' | 'pending_key'; limit?: number; offset?: number } = {},
+): Promise<{ total: number; offset: number; limit: number; items: GradingQueueItem[] }> {
+  const query = new URLSearchParams()
+  if (filter.paperGid) query.set('paperGid', filter.paperGid)
+  if (filter.recordGid) query.set('recordGid', filter.recordGid)
+  if (filter.status) query.set('status', filter.status)
+  if (filter.limit) query.set('limit', String(filter.limit))
+  if (filter.offset) query.set('offset', String(filter.offset))
+  const suffix = query.size ? `?${query}` : ''
+  return request(session, `/v1/grading/queue${suffix}`)
+}
+
+export async function serverGradingRecord(session: ServerSession, recordGid: string): Promise<GradingRecordDetail> {
+  return request(session, `/v1/grading/records/${encodeURIComponent(recordGid)}`)
+}
+
+export async function serverConfirmGrade(
+  session: ServerSession,
+  recordGid: string,
+  questionGid: string,
+  payload: { score: number; comment?: string; rubricScoresJson?: string; baseRev: number },
+): Promise<{ answer: Record<string, unknown> }> {
+  return request(session, `/v1/grading/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/confirm`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function serverSuggestGrade(
+  session: ServerSession,
+  recordGid: string,
+  questionGid: string,
+  baseRev: number,
+): Promise<{ answer: Record<string, unknown> }> {
+  return request(session, `/v1/grading/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/suggest`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ baseRev }),
+  })
+}
+
 /* ---------------------------------------------------------------- 媒体文件 */
 
 /** 绝对地址：题目里引用的是完整 URL，换设备 / 换端口也能打开。 */
@@ -495,11 +829,42 @@ export interface ServerRecordAnswer {
   rev?: number
   earned: number
   full: number
+  answerStateJson?: unknown
+  answerState?: unknown
+  spentSec?: number
+  gradingSource?: string
+  gradingVersion?: string
+  gradedAt?: number
+  comment?: string
+  snapshot?: GradingSnapshotDto | null
+  snapshotFingerprint?: string
 }
 
 export interface ServerRecordDetail extends ServerRecordSummary {
   clientSessionId?: string
+  submissionId?: string
+  contentFingerprint?: string
+  gradingStatus?: string
+  markedJson?: string
   answers: ServerRecordAnswer[]
+}
+
+export async function serverPreviewAttempt(session: ServerSession, file: File): Promise<unknown> {
+  const form = new FormData()
+  form.append('file', file)
+  return request(session, '/v1/attempts/preview', { method: 'POST', body: form })
+}
+
+export async function serverConfirmAttempt(session: ServerSession, file: File): Promise<{
+  recordGid: string
+  status: string
+  submissionId?: string
+  duplicate: boolean
+  gradingRequired?: boolean
+}> {
+  const form = new FormData()
+  form.append('file', file)
+  return request(session, '/v1/attempts/confirm', { method: 'POST', body: form })
 }
 
 /** 全库检索：过滤与分页都在服务端做。 */

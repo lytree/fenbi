@@ -203,7 +203,17 @@ data class AnswerResult(
     /** 最近一次 AI 初评建议原文；仅作建议，不等于 [selfEarned]。 */
     val aiSuggestionJson: String? = null,
     /** 已交卷记录中的结构化作答；旧记录或普通选择题可能为 null。 */
-    val answerState: AnswerState? = null
+    val answerState: AnswerState? = null,
+    /** 服务端评分版本 / 来源 / 时间；旧本地记录为空或 0。 */
+    val gradingVersion: String = "",
+    val gradingSource: String = "",
+    val gradedAt: Long = 0L,
+    /** 教师或评分端评语；空串表示没有评语。 */
+    val comment: String = "",
+    /** 本地评分修订与服务端变更修订分开保存。 */
+    val answerRev: Int = 1,
+    val serverRev: Int = 0,
+    val position: Int = 0,
 ) {
     /** 状态：right/partial/wrong/blank/pending_key/pending_review。 */
     val status: String
@@ -262,6 +272,15 @@ data class ExamRecord(
     val preset: String = "",
     /** not_required / pending_review / complete；旧记录为空。 */
     val gradingStatus: String = "",
+    val gradingVersion: String = "",
+    val gradingSource: String = "",
+    val gradedAt: Long = 0L,
+    val serverRev: Int = 0,
+    /** 只表示本机会话题集已建立；旧记录/纯服务端记录为 false，提示题干可能已变化。 */
+    val hasQuestionSnapshot: Boolean = false,
+    val contentFingerprint: String = "",
+    /** 服务端/同步映射使用的全局记录 id；未同步的本地记录可能为空。 */
+    val gid: String = "",
     val results: List<AnswerResult> = emptyList()
 ) {
     /** 待补答案的题数（这些题不参与判分） */

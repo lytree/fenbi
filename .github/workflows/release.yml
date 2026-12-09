@@ -1,7 +1,8 @@
 name: Release
 
 # 推送 v* tag（或手动指定 tag）时：先跑 Web / MCP / Server 测试，通过后编译 release APK、
-# 按 8 个平台发布自包含 Server 包（附 .sha256 校验和）、发布 GitHub Release。
+# 按 8 个平台发布自包含 Server 包（附 .sha256 校验和）、发布 Windows 自包含桌面端包，
+# 最后发布 GitHub Release。
 # Android 单测 + Lint + 仪器测试只在功能分支的 ci.yml 运行，发布标签不再重复执行。
 on:
   push:
@@ -241,6 +242,7 @@ jobs:
           dotnet publish server/QBank.Server.csproj -c Release -o "$BUNDLE/app" \
             -r "${{ matrix.rid }}" --self-contained true \
             -p:DebugType=none -p:DebugSymbols=false \
+            -p:RenderingRid="${{ matrix.rid }}" \
             -p:Version="$NAME"
           rm -f "$BUNDLE/app/web.config" "$BUNDLE/app/appsettings.Development.json"
           {
@@ -297,9 +299,9 @@ jobs:
               ;;
           esac
           cat > README.txt <<EOF
-          $BUNDLE（${{ matrix.rid }}）
+          ${BUNDLE}（${{ matrix.rid }}）
           =========================
-          版本：$NAME（commit ${{ github.sha }}）
+          版本：${NAME}（commit ${{ github.sha }}）
 
           启动：
             Linux / macOS：./run.sh
@@ -347,9 +349,376 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # 桌面端自包含包：Windows / Linux / macOS 各自发布，目标机器无需安装 .NET。
+  # Linux 运行时还需要系统自带的 GTK4 + WebKitGTK 6.0；macOS 只能在 macOS 主机编译 .app。
+  desktop:
+    name: 桌面端自包含包（${{ matrix.rid }}）
+    needs: [web, mcp, server]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            framework: net10.0-windows10.0.19041.0
+            archive: zip
+          - os: ubuntu-latest
+            rid: linux-x64
+            framework: net10.0
+            archive: tar.gz
+          - os: ubuntu-latest
+            rid: linux-arm64
+            framework: net10.0
+            archive: tar.gz
+          - os: macos-latest
+            rid: osx-arm64
+            framework: net10.0-macos
+            archive: zip
+          - os: macos-latest
+            rid: osx-x64
+            framework: net10.0-macos
+            archive: zip
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: version
+        shell: bash
+        run: |
+          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # 桌面端默认打开 /client/ 学习端，编辑器 /web/ 也由同一份产物托管
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: desktop/QBank.Desktop/web-dist
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 预取渲染工具（${{ matrix.rid }}）
+        run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
+
+      # .NET for macOS 工作负载要求 Xcode 26.0，镜像默认是最新 Xcode。
+      # 选 26.0.1 后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
+      - name: 准备 Xcode 26.0
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode_26.0.1.app /Applications/Xcode_26.0.app 2>/dev/null | head -n 1)"
+          test -n "$XCODE"
+          sudo xcode-select -s "$XCODE"
+          sudo xcodebuild -version
+          SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
+          ls "$SDK_DIR"
+          if [ ! -e "$SDK_DIR/MacOSX.sdk" ]; then
+            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX*.sdk | head -n 1)"
+            sudo ln -sfn "$REAL_SDK" "$SDK_DIR/MacOSX.sdk"
+          fi
+          xcrun --sdk macosx --show-sdk-path
+
+      - name: 安装 macOS 工作负载
+        if: runner.os == 'macOS'
+        run: dotnet workload install macos
+
+      - name: 发布自包含桌面端
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop
+          EXTRA=""
+          case "${{ matrix.rid }}" in
+            osx-*) EXTRA="-p:CreatePackage=false" ;;
+          esac
+          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
+            -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
+            -p:RenderingRid="${{ matrix.rid }}" \
+            -p:Version="$NAME" \
+            -p:DebugType=none -p:DebugSymbols=false $EXTRA \
+            -o out/desktop
+
+      # macOS 的 .NET SDK 把自包含产物装进 QBank.Desktop.app 放到
+      # bin/<配置>/<TFM>/<RID>/ 下，-o 目录里往往只剩附属文件（甚至为空）；
+      # 这里统一把产物归拢到 out/desktop，后面的整理 / 校验 / 打包都以它为准。
+      - name: 归拢 macOS 产物
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "== 发布目录 out/desktop =="
+          ls -la out/desktop || true
+          mkdir -p out/desktop
+          # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
+          if [ ! -e out/desktop/QBank.Desktop ] &&
+             [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
+            APP="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
+            FLAT="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
+            echo "bin 下的 .app：${APP:-未找到}"
+            echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
+            if [ -n "$APP" ]; then
+              rm -rf "out/desktop/$(basename "$APP")"
+              cp -R "$APP" out/desktop/
+            elif [ -n "$FLAT" ]; then
+              cp -R "$(dirname "$FLAT")"/. out/desktop/
+            fi
+          fi
+          # SDK 把 Content 资源放进 Contents/Resources、托管产物放进 Contents/MonoBundle，
+          # 而桌面宿主按 AppContext.BaseDirectory 找 web-dist / rendering，统一挪到可执行文件同级
+          APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
+          if [ -n "$APP_BUNDLE" ]; then
+            MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
+            for d in web-dist rendering; do
+              if [ ! -e "$MACOS_DIR/$d" ]; then
+                SRC="$(find "$APP_BUNDLE/Contents" -maxdepth 2 -type d -name "$d" -print -quit 2>/dev/null || true)"
+                if [ -n "$SRC" ]; then
+                  echo "同步 ${d}：$SRC → Contents/MacOS"
+                  cp -R "$SRC" "$MACOS_DIR/"
+                fi
+              fi
+            done
+            # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
+            if [ ! -e "$MACOS_DIR/rendering/templates/paper.typ" ]; then
+              echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
+              mkdir -p "$MACOS_DIR/rendering/templates" "$MACOS_DIR/rendering/licenses" "$MACOS_DIR/rendering/bin"
+              cp -R server/QBank.Rendering/TypstTemplates/. "$MACOS_DIR/rendering/templates/"
+              cp -R server/QBank.Rendering/Assets/licenses/. "$MACOS_DIR/rendering/licenses/"
+              if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
+                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$MACOS_DIR/rendering/bin/"
+              fi
+            fi
+          fi
+          ls -la out/desktop
+
+      - name: 整理发布目录
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE="qbank-desktop-$NAME-${{ matrix.rid }}"
+          echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
+          rm -rf "$BUNDLE"
+          mkdir -p "$BUNDLE"
+          mv out/desktop "$BUNDLE/app"
+          {
+            echo "version=$NAME"
+            echo "rid=${{ matrix.rid }}"
+            echo "sha=${{ github.sha }}"
+          } > "$BUNDLE/VERSION"
+
+      - name: 校验发布包内含渲染资产
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="$BUNDLE/app"
+          # macOS 的 .NET SDK 可能直接产出 .app，也可能产出平铺目录
+          case "${{ matrix.rid }}" in
+            osx-*)
+              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
+              if [ -n "$APP_BUNDLE" ]; then BASE="$APP_BUNDLE/Contents/MacOS"; fi
+              ;;
+          esac
+          EXE="$BASE/QBank.Desktop"
+          RENDER_SVG="$BASE/rendering/bin/render-svg"
+          TYPST="$BASE/rendering/bin/typst"
+          case "${{ matrix.rid }}" in
+            win-*) EXE="$EXE.exe"; RENDER_SVG="$RENDER_SVG.exe"; TYPST="$TYPST.exe" ;;
+          esac
+          for f in "$EXE" \
+                   "$BASE/web-dist/index.html" \
+                   "$BASE/web-dist/client.html" \
+                   "$BASE/rendering/templates/paper.typ" \
+                   "$RENDER_SVG" "$TYPST"; do
+            if [ ! -e "$f" ]; then
+              echo "桌面端发布包缺少：$f"
+              # 失败时把实际布局打成 ::error 注解，CI 日志权限受限时也能直接读原因
+              DUMP="$( { echo "BASE=$BASE"
+                         echo "--- ls $BUNDLE/app ---"; ls -la "$BUNDLE/app"
+                         echo "--- find $BUNDLE/app ---"; find "$BUNDLE/app" -maxdepth 4 -mindepth 1
+                         echo "--- find bin ---"; find desktop/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
+                       } 2>&1 | head -n 80 || true)"
+              echo "$DUMP"
+              echo "::error title=桌面端产物缺失::缺少 $f | $(printf '%s' "$DUMP" | tr '\n' '|' | cut -c1-3000)"
+              exit 1
+            fi
+          done
+
+      - name: 打包 Windows 桌面端
+        if: runner.os == 'Windows'
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: pwsh
+        run: |
+          @"
+          qbank-desktop-$env:NAME-win-x64
+          ================================
+          版本：$env:NAME（commit ${{ github.sha }}）
+
+          启动：
+            双击 app\QBank.Desktop.exe
+
+          说明：
+            桌面端内嵌本地服务，默认打开 /client/ 学习端；
+            数据写入 %LOCALAPPDATA%\QBank（web-desktop.sqlite 与 media/）。
+            需要系统已安装 Microsoft Edge WebView2 Runtime（Win10/11 通常自带）。
+
+          目录：
+            app/   自包含桌面程序（无需安装 .NET）+ Web 学习端 / 编辑器产物
+          "@ | Set-Content -Path "$env:BUNDLE/README.txt" -Encoding utf8
+          Compress-Archive -Path "$env:BUNDLE" -DestinationPath "$env:BUNDLE.zip"
+          $hash = (Get-FileHash "$env:BUNDLE.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:BUNDLE.zip" | Set-Content -Path "$env:BUNDLE.zip.sha256" -Encoding ascii
+          Get-Content "$env:BUNDLE.zip.sha256"
+
+      - name: 打包 Linux 桌面端
+        if: runner.os == 'Linux'
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$BUNDLE/run.sh" <<'EOF'
+          #!/usr/bin/env sh
+          set -eu
+          cd "$(dirname "$0")"
+          exec ./app/QBank.Desktop "$@"
+          EOF
+          chmod +x "$BUNDLE/run.sh"
+          cat > "$BUNDLE/README.txt" <<EOF
+          qbank-desktop-$NAME-${{ matrix.rid }}
+          ================================
+          版本：${NAME}（commit ${{ github.sha }}）
+
+          启动：
+            ./run.sh
+
+          依赖：
+            系统需要安装 GTK4 + WebKitGTK 6.0，例如 Ubuntu/Debian：
+              sudo apt install libgtk-4-1 libwebkitgtk-6.0-4
+            （无需安装 .NET）
+
+          说明：
+            桌面端内嵌本地服务，默认打开 /client/ 学习端；
+            数据写入 ~/.local/share/QBank（web-desktop.sqlite 与 media/）。
+
+          目录：
+            app/   自包含桌面程序 + Web 学习端 / 编辑器产物
+          EOF
+          tar -czf "$BUNDLE.tar.gz" "$BUNDLE"
+          sha256sum "$BUNDLE.tar.gz" > "$BUNDLE.tar.gz.sha256"
+          cat "$BUNDLE.tar.gz.sha256"
+
+      - name: 打包 macOS 桌面端
+        if: runner.os == 'macOS'
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          NUMERIC_VERSION="${NAME%%-*}"
+          APP="$BUNDLE/QBank Desktop.app"
+          APP_SRC="$(find "$BUNDLE/app" -maxdepth 1 -name '*.app' -print -quit)"
+          rm -rf "$APP"
+          if [ -n "$APP_SRC" ]; then
+            # SDK 已生成 .app，改名后直接使用
+            mv "$APP_SRC" "$APP"
+            rm -rf "$BUNDLE/app"
+          else
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+            mv "$BUNDLE/app"/* "$APP/Contents/MacOS"/
+            rm -rf "$BUNDLE/app"
+          fi
+          chmod +x "$APP/Contents/MacOS/QBank.Desktop"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>zh_CN</string>
+              <key>CFBundleDisplayName</key>
+              <string>题库学习端</string>
+              <key>CFBundleExecutable</key>
+              <string>QBank.Desktop</string>
+              <key>CFBundleIdentifier</key>
+              <string>io.qbank.desktop</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>QBank Desktop</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>$NAME</string>
+              <key>CFBundleVersion</key>
+              <string>$NUMERIC_VERSION</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>12.0</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+              <key>NSPrincipalClass</key>
+              <string>NSApplication</string>
+              <key>NSAppTransportSecurity</key>
+              <dict>
+                  <key>NSAllowsLocalNetworking</key>
+                  <true/>
+              </dict>
+          </dict>
+          </plist>
+          EOF
+          echo "APPL????" > "$APP/Contents/PkgInfo"
+          cat > "$BUNDLE/README.txt" <<EOF
+          qbank-desktop-$NAME-${{ matrix.rid }}
+          ================================
+          版本：${NAME}（commit ${{ github.sha }}）
+
+          启动：
+            双击 QBank Desktop.app（首次打开如被 Gatekeeper 拦截，
+            可在「系统设置 → 隐私与安全性」里选择“仍要打开”）
+
+          说明：
+            桌面端内嵌本地服务，默认打开 /client/ 学习端；
+            数据写入 ~/Library/Application Support/QBank。
+            产物为 ad-hoc 签名，未做 Apple 公证。
+
+          目录：
+            QBank Desktop.app   自包含桌面程序（无需安装 .NET）
+          EOF
+          # ditto 才能保留 .app 内的可执行位与符号链接
+          ditto -c -k --sequesterRsrc --keepParent "$BUNDLE" "$BUNDLE.zip"
+          shasum -a 256 "$BUNDLE.zip" > "$BUNDLE.zip.sha256"
+          cat "$BUNDLE.zip.sha256"
+
+      - name: 上传桌面端发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-desktop-${{ matrix.rid }}-release-${{ github.sha }}
+          path: |
+            ${{ env.BUNDLE }}.${{ matrix.archive }}
+            ${{ env.BUNDLE }}.${{ matrix.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: assembleRelease + 发布
-    needs: [web, mcp, server, bundles]
+    needs: [web, mcp, server, bundles, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -377,6 +746,13 @@ jobs:
         with:
           pattern: qbank-bundle-*
           path: out/bundles
+          merge-multiple: true
+
+      - name: 下载桌面端发布包
+        uses: actions/download-artifact@v4
+        with:
+          pattern: qbank-desktop-*-release-${{ github.sha }}
+          path: out/desktop
           merge-multiple: true
 
       - name: 安装 JDK 21
@@ -443,6 +819,7 @@ jobs:
           {
             sha256sum *.apk *.zip
             sha256sum bundles/*.tar.gz bundles/*.zip
+            sha256sum desktop/*.tar.gz desktop/*.zip
           } > SHA256SUMS.txt
           if ls mapping-*.txt >/dev/null 2>&1; then
             sha256sum mapping-*.txt >> SHA256SUMS.txt
@@ -482,11 +859,16 @@ jobs:
 
           appendix = f"""
 
-          ## 服务端发布包
+          ## 服务端与桌面端发布包
 
           `qbank-server-{ver}-<平台>.tar.gz` / `.zip` 是自包含发布包（Linux glibc / musl、Windows、macOS，amd64 + arm64），
           目标机器无需安装 .NET：解压后执行 `./run.sh`（Windows 用 `run.bat`）即可启动。
           每个压缩包旁附带同名 `.sha256` 校验和。
+
+          `qbank-desktop-{ver}-<平台>.<后缀>` 是自包含桌面端（Wails.Net + 本地服务）：
+           Windows / Linux 为 `.zip` / `.tar.gz`，macOS 为包含 `.app` 的 `.zip`。
+           解压后双击（Windows/macOS）或执行 `./run.sh`（Linux）即可打开学习端，无需安装 .NET。
+           Linux 需要系统自带 GTK4 + WebKitGTK 6.0。
           """
 
           pathlib.Path("release-notes.md").write_text(body + appendix + "\n", encoding="utf-8")
@@ -509,6 +891,9 @@ jobs:
             out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256
+            out/desktop/*.zip
+            out/desktop/*.tar.gz
+            out/desktop/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt
 
@@ -526,5 +911,8 @@ jobs:
             out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256
+            out/desktop/*.zip
+            out/desktop/*.tar.gz
+            out/desktop/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt

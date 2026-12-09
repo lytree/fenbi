@@ -28,6 +28,10 @@ public sealed class RecordRow
     [Column("source_key")] public string SourceKey { get; set; } = "";
     [Column("preset")] public string Preset { get; set; } = "";
     [Column("grading_status")] public string GradingStatus { get; set; } = "";
+    [Column("submission_id")] public string SubmissionId { get; set; } = "";
+    [Column("grading_version")] public string GradingVersion { get; set; } = "";
+    [Column("grading_source")] public string GradingSource { get; set; } = "";
+    [Column("graded_at")] public long GradedAt { get; set; }
     [Column("settings_json")] public string SettingsJson { get; set; } = "{}";
     [Column("selection_json")] public string SelectionJson { get; set; } = "{}";
     [Column("content_fingerprint")] public string ContentFingerprint { get; set; } = "";

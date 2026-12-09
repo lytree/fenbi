@@ -1,6 +1,8 @@
 package com.lytree.qbank
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Paint
 import android.text.Spanned
 import android.text.style.ReplacementSpan
@@ -13,8 +15,10 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.MathRenderer
 import com.lytree.qbank.ui.MaterialRenderer
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +31,25 @@ import org.junit.runner.RunWith
 class MathFormulaInstrumentedTest {
     private val ctx = ApplicationProvider.getApplicationContext<Context>()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val hosts = mutableListOf<Activity>()
+
+    @After
+    fun finishHosts() {
+        instrumentation.runOnMainSync { hosts.forEach { it.finish() } }
+        hosts.clear()
+    }
+
+    /** 渲染器只在已 attach 的窗口中工作；不能只对裸 View 调 measure/layout。 */
+    private fun attachToTestWindow(group: ViewGroup, widthPx: Int) {
+        val host = instrumentation.startActivitySync(
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        hosts += host
+        instrumentation.runOnMainSync {
+            host.addContentView(group, FrameLayout.LayoutParams(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        instrumentation.waitForIdleSync()
+    }
 
     @Test
     fun native_math_renders_ratex_spans_and_keeps_invalid_formula() {
@@ -42,8 +65,8 @@ class MathFormulaInstrumentedTest {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
             ))
-            layoutAtWidth(container, dp(360))
         }
+        attachToTestWindow(container, dp(360))
 
         val tv = rendered as? TextView
         assertTrue("公式段落应使用原生 TextView", tv != null)
@@ -65,8 +88,8 @@ class MathFormulaInstrumentedTest {
 
         instrumentation.runOnMainSync {
             MaterialRenderer.renderStemRich(ctx, container, text)
-            layoutAtWidth(container, dp(360))
         }
+        attachToTestWindow(container, dp(360))
 
         val textViews = collectTextViews(container)
         assertTrue("应渲染出原生 TextView", textViews.isNotEmpty())
@@ -92,8 +115,8 @@ class MathFormulaInstrumentedTest {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
             ))
-            layoutAtWidth(container, widthPx)
         }
+        attachToTestWindow(container, widthPx)
 
         val tv = rendered as? TextView
         assertTrue("公式段落应使用原生 TextView", tv != null)
@@ -134,14 +157,6 @@ class MathFormulaInstrumentedTest {
             }
         }
         return width
-    }
-
-    private fun layoutAtWidth(group: ViewGroup, widthPx: Int) {
-        group.measure(
-            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        group.layout(0, 0, widthPx, group.measuredHeight)
     }
 
     private fun dp(value: Int): Int =

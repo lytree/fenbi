@@ -8,6 +8,17 @@ public static class RecordStore
 {
     public static void ApplyRecord(RecordRow row, JsonElement payload, long now)
     {
+        // 成绩来源只由 Server 批改端点写入。已确认记录即使拿到匹配 rev 的旧客户端
+        // 上行，也只能更新学习进度等非评分字段，不能把总分/状态改回本地自评。
+        var preserveServerScore = IsServerConfirmed(row.GradingSource);
+        var savedScore = row.Score;
+        var savedFullScore = row.FullScore;
+        var savedCorrectRate = row.CorrectRate;
+        var savedGradingStatus = row.GradingStatus;
+        var savedGradingVersion = row.GradingVersion;
+        var savedGradingSource = row.GradingSource;
+        var savedGradedAt = row.GradedAt;
+
         row.PaperGid = Api.Text(payload, "paperGid", row.PaperGid);
         row.PaperName = Api.Text(payload, "paperName", row.PaperName);
         row.Name = Api.Text(payload, "name", row.Name);
@@ -47,6 +58,18 @@ public static class RecordStore
         row.SourceKey = Text("sourceKey", row.SourceKey);
         row.Preset = Text("preset", row.Preset);
         row.GradingStatus = Text("gradingStatus", row.GradingStatus);
+        var requestedSubmissionId = Text("submissionId", row.SubmissionId);
+        if (row.SubmissionId.Length == 0) row.SubmissionId = requestedSubmissionId;
+        if (!preserveServerScore)
+        {
+            row.GradingVersion = Text("gradingVersion", row.GradingVersion);
+            var requestedSource = Text("gradingSource", row.GradingSource);
+            row.GradingSource = requestedSource is "server_auto" or "server_confirmed" or "human" or "ai_suggestion"
+                ? row.GradingSource
+                : requestedSource;
+            if (Field("gradedAt") is { ValueKind: JsonValueKind.Number } gradedNode
+                && gradedNode.TryGetInt64(out var gradedAt)) row.GradedAt = gradedAt;
+        }
         row.ContentFingerprint = Text("contentFingerprint", row.ContentFingerprint);
         row.PaperKindSnapshot = Text("paperKindSnapshot", row.PaperKindSnapshot);
         row.ProfileSnapshot = Text("profileSnapshot", row.ProfileSnapshot);
@@ -71,11 +94,42 @@ public static class RecordStore
         }
         if (selection.Length > 0) row.SelectionJson = selection;
 
+        if (preserveServerScore)
+        {
+            row.Score = savedScore;
+            row.FullScore = savedFullScore;
+            row.CorrectRate = savedCorrectRate;
+            row.GradingStatus = savedGradingStatus;
+            row.GradingVersion = savedGradingVersion;
+            row.GradingSource = savedGradingSource;
+            row.GradedAt = savedGradedAt;
+        }
         row.UpdatedAt = now;
     }
 
+    public static bool IsServerConfirmed(string source) =>
+        source is "server_auto" or "server_confirmed" or "human";
+
     public static void ApplyAnswer(RecordAnswerRow row, JsonElement payload, long now)
     {
+        var preserveServerScore = IsServerConfirmed(row.GradingSource)
+            || row.ReviewStatus == "confirmed";
+        var savedUserAnswer = row.UserAnswer;
+        var savedAnswerState = row.AnswerStateJson;
+        var savedEarned = row.Earned;
+        var savedSelfEarned = row.SelfEarned;
+        var savedCorrect = row.Correct;
+        var savedPartial = row.Partial;
+        var savedPending = row.Pending;
+        var savedPendingReview = row.PendingReview;
+        var savedReviewStatus = row.ReviewStatus;
+        var savedRubric = row.RubricScoresJson;
+        var savedAi = row.AiSuggestionJson;
+        var savedGradingVersion = row.GradingVersion;
+        var savedGradingSource = row.GradingSource;
+        var savedGradedAt = row.GradedAt;
+        var savedComment = row.Comment;
+
         row.QuestionGid = Api.Text(payload, "questionGid", row.QuestionGid);
         if (payload.TryGetProperty("position", out _)) row.Position = Api.Int(payload, "position", row.Position);
         row.UserAnswer = Api.Text(payload, "userAnswer", row.UserAnswer);
@@ -97,6 +151,39 @@ public static class RecordStore
         if (ai.Length > 0) row.AiSuggestionJson = ai;
         var state = Api.JsonText(payload, "answerStateJson", "answerState");
         if (state.Length > 0) row.AnswerStateJson = state;
+        if (!preserveServerScore)
+        {
+            row.GradingVersion = Api.Text(payload, "gradingVersion", row.GradingVersion);
+            var requestedSource = Api.Text(payload, "gradingSource", row.GradingSource);
+            row.GradingSource = requestedSource is "server_auto" or "server_confirmed" or "human" or "ai_suggestion"
+                ? row.GradingSource
+                : requestedSource;
+            row.Comment = Api.Text(payload, "comment", row.Comment);
+            if (payload.TryGetProperty("gradedAt", out var gradedAt)
+                && gradedAt.ValueKind == JsonValueKind.Number && gradedAt.TryGetInt64(out var gradedStamp))
+            {
+                row.GradedAt = gradedStamp;
+            }
+        }
+
+        if (preserveServerScore)
+        {
+            row.UserAnswer = savedUserAnswer;
+            row.AnswerStateJson = savedAnswerState;
+            row.Earned = savedEarned;
+            row.SelfEarned = savedSelfEarned;
+            row.Correct = savedCorrect;
+            row.Partial = savedPartial;
+            row.Pending = savedPending;
+            row.PendingReview = savedPendingReview;
+            row.ReviewStatus = savedReviewStatus;
+            row.RubricScoresJson = savedRubric;
+            row.AiSuggestionJson = savedAi;
+            row.GradingVersion = savedGradingVersion;
+            row.GradingSource = savedGradingSource;
+            row.GradedAt = savedGradedAt;
+            row.Comment = savedComment;
+        }
         row.UpdatedAt = now;
     }
 
@@ -126,6 +213,10 @@ public static class RecordStore
         rubricScoresJson = Api.ParseJson(a.RubricScoresJson ?? "", null),
         aiSuggestionJson = Api.ParseJson(a.AiSuggestionJson ?? "", null),
         answerStateJson = Api.ParseJson(a.AnswerStateJson ?? "", null),
+        gradingVersion = a.GradingVersion,
+        gradingSource = a.GradingSource,
+        gradedAt = a.GradedAt,
+        comment = a.Comment,
         rev = a.Rev,
         updatedAt = a.UpdatedAt,
     };
@@ -143,6 +234,10 @@ public static class RecordStore
         sourceKey = r.SourceKey,
         preset = r.Preset,
         gradingStatus = r.GradingStatus,
+        submissionId = r.SubmissionId,
+        gradingVersion = r.GradingVersion,
+        gradingSource = r.GradingSource,
+        gradedAt = r.GradedAt,
         paperKindSnapshot = r.PaperKindSnapshot,
         profileSnapshot = r.ProfileSnapshot,
         status = r.Status,

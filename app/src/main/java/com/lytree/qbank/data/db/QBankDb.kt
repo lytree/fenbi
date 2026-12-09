@@ -146,6 +146,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV20SyncColumns(db)
         createV21SessionSchema(db)
         createV22DraftColumns(db)
+        createV23GradingColumns(db)
     }
 
     /**
@@ -268,6 +269,44 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 20) createV20SyncColumns(db)
         if (oldVersion < 21) createV21SessionSchema(db)
         if (oldVersion < 22) createV22DraftColumns(db)
+        if (oldVersion < 23) createV23GradingColumns(db)
+    }
+
+    /**
+     * v23：服务端评分修订元数据。全部只增列，answer_rev / position 复用 v21；
+     * pending / partial 与原始作答分开保存，缺答案不能再被当成 0 分。
+     */
+    private fun createV23GradingColumns(db: SQLiteDatabase) {
+        listOf(
+            // 旧版逐题满分列从未进入基础建表；同步/批改写入前必须补齐。
+            Triple("record_answers", "full", "REAL NOT NULL DEFAULT 0"),
+            Triple("record_answers", "partial", "INTEGER NOT NULL DEFAULT 0"),
+            Triple("record_answers", "pending", "INTEGER NOT NULL DEFAULT 0"),
+            Triple("record_answers", "pending_review", "INTEGER NOT NULL DEFAULT 0"),
+            Triple("record_answers", "grading_version", "TEXT NOT NULL DEFAULT ''"),
+            Triple("record_answers", "grading_source", "TEXT NOT NULL DEFAULT ''"),
+            Triple("record_answers", "graded_at", "INTEGER NOT NULL DEFAULT 0"),
+            Triple("record_answers", "comment", "TEXT NOT NULL DEFAULT ''"),
+            Triple("record_answers", "answer_rev", "INTEGER NOT NULL DEFAULT 1"),
+            Triple("record_answers", "server_rev", "INTEGER NOT NULL DEFAULT 0"),
+            Triple("record_answers", "position", "INTEGER NOT NULL DEFAULT 0"),
+            // 旧记录没有冻结题干；该标记只用于报告提示，不伪造服务端快照。
+            Triple("records", "has_question_snapshot", "INTEGER NOT NULL DEFAULT 0"),
+            Triple("records", "grading_version", "TEXT NOT NULL DEFAULT ''"),
+            Triple("records", "grading_source", "TEXT NOT NULL DEFAULT ''"),
+            Triple("records", "graded_at", "INTEGER NOT NULL DEFAULT 0"),
+            Triple("records", "server_rev", "INTEGER NOT NULL DEFAULT 0"),
+        ).forEach { (table, column, ddl) ->
+            if (hasTable(db, table) && !hasColumn(db, table, column)) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN $column $ddl")
+            }
+        }
+        if (hasTable(db, "record_answers")) {
+            db.execSQL(
+                """CREATE INDEX IF NOT EXISTS idx_record_answers_review
+                   ON record_answers(record_id, pending_review, pending)""".trimIndent()
+            )
+        }
     }
 
     /** v3：收藏表 + 答题进度表（对齐参考应用「收藏跨会话保留 / 中途退出可续做」） */
@@ -898,6 +937,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV20SyncColumns(db)
         createV21SessionSchema(db)
         createV22DraftColumns(db)
+        createV23GradingColumns(db)
     }
 
     /**
@@ -3244,7 +3284,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     }
                     put("earned", finalScore)
                     put("correct", if (finalScore >= target.full - 1e-9) 1 else 0)
+                    put("partial", if (finalScore > 0.0 && finalScore < target.full - 1e-9) 1 else 0)
                 }
+                put("pending_review", if (finalScore == null) 1 else 0)
+                put("grading_source", "local_confirmed")
+                put("graded_at", if (finalScore == null) 0 else now)
                 put("updated_at", now)
             }
             val changed = db.update(
@@ -3568,7 +3612,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             if (items.isNotEmpty()) {
                 insertSessionItems(db, id, items, startedAt)
                 db.execSQL(
-                    "UPDATE records SET content_fingerprint = ? WHERE id = ?",
+                    "UPDATE records SET content_fingerprint = ?, has_question_snapshot = 1 WHERE id = ?",
                     arrayOf(sessionFingerprint(db, id), id),
                 )
             }
@@ -4692,6 +4736,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 put("answer_json", state?.toEnvelopeJson()?.toString())
                 put("earned", r.effectiveEarned)
                 put("correct", if (r.correct) 1 else 0)
+                put("partial", if (r.partial) 1 else 0)
+                put("pending", if (r.pending) 1 else 0)
+                put("pending_review", if (r.pendingReview) 1 else 0)
+                put("grading_version", r.gradingVersion)
+                put("grading_source", r.gradingSource)
+                put("graded_at", r.gradedAt)
+                put("comment", r.comment)
                 if (r.question.type == QuestionType.SUBJECTIVE && r.pendingReview) {
                     put("review_status", ReviewStatus.PENDING_REVIEW.code)
                     putNull("self_earned")
@@ -4718,6 +4769,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 record.startedAt,
             )
         }
+        // 会话题集是本机可用于复盘的最小快照；v21 迁移补建的旧题集仍保持 false。
+        db.execSQL(
+            "UPDATE records SET has_question_snapshot = 1 WHERE id = ?",
+            arrayOf(rid),
+        )
         db.execSQL(
             """UPDATE record_answers
                SET position = IFNULL((
@@ -4921,7 +4977,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                       r.partial_count, r.score, r.full_score, r.marked,
                       IFNULL(r.status, ''), IFNULL(p.name, ''), IFNULL(r.scope, ''),
                       IFNULL(r.client_session_id, ''), IFNULL(r.session_mode, ''),
-                      IFNULL(r.source_type, ''), IFNULL(r.preset, ''), IFNULL(r.grading_status, '')
+                      IFNULL(r.source_type, ''), IFNULL(r.preset, ''), IFNULL(r.grading_status, ''),
+                      IFNULL(r.grading_version, ''), IFNULL(r.grading_source, ''),
+                      IFNULL(r.graded_at, 0), IFNULL(r.server_rev, 0),
+                      IFNULL(r.has_question_snapshot, 0), IFNULL(r.content_fingerprint, ''),
+                      IFNULL(r.gid, '')
                FROM records r LEFT JOIN papers p ON p.id = r.paper_id$filter
                ORDER BY r.id DESC$page""",
             args
@@ -4942,7 +5002,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         sessionMode = c.getString(18).orEmpty(),
                         sourceType = c.getString(19).orEmpty(),
                         preset = c.getString(20).orEmpty(),
-                        gradingStatus = c.getString(21).orEmpty()
+                        gradingStatus = c.getString(21).orEmpty(),
+                        gradingVersion = c.getString(22).orEmpty(),
+                        gradingSource = c.getString(23).orEmpty(),
+                        gradedAt = c.getLong(24),
+                        serverRev = c.getInt(25),
+                        hasQuestionSnapshot = c.getInt(26) != 0,
+                        contentFingerprint = c.getString(27).orEmpty(),
+                        gid = c.getString(28).orEmpty(),
                     )
                 )
             }
@@ -4956,7 +5023,17 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val results = ArrayList<com.lytree.qbank.data.model.AnswerResult>()
         readableDatabase.rawQuery(
             """SELECT q.*, ra.user_answer, ra.answer_json, ra.earned, ra.correct,
-                      ra.review_status, ra.self_earned, ra.rubric_scores_json, ra.ai_suggestion_json
+                      ra.review_status, ra.self_earned, ra.rubric_scores_json, ra.ai_suggestion_json,
+                      IFNULL(ra.partial,0) AS partial,
+                      IFNULL(ra.pending,0) AS pending,
+                      IFNULL(ra.pending_review,0) AS pending_review,
+                      IFNULL(ra.grading_version,'') AS grading_version,
+                      IFNULL(ra.grading_source,'') AS grading_source,
+                      IFNULL(ra.graded_at,0) AS graded_at,
+                      IFNULL(ra.comment,'') AS comment,
+                      IFNULL(ra.answer_rev,1) AS answer_rev,
+                      IFNULL(ra.server_rev,0) AS server_rev,
+                      IFNULL(ra.position,0) AS position
                FROM record_answers ra
                JOIN questions q ON q.id = ra.question_id
                WHERE ra.record_id = ? ORDER BY q.id""",
@@ -4981,10 +5058,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 val selfColumn = c.getColumnIndex("self_earned")
                 val selfEarned = if (selfColumn >= 0 && !c.isNull(selfColumn)) c.getDouble(selfColumn) else null
                 val isSubjective = q.type == QuestionType.SUBJECTIVE
-                val pendingReview = isSubjective &&
-                    reviewStatus == ReviewStatus.PENDING_REVIEW.code &&
-                    !c.getString(c.getColumnIndexOrThrow("user_answer")).isNullOrBlank()
-                val confirmed = isSubjective && reviewStatus == ReviewStatus.CONFIRMED.code && selfEarned != null
+                val userAnswer = c.getString(c.getColumnIndexOrThrow("user_answer")).orEmpty()
+                val storedPending = c.getInt(c.getColumnIndexOrThrow("pending")) != 0
+                val pending = storedPending || !Judge.hasStandard(q)
+                val storedPendingReview = c.getInt(c.getColumnIndexOrThrow("pending_review")) != 0
+                val pendingReview = !pending && (
+                    storedPendingReview || (
+                        isSubjective &&
+                            reviewStatus == ReviewStatus.PENDING_REVIEW.code &&
+                            userAnswer.isNotBlank()
+                        )
+                    )
+                val confirmed = reviewStatus == ReviewStatus.CONFIRMED.code && selfEarned != null
+                val storedPartial = c.getInt(c.getColumnIndexOrThrow("partial")) != 0 ||
+                    earned > 0.0 && earned < full
                 results.add(
                     com.lytree.qbank.data.model.AnswerResult(
                         question = q,
@@ -4993,8 +5080,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         earned = if (confirmed) selfEarned!! else earned,
                         full = full,
                         correct = if (confirmed) selfEarned == full && full > 0.0 else c.getInt(c.getColumnIndexOrThrow("correct")) == 1,
-                        partial = if (confirmed) selfEarned!! > 0.0 && selfEarned < full else earned > 0.0 && earned < full,
-                        pending = !Judge.hasStandard(q),
+                        partial = if (confirmed) selfEarned!! > 0.0 && selfEarned < full else storedPartial,
+                        pending = pending,
                         pendingReview = pendingReview,
                         selfEarned = selfEarned,
                         reviewStatus = reviewStatus,
@@ -5005,13 +5092,26 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         } else {
                             null
                         },
-                        answerState = answerState
+                        answerState = answerState,
+                        gradingVersion = c.getString(c.getColumnIndexOrThrow("grading_version")).orEmpty(),
+                        gradingSource = c.getString(c.getColumnIndexOrThrow("grading_source")).orEmpty(),
+                        gradedAt = c.getLong(c.getColumnIndexOrThrow("graded_at")),
+                        comment = c.getString(c.getColumnIndexOrThrow("comment")).orEmpty(),
+                        answerRev = c.getInt(c.getColumnIndexOrThrow("answer_rev")),
+                        serverRev = c.getInt(c.getColumnIndexOrThrow("server_rev")),
+                        position = c.getInt(c.getColumnIndexOrThrow("position")),
                     )
                 )
             }
         }
         return base.copy(results = results)
     }
+
+    /** 导出/同步前读取记录 gid；空串时由 [ensureGid] 生成稳定 UUID。 */
+    fun recordGid(recordId: Long): String = gidOf("record", recordId).orEmpty()
+
+    /** 尚未交卷的记录可能没有 record_answers，导出时用草稿补齐，不改写正式成绩。 */
+    fun recordDraftRows(recordId: Long): List<DraftAnswerRow> = loadDraftAnswers(recordId)
 
     // ---------------- Settings ----------------
     fun getPolicy(): Policy {
@@ -5199,6 +5299,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         writableDatabase.execSQL("DELETE FROM change_log WHERE pushed = 0 AND entity IN ($filter)")
     }
 
+    private data class RemoteRecordGrading(
+        val serverRev: Int,
+        val source: String,
+        val version: String,
+        val gradedAt: Long,
+        val score: Double,
+        val fullScore: Double,
+        val status: String,
+        val correct: Int,
+        val partial: Int,
+        val answered: Int,
+    )
+
     /** 服务端记录落到本地：有 gid 映射就更新，没有就新建；卷 gid 找不到时跳过。 */
     fun applyRemoteRecord(
         gid: String,
@@ -5226,10 +5339,39 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         selectionJson: String = "{}",
         lastPosition: Int = 0,
         lastSavedAt: Long = 0,
+        rev: Int = 0,
+        gradingVersion: String = "",
+        gradingSource: String = "",
+        gradedAt: Long = 0,
     ): Boolean {
         if (gid.isBlank()) return false
         val paperId = if (paperGid.isBlank()) 0L else (localIdOf("paper", paperGid) ?: return false)
         val db = writableDatabase
+        val existing = localIdOf("record", gid)
+        val old = existing?.let { id ->
+            db.rawQuery(
+                """SELECT IFNULL(server_rev,0), IFNULL(grading_source,''),
+                          IFNULL(grading_version,''), IFNULL(graded_at,0), IFNULL(score,0),
+                          IFNULL(full_score,0), IFNULL(grading_status,''), IFNULL(correct_count,0),
+                          IFNULL(partial_count,0), IFNULL(answered_count,0)
+                   FROM records WHERE id = ?""",
+                arrayOf(id.toString()),
+            ).use { c ->
+                if (!c.moveToFirst()) null else RemoteRecordGrading(
+                    serverRev = c.getInt(0), source = c.getString(1).orEmpty(),
+                    version = c.getString(2).orEmpty(), gradedAt = c.getLong(3),
+                    score = c.getDouble(4), fullScore = c.getDouble(5),
+                    status = c.getString(6).orEmpty(), correct = c.getInt(7),
+                    partial = c.getInt(8), answered = c.getInt(9),
+                )
+            }
+        }
+        val oldServerRev = old?.serverRev ?: 0
+        // 同一 rev 的重复拉取直接幂等返回，不用旧 payload 重算统计或覆盖新草稿头。
+        if (existing != null && rev > 0 && rev <= oldServerRev) return true
+        val source = gradingSource.ifBlank { old?.source.orEmpty() }
+        val protectScore = old != null && rev <= oldServerRev &&
+            isProtectedGradingSource(source)
         val values = ContentValues().apply {
             put("paper_id", paperId)
             put("name", name.ifBlank { paperName.ifBlank { "答题记录" } })
@@ -5255,8 +5397,23 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             if (selectionJson.isNotBlank()) put("selection_json", selectionJson)
             put("last_position", lastPosition.coerceAtLeast(0))
             if (lastSavedAt > 0) put("last_saved_at", lastSavedAt)
+            if (rev > 0) put("server_rev", rev)
+            if (gradingVersion.isNotBlank()) put("grading_version", gradingVersion)
+            if (gradingSource.isNotBlank()) put("grading_source", gradingSource)
+            if (gradedAt > 0) put("graded_at", gradedAt)
         }
-        val existing = localIdOf("record", gid)
+        if (protectScore) {
+            checkNotNull(old)
+            values.put("score", old.score)
+            values.put("full_score", old.fullScore)
+            values.put("grading_status", old.status)
+            values.put("correct_count", old.correct)
+            values.put("partial_count", old.partial)
+            values.put("answered_count", old.answered)
+            values.put("grading_version", old.version)
+            values.put("grading_source", old.source)
+            values.put("graded_at", old.gradedAt)
+        }
         val rid = if (existing != null) {
             db.update("records", values, "id = ?", arrayOf(existing.toString()))
             existing
@@ -5268,52 +5425,158 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return true
     }
 
-    /** 服务端逐题结果落到本地；题目或记录没有映射时跳过（等下次全量下载补映射）。 */
+    private fun isProtectedGradingSource(source: String?): Boolean =
+        source == "server_auto" || source == "server_confirmed" || source == "human"
+
+    /**
+     * 服务端逐题结果合并落库；题目或记录没有映射时跳过（等下次全量下载补映射）。
+     *
+     * 已存在的本地行保留非空原始作答与 answer_json：评分下行只能更新分数 / 状态 / 元数据，
+     * 不能把另一台设备的旧答案或空答案覆盖到本机。高 rev 的服务端评分还会拒绝旧修订。
+     */
     fun applyRemoteRecordAnswer(
         recordGid: String,
         questionGid: String,
-        userAnswer: String,
-        earned: Double,
-        full: Double,
-        correct: Boolean,
-        pending: Boolean,
-        pendingReview: Boolean,
-        reviewStatus: String,
-        selfEarned: Double?,
-        rubricScoresJson: String?,
-        aiSuggestionJson: String?,
-        answerStateJson: String?,
-        updatedAt: Long,
+        userAnswer: String? = null,
+        earned: Double? = null,
+        full: Double? = null,
+        correct: Boolean? = null,
+        pending: Boolean? = null,
+        pendingReview: Boolean? = null,
+        reviewStatus: String? = null,
+        selfEarned: Double? = null,
+        rubricScoresJson: String? = null,
+        aiSuggestionJson: String? = null,
+        answerStateJson: String? = null,
+        updatedAt: Long = 0,
+        partial: Boolean? = null,
+        rev: Int = 0,
+        position: Int = -1,
+        gradingVersion: String? = null,
+        gradingSource: String? = null,
+        gradedAt: Long? = null,
+        comment: String? = null,
+        selfEarnedProvided: Boolean = true,
     ): Boolean {
         val rid = localIdOf("record", recordGid) ?: return false
         val qid = localIdOf("question", questionGid) ?: return false
         val db = writableDatabase
-        val values = ContentValues().apply {
-            put("record_id", rid)
-            put("question_id", qid)
-            put("user_answer", userAnswer)
-            put("earned", earned)
-            put("correct", if (correct) 1 else 0)
-            put("answer_json", answerStateJson)
-            put("review_status", reviewStatus.takeIf { it.isNotBlank() })
-            if (selfEarned == null) putNull("self_earned") else put("self_earned", selfEarned)
-            put("rubric_scores_json", rubricScoresJson)
-            put("ai_suggestion_json", aiSuggestionJson)
-            put("updated_at", updatedAt)
+        db.beginTransaction()
+        try {
+            val old = db.rawQuery(
+                """SELECT IFNULL(user_answer,''), IFNULL(answer_json,''), IFNULL(server_rev,0),
+                          IFNULL(grading_source,''), IFNULL(review_status,''), IFNULL(answer_rev,1)
+                   FROM record_answers WHERE record_id = ? AND question_id = ?""",
+                arrayOf(rid.toString(), qid.toString()),
+            ).use { c ->
+                if (!c.moveToFirst()) null else RemoteAnswerMerge(
+                    userAnswer = c.getString(0).orEmpty(),
+                    answerState = c.getString(1).orEmpty(),
+                    serverRev = c.getInt(2),
+                    gradingSource = c.getString(3).orEmpty(),
+                    reviewStatus = c.getString(4).orEmpty(),
+                    answerRev = c.getInt(5),
+                )
+            }
+            if (old != null && rev > 0 && rev <= old.serverRev) {
+                db.setTransactionSuccessful()
+                return true
+            }
+            val protectedGrade = old != null && (
+                old.reviewStatus == ReviewStatus.CONFIRMED.code ||
+                    isProtectedGradingSource(old.gradingSource)
+                )
+            if (old != null && protectedGrade && rev > 0 && old.serverRev > rev) {
+                // 旧客户端上行 / 旧拉取批次均不能改写高修订的服务端成绩与原始作答。
+                db.setTransactionSuccessful()
+                return true
+            }
+
+            val values = ContentValues()
+            if (old == null) {
+                values.put("record_id", rid)
+                values.put("question_id", qid)
+                values.put("user_answer", userAnswer.orEmpty())
+                values.put("answer_json", answerStateJson)
+            } else {
+                if (old.userAnswer.isBlank() && !userAnswer.isNullOrBlank()) {
+                    values.put("user_answer", userAnswer)
+                }
+                if (old.answerState.isBlank() && !answerStateJson.isNullOrBlank()) {
+                    values.put("answer_json", answerStateJson)
+                }
+            }
+            if (position >= 0) values.put("position", position)
+            if (rev > 0) {
+                values.put("server_rev", rev)
+                values.put("answer_rev", maxOf(old?.answerRev ?: 1, rev))
+            }
+            if (updatedAt > 0) values.put("updated_at", updatedAt)
+            if (!protectedGrade || rev <= (old?.serverRev ?: 0)) {
+                earned?.let { values.put("earned", it) }
+                full?.let { values.put("full", it) }
+                correct?.let { values.put("correct", if (it) 1 else 0) }
+                partial?.let { values.put("partial", if (it) 1 else 0) }
+                pending?.let { values.put("pending", if (it) 1 else 0) }
+                pendingReview?.let { values.put("pending_review", if (it) 1 else 0) }
+                reviewStatus?.let { values.put("review_status", it.ifBlank { null }) }
+                if (selfEarnedProvided) {
+                    if (selfEarned == null) values.putNull("self_earned")
+                    else values.put("self_earned", selfEarned)
+                }
+                rubricScoresJson?.let { values.put("rubric_scores_json", it) }
+                aiSuggestionJson?.let { values.put("ai_suggestion_json", it) }
+                gradingVersion?.let { values.put("grading_version", it) }
+                gradingSource?.let { values.put("grading_source", it) }
+                gradedAt?.let { values.put("graded_at", it) }
+                comment?.let { values.put("comment", it) }
+            }
+            if (old == null) {
+                // 新行允许所有可选列走数据库默认值；CONFLICT_IGNORE 防止并发重复插入。
+                db.insertWithOnConflict(
+                    "record_answers", null, values, SQLiteDatabase.CONFLICT_IGNORE,
+                )
+            } else if (values.size() > 0) {
+                db.update(
+                    "record_answers", values,
+                    "record_id = ? AND question_id = ?",
+                    arrayOf(rid.toString(), qid.toString()),
+                )
+            }
+            // 服务端记录头随后/先前提供总分；这里只回算题数，不把待评/缺答案计入对错。
+            db.execSQL(
+                """UPDATE records SET
+                     total_count = (SELECT COUNT(*) FROM record_answers WHERE record_id = records.id),
+                     answered_count = (SELECT COUNT(*) FROM record_answers
+                                       WHERE record_id = records.id
+                                         AND IFNULL(pending,0) = 0
+                                         AND IFNULL(TRIM(user_answer),'') <> ''),
+                     correct_count = (SELECT COUNT(*) FROM record_answers
+                                       WHERE record_id = records.id AND correct = 1
+                                         AND IFNULL(pending,0) = 0
+                                         AND IFNULL(pending_review,0) = 0),
+                     partial_count = (SELECT COUNT(*) FROM record_answers
+                                       WHERE record_id = records.id AND IFNULL(partial,0) = 1
+                                         AND correct = 0 AND IFNULL(pending,0) = 0
+                                         AND IFNULL(pending_review,0) = 0)
+                   WHERE id = ?""",
+                arrayOf<Any>(rid)
+            )
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
         }
-        db.insertWithOnConflict("record_answers", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        // 服务端记录不带总题数 / 正确数，落完逐题结果后按本地数据回算一次
-        db.execSQL(
-            """UPDATE records SET
-                 total_count = (SELECT COUNT(*) FROM record_answers WHERE record_id = records.id),
-                 answered_count = (SELECT COUNT(*) FROM record_answers WHERE record_id = records.id AND IFNULL(user_answer,'') <> ''),
-                 correct_count = (SELECT IFNULL(SUM(correct),0) FROM record_answers WHERE record_id = records.id),
-                 partial_count = (SELECT COUNT(*) FROM record_answers WHERE record_id = records.id AND correct = 0 AND earned > 0)
-               WHERE id = ?""",
-            arrayOf<Any>(rid)
-        )
-        return true
     }
+
+    private data class RemoteAnswerMerge(
+        val userAnswer: String,
+        val answerState: String,
+        val serverRev: Int,
+        val gradingSource: String,
+        val reviewStatus: String,
+        val answerRev: Int,
+    )
 
     /** 内容类变更只更新已有本地行；新内容留给「下载题库」全量补齐。 */
     fun applyRemoteQuestion(
@@ -5796,7 +6059,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          * v16：`questions` / `papers` 各加 `disabled` 列（题目、卷都不再物理删除，只停用）。
          * 纯增列、默认 0；老 App 拒绝恢复 v16 备份，但当前库里已有的题与记录一条不少。
          */
-        const val DB_VERSION = 22
+        const val DB_VERSION = 23
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

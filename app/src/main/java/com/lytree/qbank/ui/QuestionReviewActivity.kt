@@ -16,10 +16,12 @@ import androidx.viewpager2.widget.ViewPager2
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamRecord
+import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityQuestionReviewBinding
 import com.lytree.qbank.engine.Policy
+import com.lytree.qbank.ui.paper.PaperDetailActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +108,10 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 作答（题目 id → 用户答案）：解析块里「你的答案 / 结果」由 binder 判 */
     private val answers = HashMap<Long, String>()
+
+    /** 交卷时保存的评分；服务端确认分/评语不能被当前题库重判覆盖。 */
+    private val resultsByQuestion = HashMap<Long, com.lytree.qbank.data.model.AnswerResult>()
+    private var snapshotCompatible = true
 
     /** 本次卷面结构：材料组划分与材料序号都从这里取（与答题页同一份口径） */
     private lateinit var paper: PaperStructure
@@ -244,7 +250,13 @@ class QuestionReviewActivity : AppCompatActivity() {
 
         // 作答按题 id 带进卡片：解析块里的「你的答案 / 结果」直接由 binder 判
         answers.clear()
-        record.results.forEach { answers[it.question.id] = it.userAnswer }
+        resultsByQuestion.clear()
+        record.results.forEach {
+            answers[it.question.id] = it.userAnswer
+            resultsByQuestion[it.question.id] = it
+        }
+        // 只有建立过本机会话题集的记录不提示；v21 迁移补建的题集不代表冻结了题干。
+        snapshotCompatible = record.hasQuestionSnapshot || record.contentFingerprint.isNotBlank()
         // 材料锚点用「组首题 id」：同一则材料带的几道题共用一份材料笔迹（与答题页一致）
         val firstOfMaterial = HashMap<String, Long>()
         val firstIdByQuestion = HashMap<Long, Long>()
@@ -295,13 +307,9 @@ class QuestionReviewActivity : AppCompatActivity() {
                 }
             }
         }
-        // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全
-        binding.titleBar.addTextAction("讲解") {
-            val q = questions.getOrNull(currentPos) ?: return@addTextAction
-            startActivityForResult(
-                LessonPlayerActivity.intent(this, q.id, recordId, allowAnswers = true),
-                REQUEST_LESSON
-            )
+        // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全（0.5.x 的「看原题」）
+        binding.titleBar.addTextAction(getString(R.string.report_action_open_paper)) {
+            openInPaper(currentPos)
         }
         binding.titleBar.addIconAction(R.drawable.ic_fb_more, getString(R.string.action_more)) {
             toggleMorePanel()
@@ -343,7 +351,10 @@ class QuestionReviewActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = {},
-            onMaterialExpand = { q -> openMaterial(q) }
+            onMaterialExpand = { q -> openMaterial(q) },
+            answerStateProvider = { q -> resultsByQuestion[q.id]?.answerState },
+            resultProvider = { q -> resultsByQuestion[q.id] },
+            snapshotCompatible = snapshotCompatible,
         )
         this.listAdapter = listAdapter
 
@@ -397,7 +408,10 @@ class QuestionReviewActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = {},
-            onMaterialExpand = { q -> openMaterial(q) }
+            onMaterialExpand = { q -> openMaterial(q) },
+            answerStateProvider = { q -> resultsByQuestion[q.id]?.answerState },
+            resultProvider = { q -> resultsByQuestion[q.id] },
+            snapshotCompatible = snapshotCompatible,
         )
         this.pagerAdapter = pagerAdapter
 
@@ -589,7 +603,10 @@ class QuestionReviewActivity : AppCompatActivity() {
             showMarkFavorite = true,
             showInk = true,
             stats = stats,
-            notes = notes
+            notes = notes,
+            answerState = resultsByQuestion[q.id]?.answerState,
+            savedResult = resultsByQuestion[q.id],
+            snapshotCompatible = snapshotCompatible,
         )
     }
 
@@ -743,6 +760,24 @@ class QuestionReviewActivity : AppCompatActivity() {
         ContextCompat.getColor(this, if (night) nightRes else dayRes)
 
     private fun color(res: Int): Int = ContextCompat.getColor(this, res)
+
+    /** 「看原题」：进试卷详情，定位到这道题并带上本次记录，能看到题目、你的答案与对错。 */
+    private fun openInPaper(position: Int) {
+        val rec = record ?: return
+        val qid = rec.results.getOrNull(numbers.getOrNull(position) ?: -1)?.question?.id ?: return
+        if (!PaperRef.isValid(rec.paperId)) {
+            Toast.makeText(this, R.string.report_paper_missing, Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(
+            Intent(this, PaperDetailActivity::class.java).apply {
+                putExtra(PaperDetailActivity.EXTRA_PAPER_ID, rec.paperId)
+                putExtra(PaperDetailActivity.EXTRA_PAPER_NAME, rec.displayTitle)
+                putExtra(PaperDetailActivity.EXTRA_FOCUS_QUESTION_ID, qid)
+                putExtra(PaperDetailActivity.EXTRA_RECORD_ID, rec.id)
+            }
+        )
+    }
 
     // ---------------- 标记 / 收藏（只读页里唯一还能改的两件事） ----------------
 

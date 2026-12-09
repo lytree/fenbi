@@ -12,6 +12,7 @@ var mediaPath = builder.Configuration["Files:Path"]
     ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath)) ?? ".", "media");
 builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddSingleton(new MediaStore(mediaPath));
+builder.Services.AddHttpClient("grading-ai");
 builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(Path.GetFullPath(dbPath)));
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
 var app = builder.Build();

@@ -6,6 +6,7 @@
  */
 import { reactive } from 'vue'
 import type { LessonDeckOptions, LessonTarget } from './lesson-deck'
+import { clientEnd } from './platform'
 
 export type { LessonTarget } from './lesson-deck'
 
@@ -21,6 +22,8 @@ export function openLesson(target: LessonTarget, options: LessonDeckOptions = {}
 }
 
 export function openLessonDeck(questions: LessonTarget[], options: LessonDeckOptions = {}): void {
+  // 学习端不提供讲解：入口已隐藏，这里再兜一层，避免旧链接或快捷键把播放器叫起来。
+  if (clientEnd.value) return
   if (!questions.length) return
   const startIndex = Math.min(Math.max(options.startIndex ?? 0, 0), questions.length - 1)
   lessonPlayer.questions = questions

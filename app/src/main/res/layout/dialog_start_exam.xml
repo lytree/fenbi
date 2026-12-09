@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:includeFontPadding="false"
-        android:text="开始练习"
+        android:text="开始考试"
         android:textColor="@color/fb_text_title"
         android:textSize="@dimen/fb_text_card_title"
         android:textStyle="bold" />
@@ -27,62 +27,10 @@
         android:textSize="@dimen/fb_text_item_sub" />
 
     <TextView
-        android:id="@+id/tvPresetLabel"
         style="@style/FbSectionTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/fb_space_16"
-        android:text="模式" />
-
-    <RadioGroup
-        android:id="@+id/groupPreset"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="@dimen/fb_space_8"
-        android:orientation="horizontal">
-
-        <RadioButton
-            android:id="@+id/rbPractice"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:button="@null"
-            android:gravity="center"
-            android:minWidth="48dp"
-            android:text="练习"
-            android:textColor="@color/fb_text_title"
-            android:textSize="@dimen/fb_text_body_sm" />
-
-        <RadioButton
-            android:id="@+id/rbExam"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:button="@null"
-            android:gravity="center"
-            android:minWidth="48dp"
-            android:text="考试"
-            android:textColor="@color/fb_text_title"
-            android:textSize="@dimen/fb_text_body_sm" />
-
-        <RadioButton
-            android:id="@+id/rbRecite"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:button="@null"
-            android:gravity="center"
-            android:minWidth="48dp"
-            android:text="背题"
-            android:textColor="@color/fb_text_title"
-            android:textSize="@dimen/fb_text_body_sm" />
-    </RadioGroup>
-
-    <TextView
-        style="@style/FbSectionTitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/fb_space_12"
         android:text="顺序" />
 
     <RadioGroup
@@ -124,7 +72,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="只练未作答"
+            android:text="只做未作答"
             android:textColor="@color/fb_text_title"
             android:textSize="@dimen/fb_text_body_size" />
 
@@ -132,7 +80,7 @@
             android:id="@+id/switchUnanswered"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:contentDescription="只练未作答" />
+            android:contentDescription="只做未作答" />
     </LinearLayout>
 
     <LinearLayout
@@ -215,6 +163,6 @@
             style="@style/FbPrimaryButton"
             android:layout_width="0dp"
             android:layout_weight="1.4"
-            android:text="开始练习" />
+            android:text="开始考试" />
     </LinearLayout>
 </LinearLayout>

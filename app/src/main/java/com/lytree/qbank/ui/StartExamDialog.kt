@@ -12,12 +12,15 @@ import android.view.WindowManager
 import android.widget.RadioButton
 import com.lytree.qbank.databinding.DialogStartExamBinding
 import com.lytree.qbank.engine.ExamSelectionOptions
-import com.lytree.qbank.engine.SessionPreset
 
-/** 开考前统一收集模板、顺序、题量和未答过滤；只影响新会话。 */
+/**
+ * 开考前统一收集顺序、题量和未答过滤；只影响新会话。
+ *
+ * 安卓端统一按**考试**模式开卷（不再提供练习 / 背题模板选择）：
+ * 作答后不即时判分，交卷后再看答案与解析，记录与成绩口径一致。
+ */
 object StartExamDialog {
     data class Result(
-        val preset: SessionPreset,
         val options: ExamSelectionOptions,
     )
 
@@ -25,8 +28,6 @@ object StartExamDialog {
         context: Context,
         scopeName: String,
         totalCount: Int,
-        initialPreset: SessionPreset = SessionPreset.PAPER_PRACTICE,
-        allowPresetChange: Boolean = true,
         onStart: (Result) -> Unit,
     ): Dialog {
         val b = DialogStartExamBinding.inflate(LayoutInflater.from(context))
@@ -34,24 +35,6 @@ object StartExamDialog {
         dialog.setContentView(b.root)
         b.tvScope.text = "$scopeName · 共 $totalCount 题"
         b.switchUnanswered.setChecked(false)
-
-        fun updatePresetLabel(preset: SessionPreset) {
-            b.btnStart.text = when (preset) {
-                SessionPreset.PAPER_EXAM -> "开始考试"
-                SessionPreset.RECITE -> "开始背题"
-                else -> "开始练习"
-            }
-        }
-
-        fun selectPreset(preset: SessionPreset) {
-            val id = when (preset) {
-                SessionPreset.PAPER_EXAM -> b.rbExam.id
-                SessionPreset.RECITE -> b.rbRecite.id
-                else -> b.rbPractice.id
-            }
-            b.groupPreset.check(id)
-            updatePresetLabel(preset)
-        }
 
         fun styleOrder(group: android.widget.RadioGroup) {
             for (i in 0 until group.childCount) {
@@ -70,21 +53,8 @@ object StartExamDialog {
             }
         }
 
-        b.groupPreset.setOnCheckedChangeListener { group, _ ->
-            val preset = when (group.checkedRadioButtonId) {
-                b.rbExam.id -> SessionPreset.PAPER_EXAM
-                b.rbRecite.id -> SessionPreset.RECITE
-                else -> SessionPreset.PAPER_PRACTICE
-            }
-            updatePresetLabel(preset)
-            styleOrder(group)
-        }
         b.groupOrder.setOnCheckedChangeListener { group, _ -> styleOrder(group) }
-        b.tvPresetLabel.visibility = if (allowPresetChange) android.view.View.VISIBLE else android.view.View.GONE
-        b.groupPreset.visibility = if (allowPresetChange) android.view.View.VISIBLE else android.view.View.GONE
-        selectPreset(initialPreset)
         b.groupOrder.check(b.rbPaperOrder.id)
-        styleOrder(b.groupPreset)
         styleOrder(b.groupOrder)
 
         fun currentCount(): Int = b.etCount.text?.toString()?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
@@ -119,13 +89,8 @@ object StartExamDialog {
                 b.etCount.error = "请输入正确的题量"
                 return@setOnClickListener
             }
-            val preset = if (!allowPresetChange) initialPreset else when (b.groupPreset.checkedRadioButtonId) {
-                b.rbExam.id -> SessionPreset.PAPER_EXAM
-                b.rbRecite.id -> SessionPreset.RECITE
-                else -> SessionPreset.PAPER_PRACTICE
-            }
             dialog.dismiss()
-            onStart(Result(preset, ExamSelectionOptions(
+            onStart(Result(ExamSelectionOptions(
                 randomOrder = b.groupOrder.checkedRadioButtonId == b.rbRandomOrder.id,
                 count = currentCount(),
                 unansweredOnly = b.switchUnanswered.isChecked,

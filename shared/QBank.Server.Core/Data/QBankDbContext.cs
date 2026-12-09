@@ -35,6 +35,9 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<ImportRow> Imports => Set<ImportRow>();
     public DbSet<DeviceRow> Devices => Set<DeviceRow>();
     public DbSet<ReciteDocRow> ReciteDocs => Set<ReciteDocRow>();
+    public DbSet<RecordQuestionSnapshotRow> RecordQuestionSnapshots => Set<RecordQuestionSnapshotRow>();
+    public DbSet<GradingRevisionRow> GradingRevisions => Set<GradingRevisionRow>();
+    public DbSet<LessonAnnotationRow> LessonAnnotations => Set<LessonAnnotationRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -65,6 +68,15 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<ImportRow>().HasIndex(i => new { i.AccountId, i.CreatedAt });
         model.Entity<DeviceRow>().HasIndex(d => new { d.AccountId, d.CreatedAt });
         model.Entity<ReciteDocRow>().HasKey(d => new { d.AccountId, d.Subject });
+        model.Entity<RecordQuestionSnapshotRow>().HasKey(s => new { s.RecordGid, s.QuestionGid });
+        model.Entity<RecordQuestionSnapshotRow>().HasIndex(s => new { s.RecordGid, s.Position });
+        model.Entity<GradingRevisionRow>().HasIndex(h => new { h.AccountId, h.RecordGid, h.QuestionGid, h.Id });
+        model.Entity<LessonAnnotationRow>().HasIndex(a => new
+        {
+            a.AccountId, a.PaperGid, a.RecordGid, a.QuestionGid, a.PageKey,
+            a.LessonStep, a.ContentFingerprint,
+        }).IsUnique().HasDatabaseName("ux_lesson_annotations_scope");
+        model.Entity<LessonAnnotationRow>().HasIndex(a => new { a.AccountId, a.UpdatedAt });
     }
 
     /// <summary>
@@ -298,6 +310,56 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
           updated_at INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY(account_id, subject)
         );
+        CREATE TABLE IF NOT EXISTS record_question_snapshots(
+          record_gid TEXT NOT NULL,
+          question_gid TEXT NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          schema_version INTEGER NOT NULL DEFAULT 1,
+          content_json TEXT NOT NULL DEFAULT '{{}}',
+          content_fingerprint TEXT NOT NULL DEFAULT '',
+          source_question_rev INTEGER NOT NULL DEFAULT 0,
+          frozen_at INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(record_gid, question_gid)
+        );
+        CREATE INDEX IF NOT EXISTS idx_record_question_snapshots_position
+          ON record_question_snapshots(record_gid, position);
+        CREATE TABLE IF NOT EXISTS grading_revisions(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          account_id TEXT NOT NULL,
+          record_gid TEXT NOT NULL,
+          question_gid TEXT NOT NULL,
+          answer_rev INTEGER NOT NULL DEFAULT 0,
+          source TEXT NOT NULL DEFAULT '',
+          before_json TEXT NOT NULL DEFAULT '{{}}',
+          after_json TEXT NOT NULL DEFAULT '{{}}',
+          comment TEXT NOT NULL DEFAULT '',
+          actor_account_id TEXT NOT NULL DEFAULT '',
+          model TEXT NOT NULL DEFAULT '',
+          grading_version TEXT NOT NULL DEFAULT '',
+          reason TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_grading_revisions_question
+          ON grading_revisions(account_id, record_gid, question_gid, id);
+        CREATE TABLE IF NOT EXISTS lesson_annotations(
+          id TEXT PRIMARY KEY,
+          account_id TEXT NOT NULL,
+          paper_gid TEXT NOT NULL DEFAULT '',
+          record_gid TEXT NOT NULL DEFAULT '',
+          question_gid TEXT NOT NULL DEFAULT '',
+          page_key TEXT NOT NULL DEFAULT '',
+          lesson_step INTEGER NOT NULL DEFAULT -1,
+          content_fingerprint TEXT NOT NULL DEFAULT '',
+          payload_json TEXT NOT NULL DEFAULT '{{}}',
+          rev INTEGER NOT NULL DEFAULT 1,
+          created_at INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS ux_lesson_annotations_scope
+          ON lesson_annotations(account_id, paper_gid, record_gid, question_gid, page_key,
+                               lesson_step, content_fingerprint);
+        CREATE INDEX IF NOT EXISTS idx_lesson_annotations_account
+          ON lesson_annotations(account_id, updated_at DESC);
         """);
 
     /// <summary>
@@ -305,6 +367,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     /// </summary>
     public void EnsureRecordSessionColumns()
     {
+        EnsureGradingColumns();
         var connection = Database.GetDbConnection();
         var opened = connection.State != ConnectionState.Open;
         if (opened) connection.Open();
@@ -336,6 +399,10 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
                 ("last_saved_at", "INTEGER NOT NULL DEFAULT 0"),
                 ("paper_kind_snapshot", "TEXT NOT NULL DEFAULT ''"),
                 ("profile_snapshot", "TEXT NOT NULL DEFAULT ''"),
+                ("submission_id", "TEXT NOT NULL DEFAULT ''"),
+                ("grading_version", "TEXT NOT NULL DEFAULT ''"),
+                ("grading_source", "TEXT NOT NULL DEFAULT ''"),
+                ("graded_at", "INTEGER NOT NULL DEFAULT 0"),
             };
             foreach (var (name, ddl) in columns)
             {
@@ -355,6 +422,86 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         finally
         {
             if (opened) connection.Close();
+        }
+    }
+
+    /// <summary>
+    /// Server 批改与成绩来源列。全部可空/有默认值，旧记录保持原值；
+    /// 不把旧客户端自评分 retroactively 标记成 server_confirmed。
+    /// </summary>
+    public void EnsureGradingColumns()
+    {
+        var connection = Database.GetDbConnection();
+        var opened = connection.State != ConnectionState.Open;
+        if (opened) connection.Open();
+        try
+        {
+            EnsureColumns("records", new (string Name, string Ddl)[]
+            {
+                ("submission_id", "TEXT NOT NULL DEFAULT ''"),
+                ("grading_version", "TEXT NOT NULL DEFAULT ''"),
+                ("grading_source", "TEXT NOT NULL DEFAULT ''"),
+                ("graded_at", "INTEGER NOT NULL DEFAULT 0"),
+            });
+            EnsureColumns("record_answers", new (string Name, string Ddl)[]
+            {
+                ("grading_version", "TEXT NOT NULL DEFAULT ''"),
+                ("grading_source", "TEXT NOT NULL DEFAULT ''"),
+                ("graded_at", "INTEGER NOT NULL DEFAULT 0"),
+                ("comment", "TEXT NOT NULL DEFAULT ''"),
+            });
+            if (HasTable("imports"))
+            {
+                EnsureColumns("imports", new (string Name, string Ddl)[]
+                {
+                    ("result_json", "TEXT NOT NULL DEFAULT ''"),
+                    ("confirmed_at", "INTEGER NOT NULL DEFAULT 0"),
+                    ("target_paper_gid", "TEXT NOT NULL DEFAULT ''"),
+                });
+            }
+            using var index = connection.CreateCommand();
+            index.CommandText = """
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_records_submission
+                  ON records(account_id, submission_id) WHERE submission_id <> '';
+                """;
+            index.ExecuteNonQuery();
+        }
+        finally
+        {
+            if (opened) connection.Close();
+        }
+
+        bool HasTable(string table)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name";
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "$name";
+            parameter.Value = table;
+            command.Parameters.Add(parameter);
+            return Convert.ToInt64(command.ExecuteScalar()) > 0;
+        }
+
+        void EnsureColumns(string table, (string Name, string Ddl)[] columns)
+        {
+            if (!HasTable(table)) return;
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var pragma = connection.CreateCommand())
+            {
+                pragma.CommandText = $"PRAGMA table_info({table})";
+                using var reader = pragma.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!reader.IsDBNull(1)) existing.Add(reader.GetString(1));
+                }
+            }
+            foreach (var (name, ddl) in columns)
+            {
+                if (existing.Contains(name)) continue;
+                using var alter = connection.CreateCommand();
+                alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {name} {ddl}";
+                alter.ExecuteNonQuery();
+            }
         }
     }
 

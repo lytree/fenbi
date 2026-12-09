@@ -1,0 +1,426 @@
+/**
+ * 学习端数据适配器：只读记录、成绩增量、笔记与交卷幂等重试。
+ * 不导入编辑器组件，也不改变现有 `server-api.ts` / `server-edit.ts`。
+ */
+import { api, serverMode } from './api'
+import { idOfGid, loadServerSession, request, type ServerSession } from './server-api'
+import type { RecordDetail } from './api'
+import type {
+  LearningAnswer, LearningChange, LearningRecord, LearningRubricItem,
+} from './learning-model'
+import { parseRubric } from './learning-model'
+
+export interface LearningRecordSummary {
+  gid: string
+  paperGid: string
+  paperName: string
+  name: string
+  mode: string
+  status: string
+  gradingStatus: string
+  startedAt: number
+  submittedAt: number
+  durationSec: number
+  total: number
+  answered: number
+  correct: number
+  partial: number
+  pendingReview: number
+  pendingAnswer: number
+  score: number
+  fullScore: number
+  correctRate: number
+  rev: number
+  updatedAt: number
+}
+
+type Raw = Record<string, unknown>
+
+function obj(value: unknown): Raw {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Raw : {}
+}
+
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function num(value: unknown, fallback = 0): number {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
+
+function bool(value: unknown): boolean {
+  return value === true || value === 1 || value === '1'
+}
+
+function optionsOf(raw: unknown): { key: string; text: string }[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((item, index) => {
+    if (typeof item === 'string') {
+      // 快照可能直接存 ["A. 文本", ...]，也可能只存选项正文。
+      const match = item.match(/^\s*([A-H])[.、．:：]\s*([\s\S]*)$/i)
+      return match
+        ? { key: match[1].toUpperCase(), text: match[2] }
+        : { key: String.fromCharCode(65 + index), text: item }
+    }
+    const row = obj(item)
+    return {
+      key: str(row.key, str(row.k, String.fromCharCode(65 + index))) || String.fromCharCode(65 + index),
+      text: str(row.text, str(row.t, str(row.content))),
+    }
+  })
+}
+
+export function normalizeLearningAnswer(rawValue: unknown, index = 0): LearningAnswer {
+  const raw = obj(rawValue)
+  const snapshotVersion = num(raw.snapshotVersion)
+  const snapshotFingerprint = str(raw.snapshotFingerprint)
+  const hasSnapshot = snapshotVersion > 0 || snapshotFingerprint.length > 0
+  const gid = str(raw.questionGid, str(raw.gid))
+  return {
+    gid,
+    localId: raw.id === undefined ? undefined : num(raw.id),
+    position: num(raw.position, index),
+    no: num(raw.no, num(raw.position, index) + 1),
+    type: str(raw.type, 'subjective'),
+    subject: str(raw.subject),
+    stem: str(raw.stem),
+    material: str(raw.material),
+    options: optionsOf(raw.options),
+    answer: str(raw.answer),
+    analysis: str(raw.analysis),
+    knowledge: str(raw.knowledge),
+    note: str(raw.note),
+    userAnswer: str(raw.userAnswer),
+    answerState: raw.answerStateJson ?? raw.answerState,
+    correct: bool(raw.correct),
+    partial: bool(raw.partial),
+    pending: bool(raw.pending),
+    pendingReview: bool(raw.pendingReview),
+    reviewStatus: str(raw.reviewStatus),
+    earned: num(raw.earned),
+    full: num(raw.full),
+    selfEarned: raw.selfEarned === undefined ? undefined : num(raw.selfEarned),
+    rev: num(raw.rev, 1),
+    gradingSource: str(raw.gradingSource),
+    gradingVersion: str(raw.gradingVersion),
+    gradedAt: num(raw.gradedAt),
+    comment: str(raw.comment),
+    rubricRaw: raw.rubricScoresJson ?? raw.rubricScores,
+    rubric: parseRubric(raw.rubricScoresJson ?? raw.rubricScores) as LearningRubricItem[],
+    aiSuggestion: raw.aiSuggestionJson ?? raw.aiSuggestion,
+    hasSnapshot,
+    snapshotFingerprint,
+    contentFingerprint: str(raw.contentFingerprint),
+  }
+}
+
+export function normalizeLearningRecord(rawValue: unknown): LearningRecord {
+  const raw = obj(rawValue)
+  const answers = Array.isArray(raw.answers)
+    ? raw.answers.map((a, i) => normalizeLearningAnswer(a, i))
+      .sort((a, b) => a.position - b.position || a.no - b.no)
+    : []
+  return {
+    gid: str(raw.gid, str(raw.recordGid)),
+    clientSessionId: str(raw.clientSessionId),
+    submissionId: str(raw.submissionId) || undefined,
+    paperGid: str(raw.paperGid),
+    paperName: str(raw.paperName),
+    name: str(raw.name),
+    mode: str(raw.mode),
+    status: str(raw.status),
+    scope: str(raw.scope),
+    gradingStatus: str(raw.gradingStatus),
+    gradingSource: str(raw.gradingSource),
+    gradingVersion: str(raw.gradingVersion),
+    gradedAt: num(raw.gradedAt),
+    startedAt: num(raw.startedAt),
+    submittedAt: num(raw.submittedAt),
+    durationSec: num(raw.durationSec),
+    score: num(raw.score),
+    fullScore: num(raw.fullScore),
+    correctRate: num(raw.correctRate),
+    rev: num(raw.rev),
+    updatedAt: num(raw.updatedAt),
+    contentFingerprint: str(raw.contentFingerprint),
+    answers,
+  }
+}
+
+export function normalizeLearningRecordSummary(rawValue: unknown): LearningRecordSummary {
+  const raw = obj(rawValue)
+  return {
+    gid: str(raw.gid),
+    paperGid: str(raw.paperGid),
+    paperName: str(raw.paperName),
+    name: str(raw.name),
+    mode: str(raw.mode),
+    status: str(raw.status),
+    gradingStatus: str(raw.gradingStatus),
+    startedAt: num(raw.startedAt),
+    submittedAt: num(raw.submittedAt),
+    durationSec: num(raw.durationSec),
+    total: num(raw.total),
+    answered: num(raw.answered),
+    correct: num(raw.correct),
+    partial: num(raw.partial),
+    pendingReview: num(raw.pendingReviewCount, num(raw.pendingReview)),
+    pendingAnswer: num(raw.pendingAnswerCount, num(raw.pendingAnswer)),
+    score: num(raw.score),
+    fullScore: num(raw.fullScore),
+    correctRate: num(raw.correctRate),
+    rev: num(raw.rev),
+    updatedAt: num(raw.updatedAt),
+  }
+}
+
+function session(): ServerSession {
+  const value = loadServerSession()
+  if (!value) throw new Error('当前没有登录会话')
+  return value
+}
+
+export const learningApi = {
+  serverMode,
+
+  async records(): Promise<LearningRecordSummary[]> {
+    if (!serverMode()) {
+      const data = await api.records()
+      return data.records.map((r) => ({
+        gid: String(r.id),
+        paperGid: String(r.paperId),
+        paperName: r.paperName,
+        name: r.name,
+        mode: r.mode,
+        status: r.status,
+        gradingStatus: r.pendingReview ? 'pending_review' : 'complete',
+        startedAt: r.startedAt,
+        submittedAt: r.submittedAt,
+        durationSec: r.durationSec,
+        total: r.total,
+        answered: r.answered,
+        correct: r.correct,
+        partial: r.partial,
+        pendingReview: r.pendingReview ?? 0,
+        pendingAnswer: r.pendingAnswer ?? 0,
+        score: r.score,
+        fullScore: r.fullScore,
+        correctRate: r.total ? r.correct / Math.max(1, r.total) : 0,
+        rev: 0,
+        updatedAt: r.submittedAt || r.startedAt,
+      }))
+    }
+    const data = await request<{ records?: unknown[] }>(session(), '/v1/records?limit=200')
+    return (data.records ?? []).map(normalizeLearningRecordSummary)
+  },
+
+  async record(gid: string): Promise<LearningRecord> {
+    if (serverMode()) {
+      const raw = await request<unknown>(session(), `/v1/records/${encodeURIComponent(gid)}`)
+      return normalizeLearningRecord(raw)
+    }
+    const id = Number(gid)
+    if (!Number.isInteger(id) || id <= 0) throw new Error('本地记录标识无效')
+    return normalizeLocalRecord(await api.record(id))
+  },
+
+  /** 兼容旧 query 里的数字 recordId：先由现有适配器建立 gid 映射。 */
+  async recordByNumericId(id: number): Promise<LearningRecord> {
+    const detail = await api.record(id)
+    return normalizeLocalRecord(detail)
+  },
+
+  /** 从列表建立数字 id → gid 的内存映射；与旧 RecordsPane 使用同一适配器。 */
+  async resolveRecordGid(id: number): Promise<string> {
+    if (!serverMode()) return String(id)
+    const records = await this.records()
+    const hit = records.find((r) => idOfGid(r.gid) === id)
+    if (!hit) throw new Error('找不到这条记录，请返回记录列表刷新后再试')
+    return hit.gid
+  },
+
+  async changes(cursor: string, limit = 200): Promise<{
+    changes: LearningChange[]
+    nextCursor: string
+    hasMore: boolean
+  }> {
+    const query = new URLSearchParams({ cursor, limit: String(limit), expand: 'true' })
+    const data = await request<{ changes?: unknown[]; nextCursor?: string; hasMore?: boolean }>(
+      session(),
+      `/v1/sync/changes?${query.toString()}`,
+    )
+    return {
+      changes: (data.changes ?? []).map((value) => {
+        const raw = obj(value)
+        return {
+          entity: str(raw.entity),
+          gid: str(raw.gid),
+          rev: raw.rev === undefined ? undefined : num(raw.rev),
+          seq: raw.seq === undefined ? undefined : num(raw.seq),
+          payload: raw.payload,
+        }
+      }),
+      nextCursor: String(data.nextCursor ?? cursor),
+      hasMore: !!data.hasMore,
+    }
+  },
+
+  async saveNote(questionGid: string, text: string, localId?: number): Promise<void> {
+    if (serverMode()) {
+      if (!questionGid || questionGid.startsWith('local:')) throw new Error('题目缺少服务端标识，暂时不能保存笔记')
+      const result = await pushItems([{
+        entity: 'note', gid: questionGid, op: 'upsert', baseRev: 0,
+        clientUpdatedAt: Date.now(), payload: { text },
+      }])
+      throwIfRejected(result)
+      return
+    }
+    if (!localId) throw new Error('当前记录缺少本地题目 id，无法保存笔记')
+    await api.note(localId, text)
+  },
+
+  async submit(input: LearningSubmitInput): Promise<{ recordGid: string; rev: number; replayed: boolean }> {
+    if (!serverMode()) throw new Error('当前不是服务端模式，成绩尚未写入记录')
+    const s = session()
+    const recordGid = input.recordGid || `web-${input.clientSessionId.replace(/[^A-Za-z0-9_-]/g, '-')}`
+
+    // 先读可避免「请求已成功但响应丢失」后再次以 baseRev=0 创建冲突或重复记录。
+    let existing: LearningRecord | null = null
+    try {
+      existing = await this.record(recordGid)
+    } catch {
+      existing = null
+    }
+    if (existing?.status === 'done' && (!existing.clientSessionId || existing.clientSessionId === input.clientSessionId)) {
+      return { recordGid, rev: existing.rev, replayed: true }
+    }
+
+    // 冲突通常来自另一标签页的草稿同步：重读权威 rev 后只重试一次，避免无限覆盖。
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) {
+        try { existing = await this.record(recordGid) } catch { /* 保留上次状态 */ }
+        if (existing?.status === 'done') {
+          return { recordGid, rev: existing.rev, replayed: true }
+        }
+      }
+      const baseRev = existing?.rev ?? 0
+      const answerRevs = new Map(existing?.answers.map((a) => [a.gid, a.rev]) ?? [])
+      const confirmed = new Set(existing?.answers
+        .filter((a) => a.gradingSource === 'server_confirmed' || a.gradingSource === 'server_auto'
+          || a.gradingSource === 'human' || a.reviewStatus === 'confirmed')
+        .map((a) => a.gid) ?? [])
+      const items: PushItem[] = [{
+        entity: 'record', gid: recordGid, op: 'upsert', baseRev,
+        payload: { ...input.record, submissionId: input.clientSessionId },
+      }]
+      for (const answer of input.answers) {
+        // 已由 Server 确认的题目不再上行旧自评分；原始答案也不会被批改流程改写。
+        const questionGid = str(answer.questionGid)
+        if (confirmed.has(questionGid)) continue
+        items.push({
+          entity: 'record_answer',
+          gid: questionGid,
+          op: 'upsert',
+          baseRev: answerRevs.get(questionGid) ?? 0,
+          payload: { ...answer, recordGid },
+        })
+      }
+
+      const response = await fetch(`${s.baseUrl}/v1/sync/push`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          authorization: `Bearer ${s.token}`,
+          'Idempotency-Key': `web-submit:${recordGid}:${baseRev}`,
+        },
+        body: JSON.stringify({ items }),
+      })
+      const body = await response.json().catch(() => null) as {
+        results?: PushResult[]
+        error?: { message?: string }
+      } | null
+      if (!response.ok) throw new Error(body?.error?.message || `交卷失败（${response.status}）`)
+      const results = body?.results ?? []
+      const rejected = results.find((r) => r.status === 'rejected')
+      if (rejected) throw new Error(rejected.error?.message || '服务端拒绝了本次交卷')
+      const conflict = results.find((r) => r.status === 'conflict')
+      if (conflict && attempt === 0) continue
+      if (conflict) {
+        const error = new Error('记录仍在被其他标签页更新，请关闭其他答题页后重试') as Error & {
+          code?: string; serverRev?: number
+        }
+        error.code = 'REVISION_CONFLICT'
+        error.serverRev = Number(conflict.serverRev ?? conflict.rev ?? 0)
+        throw error
+      }
+      const recordResult = results[0]
+      return { recordGid, rev: Number(recordResult?.rev ?? baseRev + 1), replayed: false }
+    }
+    throw new Error('交卷重试未完成，请稍后再试')
+  },
+}
+
+export interface LearningSubmitInput {
+  clientSessionId: string
+  recordGid?: string
+  record: Record<string, unknown>
+  answers: Record<string, unknown>[]
+}
+
+interface PushItem {
+  entity: string
+  gid: string
+  op: string
+  baseRev: number
+  clientUpdatedAt?: number
+  payload: Record<string, unknown>
+}
+
+interface PushResult {
+  index?: number
+  status?: string
+  rev?: number
+  serverRev?: number
+  error?: { message?: string }
+}
+
+async function pushItems(items: PushItem[]): Promise<PushResult[]> {
+  const s = session()
+  const response = await fetch(`${s.baseUrl}/v1/sync/push`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      authorization: `Bearer ${s.token}`,
+    },
+    body: JSON.stringify({ items }),
+  })
+  const body = await response.json().catch(() => null) as {
+    results?: PushResult[]
+    error?: { message?: string }
+  } | null
+  if (!response.ok) throw new Error(body?.error?.message || `保存失败（${response.status}）`)
+  return body?.results ?? []
+}
+
+function throwIfRejected(results: PushResult[]): void {
+  const bad = results.find((r) => r.status === 'rejected' || r.status === 'conflict')
+  if (bad) throw new Error(bad.error?.message || '保存失败：请刷新后重试')
+}
+
+function normalizeLocalRecord(detail: RecordDetail): LearningRecord {
+  return normalizeLearningRecord({
+    ...detail,
+    gid: String(detail.id),
+    gradingStatus: detail.pendingReview ? 'pending_review' : 'complete',
+    answers: detail.answers.map((a) => ({
+      ...a,
+      questionGid: a.gid || `local:${a.id}`,
+      snapshotVersion: 0,
+      rev: a.rev ?? 1,
+      reviewStatus: a.pendingReview ? 'pending' : 'auto',
+    })),
+  })
+}

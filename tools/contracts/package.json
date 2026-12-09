@@ -12,6 +12,8 @@
     },
     "./enums.json": "./enums.json",
     "./answer-vectors.json": "./answer-vectors.json",
+    "./attempt-package.schema.json": "./attempt-package.schema.json",
+    "./attempt-package-vectors.json": "./attempt-package-vectors.json",
     "./review-vectors.json": "./review-vectors.json",
     "./formula-vectors.json": "./formula-vectors.json",
     "./formula": {

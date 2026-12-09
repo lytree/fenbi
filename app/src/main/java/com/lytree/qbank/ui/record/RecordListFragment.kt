@@ -6,12 +6,16 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.export.AttemptPackageExport
+import com.lytree.qbank.data.export.AttemptPackageSaver
+import com.lytree.qbank.data.export.RecordExport
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.databinding.FragmentListBinding
@@ -45,6 +49,29 @@ class RecordListFragment : Fragment(), Refreshable {
     private lateinit var db: QBankDb
     /** 列表刷新任务：连续刷新时取消上一次，避免旧结果后到覆盖新结果 */
     private var refreshJob: Job? = null
+
+    private data class PendingPackage(val json: String)
+    private var pendingPackage: PendingPackage? = null
+    private val createPackageDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val pending = pendingPackage
+        pendingPackage = null
+        if (uri != null && pending != null) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    AttemptPackageSaver.write(requireContext().contentResolver, uri, pending.json).isSuccess
+                }
+                if (_binding != null) {
+                    Toast.makeText(
+                        requireContext(),
+                        if (ok) "结构化作答包已保存（未上传）" else "保存失败，请重新选择位置",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
 
     /** 已经装进列表的条数（= 下一页的 offset），刷新时按它重新取，不跳回第一页 */
     private var loaded = 0
@@ -93,16 +120,48 @@ class RecordListFragment : Fragment(), Refreshable {
     private fun showActions(record: ExamRecord) {
         val items = arrayOf(
             getString(if (record.isDone) R.string.record_action_open else R.string.record_action_resume),
+            "结构化作答包 JSON（v1）",
             getString(R.string.action_delete)
         )
         FbDialog.list(
             context = requireContext(),
             title = record.displayTitle,
+            message = "导出当前记录与题库题干快照；不会自动上传，也不包含图片 ZIP。",
             items = items,
             onPick = { which ->
-                if (which == 0) open(record) else confirmDelete(record)
+                when (which) {
+                    0 -> open(record)
+                    1 -> exportAttemptPackage(record)
+                    else -> confirmDelete(record)
+                }
             }
         )
+    }
+
+    private fun exportAttemptPackage(record: ExamRecord) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val exportedAt = System.currentTimeMillis()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bundle = AttemptPackageExport.fromDatabase(db, record.id)
+                        ?: error("记录不存在")
+                    val json = AttemptPackageExport.buildJson(bundle, exportedAt).toString(2)
+                    json to "${RecordExport.fileBaseName(bundle.record, exportedAt)}.attempt-v1.json"
+                }
+            }
+            result.onSuccess { (json, fileName) ->
+                pendingPackage = PendingPackage(json)
+                createPackageDocument.launch(fileName)
+            }.onFailure {
+                if (_binding != null) {
+                    Toast.makeText(
+                        requireContext(),
+                        "结构化作答包生成失败：${it.message ?: "没有可导出的题目"}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
     }
 
     /**

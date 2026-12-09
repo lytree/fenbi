@@ -107,6 +107,12 @@ class SyncEngine(
                             db.setSyncRev(change.entity, change.gid, outcome.serverRev)
                             errors.add("草稿 ${change.gid}：云端版本较新，已保留本机，将在下次同步覆盖")
                         } else {
+                            // 记录/答案冲突立即合并服务端成绩；不能只记 rev 后把本地变更标记完成。
+                            if (change.entity == "record_answer") {
+                                outcome.serverPayload?.let { applyRemote(cloudChange(change, it, outcome.serverRev)) }
+                            } else if (change.entity == "record") {
+                                outcome.serverPayload?.let { applyRemote(cloudChange(change, it, outcome.serverRev)) }
+                            }
                             // 内容实体冲突仍以服务端为准，避免误覆盖其他设备的结构化编辑。
                             db.markChangesPushed(group.map { it.id })
                             db.setSyncRev(change.entity, change.gid, outcome.serverRev)
@@ -184,6 +190,9 @@ class SyncEngine(
             .put("contentFingerprint", header?.contentFingerprint.orEmpty())
             .put("lastPosition", header?.lastPosition ?: 0)
             .put("lastSavedAt", header?.lastSavedAt ?: 0)
+            .put("gradingVersion", record.gradingVersion)
+            .put("gradingSource", record.gradingSource)
+            .put("gradedAt", record.gradedAt)
             .put("paperGid", paperGid)
             .put("paperName", db.paperName(record.paperId))
             .put("name", record.name)
@@ -224,6 +233,11 @@ class SyncEngine(
             .put("pending", result.pending)
             .put("pendingReview", result.pendingReview)
             .put("reviewStatus", result.reviewStatus.orEmpty())
+            .put("gradingVersion", result.gradingVersion)
+            .put("gradingSource", result.gradingSource)
+            .put("gradedAt", result.gradedAt)
+            .put("comment", result.comment)
+            .put("rev", result.answerRev)
         result.selfEarned?.let { payload.put("selfEarned", it) }
         result.rubricScoresJson?.let { payload.put("rubricScoresJson", it) }
         result.aiSuggestionJson?.let { payload.put("aiSuggestionJson", it) }
@@ -258,6 +272,20 @@ class SyncEngine(
         return pulled
     }
 
+    private fun cloudChange(
+        local: SyncChange,
+        payload: JSONObject,
+        rev: Int,
+    ): CloudSync.Change = CloudSync.Change(
+        seq = 0L,
+        entity = local.entity,
+        gid = local.gid,
+        op = local.op,
+        rev = rev,
+        updatedAt = local.updatedAt,
+        payload = payload,
+    )
+
     private fun applyRemote(change: CloudSync.Change): Boolean {
         val payload = change.payload ?: return false
         return when (change.entity) {
@@ -287,23 +315,40 @@ class SyncEngine(
                 selectionJson = payload.optJsonText("selectionJson") ?: "{}",
                 lastPosition = payload.optInt("lastPosition"),
                 lastSavedAt = payload.optLong("lastSavedAt"),
+                rev = change.rev,
+                gradingVersion = payload.optString("gradingVersion"),
+                gradingSource = payload.optString("gradingSource"),
+                gradedAt = payload.optLong("gradedAt"),
             )
-            "record_answer" -> db.applyRemoteRecordAnswer(
-                recordGid = payload.optString("recordGid"),
-                questionGid = change.gid,
-                userAnswer = payload.optString("userAnswer"),
-                earned = payload.optDouble("earned", 0.0),
-                full = payload.optDouble("full", 0.0),
-                correct = payload.optBoolean("correct"),
-                pending = payload.optBoolean("pending"),
-                pendingReview = payload.optBoolean("pendingReview"),
-                reviewStatus = payload.optString("reviewStatus"),
-                selfEarned = payload.optDoubleOrNull("selfEarned"),
-                rubricScoresJson = payload.optJsonText("rubricScoresJson"),
-                aiSuggestionJson = payload.optJsonText("aiSuggestionJson"),
-                answerStateJson = payload.optJsonText("answerStateJson"),
-                updatedAt = payload.optLong("updatedAt", change.updatedAt),
-            )
+            "record_answer" -> {
+                val recordGid = payload.optString("recordGid")
+                // change.gid 是 recordGid:questionGid；绝不能拿复合 ID 查题目映射。
+                val questionGid = remoteQuestionGid(change.gid, payload.optString("questionGid"))
+                if (recordGid.isBlank() || questionGid.isBlank()) false else db.applyRemoteRecordAnswer(
+                    recordGid = recordGid,
+                    questionGid = questionGid,
+                    userAnswer = payload.optString("userAnswer"),
+                    earned = payload.optDouble("earned", 0.0),
+                    full = payload.optDouble("full", 0.0),
+                    correct = payload.optBoolean("correct"),
+                    partial = payload.optBoolean("partial"),
+                    pending = payload.optBoolean("pending"),
+                    pendingReview = payload.optBoolean("pendingReview"),
+                    reviewStatus = payload.optString("reviewStatus"),
+                    selfEarned = payload.optDoubleOrNull("selfEarned"),
+                    rubricScoresJson = payload.optJsonText("rubricScoresJson"),
+                    aiSuggestionJson = payload.optJsonText("aiSuggestionJson"),
+                    answerStateJson = payload.optJsonText("answerStateJson"),
+                    updatedAt = payload.optLong("updatedAt", change.updatedAt),
+                    rev = payload.optInt("rev", change.rev).takeIf { it > 0 } ?: change.rev,
+                    position = payload.optInt("position", -1),
+                    gradingVersion = payload.optString("gradingVersion"),
+                    gradingSource = payload.optString("gradingSource"),
+                    gradedAt = payload.optLong("gradedAt"),
+                    comment = payload.optString("comment"),
+                    selfEarnedProvided = payload.has("selfEarned"),
+                )
+            }
             "record_item" -> {
                 val recordGid = payload.optString("recordGid")
                 val questionGid = payload.optString("questionGid")
@@ -405,5 +450,11 @@ class SyncEngine(
     companion object {
         const val KEY_CURSOR = "changeCursor"
         const val KEY_LAST_SYNC = "lastSyncAt"
+
+        /** record_answer 的 change.gid 是 `recordGid:questionGid`，题目以 payload 为准。 */
+        internal fun remoteQuestionGid(changeGid: String, payloadQuestionGid: String): String =
+            payloadQuestionGid.trim().ifBlank {
+                changeGid.substringAfter(':', "").trim()
+            }
     }
 }

@@ -56,12 +56,28 @@ object AnswerBlock {
         stats: QuestionStats? = null,
         /** 配对/排序可显示片段正文；为空时仍显示原始 id 摘要。判分始终用 userAnswer。 */
         displayCorrectAnswer: String? = null,
-        displayUserAnswer: String? = null
+        displayUserAnswer: String? = null,
+        /** 已交卷/服务端评分结果；为空时按当前题库标准答案即时重判。 */
+        savedResult: AnswerResult? = null,
+        /** 旧记录没有题干快照时，提示当前解析可能已不是交卷时版本。 */
+        snapshotCompatible: Boolean = true,
     ) {
-        val r = Judge.judge(q, userAnswer, policy)
+        val judged = Judge.judge(q, userAnswer, policy)
+        val r = savedResult ?: judged
         AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer)
         bindStats(b, stats)
-        AnalysisCard.bind(b.analysis, analysisText(b.root.resources, q, r), night)
+        val analysis = buildString {
+            append(analysisText(b.root.resources, q, r))
+            if (r.comment.isNotBlank()) {
+                if (isNotBlank()) append("\n\n")
+                append("评分评语：").append(r.comment.trim())
+            }
+            if (!snapshotCompatible) {
+                if (isNotEmpty()) append("\n\n")
+                append("本题为旧记录，未保存交卷时题干快照；当前题目或答案可能已更新，请结合原作答核对。")
+            }
+        }
+        AnalysisCard.bind(b.analysis, analysis, night)
         b.root.visibility = View.VISIBLE
     }
 
@@ -147,11 +163,19 @@ object AnswerSummary {
             )
         )
 
-        // 正确 / 错误由颜色说清楚了，只有部分得分需要把分数写出来
-        if (r.partial) {
+        // 待评 / 已确认 / 部分得分都要明确；0 分确认与尚未评分不能混为一谈。
+        val status = when {
+            r.pending -> "待补答案，暂不计分"
+            r.pendingReview -> "待人工评分；当前为暂计分"
+            r.reviewStatus == com.lytree.qbank.data.model.ReviewStatus.CONFIRMED.code ->
+                "已确认得分 ${QuestionCardBinder.fmtScore(r.effectiveEarned)}/${QuestionCardBinder.fmtScore(r.full)}"
+            r.partial -> "部分得分 " +
+                "${QuestionCardBinder.fmtScore(r.effectiveEarned)}/${QuestionCardBinder.fmtScore(r.full)}"
+            else -> ""
+        }
+        if (status.isNotBlank()) {
             b.tvResult.visibility = View.VISIBLE
-            b.tvResult.text = "部分得分 " +
-                "${QuestionCardBinder.fmtScore(r.earned)}/${QuestionCardBinder.fmtScore(r.full)}"
+            b.tvResult.text = status
         } else {
             b.tvResult.visibility = View.GONE
         }

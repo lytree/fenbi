@@ -14,6 +14,7 @@ import { answerText, gridHtml, isBlank, normKeys, optionListHtml } from '../qvie
 import type { Question } from '../types'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import { questionToLessonTarget } from '../lesson-deck'
+import { clientEnd } from '../platform'
 import {
   appendManualAction, questionGidOf, reviewUi, setFavorite,
 } from '../review'
@@ -264,12 +265,15 @@ export default defineComponent({
       dockOpen.value = false
     }
 
+    /** 讲解只在 Server 端编辑器提供，学习端连入口带调用一起关掉。 */
     const lessonOf = (q: Question) => {
+      if (clientEnd.value) return
       const index = activeExamQuestions().findIndex(item => item._uid === q._uid)
       openLesson(questionToLessonTarget(q, index + 1))
     }
 
     const lessonDeck = (start?: Question) => {
+      if (clientEnd.value) return
       const questions = exam.submitted ? exam.results.map((r) => r.question) : activeExamQuestions()
       if (!questions.length) return
       const startIndex = Math.max(0, questions.findIndex(item => item._uid === start?._uid))
@@ -517,7 +521,7 @@ export default defineComponent({
             {hit && hit.full > 0 ? <span class="rec-score">{hit.earned}/{hit.full} 分</span> : null}
             <span class="pv-acts">
               <button class="link-btn" title="AI 解析与追问" onClick={() => { aiQuestion.value = q }}>AI</button>
-              <button class="link-btn" title="打开单题讲解" onClick={() => lessonOf(q)}>讲解</button>
+              {clientEnd.value ? null : <button class="link-btn" title="打开单题讲解" onClick={() => lessonOf(q)}>讲解</button>}
             </span>
           </div>
           <div class="pv-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}></div>
@@ -618,7 +622,7 @@ export default defineComponent({
             {exam.saved ? <div class="exam-note ok">成绩已写入服务端记录。</div> : null}
             <div class="exam-hero-ops">
               <button class="ghost" onClick={() => closeExam(false)}>结束练习</button>
-              <button class="ghost" onClick={() => lessonDeck()}>整套 PPT 讲解</button>
+              {clientEnd.value ? null : <button class="ghost" onClick={() => lessonDeck()}>整套 PPT 讲解</button>}
               <button class="primary" onClick={retryWrongFromResults}>错题重练</button>
             </div>
           </section>
@@ -661,7 +665,7 @@ export default defineComponent({
                         ? <button class="link-btn" title="斩题并移出本次练习" onClick={() => slash(q)}>斩题</button>
                         : null}
                       <button class="link-btn" title="AI 解析与追问" onClick={() => { aiQuestion.value = q }}>AI</button>
-                      <button class="link-btn" title="打开单题讲解" onClick={() => lessonOf(q)}>讲解</button>
+                      {clientEnd.value ? null : <button class="link-btn" title="打开单题讲解" onClick={() => lessonOf(q)}>讲解</button>}
                     </span>
                   </div>
                   <div class="pv-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}></div>

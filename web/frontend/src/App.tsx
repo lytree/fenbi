@@ -21,6 +21,8 @@ import SearchResults from './components/SearchResults'
 import ExamOverlay from './components/ExamOverlay'
 import ExamSetupDialog from './components/ExamSetupDialog'
 import LessonPlayer from './components/LessonPlayer'
+import AnnotationWorkbench from './AnnotationWorkbench'
+import { readAnnotationQuery } from './annotation-route'
 import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, cancelWaiting, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
@@ -119,6 +121,8 @@ export default defineComponent({
     }
 
     onMounted(async () => {
+      // 独立批注台不加载题库草稿/同步轮询，避免与正在编辑的内容互相干扰。
+      if (readAnnotationQuery()) return
       initTheme()
       initScale()
       window.addEventListener('keydown', onKeydown)
@@ -252,6 +256,7 @@ export default defineComponent({
     }
 
     return () => {
+      if (readAnnotationQuery()) return <AnnotationWorkbench />
       const overview = bankOverview()
       const diffCounts = difficultyCounts()
       return (

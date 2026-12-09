@@ -44,6 +44,8 @@ export default defineComponent({
     canNextKey: { type: Boolean, default: false },
     prevLabel: { type: String, default: '← 上一步' },
     nextLabel: { type: String, default: '下一步 →' },
+    /** 仅管理端传入；为空时不显示批注入口，学习端不会出现该按钮。 */
+    annotationHref: { type: String, default: '' },
   },
   emits: [
     'close', 'prev', 'next', 'prev-question', 'next-question', 'next-key',
@@ -267,6 +269,10 @@ export default defineComponent({
                     onClick={() => void toggleFullscreen()}
                   >{fullscreen.value ? '退出全屏' : '全屏'}</button>
                 )
+                : null}
+              {props.annotationHref
+                ? <a class="ghost sm lp-annotation-link" href={props.annotationHref}
+                  title="在独立工作台使用画笔、文字和私有批注">批注工作台</a>
                 : null}
               <button type="button" class="ghost sm" aria-label="关闭讲解" onClick={close}>关闭</button>
             </div>

@@ -15,6 +15,9 @@ public sealed class ImportRow
     [Column("status")] public string Status { get; set; } = "parsing";
     [Column("candidates_json")] public string CandidatesJson { get; set; } = "[]";
     [Column("issues_json")] public string IssuesJson { get; set; } = "[]";
+    [Column("result_json")] public string ResultJson { get; set; } = "";
+    [Column("confirmed_at")] public long ConfirmedAt { get; set; }
+    [Column("target_paper_gid")] public string TargetPaperGid { get; set; } = "";
     [Column("error")] public string Error { get; set; } = "";
     [Column("created_at")] public long CreatedAt { get; set; }
     [Column("updated_at")] public long UpdatedAt { get; set; }

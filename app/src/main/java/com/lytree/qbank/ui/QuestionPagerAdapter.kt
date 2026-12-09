@@ -90,6 +90,8 @@ class QuestionPagerAdapter(
     onMaterialExpand: ((Question) -> Unit)? = null,
     /** 当前题的结构化草稿；未传时从 answers 旧摘要恢复。 */
     private val answerStateProvider: ((Question) -> com.lytree.qbank.data.model.AnswerState?)? = null,
+    private val resultProvider: ((Question) -> com.lytree.qbank.data.model.AnswerResult?)? = null,
+    private val snapshotCompatible: Boolean = true,
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
     private val paperTextConfig: PaperTextConfig = PaperTextConfig()
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -357,7 +359,9 @@ class QuestionPagerAdapter(
                 showInk = showInk,
                 stats = stats,
                 notes = notes,
-                answerState = answerStateProvider?.invoke(questions[qi])
+                answerState = answerStateProvider?.invoke(questions[qi]),
+                savedResult = resultProvider?.invoke(questions[qi]),
+                snapshotCompatible = snapshotCompatible,
             )
         }
     }
@@ -483,7 +487,9 @@ class QuestionPagerAdapter(
                 showInk = showInk,
                 stats = stats,
                 notes = notes,
-                answerState = answerStateProvider?.invoke(questions[qi])
+                answerState = answerStateProvider?.invoke(questions[qi]),
+                savedResult = resultProvider?.invoke(questions[qi]),
+                snapshotCompatible = snapshotCompatible,
             )
         }
     }

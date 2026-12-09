@@ -133,7 +133,7 @@ class BackupInstallTest {
             db.execSQL("PRAGMA user_version=18")
         }
         val zip = File(dir, "new.zip")
-        writeZip(zip, zipDb, 18, image = true)
+        writeZip(zip, zipDb, 18, listOf("pkg/new.txt" to "new-image"))
         val opened = BackupArchive.open(zip, File(dir, "opened-new"))
 
         var failed = false
@@ -160,6 +160,99 @@ class BackupInstallTest {
         assertEquals("original", value)
     }
 
+    /**
+     * 回归：备份包把配图写成 `pkg/…`，解包也落在 `<temp>/pkg/…`，
+     * [BackupArchive.Opened.pkgDir] 必须指向同一个地方，否则 install 永远读不到图。
+     *
+     * 改回 `File(dir, PKG_DIR)`（本机目录名 qbank_pkg）时这条必失败。
+     */
+    @Test
+    fun unpacked_pkg_dir_is_where_install_reads_images() {
+        val zipDb = File(dir, "db-for-pkg.db")
+        minimalV16(zipDb)
+        val zip = File(dir, "with-pkg.zip")
+        // 0.5.x 的包是 `pkg/<包名>/images/x.png`，带一层子目录，一起验掉
+        writeZip(zip, zipDb, 16, listOf("pkg/pack-1/images/a.png" to "图A"))
+
+        val opened = BackupArchive.open(zip, File(dir, "opened-pkg"))
+
+        assertEquals(
+            "解包后的配图必须落在 install 读的那个目录（Opened.pkgDir）",
+            "图A",
+            File(opened.pkgDir, "pack-1/images/a.png").readText()
+        )
+    }
+
+    /**
+     * 回归：恢复要把包里的配图真正搬进 `filesDir/qbank_pkg`，并整份替换掉本机旧图。
+     *
+     * 修之前这里只会得到一个空目录——本机旧图先被改名留底、落地成功后删掉，
+     * 新目录却是空的，结果是「图片加载失败」且不可逆。
+     */
+    @Test
+    fun restore_puts_packed_images_into_pkg_dir() {
+        val ctx = isolatedContext()
+        val dbFile = ctx.getDatabasePath(BackupArchive.DB_ENTRY)
+        minimalV16(dbFile)
+        // 本机旧图：0.5.x 时代导入的配图，恢复后应被备份包整份替换
+        val localPkg = File(ctx.filesDir, BackupArchive.PKG_DIR)
+        File(localPkg, "legacy/stale.png").apply { parentFile?.mkdirs() }.writeText("旧图")
+
+        val zipDb = File(dir, "restore.db")
+        minimalV16(zipDb)
+        val zip = File(dir, "restore.zip")
+        writeZip(zip, zipDb, 16, listOf("pkg/pack-1/images/a.png" to "图A"))
+
+        BackupArchive.install(ctx, BackupArchive.open(zip, File(dir, "opened-restore")))
+        QBankDb.closeInstance()
+
+        assertEquals(
+            "备份里的配图必须落地到 filesDir/qbank_pkg",
+            "图A",
+            File(localPkg, "pack-1/images/a.png").readText()
+        )
+        assertFalse("新库不该继续引用本机旧图", File(localPkg, "legacy/stale.png").exists())
+    }
+
+    /**
+     * 包声明有图却解不出配图目录（残缺包）时必须中止，
+     * 不能走「落个空目录」那条路把本机旧图清空。
+     */
+    @Test
+    fun incomplete_package_without_images_aborts_instead_of_wiping_pkg() {
+        val ctx = isolatedContext()
+        val dbFile = ctx.getDatabasePath(BackupArchive.DB_ENTRY)
+        minimalV16(dbFile)
+        val localPkg = File(ctx.filesDir, BackupArchive.PKG_DIR)
+        File(localPkg, "old.png").apply { parentFile?.mkdirs() }.writeText("旧图")
+
+        val zipDb = File(dir, "broken.db")
+        minimalV16(zipDb)
+        val zip = File(dir, "broken.zip")
+        // manifest 说 2 张图，实际一条 pkg/ 条目都没有
+        writeZip(zip, zipDb, 16, images = emptyList(), declaredImageCount = 2)
+
+        var failed = false
+        try {
+            BackupArchive.install(ctx, BackupArchive.open(zip, File(dir, "opened-broken")))
+        } catch (_: BackupArchive.BackupException) {
+            failed = true
+        }
+        QBankDb.closeInstance()
+
+        assertTrue("残缺包应中止而不是清空配图", failed)
+        assertTrue("本机旧图必须原样保留", File(localPkg, "old.png").isFile)
+    }
+
+    /** 造一个只够 onUpgrade 跑起来的最小 v16 库 */
+    private fun minimalV16(file: File) {
+        file.parentFile?.mkdirs()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            createMinimalV16(db)
+            db.execSQL("PRAGMA user_version=16")
+        }
+    }
+
     private fun createMinimalV16(db: android.database.sqlite.SQLiteDatabase) {
         db.execSQL("""CREATE TABLE papers(
             id INTEGER PRIMARY KEY, name TEXT, description TEXT, created_at INTEGER,
@@ -182,7 +275,13 @@ class BackupInstallTest {
         db.execSQL("INSERT INTO record_answers VALUES(9, 23, '旧答案原文', 7.5, 1)")
     }
 
-    private fun writeZip(zip: File, db: File, version: Int, image: Boolean = false) {
+    private fun writeZip(
+        zip: File,
+        db: File,
+        version: Int,
+        images: List<Pair<String, String>> = emptyList(),
+        declaredImageCount: Int = images.size
+    ) {
         val md5 = org.json.JSONObject().let {
             val digest = java.security.MessageDigest.getInstance("MD5").digest(db.readBytes())
             digest.joinToString("") { b -> "%02x".format(b) }
@@ -190,7 +289,7 @@ class BackupInstallTest {
         val manifest = BackupArchive.Manifest(
             schema = 1, contractVersion = "1", createdAt = 1, versionName = "test", versionCode = 1,
             dbVersion = version, device = "test", counts = emptyMap(),
-            imageCount = if (image) 1 else 0, hasImages = image,
+            imageCount = declaredImageCount, hasImages = declaredImageCount > 0,
             dbBytes = db.length(), totalBytes = 0, dbMd5 = md5
         )
         java.util.zip.ZipOutputStream(zip.outputStream()).use { out ->
@@ -200,9 +299,9 @@ class BackupInstallTest {
             out.putNextEntry(java.util.zip.ZipEntry(BackupArchive.DB_ENTRY))
             out.write(db.readBytes())
             out.closeEntry()
-            if (image) {
-                out.putNextEntry(java.util.zip.ZipEntry("pkg/new.txt"))
-                out.write("new-image".toByteArray())
+            images.forEach { (path, body) ->
+                out.putNextEntry(java.util.zip.ZipEntry(path))
+                out.write(body.toByteArray())
                 out.closeEntry()
             }
         }

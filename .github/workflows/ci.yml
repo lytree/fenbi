@@ -4,6 +4,7 @@ name: CI
 #   Web 编辑器：typecheck + 单测 + 构建（产物供 Android / Server 任务复用）
 #   MCP server：typecheck + 单测
 #   Server：编译 + 发布包（带上 Web 构建产物）
+#   Desktop：Windows / Linux / macOS 自包含发布 + 产物校验（复用 Web 构建产物与对应 RID 渲染工具）
 #   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V0.X / V1.X / V2.X 发布分支只编译，不跑测试）
 # tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
@@ -190,7 +191,7 @@ jobs:
           tools/rendering/.cache/linux-x64/bin/typst --version
 
       - name: 编译（Release）
-        run: dotnet build server/QBank.Server.csproj -c Release --no-restore
+        run: dotnet build server/QBank.Server.csproj -c Release --no-restore -p:RenderingRid=linux-x64
 
       # Web 客户端本地服务复用 Server 领域层，单独编译验证装配与端点引用。
       - name: 编译 Web 客户端服务
@@ -200,11 +201,11 @@ jobs:
       - name: 运行共享契约测试
         env:
           QBANK_REQUIRE_RENDERING: '1'
-        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo
+        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
       - name: 发布
-        run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore
+        run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore -p:RenderingRid=linux-x64
 
       - name: 校验发布包内含渲染资产
         run: |
@@ -220,6 +221,185 @@ jobs:
         with:
           name: qbank-server-${{ github.sha }}
           path: out/server
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop:
+    name: 桌面端发布（${{ matrix.rid }}）
+    needs: web
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            framework: net10.0-windows10.0.19041.0
+          - os: ubuntu-latest
+            rid: linux-x64
+            framework: net10.0
+          - os: macos-latest
+            rid: osx-arm64
+            framework: net10.0-macos
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # 桌面端与 Web 客户端共用同一份前端产物（index.html 编辑器、client.html 学习端）
+      - name: 下载 Web 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: webeditor-dist-${{ github.sha }}
+          path: desktop/QBank.Desktop/web-dist
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # 桌面端内嵌本地服务，公式 SVG 与整卷导出同样依赖这些原生工具
+      - name: 预取渲染工具（${{ matrix.rid }}）
+        run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
+
+      # .NET for macOS 工作负载要求 Xcode 26.0，镜像默认是最新 Xcode。
+      # 选 26.0.1 后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
+      - name: 准备 Xcode 26.0
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode_26.0.1.app /Applications/Xcode_26.0.app 2>/dev/null | head -n 1)"
+          test -n "$XCODE"
+          sudo xcode-select -s "$XCODE"
+          sudo xcodebuild -version
+          SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
+          ls "$SDK_DIR"
+          if [ ! -e "$SDK_DIR/MacOSX.sdk" ]; then
+            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX*.sdk | head -n 1)"
+            sudo ln -sfn "$REAL_SDK" "$SDK_DIR/MacOSX.sdk"
+          fi
+          xcrun --sdk macosx --show-sdk-path
+
+      # net10.0-macos 需要 macOS SDK 与 macos 工作负载，只能在 macOS 主机编译
+      - name: 安装 macOS 工作负载
+        if: runner.os == 'macOS'
+        run: dotnet workload install macos
+
+      - name: 发布自包含桌面端
+        shell: bash
+        run: |
+          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop
+          EXTRA=""
+          case "${{ matrix.rid }}" in
+            osx-*) EXTRA="-p:CreatePackage=false" ;;
+          esac
+          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
+            -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
+            -p:RenderingRid="${{ matrix.rid }}" \
+            -p:DebugType=none -p:DebugSymbols=false $EXTRA \
+            -o out/desktop
+
+      # macOS 的 .NET SDK 把自包含产物装进 QBank.Desktop.app 放到
+      # bin/<配置>/<TFM>/<RID>/ 下，-o 目录里往往只剩附属文件（甚至为空）；
+      # 这里统一把产物归拢到 out/desktop，后续校验与上传都以它为准。
+      - name: 归拢 macOS 产物
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "== 发布目录 out/desktop =="
+          ls -la out/desktop || true
+          mkdir -p out/desktop
+          # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
+          if [ ! -e out/desktop/QBank.Desktop ] &&
+             [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
+            APP="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
+            FLAT="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
+            echo "bin 下的 .app：${APP:-未找到}"
+            echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
+            if [ -n "$APP" ]; then
+              rm -rf "out/desktop/$(basename "$APP")"
+              cp -R "$APP" out/desktop/
+            elif [ -n "$FLAT" ]; then
+              cp -R "$(dirname "$FLAT")"/. out/desktop/
+            fi
+          fi
+          # SDK 把 Content 资源放进 Contents/Resources、托管产物放进 Contents/MonoBundle，
+          # 而桌面宿主按 AppContext.BaseDirectory 找 web-dist / rendering，统一挪到可执行文件同级
+          APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
+          if [ -n "$APP_BUNDLE" ]; then
+            MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
+            for d in web-dist rendering; do
+              if [ ! -e "$MACOS_DIR/$d" ]; then
+                SRC="$(find "$APP_BUNDLE/Contents" -maxdepth 2 -type d -name "$d" -print -quit 2>/dev/null || true)"
+                if [ -n "$SRC" ]; then
+                  echo "同步 ${d}：$SRC → Contents/MacOS"
+                  cp -R "$SRC" "$MACOS_DIR/"
+                fi
+              fi
+            done
+            # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
+            if [ ! -e "$MACOS_DIR/rendering/templates/paper.typ" ]; then
+              echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
+              mkdir -p "$MACOS_DIR/rendering/templates" "$MACOS_DIR/rendering/licenses" "$MACOS_DIR/rendering/bin"
+              cp -R server/QBank.Rendering/TypstTemplates/. "$MACOS_DIR/rendering/templates/"
+              cp -R server/QBank.Rendering/Assets/licenses/. "$MACOS_DIR/rendering/licenses/"
+              if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
+                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$MACOS_DIR/rendering/bin/"
+              fi
+            fi
+          fi
+          ls -la out/desktop
+
+      - name: 校验桌面端产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="out/desktop"
+          # macOS 上 BASE 可能是平铺目录，也可能是 x.app/Contents/MacOS
+          case "${{ matrix.rid }}" in
+            osx-*)
+              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
+              if [ -n "$APP_BUNDLE" ]; then BASE="$APP_BUNDLE/Contents/MacOS"; fi
+              ;;
+          esac
+          EXE="$BASE/QBank.Desktop"
+          RENDER_SVG="$BASE/rendering/bin/render-svg"
+          TYPST="$BASE/rendering/bin/typst"
+          case "${{ matrix.rid }}" in
+            win-*) EXE="$EXE.exe"; RENDER_SVG="$RENDER_SVG.exe"; TYPST="$TYPST.exe" ;;
+          esac
+          for f in "$EXE" \
+                   "$BASE/web-dist/index.html" \
+                   "$BASE/web-dist/client.html" \
+                   "$BASE/rendering/templates/paper.typ" \
+                   "$RENDER_SVG" "$TYPST"; do
+            if [ ! -e "$f" ]; then
+              echo "桌面端发布包缺少：$f"
+              # 失败时把实际布局打成 ::error 注解，CI 日志权限受限时也能直接读原因
+              DUMP="$( { echo "BASE=$BASE"
+                         echo "--- ls out/desktop ---"; ls -la out/desktop
+                         echo "--- find out/desktop ---"; find out/desktop -maxdepth 4 -mindepth 1
+                         echo "--- find bin ---"; find desktop/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
+                       } 2>&1 | head -n 80 || true)"
+              echo "$DUMP"
+              echo "::error title=桌面端产物缺失::缺少 $f | $(printf '%s' "$DUMP" | tr '\n' '|' | cut -c1-3000)"
+              exit 1
+            fi
+          done
+
+      - name: 上传桌面端发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-desktop-${{ matrix.rid }}-${{ github.sha }}
+          path: out/desktop
           if-no-files-found: error
           retention-days: 14
 

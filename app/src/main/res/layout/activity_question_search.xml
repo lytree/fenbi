@@ -169,6 +169,6 @@
             android:id="@+id/btnStart"
             style="@style/FbPrimaryButton"
             android:layout_width="match_parent"
-            android:text="开始练习（0 题）" />
+            android:text="开始考试（0 题）" />
     </FrameLayout>
 </LinearLayout>

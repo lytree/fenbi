@@ -27,7 +27,9 @@ finally {
 }
 
 Write-Host "==> 发布桌面端（$Configuration）"
-dotnet publish (Join-Path $desktop "QBank.Desktop.csproj") -c $Configuration -o $out
+# 工程是多目标（Windows / Linux / macOS），本地脚本只产出 Windows 版本
+dotnet publish (Join-Path $desktop "QBank.Desktop.csproj") -c $Configuration `
+    -f net10.0-windows10.0.19041.0 -o $out
 
 Write-Host ""
 Write-Host "完成：$out/QBank.Desktop.exe"

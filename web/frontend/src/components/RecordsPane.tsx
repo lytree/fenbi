@@ -13,7 +13,9 @@ import { useSplitGroup } from '../splitpane'
 import PaperDock from './PaperDock'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import type { LessonTarget } from '../lesson-deck'
+import { clientEnd } from '../platform'
 import { startWrongRetry } from '../exam'
+import { downloadAttemptPackage } from '../attempt-package'
 
 /**
  * 右栏「记录」页：全库的作答记录，按记录逐条成组展示。
@@ -310,26 +312,30 @@ export default defineComponent({
                   />
                 </svg>
               </button>
-              <button
-                class="pv-act"
-                title="打开单题讲解"
-                aria-label="讲解"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  openLesson({
-                    id: a.id,
-                    gid: a.gid,
-                    type: a.type,
-                    stem: a.stem,
-                    material: a.material,
-                    options: a.options,
-                    answer: a.answer,
-                    analysis: a.analysis,
-                  })
-                }}
-              >
-                ▶
-              </button>
+              {clientEnd.value
+                ? null
+                : (
+                  <button
+                    class="pv-act"
+                    title="打开单题讲解"
+                    aria-label="讲解"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openLesson({
+                        id: a.id,
+                        gid: a.gid,
+                        type: a.type,
+                        stem: a.stem,
+                        material: a.material,
+                        options: a.options,
+                        answer: a.answer,
+                        analysis: a.analysis,
+                      })
+                    }}
+                  >
+                    ▶
+                  </button>
+                )}
             </span>
           </div>
 
@@ -523,8 +529,16 @@ export default defineComponent({
           {head(
             <>
               <button class="link-btn" onClick={back}>‹ 返回列表</button>
-              {answers.length
+              {answers.length && !clientEnd.value
                 ? <button class="link-btn" onClick={() => openRecordDeck(answers)}>整套 PPT 讲解</button>
+                : null}
+              {d.gid && d.paperGid && d.answers.length
+                ? (
+                  <button class="link-btn" title="导出 JSON 作答包，可在 Server 批改台重复导入且不会重复计分"
+                    onClick={() => downloadAttemptPackage(d as RecordDetail & { gid: string; paperGid: string })}>
+                    导出作答包
+                  </button>
+                )
                 : null}
               {hasWrong
                 ? (

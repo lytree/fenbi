@@ -84,6 +84,15 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
+            <ImageView
+                android:id="@+id/btnDownload"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_download"
+                android:padding="12dp"
+                android:src="@drawable/ic_fb_download" />
+
             <!-- 交卷：图标 + 文字两行（对齐粉笔 top bar 的「✓ 交卷」） -->
             <LinearLayout
                 android:id="@+id/btnSubmitTop"
@@ -417,7 +426,6 @@
                 style="@style/FbSwitch" />
         </LinearLayout>
 
-        <!-- 练习模式：作答后立即判对错并展示解析 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -435,26 +443,6 @@
 
             <com.lytree.qbank.ui.FbSwitchView
                 android:id="@+id/switchPracticeMode"
-                style="@style/FbSwitch" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/fb_space_12"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tvBatchPracticeLabel"
-                style="@style/FbCaption"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:text="批量练习（5 题一组）"
-                android:textColor="@color/fb_text_primary" />
-
-            <com.lytree.qbank.ui.FbSwitchView
-                android:id="@+id/switchBatchPractice"
                 style="@style/FbSwitch" />
         </LinearLayout>
 
@@ -522,6 +510,43 @@
             style="@style/FbDivider"
             android:layout_marginTop="@dimen/fb_space_8" />
 
+        <!-- 补答案：试卷常常没带答案，做完再补一份答案表来对比（0.5.x 入口，保留） -->
+        <LinearLayout
+            android:id="@+id/rowImportAnswer"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvImportAnswerLabel"
+                style="@style/FbCaption"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/more_import_answer"
+                android:textColor="@color/fb_text_primary" />
+
+            <ImageView
+                android:id="@+id/icAnswerArrow"
+                android:layout_width="@dimen/fb_icon_sm_size"
+                android:layout_height="@dimen/fb_icon_sm_size"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_fb_chevron" />
+        </LinearLayout>
+
+        <!-- 补录答案：不用答案文件，在 App 里逐题填标准答案 -->
+        <TextView
+            android:id="@+id/rowFillAnswer"
+            style="@style/FbCaption"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:text="@string/more_fill_answer"
+            android:textColor="@color/fb_text_primary" />
+
         <TextView
             android:id="@+id/rowAiExplain"
             style="@style/FbCaption"
@@ -542,15 +567,9 @@
             android:text="斩题（移出练习池）"
             android:textColor="@color/fb_text_primary" />
 
-        <TextView
-            android:id="@+id/rowLesson"
-            style="@style/FbCaption"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackground"
-            android:gravity="center_vertical"
-            android:text="讲解本题"
-            android:textColor="@color/fb_text_primary" />
+        <!-- 「讲解本题」入口已下线：人工讲解只在 Server 端编辑器提供 PPT 播放。
+             LessonPlayerActivity 与其数据链路保留，需要恢复时把这一行和 ExamActivity
+             里注释掉的监听一起放开即可。 -->
 
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -1,0 +1,447 @@
+import {
+  computed, defineComponent, onBeforeUnmount, onMounted, ref, watch,
+} from 'vue'
+import type { PropType } from 'vue'
+import type { Question, QuestionType } from '../types'
+import { renderInline, renderMaterial, renderStem } from '../markdown'
+import { answerText, normKeys, optionListHtml } from '../qview'
+import { askText, toast, TYPE_LABEL } from '../paper-store'
+import { api } from '../api'
+import {
+  appendManualAction, loadReviewData, projectReviewStates, questionGidOf, reviewUi,
+  setFavoriteByGid,
+} from '../review'
+import { learningApi } from '../learning-api'
+import { downloadAttemptPackage } from '../attempt-package'
+import {
+  ANSWER_STATUS_TEXT, answerStatus, filterReportAnswers, formatDuration,
+  isHumanRevised, moduleStatistics, summarizeLearningRecord,
+} from '../learning-model'
+import type {
+  AnswerFilter, LearningAnswer, LearningRecord,
+} from '../learning-model'
+
+/** 报告与逐题复盘：只读服务端有效成绩；待评/缺快照都明确区分，不显示成最终错误。 */
+export default defineComponent({
+  name: 'LearningReport',
+  props: {
+    initialGid: { type: String, default: '' },
+    initialNumericId: { type: Number, default: 0 },
+    initialPosition: { type: Number, default: 0 },
+    onBack: { type: Function as PropType<() => void>, required: true },
+    onPractice: {
+      type: Function as PropType<(questions: Question[], title: string, wrongOnly: boolean) => void>,
+      required: true,
+    },
+    onOpenRecord: { type: Function as PropType<(gid: string) => void>, default: () => {} },
+  },
+  setup(props) {
+    const record = ref<LearningRecord | null>(null)
+    const loading = ref(false)
+    const error = ref('')
+    const filter = ref<AnswerFilter>('all')
+    const position = ref(Math.max(0, props.initialPosition))
+    const onlyFilteredNavigation = ref(false)
+    const listOpen = ref(false)
+    const syncing = ref(false)
+    const lastSynced = ref(0)
+    const noteSaving = ref(false)
+    let timer: number | undefined
+    let cursor = '0'
+
+    const summary = computed(() => record.value ? summarizeLearningRecord(record.value) : null)
+    const modules = computed(() => record.value ? moduleStatistics(record.value) : [])
+    const favoriteSet = computed(() => new Set(reviewUi.favoriteGids))
+    const filtered = computed(() => record.value
+      ? filterReportAnswers(record.value.answers, filter.value, favoriteSet.value)
+      : [])
+    const current = computed(() => {
+      if (!record.value?.answers.length) return null
+      return record.value.answers[Math.min(position.value, record.value.answers.length - 1)] ?? null
+    })
+    const currentIndex = computed(() => record.value?.answers.findIndex((a) => a.gid === current.value?.gid) ?? -1)
+
+    const statusOf = (a: LearningAnswer) => answerStatus(a)
+    const isFavorite = (a: LearningAnswer) => favoriteSet.value.has(a.gid)
+
+    const load = async (gid = props.initialGid, numericId = props.initialNumericId) => {
+      if (!gid && !numericId) return
+      loading.value = true
+      error.value = ''
+      try {
+        const value = gid ? await learningApi.record(gid) : await learningApi.recordByNumericId(numericId)
+        record.value = value
+        if (gid) cursor = String(value.rev > 0 ? 0 : 0)
+        const wanted = Math.max(0, props.initialPosition)
+        position.value = Math.min(wanted, Math.max(0, value.answers.length - 1))
+        lastSynced.value = Date.now()
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : '读取成绩报告失败'
+      } finally {
+        loading.value = false
+      }
+    }
+
+    /** 增量只合并本记录相关修订；record 头汇总变化后仍重取，避免本地推导与权威总分不一致。 */
+    const pollChanges = async () => {
+      if (!record.value || syncing.value || !learningApi.serverMode()) return
+      syncing.value = true
+      try {
+        const page = await learningApi.changes(cursor, 200)
+        cursor = page.nextCursor
+        const related = page.changes.some((c) => c.entity === 'record' && c.gid === record.value?.gid
+          || c.entity === 'record_answer' && record.value?.answers.some((a) => a.gid === c.gid))
+        if (related) {
+          const latest = await learningApi.record(record.value.gid)
+          record.value = latest
+          lastSynced.value = Date.now()
+          window.dispatchEvent(new CustomEvent('qbank:review-changed'))
+        }
+        if (page.hasMore) window.setTimeout(() => { void pollChanges() }, 0)
+      } catch {
+        // 保留上次权威成绩；界面显示“待同步”，下个周期重试。
+      } finally {
+        syncing.value = false
+      }
+    }
+
+    const refresh = async () => {
+      if (!record.value) return
+      await load(record.value.gid, Number(record.value.gid) || props.initialNumericId)
+    }
+
+    const exportPackage = () => {
+      const value = record.value
+      if (!value) return
+      try {
+        downloadAttemptPackage({
+          gid: value.gid,
+          clientSessionId: value.clientSessionId,
+          submissionId: value.submissionId,
+          paperGid: value.paperGid,
+          paperName: value.paperName,
+          status: value.status,
+          sessionMode: value.mode,
+          startedAt: value.startedAt,
+          submittedAt: value.submittedAt,
+          durationSec: value.durationSec,
+          contentFingerprint: value.contentFingerprint,
+          answers: value.answers.map((a) => ({
+            questionGid: a.gid,
+            position: a.position,
+            userAnswer: a.userAnswer,
+            answerStateJson: a.answerState,
+            snapshotFingerprint: a.snapshotFingerprint || a.contentFingerprint,
+          })),
+        })
+        toast('已导出结构化作答包，可交给 Server 导入批改', 'ok')
+      } catch (e) {
+        toast(e instanceof Error ? e.message : '导出作答包失败', 'err')
+      }
+    }
+
+    const go = (index: number) => {
+      if (!record.value?.answers.length) return
+      position.value = Math.max(0, Math.min(record.value.answers.length - 1, index))
+      listOpen.value = false
+      try {
+        const url = new URL(window.location.href)
+        url.searchParams.set('q', String(position.value + 1))
+        window.history.replaceState(null, '', url)
+      } catch { /* ignore */ }
+    }
+
+    const setFilter = (value: AnswerFilter) => {
+      filter.value = value
+      onlyFilteredNavigation.value = value !== 'all'
+      const first = filtered.value[0]
+      if (first) go(first.position)
+    }
+
+    const step = (delta: number) => {
+      if (!record.value) return
+      if (!onlyFilteredNavigation.value || !filtered.value.length) {
+        go(position.value + delta)
+        return
+      }
+      const list = filtered.value
+      const at = list.findIndex((a) => a.position === current.value?.position)
+      const next = list[Math.max(0, Math.min(list.length - 1, at + delta))]
+      if (next) go(next.position)
+    }
+
+    const toggleFavorite = (a: LearningAnswer) => {
+      if (!a.gid || a.gid.startsWith('local:')) { toast('旧记录缺少服务端题目标识，暂不能跨端收藏', 'err'); return }
+      const on = !isFavorite(a)
+      setFavoriteByGid(a.gid, on, {
+        stem: a.stem.replace(/<[^>]+>/g, '').slice(0, 160),
+        type: a.type,
+        knowledge: a.knowledge,
+        paperName: record.value?.paperName ?? '',
+      })
+      toast(on ? '已收藏，可在收藏夹重做' : '已取消收藏', 'ok')
+    }
+
+    const editNote = async (a: LearningAnswer) => {
+      const text = await askText({
+        title: `第 ${a.no} 题笔记`,
+        label: '复盘页修改笔记不会改变原始答案或教师评语。',
+        value: a.note,
+        rows: 6,
+        okText: '保存笔记',
+      })
+      if (text === null) return
+      noteSaving.value = true
+      try {
+        await learningApi.saveNote(a.gid, text, a.localId)
+        a.note = text
+        toast(text ? '笔记已保存' : '笔记已清空', 'ok')
+      } catch (e) {
+        toast(e instanceof Error ? e.message : '保存笔记失败', 'err')
+      } finally {
+        noteSaving.value = false
+      }
+    }
+
+    const master = (a: LearningAnswer, value: boolean) => {
+      const nonce = Math.random().toString(36).slice(2)
+      const ok = appendManualAction(
+        a.gid,
+        value ? 'master' : 'restore',
+        `web:${Date.now()}:${nonce}:${value ? 'master' : 'restore'}`,
+        record.value?.gid,
+      )
+      if (ok) toast(value ? '已掌握；历史记录仍保留，可在错题筛选中恢复' : '已恢复为待巩固', 'ok')
+      else toast('这道题还没有复习事件，暂时无法更改掌握状态', 'err')
+    }
+
+    const retry = (onlyWrong: boolean) => {
+      if (!record.value) return
+      let answers = record.value.answers
+      if (onlyWrong) answers = answers.filter((a) => ['wrong', 'partial', 'blank'].includes(statusOf(a)))
+      const questions = answers.map((a) => answerToQuestion(a))
+      if (!questions.length) { toast('当前筛选下没有可重做的已判错题；待评分题不会提前记错', 'ok'); return }
+      props.onPractice(questions, `${record.value.paperName || record.value.name} · ${onlyWrong ? '错题重做' : '全部重做'}`, onlyWrong)
+    }
+
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return
+      if (e.key === 'ArrowLeft' && e.altKey) { e.preventDefault(); step(-1) }
+      if (e.key === 'ArrowRight' && e.altKey) { e.preventDefault(); step(1) }
+      if (e.key === 'Escape' && listOpen.value) { listOpen.value = false }
+    }
+
+    onMounted(() => {
+      window.addEventListener('keydown', onKey)
+      void load().then(() => pollChanges())
+      timer = window.setInterval(() => { void pollChanges() }, 30_000)
+    })
+    onBeforeUnmount(() => {
+      window.removeEventListener('keydown', onKey)
+      if (timer) window.clearInterval(timer)
+    })
+    watch(() => [props.initialGid, props.initialNumericId], () => { void load() })
+
+    const statusBadge = (a: LearningAnswer) => {
+      const status = statusOf(a)
+      return <span class={['lr-status', `is-${status}`]}>{ANSWER_STATUS_TEXT[status]}</span>
+    }
+
+    const Comparison = ({ a }: { a: LearningAnswer }) => {
+      const keys = normKeys(a.type, a.answer)
+      const userKeys = normKeys(a.type, a.userAnswer)
+      const choice = ['single', 'multi', 'uncertain', 'truefalse'].includes(a.type)
+      return (
+        <section class="lr-comparison" aria-label="答案对比">
+          <h3>答案对比与评分</h3>
+          {choice
+            ? <div innerHTML={optionListHtml(answerLike(a), { keys, userKeys })}></div>
+            : (
+              <div class="lr-answer-grid">
+                <div class="is-mine"><span>你的答案</span><strong>{a.userAnswer || '未作答'}</strong></div>
+                <div class="is-right"><span>正确答案 / 参考答案</span><strong>{answerText(a.type, a.answer) || '待补答案'}</strong></div>
+              </div>
+            )}
+          <div class="lr-score-line">
+            <span>得分 <b>{roundScore(a.earned)}</b> / {roundScore(a.full)}</span>
+            <span>{a.reviewStatus === 'confirmed' ? '人工已确认' : a.pendingReview ? '尚未最终评分' : '系统/记录结果'}</span>
+            {isHumanRevised(a) ? <span class="lr-revised">曾人工修订 · rev {a.rev}</span> : null}
+          </div>
+          {a.rubric.length ? (
+            <div class="lr-rubric">
+              <h4>评分要点</h4>
+              <ul>{a.rubric.map((r) => (
+                <li><span>{r.label}</span>{r.score !== undefined ? <b>{r.score}{r.full !== undefined ? ` / ${r.full}` : ''}</b> : null}</li>
+              ))}</ul>
+            </div>
+          ) : null}
+          {a.comment ? (
+            <blockquote class="lr-comment"><b>教师评语</b><p>{a.comment}</p></blockquote>
+          ) : null}
+          {a.analysis ? <div class="lr-analysis"><h4>解析</h4><div innerHTML={renderMaterial(a.analysis)}></div></div> : null}
+          {a.knowledge ? <div class="lr-knowledge">知识点：{a.knowledge}</div> : null}
+        </section>
+      )
+    }
+
+    return () => {
+      if (loading.value && !record.value) return <div class="learning-loading" role="status">正在读取成绩与逐题快照…</div>
+      if (error.value && !record.value) {
+        return <div class="learning-empty" role="alert"><h2>报告暂时打不开</h2><p>{error.value}</p>
+          <div><button class="primary" onClick={() => void refresh()}>重试</button><button class="ghost" onClick={props.onBack}>返回记录列表</button></div>
+        </div>
+      }
+      const r = record.value
+      const s = summary.value
+      if (!r || !s) return null
+      const c = current.value
+      const statusLabel = s.final
+        ? r.gradingSource === 'human' ? '最终成绩已由教师确认' : '最终成绩已确认'
+        : s.pendingReview > 0 ? 'provisional · 成绩暂未最终确定' : 'provisional · 题目版本待核对'
+      return (
+        <div class="learning-report">
+          <header class="lr-topbar">
+            <button class="ghost" onClick={props.onBack}>‹ 返回记录</button>
+            <div><h1>{r.name || r.paperName || '成绩报告'}</h1><span>{r.paperName} · {new Date(r.submittedAt || r.startedAt).toLocaleString()}</span></div>
+            <div class="lr-report-actions">
+              <button class="ghost sm" onClick={exportPackage}>导出作答包</button>
+              <button class="ghost sm" disabled={syncing.value} onClick={() => void refresh()}>{syncing.value ? '同步中…' : '刷新成绩'}</button>
+            </div>
+          </header>
+
+          <section class={['lr-hero', !s.final && 'is-provisional']}>
+            <div class="lr-score">
+              <span>{s.final ? '最终得分' : '当前可得的 provisional 分数'}</span>
+              <strong>{roundScore(s.score)}<small>/ {roundScore(s.fullScore)}</small></strong>
+              <em>{statusLabel}</em>
+            </div>
+            <div class="lr-rate"><span>正确率</span><b>{Math.round(s.correctRate * 100)}%</b><small>待评与未答不计入正确率分母</small></div>
+            <div class="lr-time"><span>总用时</span><b>{formatDuration(r.durationSec)}</b></div>
+            <div class="lr-counts">
+              <div class="is-correct"><b>{s.correct}</b><span>答对</span></div>
+              <div class="is-wrong"><b>{s.wrong}</b><span>答错</span></div>
+              <div class="is-partial"><b>{s.partial}</b><span>部分分</span></div>
+              <div class="is-blank"><b>{s.blank}</b><span>未答</span></div>
+              <div class="is-pending"><b>{s.pendingReview}</b><span>待评</span></div>
+              <div class="is-pending-key"><b>{s.pendingKey}</b><span>版本待核对</span></div>
+            </div>
+          </section>
+
+          {s.pendingReview > 0 ? <div class="lr-notice" role="status">还有 {s.pendingReview} 道主观题待人工评分；这些题没有按错误或 0 分定案，教师确认后这里会自动更新。</div> : null}
+          {s.pendingKey > 0 ? <div class="lr-notice is-warning">有 {s.pendingKey} 道题缺少可用标准答案或题目版本快照；保留原答案与原客户端结果，需人工核对，未按新答案直接判错。</div> : null}
+          {r.summaryStale ? <div class="lr-notice is-warning">逐题成绩已更新，记录汇总正在刷新；请稍后重新读取总分。</div> : null}
+
+          {modules.value.length > 1 ? (
+            <section class="lr-modules">
+              <h2>模块统计</h2>
+              <div class="lr-module-grid">{modules.value.map((m) => (
+                <article><h3>{m.name}</h3><p>{m.correct} 对 · {m.partial} 部分 · {m.wrong} 错{m.pending ? ` · ${m.pending} 待核` : ''}</p>
+                  <span>{roundScore(m.earned)} / {roundScore(m.full)} 分</span></article>
+              ))}</div>
+            </section>
+          ) : null}
+
+          <section class="lr-review">
+            <header class="lr-review-head">
+              <div>
+                <h2>逐题复盘</h2>
+                <span>第 {currentIndex.value + 1} 题，共 {r.answers.length} 题 · 左右方向键 / Alt+←→ 切换</span>
+              </div>
+              <div class="lr-filters" role="group" aria-label="复盘题目筛选">
+                {([
+                  ['all', '全部'], ['wrong', '错题 / 漏选'], ['favorite', '收藏'],
+                  ['pending', '待评 / 待核'], ['correct', '已对'],
+                ] as [AnswerFilter, string][]).map(([value, label]) => (
+                  <button class={filter.value === value ? 'on' : ''} aria-pressed={filter.value === value}
+                    onClick={() => setFilter(value)}>{label}</button>
+                ))}
+              </div>
+            </header>
+
+            <div class="lr-question-grid" aria-label="报告题号">
+              {r.answers.map((a, i) => (
+                <button key={a.gid || i} class={[`is-${statusOf(a)}`, c?.gid === a.gid && 'is-current']}
+                  aria-label={`第 ${a.no} 题，${ANSWER_STATUS_TEXT[statusOf(a)]}`}
+                  aria-current={c?.gid === a.gid ? 'step' : undefined}
+                  onClick={() => go(i)}>{a.no}</button>
+              ))}
+            </div>
+
+            {filtered.value.length === 0 ? <div class="learning-empty small">当前筛选下没有题目。</div> : null}
+            {c && filtered.value.some((a) => a.gid === c.gid) ? (
+              <article class="lr-question" key={c.gid}>
+                <header>
+                  <h3>{c.no}. {TYPE_LABEL[c.type as QuestionType] ?? c.type}
+                    {Number(c.full) > 0 ? <span>{roundScore(c.full)} 分</span> : null}
+                  </h3>
+                  <div class="lr-question-actions">
+                    {statusBadge(c)}
+                    {isHumanRevised(c) ? <span class="lr-revised">人工修订</span> : null}
+                    <button class={isFavorite(c) ? 'on' : ''} aria-pressed={isFavorite(c)} onClick={() => toggleFavorite(c)}>
+                      ★ {isFavorite(c) ? '已收藏' : '收藏'}
+                    </button>
+                    <button onClick={() => void editNote(c)} disabled={noteSaving.value}>✎ 笔记</button>
+                    <button onClick={() => master(c, true)}>标记已掌握</button>
+                    <button onClick={() => master(c, false)}>恢复错题</button>
+                  </div>
+                </header>
+                {!c.hasSnapshot ? (
+                  <div class="lr-snapshot-warning" role="note">
+                    本题没有历史快照，以下显示当前可读题目内容，题目版本可能已更新；答案与成绩以原记录为准。
+                  </div>
+                ) : c.snapshotFingerprint ? (
+                  <div class="lr-snapshot-ok">已使用交卷时题目快照 · {c.snapshotFingerprint.slice(0, 12)}</div>
+                ) : null}
+                {c.material ? <details class="lr-material" open><summary>材料</summary>
+                  <div innerHTML={renderMaterial(c.material)}></div></details> : null}
+                <div class="lr-stem" innerHTML={renderStem(c.stem) || '（题干缺失）'}></div>
+                <Comparison a={c} />
+                {c.note ? <div class="lr-note"><b>我的笔记</b><p>{c.note}</p></div> : null}
+                <nav class="lr-pager">
+                  <button class="ghost" onClick={() => step(-1)}>上一题</button>
+                  <button class="ghost" onClick={() => step(1)}>下一题</button>
+                  <button class="primary" onClick={() => retry(true)}>错题重做</button>
+                  <button onClick={() => retry(false)}>全部重做（新记录）</button>
+                </nav>
+              </article>
+            ) : null}
+          </section>
+        </div>
+      )
+    }
+  },
+})
+
+function answerLike(a: LearningAnswer): Question {
+  return {
+    _uid: 0,
+    id: a.localId,
+    serverGid: a.gid,
+    type: a.type as QuestionType,
+    subject: a.subject,
+    material: a.material,
+    images: '',
+    stem: a.stem,
+    options: a.options,
+    answer: a.answer,
+    analysis: a.analysis,
+    knowledge: a.knowledge,
+    difficulty: '',
+    region: '',
+    source: '',
+    year: '',
+    score: a.full,
+    keywords: '',
+    optionLayout: '',
+    note: a.note,
+  }
+}
+
+function answerToQuestion(a: LearningAnswer): Question {
+  return answerLike(a)
+}
+
+function roundScore(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}

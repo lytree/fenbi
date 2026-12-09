@@ -1,5 +1,6 @@
 using QBank.Server.Endpoints.Content;
 using QBank.Server.Endpoints.Support;
+using QBank.Server.Grading;
 
 namespace QBank.Server.Http;
 
@@ -14,10 +15,14 @@ public static class EditorEndpointCatalog
         app.MapLibraryEndpoints();
         app.MapPaperEndpoints();
         app.MapQuestionEndpoints();
+        app.MapPaperCompletenessEndpoints();
+        app.MapAnnotationEndpoints();
         app.MapLessonEndpoints();
 
         app.MapDedupeEndpoints();
         app.MapImportEndpoints();
+        app.MapAttemptImportEndpoints();
+        app.MapGradingEndpoints();
         app.MapReciteEndpoints();
 
         app.MapAuditEndpoints();

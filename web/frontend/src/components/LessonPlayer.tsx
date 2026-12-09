@@ -9,6 +9,8 @@ import { lessonStepText, questionNumber } from '../lesson-deck'
 import { renderMaterial, renderStem, plain } from '../markdown'
 import { answerText, optionListHtml } from '../qview'
 import SlideFrame from './SlideFrame'
+import { annotationHref } from '../annotation-route'
+import { currentSheet } from '../paper-store'
 
 const STEP_LABEL: Record<LessonStep['type'], string> = {
   STEM: '题干',
@@ -265,6 +267,11 @@ export default defineComponent({
           canNextKey={canNextKey.value}
           nextLabel={nextLabel}
           prevLabel={prevLabel}
+          annotationHref={q?.gid ? annotationHref({
+            paperGid: currentSheet()?.serverGid,
+            questionGid: q.gid,
+            step: index.value,
+          }) : ''}
           onClose={closeLesson}
           onPrev={prev}
           onNext={next}

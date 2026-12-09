@@ -11,7 +11,7 @@ import com.lytree.qbank.databinding.ItemSearchQuestionBinding
  * 检索结果列表：默认全选，点整行切换勾选。
  *
  * 选中集合按题目 id 记，重新检索时整体重置为「全选」——换一批题之后还留着上一批的勾选，
- * 点「开始练习」会拿到看不见的题。
+ * 点「开始考试」会拿到看不见的题。
  */
 class QuestionSearchAdapter(
     private val favorites: () -> Set<Long>,

@@ -183,7 +183,11 @@ object QuestionCardBinder {
          */
         notes: Map<Long, String>? = null,
         /** 当前题的结构化作答；旧记录/解析页可为 null，此时从 answers 摘要回退。 */
-        answerState: com.lytree.qbank.data.model.AnswerState? = null
+        answerState: com.lytree.qbank.data.model.AnswerState? = null,
+        /** 只读复盘的已保存评分；答题页不传，仍按当前输入即时判分。 */
+        savedResult: com.lytree.qbank.data.model.AnswerResult? = null,
+        /** 旧记录没有冻结题干时显示兼容性提示。 */
+        snapshotCompatible: Boolean = true,
     ) {
         val ctx = b.root.context
         val res = ctx.resources
@@ -377,7 +381,9 @@ object QuestionCardBinder {
                 b.answerBlock, q, rawAnswer, policy, night,
                 stats?.get(q.id),
                 displayCorrectAnswer = structuredCorrectDisplay(q),
-                displayUserAnswer = structuredUserDisplay(q, rawAnswer, answerState)
+                displayUserAnswer = structuredUserDisplay(q, rawAnswer, answerState),
+                savedResult = savedResult,
+                snapshotCompatible = snapshotCompatible,
             )
             bindSolutionMeta(b, q, night)
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）

@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "description": "作答包结构、幂等与版本兼容样本。字段校验不代替账号/试卷归属和题目语义校验。",
+  "packages": [
+    {
+      "id": "minimal_legacy_summary",
+      "valid": true,
+      "package": {
+        "schemaVersion": 1,
+        "submissionId": "sub-minimal-001",
+        "record": {
+          "recordGid": "record-minimal-001",
+          "paperGid": "paper-001",
+          "status": "done",
+          "startedAt": 1765000000000,
+          "submittedAt": 1765000600000,
+          "durationSec": 600
+        },
+        "answers": [
+          { "questionGid": "q-001", "position": 0, "userAnswer": "B" }
+        ]
+      }
+    },
+    {
+      "id": "structured_subjective_with_snapshot",
+      "valid": true,
+      "package": {
+        "schemaVersion": 1,
+        "packageType": "attempt-package",
+        "submissionId": "sub-structured-001",
+        "exportedAt": 1765000601000,
+        "producer": { "client": "web", "version": "1.0.4", "gradingVersion": "qbank-judge-v1" },
+        "record": {
+          "recordGid": "record-structured-001",
+          "clientSessionId": "session-structured-001",
+          "paperGid": "paper-001",
+          "paperName": "示例试卷",
+          "status": "done",
+          "sessionMode": "exam",
+          "sourceType": "paper",
+          "startedAt": 1765000000000,
+          "submittedAt": 1765000600000,
+          "durationSec": 600,
+          "contentFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "marked": ["q-002"]
+        },
+        "answers": [
+          {
+            "questionGid": "q-001",
+            "position": 0,
+            "answerState": { "version": 1, "kind": "single", "payload": "B", "summary": "B" },
+            "userAnswer": "B",
+            "marked": false,
+            "spentSec": 20,
+            "clientResult": { "earned": 5, "full": 5, "correct": true, "gradingVersion": "qbank-judge-v1" }
+          },
+          {
+            "questionGid": "q-002",
+            "position": 1,
+            "answerState": { "version": 1, "kind": "subjective", "payload": "要点一，要点二", "summary": "要点一，要点二" },
+            "userAnswer": "要点一，要点二",
+            "marked": true,
+            "spentSec": 300,
+            "clientResult": { "pendingReview": true, "earned": 0, "full": 20 }
+          }
+        ],
+        "questionSnapshots": [
+          {
+            "questionGid": "q-001",
+            "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "content": { "type": "single", "stem": "示例题干", "answer": "B", "score": 5 }
+          }
+        ]
+      }
+    },
+    {
+      "id": "draft_ongoing",
+      "valid": true,
+      "package": {
+        "schemaVersion": 1,
+        "submissionId": "sub-draft-001",
+        "record": { "recordGid": "record-draft-001", "paperGid": "paper-001", "status": "ongoing" },
+        "answers": [
+          { "questionGid": "q-001", "position": 0, "answerState": { "version": 1, "kind": "blanks", "payload": ["甲", ""], "summary": "甲||" } }
+        ]
+      }
+    },
+    {
+      "id": "missing_submission_id",
+      "valid": false,
+      "errors": ["submissionId"],
+      "package": {
+        "schemaVersion": 1,
+        "record": { "recordGid": "record-bad-001", "paperGid": "paper-001", "status": "done" },
+        "answers": [{ "questionGid": "q-001", "position": 0 }]
+      }
+    },
+    {
+      "id": "unknown_schema",
+      "valid": false,
+      "errors": ["schemaVersion"],
+      "package": {
+        "schemaVersion": 2,
+        "submissionId": "sub-bad-002",
+        "record": { "recordGid": "record-bad-002", "paperGid": "paper-001", "status": "done" },
+        "answers": [{ "questionGid": "q-001", "position": 0 }]
+      }
+    },
+    {
+      "id": "empty_answers",
+      "valid": false,
+      "errors": ["answers"],
+      "package": {
+        "schemaVersion": 1,
+        "submissionId": "sub-bad-003",
+        "record": { "recordGid": "record-bad-003", "paperGid": "paper-001", "status": "done" },
+        "answers": []
+      }
+    },
+    {
+      "id": "invalid_answer_kind",
+      "valid": false,
+      "errors": ["kind"],
+      "package": {
+        "schemaVersion": 1,
+        "submissionId": "sub-bad-004",
+        "record": { "recordGid": "record-bad-004", "paperGid": "paper-001", "status": "done" },
+        "answers": [
+          { "questionGid": "q-001", "position": 0, "answerState": { "version": 1, "kind": "unknown", "payload": "A" } }
+        ]
+      }
+    },
+    {
+      "id": "path_traversal_attachment",
+      "valid": false,
+      "errors": ["path"],
+      "package": {
+        "schemaVersion": 1,
+        "submissionId": "sub-bad-005",
+        "record": { "recordGid": "record-bad-005", "paperGid": "paper-001", "status": "done" },
+        "answers": [{ "questionGid": "q-001", "position": 0 }],
+        "attachments": [{ "path": "../../secret.txt", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "bytes": 10 }]
+      }
+    }
+  ],
+  "gradingRevisions": [
+    {
+      "id": "manual_score_change",
+      "answerRev": 3,
+      "source": "human",
+      "before": { "earned": 0, "correct": false, "partial": false, "pendingReview": true },
+      "after": { "earned": 12.5, "correct": false, "partial": true, "pendingReview": false, "reviewStatus": "confirmed" },
+      "comment": "要点一完整，要点二部分正确",
+      "valid": true
+    },
+    {
+      "id": "ai_suggestion_is_not_final",
+      "answerRev": 2,
+      "source": "ai_suggestion",
+      "before": { "earned": 0, "pendingReview": true },
+      "after": { "earned": 18, "pendingReview": true, "aiSuggestion": { "suggestedEarned": 18, "confidence": 0.72 } },
+      "valid": true
+    },
+    {
+      "id": "score_above_full",
+      "answerRev": 4,
+      "source": "human",
+      "full": 10,
+      "after": { "earned": 10.01, "pendingReview": false },
+      "valid": false,
+      "errors": ["earned"]
+    },
+    {
+      "id": "stale_rev",
+      "answerRev": 2,
+      "currentRev": 3,
+      "source": "human",
+      "after": { "earned": 8 },
+      "valid": false,
+      "errors": ["rev_conflict"]
+    }
+  ],
+  "annotations": [
+    {
+      "id": "server_ink_page",
+      "valid": true,
+      "scope": {
+        "paperGid": "paper-001",
+        "recordGid": "record-001",
+        "questionGid": "q-001",
+        "pageKey": "q-001",
+        "lessonStep": 2,
+        "contentFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "rev": 1,
+      "canvas": { "version": 1, "width": 1000, "height": 1414, "transform": "normalized-v1" },
+      "strokes": [
+        { "id": "stroke-1", "tool": "pen", "color": "#7C3AED", "width": 3, "points": [[0.1, 0.2], [0.12, 0.22], [0.14, 0.25]] }
+      ],
+      "textNotes": []
+    },
+    {
+      "id": "reject_cross_account_lookup",
+      "valid": false,
+      "errors": ["account_scope"],
+      "scope": { "accountId": "account-other", "paperGid": "paper-001", "pageKey": "q-001" }
+    },
+    {
+      "id": "reject_non_finite_coordinate",
+      "valid": false,
+      "errors": ["points"],
+      "scope": { "paperGid": "paper-001", "pageKey": "q-001" },
+      "strokes": [{ "tool": "pen", "points": [[0.1, 0.2], ["NaN", 0.3]] }]
+    }
+  ]
+}

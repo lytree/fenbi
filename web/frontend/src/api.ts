@@ -213,9 +213,27 @@ export interface RecordAnswer {
   rev?: number
   earned: number
   full: number
+  comment?: string
+  gradingSource?: string
+  gradingVersion?: string
+  gradedAt?: number
+  answerStateJson?: unknown
+  snapshot?: {
+    content?: unknown
+    contentFingerprint?: string
+  } | null
+  snapshotFingerprint?: string
 }
 
 export interface RecordDetail extends RecordInfo {
+  /** Server 记录的稳定 gid；本地记录为空。用于导出作答包，不把数字映射当 gid。 */
+  gid?: string
+  paperGid?: string
+  clientSessionId?: string
+  submissionId?: string
+  contentFingerprint?: string
+  markedJson?: string
+  gradingStatus?: string
   answers: RecordAnswer[]
 }
 

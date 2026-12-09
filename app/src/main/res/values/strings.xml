@@ -174,7 +174,7 @@
     <string name="more_submit">交卷</string>
     <string name="split_material_title">材料</string>
 
-    <!-- 练习模式（即时判分） -->
+    <!-- 练习模式（即时判分，v0.5.X 已有入口） -->
     <string name="more_practice_mode">练习模式·即时判分</string>
     <string name="practice_reveal_hint">练习模式：作答后立即显示对错与解析</string>
 
