@@ -24,6 +24,7 @@ vi.mock('../review', async (importOriginal) => {
 })
 
 import LearningLibrary from '../components/LearningLibrary'
+import { loadReviewData, saveReviewData } from '../review'
 
 const summary = {
   gid: 'rec-1', name: '模考', paperName: '测试卷', status: 'done', gradingStatus: 'pending_review',
@@ -69,6 +70,39 @@ describe('LearningLibrary 服务端复习与待评定位', () => {
 
     await wrapper.findAll('button').find((b) => b.text() === '查看报告')!.trigger('click')
     expect(onOpenRecord).toHaveBeenCalledWith('rec-1', 1)
+    wrapper.unmount()
+  })
+
+  it('服务端事件缺少题干元数据时从记录补全，但不新增成绩事件', async () => {
+    const data = loadReviewData()
+    data.events = [{
+      key: 'result:rec-1:q-subjective:2', eventType: 'result', recordGid: 'rec-1',
+      questionGid: 'q-subjective', answerRev: 2, outcome: 'partial', sourceType: 'exam',
+      action: 'result', occurredAt: 2, accountSeq: 1,
+    }]
+    data.nextSeq = 2
+    saveReviewData(data)
+    const gradedDetail = {
+      ...detail,
+      answers: [
+        detail.answers[0],
+        { ...detail.answers[1], pendingReview: false, pending: false, correct: false, partial: true },
+      ],
+    }
+    mocks.records.mockResolvedValue([{ ...summary, gradingStatus: 'complete', pendingReview: 0 }])
+    mocks.record.mockResolvedValue(gradedDetail)
+
+    const wrapper = mount(LearningLibrary, {
+      props: { initialTab: 'wrong', onOpenRecord: vi.fn(), onStart: vi.fn(), onOpenPaper: vi.fn() },
+    })
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('请说明批改流程')
+    expect(wrapper.text()).not.toContain('题干摘要暂未同步')
+    const stored = loadReviewData()
+    expect(stored.events).toHaveLength(1)
+    expect(stored.metas['q-subjective']?.stem).toBe('请说明批改流程')
     wrapper.unmount()
   })
 

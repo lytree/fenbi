@@ -68,6 +68,7 @@ export interface LearningAnswer {
 export interface LearningRecord {
   gid: string
   clientSessionId: string
+  submissionId?: string
   paperGid: string
   paperName: string
   name: string

@@ -12,6 +12,7 @@ import {
   setFavoriteByGid,
 } from '../review'
 import { learningApi } from '../learning-api'
+import { downloadAttemptPackage } from '../attempt-package'
 import {
   ANSWER_STATUS_TEXT, answerStatus, filterReportAnswers, formatDuration,
   isHumanRevised, moduleStatistics, summarizeLearningRecord,
@@ -107,6 +108,36 @@ export default defineComponent({
     const refresh = async () => {
       if (!record.value) return
       await load(record.value.gid, Number(record.value.gid) || props.initialNumericId)
+    }
+
+    const exportPackage = () => {
+      const value = record.value
+      if (!value) return
+      try {
+        downloadAttemptPackage({
+          gid: value.gid,
+          clientSessionId: value.clientSessionId,
+          submissionId: value.submissionId,
+          paperGid: value.paperGid,
+          paperName: value.paperName,
+          status: value.status,
+          sessionMode: value.mode,
+          startedAt: value.startedAt,
+          submittedAt: value.submittedAt,
+          durationSec: value.durationSec,
+          contentFingerprint: value.contentFingerprint,
+          answers: value.answers.map((a) => ({
+            questionGid: a.gid,
+            position: a.position,
+            userAnswer: a.userAnswer,
+            answerStateJson: a.answerState,
+            snapshotFingerprint: a.snapshotFingerprint || a.contentFingerprint,
+          })),
+        })
+        toast('已导出结构化作答包，可交给 Server 导入批改', 'ok')
+      } catch (e) {
+        toast(e instanceof Error ? e.message : '导出作答包失败', 'err')
+      }
     }
 
     const go = (index: number) => {
@@ -273,7 +304,10 @@ export default defineComponent({
           <header class="lr-topbar">
             <button class="ghost" onClick={props.onBack}>‹ 返回记录</button>
             <div><h1>{r.name || r.paperName || '成绩报告'}</h1><span>{r.paperName} · {new Date(r.submittedAt || r.startedAt).toLocaleString()}</span></div>
-            <button class="ghost sm" disabled={syncing.value} onClick={() => void refresh()}>{syncing.value ? '同步中…' : '刷新成绩'}</button>
+            <div class="lr-report-actions">
+              <button class="ghost sm" onClick={exportPackage}>导出作答包</button>
+              <button class="ghost sm" disabled={syncing.value} onClick={() => void refresh()}>{syncing.value ? '同步中…' : '刷新成绩'}</button>
+            </div>
           </header>
 
           <section class={['lr-hero', !s.final && 'is-provisional']}>

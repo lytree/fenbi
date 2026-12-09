@@ -7,7 +7,8 @@ import { currentQuestions, loadQuestionSheetsForGids, state, toast } from '../pa
 import type { SessionPreset } from '../session'
 import {
   appendManualAction, collectReviewQuestions, loadReviewData, projectReviewStates,
-  queryReview, refreshReviewUi, reviewUi, setFavoriteByGid, syncReviewFromServer,
+  queryReview, refreshReviewUi, reviewUi, saveReviewData, setFavoriteByGid,
+  syncReviewFromServer,
 } from '../review'
 import { learningApi, type LearningRecordSummary } from '../learning-api'
 import { serverMode } from '../api'
@@ -149,6 +150,38 @@ export default defineComponent({
       }
     }
 
+    const fillMissingReviewMetadata = async (requestSeq: number) => {
+      const data = loadReviewData()
+      const missing = new Set(reviewRows.value
+        .filter((row) => !row.meta?.stem && row.state?.questionGid)
+        .map((row) => row.state!.questionGid))
+      if (!missing.size) return
+      const summaries = await learningApi.records()
+      if (requestSeq !== reviewRequestSeq) return
+      for (const summary of summaries.filter((r) => r.status === 'done').slice(0, 100)) {
+        if (!missing.size) break
+        if (requestSeq !== reviewRequestSeq) return
+        const detail = await learningApi.record(summary.gid)
+        if (requestSeq !== reviewRequestSeq) return
+        for (const answer of detail.answers) {
+          const gid = answer.gid
+          if (!gid || !missing.has(gid)) continue
+          data.metas[gid] = {
+            questionGid: gid,
+            stem: answer.stem.slice(0, 180),
+            type: answer.type,
+            knowledge: answer.knowledge ?? '',
+            paperName: summary.paperName || summary.name,
+            updatedAt: summary.submittedAt || summary.startedAt || Date.now(),
+          }
+          missing.delete(gid)
+        }
+      }
+      saveReviewData(data)
+      refreshReviewUi()
+      reviewVersion.value += 1
+    }
+
     const loadPendingQuestions = async (requestSeq: number) => {
       const summaries = tab.value === 'records'
         ? records.value
@@ -186,6 +219,8 @@ export default defineComponent({
         }
         if (requestSeq !== reviewRequestSeq) return
         reviewVersion.value += 1
+        if (tab.value !== 'records' && !pendingOnly.value) await fillMissingReviewMetadata(requestSeq)
+        if (requestSeq !== reviewRequestSeq) return
         if (pendingOnly.value) await loadPendingQuestions(requestSeq)
         else pendingQuestions.value = []
       } catch (e) {

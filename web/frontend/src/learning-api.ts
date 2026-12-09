@@ -124,6 +124,7 @@ export function normalizeLearningRecord(rawValue: unknown): LearningRecord {
   return {
     gid: str(raw.gid, str(raw.recordGid)),
     clientSessionId: str(raw.clientSessionId),
+    submissionId: str(raw.submissionId) || undefined,
     paperGid: str(raw.paperGid),
     paperName: str(raw.paperName),
     name: str(raw.name),

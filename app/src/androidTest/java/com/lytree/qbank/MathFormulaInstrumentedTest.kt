@@ -61,6 +61,10 @@ class MathFormulaInstrumentedTest {
         instrumentation.runOnMainSync {
             val view = MathRenderer.buildParagraph(ctx, text, night = false, fontSp = 15f)
             rendered = view
+            container.addView(view, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
         attachToTestWindow(container, dp(360))
 
@@ -107,6 +111,10 @@ class MathFormulaInstrumentedTest {
         instrumentation.runOnMainSync {
             val view = MathRenderer.buildParagraph(ctx, text, night = false, fontSp = 15f)
             rendered = view
+            container.addView(view, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
         attachToTestWindow(container, widthPx)
 
