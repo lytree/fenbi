@@ -18,6 +18,7 @@ const src = resolve(here, '../src')
 const ALLOW = new Set([
   'styles.scss', // 令牌唯一来源
   'mindmap/render.ts', // markmap 主题需要具体色值，不是 CSS 变量
+  'annotation-model.ts', // 批注墨色是要写入 payload 的用户数据，不能用主题变量
 ])
 
 const EXT = new Set(['.ts', '.tsx', '.scss'])

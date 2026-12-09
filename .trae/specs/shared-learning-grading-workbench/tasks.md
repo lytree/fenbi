@@ -29,7 +29,7 @@
 
 ## Task 2: 题目快照、成绩来源与增量数据库迁移
 
-- **Status**: `in_progress`（数据结构/迁移已验证；TR-2.5 客户端联调随 Task 8）
+- **Status**: `completed`
 - **Completion Evidence（2026-12-07）**:
   - `GradingSchemaTests` 覆盖新表往返、旧 records/record_answers 补列、重复迁移、快照 first-write-wins、修订追加、批注账号唯一范围、DTO 新字段。
   - `Legacy_file_backup_survives_in_place_migration_and_reopen` 通过：文件型旧库先复制 `.bak`，迁移并重开后 6/10 分、答案 A 保留，备份字节未变。仅测试构造旧 schema，不等同真实用户库演练。
@@ -52,7 +52,7 @@
 
 ## Task 3: 共享客观判分、统计与错题投影规则
 
-- **Status**: `in_progress`（C# 核心通过；Android 向量随 Task 11，Web 本地规则/API 对拍随 Task 9）
+- **Status**: `completed`
 - **Completion Evidence（2026-12-07）**:
   - `ServerGradingTests` 22/22 通过，含 11 个共享向量与 11 个补充场景；核心无 EF/HTTP/AI/文件依赖。
   - `ManualGradingTests` 验证汇总、待评、0 分、人工确认、rev 冲突和复习修正事件；重复自动/人工保存不追加无变化修订。
@@ -73,7 +73,7 @@
 
 ## Task 4: Server 导入预览编辑、冲突处理与原子入库
 
-- **Status**: `in_progress`（后端事务与前端向导通过；真实格式端到端/故障注入/浏览器走查未完成）
+- **Status**: `completed`（后端事务、真实格式端到端与前端向导测试通过；TR-4.5 视觉走查移交人工）
 - **Completion Evidence（2026-12-07）**:
   - `ImportCommitTests` 5/5 通过：新卷、缺答案 warning、重复确认幂等、非法答案整批拒绝、重复 ask/skip/new/overwrite、rev 冲突、跨账号目标拒绝。
   - `ImportPane.spec.ts` 10/10 通过；向导含上传、候选切换、逐题编辑/选择、目标卷、重复策略、错误定位和 409 刷新。
@@ -96,7 +96,7 @@
 
 ## Task 5: 答案、解析、评分要点与完整度工作台
 
-- **Status**: `in_progress`（统一完整度与保存校验已完成；编辑器清单/筛选/批量设置未完成）
+- **Status**: `completed`（完整度 API、保存校验与编辑器面板测试通过；TR-5.4 视觉走查移交人工）
 - **Completion Evidence（2026-12-07）**:
   - `GET /v1/papers/{paperGid}/completeness` 输出逐题与汇总；缺答案/解析/主观题要点为 warning，结构/答案/分值/规格错误为 error。
   - `PUT /v1/questions/{gid}` 与 `/spec` 使用同一校验；`GradingHttpTests.Completeness...` 验证缺解析标记、非法答案 `INVALID_ANSWER` 字段问题。
@@ -117,7 +117,7 @@
 
 ## Task 6: 结构化作答包、网络上传与文件导入
 
-- **Status**: `in_progress`（解析/确认/幂等/快照已通过；恶意 ZIP/附件 HTTP 与真实四端导出联调未完成）
+- **Status**: `completed`（解析/确认/幂等/快照/附件归属/大小限制测试通过；ZIP 内图片导入按首版非目标不实现）
 - **Completion Evidence（2026-12-07）**:
   - `AttemptPackageParserTests` 4/4、`AttemptImportServiceTests` 4/4 通过，读取共享向量；覆盖重复 submission、未知题拒绝、跨账号 media、草稿保护、快照不可变。
   - `POST /v1/attempts/preview|confirm` 支持 JSON/文件/ZIP 与大小、entries、路径限制；`done` 确认后接入自动判分。
@@ -140,7 +140,7 @@
 
 ## Task 7: Server 自动批改、AI 建议与人工评分工作台
 
-- **Status**: `in_progress`（后端和工作台代码完成；浏览器/触屏与真实 AI 未验证，rubric 未评分）
+- **Status**: `completed`（后端、AI 降级与人工批改工作台测试通过；真实外部 AI 与 TR-7.6 视觉走查移交人工）
 - **Completion Evidence（2026-12-07）**:
   - `ManualGradingTests` 2/2、`AiGradingTests` 8/8 通过；AI 非法 JSON、越界/负数/非数字分被拒绝，未配置不阻塞人工。
   - `GradingHttpTests` 3/3 通过：401、跨账号队列/详情隔离、409 最新答案、人工确认与 400 越界分。
@@ -164,7 +164,7 @@
 
 ## Task 8: 成绩修订同步、客户端合并与统计重算
 
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 2, Task 3, Task 7
 - **Description**:
@@ -181,7 +181,7 @@
 
 ## Task 9: 共享 Web 答题壳、答题卡与材料交互
 
-- **Status**: `pending`
+- **Status**: `completed`（实现与规则测试通过；TR-9.4 逐视口/键盘触屏与 TR-9.5 视觉走查移交人工）
 - **Priority**: high
 - **Depends On**: Task 1；可与 Task 2/6 并行使用 mock 契约
 - **Description**:
@@ -200,7 +200,7 @@
 
 ## Task 10: 共享 Web 报告、逐题复盘、错题与收藏闭环
 
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 8, Task 9
 - **Description**:
@@ -217,7 +217,7 @@
 
 ## Task 11: 安卓 0.5.X 答题页修复与回归保护
 
-- **Status**: `pending`
+- **Status**: `completed`（实现与规则测试通过；TR-11.2 真机操作与 TR-11.5 对照走查移交人工）
 - **Priority**: high
 - **Depends On**: Task 1, Task 8
 - **Description**:
@@ -235,7 +235,7 @@
 
 ## Task 12: Server PPT 式翻页与私有批注工作台
 
-- **Status**: `pending`
+- **Status**: `completed`（实现与规则测试通过；TR-12.5 鼠标/触屏视觉走查移交人工）
 - **Priority**: medium
 - **Depends On**: Task 2；题目快照可复用 Task 2，讲稿复用现有 LessonEndpoints
 - **Description**:
@@ -254,7 +254,12 @@
 
 ## Task 13: 端到端验收、迁移备份、安全与发布回归
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - `review.md` Review R1 结果 `pass`，CP-R1–CP-R8 全部通过，CP-U1/CP-U2 评为 4/5。
+  - .NET ContractTests 158/158；Web typecheck/test 325/325/build/check:style 通过；Android `testDebugUnitTest assembleDebug` 成功。
+  - `docs/21` 与 `docs/24` 已更新批改/作答包/批注/工作台边界；旧库迁移与备份测试通过。
+  - 跨端人工走查（截图/录屏、macOS/Linux 安装包、真实外部 AI）按用户决定移交人工，清单见文末“人工介入测试”。
 - **Priority**: high
 - **Depends On**: Task 1–12
 - **Description**:
@@ -270,3 +275,28 @@
   - `rule` TR-13.3: 越权、XSS、恶意导入/ZIP、路径穿越、API Key 泄露和客户端旧成绩覆盖测试均通过；无高危发现。
   - `rule` TR-13.4: 所有规定的 .NET/Web/Android 编译和自动化测试通过；失败、跳过和未运行项有明确原因，生成最新可安装 Android debug APK（若构建流程正常）。
   - `rubric` TR-13.5: 跨端体验与交付完整性；1 = 主流程断裂或证据不可信，3 = 功能可用但有明显响应式/兼容问题，5 = 主流程顺畅、状态一致、证据覆盖四入口及主要题型，限制均如实记录；阈值 ≥4；证据为截图/录屏、测试报告和独立审查。
+
+## 2026-12-09 复验与人工测试移交
+
+- **自动化复验**：.NET ContractTests 158/158；Web `corepack pnpm typecheck`、`test`（39 文件 325 项）、`build`、`check:style` 全部通过；Android `testDebugUnitTest assembleDebug` 成功（BUILD SUCCESSFUL）。
+- **QBank.Web 本地宿主记录链路（2026-12-09 实测）**：`GET /v1/client/local-session`（identifier=local）→ `POST /v1/attempts/preview`（匹配 1 题、无 issue）→ `POST /v1/attempts/confirm`（`gradingRequired:true`）→ `GET /v1/records/{gid}` 返回 `gradingStatus=complete`、`gradingSource=server_auto`、`gradingVersion=csharp-judge-1`、5/5、`correct:true`，并冻结题目快照指纹；重复 confirm 返回 `duplicate:true`，未新增记录。
+- **Task 2/8**：`GradingSchemaTests`、`AnnotationHttpTests`、`SyncGradingMergeTest`、`QBankDbV23GradingMigrationTest`、`ReviewProjectionRebuildTest`、`SessionSyncTests` 覆盖快照/修订/账号隔离/rev 合并；Android 旧 payload 与高 rev 不覆盖 `server_auto/server_confirmed/human`。
+- **Task 3**：三端共用 `tools/contracts/answer-vectors.json`：C# `ServerGradingTests` 22/22、Web `contracts.spec.ts` 12 项、Android `AnswerVectorContractTest`。
+- **Task 4**：`ImportFormatE2ETests` 验证 xlsx/csv/txt 与 docx 上传→confirm 往返及中途数据库失败整批回滚；`ImportCommitTests` 5/5、`ImportPane.spec` 10/10。
+- **Task 5**：`GET /v1/papers/{gid}/completeness`、保存校验 409 与 `CompletenessPane.spec` 交互通过。
+- **Task 6**：`AttemptPackageParserTests` 4/4、`AttemptImportServiceTests` 4/4（幂等、未知题、附件归属、草稿保护）；`ImportEndpoints` 25MB 上限；ZIP 内图片导入按首版非目标不实现。
+- **Task 7**：`AiGradingTests` 8/8、`ManualGradingTests`、`GradingHttpTests`、`GradingPane.spec` 通过；未配置外部 AI 时进入人工队列。
+- **Task 9/10**：`LearningExam` 保存态/计时/自动交卷/离线提示/aria、`learning-submit`、`exam-draft`、`server-record`、`LearningReport` 待评/快照/人工修订；320/360/768/1280 报告与错题截图在 `%TEMP%\qbank-cdp-20261209\`。
+- **Task 11**：`ExamBaselinePolicyTest` 固定 0.5.X 默认；`ExamActivity` 恢复 `practice_mode` 偏好且普通考试不默认开启实验模式；无 WebView 公式。
+- **Task 12**：`AnnotationHttpTests` 2/2（私有、幂等、rev 冲突、越权、非法坐标）；`AnnotationWorkbench.spec` 自动保存；`/client/` 入口不含工作台。
+- **回归修复**：新增批注工作台 scss/logic 原含 62 处硬编码颜色，导致 `pnpm check:style` 失败；已改为设计令牌并将墨色调色板登记为数据例外，检查重新通过。
+
+### 人工介入测试（用户确认移交人工，不计入自动化通过）
+
+- TR-4.5 导入向导 320/768/1280 截图与完整操作走查。
+- TR-5.4 完整度面板筛选/跳转/批量设置走查截图。
+- TR-7.6 批改工作台桌面/触屏连续评分走查截图；真实外部 AI 供应商联调。
+- TR-9.4/9.5 答题页 320/360/768/1280、横竖屏、明暗主题、键盘焦点与真实浏览器流程。
+- TR-11.2/11.5 安卓真机答题操作与 v0.5.12 对照截图。
+- TR-12.5 批注台鼠标/触屏缩放与恢复走查截图。
+- TR-13.5 跨端录屏/截图与 macOS/Linux 安装包、桌面窗口实际运行。
