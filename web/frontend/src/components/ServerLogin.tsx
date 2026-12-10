@@ -44,106 +44,56 @@ export default defineComponent({
     }
 
     return () => (
-      <div style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--bg)',
-        padding: '24px',
-      }}>
-        <form
-          style={{
-            width: '360px',
-            maxWidth: '100%',
-            background: 'var(--bg-container)',
-            borderRadius: '14px',
-            boxShadow: 'var(--shadow)',
-            padding: '28px 26px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '14px',
-          }}
+      <div class="login-shell">
+        <form class="login-card"
           onSubmit={(e) => {
             e.preventDefault()
             void submit()
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '9px',
-              background: 'var(--primary-solid)',
-              color: 'var(--on-primary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-            }}>题</span>
-            <div style={{ lineHeight: 1.3 }}>
-              <b style={{ fontSize: '16px' }}>{props.productName}</b>
-              <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>登录中心服务端</div>
+          <div class="login-brand">
+            <span class="login-mark">题</span>
+            <div>
+              <b>{props.productName}</b>
+              <span>登录中心服务端</span>
             </div>
           </div>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px' }}>
-            服务地址
-            <input
+          <label class="login-field">服务地址
+            <input class="field"
               value={baseUrl.value}
               spellcheck={false}
               placeholder="http://192.168.1.10:8787"
               onInput={(e) => { baseUrl.value = (e.target as HTMLInputElement).value }}
-              style={inputStyle}
             />
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px' }}>
-            账号
-            <input
+          <label class="login-field">账号
+            <input class="field"
               value={identifier.value}
               autocomplete="username"
               placeholder="邮箱 / 用户名"
               onInput={(e) => { identifier.value = (e.target as HTMLInputElement).value }}
-              style={inputStyle}
             />
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px' }}>
-            密码
-            <input
+          <label class="login-field">密码
+            <input class="field"
               type="password"
               value={password.value}
               autocomplete="current-password"
               placeholder="登录密码"
               onInput={(e) => { password.value = (e.target as HTMLInputElement).value }}
-              style={inputStyle}
             />
           </label>
 
-          {error.value ? (
-            <div style={{ fontSize: '12px', color: 'var(--error)', lineHeight: 1.5 }}>{error.value}</div>
-          ) : null}
+          {error.value ? <div class="login-error" role="alert">{error.value}</div> : null}
 
-          <button
-            type="submit"
-            disabled={busy.value}
-            style={{
-              height: '40px',
-              border: 'none',
-              borderRadius: '9px',
-              background: 'var(--primary-solid)',
-              color: 'var(--on-primary)',
-              fontSize: '14px',
-              fontWeight: 600,
-              cursor: busy.value ? 'default' : 'pointer',
-              opacity: busy.value ? 0.7 : 1,
-            }}
-          >
+          <button class="primary login-submit" type="submit" disabled={busy.value}>
             {busy.value ? '登录中…' : '登录'}
           </button>
 
-          <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', lineHeight: 1.6 }}>
+          <div class="login-hint">
             账号由服务端启动时创建（QBANK_ADMIN_*）。登录后浏览器会记住会话，过期时回到本页。
           </div>
         </form>
@@ -151,14 +101,3 @@ export default defineComponent({
     )
   },
 })
-
-const inputStyle = {
-  height: '39px',
-  border: '1px solid var(--border)',
-  borderRadius: '9px',
-  padding: '0 11px',
-  fontSize: '13px',
-  background: 'var(--bg-sunken)',
-  color: 'inherit',
-  outline: 'none',
-}

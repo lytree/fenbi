@@ -12,5 +12,7 @@ public sealed class PaperSet
     [Column("source")] public string Source { get; set; } = "";
     [Column("archived")] public int Archived { get; set; }
     [Column("rev")] public int Rev { get; set; } = 1;
+    /// <summary>组内试卷正文的最大内容版本；组标题变化不推进它。</summary>
+    [Column("content_rev")] public int ContentRev { get; set; }
     [Column("updated_at")] public long UpdatedAt { get; set; }
 }

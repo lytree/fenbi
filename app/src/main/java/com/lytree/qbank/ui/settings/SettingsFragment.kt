@@ -18,10 +18,11 @@ import com.lytree.qbank.BuildConfig
 import com.lytree.qbank.R
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
-import com.lytree.qbank.data.cloud.LibraryPrefetch
 import com.lytree.qbank.data.cloud.ServerDiscovery
 import com.lytree.qbank.data.cloud.SyncEngine
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.offline.DownloadTask
+import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentSettingsBinding
 import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.Refreshable
@@ -219,39 +220,38 @@ class SettingsFragment : Fragment(), Refreshable {
 
     // ---------------------------------------------------------------- 题库
 
-    /** 从服务器拉取全部题库；同名组覆盖，作答记录按题目内容指纹尽量保留 */
+    /**
+     * 显式「全量同步」：先拉轻量目录，再逐卷下载全部正文与资源。
+     *
+     * 这是用户主动确认后的整库路径；进入题库首页不会走这里，也不会预取任何详情/媒体。
+     * 安装按 paper gid 原地 upsert，不再调用会拆组清记录的 `importSets(replace = true)`。
+     */
     private fun syncLibrary() {
         val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
-        runTask("正在下载题库…") { progress ->
-            val sets = CloudSync.pullLibrary(session) { label ->
+        runTask("正在读取题库目录…") {
+            val catalog = CloudSync.pullCatalog(session) { label ->
                 Handler(Looper.getMainLooper()).post { setProgress(-1f, label) }
             }
-            if (sets.isEmpty()) {
+            if (catalog.isEmpty()) {
                 withContext(Dispatchers.Main) { toast("服务器上还没有题库内容") }
                 return@runTask
             }
-            setProgress(-1f, "正在写入本地题库…")
-            val imported = withContext(Dispatchers.IO) {
-                db.importSets(sets, replace = true, reuseQuestionIds = true)
-            }
-            val questions = imported.sumOf { it.questionCount }
-
-            // 题库落库后预取公式与配图，断网也能完整显示；失败只提示，不回滚已导入内容
-            val prefetch = runCatching {
-                LibraryPrefetch.prefetch(requireContext(), sets) { label ->
-                    Handler(Looper.getMainLooper()).post { setProgress(-1f, label) }
-                }
-            }.getOrNull()
-
+            val papers = withContext(Dispatchers.IO) { db.applyCatalog(catalog) }
+            val gids = catalog.flatMap { set -> set.papers.map { it.gid } }
+            setProgress(-1f, "正在下载全部正文（${gids.size} 卷）…")
+            val repo = PaperDownloads.bindSession(requireContext(), session)
+            repo.enqueuePapers(gids)
+            repo.awaitIdle(gids)
+            val tasks = repo.refreshTasks().filter { it.paperGid in gids }
+            val done = tasks.count { it.state == DownloadTask.STATE_DOWNLOADED }
+            val failed = tasks.count { it.state == DownloadTask.STATE_FAILED }
             withContext(Dispatchers.Main) {
-                val extra = prefetch?.let {
+                toast(
                     buildString {
-                        if (it.failures > 0) append("；公式 ${it.formulas} 条、图片 ${it.images} 张，${it.failures} 项待联网补取")
-                        else append("；已预取公式 ${it.formulas} 条、图片 ${it.images} 张")
-                        if (it.skipped > 0) append("，${it.skipped} 张配图按设置留到 Wi-Fi")
+                        append("全量同步完成：目录 ${catalog.size} 组 / $papers 卷，成功 $done 卷")
+                        if (failed > 0) append("，失败 $failed 卷（旧包与学习记录已保留，可在试卷页重试）")
                     }
-                }.orEmpty()
-                toast("已下载 ${imported.size} 个题库组 / $questions 道题$extra")
+                )
             }
         }
     }

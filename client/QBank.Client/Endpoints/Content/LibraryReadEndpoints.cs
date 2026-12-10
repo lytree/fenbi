@@ -20,6 +20,7 @@ public static class LibraryReadEndpoints
                     name = l.Name,
                     visibility = l.Visibility,
                     rev = l.Rev,
+                    contentRev = l.ContentRev,
                     updatedAt = l.UpdatedAt,
                     setCount = db.PaperSets.Count(s => s.LibraryGid == l.Gid),
                     paperCount = db.Papers.Count(p =>
@@ -52,6 +53,7 @@ public static class LibraryReadEndpoints
                     source = s.Source,
                     archived = s.Archived != 0,
                     rev = s.Rev,
+                    contentRev = s.ContentRev,
                     updatedAt = s.UpdatedAt,
                     paperCount = db.Papers.Count(p => p.SetGid == s.Gid),
                     questionCount = db.Questions.Count(q => q.Disabled == 0

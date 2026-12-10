@@ -31,7 +31,8 @@ public static class ContentStore
     public static PaperDto PaperDto(Paper paper) => new(
         paper.Gid, paper.SetGid, paper.Name, paper.Description, paper.Mode, paper.DurationMin,
         paper.TotalScore, paper.Profile, paper.ConfigJson, paper.SourceKind, paper.ExamYear,
-        paper.ExamRegion, paper.ContentRev, paper.Disabled != 0, paper.Rev, paper.UpdatedAt);
+        paper.ExamRegion, paper.ContentRev, paper.Disabled != 0, paper.Rev, paper.UpdatedAt,
+        paper.ContentHash);
 
     public static QuestionDto QuestionDto(Question question) => new(
         question.Gid,
@@ -289,7 +290,7 @@ public static class ContentStore
 public sealed record PaperDto(string Gid, string SetGid, string Name, string Description, string Mode,
     int DurationMin, double TotalScore, string Profile, string ConfigJson,
     string SourceKind, string ExamYear, string ExamRegion, int ContentRev,
-    bool Disabled, int Rev, long UpdatedAt);
+    bool Disabled, int Rev, long UpdatedAt, string? ContentHash = null);
 
 public sealed record QuestionDto(
     string Gid, string PaperGid, int Position, string Type, string Stem, string Material,

@@ -8,17 +8,24 @@ import type { SessionOverrides, SessionPreset } from '../session'
 import { exam } from '../exam'
 import { learningApi } from '../learning-api'
 import {
-  learningRoute, openLearningLibrary, openLearningReport, readLearningRoute, writeLearningRoute,
+  learningRoute, openLearningLibrary, openLearningRecite, openLearningReport, openLearningStudy,
+  readLearningRoute, writeLearningRoute,
 } from '../learning-shell'
 import { startLearningExam } from '../learning-session'
 import LearningLibrary from './LearningLibrary'
+import LearningStudy from './LearningStudy'
+import LearningRecite from './LearningRecite'
 import LearningExam from './LearningExam'
 import LearningReport from './LearningReport'
+import OfflineSyncBadge from './OfflineSyncBadge'
 import FullView from './FullView'
 import ServerLogin from './ServerLogin'
+import { startOutboxAutoSync } from '../offline-sync'
+import { offlineCapabilities, registerOfflineShell } from '../offline-sw'
 import { loadServerSession } from '../server-api'
 import { clearServerSession } from '../server-api'
 import { initTheme, theme, toggleTheme } from '../theme'
+import '../learning-center.scss'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {
@@ -107,12 +114,21 @@ export default defineComponent({
       readLearningRoute()
     }
 
+    const stopAutoSync = ref<(() => void) | null>(null)
+    const offlineNote = ref('')
+
     onMounted(() => {
       initTheme()
       window.addEventListener('popstate', onPopState)
       void prepare()
+      stopAutoSync.value = startOutboxAutoSync()
+      offlineNote.value = offlineCapabilities().reason
+      void registerOfflineShell()
     })
-    onBeforeUnmount(() => window.removeEventListener('popstate', onPopState))
+    onBeforeUnmount(() => {
+      window.removeEventListener('popstate', onPopState)
+      stopAutoSync.value?.()
+    })
 
     if (classic.value) {
       return () => <FullView query={classicQuery.value} client={true} />
@@ -126,7 +142,8 @@ export default defineComponent({
       if (!ready.value || resolvingRecord.value) {
         return <div class="learning-loading" role="status">正在准备学习记录与试卷…</div>
       }
-      if (loadError.value && !state.paper) {
+      if (loadError.value && !state.paper
+        && (learningRoute.view === 'library' || learningRoute.view === 'exam')) {
         return <div class="learning-empty" role="alert"><h2>题库暂时无法加载</h2><p>{loadError.value}</p>
           <button class="primary" onClick={() => void prepare()}>重新连接</button></div>
       }
@@ -140,14 +157,19 @@ export default defineComponent({
             <nav aria-label="主导航">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''}
                 onClick={() => openLearningLibrary('papers')}>练习</button>
-              <button class={learningRoute.view === 'report' || learningRoute.tab === 'records' ? 'on' : ''}
-                onClick={() => openLearningLibrary('records')}>成绩</button>
-              <button class={learningRoute.view === 'library' && learningRoute.tab === 'wrong' ? 'on' : ''}
-                onClick={() => openLearningLibrary('wrong')}>错题</button>
-              <button class={learningRoute.view === 'library' && learningRoute.tab === 'favorites' ? 'on' : ''}
-                onClick={() => openLearningLibrary('favorites')}>收藏</button>
+              <button class={(learningRoute.view === 'study' && learningRoute.studyTab !== 'records')
+                || (learningRoute.view === 'library' && ['wrong', 'favorites', 'mastered'].includes(learningRoute.tab))
+                ? 'on' : ''}
+                onClick={() => openLearningStudy('overview')}>学习中心</button>
+              <button class={learningRoute.view === 'recite' ? 'on' : ''}
+                onClick={() => openLearningRecite('politics')}>背诵</button>
+              <button class={learningRoute.view === 'report'
+                || (learningRoute.view === 'library' && learningRoute.tab === 'records')
+                || (learningRoute.view === 'study' && learningRoute.studyTab === 'records') ? 'on' : ''}
+                onClick={() => openLearningStudy('records')}>成绩</button>
             </nav>
             <div class="la-user">
+              <OfflineSyncBadge />
               <span>{loadServerSession()?.identifier || '本地学习者'}</span>
               <button
                 class="theme-btn"
@@ -164,6 +186,7 @@ export default defineComponent({
             </div>
           </header>
           {loadError.value ? <div class="la-connection-warning" role="status">题库内容暂未刷新：{loadError.value}。仍可查看已加载记录或稍后重试。</div> : null}
+          {offlineNote.value ? <div class="la-connection-warning" role="status">{offlineNote.value}</div> : null}
           <main class="la-main">
             {learningRoute.view === 'library' ? (
               <LearningLibrary
@@ -177,6 +200,20 @@ export default defineComponent({
                   url.searchParams.set('view', 'classic')
                   window.history.pushState(null, '', url)
                 }}
+              />
+            ) : null}
+            {learningRoute.view === 'study' ? (
+              <LearningStudy
+                initialTab={learningRoute.studyTab}
+                onStart={start}
+                onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
+                onOpenLibrary={(tab) => openLearningLibrary(tab)}
+              />
+            ) : null}
+            {learningRoute.view === 'recite' ? (
+              <LearningRecite
+                initialDomain={learningRoute.reciteDomain}
+                initialItem={learningRoute.reciteItem}
               />
             ) : null}
             {learningRoute.view === 'report' ? (

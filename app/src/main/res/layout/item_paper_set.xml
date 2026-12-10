@@ -58,6 +58,16 @@
         android:visibility="gone"
         tools:visibility="visible" />
 
+    <ImageView
+        android:id="@+id/select"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginStart="@dimen/fb_space_8"
+        android:contentDescription="选择整组"
+        android:src="@drawable/ic_fb_check"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
     <TextView
         android:id="@+id/missing"
         style="@style/FbPillWarning"

@@ -39,6 +39,23 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<GradingRevisionRow> GradingRevisions => Set<GradingRevisionRow>();
     public DbSet<LessonAnnotationRow> LessonAnnotations => Set<LessonAnnotationRow>();
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ContentVersioning.ProcessTrackedChangesAsync(this, Api.Now()).GetAwaiter().GetResult();
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        ContentVersioning.SaveCompleted(this);
+        return result;
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        await ContentVersioning.ProcessTrackedChangesAsync(this, Api.Now(), cancellationToken);
+        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        ContentVersioning.SaveCompleted(this);
+        return result;
+    }
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<Account>().HasIndex(a => a.Identifier).IsUnique();
@@ -515,10 +532,28 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         if (opened) connection.Open();
         try
         {
+            EnsureColumns("papers", new (string Name, string Ddl)[]
+            {
+                ("source_kind", "TEXT NOT NULL DEFAULT 'other'"),
+                ("exam_year", "TEXT NOT NULL DEFAULT ''"),
+                ("exam_region", "TEXT NOT NULL DEFAULT ''"),
+                ("content_rev", "INTEGER NOT NULL DEFAULT 0"),
+            });
+            EnsureColumns("paper_sets", [("content_rev", "INTEGER NOT NULL DEFAULT 0")]);
+            EnsureColumns("libraries", [("content_rev", "INTEGER NOT NULL DEFAULT 0")]);
+            ContentVersioning.BackfillCatalogVersionsAsync(this).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            if (opened) connection.Close();
+        }
+
+        void EnsureColumns(string table, (string Name, string Ddl)[] columns)
+        {
             var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var command = connection.CreateCommand())
             {
-                command.CommandText = "PRAGMA table_info(papers)";
+                command.CommandText = $"PRAGMA table_info({table})";
                 using var reader = command.ExecuteReader();
                 while (reader.Read())
                 {
@@ -526,24 +561,13 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
                 }
             }
 
-            var columns = new (string Name, string Ddl)[]
-            {
-                ("source_kind", "TEXT NOT NULL DEFAULT 'other'"),
-                ("exam_year", "TEXT NOT NULL DEFAULT ''"),
-                ("exam_region", "TEXT NOT NULL DEFAULT ''"),
-                ("content_rev", "INTEGER NOT NULL DEFAULT 0"),
-            };
             foreach (var (name, ddl) in columns)
             {
                 if (existing.Contains(name)) continue;
                 using var alter = connection.CreateCommand();
-                alter.CommandText = $"ALTER TABLE papers ADD COLUMN {name} {ddl}";
+                alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {name} {ddl}";
                 alter.ExecuteNonQuery();
             }
-        }
-        finally
-        {
-            if (opened) connection.Close();
         }
     }
 }

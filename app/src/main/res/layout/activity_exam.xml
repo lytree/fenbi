@@ -318,29 +318,39 @@
         app:layout_constraintTop_toBottomOf="@id/topBar" />
 
     <!-- ===== 更多面板（字号 / 日夜 / 浏览模式） ===== -->
-    <LinearLayout
+    <!-- 面板内容随触控热区变大后可能超过小屏高度：外层用滚动容器兜底，
+         短屏可滚到底，长屏仍按内容高度贴合。 -->
+    <androidx.core.widget.NestedScrollView
         android:id="@+id/morePanel"
-        android:layout_width="178dp"
+        android:layout_width="204dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:layout_marginEnd="@dimen/fb_space_8"
+        android:layout_marginBottom="@dimen/fb_space_8"
         android:background="@drawable/bg_fb_panel"
         android:elevation="10dp"
+        android:scrollbars="none"
+        android:visibility="gone"
+        app:layout_constrainedHeight="true"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topBar"
+        tools:visibility="visible">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingStart="@dimen/fb_space_16"
         android:paddingTop="@dimen/fb_space_12"
         android:paddingEnd="@dimen/fb_space_16"
-        android:paddingBottom="@dimen/fb_space_12"
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar"
-        tools:visibility="visible">
+        android:paddingBottom="@dimen/fb_space_12">
 
         <!-- 字号：小 / 中 / 大 -->
         <LinearLayout
             android:id="@+id/rowFontSize"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -367,11 +377,11 @@
         <LinearLayout
             android:id="@+id/rowDayNight"
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:layout_marginTop="@dimen/fb_space_8"
             android:background="@drawable/bg_fb_segment_track"
             android:orientation="horizontal"
-            android:padding="3dp">
+            android:padding="2dp">
 
             <TextView
                 android:id="@+id/btnDay"
@@ -388,11 +398,11 @@
         <LinearLayout
             android:id="@+id/rowBrowseMode"
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:layout_marginTop="@dimen/fb_space_8"
             android:background="@drawable/bg_fb_segment_track"
             android:orientation="horizontal"
-            android:padding="3dp">
+            android:padding="2dp">
 
             <TextView
                 android:id="@+id/btnMultiBrowse"
@@ -410,8 +420,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/fb_space_12"
+            android:minHeight="44dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:background="?attr/selectableItemBackground">
 
             <TextView
                 android:id="@+id/tvInkModeLabel"
@@ -430,8 +442,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/fb_space_12"
+            android:minHeight="44dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:background="?attr/selectableItemBackground">
 
             <TextView
                 android:id="@+id/tvPracticeModeLabel"
@@ -450,8 +464,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/fb_space_8"
+            android:minHeight="44dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:background="?attr/selectableItemBackground">
 
             <TextView
                 android:id="@+id/tvCompactModeLabel"
@@ -470,8 +486,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/fb_space_12"
+            android:minHeight="44dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:background="?attr/selectableItemBackground">
 
             <TextView
                 android:id="@+id/tvReciteModeLabel"
@@ -490,8 +508,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/fb_space_12"
+            android:minHeight="44dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:background="?attr/selectableItemBackground">
 
             <TextView
                 android:id="@+id/tvRandomOrderLabel"
@@ -572,4 +592,5 @@
              里注释掉的监听一起放开即可。 -->
 
     </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 </androidx.constraintlayout.widget.ConstraintLayout>

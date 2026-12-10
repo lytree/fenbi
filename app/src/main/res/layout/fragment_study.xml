@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  学习中心：记录与复习合并成一页。
-  标题栏 + 学习概览 + 主按钮 + 「复习任务 / 练习记录」二级切换 + 一个列表。
-  列表按当前切换换适配器，复习任务下再分五档页签。
--->
+<!-- 学习中心：今日概览 + 继续学习 + 快捷复习 + 复习/记录/待评列表。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/FbPage">
 
@@ -12,7 +8,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <!-- 学习概览：六项指标，全部由数据库聚合现算 -->
     <LinearLayout
         android:id="@+id/overviewBox"
         android:layout_width="match_parent"
@@ -24,11 +19,27 @@
         android:orientation="vertical"
         android:padding="@dimen/fb_card_pad">
 
-        <TextView
-            style="@style/FbGroupTitle"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="学习概览" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="今日学习" />
+
+            <TextView
+                android:id="@+id/ovSummary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="累计 0 场 · 0 题"
+                android:textColor="@color/fb_text_meta"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -44,46 +55,20 @@
                 android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/ovSessions"
+                    android:id="@+id/ovToday"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:includeFontPadding="false"
                     android:text="0"
                     android:textColor="@color/fb_text_title"
-                    android:textSize="18sp"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="完成场次"
-                    android:textColor="@color/fb_text_meta"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/ovAnswered"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:includeFontPadding="false"
-                    android:text="0"
-                    android:textColor="@color/fb_text_title"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="累计答题"
+                    android:text="今日已练"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -102,73 +87,14 @@
                     android:includeFontPadding="false"
                     android:text="0%"
                     android:textColor="@color/fb_primary"
-                    android:textSize="18sp"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="平均正确率"
-                    android:textColor="@color/fb_text_meta"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/fb_space_12"
-            android:orientation="horizontal">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/ovWrong"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:includeFontPadding="false"
-                    android:text="0"
-                    android:textColor="@color/fb_text_title"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="错题"
-                    android:textColor="@color/fb_text_meta"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/ovFavorite"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:includeFontPadding="false"
-                    android:text="0"
-                    android:textColor="@color/fb_text_title"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="收藏"
+                    android:text="今日正确率"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -187,7 +113,7 @@
                     android:includeFontPadding="false"
                     android:text="0 天"
                     android:textColor="@color/fb_text_title"
-                    android:textSize="18sp"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -199,9 +125,197 @@
                     android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="@dimen/fb_space_12"
+            android:background="@color/fb_divider" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_4"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/quickDue"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/quickDueValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="@color/fb_text_title"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="待复习"
+                    android:textColor="@color/fb_text_meta"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quickWrong"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/quickWrongValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="@color/fb_danger_text"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="错题"
+                    android:textColor="@color/fb_text_meta"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quickFavorite"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/quickFavoriteValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="@color/fb_warning_text"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="收藏"
+                    android:textColor="@color/fb_text_meta"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quickPending"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/quickPendingValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="@color/fb_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="待评"
+                    android:textColor="@color/fb_text_meta"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- 主按钮：一键开始当前档位的复习 -->
+    <LinearLayout
+        android:id="@+id/continueCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/fb_page_pad"
+        android:layout_marginTop="@dimen/fb_space_12"
+        android:layout_marginEnd="@dimen/fb_page_pad"
+        android:background="@drawable/bg_fb_card"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minHeight="64dp"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/fb_card_pad"
+        android:paddingTop="@dimen/fb_space_8"
+        android:paddingEnd="@dimen/fb_card_pad"
+        android:paddingBottom="@dimen/fb_space_8"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/continueTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="继续上次练习"
+                android:textColor="@color/fb_text_title"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/continueMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="恢复作答进度"
+                android:textColor="@color/fb_text_meta"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btnContinue"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="@dimen/fb_space_12"
+            android:clickable="false"
+            android:focusable="false"
+            android:gravity="center"
+            android:minWidth="64dp"
+            android:text="继续"
+            android:textColor="@color/fb_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnStart"
         style="@style/FbPrimaryButton"
@@ -212,7 +326,6 @@
         android:layout_marginEnd="@dimen/fb_page_pad"
         android:text="开始到期复习" />
 
-    <!-- 二级切换：复习任务 / 练习记录（本页唯一的分栏入口） -->
     <LinearLayout
         android:id="@+id/sectionSeg"
         android:layout_width="match_parent"
@@ -226,7 +339,7 @@
             android:id="@+id/segReview"
             style="@style/FbChip"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
@@ -238,7 +351,7 @@
             android:id="@+id/segRecords"
             style="@style/FbChip"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="44dp"
             android:layout_marginStart="@dimen/fb_space_8"
             android:layout_weight="1"
             android:clickable="true"
@@ -246,9 +359,21 @@
             android:foreground="?attr/selectableItemBackground"
             android:text="练习记录"
             android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segPending"
+            style="@style/FbChip"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="@dimen/fb_space_8"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:text="待评"
+            android:textAllCaps="false" />
     </LinearLayout>
 
-    <!-- 复习任务下的五档页签：横向可滚，窄屏也点得到 -->
     <HorizontalScrollView
         android:id="@+id/reviewTabsWrap"
         android:layout_width="match_parent"
@@ -268,7 +393,7 @@
                 android:id="@+id/tabDue"
                 style="@style/FbChip"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="44dp"
                 android:layout_marginEnd="@dimen/fb_space_8"
                 android:clickable="true"
                 android:focusable="true"
@@ -280,7 +405,7 @@
                 android:id="@+id/tabWeak"
                 style="@style/FbChip"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="44dp"
                 android:layout_marginEnd="@dimen/fb_space_8"
                 android:clickable="true"
                 android:focusable="true"
@@ -292,7 +417,7 @@
                 android:id="@+id/tabFavorite"
                 style="@style/FbChip"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="44dp"
                 android:layout_marginEnd="@dimen/fb_space_8"
                 android:clickable="true"
                 android:focusable="true"
@@ -304,7 +429,7 @@
                 android:id="@+id/tabMastered"
                 style="@style/FbChip"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="44dp"
                 android:layout_marginEnd="@dimen/fb_space_8"
                 android:clickable="true"
                 android:focusable="true"
@@ -316,7 +441,7 @@
                 android:id="@+id/tabSuspended"
                 style="@style/FbChip"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="44dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"

@@ -9,6 +9,11 @@ import type {
   LearningAnswer, LearningChange, LearningRecord, LearningRubricItem,
 } from './learning-model'
 import { parseRubric } from './learning-model'
+import {
+  cacheRemoteRecord, currentOfflineOwner, getLocalRecord, listLocalRecords,
+  markOutboxSynced, saveSubmittedRecord, setRecordSyncState,
+} from './offline-db'
+import type { OfflineOwner, OfflineRecord, OutboxSeed } from './offline-db'
 
 export interface LearningRecordSummary {
   gid: string
@@ -32,6 +37,9 @@ export interface LearningRecordSummary {
   correctRate: number
   rev: number
   updatedAt: number
+  /** 本地成绩的同步状态；服务端列表项为空。 */
+  syncState?: string
+  localOnly?: boolean
 }
 
 type Raw = Record<string, unknown>
@@ -181,48 +189,152 @@ function session(): ServerSession {
   return value
 }
 
+function hasIndexedDb(): boolean {
+  return typeof indexedDB !== 'undefined'
+}
+
+function offlineOwner(): OfflineOwner {
+  return currentOfflineOwner()
+}
+
+function normalizeStoredRecord(record: OfflineRecord): LearningRecord {
+  return normalizeLearningRecord({
+    ...record,
+    gid: record.gid,
+    recordGid: record.gid,
+    answers: Array.isArray(record.answers) ? record.answers : [],
+  })
+}
+
+function localRecordSummary(record: OfflineRecord): LearningRecordSummary {
+  const answers = Array.isArray(record.answers) ? record.answers : []
+  const answered = answers.filter((a) => String(a.userAnswer ?? '').trim().length > 0).length
+  const correct = answers.filter((a) => a.correct === true || a.correct === 1 || a.correct === '1').length
+  const partial = answers.filter((a) => a.partial === true || a.partial === 1 || a.partial === '1').length
+  const pendingReview = answers.filter((a) => a.pendingReview === true || a.pending === true).length
+  const summary = normalizeLearningRecordSummary({
+    ...record,
+    gid: record.gid,
+    paperGid: record.paperGid,
+    total: answers.length,
+    answered,
+    correct,
+    partial,
+    pendingReviewCount: pendingReview,
+    pendingAnswerCount: 0,
+  })
+  summary.syncState = record.syncState
+  summary.localOnly = record.syncState !== 'synced'
+  return summary
+}
+
+async function localSummaries(owner: OfflineOwner): Promise<LearningRecordSummary[]> {
+  if (!hasIndexedDb()) return []
+  try {
+    return (await listLocalRecords(owner)).map(localRecordSummary)
+  } catch {
+    return []
+  }
+}
+
+async function remoteRecord(s: ServerSession, gid: string): Promise<LearningRecord> {
+  const raw = await request<unknown>(s, `/v1/records/${encodeURIComponent(gid)}`)
+  const record = normalizeLearningRecord(raw)
+  if (record.gid) void cacheRemoteRecord(offlineOwner(), raw as Record<string, unknown>).catch(() => {})
+  return record
+}
+
+/** 本地未同步成绩排在前面，且不重复展示服务端已回传的同一 gid。 */
+function mergeLocalSummaries(
+  remote: LearningRecordSummary[],
+  local: LearningRecordSummary[],
+): LearningRecordSummary[] {
+  const known = new Set(remote.map((row) => row.gid))
+  const pending = local.filter((row) => !known.has(row.gid) || row.localOnly)
+  const merged = new Map<string, LearningRecordSummary>()
+  for (const row of pending) merged.set(row.gid, row)
+  for (const row of remote) merged.set(row.gid, row)
+  return [...merged.values()].sort((a, b) =>
+    (b.submittedAt || b.startedAt || b.updatedAt) - (a.submittedAt || a.startedAt || a.updatedAt))
+}
+
 export const learningApi = {
   serverMode,
 
   async records(): Promise<LearningRecordSummary[]> {
+    const owner = offlineOwner()
+    const local = await localSummaries(owner)
     if (!serverMode()) {
-      const data = await api.records()
-      return data.records.map((r) => ({
-        gid: String(r.id),
-        paperGid: String(r.paperId),
-        paperName: r.paperName,
-        name: r.name,
-        mode: r.mode,
-        status: r.status,
-        gradingStatus: r.pendingReview ? 'pending_review' : 'complete',
-        startedAt: r.startedAt,
-        submittedAt: r.submittedAt,
-        durationSec: r.durationSec,
-        total: r.total,
-        answered: r.answered,
-        correct: r.correct,
-        partial: r.partial,
-        pendingReview: r.pendingReview ?? 0,
-        pendingAnswer: r.pendingAnswer ?? 0,
-        score: r.score,
-        fullScore: r.fullScore,
-        correctRate: r.total ? r.correct / Math.max(1, r.total) : 0,
-        rev: 0,
-        updatedAt: r.submittedAt || r.startedAt,
-      }))
+      try {
+        const data = await api.records()
+        const remote = data.records.map((r) => ({
+          gid: String(r.id),
+          paperGid: String(r.paperId),
+          paperName: r.paperName,
+          name: r.name,
+          mode: r.mode,
+          status: r.status,
+          gradingStatus: r.pendingReview ? 'pending_review' : 'complete',
+          startedAt: r.startedAt,
+          submittedAt: r.submittedAt,
+          durationSec: r.durationSec,
+          total: r.total,
+          answered: r.answered,
+          correct: r.correct,
+          partial: r.partial,
+          pendingReview: r.pendingReview ?? 0,
+          pendingAnswer: r.pendingAnswer ?? 0,
+          score: r.score,
+          fullScore: r.fullScore,
+          correctRate: r.total ? r.correct / Math.max(1, r.total) : 0,
+          rev: 0,
+          updatedAt: r.submittedAt || r.startedAt,
+        }))
+        return mergeLocalSummaries(remote, local)
+      } catch (error) {
+        if (local.length) return local
+        throw error
+      }
     }
-    const data = await request<{ records?: unknown[] }>(session(), '/v1/records?limit=200')
-    return (data.records ?? []).map(normalizeLearningRecordSummary)
+    try {
+      const data = await request<{ records?: unknown[] }>(session(), '/v1/records?limit=200')
+      return mergeLocalSummaries((data.records ?? []).map(normalizeLearningRecordSummary), local)
+    } catch (error) {
+      if (local.length) return local
+      throw error
+    }
   },
 
   async record(gid: string): Promise<LearningRecord> {
+    const owner = offlineOwner()
     if (serverMode()) {
-      const raw = await request<unknown>(session(), `/v1/records/${encodeURIComponent(gid)}`)
-      return normalizeLearningRecord(raw)
+      try {
+        return await remoteRecord(session(), gid)
+      } catch (error) {
+        const local = hasIndexedDb()
+          ? await getLocalRecord(owner, gid).catch(() => null)
+          : null
+        if (local) return normalizeStoredRecord(local)
+        throw error
+      }
     }
     const id = Number(gid)
-    if (!Number.isInteger(id) || id <= 0) throw new Error('本地记录标识无效')
-    return normalizeLocalRecord(await api.record(id))
+    if (!Number.isInteger(id) || id <= 0) {
+      if (hasIndexedDb()) {
+        const local = await getLocalRecord(owner, gid).catch(() => null)
+        if (local) return normalizeStoredRecord(local)
+      }
+      throw new Error('本地记录标识无效')
+    }
+    try {
+      return normalizeLocalRecord(await api.record(id))
+    } catch (error) {
+      if (hasIndexedDb()) {
+        const local = await getLocalRecord(owner, gid).catch(() => null)
+        if (local) return normalizeStoredRecord(local)
+      }
+      throw error
+    }
   },
 
   /** 兼容旧 query 里的数字 recordId：先由现有适配器建立 gid 映射。 */
@@ -280,27 +392,57 @@ export const learningApi = {
     await api.note(localId, text)
   },
 
-  async submit(input: LearningSubmitInput): Promise<{ recordGid: string; rev: number; replayed: boolean }> {
-    if (!serverMode()) throw new Error('当前不是服务端模式，成绩尚未写入记录')
-    const s = session()
+  async submit(
+    input: LearningSubmitInput,
+    opts: { persistLocal?: boolean } = {},
+  ): Promise<LearningSubmitResult> {
+    const owner = offlineOwner()
     const recordGid = input.recordGid || `web-${input.clientSessionId.replace(/[^A-Za-z0-9_-]/g, '-')}`
+    const canPersist = opts.persistLocal !== false && hasIndexedDb()
+    let persisted = false
+    if (canPersist) {
+      try {
+        await saveSubmittedRecord(owner, {
+          clientSessionId: input.clientSessionId,
+          recordGid,
+          record: input.record,
+          answers: input.answers,
+        }, {
+          enqueueSync: true,
+          outbox: input.outbox as OutboxSeed[] | undefined,
+        })
+        persisted = true
+      } catch {
+        // 本地存储失败不能阻挡在线交卷；恢复在线后仍可重试。
+      }
+    }
+
+    if (!serverMode()) {
+      if (persisted) {
+        return { recordGid, rev: 0, replayed: false, queued: true, localOnly: true }
+      }
+      throw new Error('当前不是服务端模式，成绩尚未写入记录')
+    }
+    const s = session()
 
     // 先读可避免「请求已成功但响应丢失」后再次以 baseRev=0 创建冲突或重复记录。
     let existing: LearningRecord | null = null
     try {
-      existing = await this.record(recordGid)
+      existing = await remoteRecord(s, recordGid)
     } catch {
       existing = null
     }
     if (existing?.status === 'done' && (!existing.clientSessionId || existing.clientSessionId === input.clientSessionId)) {
+      await finishLocalSync(owner, recordGid, existing.rev, persisted)
       return { recordGid, rev: existing.rev, replayed: true }
     }
 
     // 冲突通常来自另一标签页的草稿同步：重读权威 rev 后只重试一次，避免无限覆盖。
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt > 0) {
-        try { existing = await this.record(recordGid) } catch { /* 保留上次状态 */ }
+        try { existing = await remoteRecord(s, recordGid) } catch { /* 保留上次状态 */ }
         if (existing?.status === 'done') {
+          await finishLocalSync(owner, recordGid, existing.rev, persisted)
           return { recordGid, rev: existing.rev, replayed: true }
         }
       }
@@ -327,39 +469,70 @@ export const learningApi = {
         })
       }
 
-      const response = await fetch(`${s.baseUrl}/v1/sync/push`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json',
-          authorization: `Bearer ${s.token}`,
-          'Idempotency-Key': `web-submit:${recordGid}:${baseRev}`,
-        },
-        body: JSON.stringify({ items }),
-      })
-      const body = await response.json().catch(() => null) as {
-        results?: PushResult[]
-        error?: { message?: string }
-      } | null
-      if (!response.ok) throw new Error(body?.error?.message || `交卷失败（${response.status}）`)
-      const results = body?.results ?? []
-      const rejected = results.find((r) => r.status === 'rejected')
-      if (rejected) throw new Error(rejected.error?.message || '服务端拒绝了本次交卷')
-      const conflict = results.find((r) => r.status === 'conflict')
-      if (conflict && attempt === 0) continue
-      if (conflict) {
-        const error = new Error('记录仍在被其他标签页更新，请关闭其他答题页后重试') as Error & {
-          code?: string; serverRev?: number
+      try {
+        const response = await fetch(`${s.baseUrl}/v1/sync/push`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            authorization: `Bearer ${s.token}`,
+            'Idempotency-Key': input.idempotencyKey || `web-submit:${recordGid}:${baseRev}`,
+          },
+          body: JSON.stringify({ items }),
+        })
+        const body = await response.json().catch(() => null) as {
+          results?: PushResult[]
+          error?: { message?: string }
+        } | null
+        if (!response.ok) throw new Error(body?.error?.message || `交卷失败（${response.status}）`)
+        const results = body?.results ?? []
+        const rejected = results.find((r) => r.status === 'rejected')
+        if (rejected) throw new Error(rejected.error?.message || '服务端拒绝了本次交卷')
+        const conflict = results.find((r) => r.status === 'conflict')
+        if (conflict && attempt === 0) continue
+        if (conflict) {
+          const error = new Error('记录仍在被其他标签页更新，请关闭其他答题页后重试') as Error & {
+            code?: string; serverRev?: number
+          }
+          error.code = 'REVISION_CONFLICT'
+          error.serverRev = Number(conflict.serverRev ?? conflict.rev ?? 0)
+          if (persisted) await setRecordSyncState(owner, recordGid, 'conflict').catch(() => {})
+          throw error
         }
-        error.code = 'REVISION_CONFLICT'
-        error.serverRev = Number(conflict.serverRev ?? conflict.rev ?? 0)
+        const recordResult = results[0]
+        const rev = Number(recordResult?.rev ?? baseRev + 1)
+        await finishLocalSync(owner, recordGid, rev, persisted)
+        return { recordGid, rev, replayed: false }
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code
+        if (code !== 'REVISION_CONFLICT' && persisted) {
+          await setRecordSyncState(owner, recordGid, 'pending').catch(() => {})
+          return {
+            recordGid,
+            rev: 0,
+            replayed: false,
+            queued: true,
+            syncError: error instanceof Error ? error.message : '网络不可用，成绩已保存在本机',
+          }
+        }
         throw error
       }
-      const recordResult = results[0]
-      return { recordGid, rev: Number(recordResult?.rev ?? baseRev + 1), replayed: false }
     }
     throw new Error('交卷重试未完成，请稍后再试')
   },
+}
+
+async function finishLocalSync(
+  owner: OfflineOwner,
+  recordGid: string,
+  rev: number,
+  persisted: boolean,
+): Promise<void> {
+  if (!persisted) return
+  await Promise.all([
+    setRecordSyncState(owner, recordGid, 'synced', rev).catch(() => {}),
+    markOutboxSynced(owner, `record:${recordGid}`).catch(() => {}),
+  ])
 }
 
 export interface LearningSubmitInput {
@@ -367,6 +540,19 @@ export interface LearningSubmitInput {
   recordGid?: string
   record: Record<string, unknown>
   answers: Record<string, unknown>[]
+  /** 复习事件 / 其他本地写入随成绩一起进入 outbox。 */
+  outbox?: OutboxSeed[]
+  idempotencyKey?: string
+}
+
+export interface LearningSubmitResult {
+  recordGid: string
+  rev: number
+  replayed: boolean
+  /** 已写入本地 IndexedDB，等待恢复在线后补传。 */
+  queued?: boolean
+  localOnly?: boolean
+  syncError?: string
 }
 
 interface PushItem {

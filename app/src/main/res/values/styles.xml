@@ -631,10 +631,12 @@
     </style>
 
     <!-- 开关尺寸（38x22） -->
+    <!-- 开关：轨道仍是 38×22dp（FbSwitchView 绘制时按轨道尺寸居中），
+         控件本身放大到 48×44dp，满足触屏可点区域而不改变视觉尺寸。 -->
     <style name="FbSwitch">
-        <item name="android:layout_width">38dp</item>
-        <item name="android:layout_height">22dp</item>
-        <item name="android:layout_marginStart">@dimen/fb_space_12</item>
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_marginStart">@dimen/fb_space_8</item>
     </style>
 
     <!-- ============================================================

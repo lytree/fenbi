@@ -99,6 +99,13 @@ object MediaCache {
         runCatching { root(context).deleteRecursively() }
     }
 
+    /** 按引用回收单个媒体文件；只删缓存目录内的安全文件名。 */
+    fun remove(context: Context, fileId: String) {
+        if (!isSafeFileId(fileId)) return
+        runCatching { File(dir(context), fileId).delete() }
+        synchronized(this) { failed.remove(fileId) }
+    }
+
     fun sizeBytes(context: Context): Long = runCatching {
         root(context).walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }.getOrDefault(0L)

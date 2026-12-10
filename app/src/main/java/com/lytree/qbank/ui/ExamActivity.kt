@@ -963,6 +963,16 @@ class ExamActivity : AppCompatActivity() {
             binding.morePanel.visibility = View.GONE
             inkToolbar.setInkMode(on)
         }
+        // 更多面板的开关行整行可点（48dp 热区），点标签等同点开关，避免只盯 38dp 的小轨道
+        listOf(
+            binding.switchInkMode,
+            binding.switchPracticeMode,
+            binding.switchCompactMode,
+            binding.switchReciteMode,
+            binding.switchRandomOrder
+        ).forEach { sw ->
+            (sw.parent as? View)?.setOnClickListener { sw.performClick() }
+        }
         // 从入口直接以背题打开时，交卷入口必须一开始就隐藏。
         binding.btnSubmitTop.visibility = if (reciteMode) View.GONE else View.VISIBLE
         refreshMorePanelState()

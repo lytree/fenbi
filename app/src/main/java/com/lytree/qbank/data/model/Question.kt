@@ -175,12 +175,65 @@ data class Paper(
     val examYear: String = "",
     /** 考试地区显示值（如「国考」「浙江省考」）；与题目的 region 独立。 */
     val examRegion: String = "",
-    /** 内容修订/指纹版本；用于会话提示，不替代 Server 的 rev。 */
+    /** 内容聚合修订；0 表示旧 Server/旧本地包没有精确版本。 */
     val contentRev: Int = 0,
+    /** 服务端编辑并发修订，不等于内容修订。 */
+    val rev: Int = 0,
+    /** 服务端目录更新时间（毫秒）；旧包为 0。 */
+    val updatedAt: Long = 0L,
+    /** 完整内容指纹；旧 Server 缺省时由客户端按题目 + 配置计算。 */
+    val contentHash: String = "",
+    val gid: String = "",
+    val downloadedAt: Long = 0L,
+    /** not_downloaded / local / downloaded / incomplete。 */
+    val downloadState: String = DOWNLOAD_NOT_DOWNLOADED,
+    val downloadSizeBytes: Long = 0L,
+    val downloadError: String = "",
+    /** 最近一次在线目录里的版本；本地没下载时也能展示服务端版本。 */
+    val remoteContentRev: Int = 0,
+    val remoteRev: Int = 0,
+    val remoteUpdatedAt: Long = 0L,
+    val remoteContentHash: String = "",
+    /** 在线目录比已安装包新；旧本地包只表示可核对，不假装精确知道有更新。 */
+    val updateAvailable: Boolean = false,
     /** 卷级可编辑配置（字数口径、材料布局等），JSON 对象。 */
     val configJson: String = "{}",
     val questions: List<Question> = emptyList()
-)
+) {
+    companion object {
+        const val DOWNLOAD_NOT_DOWNLOADED = "not_downloaded"
+        const val DOWNLOAD_LOCAL = "local"
+        const val DOWNLOAD_QUEUED = "queued"
+        const val DOWNLOAD_DOWNLOADING = "downloading"
+        const val DOWNLOAD_VERIFYING = "verifying"
+        const val DOWNLOAD_INSTALLING = "installing"
+        const val DOWNLOAD_DOWNLOADED = "downloaded"
+        const val DOWNLOAD_UPDATE_AVAILABLE = "update_available"
+        const val DOWNLOAD_FAILED = "failed"
+        const val DOWNLOAD_CANCELLED = "cancelled"
+        const val DOWNLOAD_INCOMPLETE = "incomplete"
+    }
+
+    /** 旧全量导入已有正文：允许离线使用，但没有可信下载版本。 */
+    val isLocallyUsable: Boolean
+        get() = downloadedAt > 0L || questionCount > 0 || questions.isNotEmpty() ||
+            downloadState == DOWNLOAD_LOCAL || downloadState == DOWNLOAD_DOWNLOADED ||
+            downloadState == DOWNLOAD_UPDATE_AVAILABLE
+
+    /** 展示用版本号：优先已安装版本，未下载时退回在线目录版本。 */
+    val displayContentRev: Int
+        get() = if (contentRev > 0) contentRev else remoteContentRev
+
+    /** 展示用更新时间（毫秒）：优先已安装时间，其次在线目录时间。 */
+    val displayUpdatedAt: Long
+        get() = if (updatedAt > 0) updatedAt else remoteUpdatedAt
+
+    /** 当前是否需要在开练前先下载正文。 */
+    val needsDownload: Boolean
+        get() = !isLocallyUsable && downloadState != DOWNLOAD_QUEUED &&
+            downloadState != DOWNLOAD_DOWNLOADING && downloadState != DOWNLOAD_VERIFYING &&
+            downloadState != DOWNLOAD_INSTALLING
+}
 
 /** 单题作答结果 */
 data class AnswerResult(

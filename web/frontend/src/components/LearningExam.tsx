@@ -42,6 +42,8 @@ export default defineComponent({
     const materialOpen = ref(false)
     const zoomSrc = ref('')
     const dockModule = ref('all')
+    const dockFilter = ref<'all' | 'unanswered' | 'marked' | 'pending'>('all')
+    const dockGrid = ref<HTMLElement | null>(null)
     const selectedLeft = ref<Record<number, string>>({})
     const marked = ref<number[]>([])
     const materialMode = ref<'split' | 'stack'>('split')
@@ -51,7 +53,10 @@ export default defineComponent({
     const currentHeading = ref<HTMLElement | null>(null)
     const dockPanel = ref<HTMLElement | null>(null)
     const materialPanel = ref<HTMLElement | null>(null)
+    const zoomPanel = ref<HTMLElement | null>(null)
+    const zoomClose = ref<HTMLElement | null>(null)
     const returnFocus = ref<HTMLElement | null>(null)
+    const zoomReturnFocus = ref<HTMLElement | null>(null)
     const noteSaving = ref(false)
     let clock: number | undefined
     let draftTimer: number | undefined
@@ -72,10 +77,21 @@ export default defineComponent({
       return [...values]
     })
 
+    const pendingUids = computed(() => new Set([
+      ...exam.results.filter((r) => r.pendingReview).map((r) => r.question._uid),
+      ...questions().filter((q) => q.type === 'subjective' && exam.confirmed[q._uid]).map((q) => q._uid),
+    ]))
+
     const filteredIndices = computed(() => questions()
       .map((q, i) => ({ q, i }))
       .filter(({ q }) => dockModule.value === 'all'
         || (q.subject || q.knowledge || '未分类') === dockModule.value)
+      .filter(({ q }) => {
+        if (dockFilter.value === 'unanswered') return !isAnswered(q, responseOf(q))
+        if (dockFilter.value === 'marked') return isMarked(q)
+        if (dockFilter.value === 'pending') return pendingUids.value.has(q._uid)
+        return true
+      })
       .map(({ i }) => i))
 
     const answeredCount = computed(() => questions().filter((q) => isAnswered(q, responseOf(q))).length)
@@ -137,14 +153,27 @@ export default defineComponent({
       else materialOpen.value = true
       void nextTick(() => {
         const panel = kind === 'dock' ? dockPanel.value : materialPanel.value
-        panel?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')?.focus()
+        const current = kind === 'dock'
+          ? dockGrid.value?.querySelector<HTMLElement>('[aria-current="step"]')
+          : null
+        if (current) {
+          current.scrollIntoView?.({ block: 'center', behavior: 'instant' })
+          current.focus({ preventScroll: true })
+        } else {
+          panel?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')?.focus()
+        }
       })
+    }
+
+    const closeZoom = (restoreFocus = true) => {
+      zoomSrc.value = ''
+      if (restoreFocus) void nextTick(() => zoomReturnFocus.value?.focus())
     }
 
     const closeOverlays = () => {
       dockOpen.value = false
       materialOpen.value = false
-      zoomSrc.value = ''
+      closeZoom(false)
       void nextTick(() => returnFocus.value?.focus())
     }
 
@@ -280,8 +309,13 @@ export default defineComponent({
 
     const onKeydown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (zoomSrc.value) { zoomSrc.value = ''; return }
+        if (zoomSrc.value) { e.preventDefault(); e.stopPropagation(); closeZoom(); return }
         if (dockOpen.value || materialOpen.value) { e.preventDefault(); closeOverlays(); return }
+      }
+      if (e.key === 'Tab' && zoomSrc.value && zoomPanel.value) {
+        e.preventDefault()
+        zoomClose.value?.focus()
+        return
       }
       const panel = dockOpen.value ? dockPanel.value : materialOpen.value ? materialPanel.value : null
       if (e.key === 'Tab' && panel) {
@@ -489,7 +523,9 @@ export default defineComponent({
           onClick={(e) => {
             const img = (e.target as HTMLElement).closest('img')
             if (img?.getAttribute('src')) {
+              zoomReturnFocus.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
               zoomSrc.value = img.getAttribute('src') ?? ''
+              void nextTick(() => zoomClose.value?.focus())
             }
           }}></div>
       </div>
@@ -619,20 +655,42 @@ export default defineComponent({
               : null}
           </div>
 
-          <footer class="le-footer">
-            <button class="le-sheet-button" onClick={() => openOverlay('dock')} aria-haspopup="dialog">
-              <span>答题卡</span><b>{answeredCount.value}/{questions().length}</b><span aria-hidden="true">▴</span>
+          <footer class="le-footer le-bottom-nav" aria-label="答题快捷导航">
+            <button class="ghost le-footer-prev" disabled={i === 0} onClick={() => go(i - 1)}
+              aria-label="上一题（Alt + 左方向键）">
+              <span aria-hidden="true">‹</span><span>上一题</span>
             </button>
-            <div class="le-legend" aria-label="答题卡图例">
-              <span><i class="is-current"></i>当前</span>
-              <span><i class="is-answered"></i>已答</span>
-              <span><i class="is-blank"></i>未答</span>
-              <span><i class="is-marked"></i>标记</span>
-              <span><i class="is-pending"></i>待评</span>
+            <div class="le-footer-center">
+              <div class="le-footer-buttons">
+                {q.material.trim() ? (
+                  <button class="le-sheet-button le-mobile-material" onClick={() => openOverlay('material')}
+                    aria-haspopup="dialog">
+                    <span aria-hidden="true">▥</span><span>材料</span>
+                  </button>
+                ) : null}
+                <button class="le-sheet-button le-dock-open" onClick={() => openOverlay('dock')} aria-haspopup="dialog"
+                  aria-label={`打开答题卡，当前第 ${i + 1} 题，已答 ${answeredCount.value} 题`}>
+                  <span class="le-sheet-label">答题卡</span><b>{i + 1}/{questions().length}</b><span aria-hidden="true">▴</span>
+                </button>
+              </div>
+              <div class="le-legend" aria-label="答题卡图例">
+                <span><i class="is-current"></i>当前</span>
+                <span><i class="is-answered"></i>已答</span>
+                <span><i class="is-blank"></i>未答</span>
+                <span><i class="is-marked"></i>标记</span>
+                <span><i class="is-pending"></i>待评</span>
+              </div>
             </div>
-            <button class="ghost le-footer-submit" disabled={learningSubmit.busy} onClick={() => void doSubmit()}>
-              {learningSubmit.busy ? '提交中…' : '交卷'}
-            </button>
+            {i === questions().length - 1 ? (
+              <button class="primary le-footer-next" disabled={learningSubmit.busy} onClick={() => void doSubmit()}>
+                {learningSubmit.busy ? '提交中…' : '交卷'}
+              </button>
+            ) : (
+              <button class="primary le-footer-next" onClick={() => go(i + 1)}
+                aria-label={`下一题（Alt + 右方向键）`}>
+                <span>下一题</span><span aria-hidden="true">›</span>
+              </button>
+            )}
           </footer>
 
           {dockOpen.value ? (
@@ -645,15 +703,32 @@ export default defineComponent({
                   <span>待评 <b>{pendingCount.value}</b></span>
                   <span>标记 <b>{marked.value.length}</b></span>
                 </div>
-                {modules.value.length > 1 ? (
-                  <label class="le-module-filter">模块筛选
-                    <select value={dockModule.value} onChange={(e) => { dockModule.value = (e.target as HTMLSelectElement).value }}>
-                      <option value="all">全部模块</option>
-                      {modules.value.map((m) => <option value={m}>{m}</option>)}
-                    </select>
-                  </label>
+                <div class="le-dock-tools">
+                  <div class="le-quick-filters" role="group" aria-label="按作答状态筛选答题卡">
+                    {([
+                      ['all', '全部'], ['unanswered', '未答'], ['marked', '标记'], ['pending', '待评'],
+                    ] as const).map(([value, label]) => (
+                      <button type="button" class={dockFilter.value === value ? 'on' : ''}
+                        aria-pressed={dockFilter.value === value}
+                        onClick={() => { dockFilter.value = value }}>{label}</button>
+                    ))}
+                  </div>
+                  {modules.value.length > 1 ? (
+                    <label class="le-module-filter">模块
+                      <select value={dockModule.value} onChange={(e) => { dockModule.value = (e.target as HTMLSelectElement).value }}>
+                        <option value="all">全部模块</option>
+                        {modules.value.map((m) => <option value={m}>{m}</option>)}
+                      </select>
+                    </label>
+                  ) : null}
+                </div>
+                {filteredIndices.value.length === 0 ? (
+                  <div class="le-dock-empty" role="status">
+                    <p>当前筛选下没有题目。</p>
+                    <button class="ghost sm" onClick={() => { dockFilter.value = 'all'; dockModule.value = 'all' }}>清除筛选</button>
+                  </div>
                 ) : null}
-                <div class="le-sheet-grid">
+                <div ref={dockGrid} class="le-sheet-grid" aria-live="polite">
                   {filteredIndices.value.map((actual) => {
                     const item = questions()[actual]
                     const answered = isAnswered(item, responseOf(item))
@@ -701,8 +776,9 @@ export default defineComponent({
           ) : null}
 
           {zoomSrc.value ? (
-            <div class="le-zoom" role="dialog" aria-modal="true" aria-label="图片放大" onClick={() => { zoomSrc.value = '' }}>
-              <button class="icon-btn" aria-label="关闭放大图片" onClick={() => { zoomSrc.value = '' }}>×</button>
+            <div ref={zoomPanel} class="le-zoom" role="dialog" aria-modal="true" aria-label="图片放大"
+              onPointerdown={(e) => { if (e.target === e.currentTarget) closeZoom() }}>
+              <button ref={zoomClose} class="icon-btn" aria-label="关闭放大图片" onClick={() => closeZoom()}>×</button>
               <img src={api.imgUrl(zoomSrc.value)} alt="材料图片放大" />
             </div>
           ) : null}

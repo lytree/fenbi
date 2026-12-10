@@ -625,7 +625,7 @@ public static class McpEndpoints
                 paper.SourceKind = next.SourceKind;
                 paper.ExamYear = next.ExamYear;
                 paper.ExamRegion = next.ExamRegion;
-                paper.ContentRev = next.ContentRev;
+                // contentRev 由服务端推进，禁止 MCP 用旧快照覆盖。
                 paper.Disabled = next.Disabled ? 1 : 0;
                 paper.Rev += 1;
                 paper.UpdatedAt = now;
@@ -635,6 +635,8 @@ public static class McpEndpoints
                     && questions.ValueKind == JsonValueKind.Array)
                 {
                     await db.Questions.Where(q => q.PaperGid == paper.Gid).ExecuteDeleteAsync();
+                    await ContentVersioning.TouchPapersAsync(db, [paper.Gid], now,
+                        account.Id, deviceId);
                     var index = 0;
                     foreach (var item in questions.EnumerateArray())
                     {

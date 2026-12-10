@@ -78,16 +78,17 @@
     <color name="fb_text_secondary">#5A6070</color>
     <!-- 三级正文：说明条、提示（手机端画布上仍需过 AA） -->
     <color name="fb_text_tertiary">#5A6070</color>
-    <!-- 元信息：副标题、计数（云雾灰） -->
-    <color name="fb_text_meta">#8E95A5</color>
+    <!-- 元信息：副标题、计数；浅紫底也须达到 WCAG AA -->
+    <color name="fb_text_meta">#5D6370</color>
     <!-- 分组标题（答题卡分组 / 列表分组头），与 meta 同值 -->
-    <color name="fb_text_group">#8E95A5</color>
+    <color name="fb_text_group">#5D6370</color>
     <!-- 输入提示也承载操作说明；禁用态可单独降低 alpha -->
-    <color name="fb_text_hint">#8E95A5</color>
-    <!-- 空态图标、chevron 这类装饰性线条 -->
-    <color name="fb_text_placeholder">#8E95A5</color>
+    <color name="fb_text_hint">#5D6370</color>
+    <!-- 空态图标、chevron 等装饰默认与元信息同值，避免图标语义不清 -->
+    <color name="fb_text_placeholder">#5D6370</color>
     <!-- 冷暮紫实心上的文字：白字（7.19:1） -->
     <color name="fb_text_on_primary">#FFFFFF</color>
+    <color name="fb_text_disabled">#8B91A0</color>
 
     <!-- ==================== 4. 语义状态 ==================== -->
     <!-- 判分色与 Web 端同值，跨端同一份记录不能变色（去荧光矿物色） -->
@@ -97,6 +98,13 @@
     <color name="fb_danger_bg">#FCE8EC</color>
     <color name="fb_warning">#B87A28</color>
     <color name="fb_warning_bg">#FDF3E3</color>
+    <color name="fb_info">#46689E</color>
+    <color name="fb_info_bg">#EBF0FA</color>
+    <color name="fb_info_text">#3A5580</color>
+    <color name="fb_success_text">#15785C</color>
+    <color name="fb_danger_text">#A52F45</color>
+    <color name="fb_warning_text">#8A5A06</color>
+    <color name="fb_border_strong">#C9C2DC</color>
 
     <!-- ==================== 5. 题面组件 ==================== -->
     <!-- 题型标签（薄雾紫底 / 冷暮紫字） -->
@@ -208,6 +216,32 @@
     <color name="fb_night_text_meta">#969696</color>
     <color name="fb_night_icon">#B3B3B3</color>
     <color name="fb_night_divider">#2E2E2E</color>
+    <color name="fb_night_border_strong">#404040</color>
+    <color name="fb_night_text_disabled">#757575</color>
+    <color name="fb_night_text_on_primary">#050505</color>
+    <color name="fb_night_primary">#B3A4DB</color>
+    <color name="fb_night_primary_pressed">#C4B7E6</color>
+    <color name="fb_night_primary_bg">#29B3A4DB</color>
+    <color name="fb_night_primary_border">#47B3A4DB</color>
+    <color name="fb_night_ripple">#33B3A4DB</color>
+    <color name="fb_night_row_press">#2C2C2C</color>
+    <color name="fb_night_success">#7BB5A3</color>
+    <color name="fb_night_success_bg">#1F332D</color>
+    <color name="fb_night_success_text">#9CCBB9</color>
+    <color name="fb_night_danger">#DE7E8F</color>
+    <color name="fb_night_danger_bg">#381E24</color>
+    <color name="fb_night_danger_text">#EBA3AF</color>
+    <color name="fb_night_warning">#E0B075</color>
+    <color name="fb_night_warning_bg">#362814</color>
+    <color name="fb_night_warning_text">#EBC48F</color>
+    <color name="fb_night_info">#8FA1C4</color>
+    <color name="fb_night_info_bg">#212836</color>
+    <color name="fb_night_info_text">#B3C1DC</color>
+    <color name="fb_night_card_num_answered">#B3A4DB</color>
+    <color name="fb_night_card_num_blank_bg">#2C2C2C</color>
+    <color name="fb_night_card_num_blank_text">#B3B3B3</color>
+    <color name="fb_night_card_num_marked">#E0B075</color>
+    <color name="fb_night_card_num_favorite">#EBD4AE</color>
     <!-- 卷面：题间分隔线 / 模块说明卡 -->
     <color name="fb_night_sheet_bg">#0E0E0E</color>
     <color name="fb_night_question_divider">#2E2E2E</color>

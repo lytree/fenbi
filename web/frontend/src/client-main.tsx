@@ -5,11 +5,13 @@ import { loadServerSession } from './server-api'
 import { ensureClientSession } from './local-session'
 import { installFormulaRuntime } from './formula-runtime'
 import { markClientEnd } from './platform'
+import { initTheme } from './theme'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
 import './learning.scss'
 
 installFormulaRuntime()
+initTheme()
 // 学习端（桌面端壳与远程 /client/ 共用）：讲解只留在 Server 端编辑器，这里先关掉。
 markClientEnd()
 

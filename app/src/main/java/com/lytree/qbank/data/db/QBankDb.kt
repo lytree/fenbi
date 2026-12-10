@@ -25,6 +25,10 @@ import com.lytree.qbank.data.model.SessionItemSpec
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.data.model.WordTagCount
 import com.lytree.qbank.data.model.mergeAnswerStates
+import com.lytree.qbank.data.offline.CatalogSet
+import com.lytree.qbank.data.offline.ContentVersion
+import com.lytree.qbank.data.offline.DownloadTask
+import com.lytree.qbank.data.offline.hasContentUpdate
 import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
 import com.lytree.qbank.engine.ReviewScheduler
@@ -79,6 +83,8 @@ data class StudyOverview(
     val todayAnswered: Int = 0,
     /** 其中判为完全正确的题数 */
     val todayCorrect: Int = 0,
+    /** 今日已交卷且已判分的作答数，作为今日正确率分母；不含草稿和待评题 */
+    val todayGraded: Int = 0,
 )
 
 /** 一条会话草稿：结构化答案 + 标记/用时，按 `record_id + question_id` 隔离。 */
@@ -147,6 +153,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV21SessionSchema(db)
         createV22DraftColumns(db)
         createV23GradingColumns(db)
+        createV24OfflineSchema(db)
     }
 
     /**
@@ -270,6 +277,93 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 21) createV21SessionSchema(db)
         if (oldVersion < 22) createV22DraftColumns(db)
         if (oldVersion < 23) createV23GradingColumns(db)
+        if (oldVersion < 24) createV24OfflineSchema(db)
+    }
+
+    /**
+     * v24：按需离线包与目录版本。全部为增列/新表，不删除任何学习数据。
+     *
+     * papers 上两组字段分开：`installed_*` 是当前可用正文包，`remote_*` 是最近一次
+     * 轻量目录信息。旧全量导入没有下载时间，但题目正文已经在本地，读取时按 local 兜底。
+     */
+    private fun createV24OfflineSchema(db: SQLiteDatabase) {
+        if (hasTable(db, "papers")) {
+            listOf(
+                "rev" to "INTEGER NOT NULL DEFAULT 0",
+                "updated_at" to "INTEGER NOT NULL DEFAULT 0",
+                "content_hash" to "TEXT NOT NULL DEFAULT ''",
+                "downloaded_at" to "INTEGER NOT NULL DEFAULT 0",
+                "download_state" to "TEXT NOT NULL DEFAULT 'not_downloaded'",
+                "download_size_bytes" to "INTEGER NOT NULL DEFAULT 0",
+                "download_error" to "TEXT NOT NULL DEFAULT ''",
+                "manifest_json" to "TEXT NOT NULL DEFAULT '{}'",
+                "remote_content_rev" to "INTEGER NOT NULL DEFAULT 0",
+                "remote_rev" to "INTEGER NOT NULL DEFAULT 0",
+                "remote_updated_at" to "INTEGER NOT NULL DEFAULT 0",
+                "remote_content_hash" to "TEXT NOT NULL DEFAULT ''",
+            ).forEach { (column, ddl) ->
+                if (!hasColumn(db, "papers", column)) {
+                    db.execSQL("ALTER TABLE papers ADD COLUMN $column $ddl")
+                }
+            }
+        }
+        if (hasTable(db, "paper_sets") && !hasColumn(db, "paper_sets", "updated_at")) {
+            db.execSQL("ALTER TABLE paper_sets ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+        }
+        // 旧全量导入的正文还在本地，但从未走过下载流程：标成 local，避免升级后被误判成「未下载」。
+        if (hasTable(db, "papers") && hasTable(db, "paper_questions")) {
+            db.execSQL(
+                """UPDATE papers SET download_state = 'local'
+                   WHERE IFNULL(download_state, 'not_downloaded') = 'not_downloaded'
+                     AND EXISTS (SELECT 1 FROM paper_questions pq WHERE pq.paper_id = papers.id)"""
+            )
+        }
+        // 老库的 gid 可能只记在 sync_gids 映射里，先回填实体列，后续按 gid 安装包才能对上。
+        if (hasTable(db, "sync_gids")) {
+            listOf("paper_sets" to "set", "papers" to "paper", "questions" to "question").forEach { (table, entity) ->
+                if (hasTable(db, table) && hasColumn(db, table, "gid")) {
+                    db.execSQL(
+                        """UPDATE $table SET gid = (
+                               SELECT g.gid FROM sync_gids g
+                               WHERE g.entity = '$entity' AND g.local_id = $table.id LIMIT 1)
+                           WHERE IFNULL(gid, '') = ''
+                             AND EXISTS (SELECT 1 FROM sync_gids g
+                                         WHERE g.entity = '$entity' AND g.local_id = $table.id)"""
+                    )
+                }
+            }
+        }
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS download_tasks(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scope_type TEXT NOT NULL,
+                scope_gid TEXT NOT NULL,
+                paper_gid TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL DEFAULT 'queued',
+                progress REAL NOT NULL DEFAULT 0,
+                downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                total_bytes INTEGER NOT NULL DEFAULT 0,
+                error_code TEXT NOT NULL DEFAULT '',
+                error_message TEXT NOT NULL DEFAULT '',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(scope_type, scope_gid, paper_gid)
+            )""".trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_download_tasks_state ON download_tasks(state, updated_at)"
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS offline_resources(
+                paper_gid TEXT NOT NULL,
+                url TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'file',
+                sha256 TEXT NOT NULL DEFAULT '',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(paper_gid, url)
+            )""".trimIndent()
+        )
     }
 
     /**
@@ -2587,6 +2681,521 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return writableDatabase.update("papers", values, "id = ?", arrayOf(paperId.toString()))
     }
 
+    // ---------------- 按需离线：目录 / 包安装 / 删除 / 下载队列 ----------------
+
+    /**
+     * 写入在线目录：只同步组/卷的元数据与远端版本，不碰题目、记录、草稿和已有下载包。
+     *
+     * 本地已有但服务端目录里消失的卷不删除——旧数据仍可离线使用；是否更新由用户确认。
+     * 返回本次新增或更新的卷数。
+     */
+    fun applyCatalog(catalog: List<CatalogSet>): Int {
+        if (catalog.isEmpty()) return 0
+        val db = writableDatabase
+        var paperCount = 0
+        db.beginTransaction()
+        try {
+            catalog.forEach { set ->
+                if (set.gid.isBlank()) return@forEach
+                val existingSet = rowIdByGid(db, "paper_sets", "set", set.gid)
+                val setValues = ContentValues().apply {
+                    put("title", set.title.ifBlank { "未命名组" })
+                    put("source", set.source)
+                    put("updated_at", set.updatedAt)
+                    put("archived", if (set.archived) 1 else 0)
+                    put("gid", set.gid)
+                }
+                val setId = if (existingSet != null) {
+                    db.update("paper_sets", setValues, "id = ?", arrayOf(existingSet.toString()))
+                    existingSet
+                } else {
+                    setValues.put("created_at", System.currentTimeMillis())
+                    db.insert("paper_sets", null, setValues)
+                }
+                ensureGid(db, "set", setId, set.gid)
+                set.papers.forEach { paper ->
+                    if (paper.gid.isBlank()) return@forEach
+                    paperCount++
+                    val existingPaper = rowIdByGid(db, "papers", "paper", paper.gid)
+                    val values = ContentValues().apply {
+                        put("name", paper.name.ifBlank { "未命名卷" })
+                        put("description", paper.description)
+                        put("duration_min", paper.durationMin)
+                        put("set_id", setId)
+                        put("profile", paper.profile.code)
+                        put("config_json", normalizePaperConfig(paper.configJson))
+                        put("source_kind", paper.sourceKind.code)
+                        put("exam_year", paper.examYear.trim())
+                        put("exam_region", paper.examRegion.trim())
+                        put("remote_content_rev", paper.contentRev)
+                        put("remote_rev", paper.rev)
+                        put("remote_updated_at", paper.updatedAt)
+                        put("remote_content_hash", paper.contentHash)
+                        put("gid", paper.gid)
+                    }
+                    if (existingPaper != null) {
+                        db.update("papers", values, "id = ?", arrayOf(existingPaper.toString()))
+                    } else {
+                        values.put("created_at", System.currentTimeMillis())
+                        values.put("mode", MODE_IMPORT)
+                        values.put("downloaded_at", 0)
+                        values.put("download_state", Paper.DOWNLOAD_NOT_DOWNLOADED)
+                        values.put("download_error", "")
+                        values.put("manifest_json", "{}")
+                        val id = db.insert("papers", null, values)
+                        ensureGid(db, "paper", id, paper.gid)
+                    }
+                }
+            }
+            db.setTransactionSuccessful()
+            return paperCount
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * 安装一份已校验的离线包：按 paper gid 原地 upsert，按题目 gid/内容指纹复用旧题行。
+     *
+     * 更新失败时事务回滚，旧包继续可用；成功时不删除 records / 草稿 / 收藏 / 笔记 / 复习事件，
+     * 也不调用会清空整组数据的 `importSets(replace = true)`。
+     * 本次没出现的旧题只标记 disabled，不删除题目行。
+     */
+    fun installPaperPackage(
+        paper: PaperImport,
+        setTitle: String = "",
+        manifestJson: String = "{}",
+        mediaUrls: List<String> = emptyList(),
+    ): Long {
+        require(paper.gid.isNotBlank()) { "离线包缺少 paper gid" }
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val setId = resolveSetId(db, paper.setGid, setTitle.ifBlank { paper.name })
+            val existingPaper = rowIdByGid(db, "papers", "paper", paper.gid)
+            val values = ContentValues().apply {
+                put("name", paper.name.ifBlank { "未命名卷" })
+                put("description", paper.description)
+                put("duration_min", paper.durationMin)
+                put("set_id", setId)
+                put("profile", paper.profile.code)
+                put("config_json", normalizePaperConfig(paper.configJson))
+                put("source_kind", (paper.sourceKind ?: PaperKind.OTHER).code)
+                put("exam_year", paper.examYear.orEmpty().trim())
+                put("exam_region", paper.examRegion.orEmpty().trim())
+                put("content_rev", paper.contentRev.coerceAtLeast(0))
+                put("rev", paper.rev.coerceAtLeast(0))
+                put("updated_at", paper.updatedAt)
+                put("content_hash", paper.contentHash)
+                put("downloaded_at", now)
+                put("download_state", Paper.DOWNLOAD_DOWNLOADED)
+                put("download_size_bytes", paper.downloadSizeBytes.coerceAtLeast(0))
+                put("download_error", "")
+                put("manifest_json", manifestJson.ifBlank { "{}" })
+                put("gid", paper.gid)
+            }
+            val paperId = if (existingPaper != null) {
+                db.update("papers", values, "id = ?", arrayOf(existingPaper.toString()))
+                existingPaper
+            } else {
+                values.put("created_at", now)
+                values.put("mode", MODE_IMPORT)
+                db.insert("papers", null, values)
+            }
+            ensureGid(db, "paper", paperId, paper.gid)
+
+            val oldQuestions = ArrayList<OldQuestionRow>()
+            db.rawQuery(
+                """SELECT q.id, IFNULL(q.gid, ''), q.type, q.stem, q.answer, pq.position
+                   FROM paper_questions pq JOIN questions q ON q.id = pq.question_id
+                   WHERE pq.paper_id = ? ORDER BY pq.position, q.id""",
+                arrayOf(paperId.toString())
+            ).use { c ->
+                while (c.moveToNext()) {
+                    oldQuestions.add(
+                        OldQuestionRow(
+                            id = c.getLong(0),
+                            gid = c.getString(1).orEmpty(),
+                            key = RecordMigration.QuestionKey(
+                                type = c.getString(2).orEmpty(),
+                                stem = c.getString(3).orEmpty(),
+                                answer = c.getString(4).orEmpty(),
+                            ),
+                            position = c.getInt(5),
+                        )
+                    )
+                }
+            }
+            db.delete("paper_questions", "paper_id = ?", arrayOf(paperId.toString()))
+
+            val used = HashSet<Long>()
+            paper.questions.distinctBy { it.gid.ifBlank { "${it.type.code}\u0000${it.stem}\u0000${it.answer}" } }
+                .forEachIndexed { position, question ->
+                    var questionId = -1L
+                    if (question.gid.isNotBlank()) {
+                        questionId = oldQuestions.firstOrNull { it.gid == question.gid }?.id ?: -1L
+                    }
+                    if (questionId <= 0) {
+                        val fp = RecordMigration.QuestionKey(
+                            type = question.type.code,
+                            stem = question.stem,
+                            answer = question.answer,
+                        ).fingerprint
+                        questionId = oldQuestions.firstOrNull {
+                            it.id !in used && it.key.fingerprint == fp
+                        }?.id ?: -1L
+                    }
+                    val qid = if (questionId > 0) {
+                        db.update("questions", questionValues(question), "id = ?", arrayOf(questionId.toString()))
+                        questionId
+                    } else {
+                        db.insert("questions", null, questionValues(question))
+                    }
+                    if (qid <= 0) return@forEachIndexed
+                    used.add(qid)
+                    ensureGid(db, "question", qid, question.gid)
+                    db.insertWithOnConflict(
+                        "paper_questions", null,
+                        ContentValues().apply {
+                            put("paper_id", paperId)
+                            put("question_id", qid)
+                            put("position", position)
+                        },
+                        SQLiteDatabase.CONFLICT_IGNORE,
+                    )
+                }
+
+            // 新包里没有的旧题：留在卷上但停用，历史记录仍能按题目 id 找到它们。
+            // 若这道题还被别的卷引用，不能全局停用，否则会把别的卷也一起藏掉。
+            oldQuestions.filter { it.id !in used }.forEach { old ->
+                db.execSQL(
+                    """UPDATE questions SET disabled = 1
+                       WHERE id = ? AND NOT EXISTS (
+                           SELECT 1 FROM paper_questions pq
+                           WHERE pq.question_id = ? AND pq.paper_id <> ?)""",
+                    arrayOf(old.id, old.id, paperId),
+                )
+                db.insertWithOnConflict(
+                    "paper_questions", null,
+                    ContentValues().apply {
+                        put("paper_id", paperId)
+                        put("question_id", old.id)
+                        put("position", old.position + 1000)
+                    },
+                    SQLiteDatabase.CONFLICT_IGNORE,
+                )
+            }
+
+            db.delete("offline_resources", "paper_gid = ?", arrayOf(paper.gid))
+            mediaUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { url ->
+                db.insertWithOnConflict(
+                    "offline_resources", null,
+                    ContentValues().apply {
+                        put("paper_gid", paper.gid)
+                        put("url", url)
+                        put("kind", "image")
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+            db.setTransactionSuccessful()
+            return paperId
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * 默认删除离线包：只清正文挂载与下载元数据，保留 records / 草稿 / 收藏 / 笔记 / 复习事件。
+     * 显式删除学习记录仍走原来的 [deletePaper]（需要二次确认）。
+     */
+    fun deletePaperDownload(paperGid: String): Boolean {
+        if (paperGid.isBlank()) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val paperId = rowIdByGid(db, "papers", "paper", paperGid) ?: return false
+            // 保留挂载关系与题目行（记录/收藏/笔记都挂在题目 id 上），只把正文停用；
+            // 这样重新下载时仍能按 gid 复用旧题行，学习数据不会换一批 id 后失联。
+            db.execSQL(
+                """UPDATE questions SET disabled = 1
+                   WHERE id IN (SELECT question_id FROM paper_questions WHERE paper_id = ?)
+                     AND NOT EXISTS (SELECT 1 FROM paper_questions pq
+                                     WHERE pq.question_id = questions.id AND pq.paper_id <> ?)""",
+                arrayOf(paperId, paperId),
+            )
+            db.update(
+                "papers",
+                ContentValues().apply {
+                    put("download_state", Paper.DOWNLOAD_NOT_DOWNLOADED)
+                    put("downloaded_at", 0)
+                    put("download_size_bytes", 0)
+                    put("download_error", "")
+                    put("content_hash", "")
+                    put("content_rev", 0)
+                    put("rev", 0)
+                    put("updated_at", 0)
+                    put("manifest_json", "{}")
+                },
+                "id = ?", arrayOf(paperId.toString()),
+            )
+            db.delete("offline_resources", "paper_gid = ?", arrayOf(paperGid))
+            db.delete("download_tasks", "paper_gid = ?", arrayOf(paperGid))
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** 某份卷的媒体 URL（删除前先取，删完再用 [offlineResourceReferenceCount] 判断是否仍被别的卷引用）。 */
+    fun offlineResourceUrls(paperGid: String): List<String> =
+        readableDatabase.rawQuery(
+            "SELECT DISTINCT url FROM offline_resources WHERE paper_gid = ?",
+            arrayOf(paperGid),
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0).orEmpty())
+            out
+        }
+
+    fun offlineResourceReferenceCount(url: String): Int =
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM offline_resources WHERE url = ?",
+            arrayOf(url),
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    fun paperIdByGid(gid: String): Long? =
+        if (gid.isBlank()) null else rowIdByGid(readableDatabase, "papers", "paper", gid)
+
+    fun paperGidOfId(paperId: Long): String? =
+        if (paperId <= 0) null else gidInTx(readableDatabase, "paper", paperId).takeIf { it.isNotBlank() }
+
+    fun catalogSetTitleForPaperGid(paperGid: String): String =
+        readableDatabase.rawQuery(
+            """SELECT IFNULL(s.title, '') FROM papers p
+               JOIN paper_sets s ON s.id = p.set_id
+               WHERE p.gid = ? LIMIT 1""",
+            arrayOf(paperGid),
+        ).use { if (it.moveToFirst()) it.getString(0).orEmpty() else "" }
+
+    fun paperGidsForSetGid(setGid: String): List<String> {
+        if (setGid.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            """SELECT p.gid FROM papers p JOIN paper_sets s ON s.id = p.set_id
+               WHERE s.gid = ? AND IFNULL(p.gid, '') <> ''
+               ORDER BY p.created_at, p.id""",
+            arrayOf(setGid),
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0))
+            out
+        }
+    }
+
+    fun listDownloadedPaperGids(): List<String> =
+        readableDatabase.rawQuery(
+            """SELECT gid FROM papers
+               WHERE IFNULL(gid, '') <> ''
+                 AND (IFNULL(downloaded_at, 0) > 0
+                      OR IFNULL(download_state, '') IN ('local', 'downloaded', 'update_available'))
+               ORDER BY id""",
+            null,
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0))
+            out
+        }
+
+    fun updatePaperRemoteVersions(
+        paperGid: String,
+        contentRev: Int,
+        rev: Int,
+        updatedAt: Long,
+        contentHash: String,
+    ): Int = writableDatabase.update(
+        "papers",
+        ContentValues().apply {
+            put("remote_content_rev", contentRev)
+            put("remote_rev", rev)
+            put("remote_updated_at", updatedAt)
+            put("remote_content_hash", contentHash)
+        },
+        "gid = ?", arrayOf(paperGid),
+    )
+
+    /** 只读版本列，不加载题目；更新检查不能因为「看看有没有新版」把整库正文读一遍。 */
+    fun paperVersionByGid(gid: String): ContentVersion? =
+        readableDatabase.rawQuery(
+            """SELECT IFNULL(content_rev, 0), IFNULL(rev, 0), IFNULL(updated_at, 0),
+                      IFNULL(content_hash, '')
+               FROM papers WHERE gid = ? LIMIT 1""",
+            arrayOf(gid),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            ContentVersion(
+                contentRev = c.getInt(0),
+                rev = c.getInt(1),
+                updatedAt = c.getLong(2),
+                contentHash = c.getString(3).orEmpty(),
+            )
+        }
+
+    fun findDownloadTask(paperGid: String): DownloadTask? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM download_tasks WHERE paper_gid = ? LIMIT 1",
+            arrayOf(paperGid),
+        ).use { c -> if (c.moveToFirst()) readDownloadTask(c) else null }
+
+    fun listDownloadTasks(): List<DownloadTask> =
+        readableDatabase.rawQuery(
+            "SELECT * FROM download_tasks ORDER BY created_at, id", null,
+        ).use { c ->
+            val out = ArrayList<DownloadTask>()
+            while (c.moveToNext()) out.add(readDownloadTask(c))
+            out
+        }
+
+    fun enqueueDownloadTask(paperGid: String, now: Long = System.currentTimeMillis()): DownloadTask? {
+        if (paperGid.isBlank()) return null
+        val existing = findDownloadTask(paperGid)
+        if (existing != null) {
+            if (existing.state in DownloadTask.TERMINAL_STATES) {
+                writableDatabase.update(
+                    "download_tasks",
+                    ContentValues().apply {
+                        put("state", DownloadTask.STATE_QUEUED)
+                        put("progress", 0f)
+                        put("downloaded_bytes", 0)
+                        put("error_code", "")
+                        put("error_message", "")
+                        put("updated_at", now)
+                    },
+                    "id = ?", arrayOf(existing.id.toString()),
+                )
+                return existing.copy(
+                    state = DownloadTask.STATE_QUEUED, progress = 0f,
+                    downloadedBytes = 0, errorCode = "", errorMessage = "", updatedAt = now,
+                )
+            }
+            return existing
+        }
+        val values = ContentValues().apply {
+            put("scope_type", DownloadTask.SCOPE_PAPER)
+            put("scope_gid", paperGid)
+            put("paper_gid", paperGid)
+            put("state", DownloadTask.STATE_QUEUED)
+            put("created_at", now)
+            put("updated_at", now)
+        }
+        val id = writableDatabase.insertOrThrow("download_tasks", null, values)
+        return DownloadTask(
+            id = id,
+            scopeType = DownloadTask.SCOPE_PAPER,
+            scopeGid = paperGid,
+            paperGid = paperGid,
+            state = DownloadTask.STATE_QUEUED,
+            createdAt = now,
+            updatedAt = now,
+        )
+    }
+
+    fun updateDownloadTask(task: DownloadTask) {
+        writableDatabase.update(
+            "download_tasks",
+            ContentValues().apply {
+                put("state", task.state)
+                put("progress", task.progress)
+                put("downloaded_bytes", task.downloadedBytes)
+                put("total_bytes", task.totalBytes)
+                put("error_code", task.errorCode)
+                put("error_message", task.errorMessage)
+                put("attempts", task.attempts)
+                put("updated_at", System.currentTimeMillis())
+            },
+            "id = ?", arrayOf(task.id.toString()),
+        )
+    }
+
+    fun nextQueuedDownloadTask(): DownloadTask? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM download_tasks WHERE state = ? ORDER BY created_at, id LIMIT 1",
+            arrayOf(DownloadTask.STATE_QUEUED),
+        ).use { c -> if (c.moveToFirst()) readDownloadTask(c) else null }
+
+    fun requeueInterruptedDownloadTasks(now: Long = System.currentTimeMillis()): Int =
+        writableDatabase.update(
+            "download_tasks",
+            ContentValues().apply {
+                put("state", DownloadTask.STATE_QUEUED)
+                put("error_code", "")
+                put("error_message", "")
+                put("updated_at", now)
+            },
+            "state IN (?, ?, ?)",
+            arrayOf(
+                DownloadTask.STATE_DOWNLOADING,
+                DownloadTask.STATE_VERIFYING,
+                DownloadTask.STATE_INSTALLING,
+            ),
+        )
+
+    fun deleteDownloadTask(id: Long) {
+        if (id > 0) writableDatabase.delete("download_tasks", "id = ?", arrayOf(id.toString()))
+    }
+
+    private fun readDownloadTask(c: Cursor): DownloadTask = DownloadTask(
+        id = c.getLong(c.getColumnIndexOrThrow("id")),
+        scopeType = c.getString(c.getColumnIndexOrThrow("scope_type")).orEmpty(),
+        scopeGid = c.getString(c.getColumnIndexOrThrow("scope_gid")).orEmpty(),
+        paperGid = c.getString(c.getColumnIndexOrThrow("paper_gid")).orEmpty(),
+        state = c.getString(c.getColumnIndexOrThrow("state")).orEmpty(),
+        progress = c.getFloat(c.getColumnIndexOrThrow("progress")),
+        downloadedBytes = c.getLong(c.getColumnIndexOrThrow("downloaded_bytes")),
+        totalBytes = c.getLong(c.getColumnIndexOrThrow("total_bytes")),
+        errorCode = c.getString(c.getColumnIndexOrThrow("error_code")).orEmpty(),
+        errorMessage = c.getString(c.getColumnIndexOrThrow("error_message")).orEmpty(),
+        attempts = c.getInt(c.getColumnIndexOrThrow("attempts")),
+        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+        updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
+    )
+
+    private data class OldQuestionRow(
+        val id: Long,
+        val gid: String,
+        val key: RecordMigration.QuestionKey,
+        val position: Int,
+    )
+
+    private fun rowIdByGid(db: SQLiteDatabase, table: String, entity: String, gid: String): Long? {
+        if (gid.isBlank() || !hasTable(db, table) || !hasColumn(db, table, "gid")) return null
+        db.rawQuery("SELECT id FROM $table WHERE gid = ? LIMIT 1", arrayOf(gid)).use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
+        }
+        if (!hasTable(db, "sync_gids")) return null
+        db.rawQuery(
+            "SELECT local_id FROM sync_gids WHERE entity = ? AND gid = ? LIMIT 1",
+            arrayOf(entity, gid),
+        ).use { c -> if (c.moveToFirst()) return c.getLong(0) }
+        return null
+    }
+
+    private fun resolveSetId(db: SQLiteDatabase, setGid: String, title: String): Long {
+        if (setGid.isNotBlank()) {
+            rowIdByGid(db, "paper_sets", "set", setGid)?.let { return it }
+        }
+        db.rawQuery("SELECT id FROM paper_sets WHERE title = ? LIMIT 1", arrayOf(title)).use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
+        }
+        val values = setValues(title.ifBlank { "在线题库" }, "在线题库", setGid).apply {
+            put("updated_at", System.currentTimeMillis())
+        }
+        val id = db.insert("paper_sets", null, values)
+        if (setGid.isNotBlank()) ensureGid(db, "set", id, setGid)
+        return id
+    }
+
     /** 卷配置只接受 JSON 对象；具体键由卷型设置页按版本解释，此处不做未知键拒绝。 */
     private fun normalizePaperConfig(raw: String): String {
         if (raw.isBlank()) return "{}"
@@ -2598,7 +3207,6 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             throw IllegalArgumentException("试卷 configJson 必须是合法 JSON 对象", e)
         }
     }
-
     private fun setValues(title: String, source: String, gid: String = ""): ContentValues = ContentValues().apply {
         put("title", title)
         put("source", source)
@@ -2806,7 +3414,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                            AND TRIM(IFNULL(q2.answer, '')) = ''),
                       IFNULL(p.set_id, 0), IFNULL(p.disabled, 0),
                       IFNULL(p.source_kind, 'other'), IFNULL(p.exam_year, ''),
-                      IFNULL(p.exam_region, ''), IFNULL(p.content_rev, 0)
+                      IFNULL(p.exam_region, ''), IFNULL(p.content_rev, 0),
+                      IFNULL(p.gid, ''), IFNULL(p.rev, 0), IFNULL(p.updated_at, 0),
+                      IFNULL(p.content_hash, ''), IFNULL(p.downloaded_at, 0),
+                      IFNULL(p.download_state, 'not_downloaded'), IFNULL(p.download_size_bytes, 0),
+                      IFNULL(p.download_error, ''), IFNULL(p.remote_content_rev, 0),
+                      IFNULL(p.remote_rev, 0), IFNULL(p.remote_updated_at, 0),
+                      IFNULL(p.remote_content_hash, '')
                FROM papers p$where
                ORDER BY p.created_at DESC""", args.toTypedArray()
         ).use { c ->
@@ -2822,8 +3436,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         sourceKind = PaperKind.parse(c.getString(12)),
                         examYear = c.getString(13).orEmpty(),
                         examRegion = c.getString(14).orEmpty(),
-                        contentRev = c.getInt(15)
-                    )
+                        contentRev = c.getInt(15),
+                        gid = c.getString(16).orEmpty(),
+                        rev = c.getInt(17),
+                        updatedAt = c.getLong(18),
+                        contentHash = c.getString(19).orEmpty(),
+                        downloadedAt = c.getLong(20),
+                        downloadState = c.getString(21).orEmpty().ifBlank { Paper.DOWNLOAD_NOT_DOWNLOADED },
+                        downloadSizeBytes = c.getLong(22),
+                        downloadError = c.getString(23).orEmpty(),
+                        remoteContentRev = c.getInt(24),
+                        remoteRev = c.getInt(25),
+                        remoteUpdatedAt = c.getLong(26),
+                        remoteContentHash = c.getString(27).orEmpty()
+                    ).withUpdateFlag()
                 )
             }
         }
@@ -2836,7 +3462,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             """SELECT id, name, description, created_at, duration_min, mode, IFNULL(set_id, 0),
                       IFNULL(disabled, 0), IFNULL(profile, 'GENERAL'), IFNULL(config_json, '{}'),
                       IFNULL(source_kind, 'other'), IFNULL(exam_year, ''),
-                      IFNULL(exam_region, ''), IFNULL(content_rev, 0)
+                      IFNULL(exam_region, ''), IFNULL(content_rev, 0),
+                      IFNULL(gid, ''), IFNULL(rev, 0), IFNULL(updated_at, 0),
+                      IFNULL(content_hash, ''), IFNULL(downloaded_at, 0),
+                      IFNULL(download_state, 'not_downloaded'), IFNULL(download_size_bytes, 0),
+                      IFNULL(download_error, ''), IFNULL(remote_content_rev, 0),
+                      IFNULL(remote_rev, 0), IFNULL(remote_updated_at, 0),
+                      IFNULL(remote_content_hash, '')
                FROM papers WHERE id = ? LIMIT 1""",
             arrayOf(id.toString())
         ).use { c ->
@@ -2851,8 +3483,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 sourceKind = PaperKind.parse(c.getString(10)),
                 examYear = c.getString(11).orEmpty(),
                 examRegion = c.getString(12).orEmpty(),
-                contentRev = c.getInt(13)
-            )
+                contentRev = c.getInt(13),
+                gid = c.getString(14).orEmpty(),
+                rev = c.getInt(15),
+                updatedAt = c.getLong(16),
+                contentHash = c.getString(17).orEmpty(),
+                downloadedAt = c.getLong(18),
+                downloadState = c.getString(19).orEmpty().ifBlank { Paper.DOWNLOAD_NOT_DOWNLOADED },
+                downloadSizeBytes = c.getLong(20),
+                downloadError = c.getString(21).orEmpty(),
+                remoteContentRev = c.getInt(22),
+                remoteRev = c.getInt(23),
+                remoteUpdatedAt = c.getLong(24),
+                remoteContentHash = c.getString(25).orEmpty()
+            ).withUpdateFlag()
         }
         val qs = ArrayList<Question>()
         readableDatabase.rawQuery(
@@ -2950,6 +3594,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         description = c.getString(2) ?: "",
         createdAt = c.getLong(3), durationMin = c.getInt(4), mode = c.getString(5) ?: ""
     )
+
+    /** 在线目录版本比本地安装包新时挂上「待更新」，旧本地包仍可继续使用。 */
+    private fun Paper.withUpdateFlag(): Paper {
+        if (!isLocallyUsable) return copy(updateAvailable = false)
+        val remote = ContentVersion(remoteContentRev, remoteRev, remoteUpdatedAt, remoteContentHash)
+        val local = ContentVersion(contentRev, rev, updatedAt, contentHash)
+        return copy(updateAvailable = hasContentUpdate(remote, local))
+    }
 
     private fun countPaperQuestions(paperId: Long): Int =
         readableDatabase.rawQuery(
@@ -4891,7 +5543,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
         var todayAnswered = 0
         var todayCorrect = 0
-        // 已交卷答案在 record_answers，未交卷的作答在 draft_answers；按会话+题号去重。
+        var todayGraded = 0
+        // 今日已练包含未交卷草稿；正确率只统计已交卷且已判分的答案，否则草稿会把
+        // 分母抬高、却没有对应 correct 分子。待评题同样不进入正确率分母。
         db.rawQuery(
             """SELECT COUNT(*) FROM (
                    SELECT ra.record_id, ra.question_id
@@ -4907,12 +5561,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             null,
         ).use { if (it.moveToFirst()) todayAnswered = it.getInt(0) }
         db.rawQuery(
-            """SELECT IFNULL(SUM(CASE WHEN ra.correct = 1 THEN 1 ELSE 0 END), 0)
+            """SELECT COUNT(*), IFNULL(SUM(CASE WHEN ra.correct = 1 THEN 1 ELSE 0 END), 0)
                FROM record_answers ra JOIN records r ON r.id = ra.record_id
                WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
+                 AND IFNULL(ra.pending, 0) = 0 AND IFNULL(ra.pending_review, 0) = 0
                  AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')""",
             null,
-        ).use { if (it.moveToFirst()) todayCorrect = it.getInt(0) }
+        ).use { if (it.moveToFirst()) { todayGraded = it.getInt(0); todayCorrect = it.getInt(1) } }
 
         // 有记录的本地日期（新 → 旧），连续天数从今天或昨天往前数
         val days = db.rawQuery(
@@ -4954,6 +5609,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             streakDays = streak,
             todayAnswered = todayAnswered,
             todayCorrect = todayCorrect,
+            todayGraded = todayGraded,
         )
     }
 
@@ -6058,8 +6714,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v16：`questions` / `papers` 各加 `disabled` 列（题目、卷都不再物理删除，只停用）。
          * 纯增列、默认 0；老 App 拒绝恢复 v16 备份，但当前库里已有的题与记录一条不少。
+         *
+         * v24：按需离线包与目录版本（见 `createV24OfflineSchema`）。版本号必须同步递增，
+         * 否则已经到 v23 的库不会执行这段迁移。
          */
-        const val DB_VERSION = 23
+        const val DB_VERSION = 24
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"
@@ -6308,6 +6967,8 @@ data class SetImport(
     val papers: List<PaperImport>,
     /** 服务端全局 id；本机新导入的组为空，写库时补齐。 */
     val gid: String = "",
+    val rev: Int = 0,
+    val updatedAt: Long = 0L,
 )
 
 /** 一组导入写完的结果 */
@@ -6341,6 +7002,15 @@ data class PaperImport(
     val examYear: String? = null,
     /** 考试地区；null 表示本次没有提供，覆盖发布时保留旧值。 */
     val examRegion: String? = null,
+    val contentRev: Int = 0,
+    val rev: Int = 0,
+    val updatedAt: Long = 0L,
+    /** 服务端或客户端按规范化内容计算的 SHA-256。 */
+    val contentHash: String = "",
+    val setGid: String = "",
+    /** true = 本次确实下载了完整正文，而不是仅同步目录。 */
+    val completeDownload: Boolean = false,
+    val downloadSizeBytes: Long = 0L,
 )
 
 /** 待写入的标准答案（[analysis] 为空时保留题目原有解析） */

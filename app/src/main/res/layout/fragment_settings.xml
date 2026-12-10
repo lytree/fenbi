@@ -138,14 +138,14 @@
 
                 <TextView
                     style="@style/FbRowSub"
-                    android:text="题目在 Web 端服务器上编辑；点下面的按钮把最新题库下载到本机，同名组会被整体替换，作答记录按题目内容尽量保留。" />
+                    android:text="题库目录在「试卷」页浏览；进入题库不会自动下载正文。下面的按钮是显式「全量同步」：拉取全部目录并逐卷下载正文、公式与配图，适合换机或需要整体离线时使用。" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSyncLibrary"
                     style="@style/FbGhostButton"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/fb_space_12"
-                    android:text="从服务器下载题库" />
+                    android:text="全量同步题库（下载全部正文）" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSyncRecords"

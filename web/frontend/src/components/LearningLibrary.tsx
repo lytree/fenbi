@@ -2,8 +2,15 @@ import {
   computed, defineComponent, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
-import type { Question } from '../types'
+import type { Question, Sheet } from '../types'
 import { currentQuestions, loadQuestionSheetsForGids, state, toast } from '../paper-store'
+import {
+  cancelDownload, downloadTaskOf, enqueueGroupDownload, enqueuePaperDownload,
+  installedPackages, offlineDownloads, removeDownloadedPaper, removalImpact, retryDownload,
+} from '../offline-content'
+import { currentOfflineOwner, packageId } from '../offline-db'
+import type { OfflinePackage } from '../offline-db'
+import { hasContentUpdate } from '@fenbi/contracts/offline'
 import type { SessionPreset } from '../session'
 import {
   appendManualAction, collectReviewQuestions, loadReviewData, projectReviewStates,
@@ -63,6 +70,96 @@ export default defineComponent({
 
     const sheets = computed(() => state.paper?.sheets ?? [])
     const availableQuestions = computed(() => currentQuestions().filter((q) => !q.disabled))
+
+    /* ------------------------------------------------------------ 离线试卷下载 */
+    const installed = ref<Record<string, OfflinePackage>>({})
+    const offlineMsg = ref('')
+
+    const offlineTaskOf = (sheet: Sheet) => {
+      if (!sheet.serverGid) return undefined
+      return downloadTaskOf(packageId(currentOfflineOwner(), 'paper', sheet.serverGid))
+    }
+    const installedOf = (sheet: Sheet) =>
+      sheet.serverGid ? installed.value[sheet.serverGid] : undefined
+    const updateAvailable = (sheet: Sheet) => {
+      const pkg = installedOf(sheet)
+      return !!pkg && hasContentUpdate(
+        { contentRev: Number(sheet.contentRev || 0) },
+        { contentRev: pkg.manifest.contentRev },
+      )
+    }
+    const loadInstalled = async () => {
+      if (!serverMode()) { installed.value = {}; return }
+      try {
+        const list = await installedPackages()
+        installed.value = Object.fromEntries(
+          list.filter((pkg) => pkg.scope === 'paper').map((pkg) => [pkg.gid, pkg]),
+        )
+      } catch {
+        // 离线库不可用不应阻塞在线练习
+      }
+    }
+    const downloadPaper = async (sheet: Sheet) => {
+      if (!sheet.serverGid) { toast('这份卷来自本地文件，无需下载', 'err'); return }
+      try {
+        await enqueuePaperDownload(sheet.serverGid, {
+          setId: sheet.id,
+          setTitle: state.paper?.name,
+          title: sheet.name,
+          force: updateAvailable(sheet),
+        })
+        offlineMsg.value = `已加入「${sheet.name}」的离线下载队列`
+      } catch (e) {
+        offlineMsg.value = e instanceof Error ? e.message : '下载失败'
+      }
+    }
+    const downloadGroup = async () => {
+      const papers = sheets.value.filter((sheet) => sheet.serverGid)
+        .map((sheet) => ({
+          gid: sheet.serverGid!,
+          title: sheet.name,
+          version: { contentRev: Number(sheet.contentRev || 0) },
+        }))
+      if (!papers.length) { toast('当前分组没有可下载的服务端试卷', 'err'); return }
+      try {
+        await enqueueGroupDownload(papers, {
+          setId: sheets.value[0]?.id,
+          setTitle: state.paper?.name,
+        })
+        offlineMsg.value = `已加入 ${papers.length} 份试卷的下载队列`
+      } catch (e) {
+        offlineMsg.value = e instanceof Error ? e.message : '下载失败'
+      }
+    }
+    const cancelPaper = (sheet: Sheet) => {
+      const task = offlineTaskOf(sheet)
+      if (task) cancelDownload(task.key)
+    }
+    const retryPaper = async (sheet: Sheet) => {
+      const task = offlineTaskOf(sheet)
+      if (task) await retryDownload(task.key)
+    }
+    const deletePaper = async (sheet: Sheet) => {
+      if (!sheet.serverGid) return
+      try {
+        const impact = await removalImpact(sheet.serverGid)
+        const hint = impact.pendingOutbox > 0
+          ? `本卷有 ${impact.pendingOutbox} 项未同步学习数据；只删除下载内容不会删除它们。`
+          : '成绩、草稿、收藏和复习记录都会保留。'
+        if (!window.confirm(`删除「${sheet.name}」的离线内容？\n\n${hint}`)) return
+        const { pendingOutbox } = await removeDownloadedPaper(sheet.serverGid)
+        await loadInstalled()
+        offlineMsg.value = pendingOutbox > 0
+          ? `已删除下载内容；${pendingOutbox} 项未同步学习数据仍保留`
+          : '已删除下载内容，学习记录仍保留'
+      } catch (e) {
+        offlineMsg.value = e instanceof Error ? e.message : '删除失败'
+      }
+    }
+    const offlineBusy = (sheet: Sheet) => {
+      const task = offlineTaskOf(sheet)
+      return !!task && ['queued', 'downloading', 'verifying', 'installing'].includes(task.status)
+    }
 
     const reviewRows = computed(() => {
       // 显式读取 reviewUi，收藏/手动动作后触发重算。
@@ -304,6 +401,7 @@ export default defineComponent({
     onMounted(() => {
       refreshReviewUi()
       void refreshReview()
+      void loadInstalled()
       window.addEventListener('qbank:review-changed', onReviewChanged)
       window.addEventListener('qbank:records-changed', onRecordsChanged)
     })
@@ -318,6 +416,18 @@ export default defineComponent({
       pendingQuestions.value = []
       if (enabled) void refreshReview()
     })
+
+    watch(() => state.paper, () => void loadInstalled())
+
+    // 下载完成/失败后刷新已安装列表；只观察状态字符串，避免任务进度频繁触发。
+    watch(
+      () => offlineDownloads.tasks.map((task) => `${task.key}:${task.status}`).join('|'),
+      () => {
+        if (offlineDownloads.tasks.some((task) => task.status === 'downloaded')) {
+          void loadInstalled()
+        }
+      },
+    )
 
     const FilterBar = ({ showMastery = false }: { showMastery?: boolean }) => (
       <div class="ll-filters">
@@ -376,8 +486,12 @@ export default defineComponent({
           <section class="ll-papers">
             <header class="ll-section-head">
               <div><h1>{state.paper?.name || '题库'}</h1><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
-              <button class="ghost" onClick={props.onOpenPaper}>查看卷面</button>
+              <div class="ll-section-actions">
+                {serverMode() ? <button class="ghost" onClick={() => void downloadGroup()}>下载本组</button> : null}
+                <button class="ghost" onClick={props.onOpenPaper}>查看卷面</button>
+              </div>
             </header>
+            {offlineMsg.value ? <div class="ll-offline-note" role="status">{offlineMsg.value}</div> : null}
             {!sheets.value.length ? <div class="learning-empty">这个题库组还没有试卷，请在题库管理中导入或发布。</div> : null}
             <div class="ll-paper-grid">
               {sheets.value.map((sheet, i) => {
@@ -395,6 +509,42 @@ export default defineComponent({
                         const qs = sheet.questions.filter((q) => !q.disabled)
                         props.onStart(qs, `${sheet.name} · 考试`, { preset: 'paper_exam' })
                       }}>模拟考试</button>
+                      {serverMode() && sheet.serverGid ? (() => {
+                        const task = offlineTaskOf(sheet)
+                        const pkg = installedOf(sheet)
+                        if (offlineBusy(sheet) && task) {
+                          const percent = task.total > 0 ? Math.round((task.loaded / task.total) * 100) : 0
+                          return (
+                            <span class="ll-offline-state" role="status">
+                              {task.status === 'queued' ? '排队中' : task.status === 'installing' ? '安装中' : `下载中 ${percent}%`}
+                              <button class="ghost sm" onClick={() => cancelPaper(sheet)}>取消</button>
+                            </span>
+                          )
+                        }
+                        if (task?.status === 'failed') {
+                          return (
+                            <span class="ll-offline-state is-error">
+                              {task.error || '下载失败'}
+                              <button class="ghost sm" onClick={() => void retryPaper(sheet)}>重试</button>
+                            </span>
+                          )
+                        }
+                        if (pkg?.status === 'downloaded') {
+                          return updateAvailable(sheet) ? (
+                            <span class="ll-offline-state is-update">
+                              已下载 v{pkg.manifest.contentRev} · 有新版本
+                              <button class="ghost sm" onClick={() => void downloadPaper(sheet)}>更新</button>
+                              <button class="ghost sm" onClick={() => void deletePaper(sheet)}>删除</button>
+                            </span>
+                          ) : (
+                            <span class="ll-offline-state is-ok">
+                              已离线 v{pkg.manifest.contentRev}
+                              <button class="ghost sm" onClick={() => void deletePaper(sheet)}>删除</button>
+                            </span>
+                          )
+                        }
+                        return <button class="ghost" onClick={() => void downloadPaper(sheet)}>离线下载</button>
+                      })() : null}
                     </div>
                   </article>
                 )

@@ -110,6 +110,7 @@
                         android:id="@+id/btnMaterialExpand"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:minHeight="44dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
@@ -135,12 +136,12 @@
                     <!-- 收起 / 展开：箭头朝下=展开，箭头朝右=已收起 -->
                     <ImageView
                         android:id="@+id/btnMaterialToggle"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
                         android:layout_marginStart="@dimen/fb_space_4"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/material_collapse"
-                        android:padding="4dp"
+                        android:padding="10dp"
                         android:src="@drawable/ic_fb_chevron_down" />
                 </LinearLayout>
 
@@ -210,7 +211,7 @@
                     android:layout_height="@dimen/fb_bar_item_width"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/action_mark"
-                    android:padding="4dp"
+                    android:padding="12dp"
                     android:src="@drawable/ic_fb_star_outline" />
 
                 <ImageView
@@ -220,7 +221,7 @@
                     android:layout_marginStart="@dimen/fb_bar_item_gap"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/action_ink_edit"
-                    android:padding="4dp"
+                    android:padding="12dp"
                     android:src="@drawable/ic_fb_edit" />
 
                 <ImageView
@@ -230,7 +231,7 @@
                     android:layout_marginStart="@dimen/fb_bar_item_gap"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/action_favorite"
-                    android:padding="4dp"
+                    android:padding="12dp"
                     android:src="@drawable/ic_fb_star" />
             </LinearLayout>
 

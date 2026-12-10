@@ -3,12 +3,13 @@ package com.lytree.qbank.data.cloud
 import android.content.Context
 import android.util.Base64
 import com.lytree.qbank.data.db.PaperImport
-import com.lytree.qbank.data.db.SetImport
 import com.lytree.qbank.data.model.Option
 import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperProfile
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.offline.CatalogPaper
+import com.lytree.qbank.data.offline.CatalogSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -68,6 +69,28 @@ object CloudSync {
         val changes: List<Change>,
         val nextCursor: Long,
         val hasMore: Boolean,
+    )
+
+    /** 一页轻量目录版本；不含题目正文。 */
+    data class VersionEntry(
+        val paperGid: String,
+        val contentRev: Int,
+        val rev: Int,
+        val updatedAt: Long,
+        val contentHash: String,
+    )
+
+    data class VersionCheck(
+        val entries: List<VersionEntry>,
+        val etag: String? = null,
+        val notModified: Boolean = false,
+    )
+
+    /** 下载详情：正文 + 服务端指纹 + 字节大小。 */
+    data class FetchedPaper(
+        val paper: PaperImport,
+        val contentHash: String,
+        val sizeBytes: Long,
     )
 
     /** 幂等上行的逐条结果（docs/21 6.2）。 */
@@ -305,78 +328,143 @@ object CloudSync {
     }
 
     /**
-     * 从服务器拉取全部题库内容（题库 → 组 → 卷 → 题），转成端上导入模型。
+     * 拉取轻量目录：题库 → 组 → 卷，只带元数据与版本，**不请求任何试卷详情/题目/媒体**。
      *
-     * Web 端在服务器上完成题目编辑，手机端只负责把最新内容拉下来做卷。
-     * 调用方用 `QBankDb.importSets(replace = true, reuseQuestionIds = true)` 落库，
-     * 这样同标题的旧组会被替换，作答记录按题目内容指纹尽量搬迁。
+     * 首次进入题库或刷新目录都只走这一条；用户选中范围后再用 [fetchPaper] 取正文。
      */
-    suspend fun pullLibrary(
+    suspend fun pullCatalog(
         session: Session,
         onProgress: (String) -> Unit = {},
-    ): List<SetImport> = withContext(Dispatchers.IO) {
+    ): List<CatalogSet> = withContext(Dispatchers.IO) {
         val libraries = getJson("${session.baseUrl}/v1/libraries", session.token)
             .optJSONArray("libraries") ?: JSONArray()
-        val out = ArrayList<SetImport>()
+        val out = ArrayList<CatalogSet>()
         for (i in 0 until libraries.length()) {
             val library = libraries.optJSONObject(i) ?: continue
             val libraryGid = library.optString("gid")
             if (libraryGid.isBlank()) continue
-            onProgress("读取题库「${library.optString("name")}」…")
-            val sets = getJson(
+            onProgress("读取题库「${library.optString("name")}」目录…")
+            val setsJson = getJson(
                 "${session.baseUrl}/v1/sets?libraryGid=${url(libraryGid)}",
                 session.token,
             ).optJSONArray("sets") ?: JSONArray()
-            for (s in 0 until sets.length()) {
-                val set = sets.optJSONObject(s) ?: continue
+            for (s in 0 until setsJson.length()) {
+                val set = setsJson.optJSONObject(s) ?: continue
                 val setGid = set.optString("gid")
                 if (setGid.isBlank()) continue
-                onProgress("读取「${set.optString("title")}」…")
                 val papersJson = getJson(
                     "${session.baseUrl}/v1/papers?setGid=${url(setGid)}",
                     session.token,
                 ).optJSONArray("papers") ?: JSONArray()
-                val papers = ArrayList<PaperImport>()
-                for (p in 0 until papersJson.length()) {
-                    val paper = papersJson.optJSONObject(p) ?: continue
-                    val paperGid = paper.optString("gid")
-                    if (paperGid.isBlank()) continue
-                    val detail = getJson("${session.baseUrl}/v1/papers/${url(paperGid)}", session.token)
-                    val questions = detail.optJSONArray("questions") ?: JSONArray()
-                    papers.add(
-                        PaperImport(
-                            name = detail.optString("name", paper.optString("name", "未命名卷")),
-                            description = detail.optString("description"),
-                            durationMin = detail.optInt("durationMin", paper.optInt("durationMin", 0)),
-                            questions = (0 until questions.length()).mapNotNull { q ->
-                                questions.optJSONObject(q)?.let(::toQuestion)
-                            },
-                            profile = PaperProfile.parse(
-                                detail.optString("profile", paper.optString("profile"))
-                            ),
-                            configJson = detail.optString("configJson", "{}").ifBlank { "{}" },
-                            gid = paperGid,
-                            sourceKind = PaperKind.parse(
-                                detail.optString("sourceKind", paper.optString("sourceKind"))
-                            ),
-                            examYear = detail.optString("examYear", paper.optString("examYear")),
-                            examRegion = detail.optString("examRegion", paper.optString("examRegion")),
-                        )
-                    )
+                val papers = (0 until papersJson.length()).mapNotNull { p ->
+                    papersJson.optJSONObject(p)?.let(::toCatalogPaper)
                 }
-                if (papers.isNotEmpty()) {
-                    out.add(
-                        SetImport(
-                            title = set.optString("title", "未命名组"),
-                            source = set.optString("source"),
-                            papers = papers,
-                            gid = setGid,
-                        )
+                out.add(
+                    CatalogSet(
+                        gid = setGid,
+                        title = set.optString("title", "未命名组"),
+                        source = set.optString("source"),
+                        archived = set.optBoolean("archived", false),
+                        rev = set.optInt("rev", 0),
+                        contentRev = set.optInt("contentRev", 0),
+                        updatedAt = set.optLong("updatedAt", 0),
+                        papers = papers,
                     )
-                }
+                )
             }
         }
         out
+    }
+
+    /** 按选择拉取单卷详情；返回正文与校验用指纹，不预取媒体。 */
+    suspend fun fetchPaper(session: Session, paperGid: String): FetchedPaper = withContext(Dispatchers.IO) {
+        val text = getText("${session.baseUrl}/v1/papers/${url(paperGid)}", session.token)
+        val detail = JSONObject(text)
+        val questions = detail.optJSONArray("questions") ?: JSONArray()
+        val paper = PaperImport(
+            name = detail.optString("name", "未命名卷"),
+            description = detail.optString("description"),
+            durationMin = detail.optInt("durationMin", 0),
+            questions = (0 until questions.length()).mapNotNull { q ->
+                questions.optJSONObject(q)?.let(::toQuestion)
+            },
+            profile = PaperProfile.parse(detail.optString("profile")),
+            configJson = detail.optString("configJson", "{}").ifBlank { "{}" },
+            gid = paperGid,
+            sourceKind = PaperKind.parse(detail.optString("sourceKind")),
+            examYear = detail.optString("examYear"),
+            examRegion = detail.optString("examRegion"),
+            contentRev = detail.optInt("contentRev", 0),
+            rev = detail.optInt("rev", 0),
+            updatedAt = detail.optLong("updatedAt", 0),
+            contentHash = detail.optString("contentHash"),
+            setGid = detail.optString("setGid"),
+            completeDownload = true,
+            downloadSizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
+        )
+        FetchedPaper(paper, detail.optString("contentHash"), paper.downloadSizeBytes)
+    }
+
+    /** 轻量版本检查：只读目录列；304 时 [VersionCheck.notModified] 为真。 */
+    suspend fun fetchVersions(
+        session: Session,
+        paperGids: Collection<String>,
+        etag: String? = null,
+    ): VersionCheck = withContext(Dispatchers.IO) {
+        val query = paperGids
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("") { "&paperGid=${url(it)}" }
+        val conn = open("${session.baseUrl}/v1/content/versions?includeHash=true$query", "GET", session.token)
+        try {
+            if (!etag.isNullOrBlank()) conn.setRequestProperty("if-none-match", etag)
+            val code = conn.responseCode
+            val responseEtag = conn.getHeaderField("ETag")
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return@withContext VersionCheck(emptyList(), responseEtag ?: etag, notModified = true)
+            }
+            val text = readText(conn)
+            val array = JSONObject(text).optJSONArray("papers") ?: JSONArray()
+            val entries = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                val gid = item.optString("paperGid").ifBlank { item.optString("gid") }
+                if (gid.isBlank()) return@mapNotNull null
+                VersionEntry(
+                    paperGid = gid,
+                    contentRev = item.optInt("contentRev", 0),
+                    rev = item.optInt("rev", 0),
+                    updatedAt = item.optLong("updatedAt", 0),
+                    contentHash = item.optString("contentHash"),
+                )
+            }
+            VersionCheck(entries, responseEtag, notModified = false)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun toCatalogPaper(json: JSONObject): CatalogPaper? {
+        val gid = json.optString("gid")
+        if (gid.isBlank()) return null
+        return CatalogPaper(
+            gid = gid,
+            setGid = json.optString("setGid"),
+            name = json.optString("name", "未命名卷"),
+            description = json.optString("description"),
+            durationMin = json.optInt("durationMin", 0),
+            profile = PaperProfile.parse(json.optString("profile")),
+            configJson = json.optString("configJson", "{}").ifBlank { "{}" },
+            sourceKind = PaperKind.parse(json.optString("sourceKind")),
+            examYear = json.optString("examYear"),
+            examRegion = json.optString("examRegion"),
+            rev = json.optInt("rev", 0),
+            contentRev = json.optInt("contentRev", 0),
+            updatedAt = json.optLong("updatedAt", 0),
+            contentHash = json.optString("contentHash"),
+            questionCount = json.optInt("questionCount", 0),
+            missingAnswers = json.optInt("missingAnswers", 0),
+        )
     }
 
     private fun toQuestion(json: JSONObject): Question {
@@ -432,6 +520,15 @@ object CloudSync {
         val conn = open(url, "GET", token)
         try {
             return JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun getText(url: String, token: String): String {
+        val conn = open(url, "GET", token)
+        try {
+            return readText(conn)
         } finally {
             conn.disconnect()
         }

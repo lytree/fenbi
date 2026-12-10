@@ -5,6 +5,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMainBinding
+import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.ui.paper.PaperListFragment
 import com.lytree.qbank.ui.recite.ReciteHubFragment
 import com.lytree.qbank.ui.settings.SettingsFragment
@@ -27,6 +28,9 @@ class MainActivity : AppCompatActivity() {
 
         // Android 15 强制 edge-to-edge：底部导航需要自己让出系统导航栏高度
         binding.bottomNav.applyNavBarBottomPadding()
+
+        // 上次没下完的试卷在冷启动时继续，不依赖用户先打开试卷页
+        PaperDownloads.resume(this)
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment: Fragment = when (item.itemId) {

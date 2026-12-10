@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using QBank.Server.Domain;
 
 namespace QBank.Server.Endpoints.Content;
 
@@ -19,10 +20,15 @@ public static class ReciteEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
 
-            var (library, libraryEdits) = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary);
-            var (common, commonEdits) = await LoadAsync(db, account.Id, ReciteContent.SubjectCommon);
+            var libraryDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary);
+            var commonDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectCommon);
+            var library = libraryDoc.Payload;
+            var common = commonDoc.Payload;
+            var libraryEdits = libraryDoc.HasEdits;
+            var commonEdits = commonDoc.HasEdits;
 
             var librarySummary = ReciteContent.SummarizeLibrary(library, libraryEdits);
+            ApplyMetadata(librarySummary, libraryDoc);
             librarySummary["id"] = ReciteContent.SubjectLibrary;
             librarySummary["kind"] = "library";
             librarySummary["tagCount"] = (librarySummary["tags"] as JsonArray)?.Count ?? 0;
@@ -31,6 +37,7 @@ public static class ReciteEndpoints
             librarySummary.Remove("items");
 
             var commonSummary = ReciteContent.SummarizeCards(common, ReciteContent.SubjectCommon, commonEdits);
+            ApplyMetadata(commonSummary, commonDoc);
             commonSummary["id"] = ReciteContent.SubjectCommon;
             commonSummary["kind"] = "cards";
             commonSummary["categoryCount"] = (commonSummary["categories"] as JsonArray)?.Count ?? 0;
@@ -56,8 +63,10 @@ public static class ReciteEndpoints
                 return Api.Error(400, "VALIDATION_FAILED", "subject 只能是 common", new { field = "subject" });
             }
 
-            var (catalog, hasEdits) = await LoadAsync(db, account.Id, key);
-            return Results.Json(ReciteContent.SummarizeCards(catalog, key, hasEdits));
+            var doc = await LoadAsync(db, account.Id, key);
+            var summary = ReciteContent.SummarizeCards(doc.Payload, key, doc.HasEdits);
+            ApplyMetadata(summary, doc);
+            return Results.Json(summary);
         });
 
         app.MapPost("/v1/recite/save", async (HttpRequest request, QBankDbContext db) =>
@@ -136,8 +145,10 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var (catalog, hasEdits) = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary);
-            return Results.Json(ReciteContent.SummarizeLibrary(catalog, hasEdits));
+            var doc = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary);
+            var summary = ReciteContent.SummarizeLibrary(doc.Payload, doc.HasEdits);
+            ApplyMetadata(summary, doc);
+            return Results.Json(summary);
         });
 
         app.MapPost("/v1/library/save", async (HttpRequest request, QBankDbContext db) =>
@@ -199,8 +210,10 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var (catalog, hasEdits) = await LoadAsync(db, account.Id, ReciteContent.SubjectMindMap);
-            return Results.Json(ReciteContent.SummarizeMindMap(catalog, hasEdits));
+            var doc = await LoadAsync(db, account.Id, ReciteContent.SubjectMindMap);
+            var summary = ReciteContent.SummarizeMindMap(doc.Payload, doc.HasEdits);
+            ApplyMetadata(summary, doc);
+            return Results.Json(summary);
         });
 
         app.MapPost("/v1/mindmap/save", async (HttpRequest request, QBankDbContext db) =>
@@ -266,7 +279,8 @@ public static class ReciteEndpoints
             var category = (request.Query["category"].ToString() ?? "all").Trim();
             var tag = (request.Query["tag"].ToString() ?? "all").Trim();
 
-            var (doc, _) = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
+            var wordsDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
+            var doc = wordsDoc.Payload;
             var all = (doc["words"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
 
             var counts = new Dictionary<string, int>(StringComparer.Ordinal)
@@ -325,6 +339,9 @@ public static class ReciteEndpoints
                 ["total"] = list.Count,
                 ["counts"] = countsOut,
                 ["tags"] = tagsOut,
+                ["rev"] = wordsDoc.Rev,
+                ["updatedAt"] = wordsDoc.UpdatedAt,
+                ["contentHash"] = wordsDoc.ContentHash,
             });
         });
 
@@ -339,7 +356,8 @@ public static class ReciteEndpoints
             var text = ReciteContent.Str(body, "text").Trim();
             if (text.Length == 0) return Api.Error(400, "VALIDATION_FAILED", "词条不能为空", new { field = "text" });
 
-            var (doc, _) = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
+            var wordsDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
+            var doc = wordsDoc.Payload;
             var words = doc["words"] as JsonArray ?? new JsonArray();
             doc["words"] = words;
 
@@ -394,7 +412,8 @@ public static class ReciteEndpoints
                 return Api.Error(400, "VALIDATION_FAILED", "id 必须是正整数", new { field = "id" });
             }
 
-            var (doc, _) = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
+            var wordsDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
+            var doc = wordsDoc.Payload;
             var words = doc["words"] as JsonArray ?? new JsonArray();
             var target = words.OfType<JsonObject>().FirstOrDefault(w => ReciteContent.Int(w, "id") == id);
             if (target is null) return Api.Error(404, "NOT_FOUND", "找不到这个词条");
@@ -410,7 +429,14 @@ public static class ReciteEndpoints
 
     /* ------------------------------------------------------------------ 存取 */
 
-    private static async Task<(JsonObject Payload, bool HasEdits)> LoadAsync(
+    /// <summary>
+    /// 背诵文档快照：内置资产为 rev=0，学习端据此判断「未覆盖」而不是「已下载最新」。
+    /// contentHash 让版本字段缺失时仍可比较内容是否变化。
+    /// </summary>
+    private sealed record ReciteDocument(
+        JsonObject Payload, bool HasEdits, int Rev, long UpdatedAt, string ContentHash);
+
+    private static async Task<ReciteDocument> LoadAsync(
         QBankDbContext db, string accountId, string subject)
     {
         var row = await db.ReciteDocs.AsNoTracking()
@@ -419,14 +445,27 @@ public static class ReciteEndpoints
         {
             try
             {
-                if (JsonNode.Parse(row.PayloadJson) is JsonObject payload) return (payload, true);
+                if (JsonNode.Parse(row.PayloadJson) is JsonObject payload)
+                {
+                    return new ReciteDocument(payload, true, row.Rev, row.UpdatedAt,
+                        ContentVersioning.DocumentHash(payload));
+                }
             }
             catch
             {
                 // 坏的覆盖文档回落到内置资产，不把整个背诵页卡死
             }
         }
-        return (ReciteContent.Default(subject), false);
+        var fallback = ReciteContent.Default(subject);
+        return new ReciteDocument(fallback, false, 0, 0, ContentVersioning.DocumentHash(fallback));
+    }
+
+    private static void ApplyMetadata(JsonObject summary, ReciteDocument doc)
+    {
+        summary["rev"] = doc.Rev;
+        summary["updatedAt"] = doc.UpdatedAt;
+        summary["contentHash"] = doc.ContentHash;
+        summary["hasEdits"] = doc.HasEdits;
     }
 
     private static async Task SaveAsync(

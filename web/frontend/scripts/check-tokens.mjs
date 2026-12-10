@@ -87,8 +87,41 @@ const FROZEN_LIGHT = {
 const FROZEN_DARK_VARS = {
   'primary': '#b3a4db',
   'primary-solid': '#b3a4db',
+  'on-primary': '#050505',
   'bg-layout': '#0e0e0e',
   'bg-container': '#202020',
+  'bg-elevated': '#2c2c2c',
+  'bg-sunken': '#171717',
+  'surface-0': '#0e0e0e',
+  'surface-1': '#171717',
+  'surface-2': '#202020',
+  'surface-3': '#2c2c2c',
+  'border': '#2e2e2e',
+  'border-subtle': '#2e2e2e',
+  'border-strong': '#404040',
+  'success': '#7bb5a3',
+  'success-bg': '#1f332d',
+  'warning': '#e0b075',
+  'warning-bg': '#362814',
+  'error': '#de7e8f',
+  'error-bg': '#381e24',
+}
+
+const FROZEN_ANDROID_NIGHT = {
+  fb_night_bg: '#0e0e0e',
+  fb_night_bar: '#171717',
+  fb_night_card: '#202020',
+  fb_night_panel_bg: '#2c2c2c',
+  fb_night_divider: '#2e2e2e',
+  fb_night_border_strong: '#404040',
+  fb_night_primary: '#b3a4db',
+  fb_night_text_on_primary: '#050505',
+  fb_night_success: '#7bb5a3',
+  fb_night_success_bg: '#1f332d',
+  fb_night_warning: '#e0b075',
+  fb_night_warning_bg: '#362814',
+  fb_night_danger: '#de7e8f',
+  fb_night_danger_bg: '#381e24',
 }
 
 /** 品牌阶必须齐备：紫 11 阶 + 金 5 阶（文档 2.1） */
@@ -121,6 +154,10 @@ const REQUIRED_CUSTOM = [
   'table-header-bg', 'table-line',
   'marked', 'favorite',
   'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5',
+  'surface-0', 'surface-1', 'surface-2', 'surface-3', 'surface-4',
+  'info', 'info-bg', 'info-border', 'info-text',
+  'text-disabled', 'text-on-accent', 'border-subtle', 'border-stronger',
+  'danger', 'success-soft', 'warning-soft', 'danger-soft',
 ]
 
 /** 文字层级：语义名必须齐备，四级 / 装饰两级跨端同值 */
@@ -184,6 +221,10 @@ for (const [name, want] of Object.entries(FROZEN_DARK_VARS)) {
   const got = web.dark[name]
   if (got !== want) failures.push(`暗色冻结值 --${name} 应为 ${want}，当前 ${got ?? '缺失'}`)
 }
+for (const [name, want] of Object.entries(FROZEN_ANDROID_NIGHT)) {
+  const got = android[name]
+  if (got !== want) failures.push(`Android 夜间令牌 ${name} 应为 ${want}，当前 ${got ?? '缺失'}`)
+}
 for (const [name, want] of Object.entries(BRAND_SCALES)) {
   const got = web.light[name]
   if (got !== want) failures.push(`品牌阶 --${name} 应为 ${want}，当前 ${got ?? '缺失'}`)
@@ -204,11 +245,22 @@ for (const [androidName, webName, label] of TEXT_EXACT) {
 /* 提示可读性：三级文字在卡面上的对比度必须 ≥ 4.5:1
    （四级 meta 按设计文档承担占位符 / 时间戳，属于装饰性弱提示，不参与此门槛） */
 for (const [mode, map] of [['亮色', web.light], ['暗色', web.dark]]) {
-  const fg = parseHex(map['text-tertiary'])
-  const bg = parseHex(map['bg-container'])
-  if (fg && bg) {
+  for (const [role, bgRole, minimum] of [
+    ['text-tertiary', 'bg-container', 4.5],
+    ['on-primary', 'primary-solid', 4.5],
+    ['success-text', 'success-bg', 4.5],
+    ['warning-text', 'warning-bg', 4.5],
+    ['error-text', 'error-bg', 4.5],
+    ['info-text', 'info-bg', 4.5],
+  ]) {
+    const fg = parseHex(map[role])
+    const bg = parseHex(map[bgRole])
+    if (!fg || !bg) {
+      failures.push(`${mode} 对比度校验缺少 ${role} 或 ${bgRole} 的十六进制值`)
+      continue
+    }
     const ratio = contrast(fg, bg)
-    if (ratio < 4.5) failures.push(`${mode} --text-tertiary 对比度 ${ratio.toFixed(2)}:1 < 4.5:1`)
+    if (ratio < minimum) failures.push(`${mode} --${role} 在 --${bgRole} 上对比度 ${ratio.toFixed(2)}:1 < ${minimum}:1`)
   }
 }
 
@@ -231,6 +283,6 @@ if (failures.length) {
 console.log(
   `令牌校验通过：${SEMANTIC_PAIRS.length} 个判分语义色与 Android 一致，` +
     `${TEXT_LEVELS.length} 级文字语义齐备，${REQUIRED_CUSTOM.length} 个组件令牌亮/暗齐备，` +
-    `品牌阶与冻结值未漂移，三级文字对比度达标。`,
+    `品牌阶、五级暗色海拔与 Android 夜间语义色未漂移，正文/主按钮/状态色对比度达标。`,
 )
 console.log(`有意差异（雾白紫暗色对齐版）：${INTENTIONAL.map((x) => x[2]).join('；')}`)

@@ -92,6 +92,11 @@ function mapQuestion(q: ServerQuestion): Question {
   } as Question
 }
 
+/** 离线包安装时复用同一套服务端题面映射，避免在线/离线题型解释不一致。 */
+export function mapServerQuestion(q: ServerQuestion): Question {
+  return mapQuestion(q)
+}
+
 function mapPaperSummary(p: ServerPaperSummary, setId: number): SetPaperInfo {
   return { id: idOfGid(p.gid), name: p.name, questionCount: p.questionCount, missingAnswers: p.missingAnswers }
 }

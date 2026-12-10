@@ -20,6 +20,10 @@
       "types": "./formula.d.ts",
       "import": "./formula.mjs"
     },
+    "./offline": {
+      "types": "./offline.d.ts",
+      "import": "./offline.mjs"
+    },
     "./compatibility.json": "./compatibility.json"
   },
   "scripts": {

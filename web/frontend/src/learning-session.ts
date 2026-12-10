@@ -18,7 +18,8 @@ import {
 } from './exam-draft'
 import { learningApi } from './learning-api'
 import { recordExamResults } from './review'
-import { questionGidOf } from './review'
+import { questionGidOf, reviewDedupeKey } from './review'
+import type { OutboxSeed } from './offline-db'
 
 export interface LearningStartOptions {
   preset?: SessionPreset
@@ -50,6 +51,8 @@ export const learningSubmit = reactive({
   saved: false,
   recordGid: '',
   replayed: false,
+  /** 网络不可用时成绩先落在本机 outbox，页面可提示稍后补传。 */
+  queued: false,
 })
 
 function extrasKey(sessionId: string): string {
@@ -145,6 +148,7 @@ export function startLearningExam(questions: Question[], title: string, options:
   learningSubmit.saved = false
   learningSubmit.recordGid = ''
   learningSubmit.replayed = false
+  learningSubmit.queued = false
 
   try {
     localStorage.setItem('qbank-last-exam-gids', JSON.stringify(questions.map(questionGidOf).filter(Boolean)))
@@ -280,6 +284,44 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
     gradingSource: 'web_self',
     gradingVersion: 'web-local-v1',
   }))
+  // 复习事件与成绩同事务进入 outbox：断网交卷后投影与补传都不依赖在线成功。
+  const reviewSeeds: OutboxSeed[] = []
+  if (exam.settings.writesReview) {
+    for (const result of exam.results) {
+      const questionGid = questionGidOf(result.question)
+      const answered = result.response
+        ? exam.answers[result.question._uid] !== undefined
+          && userAnswerText(result.question, result.response).length > 0
+        : false
+      if (!questionGid || result.pending || result.pendingReview || !answered) continue
+      const outcome = result.correct ? 'correct' : result.partial ? 'partial' : 'wrong'
+      const key = reviewDedupeKey({
+        eventType: 'result', recordGid, questionGid, answerRev: 1,
+      })
+      reviewSeeds.push({
+        id: `review:${key}`,
+        kind: 'review_event',
+        entity: 'review_event',
+        gid: key,
+        op: 'upsert',
+        baseRev: 0,
+        clientSessionId: sessionId,
+        recordGid,
+        payload: {
+          eventId: key,
+          dedupeKey: key,
+          eventType: 'result',
+          outcome,
+          recordGid,
+          questionGid,
+          recordAnswerRev: 1,
+          occurredAt: now,
+          payload: { action: 'result', source: exam.settings.sourceType },
+        },
+        idempotencyKey: `web-review:${key}`,
+      })
+    }
+  }
 
   learningSubmit.busy = true
   learningSubmit.error = ''
@@ -290,6 +332,7 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
       recordGid,
       record,
       answers,
+      outbox: reviewSeeds,
     })
     exam.recordGid = saved.recordGid
     exam.recordRev = saved.rev
@@ -297,6 +340,8 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
     learningSubmit.saved = true
     learningSubmit.recordGid = saved.recordGid
     learningSubmit.replayed = saved.replayed
+    learningSubmit.queued = !!saved.queued
+    if (saved.queued) exam.remoteNote = '成绩已保存在本机，联网后会自动补传。'
 
     if (exam.settings.writesReview) {
       recordExamResults(

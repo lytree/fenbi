@@ -17,6 +17,7 @@ public static class PaperReadEndpoints
                 .Where(q => q.PaperGid == gid && (includeDisabled == true || q.Disabled == 0))
                 .OrderBy(q => q.Position)
                 .ToListAsync();
+            var contentHash = ContentVersioning.PaperHash(paper, questions);
             return Results.Json(new
             {
                 paper.Gid,
@@ -35,6 +36,7 @@ public static class PaperReadEndpoints
                 paper.Disabled,
                 paper.Rev,
                 paper.UpdatedAt,
+                contentHash,
                 questions = questions.Select(ContentStore.QuestionDto).ToList(),
             });
         });

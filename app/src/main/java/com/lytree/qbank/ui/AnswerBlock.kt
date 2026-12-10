@@ -65,7 +65,7 @@ object AnswerBlock {
         val judged = Judge.judge(q, userAnswer, policy)
         val r = savedResult ?: judged
         AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer)
-        bindStats(b, stats)
+        bindStats(b, stats, night)
         val analysis = buildString {
             append(analysisText(b.root.resources, q, r))
             if (r.comment.isNotBlank()) {
@@ -82,7 +82,7 @@ object AnswerBlock {
     }
 
     /** 统计两项：两格各管各的数据源，缺哪项补「--」；两项全缺就整行收起 */
-    private fun bindStats(b: ViewFbAnswerBlockBinding, stats: QuestionStats?) {
+    private fun bindStats(b: ViewFbAnswerBlockBinding, stats: QuestionStats?, night: Boolean) {
         val row = b.statsRow
         if (stats == null || (stats.seconds == null && stats.commonWrong == null)) {
             row.visibility = View.GONE
@@ -94,8 +94,8 @@ object AnswerBlock {
         b.tvStatTime.text = stats.seconds?.let { RecordAdapter.fmtDuration(it) } ?: "--"
         // 易错项（红）：历史上答错最多的选项；没答错过给「--」
         b.tvStatTrap.text = stats.commonWrong ?: "--"
-        b.tvStatTime.setTextColor(ContextCompat.getColor(ctx, R.color.fb_primary))
-        b.tvStatTrap.setTextColor(ContextCompat.getColor(ctx, R.color.fb_danger))
+        b.tvStatTime.setTextColor(ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary))
+        b.tvStatTrap.setTextColor(ContextCompat.getColor(ctx, if (night) R.color.fb_night_danger else R.color.fb_danger))
         row.visibility = View.VISIBLE
     }
 
@@ -145,7 +145,9 @@ object AnswerSummary {
         // 左栏：正确答案
         b.correctGroup.visibility = if (r.pending) View.GONE else View.VISIBLE
         b.tvCorrectValue.text = displayCorrectAnswer ?: q.displayAnswer()
-        b.tvCorrectValue.setTextColor(ContextCompat.getColor(ctx, R.color.fb_success))
+        b.tvCorrectValue.setTextColor(
+            ContextCompat.getColor(ctx, if (night) R.color.fb_night_success else R.color.fb_success)
+        )
 
         // 右栏：你的答案（颜色直接说明对错）
         b.tvMineValue.text = displayUserAnswer?.takeIf { it.isNotBlank() }
@@ -156,9 +158,9 @@ object AnswerSummary {
                 when {
                     userAnswer.isBlank() -> metaRes
                     r.pending -> metaRes
-                    r.correct -> R.color.fb_success
-                    r.partial -> R.color.fb_warning
-                    else -> R.color.fb_danger
+                    r.correct -> if (night) R.color.fb_night_success else R.color.fb_success
+                    r.partial -> if (night) R.color.fb_night_warning else R.color.fb_warning
+                    else -> if (night) R.color.fb_night_danger else R.color.fb_danger
                 }
             )
         )

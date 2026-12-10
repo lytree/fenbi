@@ -73,7 +73,8 @@
          所以这条越矮，卷面上凭空多出的留白越小 —— 32dp 是「图标还看得清、又不把题挤下去」的下限。 -->
     <dimen name="fb_ink_bar_h">48dp</dimen>
     <dimen name="fb_title_bar_h">44dp</dimen>
-    <dimen name="fb_bar_item_width">28dp</dimen>
+    <!-- 题号行三图标（标记/手写/收藏）：视觉图标 20dp，触摸区域 44dp -->
+    <dimen name="fb_bar_item_width">44dp</dimen>
     <dimen name="fb_bar_padding_left">13dp</dimen>
     <dimen name="fb_bar_pad_end">13dp</dimen>
     <dimen name="fb_bar_item_gap">15dp</dimen>

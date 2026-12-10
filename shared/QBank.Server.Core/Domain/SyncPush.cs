@@ -189,7 +189,6 @@ public static class SyncPush
         }
         if (payload.TryGetProperty("examYear", out _)) paper.ExamYear = Api.Text(payload, "examYear").Trim();
         if (payload.TryGetProperty("examRegion", out _)) paper.ExamRegion = Api.Text(payload, "examRegion").Trim();
-        if (payload.TryGetProperty("contentRev", out _)) paper.ContentRev = Math.Max(0, Api.Int(payload, "contentRev"));
         if (payload.TryGetProperty("disabled", out var disabled))
         {
             paper.Disabled = disabled.ValueKind == JsonValueKind.True ? 1 : 0;

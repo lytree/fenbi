@@ -1,5 +1,5 @@
 import {
-  computed, defineComponent, onBeforeUnmount, onMounted, ref, watch,
+  computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../types'
@@ -60,6 +60,11 @@ export default defineComponent({
       return record.value.answers[Math.min(position.value, record.value.answers.length - 1)] ?? null
     })
     const currentIndex = computed(() => record.value?.answers.findIndex((a) => a.gid === current.value?.gid) ?? -1)
+    const filteredPosition = computed(() => filtered.value.findIndex((a) => a.position === current.value?.position))
+    const currentInFilter = computed(() => filteredPosition.value >= 0)
+    const currentHeading = ref<HTMLElement | null>(null)
+    const questionGrid = ref<HTMLElement | null>(null)
+    const showQuestionGrid = ref(false)
 
     const statusOf = (a: LearningAnswer) => answerStatus(a)
     const isFavorite = (a: LearningAnswer) => favoriteSet.value.has(a.gid)
@@ -140,7 +145,7 @@ export default defineComponent({
       }
     }
 
-    const go = (index: number) => {
+    const go = (index: number, focus = true) => {
       if (!record.value?.answers.length) return
       position.value = Math.max(0, Math.min(record.value.answers.length - 1, index))
       listOpen.value = false
@@ -149,12 +154,15 @@ export default defineComponent({
         url.searchParams.set('q', String(position.value + 1))
         window.history.replaceState(null, '', url)
       } catch { /* ignore */ }
+      if (focus) void nextTick(() => currentHeading.value?.focus())
     }
 
     const setFilter = (value: AnswerFilter) => {
       filter.value = value
       onlyFilteredNavigation.value = value !== 'all'
-      const first = filtered.value[0]
+      const list = filtered.value
+      if (current.value && list.some((a) => a.gid === current.value?.gid)) return
+      const first = list[0]
       if (first) go(first.position)
     }
 
@@ -166,8 +174,20 @@ export default defineComponent({
       }
       const list = filtered.value
       const at = list.findIndex((a) => a.position === current.value?.position)
+      if (at < 0) {
+        const next = delta < 0 ? list[list.length - 1] : list[0]
+        if (next) go(next.position)
+        return
+      }
       const next = list[Math.max(0, Math.min(list.length - 1, at + delta))]
       if (next) go(next.position)
+    }
+
+    const toggleQuestionGrid = async () => {
+      showQuestionGrid.value = !showQuestionGrid.value
+      if (!showQuestionGrid.value) return
+      await nextTick()
+      questionGrid.value?.querySelector<HTMLElement>('[aria-current="step"]')?.scrollIntoView?.({ block: 'center' })
     }
 
     const toggleFavorite = (a: LearningAnswer) => {
@@ -346,7 +366,12 @@ export default defineComponent({
             <header class="lr-review-head">
               <div>
                 <h2>逐题复盘</h2>
-                <span>第 {currentIndex.value + 1} 题，共 {r.answers.length} 题 · 左右方向键 / Alt+←→ 切换</span>
+                <span class="lr-position" aria-live="polite">
+                  {filter.value === 'all'
+                    ? `第 ${currentIndex.value + 1} 题，共 ${r.answers.length} 题`
+                    : `筛选结果 ${currentInFilter.value ? filteredPosition.value + 1 : '—'} / ${filtered.value.length} · 全卷第 ${currentIndex.value + 1} 题`}
+                  {' · Alt+←→ 连续切换'}
+                </span>
               </div>
               <div class="lr-filters" role="group" aria-label="复盘题目筛选">
                 {([
@@ -359,20 +384,33 @@ export default defineComponent({
               </div>
             </header>
 
-            <div class="lr-question-grid" aria-label="报告题号">
+            <div class="lr-grid-toggle-row">
+              <button class="ghost lr-grid-toggle" aria-expanded={showQuestionGrid.value}
+                aria-controls="lr-question-grid" onClick={() => void toggleQuestionGrid()}>
+                <span aria-hidden="true">▦</span>{showQuestionGrid.value ? '收起答题卡' : '展开答题卡'}
+              </button>
+              <span>题号保留对 / 错 / 部分分 / 未答 / 待评文字与形状差异</span>
+            </div>
+            <div ref={questionGrid} id="lr-question-grid" class="lr-question-grid" aria-label="报告题号"
+              hidden={!showQuestionGrid.value}>
               {r.answers.map((a, i) => (
-                <button key={a.gid || i} class={[`is-${statusOf(a)}`, c?.gid === a.gid && 'is-current']}
-                  aria-label={`第 ${a.no} 题，${ANSWER_STATUS_TEXT[statusOf(a)]}`}
+                <button key={a.gid || i} class={[`is-${statusOf(a)}`, c?.gid === a.gid && 'is-current',
+                  filter.value !== 'all' && !filtered.value.some((f) => f.gid === a.gid) && 'is-filtered-out']}
+                  aria-label={`第 ${a.no} 题，${ANSWER_STATUS_TEXT[statusOf(a)]}${filter.value !== 'all' && !filtered.value.some((f) => f.gid === a.gid) ? '，不在当前筛选' : ''}`}
                   aria-current={c?.gid === a.gid ? 'step' : undefined}
                   onClick={() => go(i)}>{a.no}</button>
               ))}
             </div>
 
-            {filtered.value.length === 0 ? <div class="learning-empty small">当前筛选下没有题目。</div> : null}
-            {c && filtered.value.some((a) => a.gid === c.gid) ? (
-              <article class="lr-question" key={c.gid}>
+            <div class="learning-empty small lr-empty-filter" role="status" hidden={filtered.value.length !== 0}>
+              <p>当前筛选下没有题目。</p>
+              <button class="primary sm" onClick={() => setFilter('all')}>查看全部题目</button>
+            </div>
+            {c ? (
+              <article class="lr-question"
+                hidden={filter.value !== 'all' && !currentInFilter.value}>
                 <header>
-                  <h3>{c.no}. {TYPE_LABEL[c.type as QuestionType] ?? c.type}
+                  <h3 ref={currentHeading} tabindex={-1}>{c.no}. {TYPE_LABEL[c.type as QuestionType] ?? c.type}
                     {Number(c.full) > 0 ? <span>{roundScore(c.full)} 分</span> : null}
                   </h3>
                   <div class="lr-question-actions">
@@ -398,14 +436,27 @@ export default defineComponent({
                 <div class="lr-stem" innerHTML={renderStem(c.stem) || '（题干缺失）'}></div>
                 <Comparison a={c} />
                 {c.note ? <div class="lr-note"><b>我的笔记</b><p>{c.note}</p></div> : null}
-                <nav class="lr-pager">
-                  <button class="ghost" onClick={() => step(-1)}>上一题</button>
-                  <button class="ghost" onClick={() => step(1)}>下一题</button>
-                  <button class="primary" onClick={() => retry(true)}>错题重做</button>
-                  <button onClick={() => retry(false)}>全部重做（新记录）</button>
+                <nav class="lr-pager" aria-label="复盘题目操作">
+                  <div class="lr-pager-nav">
+                    <button class="ghost" onClick={() => step(-1)}>‹ 上一题</button>
+                    <button class="ghost" onClick={() => step(1)}>下一题 ›</button>
+                  </div>
+                  <div class="lr-pager-practice">
+                    <button class="primary" onClick={() => retry(true)}>错题重做</button>
+                    <button onClick={() => retry(false)}>全部重做（新记录）</button>
+                  </div>
                 </nav>
               </article>
             ) : null}
+            <nav class="lr-bottom-nav" aria-label="常驻复盘导航">
+              <button class="ghost" onClick={() => step(-1)}>‹ 上一题</button>
+              <button class="lr-bottom-position" onClick={() => void toggleQuestionGrid()} aria-expanded={showQuestionGrid.value}
+                aria-controls="lr-question-grid">
+                <b>{c?.no ?? currentIndex.value + 1}</b>
+                <span>{`${filtered.value.length ? `${Math.max(1, filteredPosition.value + 1)} / ${filtered.value.length}` : '无匹配题目'} · 题号`}</span>
+              </button>
+              <button class="primary" onClick={() => step(1)}>下一题 ›</button>
+            </nav>
           </section>
         </div>
       )

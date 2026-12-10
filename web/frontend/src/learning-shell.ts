@@ -1,17 +1,26 @@
 import { reactive } from 'vue'
 
-export type LearningView = 'library' | 'exam' | 'report'
+export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'recite'
+export type LearningTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
+export type StudyTab = 'overview' | 'records' | 'review'
+export type ReciteDomain = 'words' | 'politics' | 'common'
 
 /** 地址栏只保存视图与记录定位；试卷 uid 不进 URL，刷新时从当前题库恢复。 */
 export const learningRoute = reactive<{
   view: LearningView
-  tab: 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
+  tab: LearningTab
+  studyTab: StudyTab
+  reciteDomain: ReciteDomain
+  reciteItem: string
   recordGid: string
   numericRecordId: number
   position: number
 }>({
   view: 'library',
   tab: 'papers',
+  studyTab: 'overview',
+  reciteDomain: 'politics',
+  reciteItem: '',
   recordGid: '',
   numericRecordId: 0,
   position: 0,
@@ -26,9 +35,18 @@ export function readLearningRoute(search = window.location.search): void {
   const params = new URLSearchParams(search)
   const view = params.get('view')
   const tab = params.get('tab')
+  const studyTab = params.get('st')
+  const subject = params.get('subject')
   learningRoute.tab = ['papers', 'records', 'wrong', 'favorites', 'mastered'].includes(tab ?? '')
-    ? tab as typeof learningRoute.tab
+    ? tab as LearningTab
     : 'papers'
+  learningRoute.studyTab = ['overview', 'records', 'review'].includes(studyTab ?? '')
+    ? studyTab as StudyTab
+    : 'overview'
+  learningRoute.reciteDomain = ['words', 'politics', 'common'].includes(subject ?? '')
+    ? subject as ReciteDomain
+    : 'politics'
+  learningRoute.reciteItem = params.get('item') ?? ''
   learningRoute.recordGid = params.get('record') ?? params.get('gid') ?? ''
   learningRoute.numericRecordId = paramNumber(params.get('recordId'))
   learningRoute.position = Math.max(0, paramNumber(params.get('q')) - 1)
@@ -37,6 +55,10 @@ export function readLearningRoute(search = window.location.search): void {
     learningRoute.tab = 'records'
   } else if (view === 'exam' || params.get('exam') === '1') {
     learningRoute.view = 'exam'
+  } else if (view === 'study') {
+    learningRoute.view = 'study'
+  } else if (view === 'recite') {
+    learningRoute.view = 'recite'
   } else {
     learningRoute.view = 'library'
   }
@@ -52,6 +74,13 @@ export function writeLearningRoute(replace = false): void {
     if (learningRoute.position > 0) params.set('q', String(learningRoute.position + 1))
   } else if (learningRoute.view === 'exam') {
     params.set('view', 'exam')
+  } else if (learningRoute.view === 'study') {
+    params.set('view', 'study')
+    if (learningRoute.studyTab !== 'overview') params.set('st', learningRoute.studyTab)
+  } else if (learningRoute.view === 'recite') {
+    params.set('view', 'recite')
+    params.set('subject', learningRoute.reciteDomain)
+    if (learningRoute.reciteItem) params.set('item', learningRoute.reciteItem)
   } else if (learningRoute.tab !== 'papers') {
     params.set('tab', learningRoute.tab)
   }
@@ -70,10 +99,31 @@ export function openLearningReport(gid: string, position = 0, numericId = 0): vo
   writeLearningRoute()
 }
 
-export function openLearningLibrary(tab: typeof learningRoute.tab = 'records'): void {
+export function openLearningLibrary(tab: LearningTab = 'records'): void {
   learningRoute.view = 'library'
   learningRoute.tab = tab
   learningRoute.recordGid = ''
   learningRoute.numericRecordId = 0
   writeLearningRoute()
+}
+
+export function openLearningStudy(tab: StudyTab = 'overview', replace = false): void {
+  learningRoute.view = 'study'
+  learningRoute.studyTab = tab
+  learningRoute.recordGid = ''
+  learningRoute.numericRecordId = 0
+  writeLearningRoute(replace)
+}
+
+export function openLearningRecite(
+  domain: ReciteDomain = 'politics',
+  item = '',
+  replace = false,
+): void {
+  learningRoute.view = 'recite'
+  learningRoute.reciteDomain = domain
+  learningRoute.reciteItem = item
+  learningRoute.recordGid = ''
+  learningRoute.numericRecordId = 0
+  writeLearningRoute(replace)
 }

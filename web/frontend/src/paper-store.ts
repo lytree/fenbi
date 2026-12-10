@@ -6,6 +6,8 @@
  */
 import { reactive } from 'vue'
 import { clientApi } from './client-api'
+import { currentOfflineOwner, loadCatalog, saveCatalog } from './offline-db'
+import { offlinePaperResponse } from './offline-content'
 import type {
   DifficultyFilter, EditorPaper, EditorView, Filter, Group,
   PaperSetInfo, Question, QuestionType, ResourceFile, Sheet, SubjectFilter,
@@ -221,14 +223,38 @@ export function resetFilters() {
 }
 
 export async function loadSets() {
-  const r = await clientApi.sets()
-  state.sets = r.sets ?? []
-  state.questionTotal = r.questionTotal ?? 0
+  try {
+    const r = await clientApi.sets()
+    state.sets = r.sets ?? []
+    state.questionTotal = r.questionTotal ?? 0
+    // 目录只是轻量缓存，帮助断网时仍然能看到已下载题库组；不触发内容下载。
+    void saveCatalog(currentOfflineOwner(), 'sets', state.sets).catch(() => {})
+  } catch (error) {
+    const cached = await loadCatalog(currentOfflineOwner(), 'sets').catch(() => null)
+    const sets = Array.isArray(cached?.items) ? cached.items as PaperSetInfo[] : []
+    if (!sets.length) {
+      throw new Error('当前离线，且还没有缓存题库目录；请联网打开一次题库后再试。')
+    }
+    state.sets = sets
+    state.questionTotal = sets.reduce((sum, set) => sum + (set.questionCount || 0), 0)
+    void error
+  }
 }
 
 /** 把服务端试卷装入共享状态；是否处理未保存草稿由编辑器调用方决定。 */
 export async function loadPaperIntoState(id: number, opts: { focusFirst?: boolean } = {}): Promise<boolean> {
-  const p = await clientApi.paper(id)
+  let p: Awaited<ReturnType<typeof clientApi.paper>>
+  try {
+    p = await clientApi.paper(id)
+  } catch (error) {
+    // 在线优先；只有确实安装了该组的离线内容才降级，未下载时给出明确提示。
+    const offline = await offlinePaperResponse(id).catch(() => null)
+    if (!offline) {
+      const message = error instanceof Error ? error.message : '题库加载失败'
+      throw new Error(`${message}；当前离线且这个题库组尚未下载离线内容，请联网后先下载。`)
+    }
+    p = offline
+  }
   state.paper = {
     id: p.id,
     name: p.title,

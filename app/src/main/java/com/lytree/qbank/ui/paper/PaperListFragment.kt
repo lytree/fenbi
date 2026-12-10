@@ -5,16 +5,22 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.lytree.qbank.R
+import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.db.PaperSet
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
+import com.lytree.qbank.data.offline.DownloadTask
+import com.lytree.qbank.data.offline.PaperDownloadRepository
+import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentListBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
@@ -64,6 +70,16 @@ class PaperListFragment : Fragment(), Refreshable {
     /** 顶栏「归档」动作，归档数量变了要改文案 */
     private var archiveAction: android.widget.TextView? = null
 
+    /** 顶栏「下载」动作：非选择态进入多选，选择态提交所选范围 */
+    private var downloadAction: android.widget.TextView? = null
+
+    /** 进行中的下载任务，按 paper gid 索引；状态变化只重排列表，不再查库 */
+    private var downloadTasks: Map<String, DownloadTask> = emptyMap()
+
+    private var selecting = false
+    private val selectedPapers = LinkedHashSet<String>()
+    private var catalogSyncStarted = false
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, s: Bundle?): View {
         _binding = FragmentListBinding.inflate(inflater, container, false)
         return binding.root
@@ -73,17 +89,20 @@ class PaperListFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle(getString(R.string.page_papers))
-        archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) { showArchivedSets() }
+        archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) {
+            if (selecting) exitSelection() else showArchivedSets()
+        }
+        downloadAction = binding.titleBar.addTextAction(getString(R.string.action_download)) {
+            onDownloadAction()
+        }
         binding.titleBar.addIconAction(R.drawable.ic_search, "题目检索") { openQuestionSearch() }
-        binding.titleBar.addIconAction(
-            R.drawable.ic_fb_settings,
-            getString(R.string.action_settings)
-        ) { openSettings() }
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
         // 整张卡 = 整卷作答；行尾箭头才是展开层级
-        adapter.onPaperClick = { paper -> startExam(paper.id, paper.name) }
+        adapter.onPaperClick = { paper ->
+            if (paper.needsDownload) promptDownload(paper) else startExam(paper.id, paper.name)
+        }
         adapter.onTogglePaper = { paper, expand -> togglePaper(paper, expand) }
         adapter.onToggleSection = { key -> toggleSection(key) }
         adapter.onAnswerScope = { paperId, scopeKey -> answerScope(paperId, scopeKey) }
@@ -92,12 +111,48 @@ class PaperListFragment : Fragment(), Refreshable {
         adapter.onSetLongClick = { set -> showSetActions(set) }
         adapter.onPaperLongClick = { paper -> showPaperMetaActions(paper) }
         adapter.onProfileClick = { paper -> showPaperMetaActions(paper) }
+        adapter.onTogglePaperSelect = { paper -> togglePaperSelection(paper) }
+        adapter.onToggleSetSelect = { set -> toggleSetSelection(set) }
+        adapter.onDownloadStateClick = { paper -> showDownloadState(paper) }
         binding.emptyAction.setText(R.string.action_server_settings)
         binding.emptyAction.setOnClickListener { openSettings() }
         binding.homeStudyBox.visibility = View.VISIBLE
         binding.btnDue.setOnClickListener { openReview("due") }
         binding.btnWrong.setOnClickListener { openReview("weak") }
         binding.btnFavorite.setOnClickListener { openReview("favorite") }
+
+        observeDownloads()
+        refreshCatalogOnce()
+    }
+
+    /** 下载状态从仓库流里拿，进度变化只重排节点，不做数据库全量查询。 */
+    private fun observeDownloads() {
+        val repo = PaperDownloads.bindSession(requireContext(), CloudSync.load(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            repo.tasks.collect { list ->
+                downloadTasks = list.associateBy { it.paperGid }
+                if (_binding != null) render()
+            }
+        }
+        repo.resumeAsync()
+    }
+
+    /**
+     * 登录状态下首次进题库只拉轻量目录（组/卷元数据与版本），不请求详情、不预取媒体。
+     * 目录失败不影响本地旧数据浏览。
+     */
+    private fun refreshCatalogOnce() {
+        if (catalogSyncStarted) return
+        val session = CloudSync.load(requireContext()) ?: return
+        catalogSyncStarted = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            val changed = withContext(Dispatchers.IO) {
+                runCatching {
+                    db.applyCatalog(CloudSync.pullCatalog(session))
+                }.getOrDefault(0)
+            }
+            if (changed > 0 && _binding != null) refresh()
+        }
     }
 
     private fun openReview(mode: String) {
@@ -152,6 +207,202 @@ class PaperListFragment : Fragment(), Refreshable {
         startActivity(Intent(requireContext(), QuestionSearchActivity::class.java))
     }
 
+    // ---------------------------------------------------------------- 下载
+
+    private fun repository(): PaperDownloadRepository? {
+        val session = CloudSync.load(requireContext()) ?: run {
+            toast("请先在「设置」里登录服务器，再下载题库内容")
+            return null
+        }
+        return PaperDownloads.bindSession(requireContext(), session)
+    }
+
+    private fun onDownloadAction() {
+        if (!selecting) {
+            selecting = true
+            selectedPapers.clear()
+            updateTitleActions()
+            render()
+            toast("点选要下载的试卷，再点右上角「下载」")
+            return
+        }
+        val gids = selectedPapers.toList()
+        if (gids.isEmpty()) {
+            toast("先勾选要下载的试卷")
+            return
+        }
+        FbDialog.confirm(
+            requireContext(),
+            "下载选中的 ${gids.size} 份试卷？只会拉取这些卷的正文与配图，其它卷保持现状。",
+            okText = getString(R.string.action_download),
+            onOk = {
+                enqueuePapers(gids)
+                exitSelection()
+            },
+        )
+    }
+
+    private fun exitSelection() {
+        selecting = false
+        selectedPapers.clear()
+        updateTitleActions()
+        render()
+    }
+
+    private fun updateTitleActions() {
+        archiveAction?.text = if (selecting) {
+            "取消"
+        } else if (archivedSets.isEmpty()) {
+            getString(R.string.action_archive)
+        } else {
+            getString(R.string.action_archive_count, archivedSets.size)
+        }
+        downloadAction?.text = if (selecting) {
+            "下载(${selectedPapers.size})"
+        } else {
+            getString(R.string.action_download)
+        }
+    }
+
+    private fun togglePaperSelection(paper: Paper) {
+        if (paper.gid.isBlank()) {
+            toast("这卷还没有在线目录 gid，请先在设置里全量同步一次")
+            return
+        }
+        if (!selectedPapers.remove(paper.gid)) selectedPapers.add(paper.gid)
+        updateTitleActions()
+        render()
+    }
+
+    private fun toggleSetSelection(set: PaperSet) {
+        val gids = set.papers.map { it.gid }.filter { it.isNotBlank() }
+        if (gids.isEmpty()) return
+        val allSelected = gids.all { it in selectedPapers }
+        if (allSelected) selectedPapers.removeAll(gids.toSet()) else selectedPapers.addAll(gids)
+        updateTitleActions()
+        render()
+    }
+
+    private fun enqueuePapers(gids: Collection<String>) {
+        val repo = repository() ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            repo.enqueuePapers(gids)
+            toast("已加入下载队列（${gids.size} 卷）")
+        }
+    }
+
+    private fun enqueueSet(set: PaperSet) {
+        val gids = set.papers.map { it.gid }.filter { it.isNotBlank() }
+        if (gids.isEmpty()) {
+            toast("这一组还没有在线目录 gid，请先在设置里全量同步一次")
+            return
+        }
+        enqueuePapers(gids)
+    }
+
+    /** 未下载卷开练前的统一提示：确认后再开卷，不偷偷用空卷。 */
+    private fun promptDownload(paper: Paper) {
+        if (paper.gid.isBlank()) {
+            FbDialog.alert(
+                requireContext(),
+                "这卷还没有下载正文。请先在「设置」里全量同步目录，再回到这里下载。",
+            )
+            return
+        }
+        FbDialog.confirm(
+            requireContext(),
+            "「${paper.name}」还没有下载正文，无法离线作答。现在下载这一卷？",
+            okText = getString(R.string.action_download),
+            onOk = { enqueuePapers(listOf(paper.gid)) },
+        )
+    }
+
+    private fun showDownloadState(paper: Paper) {
+        if (paper.gid.isBlank()) {
+            FbDialog.alert(
+                requireContext(),
+                "这卷还没有在线目录 gid，请先在「设置」里全量同步一次。",
+            )
+            return
+        }
+        val task = downloadTasks[paper.gid]
+        val state = task?.state ?: paper.downloadState
+        when (state) {
+            DownloadTask.STATE_FAILED, DownloadTask.STATE_CANCELLED -> FbDialog.list(
+                requireContext(),
+                title = paper.name,
+                message = buildString {
+                    append(task?.errorMessage.orEmpty().ifBlank { "上次下载没有完成" })
+                    if (paper.isLocallyUsable) append("\n旧包仍可继续使用，学习记录未受影响。")
+                },
+                items = arrayOf("重试下载", "删除离线内容"),
+            ) { which ->
+                val repo = repository() ?: return@list
+                if (which == 0) {
+                    viewLifecycleOwner.lifecycleScope.launch { repo.retry(paper.gid) }
+                } else {
+                    confirmDeleteDownload(paper)
+                }
+            }
+            DownloadTask.STATE_QUEUED, DownloadTask.STATE_DOWNLOADING,
+            DownloadTask.STATE_VERIFYING, DownloadTask.STATE_INSTALLING -> FbDialog.confirm(
+                requireContext(),
+                "正在下载「${paper.name}」。取消只会停止这次下载，不会删除已有的正文与学习记录。",
+                okText = "取消下载",
+                onOk = {
+                    val repo = repository() ?: return@confirm
+                    viewLifecycleOwner.lifecycleScope.launch { repo.cancel(paper.gid) }
+                },
+            )
+            else -> {
+                val items = ArrayList<String>()
+                if (paper.updateAvailable) items.add("下载更新")
+                if (!paper.isLocallyUsable) items.add("下载本卷")
+                if (paper.isLocallyUsable) items.add("检查更新")
+                if (paper.isLocallyUsable) items.add("删除离线内容")
+                FbDialog.list(requireContext(), title = paper.name, items = items.toTypedArray()) { which ->
+                    val choice = items[which]
+                    when (choice) {
+                        "下载更新", "下载本卷" -> enqueuePapers(listOf(paper.gid))
+                        "检查更新" -> checkUpdates(listOf(paper.gid), "这一卷")
+                        else -> confirmDeleteDownload(paper)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun confirmDeleteDownload(paper: Paper) {
+        FbDialog.confirm(
+            requireContext(),
+            "删除「${paper.name}」的离线正文？\n\n只删除正文与配图，作答记录、草稿、收藏、笔记与复习进度都会保留。",
+            okText = getString(R.string.action_delete),
+            onOk = {
+                val repo = repository() ?: return@confirm
+                viewLifecycleOwner.lifecycleScope.launch {
+                    repo.deleteDownload(paper.gid)
+                    toast("已删除离线内容，学习记录已保留")
+                }
+            },
+        )
+    }
+
+    private fun checkUpdates(gids: Collection<String>, label: String) {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录服务器")
+        if (gids.isEmpty()) return toast("这些卷还没有在线目录 gid，请先在设置里全量同步一次")
+        val repo = PaperDownloads.bindSession(requireContext(), session)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val updates = withContext(Dispatchers.IO) { repo.checkUpdates(session, gids) }
+            refresh()
+            toast(if (updates > 0) "$label 有 $updates 卷可更新，点状态胶囊查看" else "$label 已是最新")
+        }
+    }
+
+    private fun toast(text: String) {
+        if (_binding == null) return
+        Toast.makeText(requireContext(), text, Toast.LENGTH_SHORT).show()
+    }
+
     // ---------------------------------------------------------------- 开练
 
     /**
@@ -166,6 +417,12 @@ class PaperListFragment : Fragment(), Refreshable {
         scopeKey: String = "",
         order: String? = null,
     ) {
+        // 未下载的卷不偷偷开空卷：先提示下载，用户确认后加入队列。
+        val paper = sets.flatMap { it.papers }.firstOrNull { it.id == paperId }
+        if (paper != null && paper.needsDownload) {
+            promptDownload(paper)
+            return
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val total = withContext(Dispatchers.IO) {
                 if (scopeKey.isBlank()) {
@@ -225,11 +482,33 @@ class PaperListFragment : Fragment(), Refreshable {
     private fun answerGroup(set: PaperSet) {
         val only = set.papers.singleOrNull()
         if (only != null) {
-            startExam(only.id, only.name)
+            if (only.needsDownload) promptDownload(only) else startExam(only.id, only.name)
             return
         }
         if (set.papers.isEmpty()) {
             FbDialog.alert(requireContext(), "这一组还没有试卷。")
+            return
+        }
+        val missing = set.papers.filter { it.needsDownload }
+        if (missing.isNotEmpty()) {
+            val usable = set.papers.size - missing.size
+            if (usable == 0) {
+                FbDialog.confirm(
+                    requireContext(),
+                    "整组还没有下载正文。现在下载这 ${missing.size} 份试卷？下载完成后再整组作答。",
+                    okText = getString(R.string.action_download),
+                    onOk = { enqueueSet(set) },
+                )
+            } else {
+                FbDialog.list(
+                    requireContext(),
+                    title = set.title,
+                    message = "组内还有 ${missing.size} 份卷未下载，整组练习只包含已下载的 $usable 份。",
+                    items = arrayOf("下载整组（${missing.size} 份）", "仅用已下载内容开练"),
+                ) { which ->
+                    if (which == 0) enqueueSet(set) else startExam(PaperRef.groupPaperId(set.id), set.title)
+                }
+            }
             return
         }
         startExam(PaperRef.groupPaperId(set.id), set.title)
@@ -297,6 +576,8 @@ class PaperListFragment : Fragment(), Refreshable {
         val actions = arrayOf(
             "随机顺序开考（打乱大题 / 材料组）",
             "打印版（A4 / PDF）",
+            if (paper.isLocallyUsable) "管理离线内容（版本 / 删除）" else "下载离线内容",
+            "检查这一卷是否有新版本",
             "改来源卷种（${paper.sourceKind.label}）",
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
@@ -305,7 +586,9 @@ class PaperListFragment : Fragment(), Refreshable {
             when (index) {
                 0 -> startExam(paper.id, paper.name, order = "random")
                 1 -> openPrintPreview(paper)
-                2 -> FbDialog.list(
+                2 -> showDownloadState(paper)
+                3 -> checkUpdates(listOf(paper.gid), "「${paper.name}」")
+                4 -> FbDialog.list(
                     requireContext(),
                     title = "来源卷种",
                     message = "旧卷默认「其他」，不会按卷名自动猜真题",
@@ -313,7 +596,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 ) { pick ->
                     updatePaperMeta(paper.id, sourceKind = PaperKind.entries[pick])
                 }
-                3 -> FbDialog.input(
+                5 -> FbDialog.input(
                     requireContext(),
                     title = "考试年份",
                     initial = paper.examYear,
@@ -321,7 +604,7 @@ class PaperListFragment : Fragment(), Refreshable {
                     multiline = false,
                     onOk = { text -> updatePaperMeta(paper.id, examYear = text) },
                 )
-                4 -> FbDialog.input(
+                6 -> FbDialog.input(
                     requireContext(),
                     title = "考试地区",
                     initial = paper.examRegion,
@@ -371,6 +654,22 @@ class PaperListFragment : Fragment(), Refreshable {
         val items = ArrayList<String>()
         if (canAnswerGroup) items.add(getString(R.string.tree_answer_group))
         val answerIndex = if (canAnswerGroup) items.size - 1 else -1
+        val downloadGids = set.papers.map { it.gid }.filter { it.isNotBlank() }
+        val downloadIndex = if (downloadGids.isNotEmpty()) {
+            items.add("下载 / 更新整组（${downloadGids.size} 卷）"); items.size - 1
+        } else {
+            -1
+        }
+        val checkIndex = if (downloadGids.isNotEmpty()) {
+            items.add("检查整组更新"); items.size - 1
+        } else {
+            -1
+        }
+        val deleteDownloadIndex = if (set.papers.any { it.isLocallyUsable }) {
+            items.add("删除整组离线内容（保留学习记录）"); items.size - 1
+        } else {
+            -1
+        }
         val renameIndex = if (set.id > 0) {
             items.add("重命名标题"); items.size - 1
         } else {
@@ -392,6 +691,9 @@ class PaperListFragment : Fragment(), Refreshable {
             onPick = { which ->
                 when (which) {
                     answerIndex -> answerGroup(set)
+                    downloadIndex -> enqueueSet(set)
+                    checkIndex -> checkUpdates(downloadGids, "「${set.title}」")
+                    deleteDownloadIndex -> confirmDeleteSetDownloads(set)
                     renameIndex -> FbDialog.input(
                         context = requireContext(),
                         title = "重命名标题",
@@ -424,6 +726,26 @@ class PaperListFragment : Fragment(), Refreshable {
         collapsed.remove(adapter.keyOf(set))
         saveCollapsed()
         refresh()
+    }
+
+    private fun confirmDeleteSetDownloads(set: PaperSet) {
+        val targets = set.papers.filter { it.isLocallyUsable && it.gid.isNotBlank() }
+        if (targets.isEmpty()) {
+            toast("这一组没有已下载的离线内容")
+            return
+        }
+        FbDialog.confirm(
+            requireContext(),
+            "删除「${set.title}」整组已下载的正文与配图？\n\n只删除离线内容，作答记录、草稿、收藏、笔记与复习进度都会保留。",
+            okText = getString(R.string.action_delete),
+            onOk = {
+                val repo = repository() ?: return@confirm
+                viewLifecycleOwner.lifecycleScope.launch {
+                    targets.forEach { repo.deleteDownload(it.gid) }
+                    toast("已删除整组离线内容，学习记录已保留")
+                }
+            },
+        )
     }
 
     /** 顶栏「归档」：列出已归档的组，选一组确认恢复 */
@@ -490,11 +812,14 @@ class PaperListFragment : Fragment(), Refreshable {
             if (_binding == null) return@launch
             archivedSets = loaded.filter { it.archived }
             sets = loaded.filterNot { it.archived }
-            updateArchiveAction()
+            updateTitleActions()
             // 卷被删 / 重组后，缓存里的结构与展开状态跟着失效，别在树上留下点不开的行
             val ids = loaded.flatMap { set -> set.papers.map { it.id } }.toHashSet()
             structures.keys.retainAll(ids)
             expandedPapers.retainAll(ids)
+            // 已选择但被归档 / 删除的卷不再参与下载
+            val gids = loaded.flatMap { set -> set.papers.map { it.gid } }.toHashSet()
+            selectedPapers.retainAll(gids)
             // 上次退出时展开着的卷，回来要把结构补齐再排节点（结构是懒加载的缓存）
             val missing = expandedPapers.filter { it !in structures }
             if (missing.isNotEmpty()) {
@@ -519,16 +844,6 @@ class PaperListFragment : Fragment(), Refreshable {
         }
     }
 
-    /** 顶栏「归档」：有归档内容时带上数量，一眼能看出里面有东西 */
-    private fun updateArchiveAction() {
-        val action = archiveAction ?: return
-        action.text = if (archivedSets.isEmpty()) {
-            getString(R.string.action_archive)
-        } else {
-            getString(R.string.action_archive_count, archivedSets.size)
-        }
-    }
-
     /** 空组（卷都被删干净了）不占列表：db.deletePaper 已顺手清理，这里只兜个底 */
     private fun isTreeEmpty(): Boolean = sets.all { it.papers.isEmpty() }
 
@@ -540,7 +855,10 @@ class PaperListFragment : Fragment(), Refreshable {
             collapsed = collapsed,
             expandedPapers = expandedPapers,
             expandedSections = expandedSections,
-            structures = structures
+            structures = structures,
+            downloads = downloadTasks,
+            selecting = selecting,
+            selected = selectedPapers,
         )
     }
 

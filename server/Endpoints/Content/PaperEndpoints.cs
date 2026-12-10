@@ -57,7 +57,7 @@ public static class PaperEndpoints
                 existing.SourceKind = next.SourceKind;
                 existing.ExamYear = next.ExamYear;
                 existing.ExamRegion = next.ExamRegion;
-                existing.ContentRev = next.ContentRev;
+                // 聚合版本由 DbContext 依据实际字段变化推进；客户端回传的 contentRev 仅作旧契约兼容。
                 existing.Disabled = next.Disabled ? 1 : 0;
                 existing.Rev += 1;
                 existing.UpdatedAt = now;
@@ -65,6 +65,8 @@ public static class PaperEndpoints
                 if (payload.TryGetProperty("questions", out var questions) && questions.ValueKind == JsonValueKind.Array)
                 {
                     await db.Questions.Where(q => q.PaperGid == gid).ExecuteDeleteAsync();
+                    await ContentVersioning.TouchPapersAsync(db, [gid], now,
+                        account.Id, request.Headers["x-qbank-device"].ToString());
                     var index = 0;
                     foreach (var question in questions.EnumerateArray())
                     {
@@ -131,16 +133,6 @@ public static class PaperEndpoints
             }
             if (payload.TryGetProperty("examYear", out _)) paper.ExamYear = Api.Text(payload, "examYear").Trim();
             if (payload.TryGetProperty("examRegion", out _)) paper.ExamRegion = Api.Text(payload, "examRegion").Trim();
-            if (payload.TryGetProperty("contentRev", out _))
-            {
-                var contentRev = Api.Int(payload, "contentRev", paper.ContentRev);
-                if (contentRev < 0)
-                {
-                    return Api.Error(400, "VALIDATION_FAILED", "contentRev 不能是负数",
-                        new { field = "contentRev" });
-                }
-                paper.ContentRev = contentRev;
-            }
             paper.Rev += 1;
             paper.UpdatedAt = now;
             Accounts.RecordChange(db, account.Id, "paper", gid, "upsert", paper.Rev, now);
