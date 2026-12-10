@@ -25,7 +25,7 @@ permissions:
 env:
   PNPM_VERSION: '12.23.0'
   NODE_VERSION: '22'
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '10.0.405'
 
 jobs:
   web:
@@ -660,8 +660,11 @@ jobs:
           sudo xcodebuild -version
           SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
           ls "$SDK_DIR"
+          # 镜像里 MacOSX.sdk 可能是指向不存在版本的悬空软链；此时必须排除它本身，
+          # 在带版本号的 SDK 里挑最高的，否则会把别名指向自己，xcodebuild 找不到 SDK。
           if [ ! -e "$SDK_DIR/MacOSX.sdk" ]; then
-            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX*.sdk | head -n 1)"
+            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX[0-9]*.sdk | awk -F'MacOSX' '{v=\$2; sub(/\.sdk$/,"",v); split(v,a,"."); k=a[1]*1000+a[2]; if(k>m){m=k;p=\$0}} END{print p}')"
+            test -n "$REAL_SDK"
             sudo ln -sfn "$REAL_SDK" "$SDK_DIR/MacOSX.sdk"
           fi
           xcrun --sdk macosx --show-sdk-path
