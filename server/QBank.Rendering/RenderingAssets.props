@@ -15,25 +15,45 @@
     <RenderingRid Condition="'$(RenderingRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</RenderingRid>
     <RenderingRid Condition="'$(RenderingRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</RenderingRid>
     <RenderingCacheDir>$(MSBuildThisFileDirectory)..\..\tools\rendering\.cache\$(RenderingRid)</RenderingCacheDir>
+
+    <!--
+      PublishFolderType 只在 macOS / Mac Catalyst 的 app bundle 里生效，其余平台是惰性元数据。
+      但本项目组是「被引用项目」产出的，net10.0 项目默认会走 SDK 的 GCTPDI 优化，
+      该优化只保留 CopyToPublishDirectory / ExcludeFromSingleFile / TargetPath，
+      会把 PublishFolderType 连带 Link 一起丢掉——macOS 打包时于是判为「未知类型」并告警。
+      关掉这个优化，元数据才能完整传到桌面宿主的 ResolvedFileToPublish。
+      见 https://github.com/dotnet/macios/issues/20947
+    -->
+    <MSBuildDisableGetCopyToPublishDirectoryItemsOptimization>true</MSBuildDisableGetCopyToPublishDirectoryItemsOptimization>
   </PropertyGroup>
 
+  <!--
+    PublishFolderType=Assembly 表示落进 app bundle 的 Contents/MonoBundle，也就是
+    AppContext.BaseDirectory。宿主（RatexFormulaRenderer）正是按 BaseDirectory/rendering/...
+    找模板、字体与 typst/render-svg，所以这里不能用默认的 Resource（Contents/Resources）
+    或手动塞进 Contents/MacOS，否则运行期一律找不到。
+  -->
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)TypstTemplates\**\*"
           Link="rendering\templates\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" />
+          CopyToPublishDirectory="PreserveNewest"
+          PublishFolderType="Assembly" />
     <None Include="$(MSBuildThisFileDirectory)Assets\licenses\**\*"
           Link="rendering\licenses\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" />
+          CopyToPublishDirectory="PreserveNewest"
+          PublishFolderType="Assembly" />
     <None Include="$(RenderingCacheDir)\bin\**\*"
           Link="rendering\bin\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" />
+          CopyToPublishDirectory="PreserveNewest"
+          PublishFolderType="Assembly" />
     <None Include="$(RenderingCacheDir)\fonts\**\*"
           Link="rendering\fonts\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" />
+          CopyToPublishDirectory="PreserveNewest"
+          PublishFolderType="Assembly" />
   </ItemGroup>
 
   <Target Name="QBankRenderingAssetsCheck" AfterTargets="Publish">

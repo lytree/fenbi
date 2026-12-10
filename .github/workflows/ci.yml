@@ -317,6 +317,20 @@ jobs:
         if: runner.os == 'macOS'
         run: dotnet workload install macos --version 10.0.400.0
 
+      # GitHub 托管的 macOS runner 偶发系统时钟漂移，偏移超过阈值时 codesign 会以
+      # "... timestamps differ by N seconds - check your system clock" 报错并让整个发布失败。
+      # Azure 网络里 time.apple.com 不可达，只能对 time.windows.com 校时。
+      - name: 校准系统时钟
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "校时前：$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          for host in time.windows.com time.cloudflare.com; do
+            if sudo sntp -sS "$host"; then break; fi
+          done
+          echo "校时后：$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+
       - name: 发布自包含桌面端
         shell: bash
         run: |
@@ -356,30 +370,41 @@ jobs:
               cp -R "$(dirname "$FLAT")"/. out/desktop/
             fi
           fi
-          # SDK 把 Content 资源放进 Contents/Resources、托管产物放进 Contents/MonoBundle，
-          # 而桌面宿主按 AppContext.BaseDirectory 找 web-dist / rendering，统一挪到可执行文件同级
+          # publish 已按 PublishFolderType=Assembly 把 web-dist / rendering / Assets 放进
+          # Contents/MonoBundle —— 那正是 AppContext.BaseDirectory，宿主按它找资源。
+          # 这里只做兜底：SDK 放好了就不动；缺了再从包内别处或仓库补到同一目录。
           APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
           if [ -n "$APP_BUNDLE" ]; then
-            MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
+            if [ -d "$APP_BUNDLE/Contents/MonoBundle" ]; then
+              ASSET_DIR="$APP_BUNDLE/Contents/MonoBundle"
+            else
+              ASSET_DIR="$APP_BUNDLE/Contents/MacOS"
+            fi
             for d in web-dist rendering; do
-              if [ ! -e "$MACOS_DIR/$d" ]; then
+              if [ ! -e "$ASSET_DIR/$d" ]; then
                 SRC="$(find "$APP_BUNDLE/Contents" -maxdepth 2 -type d -name "$d" -print -quit 2>/dev/null || true)"
                 if [ -n "$SRC" ]; then
-                  echo "同步 ${d}：$SRC → Contents/MacOS"
-                  cp -R "$SRC" "$MACOS_DIR/"
+                  echo "同步 ${d}：$SRC → $ASSET_DIR"
+                  cp -R "$SRC" "$ASSET_DIR/"
                 fi
               fi
             done
             # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
-            if [ ! -e "$MACOS_DIR/rendering/templates/paper.typ" ]; then
+            if [ ! -e "$ASSET_DIR/rendering/templates/paper.typ" ]; then
               echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
-              mkdir -p "$MACOS_DIR/rendering/templates" "$MACOS_DIR/rendering/licenses" "$MACOS_DIR/rendering/bin"
-              cp -R server/QBank.Rendering/TypstTemplates/. "$MACOS_DIR/rendering/templates/"
-              cp -R server/QBank.Rendering/Assets/licenses/. "$MACOS_DIR/rendering/licenses/"
+              mkdir -p "$ASSET_DIR/rendering/templates" "$ASSET_DIR/rendering/licenses" "$ASSET_DIR/rendering/bin"
+              cp -R server/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
+              cp -R server/QBank.Rendering/Assets/licenses/. "$ASSET_DIR/rendering/licenses/"
               if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
-                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$MACOS_DIR/rendering/bin/"
+                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$ASSET_DIR/rendering/bin/"
               fi
             fi
+          fi
+          # 上面若真的往包里补过文件，SDK 的 ad-hoc 签名就失效了（Apple Silicon 上会被
+          # 判定为已损坏）；补完统一整包重签并严格校验，把问题暴露在构建阶段。
+          if [ -n "${APP_BUNDLE:-}" ]; then
+            codesign --force --deep --sign - "$APP_BUNDLE"
+            codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
           fi
           ls -la out/desktop
 
@@ -388,14 +413,22 @@ jobs:
         run: |
           set -euo pipefail
           BASE="out/desktop"
-          # macOS 上 BASE 可能是平铺目录，也可能是 x.app/Contents/MacOS
+          EXE_DIR="out/desktop"
+          # macOS：可执行文件在 Contents/MacOS，资源在 Contents/MonoBundle（AppContext.BaseDirectory）
           case "${{ matrix.rid }}" in
             osx-*)
               APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
-              if [ -n "$APP_BUNDLE" ]; then BASE="$APP_BUNDLE/Contents/MacOS"; fi
+              if [ -n "$APP_BUNDLE" ]; then
+                EXE_DIR="$APP_BUNDLE/Contents/MacOS"
+                if [ -d "$APP_BUNDLE/Contents/MonoBundle" ]; then
+                  BASE="$APP_BUNDLE/Contents/MonoBundle"
+                else
+                  BASE="$APP_BUNDLE/Contents/MacOS"
+                fi
+              fi
               ;;
           esac
-          EXE="$BASE/QBank.Desktop"
+          EXE="$EXE_DIR/QBank.Desktop"
           RENDER_SVG="$BASE/rendering/bin/render-svg"
           TYPST="$BASE/rendering/bin/typst"
           case "${{ matrix.rid }}" in

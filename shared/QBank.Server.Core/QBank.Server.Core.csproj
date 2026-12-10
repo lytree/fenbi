@@ -10,6 +10,12 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <!--
+      Microsoft.EntityFrameworkCore.Sqlite 10.0.0 → Microsoft.Data.Sqlite → SQLitePCLRaw.bundle_e_sqlite3
+      会带进 lib.e_sqlite3 2.1.11，该版本有高危公告 GHSA-2m69-gcr7-jv3q（NU1903，桌面端与各服务端包都会刷屏）。
+      显式引用同一 2.x 线的最新原生库覆盖它即可，provider / ABI 与 2.1.11 完全一致。
+    -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
   </ItemGroup>
 
   <!-- Server 的背诵端点仍使用 ReciteContent 的 JSON 内部辅助方法。 -->

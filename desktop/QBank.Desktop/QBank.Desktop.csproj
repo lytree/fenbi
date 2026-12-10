@@ -44,8 +44,33 @@
   <!-- 本地排版同样按 RID 复制模板、许可与原生工具（与本机架构无关的 RID 只是空通配）。 -->
   <Import Project="..\..\server\QBank.Rendering\RenderingAssets.props" />
 
-  <!-- build.ps1 会把 web/frontend/dist 复制到这里，随桌面程序一起发布。 -->
+  <!--
+    build.ps1 会把 web/frontend/dist 复制到这里，随桌面程序一起发布。
+    PublishFolderType=Assembly：macOS 打包时落进 Contents/MonoBundle，也就是
+    AppContext.BaseDirectory —— Program.cs 正是用它拼 web-dist 的绝对路径。
+  -->
   <ItemGroup>
-    <Content Include="web-dist\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="web-dist\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
   </ItemGroup>
+
+  <!--
+    引用项目 QBank.Web / QBank.Server 都是普通 net10.0 可执行项目，发布时会把自己的
+    apphost、*.deps.json、*.runtimeconfig.json 一并带进桌面端的发布清单。桌面宿主只用
+    自己那份运行时配置，这些外来宿主文件既没有用处，又会被 macOS SDK 判为
+    「未知类型 → 不打包」并刷一屏 PublishFolderType 告警，直接从清单里摘掉。
+  -->
+  <Target Name="QBankDesktopDropForeignHostFiles"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="$(TargetFramework.Contains('-macos'))">
+    <ItemGroup>
+      <_QBankForeignHostFile Include="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)' == 'apphost'
+                                     or '%(Filename)' == 'QBank.Web.deps'
+                                     or '%(Filename)' == 'QBank.Web.runtimeconfig'
+                                     or '%(Filename)' == 'QBank.Server.deps'
+                                     or '%(Filename)' == 'QBank.Server.runtimeconfig'" />
+      <ResolvedFileToPublish Remove="@(_QBankForeignHostFile)" />
+    </ItemGroup>
+  </Target>
 </Project>
