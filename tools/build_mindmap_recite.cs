@@ -4,7 +4,7 @@
 // 输入：tmp/mindmap/ocr_all.json（RapidOCR 逐页识别，带坐标）
 // 输出：
 //   · tmp/mindmap/政治理论思维导图大盘点-OCR.md   整理后的识别文本（便于人工核对）
-//   · app/src/main/assets/recite_politics.json    追加一批 mmXX 分类 / 卡片
+//   · assets/shared/recite_politics.json    追加一批 mmXX 分类 / 卡片
 //
 // 用法：
 //     dotnet run tools/build_mindmap_recite.cs
@@ -71,7 +71,7 @@ var TOPICS = new Dictionary<int, string>
 };
 
 string src = "tmp/mindmap/ocr_all.json";
-string assetPath = "app/src/main/assets/recite_politics.json";
+string assetPath = "assets/shared/recite_politics.json";
 string mdPath = "政治理论思维导图大盘点-识别文本.md";
 bool dryRun = false;
 for (int i = 0; i < args.Length; i++)

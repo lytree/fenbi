@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>QBank.Server</RootNamespace>
+    <AssemblyName>QBank.Server</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 局域网 mDNS / DNS-SD 广告：让 dns-sd、Avahi、Bonjour Browser 这类工具直接看到服务端。
+         只依赖托管代码，自包含发布不需要额外的原生库。 -->
+    <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\QBank.Server.Core\QBank.Server.Core.csproj" />
+    <ProjectReference Include="..\QBank.Client\QBank.Client.csproj" />
+    <ProjectReference Include="..\QBank.Rendering\QBank.Rendering.csproj" />
+  </ItemGroup>
+
+  <!-- 渲染资产（模板 / 许可 / 按 RID 的原生工具与字体）随 Server 包分发。 -->
+  <Import Project="..\QBank.Rendering\RenderingAssets.props" />
+
+  <!--
+    背诵与词库属于跨端共享资产（assets/shared）：构建/发布时复制到输出目录的 Assets/。
+    PublishFolderType=Assembly 让桌面宿主打包时落进 Contents/MonoBundle（= AppContext.BaseDirectory），
+    其余平台忽略该元数据。
+  -->
+  <ItemGroup>
+    <Content Include="..\..\assets\shared\recite_library.json" Link="Assets\recite_library.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" PublishFolderType="Assembly" />
+    <Content Include="..\..\assets\shared\recite_common.json" Link="Assets\recite_common.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" PublishFolderType="Assembly" />
+    <Content Include="..\..\assets\shared\recite_mindmap.json" Link="Assets\recite_mindmap.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" PublishFolderType="Assembly" />
+    <Content Include="..\..\assets\shared\pinyin.txt" Link="Assets\pinyin.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" PublishFolderType="Assembly" />
+    <Content Include="..\..\assets\shared\builtin\words.csv" Link="Assets\builtin\words.csv"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" PublishFolderType="Assembly" />
+  </ItemGroup>
+</Project>

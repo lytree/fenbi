@@ -3,7 +3,7 @@
 // =================================================================
 // 输入：tmp/ocr/bm_a.json + tmp/ocr/bm_b.json（tools/ocr_pdf.cs 的产物，坐标 220dpi）
 // 输出：
-//   · app/src/main/assets/recite_library.json   政治大纲页读的统一库（只放本册条目）
+//   · assets/shared/recite_library.json   政治大纲页读的统一库（只放本册条目）
 //     —— 政治卡片库 recite_politics.json 已退场（政治页改读统一库后没人再读它），
 //        别再生成，免得又冒出一份和统一库打架的内容
 //   · tmp/politics/cards-preview.md             人工核对用的纯文本清单
@@ -45,7 +45,7 @@ if (srcs.Count == 0)
     srcs = Directory.GetFiles(Path.Combine(repo, "tmp/ocr"), "bm_*.json").OrderBy(p => p).ToList();
 
 var checkOnly = argsList.Contains("--check");
-var libraryPath = Path.GetFullPath(Arg("--library", Path.Combine(repo, "app/src/main/assets/recite_library.json")));
+var libraryPath = Path.GetFullPath(Arg("--library", Path.Combine(repo, "assets/shared/recite_library.json")));
 var previewPath = Path.GetFullPath(Arg("--preview", Path.Combine(repo, "tmp/politics/cards-preview.md")));
 
 // ---------------------------------------------------------------- 内容标签（与 App 现有词表一致）

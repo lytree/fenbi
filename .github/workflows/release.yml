@@ -47,34 +47,34 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: web/frontend/pnpm-lock.yaml
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: 安装依赖
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm install --frozen-lockfile
 
       - name: 类型检查
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm typecheck
 
       # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
       - name: 令牌与硬编码守护
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm check:style
 
       - name: 单元测试
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm test
 
-      - name: 构建（产物 web/frontend/dist）
-        working-directory: web/frontend
+      - name: 构建（产物 frontend/dist）
+        working-directory: frontend
         run: pnpm build
 
       - name: 上传 Web 构建产物
         uses: actions/upload-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: web/frontend/dist
+          path: frontend/dist
           if-no-files-found: error
           retention-days: 14
 
@@ -139,21 +139,21 @@ jobs:
 
       # Server 托管 Web 编辑器：/web/ 直接读 wwwroot/editor
       - name: 清理旧 Web 产物
-        run: rm -rf server/wwwroot/editor
+        run: rm -rf src/QBank.Server/wwwroot/editor
 
       - name: 下载 Web 构建产物
         uses: actions/download-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: server/wwwroot/editor
+          path: src/QBank.Server/wwwroot/editor
 
       - name: 还原依赖
-        run: dotnet restore server/QBank.Server.csproj
+        run: dotnet restore src/QBank.Server/QBank.Server.csproj
 
       - name: 发布 Server
         run: |
           NAME="${{ steps.version.outputs.name }}"
-          dotnet publish server/QBank.Server.csproj -c Release -o out/server \
+          dotnet publish src/QBank.Server/QBank.Server.csproj -c Release -o out/server \
             -p:Version="$NAME" --no-restore
           mkdir -p out/package
           cp -r out/server out/package/qbank-server
@@ -214,13 +214,13 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: 清理旧 Web 产物
-        run: rm -rf server/wwwroot/editor
+        run: rm -rf src/QBank.Server/wwwroot/editor
 
       - name: 下载 Web 构建产物
         uses: actions/download-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: server/wwwroot/editor
+          path: src/QBank.Server/wwwroot/editor
 
       # wwwroot/editor 是内容文件，会和可执行文件、托管程序集一起躺在 app/ 里。
       - name: 安装 Node
@@ -239,7 +239,7 @@ jobs:
           set -euo pipefail
           BUNDLE="qbank-server-${NAME}-${{ matrix.rid }}"
           echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
-          dotnet publish server/QBank.Server.csproj -c Release -o "$BUNDLE/app" \
+          dotnet publish src/QBank.Server/QBank.Server.csproj -c Release -o "$BUNDLE/app" \
             -r "${{ matrix.rid }}" --self-contained true \
             -p:DebugType=none -p:DebugSymbols=false \
             -p:RenderingRid="${{ matrix.rid }}" \
@@ -434,8 +434,8 @@ jobs:
             -p:Version="$NAME"
             -p:RestoreForce=true
           )
-          dotnet publish server/QBank.Server.csproj -o "$STAGE/server" "${publish_flags[@]}"
-          dotnet publish admin/QBank.Admin/QBank.Admin.csproj -o "$STAGE/desktop" "${publish_flags[@]}"
+          dotnet publish src/QBank.Server/QBank.Server.csproj -o "$STAGE/server" "${publish_flags[@]}"
+          dotnet publish src/QBank.Admin/QBank.Admin.csproj -o "$STAGE/desktop" "${publish_flags[@]}"
 
           # 3) bundle 根：两个 exe 同级，ServerHost 按自己所在目录定位服务端。
           mkdir -p "$BUNDLE"
@@ -624,7 +624,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: desktop/QBank.Desktop/web-dist
+          path: src/QBank.Desktop/web-dist
 
       - name: 安装 Node
         uses: actions/setup-node@v4
@@ -697,7 +697,7 @@ jobs:
             osx-*) EXTRA="-p:CreatePackage=false -p:EnableCodeSigning=false" ;;
           esac
           set +e
-          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
+          dotnet publish src/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
             -p:RenderingRid="${{ matrix.rid }}" \
             -p:Version="$NAME" \
@@ -732,8 +732,8 @@ jobs:
           # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
           if [ ! -e out/desktop/QBank.Desktop ] &&
              [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
-            APP="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
-            FLAT="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
+            APP="$(find src/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
+            FLAT="$(find src/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
             echo "bin 下的 .app：${APP:-未找到}"
             echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
             if [ -n "$APP" ]; then
@@ -767,8 +767,8 @@ jobs:
                [ ! -e "$ASSET_DIR/rendering/bin/typst" ]; then
               echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
               mkdir -p "$ASSET_DIR/rendering/templates" "$ASSET_DIR/rendering/licenses" "$ASSET_DIR/rendering/bin"
-              cp -R server/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
-              cp -R server/QBank.Rendering/Assets/licenses/. "$ASSET_DIR/rendering/licenses/"
+              cp -R src/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
+              cp -R src/QBank.Rendering/Assets/licenses/. "$ASSET_DIR/rendering/licenses/"
               if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
                 cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$ASSET_DIR/rendering/bin/"
               fi
@@ -847,7 +847,7 @@ jobs:
               DUMP="$( { echo "BASE=$BASE"
                          echo "--- ls $BUNDLE/app ---"; ls -la "$BUNDLE/app"
                          echo "--- find $BUNDLE/app ---"; find "$BUNDLE/app" -maxdepth 4 -mindepth 1
-                         echo "--- find bin ---"; find desktop/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
+                         echo "--- find bin ---"; find src/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
                        } 2>&1 | head -n 80 || true)"
               echo "$DUMP"
               echo "::error title=桌面端产物缺失::缺少 $f | $(printf '%s' "$DUMP" | tr '\n' '|' | cut -c1-3000)"

@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    仓库级 .NET 默认属性；各工程仍可就地覆盖。
+    不要把 TargetFramework 放这里：QBank.Desktop 是多目标 + 平台条件 TFM，
+    统一 TFM 会破坏它的 Windows / Linux / macOS 分支。
+  -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

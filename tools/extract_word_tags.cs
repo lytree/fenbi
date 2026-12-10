@@ -15,7 +15,7 @@
 // 用法：
 //   dotnet run tools/extract_word_tags.cs -- --upper "…上册.docx" --lower "…下册.docx" --write-csv
 //   dotnet run tools/extract_word_tags.cs -- --upper "…上册.docx" --lower "…下册.docx" \
-//       --csv app/src/main/assets/builtin/words.csv --out tools/word_tags.json
+//       --csv assets/shared/builtin/words.csv --out tools/word_tags.json
 
 #:property PublishAot=false
 
@@ -28,7 +28,7 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 var upper = Opt(args, "--upper");
 var lower = Opt(args, "--lower");
-var csvPath = Opt(args, "--csv", "app/src/main/assets/builtin/words.csv")!;
+var csvPath = Opt(args, "--csv", "assets/shared/builtin/words.csv")!;
 var outPath = Opt(args, "--out", "tools/word_tags.json")!;
 var writeCsv = Flag(args, "--write-csv");
 

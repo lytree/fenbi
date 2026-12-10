@@ -23,7 +23,7 @@ using System.Text.Json;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 // ---------- 参数（对应 argparse） ----------
-string csvPath = "app/src/main/assets/builtin/words.csv";
+string csvPath = "assets/shared/builtin/words.csv";
 string tagsPath = "tools/extra_tags.json";
 bool write = false;
 for (int i = 0; i < args.Length; i++)

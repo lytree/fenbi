@@ -474,4 +474,4 @@ avahi-browse -rt _qbank._tcp     # Linux
 
 - 服务端须监听 `0.0.0.0`（只听 `127.0.0.1` 时手机连不上，启动日志会告警）。
 - 防火墙放行 **UDP 48787**（广播）、**UDP 5353**（mDNS 组播）、**TCP 8787**。
-- 实现：服务端 `server/Http/DiscoveryService.cs`（UDP）与 `server/Http/MdnsAdvertiserService.cs`（mDNS），共用 `DiscoveryEndpoints` 解析监听端口；安卓端 `data/cloud/ServerDiscovery.kt`（设置页「自动发现局域网服务器」）。
+- 实现：服务端 `src/QBank.Server/Http/DiscoveryService.cs`（UDP）与 `src/QBank.Server/Http/MdnsAdvertiserService.cs`（mDNS），共用 `DiscoveryEndpoints` 解析监听端口；安卓端 `data/cloud/ServerDiscovery.kt`（设置页「自动发现局域网服务器」）。

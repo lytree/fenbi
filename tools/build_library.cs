@@ -23,10 +23,10 @@
 //
 // 用法：
 //     dotnet run tools/build_library.cs
-//     dotnet run tools/build_library.cs -- --out app/src/main/assets/recite_library.json
+//     dotnet run tools/build_library.cs -- --out assets/shared/recite_library.json
 //
 // 产物：
-//     app/src/main/assets/recite_library.json   统一库
+//     assets/shared/recite_library.json   统一库
 //     docs/政治库-合并与标签报告.md              条目变化、标签分布、待人工确认的碎片根
 
 using System.Runtime.CompilerServices;
@@ -43,9 +43,9 @@ string Opt(string name, string fallback)
     return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
 }
 
-var politicsPath = Path.GetFullPath(Opt("--politics", Path.Combine(repo, "app/src/main/assets/recite_politics.json")));
-var mindmapPath = Path.GetFullPath(Opt("--mindmap", Path.Combine(repo, "app/src/main/assets/recite_mindmap.json")));
-var outPath = Path.GetFullPath(Opt("--out", Path.Combine(repo, "app/src/main/assets/recite_library.json")));
+var politicsPath = Path.GetFullPath(Opt("--politics", Path.Combine(repo, "assets/shared/recite_politics.json")));
+var mindmapPath = Path.GetFullPath(Opt("--mindmap", Path.Combine(repo, "assets/shared/recite_mindmap.json")));
+var outPath = Path.GetFullPath(Opt("--out", Path.Combine(repo, "assets/shared/recite_library.json")));
 var reportPath = Path.GetFullPath(Opt("--report", Path.Combine(repo, "docs/政治库-合并与标签报告.md")));
 
 // ---------------------------------------------------------------- 标签词表

@@ -24,7 +24,7 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if ([string]::IsNullOrWhiteSpace($Project)) {
-    $Project = Join-Path $root "server/QBank.Server.csproj"
+    $Project = Join-Path $root "src/QBank.Server/QBank.Server.csproj"
 }
 $Project = [System.IO.Path]::GetFullPath($Project)
 $Dest = [System.IO.Path]::GetFullPath($Dest)

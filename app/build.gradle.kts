@@ -111,6 +111,10 @@ android {
         jvmTarget = "21"
     }
 
+    // 跨端共享资产（背诵库 / 拼音表 / 内置词库）只有一份，放在仓库根 assets/shared，
+    // 这里把它并入 APK 的 assets 根，保持应用内路径仍为 recite_library.json、pinyin.txt、builtin/words.csv。
+    sourceSets["main"].assets.srcDir("../assets/shared")
+
     buildFeatures {
         viewBinding = true
         buildConfig = true

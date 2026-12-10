@@ -77,35 +77,35 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: web/frontend/pnpm-lock.yaml
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: 安装依赖
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm install --frozen-lockfile
 
       - name: 类型检查
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm typecheck
 
       # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
       - name: 令牌与硬编码守护
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm check:style
 
       - name: 单元测试
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm test
 
-      # 产物在 web/frontend/dist；Server 任务下载后放进 server/wwwroot/editor。
-      - name: 构建（产物 web/frontend/dist）
-        working-directory: web/frontend
+      # 产物在 frontend/dist；Server 任务下载后放进 src/QBank.Server/wwwroot/editor。
+      - name: 构建（产物 frontend/dist）
+        working-directory: frontend
         run: pnpm build
 
       - name: 上传 Web 构建产物
         uses: actions/upload-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: web/frontend/dist
+          path: frontend/dist
           if-no-files-found: error
           retention-days: 14
 
@@ -164,16 +164,16 @@ jobs:
 
       # Server 托管 Web 编辑器：/web/ 直接读 wwwroot/editor
       - name: 清理旧 Web 产物
-        run: rm -rf server/wwwroot/editor
+        run: rm -rf src/QBank.Server/wwwroot/editor
 
       - name: 下载 Web 构建产物
         uses: actions/download-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: server/wwwroot/editor
+          path: src/QBank.Server/wwwroot/editor
 
       - name: 还原依赖
-        run: dotnet restore server/QBank.Server.csproj
+        run: dotnet restore src/QBank.Server/QBank.Server.csproj
 
       # 公式 SVG 与 A4 导出依赖外部原生工具：预取到 tools/rendering/.cache 后，
       # 构建会把它们按 RID 复制进输出目录，渲染测试也才有真实对象可测。
@@ -192,21 +192,21 @@ jobs:
           tools/rendering/.cache/linux-x64/bin/typst --version
 
       - name: 编译（Release）
-        run: dotnet build server/QBank.Server.csproj -c Release --no-restore -p:RenderingRid=linux-x64
+        run: dotnet build src/QBank.Server/QBank.Server.csproj -c Release --no-restore -p:RenderingRid=linux-x64
 
       # Web 客户端本地服务复用 Server 领域层，单独编译验证装配与端点引用。
       - name: 编译 Web 客户端服务
-        run: dotnet build web/QBank.Web/QBank.Web.csproj -c Release
+        run: dotnet build src/QBank.Web/QBank.Web.csproj -c Release
 
       # 工具已预取，不允许再以「工具缺失」为由跳过真实渲染（TR-9.3）。
       - name: 运行共享契约测试
         env:
           QBANK_REQUIRE_RENDERING: '1'
-        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
+        run: dotnet test tests/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
       - name: 发布
-        run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore -p:RenderingRid=linux-x64
+        run: dotnet publish src/QBank.Server/QBank.Server.csproj -c Release -o out/server --no-restore -p:RenderingRid=linux-x64
 
       - name: 校验发布包内含渲染资产
         run: |
@@ -260,7 +260,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: desktop/QBank.Desktop/web-dist
+          path: src/QBank.Desktop/web-dist
 
       - name: 安装 Node
         uses: actions/setup-node@v4
@@ -332,7 +332,7 @@ jobs:
             osx-*) EXTRA="-p:CreatePackage=false -p:EnableCodeSigning=false" ;;
           esac
           set +e
-          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
+          dotnet publish src/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
             -p:RenderingRid="${{ matrix.rid }}" \
             -p:DebugType=none -p:DebugSymbols=false $EXTRA \
@@ -366,8 +366,8 @@ jobs:
           # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
           if [ ! -e out/desktop/QBank.Desktop ] &&
              [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
-            APP="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
-            FLAT="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
+            APP="$(find src/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
+            FLAT="$(find src/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
             echo "bin 下的 .app：${APP:-未找到}"
             echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
             if [ -n "$APP" ]; then
@@ -401,8 +401,8 @@ jobs:
                [ ! -e "$ASSET_DIR/rendering/bin/typst" ]; then
               echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
               mkdir -p "$ASSET_DIR/rendering/templates" "$ASSET_DIR/rendering/licenses" "$ASSET_DIR/rendering/bin"
-              cp -R server/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
-              cp -R server/QBank.Rendering/Assets/licenses/. "$ASSET_DIR/rendering/licenses/"
+              cp -R src/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
+              cp -R src/QBank.Rendering/Assets/licenses/. "$ASSET_DIR/rendering/licenses/"
               if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
                 cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$ASSET_DIR/rendering/bin/"
               fi
@@ -463,7 +463,7 @@ jobs:
               DUMP="$( { echo "BASE=$BASE"
                          echo "--- ls out/desktop ---"; ls -la out/desktop
                          echo "--- find out/desktop ---"; find out/desktop -maxdepth 4 -mindepth 1
-                         echo "--- find bin ---"; find desktop/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
+                         echo "--- find bin ---"; find src/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
                        } 2>&1 | head -n 80 || true)"
               echo "$DUMP"
               echo "::error title=桌面端产物缺失::缺少 $f | $(printf '%s' "$DUMP" | tr '\n' '|' | cut -c1-3000)"
@@ -497,7 +497,7 @@ jobs:
       # 两个单文件 exe 同级，共用 host/ + shared/ 这一份运行时，管理端启动时按自己所在目录找到 QBank.Server。
       # 这里既挡住 XAML / 绑定 / 托盘 API 这类编译错误，也保证「一起构建」不会退化成两个孤立产物。
       - name: 发布管理端与服务端（共享运行时）
-        run: ./admin/build.ps1 -Configuration Release -SelfContained -Runtime win-x64
+        run: ./src/QBank.Admin/build.ps1 -Configuration Release -SelfContained -Runtime win-x64
 
       - name: 校验共享运行时布局
         run: |

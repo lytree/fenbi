@@ -5,12 +5,12 @@
 // 读取 course_content/ 下按课程分文件的 .txt（形如 `N. 内容`，记忆关键词在词两侧
 // 用 2 个以上空格包住），转换成 ReciteRepository 需要的
 // `{id, cat, text, answers[], note, source}` 结构，并合并进
-// app/src/main/assets/recite_politics.json（保留原有精编卡片，不覆盖）。
+// assets/shared/recite_politics.json（保留原有精编卡片，不覆盖）。
 //
 // 用法：
 //     dotnet run tools/build_recite_asset.cs -- \
 //         --src tmp/recite_early/course_content \
-//         --asset app/src/main/assets/recite_politics.json
+//         --asset assets/shared/recite_politics.json
 //
 // 转换规则：
 //   · 每张卡片 = txt 里以空行分隔的一段，首行带 “N. ”；卡片内部还有一层 “N.”
@@ -88,7 +88,7 @@ const string DEFAULT_GROUP = "精编考点";
 
 // ---------- 参数（对应 argparse） ----------
 string src = "tmp/recite_early/course_content";
-string assetPath = "app/src/main/assets/recite_politics.json";
+string assetPath = "assets/shared/recite_politics.json";
 bool replace = false;
 bool refreshCg = false;
 string prefix = "";
