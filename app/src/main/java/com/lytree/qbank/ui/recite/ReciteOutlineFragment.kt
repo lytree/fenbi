@@ -8,7 +8,6 @@ import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -18,7 +17,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
-import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -68,12 +66,8 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
     private lateinit var adapter: RowAdapter
     private lateinit var modeAction: ImageView
     private lateinit var fontAction: TextView
-    private lateinit var searchAction: ImageView
 
     private val rows = ArrayList<Row>()
-
-    /** 搜索词：非空时整表按命中重建（命中分支自动展开，折叠不起作用） */
-    private var query = ""
 
     /** 已背条目 id（卡片 + 导图行一起算），落库 `lib_done` */
     private var done: Set<String> = emptySet()
@@ -117,15 +111,6 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
             // 库读完再补一次标题与动作：宿主可能在本页读盘前就先把标题栏挂上来了
             if (!isHidden) applyTitleBar()
 
-            binding.searchInput.doAfterTextChanged { text ->
-                val next = text?.toString().orEmpty()
-                if (next == query) return@doAfterTextChanged
-                query = next
-                rebuildRows()
-                binding.list.scrollToPosition(0)
-            }
-            binding.searchCancel.setOnClickListener { setSearching(false) }
-
             binding.chipUnmastered.setOnClickListener { setOnlyUnmastered(!onlyUnmastered) }
 
             binding.list.layoutManager = LinearLayoutManager(context)
@@ -150,8 +135,6 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
         super.onPause()
         val context = context ?: return
         ReciteLibraryRepository.saveFoldedTags(context, folded)
-        // 搜索态的行号对不上整棵树，别把它记成「上次看到的那一行」
-        if (query.isNotBlank()) return
         val list = _binding?.list ?: return
         val position = (list.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: -1
         if (position >= 0) ReciteLibraryRepository.rememberScroll(context, position)
@@ -187,11 +170,6 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
         ) { setBlind(!blind) }
         fontAction = bar.addTextAction("") { chooseFont() }
         fontAction.setTextColor(ContextCompat.getColor(requireContext(), R.color.fb_text_secondary))
-        // addIconAction 的回调不带视图参数，先用空回调拿下这颗图标，再自己绑一次当菜单锚点
-        searchAction = bar.addIconAction(
-            R.drawable.ic_search,
-            getString(R.string.lib_search)
-        ) { setSearching(!binding.searchRow.isVisible) }
         val more = bar.addIconAction(
             R.drawable.ic_fb_more,
             getString(R.string.lib_more)
@@ -248,7 +226,6 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
 
     private fun rebuildRows() {
         rows.clear()
-        val q = query.trim().lowercase()
 
         // 先按主标签全量归组：计数要用全量，不能被「只看未背」过滤掉
         val byTag = LinkedHashMap<String, MutableList<LibraryItem>>()
@@ -260,32 +237,23 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
         }
 
         byTag.forEach { (tagId, all) ->
-            addBranch(tagId, library.tagName(tagId), all, q)
+            addBranch(tagId, library.tagName(tagId), all)
         }
         if (untagged.isNotEmpty()) {
-            addBranch(UNTAGGED, getString(R.string.lib_untagged), untagged, q)
+            addBranch(UNTAGGED, getString(R.string.lib_untagged), untagged)
         }
         adapter.notifyDataSetChanged()
         refreshEmpty()
     }
 
-    private fun addBranch(tagId: String, name: String, all: List<LibraryItem>, q: String = "") {
+    private fun addBranch(tagId: String, name: String, all: List<LibraryItem>) {
         if (all.isEmpty()) return
-        val searching = q.isNotEmpty()
-        // 搜索：分支名命中就整支带出，否则只留下命中的条目
-        val base = if (!searching || name.lowercase().contains(q)) {
-            all
-        } else {
-            all.filter { matches(it, q) }
-        }
-        val visible = if (onlyUnmastered) base.filter { it.id !in done } else base
-        // 只看未背时，已经背完的分支整支不占位置；搜索时没命中的分支同样不占位置
-        if (visible.isEmpty() && (onlyUnmastered || searching)) return
+        val visible = if (onlyUnmastered) all.filter { it.id !in done } else all
+        // 只看未背时，已经背完的分支整支不占位置
+        if (visible.isEmpty() && onlyUnmastered) return
 
-        val meta = if (searching) getString(R.string.lib_search_hit_fmt, visible.size) else tagMeta(all)
-        // 搜索结果直接摊开：用户要找的是具体那一条，不是再来点一次展开
-        val isFolded = !searching && tagId in folded
-        rows.add(Row.Tag(tagId, name, meta, isFolded))
+        val isFolded = tagId in folded
+        rows.add(Row.Tag(tagId, name, tagMeta(all), isFolded))
         if (isFolded) return
 
         var lastSource = ""
@@ -298,13 +266,6 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
             rows.add(Row.Entry(item))
         }
     }
-
-    /** 搜索命中口径：正文 / 答案 / 来源 / 导图主题名，忽略大小写 */
-    private fun matches(item: LibraryItem, q: String): Boolean =
-        item.text.lowercase().contains(q) ||
-            item.source.lowercase().contains(q) ||
-            item.topicName.lowercase().contains(q) ||
-            item.answers.any { it.lowercase().contains(q) }
 
     /** 分支右侧计数：已背 x / n；只看未背时改成「还剩几条」 */
     private fun tagMeta(all: List<LibraryItem>): String {
@@ -502,17 +463,7 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
         val index = rows.indexOfFirst { it is Row.Tag && it.tagId == tagId }
         if (index < 0) return
         val row = rows[index] as Row.Tag
-        val all = itemsOf(tagId)
-        val q = query.trim().lowercase()
-        val meta = if (q.isEmpty()) {
-            tagMeta(all)
-        } else {
-            // 搜索态下计数是「命中几条」，不能换成全量口径
-            val base = if (row.name.lowercase().contains(q)) all else all.filter { matches(it, q) }
-            val visible = if (onlyUnmastered) base.filter { it.id !in done } else base
-            getString(R.string.lib_search_hit_fmt, visible.size)
-        }
-        rows[index] = row.copy(meta = meta)
+        rows[index] = row.copy(meta = tagMeta(itemsOf(tagId)))
         adapter.notifyItemChanged(index)
     }
 
@@ -542,28 +493,6 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
         adapter.notifyDataSetChanged()
     }
 
-    /** 顶栏放大镜：展开 / 收起搜索行；收起时把关键字一起清掉，免得留下看不见的筛选 */
-    private fun setSearching(on: Boolean) {
-        val context = requireContext()
-        binding.searchRow.isVisible = on
-        searchAction.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(context, if (on) R.color.fb_primary else R.color.fb_icon)
-        )
-        searchAction.contentDescription =
-            getString(if (on) R.string.lib_search_close else R.string.lib_search)
-
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        if (on) {
-            binding.searchInput.requestFocus()
-            binding.searchInput.post { imm.showSoftInput(binding.searchInput, 0) }
-        } else {
-            imm.hideSoftInputFromWindow(binding.searchInput.windowToken, 0)
-            // 清关键字会触发 watcher 重建，不用再手动 rebuild
-            binding.searchInput.setText("")
-            binding.list.scrollToPosition(0)
-        }
-    }
-
     // ---------------------------------------------------------------- 渲染
 
     private fun renderProgress() {
@@ -582,12 +511,11 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
         binding.progressRest.requestLayout()
     }
 
-    /** 列表空态：整库没内容、「只看未背」筛空、搜索无命中，是三种要分开说的情况 */
+    /** 列表空态：整库没内容、「只看未背」筛空，是两种要分开说的情况 */
     private fun refreshEmpty() {
         val empty = rows.isEmpty()
         binding.emptyText.isVisible = empty
         binding.emptyText.text = when {
-            query.isNotBlank() -> getString(R.string.lib_search_empty_fmt, query.trim())
             library.isEmpty -> getString(R.string.lib_empty)
             else -> getString(R.string.lib_empty_unmastered)
         }
@@ -649,11 +577,8 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
             // 继续放第一条：背到一半回来，最想点的就是它
             menu.add(0, MENU_CONTINUE, 0, R.string.drill_continue)
             menu.add(0, MENU_RESET, 1, R.string.lib_reset_done)
-            // 搜索时整棵树已经摊开，展开 / 折叠在这个状态下没有意义
-            if (query.isBlank()) {
-                menu.add(0, MENU_EXPAND_ALL, 2, R.string.lib_expand_all)
-                menu.add(0, MENU_COLLAPSE_ALL, 3, R.string.lib_collapse_all)
-            }
+            menu.add(0, MENU_EXPAND_ALL, 2, R.string.lib_expand_all)
+            menu.add(0, MENU_COLLAPSE_ALL, 3, R.string.lib_collapse_all)
             menu.add(0, MENU_GRAPH, 4, R.string.lib_graph)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {

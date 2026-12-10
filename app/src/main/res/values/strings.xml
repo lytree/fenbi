@@ -444,12 +444,6 @@
     <string name="lib_reset_ok">已重置</string>
     <string name="lib_mark_done">标为已背</string>
     <string name="lib_mark_undone">取消已背</string>
-    <string name="lib_search">搜索</string>
-    <string name="lib_search_close">收起搜索</string>
-    <string name="lib_search_cancel">取消</string>
-    <string name="lib_search_hint">搜条目 / 标签 / 来源</string>
-    <string name="lib_search_hit_fmt">%1$d 条命中</string>
-    <string name="lib_search_empty_fmt">没有找到「%1$s」</string>
     <string name="lib_expand_all">全部展开</string>
     <string name="lib_collapse_all">全部折叠</string>
     <string name="lib_expanded">已展开，点按收起</string>
