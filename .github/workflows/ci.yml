@@ -269,15 +269,30 @@ jobs:
       - name: 预取渲染工具（${{ matrix.rid }}）
         run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
 
-      # .NET for macOS 工作负载要求 Xcode 26.0，镜像默认是最新 Xcode。
-      # 选 26.0.1 后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
-      - name: 准备 Xcode 26.0
+      # .NET for macOS 工作负载与 Xcode 版本强绑定（例如 macOS SDK 27.2 要求 Xcode 27.2），
+      # 写死旧版本会在工作负载升级后直接编译失败；镜像里装了多个 Xcode，这里取最新的稳定版。
+      # 选定后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
+      - name: 选择最新 Xcode
         if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
-          XCODE="$(ls -d /Applications/Xcode_26.0.1.app /Applications/Xcode_26.0.app 2>/dev/null | head -n 1)"
+          ls /Applications | grep -i '^Xcode' || true
+          # macOS 自带的 BSD sort 不支持 -V，这里用 awk 按 主.次.修订 数值比较挑最新稳定版
+          XCODE=""
+          BEST="0"
+          for dir in /Applications/Xcode_*.app; do
+            [ -d "$dir" ] || continue
+            case "$(basename "$dir")" in *beta*) continue ;; esac
+            ver="$(basename "$dir" | sed -E 's/^Xcode_//; s/\.app$//')"
+            case "$ver" in ""|*[!0-9.]*) continue ;; esac
+            if awk -v a="$BEST" -v b="$ver" 'BEGIN { split(a, x, "."); split(b, y, "."); exit !(x[1] * 1000000 + x[2] * 1000 + x[3] < y[1] * 1000000 + y[2] * 1000 + y[3]) }'; then
+              BEST="$ver"
+              XCODE="$dir"
+            fi
+          done
           test -n "$XCODE"
+          echo "选择 Xcode $BEST：$XCODE"
           sudo xcode-select -s "$XCODE"
           sudo xcodebuild -version
           SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
