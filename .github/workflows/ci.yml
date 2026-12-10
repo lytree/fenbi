@@ -317,33 +317,38 @@ jobs:
         if: runner.os == 'macOS'
         run: dotnet workload install macos --version 10.0.400.0
 
-      # GitHub 托管的 macOS runner 偶发系统时钟漂移，偏移超过阈值时 codesign 会以
-      # "... timestamps differ by N seconds - check your system clock" 报错并让整个发布失败。
-      # Azure 网络里 time.apple.com 不可达，只能对 time.windows.com 校时。
-      - name: 校准系统时钟
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -uo pipefail
-          echo "校时前：$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-          for host in time.windows.com time.cloudflare.com; do
-            if sudo sntp -sS "$host"; then break; fi
-          done
-          echo "校时后：$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-
       - name: 发布自包含桌面端
         shell: bash
         run: |
-          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop
+          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop。
+          # 同时关掉 SDK 内建的逐文件 ad-hoc 签名（详见「归拢 macOS 产物」的说明）：
+          # 它会对运行库里的 dylib 逐个 --force 重签，而 .NET 运行时包里的 dylib 自带
+          # 上一手签名，codesign 重签时会打印旧签名里嵌的时间差并以非零码退出，
+          # 直接让 dotnet publish 失败——与本机时钟、证书都无关。
           EXTRA=""
           case "${{ matrix.rid }}" in
-            osx-*) EXTRA="-p:CreatePackage=false" ;;
+            osx-*) EXTRA="-p:CreatePackage=false -p:EnableCodeSigning=false" ;;
           esac
+          set +e
           dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
             -p:RenderingRid="${{ matrix.rid }}" \
             -p:DebugType=none -p:DebugSymbols=false $EXTRA \
-            -o out/desktop
+            -o out/desktop > publish-desktop.log 2>&1
+          STATUS=$?
+          set -e
+          cat publish-desktop.log
+          if [ "$STATUS" -ne 0 ]; then
+            # 兜底：万一某个 SDK 版本不认 EnableCodeSigning，仍会死在同一个 codesign 上。
+            # 只有「日志里出现该时间戳提示，且除 codesign 外没有别的 error」才放行，
+            # 后续归拢步骤会整包重签并严格校验，出问题照样卡在构建。
+            OTHER_ERR="$(grep -E ': error' publish-desktop.log | grep -vc 'codesign\|Xamarin.Shared.targets' || true)"
+            if grep -q "timestamps differ by" publish-desktop.log && [ "${OTHER_ERR:-0}" -eq 0 ]; then
+              echo "::warning title=codesign 复述旧签名时间戳::发布在这一步中断，改由「归拢 macOS 产物」整包重签"
+            else
+              exit "$STATUS"
+            fi
+          fi
 
       # macOS 的 .NET SDK 把自包含产物装进 QBank.Desktop.app 放到
       # bin/<配置>/<TFM>/<RID>/ 下，-o 目录里往往只剩附属文件（甚至为空）；
@@ -390,7 +395,8 @@ jobs:
               fi
             done
             # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
-            if [ ! -e "$ASSET_DIR/rendering/templates/paper.typ" ]; then
+            if [ ! -e "$ASSET_DIR/rendering/templates/paper.typ" ] ||
+               [ ! -e "$ASSET_DIR/rendering/bin/typst" ]; then
               echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
               mkdir -p "$ASSET_DIR/rendering/templates" "$ASSET_DIR/rendering/licenses" "$ASSET_DIR/rendering/bin"
               cp -R server/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
@@ -399,9 +405,17 @@ jobs:
                 cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$ASSET_DIR/rendering/bin/"
               fi
             fi
+            # 中文字体单独兜底：渲染链按 rendering/fonts 找 Noto Sans SC，缺了公式/整卷导出会糊字
+            if [ ! -e "$ASSET_DIR/rendering/fonts/NotoSansSC-Regular.otf" ] &&
+               [ -d "tools/rendering/.cache/${{ matrix.rid }}/fonts" ]; then
+              echo "从仓库补齐 rendering/fonts（中文字体）"
+              mkdir -p "$ASSET_DIR/rendering/fonts"
+              cp -R "tools/rendering/.cache/${{ matrix.rid }}/fonts/." "$ASSET_DIR/rendering/fonts/"
+            fi
           fi
-          # 上面若真的往包里补过文件，SDK 的 ad-hoc 签名就失效了（Apple Silicon 上会被
-          # 判定为已损坏）；补完统一整包重签并严格校验，把问题暴露在构建阶段。
+          # 发布时已用 -p:EnableCodeSigning=false 关掉 SDK 的逐文件签名（它重签运行库里的
+          # dylib 会踩到旧签名里嵌的时间差，见上方发布步骤的注释），所以这里对整包做一次
+          # ad-hoc 签名：新增的 web-dist / rendering 一并纳签，且不再请求时间戳。
           if [ -n "${APP_BUNDLE:-}" ]; then
             codesign --force --deep --sign - "$APP_BUNDLE"
             codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
@@ -438,6 +452,8 @@ jobs:
                    "$BASE/web-dist/index.html" \
                    "$BASE/web-dist/client.html" \
                    "$BASE/rendering/templates/paper.typ" \
+                   "$BASE/rendering/fonts/NotoSansSC-Regular.otf" \
+                   "$BASE/Assets/recite_library.json" \
                    "$RENDER_SVG" "$TYPST"; do
             if [ ! -e "$f" ]; then
               echo "桌面端发布包缺少：$f"

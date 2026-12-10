@@ -32,28 +32,32 @@
     AppContext.BaseDirectory。宿主（RatexFormulaRenderer）正是按 BaseDirectory/rendering/...
     找模板、字体与 typst/render-svg，所以这里不能用默认的 Resource（Contents/Resources）
     或手动塞进 Contents/MacOS，否则运行期一律找不到。
+
+    这里刻意用 Content 而不是 None：macOS 打包时只有 Content 派生项的自定义元数据能
+    完整传到 ResolvedFileToPublish，None 派生项会被判成「未知类型」丢弃（真机日志里
+    TypstTemplates / licenses / bin / fonts 仍刷 PublishFolderType 告警）。
   -->
   <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)TypstTemplates\**\*"
-          Link="rendering\templates\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest"
-          PublishFolderType="Assembly" />
-    <None Include="$(MSBuildThisFileDirectory)Assets\licenses\**\*"
-          Link="rendering\licenses\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest"
-          PublishFolderType="Assembly" />
-    <None Include="$(RenderingCacheDir)\bin\**\*"
-          Link="rendering\bin\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest"
-          PublishFolderType="Assembly" />
-    <None Include="$(RenderingCacheDir)\fonts\**\*"
-          Link="rendering\fonts\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest"
-          PublishFolderType="Assembly" />
+    <Content Include="$(MSBuildThisFileDirectory)TypstTemplates\**\*"
+             Link="rendering\templates\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
+    <Content Include="$(MSBuildThisFileDirectory)Assets\licenses\**\*"
+             Link="rendering\licenses\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
+    <Content Include="$(RenderingCacheDir)\bin\**\*"
+             Link="rendering\bin\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
+    <Content Include="$(RenderingCacheDir)\fonts\**\*"
+             Link="rendering\fonts\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
   </ItemGroup>
 
   <Target Name="QBankRenderingAssetsCheck" AfterTargets="Publish">
