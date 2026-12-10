@@ -655,11 +655,14 @@ jobs:
             fi
           done
           test -n "$XCODE"
+          # Xcode_26.6.0.app 这类镜像别名是软链，xcodebuild 通过软链路径找不到 MacOSX.sdk，
+          # 统一解析成真实路径再交给 xcode-select。
+          XCODE="$(cd "$XCODE" && pwd -P)"
           echo "选择 Xcode ${BEST}: ${XCODE}"
           sudo xcode-select -s "$XCODE"
           sudo xcodebuild -version
           SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
-          ls "$SDK_DIR"
+          ls -l "$SDK_DIR"
           # 镜像里 MacOSX.sdk 可能是指向不存在版本的悬空软链；此时必须排除它本身，
           # 在带版本号的 SDK 里挑最高的，否则会把别名指向自己，xcodebuild 找不到 SDK。
           if [ ! -e "$SDK_DIR/MacOSX.sdk" ]; then
@@ -667,6 +670,7 @@ jobs:
             test -n "$REAL_SDK"
             sudo ln -sfn "$REAL_SDK" "$SDK_DIR/MacOSX.sdk"
           fi
+          ls -l "$SDK_DIR/MacOSX.sdk"
           xcrun --sdk macosx --show-sdk-path
 
       # 钉住工作负载集版本：默认装最新集会对齐 Xcode 27.x，而运行器最高只有 Xcode 26.6。
