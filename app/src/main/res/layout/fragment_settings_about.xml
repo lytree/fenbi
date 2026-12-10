@@ -48,7 +48,7 @@
                         android:layout_marginStart="@dimen/fb_space_8"
                         android:textColor="@color/fb_text_secondary"
                         android:textSize="@dimen/fb_text_item_title"
-                        tools:text="1.5.0" />
+                        tools:text="1.5.1" />
                 </LinearLayout>
 
                 <View style="@style/FbDividerInset" />
