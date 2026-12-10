@@ -591,14 +591,16 @@ jobs:
             rid: linux-arm64
             framework: net10.0
             archive: tar.gz
-          - os: macos-latest
-            rid: osx-arm64
-            framework: net10.0-macos
-            archive: zip
-          - os: macos-latest
-            rid: osx-x64
-            framework: net10.0-macos
-            archive: zip
+          # 暂时停用 macOS 桌面端（需要 macos-latest runner，且 .app 布局待修）。
+          # 恢复时取消下面两项注释即可；打包/发布步骤按 artifact 通配取件，缺 macOS 不会失败。
+          # - os: macos-latest
+          #   rid: osx-arm64
+          #   framework: net10.0-macos
+          #   archive: zip
+          # - os: macos-latest
+          #   rid: osx-x64
+          #   framework: net10.0-macos
+          #   archive: zip
 
     steps:
       - name: 检出代码

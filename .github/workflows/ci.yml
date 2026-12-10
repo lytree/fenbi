@@ -240,9 +240,11 @@ jobs:
           - os: ubuntu-latest
             rid: linux-x64
             framework: net10.0
-          - os: macos-latest
-            rid: osx-arm64
-            framework: net10.0-macos
+          # 暂时停用 macOS 桌面端（需要 macos-latest runner，且本地无法验证 .app 布局）。
+          # 恢复时取消下面两项注释即可，所有 osx-* 分支的步骤会自动重新生效。
+          # - os: macos-latest
+          #   rid: osx-arm64
+          #   framework: net10.0-macos
 
     steps:
       - name: 检出代码
