@@ -292,7 +292,7 @@ jobs:
             fi
           done
           test -n "$XCODE"
-          echo "选择 Xcode $BEST：$XCODE"
+          echo "选择 Xcode ${BEST}: ${XCODE}"
           sudo xcode-select -s "$XCODE"
           sudo xcodebuild -version
           SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
