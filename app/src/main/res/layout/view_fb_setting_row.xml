@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  设置首页的入口行：标题 + 状态摘要 + 右侧 chevron。
+  由 FbSettingRow 统一装配，避免每组卡片重复写一遍行布局。
+-->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvSettingTitle"
+            style="@style/FbRowTitle"
+            tools:text="账号与服务器" />
+
+        <TextView
+            android:id="@+id/tvSettingSummary"
+            style="@style/FbRowSub"
+            android:layout_marginTop="2dp"
+            tools:text="已登录：teacher@example.com" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/ivSettingArrow"
+        android:layout_width="@dimen/fb_icon_size"
+        android:layout_height="@dimen/fb_icon_size"
+        android:layout_marginStart="@dimen/fb_space_8"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_fb_chevron" />
+</merge>

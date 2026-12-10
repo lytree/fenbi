@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  外观与阅读：先收答题页「更多」面板里已有的偏好，读写仍用 exam_prefs 原键。
+  这些设置在下一次进入答题页时生效。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            style="@style/FbPageColumn"
+            android:paddingBottom="@dimen/fb_space_32">
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_20"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="阅读显示" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <LinearLayout
+                    android:id="@+id/rowFont"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="@dimen/fb_space_8"
+                    android:paddingBottom="@dimen/fb_space_8">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/FbRowTitle"
+                            android:text="字号" />
+
+                        <TextView
+                            android:id="@+id/tvFontSummary"
+                            style="@style/FbRowSub" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="@dimen/fb_icon_size"
+                        android:layout_height="@dimen/fb_icon_size"
+                        android:layout_marginStart="@dimen/fb_space_8"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_fb_chevron" />
+                </LinearLayout>
+
+                <View style="@style/FbDividerInset" />
+
+                <LinearLayout
+                    style="@style/FbSwitchRow"
+                    android:background="@null">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/FbRowTitle"
+                            android:text="夜间模式" />
+
+                        <TextView
+                            style="@style/FbRowSub"
+                            android:text="答题页与答题卡使用深色底" />
+                    </LinearLayout>
+
+                    <com.lytree.qbank.ui.FbSwitchView
+                        android:id="@+id/swNight"
+                        style="@style/FbSwitch" />
+                </LinearLayout>
+
+                <View style="@style/FbDividerInset" />
+
+                <LinearLayout
+                    style="@style/FbSwitchRow"
+                    android:background="@null">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/FbRowTitle"
+                            android:text="多题连续浏览" />
+
+                        <TextView
+                            style="@style/FbRowSub"
+                            android:text="关闭后一题一页；平板默认关闭" />
+                    </LinearLayout>
+
+                    <com.lytree.qbank.ui.FbSwitchView
+                        android:id="@+id/swMultiBrowse"
+                        style="@style/FbSwitch" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:text="以上设置在下一次进入答题页时生效；答题页「更多」面板仍可临时调整。" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

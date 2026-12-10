@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  设置：只保留「连接服务器」与「云端快照」。
-  题库的编辑在 Web / Server 完成，手机端只负责下载题库、做题与记录复盘。
+  设置首页：只放入口和状态摘要，具体表单拆到二级页。
+  分组口径参考常见刷题 App 的「账号 / 数据 / 偏好 / 更多」，
+  题库内容仍在服务端编辑，手机端负责下载、作答与记录。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -11,32 +12,6 @@
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
-
-    <!-- 同步 / 恢复进行中：细进度条 + 一句状态 -->
-    <LinearLayout
-        android:id="@+id/progressBox"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="@dimen/fb_page_pad"
-        android:paddingTop="@dimen/fb_space_8"
-        android:paddingEnd="@dimen/fb_page_pad"
-        android:visibility="gone">
-
-        <ProgressBar
-            android:id="@+id/progressBar"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="3dp"
-            android:max="100" />
-
-        <TextView
-            android:id="@+id/tvProgress"
-            style="@style/FbCaption"
-            android:layout_width="match_parent"
-            android:layout_marginTop="@dimen/fb_space_8"
-            tools:text="正在连接服务器…" />
-    </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -54,105 +29,21 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_space_20"
                 android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="服务器" />
+                android:text="账号与题库" />
 
             <LinearLayout style="@style/FbCard">
 
-                <EditText
-                    android:id="@+id/etBaseUrl"
-                    style="@style/FbEditText"
-                    android:layout_marginTop="@dimen/fb_space_4"
-                    android:background="@drawable/bg_fb_answer_input"
-                    android:hint="服务地址，如 http://192.168.1.10:8787"
-                    android:importantForAutofill="no"
-                    android:inputType="textUri"
-                    android:minHeight="44dp"
-                    android:paddingHorizontal="@dimen/fb_space_12"
-                    android:singleLine="true" />
-
-                <!-- 自动发现：同 Wi-Fi 下广播找服务器，找到后直接填进上面的地址框 -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDiscover"
-                    style="@style/FbTextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="@dimen/fb_space_4"
-                    android:text="自动发现局域网服务器" />
-
-                <TextView
-                    android:id="@+id/tvDiscoverHint"
-                    style="@style/FbCaption"
-                    android:layout_marginTop="@dimen/fb_space_4"
-                    android:text="发现结果会填写到上面的地址框"
-                    android:visibility="gone"
-                    tools:text="已发现：DESKTOP-123 · 192.168.1.10:8787" />
-
-                <EditText
-                    android:id="@+id/etIdentifier"
-                    style="@style/FbEditText"
-                    android:layout_marginTop="@dimen/fb_space_8"
-                    android:background="@drawable/bg_fb_answer_input"
-                    android:hint="账号（邮箱 / 手机号）"
-                    android:importantForAutofill="no"
-                    android:inputType="textEmailAddress"
-                    android:minHeight="44dp"
-                    android:paddingHorizontal="@dimen/fb_space_12"
-                    android:singleLine="true" />
-
-                <EditText
-                    android:id="@+id/etPassword"
-                    style="@style/FbEditText"
-                    android:layout_marginTop="@dimen/fb_space_8"
-                    android:background="@drawable/bg_fb_answer_input"
-                    android:hint="密码"
-                    android:importantForAutofill="no"
-                    android:inputType="textPassword"
-                    android:minHeight="44dp"
-                    android:paddingHorizontal="@dimen/fb_space_12"
-                    android:singleLine="true" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnLogin"
-                    style="@style/FbPrimaryButton"
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowServer"
                     android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/fb_space_12"
-                    android:text="登录" />
-
-                <TextView
-                    android:id="@+id/tvSession"
-                    style="@style/FbRowSub"
-                    android:layout_marginTop="@dimen/fb_space_8"
-                    tools:text="已登录：teacher@example.com" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnLogout"
-                    style="@style/FbTextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="@dimen/fb_space_4"
-                    android:text="退出登录" />
+                    android:layout_height="wrap_content" />
 
                 <View style="@style/FbDividerInset" />
 
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:text="题库内容" />
-
-                <TextView
-                    style="@style/FbRowSub"
-                    android:text="题库目录在「试卷」页浏览；进入题库不会自动下载正文。下面的按钮是显式「全量同步」：拉取全部目录并逐卷下载正文、公式与配图，适合换机或需要整体离线时使用。" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSyncLibrary"
-                    style="@style/FbGhostButton"
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowSync"
                     android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/fb_space_12"
-                    android:text="全量同步题库（下载全部正文）" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSyncRecords"
-                    style="@style/FbGhostButton"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/fb_space_8"
-                    android:text="同步作答记录到服务器" />
+                    android:layout_height="wrap_content" />
             </LinearLayout>
 
             <TextView
@@ -161,53 +52,14 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="云端快照" />
+                android:text="数据" />
 
             <LinearLayout style="@style/FbCard">
 
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:text="整库备份" />
-
-                <TextView
-                    style="@style/FbRowSub"
-                    android:text="把本机的试卷、作答记录、笔迹与配图打成一份快照上传；换机时下载快照整份恢复。" />
-
-                <LinearLayout
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowData"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/fb_space_12"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnUpload"
-                        style="@style/FbGhostButton"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="上传备份" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRefresh"
-                        style="@style/FbGhostButton"
-                        android:layout_width="0dp"
-                        android:layout_marginStart="@dimen/fb_space_8"
-                        android:layout_weight="1"
-                        android:text="刷新列表" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/snapshotList"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/fb_space_8"
-                    android:orientation="vertical" />
-
-                <TextView
-                    android:id="@+id/tvSnapshotEmpty"
-                    style="@style/FbRowSub"
-                    android:layout_marginTop="@dimen/fb_space_8"
-                    android:text="登录后可查看云端快照。"
-                    android:visibility="visible" />
+                    android:layout_height="wrap_content" />
             </LinearLayout>
 
             <TextView
@@ -216,24 +68,28 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="本地备份" />
+                android:text="偏好" />
 
             <LinearLayout style="@style/FbCard">
 
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:text="本地备份与恢复" />
-
-                <TextView
-                    style="@style/FbRowSub"
-                    android:text="备份包只留在本机，可分享到网盘；恢复时先校验再覆盖。不依赖服务器。" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnLocalBackup"
-                    style="@style/FbGhostButton"
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowAppearance"
                     android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/fb_space_12"
-                    android:text="打开本地备份" />
+                    android:layout_height="wrap_content" />
+
+                <View style="@style/FbDividerInset" />
+
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowPractice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <View style="@style/FbDividerInset" />
+
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowReview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
             </LinearLayout>
 
             <TextView
@@ -242,94 +98,30 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_section_gap"
                 android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="离线资源" />
+                android:text="更多" />
 
             <LinearLayout style="@style/FbCard">
 
-                <LinearLayout
-                    style="@style/FbSwitchRow"
-                    android:background="@null">
-
-                    <TextView
-                        style="@style/FbRowTitle"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="仅 Wi-Fi 预取配图" />
-
-                    <com.lytree.qbank.ui.FbSwitchView
-                        android:id="@+id/swWifiOnlyImages"
-                        style="@style/FbSwitch" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvMediaCache"
-                    style="@style/FbRowSub"
-                    android:text="同步题库时会把公式和配图一并下到本机，断网也能完整显示题干与选项。公式体积小，始终预取；配图按上面的开关决定。" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnClearMediaCache"
-                    style="@style/FbGhostButton"
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowAi"
                     android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/fb_space_12"
-                    android:text="清理离线缓存" />
+                    android:layout_height="wrap_content" />
+
+                <View style="@style/FbDividerInset" />
+
+                <com.lytree.qbank.ui.FbSettingRow
+                    android:id="@+id/rowAbout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
             </LinearLayout>
 
             <TextView
-                style="@style/FbGroupTitle"
+                style="@style/FbCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_section_gap"
-                android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="AI 解析" />
-
-            <LinearLayout style="@style/FbCard">
-
-                <TextView
-                    style="@style/FbRowTitle"
-                    android:text="单题 AI 解析与追问" />
-
-                <TextView
-                    style="@style/FbRowSub"
-                    android:text="配置 OpenAI 兼容的 Responses 接口后，可在答题页「更多 → AI 解析本题」生成讲解并继续追问；API Key 加密保存在本机。" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnAiSettings"
-                    style="@style/FbGhostButton"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/fb_space_12"
-                    android:text="AI 设置" />
-            </LinearLayout>
-
-            <TextView
-                style="@style/FbGroupTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/fb_section_gap"
-                android:layout_marginBottom="@dimen/fb_space_8"
-                android:text="关于" />
-
-            <LinearLayout style="@style/FbCard">
-
-                <LinearLayout
-                    style="@style/FbSwitchRow"
-                    android:background="@null">
-
-                    <TextView
-                        style="@style/FbRowTitle"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="版本号" />
-
-                    <TextView
-                        android:id="@+id/tvVersion"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/fb_space_8"
-                        android:textColor="@color/fb_text_secondary"
-                        android:textSize="@dimen/fb_text_item_title"
-                        tools:text="0.0.18" />
-                </LinearLayout>
-            </LinearLayout>
+                android:layout_marginTop="@dimen/fb_space_16"
+                android:text="题库内容在 Web / 服务端编辑；手机端负责离线作答、背诵与记录复盘。"
+                tools:visibility="visible" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

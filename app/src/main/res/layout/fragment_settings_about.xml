@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  关于：版本号与客户端定位说明。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            style="@style/FbPageColumn"
+            android:paddingBottom="@dimen/fb_space_32">
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_20"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="关于" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <LinearLayout
+                    style="@style/FbSwitchRow"
+                    android:background="@null">
+
+                    <TextView
+                        style="@style/FbRowTitle"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="版本号" />
+
+                    <TextView
+                        android:id="@+id/tvVersion"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/fb_space_8"
+                        android:textColor="@color/fb_text_secondary"
+                        android:textSize="@dimen/fb_text_item_title"
+                        tools:text="1.5.0" />
+                </LinearLayout>
+
+                <View style="@style/FbDividerInset" />
+
+                <TextView
+                    style="@style/FbRowSub"
+                    android:text="QBank 手机端：题库内容在 Web / 服务端编辑，这里负责离线作答、背诵、记录复盘与整库备份。" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

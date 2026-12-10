@@ -1,0 +1,199 @@
+package com.lytree.qbank.ui.settings
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.addCallback
+import androidx.lifecycle.lifecycleScope
+import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.cloud.SyncEngine
+import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.formula.FormulaStore
+import com.lytree.qbank.data.media.MediaCache
+import com.lytree.qbank.data.media.MediaPrefs
+import com.lytree.qbank.data.offline.DownloadTask
+import com.lytree.qbank.data.offline.PaperDownloads
+import com.lytree.qbank.databinding.FragmentSettingsSyncBinding
+import com.lytree.qbank.ui.FbDialog
+import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 题库与同步：显式全量同步、作答记录上行，以及离线公式/配图缓存。
+ */
+class SettingsSyncFragment : SettingsTaskFragment() {
+
+    private var _binding: FragmentSettingsSyncBinding? = null
+    private val binding get() = _binding!!
+    private lateinit var db: QBankDb
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View {
+        _binding = FragmentSettingsSyncBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        db = QBankDb.get(requireContext())
+        binding.titleBar.setTitle("题库与同步")
+        binding.titleBar.showBack(true)
+        val back = { parentFragmentManager.popBackStack() }
+        binding.titleBar.onBack = back
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { back() }
+
+        binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
+        binding.btnSyncRecords.setOnClickListener { syncRecords() }
+        binding.swWifiOnlyImages.setChecked(
+            MediaPrefs.wifiOnlyImages(requireContext()),
+            animate = false,
+        )
+        binding.swWifiOnlyImages.onCheckedChange = { checked ->
+            MediaPrefs.setWifiOnlyImages(requireContext(), checked)
+            toast(if (checked) "配图只在 Wi-Fi 下预取" else "允许移动网络预取配图")
+            refreshMediaCacheSize()
+        }
+        binding.btnClearMediaCache.setOnClickListener { confirmClearMediaCache() }
+
+        renderSession()
+        refreshMediaCacheSize()
+    }
+
+    override fun progressViews(): ProgressViews? = _binding?.let {
+        ProgressViews(it.progressBox, it.progressBar, it.tvProgress)
+    }
+
+    override fun onBusyChanged() = renderSession()
+
+    private fun renderSession() {
+        if (_binding == null) return
+        val session = CloudSync.load(requireContext())
+        binding.btnSyncLibrary.isEnabled = session != null && !busy
+        binding.btnSyncRecords.isEnabled = session != null && !busy
+    }
+
+    // ---------------------------------------------------------------- 题库
+
+    /**
+     * 显式「全量同步」：先拉轻量目录，再逐卷下载全部正文与资源。
+     *
+     * 安装按 paper gid 原地 upsert，不再调用会拆组清记录的 `importSets(replace = true)`。
+     */
+    private fun syncLibrary() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在读取题库目录…") {
+            val catalog = CloudSync.pullCatalog(session) { label ->
+                postProgress(-1f, label)
+            }
+            if (catalog.isEmpty()) {
+                withContext(Dispatchers.Main) { toast("服务器上还没有题库内容") }
+                return@runTask
+            }
+            val papers = withContext(Dispatchers.IO) { db.applyCatalog(catalog) }
+            val gids = catalog.flatMap { set -> set.papers.map { it.gid } }
+            setProgress(-1f, "正在下载全部正文（${gids.size} 卷）…")
+            val repo = PaperDownloads.bindSession(requireContext(), session)
+            repo.enqueuePapers(gids)
+            repo.awaitIdle(gids)
+            val tasks = repo.refreshTasks().filter { it.paperGid in gids }
+            val done = tasks.count { it.state == DownloadTask.STATE_DOWNLOADED }
+            val failed = tasks.count { it.state == DownloadTask.STATE_FAILED }
+            withContext(Dispatchers.Main) {
+                toast(
+                    buildString {
+                        append("全量同步完成：目录 ${catalog.size} 组 / $papers 卷，成功 $done 卷")
+                        if (failed > 0) append("，失败 $failed 卷（旧包与学习记录已保留，可在试卷页重试）")
+                    }
+                )
+            }
+        }
+    }
+
+    /** 作答记录增量同步：上行本地新记录，拉取服务器上的变更。 */
+    private fun syncRecords() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在同步作答记录…") {
+            val report = withContext(Dispatchers.IO) {
+                SyncEngine(db, serverDeviceId()).sync(session)
+            }
+            val text = buildString {
+                append("同步完成：上行 ${report.pushed} 条")
+                if (report.conflicts > 0) append("，冲突 ${report.conflicts} 条")
+                if (report.pulled > 0) append("，拉取 ${report.pulled} 条")
+                if (report.errors.isNotEmpty()) append("；${report.errors.first()}")
+            }
+            withContext(Dispatchers.Main) { toast(text) }
+        }
+    }
+
+    /** 设备标识：首次同步时生成并固定下来，服务端用它标记变更来源。 */
+    private fun serverDeviceId(): String {
+        val prefs = requireContext().getSharedPreferences("qbank-cloud", android.content.Context.MODE_PRIVATE)
+        prefs.getString("deviceId", null)?.let { return it }
+        val id = UUID.randomUUID().toString()
+        prefs.edit().putString("deviceId", id).apply()
+        return id
+    }
+
+    // ---------------------------------------------------------------- 离线资源缓存
+
+    /**
+     * 显示公式 SVG 与 `/v1/files` 配图占用的空间。
+     *
+     * 这两份缓存只影响「断网时能否显示」，题库、作答记录、笔迹都不在这里，所以清理是安全的。
+     */
+    private fun refreshMediaCacheSize() {
+        val context = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                FormulaStore.sizeBytes(context) + MediaCache.sizeBytes(context)
+            }
+            val text = if (bytes <= 0) {
+                "当前没有离线缓存。同步题库时会自动下载公式和配图。"
+            } else {
+                "已占用 ${humanSize(bytes)}（公式 SVG + 配图）。清理只删这两类缓存，" +
+                    "不影响题库、作答记录与笔迹。"
+            }
+            _binding?.tvMediaCache?.text = text
+        }
+    }
+
+    private fun confirmClearMediaCache() {
+        val context = requireContext().applicationContext
+        FbDialog.confirm(
+            requireContext(),
+            message = "会删除本机已下载的公式 SVG 与配图，题库和作答记录不受影响。" +
+                "清理后断网时这些内容可能显示原始 TeX 或占位。",
+            okText = "清理",
+            cancelText = "取消",
+            onOk = {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        FormulaStore.clear(context)
+                        MediaCache.clear(context)
+                    }
+                    toast("离线缓存已清理")
+                    refreshMediaCacheSize()
+                }
+            },
+        )
+    }
+
+    private fun humanSize(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> String.format(Locale.CHINA, "%.1f MB", bytes / 1024.0 / 1024.0)
+        bytes >= 1024 -> String.format(Locale.CHINA, "%.0f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+}
