@@ -101,7 +101,6 @@ public static class BackupEndpoints
             await request.Body.CopyToAsync(memory);
             var bytes = memory.ToArray();
             if (bytes.Length == 0) return Api.Error(400, "EMPTY_BACKUP", "备份包为空");
-            if (bytes.Length > Api.MaxZipBytes) return Api.Error(413, "PAYLOAD_TOO_LARGE", "备份包超过 50MB");
             var id = Guid.NewGuid().ToString();
             var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             var now = Api.Now();

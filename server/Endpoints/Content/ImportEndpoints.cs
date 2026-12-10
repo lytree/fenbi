@@ -13,6 +13,7 @@ public static class ImportEndpoints
 
     public static IEndpointRouteBuilder MapImportEndpoints(this IEndpointRouteBuilder app)
     {
+        // 管理端导入不限制文件体积：Kestrel 请求体上限与 multipart 上限已在 Program 里全局放开。
         app.MapPost("/v1/imports", async (HttpRequest request, QBankDbContext db) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
@@ -25,10 +26,6 @@ public static class ImportEndpoints
                 var form = await request.ReadFormAsync();
                 var file = form.Files.FirstOrDefault(f => f.Name == "file") ?? form.Files.FirstOrDefault();
                 if (file is null || file.Length == 0) return Api.Error(400, "BAD_REQUEST", "没有上传文件");
-                if (file.Length > Api.MaxFileBytes)
-                {
-                    return Api.Error(413, "PAYLOAD_TOO_LARGE", "文件超过 25MB 上限");
-                }
                 fileName = file.FileName;
                 using var memory = new MemoryStream();
                 await file.CopyToAsync(memory);

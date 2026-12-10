@@ -483,10 +483,6 @@ export default defineComponent({
         error.value = '请选择 xlsx、docx、csv、tsv 或 txt 文件'
         return
       }
-      if (file.size > 25 * 1024 * 1024) {
-        error.value = '文件超过 25MB 上限'
-        return
-      }
       busy.value = true
       error.value = ''
       notice.value = '正在上传并解析，大文件可能需要一些时间…'
@@ -849,7 +845,7 @@ export default defineComponent({
           <div class="import-pane" data-import-pane>
             <section class="import-upload-card">
               <b>从文件解析题目</b>
-              <p class="mini-hint">支持 xlsx / docx / csv / tsv / txt，单个文件不超过 25MB。解析阶段不会写入正式题库。</p>
+              <p class="mini-hint">支持 xlsx / docx / csv / tsv / txt。解析阶段不会写入正式题库。</p>
               <input
                 ref={fileInput}
                 type="file"

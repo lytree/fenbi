@@ -19,7 +19,7 @@ public static class FileEndpoints
             var form = await request.ReadFormAsync();
             var file = form.Files.GetFile("file");
             if (file is null || file.Length == 0) return Api.Error(400, "BAD_REQUEST", "缺少 file 字段或文件为空");
-            if (file.Length > Api.MaxFileBytes) return Api.Error(413, "PAYLOAD_TOO_LARGE", "单个文件超过 25MB");
+            // 单个媒体文件不设上限：管理端导入试卷包时可能带大图。
 
             var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
             var kind = Api.MediaKind(contentType, file.FileName);

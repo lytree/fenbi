@@ -1,14 +1,44 @@
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 
 namespace QBank.Admin.Services;
 
-/// <summary>界面与系统交互的小工具（剪贴板、浏览器、文件管理器）。</summary>
+/// <summary>界面与系统交互的小工具（剪贴板、浏览器、文件管理器、文件选择）。</summary>
 public static class Ui
 {
     /// <summary>主窗口（由 App 在创建后赋值），剪贴板等需要 TopLevel 的能力走它。</summary>
     public static Window? MainWindow { get; set; }
+
+    /// <summary>打开系统文件选择器；取消或拿不到本地路径时返回空列表。</summary>
+    public static async Task<IReadOnlyList<string>> PickFilesAsync(bool allowMultiple = true)
+    {
+        var window = MainWindow;
+        if (window?.StorageProvider is null) return [];
+
+        var filter = new FilePickerFileType("题库文件 / 试卷包 / 图片")
+        {
+            Patterns =
+            [
+                "*.xlsx", "*.docx", "*.csv", "*.tsv", "*.txt", "*.zip",
+                "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.heic", "*.svg",
+            ],
+        };
+
+        var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "选择要导入的文件",
+            AllowMultiple = allowMultiple,
+            FileTypeFilter = [filter],
+        });
+
+        return files
+            .Select(file => file.TryGetLocalPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Cast<string>()
+            .ToList();
+    }
 
     /// <summary>复制文本到剪贴板；没有窗口或剪贴板不可用时返回 false。</summary>
     public static async Task<bool> CopyAsync(string text)

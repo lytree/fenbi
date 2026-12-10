@@ -49,10 +49,11 @@ public partial class App : Application
         RequestedThemeVariant = Settings.Theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
 
         var dashboard = new DashboardViewModel(Host, Api, Settings, Log, Notifications);
+        var imports = new ImportViewModel(Api, Settings, Host, Log, Notifications);
         var logs = new LogsViewModel(Log, Notifications);
         var settings = new SettingsViewModel(Settings, Host, Notifications);
         var about = new AboutViewModel(Settings, Host, Notifications);
-        var shell = new MainWindowViewModel(dashboard, logs, settings, about, Notifications, Settings);
+        var shell = new MainWindowViewModel(dashboard, imports, logs, settings, about, Notifications, Settings);
 
         var window = new MainWindow { DataContext = shell };
         Ui.MainWindow = window;

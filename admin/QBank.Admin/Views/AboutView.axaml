@@ -95,7 +95,9 @@
           <TextBlock Classes="muted" TextWrapping="Wrap"
                      Text="· 展示服务状态与题库规模：健康检查、公式 / 整卷渲染能力、题库套组卷题与设备快照数量；" />
           <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="· 编排类操作仍然回 Web 管理台：编题、导入、发布、同步都不在这里重复实现。" />
+                     Text="· 直接导入题库文件 / 试卷包 / 图片：解析后入库为新试卷，包内与本地图片路径统一改写成服务端媒体地址；" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="· 其余编排类操作仍在 Web 管理台：逐题编辑、发布、同步、备份与审计不在这里重复实现。" />
         </StackPanel>
       </Border>
     </StackPanel>

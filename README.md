@@ -69,13 +69,15 @@ dotnet run --project admin/QBank.Admin -- --minimized      # 直接进托盘，�
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File admin/build.ps1   # 产物在 out/admin
+powershell -ExecutionPolicy Bypass -File admin/build.ps1 -SelfContained -Runtime win-x64   # 单文件 + 共享运行时
 ```
 
 环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。推送 `v*` tag 发版时，
 除 APK 外还会产出 8 个平台（Linux glibc / musl、Windows、macOS，amd64 + arm64）的**自包含服务端包**，
 以及 **Windows / Linux / macOS 自包含桌面端包**（`qbank-desktop-<版本>-<平台>.zip` / `.tar.gz`），
 解压运行均无需安装 .NET。同一批还会产出 **桌面管理端包**（`qbank-admin-<版本>-<平台>`）：
-管理端与服务端在同一个包根目录，启动管理端即自动拉起同级服务端。
+管理端与服务端是同级单文件 exe，共用包根目录的 `host/` + `shared/` 一份 .NET 运行时，
+启动管理端即自动拉起同级服务端。
 
 ## 文档
 

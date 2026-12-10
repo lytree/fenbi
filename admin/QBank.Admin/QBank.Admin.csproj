@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     桌面管理端：Avalonia 原生界面，负责「看着并管着」中心服务端。
-    它不加载 Server 的程序集 —— QBank.Server 永远是一个独立子进程，
+    导入页在本地模式下直接引用 QBank.Server.Core 的领域方法（解析 / 入库 / 媒体落盘），
+    不绕 HTTP；远程模式仍走 /v1 HTTP 接口。QBank.Server 本身依旧是独立子进程，
     下面那条 ProjectReference 只用来表达构建顺序 + 取它的输出路径。
 
     多平台：只保留 net10.0 一个 TFM。管理端不碰 WebView / 平台原生窗口特性，
@@ -36,8 +37,13 @@
     <AvaloniaResource Include="Assets\app.png" />
   </ItemGroup>
 
+  <!-- 导入页直接调用服务端领域方法（本地模式）。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\shared\QBank.Server.Core\QBank.Server.Core.csproj" />
+  </ItemGroup>
+
   <!-- 只保留构建顺序：`dotnet build` 管理端时先把 Server 编出来，但不会把
-       Server 及其依赖复制进管理端输出目录（管理端不含 ASP.NET Core 运行时）。 -->
+       Server 及其依赖复制进管理端输出目录（管理端只引用 Server.Core，不引用 Server 宿主）。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\server\QBank.Server.csproj"
                       ReferenceOutputAssembly="false"

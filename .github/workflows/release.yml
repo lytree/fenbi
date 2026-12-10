@@ -351,8 +351,8 @@ jobs:
 
   # 管理端包：目录结构照 OpenList.Net 的 desktop 包——GUI 与服务端躺在同一个 bundle 根目录，
   # 管理端一启动就拉起同级的 QBank.Server，不再套 server/ 子目录。
-  # 服务端内容直接复用上面那个已经校验过 wwwroot/editor 与 rendering/ 的 Server 自包含包，
-  # 不再重复构建 Web、也不重复预取渲染工具（重复构建还可能与真正发出去的包不一致）。
+  # 两个 exe 都按「框架依赖 + 单文件」发布，共用 bundle 根上的 host/ + shared/ 这一份 .NET 运行时，
+  # 不再各自带一套自包含依赖；wwwroot/rendering/Assets 直接复用已校验的 Server 包内容。
   # RID 与 desktop 包一致：GUI 不上 musl，没有 linux-musl-* 两档。
   adminbundle:
     name: 管理端包（${{ matrix.rid }}）
@@ -399,7 +399,7 @@ jobs:
           name: qbank-bundle-${{ steps.version.outputs.name }}-${{ matrix.rid }}
           path: in
 
-      - name: 发布管理端包
+      - name: 发布管理端与服务端（共享运行时）
         env:
           NAME: ${{ steps.version.outputs.name }}
         run: |
@@ -407,28 +407,61 @@ jobs:
           BUNDLE="qbank-admin-${NAME}-${{ matrix.rid }}"
           echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
 
-          # 1) 先发布管理端到 bundle 根：根目录就是管理端 exe 所在处，ServerHost 按它定位服务端
-          dotnet publish admin/QBank.Admin/QBank.Admin.csproj -c Release -o "$BUNDLE" \
-            -r "${{ matrix.rid }}" --self-contained true \
-            -p:DebugType=none -p:DebugSymbols=false \
-            -p:Version="$NAME"
-
-          # 2) 再把服务端发布内容铺到同一层——两个可执行文件同级，和 OpenList.Net 的 desktop 包一致
+          # 1) 从已校验的服务端包里取编辑器静态文件、渲染资产与背诵资产，
+          #    不重复构建 Web、也不重复预取渲染工具。
+          mkdir -p in/out
           cd in
-          if ls *.zip >/dev/null 2>&1; then unzip -q *.zip; else tar -xzf *.tar.gz; fi
-          SRC="$(ls -d qbank-server-*-${{ matrix.rid }})/app"
-          test -f "$SRC/QBank.Server.exe" -o -f "$SRC/QBank.Server"
+          if ls *.zip >/dev/null 2>&1; then unzip -q *.zip -d out; else tar -xzf *.tar.gz -C out; fi
+          SRC="$(ls -d out/qbank-server-*-${{ matrix.rid }})/app"
+          test -d "$SRC/wwwroot/editor"
+          test -f "$SRC/rendering/templates/paper.typ"
           cd ..
-          cp -a "in/$SRC/." "$BUNDLE/"
 
-          rm -f "$BUNDLE/web.config" "$BUNDLE/appsettings.Development.json"
+          # 2) 两个 exe 都是「RID + 框架依赖 + 单文件」：托管程序集与原生库进 exe，
+          #    运行时由 bundle 根上的 host/ + shared/ 提供（第 3 步铺一次，两边共用）。
+          STAGE=".stage-${{ matrix.rid }}"
+          rm -rf "$STAGE" "$BUNDLE"
+          publish_flags=(
+            -c Release
+            -r "${{ matrix.rid }}"
+            -p:SelfContained=false
+            -p:PublishSingleFile=true
+            -p:IncludeNativeLibrariesForSelfExtract=true
+            -p:AppHostDotNetSearch=AppRelative
+            -p:AppHostRelativeDotNet=.
+            -p:DebugType=none
+            -p:DebugSymbols=false
+            -p:Version="$NAME"
+            -p:RestoreForce=true
+          )
+          dotnet publish server/QBank.Server.csproj -o "$STAGE/server" "${publish_flags[@]}"
+          dotnet publish admin/QBank.Admin/QBank.Admin.csproj -o "$STAGE/desktop" "${publish_flags[@]}"
+
+          # 3) bundle 根：两个 exe 同级，ServerHost 按自己所在目录定位服务端。
+          mkdir -p "$BUNDLE"
+          case "${{ matrix.rid }}" in
+            win-*) cp "$STAGE/desktop/QBank.Admin.exe" "$STAGE/server/QBank.Server.exe" "$BUNDLE/" ;;
+            *)     cp "$STAGE/desktop/QBank.Admin"     "$STAGE/server/QBank.Server"     "$BUNDLE/" ;;
+          esac
+          cp -a "in/$SRC/wwwroot" "in/$SRC/rendering" "in/$SRC/Assets" "$BUNDLE/"
+          if [ -f "in/$SRC/appsettings.json" ]; then cp "in/$SRC/appsettings.json" "$BUNDLE/"; fi
           if [ -f "$BUNDLE/QBank.Server" ]; then chmod +x "$BUNDLE/QBank.Server"; fi
           if [ -f "$BUNDLE/QBank.Admin" ]; then chmod +x "$BUNDLE/QBank.Admin"; fi
+
+          # 符号 / IIS 辅助文件对桌面 bundle 没用
+          find "$BUNDLE" -maxdepth 1 -name '*.pdb' -delete
+          rm -f "$BUNDLE/web.config"
+
+          rm -rf "$STAGE" in
           {
             echo "rid=${{ matrix.rid }}"
             echo "version=$NAME"
             echo "sha=${{ github.sha }}"
           } > "$BUNDLE/VERSION"
+
+      # 共享运行时只铺一次：host/ + shared/ 供两个单文件 exe 共用，包里不再各带一套。
+      - name: 铺共享 .NET 运行时
+        run: pwsh -NoProfile -File tools/package/stage-runtime.ps1 -Rid "${{ matrix.rid }}" -Dest "$BUNDLE"
 
       # 两个 exe 必须同级：管理端 ResolveServerPath 的第一候选就是自己所在目录。
       - name: 校验布局
@@ -438,10 +471,17 @@ jobs:
             win-*) test -f "$BUNDLE/QBank.Admin.exe" && test -f "$BUNDLE/QBank.Server.exe" ;;
             *)     test -f "$BUNDLE/QBank.Admin"     && test -f "$BUNDLE/QBank.Server" ;;
           esac
-          test -f "$BUNDLE/QBank.Server.runtimeconfig.json"
-          # 编辑器静态文件与渲染资产随服务端一起铺进来了
+          # 单文件发布：根目录不应再有散落的应用 dll / runtimeconfig
+          ! compgen -G "$BUNDLE/QBank.*.dll" > /dev/null
+          ! test -f "$BUNDLE/QBank.Server.runtimeconfig.json"
+          # 共享运行时：fxr + 两个框架都只保留一份
+          test -n "$(find "$BUNDLE/host/fxr" -type f -print -quit)"
+          test -d "$BUNDLE/shared/Microsoft.NETCore.App"
+          test -d "$BUNDLE/shared/Microsoft.AspNetCore.App"
+          # 编辑器静态文件、渲染资产与背诵资产随服务端包复用
           test -d "$BUNDLE/wwwroot/editor"
           test -f "$BUNDLE/rendering/templates/paper.typ"
+          test -f "$BUNDLE/Assets/recite_library.json"
           # 跨平台包不能混入其他平台的二进制
           case "${{ matrix.rid }}" in
             win-*) ! compgen -G "$BUNDLE/QBank.Server" > /dev/null ;;
@@ -484,10 +524,12 @@ jobs:
           设置里可改成「关闭即退出」，也可以勾「开机自启 + 启动直接进托盘」。
 
           目录：
-            QBank.Admin[.exe]   管理端（入口）：看状态 / 日志 / 规模，启停服务端
-            QBank.Server[.exe]  服务端，被管理端作为子进程拉起，也可单独运行
+            QBank.Admin[.exe]   管理端（入口，单文件）：看状态 / 日志 / 规模，启停服务端
+            QBank.Server[.exe]  服务端（单文件），被管理端作为子进程拉起，也可单独运行
+            host/ shared/       两个 exe 共用的一份 .NET 运行时（无需另装 .NET）
             wwwroot/editor/     题库编辑器静态文件（浏览器访问 http://<本机地址>:8787/web/）
             rendering/          公式 SVG / A4 PDF 渲染资产
+            Assets/             背诵与拼音内置资产
             data/               首次启动自动创建：qbank.sqlite（题库）与 media/（图片）
 
           环境变量（管理端「设置 → 服务进程」里也能填）：

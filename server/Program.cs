@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using QBank.Server.Http;
@@ -13,12 +14,16 @@ var mediaPath = builder.Configuration["Files:Path"]
 builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddSingleton(new MediaStore(mediaPath));
 builder.Services.AddHttpClient("grading-ai");
+// 题库导入 / 媒体上传不限制 multipart 体积（请求体上限在下面一并放开）。
+builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = long.MaxValue);
 // 局域网自动发现：UDP 48787 应答探测包 + mDNS 广告 _qbank._tcp.local，
 // 前者给客户端一条最短路，后者让 dns-sd / Avahi / Bonjour 这类工具也能看到服务端。
 builder.Services.AddHostedService<DiscoveryService>();
 builder.Services.AddHostedService<MdnsAdvertiserService>();
 builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(Path.GetFullPath(dbPath)));
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
+// 不限制请求体：管理端导入题库 / 试卷包 / 媒体时不希望被体积卡住；
+// 各写接口仍按自己的 JSON 上限做校验。
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = null);
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())

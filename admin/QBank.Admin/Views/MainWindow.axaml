@@ -191,6 +191,9 @@
           <DataTemplate DataType="vm:DashboardViewModel">
             <views:DashboardView />
           </DataTemplate>
+          <DataTemplate DataType="vm:ImportViewModel">
+            <views:ImportView />
+          </DataTemplate>
           <DataTemplate DataType="vm:LogsViewModel">
             <views:LogsView />
           </DataTemplate>

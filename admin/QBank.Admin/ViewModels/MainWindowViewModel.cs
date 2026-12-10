@@ -35,6 +35,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public MainWindowViewModel(
         DashboardViewModel dashboard,
+        ImportViewModel imports,
         LogsViewModel logs,
         SettingsViewModel settings,
         AboutViewModel about,
@@ -48,6 +49,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Pages =
         [
             new NavItem("概览", "I.Dashboard", dashboard),
+            new NavItem("导入", "I.Import", imports),
             new NavItem("日志", "I.Logs", logs),
             new NavItem("设置", "I.Settings", settings),
             new NavItem("关于", "I.Info", about),
