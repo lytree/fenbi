@@ -304,9 +304,11 @@ jobs:
           xcrun --sdk macosx --show-sdk-path
 
       # net10.0-macos 需要 macOS SDK 与 macos 工作负载，只能在 macOS 主机编译
+      # 必须钉住工作负载集版本：默认装最新集会对齐 Xcode 27.x，而运行器最高只有 Xcode 26.6。
+      # 10.0.400.0 携带 macOS SDK 26.5.10301（要求 Xcode 26.6），与上面的 Xcode 选择一致。
       - name: 安装 macOS 工作负载
         if: runner.os == 'macOS'
-        run: dotnet workload install macos
+        run: dotnet workload install macos --version 10.0.400.0
 
       - name: 发布自包含桌面端
         shell: bash
