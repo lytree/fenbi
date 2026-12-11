@@ -3,9 +3,9 @@ import {
 } from 'vue'
 import type { PropType } from 'vue'
 import {
-  activeExamQuestions, autoNext, canShowAnswer, confirmQuestion, exam, expectedBlankCount,
-  isAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition, matchItems,
-  needsQuestionConfirmation, orderItems, persistExamDraft, responseOf, responseSpec,
+  activeExamQuestions, autoNext, canShowAnswer, confirmQuestion, currentExamElapsedSec, exam,
+  expectedBlankCount, isAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
+  matchItems, needsQuestionConfirmation, orderItems, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../exam'
 import type { Question } from '../types'
@@ -18,9 +18,7 @@ import { learningApi } from '../learning-api'
 import {
   questionGidOf, reviewUi, setFavorite,
 } from '../review'
-import {
-  formatDuration, remainingExamSeconds,
-} from '../learning-model'
+import { formatDuration } from '../learning-model'
 import {
   leaveLearningExam, loadSessionExtras, saveSessionExtras, submitLearningExam,
   learningSubmit,
@@ -100,9 +98,12 @@ export default defineComponent({
       return result?.pendingReview || (q.type === 'subjective' && exam.confirmed[q._uid])
     }).length)
 
-    const remaining = computed(() => remainingExamSeconds(exam.startedAt, exam.settings.durationMin, now.value))
+    const elapsedSec = computed(() => currentExamElapsedSec(now.value))
+    const remaining = computed(() => exam.settings.durationMin > 0
+      ? Math.max(0, Math.ceil(exam.settings.durationMin * 60 - elapsedSec.value))
+      : null)
     const clockText = computed(() => remaining.value === null
-      ? formatDuration(exam.submitted ? exam.durationSec : Math.round((now.value - exam.startedAt) / 1000))
+      ? formatDuration(exam.submitted ? exam.durationSec : elapsedSec.value)
       : formatDuration(remaining.value))
     const timeUrgent = computed(() => remaining.value !== null && remaining.value <= 60)
 

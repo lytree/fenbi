@@ -384,7 +384,7 @@ export default defineComponent({
             : null}
 
           <div class="hint">
-            预览里的修改只作用于本次导入；跳过与撤销不会动已有题库。导入后仍需「发布到 App」。
+            预览里的修改只作用于本次导入；跳过与撤销不会动已有题库。导入后仍需「发布到题库」。
           </div>
         </div>
       )

@@ -786,9 +786,11 @@ class ReportGridAdapter(
         else -> R.color.fb_warning_bg
     }
 
-    /** 填充色重的那几种用白字，浅底用深字 */
+    /** 实心判分色按实际对比度选前景：绿/橙用深色字，红用白字。 */
     private fun textRes(status: String) = when (status) {
-        "right", "wrong", "partial" -> android.R.color.white
+        "right" -> R.color.on_right
+        "wrong" -> R.color.on_wrong
+        "partial" -> R.color.on_partial
         "blank" -> R.color.fb_card_num_blank_text
         else -> R.color.fb_warning
     }

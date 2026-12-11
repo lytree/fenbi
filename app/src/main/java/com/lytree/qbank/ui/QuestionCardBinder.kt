@@ -236,7 +236,11 @@ object QuestionCardBinder {
             b.tvPending.setBackgroundResource(
                 if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag
             )
-            b.tvPending.setTextColor(ContextCompat.getColor(ctx, R.color.partial))
+            b.tvPending.setTextColor(
+                ContextCompat.getColor(
+                    ctx, if (night) R.color.fb_night_warning_text else R.color.partial
+                )
+            )
         }
 
         val iconColor = ContextCompat.getColor(
@@ -248,14 +252,25 @@ object QuestionCardBinder {
             if (isMarked) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
         )
         b.btnMark.setColorFilter(
-            if (isMarked) ContextCompat.getColor(ctx, R.color.fb_primary) else iconColor
+            if (isMarked) {
+                ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
+            } else {
+                iconColor
+            }
         )
         val isFavorite = q.id in favorites
         b.btnFavorite.setImageResource(
             if (isFavorite) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star
         )
         b.btnFavorite.setColorFilter(
-            if (isFavorite) ContextCompat.getColor(ctx, R.color.fb_card_num_favorite) else iconColor
+            if (isFavorite) {
+                ContextCompat.getColor(
+                    ctx,
+                    if (night) R.color.fb_night_card_num_favorite else R.color.fb_card_num_favorite
+                )
+            } else {
+                iconColor
+            }
         )
         b.btnScratch.setColorFilter(iconColor)
 
@@ -357,7 +372,7 @@ object QuestionCardBinder {
         } else if (q.type == QuestionType.FILL) {
             buildFillAnswerInputs(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly)
         } else if (q.type == QuestionType.MATCH || q.type == QuestionType.ORDER) {
-            val structured = StructuredAnswerView(ctx).apply {
+            val structured = StructuredAnswerView(ctx, night).apply {
                 onCommit = { payload, summary ->
                     answers[q.id] = summary
                     if (cb.onStructuredAnswerChanged != null) {
@@ -689,10 +704,10 @@ object QuestionCardBinder {
         val correctness = if (revealNow) Judge.fillBlankCorrectness(q, raw, answerState) else emptyList()
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
-        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
-        val okColor = ContextCompat.getColor(ctx, R.color.right)
+        val errorColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_danger else R.color.wrong)
+        val okColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_success else R.color.right)
         val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
-        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val inputs = ArrayList<android.widget.EditText>()
         val unitInputs = ArrayList<android.widget.EditText?>()
         val fixedUnit = response?.number?.unit?.takeIf { it.isNotBlank() }.orEmpty()
@@ -961,10 +976,10 @@ object QuestionCardBinder {
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
         val metaColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)
-        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
-        val primaryColor = ContextCompat.getColor(ctx, R.color.fb_primary)
+        val errorColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_danger else R.color.wrong)
+        val primaryColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
         val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
-        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val padH = ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start)
         val padEnd = ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h)
 
@@ -1659,7 +1674,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标三态：未选（灰描边灰字）/ 已选（蓝实心白字）/ 判分后对错（绿·红实心白字） */
+    /** 圆形徽标：未选灰描边 / 已选雾紫实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
@@ -1671,16 +1686,30 @@ object QuestionCardBinder {
         val ctx = item.root.context
         when {
             reveal == Reveal.RIGHT -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_right)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, android.R.color.white))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_right_night else R.drawable.bg_fb_circle_right
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else R.color.on_right)
+                )
             }
             reveal == Reveal.WRONG -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_wrong)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, android.R.color.white))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_wrong_night else R.drawable.bg_fb_circle_wrong
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_danger else R.color.on_wrong)
+                )
             }
             selected -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_selected)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, R.color.fb_circle_on))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_selected_night else R.drawable.bg_fb_circle_selected
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(
+                        ctx, if (night) R.color.fb_night_text_on_primary else R.color.fb_circle_on
+                    )
+                )
             }
             else -> {
                 item.tvKey.setBackgroundResource(

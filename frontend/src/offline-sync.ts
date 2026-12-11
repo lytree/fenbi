@@ -124,7 +124,7 @@ export async function flushOutbox(
         }
 
         const response = await request<{
-          results?: { status?: string; rev?: number; serverRev?: number; error?: { message?: string } }[]
+          results?: { status?: string; rev?: number; serverRev?: number; error?: { message?: string; code?: string } }[]
           error?: { message?: string }
         }>(session, '/v1/sync/push', {
           method: 'POST',
@@ -147,6 +147,14 @@ export async function flushOutbox(
         if (row?.status === 'applied' || row?.status === 'merged') {
           item.status = 'synced'
           item.serverRev = Number(row.rev ?? item.baseRev + 1)
+          item.lastError = undefined
+          item.updatedAt = Date.now()
+          await updateOutboxItem(item)
+          result.synced += 1
+        } else if (item.kind === 'tombstone'
+          && ['NOT_FOUND', 'not_found', 'record_not_found'].includes(String(row?.error?.code || ''))) {
+          // 删除本来就是幂等操作：目标记录已不存在时，墓碑可以完成。
+          item.status = 'synced'
           item.lastError = undefined
           item.updatedAt = Date.now()
           await updateOutboxItem(item)

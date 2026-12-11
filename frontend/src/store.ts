@@ -370,7 +370,7 @@ export function serialize(): WireSheet[] {
 /**
  * 发布到手机题库。
  *
- * 网页没有写权限：点「发布到 App」只是把内容送过去登记，手机那边弹「确认发布」，
+ * 网页没有写权限：点「发布到题库」只是把内容送过去登记，手机那边弹「确认发布」，
  * 点了才真正写库。这里一直等到手机给结论——成功 / 拒绝 / 超时。
  */
 export async function publish(opts: { replace?: boolean } = {}): Promise<boolean> {
@@ -1009,7 +1009,7 @@ export async function migrateImages(): Promise<boolean> {
     return false
   }
   if (state.dirty) {
-    toast('先把当前改动发布到 App，再整理图片', 'err')
+    toast('先把当前改动发布到题库，再整理图片', 'err')
     return false
   }
   const ok = await askConfirm(
@@ -2342,7 +2342,7 @@ export function hasDraft(): boolean {
  * 启动时问一句要不要接着上次改。
  *
  * 只在「上次退出时还有没发布的改动」时才有草稿；恢复出来的内容照旧按未发布处理，
- * 点「发布到 App」才算落库。草稿没有过期时间，隔几天回来一样能捡。
+ * 点「发布到题库」才算落库。草稿没有过期时间，隔几天回来一样能捡。
  */
 export async function maybeRestoreDraft(): Promise<boolean> {
   const d = readDraft()
@@ -2356,7 +2356,7 @@ export async function maybeRestoreDraft(): Promise<boolean> {
   const ok = await askConfirm(
     '接着上次改？',
     `本地存着一份 ${when} 的未发布改动：「${d.name}」共 ${d.sheets.length} 卷。\n\n` +
-      '恢复后再点「发布到 App」才会落库；不要的话就从当前内容打开（选「不要」会删掉这份草稿）。',
+      '恢复后再点「发布到题库」才会落库；不要的话就从当前内容打开（选「不要」会删掉这份草稿）。',
     '接着改',
   )
   if (!ok) { clearDraft(); return false }

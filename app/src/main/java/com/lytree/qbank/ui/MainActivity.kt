@@ -3,6 +3,7 @@ package com.lytree.qbank.ui
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMainBinding
 import com.lytree.qbank.data.offline.PaperDownloads
@@ -33,33 +34,12 @@ class MainActivity : AppCompatActivity() {
         PaperDownloads.resume(this)
 
         binding.bottomNav.setOnItemSelectedListener { item ->
-            val fragment: Fragment = when (item.itemId) {
-                R.id.nav_recite -> ReciteHubFragment()
-                R.id.nav_records -> StudyFragment()
-                R.id.nav_settings -> SettingsFragment.newRootTab()
-                else -> PaperListFragment()
-            }
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.container, fragment)
-                .commit()
+            showRootFragment(item.itemId)
             true
         }
-        // 停在设置等二级页时，再点所属 Tab 应回到它的首页
+        // 重选当前 Tab 与切换 Tab 使用同一套清栈逻辑：有二级页时先回到该 Tab 根页
         binding.bottomNav.setOnItemReselectedListener { item ->
-            val current = supportFragmentManager.findFragmentById(R.id.container)
-            val home = when (item.itemId) {
-                R.id.nav_recite ->
-                    if (current is ReciteHubFragment) null else ReciteHubFragment()
-                // 停在学习中心二级页（复习设置）时再点「记录」：回到学习中心默认态
-                R.id.nav_records ->
-                    if (current is StudyFragment) null else StudyFragment()
-                R.id.nav_settings ->
-                    if (current is SettingsFragment) null else SettingsFragment.newRootTab()
-                else -> if (current is PaperListFragment) null else PaperListFragment()
-            } ?: return@setOnItemReselectedListener
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.container, home)
-                .commit()
+            showRootFragment(item.itemId)
         }
         // 首次启动直接放首页：BottomNavigationView 载入菜单时第一项已经是选中态，
         // 再 setSelectedItemId 同一个 id 不会回调 onItemSelected，容器会一直是空的
@@ -70,12 +50,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showRootFragment(tabId: Int) {
+        val fm = supportFragmentManager
+        // 先执行已提交但尚未落地的事务，避免连续点击时漏清刚加入的返回栈
+        fm.executePendingTransactions()
+        if (fm.backStackEntryCount > 0) {
+            fm.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
+        }
+
+        // 清栈后若已回到目标 Tab 的现有根 Fragment，就不要再次 replace 丢状态
+        if (isRootFragment(fm.findFragmentById(R.id.container), tabId)) return
+
+        val root: Fragment = when (tabId) {
+            R.id.nav_recite -> ReciteHubFragment()
+            R.id.nav_records -> StudyFragment()
+            R.id.nav_settings -> SettingsFragment.newRootTab()
+            else -> PaperListFragment()
+        }
+        fm.beginTransaction()
+            .replace(R.id.container, root)
+            .commit()
+    }
+
+    private fun isRootFragment(fragment: Fragment?, tabId: Int): Boolean = when (tabId) {
+        R.id.nav_recite -> fragment is ReciteHubFragment
+        R.id.nav_records -> fragment is StudyFragment
+        // 试卷页也会打开不带 root_tab 参数的 SettingsFragment，不能仅凭类型复用
+        R.id.nav_settings -> fragment is SettingsFragment &&
+            fragment.arguments?.getBoolean(KEY_SETTINGS_ROOT_TAB) == true
+        else -> fragment is PaperListFragment
+    }
+
     override fun onResume() {
         super.onResume()
         // 让当前 fragment 刷新数据（view 还没建好的跳过，避免 refresh 里拿空 binding）
         supportFragmentManager.fragments.forEach { f ->
             if (f is Refreshable && f.view != null) f.refresh()
         }
+    }
+
+    private companion object {
+        // 与 SettingsFragment.ARG_ROOT_TAB 的持久化参数保持一致（该常量在原类中为 private）
+        const val KEY_SETTINGS_ROOT_TAB = "root_tab"
     }
 }
 

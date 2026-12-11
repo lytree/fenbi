@@ -97,6 +97,7 @@ const FROZEN_DARK_VARS = {
   'surface-2': '#202020',
   'surface-3': '#2c2c2c',
   'border': '#2e2e2e',
+  'border-secondary': '#2e2e2e',
   'border-subtle': '#2e2e2e',
   'border-strong': '#404040',
   'success': '#7bb5a3',
@@ -157,6 +158,9 @@ const REQUIRED_CUSTOM = [
   'surface-0', 'surface-1', 'surface-2', 'surface-3', 'surface-4',
   'info', 'info-bg', 'info-border', 'info-text',
   'text-disabled', 'text-on-accent', 'border-subtle', 'border-stronger',
+  'selection-bg', 'selection-text',
+  'scrollbar-track', 'scrollbar-thumb', 'scrollbar-thumb-hover',
+  'on-success', 'on-error', 'on-warning', 'on-ink-deep',
   'danger', 'success-soft', 'warning-soft', 'danger-soft',
 ]
 
@@ -248,6 +252,9 @@ for (const [mode, map] of [['亮色', web.light], ['暗色', web.dark]]) {
   for (const [role, bgRole, minimum] of [
     ['text-tertiary', 'bg-container', 4.5],
     ['on-primary', 'primary-solid', 4.5],
+    ['on-success', 'success', 4.5],
+    ['on-error', 'error', 4.5],
+    ['on-warning', 'warning', 4.5],
     ['success-text', 'success-bg', 4.5],
     ['warning-text', 'warning-bg', 4.5],
     ['error-text', 'error-bg', 4.5],

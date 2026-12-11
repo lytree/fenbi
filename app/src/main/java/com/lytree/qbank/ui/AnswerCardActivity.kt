@@ -17,7 +17,7 @@ import com.lytree.qbank.databinding.ItemCardNumBinding
  * 答题卡（底部弹层）。对齐参考应用真机抓取（1080x1920 @280dpi）：
  * · 顶部「答题卡」居中标题 + 右上关闭，无图例
  * · 按模块分组，圆形题号网格（40dp）
- * · 格子状态：已答=蓝实心 / 未答=#F6F7FB 实心 / 当前题=蓝实心+淡蓝环；
+ * · 格子状态：已答=雾紫实心 / 未答=浅灰实心 / 当前题=雾紫实心+淡紫环；夜间换晴岚紫与深底；
  *   标记=右上橙点，收藏=下方粉点（对齐真机 answer_card_item_unsure / _collect 角标）
  * · 底部通栏「交卷」按钮（回传给答题页执行交卷）
  */
@@ -174,6 +174,10 @@ class AnswerCardActivity : AppCompatActivity() {
         binding.btnClose.setColorFilter(
             androidx.core.content.ContextCompat.getColor(this, R.color.fb_night_icon)
         )
+        binding.btnSubmit.setBackgroundResource(R.drawable.bg_fb_submit_wide_night)
+        binding.btnSubmit.setTextColor(
+            androidx.core.content.ContextCompat.getColor(this, R.color.fb_night_text_on_primary)
+        )
     }
 }
 
@@ -264,10 +268,12 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 b.tvNum.text = (row.position + 1).toString()
                 b.root.contentDescription = "第 ${row.position + 1} 题"
 
-                // 底色：当前题 / 已答 → 烟霞紫实心；其余 → 浅灰紫实心（夜间换深一档）
+                // 夜间已答 / 当前题也必须换成晴岚紫，不能沿用日间深紫和白字。
                 b.tvNum.setBackgroundResource(
                     when {
+                        isCurrent && night -> R.drawable.bg_num_current_night
                         isCurrent -> R.drawable.bg_num_current
+                        row.answered && night -> R.drawable.bg_num_answered_night
                         row.answered -> R.drawable.bg_num_answered
                         night -> R.drawable.bg_num_blank_night
                         else -> R.drawable.bg_num_blank
@@ -277,8 +283,9 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     androidx.core.content.ContextCompat.getColor(
                         ctx,
                         when {
+                            (isCurrent || row.answered) && night -> R.color.fb_night_text_on_primary
                             isCurrent || row.answered -> R.color.fb_text_on_primary
-                            night -> R.color.fb_night_text_body
+                            night -> R.color.fb_night_card_num_blank_text
                             else -> R.color.fb_card_num_blank_text
                         }
                     )

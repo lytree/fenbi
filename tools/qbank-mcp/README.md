@@ -6,7 +6,7 @@
 以及**背诵词库（政治 / 常识）的读改存**和**词条词库（词库页）的搜索与增删改**。
 
 它不碰数据库，只是 `LanEditorServer` 那套 HTTP 接口的一层薄封装——
-和你在电脑浏览器里点「发布到 App」走的是同一条路。
+和你在电脑浏览器里点「发布到题库」走的是同一条路。
 
 ```
 AI 客户端 ──stdio──▶ dist/index.js ──HTTP + X-Lan-Key──▶ 手机 App（LanEditorServer）──▶ SQLite

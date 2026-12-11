@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type { Question } from '../types'
 import type { SessionPreset } from '../session'
@@ -11,14 +11,9 @@ import {
   appendManualAction, collectReviewQuestions, loadReviewData, queryReview,
   refreshReviewUi, syncReviewFromServer,
 } from '../review'
-import { downloadAttemptPackage } from '../attempt-package'
-import { formatDuration } from '../learning-model'
-import {
-  computeLearningStats, filterRecordSummaries, formatPercent, paginate, recordPaperNames,
-} from '../learning-stats'
-import { openLearningStudy, type StudyTab } from '../learning-shell'
-
-const PAGE_SIZE = 10
+import { formatPercent, computeLearningStats } from '../learning-stats'
+import { openLearningLibrary, openLearningStudy, type StudyTab } from '../learning-shell'
+import LearningRecordsPanel from './LearningRecordsPanel'
 
 /**
  * 学习中心：今日概览、继续上次、成绩与复习。
@@ -36,12 +31,30 @@ export default defineComponent({
         preset?: SessionPreset
         wrongOnly?: boolean
         scope?: string
+        sourceKey?: string
+        paperGid?: string
+        paperName?: string
+        sheetKey?: string
+        sessionId?: string
+        resume?: boolean
       }) => void>,
       required: true,
     },
     onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onOpenLibrary: { type: Function as PropType<(tab: 'records' | 'wrong' | 'favorites' | 'mastered') => void>, required: true },
-    onDeleteRecord: { type: Function as PropType<(gid: string) => Promise<void> | void>, default: undefined },
+    onDeleteRecord: {
+      type: Function as PropType<(gid: string, options?: { confirmUnsynced?: boolean }) => Promise<void> | void>,
+      default: undefined,
+    },
+    onResumeRecord: {
+      type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
+      default: undefined,
+    },
+    onPracticeRecord: {
+      type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
+      default: undefined,
+    },
+    initialPendingOnly: { type: Boolean, default: false },
     offlineLabel: { type: String, default: '' },
     pendingSync: { type: Number, default: 0 },
     onRetrySync: { type: Function as PropType<() => void>, default: undefined },
@@ -51,22 +64,18 @@ export default defineComponent({
     const records = ref<LearningRecordSummary[]>([])
     const loading = ref(false)
     const error = ref('')
+    const incomplete = ref(false)
     const syncing = ref(false)
     const reviewSyncError = ref('')
     const reviewLoaded = ref(false)
     const reviewVersion = ref(0)
     const starting = ref(false)
-    const exportingGid = ref('')
     const actionNote = ref('')
-    const confirmDelete = ref<LearningRecordSummary | null>(null)
-    const confirmHeading = ref<HTMLElement | null>(null)
-    const deleting = ref(false)
-    const page = ref(1)
-    const search = ref('')
-    const paperFilter = ref('all')
-    const timeFilter = ref<'all' | '7d' | '30d'>('all')
-    const pendingOnly = ref(false)
-    const lastExam = ref(readLastExam())
+    const pendingOnly = ref(props.initialPendingOnly)
+    const lastExam = ref<{
+      gids: string[]; name: string; preset?: SessionPreset; sessionId?: string
+      paperGid?: string; paperName?: string; sheetKey?: string; scope?: string; sourceKey?: string
+    } | null>(readLocalLastExam())
 
     const stats = computed(() => {
       void reviewVersion.value
@@ -83,20 +92,6 @@ export default defineComponent({
     const pendingRecords = computed(() => records.value
       .filter((r) => r.status === 'done' && (r.gradingStatus === 'pending_review' || r.pendingReview > 0 || r.pendingAnswer > 0))
       .sort((a, b) => (b.submittedAt || b.startedAt) - (a.submittedAt || a.startedAt)))
-    const paperNames = computed(() => recordPaperNames(records.value))
-
-    const filteredRecords = computed(() => filterRecordSummaries(records.value, {
-      search: search.value,
-      paper: paperFilter.value,
-      time: timeFilter.value,
-      pendingOnly: pendingOnly.value,
-    }))
-    const pagedRecords = computed(() => paginate(filteredRecords.value, page.value, PAGE_SIZE))
-
-    watch([search, paperFilter, timeFilter, pendingOnly], () => { page.value = 1 })
-    watch(confirmDelete, (value) => {
-      if (value) void nextTick(() => confirmHeading.value?.focus())
-    })
 
     const loadRecords = async () => {
       loading.value = true
@@ -104,6 +99,7 @@ export default defineComponent({
       try {
         const rows = await learningApi.records()
         records.value = [...rows].sort((a, b) => (b.submittedAt || b.startedAt) - (a.submittedAt || a.startedAt))
+        incomplete.value = !!rows.incomplete
       } catch (e) {
         error.value = e instanceof Error ? e.message : '读取学习记录失败'
       } finally {
@@ -133,16 +129,36 @@ export default defineComponent({
       tab.value = value
       if (value !== 'records') void syncReview()
     })
+    watch(() => props.initialPendingOnly, (value) => { pendingOnly.value = value })
 
     const switchTab = (next: StudyTab) => {
       if (tab.value === next) return
       tab.value = next
-      page.value = 1
       if (next !== 'records') void syncReview()
       openLearningStudy(next)
     }
 
-    const startRows = async (gids: string[], title: string, preset: SessionPreset, singleGid?: string) => {
+    const openPendingRecords = () => {
+      pendingOnly.value = true
+      if (tab.value === 'records') return
+      switchTab('records')
+    }
+
+    const startRows = async (
+      gids: string[],
+      title: string,
+      preset: SessionPreset,
+      options: {
+        singleGid?: string
+        sessionId?: string
+        resume?: boolean
+        paperGid?: string
+        paperName?: string
+        sheetKey?: string
+        scope?: string
+        sourceKey?: string
+      } = {},
+    ) => {
       if (starting.value || !gids.length) return
       starting.value = true
       try {
@@ -150,25 +166,59 @@ export default defineComponent({
         const collected = collectReviewQuestions(gids, sheets)
         if (!collected.questions.length) {
           toast('没有找到可练习的题目；题目可能已删除、禁用或属于其他未同步题库', 'err')
-          return
+          return false
         }
         if (collected.missing) toast(`${collected.missing} 道题已删除或禁用，已跳过`, 'ok')
         props.onStart(collected.questions, `${title} · ${collected.questions.length} 题`, {
           preset,
           wrongOnly: preset === 'wrong_redo',
-          scope: singleGid,
+          scope: options.scope ?? options.singleGid,
+          sourceKey: options.sourceKey ?? options.scope ?? options.singleGid,
+          sessionId: options.sessionId,
+          resume: options.resume,
+          paperGid: options.paperGid,
+          paperName: options.paperName,
+          sheetKey: options.sheetKey,
         })
+        return true
       } catch (e) {
         toast(e instanceof Error ? e.message : '读取题目失败', 'err')
+        return false
       } finally {
         starting.value = false
       }
     }
 
     const continueLast = async () => {
-      const gids = lastExam.value.gids
-      if (!gids.length) return
-      await startRows(gids, `${lastExam.value.name || '上次练习'} · 继续`, 'paper_practice')
+      const last = lastExam.value
+      if (!last?.gids.length) return
+      const { readLastLearningSession } = await import('../learning-session')
+      const saved = readLastLearningSession()
+      if (saved) lastExam.value = saved
+      await startRows(last.gids, `${last.name || '上次练习'} · 继续`, last.preset || 'paper_practice', {
+        sessionId: last.sessionId || undefined,
+        resume: true,
+        paperGid: last.paperGid || undefined,
+        paperName: last.paperName || undefined,
+        sheetKey: last.sheetKey || undefined,
+        scope: last.scope || undefined,
+        sourceKey: last.sourceKey || undefined,
+      })
+    }
+
+    const resumeRecord = async (record: LearningRecordSummary) => {
+      const { prepareRecordResume } = await import('../record-resume')
+      const request = await prepareRecordResume(record, 'resume')
+      const started = await startRows(request.gids, request.title, request.options.preset || 'paper_practice', request.options)
+      if (started && request.needsFreshPractice) {
+        toast('本机没有这场记录的答案草稿；现在按原题开始新练习，不会取得其他设备上的作答。', 'ok')
+      }
+    }
+
+    const practiceRecord = async (record: LearningRecordSummary) => {
+      const { prepareRecordResume } = await import('../record-resume')
+      const request = await prepareRecordResume(record, 'practice')
+      await startRows(request.gids, request.title, request.options.preset || 'paper_practice', request.options)
     }
 
     const master = (gid: string, value: boolean, recordGid?: string) => {
@@ -182,50 +232,15 @@ export default defineComponent({
       }
     }
 
-    const exportRecord = async (record: LearningRecordSummary) => {
-      if (exportingGid.value) return
-      exportingGid.value = record.gid
-      actionNote.value = ''
-      try {
-        const detail = await learningApi.record(record.gid)
-        downloadAttemptPackage({
-          ...detail,
-          sessionMode: detail.mode,
-          answers: detail.answers.map((a) => ({
-            questionGid: a.gid,
-            position: a.position,
-            userAnswer: a.userAnswer,
-            answerStateJson: a.answerState,
-            snapshotFingerprint: a.snapshotFingerprint || a.contentFingerprint,
-          })),
-        })
-        actionNote.value = '已导出结构化作答包'
-      } catch (e) {
-        actionNote.value = e instanceof Error ? e.message : '导出失败'
-      } finally {
-        exportingGid.value = ''
-      }
-    }
-
-    const deleteRecord = async () => {
-      const record = confirmDelete.value
-      if (!record || deleting.value) return
-      if (!props.onDeleteRecord) {
-        actionNote.value = '记录删除接口尚未接入；本机只移除了列表项不会同步服务端，已取消操作。'
-        confirmDelete.value = null
-        return
-      }
-      deleting.value = true
-      try {
-        await props.onDeleteRecord(record.gid)
-        records.value = records.value.filter((r) => r.gid !== record.gid)
-        actionNote.value = '记录已删除'
-      } catch (e) {
-        actionNote.value = e instanceof Error ? e.message : '删除记录失败'
-      } finally {
-        deleting.value = false
-        confirmDelete.value = null
-      }
+    const deleteRecord = async (
+      gid: string,
+      options?: { confirmUnsynced?: boolean; clientSessionId?: string },
+    ) => {
+      const result = props.onDeleteRecord
+        ? await props.onDeleteRecord(gid, options)
+        : await learningApi.deleteRecord(gid, options)
+      records.value = records.value.filter((r) => r.gid !== gid)
+      return result
     }
 
     const recordStatus = (record: LearningRecordSummary) => {
@@ -236,12 +251,6 @@ export default defineComponent({
 
     const onReviewChanged = () => { reviewVersion.value += 1 }
     const onRecordsChanged = () => { void loadRecords() }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && confirmDelete.value) {
-        event.preventDefault()
-        confirmDelete.value = null
-      }
-    }
 
     onMounted(() => {
       refreshReviewUi()
@@ -249,12 +258,10 @@ export default defineComponent({
       if (tab.value !== 'records') void syncReview()
       window.addEventListener('qbank:review-changed', onReviewChanged)
       window.addEventListener('qbank:records-changed', onRecordsChanged)
-      window.addEventListener('keydown', onKey)
     })
     onUnmounted(() => {
       window.removeEventListener('qbank:review-changed', onReviewChanged)
       window.removeEventListener('qbank:records-changed', onRecordsChanged)
-      window.removeEventListener('keydown', onKey)
     })
 
     const StatCard = ({ label, value, hint, accent }: {
@@ -321,12 +328,12 @@ export default defineComponent({
                 <StatCard label="连续学习" value={`${s.streakDays} 天`} hint="今天或昨天有记录才算连着" />
               </div>
 
-              {last.gids.length ? (
+              {last?.gids.length ? (
                 <article class="ls-continue">
                   <div>
                     <span class="ls-kicker">继续上次</span>
                     <h2>{last.name || '上次练习'}</h2>
-                    <p>{last.gids.length} 道题 · 按上次题目重新进入；同一试卷会恢复本机草稿</p>
+                    <p>{last.gids.length} 道题 · 优先恢复本机答案、位置和有效用时；草稿不匹配时按原题开始</p>
                   </div>
                   <button class="primary" disabled={starting.value} onClick={() => void continueLast()}>
                     <span hidden={starting.value}>继续学习</span>
@@ -343,7 +350,7 @@ export default defineComponent({
                 <QuickCard label="待复习" value={s.due} hint="到期题目" onClick={() => switchTab('review')} />
                 <QuickCard label="错题" value={s.wrong} hint="未掌握" onClick={() => props.onOpenLibrary('wrong')} />
                 <QuickCard label="收藏" value={s.favorites} hint="题卡" onClick={() => props.onOpenLibrary('favorites')} />
-                <QuickCard label="待评" value={s.pendingRecords} hint="份记录" onClick={() => props.onOpenLibrary('records')} />
+                <QuickCard label="待评" value={s.pendingRecords} hint="份记录" onClick={openPendingRecords} />
                 <QuickCard label="已掌握" value={queryReview(loadReviewData(), 'mastered').length} hint="题卡"
                   onClick={() => props.onOpenLibrary('mastered')} />
               </div>
@@ -351,80 +358,21 @@ export default defineComponent({
           ) : null}
 
           {tab.value === 'records' ? (
-            <section class="ls-records" aria-label="成绩记录">
-              <div class="ls-filters">
-                <input type="search" value={search.value} placeholder="搜索成绩或试卷" aria-label="搜索成绩记录"
-                  onInput={(e) => { search.value = (e.target as HTMLInputElement).value }} />
-                <select value={paperFilter.value} aria-label="按试卷筛选成绩"
-                  onChange={(e) => { paperFilter.value = (e.target as HTMLSelectElement).value }}>
-                  <option value="all">全部试卷</option>
-                  {paperNames.value.map((name) => <option value={name}>{name}</option>)}
-                </select>
-                <select value={timeFilter.value} aria-label="按时间筛选成绩"
-                  onChange={(e) => { timeFilter.value = (e.target as HTMLSelectElement).value as typeof timeFilter.value }}>
-                  <option value="all">全部时间</option>
-                  <option value="7d">近 7 天</option>
-                  <option value="30d">近 30 天</option>
-                </select>
-                <label class="ls-check"><input type="checkbox" checked={pendingOnly.value}
-                  onChange={(e) => { pendingOnly.value = (e.target as HTMLInputElement).checked }} />只看待评</label>
-              </div>
-
-              {error.value ? <div class="learning-empty" role="alert">{error.value}
-                <button class="primary" onClick={() => void loadRecords()}>重试</button></div> : null}
-              {!loading.value && !error.value && !filteredRecords.value.length ? (
-                <div class="learning-empty">还没有符合条件的成绩记录。完成一次练习或考试后会出现在这里。</div>
-              ) : null}
-
-              <div class="ls-record-list">
-                {pagedRecords.value.items.map((record) => (
-                  <article class="ls-record" key={record.gid}>
-                    <button class="ls-record-main" onClick={() => props.onOpenRecord(record.gid)}>
-                      <span class="ls-record-title">{record.name || record.paperName}</span>
-                      <small>{record.paperName} · {new Date(record.submittedAt || record.startedAt).toLocaleString()}
-                        {record.durationSec ? ` · ${formatDuration(record.durationSec)}` : ''}</small>
-                    </button>
-                    <span class="ls-record-score"><b>{record.score}</b> / {record.fullScore}</span>
-                    <span class="ls-record-stats">{record.correct} 对 · {record.partial} 部分 · {record.answered}/{record.total} 已答</span>
-                    <span class={['ls-record-status', (record.gradingStatus === 'pending_review' || record.pendingReview > 0) && 'is-pending']}>
-                      {recordStatus(record)}
-                    </span>
-                    <div class="ls-record-actions">
-                      <button class="ghost sm" disabled={exportingGid.value === record.gid}
-                        onClick={() => void exportRecord(record)}>
-                        {exportingGid.value === record.gid ? '导出中…' : '导出'}
-                      </button>
-                      <button class="ghost sm danger" onClick={() => { confirmDelete.value = record }}>
-                        删除
-                      </button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-
-              {filteredRecords.value.length ? (
-                <nav class="ls-pager" aria-label="成绩分页">
-                  <button class="ghost sm" disabled={pagedRecords.value.page <= 1}
-                    onClick={() => { page.value = Math.max(1, pagedRecords.value.page - 1) }}>‹ 上一页</button>
-                  <span aria-live="polite">第 {pagedRecords.value.page} / {pagedRecords.value.pageCount} 页 · 共 {pagedRecords.value.total} 条</span>
-                  <button class="ghost sm" disabled={pagedRecords.value.page >= pagedRecords.value.pageCount}
-                    onClick={() => { page.value = Math.min(pagedRecords.value.pageCount, pagedRecords.value.page + 1) }}>下一页 ›</button>
-                </nav>
-              ) : null}
-
-              {confirmDelete.value ? (
-                <div class="ls-confirm" role="alertdialog" aria-modal="true" aria-labelledby="ls-delete-title">
-                  <h2 id="ls-delete-title" ref={confirmHeading} tabindex={-1}>删除这条成绩记录？</h2>
-                  <p>删除会同步到服务端并写入 tombstone；未同步记录需先确认。此操作不会删除题目和收藏。</p>
-                  <div>
-                    <button class="ghost" disabled={deleting.value} onClick={() => { confirmDelete.value = null }}>取消</button>
-                    <button class="primary danger" disabled={deleting.value} onClick={() => void deleteRecord()}>
-                      {deleting.value ? '删除中…' : '确认删除'}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </section>
+            <LearningRecordsPanel
+              records={records.value}
+              loading={loading.value}
+              error={error.value}
+              incomplete={incomplete.value}
+              pendingOnly={pendingOnly.value}
+              onOpenRecord={props.onOpenRecord}
+              onResumeRecord={props.onResumeRecord || resumeRecord}
+              onPracticeRecord={props.onPracticeRecord || practiceRecord}
+              onDeleteRecord={deleteRecord}
+              onRetry={() => void loadRecords()}
+              onPractice={() => openLearningLibrary('papers')}
+              onDeleted={(gid) => { records.value = records.value.filter((r) => r.gid !== gid) }}
+              onPendingOnlyChange={(value) => { pendingOnly.value = value }}
+            />
           ) : null}
 
           {tab.value === 'review' ? (
@@ -458,7 +406,7 @@ export default defineComponent({
                         <small>{row.lastOutcome === 'partial' ? '部分分' : '错题'} · 到期 {new Date(row.dueAt).toLocaleDateString()}</small>
                       </div>
                       <div class="ls-review-card-actions">
-                        <button class="ghost sm" onClick={() => void startRows([row.questionGid], '到期复习', 'review_due', row.questionGid)}>重做</button>
+                        <button class="ghost sm" onClick={() => void startRows([row.questionGid], '到期复习', 'review_due', { singleGid: row.questionGid })}>重做</button>
                         {row.recordGid && !row.recordGid.startsWith('rec:') && row.recordGid !== 'manual'
                           ? <button class="ghost sm" onClick={() => props.onOpenRecord(row.recordGid)}>查看报告</button>
                           : null}
@@ -477,7 +425,7 @@ export default defineComponent({
                         <small>{row.lastOutcome === 'partial' ? '部分分' : '答错'} · 最近复习 {row.lastReviewedAt ? new Date(row.lastReviewedAt).toLocaleDateString() : '—'}</small>
                       </div>
                       <div class="ls-review-card-actions">
-                        <button class="ghost sm" onClick={() => void startRows([row.questionGid], '错题重练', 'wrong_redo', row.questionGid)}>重做</button>
+                        <button class="ghost sm" onClick={() => void startRows([row.questionGid], '错题重练', 'wrong_redo', { singleGid: row.questionGid })}>重做</button>
                         <button class="ghost sm" onClick={() => master(row.questionGid, true, row.recordGid)}>已掌握</button>
                       </div>
                     </article>
@@ -517,16 +465,38 @@ export default defineComponent({
   },
 })
 
-/** 继续上次只依赖上一次开考写入本机的 gid 列表；不伪造服务端会话。 */
-function readLastExam(): { name: string; gids: string[] } {
+/** 首屏只读取小尺寸 JSON；真正恢复会话时才加载答题模块。 */
+function readLocalLastExam(): {
+  gids: string[]; name: string; sessionId?: string; preset?: SessionPreset
+  paperGid?: string; paperName?: string; sheetKey?: string; scope?: string; sourceKey?: string
+} | null {
   try {
-    const gids = JSON.parse(localStorage.getItem('qbank-last-exam-gids') || '[]')
-    const name = localStorage.getItem('qbank-last-exam-name') || ''
-    return {
-      name,
-      gids: Array.isArray(gids) ? gids.filter((gid): gid is string => typeof gid === 'string' && !!gid) : [],
+    const structured = JSON.parse(localStorage.getItem('qbank-last-learning-session') || 'null') as {
+      gids?: unknown; name?: unknown; sessionId?: unknown; preset?: unknown
+      paperGid?: unknown; paperName?: unknown; sheetKey?: unknown; scope?: unknown; sourceKey?: unknown
+    } | null
+    if (structured && Array.isArray(structured.gids)) {
+      return {
+        gids: structured.gids.filter((gid): gid is string => typeof gid === 'string' && !!gid),
+        name: typeof structured.name === 'string' ? structured.name : '',
+        sessionId: typeof structured.sessionId === 'string' ? structured.sessionId : '',
+        preset: structured.preset as SessionPreset,
+        paperGid: typeof structured.paperGid === 'string' ? structured.paperGid : '',
+        paperName: typeof structured.paperName === 'string' ? structured.paperName : '',
+        sheetKey: typeof structured.sheetKey === 'string' ? structured.sheetKey : '',
+        scope: typeof structured.scope === 'string' ? structured.scope : '',
+        sourceKey: typeof structured.sourceKey === 'string' ? structured.sourceKey : '',
+      }
     }
+    const gids = JSON.parse(localStorage.getItem('qbank-last-exam-gids') || '[]') as unknown
+    if (!Array.isArray(gids)) return null
+    const valid = gids.filter((gid): gid is string => typeof gid === 'string' && !!gid)
+    return valid.length ? {
+      gids: valid,
+      name: localStorage.getItem('qbank-last-exam-name') || '',
+    } : null
   } catch {
-    return { name: '', gids: [] }
+    return null
   }
 }
+

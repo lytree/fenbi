@@ -186,7 +186,8 @@ $shadow-tertiary: 0 12px 28px -18px rgba(59, 51, 85, .22), 0 4px 12px -8px rgba(
   --text-disabled: #8b91a0;
   --text-on-accent: #ffffff;
   --text-on-dark: #050505;
-  --on-success: #ffffff;
+  /* 实心绿底上白字仅 4.25:1；极夜黑字 4.79:1。错误红底仍用白字（4.68:1）。 */
+  --on-success: #050505;
   --on-error: #ffffff;
   --on-warning: #1e2028;
   --border-subtle: var(--border-secondary);
@@ -231,6 +232,11 @@ $shadow-tertiary: 0 12px 28px -18px rgba(59, 51, 85, .22), 0 4px 12px -8px rgba(
   --surface-glass-strong: rgba(255, 255, 255, .92);
   --surface-backdrop: rgba(246, 245, 248, .72);
   --surface-rim: rgba(255, 255, 255, .85);
+  --selection-bg: rgba(93, 79, 133, .24);
+  --selection-text: #1e2028;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(93, 79, 133, .22);
+  --scrollbar-thumb-hover: rgba(93, 79, 133, .42);
   --blur: blur(16px);
   --blur-strong: blur(22px);
   --gradient-mist: linear-gradient(135deg, #f6f7f9 0%, #efecf5 58%, #e6e0f5 100%);
@@ -335,7 +341,8 @@ $shadow-tertiary: 0 12px 28px -18px rgba(59, 51, 85, .22), 0 4px 12px -8px rgba(
   --on-warning: #050505;
 
   --border: #2e2e2e;
-  --border-secondary: #242424;
+  /* 卡片与内嵌面板强制 1px 光学边界；#242424 在 #202020 上几乎不可见。 */
+  --border-secondary: #2e2e2e;
   --border-subtle: #2e2e2e;
   --border-strong: #404040;
   --border-stronger: #525252;
@@ -406,6 +413,11 @@ $shadow-tertiary: 0 12px 28px -18px rgba(59, 51, 85, .22), 0 4px 12px -8px rgba(
   --surface-glass-strong: rgba(32, 32, 32, .92);
   --surface-backdrop: rgba(14, 14, 14, .72);
   --surface-rim: rgba(179, 164, 219, .14);
+  --selection-bg: rgba(179, 164, 219, .3);
+  --selection-text: #ffffff;
+  --scrollbar-track: #0e0e0e;
+  --scrollbar-thumb: #404040;
+  --scrollbar-thumb-hover: #b3a4db;
   --gradient-mist: linear-gradient(135deg, #171717 0%, #202020 55%, #2c2c2c 100%);
   --gradient-rim: linear-gradient(180deg, rgba(179, 164, 219, .18) 0%, rgba(179, 164, 219, .04) 100%);
   --gradient-accent: linear-gradient(135deg, #c4b7e6 0%, #b3a4db 58%, #a99ad2 100%);
@@ -467,26 +479,19 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 code, kbd, samp { font-family: var(--font-code); }
 
-::selection { background: rgba(93, 79, 133, .24); color: var(--text); }
+::selection { background: var(--selection-bg); color: var(--selection-text); }
 
-/* 细滚动条：拇指带一点紫，和纸面同族（悬停加深） */
-* { scrollbar-width: thin; scrollbar-color: rgba(93, 79, 133, .28) transparent; }
+/* 细滚动条：亮色拇指带一点紫；暗色用中性灰，悬停才出现晴岚紫锚点。 */
+* { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-track { background: var(--scrollbar-track); }
 *::-webkit-scrollbar-thumb {
-  background: rgba(93, 79, 133, .22);
+  background: var(--scrollbar-thumb);
   border: 3px solid transparent;
   background-clip: content-box;
   border-radius: 10px;
 
-  &:hover { background: rgba(93, 79, 133, .42); background-clip: content-box; }
-}
-:root[data-theme="dark"] * { scrollbar-color: rgba(179, 164, 219, .3) transparent; }
-:root[data-theme="dark"] *::-webkit-scrollbar-thumb {
-  background: rgba(179, 164, 219, .24);
-  background-clip: content-box;
-
-  &:hover { background: rgba(179, 164, 219, .44); background-clip: content-box; }
+  &:hover { background: var(--scrollbar-thumb-hover); background-clip: content-box; }
 }
 
 :focus-visible {
@@ -8330,7 +8335,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 /* 三块工作面板：半透明雾面，背后弥散光透一点上来；纸卡仍是实白 */
 .sidebar,
 .preview {
-  background: var(--surface-glass);
+  background: var(--surface-glass-strong);
+  border-color: var(--border);
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
   box-shadow: inset 0 1px 0 var(--surface-rim), var(--shadow);
@@ -8340,12 +8346,12 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   box-shadow: inset 0 1px 0 var(--surface-rim), var(--shadow);
 }
 
-/* 顶栏：更薄的一层玻璃，下缘一道发丝线 */
+/* 顶栏：暗色统一 #0E0E0E 雾面，与 #202020 内容卡片拉开海拔。 */
 .topbar {
-  background: var(--surface-glass-strong);
+  background: var(--surface-glass);
   backdrop-filter: var(--blur-strong);
   -webkit-backdrop-filter: var(--blur-strong);
-  border-bottom: 1px solid var(--border-secondary);
+  border-bottom: 1px solid var(--border);
   box-shadow: 0 10px 30px -28px rgba(59, 51, 85, .5);
 }
 
@@ -8634,11 +8640,14 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   background: transparent;
 }
 
-/* 工作表：横向标签条，贴住纸卷顶部 */
+/* 工作表：横向标签条，贴住纸卷顶部。
+   一张卷 = 固定宽度的一小块，两行：上行「卷名 + 题数」，下行「卷型 + 配置」。
+   两行都强制单行省略——旧版这里 148px 装不下，「130 题」折成两行、⚙ 配置 折成「配 / 置」，
+   一张卷摞到 76 高还读不出数字。装不下就横向滚，两端做渐隐提示。 */
 .sheetbar {
   flex: none;
   flex-direction: row;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
   padding: 6px;
   min-height: 0;
@@ -8646,39 +8655,217 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
   border: 1px solid var(--border-secondary);
-  border-right: 1px solid var(--border-secondary);
   border-radius: var(--radius-lg);
   box-shadow: inset 0 1px 0 var(--surface-rim), var(--shadow);
   overflow: hidden;
 
   .sb-head {
     flex: none;
-    padding: 4px 8px;
-    border-bottom: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 12px 0 6px;
     border-right: 1px solid var(--border-secondary);
+  }
+
+  .sb-title {
+    @include label;
+    font-weight: 500;
+    line-height: 15px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+
+  .sb-count {
+    font-size: 12.5px;
+    line-height: 16px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    @include tabular;
   }
 
   .sb-list {
     flex: 1;
+    min-width: 0;
     flex-direction: row;
+    align-items: center;
     gap: 4px;
-    padding: 2px;
+    padding: 0;
     overflow-x: auto;
     overflow-y: hidden;
+    /* 滚动条藏起来，靠两端渐隐 + 卷数感知「还有卷在后面」 */
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px;
+
+    &::-webkit-scrollbar { display: none; }
+    > .sb-item { scroll-snap-align: start; }
+
+    /* 渐隐只盖在还能滚的那个方向；滚到头就收掉 */
+    &.ovf {
+      mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+    }
+    &.ovf.at-start {
+      mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+    }
+    &.ovf.at-end {
+      mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+    }
+    &.ovf.at-start.at-end { mask-image: none; -webkit-mask-image: none; }
+  }
+}
+
+/* 卷卡：固定盒子，宽度一致，切卷时整条不跳 */
+.sheetbar .sb-item {
+  flex: 0 0 148px;
+  width: 148px;
+  max-width: 148px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "nm mt"
+    "tools tools";
+  align-items: center;
+  gap: 2px 6px;
+  padding: 5px 8px 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  margin: 0;
+  transition: background-color .16s, border-color .16s, box-shadow .16s;
+
+  &:hover { background: var(--bg-fill); }
+  &.active {
+    background: var(--bg-container);
+    border-color: var(--primary-border);
+    box-shadow: 0 1px 2px rgba(59, 51, 85, .08), 0 6px 14px -10px rgba(59, 51, 85, .35);
+
+    .nm { color: var(--primary); font-weight: 600; }
+    .mt { color: var(--primary); }
   }
 
-  .sb-item {
-    min-width: 110px;
-    max-width: 220px;
-    margin: 0;
-    padding: 7px 10px;
-  }
-
-  .sheet-add {
-    flex: none;
-    margin: 0 4px;
+  .nm {
+    grid-area: nm;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 17px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text);
   }
+
+  /* 题数：贴右上角，等宽数字；「题」不折行 */
+  .mt {
+    grid-area: mt;
+    justify-self: end;
+    margin: 0;
+    display: block;
+    font-size: 11px;
+    line-height: 17px;
+    letter-spacing: 0;
+    white-space: nowrap;
+    color: var(--text-tertiary);
+    @include tabular;
+
+    .off { color: var(--warning-text, var(--text-tertiary)); }
+  }
+
+  .sb-tools {
+    grid-area: tools;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  /* 卷型：下行左侧，常态只留字，hover 才浮出底色——别和卷名抢注意力 */
+  .sheet-profile {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: 88px;
+    height: 20px;
+    min-height: 20px;
+    margin: 0;
+    padding: 0 2px 0 5px;
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--text-tertiary);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    text-overflow: ellipsis;
+
+    &:hover { color: var(--text); background: var(--bg-fill); border-color: var(--border-secondary); }
+    &:focus { outline: none; border-color: var(--primary); background: var(--bg-fill); box-shadow: var(--focus-ring); }
+  }
+
+  /* 配置：只留齿轮，说明走 title；带「配置」两字就要多 30px，正好把标签条挤到换行 */
+  .sheet-config {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    min-height: 20px;
+    margin: 0 0 0 auto;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--text-tertiary);
+    background: transparent;
+    border: 1px dashed transparent;
+    border-radius: 6px;
+    box-shadow: none;
+
+    &:hover { color: var(--primary); border-color: var(--primary-border); background: var(--primary-bg); }
+  }
+
+  /* 停用：占位常驻，只在 hover 时浮出来，挪动鼠标不抖 */
+  .x {
+    flex: none;
+    width: 14px;
+    margin: 0;
+    padding: 0;
+    font-size: 11px;
+    line-height: 20px;
+    text-align: center;
+    opacity: 0;
+    color: var(--text-tertiary);
+    border: none;
+    border-radius: 4px;
+    transition: opacity .15s, color .15s, background-color .15s;
+
+    &:hover { opacity: 1 !important; color: var(--error-text); background: var(--error-bg); }
+  }
+  &:hover .x { opacity: .5; }
+}
+
+.sheetbar .sheet-add {
+  flex: none;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  white-space: nowrap;
+
+  &:hover { color: var(--primary); border-color: var(--primary-border); background: var(--primary-bg); }
 }
 
 /* 工具条：一块悬浮玻璃，不再压在白色底板上 */
@@ -8788,41 +8975,6 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 @media (max-width: 640px) {
   .editor-body { gap: 8px; }
   .toolbar { padding: 10px; }
-}
-
-/* 横向工作表标签：把竖排时那套「卷型 / 配置」折进两行，整条压到 ~56 高 */
-.sheetbar .sb-item {
-  display: grid;
-  grid-template-columns: auto auto auto 1fr;
-  grid-template-areas:
-    "nm nm mt mt"
-    "profile cfg . x";
-  align-items: center;
-  gap: 3px 6px;
-  padding: 6px 10px;
-  min-width: 156px;
-
-  .nm { grid-area: nm; font-size: 13.5px; }
-  .mt { grid-area: mt; justify-self: end; margin: 0; }
-  .sheet-profile {
-    grid-area: profile;
-    width: auto;
-    min-width: 74px;
-    min-height: 22px;
-    height: 22px;
-    margin: 0;
-    padding: 0 4px;
-    font-size: 11px;
-  }
-  .sheet-config {
-    grid-area: cfg;
-    height: 22px;
-    min-height: 22px;
-    margin: 0;
-    padding: 0 6px;
-    font-size: 11px;
-  }
-  .mt .x { grid-area: x; justify-self: end; }
 }
 
 /* 抽屉的入场动画会写死 transform:none，把「收在屏幕外」覆盖掉——这里停掉 */

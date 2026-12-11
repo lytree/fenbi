@@ -7,7 +7,8 @@
  */
 import { reactive } from 'vue'
 import {
-  exam, expectedBlankCount, judgeExam, orderItems, persistExamDraft, scoreOf,
+  currentExamElapsedSec, exam, expectedBlankCount, judgeExam, orderItems,
+  persistExamDraft, scoreOf,
 } from './exam'
 import type { ExamResponse } from './exam'
 import { currentSheet } from './paper-store'
@@ -32,6 +33,23 @@ export interface LearningStartOptions {
   scope?: string
   sourceKey?: string
   contentFingerprint?: string
+  /** 从“继续上次/继续记录”进入时显式指定会话，禁止误用同卷最近草稿。 */
+  sessionId?: string
+  resume?: boolean
+}
+
+export interface LastLearningSession {
+  version: 1
+  sessionId: string
+  name: string
+  paperGid: string
+  paperName: string
+  sheetKey: string
+  preset: SessionPreset
+  scope: string
+  sourceKey: string
+  gids: string[]
+  savedAt: number
 }
 
 export interface LearningSessionExtras {
@@ -41,6 +59,7 @@ export interface LearningSessionExtras {
 }
 
 const EXTRA_PREFIX = 'qbank.learning.session.'
+const LAST_SESSION_KEY = 'qbank-last-learning-session'
 let sessionPaperGid = ''
 let sessionSourceKey = ''
 let sessionContentFingerprint = ''
@@ -92,6 +111,56 @@ export function clearSessionExtras(sessionId: string): void {
   try { localStorage.removeItem(extrasKey(sessionId)) } catch { /* ignore */ }
 }
 
+export function saveLastLearningSession(session: Omit<LastLearningSession, 'version' | 'savedAt'>): void {
+  try {
+    const value: LastLearningSession = { ...session, version: 1, savedAt: Date.now() }
+    localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(value))
+    // 保留旧键，供尚未迁移的 Classic 页面和测试读取。
+    localStorage.setItem('qbank-last-exam-gids', JSON.stringify(session.gids))
+    localStorage.setItem('qbank-last-exam-name', session.name)
+  } catch { /* 隐私模式不影响开考 */ }
+}
+
+/** 旧版本只有 gid/name 时返回部分描述；调用方必须允许按当前试卷上下文重练。 */
+export async function hasLearningDraft(sessionId: string): Promise<boolean> {
+  if (!sessionId) return false
+  try { return !!(await loadDraft(sessionId)) } catch { return false }
+}
+
+export function readLastLearningSession(): LastLearningSession | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAST_SESSION_KEY) || 'null') as Partial<LastLearningSession> | null
+    if (raw && Array.isArray(raw.gids)) {
+      return {
+        version: 1,
+        sessionId: String(raw.sessionId || ''),
+        name: String(raw.name || ''),
+        paperGid: String(raw.paperGid || ''),
+        paperName: String(raw.paperName || ''),
+        sheetKey: String(raw.sheetKey || ''),
+        preset: (raw.preset || 'paper_practice') as SessionPreset,
+        scope: String(raw.scope || ''),
+        sourceKey: String(raw.sourceKey || ''),
+        gids: raw.gids.filter((gid): gid is string => typeof gid === 'string' && !!gid),
+        savedAt: Number(raw.savedAt || 0),
+      }
+    }
+    const gids = JSON.parse(localStorage.getItem('qbank-last-exam-gids') || '[]') as unknown
+    if (!Array.isArray(gids)) return null
+    const valid = gids.filter((gid): gid is string => typeof gid === 'string' && !!gid)
+    if (!valid.length) return null
+    return {
+      version: 1,
+      sessionId: '',
+      name: localStorage.getItem('qbank-last-exam-name') || '',
+      paperGid: '', paperName: '', sheetKey: '',
+      preset: 'paper_practice', scope: '', sourceKey: '', gids: valid, savedAt: 0,
+    }
+  } catch {
+    return null
+  }
+}
+
 /** 与 startExam 使用同一指针规则，因此旧学习页保存的草稿也能恢复。 */
 export function startLearningExam(questions: Question[], title: string, options: LearningStartOptions = {}): void {
   const sheet = currentSheet()
@@ -126,9 +195,13 @@ export function startLearningExam(questions: Question[], title: string, options:
   sessionPaperGid = paperGid
   sessionSourceKey = options.sourceKey ?? options.scope ?? ''
   sessionContentFingerprint = options.contentFingerprint ?? ''
-  const previous = readDraftPointer(paperGid, sheetKey)
-  exam.sessionId = previous || newSessionId()
-  writeDraftPointer(paperGid, sheetKey, exam.sessionId)
+  // 普通整卷入口可恢复本卷最近草稿；专项题集/显式“继续”只使用指定会话，
+  // 避免错题练习与整卷共用一个指针后串入上一场答案。
+  const sourceKey = options.sourceKey ?? options.scope ?? ''
+  const canUsePaperPointer = !options.sessionId && !options.resume && !sourceKey
+  const previous = canUsePaperPointer ? readDraftPointer(paperGid, sheetKey) : ''
+  exam.sessionId = options.sessionId || previous || newSessionId()
+  if (canUsePaperPointer) writeDraftPointer(paperGid, sheetKey, exam.sessionId)
   questions.forEach((q, index) => {
     const response = emptyResponse()
     if (q.type === 'fill') response.blanks = Array(expectedBlankCount(q)).fill('')
@@ -137,6 +210,8 @@ export function startLearningExam(questions: Question[], title: string, options:
     ;(q as Question & { _examLabel?: string })._examLabel = `第 ${index + 1} 题`
   })
   exam.startedAt = Date.now()
+  exam.activeStartedAt = exam.startedAt
+  exam.elapsedSec = 0
   exam.durationSec = 0
   exam.submitted = false
   exam.saved = false
@@ -150,29 +225,67 @@ export function startLearningExam(questions: Question[], title: string, options:
   learningSubmit.replayed = false
   learningSubmit.queued = false
 
-  try {
-    localStorage.setItem('qbank-last-exam-gids', JSON.stringify(questions.map(questionGidOf).filter(Boolean)))
-    localStorage.setItem('qbank-last-exam-name', title)
-  } catch { /* 隐私模式不影响开考 */ }
+  saveLastLearningSession({
+    sessionId: exam.sessionId,
+    name: title,
+    paperGid,
+    paperName: exam.paperName,
+    sheetKey,
+    preset,
+    scope: options.scope ?? '',
+    sourceKey,
+    gids: questions.map(questionGidOf).filter(Boolean),
+  })
 }
 
 function emptyResponse(): ExamResponse {
   return { text: '', blanks: [], pairs: {}, order: [] }
 }
 
-/** 恢复答案/位置/开始时间；标记与材料偏好由组件从 extras 恢复。 */
+/** 校验草稿与当前题目的身份映射，防止重新加载后把答案写到另一题。 */
+export function draftMatchesQuestions(
+  draft: Awaited<ReturnType<typeof loadDraft>>,
+  questions: Question[],
+): boolean {
+  if (!draft) return false
+  const identities = draft.questionIdentities
+  if (identities?.length) {
+    if (identities.length !== questions.length) return false
+    return identities.every((saved, index) => {
+      const q = questions[index]
+      return !!q && saved.uid === q._uid && saved.gid === questionGidOf(q)
+    })
+  }
+  // 旧草稿没有身份表：uid 是唯一可用映射。至少要求题目数、uid 和 gid 顺序一致；
+  // 无法取得 gid 的本地题不做猜测，直接交给新会话。
+  const gids = draft.questionGids
+  if (gids?.length) {
+    if (gids.length !== questions.length) return false
+    if (!gids.every((gid, index) => !!gid && gid === questionGidOf(questions[index]))) return false
+  }
+  const answerUids = Object.keys(draft.answers).map(Number).filter(Number.isFinite)
+  const currentUids = new Set(questions.map((q) => q._uid))
+  if (answerUids.some((uid) => !currentUids.has(uid))) return false
+  return questions.length > 0 && questions.every((q) => !!q._uid)
+}
+
+/** 恢复答案/位置/有效用时；标记与材料偏好由组件从 extras 恢复。 */
 export async function restoreLearningDraft(): Promise<boolean> {
   if (!exam.sessionId) return false
   const sessionId = exam.sessionId
   try {
     const draft = await loadDraft(sessionId)
     if (!draft || draft.paperGid !== exam.paperGid || draft.sheetKey !== exam.sheetKey) return false
+    if (!draftMatchesQuestions(draft, exam.questions)) return false
     for (const q of exam.questions) {
       const saved = draft.answers[q._uid]
       if (saved) exam.answers[q._uid] = saved
     }
     exam.position = Math.min(Math.max(0, draft.position), Math.max(0, exam.questions.length - 1))
     exam.startedAt = draft.startedAt || exam.startedAt
+    exam.elapsedSec = Math.max(0, Number(draft.elapsedSec || 0))
+    exam.activeStartedAt = Date.now()
+    exam.durationSec = exam.elapsedSec
     return true
   } catch {
     return false
@@ -208,7 +321,7 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
     const judged = judgeExam()
     exam.results = judged.results
     exam.summary = judged.summary
-    exam.durationSec = Math.max(1, Math.round((Date.now() - exam.startedAt) / 1000))
+    exam.durationSec = Math.max(1, currentExamElapsedSec())
     exam.submitted = true
   }
 

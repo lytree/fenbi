@@ -29,7 +29,7 @@ export default defineComponent({
       if (!name || !name.trim()) return
       newPaper(name.trim())
       props.afterPick?.()
-      toast('点「＋ 新题」开始，加完发布到 App', 'ok')
+      toast('点「＋ 新题」开始，加完发布到题库', 'ok')
     }
 
     const refresh = async () => {

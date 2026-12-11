@@ -10,13 +10,32 @@ import type {
 } from './learning-model'
 import { parseRubric } from './learning-model'
 import {
-  cacheRemoteRecord, currentOfflineOwner, getLocalRecord, listLocalRecords,
-  markOutboxSynced, saveSubmittedRecord, setRecordSyncState,
+  cacheRemoteRecord, currentOfflineOwner, deleteLocalRecord, getLocalRecord, listLocalRecords,
+  listTombstones, markOutboxSynced, saveSubmittedRecord, setRecordSyncState,
 } from './offline-db'
 import type { OfflineOwner, OfflineRecord, OutboxSeed } from './offline-db'
+import { withdrawRecord } from './review'
+
+export type LearningRecordList = LearningRecordSummary[] & {
+  /** 服务端还有页未取到；当前数组是可用的部分结果。 */
+  incomplete?: boolean
+  total?: number
+}
+
+export interface DeleteLearningRecordOptions {
+  confirmUnsynced?: boolean
+  clientSessionId?: string
+}
+
+export interface DeleteLearningRecordResult {
+  /** 本机已删除；墓碑是否已得到服务端确认。 */
+  synced: boolean
+  pending: boolean
+}
 
 export interface LearningRecordSummary {
   gid: string
+  clientSessionId?: string
   paperGid: string
   paperName: string
   name: string
@@ -139,6 +158,8 @@ export function normalizeLearningRecord(rawValue: unknown): LearningRecord {
     mode: str(raw.mode),
     status: str(raw.status),
     scope: str(raw.scope),
+    preset: str(raw.preset),
+    sourceKey: str(raw.sourceKey),
     gradingStatus: str(raw.gradingStatus),
     gradingSource: str(raw.gradingSource),
     gradingVersion: str(raw.gradingVersion),
@@ -146,12 +167,16 @@ export function normalizeLearningRecord(rawValue: unknown): LearningRecord {
     startedAt: num(raw.startedAt),
     submittedAt: num(raw.submittedAt),
     durationSec: num(raw.durationSec),
+    lastPosition: num(raw.lastPosition),
+    lastSavedAt: num(raw.lastSavedAt),
     score: num(raw.score),
     fullScore: num(raw.fullScore),
     correctRate: num(raw.correctRate),
     rev: num(raw.rev),
     updatedAt: num(raw.updatedAt),
     contentFingerprint: str(raw.contentFingerprint),
+    selection: raw.selectionJson ?? raw.selection ?? null,
+    settings: raw.settingsJson ?? raw.settings ?? null,
     answers,
   }
 }
@@ -159,7 +184,8 @@ export function normalizeLearningRecord(rawValue: unknown): LearningRecord {
 export function normalizeLearningRecordSummary(rawValue: unknown): LearningRecordSummary {
   const raw = obj(rawValue)
   return {
-    gid: str(raw.gid),
+    gid: str(raw.gid, str(raw.recordGid)),
+    clientSessionId: str(raw.clientSessionId),
     paperGid: str(raw.paperGid),
     paperName: str(raw.paperName),
     name: str(raw.name),
@@ -237,6 +263,65 @@ async function localSummaries(owner: OfflineOwner): Promise<LearningRecordSummar
   }
 }
 
+async function deletedGids(owner: OfflineOwner): Promise<Set<string>> {
+  if (!hasIndexedDb()) return new Set()
+  try {
+    return new Set((await listTombstones(owner)).map((t) => t.gid).filter(Boolean))
+  } catch {
+    return new Set()
+  }
+}
+
+function withListMeta(
+  rows: LearningRecordSummary[],
+  meta: { incomplete?: boolean; total?: number } = {},
+): LearningRecordList {
+  const list = rows as LearningRecordList
+  list.incomplete = !!meta.incomplete
+  list.total = meta.total
+  return list
+}
+
+function parseRecordPage(raw: unknown): { rows: LearningRecordSummary[]; total: number } {
+  const data = obj(raw)
+  const rows = Array.isArray(data.records) ? data.records.map(normalizeLearningRecordSummary) : []
+  return { rows, total: Math.max(rows.length, num(data.total, rows.length)) }
+}
+
+/** 摘要接口允许最大 500；按 total 继续取页，避免旧成绩被固定的 200 条截断。 */
+async function remoteRecordSummaries(
+  s: ServerSession,
+  onPartial?: (rows: LearningRecordSummary[], total: number) => void,
+): Promise<{ rows: LearningRecordSummary[]; total: number; incomplete: boolean }> {
+  const pageSize = 500
+  const rows: LearningRecordSummary[] = []
+  let total = 0
+  let incomplete = false
+  for (let offset = 0; offset < 100_000; offset += pageSize) {
+    let page: { rows: LearningRecordSummary[]; total: number }
+    try {
+      const raw = await request<unknown>(
+        s, `/v1/records?limit=${pageSize}&offset=${offset}`,
+      )
+      page = parseRecordPage(raw)
+    } catch (error) {
+      if (offset > 0) {
+        incomplete = true
+        break
+      }
+      throw error
+    }
+    total = page.total
+    const fresh = page.rows.filter((row) => row.gid && !rows.some((existing) => existing.gid === row.gid))
+    rows.push(...fresh)
+    onPartial?.(rows, total)
+    if (!page.rows.length || rows.length >= total) break
+    // 服务端异常地一直返回重复 gid 或空页时，必须终止而不是空转。
+    if (!fresh.length) break
+  }
+  return { rows, total, incomplete: incomplete || rows.length < total }
+}
+
 async function remoteRecord(s: ServerSession, gid: string): Promise<LearningRecord> {
   const raw = await request<unknown>(s, `/v1/records/${encodeURIComponent(gid)}`)
   const record = normalizeLearningRecord(raw)
@@ -261,9 +346,10 @@ function mergeLocalSummaries(
 export const learningApi = {
   serverMode,
 
-  async records(): Promise<LearningRecordSummary[]> {
+  async records(): Promise<LearningRecordList> {
     const owner = offlineOwner()
-    const local = await localSummaries(owner)
+    const [local, deleted] = await Promise.all([localSummaries(owner), deletedGids(owner)])
+    const visibleLocal = local.filter((row) => !deleted.has(row.gid))
     if (!serverMode()) {
       try {
         const data = await api.records()
@@ -290,19 +376,104 @@ export const learningApi = {
           rev: 0,
           updatedAt: r.submittedAt || r.startedAt,
         }))
-        return mergeLocalSummaries(remote, local)
+        return withListMeta(mergeLocalSummaries(remote, visibleLocal).filter((row) => !deleted.has(row.gid)), {
+          total: data.total,
+        })
       } catch (error) {
-        if (local.length) return local
+        if (visibleLocal.length) return withListMeta(visibleLocal, { incomplete: true })
         throw error
       }
     }
     try {
-      const data = await request<{ records?: unknown[] }>(session(), '/v1/records?limit=200')
-      return mergeLocalSummaries((data.records ?? []).map(normalizeLearningRecordSummary), local)
+      const page = await remoteRecordSummaries(session())
+      return withListMeta(
+        mergeLocalSummaries(page.rows, visibleLocal).filter((row) => !deleted.has(row.gid)),
+        { incomplete: page.incomplete, total: page.total },
+      )
     } catch (error) {
-      if (local.length) return local
+      if (visibleLocal.length) return withListMeta(visibleLocal, { incomplete: true })
       throw error
     }
+  },
+
+  /**
+   * 删除真实 recordGid：本机记录与 tombstone 同事务落库，再尝试补传。
+   * 远端摘要记录没有完整正文时也能删除；不得用数字 idOfGid 映射替代 gid。
+   */
+  async deleteRecord(
+    gid: string,
+    options: DeleteLearningRecordOptions = {},
+  ): Promise<DeleteLearningRecordResult> {
+    const recordGid = String(gid || '').trim()
+    if (!recordGid) throw new Error('缺少成绩记录标识，无法删除')
+    const owner = offlineOwner()
+    const local = hasIndexedDb() ? await getLocalRecord(owner, recordGid).catch(() => null) : null
+    const clientSessionId = options.clientSessionId || local?.clientSessionId || ''
+    if (hasIndexedDb()) {
+      try {
+        await deleteLocalRecord(owner, recordGid, {
+          confirmUnsynced: options.confirmUnsynced,
+          clientSessionId,
+        })
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code
+        if (code === 'unsynced_confirmation_required') {
+          const confirmationError = new Error('这条记录尚未同步，删除后可能丢失唯一答案副本；请再次确认。') as Error & {
+            code: string
+          }
+          confirmationError.code = code
+          throw confirmationError
+        }
+        throw error
+      }
+    } else if (serverMode()) {
+      // IndexedDB 不可用时无法保存离线墓碑；仍允许在线删除，但必须确认同步成功。
+      const s = session()
+      const response = await request<{ results?: { status?: string; error?: { message?: string } }[] }>(
+        s, '/v1/sync/push',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            batchId: `web-delete:${recordGid}:${Date.now()}`,
+            items: [{
+              entity: 'record_tombstone', gid: recordGid, op: 'upsert', baseRev: 0,
+              payload: { recordGid, clientSessionId, deletedAt: Date.now() },
+            }],
+          }),
+        },
+      )
+      const result = response.results?.[0]
+      const status = result?.status
+      if (!['applied', 'merged', 'NOT_FOUND', 'not_found'].includes(String(status || ''))) {
+        throw new Error(result?.error?.message || '服务端未能删除这条记录，请稍后在同步中心重试')
+      }
+      withdrawRecord(recordGid)
+      return { synced: true, pending: false }
+    }
+
+    withdrawRecord(recordGid)
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('qbank:review-changed'))
+      window.dispatchEvent(new CustomEvent('qbank:records-changed'))
+    }
+
+    let synced = false
+    if (hasIndexedDb() && serverMode()) {
+      try {
+        const { flushOutbox } = await import('./offline-sync')
+        const result = await flushOutbox(owner, { force: true, limit: 50 })
+        synced = result.failed === 0 && result.conflicts === 0
+      } catch {
+        synced = false
+      }
+    } else if (!serverMode()) {
+      synced = true
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('qbank:records-changed'))
+    }
+    return { synced, pending: !synced && serverMode() }
   },
 
   async record(gid: string): Promise<LearningRecord> {

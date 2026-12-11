@@ -97,6 +97,14 @@
   line-height: 1.6;
 }
 
+.ls-note.is-warning {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.ls-confirm .is-danger { color: var(--error-text); }
+
 .ls-stat-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -204,7 +212,10 @@
 .ls-record-stats { color: var(--text-tertiary); font-size: 11px; line-height: 1.5; }
 .ls-record-status { padding: 4px 9px; border-radius: var(--radius-full); background: var(--success-bg); color: var(--success-text); font-size: 11px; white-space: nowrap; }
 .ls-record-status.is-pending { background: var(--warning-bg); color: var(--warning-text); }
+.ls-record-status.is-ongoing { background: var(--primary-bg); color: var(--primary-active); }
 .ls-record-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ls-confirm button.danger { background: var(--error); border-color: var(--error); color: var(--on-primary); }
+.ls-confirm button.ghost.danger { background: transparent; color: var(--error); }
 
 .ls-pager {
   display: flex;
@@ -373,6 +384,7 @@
   .ls-review-card-actions button,
   .lrc-focus-nav button,
   .ls-filters button,
+  .ls-confirm button,
   .ls-pager button { min-height: 44px; }
 }
 

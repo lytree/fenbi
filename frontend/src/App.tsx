@@ -530,7 +530,7 @@ export default defineComponent({
                         <h2>点左侧「套卷」选一组，或者新建一组</h2>
                         <p>
                           「一组」就是 App 首页最上面那一层标题，组里的每份卷对应工作表列表里的一项。
-                          改完点<strong>发布到 App</strong>，题目直接入库，手机上就能刷。
+                          改完点<strong>发布到题库</strong>，题目直接入库，手机上就能刷。
                         </p>
                       </div>
                     </div>

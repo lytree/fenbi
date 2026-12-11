@@ -1,4 +1,4 @@
-import { defineComponent, ref } from 'vue'
+import { defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   addSheet, askConfirm, askText, enabledCount, PROFILE_LABEL, removeSheet, renameSheet,
   setSheetProfile, state, switchSheet,
@@ -9,8 +9,9 @@ import PaperConfig from './PaperConfig'
 /**
  * 工作表列表：一个工作表 = App 里的一份卷。
  *
- * 原来是一条横排标签，卷一多就挤成一条细长条、还得横向滚；现在改成编辑区左侧的竖排列表，
- * 一眼能看到所有卷和各自的题数，点一条切卷，双击改名，✕ 删除（发布后生效）。
+ * 布局 V3 起改成编辑区顶部的横向标签条（见 styles.scss 末尾「工作表：横向标签条」），
+ * 每张卷固定宽度、上下两行：卷名 + 题数，卷型 + 配置；两行都单行省略，不换行。
+ * 卷次多到装不下时横向滚动，两端做渐隐提示，切卷会把选中的那张滚进视野。
  * 列表里不提供「全部」这种把多卷并在一起的选项——App 那边也是一份一份卷开的，并起来反而不像。
  */
 export default defineComponent({
@@ -18,6 +19,59 @@ export default defineComponent({
   setup() {
     /** 打开卷配置抽屉的是哪一张工作表；null = 关闭 */
     const configIndex = ref<number | null>(null)
+
+    /** 标签条：溢出与否决定两端渐隐，滚到头的方向不再渐隐 */
+    const listEl = ref<HTMLElement | null>(null)
+    const overflow = ref(false)
+    const atStart = ref(true)
+    const atEnd = ref(true)
+
+    const measure = () => {
+      const el = listEl.value
+      if (!el) return
+      const max = el.scrollWidth - el.clientWidth
+      overflow.value = max > 1
+      atStart.value = el.scrollLeft <= 1
+      atEnd.value = el.scrollLeft >= max - 1
+    }
+
+    let ro: ResizeObserver | null = null
+    onMounted(() => {
+      measure()
+      // 只盯容器自身宽度（右栏收起 / 窗口缩放）；卷的增删由 watch 补
+      if (typeof ResizeObserver !== 'undefined' && listEl.value) {
+        ro = new ResizeObserver(measure)
+        ro.observe(listEl.value)
+      }
+    })
+    onBeforeUnmount(() => { ro?.disconnect(); ro = null })
+
+    watch(
+      () => state.paper?.sheets.length ?? 0,
+      () => nextTick(measure),
+    )
+
+    /** 滚轮在标签条上直接横滚（Safari 不会把竖向滚轮转成横滚，滚动条又藏起来了） */
+    const onWheel = (e: WheelEvent) => {
+      const el = listEl.value
+      if (!el || !overflow.value) return
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+      const before = el.scrollLeft
+      el.scrollLeft = before + e.deltaY
+      if (el.scrollLeft !== before) e.preventDefault()
+    }
+
+    /** 切到不在视野里的那一张时，把它滚进来（否则点了没反馈） */
+    watch(
+      () => state.sheet,
+      () => nextTick(() => {
+        const el = listEl.value?.querySelector('.sb-item.active') as HTMLElement | null
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+        measure()
+      }),
+    )
 
     const create = async () => {
       const name = await askText({
@@ -55,67 +109,84 @@ export default defineComponent({
     return () => {
       if (!state.paper) return null
       const sheets = state.paper.sheets
+      const removable = sheets.length > 1
       return (
         <aside class="sheetbar">
           <div class="sb-head">
             <span class="sb-title">工作表</span>
-            <span class="sb-count">{sheets.length}</span>
+            <span class="sb-count">{sheets.length} 张</span>
           </div>
 
-          <div class="sb-list">
-            {sheets.map((s, i) => (
-              <div
-                key={i}
-                class={['sb-item', state.sheet === i && 'active']}
-                title="双击改名"
-                onClick={() => switchSheet(i)}
-                onDblclick={() => rename(i)}
-              >
-                <div class="nm">{s.name}</div>
-                <select
-                  class="sheet-profile"
-                  aria-label={`${s.name} 的卷型`}
-                  title="卷型只影响 App 的布局、工具与报告，不改变科目/模块"
-                  value={String(s.profile ?? 'GENERAL')}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => {
-                    e.stopPropagation()
-                    setSheetProfile(i, (e.target as HTMLSelectElement).value)
-                  }}
+          <div
+            class={[
+              'sb-list',
+              overflow.value && 'ovf',
+              overflow.value && atStart.value && 'at-start',
+              overflow.value && atEnd.value && 'at-end',
+            ]}
+            ref={listEl}
+            onScroll={measure}
+            onWheel={onWheel}
+          >
+            {sheets.map((s, i) => {
+              const off = s.questions.filter((q) => q.disabled).length
+              return (
+                <div
+                  key={i}
+                  class={['sb-item', state.sheet === i && 'active']}
+                  title={`${s.name}（双击改名）`}
+                  onClick={() => switchSheet(i)}
+                  onDblclick={() => rename(i)}
                 >
-                  {PAPER_PROFILES.map((p) => <option value={p}>{PROFILE_LABEL[p]}</option>)}
-                </select>
-                <button
-                  type="button"
-                  class="sheet-config"
-                  title="卷配置：卷型与卷级 configJson"
-                  aria-label={`${s.name} 的卷配置`}
-                  onClick={(e) => { e.stopPropagation(); configIndex.value = i }}
-                >
-                  ⚙ 配置
-                </button>
-                <div class="mt">
-                  {enabledCount(s)} 题
-                  {s.questions.filter((q) => q.disabled).length > 0
-                    ? <span class="off"> · 禁用 {s.questions.filter((q) => q.disabled).length}</span>
-                    : null}
-                  {sheets.length > 1
-                    ? (
-                      <span
-                        class="x"
-                        title="删除工作表"
-                        onClick={(e) => { e.stopPropagation(); drop(i) }}
-                      >
-                        ✕
-                      </span>
-                    )
-                    : null}
+                  <div class="nm">{s.name}</div>
+                  <div class="mt" title={`${enabledCount(s)} 道题可用${off ? `，${off} 道已禁用` : ''}`}>
+                    {enabledCount(s)} 题
+                    {off ? <span class="off"> · 禁 {off}</span> : null}
+                  </div>
+
+                  <div class="sb-tools">
+                    <select
+                      class="sheet-profile"
+                      aria-label={`${s.name} 的卷型`}
+                      title={`卷型：只影响 App 的布局、工具与报告，不改变科目/模块（当前 ${PROFILE_LABEL[s.profile ?? 'GENERAL'] ?? ''}）`}
+                      value={String(s.profile ?? 'GENERAL')}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        e.stopPropagation()
+                        setSheetProfile(i, (e.target as HTMLSelectElement).value)
+                      }}
+                    >
+                      {PAPER_PROFILES.map((p) => <option value={p}>{PROFILE_LABEL[p]}</option>)}
+                    </select>
+                    <button
+                      type="button"
+                      class="sheet-config"
+                      title="卷配置：卷型与卷级 configJson"
+                      aria-label={`${s.name} 的卷配置`}
+                      onClick={(e) => { e.stopPropagation(); configIndex.value = i }}
+                    >
+                      ⚙
+                    </button>
+                    {removable
+                      ? (
+                        <span
+                          class="x"
+                          title="停用这张工作表（发布后生效）"
+                          onClick={(e) => { e.stopPropagation(); drop(i) }}
+                        >
+                          ✕
+                        </span>
+                      )
+                      : null}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
 
-          <button class="sheet-add" onClick={create}>＋ 工作表</button>
+          <button class="sheet-add" title="新建工作表（= App 里新的一份卷）" onClick={create}>
+            ＋ 工作表
+          </button>
 
           {configIndex.value !== null
             ? <PaperConfig index={configIndex.value} onClose={() => { configIndex.value = null }} />

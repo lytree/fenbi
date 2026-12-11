@@ -75,6 +75,8 @@ export interface LearningRecord {
   mode: string
   status: string
   scope: string
+  preset?: string
+  sourceKey?: string
   gradingStatus: string
   gradingSource: string
   gradingVersion: string
@@ -82,12 +84,17 @@ export interface LearningRecord {
   startedAt: number
   submittedAt: number
   durationSec: number
+  lastPosition?: number
+  lastSavedAt?: number
   score: number
   fullScore: number
   correctRate: number
   rev: number
   updatedAt: number
   contentFingerprint: string
+  /** 服务端保存的原始题集/会话设置；可能是对象、JSON 字符串或空值。 */
+  selection?: unknown
+  settings?: unknown
   answers: LearningAnswer[]
   /** 只拉到答案修订、尚未收到记录头时为 true，界面提示刷新汇总。 */
   summaryStale?: boolean

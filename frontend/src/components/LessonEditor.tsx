@@ -400,7 +400,7 @@ export default defineComponent({
                     {previewOpen.value ? '收起预览' : '播放预览'}
                   </button>
                   <span class="grow"></span>
-                  <span class="mini-hint">独立保存，不随「发布到 App」提交</span>
+                  <span class="mini-hint">独立保存，不随「发布到题库」提交</span>
                 </div>
 
                 {loadError.value

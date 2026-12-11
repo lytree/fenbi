@@ -17,8 +17,9 @@ import {
   queryReview, refreshReviewUi, reviewUi, saveReviewData, setFavoriteByGid,
   syncReviewFromServer,
 } from '../review'
-import { learningApi, type LearningRecordSummary } from '../learning-api'
+import { learningApi, type DeleteLearningRecordOptions, type LearningRecordSummary } from '../learning-api'
 import { serverMode } from '../api'
+import LearningRecordsPanel from './LearningRecordsPanel'
 
 type LibraryTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
 
@@ -44,16 +45,31 @@ export default defineComponent({
         preset?: SessionPreset
         wrongOnly?: boolean
         scope?: string
+        sourceKey?: string
+        paperGid?: string
+        paperName?: string
+        sheetKey?: string
+        sessionId?: string
+        resume?: boolean
       }) => void>,
       required: true,
     },
     onOpenPaper: { type: Function as PropType<() => void>, required: true },
+    onResumeRecord: {
+      type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
+      default: undefined,
+    },
+    onPracticeRecord: {
+      type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
+      default: undefined,
+    },
   },
   setup(props) {
     const tab = ref<LibraryTab>(props.initialTab)
     const records = ref<LearningRecordSummary[]>([])
     const loading = ref(false)
     const error = ref('')
+    const incomplete = ref(false)
     const search = ref('')
     const paperFilter = ref('all')
     const typeFilter = ref('all')
@@ -219,32 +235,25 @@ export default defineComponent({
 
     const paperNames = computed(() => [...new Set(reviewRows.value.map((r) => r.meta?.paperName).filter(Boolean))])
     const pendingPaperNames = computed(() => [...new Set(pendingQuestions.value.map((r) => r.paperName).filter(Boolean))])
-    const recordPaperNames = computed(() => [...new Set(records.value.map((r) => r.paperName).filter(Boolean))])
-
-    const filteredRecords = computed(() => records.value.filter((r) => {
-      if (paperFilter.value !== 'all' && r.paperName !== paperFilter.value) return false
-      if (search.value.trim()) {
-        const text = `${r.name} ${r.paperName}`.toLowerCase()
-        if (!text.includes(search.value.trim().toLowerCase())) return false
-      }
-      if (timeFilter.value !== 'all') {
-        const days = timeFilter.value === '7d' ? 7 : 30
-        if ((r.submittedAt || r.startedAt) < Date.now() - days * 86400_000) return false
-      }
-      if (pendingOnly.value && r.gradingStatus !== 'pending_review') return false
-      return true
-    }))
 
     const loadRecords = async () => {
       loading.value = true
       error.value = ''
       try {
-        records.value = await learningApi.records()
+        const rows = await learningApi.records()
+        records.value = [...rows]
+        incomplete.value = !!rows.incomplete
       } catch (e) {
         error.value = e instanceof Error ? e.message : '读取记录失败'
       } finally {
         loading.value = false
       }
+    }
+
+    const deleteRecord = async (gid: string, options?: DeleteLearningRecordOptions) => {
+      const result = await learningApi.deleteRecord(gid, options)
+      records.value = records.value.filter((r) => r.gid !== gid)
+      return result
     }
 
     const fillMissingReviewMetadata = async (requestSeq: number) => {
@@ -376,6 +385,30 @@ export default defineComponent({
       }
     }
 
+    const startRecordPractice = async (record: LearningRecordSummary, mode: 'resume' | 'practice') => {
+      const { prepareRecordResume } = await import('../record-resume')
+      const request = await prepareRecordResume(record, mode)
+      const gids = request.gids
+      startingGids.value = true
+      try {
+        const sheets = await loadQuestionSheetsForGids(gids)
+        const collected = collectReviewQuestions(gids, sheets)
+        if (!collected.questions.length) {
+          toast('没有找到这份记录的题目；可能已删除、禁用或属于其他未同步题库', 'err')
+          return
+        }
+        props.onStart(collected.questions, `${request.title} · ${collected.questions.length} 题`, {
+          ...request.options,
+          wrongOnly: request.options.preset === 'wrong_redo',
+        })
+        if (mode === 'resume' && request.needsFreshPractice) {
+          toast('本机没有这场记录的答案草稿；现在按原题开始新练习，不会取得其他设备上的作答。', 'ok')
+        }
+      } finally {
+        startingGids.value = false
+      }
+    }
+
     const removeFavorite = (gid: string) => {
       if (setFavoriteByGid(gid, false)) { reviewVersion.value += 1; toast('已取消收藏，历史记录仍保留', 'ok') }
     }
@@ -387,12 +420,6 @@ export default defineComponent({
         reviewVersion.value += 1
         toast(value ? '已标记掌握；原记录与学习事件仍保留' : '已恢复到错题练习', 'ok')
       } else toast('这道题还没有复习事件，请先完成一次有效作答', 'err')
-    }
-
-    const recordStatus = (r: LearningRecordSummary) => {
-      if (r.gradingStatus === 'pending_review' || r.pendingReview > 0) return '待人工评分'
-      if (r.gradingStatus === 'complete') return '成绩已确认'
-      return r.status === 'ongoing' ? '进行中' : r.gradingStatus || '已交卷'
     }
 
     const onReviewChanged = () => { reviewVersion.value += 1 }
@@ -436,10 +463,8 @@ export default defineComponent({
         <select value={paperFilter.value} aria-label="按试卷筛选"
           onChange={(e) => { paperFilter.value = (e.target as HTMLSelectElement).value }}>
           <option value="all">全部试卷</option>
-          {(tab.value === 'records'
-            ? recordPaperNames.value
-            : showingPending.value ? pendingPaperNames.value : paperNames.value
-          ).map((name) => <option value={name}>{name}</option>)}
+          {(showingPending.value ? pendingPaperNames.value : paperNames.value)
+            .map((name) => <option value={name}>{name}</option>)}
         </select>
         {tab.value !== 'records' ? (
           <select value={typeFilter.value} aria-label="按题型筛选"
@@ -555,23 +580,23 @@ export default defineComponent({
 
         {tab.value === 'records' ? (
           <section>
-            <header class="ll-section-head"><div><h1>成绩报告</h1><p>待评成绩单独显示；教师修订后重新打开即可同步。</p></div>
+            <header class="ll-section-head"><div><h1>成绩报告</h1><p>待评成绩可在“只看待评”中查看；教师修订后重新打开即可同步。</p></div>
               <button class="ghost" disabled={loading.value || reviewSyncing.value} onClick={() => void refreshReview()}>{loading.value || reviewSyncing.value ? '同步中…' : '刷新'}</button></header>
-            <FilterBar />
-            {error.value ? <div class="learning-empty" role="alert">{error.value}<button class="primary" onClick={() => void loadRecords()}>重试</button></div> : null}
-            {!loading.value && !filteredRecords.value.length && !error.value ? <div class="learning-empty">还没有符合条件的成绩记录。完成一次练习或考试后会出现在这里。</div> : null}
-            <div class="ll-record-list">
-              {filteredRecords.value.map((r) => (
-                <button class="ll-record-card" key={r.gid} onClick={() => props.onOpenRecord(r.gid)}>
-                  <div class="ll-record-main"><h2>{r.name || r.paperName}</h2><p>{r.paperName} · {new Date(r.submittedAt || r.startedAt).toLocaleString()} · 用时 {Math.round(r.durationSec / 60)} 分钟</p></div>
-                  <div class="ll-record-score"><b>{r.score}</b><span>/ {r.fullScore}</span></div>
-                  <div class="ll-record-stats"><span>{r.correct} 对</span><span>{r.partial} 部分</span><span>{r.answered}/{r.total} 已答</span>
-                    {r.pendingReview ? <span class="is-pending">{r.pendingReview} 待评</span> : null}</div>
-                  <span class={['ll-record-status', r.gradingStatus === 'pending_review' && 'is-pending']}>{recordStatus(r)}</span>
-                  <span class="ll-chevron" aria-hidden="true">›</span>
-                </button>
-              ))}
-            </div>
+            <LearningRecordsPanel
+              records={records.value}
+              loading={loading.value}
+              error={error.value}
+              incomplete={incomplete.value}
+              pendingOnly={pendingOnly.value}
+              onOpenRecord={props.onOpenRecord}
+              onResumeRecord={props.onResumeRecord || ((record) => startRecordPractice(record, 'resume'))}
+              onPracticeRecord={props.onPracticeRecord || ((record) => startRecordPractice(record, 'practice'))}
+              onDeleteRecord={deleteRecord}
+              onRetry={() => void loadRecords()}
+              onPractice={() => switchTab('papers')}
+              onDeleted={(gid) => { records.value = records.value.filter((r) => r.gid !== gid) }}
+              onPendingOnlyChange={(value) => { pendingOnly.value = value }}
+            />
           </section>
         ) : null}
 

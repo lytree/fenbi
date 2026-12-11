@@ -204,7 +204,7 @@ export default defineComponent({
                     title="点完还要在手机上点「确认发布」才会写进题库"
                     onClick={runPublish}
                   >
-                    {ui.busy ? '发布中…' : '发布到 App'}
+                    {ui.busy ? '发布中…' : '发布到题库'}
                     <kbd>Ctrl S</kbd>
                   </button>
                 </>

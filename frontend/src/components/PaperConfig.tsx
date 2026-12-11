@@ -260,13 +260,13 @@ export default defineComponent({
                   onInput={onRaw}
                 />
                 <small class={rawError.value ? 'spec-error' : ''}>
-                  {rawError.value || '可留空；未知配置项会原样保留。修改随「发布到 App」提交。'}
+                  {rawError.value || '可留空；未知配置项会原样保留。修改随「发布到题库」提交。'}
                 </small>
               </details>
             </div>
 
             <div class="drawer-foot">
-              <span class="mini-hint">改完点「发布到 App」才写进手机。</span>
+              <span class="mini-hint">改完点「发布到题库」才写进手机。</span>
               <button class="primary sm" onClick={props.onClose}>完成</button>
             </div>
           </aside>

@@ -11,6 +11,11 @@ const DB_VERSION = 1
 const STORE = 'drafts'
 const POINTER_PREFIX = 'qbank.exam.last.'
 
+export interface DraftQuestionIdentity {
+  uid: number
+  gid: string
+}
+
 export interface ExamDraft {
   sessionId: string
   paperGid: string
@@ -20,6 +25,12 @@ export interface ExamDraft {
   answers: Record<number, ExamResponse>
   position: number
   updatedAt: number
+  /** 题集与本地 uid 的对应关系；新草稿用于防止重载后答案串题。 */
+  questionIdentities?: DraftQuestionIdentity[]
+  questionGids?: string[]
+  /** 最后一次确认仍在作答的时间，恢复时排除离开页面的间隔。 */
+  activeAt?: number
+  elapsedSec?: number
 }
 
 export function newSessionId(): string {

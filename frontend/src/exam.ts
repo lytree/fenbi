@@ -136,6 +136,10 @@ export const exam = reactive({
   questions: [] as Question[],
   answers: {} as Record<number, ExamResponse>,
   startedAt: 0,
+  /** 恢复草稿后的活跃计时起点；离开页面的时间不计入用时/倒计时。 */
+  activeStartedAt: 0,
+  /** 恢复前累计的有效用时（秒）。 */
+  elapsedSec: 0,
   /** 交卷时的用时（秒），报告页显示 */
   durationSec: 0,
   submitted: false,
@@ -601,6 +605,13 @@ export function markExamPosition(index: number): void {
   exam.position = Math.max(0, index)
 }
 
+/** 当前连续活跃段的有效用时；恢复后的离线间隔不计入。 */
+export function currentExamElapsedSec(now = Date.now()): number {
+  if (!exam.startedAt) return 0
+  const activeStart = exam.activeStartedAt || exam.startedAt
+  return Math.max(0, exam.elapsedSec + Math.round((now - activeStart) / 1000))
+}
+
 function draftSnapshot(): ExamDraft {
   return {
     sessionId: exam.sessionId,
@@ -611,6 +622,10 @@ function draftSnapshot(): ExamDraft {
     answers: JSON.parse(JSON.stringify(exam.answers)) as Record<number, ExamResponse>,
     position: exam.position,
     updatedAt: Date.now(),
+    questionIdentities: exam.questions.map((q) => ({ uid: q._uid, gid: questionGidOf(q) })),
+    questionGids: exam.questions.map((q) => questionGidOf(q)),
+    activeAt: Date.now(),
+    elapsedSec: currentExamElapsedSec(),
   }
 }
 

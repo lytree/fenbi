@@ -6,12 +6,13 @@ import { serverMode } from '../api'
 import type { Question } from '../types'
 import type { SessionOverrides, SessionPreset } from '../session'
 import { exam } from '../exam'
-import { learningApi } from '../learning-api'
+import { learningApi, type LearningRecordSummary } from '../learning-api'
 import {
   learningRoute, openLearningLibrary, openLearningRecite, openLearningReport, openLearningStudy,
   readLearningRoute, writeLearningRoute,
 } from '../learning-shell'
 import { startLearningExam } from '../learning-session'
+import { prepareRecordResume } from '../record-resume'
 import LearningLibrary from './LearningLibrary'
 import LearningStudy from './LearningStudy'
 import LearningRecite from './LearningRecite'
@@ -86,18 +87,46 @@ export default defineComponent({
       overrides?: SessionOverrides
       wrongOnly?: boolean
       scope?: string
+      sourceKey?: string
+      paperGid?: string
+      paperName?: string
+      sheetKey?: string
+      sessionId?: string
+      resume?: boolean
     } = {}) => {
       startLearningExam(questions, title, {
         preset: options.preset,
         overrides: options.overrides,
         wrongOnly: options.wrongOnly,
         scope: options.scope,
-        paperGid: String(state.paper?.sheets[state.sheet]?.serverGid ?? ''),
-        paperName: state.paper?.name ?? '',
-        sheetKey: String(state.paper?.id ?? state.paper?.name ?? 'sheet'),
+        sourceKey: options.sourceKey,
+        paperGid: options.paperGid || String(state.paper?.sheets[state.sheet]?.serverGid ?? ''),
+        paperName: options.paperName || (state.paper?.name ?? ''),
+        sheetKey: options.sheetKey || String(state.paper?.id ?? state.paper?.name ?? 'sheet'),
+        sessionId: options.sessionId,
+        resume: options.resume,
       })
       learningRoute.view = 'exam'
       writeLearningRoute()
+    }
+
+    const resumeRecord = async (record: LearningRecordSummary, mode: 'resume' | 'practice') => {
+      const request = await prepareRecordResume(record, mode)
+      const { loadQuestionSheetsForGids, toast } = await import('../paper-store')
+      const { collectReviewQuestions } = await import('../review')
+      const sheets = await loadQuestionSheetsForGids(request.gids)
+      const collected = collectReviewQuestions(request.gids, sheets)
+      if (!collected.questions.length) {
+        toast('没有找到这份记录的题目；可能已删除、禁用或属于其他未同步题库', 'err')
+        return
+      }
+      start(collected.questions, `${request.title} · ${collected.questions.length} 题`, {
+        ...request.options,
+        wrongOnly: request.options.preset === 'wrong_redo',
+      })
+      if (mode === 'resume' && request.needsFreshPractice) {
+        toast('本机没有这场记录的答案草稿；现在按原题开始新练习，不会取得其他设备上的作答。', 'ok')
+      }
     }
 
     const onSubmitted = (gid: string) => {
@@ -193,6 +222,8 @@ export default defineComponent({
                 initialTab={learningRoute.tab}
                 onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
                 onStart={start}
+                onResumeRecord={(record) => resumeRecord(record, 'resume')}
+                onPracticeRecord={(record) => resumeRecord(record, 'practice')}
                 onOpenPaper={() => {
                   classicQuery.value = { pane: 'answer', setId: 0, sheetId: 0, recordId: 0 }
                   classic.value = true
@@ -208,6 +239,8 @@ export default defineComponent({
                 onStart={start}
                 onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
                 onOpenLibrary={(tab) => openLearningLibrary(tab)}
+                onResumeRecord={(record) => resumeRecord(record, 'resume')}
+                onPracticeRecord={(record) => resumeRecord(record, 'practice')}
               />
             ) : null}
             {learningRoute.view === 'recite' ? (

@@ -3,7 +3,7 @@
   答题卡（底部弹层）。对齐粉笔口径：
   · 白色弹层，顶部 12dp 圆角，约占屏高 55%
   · 顶部「答题卡」居中标题 + 右上关闭，无图例、无分割线
-  · 按模块分组的圆形题号网格（40dp），已答=蓝实心，未答=浅灰实心，当前题=蓝实心+淡蓝环
+  · 按模块分组的圆形题号网格（40dp），已答=雾紫实心，未答=浅灰实心，当前题=雾紫实心+淡紫环
   · 底部通栏「交卷」胶囊按钮
 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"

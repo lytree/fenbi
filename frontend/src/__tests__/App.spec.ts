@@ -287,7 +287,7 @@ describe('局域网题库编辑器', () => {
     expect(wrapper.findAll('.mat-block .qcard')).toHaveLength(3)
     expect(wrapper.find('.mat-block .mb-subhead').text()).toContain('小题 3 道')
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -308,7 +308,7 @@ describe('局域网题库编辑器', () => {
     await wrapper.find('.mb-text').setValue('新的材料正文')
     await flushPromises()
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -334,7 +334,7 @@ describe('局域网题库编辑器', () => {
     await wrapper.find('.mb-text').setValue('重写后的材料')
     await flushPromises()
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -369,7 +369,7 @@ describe('局域网题库编辑器', () => {
 
     await wrapper.find('.mb-text').setValue('')
     // 不点别处、不失焦，直接点发布（对应 Ctrl+S 的场景）
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -396,7 +396,7 @@ describe('局域网题库编辑器', () => {
 
     expect((wrapper.find('.mb-text').element as HTMLTextAreaElement).value).toBe('甲乙丙')
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
     const questions = published.sheets[0].questions
@@ -578,7 +578,7 @@ describe('局域网题库编辑器', () => {
     await flushPromises()
     expect(wrapper.findAll('.qcard')).toHaveLength(4)
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -608,7 +608,7 @@ describe('局域网题库编辑器', () => {
     expect(wrapper.findAll('.qcard')[0].classes()).toContain('disabled')
     expect(wrapper.findAll('.qcard')[0].text()).toContain('已禁用')
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -757,7 +757,7 @@ describe('局域网题库编辑器', () => {
     expect(wrapper.findAll('.board-pool .btile')).toHaveLength(0)
     expect(wrapper.find('.board-batch').exists()).toBe(false)
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -786,7 +786,7 @@ describe('局域网题库编辑器', () => {
     await flushPromises()
     expect(wrapper.findAll('.board-pool .btile')).toHaveLength(1)
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 
@@ -882,7 +882,7 @@ describe('局域网题库编辑器', () => {
     expect(wrapper.find('.gh-count').text()).toContain('第 1–3 题')
     expect(wrapper.find('.gh-count').text()).toContain('3 题共用')
 
-    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到 App'))
+    const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
     await flushPromises()
 

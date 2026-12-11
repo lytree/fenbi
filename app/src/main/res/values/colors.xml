@@ -227,6 +227,8 @@
     <color name="fb_night_row_press">#2C2C2C</color>
     <color name="fb_night_success">#7BB5A3</color>
     <color name="fb_night_success_bg">#1F332D</color>
+    <color name="fb_night_on_success">#050505</color>
+    <color name="fb_night_on_danger">#050505</color>
     <color name="fb_night_success_text">#9CCBB9</color>
     <color name="fb_night_danger">#DE7E8F</color>
     <color name="fb_night_danger_bg">#381E24</color>
@@ -300,9 +302,13 @@
     <color name="option_selected_border">#5D4F85</color>
     <color name="right">#248A6E</color>
     <color name="right_bg">#E3F5F0</color>
+    <!-- 实心判分徽标前景：绿底白字仅 4.25:1，改用极夜黑字 4.79:1。 -->
+    <color name="on_right">#050505</color>
     <color name="wrong">#C8465D</color>
     <color name="wrong_bg">#FCE8EC</color>
+    <color name="on_wrong">#FFFFFF</color>
     <color name="partial">#B87A28</color>
     <color name="partial_bg">#FDF3E3</color>
+    <color name="on_partial">#1E2028</color>
     <color name="blank">#8E95A5</color>
 </resources>

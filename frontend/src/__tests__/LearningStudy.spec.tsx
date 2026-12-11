@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { Question, Sheet } from '../types'
 import type { LearningRecordSummary } from '../learning-api'
@@ -70,6 +70,8 @@ function mountStudy(initialTab: 'overview' | 'records' | 'review' = 'overview', 
 
 describe('LearningStudy 学习中心', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(NOW)
     localStorage.clear()
     window.history.replaceState(null, '', '/client/')
     vi.clearAllMocks()
@@ -78,6 +80,10 @@ describe('LearningStudy 学习中心', () => {
     mocks.record.mockResolvedValue({
       gid: 'r0', paperGid: 'paper-1', mode: 'practice', answers: [],
     })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('概览显示今日 / 连续天数与继续上次，快捷入口可跳转', async () => {
@@ -127,7 +133,7 @@ describe('LearningStudy 学习中心', () => {
     expect(wrapper.get('[role="alertdialog"]').text()).toContain('删除这条成绩记录')
     await wrapper.findAll('button').find((b) => b.text() === '确认删除')!.trigger('click')
     await flushPromises()
-    expect(onDelete).toHaveBeenCalledWith('r0')
+    expect(onDelete).toHaveBeenCalledWith('r0', expect.objectContaining({ confirmUnsynced: false }))
     expect(wrapper.text()).not.toContain('记录 0')
     expect(wrapper.findAll('.ls-record')).toHaveLength(10)
     wrapper.unmount()
