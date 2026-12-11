@@ -123,10 +123,29 @@ object BackupManager {
         return installOpened(context, opened, onProgress)
     }
 
+    /**
+     * 高风险覆盖 / 清空前创建不受 [trimLocal] 滚动清理影响的完整安全备份。
+     * 只在 cache 中保留，不自动上传；调用方应告知用户文件名和位置。
+     */
+    suspend fun createSafetyBackup(
+        context: Context,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): Outcome = withContext(Dispatchers.IO) {
+        val target = File(
+            localDir(context),
+            NAME_PREFIX + "safety-" + System.currentTimeMillis() + ".zip"
+        )
+        val manifest = BackupArchive.create(context, target) { p, label ->
+            onProgress(p, label)
+        }
+        Outcome(target, manifest)
+    }
+
     // ---------------------------------------------------------------- 清理
 
     private fun trimLocal(context: Context) {
         localDir(context).listFiles { f -> f.isFile && f.name.startsWith(NAME_PREFIX) }
+            ?.filter { !it.name.startsWith(NAME_PREFIX + "safety-") }
             ?.sortedByDescending { it.name }
             ?.drop(LOCAL_KEEP)
             ?.forEach { it.delete() }

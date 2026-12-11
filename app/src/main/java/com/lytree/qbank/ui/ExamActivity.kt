@@ -48,7 +48,6 @@ import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -199,6 +198,8 @@ class ExamActivity : AppCompatActivity() {
     private var durationMin = 0
     private var startedAt = 0L
     private var submitted = false
+    /** 交卷数据库事务进行中；用于防重入，不等待 UI 线程。 */
+    private var submitting = false
     private var revealAnswers = false
     private var inkMode = false
     /** 练习模式开关（更多面板），持久化偏好 */
@@ -2522,6 +2523,31 @@ class ExamActivity : AppCompatActivity() {
 
     // ---------------- 交卷 ----------------
 
+    internal fun formatQuestionNumbers(positions: List<Int>, maxShown: Int = 30): String {
+        if (positions.isEmpty()) return ""
+        val shown = positions.take(maxShown).joinToString(",") { (it + 1).toString() }
+        return if (positions.size > maxShown) "$shown …（共 ${positions.size} 题）" else shown
+    }
+
+    private fun isFullyAnswered(q: Question): Boolean {
+        if (!hasVisibleAnswer(q)) return false
+        if (q.type != QuestionType.FILL || q.isLongTextAnswer()) return true
+        val response = ResponseSpec.fromJson(q.responseJson)
+        val blankCount = fillBlankCount(q, response)
+        if (blankCount <= 1) return true
+
+        val raw = answers[q.id].orEmpty()
+        val structured = (answerStates[q.id]?.payload as? List<*>)
+            ?.map { it?.toString().orEmpty() }
+        val values = when {
+            structured != null -> structured
+            raw.contains("||") -> raw.split("||").map { it.trim() }
+            raw.isBlank() -> emptyList()
+            else -> raw.split('|', '；', ';', '\n').map { it.trim() }
+        }
+        return values.size >= blankCount && values.take(blankCount).all { it.isNotBlank() }
+    }
+
     private fun confirmExit() {
         if (submitted) { finish(); return }
         // 背题是只读浏览：不保存进度、不改原草稿，退出即返回。
@@ -2546,13 +2572,60 @@ class ExamActivity : AppCompatActivity() {
             Toast.makeText(this, "背题模式不计作答；关闭背题模式后可交卷", Toast.LENGTH_SHORT).show()
             return
         }
-        val unanswered = questions.count { !hasVisibleAnswer(it) }
-        val missing = questions.count { !Judge.hasStandard(it) }
+        val total = questions.size
+        val unansweredNumbers = questions.indices.filter { !hasVisibleAnswer(questions[it]) }
+        val partialNumbers = questions.indices.filter { index ->
+            hasVisibleAnswer(questions[index]) && !isFullyAnswered(questions[index])
+        }
+        val answered = total - unansweredNumbers.size
+        val partial = partialNumbers.size
+        val fullyAnswered = answered - partial
+        val missingNumbers = questions.indices.filter { !Judge.hasStandard(questions[it]) }
+        val missing = missingNumbers.size
+        val subjectiveNumbers = questions.indices.filter { index ->
+            questions[index].type == QuestionType.SUBJECTIVE && hasVisibleAnswer(questions[index])
+        }
+        val markedNumbers = questions.indices.filter { questions[it].id in marked }
+        val unanswered = unansweredNumbers.size
+        val remainingSeconds = if (durationMin <= 0) null else lastRemainingSec.coerceAtLeast(0)
+
+        val summary = buildString {
+            append("试卷：").append(displayTitle.ifBlank { paperName }.ifBlank { "本卷" }).append('\n')
+            append("已作答 ").append(answered).append(" / ").append(total)
+            append("；完全作答 ").append(fullyAnswered)
+            append("；部分作答 ").append(partial)
+            append("；未作答 ").append(unanswered).append('\n')
+            if (unansweredNumbers.isNotEmpty()) {
+                append("未作答题号：").append(formatQuestionNumbers(unansweredNumbers)).append('\n')
+            }
+            if (partialNumbers.isNotEmpty()) {
+                append("部分作答题号：").append(formatQuestionNumbers(partialNumbers)).append('\n')
+            }
+            if (markedNumbers.isNotEmpty()) {
+                append("已标记复查 ").append(markedNumbers.size).append(" 题：")
+                    .append(formatQuestionNumbers(markedNumbers)).append('\n')
+            }
+            if (subjectiveNumbers.isNotEmpty()) {
+                append("已作答主观题 ").append(subjectiveNumbers.size).append(" 题：")
+                    .append(formatQuestionNumbers(subjectiveNumbers)).append("；交卷后进入待人工确认\n")
+            }
+            if (remainingSeconds == null) {
+                append("剩余时间：不限时\n")
+            } else {
+                append("剩余时间：")
+                    .append(String.format(Locale.CHINA, "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60))
+                    .append('\n')
+            }
+            append("交卷后不能再修改本次作答。")
+        }
+
         if (missing > 0) {
             FbDialog.list(
                 context = this,
-                title = getString(R.string.pending_answer),
-                message = ExamBaselinePolicy.missingAnswersMessage(unanswered, missing),
+                title = "确认交卷 · ${getString(R.string.pending_answer)}",
+                message = summary + "\n\n" +
+                    ExamBaselinePolicy.missingAnswersMessage(unanswered, missing) + "\n\n" +
+                    "缺少标准答案题号：" + formatQuestionNumbers(missingNumbers),
                 items = arrayOf("导入答案文件", "逐题补录答案", "继续交卷"),
                 onPick = { which ->
                     when (which) {
@@ -2575,16 +2648,20 @@ class ExamActivity : AppCompatActivity() {
             )
             return
         }
-        val msg = if (unanswered > 0) {
-            "你还有 $unanswered 道题目未作答，确定交卷吗？"
-        } else {
-            "确定交卷并查看结果吗？"
-        }
-        FbDialog.confirm(this, msg, onOk = { submit(auto = false) })
+        FbDialog.confirm(
+            context = this,
+            title = "确认交卷",
+            message = summary,
+            okText = if (unanswered > 0) "仍然交卷" else "交卷",
+            cancelText = "继续答题",
+            onOk = { submit(auto = false) },
+            onCancel = { submitAfterAnswerEntry = false },
+        )
     }
 
     private fun submit(auto: Boolean) {
-        if (submitted || reciteMode) return
+        if (submitted || reciteMode || submitting) return
+        submitting = true
         submitted = true
         // 记下交卷开始时刻：失败回滚后用它把失败窗口从计时里摘掉
         val submitStartedAt = System.currentTimeMillis()
@@ -2594,14 +2671,17 @@ class ExamActivity : AppCompatActivity() {
         // 交卷前先把节流中的笔迹写出去：交卷事务里不含笔迹，
         // 之后进程立刻退出的话内存里那几笔就没机会落库了
         binding.inkOverlay.flush()
-        // 队列里排着的每题用时 / 作答进度先落完，交卷事务才读得到「最后一次切题」的结果
-        DbWrites.flush()
+        if (::binding.isInitialized) {
+            binding.btnSubmitTop.isEnabled = false
+            binding.btnCard.isEnabled = false
+        }
 
         val policy = judgePolicy
         val submissionQuestions = paperOrder.takeIf { it.size == questions.size } ?: questions
+        val answerStatesSnapshot = answerStates.toMap()
         val results = submissionQuestions.map { q ->
-            Judge.judge(q, answers[q.id] ?: "", policy, answerStates[q.id])
-                .copy(answerState = answerStates[q.id])
+            Judge.judge(q, answers[q.id] ?: "", policy, answerStatesSnapshot[q.id])
+                .copy(answerState = answerStatesSnapshot[q.id])
         }
         val summary = Judge.summarize(results)
         val now = System.currentTimeMillis()
@@ -2630,36 +2710,64 @@ class ExamActivity : AppCompatActivity() {
         )
         // 交卷收成一个事务：记录转正 + 逐题作答 + 清进度一起提交。
         // 失败就整体回滚（记录还是进行中、进度还在），把 submitted 放回去让用户重试，别把答案弄丢。
-        // 事务放到 IO 线程：交卷会写 records / record_answers / session_items，
-        // 不能卡主线程（TR-5.5；真机 StrictMode 已复现过主线程写库）。
-        // 阻塞 UI 线程等待 IO 事务：事务本身不在主线程写库（StrictMode 0 违规），
-        // 但保留「交卷失败立即回滚、计时立即恢复」的同步语义，避免用户重复点击或看到半状态。
-        val outcome = runBlocking {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    db.finishSubmission(paperId, recordId, record, results, scopeKey, answerStates)
+        // DB 工作与等待已投递写入均放在 IO；主线程不阻塞。
+        val paperIdSnapshot = paperId
+        val recordIdSnapshot = recordId
+        val scopeSnapshot = scopeKey
+        lifecycleScope.launch {
+            try {
+                val rid = withContext(Dispatchers.IO) {
+                    // 队列里排着的每题用时 / 作答进度先落完，交卷事务才读得到「最后一次切题」的结果
+                    DbWrites.flush()
+                    db.finishSubmission(
+                        paperIdSnapshot,
+                        recordIdSnapshot,
+                        record,
+                        results,
+                        scopeSnapshot,
+                        answerStatesSnapshot,
+                    )
                 }
+                onSubmissionSaved(rid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                submitting = false
+                if (::binding.isInitialized && !isFinishing && !isDestroyed) {
+                    binding.btnSubmitTop.isEnabled = true
+                    binding.btnCard.isEnabled = true
+                }
+                throw e
+            } catch (e: Exception) {
+                onSubmissionFailed(e, submitStartedAt)
             }
         }
-        outcome.onFailure { onSubmissionFailed(it, submitStartedAt) }
-        outcome.onSuccess { onSubmissionSaved(it) }
     }
 
     private fun onSubmissionFailed(e: Throwable, submitStartedAt: Long) {
+        submitting = false
         if (isFinishing || isDestroyed) return
         submitted = false
+        if (::binding.isInitialized) {
+            binding.btnSubmitTop.isEnabled = true
+            binding.btnCard.isEnabled = true
+        }
         // 计时接回去：倒计时按剩余时间重挂（到点自动交卷继续有效），每题用时也续上，
         // 否则失败后用户只能干等手动重试
         resumeTimersAfterFailure(submitStartedAt)
         // 记录页的「答了几题 / 已用多久」跟着回滚后的实际状态刷新
         syncLiveRecord()
         android.util.Log.e("ExamActivity", "交卷失败，已整体回滚，可重试", e)
-        android.widget.Toast.makeText(
-            this, "交卷失败，答案与进度已保留，请重试交卷", android.widget.Toast.LENGTH_LONG
-        ).show()
+        FbDialog.confirm(
+            this,
+            "交卷失败，答案与进度已保留。\n\n${e.message ?: "请重试交卷。"}",
+            title = "交卷失败",
+            okText = "重试交卷",
+            cancelText = "关闭",
+            onOk = { submit(auto = false) },
+        )
     }
 
     private fun onSubmissionSaved(rid: Long) {
+        submitting = false
         if (isFinishing || isDestroyed) return
         // 只有交卷事务成功后才清除随机题序与阅读位置；失败重试仍能恢复同一顺序。
         if (sessionKey.isNotBlank()) {

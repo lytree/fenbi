@@ -12,14 +12,11 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
@@ -33,6 +30,7 @@ import com.lytree.qbank.data.model.ReciteCatalog
 import com.lytree.qbank.data.model.ReciteCategory
 import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteBinding
+import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.FbTitleBar
 import java.text.Collator
 import java.util.Locale
@@ -899,37 +897,23 @@ class ReciteFragment : Fragment(), RecitePage {
 
     /** 新建 / 重命名分组：传 group=null 为新建 */
     private fun showGroupNameDialog(group: String?, onDone: (String, String) -> Unit) {
-        val context = requireContext()
-        val input = EditText(context).apply {
-            hint = getString(R.string.recite_group_name_hint)
-            setText(group.orEmpty())
-            setSelection(text.length)
-            setSingleLine()
-        }
-        val wrap = FrameLayout(context).apply {
-            setPadding(dp(24), dp(8), dp(24), 0)
-            addView(
-                input,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
-        AlertDialog.Builder(context)
-            .setTitle(if (group == null) R.string.recite_group_new else R.string.recite_group_rename)
-            .setView(wrap)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isEmpty()) return@setPositiveButton
+        FbDialog.input(
+            context = requireContext(),
+            title = getString(if (group == null) R.string.recite_group_new else R.string.recite_group_rename),
+            initial = group.orEmpty(),
+            hint = getString(R.string.recite_group_name_hint),
+            multiline = false,
+            okText = getString(android.R.string.ok),
+            onOk = { raw ->
+                val name = raw.trim()
+                if (name.isEmpty()) return@input
                 if (name == UNGROUPED) {
                     toast(R.string.recite_group_name_reserved)
-                    return@setPositiveButton
+                    return@input
                 }
                 onDone(group.orEmpty(), name)
-            }
-            .show()
+            },
+        )
     }
 
     private fun createGroup(name: String) {
@@ -959,11 +943,14 @@ class ReciteFragment : Fragment(), RecitePage {
             return
         }
         val count = catalog.categories.count { (catGroup[it.id] ?: UNGROUPED) == group }
-        AlertDialog.Builder(requireContext())
-            .setTitle(getString(R.string.recite_group_delete_title, group))
-            .setMessage(getString(R.string.recite_group_delete_msg, count))
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        FbDialog.confirm(
+            context = requireContext(),
+            title = getString(R.string.recite_group_delete_title, group),
+            message = getString(R.string.recite_group_delete_msg, count),
+            okText = getString(android.R.string.ok),
+            cancelText = getString(android.R.string.cancel),
+            destructive = true,
+            onOk = {
                 catalog.categories.forEach { category ->
                     if ((catGroup[category.id] ?: UNGROUPED) == group) {
                         groupOverrides[category.id] = UNGROUPED
@@ -973,8 +960,8 @@ class ReciteFragment : Fragment(), RecitePage {
                 if (categoryFilter == GROUP_PREFIX + group) categoryFilter = null
                 persistGroups()
                 onChanged()
-            }
-            .show()
+            },
+        )
     }
 
     /** 课程（分类）移动到其他分组，长按课程行触发 */
@@ -984,10 +971,12 @@ class ReciteFragment : Fragment(), RecitePage {
         val options = names.toMutableList().apply {
             if (!contains(UNGROUPED)) add(0, UNGROUPED)
         }
-        val checked = options.indexOf(current)
-        AlertDialog.Builder(requireContext())
-            .setTitle(getString(R.string.recite_group_move_title, category.name))
-            .setSingleChoiceItems(options.toTypedArray(), checked) { dialog, which ->
+        FbDialog.list(
+            context = requireContext(),
+            title = getString(R.string.recite_group_move_title, category.name),
+            items = options.toTypedArray(),
+            cancelText = getString(android.R.string.cancel),
+            onPick = { which ->
                 val target = options[which]
                 if (target != current) {
                     groupOverrides[category.id] = target
@@ -995,10 +984,8 @@ class ReciteFragment : Fragment(), RecitePage {
                     persistGroups()
                     onChanged()
                 }
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            },
+        )
     }
 
     /** 分组操作后重开弹层，让列表按最新分组重排；滚动位置跟着带过去 */

@@ -12,6 +12,7 @@ import {
   type AnnotationTool,
 } from './annotation-model'
 import { annotationHref, readAnnotationQuery, updateAnnotationQuery } from './annotation-route'
+import { askConfirm } from './paper-store'
 import type { LessonStep } from './lesson'
 import { defaultLessonSteps, visibleSteps } from './lesson'
 import { renderMaterial, renderStem, plain } from './markdown'
@@ -457,10 +458,15 @@ export default defineComponent({
       markChanged(true)
     }
 
-    const clearPage = () => {
+    const clearPage = async () => {
       const state = activePage.value
       if (!state || state.status === 'conflict') return
-      if (!window.confirm('确定清空当前页的全部笔迹和文字吗？此操作可撤销，清空后会自动保存。')) return
+      const ok = await askConfirm(
+        '清空当前页？',
+        '确定清空当前页的全部笔迹和文字吗？此操作可撤销，清空后会自动保存。',
+        '清空',
+      )
+      if (!ok) return
       rememberHistory(state)
       state.doc = emptyDoc(pageHeight.value)
       markChanged(true)

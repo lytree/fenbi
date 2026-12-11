@@ -13,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
@@ -30,6 +29,7 @@ import com.lytree.qbank.databinding.FragmentReciteOutlineBinding
 import com.lytree.qbank.databinding.ItemOutlineLineBinding
 import com.lytree.qbank.databinding.ItemOutlineSourceBinding
 import com.lytree.qbank.databinding.ItemOutlineTagBinding
+import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.FbTitleBar
 import kotlinx.coroutines.launch
 
@@ -600,19 +600,22 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
             toast(R.string.lib_reset_none)
             return
         }
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.lib_reset_done)
-            .setMessage(getString(R.string.lib_reset_msg, count))
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        FbDialog.confirm(
+            context = requireContext(),
+            title = getString(R.string.lib_reset_done),
+            message = getString(R.string.lib_reset_msg, count),
+            okText = getString(android.R.string.ok),
+            cancelText = getString(android.R.string.cancel),
+            destructive = true,
+            onOk = {
                 ReciteLibraryRepository.clearDone(requireContext())
                 done = emptySet()
                 revealed.clear()
                 rebuildRows()
                 renderProgress()
                 toast(R.string.lib_reset_ok)
-            }
-            .show()
+            },
+        )
     }
 
     // ---------------------------------------------------------------- 小工具

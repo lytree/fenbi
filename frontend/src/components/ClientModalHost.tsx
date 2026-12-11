@@ -33,6 +33,10 @@ export default defineComponent({
     const onKeydown = (e: KeyboardEvent) => {
       if (!ui.modal) return
       if (e.key === 'Escape') { e.preventDefault(); cancel(); return }
+      const target = e.target as HTMLElement | null
+      // Native buttons handle Enter/Space themselves. Never let a focused
+      // cancel button fall through to the dialog-level Enter shortcut.
+      if (target?.closest('button')) return
       if (e.key === 'Enter' && ((ui.modal.rows ?? 1) <= 1 || e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         ok()

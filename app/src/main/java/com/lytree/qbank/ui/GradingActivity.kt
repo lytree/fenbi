@@ -1,7 +1,6 @@
 package com.lytree.qbank.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -266,20 +265,15 @@ class GradingActivity : Activity() {
             Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
             return
         }
-        val preview = TextView(this).apply {
-            text = request.previewText()
-            textSize = 12f
-            setTextIsSelectable(true)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-        }
-        val scroll = android.widget.ScrollView(this).apply { addView(preview) }
-        AlertDialog.Builder(this)
-            .setTitle("确认发送本题内容？")
-            .setMessage("仅发送当前题。API Key 不会显示在预览中；AI 结果只作为建议。")
-            .setView(scroll)
-            .setPositiveButton("发送") { _, _ -> executeAi(r, request) }
-            .setNegativeButton("取消", null)
-            .show()
+        FbDialog.confirm(
+            context = this,
+            title = "确认发送本题内容？",
+            message = "仅发送当前题。API Key 不会显示在预览中；AI 结果只作为建议。\n\n" +
+                request.previewText(),
+            okText = "发送",
+            cancelText = "取消",
+            onOk = { executeAi(r, request) },
+        )
     }
 
     private fun executeAi(r: AnswerResult, request: AiGradingRequest) {
@@ -350,16 +344,16 @@ class GradingActivity : Activity() {
         }
         val skippedText = if (plan.skipped.isEmpty()) "" else
             "\n\n跳过 ${plan.skipped.size} 题：空答案/纯手写、缺评分依据或规格无效，不会发送请求。"
-        AlertDialog.Builder(this)
-            .setTitle("批量 AI 初评")
-            .setMessage(
-                "将串行发送 ${plan.requestCount} 题，共 ${plan.requestCount} 次请求。" +
-                    "共享材料${if (b.checkIncludeMaterial.isChecked()) "会" else "不会"}随题发送。" +
-                    "任一请求失败即停止后续请求；可随时取消。结果只保存为建议，不会确认或修改最终分数。$skippedText"
-            )
-            .setPositiveButton("确认开始") { _, _ -> executeBatchAi(plan) }
-            .setNegativeButton("取消", null)
-            .show()
+        FbDialog.confirm(
+            context = this,
+            title = "批量 AI 初评",
+            message = "将串行发送 ${plan.requestCount} 题，共 ${plan.requestCount} 次请求。" +
+                "共享材料${if (b.checkIncludeMaterial.isChecked()) "会" else "不会"}随题发送。" +
+                "任一请求失败即停止后续请求；可随时取消。结果只保存为建议，不会确认或修改最终分数。$skippedText",
+            okText = "确认开始",
+            cancelText = "取消",
+            onOk = { executeBatchAi(plan) },
+        )
     }
 
     private fun executeBatchAi(plan: com.lytree.qbank.engine.AiBatchPlanner.Plan) {

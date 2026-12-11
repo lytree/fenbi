@@ -3,7 +3,7 @@ import {
 } from 'vue'
 import type { PropType } from 'vue'
 import type { Question, Sheet } from '../types'
-import { currentQuestions, loadQuestionSheetsForGids, state, toast } from '../paper-store'
+import { askConfirm, currentQuestions, loadQuestionSheetsForGids, state, toast } from '../paper-store'
 import {
   cancelDownload, downloadTaskOf, enqueueGroupDownload, enqueuePaperDownload,
   installedPackages, offlineDownloads, removeDownloadedPaper, removalImpact, retryDownload,
@@ -162,7 +162,8 @@ export default defineComponent({
         const hint = impact.pendingOutbox > 0
           ? `本卷有 ${impact.pendingOutbox} 项未同步学习数据；只删除下载内容不会删除它们。`
           : '成绩、草稿、收藏和复习记录都会保留。'
-        if (!window.confirm(`删除「${sheet.name}」的离线内容？\n\n${hint}`)) return
+        const ok = await askConfirm(`删除「${sheet.name}」的离线内容？`, hint, '删除离线内容')
+        if (!ok) return
         const { pendingOutbox } = await removeDownloadedPaper(sheet.serverGid)
         await loadInstalled()
         offlineMsg.value = pendingOutbox > 0

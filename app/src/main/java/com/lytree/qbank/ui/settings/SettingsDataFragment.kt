@@ -15,6 +15,7 @@ import com.lytree.qbank.R
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.databinding.FragmentSettingsDataBinding
+import com.lytree.qbank.data.backup.BackupArchive
 import com.lytree.qbank.ui.FbDialog
 import java.io.File
 import java.text.SimpleDateFormat
@@ -162,36 +163,110 @@ class SettingsDataFragment : SettingsTaskFragment() {
     }
 
     private fun confirmRestore(snapshot: CloudSync.Snapshot, fmt: SimpleDateFormat) {
-        FbDialog.confirm(
-            requireContext(),
-            "用 ${fmt.format(Date(snapshot.createdAt))} 的云端备份覆盖本机？\n\n" +
-                "试卷、作答记录、笔迹与设置都会被替换，恢复完成后 App 会自动重启。",
-            okText = "下载并恢复",
-            onOk = { downloadAndRestore(snapshot) }
-        )
-    }
-
-    private fun downloadAndRestore(snapshot: CloudSync.Snapshot) {
+        if (busy) return
         val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
-        runTask("正在下载备份…") { _ ->
+        runTask("正在下载并校验备份…") { _ ->
             val dir = File(requireContext().cacheDir, "cloud-restore").apply { mkdirs() }
             val zip = File(dir, "qbank-cloud-${snapshot.id}.zip")
-            CloudSync.download(session, snapshot.id, zip) { p ->
-                postProgress(p, "正在下载 ${(p * 100).toInt()}%")
+            var openedForCleanup: BackupArchive.Opened? = null
+            var confirmationShown = false
+            try {
+                CloudSync.download(session, snapshot.id, zip) { p ->
+                    postProgress(p, "正在下载 ${(p * 100).toInt()}%")
+                }
+                setProgress(-1f, "正在校验备份包…")
+                val opened = BackupManager.openForRestore(requireContext(), zip)
+                openedForCleanup = opened
+                zip.delete()
+                if (_binding == null) {
+                    BackupManager.discardOpened(opened)
+                    openedForCleanup = null
+                    return@runTask
+                }
+                withContext(Dispatchers.Main) {
+                    FbDialog.confirm(
+                        requireContext(),
+                        cloudRestoreConfirmationMessage(snapshot, opened, fmt),
+                        okText = "创建安全备份并恢复",
+                        cancelText = "取消",
+                        title = "确认恢复云端备份",
+                        destructive = true,
+                        onOk = { installCloudRestore(opened) },
+                        onCancel = { BackupManager.discardOpened(opened) },
+                    )
+                }
+                confirmationShown = true
+                openedForCleanup = null  // 由 onOk / onCancel 接管
+            } catch (e: Exception) {
+                if (!confirmationShown) openedForCleanup?.let { BackupManager.discardOpened(it) }
+                zip.delete()
+                throw e
             }
-            setProgress(-1f, "正在恢复…")
-            BackupManager.restore(requireContext(), zip) { p, label ->
-                postProgress(p, label)
-            }
-            zip.delete()
-            withContext(Dispatchers.Main) { announceRestart() }
         }
     }
 
-    private fun announceRestart() {
+    private fun cloudRestoreConfirmationMessage(
+        snapshot: CloudSync.Snapshot,
+        opened: BackupArchive.Opened,
+        fmt: SimpleDateFormat,
+    ): String {
+        val manifest = opened.manifest
+        val sourceTime = if (snapshot.createdAt > 0) fmt.format(Date(snapshot.createdAt)) else "未知"
+        val counts = manifest.counts
+        return buildString {
+            append("云端快照：").append(sourceTime).append('\n')
+            append("来源设备：").append(snapshot.device.ifBlank { "未知" }).append('\n')
+            append("App 版本：").append(
+                manifest.versionName.ifBlank { snapshot.versionName.ifBlank { "未知" } }
+            ).append('\n')
+            append("备份大小：").append(humanSize(snapshot.bytes)).append('\n')
+            append("内容：")
+                .append(counts["papers"] ?: snapshot.papers).append(" 卷 / ")
+                .append(counts["questions"] ?: snapshot.questions).append(" 题 / ")
+                .append(counts["records"] ?: 0).append(" 条记录 / ")
+                .append(manifest.imageCount).append(" 张配图\n")
+            append("校验已通过：app tag / schema / 数据库 MD5 / dbVersion；配图目录与恢复内容会继续检查。\n\n")
+            append("将恢复 / 覆盖：\n")
+            append("· 试卷、题目、作答、草稿、成绩、笔迹、每题用时、会话明细\n")
+            append("· 收藏、笔记、已掌握 / 复习状态与复习事件\n")
+            append("· 应用私有配图；备份中包含的偏好设置\n\n")
+            append("实际未包含或不清空的偏好：backup_meta、ai_grading_settings；其他当前偏好也不会凭空补入。\n\n")
+            append("确认后会先创建完整安全备份，再覆盖当前数据；恢复完成后 App 自动重启。\n")
+            append("恢复失败会回滚；恢复成功后如需撤销，可用刚创建的安全备份重新恢复。")
+        }
+    }
+
+    private fun installCloudRestore(opened: BackupArchive.Opened) {
+        runTask("正在创建安全备份…") { _ ->
+            var safetyBackupName = ""
+            try {
+                val safetyBackup = BackupManager.createSafetyBackup(requireContext()) { p, label ->
+                    postProgress(p, label)
+                }.localFile
+                safetyBackupName = safetyBackup.name
+                setProgress(-1f, "正在恢复…")
+                BackupManager.installOpened(requireContext(), opened) { p, label ->
+                    postProgress(p, label)
+                }
+                withContext(Dispatchers.Main) { announceRestart(safetyBackupName) }
+            } catch (e: Exception) {
+                BackupManager.discardOpened(opened)
+                val suffix = if (safetyBackupName.isBlank()) "" else "\n\n已创建安全备份：$safetyBackupName"
+                withContext(Dispatchers.Main) {
+                    FbDialog.alert(
+                        requireContext(),
+                        (e.message ?: "恢复失败") + suffix,
+                        title = "恢复失败",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun announceRestart(safetyBackupName: String) {
         val dialog = FbDialog.alert(
             requireContext(),
-            "云端备份已恢复。\n\nApp 需要重启一次才能读到新数据。",
+            "云端备份已恢复。\n\n安全备份：$safetyBackupName\n\nApp 需要重启一次才能读到新数据。",
             title = "恢复完成",
             okText = "重启",
             onOk = { restartApp() }

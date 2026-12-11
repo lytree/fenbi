@@ -461,6 +461,11 @@
         <item name="android:textColor">@color/fb_text_on_primary</item>
     </style>
 
+    <style name="FbDialogActionDanger" parent="FbDialogAction">
+        <item name="android:background">@drawable/bg_fb_btn_danger</item>
+        <item name="android:textColor">@color/fb_text_on_primary</item>
+    </style>
+
     <!-- 弹层顶部拖拽条 -->
     <style name="FbSheetHandle">
         <item name="android:layout_width">36dp</item>

@@ -1,8 +1,8 @@
 package com.lytree.qbank.ui.recite
 
 import android.content.Context
-import androidx.appcompat.app.AlertDialog
 import com.lytree.qbank.R
+import com.lytree.qbank.ui.FbDialog
 
 /**
  * 顶栏「A小 / A中 / A大」的选字号弹层。
@@ -18,13 +18,14 @@ internal object ReciteFontPicker {
             context.getString(R.string.recite_font_medium),
             context.getString(R.string.recite_font_large),
         )
-        AlertDialog.Builder(context)
-            .setTitle(R.string.recite_font_title)
-            .setSingleChoiceItems(labels, current) { dialog, which ->
-                dialog.dismiss()
-                if (which != current) onPick(which)
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        FbDialog.list(
+            context = context,
+            title = context.getString(R.string.recite_font_title),
+            items = labels.mapIndexed { index, label ->
+                if (index == current) "✓ $label" else label
+            }.toTypedArray(),
+            cancelText = context.getString(android.R.string.cancel),
+            onPick = { which -> if (which != current) onPick(which) },
+        )
     }
 }

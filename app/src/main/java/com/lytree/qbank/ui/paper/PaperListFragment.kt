@@ -29,6 +29,7 @@ import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
 import com.lytree.qbank.ui.settings.SettingsFragment
 import com.lytree.qbank.ui.study.StudyFragment
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -47,6 +48,7 @@ class PaperListFragment : Fragment(), Refreshable {
     private val adapter = PaperTreeAdapter()
     /** 列表刷新任务：连续刷新时取消上一次，避免旧结果后到覆盖新结果 */
     private var refreshJob: Job? = null
+    private var paperOperationBusy = false
     private lateinit var db: QBankDb
 
     /** 收起的组 id（存本地，切 Tab / 重进 App 都保持） */
@@ -375,16 +377,50 @@ class PaperListFragment : Fragment(), Refreshable {
     private fun confirmDeleteDownload(paper: Paper) {
         FbDialog.confirm(
             requireContext(),
-            "删除「${paper.name}」的离线正文？\n\n只删除正文与配图，作答记录、草稿、收藏、笔记与复习进度都会保留。",
-            okText = getString(R.string.action_delete),
-            onOk = {
-                val repo = repository() ?: return@confirm
-                viewLifecycleOwner.lifecycleScope.launch {
-                    repo.deleteDownload(paper.gid)
-                    toast("已删除离线内容，学习记录已保留")
-                }
+            message = buildString {
+                append("删除「").append(paper.name).append("」的离线正文？\n\n")
+                append("· 只删除正文、配图与离线包；可重新下载，可能需要联网\n")
+                append("· 作答记录、草稿、收藏、笔记、已掌握与复习进度都会保留\n")
+                append("· 不删除服务端题库")
             },
+            title = "删除离线内容？",
+            okText = getString(R.string.action_delete),
+            cancelText = getString(R.string.action_cancel),
+            destructive = true,
+            onOk = { deleteDownload(paper) },
         )
+    }
+
+    private fun deleteDownload(paper: Paper) {
+        if (paperOperationBusy) return
+        val repo = repository() ?: return
+        paperOperationBusy = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val removed = repo.deleteDownload(paper.gid)
+                if (_binding == null) return@launch
+                if (removed) {
+                    refresh()
+                    toast("已删除离线内容，学习记录已保留")
+                } else {
+                    FbDialog.alert(requireContext(), "没有找到可删除的离线内容。")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_binding == null) return@launch
+                FbDialog.confirm(
+                    requireContext(),
+                    "删除「${paper.name}」离线内容失败。\n\n${e.message ?: "请重试。"}",
+                    title = "删除失败",
+                    okText = "重试",
+                    cancelText = "关闭",
+                    onOk = { confirmDeleteDownload(paper) },
+                )
+            } finally {
+                paperOperationBusy = false
+            }
+        }
     }
 
     private fun checkUpdates(gids: Collection<String>, label: String) {
@@ -736,16 +772,46 @@ class PaperListFragment : Fragment(), Refreshable {
         }
         FbDialog.confirm(
             requireContext(),
-            "删除「${set.title}」整组已下载的正文与配图？\n\n只删除离线内容，作答记录、草稿、收藏、笔记与复习进度都会保留。",
-            okText = getString(R.string.action_delete),
-            onOk = {
-                val repo = repository() ?: return@confirm
-                viewLifecycleOwner.lifecycleScope.launch {
-                    targets.forEach { repo.deleteDownload(it.gid) }
-                    toast("已删除整组离线内容，学习记录已保留")
-                }
+            message = buildString {
+                append("删除「").append(set.title).append("」整组已下载的正文与配图？\n\n")
+                append("· ").append(targets.size).append(" 份卷的离线正文、配图与离线包；可重新下载\n")
+                append("· 只删除离线内容；作答记录、草稿、收藏、笔记、已掌握与复习进度都会保留\n")
+                append("· 不删除题库题目或服务端内容")
             },
+            title = "删除整组离线内容？",
+            okText = getString(R.string.action_delete),
+            cancelText = getString(R.string.action_cancel),
+            destructive = true,
+            onOk = { deleteSetDownloads(set, targets.map { it.gid }) },
         )
+    }
+
+    private fun deleteSetDownloads(set: PaperSet, targetGids: List<String>) {
+        if (paperOperationBusy) return
+        val repo = repository() ?: return
+        paperOperationBusy = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                targetGids.forEach { repo.deleteDownload(it) }
+                if (_binding == null) return@launch
+                refresh()
+                toast("已删除整组离线内容，学习记录已保留")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_binding == null) return@launch
+                FbDialog.confirm(
+                    requireContext(),
+                    "删除「${set.title}」整组离线内容失败；已处理的卷不会回滚。\n\n${e.message ?: "请重试。"}",
+                    title = "删除失败",
+                    okText = "重新检查并重试",
+                    cancelText = "关闭",
+                    onOk = { confirmDeleteSetDownloads(set) },
+                )
+            } finally {
+                paperOperationBusy = false
+            }
+        }
     }
 
     /** 顶栏「归档」：列出已归档的组，选一组确认恢复 */
@@ -783,19 +849,56 @@ class PaperListFragment : Fragment(), Refreshable {
     private fun confirmDeleteSet(set: PaperSet) {
         FbDialog.confirm(
             requireContext(),
-            "删除「${set.title}」这一组？组里 ${set.paperCount} 份试卷的题目和作答记录会一起删除，删了不能恢复。",
+            message = buildString {
+                append("删除「").append(set.title).append("」这一组？\n\n")
+                append("· ").append(set.paperCount).append(" 份卷；").append(set.questionCount).append(" 道题\n")
+                append("· 只删除不再被其他卷引用的题；仍被其他卷使用的题保留\n")
+                append("· 删除这些卷的作答、草稿、成绩、笔迹、每题用时、会话明细与整组作答\n")
+                append("· 删除相关课程 / 复习投影并重新计算；题目不再被引用时，题目级收藏与笔记也会清理\n")
+                append("· 已下载离线内容不在本确认范围；如需释放空间，请单独删除离线内容\n\n")
+                append("删了不能恢复；确认前可先创建完整安全备份。")
+            },
+            title = "删除整组？",
             okText = getString(R.string.action_delete),
-            onOk = {
-                if (set.id > 0) {
-                    db.deletePaperSet(set.id)
-                } else {
-                    set.papers.forEach { db.deletePaper(it.id) }
+            cancelText = getString(R.string.action_cancel),
+            destructive = true,
+            onOk = { deleteSet(set) },
+        )
+    }
+
+    private fun deleteSet(set: PaperSet) {
+        if (paperOperationBusy) return
+        paperOperationBusy = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (set.id > 0) {
+                        db.deletePaperSet(set.id)
+                    } else {
+                        set.papers.forEach { db.deletePaper(it.id) }
+                    }
                 }
+                if (_binding == null) return@launch
                 collapsed.remove(adapter.keyOf(set))
                 saveCollapsed()
                 refresh()
+                toast("已删除「${set.title}」；原数据不能恢复。")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_binding == null) return@launch
+                FbDialog.confirm(
+                    requireContext(),
+                    "删除「${set.title}」失败。\n\n${e.message ?: "请重试。"}\n\n可能已有部分卷删除；请刷新查看，必要时用安全备份恢复。",
+                    title = "删除失败",
+                    okText = "重试",
+                    cancelText = "关闭",
+                    onOk = { confirmDeleteSet(set) },
+                )
+            } finally {
+                paperOperationBusy = false
             }
-        )
+        }
     }
 
     // ---------------------------------------------------------------- 数据

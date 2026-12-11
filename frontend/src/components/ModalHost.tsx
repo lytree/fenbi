@@ -53,6 +53,9 @@ export default defineComponent({
       const m = ui.modal
       if (!m) return
       if (e.key === 'Escape') { e.preventDefault(); cancel(); return }
+      const target = e.target as HTMLElement | null
+      // Buttons have native keyboard activation; don't also run the dialog shortcut.
+      if (target?.closest('button')) return
       const singleLine = m.kind === 'text' && (m.rows ?? 1) <= 1
       if (e.key === 'Enter' && (singleLine || e.ctrlKey || e.metaKey)) {
         e.preventDefault()

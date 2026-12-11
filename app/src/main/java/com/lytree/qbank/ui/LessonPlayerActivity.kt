@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -25,6 +24,7 @@ import com.lytree.qbank.data.model.LessonStepType
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityLessonPlayerBinding
 import com.lytree.qbank.engine.LessonScripts
+import com.lytree.qbank.ui.FbDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -468,39 +468,43 @@ class LessonPlayerActivity : Activity() {
         val step = currentStep() ?: return
         val existing = bookmarks.firstOrNull { it.stepId == step.stepId }
         if (existing != null) {
-            AlertDialog.Builder(this)
-                .setTitle("书签「${existing.label.ifBlank { step.title }}」")
-                .setPositiveButton("移除书签") { _, _ ->
-                    bookmarks.removeAll { it.stepId == step.stepId }
-                    renderStep(loadInk = false)
-                    saveState()
-                }
-                .setNegativeButton("重命名") { _, _ -> askBookmarkName(step, existing.label) }
-                .setNeutralButton("取消", null)
-                .show()
+            FbDialog.list(
+                context = this,
+                title = "书签「${existing.label.ifBlank { step.title }}」",
+                items = arrayOf("移除书签", "重命名"),
+                cancelText = "取消",
+                onPick = { which ->
+                    when (which) {
+                        0 -> {
+                            bookmarks.removeAll { it.stepId == step.stepId }
+                            renderStep(loadInk = false)
+                            saveState()
+                        }
+                        1 -> askBookmarkName(step, existing.label)
+                    }
+                },
+            )
         } else {
             askBookmarkName(step, step.title.ifBlank { typeLabel(step) })
         }
     }
 
     private fun askBookmarkName(step: LessonStep, initial: String) {
-        val input = EditText(this).apply {
-            setText(initial)
-            setSelection(text.length)
-            minHeight = dp(48)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("书签名称")
-            .setView(input)
-            .setPositiveButton("保存") { _, _ ->
-                val label = input.text?.toString().orEmpty().trim()
+        FbDialog.input(
+            context = this,
+            title = "书签名称",
+            initial = initial,
+            multiline = false,
+            okText = "保存",
+            onOk = { raw ->
+                val label = raw.trim()
+                if (label.isEmpty()) return@input
                 bookmarks.removeAll { it.stepId == step.stepId }
                 bookmarks += LessonBookmark(step.stepId, label, System.currentTimeMillis())
                 renderStep(loadInk = false)
                 saveState()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+            },
+        )
     }
 
     private fun toggleFavorite() {
@@ -549,11 +553,15 @@ class LessonPlayerActivity : Activity() {
     }
 
     private fun confirmClearInk() {
-        AlertDialog.Builder(this)
-            .setTitle("清除当前步骤的全部笔迹？")
-            .setPositiveButton("清除") { _, _ -> b.lessonInkOverlay.clear() }
-            .setNegativeButton("取消", null)
-            .show()
+        FbDialog.confirm(
+            context = this,
+            title = "清除当前步骤的全部笔迹？",
+            message = "只清除当前步骤；其他步骤笔迹不受影响。",
+            okText = "清除",
+            cancelText = "取消",
+            destructive = true,
+            onOk = { b.lessonInkOverlay.clear() },
+        )
     }
 
     private fun addText(text: String, sizeSp: Float, colorRes: Int, bold: Boolean = false) {

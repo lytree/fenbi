@@ -547,24 +547,77 @@ class StudyFragment : Fragment(), Refreshable {
         )
     }
 
+    private var deleteRecordBusy = false
+
     private fun confirmDeleteRecord(record: ExamRecord) {
+        val pendingReview = record.results.count { it.pendingReview }
+        val pendingKey = record.pendingCount
         FbDialog.confirm(
             context = requireContext(),
-            message = getString(R.string.record_delete_confirm, record.displayTitle),
+            title = "删除这一场练习？",
+            message = buildString {
+                append("「").append(record.displayTitle).append("」\n")
+                append("试卷：").append(record.paperName.ifBlank { "未知" }).append("；状态：").append(record.status).append('\n')
+                append("已答 ").append(record.answeredCount).append(" / ").append(record.totalCount)
+                append("；正确 ").append(record.correctCount)
+                append("；部分 ").append(record.partialCount).append('\n')
+                append("得分 ").append(record.score).append(" / ").append(record.fullScore)
+                append("；已用 ").append(record.durationSec).append(" 秒")
+                append("；标记 ").append(record.marked.size).append('\n')
+                if (pendingReview > 0) append("待人工确认 ").append(pendingReview).append(" 题；")
+                if (pendingKey > 0) append("缺少标准答案 ").append(pendingKey).append(" 题；")
+                if (pendingReview > 0 || pendingKey > 0) append('\n')
+                if (record.scope.isNotBlank()) append("范围：").append(record.scope).append('\n')
+                append('\n')
+                append("· 删除这一场的作答、草稿、成绩、评分字段、笔迹、每题用时、会话明细\n")
+                append("· 撤回本场对复习的贡献并重新计算复习投影\n")
+                if (!record.isDone) append("· 清理本范围的续做进度与题序\n")
+                append("· 已同步记录会产生删除同步 / tombstone\n\n")
+                append("· 不删除题目、题目级收藏、题目级笔记、试卷本身\n")
+                append("删了不能恢复；确认前可先创建完整安全备份。")
+            },
             okText = getString(R.string.action_delete),
-            onOk = {
-                // 未完成的记录删掉等于放弃这一轮：连进度一起清，别让下次进卷又弹「继续答题」
-                if (!record.isDone) {
-                    db.clearProgress(record.paperId, record.scope)
-                    com.lytree.qbank.engine.ExamOrder.clear(
-                        requireContext(), record.paperId, record.scope
-                    )
+            cancelText = getString(R.string.action_cancel),
+            destructive = true,
+            onOk = { deleteRecord(record) },
+        )
+    }
+
+    private fun deleteRecord(record: ExamRecord) {
+        if (deleteRecordBusy) return
+        deleteRecordBusy = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val ctx = requireContext()
+                withContext(Dispatchers.IO) {
+                    // 未完成的记录删掉等于放弃这一轮：连进度一起清，别让下次进卷又弹「继续答题」
+                    if (!record.isDone) {
+                        db.clearProgress(record.paperId, record.scope)
+                        com.lytree.qbank.engine.ExamOrder.clear(
+                            ctx, record.paperId, record.scope
+                        )
+                    }
+                    db.deleteRecord(record.id)
                 }
-                db.deleteRecord(record.id)
+                if (_binding == null) return@launch
                 refresh()
                 Toast.makeText(requireContext(), R.string.record_deleted, Toast.LENGTH_SHORT).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_binding == null) return@launch
+                FbDialog.confirm(
+                    requireContext(),
+                    "删除「${record.displayTitle}」失败。\n\n${e.message ?: "请重试。"}\n\n请刷新确认；失败可能已部分清理进度，记录删除本身是事务。",
+                    title = "删除失败",
+                    okText = "重试",
+                    cancelText = "关闭",
+                    onOk = { confirmDeleteRecord(record) },
+                )
+            } finally {
+                deleteRecordBusy = false
             }
-        )
+        }
     }
 
     /** 取下一页：接在已加载的条数后面，取完了把 hasMore 交回适配器决定尾部写什么 */

@@ -127,18 +127,25 @@ class LocalBackupFragment : Fragment() {
         busy = true
         showProgress("正在读取备份包…")
         viewLifecycleOwner.lifecycleScope.launch {
+            var pickedTarget: File? = null
             try {
                 val ctx = requireContext()
                 val dir = File(ctx.cacheDir, "restore-pick").apply { mkdirs() }
                 val target = File(dir, "picked-${System.currentTimeMillis()}.zip")
+                pickedTarget = target
                 withContext(Dispatchers.IO) {
                     val input = ctx.contentResolver.openInputStream(uri)
                         ?: throw IllegalStateException("无法读取这个文件")
                     input.use { source -> target.outputStream().use { source.copyTo(it) } }
                 }
-                if (_binding == null) return@launch
+                if (_binding == null) {
+                    pickedTarget?.delete()
+                    busy = false
+                    return@launch
+                }
                 validateAndConfirm(target)
             } catch (e: Exception) {
+                pickedTarget?.delete()
                 busy = false
                 if (_binding != null) {
                     hideProgress()
@@ -150,32 +157,74 @@ class LocalBackupFragment : Fragment() {
 
     /** 先校验不落地；确认后才真正覆盖。校验失败不会碰本机数据。 */
     private suspend fun validateAndConfirm(zip: File) {
+        var openedForCleanup: BackupArchive.Opened? = null
+        var confirmationShown = false
         try {
             setProgress(-1f, "正在校验备份包…")
             val opened = BackupManager.openForRestore(requireContext(), zip)
+            openedForCleanup = opened
+            cleanupPickedSource(zip)
             if (_binding == null) {
                 BackupManager.discardOpened(opened)
+                openedForCleanup = null
                 return
             }
             hideProgress()
             busy = false
-            val manifest = opened.manifest
             FbDialog.confirm(
                 requireContext(),
-                "备份包：${zip.name}\n" +
-                    "${manifest.counts["papers"] ?: 0} 卷 / ${manifest.counts["questions"] ?: 0} 题 / " +
-                    "${manifest.counts["records"] ?: 0} 条记录\n\n" +
-                    "恢复会覆盖本机的试卷、作答记录与笔迹，完成后 App 会自动重启。",
-                okText = "覆盖并恢复",
+                restoreConfirmationMessage(zip, opened),
+                okText = "创建安全备份并恢复",
+                cancelText = "取消",
+                title = "确认恢复备份",
+                destructive = true,
                 onOk = { install(opened) },
-                onCancel = { BackupManager.discardOpened(opened) }
+                onCancel = { BackupManager.discardOpened(opened) },
             )
+            confirmationShown = true
+            openedForCleanup = null  // 由 onOk / onCancel 接管
         } catch (e: Exception) {
+            if (!confirmationShown) openedForCleanup?.let { BackupManager.discardOpened(it) }
+            cleanupPickedSource(zip)
             busy = false
             if (_binding != null) {
                 hideProgress()
                 toast(e.message ?: "备份包校验失败")
             }
+        }
+    }
+
+    private fun cleanupPickedSource(zip: File) {
+        if (zip.parentFile?.name == "restore-pick") zip.delete()
+    }
+
+    private fun restoreConfirmationMessage(zip: File, opened: BackupArchive.Opened): String {
+        val manifest = opened.manifest
+        val createdAt = if (manifest.createdAt > 0) {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(manifest.createdAt))
+        } else {
+            "未知"
+        }
+        val counts = manifest.counts
+        return buildString {
+            append("来源：").append(zip.name).append('\n')
+            append("备份时间：").append(createdAt).append('\n')
+            append("App 版本：").append(manifest.versionName.ifBlank { "未知" }).append('\n')
+            append("来源设备：").append(manifest.device.ifBlank { "未知" }).append('\n')
+            append("内容大小：").append(humanSize(manifest.totalBytes)).append('\n')
+            append("内容：")
+                .append(counts["papers"] ?: 0).append(" 卷 / ")
+                .append(counts["questions"] ?: 0).append(" 题 / ")
+                .append(counts["records"] ?: 0).append(" 条记录 / ")
+                .append(manifest.imageCount).append(" 张配图\n")
+            append("校验已通过：app tag / schema / 数据库 MD5 / dbVersion；配图目录与恢复内容会继续检查。\n\n")
+            append("将恢复 / 覆盖：\n")
+            append("· 试卷、题目、作答、草稿、成绩、笔迹、每题用时、会话明细\n")
+            append("· 收藏、笔记、已掌握 / 复习状态与复习事件\n")
+            append("· 应用私有配图；备份中包含的偏好设置\n\n")
+            append("实际未包含或不清空的偏好：backup_meta、ai_grading_settings；其他当前偏好也不会凭空补入。\n\n")
+            append("确认后会先创建完整安全备份，再覆盖当前数据；恢复完成后 App 自动重启。\n")
+            append("恢复失败会回滚；恢复成功后如需撤销，可用刚创建的安全备份重新恢复。")
         }
     }
 
@@ -185,27 +234,41 @@ class LocalBackupFragment : Fragment() {
             return
         }
         busy = true
-        showProgress("正在恢复…")
+        showProgress("正在创建安全备份…")
         viewLifecycleOwner.lifecycleScope.launch {
+            var safetyBackupName = ""
             try {
+                val safetyBackup = BackupManager.createSafetyBackup(requireContext()) { p, label ->
+                    Handler(Looper.getMainLooper()).post { setProgress(p, label) }
+                }.localFile
+                safetyBackupName = safetyBackup.name
+                if (_binding != null) showProgress("正在恢复…")
                 BackupManager.installOpened(requireContext(), opened) { p, label ->
                     Handler(Looper.getMainLooper()).post { setProgress(p, label) }
                 }
                 if (_binding == null) return@launch
                 hideProgress()
-                announceRestart()
+                announceRestart(safetyBackupName)
             } catch (e: Exception) {
-                toast(e.message ?: "恢复失败")
+                BackupManager.discardOpened(opened)
+                if (_binding == null) return@launch
+                hideProgress()
+                val suffix = if (safetyBackupName.isBlank()) "" else "\n\n已创建安全备份：$safetyBackupName"
+                FbDialog.alert(
+                    requireContext(),
+                    (e.message ?: "恢复失败") + suffix,
+                    title = "恢复失败",
+                )
             } finally {
                 busy = false
             }
         }
     }
 
-    private fun announceRestart() {
+    private fun announceRestart(safetyBackupName: String) {
         val dialog = FbDialog.alert(
             requireContext(),
-            "本地备份已恢复。\n\nApp 需要重启一次才能读到新数据。",
+            "本地备份已恢复。\n\n安全备份：$safetyBackupName\n\nApp 需要重启一次才能读到新数据。",
             title = "恢复完成",
             okText = "重启",
             onOk = { restartApp() }
@@ -253,18 +316,10 @@ class LocalBackupFragment : Fragment() {
     }
 
     private fun confirmLocalFile(file: File) {
-        FbDialog.confirm(
-            requireContext(),
-            "用本地备份「${file.name}」覆盖本机？\n\n恢复前会先校验备份包；校验通过才会覆盖，完成后 App 自动重启。",
-            okText = "校验并恢复",
-            onOk = {
-                if (!busy) {
-                    busy = true
-                    showProgress("正在校验备份包…")
-                    viewLifecycleOwner.lifecycleScope.launch { validateAndConfirm(file) }
-                }
-            }
-        )
+        if (busy) return
+        busy = true
+        showProgress("正在校验备份包…")
+        viewLifecycleOwner.lifecycleScope.launch { validateAndConfirm(file) }
     }
 
     private fun action(text: String, onClick: () -> Unit): TextView =

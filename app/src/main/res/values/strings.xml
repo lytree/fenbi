@@ -80,8 +80,6 @@
     <string name="word_import_all_dup">词表里的词条都已经在词库中了，不用再导入</string>
     <string name="word_import_pick_none">请至少勾选一条词条</string>
     <string name="word_import_excel_only">词表只支持 Excel(.xlsx)，请把文件另存为 .xlsx 再导入</string>
-    <string name="word_import_replace_confirm_title">覆盖模式只勾了部分词条</string>
-    <string name="word_import_replace_confirm_msg">覆盖会先清空整个词库，但这次只勾了 %1$d 条 —— 其余词条都会被删掉。确定继续？</string>
     <string name="action_reset">重置</string>
 
     <string name="action_import">导入</string>

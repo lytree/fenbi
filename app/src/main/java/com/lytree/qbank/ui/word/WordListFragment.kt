@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -21,9 +20,11 @@ import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.data.model.WordCategory
 import com.lytree.qbank.databinding.FragmentWordsBinding
+import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.FbTitleBar
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.recite.RecitePage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -210,22 +211,39 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
     }
 
     private fun confirmDeleteSelected() {
-        val ids = adapter.selectedIds
+        val ids = adapter.selectedIds.toList()
         if (ids.isEmpty()) {
             toast(getString(R.string.word_select_none))
             return
         }
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.word_delete_confirm_title)
-            .setMessage(getString(R.string.word_delete_confirm_msg, ids.size))
-            .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.word_select_delete) { _, _ ->
-                val n = db.deleteWords(ids)
-                adapter.exitSelection()
-                refresh()
-                toast(getString(R.string.word_delete_done, n))
-            }
-            .show()
+        FbDialog.confirm(
+            context = requireContext(),
+            title = getString(R.string.word_delete_confirm_title),
+            message = getString(R.string.word_delete_confirm_msg, ids.size),
+            okText = getString(R.string.word_select_delete),
+            cancelText = getString(R.string.action_cancel),
+            destructive = true,
+            onOk = {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    try {
+                        val n = withContext(Dispatchers.IO) { db.deleteWords(ids) }
+                        if (_binding == null) return@launch
+                        adapter.exitSelection()
+                        refresh()
+                        toast(getString(R.string.word_delete_done, n))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (_binding == null) return@launch
+                        FbDialog.alert(
+                            context = requireContext(),
+                            title = getString(R.string.word_delete_confirm_title),
+                            message = e.message ?: "删除失败，请重试。",
+                        )
+                    }
+                }
+            },
+        )
     }
 
     private fun scopeLabel(): String = when (filter) {
