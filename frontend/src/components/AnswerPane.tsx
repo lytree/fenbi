@@ -214,7 +214,7 @@ export default defineComponent({
           })) {
             toast(next ? '已收藏' : '已取消收藏', 'ok')
           } else {
-            toast('这题还没发布到手机，发布后再收藏', 'err')
+            toast('这题还没发布，发布后再收藏', 'err')
           }
         }
         return

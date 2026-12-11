@@ -1,5 +1,5 @@
 import { defineComponent, nextTick, ref, watch } from 'vue'
-import { cancelWaiting, closeModal, confirmImport, ui } from '../store'
+import { closeModal, confirmImport, ui } from '../store'
 import ImportReview from './ImportReview'
 
 /**
@@ -44,8 +44,6 @@ export default defineComponent({
     const cancel = () => {
       const m = ui.modal
       if (!m) return
-      // 「等手机确认」没有取消这一说，只有撤回请求
-      if (m.kind === 'waiting') { void cancelWaiting(); return }
       closeModal(m.kind === 'confirm' ? false : null)
     }
 
@@ -73,17 +71,7 @@ export default defineComponent({
           <div class={['modal', m.kind === 'import' && 'modal-wide']} onKeydown={onKeydown}>
             <h3>{m.title}</h3>
 
-            {m.kind === 'waiting'
-              ? (
-                <div class="mbody">
-                  <div class="wait-line">
-                    <span class="spinner"></span>
-                    <b>{m.message}</b>
-                  </div>
-                  <div class="hint" style="margin-top:10px">{m.label}</div>
-                </div>
-              )
-              : m.kind === 'confirm'
+            {m.kind === 'confirm'
                 ? (
                 <div class="mbody">
                   <div class="confirm-text">{m.message}</div>
@@ -151,14 +139,12 @@ export default defineComponent({
             <div class="mfoot">
               {m.kind === 'errors'
                 ? <button class="primary" onClick={ok}>知道了</button>
-                : m.kind === 'waiting'
-                  ? <button class="ghost" onClick={cancel}>撤回请求</button>
-                  : (
-                    <>
-                      <button class="ghost" onClick={cancel}>取消</button>
-                      <button class="primary" onClick={ok}>{m.okText ?? '确定'}</button>
-                    </>
-                  )}
+                : (
+                  <>
+                    <button class="ghost" onClick={cancel}>取消</button>
+                    <button class="primary" onClick={ok}>{m.okText ?? '确定'}</button>
+                  </>
+                )}
             </div>
           </div>
         </div>

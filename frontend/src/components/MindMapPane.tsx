@@ -35,7 +35,7 @@ function grow(el: HTMLTextAreaElement) {
  * **写入口只有大纲这一处**：图（markmap 画布）挪去了右栏「背诵预览」，那边看图、
  * 点节点跳回大纲，这边改字——一份数据一个写入口，不会出现「图改了、大纲没跟着变」。
  *
- * 整份读、整份写：保存要过手机确认（和背诵词库、发布同一套闸门）。
+ * 整份读、整份写：整份保存直接写库。
  */
 export default defineComponent({
   name: 'MindMapPane',
@@ -145,7 +145,7 @@ export default defineComponent({
           <div class="empty-state">
             <div class="empty-card">
               <h2>{mindmap.loading ? '读取中…' : '读不到导图'}</h2>
-              <p>确认数据源可用（服务端已登录 / 手机编辑器开着），再点左边「思维导图」。</p>
+              <p>确认服务端已登录（工具条「服务器」），再点左边「思维导图」。</p>
             </div>
           </div>
         )

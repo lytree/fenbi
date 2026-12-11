@@ -16,24 +16,23 @@ import {
   loadServerSession, serverDeleteFile, serverFiles, serverFileUrl, serverUploadFile,
 } from './server-api'
 import type {
-  ConfirmRequired, DedupeResponse, McpKeyResult, PublishResponse, SearchHit, SearchResponse,
+  DedupeResponse, PublishResponse, SearchHit, SearchResponse,
 } from './api'
 import type {
   BankOverview, DifficultyFilter,
-  EditorPaper, EditorView, Filter, Group, Issue, LibraryCatalog, LibraryItem, LibrarySaveResult,
+  EditorPaper, EditorView, Filter, Group, Issue, LibraryCatalog, LibraryItem,
   LibraryTag, MindMapCatalog, MindMapNode, MindMapSaveResult,
   MindMapSection, MindMapTopic, PaperSetInfo,
   QIssue, Question, QuestionType, ReciteCard, ReciteCatalog, ReciteCategory,
-  ReciteSaveResult, ReciteSubjectInfo, ResourceFile, Sheet, SubjectFilter,
-  TypeFilter, VersionInfo, WireSheet, WordItem, PaperProfile,
+  ReciteSubjectInfo, ResourceFile, Sheet, SubjectFilter,
+  TypeFilter, WireSheet, WordItem, PaperProfile,
 } from './types'
-import { formatTime, nextUid, sleep } from './util'
+import { formatTime, nextUid } from './util'
 import { parsePasted } from './paste'
 import { parseWorkbook, matchBackfill } from './importx'
 import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './importx'
 import { typeName } from './xingce'
 import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts } from './lesson-draft'
-import type { LessonSaveResult } from './api'
 import {
   gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError,
   type SpecObject,
@@ -44,15 +43,6 @@ import { hasBlockingIssues, reviewQuestions } from './import-review'
 
 export { TYPE_LABEL, TYPE_SHORT, PROFILE_LABEL } from './paper-store'
 export type { ModalState, ImportPreview } from './paper-store'
-
-/** 等手机确认的动作；发布 / 回滚共用一套轮询，背诵词库的保存 / 重置也走同一条路 */
-type WaitingKind =
-  | 'publish' | 'restore' | 'delete'
-  | 'recite-save' | 'recite-reset'
-  | 'mindmap-save' | 'mindmap-reset'
-  | 'library-save' | 'library-reset'
-  | 'lesson-save'
-  | 'mcp'
 
 /* ------------------------------------------------------------------ 全库检索 / 查重 */
 
@@ -324,7 +314,7 @@ export async function openSet(id: number, opts: { force?: boolean } = {}): Promi
     const ok = await askConfirm(
       '这一组还有没保存的内容',
       hasUnsavedLessonDrafts() && !state.dirty
-        ? '有题目的人工讲解脚本还没保存到手机。切换试卷会丢掉这些讲解改动，确定吗？'
+        ? '有题目的人工讲解脚本还没保存。切换试卷会丢掉这些讲解改动，确定吗？'
         : '切换会丢掉刚才的题目或讲解改动，确定吗？',
       '丢掉改动',
     )
@@ -368,10 +358,9 @@ export function serialize(): WireSheet[] {
 }
 
 /**
- * 发布到手机题库。
+ * 发布到题库。
  *
- * 网页没有写权限：点「发布到题库」只是把内容送过去登记，手机那边弹「确认发布」，
- * 点了才真正写库。这里一直等到手机给结论——成功 / 拒绝 / 超时。
+ * 登录会话就是写权限：点「发布到题库」直接写库，返回发布结果。
  */
 export async function publish(opts: { replace?: boolean } = {}): Promise<boolean> {
   const paper = state.paper
@@ -383,27 +372,10 @@ export async function publish(opts: { replace?: boolean } = {}): Promise<boolean
     toast('还一道可用的题都没有，先加题（或启用已禁用的题）', 'err')
     return false
   }
-  if (ui.waitingId) {
-    toast('还有一条请求在等手机处理，等它结束再发', 'err')
-    return false
-  }
-
   ui.busy = true
   try {
     const r = await api.publish(title, !!opts.replace, sheets)
-    // 不带 needConfirm 就是服务端直发了（只有带 X-Lan-Key 的 AI 客户端会走到这里）
-    const result = 'needConfirm' in r
-      ? await waitPhone(
-        'publish',
-        r,
-        `发布「${r.title}」`,
-        r.replaced
-          ? '这次是覆盖发布：题目原地更新，练习记录与未交卷草稿全部保留，去掉的题只停用不删除；旧内容会先存一版。'
-          : '确认后写进手机题库，App 首页就能看到。',
-      )
-      : r
-    if (!result) return false
-    await afterPublished(paper, title, result as PublishResponse)
+    await afterPublished(paper, title, r)
     return true
   } catch (e) {
     const msg = e instanceof Error ? e.message : '发布失败'
@@ -442,100 +414,10 @@ async function afterPublished(paper: EditorPaper, title: string, r: PublishRespo
   const archived = r.version ? ' · 旧内容已存为版本' : ''
   const off = r.disabledQuestions ? ` · ${r.disabledQuestions} 题已禁用` : ''
   toast(
-    `已发布「${title}」· ${r.questionCount} 题${off}${r.replaced ? ' · 覆盖了同名组' : ''}${archived}，手机在设置里点「从服务器下载题库」就能看到`,
+    `已发布「${title}」· ${r.questionCount} 题${off}${r.replaced ? ' · 覆盖了同名组' : ''}${archived}` +
+      (loadServerSession() ? '，手机在设置里点「从服务器下载题库」就能看到' : '，手机上就能刷'),
     'ok',
   )
-}
-
-/**
- * 等手机点确认：弹一层「等待中」，轮询到结论为止。
- *
- * 先查一次再睡，手机上已经点过的话不用白等一轮；撤回时会清掉 ui.waitingId，
- * 循环自己就退出了。
- */
-export async function waitPhone(
-  kind: WaitingKind,
-  req: ConfirmRequired,
-  message: string,
-  extra: string,
-  failText: { rejected: string; expired: string } = {
-    rejected: '手机上点了「不」，题库没动',
-    expired: '请求已作废，要发就再点一次',
-  },
-): Promise<PublishResponse | ReciteSaveResult | LibrarySaveResult | LessonSaveResult | McpKeyResult | null> {
-  ui.busy = false
-  ui.waitingId = req.requestId
-  ui.waitingKind = kind
-  ui.modal = {
-    kind: 'waiting',
-    title: '等手机上点「确认」',
-    message,
-    label: '手机「局域网编辑器」里会弹确认框（不在那个页面时会收到通知）；不想发了可以在这里撤回。'
-      + (extra ? '\n' + extra : ''),
-    resolve: () => {},
-  }
-
-  const deadline = Date.now() + Math.max(30, req.ttlSec) * 1000
-  while (ui.waitingId === req.requestId) {
-    let s
-    try {
-      s = await api.publishStatus(req.requestId)
-    } catch {
-      await sleep(1200)
-      continue
-    }
-    if (s.status === 'pending') {
-      if (Date.now() > deadline) {
-        finishWaiting()
-        toast('等太久没确认，请求已作废；要发就再点一次', 'err')
-        return null
-      }
-      if (ui.modal?.kind === 'waiting') {
-        const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-        ui.modal.label =
-          `还剩 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}，手机上点「确认」才会执行。`
-      }
-      await sleep(1200)
-      continue
-    }
-
-    finishWaiting()
-    if (s.status === 'approved' && s.result) return s.result
-    if (s.status === 'rejected') {
-      toast(s.error ? `手机上确认了，但没成功：${s.error}` : failText.rejected, s.error ? 'err' : '')
-    } else {
-      toast(failText.expired, 'err')
-    }
-    return null
-  }
-  return null
-}
-
-/**
- * 取 MCP 配置（含写入口令）。
- *
- * 网页没有写权限：服务端只登记一条请求，手机上点「确认提供」才把 key 交出来，
- * 拒绝或超时就当没拿到。返回值是可直接粘贴的整段 JSON。
- */
-export async function requestMcpConfig(): Promise<string | null> {
-  if (ui.waitingId) {
-    toast('还有一条请求在等手机处理，等它结束再取', 'err')
-    return null
-  }
-  try {
-    const r = await api.mcpInfo()
-    const result = await waitPhone(
-      'mcp',
-      { needConfirm: true, requestId: r.requestId, title: 'MCP 配置', detail: '', ttlSec: r.ttlSec },
-      '获取 AI（MCP）写入口令',
-      '确认之后网页就能拿到写入口令，配到 AI 客户端里可直接发布 / 回滚 / 保存；不想给就点「不给」。',
-      { rejected: '手机上没同意，没拿到 MCP 配置', expired: '等太久没确认，重新点一次「复制 MCP」' },
-    )
-    return (result as McpKeyResult | null)?.config ?? null
-  } catch (e) {
-    await showErrors('拿不到 MCP 配置', e instanceof Error ? e.message : '请求失败')
-    return null
-  }
 }
 
 /* ------------------------------------------------------------------ 题目操作 */
@@ -1436,7 +1318,7 @@ export function openPasteDialog() {
 /**
  * 工具条「导入文件」的入口：文件选择完在这里解析并弹预览。
  *
- * 解析全在前端做（importx.ts），发到手机的仍是普通 JSON——手机端不需要认识 Excel。
+ * 解析全在前端做（importx.ts），提交的仍是普通 JSON——手机端不需要认识 Excel。
  * 文件里认得出题干/选项列 → 题目导入；只有题号/答案/解析 → 按当前卷做答案后补。
  */
 export async function handleImportFiles(files: FileList | null): Promise<void> {
@@ -1635,164 +1517,41 @@ export async function loadVersions() {
 export const versionReason = (reason: string) =>
   reason === 'restore' ? '回滚前存档' : '发布前存档'
 
-/** 回滚到某一版：手机端会先把「现在」再存一版，所以滚错了还能滚回来 */
-export async function restoreVersion(v: VersionInfo): Promise<void> {
-  const ok = await askConfirm(
-    '回滚到这一版？',
-    `${formatTime(v.savedAt)} · ${v.paperCount} 卷 ${v.questionCount} 题` + '\n\n' +
-      '回滚会覆盖现在这一组；现在的内容也会先存一版，滚错了还能再滚回来。旧卷的作答记录不会跟着回来。' + '\n\n' +
-      '和发布一样，要等手机点确认才会执行。',
-    '发到手机确认',
-  )
-  if (!ok) return
-  if (ui.waitingId) { toast('还有一条请求在等手机处理，等它结束再发', 'err'); return }
-  ui.busy = true
-  try {
-    const r = await api.restoreVersion(v.id, state.paper?.id ?? 0, state.paper?.name ?? '')
-    const result = 'needConfirm' in r
-      ? await waitPhone(
-        'restore',
-        r,
-        `回滚「${r.title}」`,
-        '回滚会把这一组换成选中的那一版；换之前的内容也会先存一版。',
-      )
-      : r
-    if (!result) return
-    await loadSets()
-    if (state.paper) await openSet((result as PublishResponse).setId, { force: true })
-    toast(`已回滚到 ${formatTime(v.savedAt)} 那一版 · ${(result as PublishResponse).questionCount} 题`, 'ok')
-  } catch (e) {
-    toast(e instanceof Error ? e.message : '回滚失败', 'err')
-  } finally {
-    ui.busy = false
-  }
-}
-
-/** 删存档不动题库，网页上确认一下就够 */
-export async function deleteVersion(v: VersionInfo): Promise<void> {
-  const ok = await askConfirm(
-    '删掉这份版本存档？',
-    `${formatTime(v.savedAt)} · ${v.paperCount} 卷 ${v.questionCount} 题` + '\n\n' +
-      '只删存档，App 里的试卷和作答记录都不受影响。',
-    '删存档',
-  )
-  if (!ok) return
-  try {
-    await api.deleteVersion(v.id)
-    state.versions = state.versions.filter((x) => x.id !== v.id)
-    toast('存档已删', 'ok')
-  } catch (e) {
-    toast(e instanceof Error ? e.message : '删存档失败', 'err')
-  }
-}
-
-/* ------------------------------------------------------------------ 删除：手机上是最后一道闸 */
+/* ------------------------------------------------------------------ 删除：网页上直接执行 */
 
 /**
- * 删一组：电脑这边只发请求，手机上确认了才真删。
+ * 删一组：弹一次普通确认，然后直接删。
  *
- * 为什么不在网页上直接删：浏览器开着的那台电脑未必是机主，误点一下就是整组题没了。
- * 手机上那一下确认，等于把「破坏性操作」的许可留在人手里。
+ * 编辑已经统一在服务端做，登录会话本身就是写权限的边界；
+ * 以前那套「发请求到手机、等手机点确认」在局域网编辑器下线后就只剩删除还挂着，
+ * 结果是点了删除永远等不到确认。现在删完立即刷新左栏。
+ * 组里的卷和题一起删，练习记录保留（记录里有题面快照，成绩还能回看）。
  */
 export async function requestDeleteSet(setId: number, title: string): Promise<void> {
   if (setId <= 0) return
-  if (ui.waitingId) {
-    toast('还有一条删除请求在等手机确认，先处理完再发', 'err')
-    return
-  }
   const go = await askConfirm(
     `删除「${title}」这一组？`,
-    '点「发到手机确认」只是发个请求——手机的「局域网编辑器」会弹确认框，在手机上点「确认删除」才真的删。' + '\n\n' +
-      '10 分钟内没人确认，请求自动作废。',
-    '发到手机确认',
+    '组里的卷和题会从题库里删掉，不能恢复；练习记录会保留。',
+    '删除',
   )
   if (!go) return
+  ui.busy = true
   try {
-    const r = await api.requestDelete(setId)
-    ui.waitingId = r.requestId
-    ui.waitingKind = 'delete'
-    ui.modal = {
-      kind: 'waiting',
-      title: '等手机上点「确认删除」',
-      message: `删除「${r.title}」` + '\n' + r.detail,
-      label: '手机上会收到一条通知；不想删了可以在这里撤回。',
-      resolve: () => {},
+    const r = await api.deleteSet(setId)
+    if (state.paper && state.paper.id === setId) {
+      state.paper = null
+      state.dirty = false
+      state.versions = []
+      state.expanded = []
+      state.focused = null
     }
-    void pollDelete(r.requestId, setId, r.title, r.ttlSec)
+    await loadSets()
+    refreshGroups()
+    toast(`已删除「${r.title || title}」· ${r.deletedPapers} 卷 ${r.deletedQuestions} 题`, 'ok')
   } catch (e) {
-    toast(e instanceof Error ? e.message : '发不出删除请求', 'err')
-  }
-}
-
-function finishWaiting() {
-  ui.waitingId = null
-  ui.waitingKind = null
-  if (ui.modal?.kind === 'waiting') closeModal()
-}
-
-/** 网页上撤回：手机还没点的话，那边就不弹了 */
-export async function cancelWaiting(): Promise<void> {
-  const id = ui.waitingId
-  if (!id) return
-  const kind = ui.waitingKind
-  finishWaiting()
-  try {
-    const r = kind === 'delete' ? await api.cancelDelete(id) : await api.cancelPublish(id)
-    // 手机上刚点过确认的话，服务端会明确回 ok=false——这时候别说「已撤回」
-    if (r.ok === false) toast('手机上已经点了确认，撤不回来了', 'err')
-    else toast('已撤回，手机上不会再问', 'ok')
-  } catch {
-    toast('请求可能已经被手机处理过了', '')
-  }
-}
-
-async function pollDelete(id: string, setId: number, title: string, ttlSec: number) {
-  const deadline = Date.now() + Math.max(30, ttlSec) * 1000
-  while (ui.waitingId === id) {
-    if (Date.now() > deadline) {
-      finishWaiting()
-      toast('等太久没确认，请求已作废；要删再发一次', 'err')
-      return
-    }
-    await sleep(1200)
-    if (ui.waitingId !== id) return
-
-    let s
-    try {
-      s = await api.deleteStatus(id)
-    } catch {
-      continue
-    }
-    if (s.status === 'pending') {
-      if (ui.modal?.kind === 'waiting') {
-        const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-        ui.modal.label =
-          `还剩 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}，手机上点「确认删除」才会执行。`
-      }
-      continue
-    }
-
-    finishWaiting()
-    if (s.status === 'approved') {
-      if (state.paper && state.paper.id === setId) {
-        state.paper = null
-        state.dirty = false
-        state.versions = []
-        state.expanded = []
-        state.focused = null
-      }
-      await loadSets()
-      refreshGroups()
-      toast(`手机上已确认，删掉了「${title}」`, 'ok')
-    } else if (s.status === 'rejected') {
-      toast(
-        s.error ? `删除没成功：${s.error}` : '手机上点了「不删」，题库没动',
-        s.error ? 'err' : '',
-      )
-    } else {
-      toast('请求已作废，要删就再发一次', 'err')
-    }
-    return
+    toast(e instanceof Error ? e.message : '删除失败', 'err')
+  } finally {
+    ui.busy = false
   }
 }
 
@@ -1801,7 +1560,7 @@ async function pollDelete(id: string, setId: number, title: string, ttlSec: numb
 /**
  * 背诵编辑器自己的状态。与题库编辑完全独立：
  * `subject = 'words'` 是词条词库（DB 逐条改），其余是政治 / 常识两块背诵内容
- * （整份编辑、整份保存，保存要过手机确认）。
+ * （整份编辑、整份保存）。
  */
 export const recite = reactive({
   subjects: [] as ReciteSubjectInfo[],
@@ -1809,7 +1568,7 @@ export const recite = reactive({
   subject: '',
   catalog: null as ReciteCatalog | null,
   loading: false,
-  /** 有没保存到手机的改动（保存成功后清掉） */
+  /** 有没保存的改动（保存成功后清掉） */
   dirty: false,
   query: '',
   catFilter: 'all' as string,
@@ -2060,8 +1819,7 @@ export const reciteVisibleCards = computed<ReciteCard[]>(() => {
 /* ---------------- 背诵保存 / 重置 ---------------- */
 
 /**
- * 整份保存。网页没有写权限：先在服务端校验结构，再登记一条待确认请求，
- * 手机上点「确认保存」才落盘（和发布同一套流程）。
+ * 整份保存背诵词库：校验结构后直接写库（登录会话本身就有写权限）。
  */
 export async function saveRecite(): Promise<boolean> {
   const cat = recite.catalog
@@ -2072,10 +1830,6 @@ export async function saveRecite(): Promise<boolean> {
     return false
   }
   if (!cat.title.trim()) { toast('先给这块内容起个标题', 'err'); return false }
-  if (ui.waitingId) {
-    toast('还有一条请求在等手机处理，等它结束再发', 'err')
-    return false
-  }
 
   ui.busy = true
   try {
@@ -2086,22 +1840,17 @@ export async function saveRecite(): Promise<boolean> {
       categories: cat.categories.map((c) => ({ id: c.id, name: c.name, group: c.group })),
       cards: cat.cards.map((c) => ({ ...c })),
     }
-    const r = await api.reciteSave(payload)
-    const result = 'needConfirm' in r
-      ? await waitPhone(
-        'recite-save',
-        r,
-        `保存背诵词库「${r.title}」`,
-        '确认后 App 里的这块背诵内容会换成网页上这一版。',
-      )
-      : r
-    if (!result) return false
+    const result = await api.reciteSave(payload)
     recite.dirty = false
     await loadReciteSubjects()
     await openReciteSubject(cat.subject, { force: true })
     const cardCount = 'cardCount' in result ? result.cardCount : undefined
     const savedTitle = 'title' in result ? result.title : cat.title
-    toast(`已保存「${savedTitle ?? cat.title}」· ${cardCount ?? '?'} 张卡片，回手机就能背`, 'ok')
+    toast(
+      `已保存「${savedTitle ?? cat.title}」· ${cardCount ?? '?'} 张卡片` +
+        (loadServerSession() ? '，已同步到服务端' : '，回手机就能背'),
+      'ok',
+    )
     return true
   } catch (e) {
     await showErrors('保存没成功', e instanceof Error ? e.message : '保存失败')
@@ -2119,17 +1868,12 @@ export async function resetRecite(): Promise<void> {
     `把「${cat.title}」重置回 App 内置内容？`,
     '会删掉网页 / AI 存过的那版，回到 APK 里内置的词库。' +
       (cat.hasEdits ? '\n\n这块内容现在有覆盖版，重置后当前网页上的未保存改动也一并丢弃。' : ''),
-    '发到手机确认',
+    '重置',
   )
   if (!ok) return
-  if (ui.waitingId) { toast('还有一条请求在等手机处理，等它结束再发', 'err'); return }
   ui.busy = true
   try {
-    const r = await api.reciteReset(cat.subject)
-    const result = 'needConfirm' in r
-      ? await waitPhone('recite-reset', r, `重置「${cat.title}」`, '重置会删掉覆盖版，回到内置内容。')
-      : r
-    if (!result) return
+    const result = await api.reciteReset(cat.subject)
     recite.dirty = false
     await loadReciteSubjects()
     await openReciteSubject(cat.subject, { force: true })
@@ -2203,7 +1947,7 @@ export function updateWordRow(id: number, patch: Partial<WordItem>) {
   Object.assign(w, patch)
 }
 
-/** 保存一条词条：直接写库（逐条小改不过手机确认），失败弹原因 */
+/** 保存一条词条：直接写库，失败弹原因 */
 export async function saveWordItem(w: WordItem): Promise<void> {
   if (!w.text.trim()) { toast('词条不能为空', 'err'); return }
   ui.busy = true
@@ -2393,14 +2137,14 @@ export async function maybeRestoreDraft(): Promise<boolean> {
 
 /**
  * 导图编辑器自己的状态。与题库编辑、背诵词库都独立：
- * 整份读出来在前端改，一次提交整份回去；保存要过手机确认。
+ * 整份读出来在前端改，一次提交整份回去。
  *
  * 展开状态只活在内存里（编辑一下路径就会变，持久化反而错位）。
  */
 export const mindmap = reactive({
   catalog: null as MindMapCatalog | null,
   loading: false,
-  /** 有没保存到手机的改动（保存成功后清掉） */
+  /** 有没保存的改动（保存成功后清掉） */
   dirty: false,
   /** 顶部板块筛选；'all' = 全部板块 */
   section: 'all',
@@ -2683,27 +2427,16 @@ export async function saveMindMap(): Promise<boolean> {
   if (!cat) return false
   const problem = mindMapIssue(cat)
   if (problem) { toast(problem, 'err'); return false }
-  if (ui.waitingId) {
-    toast('还有一条请求在等手机处理，等它结束再发', 'err')
-    return false
-  }
-
   ui.busy = true
   try {
-    const r = await api.mindmapSave({ ...cat })
-    const result = 'needConfirm' in r
-      ? await waitPhone(
-        'mindmap-save',
-        r,
-        `保存导图「${r.title}」`,
-        '确认后 App 里的思维导图会换成网页上这一版。',
-      )
-      : r
-    if (!result) return false
+    const result = await api.mindmapSave({ ...cat })
     mindmap.dirty = false
     await loadMindMap(true)
     const topics = (result as MindMapSaveResult).topicCount
-    toast(`已保存思维导图 · ${topics ?? '?'} 个主题，回手机就能看`, 'ok')
+    toast(
+      `已保存思维导图 · ${topics ?? '?'} 个主题` + (loadServerSession() ? '，已同步到服务端' : '，回手机就能看'),
+      'ok',
+    )
     return true
   } catch (e) {
     await showErrors('保存没成功', e instanceof Error ? e.message : '保存失败')
@@ -2721,17 +2454,12 @@ export async function resetMindMap(): Promise<void> {
     '把思维导图重置回 App 内置内容？',
     '会删掉网页 / AI 存过的那版导图，回到 APK 里内置的树。' +
       (cat.hasEdits ? '\n\n现在有覆盖版，重置后当前网页上的未保存改动也一并丢弃。' : ''),
-    '发到手机确认',
+    '重置',
   )
   if (!ok) return
-  if (ui.waitingId) { toast('还有一条请求在等手机处理，等它结束再发', 'err'); return }
   ui.busy = true
   try {
-    const r = await api.mindmapReset()
-    const result = 'needConfirm' in r
-      ? await waitPhone('mindmap-reset', r, '重置思维导图', '重置会删掉覆盖版，回到内置内容。')
-      : r
-    if (!result) return
+    const result = await api.mindmapReset()
     mindmap.dirty = false
     await loadMindMap(true)
     const wasReset = (result as MindMapSaveResult).reset
@@ -2818,13 +2546,13 @@ export function mindMapPreviewTopic(): MindMapTopic | null {
  * 大纲编辑器自己的状态。政治页在 App 里就是这一份库（`recite_library.json`），
  * 所以网页这边改的也是它——旧的卡片库（`recite_politics.json`）已经退场。
  *
- * 整份读、整份写：保存要过手机确认（和词库 / 导图同一套闸门）。
+ * 整份读、整份写。
  * 1400 多条一次全渲染会卡，按标签分段 + 每段先出 30 条，点「显示更多」再放。
  */
 export const library = reactive({
   catalog: null as LibraryCatalog | null,
   loading: false,
-  /** 有没保存到手机的改动（保存成功后清掉） */
+  /** 有没保存的改动（保存成功后清掉） */
   dirty: false,
   query: '',
   /** 标签筛选：'all' = 全部 */
@@ -3063,11 +2791,6 @@ export async function saveLibrary(): Promise<boolean> {
     toast(`第「${bad.id}」条有问题：${why}`, 'err')
     return false
   }
-  if (ui.waitingId) {
-    toast('还有一条请求在等手机处理，等它结束再发', 'err')
-    return false
-  }
-
   ui.busy = true
   try {
     const payload: LibraryCatalog = {
@@ -3082,21 +2805,15 @@ export async function saveLibrary(): Promise<boolean> {
         tags: [...x.tags],
       })),
     }
-    const r = await api.librarySave(payload)
-    const result = 'needConfirm' in r
-      ? await waitPhone(
-        'library-save',
-        r,
-        `保存「${r.title}」`,
-        '确认后 App 里政治大纲会换成网页上这一版（覆盖文件，删掉就回内置内容）。',
-      )
-      : r
-    if (!result) return false
+    const result = await api.librarySave(payload)
     library.dirty = false
     await loadLibrary(true)
     await loadReciteSubjects()
     const count = 'itemCount' in result ? result.itemCount : undefined
-    toast(`已保存政治大纲 · ${count ?? '?'} 条内容，回手机大纲页就能看`, 'ok')
+    toast(
+      `已保存政治大纲 · ${count ?? '?'} 条内容` + (loadServerSession() ? '，已同步到服务端' : '，回手机大纲页就能看'),
+      'ok',
+    )
     return true
   } catch (e) {
     await showErrors('保存没成功', e instanceof Error ? e.message : '保存失败')
@@ -3113,17 +2830,12 @@ export async function resetLibrary(): Promise<void> {
     '把政治大纲重置回 App 内置内容？',
     '会删掉网页 / AI 存过的那版大纲，回到 APK 里内置的重点背诵。' +
       (cat.hasEdits ? '\n\n现在有覆盖版，重置后当前网页上的未保存改动也一并丢弃。' : ''),
-    '发到手机确认',
+    '重置',
   )
   if (!ok) return
-  if (ui.waitingId) { toast('还有一条请求在等手机处理，等它结束再发', 'err'); return }
   ui.busy = true
   try {
-    const r = await api.libraryReset()
-    const result = 'needConfirm' in r
-      ? await waitPhone('library-reset', r, '重置政治大纲', '重置会删掉覆盖版，回到内置内容。')
-      : r
-    if (!result) return
+    const result = await api.libraryReset()
     library.dirty = false
     await loadLibrary(true)
     await loadReciteSubjects()

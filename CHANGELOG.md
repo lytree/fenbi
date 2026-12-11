@@ -37,6 +37,7 @@
 * `ClientModalHost` / `ModalHost` 已聚焦按钮时不再被 `Enter` 误触发其他操作
 * `AnswerImportUi` 原有覆盖数量不再统计整卷而非实际匹配项
 * `WordImportActivity` `replaceAll` 完整选择不再绕过确认
+* **网页编辑器不再等手机确认**：发布、背诵词库、思维导图、政治大纲、人工讲解、删组全部直接写服务端；移除 `waitPhone` 轮询、等待弹窗与 `needConfirm` 分支，以及 `/api/publish/status`、`/api/publish/cancel`、`/api/mcp`、`/api/version/restore`、`/api/version/delete` 等已不存在的局域网接口；版本面板改为只读存档列表
 
 ## [1.5.1] - 2026-12-10
 

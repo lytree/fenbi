@@ -68,8 +68,6 @@ let posts: { questionId: number; script: LessonScript }[]
 beforeEach(() => {
   clearAllLessonDrafts()
   ui.modal = null
-  ui.waitingId = null
-  ui.waitingKind = null
   ui.busy = false
   getScript = savedScript()
   posts = []
@@ -204,43 +202,6 @@ describe('LessonEditor', () => {
     wrapper.unmount()
   })
 
-  it('网页收到 needConfirm 后沿用现有确认轮询，approved 才提示保存成功', async () => {
-    let statusPolls = 0
-    fetchMock.mockImplementation(async (input: any, init?: RequestInit) => {
-      const url = String(input)
-      if (url.startsWith('/api/lesson/script') && (!init?.method || init.method === 'GET')) {
-        return json({ script: getScript })
-      }
-      if (url === '/api/lesson/script' && init?.method === 'POST') {
-        const body = JSON.parse(String(init.body))
-        posts.push(body)
-        return json({ needConfirm: true, requestId: 'lesson-1', title: '第 7 题讲解', detail: '', ttlSec: 60 })
-      }
-      if (url.startsWith('/api/publish/status')) {
-        statusPolls += 1
-        if (statusPolls === 1) return json({ status: 'pending' })
-        return json({
-          status: 'approved',
-          result: { ok: true, script: { ...posts[0].script, contentVersion: 'b'.repeat(64), updatedAt: 100 } },
-        })
-      }
-      return json({ error: `unexpected ${url}` }, 404)
-    })
-    const wrapper = mount(LessonEditor, { props: { question: q, initiallyOpen: true } })
-    await flushPromises()
-    await wrapper.find('[data-lesson-act="save"]').trigger('click')
-    await flushPromises()
-    expect(posts).toHaveLength(1)
-    expect(ui.waitingId).toBe('lesson-1')
-    expect(ui.modal?.kind).toBe('waiting')
-    // 首次 pending 后会等 1.2s；这里只等一次真实轮询间隔，避免引入全文件假定时器。
-    await new Promise(resolve => setTimeout(resolve, 1300))
-    await flushPromises()
-    expect(ui.waitingId).toBeNull()
-    expect(wrapper.find('.lesson-status.ok').text()).toContain('已保存')
-    wrapper.unmount()
-  })
-
   it('optionKey 只能从当前题目选项下拉选择；保存失败也保留草稿', async () => {
     const wrapper = mount(LessonEditor, { props: { question: q, initiallyOpen: true } })
     await flushPromises()
@@ -270,7 +231,7 @@ describe('LessonEditor', () => {
     const wrapper = mount(LessonEditor, { props: { question: newQ } })
     await wrapper.find('[data-lesson-act="toggle"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('还没有发布到手机')
+    expect(wrapper.text()).toContain('还没有发布')
     expect(fetchMock).not.toHaveBeenCalled()
     await wrapper.find('[data-lesson-act="add"]').trigger('click')
     const title = wrapper.findAll('.ls-title').at(-1)!

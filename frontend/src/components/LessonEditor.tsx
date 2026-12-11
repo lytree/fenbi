@@ -3,7 +3,7 @@ import type { PropType } from 'vue'
 import type { Question } from '../types'
 import { api } from '../api'
 import type { LessonSaveResult } from '../api'
-import { askConfirm, state, toast, ui, waitPhone } from '../store'
+import { askConfirm, state, toast, ui } from '../store'
 import {
   LESSON_LIMITS, LESSON_PREVIEW_LAYOUTS, LESSON_SCRIPT_MODES, LESSON_STEP_TYPES,
   UNKNOWN_CONTENT_VERSION, defaultLessonSteps, draftLessonScript, duplicateLessonStep,
@@ -125,7 +125,7 @@ export default defineComponent({
       const questionId = q().id
       if (!questionId) {
         useDefaultDraft()
-        loadError.value = '这道题还没有发布到手机，暂时只能先编辑草稿；发布题目并获得题目 id 后才能保存讲解。'
+        loadError.value = '这道题还没有发布，暂时只能先编辑草稿；发布题目并获得题目 id 后才能保存讲解。'
         return
       }
       loading.value = true
@@ -265,7 +265,7 @@ export default defineComponent({
       if (!script.value) return
       const ok = await askConfirm(
         '恢复默认讲解大纲？',
-        '会用题干、选项、答案、解析和考点重新生成当前编辑区的步骤，覆盖尚未保存的讲解改动；只有再点「保存讲解」才会写入手机。\n\n题目、答案、解析、评分、个人书签、播放进度和笔迹都不会被删除或重算。',
+        '会用题干、选项、答案、解析和考点重新生成当前编辑区的步骤，覆盖尚未保存的讲解改动；只有再点「保存讲解」才会写入题库。\n\n题目、答案、解析、评分、个人书签、播放进度和笔迹都不会被删除或重算。',
         '恢复默认大纲',
       )
       if (!ok || !script.value) return
@@ -273,7 +273,7 @@ export default defineComponent({
         script.value!.steps = defaultLessonSteps(q())
         script.value!.contentVersion = serverContentVersion.value || UNKNOWN_CONTENT_VERSION
       })
-      saveMessage.value = '已恢复为默认大纲（尚未保存到手机），请检查后点「保存讲解」。'
+      saveMessage.value = '已恢复为默认大纲（尚未保存），请检查后点「保存讲解」。'
       saveOk.value = true
     }
 
@@ -297,34 +297,11 @@ export default defineComponent({
         saveOk.value = false
         return
       }
-      if (ui.waitingId) {
-        saveMessage.value = '还有一条手机确认请求正在处理，请结束后再保存讲解。'
-        saveOk.value = false
-        return
-      }
-
       saving.value = true
       saveMessage.value = ''
       try {
         const res = await api.lessonScriptSave(questionId, payload)
-        let saved: LessonScript | undefined
-        if ('needConfirm' in res) {
-          const result = await waitPhone(
-            'lesson-save',
-            res,
-            `保存第 ${questionId} 题人工讲解`,
-            '只覆盖本题共用步骤与讲稿；个人书签、播放进度、笔迹、作答和最终分不变。',
-            { rejected: '手机上没有确认，讲解脚本未保存；网页草稿仍保留。', expired: '确认已超时，讲解脚本未保存；网页草稿仍保留。' },
-          )
-          if (!result) {
-            saveMessage.value = '没有拿到保存成功结果；当前草稿仍保留，可以重试。'
-            saveOk.value = false
-            return
-          }
-          saved = (result as LessonSaveResult).script
-        } else {
-          saved = res.script
-        }
+        const saved: LessonScript | undefined = res.script
         if (saved?.contentVersion) {
           payload.contentVersion = saved.contentVersion
           serverContentVersion.value = saved.contentVersion
@@ -336,7 +313,7 @@ export default defineComponent({
         baseline.value = JSON.stringify(payload)
         errors.value = []
         clearLessonDraft(q()._uid)
-        saveMessage.value = '讲解脚本已保存到手机。'
+        saveMessage.value = '讲解脚本已保存。'
         saveOk.value = true
         toast('人工讲解已保存', 'ok')
       } catch (e) {
@@ -424,7 +401,7 @@ export default defineComponent({
                 {state.dirty
                   ? (
                     <div class="lesson-notice warn">
-                      题目本身还有未发布的修改。讲解保存时以手机里当前题目为准；如果刚改过选项 / 答案，请先发布题目，再回来核对引用并保存讲解。
+                      题目本身还有未发布的修改。讲解保存时以题库里当前题目为准；如果刚改过选项 / 答案，请先发布题目，再回来核对引用并保存讲解。
                     </div>
                   )
                   : null}

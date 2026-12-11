@@ -90,7 +90,7 @@ const WordEditor = defineComponent({
               {w.id === 0 ? '新增词条' : '保存修改'}
             </button>
             <button class="ghost sm danger" onClick={() => void deleteWordItem(w)}>删除</button>
-            <span class="rhint-inline">词条编辑直接写库，不用手机确认；删错可以再加回来。</span>
+            <span class="rhint-inline">词条编辑直接写库；删错可以再加回来。</span>
           </div>
         </div>
       )

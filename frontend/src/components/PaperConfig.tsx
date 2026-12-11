@@ -266,7 +266,7 @@ export default defineComponent({
             </div>
 
             <div class="drawer-foot">
-              <span class="mini-hint">改完点「发布到题库」才写进手机。</span>
+              <span class="mini-hint">改完点「发布到题库」才写进题库。</span>
               <button class="primary sm" onClick={props.onClose}>完成</button>
             </div>
           </aside>

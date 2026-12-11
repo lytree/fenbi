@@ -8,8 +8,8 @@
  * 数字 id 用 gid 的稳定哈希生成，刷新页面不会变；真正的 gid / rev 在内存表里维护。
  */
 import {
-  idOfGid, loadServerSession, serverDedupe, serverLibraries, serverPaper, serverPapers, serverRecord,
-  serverRecords, serverSearch, serverSets,
+  idOfGid, loadServerSession, serverDedupe, serverDeleteSet, serverLibraries, serverPaper, serverPapers,
+  serverRecord, serverRecords, serverSearch, serverSets,
 } from './server-api'
 import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
 import type { LessonScript } from './lesson'
@@ -17,7 +17,8 @@ import type {
   PaperProfile, PaperSetInfo, Question, QuestionType, SetPaperInfo, Sheet, WireSheet, WireQuestion,
 } from './types'
 import type {
-  DedupeResponse, PaperResponse, RecordDetail, RecordInfo, SearchParams, SearchResponse, SetsResponse,
+  DedupeResponse, PaperResponse, PublishResponse, RecordDetail, RecordInfo, SearchParams, SearchResponse,
+  SetsResponse,
 } from './api'
 
 const DIFFICULTY_TEXT = ['', '易', '中', '难']
@@ -178,6 +179,24 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
     } as Sheet)
   }
   return { id: setId, title: meta?.title ?? '', sheets, questionCount, missingAnswers: missing }
+}
+
+/**
+ * 删一整组：服务端直接删，不再回手机上等确认。
+ *
+ * 组里的卷、题一起删；练习记录保留（记录里有题面快照，删题之后成绩仍能回看）。
+ */
+export async function deleteServerSet(
+  setId: number,
+): Promise<{ ok: boolean; title: string; deletedPapers: number; deletedQuestions: number }> {
+  const s = session()
+  const meta = setMeta.get(setId)
+  const gid = meta?.gid ?? setGidById.get(setId)
+  if (!gid) throw new Error('找不到这个题库组，刷新列表后再试')
+  const r = await serverDeleteSet(s, gid)
+  setMeta.delete(setId)
+  setGidById.delete(setId)
+  return { ok: r.ok, title: r.title || meta?.title || '', deletedPapers: r.deletedPapers, deletedQuestions: r.deletedQuestions }
 }
 
 /** 归档 / 恢复一组。 */
@@ -418,7 +437,7 @@ function uuid(): string {
  * 同名组已存在且没勾「覆盖」时抛出带「确认覆盖」的错误，交给 store 弹确认框；
  * 去掉的题只发 disable，不删数据。
  */
-export async function publishServer(title: string, replace: boolean, sheets: WireSheet[]): Promise<unknown> {
+export async function publishServer(title: string, replace: boolean, sheets: WireSheet[]): Promise<PublishResponse> {
   const s = session()
   const libraries = await serverLibraries(s)
   let library = libraries[0]

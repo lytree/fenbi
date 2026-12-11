@@ -532,6 +532,27 @@ export async function serverSets(session: ServerSession, libraryGid: string): Pr
   return data.sets ?? []
 }
 
+export interface ServerSetDeleteResult {
+  ok: boolean
+  gid: string
+  title: string
+  deletedPapers: number
+  deletedQuestions: number
+  deletedAt: number
+}
+
+/** 删一整组：组、卷、题一起删；练习记录保留。 */
+export async function serverDeleteSet(
+  session: ServerSession,
+  setGid: string,
+): Promise<ServerSetDeleteResult> {
+  return request<ServerSetDeleteResult>(
+    session,
+    `/v1/sets/${encodeURIComponent(setGid)}`,
+    { method: 'DELETE' },
+  )
+}
+
 export async function serverPapers(
   session: ServerSession,
   setGid: string,

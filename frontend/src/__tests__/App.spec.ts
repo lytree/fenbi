@@ -112,21 +112,20 @@ const RECORD = {
 }
 
 let published: any = null
-let deleteRequested: number[] = []
-let deleteCancelled: string[] = []
+let calls: string[] = []
 let resourceDeleted: string[] = []
 let migrateCalls: number[] = []
 let noteSaved: { questionId: number; note: string }[] = []
 
 function mockFetch() {
   published = null
-  deleteRequested = []
-  deleteCancelled = []
+  calls = []
   resourceDeleted = []
   migrateCalls = []
   noteSaved = []
   const fn = vi.fn(async (input: any, init?: RequestInit) => {
     const url = String(input)
+    calls.push(url)
     if (url.startsWith('/api/papers')) return json(SETS)
     if (url.startsWith('/api/paper')) return json(PAPER)
     if (url.startsWith('/api/versions')) return json(VERSIONS)
@@ -149,33 +148,13 @@ function mockFetch() {
       resourceDeleted.push(new URL(url, 'http://localhost').searchParams.get('p') || '')
       return json({ ok: true, path: resourceDeleted[resourceDeleted.length - 1] })
     }
-    if (url.startsWith('/api/publish/status')) {
-      return json({
-        status: 'approved',
-        result: {
-          ok: true, setId: 1, title: published?.title ?? '', questionCount: 99,
-          replaced: false, version: null, papers: [],
-        },
-      })
-    }
     if (url.startsWith('/api/publish')) {
       published = JSON.parse(String(init?.body))
-      // 网页没有写权限：先登记，手机上点确认后才写库
+      // 发布直接写库，返回值就是最终结果
       return json({
-        needConfirm: true, requestId: 'p1', title: published.title,
-        detail: '共 1 份卷、4 道题。', ttlSec: 600, replaced: false,
+        ok: true, setId: 1, title: published.title, questionCount: 4,
+        replaced: false, version: null, papers: [],
       })
-    }
-    if (url.startsWith('/api/delete/request')) {
-      const body = JSON.parse(String(init?.body))
-      deleteRequested.push(body.setId)
-      return json({ requestId: 'r1', title: '2024国考', detail: '这组有 1 份卷、3 道题。', ttlSec: 600 })
-    }
-    if (url.startsWith('/api/delete/status')) return json({ status: 'pending' })
-    if (url.startsWith('/api/delete/cancel')) {
-      const body = JSON.parse(String(init?.body))
-      deleteCancelled.push(body.requestId)
-      return json({ ok: true })
     }
     if (url.startsWith('/api/img')) return new Response('', { status: 404 })
     return json({ error: 'unexpected ' + url }, 404)
@@ -195,9 +174,6 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => {}
   // jsdom 默认 1024 宽会触发窄屏逻辑（自动收起预览），这里按常见桌面宽度跑
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
-  // store 是模块级单例：上一个用例没走完的「等手机确认」会拦住下一次发布
-  ui.waitingId = null
-  ui.waitingKind = null
   ui.modal = null
   ui.busy = false
   mockFetch()
@@ -689,7 +665,7 @@ describe('局域网题库编辑器', () => {
     wrapper.unmount()
   })
 
-  it('删除只发请求给手机，网页上不直接删', async () => {
+  it('删除不再发到手机等确认，确认后直接执行', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
 
@@ -698,13 +674,17 @@ describe('局域网题库编辑器', () => {
     await del!.trigger('click')
     await flushPromises()
 
-    const send = wrapper.findAll('button').find((b) => b.text().includes('发到手机确认'))
-    expect(send).toBeTruthy()
-    await send!.trigger('click')
+    // 确认框只说后果，不再出现「发到手机确认 / 等手机上点确认」
+    expect(wrapper.text()).toContain('不能恢复')
+    expect(wrapper.text()).not.toContain('发到手机确认')
+    expect(wrapper.text()).not.toContain('等手机上点')
+
+    await wrapper.find('.modal .primary').trigger('click')
     await flushPromises()
 
-    expect(deleteRequested).toEqual([1])
-    expect(wrapper.text()).toContain('等手机上点「确认删除」')
+    // 没有服务端会话时给出明确原因，而不是挂一条等不到的请求
+    expect(calls.some((u) => u.includes('/api/delete'))).toBe(false)
+    expect(wrapper.text()).toContain('删除题库组要先登录服务器')
     wrapper.unmount()
   })
 

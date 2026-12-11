@@ -1,5 +1,5 @@
 import type {
-  ConfirmStatus, EditorPaper, LibraryCatalog, LibrarySaveResult, MindMapCatalog, MindMapSaveResult,
+  EditorPaper, LibraryCatalog, LibrarySaveResult, MindMapCatalog, MindMapSaveResult,
   MigrationReport, PaperSetInfo,
   ReciteCatalog, ReciteSaveResult, ReciteSubjectInfo, ResourceFile, Sheet, VersionInfo,
   WireSheet, WordItem, WordsResponse,
@@ -13,8 +13,8 @@ import {
 } from './server-api'
 import {
   loadServerLessonScript, loadServerLessonScriptByGid, loadServerPaper, loadServerSets, publishServer,
-  saveServerLessonScript, saveServerNote, saveServerRecord, serverDedupeMapped, serverRecordDetail,
-  serverRecordList, serverSearchMapped, setServerArchived,
+  saveServerLessonScript, saveServerNote, saveServerRecord, deleteServerSet, serverDedupeMapped,
+  serverRecordDetail, serverRecordList, serverSearchMapped, setServerArchived,
 } from './server-edit'
 import type { ServerRecordAnswerInput, ServerRecordInput } from './server-edit'
 
@@ -101,28 +101,6 @@ export interface PublishResponse {
   papers: { name: string; questionCount: number }[]
 }
 
-/**
- * 网页没有写权限：发布 / 回滚只会登记一条请求，手机上点确认才真写。
- *
- * 响应里带 `needConfirm` 就说明是这条路；不带就是直发（AI 客户端带 `X-Lan-Key`，
- * 网页永远拿不到那串 key）。
- */
-export interface ConfirmRequired {
-  needConfirm: true
-  requestId: string
-  title: string
-  detail: string
-  ttlSec: number
-  replaced?: boolean
-}
-
-export interface DeleteRequestResponse {
-  requestId: string
-  title: string
-  detail: string
-  ttlSec: number
-}
-
 /** GET /api/lesson/script：saved=null 表示还没有保存过，前端展示默认大纲草稿。 */
 export interface LessonScriptResponse {
   script: (LessonScript & {
@@ -133,25 +111,10 @@ export interface LessonScriptResponse {
   invalidOptionReferences?: string[]
 }
 
-/** 手机确认并执行后返回的保存结果（AI 带 LAN token 直发时也直接拿到它）。 */
+/** 保存讲解脚本的结果 */
 export interface LessonSaveResult {
   ok: boolean
   script: LessonScript
-}
-
-/** 申请 MCP 写入口令：手机上确认后才通过 publish/status 的 result 拿到配置 */
-export interface McpKeyRequest {
-  needConfirm: true
-  requestId: string
-  url: string
-  ttlSec: number
-}
-
-/** 手机同意后交回的整段 MCP 配置 */
-export interface McpKeyResult {
-  url: string
-  key: string
-  config: string
 }
 
 export interface ResourcesResponse {
@@ -321,19 +284,9 @@ export const api = {
 
   publish: (title: string, replace: boolean, sheets: WireSheet[]) => (
     serverMode()
-      ? publishServer(title, replace, sheets) as Promise<PublishResponse | ConfirmRequired>
-      : request<PublishResponse | ConfirmRequired>('/api/publish', jsonPost({ title, replace, sheets }))
+      ? publishServer(title, replace, sheets)
+      : request<PublishResponse>('/api/publish', jsonPost({ title, replace, sheets }))
   ),
-
-  /** 等手机确认期间轮询；approved 时 result 就是发布 / 保存的结果 */
-  publishStatus: (id: string) =>
-    request<{ status: ConfirmStatus; result: PublishResponse | ReciteSaveResult | null; error?: string | null }>(
-      `/api/publish/status?id=${encodeURIComponent(id)}`,
-    ),
-
-  /** 网页上撤回：手机还没点的话，那边就不弹了 */
-  cancelPublish: (id: string) =>
-    request<{ ok: boolean; error?: string | null }>('/api/publish/cancel', jsonPost({ id })),
 
   upload: async (file: File, setId: number, replacePath?: string): Promise<string> => {
     if (serverMode()) {
@@ -423,22 +376,18 @@ export const api = {
       )
   ),
 
-  /** setId = 当前打开的组；组名改过时回滚要落回它，而不是快照里的旧名字 */
-  restoreVersion: (id: string, setId?: number, title?: string) =>
-    request<PublishResponse | ConfirmRequired>(
-      '/api/version/restore',
-      jsonPost({ id, setId: setId ?? 0, title: title ?? '' }),
-    ),
-
-  deleteVersion: (id: string) => request<{ ok: boolean }>('/api/version/delete', jsonPost({ id })),
-
-  /** 只发起删除请求；真正删不删由手机上那一下决定 */
-  requestDelete: (setId: number) =>
-    request<DeleteRequestResponse>('/api/delete/request', jsonPost({ setId })),
+  /**
+   * 删一整组。登录会话本身就是写权限的边界，确认后直接删。
+   */
+  deleteSet: (setId: number) => {
+    if (serverMode()) return deleteServerSet(setId)
+    requireServer()
+    return Promise.reject(new ApiError('删除题库组要先登录服务器', 401))
+  },
 
   /**
    * 归档 / 恢复一整组。归档只是「收起来」：题目、作答记录都留着，
-   * 随时能恢复，所以这一步不用手机确认。
+   * 随时能恢复，所以这一步不需要额外确认。
    */
   archiveSet: (setId: number, archived: boolean) => (
     serverMode()
@@ -448,13 +397,6 @@ export const api = {
         jsonPost({ setId, archived }),
       )
   ),
-
-  deleteStatus: (id: string) =>
-    request<{ status: ConfirmStatus; error?: string | null }>(
-      `/api/delete/status?id=${encodeURIComponent(id)}`,
-    ),
-
-  cancelDelete: (id: string) => request<{ ok: boolean }>('/api/delete/cancel', jsonPost({ id })),
 
   /* ------------ 全库检索 / 查重 ------------ */
 
@@ -579,14 +521,11 @@ export const api = {
       : Promise.resolve({ script: null } as LessonScriptResponse)
   ),
 
-  /** 网页按普通保存请求发送；是否需要手机确认由 Android 服务端决定。 */
+  /** 保存讲解脚本：校验通过后直接写库。 */
   lessonScriptSave: (questionId: number, script: LessonScript) => (
     serverMode()
       ? saveServerLessonScript(questionId, script)
-      : request<LessonSaveResult | ConfirmRequired>(
-        '/api/lesson/script',
-        jsonPost({ questionId, script }),
-      )
+      : request<LessonSaveResult>('/api/lesson/script', jsonPost({ questionId, script }))
   ),
 
   /* ------------ 背诵词库（政治 / 常识） ------------ */
@@ -603,21 +542,17 @@ export const api = {
       : request<ReciteCatalog>(`/api/recite/catalog?subject=${encodeURIComponent(subject)}`)
   ),
 
-  /**
-   * 整份保存背诵词库。响应和发布一样分两路：
-   * AI（带 key）直发拿到 `ReciteSaveResult`；网页拿到 `ConfirmRequired`，
-   * 轮询 /api/publish/status（那条接口按请求 id 查，对任何操作都通用）。
-   */
+  /** 整份保存背诵词库 */
   reciteSave: (payload: Partial<ReciteCatalog> & { subject: string }) => (
     serverMode()
       ? serverReciteSave(loadServerSession()!, payload)
-      : request<ReciteSaveResult | ConfirmRequired>('/api/recite/save', jsonPost(payload))
+      : request<ReciteSaveResult>('/api/recite/save', jsonPost(payload))
   ),
 
   reciteReset: (subject: string) => (
     serverMode()
       ? serverReciteReset(loadServerSession()!, subject)
-      : request<ReciteSaveResult | ConfirmRequired>('/api/recite/reset', jsonPost({ subject }))
+      : request<ReciteSaveResult>('/api/recite/reset', jsonPost({ subject }))
   ),
 
   /* ------------ 思维导图（整份读、整份写） ------------ */
@@ -628,21 +563,17 @@ export const api = {
       : request<MindMapCatalog>('/api/mindmap')
   ),
 
-  /**
-   * 整份保存导图。响应和背诵一样分两路：
-   * AI（带 key）直发拿到 `MindMapSaveResult`；网页拿到 `ConfirmRequired`，
-   * 轮询 /api/publish/status（按请求 id 查，对任何操作都通用）。
-   */
+  /** 整份保存导图 */
   mindmapSave: (payload: MindMapCatalog) => (
     serverMode()
       ? serverMindMapSave(loadServerSession()!, payload)
-      : request<MindMapSaveResult | ConfirmRequired>('/api/mindmap/save', jsonPost(payload))
+      : request<MindMapSaveResult>('/api/mindmap/save', jsonPost(payload))
   ),
 
   mindmapReset: () => (
     serverMode()
       ? serverMindMapReset(loadServerSession()!)
-      : request<MindMapSaveResult | ConfirmRequired>('/api/mindmap/reset', jsonPost({}))
+      : request<MindMapSaveResult>('/api/mindmap/reset', jsonPost({}))
   ),
 
   /* ------------ 政治理论大纲（统一库，整份读整份写） ------------ */
@@ -653,20 +584,17 @@ export const api = {
       : request<LibraryCatalog>('/api/library')
   ),
 
-  /**
-   * 整份保存大纲。响应同样分两路：AI（带 key）直发拿到 `LibrarySaveResult`；
-   * 网页拿到 `ConfirmRequired`，轮询 /api/publish/status。
-   */
+  /** 整份保存大纲 */
   librarySave: (payload: LibraryCatalog) => (
     serverMode()
       ? serverLibrarySave(loadServerSession()!, payload)
-      : request<LibrarySaveResult | ConfirmRequired>('/api/library/save', jsonPost(payload))
+      : request<LibrarySaveResult>('/api/library/save', jsonPost(payload))
   ),
 
   libraryReset: () => (
     serverMode()
       ? serverLibraryReset(loadServerSession()!)
-      : request<LibrarySaveResult | ConfirmRequired>('/api/library/reset', jsonPost({}))
+      : request<LibrarySaveResult>('/api/library/reset', jsonPost({}))
   ),
 
   /* ------------ 词库（词条 CRUD） ------------ */
@@ -693,15 +621,6 @@ export const api = {
       ? serverWordDelete(loadServerSession()!, id)
       : request<{ ok: boolean; id: number }>(`/api/word?id=${id}`, { method: 'DELETE' })
   ),
-
-  /**
-   * 申请 MCP 配置（含写入口令）。
-   *
-   * 口令不直接返回：服务端只登记一条待确认请求，手机上点「确认提供」后，
-   * 轮询 /api/publish/status 的 `result` 里才有 `config`；拒绝或超时就拿不到。
-   */
-  mcpInfo: () =>
-    request<McpKeyRequest>('/api/mcp', jsonPost({})),
 }
 
 export type { EditorPaper }

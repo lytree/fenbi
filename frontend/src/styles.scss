@@ -4684,7 +4684,6 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   transition: border-color .2s, box-shadow .2s;
 
   &:hover { border-color: var(--border); box-shadow: var(--shadow-tertiary); }
-  &:hover .ver-ops { opacity: 1; }
 }
 
 .ver-main { flex: 1; min-width: 0; }
@@ -4711,8 +4710,6 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 .ver-meta { @include label; color: var(--text-tertiary); margin-top: 4px; }
-
-.ver-ops { display: flex; gap: 4px; opacity: .5; transition: opacity .2s; }
 
 .ghost.sm.danger { color: var(--error); }
 
@@ -4806,24 +4803,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 /* =============================================================================
-   13. 等手机确认（antd Spin）
-   ========================================================================== */
-
-.wait-line { display: flex; gap: 12px; align-items: center; font-size: 14px; color: var(--text); }
-
-.spinner {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  flex: none;
-  border: 2px solid var(--bg-fill-strong);
-  border-top-color: var(--primary);
-  animation: spin .9s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* =============================================================================
-   14. 分组板
+   13. 分组板
    ========================================================================== */
 
 .board {
@@ -5069,7 +5049,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 /* =============================================================================
-   15. 根容器
+   14. 根容器
    ========================================================================== */
 
 .app-root {
@@ -5087,7 +5067,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 /* =============================================================================
-   16. 入场：antd 的 motion 很轻——只做一次淡入，块与块错开 40ms
+   15. 入场：antd 的 motion 很轻——只做一次淡入，块与块错开 40ms
    ========================================================================== */
 
 @keyframes rise {
@@ -5113,7 +5093,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .preview { animation: rise .25s .12s ease-out both; }
 
 /* =============================================================================
-   17. 响应式：宽屏 / 笔记本 / 平板 / 窄窗
+   16. 响应式：宽屏 / 笔记本 / 平板 / 窄窗
    ========================================================================== */
 
 /* 中宽：侧栏、预览随窗口收一点，给编辑区留空间 */

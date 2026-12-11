@@ -47,7 +47,7 @@ export const CHOICE: QuestionType[] = ['single', 'multi', 'uncertain', 'truefals
 export const LETTERS = 'ABCDEFGH'.split('')
 
 export interface ModalState {
-  kind: 'text' | 'confirm' | 'errors' | 'paste' | 'waiting' | 'import'
+  kind: 'text' | 'confirm' | 'errors' | 'paste' | 'import'
   title: string
   label?: string
   message?: string
@@ -103,8 +103,6 @@ export const ui = reactive({
   toastShow: false,
   modal: null as ModalState | null,
   busy: false,
-  waitingId: null as string | null,
-  waitingKind: null as string | null,
   draftSavedAt: 0,
   importPreview: null as ImportPreview | null,
   tool: null as 'issue' | 'version' | 'resource' | 'dedupe' | 'server' | null,

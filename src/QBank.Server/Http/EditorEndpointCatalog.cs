@@ -13,6 +13,7 @@ public static class EditorEndpointCatalog
     public static IEndpointRouteBuilder MapEditorEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapLibraryEndpoints();
+        app.MapPaperSetEndpoints();
         app.MapPaperEndpoints();
         app.MapQuestionEndpoints();
         app.MapPaperCompletenessEndpoints();

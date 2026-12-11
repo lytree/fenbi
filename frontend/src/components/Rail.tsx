@@ -169,7 +169,7 @@ export default defineComponent({
                         : <span class="rail-badge ok">✓</span>}
                     </button>
                     <button class="rail-item" data-tool-tab="version"
-                      title="版本：覆盖发布 / 回滚前的自动存档" onClick={tool('version')}>
+                      title="版本：历史存档（服务端模式只保留单题 / 单卷修订）" onClick={tool('version')}>
                       <Ico d={ICONS.layers} />
                       <span class="rl">版本</span>
                       {state.versions.length ? <span class="rail-badge">{state.versions.length}</span> : null}

@@ -24,7 +24,7 @@ import LessonPlayer from './components/LessonPlayer'
 import AnnotationWorkbench from './AnnotationWorkbench'
 import { readAnnotationQuery } from './annotation-route'
 import {
-  DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, cancelWaiting, closeModal, closeTool,
+  DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   openSet, openTool, publish, recite, resetFilters, saveLibrary,
@@ -142,8 +142,8 @@ export default defineComponent({
       } catch {
         showErrors(
           '连不上题库',
-          '如果这个页面由中心服务端托管（/web）：先点工具条「服务器」登录，登录成功后会自动刷新。\n\n' +
-            '如果是旧的局域网调试模式：确认手机上的编辑器还开着，再用它显示的地址打开。',
+          '由中心服务端托管（/web）时：先点工具条「服务器」登录，登录成功后会自动刷新。\n\n' +
+            '旧的局域网调试模式：确认手机上的编辑器还开着，再用它显示的地址打开。',
         )
         return
       }
@@ -160,7 +160,7 @@ export default defineComponent({
         toast(`打不开题库：${msg}`, 'err')
         showErrors(
           '打不开题库',
-          `${msg}\n\n如果是连不上：确认手机上「局域网编辑器」还开着，再用它显示的地址重新打开这个页面。`,
+          `${msg}\n\n如果是连不上：确认服务端已登录，或手机上的局域网编辑器还开着。`,
         )
       }
     })
@@ -208,8 +208,6 @@ export default defineComponent({
         return
       }
       if (e.key === 'Escape' && ui.modal) {
-        // 等手机确认时按 Esc 等于撤回请求，别只是把弹窗关掉留个悬案
-        if (ui.modal.kind === 'waiting') { void cancelWaiting(); return }
         closeModal(ui.modal.kind === 'confirm' ? false : null)
       }
       if (e.key === 'Escape' && ui.tool) {
@@ -334,7 +332,7 @@ export default defineComponent({
                         />
                         <select
                           class="select search-scope"
-                          title="检索范围：本卷只做本地过滤；本组 / 全库走手机 SQL"
+                          title="检索范围：本卷只做本地过滤；本组 / 全库走服务端检索"
                           value={searchUi.scope}
                           disabled={!state.paper}
                           onChange={(e) => setSearchScope((e.target as HTMLSelectElement).value as typeof searchUi.scope)}

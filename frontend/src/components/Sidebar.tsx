@@ -200,7 +200,7 @@ export default defineComponent({
                             归档
                           </button>
                           <button
-                            title="删除这一组：请求会发到手机上确认"
+                            title="删除这一组：卷和题一起删，练习记录保留"
                             onClick={(e) => {
                               e.stopPropagation()
                               requestDeleteSet(s.id, s.title)

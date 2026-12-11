@@ -168,7 +168,7 @@ export default defineComponent({
                   {!isWords && catalog
                     ? (
                       <>
-                        <button class="ghost" disabled={ui.busy || !!ui.waitingId} onClick={() => void resetRecite()}>
+                        <button class="ghost" disabled={ui.busy} onClick={() => void resetRecite()}>
                           重置为内置
                         </button>
                         <button
@@ -176,7 +176,7 @@ export default defineComponent({
                           disabled={ui.busy}
                           title={serverHosted
                             ? '整份覆盖服务端上的这块内容'
-                            : '整份覆盖手机上的这块内容，点完还要在手机上点「确认保存」'}
+                            : '整份覆盖手机上的这块内容'}
                           onClick={() => void saveRecite()}
                         >
                           {ui.busy ? '保存中…' : serverHosted ? '保存到服务端' : '保存到手机'}

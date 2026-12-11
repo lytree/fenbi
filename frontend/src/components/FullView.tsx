@@ -67,8 +67,7 @@ export default defineComponent({
         await loadSets()
       } catch {
         error.value =
-          '连不上题库：手机上的「局域网编辑器」没开，或者口令变了。' +
-          '用手机显示的那个带口令的地址重新打开这个页面。'
+          '连不上题库：确认服务端已登录（工具条「服务器」），或手机上的局域网编辑器还开着。'
         return
       }
       const id = pickSetId()
