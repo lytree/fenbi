@@ -1,0 +1,81 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import SheetBar from '../components/SheetBar'
+import { state } from '../store'
+
+beforeEach(() => {
+  state.paper = {
+    id: 1,
+    name: '组',
+    sheets: [{ name: 'A', questions: [] }, { name: 'B', questions: [] }, { name: 'C', questions: [] }],
+  }
+  state.sheet = 0
+  state.dirty = false
+})
+
+describe('工作表竖排列表', () => {
+  it('竖排成一条列表，带拖动把手和新建入口', () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    const items = wrapper.findAll('.sb-item')
+    expect(items).toHaveLength(3)
+    expect(items[0].find('.sb-grip').exists()).toBe(true)
+    expect(items[0].text()).toContain('A')
+    expect(wrapper.find('.sheet-add').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('拖把手把第一张卷拖到最后：数组换位，选中的卷跟着走', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    const items = wrapper.findAll('.sb-item')
+
+    await items[0].find('.sb-grip').trigger('dragstart')
+    await items[2].trigger('dragover')
+    await items[2].trigger('drop')
+
+    expect(state.paper!.sheets.map((s) => s.name)).toEqual(['B', 'C', 'A'])
+    expect(state.sheet).toBe(2)
+    expect(state.dirty).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('落在另一张卷的上半边：插到它前面', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    state.sheet = 0
+    const items = wrapper.findAll('.sb-item')
+
+    // jsdom 拿不到真实布局，这里按「上边 100，高 40」造一个矩形，
+    // 再把 clientY 打到上半边（105 < 100 + 20）
+    const rect = { top: 100, height: 40, left: 0, width: 100, bottom: 140, right: 100, x: 0, y: 100 } as DOMRect
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+
+    await items[2].find('.sb-grip').trigger('dragstart')
+    items[0].element.dispatchEvent(new MouseEvent('dragover', { bubbles: true, clientY: 105 }))
+    items[0].element.dispatchEvent(new MouseEvent('drop', { bubbles: true, clientY: 105 }))
+
+    expect(state.paper!.sheets.map((s) => s.name)).toEqual(['C', 'A', 'B'])
+    spy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('卷配置抽屉传送到 body：不会被困在编辑区里', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    await wrapper.find('.sheet-config').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.drawer').exists()).toBe(false)
+    expect(document.body.querySelector('.drawer')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('只认把手：在卷名上拖不该变成排序', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    const items = wrapper.findAll('.sb-item')
+
+    await items[0].find('.nm').trigger('dragstart')
+    await items[2].trigger('dragover')
+    await items[2].trigger('drop')
+
+    expect(state.paper!.sheets.map((s) => s.name)).toEqual(['A', 'B', 'C'])
+    wrapper.unmount()
+  })
+})

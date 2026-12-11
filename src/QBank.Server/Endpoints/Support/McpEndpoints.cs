@@ -219,7 +219,7 @@ public static class McpEndpoints
                     .Where(s => db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id));
                 if (libraryGid.Length > 0) query = query.Where(s => s.LibraryGid == libraryGid);
                 var sets = await query
-                    .OrderByDescending(s => s.UpdatedAt)
+                    .OrderBy(s => s.SortOrder).ThenByDescending(s => s.UpdatedAt)
                     .Select(s => new
                     {
                         gid = s.Gid,
@@ -227,6 +227,7 @@ public static class McpEndpoints
                         title = s.Title,
                         source = s.Source,
                         archived = s.Archived != 0,
+                        sortOrder = s.SortOrder,
                         rev = s.Rev,
                         updatedAt = s.UpdatedAt,
                         paperCount = db.Papers.Count(p => p.SetGid == s.Gid),

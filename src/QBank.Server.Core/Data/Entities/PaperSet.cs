@@ -11,6 +11,12 @@ public sealed class PaperSet
     [Column("title")] public string Title { get; set; } = "";
     [Column("source")] public string Source { get; set; } = "";
     [Column("archived")] public int Archived { get; set; }
+
+    /// <summary>
+    /// 组在列表里的次序，越小越靠前；同值时按更新时间倒序。
+    /// 用户拖一次就整串重编号（0..n-1），所以换设备、换浏览器看到的顺序一致。
+    /// </summary>
+    [Column("sort_order")] public int SortOrder { get; set; }
     [Column("rev")] public int Rev { get; set; } = 1;
     /// <summary>组内试卷正文的最大内容版本；组标题变化不推进它。</summary>
     [Column("content_rev")] public int ContentRev { get; set; }

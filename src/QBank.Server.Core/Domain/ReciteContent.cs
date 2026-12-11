@@ -52,6 +52,31 @@ public static class ReciteContent
         }
     }
 
+    /// <summary>
+    /// 只读默认资产：直接返回缓存节点，不做整份深拷贝。调用方不得修改返回值。
+    /// 用于「摘要 / 列表」这类只读接口，避免每次请求都复制 0.5MB 以上的大纲或词库。
+    /// </summary>
+    public static JsonObject ReadOnlyDefault(string subject) => subject switch
+    {
+        SubjectLibrary => SafeAsset(LibraryAsset, EmptyLibrary),
+        SubjectCommon => SafeAsset(CommonAsset, EmptyCommon),
+        SubjectMindMap => SafeAsset(MindMapAsset, EmptyMindMap),
+        SubjectWords => new JsonObject { ["words"] = SafeAsset(WordsAsset, () => new JsonArray()) },
+        _ => new JsonObject(),
+    };
+
+    private static T SafeAsset<T>(Lazy<T> lazy, Func<T> fallback) where T : JsonNode
+    {
+        try
+        {
+            return lazy.Value;
+        }
+        catch
+        {
+            return fallback();
+        }
+    }
+
     private static JsonObject EmptyLibrary() => new()
     {
         ["version"] = 1,

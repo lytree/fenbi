@@ -86,8 +86,9 @@ public static class AttemptImportEndpoints
             }
 
             if (request.ContentLength > MaxPackageBytes) return (null, "作答包超过 25MB");
-            using var document = await JsonDocument.ParseAsync(request.Body, cancellationToken: request.HttpContext.RequestAborted);
-            return (document.RootElement.Clone(), null);
+            // 走统一的有界读取：分块传输（无 Content-Length）也不会无界读入内存。
+            var root = await Api.ReadJson(request, MaxPackageBytes);
+            return root is null ? (null, "作答包超过 25MB 或 JSON 格式无效") : (root, null);
         }
         catch (JsonException)
         {

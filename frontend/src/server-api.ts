@@ -32,6 +32,8 @@ export interface ServerSet {
   title: string
   source: string
   archived: boolean
+  /** 列表次序：越小越靠前；没排过是 0，同值按 updatedAt 倒序 */
+  sortOrder?: number
   rev: number
   updatedAt: number
   paperCount: number
@@ -524,12 +526,31 @@ export async function serverLibraries(session: ServerSession): Promise<ServerLib
   return data.libraries ?? []
 }
 
-export async function serverSets(session: ServerSession, libraryGid: string): Promise<ServerSet[]> {
-  const data = await request<{ sets: ServerSet[] }>(
-    session,
-    `/v1/sets?libraryGid=${encodeURIComponent(libraryGid)}`,
-  )
+/**
+ * 组列表。服务端已经按 sort_order 排好（没排过的按更新时间倒序），
+ * 不传 libraryGid 就一次拿全账号的组——跨题库的整体次序才走得通。
+ */
+export async function serverSets(session: ServerSession, libraryGid?: string): Promise<ServerSet[]> {
+  const path = libraryGid
+    ? `/v1/sets?libraryGid=${encodeURIComponent(libraryGid)}`
+    : '/v1/sets'
+  const data = await request<{ sets: ServerSet[] }>(session, path)
   return data.sets ?? []
+}
+
+/**
+ * 套卷顺序写服务端：按传进来的 gid 次序重编号 sort_order。
+ * 只动顺序，不动 rev / contentRev，所以 App 不会因为拖了一下就重下内容。
+ */
+export async function serverReorderSets(
+  session: ServerSession,
+  setGids: string[],
+): Promise<{ ok: boolean; updated: number }> {
+  return request<{ ok: boolean; updated: number }>(session, '/v1/sets/order', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ setGids }),
+  })
 }
 
 export interface ServerSetDeleteResult {

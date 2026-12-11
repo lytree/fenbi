@@ -553,7 +553,11 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
                 ("exam_region", "TEXT NOT NULL DEFAULT ''"),
                 ("content_rev", "INTEGER NOT NULL DEFAULT 0"),
             });
-            EnsureColumns("paper_sets", [("content_rev", "INTEGER NOT NULL DEFAULT 0")]);
+            EnsureColumns("paper_sets", [
+                ("content_rev", "INTEGER NOT NULL DEFAULT 0"),
+                // 套卷顺序：旧库补 0，等于「全都按更新时间倒序」，和加这列之前一样
+                ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
+            ]);
             EnsureColumns("libraries", [("content_rev", "INTEGER NOT NULL DEFAULT 0")]);
             ContentVersioning.BackfillCatalogVersionsAsync(this).GetAwaiter().GetResult();
         }

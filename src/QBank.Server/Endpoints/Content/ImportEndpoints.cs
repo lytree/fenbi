@@ -26,10 +26,20 @@ public static class ImportEndpoints
                 var form = await request.ReadFormAsync();
                 var file = form.Files.FirstOrDefault(f => f.Name == "file") ?? form.Files.FirstOrDefault();
                 if (file is null || file.Length == 0) return Api.Error(400, "BAD_REQUEST", "没有上传文件");
+                if (file.Length > Array.MaxLength) return Api.Error(413, "PAYLOAD_TOO_LARGE", "导入文件过大");
                 fileName = file.FileName;
-                using var memory = new MemoryStream();
-                await file.CopyToAsync(memory);
-                bytes = memory.ToArray();
+                // 长度已知：只分配一次精确数组，避免 MemoryStream + ToArray 双份缓冲。
+                bytes = new byte[(int)file.Length];
+                await using var stream = file.OpenReadStream();
+                var offset = 0;
+                while (offset < bytes.Length)
+                {
+                    var read = await stream.ReadAsync(bytes.AsMemory(offset));
+                    if (read == 0) break;
+                    offset += read;
+                }
+                if (offset == 0) return Api.Error(400, "BAD_REQUEST", "没有上传文件");
+                if (offset < bytes.Length) Array.Resize(ref bytes, offset);
             }
             else
             {

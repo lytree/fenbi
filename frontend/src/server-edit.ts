@@ -9,7 +9,7 @@
  */
 import {
   idOfGid, loadServerSession, request, serverDedupe, serverDeleteSet, serverLibraries, serverPaper, serverPapers,
-  serverRecord, serverRecords, serverSearch, serverSets,
+  serverRecord, serverRecords, serverReorderSets, serverSearch, serverSets,
 } from './server-api'
 import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
 import type { LessonScript } from './lesson'
@@ -102,48 +102,59 @@ function mapPaperSummary(p: ServerPaperSummary, setId: number): SetPaperInfo {
   return { id: idOfGid(p.gid), name: p.name, questionCount: p.questionCount, missingAnswers: p.missingAnswers }
 }
 
-/** 拉全部题库 → 组列表（编辑器左栏）。 */
+/** 拉全部题库 → 组列表（编辑器左栏）。次序由服务端 sort_order 决定，跨设备 / 跨题库都一致。 */
 export async function loadServerSets(): Promise<SetsResponse> {
   const s = session()
-  const libraries = await serverLibraries(s)
+  // 一次拿全账号的组：按库逐个拼会把跨库的整体次序打乱（每库的 sort_order 都从 0 起）
+  const sets = await serverSets(s)
   const out: PaperSetInfo[] = []
   let questionTotal = 0
   let paperTotal = 0
-  for (const library of libraries) {
-    const sets = await serverSets(s, library.gid)
-    for (const set of sets) {
-      const papers = await serverPapers(s, set.gid)
-      const id = idOfGid(set.gid)
-      papers.forEach((p) => {
-        paperGidById.set(idOfGid(p.gid), p.gid)
-        paperRev.set(p.gid, p.rev)
-      })
-      setMeta.set(id, {
-        gid: set.gid,
-        libraryGid: set.libraryGid,
-        rev: set.rev,
-        title: set.title,
-        source: set.source,
-        archived: set.archived,
-      })
-      setGidById.set(id, set.gid)
-      questionTotal += set.questionCount
-      paperTotal += papers.length
-      out.push({
-        id,
-        title: set.title,
-        source: set.source,
-        paperCount: papers.length,
-        questionCount: set.questionCount,
-        missingAnswers: papers.reduce((n, p) => n + p.missingAnswers, 0),
-        disabledQuestions: 0,
-        editable: true,
-        archived: set.archived,
-        papers: papers.map((p) => mapPaperSummary(p, id)),
-      })
-    }
+  for (const set of sets) {
+    const papers = await serverPapers(s, set.gid)
+    const id = idOfGid(set.gid)
+    papers.forEach((p) => {
+      paperGidById.set(idOfGid(p.gid), p.gid)
+      paperRev.set(p.gid, p.rev)
+    })
+    setMeta.set(id, {
+      gid: set.gid,
+      libraryGid: set.libraryGid,
+      rev: set.rev,
+      title: set.title,
+      source: set.source,
+      archived: set.archived,
+    })
+    setGidById.set(id, set.gid)
+    questionTotal += set.questionCount
+    paperTotal += papers.length
+    out.push({
+      id,
+      title: set.title,
+      source: set.source,
+      paperCount: papers.length,
+      questionCount: set.questionCount,
+      missingAnswers: papers.reduce((n, p) => n + p.missingAnswers, 0),
+      disabledQuestions: 0,
+      editable: true,
+      archived: set.archived,
+      sortOrder: set.sortOrder,
+      papers: papers.map((p) => mapPaperSummary(p, id)),
+    })
   }
   return { sets: out, questionTotal, paperTotal }
+}
+
+/**
+ * 套卷顺序写服务端：数字 id 换成 gid 后整串上传，服务端重编号成 0..n-1。
+ * 还没发布到服务端的组没有 gid，跳过——它本来也只存在于这台编辑器的草稿里。
+ */
+export async function saveServerSetOrder(setIds: number[]): Promise<void> {
+  const gids = setIds
+    .map((id) => setGidById.get(id))
+    .filter((gid): gid is string => typeof gid === 'string' && gid.length > 0)
+  if (!gids.length) return
+  await serverReorderSets(session(), gids)
 }
 
 /** 打开一组：组里每份卷一个 sheet。 */

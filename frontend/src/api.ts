@@ -15,7 +15,7 @@ import {
   createServerPaperVersion, deleteServerPaperVersion, listServerPaperVersions,
   loadServerLessonScript, loadServerLessonScriptByGid, loadServerPaper, loadServerSets, publishServer,
   restoreServerPaperVersion, saveServerLessonScript, saveServerNote, saveServerRecord, deleteServerSet, serverDedupeMapped,
-  serverRecordDetail, serverRecordList, serverSearchMapped, setServerArchived,
+  saveServerSetOrder, serverRecordDetail, serverRecordList, serverSearchMapped, setServerArchived,
 } from './server-edit'
 import type { ServerRecordAnswerInput, ServerRecordInput } from './server-edit'
 
@@ -278,6 +278,15 @@ function searchQuery(params: SearchParams): string {
 
 export const api = {
   sets: () => (serverMode() ? loadServerSets() : request<SetsResponse>('/api/papers')),
+
+  /**
+   * 套卷顺序写服务端：按传入的 id 次序重排 sort_order，换设备 / 换浏览器都看到同一个次序。
+   * 旧的非服务端模式没有地方存顺序，直接放过（拖动仍在本次会话里生效）。
+   */
+  setsOrder: async (setIds: number[]): Promise<void> => {
+    if (!serverMode()) return
+    await saveServerSetOrder(setIds)
+  },
 
   paper: (id: number) => (
     serverMode() ? loadServerPaper(id) : request<PaperResponse>(`/api/paper?id=${id}`)

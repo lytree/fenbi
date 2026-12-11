@@ -220,9 +220,48 @@ export function resetFilters() {
   state.difficultyFilter = 'all'
 }
 
+/**
+ * 拖拽调整套卷次序：先本地换位（拖完立刻看到结果），再把整串顺序写服务端。
+ *
+ * 顺序是账号级的列表偏好：服务端按 0..n-1 重编号 sort_order，
+ * 换设备 / 换浏览器拉出来的次序一致，不再是「只有这台机器记得」。
+ * 写失败（离线、没登录）就退回拖动前的顺序——留着假顺序更糟：刷新一下就变回去。
+ */
+export async function reorderSets(fromId: number, toId: number, position: 'before' | 'after') {
+  const before = state.sets
+  // 列表里只画在用的组，归档的收在下面单独一段：排序只在「在用」这一串里做，
+  // 归档项留在原来的槽位上，免得拖一次把归档区的位置也搅乱。
+  const active = before.filter((s) => !s.archived)
+  const from = active.findIndex((s) => s.id === fromId)
+  if (from < 0 || fromId === toId) return
+  const [moved] = active.splice(from, 1)
+  const at = active.findIndex((s) => s.id === toId)
+  if (at < 0) {
+    active.splice(from, 0, moved)
+    return
+  }
+  active.splice(position === 'after' ? at + 1 : at, 0, moved)
+  let k = 0
+  const next = before.map((s) => (s.archived ? s : active[k++]))
+  if (next.every((s, i) => s === before[i])) return
+  state.sets = next
+
+  const ids = next.map((s) => s.id)
+  try {
+    await clientApi.setsOrder(ids)
+  } catch (error) {
+    // 期间列表被刷新过就别回滚，否则会把新数据盖掉：只在列表还是我们刚写的那一版时退回
+    const stillOurs = state.sets.length === ids.length && state.sets.every((s, i) => s.id === ids[i])
+    if (stillOurs) state.sets = before
+    const reason = error instanceof Error && error.message ? error.message : '网络不通'
+    toast(`套卷顺序没存上（${reason}），已恢复原顺序`, 'err')
+  }
+}
+
 export async function loadSets() {
   try {
     const r = await clientApi.sets()
+    // 次序由服务端 sort_order 决定（拖过一次就整串重编号），这里不再叠本机偏好
     state.sets = r.sets ?? []
     state.questionTotal = r.questionTotal ?? 0
     // 目录只是轻量缓存，帮助断网时仍然能看到已下载题库组；不触发内容下载。
@@ -233,6 +272,7 @@ export async function loadSets() {
     if (!sets.length) {
       throw new Error('当前离线，且还没有缓存题库目录；请联网打开一次题库后再试。')
     }
+    // 缓存里存的就是上次拉到的服务端次序，离线也照着显示
     state.sets = sets
     state.questionTotal = sets.reduce((sum, set) => sum + (set.questionCount || 0), 0)
     void error

@@ -1,6 +1,6 @@
-import { defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Teleport, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  addSheet, askConfirm, askText, enabledCount, PROFILE_LABEL, removeSheet, renameSheet,
+  addSheet, askConfirm, askText, enabledCount, moveSheet, PROFILE_LABEL, removeSheet, renameSheet,
   setSheetProfile, state, switchSheet,
 } from '../store'
 import { PAPER_PROFILES } from '../types'
@@ -9,9 +9,10 @@ import PaperConfig from './PaperConfig'
 /**
  * 工作表列表：一个工作表 = App 里的一份卷。
  *
- * 布局 V3 起改成编辑区顶部的横向标签条（见 styles.scss 末尾「工作表：横向标签条」），
- * 每张卷固定宽度、上下两行：卷名 + 题数，卷型 + 配置；两行都单行省略，不换行。
- * 卷次多到装不下时横向滚动，两端做渐隐提示，切卷会把选中的那张滚进视野。
+ * 布局 V4 起改成编辑区左侧的竖向列表（见 styles.scss 「工作表：竖向列表」）：
+ * 一行一张卷，左把手拖动排序，右边是卷名 / 题数 / 卷型 / 配置。
+ * 这里的次序就是发布后 App 里的卷序，拖完立刻标脏，发布时按数组下标写 position。
+ * 窄到装不下一条竖列时（编辑器容器 < 620px）自动退回上方的横向标签条。
  * 列表里不提供「全部」这种把多卷并在一起的选项——App 那边也是一份一份卷开的，并起来反而不像。
  */
 export default defineComponent({
@@ -20,25 +21,45 @@ export default defineComponent({
     /** 打开卷配置抽屉的是哪一张工作表；null = 关闭 */
     const configIndex = ref<number | null>(null)
 
-    /** 标签条：溢出与否决定两端渐隐，滚到头的方向不再渐隐 */
+    /** 列表：溢出与否决定两端渐隐，滚到头的方向不再渐隐 */
     const listEl = ref<HTMLElement | null>(null)
     const overflow = ref(false)
     const atStart = ref(true)
     const atEnd = ref(true)
 
+    /** 拖动中的工作表下标（jsdom 里没有 dataTransfer，靠它兜底）；用 ref 让「拖动中」的样式立刻生效 */
+    const dragIndex = ref<number | null>(null)
+
+    /** 拖到哪张卷的上 / 下边 */
+    const hoverIndex = ref<number | null>(null)
+    const hoverPos = ref<'before' | 'after'>('before')
+
+    /** 列表当前是横排还是竖排：宽屏竖列、窄屏退回上方横条，落点判断得跟着换轴 */
+    const isHorizontal = (): boolean => {
+      const el = listEl.value
+      if (!el) return false
+      const dir = typeof getComputedStyle === 'function' ? getComputedStyle(el).flexDirection : ''
+      return dir.startsWith('row')
+    }
+
     const measure = () => {
       const el = listEl.value
       if (!el) return
-      const max = el.scrollWidth - el.clientWidth
-      overflow.value = max > 1
-      atStart.value = el.scrollLeft <= 1
-      atEnd.value = el.scrollLeft >= max - 1
+      // 竖排看 scrollHeight，横排退回时看 scrollWidth——按列表实际的排布方向量
+      const horizontal = isHorizontal()
+      const maxY = el.scrollHeight - el.clientHeight
+      const maxX = el.scrollWidth - el.clientWidth
+      overflow.value = horizontal ? maxX > 1 : maxY > 1
+      atStart.value = horizontal ? el.scrollLeft <= 1 : el.scrollTop <= 1
+      atEnd.value = horizontal
+        ? el.scrollLeft >= maxX - 1
+        : el.scrollTop >= maxY - 1
     }
 
     let ro: ResizeObserver | null = null
     onMounted(() => {
       measure()
-      // 只盯容器自身宽度（右栏收起 / 窗口缩放）；卷的增删由 watch 补
+      // 只盯容器自身尺寸（右栏收起 / 窗口缩放）；卷的增删由 watch 补
       if (typeof ResizeObserver !== 'undefined' && listEl.value) {
         ro = new ResizeObserver(measure)
         ro.observe(listEl.value)
@@ -51,14 +72,68 @@ export default defineComponent({
       () => nextTick(measure),
     )
 
-    /** 滚轮在标签条上直接横滚（Safari 不会把竖向滚轮转成横滚，滚动条又藏起来了） */
-    const onWheel = (e: WheelEvent) => {
-      const el = listEl.value
-      if (!el || !overflow.value) return
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
-      const before = el.scrollLeft
-      el.scrollLeft = before + e.deltaY
-      if (el.scrollLeft !== before) e.preventDefault()
+    const clearHover = () => {
+      hoverIndex.value = null
+    }
+
+    const readDrag = (e: DragEvent): number | null => {
+      if (dragIndex.value !== null) return dragIndex.value
+      const raw = e.dataTransfer?.getData('text/plain') || ''
+      if (!raw.startsWith('sheet:')) return null
+      const i = Number(raw.slice(6))
+      return Number.isFinite(i) ? i : null
+    }
+
+    const endDrag = () => {
+      dragIndex.value = null
+      clearHover()
+    }
+
+    const onItemDragstart = (e: DragEvent, index: number) => {
+      // 只认把手：在卷名 / 卷型下拉里拖选不该变成排序
+      if (!(e.target as HTMLElement).closest('.sb-grip')) return
+      dragIndex.value = index
+      e.dataTransfer?.setData('text/plain', `sheet:${index}`)
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+      clearHover()
+    }
+
+    /** 竖排落在上半 = 插到它前面，下半 = 插到它后面；横排退回时改看左右 */
+    const dropPosition = (e: DragEvent): 'before' | 'after' => {
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+      const before = isHorizontal()
+        ? e.clientX < rect.left + rect.width / 2
+        : e.clientY < rect.top + rect.height / 2
+      return before ? 'before' : 'after'
+    }
+
+    const onItemDragover = (e: DragEvent, index: number) => {
+      if (readDrag(e) === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      hoverIndex.value = index
+      hoverPos.value = dropPosition(e)
+    }
+
+    const onItemDragleave = (e: DragEvent, index: number) => {
+      const el = e.currentTarget as HTMLElement
+      if (el.contains(e.relatedTarget as Node)) return
+      if (hoverIndex.value === index) hoverIndex.value = null
+    }
+
+    const onItemDrop = (e: DragEvent, index: number) => {
+      const from = readDrag(e)
+      if (from === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      const pos = dropPosition(e)
+      endDrag()
+      if (from === index) return
+      // 「插到这张后面」= 目标下标 + 1；从前面往后拖时，自己先被摘掉，目标下标要减一
+      let to = pos === 'before' ? index : index + 1
+      if (from < to) to -= 1
+      if (from === to) return
+      moveSheet(from, to)
     }
 
     /** 切到不在视野里的那一张时，把它滚进来（否则点了没反馈） */
@@ -126,58 +201,77 @@ export default defineComponent({
             ]}
             ref={listEl}
             onScroll={measure}
-            onWheel={onWheel}
+            onDragend={endDrag}
           >
             {sheets.map((s, i) => {
               const off = s.questions.filter((q) => q.disabled).length
               return (
                 <div
-                  key={i}
-                  class={['sb-item', state.sheet === i && 'active']}
-                  title={`${s.name}（双击改名）`}
+                  key={s.id ?? `sheet-${i}`}
+                  class={[
+                    'sb-item',
+                    state.sheet === i && 'active',
+                    dragIndex.value === i && 'dragging',
+                    hoverIndex.value === i && `drop-${hoverPos.value}`,
+                  ]}
+                  title={`${s.name}（双击改名；拖左侧把手调整卷序）`}
                   onClick={() => switchSheet(i)}
                   onDblclick={() => rename(i)}
+                  onDragstart={(e: DragEvent) => onItemDragstart(e, i)}
+                  onDragover={(e: DragEvent) => onItemDragover(e, i)}
+                  onDragleave={(e: DragEvent) => onItemDragleave(e, i)}
+                  onDrop={(e: DragEvent) => onItemDrop(e, i)}
                 >
-                  <div class="nm">{s.name}</div>
-                  <div class="mt" title={`${enabledCount(s)} 道题可用${off ? `，${off} 道已禁用` : ''}`}>
-                    {enabledCount(s)} 题
-                    {off ? <span class="off"> · 禁 {off}</span> : null}
-                  </div>
+                  <span
+                    class="sb-grip"
+                    draggable={true}
+                    title="拖动调整卷序（发布后 App 里的卷序也按这个来）"
+                  >⠿</span>
 
-                  <div class="sb-tools">
-                    <select
-                      class="sheet-profile"
-                      aria-label={`${s.name} 的卷型`}
-                      title={`卷型：只影响 App 的布局、工具与报告，不改变科目/模块（当前 ${PROFILE_LABEL[s.profile ?? 'GENERAL'] ?? ''}）`}
-                      value={String(s.profile ?? 'GENERAL')}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        e.stopPropagation()
-                        setSheetProfile(i, (e.target as HTMLSelectElement).value)
-                      }}
-                    >
-                      {PAPER_PROFILES.map((p) => <option value={p}>{PROFILE_LABEL[p]}</option>)}
-                    </select>
-                    <button
-                      type="button"
-                      class="sheet-config"
-                      title="卷配置：卷型与卷级 configJson"
-                      aria-label={`${s.name} 的卷配置`}
-                      onClick={(e) => { e.stopPropagation(); configIndex.value = i }}
-                    >
-                      ⚙
-                    </button>
-                    {removable
-                      ? (
-                        <span
-                          class="x"
-                          title="停用这张工作表（发布后生效）"
-                          onClick={(e) => { e.stopPropagation(); drop(i) }}
-                        >
-                          ✕
-                        </span>
-                      )
-                      : null}
+                  <div class="sb-body">
+                    <div class="nm-row">
+                      <div class="nm">{s.name}</div>
+                      <div class="mt" title={`${enabledCount(s)} 道题可用${off ? `，${off} 道已禁用` : ''}`}>
+                        {enabledCount(s)} 题
+                        {off ? <span class="off">·禁 {off}</span> : null}
+                      </div>
+                    </div>
+
+                    <div class="sb-tools">
+                      <select
+                        class="sheet-profile"
+                        aria-label={`${s.name} 的卷型`}
+                        title={`卷型：只影响 App 的布局、工具与报告，不改变科目/模块（当前 ${PROFILE_LABEL[s.profile ?? 'GENERAL'] ?? ''}）`}
+                        value={String(s.profile ?? 'GENERAL')}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          e.stopPropagation()
+                          setSheetProfile(i, (e.target as HTMLSelectElement).value)
+                        }}
+                      >
+                        {PAPER_PROFILES.map((p) => <option value={p}>{PROFILE_LABEL[p]}</option>)}
+                      </select>
+                      <button
+                        type="button"
+                        class="sheet-config"
+                        title="卷配置：卷型与卷级 configJson"
+                        aria-label={`${s.name} 的卷配置`}
+                        onClick={(e) => { e.stopPropagation(); configIndex.value = i }}
+                      >
+                        ⚙
+                      </button>
+                      {removable
+                        ? (
+                          <span
+                            class="x"
+                            title="停用这张工作表（发布后生效）"
+                            onClick={(e) => { e.stopPropagation(); drop(i) }}
+                          >
+                            ✕
+                          </span>
+                        )
+                        : null}
+                    </div>
                   </div>
                 </div>
               )
@@ -188,8 +282,14 @@ export default defineComponent({
             ＋ 工作表
           </button>
 
+          {/* 卷配置抽屉是 position: fixed 的整屏浮层；传送到 body，
+              免得被 .editor 的布局隔离关在纸卷里（容器查询要用 containment） */}
           {configIndex.value !== null
-            ? <PaperConfig index={configIndex.value} onClose={() => { configIndex.value = null }} />
+            ? (
+              <Teleport to="body">
+                <PaperConfig index={configIndex.value} onClose={() => { configIndex.value = null }} />
+              </Teleport>
+            )
             : null}
         </aside>
       )

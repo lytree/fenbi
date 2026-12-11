@@ -773,7 +773,8 @@ public static class AnnotationEndpoints
         if (memory.Length == 0) return (null, false, true);
         try
         {
-            using var doc = JsonDocument.Parse(memory.ToArray(), new JsonDocumentOptions
+            using var doc = JsonDocument.Parse(memory.GetBuffer().AsMemory(0, (int)memory.Length),
+                new JsonDocumentOptions
             {
                 MaxDepth = 64,
                 AllowTrailingCommas = false,

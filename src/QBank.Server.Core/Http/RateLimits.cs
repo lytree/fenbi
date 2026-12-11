@@ -33,6 +33,10 @@ public static class RateLimits
     private static readonly object Gate = new();
     private static long _lastSweepWindow = -1;
 
+    // 极端情况下（大量不同 token / IP）字典可能在一个窗口内膨胀到很大；
+    // 超过上限先清过期桶，仍超量则整体清空。宁可短暂放宽限流，也不让内存被刷爆。
+    private const int MaxWindows = 50_000;
+
     /// <summary>
     /// 记一次请求；超限返回 false，并给出客户端应等待的秒数。
     /// </summary>
@@ -45,6 +49,7 @@ public static class RateLimits
 
         lock (Gate)
         {
+            EnsureCapacity(window);
             if (!Windows.TryGetValue(key, out var bucket))
             {
                 bucket = new Window();
@@ -92,6 +97,18 @@ public static class RateLimits
             return "t:" + Convert.ToHexString(hash.AsSpan(0, 8));
         }
         return "ip:" + (request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+    }
+
+    /// <summary>字典达到上限时先清理过期桶；仍然超量则整体清空，防止键空间无限增长。</summary>
+    private static void EnsureCapacity(long window)
+    {
+        if (Windows.Count < MaxWindows) return;
+        var stale = Windows
+            .Where(pair => pair.Value.Start < window)
+            .Select(pair => pair.Key)
+            .ToList();
+        foreach (var key in stale) Windows.Remove(key);
+        if (Windows.Count >= MaxWindows) Windows.Clear();
     }
 
     /// <summary>每分钟最多清一次，回收两个窗口以前的桶，避免字典随历史请求无限增长。</summary>

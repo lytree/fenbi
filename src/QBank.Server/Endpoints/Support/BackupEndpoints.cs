@@ -20,10 +20,10 @@ public static class BackupEndpoints
             var backup = ContentStore.NormalizeBackup(root.Value);
             if (backup is null) return Api.Error(400, "BAD_BACKUP", "备份体需要包含 library.sets");
             var payloadJson = backup.Value.Payload.GetRawText();
-            var bytes = Encoding.UTF8.GetByteCount(payloadJson);
-            if (bytes > Api.MaxJsonBytes) return Api.Error(413, "PAYLOAD_TOO_LARGE", "备份体超过 25MB");
+            var payloadBytes = Encoding.UTF8.GetBytes(payloadJson);
+            if (payloadBytes.Length > Api.MaxJsonBytes) return Api.Error(413, "PAYLOAD_TOO_LARGE", "备份体超过 25MB");
             var id = Guid.NewGuid().ToString();
-            var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payloadJson))).ToLowerInvariant();
+            var sha = Convert.ToHexString(SHA256.HashData(payloadBytes)).ToLowerInvariant();
             var now = Api.Now();
             db.Snapshots.Add(new Snapshot
             {
@@ -31,22 +31,24 @@ public static class BackupEndpoints
                 AccountId = account.Id,
                 DeviceId = Api.Text(root.Value, "deviceId"),
                 ManifestJson = backup.Value.Manifest.GetRawText(),
-                Bytes = bytes,
+                Bytes = payloadBytes.Length,
                 Sha256 = sha,
                 PayloadJson = payloadJson,
                 CreatedAt = now,
             });
             await db.SaveChangesAsync();
-            return Results.Json(new { id, bytes, sha256 = sha, createdAt = now }, statusCode: 201);
+            return Results.Json(new { id, bytes = payloadBytes.Length, sha256 = sha, createdAt = now }, statusCode: 201);
         });
 
         app.MapGet("/v1/backups", async (HttpRequest request, QBankDbContext db) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            // 只取元数据列：快照体可能到 25MB，列清单时不能把 payload_json 一起读进内存。
             var rows = await db.Snapshots.AsNoTracking()
                 .Where(s => s.AccountId == account.Id)
                 .OrderByDescending(s => s.CreatedAt)
+                .Select(s => new { s.Id, s.ManifestJson, s.Bytes, s.Sha256, s.CreatedAt })
                 .ToListAsync();
             var backups = rows.Select(s => new
             {
@@ -97,9 +99,10 @@ public static class BackupEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            using var memory = new MemoryStream();
-            await request.Body.CopyToAsync(memory);
-            var bytes = memory.ToArray();
+            if (request.ContentLength is { } declared && declared > Api.MaxZipBytes)
+                return Api.Error(413, "PAYLOAD_TOO_LARGE", "备份包超过 50MB");
+            var bytes = await Api.ReadBodyBytes(request, Api.MaxZipBytes);
+            if (bytes is null) return Api.Error(413, "PAYLOAD_TOO_LARGE", "备份包超过 50MB");
             if (bytes.Length == 0) return Api.Error(400, "EMPTY_BACKUP", "备份包为空");
             var id = Guid.NewGuid().ToString();
             var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -125,9 +128,11 @@ public static class BackupEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            // 只取元数据列：data 是整包 zip，列清单时读出来会把内存直接顶满。
             var rows = await db.SnapshotFiles.AsNoTracking()
                 .Where(s => s.AccountId == account.Id)
                 .OrderByDescending(s => s.CreatedAt)
+                .Select(s => new { s.Id, s.DeviceId, s.ManifestJson, s.Bytes, s.Sha256, s.CreatedAt })
                 .ToListAsync();
             var snapshots = rows.Select(s => new
             {

@@ -8609,29 +8609,32 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 .editor-body {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: stretch;
   gap: 10px;
   min-height: 0;
 }
 
 .editor-main {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: transparent;
 }
 
-/* 工作表：横向标签条，贴住纸卷顶部。
-   一张卷 = 固定宽度的一小块，两行：上行「卷名 + 题数」，下行「卷型 + 配置」。
-   两行都强制单行省略——旧版这里 148px 装不下，「130 题」折成两行、⚙ 配置 折成「配 / 置」，
-   一张卷摞到 76 高还读不出数字。装不下就横向滚，两端做渐隐提示。 */
+/* 工作表：贴住纸卷左侧的竖排列表。
+   一行一张卷：左把手拖动排序，右侧「卷名 + 题数」，下一行「卷型 + 配置」。
+   竖排的次序就是发布后 App 里的卷序；装不下整列纵向滚，两端做渐隐提示。
+   编辑器窄到 620px 以下时由文件末尾的容器查询退回上方横向标签条。 */
 .sheetbar {
   flex: none;
-  flex-direction: row;
+  width: clamp(200px, 17vw, 248px);
+  flex-direction: column;
   align-items: stretch;
   gap: 6px;
-  padding: 6px;
+  padding: 8px;
   min-height: 0;
   background: var(--surface-glass);
   backdrop-filter: var(--blur);
@@ -8644,11 +8647,10 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   .sb-head {
     flex: none;
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    padding: 0 12px 0 6px;
-    border-right: 1px solid var(--border-secondary);
+    align-items: baseline;
+    gap: 8px;
+    padding: 2px 4px 8px;
+    border-bottom: 1px solid var(--border-secondary);
   }
 
   .sb-title {
@@ -8660,6 +8662,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 
   .sb-count {
+    margin-left: auto;
     font-size: 12.5px;
     line-height: 16px;
     color: var(--text-secondary);
@@ -8669,57 +8672,56 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
   .sb-list {
     flex: 1;
-    min-width: 0;
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-    padding: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    /* 滚动条藏起来，靠两端渐隐 + 卷数感知「还有卷在后面」 */
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 0 1px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* 滚动条藏起来，靠两端渐隐 + 卷数感知「还有卷在下面」 */
     scrollbar-width: none;
-    scroll-snap-type: x proximity;
-    scroll-padding-inline: 4px;
+    scroll-snap-type: y proximity;
+    scroll-padding-block: 4px;
 
     &::-webkit-scrollbar { display: none; }
     > .sb-item { scroll-snap-align: start; }
 
     /* 渐隐只盖在还能滚的那个方向；滚到头就收掉 */
     &.ovf {
-      mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
-      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
     }
     &.ovf.at-start {
-      mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
-      -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
     }
     &.ovf.at-end {
-      mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
-      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+      mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
     }
     &.ovf.at-start.at-end { mask-image: none; -webkit-mask-image: none; }
   }
 }
 
-/* 卷卡：固定盒子，宽度一致，切卷时整条不跳 */
+/* 卷卡：一行一张卷——左把手，右侧两行（卷名 + 题数 / 卷型 + 配置）。
+   宽度跟着列走，拖动排序时用上下两条主色细线标出落点。 */
 .sheetbar .sb-item {
-  flex: 0 0 148px;
-  width: 148px;
-  max-width: 148px;
+  flex: none;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "nm mt"
-    "tools tools";
-  align-items: center;
-  gap: 2px 6px;
-  padding: 5px 8px 5px 10px;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: start;
+  gap: 0 4px;
+  padding: 6px 8px 6px 2px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   margin: 0;
-  transition: background-color .16s, border-color .16s, box-shadow .16s;
+  cursor: pointer;
+  position: relative;
+  transition: background-color .16s, border-color .16s, box-shadow .16s, opacity .16s;
 
   &:hover { background: var(--bg-fill); }
   &.active {
@@ -8730,9 +8732,45 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     .nm { color: var(--primary); font-weight: 600; }
     .mt { color: var(--primary); }
   }
+  &.dragging { opacity: .4; }
+  &.drop-before { box-shadow: inset 0 2px 0 var(--primary); }
+  &.drop-after { box-shadow: inset 0 -2px 0 var(--primary); }
+
+  /* 拖动把手：常态压得很淡，hover 才浮出来——别和卷名抢注意力 */
+  .sb-grip {
+    display: grid;
+    place-items: center;
+    width: 12px;
+    height: 18px;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--text-tertiary);
+    opacity: .3;
+    cursor: grab;
+    user-select: none;
+    transition: opacity .15s, color .15s;
+
+    &:hover { opacity: 1; color: var(--primary); }
+    &:active { cursor: grabbing; }
+  }
+  &:hover .sb-grip { opacity: .7; }
+
+  .sb-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nm-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
 
   .nm {
-    grid-area: nm;
+    flex: 1 1 auto;
     min-width: 0;
     font-size: 13px;
     line-height: 17px;
@@ -8742,13 +8780,11 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     color: var(--text);
   }
 
-  /* 题数：贴右上角，等宽数字；「题」不折行 */
+  /* 题数：贴卷名右侧，等宽数字；字号压到 10.5 给卷名腾地方，「题」不折行 */
   .mt {
-    grid-area: mt;
-    justify-self: end;
+    flex: none;
     margin: 0;
-    display: block;
-    font-size: 11px;
+    font-size: 10.5px;
     line-height: 17px;
     letter-spacing: 0;
     white-space: nowrap;
@@ -8759,19 +8795,18 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 
   .sb-tools {
-    grid-area: tools;
     display: flex;
     align-items: center;
     gap: 3px;
     min-width: 0;
   }
 
-  /* 卷型：下行左侧，常态只留字，hover 才浮出底色——别和卷名抢注意力 */
+  /* 卷型：下行左侧，常态只留字，hover 才浮出底色 */
   .sheet-profile {
     flex: 0 1 auto;
     width: auto;
     min-width: 0;
-    max-width: 88px;
+    max-width: 96px;
     height: 20px;
     min-height: 20px;
     margin: 0;
@@ -8788,7 +8823,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     &:focus { outline: none; border-color: var(--primary); background: var(--bg-fill); box-shadow: var(--focus-ring); }
   }
 
-  /* 配置：只留齿轮，说明走 title；带「配置」两字就要多 30px，正好把标签条挤到换行 */
+  /* 配置：只留齿轮，说明走 title */
   .sheet-config {
     flex: none;
     display: grid;
@@ -8831,12 +8866,12 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 .sheetbar .sheet-add {
   flex: none;
-  align-self: stretch;
+  width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: auto;
-  min-height: 0;
+  height: 32px;
+  min-height: 32px;
   margin: 0;
   padding: 0 12px;
   font-size: 12.5px;
@@ -9291,4 +9326,112 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   .import-actions .primary,
   .import-actions .ghost { flex: 1 1 140px; }
   .import-counts > span { flex: 1 1 calc(50% - 10px); text-align: center; }
+}
+
+/* =============================================================================
+ * 工作表竖排 + 套卷拖动排序（V4）
+ *
+ * · 编辑区默认「左竖列（工作表）| 右正文」，编辑器窄到 620px 以下时工作表
+ *   自动退回纸卷上方的横向标签条——横条里同样能拖把手排序，只是落点看左右。
+ * · 套卷抽屉里的组也能拖把手改次序，只动这台编辑器的列表顺序，不写服务端。
+ * ========================================================================== */
+.editor {
+  container-type: inline-size;
+  container-name: editor;
+}
+
+/* 套卷列表：左把手 + 正文 + 归档/删除，三段网格；非排序项（背诵、归档）沿用原网格 */
+.side-item.sortable {
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  column-gap: 6px;
+}
+.side-item .grip {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 18px;
+  align-self: center;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-tertiary);
+  opacity: .3;
+  cursor: grab;
+  user-select: none;
+  transition: opacity .15s, color .15s;
+
+  &:hover { opacity: 1; color: var(--primary); }
+  &:active { cursor: grabbing; }
+}
+.side-item.sortable:hover .grip { opacity: .7; }
+.side-item.dragging { opacity: .45; }
+.side-item.drop-before { box-shadow: inset 0 2px 0 var(--primary); }
+.side-item.drop-after { box-shadow: inset 0 -2px 0 var(--primary); }
+
+@container editor (max-width: 620px) {
+  /* 竖列改横条：整块贴到正文上方，卷卡回到固定宽度的横排小块 */
+  .editor-body { flex-direction: column; }
+
+  .sheetbar {
+    width: auto;
+    flex-direction: row;
+    align-items: stretch;
+    padding: 6px;
+  }
+
+  .sheetbar .sb-head {
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 12px 0 6px;
+    border-bottom: none;
+    border-right: 1px solid var(--border-secondary);
+  }
+
+  .sheetbar .sb-count { margin-left: 0; }
+
+  .sheetbar .sb-list {
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px;
+
+    &.ovf {
+      mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+    }
+    &.ovf.at-start {
+      mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+    }
+    &.ovf.at-end {
+      mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+    }
+    &.ovf.at-start.at-end { mask-image: none; -webkit-mask-image: none; }
+  }
+
+  .sheetbar .sb-item {
+    flex: 0 0 auto;
+    width: 152px;
+    max-width: 152px;
+  }
+  .sheetbar .sb-item.drop-before { box-shadow: inset 2px 0 0 var(--primary); }
+  .sheetbar .sb-item.drop-after { box-shadow: inset -2px 0 0 var(--primary); }
+
+  .sheetbar .sheet-add {
+    flex: 0 0 auto;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    align-self: stretch;
+    white-space: nowrap;
+  }
 }

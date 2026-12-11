@@ -154,6 +154,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV22DraftColumns(db)
         createV23GradingColumns(db)
         createV24OfflineSchema(db)
+        createV25SetOrder(db)
     }
 
     /**
@@ -278,6 +279,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 22) createV22DraftColumns(db)
         if (oldVersion < 23) createV23GradingColumns(db)
         if (oldVersion < 24) createV24OfflineSchema(db)
+        // v25：组的次序跟服务端一致——「刷新目录」把服务端的 sort_order 落到本机，首页按它排
+        if (oldVersion < 25) createV25SetOrder(db)
     }
 
     /**
@@ -364,6 +367,25 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 PRIMARY KEY(paper_gid, url)
             )""".trimIndent()
         )
+    }
+
+    /**
+     * v25：组（导入标题）的顺序跟服务端对齐。
+     *
+     * 以前首页组列表只有「导入时间倒序」一种排法，网页编辑器里拖过的次序到 App 就丢了。
+     * 现在多一列 `sort_order`：刷新目录时把服务端的次序落到本机，首页按它排。
+     * 只增列、默认 0——没联网的老库升上来还是原来的「按时间倒序」，不会被排成乱序。
+     */
+    private fun createV25SetOrder(db: SQLiteDatabase) {
+        if (hasTable(db, "paper_sets") && !hasColumn(db, "paper_sets", "sort_order")) {
+            db.execSQL("ALTER TABLE paper_sets ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        }
+        // 列表每次刷新都按 (sort_order, updated_at, created_at) 排；组数量级不大，
+        // 但首页每次 onResume 都查一遍，有索引就不至于全表扫。
+        // 只引 sort_order 这一列：老库/最小化测试库里没有 archived，索引带它会直接建失败。
+        if (hasTable(db, "paper_sets") && hasColumn(db, "paper_sets", "sort_order")) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_set_order ON paper_sets(sort_order)")
+        }
     }
 
     /**
@@ -2686,6 +2708,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /**
      * 写入在线目录：只同步组/卷的元数据与远端版本，不碰题目、记录、草稿和已有下载包。
      *
+     * 组的次序（`sort_order`）也在这里落地：它是网页编辑器拖出来、存在服务端的列表偏好，
+     * 同步变更流不带它（改顺序不算内容版本），所以只有刷新目录时才跟得上。
      * 本地已有但服务端目录里消失的卷不删除——旧数据仍可离线使用；是否更新由用户确认。
      * 返回本次新增或更新的卷数。
      */
@@ -2703,6 +2727,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     put("source", set.source)
                     put("updated_at", set.updatedAt)
                     put("archived", if (set.archived) 1 else 0)
+                    // 组的次序由网页编辑器拖出来、存在服务端；目录是它在端上的唯一来源，
+                    // 所以每次刷新都整列覆盖，首页列表才能和服务端一致。
+                    put("sort_order", set.sortOrder)
                     put("gid", set.gid)
                 }
                 val setId = if (existingSet != null) {
@@ -3231,8 +3258,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /**
      * 列表用：组 + 组内试卷（不含题目正文）。
      *
-     * 按导入时间倒序，最新的那批在最上面；组内按建卷顺序（id 升序），
-     * 也就是文件里第 1 个工作表排第 1，不会因为先插进去的时间戳差几毫秒而乱序。
+     * 次序跟服务端走：`sort_order` 升序，其次「最后更新时间」倒序，最后才是导入时间倒序。
+     * 「最后更新时间」取服务端的 `updated_at`，没有（纯本地导入、从没刷过目录）就用导入时间，
+     * 这样纯本地的库排序结果和升级前逐条一致。
+     * 网页编辑器里拖过组序后，刷新目录会把服务端的序号落到本机（见 [applyCatalog]），
+     * 首页与编辑器看到的是同一个次序。没联网、没刷过目录的老库整列都是 0，
+     * 于是自然退回「按导入时间倒序、最新的那批在最上面」——和升级前一样。
+     * 组内按建卷顺序（id 升序），也就是文件里第 1 个工作表排第 1，
+     * 不会因为先插进去的时间戳差几毫秒而乱序。
      * `set_id = 0` 的漏网卷子兜底归到「未分组」，不让它从列表里消失。
      *
      * @param includeArchived 归档的组要不要一起读。默认不读（首页、网页侧栏都只显示在用的），
@@ -3259,7 +3292,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                          WHERE p.set_id = s.id AND IFNULL(p.disabled, 0) = 0
                            AND IFNULL(q.disabled, 0) = 1)
                FROM paper_sets s${if (includeArchived) "" else " WHERE IFNULL(s.archived, 0) = 0"}
-               ORDER BY s.created_at DESC, s.id DESC""",
+               ORDER BY IFNULL(s.sort_order, 0) ASC,
+                        COALESCE(NULLIF(s.updated_at, 0), s.created_at) DESC,
+                        s.created_at DESC, s.id DESC""",
             null
         ).use { c ->
             while (c.moveToNext()) {
@@ -6717,8 +6752,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v24：按需离线包与目录版本（见 `createV24OfflineSchema`）。版本号必须同步递增，
          * 否则已经到 v23 的库不会执行这段迁移。
+         *
+         * v25：`paper_sets` 加 `sort_order`（组的次序跟服务端一致）。
+         * 纯增列、默认 0；老 App 拒绝恢复 v25 备份，但已有的组与卷一条不少。
          */
-        const val DB_VERSION = 24
+        const val DB_VERSION = 25
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

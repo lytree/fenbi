@@ -10,6 +10,11 @@ import { loadServerSession } from './server-api'
 
 export const clientApi = {
   sets: api.sets,
+  /**
+   * 套卷列表次序：账号级的列表偏好，不是内容写入，所以跟着学习端接口一起放这里，
+   * 编辑器侧栏拖一次就写一次。
+   */
+  setsOrder: api.setsOrder,
   paper: api.paper,
   records: api.records,
   record: api.record,

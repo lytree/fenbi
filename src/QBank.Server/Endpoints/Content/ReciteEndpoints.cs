@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,9 @@ namespace QBank.Server.Endpoints.Content;
 /// </summary>
 public static class ReciteEndpoints
 {
+    // 内置资产在进程内不变，摘要用的 contentHash 只需算一次，避免每次请求重建整份规范 JSON。
+    private static readonly ConcurrentDictionary<string, string> DefaultAssetHashes = new(StringComparer.Ordinal);
+
     public static IEndpointRouteBuilder MapReciteEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/v1/recite/subjects", async (HttpRequest request, QBankDbContext db) =>
@@ -20,8 +24,8 @@ public static class ReciteEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
 
-            var libraryDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary);
-            var commonDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectCommon);
+            var libraryDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary, readOnly: true);
+            var commonDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectCommon, readOnly: true);
             var library = libraryDoc.Payload;
             var common = commonDoc.Payload;
             var libraryEdits = libraryDoc.HasEdits;
@@ -63,7 +67,7 @@ public static class ReciteEndpoints
                 return Api.Error(400, "VALIDATION_FAILED", "subject 只能是 common", new { field = "subject" });
             }
 
-            var doc = await LoadAsync(db, account.Id, key);
+            var doc = await LoadAsync(db, account.Id, key, readOnly: true);
             var summary = ReciteContent.SummarizeCards(doc.Payload, key, doc.HasEdits);
             ApplyMetadata(summary, doc);
             return Results.Json(summary);
@@ -145,7 +149,7 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var doc = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary);
+            var doc = await LoadAsync(db, account.Id, ReciteContent.SubjectLibrary, readOnly: true);
             var summary = ReciteContent.SummarizeLibrary(doc.Payload, doc.HasEdits);
             ApplyMetadata(summary, doc);
             return Results.Json(summary);
@@ -210,7 +214,7 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var doc = await LoadAsync(db, account.Id, ReciteContent.SubjectMindMap);
+            var doc = await LoadAsync(db, account.Id, ReciteContent.SubjectMindMap, readOnly: true);
             var summary = ReciteContent.SummarizeMindMap(doc.Payload, doc.HasEdits);
             ApplyMetadata(summary, doc);
             return Results.Json(summary);
@@ -279,7 +283,7 @@ public static class ReciteEndpoints
             var category = (request.Query["category"].ToString() ?? "all").Trim();
             var tag = (request.Query["tag"].ToString() ?? "all").Trim();
 
-            var wordsDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
+            var wordsDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectWords, readOnly: true);
             var doc = wordsDoc.Payload;
             var all = (doc["words"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
 
@@ -437,7 +441,7 @@ public static class ReciteEndpoints
         JsonObject Payload, bool HasEdits, int Rev, long UpdatedAt, string ContentHash);
 
     private static async Task<ReciteDocument> LoadAsync(
-        QBankDbContext db, string accountId, string subject)
+        QBankDbContext db, string accountId, string subject, bool readOnly = false)
     {
         var row = await db.ReciteDocs.AsNoTracking()
             .FirstOrDefaultAsync(d => d.AccountId == accountId && d.Subject == subject);
@@ -456,8 +460,11 @@ public static class ReciteEndpoints
                 // 坏的覆盖文档回落到内置资产，不把整个背诵页卡死
             }
         }
-        var fallback = ReciteContent.Default(subject);
-        return new ReciteDocument(fallback, false, 0, 0, ContentVersioning.DocumentHash(fallback));
+        var fallback = readOnly ? ReciteContent.ReadOnlyDefault(subject) : ReciteContent.Default(subject);
+        var contentHash = readOnly
+            ? DefaultAssetHashes.GetOrAdd(subject, _ => ContentVersioning.DocumentHash(fallback))
+            : ContentVersioning.DocumentHash(fallback);
+        return new ReciteDocument(fallback, false, 0, 0, contentHash);
     }
 
     private static void ApplyMetadata(JsonObject summary, ReciteDocument doc)

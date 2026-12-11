@@ -10,7 +10,7 @@ export { state, ui } from './paper-store'
 export {
   CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
   currentSheet, editNote, focusQuestion, groupAt, groupsOf, loadSets, refreshGroups,
-  resetFilters, showErrors, toast,
+  reorderSets, resetFilters, showErrors, toast,
 } from './paper-store'
 import {
   loadServerSession, serverDeleteFile, serverFiles, serverFileUrl, serverUploadFile,
@@ -975,6 +975,22 @@ export function removeSheet(index: number) {
   state.focused = null
   markDirty()
   refreshGroups()
+}
+
+/**
+ * 拖动调整工作表顺序：这份顺序就是发布后 App 里的卷序（发布时按数组下标写 position），
+ * 所以必须标脏。拖的是正在编辑的那张时，选中态跟着走到新位置，别把焦点留在别的卷上。
+ */
+export function moveSheet(from: number, to: number) {
+  const sheets = state.paper?.sheets
+  if (!sheets) return
+  if (from === to || from < 0 || to < 0 || from >= sheets.length || to >= sheets.length) return
+  const [moved] = sheets.splice(from, 1)
+  sheets.splice(to, 0, moved)
+  if (state.sheet === from) state.sheet = to
+  else if (from < state.sheet && to >= state.sheet) state.sheet -= 1
+  else if (from > state.sheet && to <= state.sheet) state.sheet += 1
+  markDirty()
 }
 
 export function switchSheet(index: number) {

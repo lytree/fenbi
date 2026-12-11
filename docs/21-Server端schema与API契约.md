@@ -53,7 +53,7 @@
 | `accounts` | `accountId` | `email`/`phone`、`status`、`createdAt` | 账号 |
 | `devices` | `deviceId` | `accountId`、`tokenHash`、`lastSeenAt`、`revokedAt` | 设备与令牌 |
 | `libraries` | `gid` | `ownerAccountId`、`name`、`visibility`(private/shared)、`rev` | 题库（对应端上「导入组」之上的一层，可先 1:1 映射到组） |
-| `paper_sets` | `gid` | `libraryGid`、`title`、`source`、`createdAt`、`rev` | 导入组 |
+| `paper_sets` | `gid` | `libraryGid`、`title`、`source`、`createdAt`、`sortOrder`、`rev` | 导入组；`sort_order` 是账号级的列表次序，拖一次整串重编号，属于列表偏好、不进内容版本 |
 | `papers` | `gid` | `setGid`、`name`、`description`、`mode`、`durationMin`、`totalScore`、`profile`、`configJson`、`sourceKind`、`examYear`、`examRegion`、`contentRev`、`disabled`、`rev`、`updatedAt` | 试卷；`sourceKind` ∈ real/mock/section/exercise/other，旧卷 `other`，不按卷名猜 |
 | `questions` | `gid` | `paperGid`(可多对多时改关联表)、`position`、`type`、`stem`、`material`、`optionsJson`、`answer`、`analysis`、`knowledge`、`difficulty`、`region`、`subject`、`source`、`year`、`score`、`keywords`、`optionLayout`、`responseJson`、`gradingJson`、`disabled`、`rev`、`updatedAt` | 题目 |
 | `paper_questions` | (`paperGid`,`questionGid`) | `position` | 多对多（错题重练复用题目行时必需） |
@@ -133,7 +133,8 @@
 | 端点 | 方法 | 说明 |
 |---|---|---|
 | `/v1/libraries` | GET / POST | 列出 / 新建题库 |
-| `/v1/sets?libraryGid=` | GET | 导入组列表 |
+| `/v1/sets?libraryGid=` | GET | 导入组列表，带 `sortOrder`；按 `sort_order` 升序，没排过的（0）按 `updatedAt` 倒序。`libraryGid` 可省 → 返回全账号的组（跨题库的整体次序只有一次查询才对得上，端上要拼全量时用这个） |
+| `/v1/sets/order` | POST | `{setGids:[...]}`：按数组次序把整串 `sort_order` 重编号为 0..n-1；不传的组排在后面，不认识的 gid 忽略；不动 `rev` / `contentRev` |
 | `/v1/papers?setGid=&sourceKind=&examYear=&examRegion=&profile=&subject=&includeDisabled=` | GET | 试卷列表（不含题目，带 `questionCount`、`missingAnswers`）；筛选项按 AND 组合，默认不含停用卷 |
 | `/v1/papers/{paperGid}` | GET | 单卷 + 全部题目（可 `?includeDisabled=true`） |
 | `/v1/papers/{paperGid}` | PUT | 整卷覆盖写（带 `baseRev`；`sourceKind` 非法返回 400） |

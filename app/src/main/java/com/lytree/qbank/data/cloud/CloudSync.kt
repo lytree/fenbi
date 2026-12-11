@@ -359,18 +359,7 @@ object CloudSync {
                 val papers = (0 until papersJson.length()).mapNotNull { p ->
                     papersJson.optJSONObject(p)?.let(::toCatalogPaper)
                 }
-                out.add(
-                    CatalogSet(
-                        gid = setGid,
-                        title = set.optString("title", "未命名组"),
-                        source = set.optString("source"),
-                        archived = set.optBoolean("archived", false),
-                        rev = set.optInt("rev", 0),
-                        contentRev = set.optInt("contentRev", 0),
-                        updatedAt = set.optLong("updatedAt", 0),
-                        papers = papers,
-                    )
-                )
+                toCatalogSet(set, papers)?.let(out::add)
             }
         }
         out
@@ -442,6 +431,28 @@ object CloudSync {
         } finally {
             conn.disconnect()
         }
+    }
+
+    /**
+     * `/v1/sets` 里的一行 → 目录里的组。没 gid 的跳过（服务端不该返回，端上也不能用它落库）。
+     *
+     * `sortOrder` 是组的位次：全账号统一编号（服务端按它排），不是每个题库从 0 起，
+     * 所以端上按这一列全局排序即可还原编辑器里的次序，不用管组属于哪个题库。
+     */
+    internal fun toCatalogSet(json: JSONObject, papers: List<CatalogPaper>): CatalogSet? {
+        val gid = json.optString("gid")
+        if (gid.isBlank()) return null
+        return CatalogSet(
+            gid = gid,
+            title = json.optString("title", "未命名组"),
+            source = json.optString("source"),
+            archived = json.optBoolean("archived", false),
+            sortOrder = json.optInt("sortOrder", 0),
+            rev = json.optInt("rev", 0),
+            contentRev = json.optInt("contentRev", 0),
+            updatedAt = json.optLong("updatedAt", 0),
+            papers = papers,
+        )
     }
 
     private fun toCatalogPaper(json: JSONObject): CatalogPaper? {

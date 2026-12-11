@@ -19,11 +19,16 @@ public interface IPaperLayoutRenderer
 }
 
 public sealed record PaperExportJob(string Id, string AccountId, string PaperGid, string Fingerprint,
-    string AnswerMode, string Status, string? ErrorCode = null, PaperArtifact? Artifact = null);
+    string AnswerMode, string Status, string? ErrorCode = null, PaperArtifact? Artifact = null,
+    long CreatedAtMs = 0);
 
 /// <summary>进程内导出去重与状态。下载时仍由端点重新验证试卷归属和当前内容指纹。</summary>
 public sealed class PaperExportService
 {
+    // 任务只保留最近的有限数量：长期运行时旧任务不再需要，否则字典会随导出次数无限增长。
+    private const int MaxJobs = 256;
+    private const long JobTtlMs = 6 * 60 * 60 * 1000;
+
     private readonly IPaperLayoutRenderer _renderer;
     private readonly ConcurrentDictionary<string, PaperExportJob> _jobs = new();
     private readonly ConcurrentDictionary<string, Task<PaperArtifact>> _running = new();
@@ -38,8 +43,15 @@ public sealed class PaperExportService
         var mode = AnswerModes.Normalize(answerMode);
         var fingerprint = new PaperFingerprint().Compute(source);
         var id = ExportId(accountId, source.Gid, fingerprint, mode);
-        if (_jobs.TryGetValue(id, out var existing) && existing.Status == "ready") return existing;
-        var job = new PaperExportJob(id, accountId, source.Gid, fingerprint, mode, "queued");
+        var now = Environment.TickCount64;
+        Sweep(now);
+        if (_jobs.TryGetValue(id, out var existing) && existing.Status == "ready")
+        {
+            var refreshed = existing with { CreatedAtMs = now };
+            _jobs[id] = refreshed;
+            return refreshed;
+        }
+        var job = new PaperExportJob(id, accountId, source.Gid, fingerprint, mode, "queued", CreatedAtMs: now);
         _jobs[id] = job;
         if (!_renderer.IsAvailable)
             return _jobs[id] = job with { Status = "failed", ErrorCode = "RENDERER_UNAVAILABLE" };
@@ -52,6 +64,22 @@ public sealed class PaperExportService
                 : job with { Status = "failed", ErrorCode = ErrorCode(t.Exception) };
         }, TaskScheduler.Default);
         return job;
+    }
+
+    /// <summary>回收过期或超量的已完成任务，避免长生命周期进程里任务字典无界增长。</summary>
+    private void Sweep(long now)
+    {
+        foreach (var (key, job) in _jobs)
+        {
+            if (job.Status is "queued" || _running.ContainsKey(key)) continue;
+            if (job.CreatedAtMs == 0 || now - job.CreatedAtMs > JobTtlMs) _jobs.TryRemove(key, out _);
+        }
+        if (_jobs.Count <= MaxJobs) return;
+        foreach (var (key, job) in _jobs.OrderBy(pair => pair.Value.CreatedAtMs)
+                     .Take(_jobs.Count - MaxJobs).ToList())
+        {
+            if (job.Status is "ready" or "failed") _jobs.TryRemove(key, out _);
+        }
     }
 
     public PaperExportJob? Get(string accountId, string gid, string id) =>

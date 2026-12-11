@@ -44,7 +44,8 @@ public static class LibraryReadEndpoints
                 query = query.Where(s => s.LibraryGid == libraryGid);
             }
             var sets = await query
-                .OrderByDescending(s => s.UpdatedAt)
+                // sort_order 是用户拖出来的次序，跨设备一致；没排过的（0）按更新时间倒序，新组自然在最前
+                .OrderBy(s => s.SortOrder).ThenByDescending(s => s.UpdatedAt)
                 .Select(s => new
                 {
                     gid = s.Gid,
@@ -52,6 +53,7 @@ public static class LibraryReadEndpoints
                     title = s.Title,
                     source = s.Source,
                     archived = s.Archived != 0,
+                    sortOrder = s.SortOrder,
                     rev = s.Rev,
                     contentRev = s.ContentRev,
                     updatedAt = s.UpdatedAt,

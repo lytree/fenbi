@@ -126,6 +126,8 @@ export interface PaperSetInfo {
   editable: boolean
   /** 已归档：侧栏收进「归档」区，不再出现在编辑列表里；数据都还在 */
   archived: boolean
+  /** 服务端存的列表次序（越小越靠前）；拖一次就整串重编号，跨设备一致 */
+  sortOrder?: number
   papers: SetPaperInfo[]
 }
 

@@ -13,6 +13,70 @@ public static class PaperSetEndpoints
 {
     public static IEndpointRouteBuilder MapPaperSetEndpoints(this IEndpointRouteBuilder app)
     {
+        // 套卷次序：编辑器把拖完的整串 gid 发上来，服务端重编号成 0..n-1。
+        // 只动 sort_order，不碰 rev / content_rev——顺序是列表偏好，不是内容版本，
+        // 不该让 App 因此重下内容；别的设备刷新列表就按新顺序显示。
+        app.MapPost("/v1/sets/order", async (HttpRequest request, QBankDbContext db) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+
+            var root = await Api.ReadJson(request, Api.MaxJsonBytes);
+            if (root is null || root.Value.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
+            }
+            var body = root.Value;
+            if (!body.TryGetProperty("setGids", out var gidArray)
+                || gidArray.ValueKind != System.Text.Json.JsonValueKind.Array)
+            {
+                return Api.Error(400, "VALIDATION_FAILED", "setGids 必须是数组", new { field = "setGids" });
+            }
+            var ids = new List<string>();
+            foreach (var item in gidArray.EnumerateArray())
+            {
+                if (item.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                var gid = item.GetString();
+                if (!string.IsNullOrWhiteSpace(gid)) ids.Add(gid);
+            }
+            if (ids.Count == 0) return Api.Error(400, "VALIDATION_FAILED", "setGids 不能为空", new { field = "setGids" });
+            if (ids.Count > 5000) return Api.Error(400, "VALIDATION_FAILED", "一次最多排 5000 组", new { field = "setGids" });
+
+            var sets = await db.PaperSets
+                .Where(s => db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id))
+                .OrderBy(s => s.SortOrder).ThenByDescending(s => s.UpdatedAt)
+                .ToListAsync();
+            if (sets.Count == 0) return Api.Error(404, "NOT_FOUND", "还没有可排序的题库组");
+
+            var byGid = sets.ToDictionary(s => s.Gid, StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var ordered = new List<PaperSet>(sets.Count);
+            foreach (var gid in ids)
+            {
+                // 不认识的 gid（别的账号的、刚被删掉的）忽略；重复的只认第一次
+                if (!seen.Add(gid) || !byGid.TryGetValue(gid, out var set)) continue;
+                ordered.Add(set);
+            }
+            // 没传到的组排在后面，保持它们原来的相对次序（归档组、别处刚建的组都走这条）
+            ordered.AddRange(sets.Where(s => !seen.Contains(s.Gid)));
+
+            var updated = 0;
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                if (ordered[i].SortOrder == i) continue;
+                ordered[i].SortOrder = i;
+                updated++;
+            }
+            if (updated > 0) await db.SaveChangesAsync();
+
+            return Results.Json(new
+            {
+                ok = true,
+                updated,
+                order = ordered.Select(s => new { gid = s.Gid, sortOrder = s.SortOrder }),
+            });
+        });
+
         // 删一整组：组里的卷、题一起走；练习记录保留（记录里存了题面快照，删题不影响回看成绩）。
         app.MapDelete("/v1/sets/{gid}", async (HttpRequest request, QBankDbContext db, string gid) =>
         {

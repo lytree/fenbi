@@ -1,9 +1,9 @@
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
   askConfirm, askText, loadReciteSubjects, loadSets, mindmap, newPaper, openReciteSubject,
-  openSet, recite, requestDeleteSet, setSetArchived, state, toast,
+  openSet, recite, reorderSets, requestDeleteSet, setSetArchived, state, toast,
 } from '../store'
 import { hasUnsavedLessonDrafts } from '../lesson-draft'
 
@@ -15,6 +15,59 @@ export default defineComponent({
     afterPick: { type: Function as PropType<() => void>, default: null },
   },
   setup(props) {
+    /** 拖动中的套卷 id：jsdom 里没有 dataTransfer，靠它兜底 */
+    const dragId = ref<number | null>(null)
+    const hoverId = ref<number | null>(null)
+    const hoverPos = ref<'before' | 'after'>('before')
+
+    const endDrag = () => {
+      dragId.value = null
+      hoverId.value = null
+    }
+
+    const readDrag = (e: DragEvent): number | null => {
+      if (dragId.value !== null) return dragId.value
+      const raw = e.dataTransfer?.getData('text/plain') || ''
+      if (!raw.startsWith('set:')) return null
+      const id = Number(raw.slice(4))
+      return Number.isFinite(id) ? id : null
+    }
+
+    /** 只认把手：在组名上拖选文字不该变成排序 */
+    const onDragstart = (e: DragEvent, s: PaperSetInfo) => {
+      if (!(e.target as HTMLElement).closest('.grip')) return
+      dragId.value = s.id
+      e.dataTransfer?.setData('text/plain', `set:${s.id}`)
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+      hoverId.value = null
+    }
+
+    const onDragover = (e: DragEvent, s: PaperSetInfo) => {
+      if (readDrag(e) === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+      hoverId.value = s.id
+      hoverPos.value = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+    }
+
+    const onDragleave = (e: DragEvent, s: PaperSetInfo) => {
+      const el = e.currentTarget as HTMLElement
+      if (el.contains(e.relatedTarget as Node)) return
+      if (hoverId.value === s.id) hoverId.value = null
+    }
+
+    const onDrop = (e: DragEvent, s: PaperSetInfo) => {
+      const from = readDrag(e)
+      if (from === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      const pos = hoverPos.value
+      endDrag()
+      // 本地立刻换位，服务端接着存；失败会自己回滚并提示
+      void reorderSets(from, s.id, pos)
+    }
+
     const create = async () => {
       if (state.dirty || hasUnsavedLessonDrafts()) {
         const ok = await askConfirm('当前这组还有没保存的内容', '新建会丢掉刚才的题目或讲解改动，确定吗？', '丢掉改动')
@@ -173,10 +226,26 @@ export default defineComponent({
                 : active.map((s) => (
                   <div
                     key={s.id}
-                    class={['side-item', state.paper?.id === s.id && 'active']}
-                    title={s.title}
+                    class={[
+                      'side-item',
+                      'sortable',
+                      state.paper?.id === s.id && 'active',
+                      dragId.value === s.id && 'dragging',
+                      hoverId.value === s.id && `drop-${hoverPos.value}`,
+                    ]}
+                    title={`${s.title}（拖左侧把手调整列表顺序）`}
                     onClick={() => pick(s.id, s.editable)}
+                    onDragstart={(e: DragEvent) => onDragstart(e, s)}
+                    onDragover={(e: DragEvent) => onDragover(e, s)}
+                    onDragleave={(e: DragEvent) => onDragleave(e, s)}
+                    onDrop={(e: DragEvent) => onDrop(e, s)}
+                    onDragend={endDrag}
                   >
+                    <span
+                      class="grip"
+                      draggable={true}
+                      title="拖动调整顺序（只改这台编辑器的列表，不影响 App）"
+                    >⠿</span>
                     <div>
                       <div class="nm">{s.title}</div>
                       <div class="mt">

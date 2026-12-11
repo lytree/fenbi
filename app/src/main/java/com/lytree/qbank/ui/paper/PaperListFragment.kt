@@ -148,12 +148,13 @@ class PaperListFragment : Fragment(), Refreshable {
         val session = CloudSync.load(requireContext()) ?: return
         catalogSyncStarted = true
         viewLifecycleOwner.lifecycleScope.launch {
-            val changed = withContext(Dispatchers.IO) {
-                runCatching {
-                    db.applyCatalog(CloudSync.pullCatalog(session))
-                }.getOrDefault(0)
+            // null = 这次目录没拉到（离线 / 服务端出错），保留本地旧数据
+            val applied = withContext(Dispatchers.IO) {
+                runCatching { db.applyCatalog(CloudSync.pullCatalog(session)) }.getOrNull()
             }
-            if (changed > 0 && _binding != null) refresh()
+            // 目录里可能只是「组的次序变了」而没有卷增删，所以只要落库成功就重排一次，
+            // 不能只看新增/更新的卷数——否则编辑器里拖过的次序要等下次进页面才生效。
+            if (applied != null && _binding != null) refresh()
         }
     }
 
