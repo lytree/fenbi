@@ -330,6 +330,7 @@ public static class SyncPush
                     return PushApplied(index, 1, change.Seq);
                 }
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, ContentStore.QuestionDto(existing));
+                await PaperVersioning.CaptureOnceAsync(db, account.Id, existing.PaperGid, "publish", now);
                 if (op == "disable") existing.Disabled = 1;
                 else if (op == "enable") existing.Disabled = 0;
                 else ContentStore.FillQuestion(existing, payload, now);
@@ -369,6 +370,7 @@ public static class SyncPush
                     return PushApplied(index, 1, change.Seq);
                 }
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, ContentStore.PaperDto(existing));
+                await PaperVersioning.CaptureOnceAsync(db, account.Id, gid, "publish", now);
                 if (op == "disable") existing.Disabled = 1;
                 else if (op == "enable") existing.Disabled = 0;
                 else ApplyPaper(existing, payload, now);

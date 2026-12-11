@@ -24,6 +24,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<NoteRow> Notes => Set<NoteRow>();
     public DbSet<FavoriteRow> Favorites => Set<FavoriteRow>();
     public DbSet<Revision> Revisions => Set<Revision>();
+    public DbSet<PaperVersion> PaperVersions => Set<PaperVersion>();
     public DbSet<RecordRow> Records => Set<RecordRow>();
     public DbSet<RecordAnswerRow> RecordAnswers => Set<RecordAnswerRow>();
     public DbSet<RecordItemRow> RecordItems => Set<RecordItemRow>();
@@ -71,6 +72,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<NoteRow>().HasKey(n => new { n.AccountId, n.QuestionGid });
         model.Entity<FavoriteRow>().HasKey(f => new { f.AccountId, f.QuestionGid });
         model.Entity<Revision>().HasIndex(r => new { r.AccountId, r.Entity, r.Gid, r.Rev });
+        model.Entity<PaperVersion>().HasIndex(v => new { v.AccountId, v.PaperGid, v.Id });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.SubmittedAt });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.ClientSessionId });
         model.Entity<RecordAnswerRow>().HasKey(a => new { a.RecordGid, a.QuestionGid });
@@ -156,6 +158,18 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
           created_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_revisions_entity ON revisions(account_id, entity, gid, rev DESC);
+        CREATE TABLE IF NOT EXISTS paper_versions(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          account_id TEXT NOT NULL,
+          paper_gid TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          reason TEXT NOT NULL DEFAULT 'publish',
+          saved_at INTEGER NOT NULL,
+          question_count INTEGER NOT NULL DEFAULT 0,
+          payload_json TEXT NOT NULL DEFAULT '{{}}'
+        );
+        CREATE INDEX IF NOT EXISTS idx_paper_versions_paper
+          ON paper_versions(account_id, paper_gid, id DESC);
         CREATE TABLE IF NOT EXISTS records(
           gid TEXT PRIMARY KEY,
           account_id TEXT NOT NULL,

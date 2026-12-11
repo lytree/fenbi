@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using QBank.Server.Domain;
 
 namespace QBank.Server.Endpoints.Content;
 
@@ -52,6 +53,7 @@ public static class PaperSetEndpoints
                 if (paperGids.Count > 0)
                 {
                     await db.Papers.Where(p => paperGids.Contains(p.Gid)).ExecuteDeleteAsync();
+                    await PaperVersioning.DeletePaperVersionsAsync(db, paperGids);
                 }
                 await db.PaperSets.Where(s => s.Gid == gid).ExecuteDeleteAsync();
 

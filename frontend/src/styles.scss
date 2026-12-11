@@ -4688,6 +4688,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 .ver-main { flex: 1; min-width: 0; }
 
+.ver-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
 .ver-time {
   font-size: 14px;
   font-weight: 600;

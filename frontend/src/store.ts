@@ -4,7 +4,7 @@ import {
   currentSheet, focusQuestion, groupAt, loadSets, refreshGroups, resetFilters,
   showErrors, state, toast, ui,
 } from './paper-store'
-import { api } from './api'
+import { api, serverMode } from './api'
 
 export { state, ui } from './paper-store'
 export {
@@ -984,6 +984,8 @@ export function switchSheet(index: number) {
   clearSelection()
   resetFilters()
   refreshGroups()
+  // 服务端按卷存版本，切卷后版本面板要跟着换
+  if (serverMode()) void loadVersions()
 }
 
 /* ------------------------------------------------------------------ 筛选 */
@@ -1492,12 +1494,31 @@ export function confirmImport(): void {
 /* ------------------------------------------------------------------ 版本存档 */
 
 /**
- * 拉当前这一组的历史版本。
+ * 拉当前这一卷的历史版本。
  *
+ * 服务端按单卷存快照，卷 gid 跟着当前 sheet 走；本地模式还是按组名查老接口。
  * 新组（还没发布过）没有存档，直接清空；接口挂了也不该让整个页面报错，
  * 所以这里吞掉异常——版本面板空着比弹一堆红字友好。
  */
 export async function loadVersions() {
+  if (serverMode()) {
+    const gid = currentSheet()?.serverGid ?? ''
+    if (!gid) {
+      state.versions = []
+      return
+    }
+    state.versionLoading = true
+    try {
+      const r = await api.paperVersions(gid)
+      state.versions = r.versions ?? []
+    } catch {
+      state.versions = []
+    } finally {
+      state.versionLoading = false
+    }
+    return
+  }
+
   const title = (state.paper?.name ?? '').trim()
   if (!state.paper || state.paper.id <= 0 || !title) {
     state.versions = []
@@ -1514,8 +1535,89 @@ export async function loadVersions() {
   }
 }
 
-export const versionReason = (reason: string) =>
-  reason === 'restore' ? '回滚前存档' : '发布前存档'
+/** 当前卷在服务端的 gid；本地模式或没打开试卷时为空。 */
+function versionPaperGid(): string {
+  if (!serverMode()) return ''
+  return currentSheet()?.serverGid ?? ''
+}
+
+/** 手动给当前卷存一版快照。 */
+export async function createPaperVersion(): Promise<void> {
+  const gid = versionPaperGid()
+  if (!gid) {
+    toast('当前卷还没有同步到服务器，先发布再存版本', 'err')
+    return
+  }
+  ui.busy = true
+  try {
+    const r = await api.createPaperVersion(gid)
+    toast(
+      r.version ? `已存一版（${r.version.questionCount} 题）` : '这一卷没有内容，没有存新版本',
+      'ok',
+    )
+    await loadVersions()
+  } catch (e) {
+    toast((e as Error).message || '存档失败', 'err')
+  } finally {
+    ui.busy = false
+  }
+}
+
+/** 把当前卷恢复到指定版本；恢复前服务端会自动存一版，方便再回滚。 */
+export async function restorePaperVersion(versionId: string): Promise<void> {
+  const gid = versionPaperGid()
+  if (!gid) return
+  const version = state.versions.find((v) => v.id === versionId)
+  const when = version ? formatTime(version.savedAt) : ''
+  const ok = await askConfirm(
+    when ? `把这一卷恢复到 ${when} 的版本？` : '把这一卷恢复到这一版？',
+    '当前内容会先自动存一版，恢复后还能再回滚；组里其他卷不受影响。',
+    '恢复',
+  )
+  if (!ok) return
+  const setId = state.paper?.id ?? 0
+  ui.busy = true
+  try {
+    await api.restorePaperVersion(gid, versionId)
+    if (setId > 0) await openSet(setId, { force: true })
+    else await loadVersions()
+    toast('已恢复到这一版', 'ok')
+  } catch (e) {
+    toast((e as Error).message || '恢复失败', 'err')
+  } finally {
+    ui.busy = false
+  }
+}
+
+/** 删掉当前卷的一版快照；题目内容不受影响。 */
+export async function deletePaperVersion(versionId: string): Promise<void> {
+  const gid = versionPaperGid()
+  if (!gid) return
+  const version = state.versions.find((v) => v.id === versionId)
+  const when = version ? formatTime(version.savedAt) : '这版'
+  const ok = await askConfirm(
+    `删掉 ${when} 的版本存档？`,
+    '只删除这一份快照，题目内容不受影响，删掉后不能找回。',
+    '删除',
+  )
+  if (!ok) return
+  ui.busy = true
+  try {
+    await api.deletePaperVersion(gid, versionId)
+    state.versions = state.versions.filter((v) => v.id !== versionId)
+    toast('已删除这一版存档', 'ok')
+  } catch (e) {
+    toast((e as Error).message || '删除失败', 'err')
+  } finally {
+    ui.busy = false
+  }
+}
+
+export const versionReason = (reason: string) => {
+  if (reason === 'restore') return '回滚前存档'
+  if (reason === 'manual') return '手动存档'
+  return '发布前存档'
+}
 
 /* ------------------------------------------------------------------ 删除：网页上直接执行 */
 

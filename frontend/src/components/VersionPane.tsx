@@ -1,19 +1,21 @@
 import { defineComponent } from 'vue'
-import { loadVersions, state, versionReason } from '../store'
+import {
+  createPaperVersion, currentSheet, deletePaperVersion, loadVersions, restorePaperVersion,
+  state, ui, versionReason,
+} from '../store'
 import { formatTime } from '../util'
 import { loadServerSession } from '../server-api'
 
 /**
- * 版本面板：只读的历史存档清单。
+ * 版本面板：列出历史存档。
  *
- * 存档由覆盖发布时写入，面板不做回滚 / 删除——服务端没有整组快照，
- * 局域网那套 /api/version/* 也已经不在了，留着按钮只会点出 404。
+ * 服务端按「单卷」存快照：覆盖发布会自动存一版，也可以手动存、恢复、删除；
+ * 本地模式没有服务端快照，只读展示 /api/versions 的结果。
  */
 export default defineComponent({
   name: 'VersionPane',
   setup() {
     return () => {
-      // 服务端只留单题 / 单卷的修订记录，不存整组快照：这里的「自动存一版」在服务端模式下不成立
       const server = !!loadServerSession()
       if (!state.paper) return <div class="pv-empty">还没有打开任何一组</div>
       if (state.paper.id <= 0) {
@@ -21,7 +23,18 @@ export default defineComponent({
           <div class="pv-empty">
             这一组还没发布过，没有历史版本
             <br />
-            {server ? '服务端不保存整组版本存档' : '覆盖发布之后，旧内容会自动存一版'}
+            {server ? '先发布到服务器，之后每次覆盖发布都会自动存一版' : '覆盖发布之后，旧内容会自动存一版'}
+          </div>
+        )
+      }
+
+      const gid = server ? (currentSheet()?.serverGid ?? '') : ''
+      if (server && !gid) {
+        return (
+          <div class="pv-empty">
+            这一卷还没同步到服务器
+            <br />
+            先发布一次，之后就能按卷存版本
           </div>
         )
       }
@@ -31,9 +44,12 @@ export default defineComponent({
           <div class="ver-tip">
             <span>
               {server
-                ? '服务端只保留单题 / 单卷的修订记录，不保存整组版本快照；覆盖发布后不能回滚到上一版。'
+                ? '服务端按卷保存快照：覆盖发布会自动存一版，也可以手动存一版（每卷留最近 20 版）。'
                 : '覆盖发布 / 回滚之前，旧内容会先存一版（每组留最近 20 版）。'}
             </span>
+            {server
+              ? <button class="link-btn" disabled={ui.busy} onClick={() => void createPaperVersion()}>存一版</button>
+              : null}
             <button class="link-btn" onClick={() => loadVersions()}>刷新</button>
           </div>
 
@@ -42,9 +58,9 @@ export default defineComponent({
           {!state.versionLoading && !state.versions.length
             ? (
               <div class="pv-empty">
-                {server ? '服务端没有整组历史版本' : '还没有历史版本'}
+                {server ? '这一卷还没有历史版本' : '还没有历史版本'}
                 <br />
-                {server ? '覆盖发布会直接替换当前内容' : '下次覆盖发布时会自动存一份'}
+                {server ? '覆盖发布或点「存一版」时会自动保存' : '下次覆盖发布时会自动存一份'}
               </div>
             )
             : null}
@@ -58,6 +74,26 @@ export default defineComponent({
                 </div>
                 <div class="ver-meta">{v.paperCount} 卷 · {v.questionCount} 题</div>
               </div>
+              {server
+                ? (
+                  <div class="ver-actions">
+                    <button
+                      class="link-btn"
+                      disabled={ui.busy}
+                      onClick={() => void restorePaperVersion(v.id)}
+                    >
+                      恢复
+                    </button>
+                    <button
+                      class="link-btn"
+                      disabled={ui.busy}
+                      onClick={() => void deletePaperVersion(v.id)}
+                    >
+                      删
+                    </button>
+                  </div>
+                )
+                : null}
             </div>
           ))}
         </div>

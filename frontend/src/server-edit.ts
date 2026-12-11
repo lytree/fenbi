@@ -8,13 +8,13 @@
  * 数字 id 用 gid 的稳定哈希生成，刷新页面不会变；真正的 gid / rev 在内存表里维护。
  */
 import {
-  idOfGid, loadServerSession, serverDedupe, serverDeleteSet, serverLibraries, serverPaper, serverPapers,
+  idOfGid, loadServerSession, request, serverDedupe, serverDeleteSet, serverLibraries, serverPaper, serverPapers,
   serverRecord, serverRecords, serverSearch, serverSets,
 } from './server-api'
 import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
 import type { LessonScript } from './lesson'
 import type {
-  PaperProfile, PaperSetInfo, Question, QuestionType, SetPaperInfo, Sheet, WireSheet, WireQuestion,
+  PaperProfile, PaperSetInfo, Question, QuestionType, SetPaperInfo, Sheet, VersionInfo, WireSheet, WireQuestion,
 } from './types'
 import type {
   DedupeResponse, PaperResponse, PublishResponse, RecordDetail, RecordInfo, SearchParams, SearchResponse,
@@ -236,6 +236,41 @@ export async function saveServerNote(questionId: number, note: string): Promise<
     payload: { text: note },
   }])
   return { ok: true, note }
+}
+
+export async function listServerPaperVersions(paperGid: string, limit = 20): Promise<{ versions: VersionInfo[] }> {
+  const query = limit > 0 ? `?limit=${encodeURIComponent(String(limit))}` : ''
+  return request<{ versions: VersionInfo[] }>(session(), `/v1/papers/${encodeURIComponent(paperGid)}/versions${query}`)
+}
+
+export async function createServerPaperVersion(paperGid: string): Promise<{ ok: boolean; version: VersionInfo | null }> {
+  return request<{ ok: boolean; version: VersionInfo | null }>(
+    session(),
+    `/v1/papers/${encodeURIComponent(paperGid)}/versions`,
+    {
+      method: 'POST',
+      headers: { 'x-qbank-device': 'web' },
+    },
+  )
+}
+
+export async function restoreServerPaperVersion(paperGid: string, versionId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    session(),
+    `/v1/papers/${encodeURIComponent(paperGid)}/versions/${encodeURIComponent(versionId)}/restore`,
+    {
+      method: 'POST',
+      headers: { 'x-qbank-device': 'web' },
+    },
+  )
+}
+
+export async function deleteServerPaperVersion(paperGid: string, versionId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    session(),
+    `/v1/papers/${encodeURIComponent(paperGid)}/versions/${encodeURIComponent(versionId)}`,
+    { method: 'DELETE' },
+  )
 }
 
 async function requestJson<T>(s: ServerSession, path: string, init?: RequestInit): Promise<T> {

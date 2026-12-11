@@ -12,8 +12,9 @@ import {
   serverReviewPreferencesSave, serverSyncPush, serverUploadFile, serverWordDelete, serverWordSave, serverWords,
 } from './server-api'
 import {
+  createServerPaperVersion, deleteServerPaperVersion, listServerPaperVersions,
   loadServerLessonScript, loadServerLessonScriptByGid, loadServerPaper, loadServerSets, publishServer,
-  saveServerLessonScript, saveServerNote, saveServerRecord, deleteServerSet, serverDedupeMapped,
+  restoreServerPaperVersion, saveServerLessonScript, saveServerNote, saveServerRecord, deleteServerSet, serverDedupeMapped,
   serverRecordDetail, serverRecordList, serverSearchMapped, setServerArchived,
 } from './server-edit'
 import type { ServerRecordAnswerInput, ServerRecordInput } from './server-edit'
@@ -367,7 +368,34 @@ export const api = {
       : request<MigrationReport>('/api/images/migrate', jsonPost({ setId }))
   ),
 
-  /** 某组的历史版本；服务器模式暂无版本存档（修订历史走 /v1/revisions） */
+  /**
+   * 单卷版本存档：列表 / 手动存一版 / 恢复 / 删除。
+   *
+   * 存档挂在服务端 `paper_versions` 上，以卷为单位；本地模式没有快照，
+   * 列表返回空，写操作直接报错，避免按钮点出假成功。
+   */
+  paperVersions: (paperGid: string, limit = 20) => (
+    serverMode()
+      ? listServerPaperVersions(paperGid, limit)
+      : Promise.resolve({ versions: [] as VersionInfo[] })
+  ),
+
+  createPaperVersion: (paperGid: string) =>
+    serverMode()
+      ? createServerPaperVersion(paperGid)
+      : Promise.reject(new ApiError('版本存档只在服务器模式下可用', 400)),
+
+  restorePaperVersion: (paperGid: string, versionId: string) =>
+    serverMode()
+      ? restoreServerPaperVersion(paperGid, versionId)
+      : Promise.reject(new ApiError('版本恢复只在服务器模式下可用', 400)),
+
+  deletePaperVersion: (paperGid: string, versionId: string) =>
+    serverMode()
+      ? deleteServerPaperVersion(paperGid, versionId)
+      : Promise.reject(new ApiError('版本删除只在服务器模式下可用', 400)),
+
+  /** 某组的历史版本；服务器模式暂无整组版本存档（单卷版本走 paperVersions） */
   versions: (title?: string) => (
     serverMode()
       ? Promise.resolve({ versions: [] as VersionInfo[] })
