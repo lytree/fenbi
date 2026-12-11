@@ -351,8 +351,9 @@ jobs:
 
   # 管理端包：目录结构照 OpenList.Net 的 desktop 包——GUI 与服务端躺在同一个 bundle 根目录，
   # 管理端一启动就拉起同级的 QBank.Server，不再套 server/ 子目录。
-  # 两个 exe 都按「框架依赖 + 单文件」发布，共用 bundle 根上的 host/ + shared/ 这一份 .NET 运行时，
-  # 不再各自带一套自包含依赖；wwwroot/rendering/Assets 直接复用已校验的 Server 包内容。
+  # 三个 exe（Admin / Server / Cli）都按「框架依赖 + 单文件」发布，共用 bundle 根上的
+  # host/ + shared/ 这一份 .NET 运行时，不再各自带一套自包含依赖；wwwroot/rendering/Assets
+  # 直接复用已校验的 Server 包内容。
   # RID 与 desktop 包一致：GUI 不上 musl，没有 linux-musl-* 两档。
   adminbundle:
     name: 管理端包（${{ matrix.rid }}）
@@ -417,8 +418,8 @@ jobs:
           test -f "$SRC/rendering/templates/paper.typ"
           cd ..
 
-          # 2) 两个 exe 都是「RID + 框架依赖 + 单文件」：托管程序集与原生库进 exe，
-          #    运行时由 bundle 根上的 host/ + shared/ 提供（第 3 步铺一次，两边共用）。
+          # 2) 三个 exe 都是「RID + 框架依赖 + 单文件」：托管程序集与原生库进 exe，
+          #    运行时由 bundle 根上的 host/ + shared/ 提供（第 3 步铺一次，三边共用）。
           STAGE=".stage-${{ matrix.rid }}"
           rm -rf "$STAGE" "$BUNDLE"
           publish_flags=(
@@ -435,17 +436,19 @@ jobs:
             -p:RestoreForce=true
           )
           dotnet publish src/QBank.Server/QBank.Server.csproj -o "$STAGE/server" "${publish_flags[@]}"
+          dotnet publish src/QBank.Cli/QBank.Cli.csproj -o "$STAGE/cli" "${publish_flags[@]}"
           dotnet publish src/QBank.Admin/QBank.Admin.csproj -o "$STAGE/desktop" "${publish_flags[@]}"
 
-          # 3) bundle 根：两个 exe 同级，ServerHost 按自己所在目录定位服务端。
+          # 3) bundle 根：三个 exe 同级，ServerHost 按自己所在目录定位服务端与导入 CLI。
           mkdir -p "$BUNDLE"
           case "${{ matrix.rid }}" in
-            win-*) cp "$STAGE/desktop/QBank.Admin.exe" "$STAGE/server/QBank.Server.exe" "$BUNDLE/" ;;
-            *)     cp "$STAGE/desktop/QBank.Admin"     "$STAGE/server/QBank.Server"     "$BUNDLE/" ;;
+            win-*) cp "$STAGE/desktop/QBank.Admin.exe" "$STAGE/server/QBank.Server.exe" "$STAGE/cli/QBank.Cli.exe" "$BUNDLE/" ;;
+            *)     cp "$STAGE/desktop/QBank.Admin"     "$STAGE/server/QBank.Server"     "$STAGE/cli/QBank.Cli"     "$BUNDLE/" ;;
           esac
           cp -a "in/$SRC/wwwroot" "in/$SRC/rendering" "in/$SRC/Assets" "$BUNDLE/"
           if [ -f "in/$SRC/appsettings.json" ]; then cp "in/$SRC/appsettings.json" "$BUNDLE/"; fi
           if [ -f "$BUNDLE/QBank.Server" ]; then chmod +x "$BUNDLE/QBank.Server"; fi
+          if [ -f "$BUNDLE/QBank.Cli" ]; then chmod +x "$BUNDLE/QBank.Cli"; fi
           if [ -f "$BUNDLE/QBank.Admin" ]; then chmod +x "$BUNDLE/QBank.Admin"; fi
 
           # 符号 / IIS 辅助文件对桌面 bundle 没用
@@ -459,21 +462,22 @@ jobs:
             echo "sha=${{ github.sha }}"
           } > "$BUNDLE/VERSION"
 
-      # 共享运行时只铺一次：host/ + shared/ 供两个单文件 exe 共用，包里不再各带一套。
+      # 共享运行时只铺一次：host/ + shared/ 供三个单文件 exe 共用，包里不再各带一套。
       - name: 铺共享 .NET 运行时
         run: pwsh -NoProfile -File tools/package/stage-runtime.ps1 -Rid "${{ matrix.rid }}" -Dest "$BUNDLE"
 
-      # 两个 exe 必须同级：管理端 ResolveServerPath 的第一候选就是自己所在目录。
+      # 三个 exe 必须同级：管理端 ResolveServerPath / ResolveCliPath 的第一候选就是自己所在目录。
       - name: 校验布局
         run: |
           set -euo pipefail
           case "${{ matrix.rid }}" in
-            win-*) test -f "$BUNDLE/QBank.Admin.exe" && test -f "$BUNDLE/QBank.Server.exe" ;;
-            *)     test -f "$BUNDLE/QBank.Admin"     && test -f "$BUNDLE/QBank.Server" ;;
+            win-*) test -f "$BUNDLE/QBank.Admin.exe" && test -f "$BUNDLE/QBank.Server.exe" && test -f "$BUNDLE/QBank.Cli.exe" ;;
+            *)     test -f "$BUNDLE/QBank.Admin"     && test -f "$BUNDLE/QBank.Server"     && test -f "$BUNDLE/QBank.Cli" ;;
           esac
           # 单文件发布：根目录不应再有散落的应用 dll / runtimeconfig
           ! compgen -G "$BUNDLE/QBank.*.dll" > /dev/null
           ! test -f "$BUNDLE/QBank.Server.runtimeconfig.json"
+          ! test -f "$BUNDLE/QBank.Cli.runtimeconfig.json"
           # 共享运行时：fxr + 两个框架都只保留一份
           test -n "$(find "$BUNDLE/host/fxr" -type f -print -quit)"
           test -d "$BUNDLE/shared/Microsoft.NETCore.App"
@@ -526,7 +530,8 @@ jobs:
           目录：
             QBank.Admin[.exe]   管理端（入口，单文件）：看状态 / 日志 / 规模，启停服务端
             QBank.Server[.exe]  服务端（单文件），被管理端作为子进程拉起，也可单独运行
-            host/ shared/       两个 exe 共用的一份 .NET 运行时（无需另装 .NET）
+            QBank.Cli[.exe]     命令行导入器（单文件），管理端导入时临时拉起，导完即退出
+            host/ shared/       三个 exe 共用的一份 .NET 运行时（无需另装 .NET）
             wwwroot/editor/     题库编辑器静态文件（浏览器访问 http://<本机地址>:8787/web/）
             rendering/          公式 SVG / A4 PDF 渲染资产
             Assets/             背诵与拼音内置资产

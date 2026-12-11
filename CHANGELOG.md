@@ -12,6 +12,29 @@
 
 ---
 
+## [1.6.0] - 2026-12-11
+
+### 新增
+
+* **命令行导入器 `QBank.Cli`**：管理端本地导入改为拉起独立短命进程，支持 xlsx / docx / csv / tsv / txt、zip 试卷包（含整库备份）与图片；解析、图片改写、入库一次完成，按行回报进度与 JSON 结果后退出
+* **学习记录页**：学习中心右上角新增「学习记录」，按天汇总过往场次（日期、场次 / 题数 / 正确率 / 用时），点开当天展开每一场，再进成绩报告或续做；首页练习记录只保留今天开始的场次，待评仍在本页分段里查看
+
+### 优化
+
+* **管理端内存**：管理端不再引用 EF Core / Sqlite，导入的整份题库 JSON 只存在于 CLI 短命进程；日志缓冲 5000 → 800 条；窗口缩到托盘时回收工作集
+* **服务端数据库**：`DbContext` 改为池化（poolSize 8）；新增 SQLite PRAGMA 连接拦截器，统一设置 journal_size_limit / wal_autocheckpoint / busy_timeout，每条新连接都生效
+* **答题页顶栏与写画工具条**：手机顶栏 44 → 40dp、写画条 48 → 40dp，平板顶栏 56 → 44dp，卷面多留一行题干；尺寸统一走 `fb_title_bar_h` / `fb_ink_bar_h` 令牌
+* **学习中心分栏**：一级分栏样式改为白底胶囊分段控件，练习记录筛选只按试卷
+
+### 修复
+
+* **系统返回**：答题页、写作页、讲解页改用 `OnBackPressedDispatcher`，答题卡跳转改用 Activity Result API，不再重写已废弃的 `onBackPressed`
+* **系统栏适配**：状态栏 / 导航栏上色与图标配色统一到 `UiInsets`，兼容 Android 15 强制 edge-to-edge 后 `statusBarColor` 失效
+* **字号换算**：材料渲染用 `TypedValue.applyDimension` 换算 sp，替换 API 34 起废弃的 `scaledDensity`
+* **学习记录续做**：记录页、学习记录页统一走 `RecordLauncher`，共用同一套跳转参数；试卷已删除时提示，页面已关闭时不再弹窗
+
+---
+
 ## [1.5.3] - 2026-12-11
 
 ### 优化
