@@ -316,16 +316,6 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnStart"
-        style="@style/FbPrimaryButton"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/fb_btn_h"
-        android:layout_marginStart="@dimen/fb_page_pad"
-        android:layout_marginTop="@dimen/fb_space_8"
-        android:layout_marginEnd="@dimen/fb_page_pad"
-        android:text="开始到期复习" />
-
     <LinearLayout
         android:id="@+id/sectionSeg"
         android:layout_width="match_parent"
@@ -464,5 +454,18 @@
                 style="@style/FbEmptyText"
                 android:text="@string/empty_records_hint" />
         </LinearLayout>
+
+        <!-- 悬浮在列表底部的「开始复习」：只盖住列表区域、不随内容滚动；
+             列表底部按 fb_list_pad_bar 预留等高留白，最后一项不会被按钮遮住。 -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStart"
+            style="@style/FbPrimaryButton"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/fb_btn_h"
+            android:layout_gravity="bottom"
+            android:layout_marginStart="@dimen/fb_page_pad"
+            android:layout_marginEnd="@dimen/fb_page_pad"
+            android:layout_marginBottom="@dimen/fb_space_12"
+            android:text="开始到期复习" />
     </FrameLayout>
 </LinearLayout>

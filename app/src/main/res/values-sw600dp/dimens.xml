@@ -62,6 +62,8 @@
     <dimen name="fb_btn_h">50dp</dimen>
     <dimen name="fb_btn_radius">25dp</dimen>
     <dimen name="fb_btn_text_size">16sp</dimen>
+    <!-- 列表底部悬浮按钮占位：按钮高 + 底部边距 12dp + 与最后一项的间隙 8dp -->
+    <dimen name="fb_list_pad_bar">70dp</dimen>
 
     <!-- 标签 / chip / 行高 -->
     <dimen name="fb_tag_pad_h">8dp</dimen>

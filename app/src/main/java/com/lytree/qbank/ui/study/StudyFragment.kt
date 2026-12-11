@@ -242,9 +242,13 @@ class StudyFragment : Fragment(), Refreshable {
         recordFilterAction?.visibility = if (next == Section.RECORDS) View.VISIBLE else View.GONE
         recordFilterAction?.text = if (recordFilter.active) "筛选 · 已选" else "筛选"
         binding.reviewTabsWrap.visibility = if (review) View.VISIBLE else View.GONE
-        // 复习卡自己没有外边距（靠列表内边距），记录卡自带左右外边距
+        // 复习卡自己没有外边距（靠列表内边距），记录卡自带左右外边距；
+        // 复习页底部给悬浮的「开始复习」条留出等高留白，记录页没有这条、恢复常规边距。
         val side = if (review) resources.getDimensionPixelSize(R.dimen.fb_page_pad) else 0
-        binding.list.setPadding(side, binding.list.paddingTop, side, binding.list.paddingBottom)
+        val bottom = resources.getDimensionPixelSize(
+            if (review) R.dimen.fb_list_pad_bar else R.dimen.fb_space_24
+        )
+        binding.list.setPadding(side, binding.list.paddingTop, side, bottom)
         binding.btnStart.visibility =
             if (review && reviewMode in START_MODES) View.VISIBLE else View.GONE
         binding.list.adapter = if (review) reviewAdapter else recordAdapter
