@@ -21,31 +21,33 @@ import com.lytree.qbank.data.export.AttemptPackageExport
 import com.lytree.qbank.data.export.AttemptPackageSaver
 import com.lytree.qbank.data.export.RecordExport
 import com.lytree.qbank.data.model.ExamRecord
-import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.FragmentStudyBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.Refreshable
-import com.lytree.qbank.ui.ReportActivity
 import com.lytree.qbank.ui.record.RecordAdapter
+import com.lytree.qbank.ui.record.RecordLauncher
 import com.lytree.qbank.ui.review.ReviewSettingsFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /**
  * 学习中心：「记录」Tab 的首页，把原来分开的「记录 / 复习」两页并成一页。
  *
- * 版式：标题栏（「复习偏好」文字入口）+ 学习概览 + 主按钮 + 「复习任务 / 练习记录」二级切换
- * + 一个 RecyclerView。列表按当前分栏换适配器：
+ * 版式：标题栏（「学习记录 / 复习偏好」文字入口）+ 学习概览 + 主按钮
+ * + 「复习任务 / 练习记录 / 待评」分段控件 + 一个 RecyclerView。列表按当前分栏换适配器：
  * - 复习任务：到期 / 薄弱 / 收藏 / 已掌握 / 不再复习五档，主按钮一键开当前档位；
- * - 练习记录：沿用分页加载，点开看报告或续做。
+ * - 练习记录：只放今天开始的场次，按试卷筛选、分页加载，点开看报告或续做；
+ * - 待评：跨天的任务队列，确认主观题评分后从这里消掉。
  *
- * 两个分栏共用同一份概览，切换只换列表内容，不换页面。
+ * 昨天及更早的练习记录统一在右上角「学习记录」页按天查看（[StudyHistoryFragment]）。
  */
 class StudyFragment : Fragment(), Refreshable {
 
@@ -57,8 +59,9 @@ class StudyFragment : Fragment(), Refreshable {
 
     private var section = Section.REVIEW
     private var reviewMode = "due"
+    /** 只按试卷筛选；时间范围固定为「今天」，过往记录去「学习记录」页看 */
     private var recordFilter = StudyRecordFilter()
-    private var recordFilterLabel = "全部记录"
+    private var recordFilterLabel = "全部试卷"
 
     private val reviewModes = linkedMapOf(
         "due" to "到期",
@@ -128,6 +131,8 @@ class StudyFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle("学习中心")
+        // 右上角：过往每天的学习记录进独立页；今天的记录就在本页，不再给时间筛选。
+        binding.titleBar.addTextAction("学习记录") { openHistory() }
         // 右上角不再放齿轮；文字入口同样可达，且更明确地表达当前设置范围。
         binding.titleBar.addTextAction("复习偏好") { openSettings() }
 
@@ -189,6 +194,8 @@ class StudyFragment : Fragment(), Refreshable {
                 showEmpty(data.first.isEmpty(), reviewEmptyText(target))
             } else {
                 val pending = section == Section.PENDING
+                // 练习记录只看今天：0 点之后开始的场次；待评是全量任务队列，不受日期限制。
+                val filter = todayFilter(recordFilter)
                 val want = recordsLoaded.coerceAtLeast(RecordAdapter.PAGE_SIZE)
                 val page = withContext(Dispatchers.IO) {
                     if (pending) {
@@ -199,8 +206,8 @@ class StudyFragment : Fragment(), Refreshable {
                         )
                     } else {
                         Triple(
-                            db.studyRecordCount(recordFilter),
-                            db.studyRecords(recordFilter, want, 0),
+                            db.studyRecordCount(filter),
+                            db.studyRecords(filter, want, 0),
                             header,
                         )
                     }
@@ -213,7 +220,7 @@ class StudyFragment : Fragment(), Refreshable {
                 showEmpty(
                     page.second.isEmpty(),
                     if (pending) "没有等待评分的记录。主观题确认答案后会出现在这里。"
-                    else getString(R.string.empty_records_hint),
+                    else "今天还没有练习记录。过往每天的学习记录在右上角「学习记录」。",
                 )
                 // 一页没填满屏幕（平板 / 大屏）：先续取一页，否则尾部停着「上滑加载更多」却滑不动
                 binding.list.post {
@@ -245,12 +252,13 @@ class StudyFragment : Fragment(), Refreshable {
         refresh()
     }
 
+    /** 一级分栏：轨道上的三段，选中段切白底胶囊 + 加粗（和更多面板的分段控件同一套语言） */
     private fun styleSegments() {
-        val activeColor = ContextCompat.getColor(requireContext(), R.color.fb_text_on_primary)
+        val activeColor = ContextCompat.getColor(requireContext(), R.color.fb_text_title)
         val normalColor = ContextCompat.getColor(requireContext(), R.color.fb_text_secondary)
         fun apply(tab: TextView, active: Boolean) {
             tab.setBackgroundResource(
-                if (active) R.drawable.bg_fb_chip_selected else R.drawable.bg_fb_chip,
+                if (active) R.drawable.bg_fb_seg_pill else R.drawable.bg_fb_seg_pill_off,
             )
             tab.setTextColor(if (active) activeColor else normalColor)
             tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
@@ -470,81 +478,37 @@ class StudyFragment : Fragment(), Refreshable {
     }
 
     /**
-     * 已完成 → 成绩报告；未完成 → 回答题页接着做。
+     * 已完成 → 成绩报告；未完成 → 回答题页接着做。跳转口径与「学习记录」页共用 [RecordLauncher]。
      */
     private fun openRecord(record: ExamRecord) {
-        if (record.isDone) {
-            startActivity(Intent(requireContext(), ReportActivity::class.java).apply {
-                putExtra(ReportActivity.EXTRA_RECORD_ID, record.id)
-            })
-            return
-        }
-        if (!PaperRef.isValid(record.paperId)) {
-            FbDialog.alert(requireContext(), "这份试卷已经删掉了，这条记录只看得到当时做了多少题。")
-            return
-        }
-        // 卷是否存在要查库：放后台查，回来再开页面；本页视图销毁后结果直接丢弃
-        val ctx = requireContext()
-        viewLifecycleOwner.lifecycleScope.launch {
-            val exists = withContext(Dispatchers.IO) { db.getPaperOrGroup(record.paperId) != null }
-            if (exists) {
-                startActivity(Intent(ctx, ExamActivity::class.java).apply {
-                    putExtra(ExamActivity.EXTRA_PAPER_ID, record.paperId)
-                    // 卷名不带范围，范围另外带：答题页自己拼「卷名 · 资料分析」
-                    putExtra(
-                        ExamActivity.EXTRA_PAPER_NAME,
-                        record.paperName.ifBlank { record.displayTitle }
-                    )
-                    putExtra(ExamActivity.EXTRA_SCOPE_KEY, record.scope)
-                    if (record.preset.isNotBlank()) {
-                        putExtra(ExamActivity.EXTRA_SESSION_PRESET, record.preset)
-                    }
-                    // 续做必须显式带会话键：同卷不同模板/两次重练不能只靠 paper+scope 猜。
-                    if (record.isOngoing && record.clientSessionId.isNotBlank()) {
-                        putExtra(ExamActivity.EXTRA_CLIENT_SESSION_ID, record.clientSessionId)
-                    }
-                })
-            } else {
-                FbDialog.alert(ctx, "这份试卷已经删掉了，这条记录只看得到当时做了多少题。")
-            }
-        }
+        RecordLauncher.open(requireContext(), db, record, viewLifecycleOwner.lifecycleScope)
     }
 
+    /**
+     * 今天的记录只按试卷筛：时间已经固定为今天，过往记录统一进「学习记录」页。
+     */
     private fun showRecordFilter() {
-        val ranges = arrayOf("全部时间", "最近 7 天", "最近 30 天")
-        val now = System.currentTimeMillis()
-        val rangeSince = longArrayOf(0L, now - 7L * 24 * 60 * 60 * 1000, now - 30L * 24 * 60 * 60 * 1000)
-        FbDialog.list(
-            requireContext(),
-            title = "按时间筛选",
-            message = if (recordFilter.active) "当前：$recordFilterLabel" else recordFilterLabel,
-            items = ranges,
-            onPick = { which ->
-                val since = rangeSince.getOrElse(which) { 0L }
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val papers = withContext(Dispatchers.IO) { db.listPapers(includeDisabled = true) }
-                    val names = arrayOf("全部试卷") + papers.map { it.name }.toTypedArray()
-                    FbDialog.list(
-                        requireContext(),
-                        title = "按试卷筛选",
-                        message = "再选择要查看的试卷；时间范围为「${ranges.getOrElse(which) { "全部时间" }}」。",
-                        items = names,
-                        onPick = { paperIndex ->
-                            recordFilter = StudyRecordFilter(
-                                paperId = if (paperIndex > 0) papers[paperIndex - 1].id else 0L,
-                                since = since,
-                            )
-                            recordFilterAction?.text = if (recordFilter.active) "筛选 · 已选" else "筛选"
-                            val paperName = if (paperIndex > 0) names[paperIndex] else "全部试卷"
-                            recordFilterLabel = "$paperName · ${ranges.getOrElse(which) { "全部时间" }}"
-                            recordsLoaded = 0
-                            toast(if (recordFilter.active) recordFilterLabel else "已显示全部记录")
-                            refresh()
-                        },
+        viewLifecycleOwner.lifecycleScope.launch {
+            val papers = withContext(Dispatchers.IO) { db.listPapers(includeDisabled = true) }
+            if (_binding == null) return@launch
+            val names = arrayOf("全部试卷") + papers.map { it.name }.toTypedArray()
+            FbDialog.list(
+                requireContext(),
+                title = "按试卷筛选",
+                message = if (recordFilter.active) "当前：$recordFilterLabel" else "今天开始的全部练习记录。",
+                items = names,
+                onPick = { paperIndex ->
+                    recordFilter = StudyRecordFilter(
+                        paperId = if (paperIndex > 0) papers[paperIndex - 1].id else 0L,
                     )
-                }
-            },
-        )
+                    recordFilterAction?.text = if (recordFilter.active) "筛选 · 已选" else "筛选"
+                    recordFilterLabel = if (paperIndex > 0) names[paperIndex] else "全部试卷"
+                    recordsLoaded = 0
+                    toast(if (recordFilter.active) recordFilterLabel else "已显示全部试卷")
+                    refresh()
+                },
+            )
+        }
     }
 
     private var deleteRecordBusy = false
@@ -634,7 +598,7 @@ class StudyFragment : Fragment(), Refreshable {
                 if (sectionAtStart == Section.PENDING) {
                     db.studyPendingGradingRecords(RecordAdapter.PAGE_SIZE, offset)
                 } else {
-                    db.studyRecords(recordFilter, RecordAdapter.PAGE_SIZE, offset)
+                    db.studyRecords(todayFilter(filterAtStart), RecordAdapter.PAGE_SIZE, offset)
                 }
             }
             loadingMore = false
@@ -698,6 +662,23 @@ class StudyFragment : Fragment(), Refreshable {
             .replace(R.id.container, ReviewSettingsFragment())
             .addToBackStack(null)
             .commit()
+    }
+
+    /** 过往每天的学习记录：独立一页，按天汇总，展开看当天每一场 */
+    private fun openHistory() {
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.container, StudyHistoryFragment())
+            .addToBackStack(null)
+            .commit()
+    }
+
+    /** 今天的 0 点（本地时区）：练习记录只看今天开始的场次 */
+    private fun todayFilter(filter: StudyRecordFilter): StudyRecordFilter {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now()
+        val since = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val until = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return filter.copy(since = since, until = until)
     }
 
     private fun toast(text: CharSequence) {

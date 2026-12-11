@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/QBank.Admin/QBank.Admin.csproj" />
     <Project Path="src/QBank.Client/QBank.Client.csproj" />
+    <Project Path="src/QBank.Cli/QBank.Cli.csproj" />
     <Project Path="src/QBank.Desktop/QBank.Desktop.csproj" />
     <Project Path="src/QBank.Rendering/QBank.Rendering.csproj" />
     <Project Path="src/QBank.Server.Core/QBank.Server.Core.csproj" />

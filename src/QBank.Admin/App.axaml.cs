@@ -132,6 +132,7 @@ public partial class App : Application
         if (!_hideOnFirstOpen) return;
         _hideOnFirstOpen = false;
         ((Window)sender!).Hide();
+        MemoryTrim.TrimWorkingSet();
     }
 
     /// <summary>监听「第二实例戳我」的事件，收到就把窗口显示出来。</summary>

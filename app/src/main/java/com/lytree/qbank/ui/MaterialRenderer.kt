@@ -86,7 +86,11 @@ object MaterialRenderer {
 
     private fun materialFontSp(context: Context): Float =
         context.resources.getDimension(R.dimen.fb_text_item_title) /
-            context.resources.displayMetrics.scaledDensity
+            context.resources.spUnit()
+
+    /** 1sp 对应多少 px：displayMetrics.scaledDensity 在 API 34 起废弃，改用 applyDimension 换算 */
+    private fun android.content.res.Resources.spUnit(): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, displayMetrics)
 
     // ---------------- 题干 ----------------
 
@@ -631,7 +635,7 @@ object MaterialRenderer {
         scale: Float
     ): View {
         val fontSp = context.resources.getDimension(R.dimen.fb_text_item_title) /
-            context.resources.displayMetrics.scaledDensity * scale
+            context.resources.spUnit() * scale
         return MathRenderer.buildParagraph(context, text, night, fontSp, 6f).apply {
             setPadding(0, dp(context, 2f), 0, dp(context, 2f))
         }

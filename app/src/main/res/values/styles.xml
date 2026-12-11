@@ -669,6 +669,20 @@
         <item name="android:textSize">@dimen/fb_text_item_sub</item>
     </style>
 
+    <!-- 一级分栏段（学习中心：复习任务 / 练习记录 / 待评）：
+         等分、居中的文字段，选中态由页面切白底胶囊 + 加粗（见 StudyFragment.styleSegments）。 -->
+    <style name="FbSegItem">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/bg_fb_seg_pill_off</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/fb_text_secondary</item>
+        <item name="android:textSize">@dimen/fb_text_body_sm</item>
+    </style>
+
     <!-- 写画工具条图标按钮：视觉图标约 22dp，触摸区域至少 48dp 宽；
          宽屏仍等分，窄屏由 HorizontalScrollView 提供横向可达路径。 -->
     <style name="FbInkIcon">
@@ -676,7 +690,7 @@
         <item name="android:layout_height">match_parent</item>
         <item name="android:layout_weight">1</item>
         <item name="android:minWidth">48dp</item>
-        <item name="android:padding">12dp</item>
+        <item name="android:padding">9dp</item>
         <item name="android:scaleType">fitCenter</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
     </style>

@@ -40,8 +40,14 @@ public sealed class ServerHost : IDisposable
     /// <summary>编译期由 QBank.Admin.csproj 注入的 Server 输出程序集路径。</summary>
     private const string ServerPathMetadataKey = "QBankServerPath";
 
+    /// <summary>编译期注入的 CLI（QBank.Cli）输出程序集路径。</summary>
+    private const string CliPathMetadataKey = "QBankCliPath";
+
     /// <summary>环境变量覆盖核心路径，便于把管理端指向任意构建产物调试。</summary>
     private const string ServerPathEnvVar = "QBANK_SERVER_EXE";
+
+    /// <summary>环境变量覆盖 CLI 路径。</summary>
+    private const string CliPathEnvVar = "QBANK_CLI_EXE";
 
     /// <summary>服务端建号时打印的初始密码行，例：<c>[qbank] 初始密码：Ab3d...（仅本次打印…）</c>。</summary>
     private static readonly Regex BootstrapPasswordPattern =
@@ -154,7 +160,59 @@ public sealed class ServerHost : IDisposable
         var injected = ToLaunchablePath(CompileTimeServerPath());
         if (injected is not null) return injected;
 
-        return ProbeServerProjectOutput();
+        return ProbeProjectOutput("QBank.Server");
+    }
+
+    /// <summary>
+    /// 解析导入命令行（<c>QBank.Cli</c>）。它和服务端一起发布，通常就躺在同一目录：
+    /// 先看管理端目录（发布形态）、再看服务端所在目录（开发态两者在不同 bin 下），
+    /// 最后用编译期注入的路径兜底。
+    /// </summary>
+    public string? ResolveCliPath()
+    {
+        var fromEnv = Environment.GetEnvironmentVariable(CliPathEnvVar);
+        if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv))
+            return Path.GetFullPath(fromEnv);
+
+        var baseDir = AppContext.BaseDirectory;
+        var candidates = new List<string>();
+        foreach (var sub in new[] { "", "app", "server" })
+        {
+            var dir = sub.Length == 0 ? baseDir : Path.Combine(baseDir, sub);
+            candidates.Add(Path.Combine(dir, "QBank.Cli.exe"));
+            candidates.Add(Path.Combine(dir, "QBank.Cli.dll"));
+        }
+
+        // 服务端在哪，CLI 基本就在哪（发布包里三个 exe 并排）
+        var server = ResolveServerPath();
+        if (server is not null)
+        {
+            var dir = Path.GetDirectoryName(server);
+            if (dir is not null)
+            {
+                candidates.Add(Path.Combine(dir, "QBank.Cli.exe"));
+                candidates.Add(Path.Combine(dir, "QBank.Cli.dll"));
+            }
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (File.Exists(candidate)) return Path.GetFullPath(candidate);
+        }
+
+        var injected = ToLaunchablePath(CompileTimeCliPath());
+        if (injected is not null) return injected;
+
+        return ProbeProjectOutput("QBank.Cli");
+    }
+
+    /// <summary>读编译期注入的 CLI 程序集路径；未注入时返回 null。</summary>
+    private static string? CompileTimeCliPath()
+    {
+        var value = typeof(ServerHost).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == CliPathMetadataKey)?.Value;
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     /// <summary>读编译期注入的 Server 程序集路径；未注入（旧构建产物）时返回 null。</summary>
@@ -192,37 +250,37 @@ public sealed class ServerHost : IDisposable
     }
 
     /// <summary>
-    /// 兜底探测：在 <c>src/QBank.Server/bin/&lt;Configuration&gt;/&lt;tfm&gt;/</c> 下找核心。
+    /// 兜底探测：在 <c>src/&lt;项目名&gt;/bin/&lt;Configuration&gt;/&lt;tfm&gt;/</c> 下找产物。
     /// TFM 从目录结构读出来而不是写死，改 TargetFramework 后不用同步维护。
     /// 只对源码树内的开发态布局有效，发布形态下这些目录不存在，直接返回 null。
     /// </summary>
-    private static string? ProbeServerProjectOutput()
+    private static string? ProbeProjectOutput(string projectName)
     {
         // AppContext.BaseDirectory = <repo>/src/QBank.Admin/bin/<Config>/<tfm>/
         var baseDir = AppContext.BaseDirectory;
         var configuration = Path.GetFileName(Path.GetFullPath(Path.Combine(baseDir, "..")));
         var repoRoot = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", ".."));
-        var serverBin = Path.Combine(repoRoot, "src", "QBank.Server", "bin");
-        if (!Directory.Exists(serverBin)) return null;
+        var projectBin = Path.Combine(repoRoot, "src", projectName, "bin");
+        if (!Directory.Exists(projectBin)) return null;
 
         var configs = new List<string>();
         if (!string.IsNullOrWhiteSpace(configuration)) configs.Add(configuration);
-        configs.AddRange(Directory.EnumerateDirectories(serverBin)
+        configs.AddRange(Directory.EnumerateDirectories(projectBin)
             .Select(Path.GetFileName)
             .Where(n => !string.IsNullOrWhiteSpace(n) && !configs.Contains(n, StringComparer.OrdinalIgnoreCase))
             .Select(n => n!));
 
         foreach (var config in configs)
         {
-            var configRoot = Path.Combine(serverBin, config);
+            var configRoot = Path.Combine(projectBin, config);
             if (!Directory.Exists(configRoot)) continue;
 
             foreach (var tfmDir in Directory.EnumerateDirectories(configRoot))
             {
                 foreach (var probe in new[]
                          {
-                             Path.Combine(tfmDir, "QBank.Server.exe"),
-                             Path.Combine(tfmDir, "QBank.Server.dll"),
+                             Path.Combine(tfmDir, projectName + ".exe"),
+                             Path.Combine(tfmDir, projectName + ".dll"),
                          })
                 {
                     if (File.Exists(probe)) return probe;

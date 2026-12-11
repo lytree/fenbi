@@ -11,7 +11,12 @@ var dbPath = builder.Configuration["Db:Path"]
 var connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
 var mediaPath = builder.Configuration["Files:Path"]
     ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath)) ?? ".", "media");
-builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
+// 池化 DbContext：导入 / 同步这类高频短请求不再反复构造模型与 ChangeTracker。
+// 连接级 PRAGMA 由拦截器统一设置（journal_size_limit / wal_autocheckpoint / busy_timeout），
+// 只在启动时对一条连接跑 PRAGMA 是无效的 —— EF 每条新连接都是默认值。
+builder.Services.AddDbContextPool<QBankDbContext>(
+    options => options.UseSqlite(connectionString).AddInterceptors(new SqlitePragmaInterceptor()),
+    poolSize: 8);
 builder.Services.AddSingleton(new MediaStore(mediaPath));
 builder.Services.AddHttpClient("grading-ai");
 // 题库导入 / 媒体上传不限制 multipart 体积（请求体上限在下面一并放开）。

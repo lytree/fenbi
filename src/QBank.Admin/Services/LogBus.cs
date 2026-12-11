@@ -37,7 +37,11 @@ public sealed record LogEvent(DateTimeOffset Timestamp, string Level, string Sou
 /// </summary>
 public sealed class LogBus
 {
-    private const int Capacity = 5000;
+    /// <summary>
+    /// 保留最近多少条。管理端是常驻托盘的进程，日志是「出问题时才有用」的调试材料，
+    /// 几百条足够定位一次崩溃/导入失败；留五千条只是白占内存（每条一条字符串 + 时间戳）。
+    /// </summary>
+    private const int Capacity = 800;
 
     private readonly ConcurrentQueue<LogEvent> _recent = new();
 

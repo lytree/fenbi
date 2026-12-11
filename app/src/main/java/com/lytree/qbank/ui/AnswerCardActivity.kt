@@ -121,13 +121,12 @@ class AnswerCardActivity : AppCompatActivity() {
      * 「答题卡只是弹出来」的感觉就没了。
      */
     private fun applyWindowBars() {
-        window.statusBarColor = androidx.core.content.ContextCompat.getColor(this, R.color.fb_sheet_mask)
         // 导航栏交给系统透明处理：弹层自己按 insets 让出底部，别叠一层深色条
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        window.applySystemBarColors(
+            statusBar = androidx.core.content.ContextCompat.getColor(this, R.color.fb_sheet_mask),
+            navigationBar = android.graphics.Color.TRANSPARENT,
+        )
+        window.applySystemBarIcons(darkIcons = false)
     }
 
     /** 进场：像底部抽屉一样从屏幕下方滑上来（<200ms，答题页始终在后面可见） */

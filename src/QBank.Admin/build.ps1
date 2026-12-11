@@ -13,7 +13,8 @@
 #
 # 产物（out/admin）：
 #   QBank.Admin[.exe] / QBank.Server[.exe]   -SelfContained 时是两个单文件 exe
-#   host/ shared/                            两个 exe 共用的一份 .NET 运行时（-SelfContained）
+#   QBank.Cli[.exe]                          导入用的命令行（一次性进程，导完即退出）
+#   host/ shared/                            三个 exe 共用的一份 .NET 运行时（-SelfContained）
 #   wwwroot/ rendering/                      编辑器静态文件与渲染资产
 #   data/                                    首次运行自动创建：qbank.sqlite 与 media/
 param(
@@ -70,6 +71,11 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 Write-Host "==> 发布服务端（$Configuration）"
 & dotnet publish (Join-Path $server "QBank.Server.csproj") @common
 if ($LASTEXITCODE -ne 0) { throw "服务端发布失败" }
+
+# 命令行导入器：管理端本地模式的导入全交给它，必须躺在同一个目录里（ServerHost.ResolveCliPath 按目录找）。
+Write-Host "==> 发布命令行导入器（$Configuration）"
+& dotnet publish (Join-Path $root "src/QBank.Cli/QBank.Cli.csproj") @common
+if ($LASTEXITCODE -ne 0) { throw "命令行导入器发布失败" }
 
 Write-Host "==> 发布管理端（$Configuration）"
 & dotnet publish (Join-Path $admin "QBank.Admin.csproj") @common

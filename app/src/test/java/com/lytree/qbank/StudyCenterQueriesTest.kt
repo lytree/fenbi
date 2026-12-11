@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import org.robolectric.RuntimeEnvironment
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.ui.study.StudyRecordFilter
+import com.lytree.qbank.ui.study.studyDaySummaries
 import com.lytree.qbank.ui.study.studyPendingGradingCount
 import com.lytree.qbank.ui.study.studyPendingGradingRecords
 import com.lytree.qbank.ui.study.studyRecordCount
@@ -16,6 +17,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 class StudyCenterQueriesTest {
@@ -91,6 +94,33 @@ class StudyCenterQueriesTest {
         assertEquals(3, overview.todayAnswered)
         assertEquals(1, overview.todayGraded)
         assertEquals(1, overview.todayCorrect)
+    }
+
+    @Test
+    fun day_summaries_group_by_local_date_and_count_drafts_as_answered() {
+        val zone = ZoneId.systemDefault()
+        val day = LocalDate.now().minusDays(3)
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        insertRecord(30, "done", start + 3_600_000, gradingStatus = "done")
+        insertRecord(31, "ongoing", 0, gradingStatus = "", startedAt = start + 7_200_000)
+        insertAnswer(30, pending = 0, pendingReview = 0, answer = "A", correct = 1)
+        database.insertOrThrow("draft_answers", null, ContentValues().apply {
+            put("record_id", 31)
+            put("question_id", 131)
+            put("user_answer", "B")
+        })
+
+        val summary = db.studyDaySummaries().first { it.date == day }
+        assertEquals(2, summary.sessions)
+        assertEquals(1, summary.doneSessions)
+        assertEquals(2, summary.answered)
+        assertEquals(1, summary.graded)
+        assertEquals(1, summary.correct)
+        assertEquals(100, summary.accuracy)
+
+        // until 卡住当天 24 点：学习中心「只看今天」靠它把明天开始的场次挡在外面
+        assertEquals(2, db.studyRecordCount(StudyRecordFilter(since = start, until = start + 86_400_000)))
+        assertEquals(0, db.studyRecordCount(StudyRecordFilter(since = 0, until = start)))
     }
 
     private fun insertRecord(

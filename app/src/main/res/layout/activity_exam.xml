@@ -86,11 +86,11 @@
 
             <ImageView
                 android:id="@+id/btnDownload"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_download"
-                android:padding="12dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_fb_download" />
 
             <!-- 交卷：图标 + 文字两行（对齐粉笔 top bar 的「✓ 交卷」） -->
@@ -98,7 +98,7 @@
                 android:id="@+id/btnSubmitTop"
                 android:layout_width="48dp"
                 android:layout_height="match_parent"
-                android:minHeight="48dp"
+                android:minHeight="40dp"
                 android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_submit"
@@ -107,15 +107,15 @@
 
                 <ImageView
                     android:id="@+id/icSubmit"
-                    android:layout_width="19dp"
-                    android:layout_height="19dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:src="@drawable/ic_fb_submit" />
 
                 <TextView
                     android:id="@+id/tvSubmitLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="1dp"
                     android:includeFontPadding="false"
                     android:text="@string/action_submit"
                     android:textColor="@color/fb_text_secondary"
@@ -124,22 +124,22 @@
 
             <ImageView
                 android:id="@+id/btnCard"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
                 android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_answer_card"
-                android:padding="12dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_fb_card" />
 
             <ImageView
                 android:id="@+id/btnMore"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
                 android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_more"
-                android:padding="12dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_fb_more" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>

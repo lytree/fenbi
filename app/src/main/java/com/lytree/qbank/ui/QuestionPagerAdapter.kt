@@ -337,7 +337,7 @@ class QuestionPagerAdapter(
                 moduleHeader = null,
                 // 组内有题与题的细线；页内最后一题下面没有下一题，不画
                 showDivider = k < count - 1,
-                rail = if (inTree && group != null) {
+                rail = if (inTree) {
                     QuestionCardBinder.RailMark(
                         above = k > 0,
                         below = k < count - 1,
@@ -346,7 +346,7 @@ class QuestionPagerAdapter(
                 } else {
                     null
                 },
-                materialLabel = if (inTree && group != null) {
+                materialLabel = if (inTree) {
                     card.root.context.getString(
                         R.string.tree_material_label, structure.materialOrdinal(group)
                     )

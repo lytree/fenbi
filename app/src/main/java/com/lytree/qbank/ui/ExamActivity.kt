@@ -11,6 +11,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -99,8 +100,6 @@ class ExamActivity : AppCompatActivity() {
 
         /** 用户从开考配置明确开始；记录页续做不传，进程重建由 resumeSessionId 排除。 */
         const val EXTRA_NEW_SESSION = "new_session"
-        private const val REQ_CARD = 1001
-        private const val REQ_WRITING = 1002
 
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
@@ -315,6 +314,24 @@ class ExamActivity : AppCompatActivity() {
         }
     }
 
+    /** 答题卡返回：底部「交卷」或点题号跳转（原 startActivityForResult 的 onActivityResult） */
+    private val cardLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode != RESULT_OK || data == null) return@registerForActivityResult
+        if (data.getBooleanExtra(AnswerCardActivity.EXTRA_SUBMIT, false)) {
+            confirmSubmit()
+            return@registerForActivityResult
+        }
+        val jump = data.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1)
+        if (jump in questions.indices) {
+            // 答题卡跳题针对整卷；分屏只看得到一组材料，先收起再跳
+            if (splitMode) closeSplit()
+            jumpTo(jump)
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         // 进程被杀后重建：带上本场会话，才能回到原记录而不是另起一场。
@@ -329,6 +346,7 @@ class ExamActivity : AppCompatActivity() {
         ScreenAdapt.applyOrientation(this)
         binding = ActivityExamBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setupBackNavigation()
         db = QBankDb.get(this)
 
         loadPrefs()
@@ -800,7 +818,7 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun setupTopBar() {
-        // 左上角不再挂关闭图标：退出走系统返回（onBackPressed → confirmExit）
+        // 左上角不再挂关闭图标：退出走系统返回（见 setupBackNavigation → confirmExit）
         binding.btnCard.setOnClickListener { openAnswerCard() }
         binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
@@ -1314,8 +1332,8 @@ class ExamActivity : AppCompatActivity() {
      * 这里把状态栏高度加进顶栏高度内边距，保持「白色顶栏 + 倒计时居中」的原样。
      */
     private fun applyWindowInsets() {
-        val density = resources.displayMetrics.density
-        val baseH = (44 * density).toInt()
+        // 高度与布局同源（activity_exam.xml 的 fb_title_bar_h），改令牌时不用两处一起改
+        val baseH = resources.getDimensionPixelSize(R.dimen.fb_title_bar_h)
         val padL = binding.topBar.paddingLeft
         val padR = binding.topBar.paddingRight
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.topBar) { v, insets ->
@@ -2436,11 +2454,8 @@ class ExamActivity : AppCompatActivity() {
 
     /** 状态栏 / 导航栏：夜间用深底 + 浅色图标，日间反之 */
     private fun applySystemBars(night: Boolean, barColor: Int) {
-        window.statusBarColor = barColor
-        window.navigationBarColor = barColor
-        val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !night
-        controller.isAppearanceLightNavigationBars = !night
+        window.applySystemBarColors(barColor)
+        window.applySystemBarIcons(darkIcons = !night)
     }
 
     private fun color(res: Int): Int = ContextCompat.getColor(this, res)
@@ -2491,7 +2506,7 @@ class ExamActivity : AppCompatActivity() {
             putExtra(AnswerCardActivity.EXTRA_CURRENT, currentPos)
             putExtra(AnswerCardActivity.EXTRA_NIGHT, nightMode)
         }
-        startActivityForResult(intent, REQ_CARD)
+        cardLauncher.launch(intent)
     }
 
     /** 按大类分组，得到每题所属的分组标题（与卷面「大类题型」同一口径，不另算一套） */
@@ -2502,23 +2517,6 @@ class ExamActivity : AppCompatActivity() {
             out.add(structure.sectionAt(index)?.name ?: q.knowledge.ifBlank { "未分类" })
         }
         return out
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_CARD && resultCode == RESULT_OK && data != null) {
-            // 答题卡底部的「交卷」
-            if (data.getBooleanExtra(AnswerCardActivity.EXTRA_SUBMIT, false)) {
-                confirmSubmit()
-                return
-            }
-            val jump = data.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1)
-            if (jump in questions.indices) {
-                // 答题卡跳题针对整卷；分屏只看得到一组材料，先收起再跳
-                if (splitMode) closeSplit()
-                jumpTo(jump)
-            }
-        }
     }
 
     // ---------------- 交卷 ----------------
@@ -2791,13 +2789,28 @@ class ExamActivity : AppCompatActivity() {
         finish()
     }
 
-    override fun onBackPressed() {
-        // 分屏时返回键先收起分屏（原来这一步是左上角那个「←」干的）
-        if (splitMode) {
-            closeSplit()
-            return
-        }
-        if (submitted) { super.onBackPressed(); return }
-        confirmExit()
+    // ---------------- 退出 ----------------
+
+    /**
+     * 返回键：分屏时先收起分屏（原来这一步是左上角那个「←」干的），已交卷直接退出，
+     * 否则弹「确认退出」。走 OnBackPressedDispatcher，不再重写已废弃的 onBackPressed。
+     */
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (splitMode) {
+                    closeSplit()
+                    return
+                }
+                if (submitted) {
+                    // 等价于原来的 super.onBackPressed()：交出去让系统处理（结束本页）
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                    return
+                }
+                confirmExit()
+            }
+        })
     }
 }

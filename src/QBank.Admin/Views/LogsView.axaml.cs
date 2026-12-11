@@ -12,8 +12,18 @@ public partial class LogsView : UserControl
     {
         InitializeComponent();
         DataContextChanged += (_, _) => Attach();
-        AttachedToVisualTree += (_, _) => Attach();
-        DetachedFromVisualTree += (_, _) => Detach();
+        AttachedToVisualTree += (_, _) =>
+        {
+            Attach();
+            // 页面可见：VM 把不可见期间攒下的日志一次性灌进来，之后才逐条增量更新
+            if (DataContext is LogsViewModel vm) vm.SetActive(true);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            // 页面不可见：VM 停止往 UI 线程抛任务，只往队列里攒
+            _vm?.SetActive(false);
+            Detach();
+        };
     }
 
     private void Attach()

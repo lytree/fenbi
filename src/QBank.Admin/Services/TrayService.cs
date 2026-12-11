@@ -97,7 +97,15 @@ public sealed class TrayService : IDisposable
         _window.Activate();
     }
 
-    public void HideWindow() => _window.Hide();
+    /// <summary>
+    /// 把窗口藏起来并回收工作集。托盘常驻时窗口是不可见的，物理页继续占着没有意义；
+    /// 显示回来会按需缺页，用户感知不到差别（见 <see cref="MemoryTrim"/>）。
+    /// </summary>
+    public void HideWindow()
+    {
+        _window.Hide();
+        MemoryTrim.TrimWorkingSet();
+    }
 
     private static WindowIcon LoadIcon()
     {

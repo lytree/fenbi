@@ -1,6 +1,5 @@
 package com.lytree.qbank.ui
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -12,6 +11,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
@@ -36,7 +37,7 @@ import kotlinx.coroutines.withContext
  * 单题人工讲解播放器：PPT 式手动翻页，不自动播放、不录音。
  * 脚本可共享；播放位置、已看、书签和每页笔迹只属于当前 session。
  */
-class LessonPlayerActivity : Activity() {
+class LessonPlayerActivity : ComponentActivity() {
     private lateinit var b: ActivityLessonPlayerBinding
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -77,6 +78,7 @@ class LessonPlayerActivity : Activity() {
         super.onCreate(savedInstanceState)
         b = ActivityLessonPlayerBinding.inflate(layoutInflater)
         setContentView(b.root)
+        setupBackNavigation()
         applyWideLayout()
         recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
         questionId = intent.getLongExtra(EXTRA_QUESTION_ID, 0L)
@@ -739,9 +741,19 @@ class LessonPlayerActivity : Activity() {
         renderStep(loadInk = false)
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (annotating) setAnnotating(false) else super.onBackPressed()
+    /** 返回键：正在批注就先退出批注，否则交回系统结束本页（不再重写已废弃的 onBackPressed） */
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (annotating) {
+                    setAnnotating(false)
+                    return
+                }
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
     }
 
     override fun onPause() {

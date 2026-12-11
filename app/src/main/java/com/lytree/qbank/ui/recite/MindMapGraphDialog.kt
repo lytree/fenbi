@@ -11,7 +11,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
@@ -20,6 +19,8 @@ import com.lytree.qbank.data.MindMapRepository
 import com.lytree.qbank.data.ReciteRepository
 import com.lytree.qbank.databinding.DialogMindmapGraphBinding
 import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.applySystemBarColors
+import com.lytree.qbank.ui.applySystemBarIcons
 
 /**
  * 一页书一张导图，全屏看。
@@ -171,19 +172,15 @@ class MindMapGraphDialog : DialogFragment() {
     }
 
     /** 系统栏跟着换：深色底 + 浅色图标，否则夜间模式下状态栏还是亮底黑字，顶端一道白 */
-    @Suppress("DEPRECATION")
     private fun paintSystemBars() {
         val window = dialog?.window ?: return
-        val bar = ContextCompat.getColor(
-            requireContext(),
-            if (night) R.color.fb_night_bar else R.color.fb_bar_bg
+        window.applySystemBarColors(
+            ContextCompat.getColor(
+                requireContext(),
+                if (night) R.color.fb_night_bar else R.color.fb_bar_bg
+            )
         )
-        window.statusBarColor = bar
-        window.navigationBarColor = bar
-        WindowInsetsControllerCompat(window, binding.root).apply {
-            isAppearanceLightStatusBars = !night
-            isAppearanceLightNavigationBars = !night
-        }
+        window.applySystemBarIcons(darkIcons = !night)
     }
 
     override fun onDestroyView() {

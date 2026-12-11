@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -60,7 +61,6 @@ class QuestionReviewActivity : AppCompatActivity() {
         const val EXTRA_NUMBERS = "numbers"
         const val EXTRA_START = "start"
 
-        private const val REQUEST_LESSON = 4102
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
         /** 与答题页共用：日间 / 夜间 */
@@ -145,6 +145,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         ScreenAdapt.applyOrientation(this)
         binding = ActivityQuestionReviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setupBackNavigation()
         // 没有底部操作条了，卷面白底直接顶到屏幕底边：最后一张卡要让开手势导航条
         binding.content.applyNavBarBottomPadding()
         db = QBankDb.get(this)
@@ -193,22 +194,20 @@ class QuestionReviewActivity : AppCompatActivity() {
         if (::inkToolbar.isInitialized) binding.inkOverlay.flush()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_LESSON) {
-            listAdapter?.notifyDataSetChanged()
-            pagerAdapter?.notifyDataSetChanged()
-        }
-    }
-
     /** 分屏时返回键先收起分屏（与答题页同一个手势口径），再退解析页 */
-    override fun onBackPressed() {
-        if (::splitPane.isInitialized && splitPane.isOpen) {
-            splitPane.close()
-            return
-        }
-        super.onBackPressed()
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (::splitPane.isInitialized && splitPane.isOpen) {
+                    splitPane.close()
+                    return
+                }
+                // 等价于原来的 super.onBackPressed()：交出去让系统处理（结束本页）
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
     }
 
     /**
@@ -703,13 +702,8 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 状态栏 / 导航栏：夜间用深底 + 浅色图标，日间反之（旋转后窗口属性可能被系统重置，也要重下一次） */
     private fun applySystemBars() {
-        val barColor = color(R.color.fb_night_bar, R.color.fb_bar_bg)
-        window.statusBarColor = barColor
-        window.navigationBarColor = barColor
-        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run {
-            isAppearanceLightStatusBars = !night
-            isAppearanceLightNavigationBars = !night
-        }
+        window.applySystemBarColors(color(R.color.fb_night_bar, R.color.fb_bar_bg))
+        window.applySystemBarIcons(darkIcons = !night)
     }
 
     private fun refreshMorePanelState() {

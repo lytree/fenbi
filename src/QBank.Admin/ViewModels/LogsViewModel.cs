@@ -10,14 +10,31 @@ namespace QBank.Admin.ViewModels;
 /// <summary>
 /// 日志页：服务端子进程的 stdout/stderr 与管理端自身事件都在这里。
 /// 级别 / 关键字过滤只影响显示，缓冲区保留全量，切回「全部」不会丢历史。
+///
+/// <para>
+/// 两条内存纪律：
+/// <list type="number">
+/// <item>缓冲容量与服务端日志总线同一量级（几百条，不是几千条）；</item>
+/// <item>页面不可见时<b>不往 UI 线程抛任务</b>：服务端一行日志就是一次
+///       <c>Dispatcher.Post</c>，后台常驻几小时纯属白烧 UI 线程调度，
+///       所以不可见期间只落进带锁的待处理队列，切回来时一次性灌进列表。</item>
+/// </list>
+/// </para>
 /// </summary>
 public sealed partial class LogsViewModel : ObservableObject
 {
-    private const int BufferCapacity = 3000;
+    private const int BufferCapacity = 500;
 
     private readonly LogBus _log;
     private readonly NotificationCenter _toast;
     private readonly List<LogEvent> _all = [];
+
+    /// <summary>页面不可见期间攒下的日志；后台线程写、UI 线程读，故加锁。</summary>
+    private readonly List<LogEvent> _pending = [];
+    private readonly Lock _pendingGate = new();
+
+    /// <summary>日志页是否挂在可视树上（由视图的 Attached / Detached 维护）。</summary>
+    private bool _active;
 
     public LogsViewModel(LogBus log, NotificationCenter toast)
     {
@@ -27,7 +44,7 @@ public sealed partial class LogsViewModel : ObservableObject
         foreach (var evt in log.Snapshot()) _all.Add(evt);
         Rebuild();
 
-        _log.OnEvent += evt => Dispatcher.UIThread.Post(() => Append(evt));
+        _log.OnEvent += OnLogEvent;
     }
 
     public ObservableCollection<LogEvent> Rows { get; } = [];
@@ -54,6 +71,45 @@ public sealed partial class LogsViewModel : ObservableObject
     partial void OnSelectedLevelChanged(string value) => Rebuild();
 
     partial void OnKeywordChanged(string value) => Rebuild();
+
+    /// <summary>视图挂上 / 摘下时调用：挂上补历史，摘下改为攒队列。</summary>
+    public void SetActive(bool active)
+    {
+        if (_active == active) return;
+        _active = active;
+        if (active) Dispatcher.UIThread.Post(DrainPending);
+    }
+
+    private void OnLogEvent(LogEvent evt)
+    {
+        if (!_active)
+        {
+            // 页面不可见：只入队，不碰 UI 线程
+            lock (_pendingGate)
+            {
+                _pending.Add(evt);
+                if (_pending.Count > BufferCapacity)
+                    _pending.RemoveRange(0, _pending.Count - BufferCapacity);
+            }
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() => Append(evt));
+    }
+
+    private void DrainPending()
+    {
+        if (!_active) return;
+
+        LogEvent[] batch;
+        lock (_pendingGate)
+        {
+            if (_pending.Count == 0) return;
+            batch = [.. _pending];
+            _pending.Clear();
+        }
+        foreach (var evt in batch) Append(evt);
+    }
 
     private void Append(LogEvent evt)
     {
@@ -100,6 +156,7 @@ public sealed partial class LogsViewModel : ObservableObject
     [RelayCommand]
     private void Clear()
     {
+        lock (_pendingGate) _pending.Clear();
         _all.Clear();
         Rows.Clear();
         UpdateSummary();
