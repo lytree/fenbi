@@ -326,6 +326,19 @@
         <item name="android:textSize">@dimen/fb_text_item_sub</item>
     </style>
 
+    <style name="ReciteTab" parent="FbChip">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">@dimen/fb_space_4</item>
+        <item name="android:paddingEnd">@dimen/fb_space_4</item>
+        <item name="android:textSize">@dimen/fb_text_body_sm</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+    </style>
+
     <!-- 筛选胶囊（选中）：烟霞紫实心、深紫字 -->
     <style name="FbChipSelected" parent="FbChip">
         <item name="android:background">@drawable/bg_fb_chip_selected</item>

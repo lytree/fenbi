@@ -12,6 +12,10 @@ import com.lytree.qbank.ui.FbDialog
  */
 internal object ReciteFontPicker {
 
+    fun bodySp(level: Int) = 17f + level * 2
+
+    fun lineSpacingDp(level: Int) = 7f + level
+
     fun show(context: Context, current: Int, onPick: (Int) -> Unit) {
         val labels = arrayOf(
             context.getString(R.string.recite_font_small),

@@ -10,20 +10,12 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
-import com.lytree.qbank.data.ReciteLibraryRepository
-import com.lytree.qbank.data.ReciteRepository
-import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteHubBinding
 import com.lytree.qbank.ui.FbTitleBar
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.word.WordListFragment
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /**
  * 背诵工作台：词库 / 政治 / 常识共用一个标题栏、一条段位胶囊与一个内容容器。
@@ -44,12 +36,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     private var drillActive = false
     private lateinit var backCallback: OnBackPressedCallback
 
-    /** 段位胶囊上的进度数字：读不到就显示纯段位名 */
-    private var wordCount = 0
-    private var politicsDone = 0
-    private var politicsTotal = 0
-    private var commonTotal = 0
-
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -69,6 +55,9 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         drillActive = savedInstanceState?.getBoolean(KEY_DRILL) ?: false
 
         binding.titleBar.usePageTitleStyle()
+        // 词库没有右侧动作，也要为其他页的 48dp 按钮留出相同高度。
+        binding.titleBar.findViewById<View>(R.id.barActions).minimumHeight =
+            (48 * resources.displayMetrics.density).toInt()
         binding.segWords.setOnClickListener { selectSection(ReciteSection.WORDS) }
         binding.segPolitics.setOnClickListener { selectSection(ReciteSection.POLITICS) }
         binding.segCommon.setOnClickListener { selectSection(ReciteSection.COMMON) }
@@ -81,7 +70,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
 
         applyCurrentPage()
-        loadCounts()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -163,7 +151,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
             page.lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
                     owner.lifecycle.removeObserver(this)
-                    if (_binding != null) bindTitleNow(page)
+                    if (_binding != null && !page.isHidden) bindTitleNow(page)
                 }
             })
             return
@@ -192,16 +180,16 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         binding.politicsTabs.visibility =
             if (!drillActive && section == ReciteSection.POLITICS) View.VISIBLE else View.GONE
 
-        stylePill(binding.segWords, !drillActive && section == ReciteSection.WORDS, wordLabel())
-        stylePill(binding.segPolitics, !drillActive && section == ReciteSection.POLITICS, politicsLabel())
-        stylePill(binding.segCommon, !drillActive && section == ReciteSection.COMMON, commonLabel())
-        stylePill(binding.segOutline, politicsPage == PoliticsPage.OUTLINE, "大纲")
-        stylePill(binding.segMindMap, politicsPage == PoliticsPage.MINDMAP, "导图")
+        stylePill(binding.segWords, !drillActive && section == ReciteSection.WORDS)
+        stylePill(binding.segPolitics, !drillActive && section == ReciteSection.POLITICS)
+        stylePill(binding.segCommon, !drillActive && section == ReciteSection.COMMON)
+        stylePill(binding.segOutline, politicsPage == PoliticsPage.OUTLINE)
+        stylePill(binding.segMindMap, politicsPage == PoliticsPage.MINDMAP)
     }
 
-    private fun stylePill(tab: TextView, active: Boolean, text: CharSequence) {
+    private fun stylePill(tab: TextView, active: Boolean) {
         val context = requireContext()
-        tab.text = text
+        tab.isSelected = active
         tab.setBackgroundResource(
             if (active) R.drawable.bg_fb_chip_selected else R.drawable.bg_fb_chip
         )
@@ -211,40 +199,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
             )
         )
         tab.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-    }
-
-    private fun wordLabel(): CharSequence =
-        if (wordCount > 0) "词库 ${compact(wordCount)}" else "词库"
-
-    private fun politicsLabel(): CharSequence =
-        if (politicsTotal > 0) "政治 $politicsDone/$politicsTotal" else "政治"
-
-    private fun commonLabel(): CharSequence =
-        if (commonTotal > 0) "常识 $commonTotal" else "常识"
-
-    private fun compact(count: Int): String =
-        if (count >= 1000) String.format(Locale.CHINA, "%.1fk", count / 1000f) else count.toString()
-
-    /** 三个段位的进度数字：读不到就保持纯文字，不阻塞页面。 */
-    private fun loadCounts() {
-        val context = requireContext().applicationContext
-        viewLifecycleOwner.lifecycleScope.launch {
-            val counts = withContext(Dispatchers.IO) {
-                val words = runCatching { QBankDb.get(context).countWords() }.getOrDefault(0)
-                val library = runCatching { ReciteLibraryRepository.library(context) }.getOrNull()
-                val done = runCatching { ReciteLibraryRepository.doneIds(context).size }.getOrDefault(0)
-                val common = runCatching {
-                    ReciteRepository.catalog(context, ReciteSubject.COMMON).cards.size
-                }.getOrDefault(0)
-                intArrayOf(words, done, library?.items?.size ?: 0, common)
-            }
-            if (_binding == null) return@launch
-            wordCount = counts[0]
-            politicsDone = counts[1]
-            politicsTotal = counts[2]
-            commonTotal = counts[3]
-            updateTabs()
-        }
     }
 
     override fun refresh() = Unit

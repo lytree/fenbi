@@ -156,6 +156,14 @@ class ReciteFragment : Fragment(), RecitePage {
     // ---------------------------------------------------------------- 标题栏
 
     override fun bindTitleBar(bar: FbTitleBar) {
+        val level = ReciteRepository.fontLevel(requireContext())
+        val mode = ReciteRepository.reciteMode(requireContext())
+        if (level != fontLevel || mode != reciteMode) {
+            if (mode != reciteMode) revealed = false
+            fontLevel = level
+            reciteMode = mode
+            currentCard()?.let { bindCard(it) }
+        }
         sharedBar = bar
         bar.clearActions()
         bar.usePageTitleStyle()
@@ -201,39 +209,27 @@ class ReciteFragment : Fragment(), RecitePage {
     }
 
     private fun animateTo(card: ReciteCard, forward: Boolean) {
-        val out = if (forward) -dp(16).toFloat() else dp(16).toFloat()
-        val from = -out
+        val from = dp(16).toFloat() * if (forward) 1 else -1
         binding.card.animate().cancel()
-        val hidden = binding.card.visibility != View.VISIBLE
-        if (hidden || binding.card.alpha < 1f) {
-            binding.card.visibility = View.VISIBLE
-            bindCard(card)
-            binding.card.alpha = 0f
-            binding.card.translationX = from
-            binding.card.animate().alpha(1f).translationX(0f).setDuration(180).start()
-            return
-        }
-        binding.card.animate().alpha(0f).translationX(out).setDuration(110)
-            .withEndAction {
-                if (_binding == null) return@withEndAction
-                bindCard(card)
-                binding.card.alpha = 0f
-                binding.card.translationX = from
-                binding.card.animate().alpha(1f).translationX(0f).setDuration(180).start()
-            }.start()
+        // 切题时立即同步正文和序号，快速连滑也不会留下上一张的内容。
+        bindCard(card)
+        binding.cardScroll.scrollTo(0, 0)
+        binding.card.alpha = 0.65f
+        binding.card.translationX = from
+        binding.card.animate().alpha(1f).translationX(0f).setDuration(180).start()
     }
 
     private fun bindCard(card: ReciteCard) {
         val showAnswer = reciteMode || revealed
-        // 序号直接拼进正文：行内 Markdown 与挖空在同一套 run 里处理，加粗不会从「12. 」断开
+        // 用顿号避免「1. 」被解析成 Markdown 列表，列表渲染会跳过填空答案。
         binding.cardText.bind(
-            text = "${seqInScope(card)}. " + card.text,
+            text = "${seqInScope(card)}、" + card.text,
             answers = card.answers,
             cloze = emptyList(),
             reveal = showAnswer,
             card = true,
-            fontSp = 16f + fontLevel * 2,
-            lineSpacingDp = (7 + fontLevel).toFloat(),
+            fontSp = ReciteFontPicker.bodySp(fontLevel),
+            lineSpacingDp = ReciteFontPicker.lineSpacingDp(fontLevel),
             colorRes = R.color.fb_text_primary,
         )
         binding.cardHint.setText(
@@ -465,6 +461,7 @@ class ReciteFragment : Fragment(), RecitePage {
         binding.card.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         val shift = dp(12).toFloat() * if (delta > 0) -1 else 1
         binding.card.animate().cancel()
+        binding.card.alpha = 1f
         binding.card.translationX = 0f
         binding.card.animate()
             .translationX(shift)

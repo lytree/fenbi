@@ -119,8 +119,6 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
             adapter = RowAdapter()
             binding.list.adapter = adapter
 
-            updateModeAction()
-            updateFontAction()
             renderProgress()
             renderChip()
             rebuildRows()
@@ -148,6 +146,20 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
     // ---------------------------------------------------------------- 标题栏 / 页面切换
 
     override fun bindTitleBar(bar: FbTitleBar) {
+        if (binding.list.adapter != null) {
+            val context = requireContext()
+            val level = ReciteRepository.fontLevel(context)
+            val latestDone = ReciteLibraryRepository.doneIds(context)
+            val fontChanged = fontLevel != level
+            fontLevel = level
+            if (done != latestDone) {
+                done = latestDone
+                renderProgress()
+                rebuildRows()
+            } else if (fontChanged) {
+                adapter.notifyDataSetChanged()
+            }
+        }
         sharedBar = bar
         applyTitleBar()
     }
@@ -161,7 +173,7 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
             bar.setTitle(getString(R.string.title_recite_politics))
             return
         }
-        bar.setTitle(library.title.ifBlank { getString(R.string.title_recite_politics) })
+        bar.setTitle(getString(R.string.title_recite_politics))
 
         // 划掉的眼睛 = 遮答预览：点了才把挖空遮起来，默认整篇可读
         modeAction = bar.addIconAction(
@@ -404,8 +416,8 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
                 cloze = entry.cloze,
                 reveal = !blind || entry.id in revealed,
                 card = isCard,
-                fontSp = 15f + fontLevel * 2,
-                lineSpacingDp = 4f,
+                fontSp = ReciteFontPicker.bodySp(fontLevel),
+                lineSpacingDp = ReciteFontPicker.lineSpacingDp(fontLevel),
                 colorRes = if (branch) R.color.fb_text_title else R.color.fb_text_primary,
                 bold = branch,
             )

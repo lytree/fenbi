@@ -23,41 +23,20 @@
 
         <TextView
             android:id="@+id/segWords"
-            style="@style/FbChip"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackground"
-            android:text="词库"
-            android:textAllCaps="false" />
+            style="@style/ReciteTab"
+            android:text="词库" />
 
         <TextView
             android:id="@+id/segPolitics"
-            style="@style/FbChip"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
+            style="@style/ReciteTab"
             android:layout_marginStart="@dimen/fb_space_8"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackground"
-            android:text="政治"
-            android:textAllCaps="false" />
+            android:text="政治" />
 
         <TextView
             android:id="@+id/segCommon"
-            style="@style/FbChip"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
+            style="@style/ReciteTab"
             android:layout_marginStart="@dimen/fb_space_8"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackground"
-            android:text="常识"
-            android:textAllCaps="false" />
+            android:text="常识" />
     </LinearLayout>
 
     <!-- 政治二级页：大纲 / 导图（只有政治段位显示） -->
@@ -73,28 +52,14 @@
 
         <TextView
             android:id="@+id/segOutline"
-            style="@style/FbChip"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackground"
-            android:text="大纲"
-            android:textAllCaps="false" />
+            style="@style/ReciteTab"
+            android:text="大纲" />
 
         <TextView
             android:id="@+id/segMindMap"
-            style="@style/FbChip"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
+            style="@style/ReciteTab"
             android:layout_marginStart="@dimen/fb_space_8"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackground"
-            android:text="导图"
-            android:textAllCaps="false" />
+            android:text="导图" />
     </LinearLayout>
 
     <FrameLayout
