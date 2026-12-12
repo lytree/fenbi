@@ -31,7 +31,7 @@ public static class ReciteEndpoints
             var libraryEdits = libraryDoc.HasEdits;
             var commonEdits = commonDoc.HasEdits;
 
-            var librarySummary = ReciteContent.SummarizeLibrary(library, libraryEdits);
+            var librarySummary = ReciteContent.SummarizeLibrary(library, libraryEdits, includeItems: false);
             ApplyMetadata(librarySummary, libraryDoc);
             librarySummary["id"] = ReciteContent.SubjectLibrary;
             librarySummary["kind"] = "library";
@@ -40,7 +40,8 @@ public static class ReciteEndpoints
             librarySummary.Remove("tags");
             librarySummary.Remove("items");
 
-            var commonSummary = ReciteContent.SummarizeCards(common, ReciteContent.SubjectCommon, commonEdits);
+            var commonSummary = ReciteContent.SummarizeCards(
+                common, ReciteContent.SubjectCommon, commonEdits, includeCards: false);
             ApplyMetadata(commonSummary, commonDoc);
             commonSummary["id"] = ReciteContent.SubjectCommon;
             commonSummary["kind"] = "cards";

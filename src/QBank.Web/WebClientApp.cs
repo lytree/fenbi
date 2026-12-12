@@ -35,7 +35,8 @@ public static class WebClientApp
         if (!Path.IsPathRooted(assetsPath)) assetsPath = Path.GetFullPath(Path.Combine(root, assetsPath));
 
         var connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
-        builder.Services.AddDbContext<QBankDbContext>(options => options.UseSqlite(connectionString));
+        builder.Services.AddDbContext<QBankDbContext>(options =>
+            options.UseSqlite(connectionString).AddInterceptors(new SqlitePragmaInterceptor()));
         builder.Services.AddSingleton(new MediaStore(mediaPath));
         builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(dbPath));
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);

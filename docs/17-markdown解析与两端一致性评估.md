@@ -9,6 +9,13 @@
 > **决策更新（2026-11-23）**：行内 `**粗体**` / `` `代码` `` 已在 App 端补齐（`ui/InlineMarkdown.kt`，
 > 材料段落 / 题干 / 表格单元格 / 背诵正文共用），缺口 1 关闭；背诵三页的正文改走
 > `ReciteRichView`，段落 / 表格 / 图片与材料同一套块解析，挖空与行内格式在同一套 run 里渲染。
+>
+> **决策更新（2026-12-12）**：题目正文统一为 `qtext-v1`，不再由 Web、Android、Markdig 各自解释。
+> 参考解析器与向量位于 `tools/contracts/qtext.mjs`、`qtext-vectors.json`；Android 由
+> `ui/QTextParser.kt` 输出原生块，打印端由 `QBank.Rendering/QTextParser.cs` 转 Typst。
+> Web 使用统一 `QTextField`（源码编辑 / 分屏 / 预览），题干、材料、选项、解析、主观答案、
+> 讲解和背诵共用；答案 token、关键词与 JSON 规格不经过富文本格式化。具体语法见
+> [02-试卷格式规范](02-试卷格式规范.md#题目正文排版qtext-v1)。本文以下内容保留为历史评估。
 
 ## 1. 现状盘点
 

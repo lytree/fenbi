@@ -10,6 +10,7 @@ import {
   specSyntaxError, specText, splitAnswerBlanks, joinAnswerBlanks,
   type SpecItem, type SpecObject,
 } from '../spec'
+import QTextField from './QTextField'
 
 function isPlainObject(value: unknown): value is SpecObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -229,12 +230,14 @@ export default defineComponent({
                       aria-label={`${title} 第 ${i + 1} 项 id`}
                       onInput={(e) => updateItem(key, i, { id: (e.target as HTMLInputElement).value })}
                     />
-                    <input
-                      class="field small"
-                      value={item.text}
-                      placeholder="显示文本"
-                      aria-label={`${title} 第 ${i + 1} 项文本`}
-                      onInput={(e) => updateItem(key, i, { text: (e.target as HTMLInputElement).value })}
+                    <QTextField
+                      modelValue={item.text}
+                      profile="inline"
+                      compact
+                      rows={1}
+                      showDiagnostics={false}
+                      ariaLabel={`${title} 第 ${i + 1} 项文本`}
+                      onUpdate:modelValue={(value: string) => updateItem(key, i, { text: value })}
                     />
                     <button type="button" class="ghost sm danger-text" onClick={() => removeItem(key, i)}>×</button>
                   </div>
@@ -536,12 +539,14 @@ export default defineComponent({
                           aria-label={`维度 ${i + 1} id`}
                           onInput={(e) => updateRubric(i, { id: (e.target as HTMLInputElement).value })}
                         />
-                        <input
-                          class="field small"
-                          value={item.text}
-                          placeholder="维度说明，如 观点明确"
-                          aria-label={`维度 ${i + 1} 说明`}
-                          onInput={(e) => updateRubric(i, { text: (e.target as HTMLInputElement).value })}
+                        <QTextField
+                          modelValue={item.text}
+                          profile="inline"
+                          compact
+                          rows={1}
+                          showDiagnostics={false}
+                          ariaLabel={`维度 ${i + 1} 说明`}
+                          onUpdate:modelValue={(value: string) => updateRubric(i, { text: value })}
                         />
                         <input
                           class="field small spec-score"

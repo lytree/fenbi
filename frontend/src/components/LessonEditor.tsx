@@ -14,6 +14,7 @@ import {
 import {
   cacheLessonDraft, clearLessonDraft, getLessonDraft,
 } from '../lesson-draft'
+import QTextField from './QTextField'
 
 const TYPE_LABEL: Record<LessonStepType, string> = {
   STEM: '题干',
@@ -582,28 +583,27 @@ export default defineComponent({
                               </div>
 
                               <div class="ls-grid">
-                                <label class="ls-field ls-text">
+                                <div class="ls-field ls-text">
                                   <span>正文 / 引用说明</span>
-                                  <textarea
-                                    class="field"
+                                  <QTextField
+                                    modelValue={step.text ?? ''}
+                                    profile="block"
                                     rows={3}
-                                    spellcheck={false}
-                                    value={step.text ?? ''}
                                     placeholder="本步展示的条件、选项说明、答案解释或补充内容；不会改写题目原文"
-                                    onInput={onText(index, 'text')}
+                                    ariaLabel={`第 ${index + 1} 步正文`}
+                                    onUpdate:modelValue={(value: string) => updateStep(index, { text: value })}
                                   />
-                                </label>
-                                <label class="ls-field ls-script">
+                                </div>
+                                <div class="ls-field ls-script">
                                   <span>人工讲稿</span>
-                                  <textarea
-                                    class="field"
+                                  <QTextField
+                                    modelValue={step.script ?? ''}
+                                    profile="reference"
                                     rows={3}
-                                    spellcheck={false}
-                                    value={step.script ?? ''}
-                                    placeholder="只给讲解者看的口述稿；不等于标准答案或解析"
-                                    onInput={onText(index, 'script')}
+                                    ariaLabel={`第 ${index + 1} 步讲稿`}
+                                    onUpdate:modelValue={(value: string) => updateStep(index, { script: value })}
                                   />
-                                </label>
+                                </div>
                               </div>
 
                               <div class="ls-foot">

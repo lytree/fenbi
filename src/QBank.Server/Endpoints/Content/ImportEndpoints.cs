@@ -66,9 +66,13 @@ public static class ImportEndpoints
                 UpdatedAt = now,
             };
 
+            var candidateCount = 0;
+            var issueCount = 0;
             try
             {
                 var result = ImportParser.Parse(row.FileName, bytes);
+                candidateCount = result.Candidates.Count;
+                issueCount = result.Issues.Count;
                 row.Status = "ready";
                 row.CandidatesJson = JsonSerializer.Serialize(result.Candidates, Json);
                 row.IssuesJson = JsonSerializer.Serialize(result.Issues, Json);
@@ -102,8 +106,8 @@ public static class ImportEndpoints
                 status = row.Status,
                 fileName = row.FileName,
                 error = row.Error.Length > 0 ? row.Error : null,
-                candidateCount = JsonSerializer.Deserialize<List<ImportParser.ImportCandidate>>(row.CandidatesJson, Json)?.Count ?? 0,
-                issueCount = JsonSerializer.Deserialize<List<ImportParser.ImportIssue>>(row.IssuesJson, Json)?.Count ?? 0,
+                candidateCount,
+                issueCount,
             }, Json, statusCode: 201);
         });
 

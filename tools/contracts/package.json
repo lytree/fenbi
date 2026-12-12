@@ -16,6 +16,11 @@
     "./attempt-package-vectors.json": "./attempt-package-vectors.json",
     "./review-vectors.json": "./review-vectors.json",
     "./formula-vectors.json": "./formula-vectors.json",
+    "./qtext-vectors.json": "./qtext-vectors.json",
+    "./qtext": {
+      "types": "./qtext.d.ts",
+      "import": "./qtext.mjs"
+    },
     "./formula": {
       "types": "./formula.d.ts",
       "import": "./formula.mjs"

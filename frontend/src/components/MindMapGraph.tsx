@@ -1,8 +1,17 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 import type { Markmap } from '@markmap/view'
 import type { MindMapTopic } from '../types'
-import { createGraph, graphOptions, type GraphMode } from '../mindmap/render'
+import type { GraphMode } from '../mindmap/render'
 import { pathOfGraphNode, topicSignature, topicToGraph } from '../mindmap/tree'
+
+type RenderModule = typeof import('../mindmap/render')
+let renderModule: Promise<RenderModule> | null = null
+
+/** markmap 只在实际显示导图时下载、解析与执行，不进入编辑器启动主包。 */
+function loadRenderer(): Promise<RenderModule> {
+  renderModule ??= import('../mindmap/render')
+  return renderModule
+}
 
 /**
  * 只读导图：把一页书画成折叠 / 缩放 / 拖动的图。
@@ -30,6 +39,7 @@ export default defineComponent({
     let mm: Markmap | null = null
     let observer: ResizeObserver | null = null
     let raf = 0
+    let disposed = false
 
     /** 换主题 / 改内容后都要重排一次；等浏览器量完尺寸再 fit，否则拿到的是 0 */
     const refit = () => {
@@ -37,16 +47,20 @@ export default defineComponent({
       raf = requestAnimationFrame(() => mm?.fit())
     }
 
-    const draw = () => {
+    const draw = async () => {
       if (!mm) return
+      const { graphOptions } = await loadRenderer()
+      if (!mm || disposed) return
       mm.setTree(topicToGraph(props.topic), graphOptions(props.mode))
       mm.foldToLevel(2)
       refit()
     }
 
-    onMounted(() => {
+    onMounted(async () => {
       const el = svg.value
       if (!el) return
+      const { createGraph, graphOptions } = await loadRenderer()
+      if (disposed || !svg.value) return
       mm = createGraph(el, topicToGraph(props.topic), props.mode)
       mm.foldToLevel(2)
       refit()
@@ -59,13 +73,16 @@ export default defineComponent({
     })
 
     watch(() => topicSignature(props.topic), draw)
-    watch(() => props.mode, () => {
+    watch(() => props.mode, async () => {
       if (!mm) return
+      const { graphOptions } = await loadRenderer()
+      if (!mm || disposed) return
       mm.setOptions(graphOptions(props.mode))
       refit()
     })
 
     onBeforeUnmount(() => {
+      disposed = true
       cancelAnimationFrame(raf)
       observer?.disconnect()
       mm?.destroy()

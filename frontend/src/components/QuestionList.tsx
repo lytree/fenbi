@@ -1,14 +1,10 @@
 import { defineComponent, ref } from 'vue'
 import QuestionCard from './QuestionCard'
+import QTextField from './QTextField'
 import type { Group, Question } from '../types'
 import {
   currentQuestions, groupAt, moveQuestionsTo, setGroupMaterial, state, visibleIndexes,
 } from '../store'
-import { grow } from '../util'
-
-/** 材料输入框：按组首下标记，排版按钮要用它的光标位置包块 */
-const areas = new Map<number, HTMLTextAreaElement>()
-
 /** 拖动中的题目：jsdom 里没有 dataTransfer，靠它兜底 */
 let dragUid: number | null = null
 
@@ -159,25 +155,14 @@ export default defineComponent({
                 <span class="grow"></span>
                 <span class="gh-count">把题目拖到这里 = 并入本组；材料在这里改，组内自动同步</span>
               </div>
-              <textarea
-                rows={1}
-                value={g.material}
-                spellcheck={false}
-                ref={(el: any) => {
-                  if (el) areas.set(g.start, el as HTMLTextAreaElement)
-                  else areas.delete(g.start)
-                  grow(el as HTMLTextAreaElement)
-                }}
-                placeholder="材料正文：支持 Markdown 表格、图片"
-                onInput={(e) => {
-                  const el = e.target as HTMLTextAreaElement
-                  setGroupMaterial(g.start, el.value)
-                  grow(el)
-                }}
+              <QTextField
+                modelValue={qs[g.start]?.material ?? g.material}
+                profile="block"
+                rows={2}
+                ariaLabel={`第 ${g.start + 1} 题组材料`}
+                placeholder="材料正文：支持公式、表格、图片，截图可直接粘贴"
+                onUpdate:modelValue={(value: string) => setGroupMaterial(g.start, value)}
               />
-              <div class="gh-tools">
-                <span class="mini-hint">材料支持 Markdown 表格与图片；截图可直接 Ctrl+V 贴进材料</span>
-              </div>
             </div>,
           )
           lastGroupStart = g.start

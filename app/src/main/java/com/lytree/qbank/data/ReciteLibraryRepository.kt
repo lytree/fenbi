@@ -38,6 +38,11 @@ object ReciteLibraryRepository {
 
     fun hasUserEdits(context: Context): Boolean = userFile(context).exists()
 
+    /** 内存紧张时释放共享目录；页面自己持有的引用仍可继续使用。 */
+    fun clearMemoryCache() {
+        cache = null
+    }
+
     fun library(context: Context): ReciteLibrary {
         val file = userFile(context)
         val stamp = if (file.exists()) file.lastModified() else -1L

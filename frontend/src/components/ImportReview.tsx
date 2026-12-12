@@ -7,6 +7,7 @@ import {
   type QuestionReview,
 } from '../import-review'
 import type { OptionItem, Question } from '../types'
+import QTextField from './QTextField'
 
 const HOW_LABEL = { stem: '按题干', no: '按题号', order: '按顺序' } as const
 const CHOICE = new Set(['single', 'multi', 'uncertain'])
@@ -157,15 +158,16 @@ export default defineComponent({
             </label>
           </summary>
           <div class="ir-edit">
-            <label class="ir-field">
+            <div class="ir-field">
               <span>题干</span>
-              <textarea
-                class="field"
+              <QTextField
+                modelValue={q.stem}
+                profile="block"
                 rows={2}
-                value={q.stem}
-                onInput={(e) => { q.stem = (e.target as HTMLTextAreaElement).value }}
+                ariaLabel="导入题干"
+                onUpdate:modelValue={(value: string) => { q.stem = value }}
               />
-            </label>
+            </div>
             {CHOICE.has(q.type)
               ? (
                 <label class="ir-field">
@@ -202,15 +204,16 @@ export default defineComponent({
                 </select>
               </label>
             </div>
-            <label class="ir-field">
+            <div class="ir-field">
               <span>解析</span>
-              <textarea
-                class="field"
+              <QTextField
+                modelValue={q.analysis}
+                profile="block"
                 rows={2}
-                value={q.analysis}
-                onInput={(e) => { q.analysis = (e.target as HTMLTextAreaElement).value }}
+                ariaLabel="导入解析"
+                onUpdate:modelValue={(value: string) => { q.analysis = value }}
               />
-            </label>
+            </div>
             {review.issues.length
               ? <div class="ir-issues">{review.issues.map(issueBadge)}</div>
               : <div class="mini-hint">这一题没有发现异常。</div>}

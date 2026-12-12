@@ -87,6 +87,14 @@ class ReciteRichView @JvmOverloads constructor(
                 is MaterialRenderer.Block.Quote ->
                     MaterialRenderer.buildQuote(context, block.text, night = false, scale = 1f, baseSp = fontSp)
                 MaterialRenderer.Block.Divider -> MaterialRenderer.buildDivider(context, night = false)
+                is MaterialRenderer.Block.Code -> {
+                    val codeView = TextView(context)
+                    codeView.text = block.text
+                    codeView.typeface = Typeface.MONOSPACE
+                    codeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp * 0.9f)
+                    codeView.setTextColor(ContextCompat.getColor(context, colorRes))
+                    codeView
+                }
             }
             addBlock(view, first = index == 0)
         }

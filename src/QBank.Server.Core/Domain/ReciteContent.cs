@@ -136,7 +136,7 @@ public static class ReciteContent
 
     /* ------------------------------------------------------------------ 摘要 */
 
-    public static JsonObject SummarizeLibrary(JsonObject catalog, bool hasEdits)
+    public static JsonObject SummarizeLibrary(JsonObject catalog, bool hasEdits, bool includeItems = true)
     {
         var items = catalog["items"] as JsonArray ?? new JsonArray();
         var tagCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -178,11 +178,13 @@ public static class ReciteContent
             ["hasEdits"] = hasEdits,
             ["itemCount"] = items.Count,
             ["tags"] = tagsOut,
-            ["items"] = (JsonArray)items.DeepClone(),
+            // 侧栏只需要计数；完整正文仅在打开编辑器时复制，避免每次刷新都分配整份目录。
+            ["items"] = includeItems ? (JsonArray)items.DeepClone() : new JsonArray(),
         };
     }
 
-    public static JsonObject SummarizeCards(JsonObject catalog, string subject, bool hasEdits)
+    public static JsonObject SummarizeCards(JsonObject catalog, string subject, bool hasEdits,
+        bool includeCards = true)
     {
         var cards = catalog["cards"] as JsonArray ?? new JsonArray();
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -218,11 +220,11 @@ public static class ReciteContent
             ["updated"] = Str(catalog, "updated"),
             ["hasEdits"] = hasEdits,
             ["categories"] = categoriesOut,
-            ["cards"] = (JsonArray)cards.DeepClone(),
+            ["cards"] = includeCards ? (JsonArray)cards.DeepClone() : new JsonArray(),
         };
     }
 
-    public static JsonObject SummarizeMindMap(JsonObject catalog, bool hasEdits)
+    public static JsonObject SummarizeMindMap(JsonObject catalog, bool hasEdits, bool includeSections = true)
     {
         var sections = catalog["sections"] as JsonArray ?? new JsonArray();
         var topicCount = 0;
@@ -248,7 +250,7 @@ public static class ReciteContent
             ["hasEdits"] = hasEdits,
             ["topicCount"] = topicCount,
             ["nodeCount"] = nodeCount,
-            ["sections"] = (JsonArray)sections.DeepClone(),
+            ["sections"] = includeSections ? (JsonArray)sections.DeepClone() : new JsonArray(),
         };
     }
 
@@ -261,7 +263,7 @@ public static class ReciteContent
 
     public static int NodeCount(JsonObject catalog)
     {
-        var summary = SummarizeMindMap(catalog, false);
+        var summary = SummarizeMindMap(catalog, false, includeSections: false);
         return summary["nodeCount"] is JsonValue value && value.TryGetValue<int>(out var count) ? count : 0;
     }
 

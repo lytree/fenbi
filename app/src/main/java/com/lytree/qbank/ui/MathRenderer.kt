@@ -2,6 +2,7 @@ package com.lytree.qbank.ui
 
 import android.content.Context
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.text.Spannable
@@ -70,7 +71,11 @@ object MathRenderer {
         night: Boolean,
         fontSp: Float,
         lineSpacingDp: Float = 6f,
-        textColorRes: Int? = null
+        textColorRes: Int? = null,
+        bold: Boolean = false,
+        monospace: Boolean = false,
+        gravity: Int? = null,
+        selectable: Boolean = false,
     ): View {
         val color = ContextCompat.getColor(
             context,
@@ -177,6 +182,10 @@ object MathRenderer {
         view.setTextColor(color)
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
         view.setLineSpacing(dp(context, lineSpacingDp), 1f)
+        if (bold) view.setTypeface(view.typeface, Typeface.BOLD)
+        if (monospace) view.typeface = Typeface.MONOSPACE
+        if (gravity != null) view.gravity = gravity
+        if (selectable) view.setTextIsSelectable(true)
         return view
     }
 

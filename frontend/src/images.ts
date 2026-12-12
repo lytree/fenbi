@@ -21,6 +21,11 @@ export async function handleFileInput(files: FileList | null) {
   pending = null
 }
 
+/** 上传粘贴的截图，返回可写入 qtext 的逻辑图片地址。 */
+export async function uploadPastedImage(file: File): Promise<string | null> {
+  return uploadImage(file)
+}
+
 /** 在 textarea 里 Ctrl+V 贴一张截图：直接存进手机、把那串 markdown 写进去 */
 export async function insertPastedImage(e: ClipboardEvent, el?: HTMLTextAreaElement | null) {
   const items = Array.from(e.clipboardData?.items ?? [])
@@ -29,6 +34,6 @@ export async function insertPastedImage(e: ClipboardEvent, el?: HTMLTextAreaElem
   e.preventDefault()
   const file = hit.getAsFile()
   if (!file) return
-  const path = await uploadImage(file)
+  const path = await uploadPastedImage(file)
   if (path && el) insertAtCursor(el, `![](${path})`)
 }

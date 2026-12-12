@@ -8,6 +8,7 @@ import type {
   ImportCandidateDto, ImportCandidateQuestionDto, ImportCommitQuestion, ImportCommitResultDto,
   ImportDuplicateMatch, ImportDuplicateStrategy, ImportIssueDto,
 } from '../server-api'
+import QTextField from './QTextField'
 
 export const IMPORT_ACCEPT = '.xlsx,.docx,.csv,.tsv,.txt'
 export const IMPORT_TYPE_OPTIONS: [string, string][] = [
@@ -935,16 +936,26 @@ export default defineComponent({
                     {q.issues.length ? <div class="import-q-issues">{issueText(q)}</div> : null}
                     {open
                       ? <div class="import-q-form">
-                        <label class="spec-field import-span-2">
+                        <div class="spec-field import-span-2">
                           <span>题干</span>
-                          <textarea class="field" rows={3} value={q.stem}
-                            onInput={(e) => changeStem(q, (e.target as HTMLTextAreaElement).value)} />
-                        </label>
-                        <label class="spec-field import-span-2">
+                          <QTextField
+                            modelValue={q.stem}
+                            profile="block"
+                            rows={3}
+                            ariaLabel="题干"
+                            onUpdate:modelValue={(value: string) => changeStem(q, value)}
+                          />
+                        </div>
+                        <div class="spec-field import-span-2">
                           <span>材料（可选）</span>
-                          <textarea class="field" rows={2} value={q.material}
-                            onInput={(e) => { q.material = (e.target as HTMLTextAreaElement).value }} />
-                        </label>
+                          <QTextField
+                            modelValue={q.material}
+                            profile="block"
+                            rows={2}
+                            ariaLabel="材料（可选）"
+                            onUpdate:modelValue={(value: string) => { q.material = value }}
+                          />
+                        </div>
                         <label class="spec-field">
                           <span>题型</span>
                           <select class="field" value={q.type}
@@ -977,11 +988,16 @@ export default defineComponent({
                           <input class="field" value={q.keywords}
                             onInput={(e) => { q.keywords = (e.target as HTMLInputElement).value }} />
                         </label>
-                        <label class="spec-field import-span-2">
+                        <div class="spec-field import-span-2">
                           <span>解析</span>
-                          <textarea class="field" rows={2} value={q.analysis}
-                            onInput={(e) => { q.analysis = (e.target as HTMLTextAreaElement).value }} />
-                        </label>
+                          <QTextField
+                            modelValue={q.analysis}
+                            profile="block"
+                            rows={2}
+                            ariaLabel="解析"
+                            onUpdate:modelValue={(value: string) => { q.analysis = value }}
+                          />
+                        </div>
                         {duplicate || q.choiceRequired
                           ? <label class="spec-field import-span-2">
                             <span>重复题处理{q.duplicatePosition !== undefined ? `（目标卷第 ${q.duplicatePosition + 1} 题）` : ''}</span>

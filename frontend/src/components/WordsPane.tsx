@@ -1,6 +1,7 @@
 import { defineComponent, ref } from 'vue'
 import type { WordItem } from '../types'
 import { renderRich } from '../markdown'
+import QTextField from './QTextField'
 import {
   addWordRow, deleteWordItem, loadWords, recite, saveWordItem, setWordPage, toggleWord, updateWordRow,
   WORD_CATEGORY_LABEL, wordPageCount,
@@ -60,11 +61,12 @@ const WordEditor = defineComponent({
           </div>
           <div class="rfield">
             <label>释义</label>
-            <textarea
+            <QTextField
+              modelValue={w.meaning}
+              profile="block"
               rows={3}
-              value={w.meaning}
-              spellcheck={false}
-              onInput={(e) => updateWordRow(w.id, { meaning: (e.target as HTMLTextAreaElement).value })}
+              ariaLabel="词条释义"
+              onUpdate:modelValue={(value: string) => updateWordRow(w.id, { meaning: value })}
             />
           </div>
           <div class="rfield two">

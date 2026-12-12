@@ -1,16 +1,11 @@
-import { defineComponent, reactive } from 'vue'
+import { defineComponent } from 'vue'
 import QuestionCard from './QuestionCard'
+import QTextField from './QTextField'
 import type { Group } from '../types'
 import {
   addQuestionToGroup, currentQuestions, focusQuestion, groupAt, refreshGroups,
   setGroupMaterial, state, visibleIndexes,
 } from '../store'
-import { grow, insertAtCursor, surroundAtCursor } from '../util'
-import { insertPastedImage, pickImage } from '../images'
-import { renderMaterial } from '../markdown'
-
-/** 材料输入框：按组首下标记，排版按钮要用它的光标位置包块 */
-const areas = new Map<number, HTMLTextAreaElement>()
 
 /**
  * 材料模式：以「一片材料 → 多道小题」为单位编辑，而不是按题平铺。
@@ -22,36 +17,8 @@ const areas = new Map<number, HTMLTextAreaElement>()
 export default defineComponent({
   name: 'MaterialList',
   setup() {
-    /** 排版预览是纯查看，按组首记展开状态即可，不进草稿 */
-    const previewOpen = reactive(new Set<number>())
-
-    const togglePreview = (start: number) => {
-      if (previewOpen.has(start)) previewOpen.delete(start)
-      else previewOpen.add(start)
-    }
-
     /** 材料正文以题上的实际值为准：连续输入时分组还没重算，组快照里的 material 是旧的 */
     const materialText = (g: Group) => currentQuestions()[g.start]?.material ?? g.material
-
-    /** 材料工具栏：块级语法插到光标处，包一层的语法用选区 */
-    const snippet = (start: number, before: string, after = '', placeholder = '文字') => {
-      const el = areas.get(start)
-      if (!el) return
-      if (after) surroundAtCursor(el, before, after, placeholder)
-      else insertAtCursor(el, before)
-    }
-
-    const addImage = (start: number) => {
-      pickImage((path) => {
-        const el = areas.get(start)
-        if (el) {
-          insertAtCursor(el, `![](${path})`)
-          return
-        }
-        const g = state.groups.find((x) => x.start === start)
-        if (g) setGroupMaterial(start, `${materialText(g)}\n![](${path})`)
-      })
-    }
 
     /** 加完小题滚到那张卡：组里题一多，新题会落在块底部、看不见 */
     const addSub = (start: number) => {
@@ -119,9 +86,6 @@ export default defineComponent({
                 ? <span class="mb-meta sift">筛出 {members.length} 题</span>
                 : null}
               <span class="grow"></span>
-              <button class="ghost sm" onClick={() => togglePreview(g.start)}>
-                {previewOpen.has(g.start) ? '收起预览' : '排版预览'}
-              </button>
               <button
                 class="primary sm"
                 title="在这则材料的末尾加一道小题，材料自动共用"
@@ -134,46 +98,21 @@ export default defineComponent({
             {/* 材料正文与它带的小题整体右缩一级、共用左侧一道脊线：
                 材料标签是父节点（一级），正文和子题是二级，缩进把归属关系画出来 */}
             <div class="mb-nest">
-              <textarea
-                class="mb-text"
+              <QTextField
+                modelValue={materialText(g)}
+                profile="block"
                 rows={6}
-                spellcheck={false}
-                value={materialText(g)}
-                ref={(el: any) => {
-                  if (el) areas.set(g.start, el as HTMLTextAreaElement)
-                  else areas.delete(g.start)
-                  grow(el as HTMLTextAreaElement)
-                }}
-                placeholder="材料正文：支持 Markdown 表格、图片"
-                onInput={(e) => {
-                  const el = e.target as HTMLTextAreaElement
+                inputClass="mb-text"
+                previewClass="mb-preview"
+                legacyPreviewToggle
+                ariaLabel={`第 ${g.start + 1} 题组材料`}
+                placeholder="材料正文：支持公式、表格、标题、列表和图片，截图可直接粘贴"
+                onUpdate:modelValue={(value: string) => {
                   // 先只改题上的文本；分组等失焦再重算，避免删空时整块消失
-                  setGroupMaterial(g.start, el.value, false)
-                  grow(el)
+                  setGroupMaterial(g.start, value, false)
                 }}
                 onBlur={() => refreshGroups()}
-                onPaste={(e) => insertPastedImage(e as ClipboardEvent, e.target as HTMLTextAreaElement)}
               />
-
-              <div class="mb-tools">
-                <button title="加粗选区" onClick={() => snippet(g.start, '**', '**', '加粗文字')}>B</button>
-                <button title="行内代码" onClick={() => snippet(g.start, '`', '`', '代码')}>&lt;/&gt;</button>
-                <button title="行首标题" onClick={() => snippet(g.start, '\n## ')}>H2</button>
-                <button title="无序列表" onClick={() => snippet(g.start, '\n- ')}>列表</button>
-                <button title="行内公式" onClick={() => snippet(g.start, ' $', '$', 'x_1')}>公式</button>
-                <button title="块级公式（独占一行）" onClick={() => snippet(g.start, '\n$$\n', '\n$$\n', 'x^2')}>$$</button>
-                <button
-                  title="插入 Markdown 表格"
-                  onClick={() => snippet(g.start, '\n| 列1 | 列2 |\n| --- | --- |\n|  |  |\n')}
-                >表格</button>
-                <button title="把图片插入光标处" onClick={() => addImage(g.start)}>插图</button>
-                <span class="grow"></span>
-                <span class="mini-hint">截图可直接 Ctrl+V</span>
-              </div>
-
-              {previewOpen.has(g.start)
-                ? <div class="mb-preview" innerHTML={renderMaterial(materialText(g))} />
-                : null}
 
               <div class="mb-subhead">
                 <span class="t">小题 {members.length} 道</span>

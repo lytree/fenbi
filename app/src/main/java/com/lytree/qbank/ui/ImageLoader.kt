@@ -53,6 +53,22 @@ object ImageLoader {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
+    /** 响应系统内存压力：后台时逐步收缩，严重紧张时清空；正在显示的图片由 View 持有，不受影响。 */
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) {
+        val max = cache.maxSize()
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> cache.evictAll()
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ->
+                cache.trimToSize(max / 2)
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
+                cache.trimToSize(max * 3 / 4)
+        }
+    }
+
+    fun clearMemory() = cache.evictAll()
+
     /** 异步加载；[onReady] 一定在主线程回调，失败给 null */
     fun load(context: Context, src: String, reqWidth: Int, onReady: (Loaded?) -> Unit) {
         val app = context.applicationContext

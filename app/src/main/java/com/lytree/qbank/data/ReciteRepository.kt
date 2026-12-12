@@ -38,6 +38,9 @@ object ReciteRepository {
     fun hasUserEdits(context: Context, subject: ReciteSubject): Boolean =
         userFile(context, subject).exists()
 
+    /** 内存紧张时丢弃可从 assets / 用户文件重建的目录；当前页面已持有的对象不受影响。 */
+    fun clearMemoryCache() = cache.clear()
+
     fun catalog(context: Context, subject: ReciteSubject): ReciteCatalog {
         val file = userFile(context, subject)
         val stamp = if (file.exists()) file.lastModified() else -1L

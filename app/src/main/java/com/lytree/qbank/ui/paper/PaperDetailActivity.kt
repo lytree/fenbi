@@ -181,7 +181,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             b.stemRich.visibility = View.GONE
             b.stemRich.removeAllViews()
             b.tvStem.visibility = View.VISIBLE
-            b.tvStem.text = q.stem
+            b.tvStem.text = com.lytree.qbank.ui.InlineMarkdown.render(ctx, q.stem)
         }
         b.tvOptions.text = q.options.joinToString("\n") {
             "${it.key}. ${MaterialRenderer.optionSummary(it.text)}"

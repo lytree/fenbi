@@ -1,0 +1,124 @@
+[
+  {
+    "name": "paragraph-hard-break-and-inline",
+    "input": "第一行\n第二行 **重点** 与 ~~删除~~ 和 `x|y`",
+    "profile": "block",
+    "expected": {
+      "types": ["paragraph"],
+      "plain": "第一行 第二行 重点 与 删除 和 x|y",
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "formula-pipe-inside-table",
+    "input": "| 函数 | 条件 |\n| :--- | ---: |\n| $|x|$ | 值 |\n| a\\|b | `c|d` |",
+    "profile": "block",
+    "expected": {
+      "types": ["table"],
+      "table": {
+        "columns": 2,
+        "rows": 3,
+        "align": ["left", "right"],
+        "formulaTex": ["|x|"]
+      },
+      "plain": "函数 条件 |x| 值 a|b c|d",
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "table-missing-cells-padded",
+    "input": "| A | B | C |\n| --- | --- | --- |\n| 1 | 2 |",
+    "profile": "block",
+    "expected": {
+      "types": ["table"],
+      "table": { "columns": 3, "rows": 2, "lastRowText": ["1", "2", ""] },
+      "diagnosticCodes": ["TABLE_CELL_COUNT"]
+    }
+  },
+  {
+    "name": "lists-quotes-heading-divider",
+    "input": "## 标题\n> 引用第一行\n> 引用第二行\n1. 甲\n2. 乙\n---\n- 丙",
+    "profile": "block",
+    "expected": {
+      "types": ["heading", "quote", "list", "divider", "list"],
+      "listStarts": [1, 1],
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "inline-profile-keeps-block-syntax-as-text",
+    "input": "- 甲\n|A|\n# 乙\n$x$",
+    "profile": "inline",
+    "expected": {
+      "types": ["paragraph"],
+      "plain": "- 甲 |A| # 乙 x",
+      "formulaTex": ["x"],
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "images-and-order",
+    "input": "文字前 ![图一](/v1/files/1/a.png)\n![图二](/v1/files/2/b.png){size=full}\n文字后",
+    "profile": "block",
+    "expected": {
+      "types": ["paragraph", "image", "paragraph"],
+      "imageSrcs": ["/v1/files/2/b.png"],
+      "inlineImageSrcs": ["/v1/files/1/a.png"],
+      "imageSizes": ["full"],
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "fenced-code-protects-formula",
+    "input": "```text\n$notFormula$ **原样**\n```",
+    "profile": "block",
+    "expected": {
+      "types": ["code"],
+      "codeValues": ["$notFormula$ **原样**"],
+      "formulaTex": [],
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "unsupported-html-is-text",
+    "input": "<script>alert(1)</script>",
+    "profile": "block",
+    "expected": {
+      "types": ["paragraph"],
+      "plain": "<script>alert(1)</script>",
+      "diagnosticCodes": ["UNSUPPORTED_SYNTAX"]
+    }
+  },
+  {
+    "name": "unclosed-formula-preserved",
+    "input": "价格 $100 与 $x",
+    "profile": "block",
+    "expected": {
+      "types": ["paragraph"],
+      "plain": "价格 $100 与 $x",
+      "formulaTex": [],
+      "diagnosticCodes": ["UNCLOSED_FORMULA"]
+    }
+  },
+  {
+    "name": "multiline-display-formula-stays-one-paragraph",
+    "input": "前一段\n$$\n\\frac{a}{b}\n$$\n后一段",
+    "profile": "block",
+    "expected": {
+      "types": ["paragraph", "paragraph", "paragraph"],
+      "formulaTex": ["\\frac{a}{b}"],
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "crlf-normalized-without-changing-source",
+    "input": "甲\r\n乙\r丙",
+    "profile": "block",
+    "expected": {
+      "types": ["paragraph"],
+      "plain": "甲 乙 丙",
+      "breakCount": 2,
+      "diagnostics": []
+    }
+  }
+]

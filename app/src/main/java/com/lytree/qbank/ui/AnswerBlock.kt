@@ -223,17 +223,23 @@ object AnalysisCard {
         )
 
         MathRenderer.clear(b.analysisRichContainer)
-        val richMath = MathRenderer.containsFormula(text)
-        if (richMath) {
+        val blocks = MaterialRenderer.parse(text)
+        val hasBlock = blocks.any { it !is MaterialRenderer.Block.Paragraph }
+        val rich = MathRenderer.containsFormula(text) || hasBlock
+        if (rich) {
             b.tvAnalysis.visibility = View.GONE
             b.analysisRichContainer.visibility = View.VISIBLE
-            b.analysisRichContainer.addView(
-                MathRenderer.buildParagraph(ctx, text, night, 15f, 8f)
-            )
+            if (hasBlock) {
+                MaterialRenderer.render(ctx, b.analysisRichContainer, text, night, 1f, 15f)
+            } else {
+                b.analysisRichContainer.addView(
+                    MathRenderer.buildParagraph(ctx, text, night, 15f, 8f)
+                )
+            }
         } else {
             b.analysisRichContainer.visibility = View.GONE
             b.tvAnalysis.visibility = View.VISIBLE
-            b.tvAnalysis.text = text
+            b.tvAnalysis.text = InlineMarkdown.render(ctx, text)
         }
         applyExpanded(b, expanded = true)
         b.btnAnalysisHeader.setOnClickListener {

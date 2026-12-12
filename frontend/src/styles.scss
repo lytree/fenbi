@@ -4249,6 +4249,122 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   border-top: 1px solid var(--border);
 }
 
+.pv-code {
+  margin: 8px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius);
+  background: var(--bg-layout);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+
+  code { background: none; padding: 0; color: inherit; }
+}
+
+/* 统一题目文本字段：源码编辑、可选即时预览；所有颜色使用主题令牌。 */
+.qtext-field {
+  min-width: 0;
+  width: 100%;
+
+  .qtext-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-height: 32px;
+    margin-bottom: 5px;
+  }
+
+  .qtext-tool,
+  .qtext-mode {
+    min-width: 30px;
+    min-height: 30px;
+    padding: 3px 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.2;
+
+    &:hover:not(:disabled) {
+      border-color: var(--border-secondary);
+      background: var(--bg-fill);
+      color: var(--text);
+    }
+
+    &:disabled { opacity: .55; cursor: wait; }
+  }
+
+  .qtext-mode.on {
+    color: var(--primary);
+    background: var(--primary-bg);
+    border-color: var(--primary-border);
+  }
+
+  .qtext-status { color: var(--text-tertiary); font-size: 12px; }
+
+  .qtext-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
+
+    &.split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .qtext-input {
+    width: 100%;
+    min-height: 34px;
+    resize: vertical;
+    font-family: var(--font-mono, inherit);
+    line-height: 1.55;
+  }
+
+  .qtext-preview {
+    min-width: 0;
+    min-height: 34px;
+    max-height: 520px;
+    overflow: auto;
+    padding: 8px 10px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-layout);
+    line-height: 1.5715;
+    overflow-wrap: anywhere;
+
+    &.compact { padding: 5px 7px; max-height: 320px; }
+    > :first-child { margin-top: 0; }
+    > :last-child { margin-bottom: 0; }
+  }
+
+  .qtext-diagnostics {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 4px;
+    color: var(--text-tertiary);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+
+  .qtext-diagnostic.warn { color: var(--warning-text); }
+
+  &.compact .qtext-tools { min-height: 28px; gap: 2px; }
+  &.compact .qtext-tool,
+  &.compact .qtext-mode { min-width: 28px; min-height: 28px; padding: 2px 5px; }
+}
+
+@media (max-width: 760px) {
+  .qtext-field .qtext-editor.split { grid-template-columns: minmax(0, 1fr); }
+  .qtext-field .qtext-tools .grow { display: none; }
+  .qtext-field .qtext-mode { margin-left: 0; }
+}
+
 /* =============================================================================
    10. 校验面板（antd Alert：淡底 + 同色描边 + 左侧状态点）
    ========================================================================== */

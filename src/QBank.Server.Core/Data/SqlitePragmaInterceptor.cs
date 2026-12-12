@@ -17,6 +17,8 @@ namespace QBank.Server.Data;
 /// <item><c>wal_autocheckpoint</c>：512 页（约 2MB）就自动 checkpoint，别等默认的 1000 页。</item>
 /// <item><c>synchronous</c>：WAL 下用 NORMAL 是安全的（断电最多丢最后一个事务），比 FULL 少一次 fsync。</item>
 /// <item><c>busy_timeout</c>：管理端 CLI 导入会和服务端同时写同一个库，等一下比立刻报 locked 友好。</item>
+/// <item><c>cache_size</c>：每条连接最多约 1MiB 页缓存（SQLite 默认约 2MiB），
+///       降低多条连接的空闲驻留；热数据仍由操作系统文件缓存兜底。</item>
 /// </list>
 /// </summary>
 public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
@@ -26,6 +28,7 @@ public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
         PRAGMA wal_autocheckpoint = 512;
         PRAGMA synchronous = NORMAL;
         PRAGMA busy_timeout = 5000;
+        PRAGMA cache_size = -1024;
         """;
 
     public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)

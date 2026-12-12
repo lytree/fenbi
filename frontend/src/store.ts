@@ -29,7 +29,7 @@ import type {
 } from './types'
 import { formatTime, nextUid } from './util'
 import { parsePasted } from './paste'
-import { parseWorkbook, matchBackfill } from './importx'
+// Excel 解析器（含 xlsx 大依赖）仅在真正导入时动态加载，避免常驻编辑器启动内存。
 import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './importx'
 import { typeName } from './xingce'
 import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts } from './lesson-draft'
@@ -1355,7 +1355,9 @@ export async function handleImportFiles(files: FileList | null): Promise<void> {
 
   ui.busy = true
   try {
+    const parserReady = import('./importx')
     const data = await file.arrayBuffer()
+    const { parseWorkbook, matchBackfill } = await parserReady
     const result = parseWorkbook(data, fileName.replace(/\.xlsx$/i, ''))
     if (result.kind === 'empty') {
       await showErrors('导入没成功', result.error)

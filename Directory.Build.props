@@ -8,5 +8,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>
+
+    <!--
+      本项目的服务端 / CLI / 管理端通常运行在一台机器上，且服务端是小型局域网实例。
+      默认 Server GC 会按 CPU 核数分配更多堆段并倾向保留内存；这里统一使用工作站 GC，
+      让后台回收更积极，并允许把空闲堆页归还系统。大导入仍可按请求临时扩容，不设硬堆上限。
+    -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
   </PropertyGroup>
 </Project>

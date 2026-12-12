@@ -7,6 +7,7 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -309,7 +310,7 @@ object QuestionCardBinder {
             b.stemRich.visibility = View.GONE
             b.stemRich.removeAllViews()
             val stem = MaterialRenderer.splitInline(q.stem)
-            b.tvStem.text = stem.text
+            b.tvStem.text = InlineMarkdown.render(ctx, stem.text)
             b.tvStem.visibility = if (stem.text.isBlank()) View.GONE else View.VISIBLE
             b.tvStem.setTextColor(
                 ContextCompat.getColor(
@@ -1482,7 +1483,10 @@ object QuestionCardBinder {
     ) {
         val ctx = item.root.context
         val content = MaterialRenderer.splitOption(text)
-        item.tvText.text = content.text
+        // 每次重绑先清掉旧富文本，避免 RecyclerView 复用后叠加多个公式 View。
+        item.optionRich.removeAllViews()
+        item.optionRich.visibility = View.GONE
+        item.tvText.text = InlineMarkdown.render(ctx, content.text)
         item.tvText.setTextColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
@@ -1496,17 +1500,16 @@ object QuestionCardBinder {
         val formula = content.text.takeIf { MathRenderer.containsFormula(it) }
         if (formula != null) {
             item.tvText.visibility = View.GONE
-            val body = item.optionBody
+            item.optionRich.visibility = View.VISIBLE
             val rich = MathRenderer.buildParagraph(
                 ctx, formula, night, 16f * fontScale, 5f * fontScale,
                 if (night) R.color.fb_night_text_body else R.color.fb_option_text
             )
-            body.addView(
+            item.optionRich.addView(
                 rich,
-                1,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
         }

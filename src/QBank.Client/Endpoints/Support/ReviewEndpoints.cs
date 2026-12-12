@@ -137,10 +137,21 @@ public static class ReviewEndpoints
                 return Api.Error(400, "VALIDATION_FAILED", "view 必须是 due / weak / favorite / mastered / suspended");
             }
 
-            var events = await db.ReviewEvents.AsNoTracking()
+            // 先取撤回键（仅两个短字符串），再流式重放其余事件。
+            // 不把账号全部复习事件及其 PayloadJson 物化成 List，避免长期使用后队列接口出现大对象峰值。
+            var withdrawn = new HashSet<string>(StringComparer.Ordinal);
+            var withdrawals = db.ReviewEvents.AsNoTracking()
+                .Where(e => e.AccountId == account.Id && e.EventType == "withdrawn")
+                .Select(e => new { e.RecordGid, e.QuestionGid })
+                .AsAsyncEnumerable();
+            await foreach (var withdrawal in withdrawals.WithCancellation(request.HttpContext.RequestAborted))
+                withdrawn.Add(ReviewProjection.WithdrawalKey(withdrawal.RecordGid, withdrawal.QuestionGid));
+            var events = db.ReviewEvents.AsNoTracking()
                 .Where(e => e.AccountId == account.Id)
                 .OrderBy(e => e.AccountSeq).ThenBy(e => e.Id)
-                .ToListAsync();
+                .AsAsyncEnumerable();
+            var states = await ReviewProjection.ProjectOrderedAsync(
+                events, withdrawn, request.HttpContext.RequestAborted);
             var include = includePartial ?? await IncludePartialAsync(db, account.Id);
             var favorites = key == "favorite"
                 ? await db.Favorites.AsNoTracking()
@@ -148,7 +159,7 @@ public static class ReviewEndpoints
                     .Select(f => f.QuestionGid)
                     .ToListAsync()
                 : new List<string>();
-            var items = ReviewProjection.Queue(events, favorites, key, now ?? Api.Now(), include);
+            var items = ReviewProjection.QueueStates(states, favorites, key, now ?? Api.Now(), include);
             return Results.Json(new
             {
                 view = key,

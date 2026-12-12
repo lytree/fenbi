@@ -584,7 +584,7 @@ class LessonPlayerActivity : ComponentActivity() {
             return
         }
         val tv = TextView(this).apply {
-            this.text = text
+            this.text = InlineMarkdown.render(this@LessonPlayerActivity, text)
             textSize = sizeSp
             setTextColor(ContextCompat.getColor(this@LessonPlayerActivity, colorRes))
             setLineSpacing(0f, 1.3f)

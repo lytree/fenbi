@@ -1,243 +1,241 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
-using Markdig;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
-using Markdig.Extensions.Tables;
 
 namespace QBank.Rendering;
 
-/// <summary>把 Markdown 转成纯数据节点；Typst 模板只消费 JSON，不拼接用户代码。</summary>
-public static partial class PaperMarkdownConverter
+/// <summary>把 qtext-v1 原始文本转成纯数据节点；Typst 模板只消费 JSON，不拼接用户代码。</summary>
+public static class PaperMarkdownConverter
 {
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .UsePipeTables()
-        .UseTaskLists()
-        .DisableHtml()
-        .Build();
-
     public static JsonArray Convert(string? markdown, IReadOnlyDictionary<string, string> formulaPaths,
         IReadOnlyDictionary<string, string> imagePaths)
     {
         var result = new JsonArray();
-        if (string.IsNullOrWhiteSpace(markdown)) return result;
-        var protectedText = ProtectFormulas(markdown, out var formulas);
-        var document = Markdown.Parse(protectedText, Pipeline);
-        foreach (var block in document)
+        var document = QTextParser.Parse(markdown);
+        foreach (var block in document.Blocks)
         {
             switch (block)
             {
-                case ParagraphBlock paragraph:
-                    result.Add(Paragraph(paragraph.Inline, formulaPaths, imagePaths, formulas));
+                case QTextParser.Block.Paragraph p:
+                    result.Add(Paragraph(p.Raw, formulaPaths, imagePaths));
                     break;
-                case HeadingBlock heading:
+                case QTextParser.Block.Heading h:
                     result.Add(new JsonObject
                     {
-                        ["type"] = "heading", ["level"] = Math.Clamp(heading.Level, 1, 6),
-                        ["children"] = Inlines(heading.Inline, formulaPaths, imagePaths),
+                        ["type"] = "heading", ["level"] = Math.Clamp(h.Level, 1, 6),
+                        ["children"] = Inlines(h.Raw, formulaPaths, imagePaths),
                     });
                     break;
-                case ListBlock list:
+                case QTextParser.Block.ListBlock list:
+                    var items = new JsonArray();
+                    foreach (var item in list.Items)
+                    {
+                        items.Add(new JsonArray(Paragraph(item, formulaPaths, imagePaths)));
+                    }
                     result.Add(new JsonObject
                     {
-                        ["type"] = "list", ["ordered"] = list.IsOrdered,
-                        ["items"] = ListItems(list, formulaPaths, imagePaths),
+                        ["type"] = "list", ["ordered"] = list.Ordered, ["start"] = list.Start,
+                        ["items"] = items,
                     });
                     break;
-                case QuoteBlock quote:
-                    var quoteChildren = new JsonArray();
-                    foreach (var child in quote)
-                        if (child is ParagraphBlock p) quoteChildren.Add(Paragraph(p.Inline, formulaPaths, imagePaths));
-                    result.Add(new JsonObject { ["type"] = "quote", ["children"] = quoteChildren });
+                case QTextParser.Block.Quote quote:
+                    result.Add(new JsonObject
+                    {
+                        ["type"] = "quote",
+                        ["children"] = new JsonArray(Paragraph(quote.Raw, formulaPaths, imagePaths)),
+                    });
                     break;
-                case Table table:
-                    result.Add(Table(table, formulaPaths, imagePaths));
+                case QTextParser.Block.Table table:
+                    result.Add(Table(table.Value, formulaPaths, imagePaths));
                     break;
-                case FencedCodeBlock code:
-                    result.Add(new JsonObject { ["type"] = "code", ["text"] = NormalizeCode(code) });
+                case QTextParser.Block.Code code:
+                    result.Add(new JsonObject { ["type"] = "code", ["text"] = code.Value });
                     break;
-                case ThematicBreakBlock:
+                case QTextParser.Block.Image image:
+                    result.Add(Image(image.Value, imagePaths));
+                    break;
+                case QTextParser.Block.Divider:
                     result.Add(new JsonObject { ["type"] = "divider" });
                     break;
-                default:
-                    var text = block.ToString();
-                    if (!string.IsNullOrWhiteSpace(text))
-                        result.Add(new JsonObject { ["type"] = "text", ["text"] = text.Trim() });
-                    break;
             }
         }
         return result;
     }
 
-    private static JsonObject Paragraph(ContainerInline? inline, IReadOnlyDictionary<string, string> formulas,
-        IReadOnlyDictionary<string, string> images, IReadOnlyDictionary<string, FormulaSpan>? protectedFormulas = null) => new()
+    private static JsonObject Paragraph(string raw, IReadOnlyDictionary<string, string> formulaPaths,
+        IReadOnlyDictionary<string, string> imagePaths) => new()
     {
-        ["type"] = "paragraph", ["children"] = Inlines(inline, formulas, images, protectedFormulas),
+        ["type"] = "paragraph", ["children"] = Inlines(raw, formulaPaths, imagePaths),
     };
 
-    private static JsonArray Inlines(ContainerInline? container, IReadOnlyDictionary<string, string> formulaPaths,
-        IReadOnlyDictionary<string, string> imagePaths, IReadOnlyDictionary<string, FormulaSpan>? protectedFormulas = null)
+    private static JsonArray Inlines(string raw, IReadOnlyDictionary<string, string> formulaPaths,
+        IReadOnlyDictionary<string, string> imagePaths)
     {
         var result = new JsonArray();
-        if (container is null) return result;
-        foreach (var inline in container)
+        var formulas = LatexSegmenter.Extract(raw);
+        var formulaIndex = 0;
+        var position = 0;
+        var strong = false;
+        var strike = false;
+
+        void AppendText(string text)
         {
-            switch (inline)
+            if (text.Length == 0) return;
+            var node = new JsonObject { ["type"] = "text", ["text"] = text };
+            if (strong || strike)
             {
-                case LiteralInline literal:
-                    AddText(result, literal.Content.ToString(), protectedFormulas);
-                    break;
-                case LineBreakInline:
-                    result.Add(new JsonObject { ["type"] = "break" });
-                    break;
-                case EmphasisInline emphasis:
+                var children = new JsonArray(node);
+                result.Add(new JsonObject
+                {
+                    ["type"] = strong ? "strong" : "strike",
+                    ["children"] = children,
+                });
+            }
+            else result.Add(node);
+        }
+
+        while (position < raw.Length)
+        {
+            var formula = formulaIndex < formulas.Count ? formulas[formulaIndex] : null;
+            if (formula is not null && formula.Start == position)
+            {
+                var tex = FormulaContract.NormalizeTex(formula.Tex);
+                var key = FormulaContract.Key(tex, formula.Display);
+                result.Add(new JsonObject
+                {
+                    ["type"] = "formula", ["key"] = key,
+                    ["path"] = formulaPaths.TryGetValue(key, out var path) ? path : null,
+                    ["display"] = formula.Display, ["tex"] = tex,
+                });
+                position += formula.Raw.Length;
+                formulaIndex++;
+                continue;
+            }
+            if (formula is not null && formula.Start < position)
+            {
+                formulaIndex++;
+                continue;
+            }
+
+            if (raw[position] == '\n')
+            {
+                result.Add(new JsonObject { ["type"] = "break" });
+                position++;
+                continue;
+            }
+            if (raw[position] == '\\' && position + 1 < raw.Length &&
+                "\\`*_{}[]()#+-.!|$~>".Contains(raw[position + 1]))
+            {
+                AppendText(raw[position + 1].ToString());
+                position += 2;
+                continue;
+            }
+            if (raw[position] == '`')
+            {
+                var fence = 1;
+                while (position + fence < raw.Length && raw[position + fence] == '`') fence++;
+                var marker = new string('`', fence);
+                var close = raw.IndexOf(marker, position + fence, StringComparison.Ordinal);
+                if (close >= 0 && !raw[(position + fence)..close].Contains('\n'))
+                {
                     result.Add(new JsonObject
                     {
-                        ["type"] = emphasis.DelimiterCount >= 2 ? "strong" : "emphasis",
-                        ["children"] = Inlines(emphasis, formulaPaths, imagePaths),
+                        ["type"] = "code", ["text"] = raw[(position + fence)..close],
                     });
-                    break;
-                case CodeInline code:
-                    result.Add(new JsonObject { ["type"] = "code", ["text"] = code.Content });
-                    break;
-                case LinkInline link when link.IsImage:
-                    var url = link.Url ?? "";
-                    if (imagePaths.TryGetValue(url, out var local))
-                        result.Add(new JsonObject { ["type"] = "image", ["path"] = local, ["alt"] = FirstText(link) });
-                    else
-                        result.Add(new JsonObject { ["type"] = "missing-image", ["text"] = FirstText(link) });
-                    break;
-                case LinkInline link:
-                    result.Add(new JsonObject { ["type"] = "link", ["children"] = Inlines(link, formulaPaths, imagePaths) });
-                    break;
-                case HtmlInline html:
-                    result.Add(new JsonObject { ["type"] = "text", ["text"] = html.Tag });
-                    break;
-                default:
-                    if (inline is ContainerInline nested)
-                        foreach (var node in Inlines(nested, formulaPaths, imagePaths)) result.Add(node?.DeepClone());
-                    break;
-            }
-        }
-        return result;
-    }
-
-    private static void AddText(JsonArray nodes, string text,
-        IReadOnlyDictionary<string, FormulaSpan>? protectedFormulas = null)
-    {
-        if (text.Length == 0) return;
-        if (protectedFormulas is not null)
-        {
-            var protectedPosition = 0;
-            foreach (Match match in ProtectedTokenRegex().Matches(text))
-            {
-                if (match.Index > protectedPosition) nodes.Add(Text(text[protectedPosition..match.Index]));
-                if (protectedFormulas.TryGetValue(match.Value, out var formula))
-                {
-                    var tex = FormulaContract.NormalizeTex(formula.Tex);
-                    nodes.Add(new JsonObject
-                    {
-                        ["type"] = "formula", ["key"] = FormulaContract.Key(tex, formula.Display),
-                        ["display"] = formula.Display, ["tex"] = tex,
-                    });
+                    position = close + fence;
+                    continue;
                 }
-                protectedPosition = match.Index + match.Length;
             }
-            if (protectedPosition < text.Length) nodes.Add(Text(text[protectedPosition..]));
-            return;
-        }
-        var position = 0;
-        foreach (Match match in FormulaTokenRegex().Matches(text))
-        {
-            if (match.Index > position) nodes.Add(Text(text[position..match.Index]));
-            var display = match.Groups[1].Success || match.Groups[3].Success;
-            var tex = display
-                ? (match.Groups[1].Success ? match.Groups[1].Value : match.Groups[3].Value)
-                : (match.Groups[2].Success ? match.Groups[2].Value : match.Groups[4].Value);
-            tex = FormulaContract.NormalizeTex(tex);
-            var key = FormulaContract.Key(tex, display);
-            nodes.Add(new JsonObject { ["type"] = "formula", ["key"] = key, ["display"] = display, ["tex"] = tex });
-            position = match.Index + match.Length;
-        }
-        if (position < text.Length) nodes.Add(Text(text[position..]));
-    }
-
-    private static JsonObject Text(string text) => new() { ["type"] = "text", ["text"] = text };
-
-    private static JsonArray ListItems(ListBlock list, IReadOnlyDictionary<string, string> formulas,
-        IReadOnlyDictionary<string, string> images)
-    {
-        var items = new JsonArray();
-        foreach (var item in list.OfType<ListItemBlock>())
-        {
-            var children = new JsonArray();
-            foreach (var block in item)
-                if (block is ParagraphBlock p) children.Add(Paragraph(p.Inline, formulas, images));
-                else if (block is ListBlock nested) children.Add(new JsonObject
+            if (raw[position] == '!' && position + 1 < raw.Length && raw[position + 1] == '[')
+            {
+                var closeAlt = raw.IndexOf(']', position + 2);
+                if (closeAlt > position + 1 && closeAlt + 1 < raw.Length && raw[closeAlt + 1] == '(')
                 {
-                    ["type"] = "list", ["ordered"] = nested.IsOrdered, ["items"] = ListItems(nested, formulas, images),
-                });
-            items.Add(children);
+                    var close = raw.IndexOf(')', closeAlt + 2);
+                    if (close > closeAlt + 2)
+                    {
+                        var src = raw[(closeAlt + 2)..close].Trim();
+                        result.Add(Image(new QTextParser.ImageNode(
+                            src, raw[(position + 2)..closeAlt].Trim(), false), imagePaths));
+                        position = close + 1;
+                        continue;
+                    }
+                }
+            }
+            if (raw.AsSpan(position).StartsWith("**", StringComparison.Ordinal) ||
+                raw.AsSpan(position).StartsWith("~~", StringComparison.Ordinal))
+            {
+                var marker = raw.Substring(position, 2);
+                var close = raw.IndexOf(marker, position + 2, StringComparison.Ordinal);
+                if (close > position + 2)
+                {
+                    var inner = raw[(position + 2)..close];
+                    var childNodes = Inlines(inner, formulaPaths, imagePaths);
+                    result.Add(new JsonObject
+                    {
+                        ["type"] = marker == "**" ? "strong" : "strike",
+                        ["children"] = childNodes,
+                    });
+                    position = close + 2;
+                    continue;
+                }
+            }
+
+            var next = formula is not null && formula.Start > position ? formula.Start : raw.Length;
+            var special = raw.AsSpan(position, Math.Max(1, next - position)).IndexOfAny(['\n', '\\', '`', '!', '*', '~']);
+            if (special > 0) next = position + special;
+            else if (special == 0) next = position + 1;
+            AppendText(raw[position..next]);
+            position = next;
         }
-        return items;
+        return MergeTextNodes(result);
     }
 
-    private static JsonObject Table(Table table, IReadOnlyDictionary<string, string> formulas,
-        IReadOnlyDictionary<string, string> images)
+    private static JsonArray MergeTextNodes(JsonArray nodes)
+    {
+        var merged = new JsonArray();
+        foreach (var node in nodes)
+        {
+            if (node is JsonObject current && current["type"]?.GetValue<string>() == "text" &&
+                merged.Count > 0 && merged[^1] is JsonObject previous &&
+                previous["type"]?.GetValue<string>() == "text")
+            {
+                previous["text"] = previous["text"]?.GetValue<string>() + current["text"]?.GetValue<string>();
+            }
+            else merged.Add(node?.DeepClone());
+        }
+        return merged;
+    }
+
+    private static JsonObject Image(QTextParser.ImageNode image, IReadOnlyDictionary<string, string> imagePaths)
+    {
+        if (imagePaths.TryGetValue(image.Src, out var local))
+        {
+            return new JsonObject
+            {
+                ["type"] = "image", ["path"] = local, ["alt"] = image.Alt,
+                ["full"] = image.Full,
+            };
+        }
+        return new JsonObject { ["type"] = "missing-image", ["text"] = image.Alt };
+    }
+
+    private static JsonObject Table(QTextParser.TableNode table,
+        IReadOnlyDictionary<string, string> formulaPaths, IReadOnlyDictionary<string, string> imagePaths)
     {
         var rows = new JsonArray();
-        foreach (var row in table)
+        foreach (var row in table.Rows)
         {
-            if (row is not TableRow tableRow) continue;
             var cells = new JsonArray();
-            foreach (var cell in tableRow.OfType<TableCell>())
+            foreach (var raw in row)
             {
-                var content = new JsonArray();
-                foreach (var block in cell)
-                    if (block is ParagraphBlock p) content.Add(Paragraph(p.Inline, formulas, images));
-                cells.Add(content);
+                cells.Add(new JsonArray(Paragraph(raw, formulaPaths, imagePaths)));
             }
             rows.Add(cells);
         }
-        return new JsonObject { ["type"] = "table", ["rows"] = rows };
-    }
-
-    private static string NormalizeCode(FencedCodeBlock code)
-    {
-        var lines = code.Lines.Lines;
-        if (lines is null) return "";
-        return string.Join('\n', lines.Select(line => line.Slice.ToString()).ToArray()).TrimEnd();
-    }
-
-    private static string FirstText(ContainerInline container) =>
-        string.Concat(container.Descendants().OfType<LiteralInline>().Select(x => x.Content.ToString()));
-
-    private static string ProtectFormulas(string markdown, out Dictionary<string, FormulaSpan> formulas)
-    {
-        formulas = new Dictionary<string, FormulaSpan>(StringComparer.Ordinal);
-        var spans = LatexSegmenter.Extract(markdown);
-        if (spans.Count == 0) return markdown;
-        var builder = new System.Text.StringBuilder(markdown.Length);
-        var position = 0;
-        var index = 0;
-        foreach (var span in spans)
+        return new JsonObject
         {
-            if (span.Start < position || span.Start + span.Raw.Length > markdown.Length) continue;
-            builder.Append(markdown, position, span.Start - position);
-            // 纯字母数字占位符不会被 Markdown 定界符拆成多个节点。
-            var id = $"qbfplaceholder{index++}end";
-            formulas[id] = span;
-            builder.Append(id);
-            position = span.Start + span.Raw.Length;
-        }
-        builder.Append(markdown, position, markdown.Length - position);
-        return builder.ToString();
+            ["type"] = "table",
+            ["rows"] = rows,
+            ["align"] = new JsonArray(table.Align.Select(a => JsonValue.Create(a.ToString().ToLowerInvariant())).ToArray()),
+        };
     }
-
-    [GeneratedRegex(@"qbfplaceholder\d+end", RegexOptions.CultureInvariant)]
-    private static partial Regex ProtectedTokenRegex();
-
-    [GeneratedRegex(@"\$\$(.+?)\$\$|(?<!\\)\$([^$\r\n]+?)(?<!\\)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)",
-        RegexOptions.Singleline | RegexOptions.CultureInvariant)]
-    private static partial Regex FormulaTokenRegex();
 }

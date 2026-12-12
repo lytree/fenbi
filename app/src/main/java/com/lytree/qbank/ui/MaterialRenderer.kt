@@ -54,7 +54,8 @@ object MaterialRenderer {
         container: ViewGroup,
         material: String,
         night: Boolean = false,
-        scale: Float = 1f
+        scale: Float = 1f,
+        baseFontSp: Float? = null,
     ) {
         container.removeAllViews()
         if (material.isBlank()) return
@@ -63,7 +64,12 @@ object MaterialRenderer {
         blocks.forEach { block ->
             when (block) {
                 is Block.Table -> container.addView(buildTable(context, block, night, scale))
-                is Block.Paragraph -> container.addView(buildParagraph(context, block.text, night, scale))
+                is Block.Paragraph -> container.addView(
+                    if (baseFontSp == null) buildParagraph(context, block.text, night, scale)
+                    else MathRenderer.buildParagraph(
+                        context, block.text, night, baseFontSp * scale, 8f * scale
+                    )
+                )
                 is Block.Image -> container.addView(
                     buildImage(
                         context, block.image.src, block.image.alt, night,
@@ -71,15 +77,16 @@ object MaterialRenderer {
                     )
                 )
                 is Block.Heading -> container.addView(
-                    buildHeading(context, block, night, scale, materialFontSp(context))
+                    buildHeading(context, block, night, scale, baseFontSp ?: materialFontSp(context))
                 )
                 is Block.ListBlock -> container.addView(
-                    buildList(context, block, night, scale, materialFontSp(context))
+                    buildList(context, block, night, scale, baseFontSp ?: materialFontSp(context))
                 )
                 is Block.Quote -> container.addView(
-                    buildQuote(context, block.text, night, scale, materialFontSp(context))
+                    buildQuote(context, block.text, night, scale, baseFontSp ?: materialFontSp(context))
                 )
                 is Block.Divider -> container.addView(buildDivider(context, night))
+                is Block.Code -> container.addView(buildCode(context, block, night, scale))
             }
         }
     }
@@ -111,14 +118,15 @@ object MaterialRenderer {
         if (stem.isBlank()) return false
         if (MathRenderer.containsFormula(stem)) return true
         // 便宜的预筛：既没有表格竖线、也没有行首标题 / 列表 / 引用 / 分隔线标记，就不用整段解析
-        val maybeRich = stem.contains('|') || stem.lineSequence().any { line ->
-            val t = line.trim()
-            HEADING.matches(t) || LIST_ITEM.matches(t) || QUOTE.matches(t) || DIVIDER.matches(t)
-        }
+        val maybeRich = stem.contains('|') || stem.contains("```") || stem.contains("~~~") ||
+            stem.lineSequence().any { line ->
+                val t = line.trim()
+                HEADING.matches(t) || LIST_ITEM.matches(t) || QUOTE.matches(t) || DIVIDER.matches(t)
+            }
         if (!maybeRich) return false
         return parse(stem).any {
             it is Block.Table || it is Block.Heading || it is Block.ListBlock ||
-                it is Block.Quote || it is Block.Divider
+                it is Block.Quote || it is Block.Divider || it is Block.Code
         }
     }
 
@@ -156,6 +164,7 @@ object MaterialRenderer {
                 is Block.ListBlock -> buildList(context, block, night, fontScale, STEM_FONT_SP)
                 is Block.Quote -> buildQuote(context, block.text, night, fontScale, STEM_FONT_SP)
                 is Block.Divider -> buildDivider(context, night)
+                is Block.Code -> buildCode(context, block, night, fontScale)
             }
             if (view != null) container.addView(view)
         }
@@ -181,7 +190,11 @@ object MaterialRenderer {
 
     internal sealed class Block {
         data class Paragraph(val text: String) : Block()
-        data class Table(val rows: List<List<String>>, val headerRows: Int) : Block()
+        data class Table(
+            val rows: List<List<String>>,
+            val headerRows: Int,
+            val align: List<QTextParser.Align> = emptyList(),
+        ) : Block()
         data class Image(val image: ImageRef) : Block()
         /** 行首 `#` ~ `######`，与 Web `renderMaterial` 同一口径 */
         data class Heading(val level: Int, val text: String) : Block()
@@ -189,6 +202,8 @@ object MaterialRenderer {
         data class ListBlock(val ordered: Boolean, val start: Int, val items: List<String>) : Block()
         /** 行首 `>` 引用块：连续多行合成一段 */
         data class Quote(val text: String) : Block()
+        /** 围栏代码：内部不解析公式和 Markdown。 */
+        data class Code(val language: String, val text: String) : Block()
         /** 分隔线：`---` / `***` / `___`（独占一行） */
         object Divider : Block()
     }
@@ -213,125 +228,21 @@ object MaterialRenderer {
     private val DIVIDER = Regex("^(?:-{3,}|\\*{3,}|_{3,})$")
 
     internal fun parse(material: String): List<Block> {
-        val lines = material.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        val blocks = ArrayList<Block>()
-        val buf = ArrayList<String>()
-
-        var i = 0
-        while (i < lines.size) {
-            val raw = lines[i]
-            val trimmed = raw.trim()
-
-            // 图片：![说明](路径) 或单独一行的图片路径
-            val image = parseImageLine(trimmed)
-            if (image != null) {
-                flushParagraph(blocks, buf)
-                blocks.add(Block.Image(image))
-                i++
-                continue
+        return QTextParser.parse(material).blocks.map { block ->
+            when (block) {
+                is QTextParser.Block.Paragraph -> Block.Paragraph(block.raw)
+                is QTextParser.Block.Heading -> Block.Heading(block.level, block.raw)
+                is QTextParser.Block.ListBlock -> Block.ListBlock(block.ordered, block.start, block.items)
+                is QTextParser.Block.Quote -> Block.Quote(block.raw)
+                is QTextParser.Block.Table -> Block.Table(block.table.rows, 1, block.table.align)
+                is QTextParser.Block.Image -> Block.Image(
+                    ImageRef(block.image.src, block.image.alt,
+                        if (block.image.full) ImageSize.FULL else ImageSize.NATURAL)
+                )
+                is QTextParser.Block.Code -> Block.Code(block.language, block.value)
+                QTextParser.Block.Divider -> Block.Divider
             }
-
-            // Markdown 表格：当前行含 | 且下一行是分隔行
-            if (trimmed.contains('|') && i + 1 < lines.size && isSeparator(lines[i + 1])) {
-                flushParagraph(blocks, buf)
-                val rows = ArrayList<List<String>>()
-                var headerRows = 0
-                // 表头行
-                rows.add(splitCells(trimmed))
-                headerRows = 1
-                i += 2 // 跳过表头与分隔行
-                // 数据行：连续的含 | 行
-                while (i < lines.size) {
-                    val l = lines[i].trim()
-                    if (!l.contains('|') || isSeparator(l)) break
-                    rows.add(splitCells(l))
-                    i++
-                }
-                blocks.add(Block.Table(rows, headerRows))
-                continue
-            }
-
-            // 分隔线：独占一行的 `---` / `***` / `___`
-            if (DIVIDER.matches(trimmed)) {
-                flushParagraph(blocks, buf)
-                blocks.add(Block.Divider)
-                i++
-                continue
-            }
-
-            // 行首引用：连续的 `> ` 行合成一段
-            val quoted = ArrayList<String>()
-            if (QUOTE.matchEntire(trimmed) != null) {
-                flushParagraph(blocks, buf)
-                var j = i
-                while (j < lines.size) {
-                    val match = QUOTE.matchEntire(lines[j].trim()) ?: break
-                    quoted.add(match.groupValues[1].trim())
-                    j++
-                }
-                blocks.add(Block.Quote(quoted.joinToString("\n")))
-                i = j
-                continue
-            }
-
-            // 行首标题：`# 标题` / `## 标题`
-            val heading = HEADING.matchEntire(trimmed)
-            if (heading != null) {
-                flushParagraph(blocks, buf)
-                blocks.add(Block.Heading(heading.groupValues[1].length, heading.groupValues[2].trim()))
-                i++
-                continue
-            }
-
-            // 行首列表：连续同类列表项合成一个块
-            val listItem = LIST_ITEM.matchEntire(trimmed)
-            if (listItem != null) {
-                flushParagraph(blocks, buf)
-                val ordered = listItem.groupValues[2].isNotEmpty()
-                val start = if (ordered) listItem.groupValues[2].toIntOrNull() ?: 1 else 1
-                val items = ArrayList<String>()
-                var j = i
-                while (j < lines.size) {
-                    val item = LIST_ITEM.matchEntire(lines[j].trim()) ?: break
-                    if (item.groupValues[2].isNotEmpty() != ordered) break
-                    items.add(item.groupValues[3].trim())
-                    j++
-                }
-                blocks.add(Block.ListBlock(ordered, start, items))
-                i = j
-                continue
-            }
-
-            if (trimmed.isEmpty()) {
-                flushParagraph(blocks, buf)
-            } else {
-                buf.add(raw)
-            }
-            i++
         }
-        flushParagraph(blocks, buf)
-        return blocks
-    }
-
-    private fun flushParagraph(blocks: MutableList<Block>, buf: MutableList<String>) {
-        if (buf.isEmpty()) return
-        val text = buf.joinToString("\n").trim()
-        if (text.isNotEmpty()) blocks.add(Block.Paragraph(text))
-        buf.clear()
-    }
-
-    /** `|---|---|:--:|` 这类分隔行 */
-    private fun isSeparator(line: String): Boolean {
-        val t = line.trim()
-        if (t.isEmpty() || !t.contains('-')) return false
-        return t.all { it == '|' || it == '-' || it == ':' || it == ' ' }
-    }
-
-    private fun splitCells(line: String): List<String> {
-        var t = line.trim()
-        if (t.startsWith("|")) t = t.substring(1)
-        if (t.endsWith("|")) t = t.substring(0, t.length - 1)
-        return t.split('|').map { it.trim() }
     }
 
     // ---------------- 图片 ----------------
@@ -365,30 +276,12 @@ object MaterialRenderer {
      * 不是图片行返回 null。
      */
     internal fun parseImageLine(line: String): ImageRef? {
-        var t = line.trim()
-        var size = ImageSize.NATURAL
-        SIZE_SUFFIX.find(t)?.let { m ->
-            size = if (parseImageSize(m.groupValues[1]) == ImageSize.FULL) {
-                ImageSize.FULL
-            } else {
-                ImageSize.NATURAL
-            }
-            t = t.substring(0, m.range.first).trim()
-        }
-        MD_IMAGE.matchEntire(t)?.let {
-            return ImageRef(it.groupValues[2].trim(), it.groupValues[1].trim(), size)
-        }
-        // `[图片](路径)`：括号里没感叹号，单独认一种，别把普通链接当真
-        BRACKET_IMAGE_INLINE.matchEntire(t)?.let {
-            return ImageRef(it.groupValues[1].trim(), "", size)
-        }
-        val path = t.removePrefix("[图片]").trim()
-        if (!IMAGE_EXT.matches(path) && !path.startsWith("data:image/", true)) return null
-        val looksLikePath = path.contains("://") ||
-            path.startsWith("/") ||
-            Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(path) ||
-            path.startsWith("data:", true)
-        return if (looksLikePath) ImageRef(path, "", size) else null
+        val image = QTextParser.parseImageLine(line) ?: return null
+        return ImageRef(
+            image.src,
+            image.alt,
+            if (image.full) ImageSize.FULL else ImageSize.NATURAL,
+        )
     }
 
     // ---------------- 选项图文 ----------------
@@ -543,16 +436,10 @@ object MaterialRenderer {
             3 -> 1.18f
             else -> 1.05f
         }
-        return TextView(context).apply {
-            text = InlineMarkdown.render(context, heading.text)
-            typeface = Typeface.create(typeface, Typeface.BOLD)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * factor * scale)
-            setTextColor(
-                ContextCompat.getColor(
-                    context, if (night) R.color.fb_night_text else R.color.fb_text_title
-                )
-            )
-            setLineSpacing(dp(context, 4f).toFloat(), 1f)
+        val colorRes = if (night) R.color.fb_night_text else R.color.fb_text_title
+        return MathRenderer.buildParagraph(
+            context, heading.text, night, baseSp * factor * scale, 4f, colorRes, bold = true
+        ).apply {
             setPadding(0, dp(context, 6f), 0, dp(context, 2f))
         }
     }
@@ -572,15 +459,9 @@ object MaterialRenderer {
             else text.append("• ")
             text.append(item)
         }
-        return TextView(context).apply {
-            this.text = InlineMarkdown.render(context, text.toString())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
-            setTextColor(
-                ContextCompat.getColor(
-                    context, if (night) R.color.fb_night_text_body else R.color.fb_text_body
-                )
-            )
-            setLineSpacing(dp(context, 6f).toFloat(), 1f)
+        return MathRenderer.buildParagraph(
+            context, text.toString(), night, baseSp * scale, 6f
+        ).apply {
             setPadding(0, dp(context, 2f), 0, dp(context, 2f))
         }
     }
@@ -627,6 +508,20 @@ object MaterialRenderer {
                 )
             )
         }
+
+    private fun buildCode(
+        context: Context,
+        block: Block.Code,
+        night: Boolean,
+        scale: Float,
+    ): View {
+        return MathRenderer.buildParagraph(
+            context, block.text, night, 12f * scale, 2f, monospace = true, selectable = true
+        ).apply {
+            setBackgroundColor(ContextCompat.getColor(context, R.color.fb_primary_soft))
+            setPadding(dp(context, 10f), dp(context, 8f), dp(context, 10f), dp(context, 8f))
+        }
+    }
 
     private fun buildParagraph(
         context: Context,
@@ -687,24 +582,26 @@ object MaterialRenderer {
             for (c in 0 until colCount) {
                 val value = row.getOrElse(c) { "" }
                 val isHeader = rowIndex < table.headerRows
-                val cell = TextView(context)
-                cell.text = InlineMarkdown.render(context, value)
-                cell.textSize = fontSp
-                cell.setTextColor(
-                    ContextCompat.getColor(
-                        context,
-                        if (night) {
-                            if (isHeader) R.color.fb_night_text else R.color.fb_night_text_body
-                        } else {
-                            if (isHeader) R.color.text_primary else R.color.text_secondary
-                        }
+                val textColorRes = if (night) {
+                    if (isHeader) R.color.fb_night_text else R.color.fb_night_text_body
+                } else {
+                    if (isHeader) R.color.text_primary else R.color.text_secondary
+                }
+                val cellGravity = when (table.align.getOrNull(c)) {
+                    QTextParser.Align.LEFT -> Gravity.START or Gravity.CENTER_VERTICAL
+                    QTextParser.Align.RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
+                    QTextParser.Align.CENTER -> Gravity.CENTER
+                    null -> Gravity.CENTER
+                }
+                val cell = MathRenderer.buildParagraph(
+                    context, value, night, fontSp, 2f, textColorRes,
+                    bold = isHeader, gravity = cellGravity,
+                ).apply {
+                    minimumWidth = 0
+                    setPadding(
+                        dp(context, 4f), dp(context, 7f), dp(context, 4f), dp(context, 7f)
                     )
-                )
-                cell.gravity = Gravity.CENTER
-                cell.minWidth = 0
-                cell.setPadding(
-                    dp(context, 4f), dp(context, 7f), dp(context, 4f), dp(context, 7f)
-                )
+                }
                 cell.setBackgroundResource(
                     when {
                         night && isHeader -> R.drawable.bg_fb_table_cell_header_night
@@ -713,7 +610,6 @@ object MaterialRenderer {
                         else -> R.drawable.bg_fb_table_cell
                     }
                 )
-                if (isHeader) cell.setTypeface(cell.typeface, android.graphics.Typeface.BOLD)
                 cell.layoutParams = android.widget.TableRow.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT
                 )

@@ -26,6 +26,7 @@
     else if kind == "break" { linebreak() }
     else if kind == "strong" { strong(render-inline(node.children)) }
     else if kind == "emphasis" { emph(render-inline(node.children)) }
+    else if kind == "strike" { strike(render-inline(node.children)) }
     else if kind == "code" { raw(node.text) }
     else if kind == "formula" {
       if node.at("display", default: false) {
@@ -51,7 +52,7 @@
       heading(level: level)[#render-inline(block.children)]
     } else if kind == "list" {
       if block.ordered {
-        enum(..block.items.map(item => enum.item(render-blocks(item))))
+        enum(start: block.at("start", default: 1), ..block.items.map(item => enum.item(render-blocks(item))))
       } else {
         list(..block.items.map(item => list.item(render-blocks(item))))
       }
@@ -70,6 +71,11 @@
           stroke: 0.5pt + rgb("#b9c0cc"),
           inset: 5pt,
           fill: (_, y) => if y == 0 { rgb("#eef1f5") } else { none },
+          align: (x, _) => {
+            let values = block.at("align", default: ())
+            let value = if x < values.len() { values.at(x) } else { "left" }
+            if value == "center" { center } else if value == "right" { right } else { left }
+          },
           ..rows.map(row => row.map(cell => table.cell(render-blocks(cell)))).flatten(),
         )
       }

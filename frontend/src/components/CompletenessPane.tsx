@@ -6,6 +6,7 @@ import {
   type PaperCompleteness, type ServerLibrary, type ServerPaper, type ServerPaperSummary,
   type ServerQuestion, type ServerSession, type ServerSet,
 } from '../server-api'
+import QTextField from './QTextField'
 
 export type CompletenessFilter = 'all' | 'answer' | 'analysis' | 'rubric' | 'errors'
 
@@ -671,11 +672,17 @@ export default defineComponent({
                               value={draft.score}
                               onInput={(e) => { draft.score = (e.target as HTMLInputElement).value }} />
                           </label>
-                          <label class="spec-field" style={{ gridColumn: '1 / -1' }}>
+                          <div class="spec-field" style={{ gridColumn: '1 / -1' }}>
                             <span>解析</span>
-                            <textarea class="field" rows={4} data-field="analysis" value={draft.analysis}
-                              onInput={(e) => { draft.analysis = (e.target as HTMLTextAreaElement).value }} />
-                          </label>
+                            <QTextField
+                              modelValue={draft.analysis}
+                              profile="block"
+                              rows={4}
+                              ariaLabel="解析"
+                              dataField="analysis"
+                              onUpdate:modelValue={(value: string) => { draft.analysis = value }}
+                            />
+                          </div>
                           <label class="spec-field" style={{ gridColumn: '1 / -1' }}>
                             <span>评分要点（主观题）</span>
                             <textarea class="field" rows={3} data-field="keywords" value={draft.keywords}

@@ -9,9 +9,9 @@ import {
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../store'
 import { askText } from '../store'
-import { grow, growAll, insertAtCursor, surroundAtCursor } from '../util'
-import { plain, renderStem } from '../markdown'
-import { pickImage, insertPastedImage } from '../images'
+import { grow, growAll } from '../util'
+import { plain } from '../markdown'
+import QTextField from './QTextField'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
 import LessonEditor from './LessonEditor'
 import SpecEditor from './SpecEditor'
@@ -32,16 +32,6 @@ export default defineComponent({
   },
   setup(props) {
     const root = ref<HTMLElement | null>(null)
-    const stemRef = ref<HTMLTextAreaElement | null>(null)
-    const stemPreview = ref(false)
-
-    /** 题干工具栏：只在有光标时插到光标处，没有就追加到末尾 */
-    const stemSnippet = (before: string, after = '', placeholder = '文字') => {
-      const el = stemRef.value
-      if (!el) return
-      if (after) surroundAtCursor(el, before, after, placeholder)
-      else insertAtCursor(el, before)
-    }
 
     const growThis = () => {
       growAll(root.value)
@@ -59,21 +49,6 @@ export default defineComponent({
       updateQuestion(props.question, name, el.value)
       grow(el as HTMLTextAreaElement)
     }
-
-    const stemImage = () =>
-      pickImage((path) => {
-        const el = stemRef.value
-        if (el) insertAtCursor(el, `![](${path})`)
-        else updateQuestion(props.question, 'stem', `${props.question.stem}${props.question.stem ? '\n' : ''}![](${path})`)
-      })
-
-    const optionImage = (key: string) =>
-      pickImage((path) => {
-        const target = props.question.options.find((o) => o.key === key)
-        if (!target) return
-        target.text = `${target.text}${target.text ? '\n' : ''}![](${path})`
-        markDirty()
-      })
 
     const addMaterial = async () => {
       const text = await askText({
@@ -246,37 +221,15 @@ export default defineComponent({
                 <div class="row" style="align-items:flex-start">
                   <label style="padding-top:6px">题干</label>
                   <div style="flex:1;min-width:0">
-                    <textarea
-                      ref={stemRef}
-                      class="field"
-                      rows={2}
-                      spellcheck={false}
-                      value={q.stem}
+                    <QTextField
+                      modelValue={q.stem}
+                      profile="block"
+                      ariaLabel="题干"
+                      paraClass="pv-stem-p"
                       placeholder="题干必填。多段内容直接回车换行；截图可以直接 Ctrl+V 贴进来"
-                      onInput={field('stem')}
-                      onPaste={(e) => insertPastedImage(e as ClipboardEvent, stemRef.value)}
+                      onUpdate:modelValue={(value: string) => updateQuestion(q, 'stem', value)}
                     />
-                    <div class="stem-tools">
-                      <button class="ghost sm" title="加粗选区" onClick={() => stemSnippet('**', '**', '加粗文字')}>B</button>
-                      <button class="ghost sm" title="行内代码" onClick={() => stemSnippet('`', '`', '代码')}>&lt;/&gt;</button>
-                      <button class="ghost sm" title="行首标题" onClick={() => stemSnippet('\n## ')}>H2</button>
-                      <button class="ghost sm" title="无序列表" onClick={() => stemSnippet('\n- ')}>列表</button>
-                      <button class="ghost sm" title="行内公式" onClick={() => stemSnippet(' $', '$', 'x_1')}>公式</button>
-                      <button class="ghost sm" title="块级公式（独占一行）" onClick={() => stemSnippet('\n$$\n', '\n$$\n', 'x^2')}>$$</button>
-                      <button
-                        class="ghost sm"
-                        title="插入 Markdown 表格"
-                        onClick={() => stemSnippet('\n| 列1 | 列2 |\n| --- | --- |\n|  |  |\n')}
-                      >表格</button>
-                      <button class="ghost sm" onClick={stemImage}>插图</button>
-                      <button class="ghost sm" onClick={() => { stemPreview.value = !stemPreview.value }}>
-                        {stemPreview.value ? '收起预览' : '预览'}
-                      </button>
-                      <span class="mini-hint">图片会以 ![](images/…) 写进内容，发布时换成手机里的绝对路径</span>
-                    </div>
-                    {stemPreview.value
-                      ? <div class="mb-preview" innerHTML={renderStem(q.stem)} />
-                      : null}
+                    <span class="mini-hint">图片以 ![](images/…) 保存，发布时换成手机里的绝对路径</span>
                   </div>
                 </div>
 
@@ -300,20 +253,16 @@ export default defineComponent({
                       >
                         {o.key}
                       </button>
-                      <textarea
-                        class="field"
+                      <QTextField
+                        modelValue={o.text}
+                        profile="inline"
+                        compact
                         rows={1}
-                        value={o.text}
-                        placeholder={`选项 ${o.key} 的内容（也可以贴图片地址 / 点右侧「图」上传）`}
-                        onInput={(e) => {
-                          o.text = (e.target as HTMLTextAreaElement).value
-                          markDirty()
-                          grow(e.target as HTMLTextAreaElement)
-                        }}
-                        onPaste={(e) => insertPastedImage(e as ClipboardEvent, e.target as HTMLTextAreaElement)}
+                        ariaLabel={`选项 ${o.key}`}
+                        placeholder={`选项 ${o.key} 的内容，可直接粘贴截图`}
+                        onUpdate:modelValue={(value: string) => { o.text = value; markDirty() }}
                       />
                       <div class="opt-tools">
-                        <button title="插入图片" onClick={() => optionImage(o.key)}>图</button>
                         {q.options.length > 2
                           ? <button title="删除该选项" onClick={() => removeOption(q, o.key)}>✕</button>
                           : null}
@@ -336,17 +285,30 @@ export default defineComponent({
                         {v}
                       </button>
                     ))
-                    : (
-                      <input
-                        class="field" style="max-width:420px" value={q.answer}
-                        placeholder={q.type === 'match'
-                          ? '配对答案填 JSON，如 [{"leftId":"L1","rightId":"R1"}]；条目声明在 responseSpec'
-                          : q.type === 'order'
-                            ? '排序答案填 JSON id 数组，如 ["A","C","B"]；条目声明在 responseSpec'
-                            : '填空多空用 | 分隔；主观题写参考答案'}
-                        onInput={field('answer')}
-                      />
-                    )}
+                    : q.type === 'subjective'
+                      ? (
+                        <div style="flex:1;min-width:0;max-width:820px">
+                          <QTextField
+                            modelValue={q.answer}
+                            profile="reference"
+                            rows={2}
+                            ariaLabel="主观题参考答案"
+                            placeholder="参考答案支持公式、列表和图片；仅用于展示或人工评分"
+                            onUpdate:modelValue={(value: string) => updateQuestion(q, 'answer', value)}
+                          />
+                        </div>
+                      )
+                      : (
+                        <input
+                          class="field" style="max-width:420px" value={q.answer}
+                          placeholder={q.type === 'match'
+                            ? '配对答案填 JSON，如 [{"leftId":"L1","rightId":"R1"}]；条目声明在 responseSpec'
+                            : q.type === 'order'
+                              ? '排序答案填 JSON id 数组，如 ["A","C","B"]；条目声明在 responseSpec'
+                              : '填空多空用 | 分隔；数值题填写标准答案'}
+                          onInput={field('answer')}
+                        />
+                      )}
                   {q.type === 'multi' || q.type === 'uncertain'
                     ? <span class="mini-hint">可多选，入库是 A,C</span>
                     : null}
@@ -363,14 +325,15 @@ export default defineComponent({
 
                 <div class="row" style="align-items:flex-start">
                   <label style="padding-top:6px">解析</label>
-                  <textarea
-                    class="field"
-                    rows={2}
-                    spellcheck={false}
-                    value={q.analysis}
-                    placeholder="可以整段留空，之后在 App 里也能补"
-                    onInput={field('analysis')}
-                  />
+                  <div style="flex:1;min-width:0">
+                    <QTextField
+                      modelValue={q.analysis}
+                      profile="block"
+                      ariaLabel="解析"
+                      placeholder="可以整段留空，之后在 App 里也能补；支持公式、表格和图片"
+                      onUpdate:modelValue={(value: string) => updateQuestion(q, 'analysis', value)}
+                    />
+                  </div>
                 </div>
 
                 <LessonEditor question={q} />

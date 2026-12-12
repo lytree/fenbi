@@ -27,21 +27,48 @@ public static class ReviewProjection
         var withdrawn = new HashSet<string>(
             list.Where(e => e.EventType == "withdrawn")
                 .Select(e => Pair(e.RecordGid, e.QuestionGid)));
-        var states = new Dictionary<string, State>(StringComparer.Ordinal);
-        foreach (var row in list)
-        {
-            if (row.EventType == "withdrawn") continue;
-            // 删除来源记录时，该 record+question 的结果与挂载的手动动作一起撤回。
-            if (withdrawn.Contains(Pair(row.RecordGid, row.QuestionGid))) continue;
-            if (row.QuestionGid.Length == 0) continue;
-            var current = states.TryGetValue(row.QuestionGid, out var existing)
-                ? existing
-                : Blank with { QuestionGid = row.QuestionGid };
-            states[row.QuestionGid] = ApplyEvent(current, row);
-        }
+        return ProjectOrdered(list, withdrawn);
+    }
 
+    /// <summary>
+    /// 数据库已按 AccountSeq、Id 排序时的流式投影。撤回键由调用方先单独读取，
+    /// 因而无需把全部事件（包括 PayloadJson）保留在 List 中。
+    /// </summary>
+    public static Dictionary<string, State> ProjectOrdered(
+        IEnumerable<ReviewEventRow> orderedEvents,
+        ISet<string> withdrawn)
+    {
+        var states = new Dictionary<string, State>(StringComparer.Ordinal);
+        foreach (var row in orderedEvents) Replay(states, row, withdrawn);
         return states;
     }
+
+    /// <summary>EF Core 异步流式读取版本；调用方保证事件已按 AccountSeq、Id 排序。</summary>
+    public static async Task<Dictionary<string, State>> ProjectOrderedAsync(
+        IAsyncEnumerable<ReviewEventRow> orderedEvents,
+        ISet<string> withdrawn,
+        CancellationToken cancellationToken = default)
+    {
+        var states = new Dictionary<string, State>(StringComparer.Ordinal);
+        await foreach (var row in orderedEvents.WithCancellation(cancellationToken))
+            Replay(states, row, withdrawn);
+        return states;
+    }
+
+    private static void Replay(Dictionary<string, State> states, ReviewEventRow row, ISet<string> withdrawn)
+    {
+        if (row.EventType == "withdrawn") return;
+        // 删除来源记录时，该 record+question 的结果与挂载的手动动作一起撤回。
+        if (withdrawn.Contains(Pair(row.RecordGid, row.QuestionGid))) return;
+        if (row.QuestionGid.Length == 0) return;
+        var current = states.TryGetValue(row.QuestionGid, out var existing)
+            ? existing
+            : Blank with { QuestionGid = row.QuestionGid };
+        states[row.QuestionGid] = ApplyEvent(current, row);
+    }
+
+    /// <summary>撤回集合只需要两个短字符串，不必把撤回事件的完整 JSON 读入内存。</summary>
+    public static string WithdrawalKey(string recordGid, string questionGid) => Pair(recordGid, questionGid);
 
     private static string Pair(string recordGid, string questionGid) => $"{recordGid}\u0000{questionGid}";
 
@@ -187,9 +214,16 @@ public static class ReviewProjection
         IEnumerable<string> favorites,
         string view,
         long now,
+        bool includePartial) =>
+        QueueStates(Project(events), favorites, view, now, includePartial);
+
+    public static List<State> QueueStates(
+        IReadOnlyDictionary<string, State> states,
+        IEnumerable<string> favorites,
+        string view,
+        long now,
         bool includePartial)
     {
-        var states = Project(events);
         if (view == "favorite")
         {
             return favorites
