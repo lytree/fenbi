@@ -1,4 +1,4 @@
-import { Teleport, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Teleport, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
   addSheet, askConfirm, askText, enabledCount, moveSheet, PROFILE_LABEL, removeSheet, renameSheet,
   setSheetProfile, state, switchSheet,
@@ -20,6 +20,38 @@ export default defineComponent({
   setup() {
     /** 打开卷配置抽屉的是哪一张工作表；null = 关闭 */
     const configIndex = ref<number | null>(null)
+    const menu = ref<{ index: number, x: number, y: number } | null>(null)
+    const menuEl = ref<HTMLElement | null>(null)
+    const closeMenu = () => { menu.value = null }
+    const openMenu = async (e: MouseEvent, index: number) => {
+      e.preventDefault()
+      menu.value = { index, x: e.clientX, y: e.clientY }
+      await nextTick()
+      const el = menuEl.value
+      if (!el || !menu.value) return
+      menu.value.x = Math.max(4, Math.min(e.clientX, window.innerWidth - el.offsetWidth - 4))
+      menu.value.y = Math.max(4, Math.min(e.clientY, window.innerHeight - el.offsetHeight - 4))
+      el.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true })
+    }
+    watch(() => state.paper?.sheets.slice(), closeMenu)
+    watchEffect((cleanup) => {
+      if (!menu.value) return
+      const outside = (e: Event) => {
+        if (!menuEl.value?.contains(e.target as Node)) closeMenu()
+      }
+      const escape = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') closeMenu()
+      }
+      const controller = new AbortController()
+      const options = { capture: true, signal: controller.signal }
+      document.addEventListener('pointerdown', outside, options)
+      document.addEventListener('focusin', outside, options)
+      document.addEventListener('scroll', outside, options)
+      document.addEventListener('keydown', escape, options)
+      window.addEventListener('resize', closeMenu, options)
+      window.addEventListener('blur', closeMenu, options)
+      cleanup(() => controller.abort())
+    })
 
     /** 列表：溢出与否决定两端渐隐，滚到头的方向不再渐隐 */
     const listEl = ref<HTMLElement | null>(null)
@@ -185,6 +217,11 @@ export default defineComponent({
       if (!state.paper) return null
       const sheets = state.paper.sheets
       const removable = sheets.length > 1
+      const i = menu.value?.index ?? -1
+      const last = sheets.length - 1
+      const action = (label: string, run: () => void, disabled = false) => (
+        <button type="button" disabled={disabled} onClick={() => { closeMenu(); run() }}>{label}</button>
+      )
       return (
         <aside class="sheetbar">
           <div class="sb-head">
@@ -214,7 +251,8 @@ export default defineComponent({
                     dragIndex.value === i && 'dragging',
                     hoverIndex.value === i && `drop-${hoverPos.value}`,
                   ]}
-                  title={`${s.name}（双击改名；拖左侧把手调整卷序）`}
+                  title={`${s.name}（双击改名；右键更多操作；拖左侧把手调整卷序）`}
+                  onContextmenu={(e) => openMenu(e, i)}
                   onClick={() => switchSheet(i)}
                   onDblclick={() => rename(i)}
                   onDragstart={(e: DragEvent) => onItemDragstart(e, i)}
@@ -278,6 +316,23 @@ export default defineComponent({
             })}
           </div>
 
+          {menu.value && sheets[i] && (
+            <Teleport to="body">
+              <div ref={menuEl} class="sheet-menu" role="group" aria-label={sheets[i].name}
+                style={{ left: menu.value.x + 'px', top: menu.value.y + 'px' }}
+                onContextmenu={(e) => e.preventDefault()}>
+                {action('向上移动', () => moveSheet(i, i - 1), i === 0)}
+                {action('向下移动', () => moveSheet(i, i + 1), i === last)}
+                {action('移到顶部', () => moveSheet(i, 0), i === 0)}
+                {action('移到底部', () => moveSheet(i, last), i === last)}
+                <hr />
+                {action('新建工作表', create)}
+                {action('重命名', () => rename(i))}
+                {action('卷配置', () => { configIndex.value = i })}
+                {action('停用工作表', () => drop(i), !removable)}
+              </div>
+            </Teleport>
+          )}
           <button class="sheet-add" title="新建工作表（= App 里新的一份卷）" onClick={create}>
             ＋ 工作表
           </button>

@@ -281,16 +281,10 @@ class QuestionReviewActivity : AppCompatActivity() {
         modeAction = binding.titleBar.addTextAction(getString(R.string.review_mode_multi)) {
             toggleBrowse()
         }
-        // AI 单题解析与追问：看解析时也能直接问，结果可写回本题解析
+        // AI 单题解析与追问
         binding.titleBar.addTextAction("AI") {
             val q = questions.getOrNull(currentPos) ?: return@addTextAction
-            com.lytree.qbank.ui.AiExplainDialog.show(this, q) { analysis ->
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) { db.updateQuestionAnalysis(q.id, analysis) }
-                    if (isFinishing || isDestroyed) return@launch
-                    Toast.makeText(this@QuestionReviewActivity, "已保存到本题解析", Toast.LENGTH_SHORT).show()
-                }
-            }
+            AiExplainDialog.show(this, q)
         }
         // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全（0.5.x 的「看原题」）
         binding.titleBar.addTextAction(getString(R.string.report_action_open_paper)) {

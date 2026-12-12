@@ -6,7 +6,7 @@ import { serverMode } from '../api'
 import type { Question } from '../types'
 import type { SessionOverrides, SessionPreset } from '../session'
 import { exam } from '../exam'
-import { fullUrl, readFullQuery } from '../fullview'
+import { readFullQuery } from '../fullview'
 import { learningApi, type LearningRecordSummary } from '../learning-api'
 import {
   learningRoute, openLearningLibrary, openLearningRecite, openLearningReport, openLearningStudy,
@@ -48,7 +48,7 @@ const ThemeIcon = () => {
 
 /**
  * /client/ 共用学习壳。
- * 新学习工作台是默认入口；旧 FullView 卷面/记录查看仍可通过 view=classic 打开，
+ * 学习工作台为默认入口，保留旧版解析、记录与复习链接，
  * 以便桌面端既有深链和本地会话继续可用。
  */
 export default defineComponent({
@@ -226,11 +226,7 @@ export default defineComponent({
                 onStart={start}
                 onResumeRecord={(record) => resumeRecord(record, 'resume')}
                 onPracticeRecord={(record) => resumeRecord(record, 'practice')}
-                onOpenPaper={sheetId => {
-                  const url = fullUrl('preview', { setId: state.paper?.id, sheetId }, true)
-                  window.history.pushState(null, '', url)
-                  classicQuery.value = readClassicQuery()
-                }}
+                onTabChange={openLearningLibrary}
               />
             ) : null}
             {learningRoute.view === 'study' ? (
@@ -276,5 +272,5 @@ export default defineComponent({
 
 function readClassicQuery() {
   const view = new URLSearchParams(window.location.search).get('view')
-  return view === 'classic' || view === 'preview' ? readFullQuery(undefined, true) : null
+  return view === 'classic' ? readFullQuery(undefined, true) : null
 }

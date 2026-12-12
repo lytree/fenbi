@@ -808,13 +808,7 @@ class ExamActivity : AppCompatActivity() {
 
     /** AI 单题解析与追问；未配置时给出明确入口提示。 */
     private fun openAiExplain(q: Question) {
-        com.lytree.qbank.ui.AiExplainDialog.show(this, q) { analysis ->
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) { db.updateQuestionAnalysis(q.id, analysis) }
-                if (isFinishing || isDestroyed) return@launch
-                Toast.makeText(this@ExamActivity, "已保存到本题解析", Toast.LENGTH_SHORT).show()
-            }
-        }
+        AiExplainDialog.show(this, q)
     }
 
     private fun setupTopBar() {

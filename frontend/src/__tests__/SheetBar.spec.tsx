@@ -14,6 +14,30 @@ beforeEach(() => {
 })
 
 describe('工作表竖排列表', () => {
+  it('右键移动指定卷，保留当前卷并禁用越界操作', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    const button = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.sheet-menu button'))
+      .find(b => b.textContent === label)!
+    await wrapper.findAll('.sb-item')[1].trigger('contextmenu')
+    button('向上移动').click()
+    await flushPromises()
+    expect(state.paper!.sheets.map(s => s.name)).toEqual(['B', 'A', 'C'])
+    expect(state.sheet).toBe(1)
+    expect(state.dirty).toBe(true)
+    expect(document.querySelector('.sheet-menu')).toBeNull()
+    await wrapper.find('.sb-item').trigger('contextmenu')
+    expect(button('向上移动').disabled).toBe(true)
+    button('移到底部').click()
+    await flushPromises()
+    expect(state.paper!.sheets.map(s => s.name)).toEqual(['A', 'C', 'B'])
+    await wrapper.findAll('.sb-item')[2].trigger('contextmenu')
+    expect(button('向下移动').disabled).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(document.querySelector('.sheet-menu')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('竖排成一条列表，带拖动把手和新建入口', () => {
     const wrapper = mount(SheetBar, { attachTo: document.body })
     const items = wrapper.findAll('.sb-item')

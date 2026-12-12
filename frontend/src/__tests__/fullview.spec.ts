@@ -142,11 +142,9 @@ describe('单独查看页 · 地址约定', () => {
     expect(fullUrl('records', { setId: 0, recordId: 9 })).toBe('/?view=records&recordId=9')
   })
 
-  it('学习端预览链接刷新后保留试卷，兼容原有 sheetId 地址', () => {
+  it('学习端拒绝卷面链接，保留解析链接', () => {
     const url = fullUrl('preview', { setId: 1, sheetId: 12 }, true)
-    expect(readFullQuery(new URL(url, window.location.href).search, true)).toEqual({
-      pane: 'preview', setId: 1, sheetId: 12, recordId: 0,
-    })
+    expect(readFullQuery(new URL(url, window.location.href).search, true)).toBeNull()
     expect(readFullQuery('?view=classic&sheetId=11', true)).toMatchObject({ pane: 'answer', sheetId: 11 })
     expect(readFullQuery('?view=classic&pane=preview')).toBeNull()
   })
@@ -161,18 +159,13 @@ describe('单独查看页 · 地址约定', () => {
 })
 
 describe('单独查看页 · 整页壳', () => {
-  it('学习首页从第二份卷进入预览，返回后仍能选择试卷', async () => {
+  it('学习首页显示全部栏目，旧卷面链接回到练习', async () => {
     const { default: LearningApp } = await import('../components/LearningApp')
-    window.history.replaceState(null, '', '/client/')
+    window.history.replaceState(null, '', '/client/?view=preview')
     const wrapper = mount(LearningApp, { attachTo: document.body })
     await flushPromises()
-    const button = wrapper.findAll('.ll-paper-card')[1].findAll('button').find(b => b.text() === '卷面预览')
-    await button!.trigger('click')
-    await flushPromises()
-    expect(wrapper.get('.is-preview .pv-stem').text()).toBe('第三题')
-    expect(readFullQuery(window.location.search, true)).toMatchObject({ pane: 'preview', sheetId: 12 })
-    await wrapper.get('.fullbar .link-btn').trigger('click')
-    await flushPromises()
+    expect(wrapper.findAll('.ll-tabs button').map(b => b.text())).toEqual(['试卷练习', '成绩报告', '错题本', '收藏夹', '已掌握'])
+    expect(wrapper.text()).not.toMatch(/查看卷面|卷面预览/)
     expect(wrapper.findAll('.ll-paper-card')).toHaveLength(2)
     wrapper.unmount()
   })

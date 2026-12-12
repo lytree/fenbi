@@ -13,7 +13,7 @@ vi.mock('../learning-api', () => ({
 }))
 vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
 vi.mock('../paper-store', () => ({
-  state: { paper: { name: '测试卷', sheets: [] } },
+  state: { sets: [], paper: { name: '测试卷', sheets: [] } },
   currentQuestions: () => [],
   loadQuestionSheetsForGids: vi.fn(),
   toast: vi.fn(),
@@ -52,7 +52,7 @@ describe('LearningLibrary 服务端复习与待评定位', () => {
   it('进入错题本时拉取服务端复习事件，待评筛选显示题目并跳到报告对应位置', async () => {
     const onOpenRecord = vi.fn()
     const wrapper = mount(LearningLibrary, {
-      props: { initialTab: 'wrong', onOpenRecord, onStart: vi.fn(), onOpenPaper: vi.fn() },
+      props: { initialTab: 'wrong', onOpenRecord, onStart: vi.fn() },
     })
     await flushPromises()
 
@@ -93,7 +93,7 @@ describe('LearningLibrary 服务端复习与待评定位', () => {
     mocks.record.mockResolvedValue(gradedDetail)
 
     const wrapper = mount(LearningLibrary, {
-      props: { initialTab: 'wrong', onOpenRecord: vi.fn(), onStart: vi.fn(), onOpenPaper: vi.fn() },
+      props: { initialTab: 'wrong', onOpenRecord: vi.fn(), onStart: vi.fn() },
     })
     await flushPromises()
     await flushPromises()
@@ -108,7 +108,7 @@ describe('LearningLibrary 服务端复习与待评定位', () => {
 
   it('成绩页只拉记录，不把管理端或本地复习同步混入请求', async () => {
     const wrapper = mount(LearningLibrary, {
-      props: { initialTab: 'records', onOpenRecord: vi.fn(), onStart: vi.fn(), onOpenPaper: vi.fn() },
+      props: { initialTab: 'records', onOpenRecord: vi.fn(), onStart: vi.fn() },
     })
     await flushPromises()
     expect(mocks.records).toHaveBeenCalledTimes(1)

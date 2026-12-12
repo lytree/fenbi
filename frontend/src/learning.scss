@@ -99,7 +99,11 @@
 .learning-empty > div { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .learning-empty.small { min-height: 120px; margin-top: 16px; box-shadow: none; }
 
-.ll-tabs { display: none; }
+.ll-tabs, .ll-section-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ll-tabs { margin-bottom: 16px; }
+.ll-tabs button { padding: 8px 14px; border-radius: 8px; background: var(--bg-sunken); color: inherit; border: 0; cursor: pointer; }
+.ll-tabs button.on, .ll-tabs button:hover { background: var(--bg-fill); color: var(--primary); }
+.ll-section-actions select { max-width: min(280px, 80vw); }
 .ll-section-head,
 .lr-topbar,
 .lr-review-head {

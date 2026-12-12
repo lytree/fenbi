@@ -3,7 +3,7 @@ import {
 } from 'vue'
 import type { PropType } from 'vue'
 import type { Question, Sheet } from '../types'
-import { askConfirm, currentQuestions, loadQuestionSheetsForGids, state, toast } from '../paper-store'
+import { askConfirm, openClientSet, loadQuestionSheetsForGids, state, toast } from '../paper-store'
 import {
   cancelDownload, downloadTaskOf, enqueueGroupDownload, enqueuePaperDownload,
   installedPackages, offlineDownloads, removeDownloadedPaper, removalImpact, retryDownload,
@@ -54,7 +54,7 @@ export default defineComponent({
       }) => void>,
       required: true,
     },
-    onOpenPaper: { type: Function as PropType<(sheetId: number) => void>, required: true },
+    onTabChange: Function as PropType<(tab: LibraryTab) => void>,
     onResumeRecord: {
       type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
       default: undefined,
@@ -85,7 +85,20 @@ export default defineComponent({
     let reviewRequestSeq = 0
 
     const sheets = computed(() => state.paper?.sheets ?? [])
-    const availableQuestions = computed(() => currentQuestions().filter((q) => !q.disabled))
+    const availableQuestions = computed(() => sheets.value.flatMap(s => s.questions.filter(q => !q.disabled)))
+    const switching = ref(false)
+    const changeSet = async (event: Event) => {
+      const select = event.target as HTMLSelectElement
+      switching.value = true
+      try {
+        await openClientSet(Number(select.value))
+      } catch (error) {
+        select.value = String(state.paper?.id ?? '')
+        toast(error instanceof Error ? error.message : '题库切换失败', 'err')
+      } finally {
+        switching.value = false
+      }
+    }
 
     /* ------------------------------------------------------------ 离线试卷下载 */
     const installed = ref<Record<string, OfflinePackage>>({})
@@ -343,7 +356,9 @@ export default defineComponent({
     }
 
     const switchTab = (next: LibraryTab) => {
+      if (next === tab.value) return
       tab.value = next
+      if (next !== props.initialTab) props.onTabChange?.(next)
       search.value = ''
       paperFilter.value = 'all'
       typeFilter.value = 'all'
@@ -354,6 +369,7 @@ export default defineComponent({
       refreshReviewUi()
       void refreshReview()
     }
+    watch(() => props.initialTab, switchTab)
 
     const startPaper = (index: number, preset: 'paper_practice' | 'paper_exam') => {
       const sheet = sheets.value[index]
@@ -519,8 +535,12 @@ export default defineComponent({
               <div><h1>{state.paper?.name || '题库'}</h1><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
               <div class="ll-section-actions">
                 {serverMode() ? <button class="ghost" onClick={() => void downloadGroup()}>下载本组</button> : null}
-                <button class="ghost" disabled={!sheets.value.length}
-                  onClick={() => props.onOpenPaper(sheets.value[state.sheet]?.id ?? 0)}>查看卷面</button>
+                {state.sets.length > 1 ? (
+                  <select class="select" aria-label="选择题库组" value={state.paper?.id}
+                    disabled={switching.value} onChange={changeSet}>
+                    {state.sets.map(set => <option key={set.id} value={set.id}>{set.title}</option>)}
+                  </select>
+                ) : null}
               </div>
             </header>
             {offlineMsg.value ? <div class="ll-offline-note" role="status">{offlineMsg.value}</div> : null}
@@ -535,7 +555,6 @@ export default defineComponent({
                     <div class="ll-paper-actions">
                       <button class="primary" disabled={!count} onClick={() => startPaper(i, 'paper_practice')}>开始练习</button>
                       <button class="ghost" disabled={!count} onClick={() => startPaper(i, 'paper_exam')}>模拟考试</button>
-                      <button class="ghost" disabled={!sheet.id} onClick={() => props.onOpenPaper(sheet.id ?? 0)}>卷面预览</button>
                       {serverMode() && sheet.serverGid ? (() => {
                         const task = offlineTaskOf(sheet)
                         const pkg = installedOf(sheet)

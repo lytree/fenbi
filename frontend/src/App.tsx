@@ -296,7 +296,9 @@ export default defineComponent({
               </section>
             )
             : (
-              <section class="editor">
+              <section class="editor" onContextmenu={(e) => {
+                if (!(e.target as Element).closest('input, textarea, [contenteditable="true"]')) e.preventDefault()
+              }}>
                 <div class="editor-body">
                   <SheetBar />
 

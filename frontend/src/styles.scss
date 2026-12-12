@@ -8926,6 +8926,35 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 /* 卷卡：一行一张卷——左把手，右侧两行（卷名 + 题数 / 卷型 + 配置）。
    宽度跟着列走，拖动排序时用上下两条主色细线标出落点。 */
+.sheet-menu {
+  position: fixed;
+  z-index: 1000;
+  width: min(156px, 100vw - 8px);
+  max-height: calc(100vh - 8px);
+  overflow: auto;
+  padding: 4px;
+  background: var(--bg-container);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-secondary);
+
+  hr { margin: 4px; border: 0; border-top: 1px solid var(--border); }
+  button {
+    display: block;
+    width: 100%;
+    padding: 6px 12px;
+    text-align: left;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    &:last-child { color: var(--danger); }
+    &:enabled:hover, &:focus-visible { background: var(--bg-fill); }
+    &:disabled { opacity: .4; cursor: default; }
+  }
+}
+
 .sheetbar .sb-item {
   flex: none;
   min-width: 0;

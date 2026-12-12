@@ -19,7 +19,7 @@ export type ClientPane = FullPane | 'review'
 export type ViewPane = ClientPane
 
 export const FULL_PANES: FullPane[] = ['preview', 'answer', 'records']
-export const CLIENT_PANES: ClientPane[] = ['preview', 'answer', 'records', 'review']
+export const CLIENT_PANES: ClientPane[] = ['answer', 'records', 'review']
 
 export const FULL_PANE_LABEL: Record<ViewPane, string> = {
   preview: '卷面预览',

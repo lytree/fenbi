@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 
 const mocks = vi.hoisted(() => ({
+  openClientSet: vi.fn(),
   enqueuePaperDownload: vi.fn(),
   enqueueGroupDownload: vi.fn(),
   installedPackages: vi.fn(),
@@ -25,8 +26,8 @@ vi.mock('../learning-api', () => ({
 }))
 vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
 vi.mock('../paper-store', () => ({
-  state: { paper: { name: '测试卷', sheets: mocks.sheets } },
-  currentQuestions: () => [],
+  state: { sets: [{ id: 1, title: '甲' }, { id: 2, title: '乙' }], paper: { id: 1, name: '测试卷', sheets: mocks.sheets } },
+  openClientSet: mocks.openClientSet,
   loadQuestionSheetsForGids: mocks.loadQuestionSheetsForGids,
   toast: mocks.toast,
 }))
@@ -45,7 +46,7 @@ vi.mock('../offline-content', () => ({
 import LearningLibrary from '../components/LearningLibrary'
 
 const mountLibrary = () => mount(LearningLibrary, {
-  props: { initialTab: 'papers', onOpenRecord: vi.fn(), onStart: vi.fn(), onOpenPaper: vi.fn() },
+  props: { initialTab: 'papers', onOpenRecord: vi.fn(), onStart: vi.fn() },
 })
 
 describe('LearningLibrary 离线试卷下载', () => {
@@ -56,15 +57,21 @@ describe('LearningLibrary 离线试卷下载', () => {
     mocks.enqueuePaperDownload.mockResolvedValue([])
     mocks.enqueueGroupDownload.mockResolvedValue([])
   })
+  it('可以切换题库组', async () => {
+    const wrapper = mountLibrary()
+    await wrapper.get('select[aria-label="选择题库组"]').setValue('2')
+    expect(mocks.openClientSet).toHaveBeenCalledWith(2)
+    wrapper.unmount()
+  })
 
-  it('第二份卷的预览、练习和模拟考试都使用该卷的标识', async () => {
+  it('第二份卷的练习和模拟考试都使用该卷的标识', async () => {
     const wrapper = mountLibrary()
     await flushPromises()
     const card = wrapper.findAll('.ll-paper-card')[1]
-    for (const label of ['卷面预览', '开始练习', '模拟考试']) {
+    for (const label of ['开始练习', '模拟考试']) {
       await card.findAll('button').find(b => b.text() === label)!.trigger('click')
     }
-    expect(wrapper.props('onOpenPaper')).toHaveBeenCalledWith(8)
+    expect(card.text()).not.toContain('卷面预览')
     for (const preset of ['paper_practice', 'paper_exam']) {
       expect(wrapper.props('onStart')).toHaveBeenCalledWith([{ disabled: false }], expect.any(String), {
         preset, paperGid: 'pg-2', paperName: '申论卷', sheetKey: '8',

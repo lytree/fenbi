@@ -20,14 +20,13 @@ import kotlinx.coroutines.withContext
  * AI 单题解析与连续追问。
  *
  * 只在用户主动打开时发送当前题；API Key 由 [AiSettingsStore] 从 Keystore 读取，
- * 不进入界面、日志或备份。生成结果可以一键写回题目解析。
+ * 不进入界面、日志或备份。
  */
 object AiExplainDialog {
 
     fun show(
         context: Context,
         question: Question,
-        onSave: (String) -> Unit,
     ): Dialog {
         val b = DialogAiExplainBinding.inflate(android.view.LayoutInflater.from(context))
         val dialog = Dialog(context)
@@ -65,7 +64,6 @@ object AiExplainDialog {
         fun setBusy(value: Boolean, label: String = "") {
             busy = value
             b.btnAiSend.isEnabled = !value
-            b.btnAiSave.isEnabled = !value
             b.etAiFollowUp.isEnabled = !value
             b.btnAiSend.text = if (value) "请求中…" else "发送追问"
             if (label.isNotBlank()) {
@@ -136,16 +134,6 @@ object AiExplainDialog {
             }
             b.etAiFollowUp.setText("")
             request(text)
-        }
-        b.btnAiSave.setOnClickListener {
-            val text = output.toString().trim()
-            if (text.isEmpty() || text.startsWith("正在生成") || text.startsWith("无法生成")) {
-                Toast.makeText(context, "还没有可保存的讲解", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            onSave(text)
-            Toast.makeText(context, "已保存到本题解析", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
         }
         b.btnAiClose.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener { scope.cancel() }
