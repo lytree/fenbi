@@ -220,41 +220,133 @@ export function resetFilters() {
   state.difficultyFilter = 'all'
 }
 
+/** 套卷树节点：父套卷可以同时挂试卷和子套卷，层级不限。 */
+export interface SetNode {
+  set: PaperSetInfo
+  depth: number
+  children: SetNode[]
+  parent: SetNode | null
+}
+
 /**
- * 拖拽调整套卷次序：先本地换位（拖完立刻看到结果），再把整串顺序写服务端。
- *
- * 顺序是账号级的列表偏好：服务端按 0..n-1 重编号 sort_order，
- * 换设备 / 换浏览器拉出来的次序一致，不再是「只有这台机器记得」。
- * 写失败（离线、没登录）就退回拖动前的顺序——留着假顺序更糟：刷新一下就变回去。
+ * 由扁平列表建套卷树：只在用的组参与，按数组次序保留同级顺序。
+ * 父级缺失（被归档 / 被删）的组当顶层处理，避免整棵子树消失。
  */
-export async function reorderSets(fromId: number, toId: number, position: 'before' | 'after') {
-  const before = state.sets
-  // 列表里只画在用的组，归档的收在下面单独一段：排序只在「在用」这一串里做，
-  // 归档项留在原来的槽位上，免得拖一次把归档区的位置也搅乱。
-  const active = before.filter((s) => !s.archived)
-  const from = active.findIndex((s) => s.id === fromId)
-  if (from < 0 || fromId === toId) return
-  const [moved] = active.splice(from, 1)
-  const at = active.findIndex((s) => s.id === toId)
-  if (at < 0) {
-    active.splice(from, 0, moved)
-    return
+export function setTree(sets: PaperSetInfo[], includeArchived = false): SetNode[] {
+  const nodes = new Map<number, SetNode>()
+  sets.forEach((set) => {
+    nodes.set(set.id, { set, depth: 0, children: [], parent: null })
+  })
+  const roots: SetNode[] = []
+  sets.forEach((set) => {
+    const node = nodes.get(set.id)!
+    const parent = set.parentId && set.parentId !== set.id ? nodes.get(set.parentId) : undefined
+    if (parent && !createsCycle(nodes, parent, set)) {
+      node.parent = parent
+      parent.children.push(node)
+    } else {
+      roots.push(node)
+    }
+  })
+  // 归档的父套卷整棵子树一起收起；恢复父套卷时子套卷原样回来
+  const prune = (list: SetNode[]): SetNode[] => list
+    .filter((node) => includeArchived || !node.set.archived)
+    .map((node) => {
+      node.children = prune(node.children)
+      return node
+    })
+  const visible = prune(roots)
+  const assignDepth = (list: SetNode[], depth: number) => {
+    list.forEach((node) => {
+      node.depth = depth
+      assignDepth(node.children, depth + 1)
+    })
   }
-  active.splice(position === 'after' ? at + 1 : at, 0, moved)
+  assignDepth(visible, 0)
+  return visible
+}
+
+/** 沿父链往上走：父级会不会绕回子节点自己（脏数据兜底，服务端也会拒绝成环） */
+function createsCycle(nodes: Map<number, SetNode>, parent: SetNode, child: PaperSetInfo): boolean {
+  let cursor: SetNode | null = parent
+  const seen = new Set<number>([child.id])
+  while (cursor) {
+    if (!seen.add(cursor.set.id)) return true
+    const nextId: number | undefined = cursor.set.parentId
+    cursor = nextId ? nodes.get(nextId) ?? null : null
+  }
+  return false
+}
+
+function flattenTree(nodes: SetNode[]): SetNode[] {
+  const out: SetNode[] = []
+  const walk = (list: SetNode[]) => list.forEach((node) => {
+    out.push(node)
+    walk(node.children)
+  })
+  walk(nodes)
+  return out
+}
+
+function findNode(nodes: SetNode[], id: number): SetNode | null {
+  return flattenTree(nodes).find((node) => node.set.id === id) ?? null
+}
+
+/**
+ * 拖拽调整套卷层级与次序：先本地重排（拖完立刻看到结果），再把整串写服务端。
+ *
+ * `inside` = 拖进目标套卷，成为它的最后一个子套卷；`before` / `after` = 和目标准同级。
+ * 顺序与层级都是账号级的列表偏好：服务端按同级 0..n-1 重编号 sort_order，
+ * 换设备 / 换浏览器看到的是同一棵树。写失败（离线、没登录）就退回拖动前的样子。
+ */
+export async function reorderSets(
+  fromId: number,
+  toId: number,
+  position: 'before' | 'after' | 'inside',
+) {
+  const before = state.sets
+  const active = before.filter((s) => !s.archived)
+  const roots = setTree(active, true)
+  const source = findNode(roots, fromId)
+  const target = findNode(roots, toId)
+  if (!source || !target || fromId === toId) return
+
+  // 不能把父套卷拖到自己的子孙里（拖进去、拖到子孙前后都会成环）
+  if (flattenTree(source.children).some((n) => n.set.id === toId)) return
+
+  const siblings = source.parent ? source.parent.children : roots
+  siblings.splice(siblings.indexOf(source), 1)
+  if (position === 'inside') {
+    target.children.push(source)
+    source.parent = target
+    source.set = { ...source.set, parentId: target.set.id }
+  } else {
+    const list = target.parent ? target.parent.children : roots
+    const at = list.indexOf(target)
+    list.splice(position === 'after' ? at + 1 : at, 0, source)
+    source.parent = target.parent
+    source.set = { ...source.set, parentId: target.parent?.set.id ?? 0 }
+  }
+
+  const ordered = flattenTree(roots).map((node) => node.set)
+  if (!ordered.length) return
+  // 归档的组不参与拖动：只重排在用项，归档留在原来的槽位
   let k = 0
-  const next = before.map((s) => (s.archived ? s : active[k++]))
-  if (next.every((s, i) => s === before[i])) return
+  const next = before.map((s) => (s.archived ? s : ordered[k++]))
+  const unchanged = next.length === before.length && next.every((s, i) => s === before[i])
+  if (unchanged) return
   state.sets = next
 
-  const ids = next.map((s) => s.id)
+  const placements = ordered.map((s) => ({ id: s.id, parentId: s.parentId ?? 0 }))
   try {
-    await clientApi.setsOrder(ids)
+    await clientApi.setsOrder(placements)
   } catch (error) {
     // 期间列表被刷新过就别回滚，否则会把新数据盖掉：只在列表还是我们刚写的那一版时退回
-    const stillOurs = state.sets.length === ids.length && state.sets.every((s, i) => s.id === ids[i])
+    const stillOurs = state.sets.length === next.length
+      && state.sets.every((s, i) => s.id === next[i].id && (s.parentId ?? 0) === (next[i].parentId ?? 0))
     if (stillOurs) state.sets = before
     const reason = error instanceof Error && error.message ? error.message : '网络不通'
-    toast(`套卷顺序没存上（${reason}），已恢复原顺序`, 'err')
+    toast(`套卷层级没存上（${reason}），已恢复原样`, 'err')
   }
 }
 
@@ -296,6 +388,7 @@ export async function loadPaperIntoState(id: number, opts: { focusFirst?: boolea
   state.paper = {
     id: p.id,
     name: p.title,
+    parentId: state.sets.find((s) => s.id === p.id)?.parentId ?? 0,
     sheets: (p.sheets ?? []).map((s) => ({
       ...s,
       id: s.id,

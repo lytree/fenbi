@@ -99,17 +99,73 @@ class PaperSetOrderTest {
         )
     }
 
+    @Test
+    fun catalog_parent_gid_builds_multi_level_tree() {
+        // 子套卷排在父套卷前面下发：第二趟按 gid 找父行，次序不影响挂载
+        db.applyCatalog(
+            listOf(
+                catalogSet("set-c", "孙", sortOrder = 0, updatedAt = 300, parentGid = "set-b"),
+                catalogSet("set-b", "子", sortOrder = 0, updatedAt = 200, parentGid = "set-a"),
+                catalogSet("set-a", "根", sortOrder = 0, updatedAt = 100),
+            )
+        )
+        val flat = db.listPaperSets(withPapers = false).associateBy { it.title }
+        assertEquals(flat.getValue("根").id, flat.getValue("子").parentId)
+        assertEquals(flat.getValue("子").id, flat.getValue("孙").parentId)
+
+        val roots = com.lytree.qbank.data.model.PaperSetTree.roots(
+            db.listPaperSets(withPapers = false)
+        )
+        assertEquals(listOf("根"), roots.map { it.title })
+        assertEquals(listOf("子"), roots[0].children.map { it.title })
+        assertEquals(listOf("孙"), roots[0].children[0].children.map { it.title })
+    }
+
+    @Test
+    fun moving_set_back_to_top_level_clears_parent() {
+        db.applyCatalog(
+            listOf(
+                catalogSet("set-a", "根", sortOrder = 0, updatedAt = 100),
+                catalogSet("set-b", "子", sortOrder = 0, updatedAt = 200, parentGid = "set-a"),
+            )
+        )
+        db.applyCatalog(
+            listOf(
+                catalogSet("set-a", "根", sortOrder = 0, updatedAt = 100),
+                catalogSet("set-b", "子", sortOrder = 1, updatedAt = 300),
+            )
+        )
+        val sets = db.listPaperSets(withPapers = false)
+        assertEquals(0L, sets.first { it.title == "子" }.parentId)
+    }
+
+    @Test
+    fun deleting_parent_set_removes_children() {
+        db.applyCatalog(
+            listOf(
+                catalogSet("set-a", "根", sortOrder = 0, updatedAt = 100),
+                catalogSet("set-b", "子", sortOrder = 0, updatedAt = 200, parentGid = "set-a"),
+                catalogSet("set-c", "孙", sortOrder = 0, updatedAt = 300, parentGid = "set-b"),
+            )
+        )
+        val rootId = db.listPaperSets(withPapers = false).first { it.title == "根" }.id
+        db.deletePaperSet(rootId)
+        assertEquals(emptyList<String>(), db.listPaperSets(withPapers = false).map { it.title })
+    }
+
     private fun catalogSet(
         gid: String,
         title: String,
         sortOrder: Int,
         updatedAt: Long,
         archived: Boolean = false,
+        parentGid: String = "",
     ) = CatalogSet(
         gid = gid,
         title = title,
         sortOrder = sortOrder,
         archived = archived,
+        parentGid = parentGid,
         updatedAt = updatedAt,
     )
 

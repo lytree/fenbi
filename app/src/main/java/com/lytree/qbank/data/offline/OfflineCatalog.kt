@@ -29,6 +29,8 @@ data class CatalogSet(
     val title: String,
     val source: String = "",
     val archived: Boolean = false,
+    /** 父套卷 gid；空串 = 顶层。套卷可以任意层级嵌套 */
+    val parentGid: String = "",
     /** 服务端列表里的位次：网页编辑器拖动后写入，App 首页按它排（跨设备一致） */
     val sortOrder: Int = 0,
     val rev: Int = 0,

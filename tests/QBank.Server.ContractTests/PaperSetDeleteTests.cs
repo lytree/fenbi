@@ -120,6 +120,40 @@ public sealed class PaperSetDeleteTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Delete_parent_set_also_removes_child_sets()
+    {
+        using (var seed = _host.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<QBankDbContext>();
+            db.PaperSets.Add(new PaperSet { Gid = "s1c", LibraryGid = "l1", Title = "子组", ParentGid = "s1", Rev = 1 });
+            db.Papers.Add(new Paper { Gid = "pc", SetGid = "s1c", Name = "子卷", TotalScore = 1 });
+            db.Questions.Add(new Question
+            {
+                Gid = "qc", PaperGid = "pc", Position = 0, Type = "single", Stem = "子题", Answer = "A",
+                OptionsJson = """[{"key":"A","text":"甲"},{"key":"B","text":"乙"}]""", Score = 1,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var response = await _client.SendAsync(Delete("s1", _token));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(2, doc.RootElement.GetProperty("deletedSets").GetInt32());
+        Assert.Equal(2, doc.RootElement.GetProperty("deletedPapers").GetInt32());
+        Assert.Equal(3, doc.RootElement.GetProperty("deletedQuestions").GetInt32());
+
+        using var scope = _host.Services.CreateScope();
+        var check = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        Assert.Empty(await check.PaperSets.ToListAsync());
+        Assert.Empty(await check.Papers.ToListAsync());
+        Assert.Empty(await check.Questions.ToListAsync());
+        // 子组的删除也要进变更流，别的设备刷新目录时不会留下一条点不开的组
+        var changes = await check.Changes.ToListAsync();
+        Assert.Contains(changes, c => c.Entity == "set" && c.Op == "delete" && c.Gid == "s1");
+        Assert.Contains(changes, c => c.Entity == "set" && c.Op == "delete" && c.Gid == "s1c");
+    }
+
+    [Fact]
     public async Task Delete_other_accounts_set_is_not_found()
     {
         string token;

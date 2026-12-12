@@ -415,6 +415,7 @@ class SyncEngine(
                 gid = change.gid,
                 title = payload.optStringOrNull("title"),
                 archived = payload.optBooleanOrNull("archived"),
+                parentGid = payload.optStringOrNull("parentGid"),
                 rev = change.rev,
             )
             else -> false

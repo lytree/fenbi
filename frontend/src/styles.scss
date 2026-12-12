@@ -9456,10 +9456,25 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   container-name: editor;
 }
 
-/* 套卷列表：左把手 + 正文 + 归档/删除，三段网格；非排序项（背诵、归档）沿用原网格 */
+/* 套卷列表：左把手 + 展开箭头 + 正文 + 归档/删除；非排序项（背诵、归档）沿用原网格 */
 .side-item.sortable {
-  grid-template-columns: 12px minmax(0, 1fr) auto;
+  grid-template-columns: 12px 12px minmax(0, 1fr) auto;
   column-gap: 6px;
+}
+.side-item .fold {
+  width: 12px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+
+  &:disabled { opacity: .25; cursor: default; }
+  &:not(:disabled):hover { color: var(--primary); background: transparent; }
 }
 .side-item .grip {
   display: grid;
@@ -9482,6 +9497,11 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .side-item.dragging { opacity: .45; }
 .side-item.drop-before { box-shadow: inset 0 2px 0 var(--primary); }
 .side-item.drop-after { box-shadow: inset 0 -2px 0 var(--primary); }
+/* 拖到条目中间 = 移入这个套卷，整块泛一层主色底 */
+.side-item.drop-inside {
+  background: var(--primary-bg);
+  box-shadow: inset 0 0 0 1px var(--primary-border);
+}
 
 @container editor (max-width: 620px) {
   /* 竖列改横条：整块贴到正文上方，卷卡回到固定宽度的横排小块 */

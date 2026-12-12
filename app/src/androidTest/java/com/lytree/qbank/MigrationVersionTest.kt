@@ -89,8 +89,8 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_25() {
-        assertEquals("v25 组次序跟服务端 sort_order 对齐", 25, QBankDb.DB_VERSION)
+    fun db_version_is_26() {
+        assertEquals("v26 套卷允许多层级，组表补 parent_id", 26, QBankDb.DB_VERSION)
     }
 
     @Test

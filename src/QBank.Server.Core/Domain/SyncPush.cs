@@ -58,6 +58,7 @@ public static class SyncPush
                 {
                     gid = set.Gid,
                     libraryGid = set.LibraryGid,
+                    parentGid = set.ParentGid,
                     title = set.Title,
                     source = set.Source,
                     archived = set.Archived != 0,
@@ -203,6 +204,13 @@ public static class SyncPush
         if (payload.TryGetProperty("archived", out var archived))
         {
             set.Archived = archived.ValueKind == JsonValueKind.True ? 1 : 0;
+        }
+        // 层级只在显式带上 parentGid 时改：归档、改名这类写操作不该顺手把组挪回顶层。
+        if (payload.TryGetProperty("parentGid", out var parentGid))
+        {
+            set.ParentGid = parentGid.ValueKind == JsonValueKind.String
+                ? parentGid.GetString()?.Trim() ?? ""
+                : "";
         }
         set.UpdatedAt = now;
     }
@@ -393,6 +401,21 @@ public static class SyncPush
                     var library = libraryGid.Length == 0 ? null : await db.Libraries
                         .FirstOrDefaultAsync(l => l.Gid == libraryGid && l.AccountId == account.Id);
                     if (library is null) return PushRejected(index, "VALIDATION_FAILED", "新组需要有效的 libraryGid");
+                    if (payload.TryGetProperty("parentGid", out var newParentNode))
+                    {
+                        var parentGid = newParentNode.ValueKind == JsonValueKind.String
+                            ? newParentNode.GetString()?.Trim() ?? ""
+                            : "";
+                        if (parentGid.Length > 0)
+                        {
+                            var parent = await ContentStore.LoadSetAsync(db, account.Id, parentGid);
+                            if (parent is null)
+                            {
+                                return PushRejected(index, "VALIDATION_FAILED", "父套卷不存在或不属于当前账号",
+                                    new { field = "parentGid", parentGid });
+                            }
+                        }
+                    }
                     var set = new PaperSet { Gid = gid, LibraryGid = libraryGid, Rev = 1 };
                     ApplySet(set, payload, now);
                     db.PaperSets.Add(set);
@@ -401,6 +424,7 @@ public static class SyncPush
                     {
                         gid = set.Gid,
                         libraryGid = set.LibraryGid,
+                        parentGid = set.ParentGid,
                         title = set.Title,
                         source = set.Source,
                         archived = set.Archived != 0,
@@ -412,6 +436,40 @@ public static class SyncPush
                 }
                 if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "组只支持 upsert");
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev);
+                if (payload.TryGetProperty("parentGid", out var parentNode)
+                    && parentNode.ValueKind == JsonValueKind.String)
+                {
+                    var parentGid = parentNode.GetString()?.Trim() ?? "";
+                    if (parentGid == gid)
+                    {
+                        return PushRejected(index, "VALIDATION_FAILED", "套卷不能挂在自己下面",
+                            new { field = "parentGid", gid });
+                    }
+                    if (parentGid.Length > 0)
+                    {
+                        var parent = await ContentStore.LoadSetAsync(db, account.Id, parentGid);
+                        if (parent is null)
+                        {
+                            return PushRejected(index, "VALIDATION_FAILED", "父套卷不存在或不属于当前账号",
+                                new { field = "parentGid", parentGid });
+                        }
+                        // 沿父链往上走：走到自己就说明这次移动会成环
+                        var cursor = parent.ParentGid;
+                        var guard = 0;
+                        while (cursor.Length > 0 && guard++ < 5000)
+                        {
+                            if (cursor == gid)
+                            {
+                                return PushRejected(index, "VALIDATION_FAILED", "套卷层级不能成环",
+                                    new { field = "parentGid", gid });
+                            }
+                            cursor = await db.PaperSets.AsNoTracking()
+                                .Where(s => s.Gid == cursor)
+                                .Select(s => s.ParentGid)
+                                .FirstOrDefaultAsync() ?? "";
+                        }
+                    }
+                }
                 ApplySet(existing, payload, now);
                 existing.Rev += 1;
                 existing.UpdatedAt = now;
@@ -420,6 +478,7 @@ public static class SyncPush
                 {
                     gid = existing.Gid,
                     libraryGid = existing.LibraryGid,
+                    parentGid = existing.ParentGid,
                     title = existing.Title,
                     source = existing.Source,
                     archived = existing.Archived != 0,

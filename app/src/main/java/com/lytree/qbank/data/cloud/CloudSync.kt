@@ -447,6 +447,7 @@ object CloudSync {
             title = json.optString("title", "未命名组"),
             source = json.optString("source"),
             archived = json.optBoolean("archived", false),
+            parentGid = json.optString("parentGid"),
             sortOrder = json.optInt("sortOrder", 0),
             rev = json.optInt("rev", 0),
             contentRev = json.optInt("contentRev", 0),

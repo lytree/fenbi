@@ -10,8 +10,9 @@ export { state, ui } from './paper-store'
 export {
   CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
   currentSheet, editNote, focusQuestion, groupAt, groupsOf, loadSets, refreshGroups,
-  reorderSets, resetFilters, showErrors, toast,
+  reorderSets, resetFilters, setTree, showErrors, toast,
 } from './paper-store'
+export type { SetNode } from './paper-store'
 import {
   loadServerSession, serverDeleteFile, serverFiles, serverFileUrl, serverUploadFile,
 } from './server-api'
@@ -329,10 +330,10 @@ export async function openSet(id: number, opts: { force?: boolean } = {}): Promi
   return true
 }
 
-export function newPaper(name: string) {
+export function newPaper(name: string, parentId = 0) {
   // 新卷使用新的临时 uid；旧卷讲解草稿不能带过来。
   clearAllLessonDrafts()
-  state.paper = { id: 0, name, sheets: [{ name: '试卷', questions: [] }] }
+  state.paper = { id: 0, name, parentId, sheets: [{ name: '试卷', questions: [] }] }
   state.sheet = 0
   state.expanded = []
   state.focused = null
@@ -374,7 +375,7 @@ export async function publish(opts: { replace?: boolean } = {}): Promise<boolean
   }
   ui.busy = true
   try {
-    const r = await api.publish(title, !!opts.replace, sheets)
+    const r = await api.publish(title, !!opts.replace, sheets, paper.parentId ?? 0)
     await afterPublished(paper, title, r)
     return true
   } catch (e) {

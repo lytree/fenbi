@@ -102,14 +102,78 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
 
     private async Task<List<string>> ListSetGidsAsync()
     {
+        var sets = await ListSetsAsync();
+        return sets.Select(s => s.Gid).ToList();
+    }
+
+    private async Task<List<(string Gid, string ParentGid)>> ListSetsAsync()
+    {
         var request = new HttpRequestMessage(HttpMethod.Get, "/v1/sets");
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
         var response = await _client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return doc.RootElement.GetProperty("sets").EnumerateArray()
-            .Select(s => s.GetProperty("gid").GetString()!)
+            .Select(s => (
+                s.GetProperty("gid").GetString()!,
+                s.GetProperty("parentGid").GetString()!))
             .ToList();
+    }
+
+    [Fact]
+    public async Task Items_save_parent_and_number_siblings_per_parent()
+    {
+        var response = await PostOrderAsync(new
+        {
+            items = new object[]
+            {
+                new { gid = "s1", parentGid = "" },
+                new { gid = "s3", parentGid = "" },
+                new { gid = "s2", parentGid = "s1" },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var sets = await ListSetsAsync();
+        Assert.Contains(("s2", "s1"), sets);
+        Assert.Contains(("s1", ""), sets);
+        Assert.Contains(("s3", ""), sets);
+
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var rows = await db.PaperSets.AsNoTracking()
+            .Where(s => s.LibraryGid != "lx")
+            .Select(s => new { s.Gid, s.ParentGid, s.SortOrder }).ToListAsync();
+        // 顶层两个各自从 0 起，子级独立编号
+        Assert.Equal(0, rows.Single(r => r.Gid == "s1").SortOrder);
+        Assert.Equal(1, rows.Single(r => r.Gid == "s3").SortOrder);
+        Assert.Equal(0, rows.Single(r => r.Gid == "s2").SortOrder);
+    }
+
+    [Fact]
+    public async Task Items_reject_cycles_and_unknown_parents()
+    {
+        // 先把 s2 挂到 s1 下面
+        await PostOrderAsync(new
+        {
+            items = new object[] { new { gid = "s1", parentGid = "" }, new { gid = "s2", parentGid = "s1" } },
+        });
+
+        var cycle = await PostOrderAsync(new
+        {
+            items = new object[] { new { gid = "s1", parentGid = "s2" } },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, cycle.StatusCode);
+
+        var unknownParent = await PostOrderAsync(new
+        {
+            items = new object[] { new { gid = "s1", parentGid = "nope" } },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, unknownParent.StatusCode);
+
+        // 两次失败都不该改库：s2 仍挂在 s1 下面
+        var sets = await ListSetsAsync();
+        Assert.Contains(("s2", "s1"), sets);
     }
 
     [Fact]

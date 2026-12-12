@@ -223,10 +223,13 @@ public static class ContentStore
             var questions = 0;
             if (library.TryGetProperty("sets", out var setArray) && setArray.ValueKind == JsonValueKind.Array)
             {
+                // 层级按标题恢复：先全部建组，第二趟再认父，父组排在子组后面也能接上
+                var setGidByTitle = new Dictionary<string, string>(StringComparer.Ordinal);
+                var pendingParents = new List<(PaperSet Set, string ParentTitle)>();
                 foreach (var set in setArray.EnumerateArray())
                 {
                     var setGid = Guid.NewGuid().ToString();
-                    db.PaperSets.Add(new PaperSet
+                    var entity = new PaperSet
                     {
                         Gid = setGid,
                         LibraryGid = libraryGid,
@@ -235,9 +238,13 @@ public static class ContentStore
                         Archived = set.TryGetProperty("archived", out var a) && a.ValueKind == JsonValueKind.True ? 1 : 0,
                         Rev = 1,
                         UpdatedAt = stamp,
-                    });
+                    };
+                    db.PaperSets.Add(entity);
                     Accounts.RecordChange(db, accountId, "set", setGid, "upsert", 1, stamp);
                     sets++;
+                    setGidByTitle.TryAdd(entity.Title, setGid);
+                    var parentTitle = Api.Text(set, "parentTitle").Trim();
+                    if (parentTitle.Length > 0) pendingParents.Add((entity, parentTitle));
 
                     if (!set.TryGetProperty("papers", out var paperArray) || paperArray.ValueKind != JsonValueKind.Array) continue;
                     foreach (var paper in paperArray.EnumerateArray())
@@ -273,6 +280,11 @@ public static class ContentStore
                             questions++;
                         }
                     }
+                }
+                foreach (var (entity, parentTitle) in pendingParents)
+                {
+                    if (!setGidByTitle.TryGetValue(parentTitle, out var parentGid) || parentGid == entity.Gid) continue;
+                    entity.ParentGid = parentGid;
                 }
             }
             await db.SaveChangesAsync();

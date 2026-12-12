@@ -221,6 +221,10 @@ public static class RemoteSyncEndpoints
                 sets = sets.Select(s => new
                 {
                     title = s.Title,
+                    // 备份包按标题保层级：恢复时先建组、再按 parentTitle 认父
+                    parentTitle = s.ParentGid.Length == 0
+                        ? ""
+                        : sets.FirstOrDefault(p => p.Gid == s.ParentGid)?.Title ?? "",
                     source = s.Source,
                     archived = s.Archived != 0,
                     papers = papers.Where(p => p.SetGid == s.Gid).Select(PaperDto).ToList(),

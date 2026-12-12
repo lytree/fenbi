@@ -155,6 +155,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV23GradingColumns(db)
         createV24OfflineSchema(db)
         createV25SetOrder(db)
+        createV26SetParent(db)
     }
 
     /**
@@ -281,6 +282,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 24) createV24OfflineSchema(db)
         // v25：组的次序跟服务端一致——「刷新目录」把服务端的 sort_order 落到本机，首页按它排
         if (oldVersion < 25) createV25SetOrder(db)
+        // v26：套卷允许多层级——parent_id 指向父套卷（0 = 顶层），首页按树展开
+        if (oldVersion < 26) createV26SetParent(db)
     }
 
     /**
@@ -385,6 +388,22 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         // 只引 sort_order 这一列：老库/最小化测试库里没有 archived，索引带它会直接建失败。
         if (hasTable(db, "paper_sets") && hasColumn(db, "paper_sets", "sort_order")) {
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_set_order ON paper_sets(sort_order)")
+        }
+    }
+
+    /**
+     * v26：**套卷允许多层级**。
+     *
+     * `paper_sets.parent_id` 指向父套卷（0 = 顶层），父套卷既能直接挂试卷，也能挂子套卷，
+     * 深度不限。只增列、默认 0——老库升上来还是原来的一层平铺。
+     */
+    private fun createV26SetParent(db: SQLiteDatabase) {
+        if (hasTable(db, "paper_sets") && !hasColumn(db, "paper_sets", "parent_id")) {
+            db.execSQL("ALTER TABLE paper_sets ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0")
+        }
+        // 建树、删子树都要按 parent_id 找子节点
+        if (hasTable(db, "paper_sets") && hasColumn(db, "paper_sets", "parent_id")) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_set_parent ON paper_sets(parent_id)")
         }
     }
 
@@ -2774,6 +2793,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     }
                 }
             }
+            // 第二趟才落父子关系：父套卷可能排在子套卷后面，先全部建行再按 gid 找父行。
+            catalog.forEach { set ->
+                val childId = rowIdByGid(db, "paper_sets", "set", set.gid) ?: return@forEach
+                val parentId = set.parentGid
+                    .takeIf { it.isNotBlank() && it != set.gid }
+                    ?.let { rowIdByGid(db, "paper_sets", "set", it) }
+                    ?: 0L
+                db.update(
+                    "paper_sets",
+                    ContentValues().apply { put("parent_id", parentId) },
+                    "id = ?",
+                    arrayOf(childId.toString()),
+                )
+            }
             db.setTransactionSuccessful()
             return paperCount
         } finally {
@@ -3246,14 +3279,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 组 id；没有就新建一个（错题重练这类的固定组用） */
     private fun findOrCreateSet(title: String, source: String): Long {
         val db = writableDatabase
-        db.rawQuery("SELECT id FROM paper_sets WHERE title = ? LIMIT 1", arrayOf(title)).use { c ->
+        // 本机导入只会生成顶层组：别把同名子套卷当成导入目标
+        db.rawQuery(
+            "SELECT id FROM paper_sets WHERE title = ? AND IFNULL(parent_id, 0) = 0 LIMIT 1",
+            arrayOf(title),
+        ).use { c ->
             if (c.moveToFirst()) return c.getLong(0)
         }
         return db.insert("paper_sets", null, setValues(title, source))
     }
 
-    fun findPaperSetByTitle(title: String): PaperSet? =
-        listPaperSets(withPapers = false, includeArchived = true).firstOrNull { it.title == title }
+    /** 按标题查重；传 [parentId] 时只在同一层级里查（子套卷可以在不同父套卷下同名） */
+    fun findPaperSetByTitle(title: String, parentId: Long? = null): PaperSet? =
+        listPaperSets(withPapers = false, includeArchived = true)
+            .firstOrNull { it.title == title && (parentId == null || it.parentId == parentId) }
 
     /**
      * 列表用：组 + 组内试卷（不含题目正文）。
@@ -3290,7 +3329,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                       (SELECT COUNT(*) FROM paper_questions pq JOIN papers p ON p.id = pq.paper_id
                          JOIN questions q ON q.id = pq.question_id
                          WHERE p.set_id = s.id AND IFNULL(p.disabled, 0) = 0
-                           AND IFNULL(q.disabled, 0) = 1)
+                           AND IFNULL(q.disabled, 0) = 1),
+                      IFNULL(s.parent_id, 0)
                FROM paper_sets s${if (includeArchived) "" else " WHERE IFNULL(s.archived, 0) = 0"}
                ORDER BY IFNULL(s.sort_order, 0) ASC,
                         COALESCE(NULLIF(s.updated_at, 0), s.created_at) DESC,
@@ -3308,7 +3348,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         questionCount = c.getInt(5),
                         missingAnswers = c.getInt(6),
                         archived = c.getInt(7) != 0,
-                        disabledQuestions = c.getInt(8)
+                        disabledQuestions = c.getInt(8),
+                        parentId = c.getLong(9)
                     )
                 )
             }
@@ -3363,16 +3404,43 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         appendChange("set", id, "upsert")
     }
 
-    /** 删掉一整组：组里的每份卷连同作答记录一起走，最后删组本身 */
+    /**
+     * 删掉一整组（含整棵子套卷树）：组里的每份卷连同作答记录一起走，最后删组本身。
+     *
+     * 父套卷删掉后子套卷无处可挂，留着只会变成点不开的孤儿；所以按 parent_id 递归删除。
+     */
     fun deletePaperSet(id: Long) {
         if (id <= 0) return
-        gidOf("set", id)?.takeIf { it.isNotBlank() }?.let { appendChange("set", id, "disable", gid = it) }
-        val paperIds = ArrayList<Long>()
-        readableDatabase.rawQuery("SELECT id FROM papers WHERE set_id = ?", arrayOf(id.toString()))
-            .use { c -> while (c.moveToNext()) paperIds.add(c.getLong(0)) }
-        paperIds.forEach { deletePaper(it, keepSetCleanup = true) }
-        deleteGroupRecords(id)
-        writableDatabase.delete("paper_sets", "id = ?", arrayOf(id.toString()))
+        val db = writableDatabase
+        val setIds = setSubtreeIds(db, id)
+        setIds.forEach { sid ->
+            gidOf("set", sid)?.takeIf { it.isNotBlank() }
+                ?.let { appendChange("set", sid, "disable", gid = it) }
+            val paperIds = ArrayList<Long>()
+            db.rawQuery("SELECT id FROM papers WHERE set_id = ?", arrayOf(sid.toString()))
+                .use { c -> while (c.moveToNext()) paperIds.add(c.getLong(0)) }
+            paperIds.forEach { deletePaper(it, keepSetCleanup = true) }
+            deleteGroupRecords(sid)
+            db.delete("paper_sets", "id = ?", arrayOf(sid.toString()))
+        }
+    }
+
+    /** 组自己 + 所有子孙组的 id（按 parent_id 一层层往下找，保证先删子再删父）。 */
+    private fun setSubtreeIds(db: SQLiteDatabase, rootId: Long): List<Long> {
+        val out = ArrayList<Long>()
+        val seen = HashSet<Long>()
+        val pending = ArrayDeque<Long>()
+        pending.add(rootId)
+        while (pending.isNotEmpty()) {
+            val id = pending.removeFirst()
+            if (!seen.add(id)) continue
+            out.add(id)
+            db.rawQuery("SELECT id FROM paper_sets WHERE parent_id = ?", arrayOf(id.toString())).use { c ->
+                while (c.moveToNext()) pending.add(c.getLong(0))
+            }
+        }
+        // 子在前、父在后：先删叶子组，父组最后删
+        return out.asReversed()
     }
 
     /**
@@ -6307,11 +6375,22 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return true
     }
 
-    fun applyRemoteSet(gid: String, title: String?, archived: Boolean?, rev: Int): Boolean {
+    fun applyRemoteSet(
+        gid: String,
+        title: String?,
+        archived: Boolean?,
+        parentGid: String? = null,
+        rev: Int,
+    ): Boolean {
         val sid = localIdOf("set", gid) ?: return false
         val values = ContentValues()
         title?.takeIf { it.isNotBlank() }?.let { values.put("title", it) }
         archived?.let { values.put("archived", if (it) 1 else 0) }
+        parentGid?.let { parent ->
+            // 空串 = 挪回顶层；父行还没同步下来时保持原值，等目录刷新再纠正。
+            if (parent.isBlank()) values.put("parent_id", 0)
+            else localIdOf("set", parent)?.let { values.put("parent_id", it) }
+        }
         if (values.size() > 0) writableDatabase.update("paper_sets", values, "id = ?", arrayOf(sid.toString()))
         setSyncRev("set", gid, rev)
         return true
@@ -6755,8 +6834,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v25：`paper_sets` 加 `sort_order`（组的次序跟服务端一致）。
          * 纯增列、默认 0；老 App 拒绝恢复 v25 备份，但已有的组与卷一条不少。
+         *
+         * v26：`paper_sets` 加 `parent_id`（套卷允许多层级）。纯增列、默认 0 = 顶层；
+         * 老 App 拒绝恢复 v26 备份，但已有的组、卷与记录一条不少。
          */
-        const val DB_VERSION = 25
+        const val DB_VERSION = 26
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"
@@ -6995,7 +7077,11 @@ data class PaperSet(
     val archived: Boolean = false,
     /** 组里被禁用的题数（题还在，只是不参与卷面与统计） */
     val disabledQuestions: Int = 0,
-    val papers: List<Paper> = emptyList()
+    /** 父套卷 id；0 = 顶层。套卷可以任意层级嵌套 */
+    val parentId: Long = 0L,
+    val papers: List<Paper> = emptyList(),
+    /** 子套卷（只有 [PaperSetTree] 建树后才有值） */
+    val children: List<PaperSet> = emptyList(),
 )
 
 /** 待写入的一组导入：标题 + 来源 + 组里的各份卷 */

@@ -280,21 +280,22 @@ export const api = {
   sets: () => (serverMode() ? loadServerSets() : request<SetsResponse>('/api/papers')),
 
   /**
-   * 套卷顺序写服务端：按传入的 id 次序重排 sort_order，换设备 / 换浏览器都看到同一个次序。
+   * 套卷层级与顺序写服务端：数组次序 = 同级次序，parentId 决定挂在谁下面，
+   * 换设备 / 换浏览器都看到同一个层级与次序。
    * 旧的非服务端模式没有地方存顺序，直接放过（拖动仍在本次会话里生效）。
    */
-  setsOrder: async (setIds: number[]): Promise<void> => {
+  setsOrder: async (items: { id: number; parentId: number }[]): Promise<void> => {
     if (!serverMode()) return
-    await saveServerSetOrder(setIds)
+    await saveServerSetOrder(items)
   },
 
   paper: (id: number) => (
     serverMode() ? loadServerPaper(id) : request<PaperResponse>(`/api/paper?id=${id}`)
   ),
 
-  publish: (title: string, replace: boolean, sheets: WireSheet[]) => (
+  publish: (title: string, replace: boolean, sheets: WireSheet[], parentId = 0) => (
     serverMode()
-      ? publishServer(title, replace, sheets)
+      ? publishServer(title, replace, sheets, parentId)
       : request<PublishResponse>('/api/publish', jsonPost({ title, replace, sheets }))
   ),
 

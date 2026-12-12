@@ -105,6 +105,8 @@ export interface EditorPaper {
   id: number
   name: string
   sheets: Sheet[]
+  /** 发布到哪个父套卷下面；0 = 顶层。已有组以服务端 parentId 为准 */
+  parentId?: number
 }
 
 export interface SetPaperInfo {
@@ -128,6 +130,8 @@ export interface PaperSetInfo {
   archived: boolean
   /** 服务端存的列表次序（越小越靠前）；拖一次就整串重编号，跨设备一致 */
   sortOrder?: number
+  /** 父套卷的本地数字 id；0 = 顶层。套卷可以任意层级嵌套 */
+  parentId?: number
   papers: SetPaperInfo[]
 }
 

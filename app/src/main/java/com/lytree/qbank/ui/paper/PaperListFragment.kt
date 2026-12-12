@@ -17,6 +17,7 @@ import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperRef
+import com.lytree.qbank.data.model.PaperSetTree
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.data.offline.DownloadTask
 import com.lytree.qbank.data.offline.PaperDownloadRepository
@@ -65,6 +66,9 @@ class PaperListFragment : Fragment(), Refreshable {
 
     /** 最近一次读到的树数据：展开 / 折叠时只重排节点，不再查库 */
     private var sets: List<PaperSet> = emptyList()
+
+    /** 按 parent_id 建好的套卷树（顶层）；归档父套卷的整棵子树已在建树时收起 */
+    private var roots: List<PaperSet> = emptyList()
 
     /** 归档的组：默认不在树上，点顶栏「归档」才列出来（可恢复） */
     private var archivedSets: List<PaperSet> = emptyList()
@@ -278,7 +282,7 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun toggleSetSelection(set: PaperSet) {
-        val gids = set.papers.map { it.gid }.filter { it.isNotBlank() }
+        val gids = subtreePapers(set).map { it.gid }.filter { it.isNotBlank() }
         if (gids.isEmpty()) return
         val allSelected = gids.all { it in selectedPapers }
         if (allSelected) selectedPapers.removeAll(gids.toSet()) else selectedPapers.addAll(gids)
@@ -295,13 +299,17 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun enqueueSet(set: PaperSet) {
-        val gids = set.papers.map { it.gid }.filter { it.isNotBlank() }
+        val gids = subtreePapers(set).map { it.gid }.filter { it.isNotBlank() }
         if (gids.isEmpty()) {
             toast("这一组还没有在线目录 gid，请先在设置里全量同步一次")
             return
         }
         enqueuePapers(gids)
     }
+
+    /** 组自己直接挂的卷 + 所有子孙套卷里的卷（下载、删除这类整组操作用） */
+    private fun subtreePapers(set: PaperSet): List<Paper> =
+        set.papers + set.children.flatMap { subtreePapers(it) }
 
     /** 未下载卷开练前的统一提示：确认后再开卷，不偷偷用空卷。 */
     private fun promptDownload(paper: Paper) {
@@ -687,11 +695,14 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun showSetActions(set: PaperSet) {
+        // 整组作答只合并「直接挂」的卷；下载 / 删除这类整组操作则连子套卷一起
         val canAnswerGroup = set.id > 0 && set.papers.isNotEmpty()
+        val allPapers = subtreePapers(set)
+        val childCount = set.children.size
         val items = ArrayList<String>()
         if (canAnswerGroup) items.add(getString(R.string.tree_answer_group))
         val answerIndex = if (canAnswerGroup) items.size - 1 else -1
-        val downloadGids = set.papers.map { it.gid }.filter { it.isNotBlank() }
+        val downloadGids = allPapers.map { it.gid }.filter { it.isNotBlank() }
         val downloadIndex = if (downloadGids.isNotEmpty()) {
             items.add("下载 / 更新整组（${downloadGids.size} 卷）"); items.size - 1
         } else {
@@ -702,7 +713,7 @@ class PaperListFragment : Fragment(), Refreshable {
         } else {
             -1
         }
-        val deleteDownloadIndex = if (set.papers.any { it.isLocallyUsable }) {
+        val deleteDownloadIndex = if (allPapers.any { it.isLocallyUsable }) {
             items.add("删除整组离线内容（保留学习记录）"); items.size - 1
         } else {
             -1
@@ -713,13 +724,18 @@ class PaperListFragment : Fragment(), Refreshable {
             -1
         }
         val archiveIndex = if (set.id > 0) {
-            items.add("归档这一组（${set.paperCount} 份试卷）"); items.size - 1
+            val suffix = if (childCount > 0) "及 $childCount 个子套卷" else ""
+            items.add("归档这一组${suffix}（${allPapers.size} 份试卷）"); items.size - 1
         } else {
             -1
         }
         items.add(
-            if (set.id > 0) "删除这一组（${set.paperCount} 份试卷）"
-            else "删除这些试卷（${set.paperCount} 份）"
+            if (set.id > 0) {
+                val suffix = if (childCount > 0) "及 $childCount 个子套卷" else ""
+                "删除这一组${suffix}（${allPapers.size} 份试卷）"
+            } else {
+                "删除这些试卷（${set.paperCount} 份）"
+            }
         )
         FbDialog.list(
             context = requireContext(),
@@ -741,8 +757,8 @@ class PaperListFragment : Fragment(), Refreshable {
                         onOk = { text ->
                             val name = text.trim()
                             if (name.isNotEmpty()) {
-                                if (name != set.title && db.findPaperSetByTitle(name) != null) {
-                                    FbDialog.alert(requireContext(), "已经有同名标题「$name」，换一个吧。")
+                                if (name != set.title && db.findPaperSetByTitle(name, set.parentId) != null) {
+                                    FbDialog.alert(requireContext(), "同一层级下已经有同名标题「$name」，换一个吧。")
                                 } else {
                                     db.renamePaperSet(set.id, name)
                                     refresh()
@@ -766,7 +782,7 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun confirmDeleteSetDownloads(set: PaperSet) {
-        val targets = set.papers.filter { it.isLocallyUsable && it.gid.isNotBlank() }
+        val targets = subtreePapers(set).filter { it.isLocallyUsable && it.gid.isNotBlank() }
         if (targets.isEmpty()) {
             toast("这一组没有已下载的离线内容")
             return
@@ -848,11 +864,17 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun confirmDeleteSet(set: PaperSet) {
+        val allPapers = subtreePapers(set)
+        val childCount = set.children.size
         FbDialog.confirm(
             requireContext(),
             message = buildString {
                 append("删除「").append(set.title).append("」这一组？\n\n")
-                append("· ").append(set.paperCount).append(" 份卷；").append(set.questionCount).append(" 道题\n")
+                if (childCount > 0) {
+                    append("· 连同 ").append(childCount).append(" 个子套卷一起删除（子套卷会变成点不开的孤儿）\n")
+                }
+                append("· ").append(allPapers.size).append(" 份卷；")
+                append(allPapers.sumOf { it.questionCount }).append(" 道题\n")
                 append("· 只删除不再被其他卷引用的题；仍被其他卷使用的题保留\n")
                 append("· 删除这些卷的作答、草稿、成绩、笔迹、每题用时、会话明细与整组作答\n")
                 append("· 删除相关课程 / 复习投影并重新计算；题目不再被引用时，题目级收藏与笔记也会清理\n")
@@ -916,6 +938,8 @@ class PaperListFragment : Fragment(), Refreshable {
             if (_binding == null) return@launch
             archivedSets = loaded.filter { it.archived }
             sets = loaded.filterNot { it.archived }
+            // 用全量建树：归档父套卷的子套卷会随父级一起收起，不会冒到顶层
+            roots = PaperSetTree.roots(loaded)
             updateTitleActions()
             // 卷被删 / 重组后，缓存里的结构与展开状态跟着失效，别在树上留下点不开的行
             val ids = loaded.flatMap { set -> set.papers.map { it.id } }.toHashSet()
@@ -940,7 +964,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 when {
                     !empty -> ""
                     // 全归档了：别显示「还没有试卷」，否则看着像数据丢了
-                    sets.isEmpty() && archivedSets.isNotEmpty() -> getString(R.string.empty_papers_archived)
+                    roots.isEmpty() && archivedSets.isNotEmpty() -> getString(R.string.empty_papers_archived)
                     else -> getString(R.string.empty_papers)
                 }
             )
@@ -949,13 +973,17 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     /** 空组（卷都被删干净了）不占列表：db.deletePaper 已顺手清理，这里只兜个底 */
-    private fun isTreeEmpty(): Boolean = sets.all { it.papers.isEmpty() }
+    private fun isTreeEmpty(): Boolean = roots.none { hasPapersDeep(it) }
+
+    private fun hasPapersDeep(set: PaperSet): Boolean =
+        set.papers.isNotEmpty() || set.children.any { hasPapersDeep(it) }
 
     /** 按当前展开状态重排这棵树（不查库） */
     private fun render() {
         if (_binding == null) return
         adapter.submit(
-            sets = if (isTreeEmpty()) emptyList() else sets,
+            // sets 始终是平铺列表（查找卷方便）；树在 refresh 时按 parentId 建好
+            sets = if (isTreeEmpty()) emptyList() else roots,
             collapsed = collapsed,
             expandedPapers = expandedPapers,
             expandedSections = expandedSections,

@@ -26,6 +26,8 @@ const DIFFICULTY_TEXT = ['', '易', '中', '难']
 interface SetMeta {
   gid: string
   libraryGid: string
+  /** 父套卷 gid；空串 = 顶层 */
+  parentGid: string
   rev: number
   title: string
   source: string
@@ -120,6 +122,7 @@ export async function loadServerSets(): Promise<SetsResponse> {
     setMeta.set(id, {
       gid: set.gid,
       libraryGid: set.libraryGid,
+      parentGid: set.parentGid ?? '',
       rev: set.rev,
       title: set.title,
       source: set.source,
@@ -139,6 +142,7 @@ export async function loadServerSets(): Promise<SetsResponse> {
       editable: true,
       archived: set.archived,
       sortOrder: set.sortOrder,
+      parentId: set.parentGid ? idOfGid(set.parentGid) : 0,
       papers: papers.map((p) => mapPaperSummary(p, id)),
     })
   }
@@ -146,15 +150,20 @@ export async function loadServerSets(): Promise<SetsResponse> {
 }
 
 /**
- * 套卷顺序写服务端：数字 id 换成 gid 后整串上传，服务端重编号成 0..n-1。
+ * 套卷层级与顺序写服务端：数字 id 换成 gid 后整串上传，服务端按同级重编号。
  * 还没发布到服务端的组没有 gid，跳过——它本来也只存在于这台编辑器的草稿里。
  */
-export async function saveServerSetOrder(setIds: number[]): Promise<void> {
-  const gids = setIds
-    .map((id) => setGidById.get(id))
-    .filter((gid): gid is string => typeof gid === 'string' && gid.length > 0)
-  if (!gids.length) return
-  await serverReorderSets(session(), gids)
+export async function saveServerSetOrder(items: { id: number; parentId: number }[]): Promise<void> {
+  const placements = items
+    .map((item) => {
+      const gid = setGidById.get(item.id)
+      if (!gid) return null
+      const parentGid = item.parentId ? setGidById.get(item.parentId) ?? '' : ''
+      return { gid, parentGid }
+    })
+    .filter((item): item is { gid: string; parentGid: string } => item !== null)
+  if (!placements.length) return
+  await serverReorderSets(session(), placements)
 }
 
 /** 打开一组：组里每份卷一个 sheet。 */
@@ -483,7 +492,12 @@ function uuid(): string {
  * 同名组已存在且没勾「覆盖」时抛出带「确认覆盖」的错误，交给 store 弹确认框；
  * 去掉的题只发 disable，不删数据。
  */
-export async function publishServer(title: string, replace: boolean, sheets: WireSheet[]): Promise<PublishResponse> {
+export async function publishServer(
+  title: string,
+  replace: boolean,
+  sheets: WireSheet[],
+  parentId = 0,
+): Promise<PublishResponse> {
   const s = session()
   const libraries = await serverLibraries(s)
   let library = libraries[0]
@@ -499,21 +513,25 @@ export async function publishServer(title: string, replace: boolean, sheets: Wir
     library = { gid: created.gid, name: created.name, setCount: 0, paperCount: 0, questionCount: 0, updatedAt: created.updatedAt }
   }
 
-  // 同名组：存在但没确认覆盖就抛回给 store
+  // 同名组：只在「同一层级」里认同名，子套卷可以放心在不同父套卷下复用标题。
+  // 存在但没确认覆盖就抛回给 store。
   const sets = await serverSets(s, library.gid)
-  const existingSet = sets.find((x) => x.title === title)
+  const wantedParentGid = parentId > 0 ? setGidById.get(parentId) ?? '' : ''
+  const existingSet = sets.find((x) => x.title === title && (x.parentGid ?? '') === wantedParentGid)
   if (existingSet && !replace) {
-    throw new Error('已经有同名的一组，确认覆盖吗？')
+    throw new Error('同一层级下已经有同名的一组，确认覆盖吗？')
   }
 
   const items: PushItem[] = []
   const setGid = existingSet?.gid ?? uuid()
   let setRev = existingSet?.rev ?? 0
+  // 已存在的组保持原父级；新建的组按编辑器里的「新建子套卷」挂到父级下。
+  const parentGid = existingSet?.parentGid ?? wantedParentGid
   items.push({
     entity: 'set',
     gid: setGid,
     baseRev: setRev,
-    payload: { libraryGid: library.gid, title, source: existingSet?.source ?? '', archived: false },
+    payload: { libraryGid: library.gid, parentGid, title, source: existingSet?.source ?? '', archived: false },
   })
 
   const existingPapers = existingSet ? await serverPapers(s, setGid) : []
@@ -612,6 +630,7 @@ export async function publishServer(title: string, replace: boolean, sheets: Wir
   setMeta.set(idOfGid(setGid), {
     gid: setGid,
     libraryGid: library.gid,
+    parentGid,
     rev: setRev,
     title,
     source: existingSet?.source ?? '',

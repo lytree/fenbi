@@ -29,6 +29,8 @@ export interface ServerLibrary {
 export interface ServerSet {
   gid: string
   libraryGid: string
+  /** 父套卷 gid；空串 = 顶层 */
+  parentGid?: string
   title: string
   source: string
   archived: boolean
@@ -538,18 +540,24 @@ export async function serverSets(session: ServerSession, libraryGid?: string): P
   return data.sets ?? []
 }
 
+export interface ServerSetPlacement {
+  gid: string
+  /** 挂到哪个父套卷；空串 / 不传 = 顶层 */
+  parentGid?: string
+}
+
 /**
- * 套卷顺序写服务端：按传进来的 gid 次序重编号 sort_order。
- * 只动顺序，不动 rev / contentRev，所以 App 不会因为拖了一下就重下内容。
+ * 套卷层级与顺序写服务端：数组次序 = 同级次序，parentGid 决定挂在谁下面。
+ * 只动 parent_gid / sort_order，不动 rev / contentRev，所以 App 不会因为拖了一下就重下内容。
  */
 export async function serverReorderSets(
   session: ServerSession,
-  setGids: string[],
+  items: ServerSetPlacement[],
 ): Promise<{ ok: boolean; updated: number }> {
   return request<{ ok: boolean; updated: number }>(session, '/v1/sets/order', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ setGids }),
+    body: JSON.stringify({ items }),
   })
 }
 

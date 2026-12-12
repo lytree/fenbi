@@ -1,9 +1,9 @@
-import { defineComponent, ref } from 'vue'
+import { computed, defineComponent, ref } from 'vue'
 import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
   askConfirm, askText, loadReciteSubjects, loadSets, mindmap, newPaper, openReciteSubject,
-  openSet, recite, reorderSets, requestDeleteSet, setSetArchived, state, toast,
+  openSet, recite, reorderSets, requestDeleteSet, setSetArchived, setTree, state, toast,
 } from '../store'
 import { hasUnsavedLessonDrafts } from '../lesson-draft'
 
@@ -18,7 +18,28 @@ export default defineComponent({
     /** 拖动中的套卷 id：jsdom 里没有 dataTransfer，靠它兜底 */
     const dragId = ref<number | null>(null)
     const hoverId = ref<number | null>(null)
-    const hoverPos = ref<'before' | 'after'>('before')
+    const hoverPos = ref<'before' | 'after' | 'inside'>('before')
+    /** 收起的套卷 id：只影响这次编辑的显示 */
+    const collapsedSets = ref<Set<number>>(new Set())
+
+    /** 层级展开后的可见行：树按 DFS 摊平，depth 决定缩进 */
+    const setRows = computed(() => {
+      const out: { set: PaperSetInfo; depth: number; hasChildren: boolean }[] = []
+      const walk = (nodes: ReturnType<typeof setTree>, depth: number) => {
+        nodes.forEach((node) => {
+          out.push({ set: node.set, depth, hasChildren: node.children.length > 0 })
+          if (!collapsedSets.value.has(node.set.id)) walk(node.children, depth + 1)
+        })
+      }
+      walk(setTree(state.sets), 0)
+      return out
+    })
+
+    const toggleCollapsed = (id: number) => {
+      const next = new Set(collapsedSets.value)
+      if (!next.delete(id)) next.add(id)
+      collapsedSets.value = next
+    }
 
     const endDrag = () => {
       dragId.value = null
@@ -47,8 +68,10 @@ export default defineComponent({
       e.preventDefault()
       e.stopPropagation()
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+      const offset = (e.clientY - rect.top) / Math.max(rect.height, 1)
       hoverId.value = s.id
-      hoverPos.value = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      // 上 / 下边缘 = 同级前后，中间 = 拖进这个套卷成为子套卷
+      hoverPos.value = offset < 0.25 ? 'before' : offset > 0.75 ? 'after' : 'inside'
     }
 
     const onDragleave = (e: DragEvent, s: PaperSetInfo) => {
@@ -68,19 +91,21 @@ export default defineComponent({
       void reorderSets(from, s.id, pos)
     }
 
-    const create = async () => {
+    const create = async (parent?: PaperSetInfo) => {
       if (state.dirty || hasUnsavedLessonDrafts()) {
         const ok = await askConfirm('当前这组还有没保存的内容', '新建会丢掉刚才的题目或讲解改动，确定吗？', '丢掉改动')
         if (!ok) return
       }
       const name = await askText({
-        title: '新建一组',
-        label: '组名：App 首页最上面那一层标题，发布后还能在 App 里改',
+        title: parent ? `新建子套卷 · ${parent.title}` : '新建一组',
+        label: parent
+          ? '挂在当前套卷下面；套卷可以任意层级嵌套，子套卷也能再建子套卷'
+          : '组名：App 首页最上面那一层标题，发布后还能在 App 里改',
         value: `新试卷-${new Date().toISOString().slice(5, 10)}`,
         rows: 1,
       })
       if (!name || !name.trim()) return
-      newPaper(name.trim())
+      newPaper(name.trim(), parent?.id ?? 0)
       props.afterPick?.()
       toast('点「＋ 新题」开始，加完发布到题库', 'ok')
     }
@@ -208,22 +233,21 @@ export default defineComponent({
         )
       }
 
-      const active = state.sets.filter((s) => !s.archived)
       const archived = state.sets.filter((s) => s.archived)
 
       return (
         <aside class="sidebar">
           <div class="side-head">
-            <button class="primary sm" onClick={create}>＋ 新建一组</button>
+            <button class="primary sm" onClick={() => { void create() }}>＋ 新建一组</button>
             <button class="ghost sm" onClick={refresh}>刷新列表</button>
           </div>
 
           <div class="side-list">
             {state.sets.length === 0
               ? <div class="side-empty">App 里还没有试卷<br />点上面「新建一组」开始</div>
-              : active.length === 0
+              : setRows.value.length === 0
                 ? <div class="side-empty">试卷都归档了<br />在下面「归档」里点「恢复」就能拿回来</div>
-                : active.map((s) => (
+                : setRows.value.map(({ set: s, depth, hasChildren }) => (
                   <div
                     key={s.id}
                     class={[
@@ -233,7 +257,8 @@ export default defineComponent({
                       dragId.value === s.id && 'dragging',
                       hoverId.value === s.id && `drop-${hoverPos.value}`,
                     ]}
-                    title={`${s.title}（拖左侧把手调整列表顺序）`}
+                    style={{ paddingLeft: `${12 + depth * 16}px` }}
+                    title={`${s.title}（拖把手调整顺序；拖到条目中间可移入子套卷）`}
                     onClick={() => pick(s.id, s.editable)}
                     onDragstart={(e: DragEvent) => onDragstart(e, s)}
                     onDragover={(e: DragEvent) => onDragover(e, s)}
@@ -244,8 +269,19 @@ export default defineComponent({
                     <span
                       class="grip"
                       draggable={true}
-                      title="拖动调整顺序（只改这台编辑器的列表，不影响 App）"
+                      title="拖动调整层级与顺序（服务端保存，跨设备一致）"
                     >⠿</span>
+                    <button
+                      class="fold"
+                      title={hasChildren ? (collapsedSets.value.has(s.id) ? '展开子套卷' : '收起子套卷') : ''}
+                      disabled={!hasChildren}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (hasChildren) toggleCollapsed(s.id)
+                      }}
+                    >
+                      {hasChildren ? (collapsedSets.value.has(s.id) ? '▸' : '▾') : '·'}
+                    </button>
                     <div>
                       <div class="nm">{s.title}</div>
                       <div class="mt">
@@ -258,6 +294,15 @@ export default defineComponent({
                     {s.editable
                       ? (
                         <div class="ops">
+                          <button
+                            title="在这个套卷下面新建子套卷"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void create(s)
+                            }}
+                          >
+                            ＋子
+                          </button>
                           <button
                             class="arch"
                             title="归档这一组：题目与记录都保留，随时能恢复"
@@ -321,7 +366,7 @@ export default defineComponent({
           <div class="side-foot">
             <span class="dot"></span>
             <span>
-              {active.length} 组 · 共 {state.questionTotal} 题
+              {setRows.value.length} 组 · 共 {state.questionTotal} 题
               {archived.length ? ` · 归档 ${archived.length}` : ''}
             </span>
           </div>

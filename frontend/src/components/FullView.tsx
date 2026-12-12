@@ -1,4 +1,4 @@
-import { defineComponent, onMounted, ref } from 'vue'
+import { computed, defineComponent, onMounted, ref } from 'vue'
 import PreviewPane from './PreviewPane'
 import AnswerPane from './AnswerPane'
 import RecordsPane from './RecordsPane'
@@ -8,7 +8,7 @@ import ClientModalHost from './ClientModalHost'
 import ExamOverlay from './ExamOverlay'
 import ExamSetupDialog from './ExamSetupDialog'
 import LessonPlayer from './LessonPlayer'
-import { currentQuestions, loadSets, openClientSet, state } from '../paper-store'
+import { currentQuestions, loadSets, openClientSet, setTree, state } from '../paper-store'
 import { openExamSetup } from '../exam'
 import { initTheme, theme, toggleTheme } from '../theme'
 import { initScale } from '../scale'
@@ -42,6 +42,19 @@ export default defineComponent({
 
     const sheet = () => state.paper?.sheets[state.sheet] ?? null
     const questions = () => currentQuestions().length
+
+    /** 学习端的下拉：套卷按层级摊平，用缩进读出父子关系 */
+    const setOptions = computed(() => {
+      const out: { id: number; label: string }[] = []
+      const walk = (nodes: ReturnType<typeof setTree>, depth: number) => {
+        nodes.forEach((node) => {
+          out.push({ id: node.set.id, label: `${'　'.repeat(depth)}${node.set.title}` })
+          walk(node.children, depth + 1)
+        })
+      }
+      walk(setTree(state.sets), 0)
+      return out
+    })
 
     /** 当前状态写回地址：换页 / 换卷 / 点开哪条记录后刷新都还停在原地 */
     const syncUrl = () => {
@@ -220,8 +233,8 @@ export default defineComponent({
                   value={String(state.paper?.id ?? 0)}
                   onChange={onSetChange}
                 >
-                  {state.sets.filter((s) => s.id > 0 && !s.archived).map((s) => (
-                    <option key={s.id} value={s.id}>{s.title}</option>
+                  {setOptions.value.filter((s) => s.id > 0).map((s) => (
+                    <option key={s.id} value={s.id}>{s.label}</option>
                   ))}
                 </select>
               )

@@ -13,6 +13,12 @@ public sealed class PaperSet
     [Column("archived")] public int Archived { get; set; }
 
     /// <summary>
+    /// 父套卷的 gid；空串 = 顶层。套卷可以任意层级嵌套，
+    /// 一个父套卷既能直接挂试卷，也能挂子套卷。
+    /// </summary>
+    [Column("parent_gid")] public string ParentGid { get; set; } = "";
+
+    /// <summary>
     /// 组在列表里的次序，越小越靠前；同值时按更新时间倒序。
     /// 用户拖一次就整串重编号（0..n-1），所以换设备、换浏览器看到的顺序一致。
     /// </summary>

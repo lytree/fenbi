@@ -37,10 +37,15 @@ import java.util.Locale
 class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private sealed interface Node {
-        data class Header(val set: PaperSet, val collapsed: Boolean) : Node
+        data class Header(val set: PaperSet, val collapsed: Boolean, val depth: Int) : Node
 
         /** 一份卷：点整行 = 整卷作答；点行尾箭头 = 展开层级 */
-        data class Row(val paper: Paper, val expanded: Boolean, val moduleCount: Int) : Node
+        data class Row(
+            val paper: Paper,
+            val expanded: Boolean,
+            val moduleCount: Int,
+            val depth: Int,
+        ) : Node
 
         /** 一个大类：点整行 = 只做这个大类；有材料时箭头可展开 */
         data class SectionRow(
@@ -50,7 +55,8 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             val scopeKey: String,
             val sectionKey: String,
             val expanded: Boolean,
-            val expandable: Boolean
+            val expandable: Boolean,
+            val depth: Int,
         ) : Node
 
         /** 一则材料：点整行 = 只做这一则材料 */
@@ -58,7 +64,8 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             val paperId: Long,
             val title: String,
             val count: Int,
-            val scopeKey: String
+            val scopeKey: String,
+            val depth: Int,
         ) : Node
     }
 
@@ -117,52 +124,87 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         this.selected = selected
         nodes.clear()
         sets.forEach { set ->
-            val folded = keyOf(set) in collapsed
-            nodes.add(Node.Header(set, folded))
-            if (folded) return@forEach
-            set.papers.forEach { paper ->
-                val structure = structures[paper.id]
-                val expanded = paper.id in expandedPapers && structure != null
-                nodes.add(
-                    Node.Row(
-                        paper = paper,
-                        expanded = expanded,
-                        moduleCount = structure?.sections?.size ?: 0
-                    )
-                )
-                if (!expanded) return@forEach
-                structure!!.sections.forEachIndexed { sectionIndex, section ->
-                    val key = sectionKey(paper.id, section.startIndex)
-                    val expandable = section.groups.any { it.isMaterialGroup }
-                    val sectionExpanded = expandable && key in expandedSections
-                    nodes.add(
-                        Node.SectionRow(
-                            paperId = paper.id,
-                            title = section.name ?: UNCATEGORIZED,
-                            count = section.count,
-                            scopeKey = ExamScope.ofSection(section).key,
-                            sectionKey = key,
-                            expanded = sectionExpanded,
-                            expandable = expandable
-                        )
-                    )
-                    if (!sectionExpanded) return@forEachIndexed
-                    // 材料序号在同一大类内从 1 数，与 ExamScope.label() 的「材料N」一致
-                    section.groups.filter { it.isMaterialGroup }.forEachIndexed { index, group ->
-                        nodes.add(
-                            Node.MaterialRow(
-                                paperId = paper.id,
-                                title = MATERIAL_FMT.format(index + 1),
-                                count = group.count,
-                                scopeKey = ExamScope.ofMaterial(group).key
-                            )
-                        )
-                    }
-                }
-            }
+            addSet(set, depth = 0, collapsed, expandedPapers, expandedSections, structures)
         }
         notifyDataSetChanged()
     }
+
+    /**
+     * 套卷树按 DFS 摊平：**父套卷 → 自己直接挂的卷 → 子套卷（再往里缩一格）**。
+     * 深度不限；子套卷的卷、大类、材料依次多缩一层。
+     */
+    private fun addSet(
+        set: PaperSet,
+        depth: Int,
+        collapsed: Set<Long>,
+        expandedPapers: Set<Long>,
+        expandedSections: Set<String>,
+        structures: Map<Long, PaperStructure>,
+    ) {
+        val folded = keyOf(set) in collapsed
+        nodes.add(Node.Header(set, folded, depth))
+        if (folded) return
+        set.papers.forEach { paper ->
+            addPaper(paper, depth, expandedPapers, expandedSections, structures)
+        }
+        set.children.forEach { child ->
+            addSet(child, depth + 1, collapsed, expandedPapers, expandedSections, structures)
+        }
+    }
+
+    private fun addPaper(
+        paper: Paper,
+        depth: Int,
+        expandedPapers: Set<Long>,
+        expandedSections: Set<String>,
+        structures: Map<Long, PaperStructure>,
+    ) {
+        val structure = structures[paper.id]
+        val expanded = paper.id in expandedPapers && structure != null
+        nodes.add(
+            Node.Row(
+                paper = paper,
+                expanded = expanded,
+                moduleCount = structure?.sections?.size ?: 0,
+                depth = depth,
+            )
+        )
+        if (!expanded) return
+        structure!!.sections.forEach { section ->
+            val key = sectionKey(paper.id, section.startIndex)
+            val expandable = section.groups.any { it.isMaterialGroup }
+            val sectionExpanded = expandable && key in expandedSections
+            nodes.add(
+                Node.SectionRow(
+                    paperId = paper.id,
+                    title = section.name ?: UNCATEGORIZED,
+                    count = section.count,
+                    scopeKey = ExamScope.ofSection(section).key,
+                    sectionKey = key,
+                    expanded = sectionExpanded,
+                    expandable = expandable,
+                    depth = depth,
+                )
+            )
+            if (!sectionExpanded) return@forEach
+            // 材料序号在同一大类内从 1 数，与 ExamScope.label() 的「材料N」一致
+            section.groups.filter { it.isMaterialGroup }.forEachIndexed { index, group ->
+                nodes.add(
+                    Node.MaterialRow(
+                        paperId = paper.id,
+                        title = MATERIAL_FMT.format(index + 1),
+                        count = group.count,
+                        scopeKey = ExamScope.ofMaterial(group).key,
+                        depth = depth,
+                    )
+                )
+            }
+        }
+    }
+
+    /** 组自己直接挂的卷 + 所有子孙套卷里的卷 */
+    private fun subtreePapers(set: PaperSet): List<Paper> =
+        set.papers + set.children.flatMap { subtreePapers(it) }
 
     /** 折叠状态用的键：未分组（id = 0）用 -1，避免和真实 id 撞上 */
     fun keyOf(set: PaperSet): Long = if (set.id > 0) set.id else UNGROUPED_KEY
@@ -204,14 +246,18 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val set = node.set
         // chevron 往右指 = 展开，往「下」指 = 收起，靠旋转同一个图标，不用备两张图
         holder.binding.arrow.rotation = if (node.collapsed) -90f else 0f
-        val groupGids = set.papers.map { it.gid }.filter { it.isNotBlank() }
+        // 多选 / 下载按整棵子树算；整组作答仍只合并直接挂的卷（见 canAnswerGroup）
+        val groupPapers = subtreePapers(set)
+        val groupGids = groupPapers.map { it.gid }.filter { it.isNotBlank() }
         val selectedCount = groupGids.count { it in selected }
         holder.binding.title.text = if (selecting && selectedCount > 0) "✓ ${set.title}" else set.title
+        indentSetHeader(holder.binding.root, node.depth)
         holder.binding.subtitle.text = buildString {
             append("${set.paperCount} 份 · ${set.questionCount} 题")
+            if (set.children.isNotEmpty()) append(" · ${set.children.size} 个子套卷")
             dateText(set.createdAt)?.let { append(" · ").append(it) }
             if (groupGids.isNotEmpty()) {
-                val ready = set.papers.count { it.isLocallyUsable }
+                val ready = groupPapers.count { it.isLocallyUsable }
                 append(" · 已下载 ").append(ready).append('/').append(groupGids.size)
             }
         }
@@ -267,7 +313,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         holder.binding.downloadState.setOnClickListener { onDownloadStateClick?.invoke(p) }
         holder.binding.select.visibility = if (selecting) View.VISIBLE else View.GONE
         holder.binding.select.alpha = if (p.gid in selected) 1f else 0.25f
-        indent(holder.binding.root, LEVEL_PAPER)
+        indent(holder.binding.root, node.depth + LEVEL_PAPER)
         holder.binding.root.setOnClickListener {
             if (selecting) onTogglePaperSelect?.invoke(p) else onPaperClick?.invoke(p)
         }
@@ -318,7 +364,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         b.chevron.rotation = if (node.expanded) 90f else 0f
         b.chevron.setOnClickListener { onToggleSection?.invoke(node.sectionKey) }
         b.root.setOnClickListener { onAnswerScope?.invoke(node.paperId, node.scopeKey) }
-        indent(b.root, LEVEL_SECTION)
+        indent(b.root, node.depth + LEVEL_SECTION)
     }
 
     private fun bindMaterial(holder: LevelVH, node: Node.MaterialRow) {
@@ -335,7 +381,19 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         b.chevron.visibility = View.INVISIBLE
         b.chevron.setOnClickListener(null)
         b.root.setOnClickListener { onAnswerScope?.invoke(node.paperId, node.scopeKey) }
-        indent(b.root, LEVEL_MATERIAL)
+        indent(b.root, node.depth + LEVEL_MATERIAL)
+    }
+
+    /**
+     * 子套卷标题跟父套卷的卷子对齐；顶层标题不缩进。
+     * 回收复用 ViewHolder 时也要把缩进改回来，所以 depth 0 显式复位成 0。
+     */
+    private fun indentSetHeader(view: View, depth: Int) {
+        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val base = view.resources.getDimensionPixelSize(R.dimen.fb_page_pad)
+        val step = (view.resources.displayMetrics.density * INDENT_STEP_DP).toInt()
+        lp.marginStart = if (depth <= 0) 0 else base + step * (depth - 1)
+        view.layoutParams = lp
     }
 
     /**

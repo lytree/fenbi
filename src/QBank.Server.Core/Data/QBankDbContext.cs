@@ -61,6 +61,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     {
         model.Entity<Account>().HasIndex(a => a.Identifier).IsUnique();
         model.Entity<PaperSet>().HasIndex(s => s.LibraryGid);
+        model.Entity<PaperSet>().HasIndex(s => s.ParentGid);
         model.Entity<Paper>().HasIndex(p => p.SetGid);
         model.Entity<Question>().HasIndex(q => new { q.PaperGid, q.Position });
         model.Entity<Snapshot>().HasIndex(s => new { s.AccountId, s.CreatedAt });
@@ -557,7 +558,14 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
                 ("content_rev", "INTEGER NOT NULL DEFAULT 0"),
                 // 套卷顺序：旧库补 0，等于「全都按更新时间倒序」，和加这列之前一样
                 ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
+                // 套卷层级：空串 = 顶层；旧库补空串，层级结构保持原来的平铺
+                ("parent_gid", "TEXT NOT NULL DEFAULT ''"),
             ]);
+            using (var index = connection.CreateCommand())
+            {
+                index.CommandText = "CREATE INDEX IF NOT EXISTS idx_paper_sets_parent ON paper_sets(parent_gid)";
+                index.ExecuteNonQuery();
+            }
             EnsureColumns("libraries", [("content_rev", "INTEGER NOT NULL DEFAULT 0")]);
             ContentVersioning.BackfillCatalogVersionsAsync(this).GetAwaiter().GetResult();
         }

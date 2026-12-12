@@ -3,7 +3,7 @@ import { clientApi } from '../client-api'
 import { moveSheet, reorderSets, state, ui } from '../store'
 import type { PaperSetInfo } from '../types'
 
-const set = (id: number, archived = false): PaperSetInfo => ({
+const set = (id: number, archived = false, parentId = 0): PaperSetInfo => ({
   id,
   title: `组${id}`,
   source: '',
@@ -12,6 +12,7 @@ const set = (id: number, archived = false): PaperSetInfo => ({
   missingAnswers: 0,
   editable: true,
   archived,
+  parentId,
   papers: [],
 })
 
@@ -65,7 +66,11 @@ describe('套卷拖动排序', () => {
     state.sets = [set(1), set(2), set(3)]
     await reorderSets(1, 3, 'after')
     expect(state.sets.map((s) => s.id)).toEqual([2, 3, 1])
-    expect(save).toHaveBeenCalledWith([2, 3, 1])
+    expect(save).toHaveBeenCalledWith([
+      { id: 2, parentId: 0 },
+      { id: 3, parentId: 0 },
+      { id: 1, parentId: 0 },
+    ])
   })
 
   it('拖到目标组的前面', async () => {
@@ -81,8 +86,39 @@ describe('套卷拖动排序', () => {
     await reorderSets(4, 1, 'before')
     expect(state.sets.map((s) => s.id)).toEqual([4, 2, 1, 3])
     expect(state.sets.filter((s) => !s.archived).map((s) => s.id)).toEqual([4, 1, 3])
-    // 归档组也一起传上去：服务端要把整串编号排干净，不给下次留并列
-    expect(save).toHaveBeenCalledWith([4, 2, 1, 3])
+    // 归档组不参与拖动，上传的只有在用的那一串
+    expect(save).toHaveBeenCalledWith([
+      { id: 4, parentId: 0 },
+      { id: 1, parentId: 0 },
+      { id: 3, parentId: 0 },
+    ])
+  })
+
+  it('拖到目标中间：成为子套卷，parentId 一起写到服务端', async () => {
+    const save = vi.spyOn(clientApi, 'setsOrder').mockResolvedValue(undefined)
+    state.sets = [set(1), set(2)]
+    await reorderSets(2, 1, 'inside')
+    expect(state.sets.map((s) => [s.id, s.parentId])).toEqual([[1, 0], [2, 1]])
+    expect(save).toHaveBeenCalledWith([
+      { id: 1, parentId: 0 },
+      { id: 2, parentId: 1 },
+    ])
+  })
+
+  it('不能把父套卷拖进自己的子孙里', async () => {
+    const save = vi.spyOn(clientApi, 'setsOrder').mockResolvedValue(undefined)
+    state.sets = [set(1), set(2, false, 1)]
+    await reorderSets(1, 2, 'inside')
+    expect(state.sets.map((s) => [s.id, s.parentId])).toEqual([[1, 0], [2, 1]])
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('拖到子孙的前后同样会成环，也要拒绝', async () => {
+    const save = vi.spyOn(clientApi, 'setsOrder').mockResolvedValue(undefined)
+    state.sets = [set(1), set(2, false, 1)]
+    await reorderSets(1, 2, 'before')
+    expect(state.sets.map((s) => [s.id, s.parentId])).toEqual([[1, 0], [2, 1]])
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('拖到没显示出来的归档组上：不动，也不写服务端', async () => {

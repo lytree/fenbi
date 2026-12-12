@@ -224,6 +224,7 @@ public static class McpEndpoints
                     {
                         gid = s.Gid,
                         libraryGid = s.LibraryGid,
+                        parentGid = s.ParentGid,
                         title = s.Title,
                         source = s.Source,
                         archived = s.Archived != 0,
