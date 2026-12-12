@@ -69,9 +69,8 @@
 
     <!-- 顶栏：内容高 44dp，状态栏高度由 FbTitleBar 并入 padding -->
     <dimen name="fb_bar_h">44dp</dimen>
-    <!-- 写画工具条：悬浮在卷面上方的一条窄条；题卡顶部按这个高度预留空白（见 item_question_page.xml），
-         所以这条越矮，卷面上凭空多出的留白越小 —— 40dp 是「图标还看得清、又不把题挤下去」的折中值。 -->
-    <dimen name="fb_ink_bar_h">40dp</dimen>
+    <!-- 悬浮工具条和题卡顶部预留共用高度。 -->
+    <dimen name="fb_ink_bar_h">34dp</dimen>
     <!-- 答题页顶栏：比通用标题栏（44dp）再矮一档，给卷面多留一行题干 -->
     <dimen name="fb_title_bar_h">40dp</dimen>
     <!-- 一级分栏 / 筛选胶囊的等高尺寸（学习中心） -->

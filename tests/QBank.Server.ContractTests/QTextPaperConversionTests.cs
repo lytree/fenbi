@@ -8,6 +8,16 @@ namespace QBank.Server.ContractTests;
 public class QTextPaperConversionTests
 {
     [Fact]
+    public void OptionNumberRemainsLiteralInPrint()
+    {
+        var paths = new Dictionary<string, string>();
+        var option = PaperMarkdownConverter.Convert("1. 甲", paths, paths, QTextParser.Profile.Inline);
+        Assert.Equal("paragraph", option[0]!["type"]!.GetValue<string>());
+        Assert.Equal("1. 甲", option[0]!["children"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal("list", PaperMarkdownConverter.Convert("1. 甲", paths, paths)[0]!["type"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void SharedVectorsMatchServerStructure()
     {
         var root = FindWorkspaceRoot();

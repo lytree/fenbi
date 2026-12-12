@@ -22,10 +22,17 @@ installFormulaRuntime()
 const hostedOnServer = window.location.pathname.startsWith('/web')
 const signedIn = loadServerSession() !== null
 const full = readFullQuery()
+const params = new URLSearchParams(window.location.search)
+const versionView = params.get('view') === 'version'
 
-if (hostedOnServer && !signedIn) {
+if ((hostedOnServer || versionView) && !signedIn) {
   document.title = '登录 · 题库编辑器'
   createApp(ServerLogin).mount('#app')
+} else if (versionView) {
+  document.title = '历史版本 · 题库'
+  void import('./components/VersionView').then(({ default: VersionView }) => {
+    createApp(VersionView, { gid: params.get('paper') ?? '', id: params.get('version') ?? '' }).mount('#app')
+  })
 } else if (full) {
   document.title = `${FULL_PANE_LABEL[full.pane]} · 题库`
   createApp(FullView, { query: full }).mount('#app')

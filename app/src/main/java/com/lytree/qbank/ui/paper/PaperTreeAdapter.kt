@@ -251,23 +251,43 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val groupGids = groupPapers.map { it.gid }.filter { it.isNotBlank() }
         val selectedCount = groupGids.count { it in selected }
         holder.binding.title.text = if (selecting && selectedCount > 0) "✓ ${set.title}" else set.title
-        indentSetHeader(holder.binding.root, node.depth)
-        holder.binding.subtitle.text = buildString {
-            append("${set.paperCount} 份 · ${set.questionCount} 题")
-            if (set.children.isNotEmpty()) append(" · ${set.children.size} 个子套卷")
-            dateText(set.createdAt)?.let { append(" · ").append(it) }
-            if (groupGids.isNotEmpty()) {
-                val ready = groupPapers.count { it.isLocallyUsable }
-                append(" · 已下载 ").append(ready).append('/').append(groupGids.size)
-            }
+        indent(holder.binding.root, node.depth)
+        val wide = holder.itemView.resources.configuration.screenWidthDp >= 600
+        val ready = groupPapers.count { it.gid.isNotBlank() && it.isLocallyUsable }
+        val download = "已下载 $ready/${groupGids.size}"
+        val showProgress = wide && groupGids.isNotEmpty()
+        holder.binding.downloadSummary.visibility = if (showProgress) View.VISIBLE else View.GONE
+        if (showProgress) {
+            holder.binding.downloadCount.text = download
+            holder.binding.downloadProgress.max = groupGids.size
+            holder.binding.downloadProgress.progress = ready
         }
-        // 缺答案从灰字里提出来做成橙色胶囊：扫列表时先看到「要补答案」的组
-        holder.binding.missing.text = "缺 ${set.missingAnswers} 答案"
-        holder.binding.missing.visibility = if (set.missingAnswers > 0) View.VISIBLE else View.GONE
+        // 目录未下载的卷没有本地题量，不能把部分下载的题数标作全组总数。
+        val missing = groupPapers.sumOf { it.missingAnswers }
+        holder.binding.subtitle.text = buildList {
+            if (set.children.isNotEmpty()) add("${set.children.size} 个子套卷")
+            if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份试卷")
+            val count = groupPapers.sumOf { it.questionCount }
+            if (count > 0) add(if (ready < groupGids.size) "本地 $count 题" else "$count 题")
+            if (!wide && groupGids.isNotEmpty()) add(download)
+            if (!wide && missing > 0) add("缺 $missing 答案")
+            dateText(set.createdAt)?.let { add(it) }
+        }.joinToString(" · ")
+        holder.binding.missing.text = "缺 $missing 答案"
+        holder.binding.missing.visibility = if (wide && missing > 0) View.VISIBLE else View.GONE
         // 整组作答：「未分组」是兜底伪组（没有组行可查），隐藏；
         // 组里只有一份卷时照样给入口，点的就是那份卷本身（见 Fragment.answerGroup）
         val canAnswerGroup = set.id > 0L && set.papers.isNotEmpty() && !selecting
-        holder.binding.groupAnswer.visibility = if (canAnswerGroup) View.VISIBLE else View.GONE
+        holder.binding.groupAnswer.visibility = when {
+            canAnswerGroup -> View.VISIBLE
+            wide && !selecting -> View.INVISIBLE
+            else -> View.GONE
+        }
+        holder.binding.groupAnswer.text = if (set.children.isEmpty() || !canAnswerGroup) {
+            holder.itemView.context.getString(R.string.tree_answer_group)
+        } else {
+            "本级作答"
+        }
         holder.binding.groupAnswer.setOnClickListener { onGroupAnswer?.invoke(set) }
         holder.binding.select.visibility = if (selecting) View.VISIBLE else View.GONE
         holder.binding.select.alpha = when {
@@ -384,27 +404,12 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         indent(b.root, node.depth + LEVEL_MATERIAL)
     }
 
-    /**
-     * 子套卷标题跟父套卷的卷子对齐；顶层标题不缩进。
-     * 回收复用 ViewHolder 时也要把缩进改回来，所以 depth 0 显式复位成 0。
-     */
-    private fun indentSetHeader(view: View, depth: Int) {
-        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val base = view.resources.getDimensionPixelSize(R.dimen.fb_page_pad)
-        val step = (view.resources.displayMetrics.density * INDENT_STEP_DP).toInt()
-        lp.marginStart = if (depth <= 0) 0 else base + step * (depth - 1)
-        view.layoutParams = lp
-    }
-
-    /**
-     * 组内卷子往里缩一格：靠缩进读出层级，不额外画连接线。
-     * 卡片本身有 16dp 的页面边距，每深一层再加 14dp。
-     */
+    /** 所有行共用页面边距，子套卷与父组下的试卷对齐。深层缩进封顶，给标题留足空间。 */
     private fun indent(view: View, level: Int) {
         val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val base = view.resources.getDimensionPixelSize(R.dimen.fb_page_pad)
         val step = (view.resources.displayMetrics.density * INDENT_STEP_DP).toInt()
-        lp.marginStart = base + step * (level - 1)
+        lp.marginStart = base + step * level.coerceAtMost(5)
         view.layoutParams = lp
     }
 

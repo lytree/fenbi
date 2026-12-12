@@ -160,6 +160,7 @@ export default defineComponent({
                 profile="block"
                 rows={2}
                 ariaLabel={`第 ${g.start + 1} 题组材料`}
+                dataField={`material-${g.start}`}
                 placeholder="材料正文：支持公式、表格、图片，截图可直接粘贴"
                 onUpdate:modelValue={(value: string) => setGroupMaterial(g.start, value)}
               />

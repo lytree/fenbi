@@ -14,7 +14,7 @@ import {
 import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
 import type { LessonScript } from './lesson'
 import type {
-  PaperProfile, PaperSetInfo, Question, QuestionType, SetPaperInfo, Sheet, VersionInfo, WireSheet, WireQuestion,
+  PaperProfile, PaperSetInfo, PublishBase, Question, QuestionType, SetPaperInfo, Sheet, VersionInfo, WireSheet, WireQuestion,
 } from './types'
 import type {
   DedupeResponse, PaperResponse, PublishResponse, RecordDetail, RecordInfo, SearchParams, SearchResponse,
@@ -166,6 +166,16 @@ export async function saveServerSetOrder(items: { id: number; parentId: number }
   await serverReorderSets(session(), placements)
 }
 
+export async function moveServerPaper(gid: string, baseRev: number, targetId: number) {
+  const setGid = setGidById.get(targetId)
+  if (!setGid) throw new Error('请刷新后重新选择分组')
+  await request(session(), `/v1/papers/${encodeURIComponent(gid)}/set`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ setGid, baseRev }),
+  })
+}
+
 /** 打开一组：组里每份卷一个 sheet。 */
 export async function loadServerPaper(setId: number): Promise<PaperResponse> {
   const s = session()
@@ -173,11 +183,17 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
   const gid = meta?.gid ?? setGidById.get(setId)
   if (!gid) throw new Error('找不到这个题库组，刷新列表后再试')
   const summaries = await serverPapers(s, gid)
+  const publishBase: PublishBase | undefined = meta
+    ? { gid, rev: meta.rev, libraryGid: meta.libraryGid, papers: [] } : undefined
   const sheets: Sheet[] = []
   let questionCount = 0
   let missing = 0
   for (const summary of summaries) {
     const detail = await serverPaper(s, summary.gid)
+    publishBase?.papers.push({
+      gid: summary.gid, rev: detail.rev,
+      questions: detail.questions.map(q => ({ gid: q.gid, rev: q.rev })),
+    })
     paperGidById.set(idOfGid(summary.gid), summary.gid)
     paperRev.set(summary.gid, detail.rev)
     for (const q of detail.questions) questionRev.set(q.gid, q.rev ?? 0)
@@ -198,7 +214,7 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
       serverGid: summary.gid,
     } as Sheet)
   }
-  return { id: setId, title: meta?.title ?? '', sheets, questionCount, missingAnswers: missing }
+  return { id: setId, title: meta?.title ?? '', sheets, questionCount, missingAnswers: missing, publishBase }
 }
 
 /**
@@ -486,6 +502,15 @@ function uuid(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+function assertUnchanged(
+  before: { gid: string; rev: number }[], now: { gid: string; rev: number }[], label: string,
+) {
+  const revisions = new Map(before.map(x => [x.gid, x.rev]))
+  if (before.length !== now.length || now.some(x => !revisions.has(x.gid) || revisions.get(x.gid) !== x.rev)) {
+    throw new Error(`${label}已在服务器变更，发布已停止。本地修改仍在，请先备份草稿再重新打开核对。`)
+  }
+}
+
 /**
  * 发布：把编辑器里的组 / 卷 / 题写回服务端。
  *
@@ -497,10 +522,12 @@ export async function publishServer(
   replace: boolean,
   sheets: WireSheet[],
   parentId = 0,
+  base?: PublishBase,
 ): Promise<PublishResponse> {
   const s = session()
   const libraries = await serverLibraries(s)
-  let library = libraries[0]
+  let library = base ? libraries.find(l => l.gid === base.libraryGid) : libraries[0]
+  if (base && !library) throw new Error('原题库不可用，请检查登录账号')
   if (!library) {
     const created = await fetch(`${s.baseUrl}/v1/libraries`, {
       method: 'POST',
@@ -517,7 +544,12 @@ export async function publishServer(
   // 存在但没确认覆盖就抛回给 store。
   const sets = await serverSets(s, library.gid)
   const wantedParentGid = parentId > 0 ? setGidById.get(parentId) ?? '' : ''
-  const existingSet = sets.find((x) => x.title === title && (x.parentGid ?? '') === wantedParentGid)
+  const sameName = sets.find((x) => x.title === title && (x.parentGid ?? '') === wantedParentGid)
+  const existingSet = base ? sets.find(x => x.gid === base.gid) : sameName
+  if (base) {
+    assertUnchanged([base], existingSet ? [existingSet] : [], '题库组')
+    if (sameName && sameName.gid !== base.gid) throw new Error('当前层级已有另一同名组，请修改组名')
+  }
   if (existingSet && !replace) {
     throw new Error('同一层级下已经有同名的一组，确认覆盖吗？')
   }
@@ -535,6 +567,15 @@ export async function publishServer(
   })
 
   const existingPapers = existingSet ? await serverPapers(s, setGid) : []
+  if (base) assertUnchanged(base.papers, existingPapers, '试卷列表')
+  // 即使本地已移除整卷，也要检查卷内是否出现了别人的新题。
+  const checked = new Map<string, Awaited<ReturnType<typeof serverPaper>>>()
+  for (const original of base?.papers ?? []) {
+    const remote = await serverPaper(s, original.gid)
+    assertUnchanged([original], [remote], remote.name)
+    assertUnchanged(original.questions, remote.questions, `「${remote.name}」中的题目`)
+    checked.set(original.gid, remote)
+  }
   const keptPaperGids = new Set<string>()
   let questionCount = 0
   let disabledQuestions = 0
@@ -542,10 +583,10 @@ export async function publishServer(
   for (const sheet of sheets) {
     const byGid = existingPapers.find((p) => p.gid === (sheet.serverGid as string | undefined))
     const byName = existingPapers.find((p) => p.name === sheet.name)
-    const existing = byGid ?? byName
+    const existing = byGid ?? (base ? undefined : byName)
     const paperGid = existing?.gid ?? uuid()
     keptPaperGids.add(paperGid)
-    const detail = existing ? await serverPaper(s, paperGid) : null
+    const detail = existing ? checked.get(paperGid) ?? await serverPaper(s, paperGid) : null
     const paperBaseRev = detail?.rev ?? 0
     const knownQuestions = new Map((detail?.questions ?? []).map((q) => [q.gid, q]))
 

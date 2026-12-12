@@ -85,6 +85,37 @@ public sealed class QuestionBatchTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Move_keeps_questions_and_history_and_rejects_stale_or_foreign_targets()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        db.Libraries.Add(new Library { Gid = "other", AccountId = "a2", Name = "其他库" });
+        db.PaperSets.AddRange(new PaperSet { Gid = "s2", LibraryGid = "l1" },
+            new PaperSet { Gid = "foreign", LibraryGid = "other" });
+        await db.SaveChangesAsync();
+        var before = await db.PaperSets.AsNoTracking().ToDictionaryAsync(s => s.Gid, s => s.ContentRev);
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", _token);
+        const string path = "/v1/papers/p1";
+        var saved = await _client.PostAsync(path + "/versions", null);
+        saved.EnsureSuccessStatusCode();
+        var id = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetProperty("id").GetString();
+        var invalid = await _client.PutAsJsonAsync(path + "/set", new { baseRev = 1, setGid = "foreign" });
+        Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
+        var moved = await _client.PutAsJsonAsync(path + "/set", new { baseRev = 1, setGid = "s2" });
+        moved.EnsureSuccessStatusCode();
+        var stale = await _client.PutAsJsonAsync(path + "/set", new { baseRev = 1, setGid = "s1" });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var snapshot = await _client.GetFromJsonAsync<JsonElement>(path + "/versions/" + id);
+        Assert.Equal("s1", snapshot.GetProperty("paper").GetProperty("setGid").GetString());
+        Assert.Equal("甲", snapshot.GetProperty("questions")[0].GetProperty("options")[0].GetProperty("text").GetString());
+        Assert.Equal("s2", (await db.Papers.AsNoTracking().SingleAsync()).SetGid);
+        Assert.Equal(2, await db.Questions.CountAsync(q => q.PaperGid == "p1"));
+        Assert.Equal(1, await db.PaperVersions.CountAsync());
+        foreach (var set in await db.PaperSets.AsNoTracking().Where(s => s.LibraryGid == "l1").ToListAsync())
+            Assert.True(set.ContentRev > before[set.Gid]);
+    }
+
+    [Fact]
     public async Task Score_batch_updates_all_revisions_and_paper_total()
     {
         var response = await _client.SendAsync(Request(new

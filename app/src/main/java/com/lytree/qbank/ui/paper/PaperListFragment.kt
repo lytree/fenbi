@@ -29,7 +29,6 @@ import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
 import com.lytree.qbank.ui.settings.SettingsFragment
-import com.lytree.qbank.ui.study.StudyFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,10 +121,6 @@ class PaperListFragment : Fragment(), Refreshable {
         adapter.onDownloadStateClick = { paper -> showDownloadState(paper) }
         binding.emptyAction.setText(R.string.action_server_settings)
         binding.emptyAction.setOnClickListener { openSettings() }
-        binding.homeStudyBox.visibility = View.VISIBLE
-        binding.btnDue.setOnClickListener { openReview("due") }
-        binding.btnWrong.setOnClickListener { openReview("weak") }
-        binding.btnFavorite.setOnClickListener { openReview("favorite") }
 
         observeDownloads()
         refreshCatalogOnce()
@@ -159,45 +154,6 @@ class PaperListFragment : Fragment(), Refreshable {
             // 目录里可能只是「组的次序变了」而没有卷增删，所以只要落库成功就重排一次，
             // 不能只看新增/更新的卷数——否则编辑器里拖过的次序要等下次进页面才生效。
             if (applied != null && _binding != null) refresh()
-        }
-    }
-
-    private fun openReview(mode: String) {
-        // 错题 / 收藏走独立页（带作用域与掌握状态筛选），到期进学习中心。
-        val target = when (mode) {
-            "weak" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("wrong")
-            "favorite" -> com.lytree.qbank.ui.collection.CollectionFragment.newInstance("favorite")
-            else -> StudyFragment()
-        }
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.container, target)
-            .addToBackStack(null)
-            .commit()
-    }
-
-    private fun loadHomeStudy() {
-        viewLifecycleOwner.lifecycleScope.launch {
-            val stats = withContext(Dispatchers.IO) {
-                Triple(
-                    db.studyOverview(),
-                    db.reviewQuestionIds("due").size,
-                    Triple(
-                        db.wrongQuestionIds(db.reviewPreference("includePartialWrong", "1") == "1").size,
-                        db.listFavoriteIds().size,
-                        0,
-                    ),
-                )
-            }
-            if (_binding == null) return@launch
-            binding.tvToday.text = if (stats.first.todayAnswered > 0) {
-                "今日已练 ${stats.first.todayAnswered} 题 · 正确 ${stats.first.todayCorrect}"
-            } else {
-                "今日还未练习"
-            }
-            binding.tvStreak.text = "连续 ${stats.first.streakDays} 天"
-            binding.btnDue.text = "到期复习\n${stats.second}"
-            binding.btnWrong.text = "错题本\n${stats.third.first}"
-            binding.btnFavorite.text = "收藏夹\n${stats.third.second}"
         }
     }
 
@@ -997,7 +953,6 @@ class PaperListFragment : Fragment(), Refreshable {
     override fun onResume() {
         super.onResume()
         refresh()
-        if (_binding != null) loadHomeStudy()
     }
 
     private fun prefs() = requireContext().getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)

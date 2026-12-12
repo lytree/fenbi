@@ -3089,6 +3089,49 @@ body.pane-dragging {
 
 /* 页签条：14px 标签 + 选中项下方 2px 主色 ink bar。
    「收起」按钮单独拎出来钉在右侧，页签再多也不会被挤到滚动区外 */
+.trial-tools, .trial-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+
+  .seg { margin-left: auto; }
+}
+
+.trial-pane {
+  background: var(--bg-layout);
+  padding: 12px;
+
+  .pv-q { max-width: 375px; margin: 0 auto; overflow-wrap: anywhere; }
+  &.wide .pv-q { max-width: 736px; }
+  .pv-tagrow button { margin-left: auto; }
+  details { margin: 10px 0; }
+  summary { color: var(--primary); cursor: pointer; }
+  .trial-actions { padding: 14px 0; }
+  .mini-hint { display: block; margin-top: 12px; }
+}
+
+.trial-result {
+  background: var(--bg-layout);
+  padding: 12px;
+  border-radius: var(--radius);
+  line-height: 1.7;
+  strong { color: var(--primary); }
+  > div { margin-top: 8px; }
+}
+
+.preview > .paper-print-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-secondary);
+  font-size: 12px;
+}
+
 .ptabs-wrap {
   display: flex;
   align-items: center;
@@ -4831,7 +4874,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 .ghost.sm.danger { color: var(--error); }
 
-.res-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.res-actions > .field { flex: 1 1 150px; min-width: 0; }
+.res-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .res-total { @include label; color: var(--text-tertiary); }
 .res-file { display: none; }
 

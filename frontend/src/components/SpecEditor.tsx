@@ -479,6 +479,7 @@ export default defineComponent({
               <summary>高级：原始 JSON</summary>
               <textarea
                 class={['field', 'spec-json', responseDraftError.value && 'bad-json']}
+                data-field="response"
                 rows={5}
                 spellcheck={false}
                 value={responseDraft.value}
@@ -581,6 +582,7 @@ export default defineComponent({
               <summary>高级：原始 JSON</summary>
               <textarea
                 class={['field', 'spec-json', gradingDraftError.value && 'bad-json']}
+                data-field="grading"
                 rows={4}
                 spellcheck={false}
                 value={gradingDraft.value}

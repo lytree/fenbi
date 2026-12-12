@@ -9,6 +9,49 @@ public static class PaperEndpoints
 {
     public static IEndpointRouteBuilder MapPaperEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapPut("/v1/papers/{gid}/set", async (HttpRequest request, QBankDbContext db, string gid) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var root = await Api.ReadJson(request, Api.MaxJsonBytes);
+            if (root is not { ValueKind: JsonValueKind.Object } body)
+                return Api.Error(400, "BAD_JSON", "缺少分组信息");
+
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var paper = await ContentStore.LoadPaperAsync(db, account.Id, gid);
+            if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到这份试卷");
+            if (paper.Rev != Api.Int(body, "baseRev", -1))
+                return Api.Error(409, "REVISION_CONFLICT", "试卷已更新，请刷新后再移动");
+            var target = await ContentStore.LoadSetAsync(db, account.Id, Api.Text(body, "setGid"));
+            if (target is null || target.Archived != 0)
+                return Api.Error(404, "NOT_FOUND", "目标分组不存在或已归档");
+            if (paper.SetGid == target.Gid) return Results.Json(new { gid, paper.SetGid, paper.Rev });
+
+            var source = (await ContentStore.LoadSetAsync(db, account.Id, paper.SetGid))!;
+            var now = Api.Now();
+            var device = request.Headers["x-qbank-device"].ToString();
+            paper.SetGid = target.Gid;
+            paper.Rev++;
+            paper.UpdatedAt = now;
+            Accounts.RecordChange(db, account.Id, "paper", gid, "upsert", paper.Rev, now);
+            foreach (var set in new[] { source, target })
+            {
+                set.Rev++;
+                Accounts.RecordChange(db, account.Id, "set", set.Gid, "upsert", set.Rev, now);
+            }
+            await db.SaveChangesAsync();
+            SyncPush.RecordRevision(db, account.Id, "paper", gid, paper.Rev, ContentStore.PaperDto(paper), device, now);
+            foreach (var set in new[] { source, target })
+            {
+                var payload = await SyncPush.LoadChangePayloadAsync(db, account.Id, "set", set.Gid);
+                SyncPush.RecordRevision(db, account.Id, "set", set.Gid, set.Rev, payload!, device, now);
+            }
+            Audit.Write(db, account.Id, device, "paper.move", "paper", gid, "applied", now);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.Json(new { gid, paper.SetGid, paper.Rev });
+        });
+
         app.MapPut("/v1/papers/{gid}", async (HttpRequest request, QBankDbContext db, string gid) =>
         {
             var account = await Api.Auth(request, db, Api.Now());

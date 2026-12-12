@@ -1,6 +1,6 @@
 import type {
   EditorPaper, LibraryCatalog, LibrarySaveResult, MindMapCatalog, MindMapSaveResult,
-  MigrationReport, PaperSetInfo,
+  MigrationReport, PaperSetInfo, PublishBase,
   ReciteCatalog, ReciteSaveResult, ReciteSubjectInfo, ResourceFile, Sheet, VersionInfo,
   WireSheet, WordItem, WordsResponse,
 } from './types'
@@ -82,6 +82,7 @@ export interface SetsResponse {
 }
 
 export interface PaperResponse {
+  publishBase?: PublishBase
   id: number
   title: string
   sheets: Sheet[]
@@ -293,9 +294,9 @@ export const api = {
     serverMode() ? loadServerPaper(id) : request<PaperResponse>(`/api/paper?id=${id}`)
   ),
 
-  publish: (title: string, replace: boolean, sheets: WireSheet[], parentId = 0) => (
+  publish: (title: string, replace: boolean, sheets: WireSheet[], parentId = 0, base?: PublishBase) => (
     serverMode()
-      ? publishServer(title, replace, sheets, parentId)
+      ? publishServer(title, replace, sheets, parentId, base)
       : request<PublishResponse>('/api/publish', jsonPost({ title, replace, sheets }))
   ),
 

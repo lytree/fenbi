@@ -35,7 +35,11 @@
     }
     else if kind == "link" { render-inline(node.children) }
     else if kind == "image" {
-      image(node.path, max-width: 100%, max-height: 9cm)
+      layout(size => {
+        let original = measure(image(node.path))
+        let scale = calc.min(1.0, size.width / original.width, 9cm / original.height)
+        image(node.path, width: scale * original.width)
+      })
     } else if kind == "missing-image" {
       box(fill: rgb("#f2f3f5"), inset: 6pt, radius: 3pt)[图片未导入：#node.text]
     }
@@ -43,18 +47,18 @@
 }
 
 #let render-blocks(blocks) = {
-  for block in blocks {
-    let kind = block.at("type", default: "paragraph")
+  for node in blocks {
+    let kind = node.at("type", default: "paragraph")
     if kind == "paragraph" {
-      par(justify: true, spacing: 5pt)[#render-inline(block.children)]
+      par(justify: true, spacing: 5pt)[#render-inline(node.children)]
     } else if kind == "heading" {
-      let level = block.at("level", default: 2)
-      heading(level: level)[#render-inline(block.children)]
+      let level = node.at("level", default: 2)
+      heading(level: level)[#render-inline(node.children)]
     } else if kind == "list" {
-      if block.ordered {
-        enum(start: block.at("start", default: 1), ..block.items.map(item => enum.item(render-blocks(item))))
+      if node.ordered {
+        enum(start: node.at("start", default: 1), ..node.items.map(item => enum.item(render-blocks(item))))
       } else {
-        list(..block.items.map(item => list.item(render-blocks(item))))
+        list(..node.items.map(item => list.item(render-blocks(item))))
       }
     } else if kind == "quote" {
       block(
@@ -62,9 +66,9 @@
         inset: (left: 10pt, right: 8pt, top: 5pt, bottom: 5pt),
         stroke: (left: 2pt + rgb("#8a94a6")),
         fill: rgb("#f7f8fa"),
-      )[#render-blocks(block.children)]
+      )[#render-blocks(node.children)]
     } else if kind == "table" {
-      let rows = block.rows
+      let rows = node.rows
       if rows.len() > 0 {
         table(
           columns: rows.first().len(),
@@ -72,7 +76,7 @@
           inset: 5pt,
           fill: (_, y) => if y == 0 { rgb("#eef1f5") } else { none },
           align: (x, _) => {
-            let values = block.at("align", default: ())
+            let values = node.at("align", default: ())
             let value = if x < values.len() { values.at(x) } else { "left" }
             if value == "center" { center } else if value == "right" { right } else { left }
           },
@@ -80,11 +84,13 @@
         )
       }
     } else if kind == "code" {
-      block(width: 100%, fill: rgb("#f5f6f8"), inset: 7pt, radius: 3pt)[raw(block.text)]
+      block(width: 100%, fill: rgb("#f5f6f8"), inset: 7pt, radius: 3pt)[#raw(node.text)]
+    } else if kind == "image" or kind == "missing-image" {
+      align(center, render-inline((node,)))
     } else if kind == "divider" {
       line(length: 100%, stroke: 0.5pt + rgb("#c8ced8"))
     } else if kind == "text" {
-      par[#block.text]
+      par[#node.text]
     }
   }
 }
@@ -104,7 +110,7 @@
 #let response-area(question) = {
   let response = question.at("response", default: none)
   let kind = question.type
-  if kind == "single" or kind == "multi" or kind == "judge" {
+  if kind in ("single", "multi", "uncertain", "truefalse", "judge") {
     if question.options.len() > 0 {
       let columns = if question.options.len() <= 4 { calc.min(question.options.len(), 4) } else { 2 }
       grid(
@@ -112,8 +118,8 @@
         row-gutter: 5pt,
         column-gutter: 12pt,
         ..question.options.enumerate().map(((i, option)) => {
-          let letter = if kind == "judge" { if i == 0 { "√" } else { "×" } } else { str.from-unicode(65 + i) }
-          [#letter. #render-blocks(option)]
+          let letter = if kind in ("judge", "truefalse") { if i == 0 { "√" } else { "×" } } else { str.from-unicode(65 + i) }
+          [#letter. #for paragraph in option { render-inline(paragraph.children) }]
         }),
       )
     }
@@ -129,7 +135,7 @@
   } else if kind == "order" {
     let fragments = if response != none { response.at("fragments", default: ()) } else { () }
     grid(columns: (1fr,), row-gutter: 5pt, ..fragments.enumerate().map(((i, item)) => [
-      box(width: 22pt)[#str(i + 1). ] #item.text
+      #box(width: 22pt)[#str(i + 1). ] #item.text
     ]))
   } else if kind == "fill" or kind == "number" {
     let count = if response != none { response.at("expectedCount", default: 1) } else { 1 }
@@ -177,7 +183,7 @@
   v(6pt)
 
   for question in data.questions {
-    block(above: 12pt, below: 4pt, breakable: false)[
+    block(above: 12pt, below: 4pt, breakable: false, sticky: true)[
       #text(weight: "bold")[#question.number.]
       #h(6pt)
       #if question.score > 0 { text(size: 9pt, fill: rgb("#687386"))[（#question.score 分）] }
@@ -185,15 +191,20 @@
     pad(left: 26pt, right: 2pt)[
       #render-blocks(question.blocks)
       #response-area(question)
-      #if data.answerMode != "student" and question.at("answerBlocks", default: ()).len() > 0 {
-        block(width: 100%, fill: rgb("#eef6ef"), inset: 7pt, radius: 3pt, above: 6pt)[
-          #text(weight: "bold", size: 9.5pt)[答案与解析]
-          #render-blocks(question.answerBlocks)
-          #if question.gradingBlocks.len() > 0 [
-            #text(weight: "bold", size: 9.5pt)[评分要点]
-            #render-blocks(question.gradingBlocks)
+      #if data.answerMode != "student" {
+        let sections = (
+          ("参考答案", question.answerBlocks),
+          ("解析", question.analysisBlocks),
+          ("评分要点", question.gradingBlocks),
+        ).filter(section => section.last().len() > 0)
+        if sections.len() > 0 {
+          block(width: 100%, fill: rgb("#eef6ef"), inset: 7pt, radius: 3pt, above: 6pt)[
+            #for (label, nodes) in sections {
+              block(sticky: true, below: 3pt)[#text(weight: "bold", size: 9.5pt)[#label]]
+              render-blocks(nodes)
+            }
           ]
-        ]
+        }
       }
       #v(8pt)
     ]

@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   写画工具条（答题页 / 分屏页 / 解析页 / 讲解页共用）。
-  横向滚动只用于极窄屏或讲解页多出荧光笔时；每个图标始终保留至少 48dp 触摸宽度。
-  fillViewport 让常规宽屏仍等分整行，不为了滚动而固定成窄条。
+  窄屏可横向滚动，宽屏居中排列。
 -->
 <HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -18,7 +17,7 @@
         android:id="@+id/inkBarContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:minWidth="352dp"
+        android:gravity="center"
         android:orientation="horizontal"
         android:paddingStart="@dimen/fb_space_4"
         android:paddingEnd="@dimen/fb_space_4">

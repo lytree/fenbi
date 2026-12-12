@@ -107,7 +107,7 @@ class QuestionPagerAdapter(
         const val KEY_GROUP_RATIO = "group_split_ratio"
         const val RATIO_MIN = 0.2f
         const val RATIO_MAX = 0.8f
-        const val RATIO_DEFAULT = 0.45f
+        const val RATIO_DEFAULT = 0.51f
     }
 
     /**
@@ -415,7 +415,7 @@ class QuestionPagerAdapter(
         // 弹出材料 = 就地左右分屏：单题 / 多题、手机 / 平板都留着这个入口——
         // 上下分栏里材料只有半屏高，表格 / 图表想看清还是得切成左右分屏
         b.btnGroupMaterialExpand.visibility =
-            if (!hideMaterial && expandMaterial != null) View.VISIBLE else View.GONE
+            if (!hideMaterial && expandMaterial != null && (structure.groupAt(page.start)?.count ?: 0) > 1) View.VISIBLE else View.GONE
         b.btnGroupMaterialExpand.setOnClickListener { expandMaterial?.invoke(questions[page.start]) }
         val groupAtPage = structure.groupAt(page.start)
         // 平板一题一页的材料页：告诉用户这是这则材料的第几题

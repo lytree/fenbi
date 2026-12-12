@@ -181,15 +181,15 @@ export function itemsToSpec(items: SpecItem[]): { id: string; text: string }[] {
 
 /* ------------------------------------------------------------------ 多空答案 */
 
-/** 填空答案用 `|` 分隔多空；保留空串，由校验器提示空数冲突。 */
+/** 与 Web 判分和 Android BlankAnswerCodec 对齐，单个 | 属于同一空的备选。 */
 export function splitAnswerBlanks(answer: string): string[] {
   const raw = answer ?? ''
   if (!raw.trim()) return []
-  return raw.split('|').map((part) => part.trim())
+  return (raw.includes('||') ? raw.split('||') : raw.split(/\r?\n|；|;/)).map(part => part.trim())
 }
 
 export function joinAnswerBlanks(parts: string[]): string {
-  return parts.join('|')
+  return parts.join('||')
 }
 
 /** 可参与比较的非空答案数。 */

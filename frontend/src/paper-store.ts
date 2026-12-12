@@ -87,7 +87,7 @@ export const state = reactive({
   subjectFilter: 'all' as SubjectFilter,
   subTopicFilter: 'all' as SubjectFilter,
   difficultyFilter: 'all' as DifficultyFilter,
-  pane: 'answer' as 'answer' | 'records' | 'review',
+  pane: 'answer' as 'answer' | 'preview' | 'trial' | 'records' | 'review',
   versions: [] as import('./types').VersionInfo[],
   versionLoading: false,
   resources: [] as ResourceFile[],
@@ -104,6 +104,7 @@ export const ui = reactive({
   modal: null as ModalState | null,
   busy: false,
   draftSavedAt: 0,
+  draftFailed: false,
   importPreview: null as ImportPreview | null,
   tool: null as 'issue' | 'version' | 'resource' | 'dedupe' | 'server' | null,
 })
@@ -372,7 +373,10 @@ export async function loadSets() {
 }
 
 /** 把服务端试卷装入共享状态；是否处理未保存草稿由编辑器调用方决定。 */
-export async function loadPaperIntoState(id: number, opts: { focusFirst?: boolean } = {}): Promise<boolean> {
+export async function loadPaperIntoState(id: number, opts: {
+  focusFirst?: boolean
+  canApply?: () => boolean
+} = {}): Promise<boolean> {
   let p: Awaited<ReturnType<typeof clientApi.paper>>
   try {
     p = await clientApi.paper(id)
@@ -385,8 +389,10 @@ export async function loadPaperIntoState(id: number, opts: { focusFirst?: boolea
     }
     p = offline
   }
+  if (opts.canApply && !opts.canApply()) return false
   state.paper = {
     id: p.id,
+    publishBase: p.publishBase,
     name: p.title,
     parentId: state.sets.find((s) => s.id === p.id)?.parentId ?? 0,
     sheets: (p.sheets ?? []).map((s) => ({
@@ -466,14 +472,26 @@ export async function loadQuestionSheetsForGids(gids: string[]): Promise<Sheet[]
   return sheets
 }
 
-export function focusQuestion(index: number) {
+export function focusQuestion(index: number, field?: string) {
   const q = currentQuestions()[index]
   if (!q) return
   if (!state.expanded.includes(q._uid)) state.expanded = [...state.expanded, q._uid]
   state.focused = q._uid
   requestAnimationFrame(() => {
-    document
-      .querySelector(`.qcard[data-uid="${q._uid}"]`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (state.focused !== q._uid) return
+    const card = document.querySelector<HTMLElement>(`.qcard[data-uid="${q._uid}"]`)
+    let target: HTMLElement | null = null
+    if (field) {
+      const material = field === 'material'
+      const key = material ? `material-${groupAt(state.groups, index)?.start}` : field
+      const scope = material ? document : card
+      target = scope?.querySelector<HTMLElement>(`[data-field="${key}"]`)
+        ?? scope?.querySelector<HTMLElement>(`[data-qfield="${key}"]`) ?? null
+      const details = target?.closest('details')
+      if (details) details.open = true
+      target?.focus({ preventScroll: true })
+    }
+    const anchor = target ?? card
+    anchor?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })
 }

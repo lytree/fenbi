@@ -1,7 +1,7 @@
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import {
-  currentSetId, deleteResource, loadResources, migrateImages, state, toast, uploadImage,
+  closeTool, imagePicker, currentSetId, deleteResource, loadResources, migrateImages, state, toast, uploadImage,
 } from '../store'
 import { loadServerSession } from '../server-api'
 import type { Question } from '../types'
@@ -12,7 +12,7 @@ const IMAGE_REF = /(?<![\w./\\-])(?:\.\/)?images\/([^)\s"'<>]+)/g
 const MD_IMAGE = /!\[[^\]]*\]\(\s*([^)\n]+?)\s*\)/g
 
 function refsOf(q: Question): string[] {
-  const blob = [q.material, q.stem, q.analysis, ...q.options.map((o) => o.text)].join('\n')
+  const blob = [q.material, q.stem, q.answer, q.analysis, ...q.options.map((o) => o.text)].join('\n')
   const out: string[] = []
   let m: RegExpExecArray | null
   IMAGE_REF.lastIndex = 0
@@ -20,7 +20,7 @@ function refsOf(q: Question): string[] {
   MD_IMAGE.lastIndex = 0
   while ((m = MD_IMAGE.exec(blob))) {
     const src = m[1].trim()
-    if (/^https?:\/\//i.test(src)) out.push(src)
+    if (/^https?:\/\//i.test(src) || src.startsWith('/v1/files/')) out.push(api.imgUrl(src))
   }
   return out
 }
@@ -40,6 +40,7 @@ function humanSize(n: number): string {
 export default defineComponent({
   name: 'ResourcePane',
   setup() {
+    const search = ref('')
     const pendingReplace = ref<string | null>(null)
     const fileInput = ref<HTMLInputElement | null>(null)
     const serverMode = !!loadServerSession()
@@ -56,6 +57,7 @@ export default defineComponent({
 
     const files = computed(() =>
       state.resources
+        .filter(f => f.name.toLowerCase().includes(search.value.trim().toLowerCase()))
         .map((f) => ({ ...f, refs: counts.value.get(f.path) ?? 0 }))
         // 没用上的排后面，方便一眼看到能清的
         .sort((a, b) => Number(a.refs > 0) === Number(b.refs > 0)
@@ -103,14 +105,14 @@ export default defineComponent({
     }
 
     return () => {
-      if (!state.paper) return <div class="pv-empty">还没有打开任何一组</div>
+      if (!state.paper && !serverMode) return <div class="pv-empty">还没有打开任何一组</div>
 
       return (
         <div class="ppane res-pane">
           <div class="res-tip">
             <span>
               {serverMode
-                ? '图片存在中心服务端：题目里引用的是完整 URL，可按账号跨设备复用'
+                ? '账号图片库 · 引用次数仅统计当前打开的试卷组'
                 : unpublished.value
                   ? '这一组还没发布，图片先存在临时目录，发布后自动归入本组编号的文件夹'
                   : `本组图片目录：images/${currentSetId()}`}
@@ -119,6 +121,8 @@ export default defineComponent({
           </div>
 
           <div class="res-actions">
+            <input class="field" type="search" aria-label="搜索图片" placeholder="搜索图片名称"
+              value={search.value} onInput={e => { search.value = (e.target as HTMLInputElement).value }} />
             <button class="primary sm" onClick={() => pick()}>＋ 上传图片</button>
             {!serverMode
               ? (
@@ -144,7 +148,7 @@ export default defineComponent({
           {!state.resourceLoading && !files.value.length
             ? (
               <div class="pv-empty">
-                这一组还没有图片
+                {search.value ? '没有匹配的图片' : '还没有图片'}
                 <br />
                 题干 / 选项旁的「图」按钮，或上面的「上传图片」都能
                 {serverMode ? '上传到中心服务端' : '存进手机'}
@@ -171,9 +175,19 @@ export default defineComponent({
                 </div>
               </div>
               <div class="res-ops">
-                <button class="ghost sm" title="复制相对路径" onClick={() => copyPath(f.path)}>复制</button>
-                <button class="ghost sm" title="用另一张图替换，引用路径不变" onClick={() => pick(f.path)}>换图</button>
-                <button class="ghost sm danger" onClick={() => deleteResource(f)}>删</button>
+                {imagePicker.insert ? (
+                  <button class="primary sm" onClick={() => {
+                    const insert = imagePicker.insert
+                    closeTool()
+                    insert?.(f.path)
+                  }}>插入</button>
+                ) : (
+                  <>
+                    <button class="ghost sm" title="复制图片路径" onClick={() => copyPath(f.path)}>复制</button>
+                    <button class="ghost sm" disabled={!state.paper} title={serverMode ? "替换当前组内的引用，发布后生效" : "换图并保留引用路径"} onClick={() => pick(f.path)}>换图</button>
+                    <button class="ghost sm danger" onClick={() => deleteResource(f)}>删</button>
+                  </>
+                )}
               </div>
             </div>
           ))}

@@ -266,7 +266,10 @@ export function useSplitGroup(host: Ref<HTMLElement | null>): SplitControl {
     if (body) {
       const delta = hit.getBoundingClientRect().top - body.getBoundingClientRect().top
       scrollBox(body, body.scrollTop + delta - 8, smooth)
-      syncTabs(body)
+      // 短材料组可能没有滚动空间，显式跳题时也要立即切换页签。
+      outer?.querySelectorAll<HTMLElement>('.pv-tab').forEach(tab => {
+        tab.classList.toggle('active', tab.dataset.tab === String(id))
+      })
     }
   }
 

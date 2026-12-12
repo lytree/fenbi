@@ -254,7 +254,7 @@ export default defineComponent({
                       <button
                         type="button"
                         class="sheet-config"
-                        title="卷配置：卷型与卷级 configJson"
+                        title="卷配置：所属试卷分组、卷型与卷级 configJson"
                         aria-label={`${s.name} 的卷配置`}
                         onClick={(e) => { e.stopPropagation(); configIndex.value = i }}
                       >

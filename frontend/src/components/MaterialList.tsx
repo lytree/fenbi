@@ -106,6 +106,7 @@ export default defineComponent({
                 previewClass="mb-preview"
                 legacyPreviewToggle
                 ariaLabel={`第 ${g.start + 1} 题组材料`}
+                dataField={`material-${g.start}`}
                 placeholder="材料正文：支持公式、表格、标题、列表和图片，截图可直接粘贴"
                 onUpdate:modelValue={(value: string) => {
                   // 先只改题上的文本；分组等失焦再重算，避免删空时整块消失

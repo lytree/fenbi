@@ -293,26 +293,34 @@ object MaterialRenderer {
      * 选项正文拆出来的两块：[text] 是去掉图片引用后的文字，[images] 按出现顺序。
      * 图形推理那种「四个选项就是四张图」的题，选项单元格里写的就是图片地址。
      */
-    data class OptionContent(val text: String, val images: List<OptionImage>) {
+    data class OptionContent(
+        val text: String,
+        val images: List<OptionImage>,
+        val textRuns: List<String> = emptyList()
+    ) {
         val hasImages: Boolean get() = images.isNotEmpty()
+        val interleaved: Boolean get() = textRuns.drop(1).any { it.isNotEmpty() }
     }
+
+    private val optionImage = Regex("${MD_IMAGE_INLINE.pattern}|${BRACKET_IMAGE_INLINE.pattern}")
 
     /**
      * 拆选项正文。认三种写法（与材料图片同口径）：
      * `![说明](地址)`、`[图片](地址)`、整格只有一个图片地址。
-     * 其余文字原样保留——文字在前、图片在后，不为了混排把一行字拆成好几段。
+     * 保留每张图前后的文字位置，避免「甲图乙」显示成「甲乙图」。
      */
     fun splitOption(text: String): OptionContent {
         if (text.isBlank()) return OptionContent("", emptyList())
         val images = ArrayList<OptionImage>(2)
-        var rest = MD_IMAGE_INLINE.replace(text) { m ->
-            images += OptionImage(m.groupValues[2].trim(), m.groupValues[1].trim())
+        val runs = mutableListOf<String>()
+        var start = 0
+        val rest = optionImage.replace(text) { m ->
+            runs += tidyOptionText(text.substring(start, m.range.first))
+            start = m.range.last + 1
+            images += OptionImage((m.groups[2] ?: m.groups[3]!!).value.trim(), m.groupValues[1].trim())
             ""
         }
-        rest = BRACKET_IMAGE_INLINE.replace(rest) { m ->
-            images += OptionImage(m.groupValues[1].trim())
-            ""
-        }
+        if (images.isNotEmpty()) runs += tidyOptionText(text.substring(start))
         var plain = tidyOptionText(rest)
         if (images.isEmpty()) {
             // 整格就是一个图片地址（导出的试卷里常见）：没有别的文字才算，免得把题干话术当路径
@@ -324,7 +332,7 @@ object MaterialRenderer {
                 }
             }
         }
-        return OptionContent(plain, images)
+        return OptionContent(plain, images, runs)
     }
 
     /** 去掉图片引用后收拾一下：空行与行首尾空白（`![..](..)` 单独占一行时容易留下空行） */

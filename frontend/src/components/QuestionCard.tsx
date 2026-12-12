@@ -4,7 +4,7 @@ import type { Group, Question } from '../types'
 import {
   CHOICE, DIFFICULTY_LEVELS, TYPE_LABEL, TYPE_SHORT, addOption, addQuestion, adoptPreviousMaterial,
   ansSet, ansValues, currentQuestions, disableQuestion, duplicateQuestion, enableQuestion,
-  isExpanded, localIssues, markDirty,
+  isExpanded, localIssues, markDirty, state,
   moveQuestion, removeOption, setQuestionType, toggleAnswer,
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../store'
@@ -92,6 +92,7 @@ export default defineComponent({
           ref={root}
           class={['qcard', open && 'open', hasError && 'bad', hasWarn && 'warn', q.disabled && 'disabled']}
           data-uid={q._uid}
+          onFocusin={() => { state.focused = q._uid }}
         >
           <div class="qhead" onClick={onHeadClick}>
             {props.sortable
@@ -225,6 +226,7 @@ export default defineComponent({
                       modelValue={q.stem}
                       profile="block"
                       ariaLabel="题干"
+                      dataField="stem"
                       paraClass="pv-stem-p"
                       placeholder="题干必填。多段内容直接回车换行；截图可以直接 Ctrl+V 贴进来"
                       onUpdate:modelValue={(value: string) => updateQuestion(q, 'stem', value)}
@@ -244,7 +246,7 @@ export default defineComponent({
                   </button>
                 </div>
                 <div class="opts">
-                  {q.options.map((o) => (
+                  {q.options.map((o, index) => (
                     <div class="opt">
                       <button
                         class={['opt-key', answers.includes(o.key) && 'on']}
@@ -259,6 +261,7 @@ export default defineComponent({
                         compact
                         rows={1}
                         ariaLabel={`选项 ${o.key}`}
+                        dataField={`option-${index}`}
                         placeholder={`选项 ${o.key} 的内容，可直接粘贴截图`}
                         onUpdate:modelValue={(value: string) => { o.text = value; markDirty() }}
                       />
@@ -271,7 +274,7 @@ export default defineComponent({
                   ))}
                 </div>
                 {q.options.length < 8
-                  ? <button class="opt-add" onClick={() => addOption(q)}>＋ 加一个选项</button>
+                  ? <button class="opt-add" data-field="add-option" onClick={() => addOption(q)}>＋ 加一个选项</button>
                   : null}
 
                 <div class="ansrow">
@@ -280,6 +283,7 @@ export default defineComponent({
                     ? ansValues(q).map((v) => (
                       <button
                         class={['ans-chip', answers.includes(v) && 'on']}
+                        data-field="answer"
                         onClick={() => toggleAnswer(q, v)}
                       >
                         {v}
@@ -293,6 +297,7 @@ export default defineComponent({
                             profile="reference"
                             rows={2}
                             ariaLabel="主观题参考答案"
+                            dataField="answer"
                             placeholder="参考答案支持公式、列表和图片；仅用于展示或人工评分"
                             onUpdate:modelValue={(value: string) => updateQuestion(q, 'answer', value)}
                           />
@@ -301,11 +306,12 @@ export default defineComponent({
                       : (
                         <input
                           class="field" style="max-width:420px" value={q.answer}
+                          data-field="answer"
                           placeholder={q.type === 'match'
-                            ? '配对答案填 JSON，如 [{"leftId":"L1","rightId":"R1"}]；条目声明在 responseSpec'
+                            ? '配对答案如 L1=R1;L2=R2，条目在作答规格中声明'
                             : q.type === 'order'
                               ? '排序答案填 JSON id 数组，如 ["A","C","B"]；条目声明在 responseSpec'
-                              : '填空多空用 | 分隔；数值题填写标准答案'}
+                              : '多空用 || 分隔，同一空的备选用 | 分隔'}
                           onInput={field('answer')}
                         />
                       )}
@@ -330,6 +336,7 @@ export default defineComponent({
                       modelValue={q.analysis}
                       profile="block"
                       ariaLabel="解析"
+                      dataField="analysis"
                       placeholder="可以整段留空，之后在 App 里也能补；支持公式、表格和图片"
                       onUpdate:modelValue={(value: string) => updateQuestion(q, 'analysis', value)}
                     />

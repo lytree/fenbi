@@ -7,6 +7,8 @@ import QuestionList from './components/QuestionList'
 import MaterialList from './components/MaterialList'
 import GroupBoard from './components/GroupBoard'
 import AnswerPane from './components/AnswerPane'
+import PreviewPane from './components/PreviewPane'
+import TrialPane from './components/TrialPane'
 import RecordsPane from './components/RecordsPane'
 import ReviewPane from './components/ReviewPane'
 import ToolDialog from './components/ToolDialog'
@@ -81,7 +83,7 @@ export default defineComponent({
      * 记录 / 复习不再挤在 330px 的右栏里：切成宽幅工作区，
      * 编辑区让位，右栏铺满剩下的整块版面（.pane-wide）。
      */
-    const paneWide = () => state.mode === 'paper' && state.pane !== 'answer'
+    const paneWide = () => state.mode === 'paper' && (state.pane === 'records' || state.pane === 'review')
 
     /** 左侧导航轨切视图：窄屏收起过右栏的，也一并拉出来 */
     const onRailPane = (pane: 'answer' | 'records' | 'review') => {
@@ -93,6 +95,7 @@ export default defineComponent({
     /** 拖过左侧分隔条后按像素记住预览宽度；没拖过就交给 CSS 的 clamp 自适应 */
     const PREVIEW_MIN = 280
     const previewW = ref<number | null>(null)
+    const wideTrial = ref(false)
 
     const onSplitDown = (e: PointerEvent) => {
       if (e.button !== 0) return
@@ -270,7 +273,9 @@ export default defineComponent({
             previewHidden.value && !paneWide() && 'no-preview',
             setsOpen.value && 'sets-open',
           ]}
-          style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
+          style={state.mode === 'paper' && state.pane === 'trial' && wideTrial.value
+            ? { '--preview-w': 'clamp(560px, 55vw, 760px)' }
+            : previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
           {setsOpen.value
@@ -556,7 +561,7 @@ export default defineComponent({
           {state.mode === 'paper' && (!previewHidden.value || paneWide())
             ? (
               <aside class={['preview', paneWide() && 'workspace']}>
-                {paneWide()
+                {paneWide() || (state.pane === 'trial' && wideTrial.value)
                   ? null
                   : <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>}
                 <div class="ptabs-wrap">
@@ -566,6 +571,15 @@ export default defineComponent({
                       onClick={() => { state.pane = 'answer' }}
                     >
                       答案解析
+                    </button>
+                    <button
+                      class={['ptab', state.pane === 'preview' && 'active']}
+                      onClick={() => { state.pane = 'preview' }}
+                    >
+                      卷面预览
+                    </button>
+                    <button class={['ptab', state.pane === 'trial' && 'active']} onClick={() => { state.pane = 'trial' }}>
+                      试答
                     </button>
                   </div>
                   {/* 普通整卷入口统一先进开考设置；错题 / 收藏 / 复习仍直接开始。 */}
@@ -587,7 +601,7 @@ export default defineComponent({
                       <button
                         class="icon-btn pane-full"
                         data-pane-full={state.pane}
-                        title="在新页面查看（整页铺开，只读）"
+                        title={state.dirty ? '新页面只显示已发布的版本' : '在新页面查看（整页铺开，只读）'}
                         onClick={() => openFullPage(state.pane as FullPane, {
                           setId: state.paper?.id ?? 0,
                           sheetId: currentSheet()?.id ?? 0,
@@ -604,6 +618,8 @@ export default defineComponent({
                 </div>
                 {state.pane === 'answer'
                   ? <AnswerPane />
+                  : state.pane === 'preview' ? <PreviewPane embedded />
+                  : state.pane === 'trial' ? <TrialPane wide={wideTrial.value} onWidth={v => { wideTrial.value = v }} />
                   : state.pane === 'records' ? <RecordsPane /> : <ReviewPane />}
               </aside>
             )

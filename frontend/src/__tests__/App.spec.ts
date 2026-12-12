@@ -179,7 +179,46 @@ beforeEach(() => {
   mockFetch()
 })
 
+async function fillNewQuestion(wrapper: ReturnType<typeof mount>) {
+  const card = wrapper.get(`.qcard[data-uid="${state.focused}"]`)
+  await card.get('textarea[aria-label="题干"]').setValue('新增题干')
+  await card.get('textarea[aria-label="选项 A"]').setValue('甲')
+  await card.get('textarea[aria-label="选项 B"]').setValue('乙')
+}
+
 describe('局域网题库编辑器', () => {
+  it('编辑器试答切宽屏保留选择，返回后不污染正式作答', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    const tab = (name: string) => wrapper.findAll('.ptab').find(b => b.text() === name)!
+    await tab('试答').trigger('click')
+    await wrapper.get('.trial-pane .exam-opt').trigger('click')
+    await wrapper.findAll('.trial-tools button').find(b => b.text() === '宽屏')!.trigger('click')
+    expect(wrapper.get('.trial-pane').classes()).toContain('wide')
+    expect(wrapper.get('.trial-pane .exam-opt').attributes('aria-pressed')).toBe('true')
+    await tab('答案解析').trigger('click')
+    await tab('试答').trigger('click')
+    expect(wrapper.get('.trial-pane .exam-opt').attributes('aria-pressed')).toBe('false')
+    await tab('答案解析').trigger('click')
+    wrapper.unmount()
+  })
+
+  it('卷面预览显示当前草稿，不显示禁用题，切回解析保留编辑内容', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    const questions = state.paper!.sheets[0].questions
+    questions[0].stem = '草稿专用题干'
+    questions[1].disabled = true
+    await wrapper.findAll('.ptab').find(b => b.text() === '卷面预览')!.trigger('click')
+    expect(wrapper.findAll('.pv-q')).toHaveLength(2)
+    expect(wrapper.find('.preview .pp-split').exists()).toBe(false)
+    expect(wrapper.find('.preview .paper-dock').exists()).toBe(false)
+    expect(wrapper.get('.pv-q').text()).toContain('草稿专用题干')
+    await wrapper.findAll('.ptab').find(b => b.text() === '答案解析')!.trigger('click')
+    expect(state.paper!.sheets[0].questions[0].stem).toBe('草稿专用题干')
+    wrapper.unmount()
+  })
+
   it('打开第一组，渲染题目列表与答案解析', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
@@ -262,6 +301,7 @@ describe('局域网题库编辑器', () => {
 
     expect(wrapper.findAll('.mat-block .qcard')).toHaveLength(3)
     expect(wrapper.find('.mat-block .mb-subhead').text()).toContain('小题 3 道')
+    await fillNewQuestion(wrapper)
 
     const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
@@ -553,6 +593,7 @@ describe('局域网题库编辑器', () => {
     await addBtn!.trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.qcard')).toHaveLength(4)
+    await fillNewQuestion(wrapper)
 
     const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')
@@ -696,9 +737,9 @@ describe('局域网题库编辑器', () => {
     await addBtn!.trigger('click')
     await flushPromises()
 
-    const checkBtn = wrapper.find('[data-tool-tab="issue"]')
-    await checkBtn.trigger('click')
+    await wrapper.findAll('button').find(b => b.text().includes('发布到题库'))!.trigger('click')
     await flushPromises()
+    expect(published).toBeFalsy()
     expect(wrapper.text()).toContain('题干为空')
     wrapper.unmount()
   })

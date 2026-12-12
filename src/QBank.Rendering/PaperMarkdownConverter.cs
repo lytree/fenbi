@@ -6,10 +6,10 @@ namespace QBank.Rendering;
 public static class PaperMarkdownConverter
 {
     public static JsonArray Convert(string? markdown, IReadOnlyDictionary<string, string> formulaPaths,
-        IReadOnlyDictionary<string, string> imagePaths)
+        IReadOnlyDictionary<string, string> imagePaths, QTextParser.Profile profile = QTextParser.Profile.Block)
     {
         var result = new JsonArray();
-        var document = QTextParser.Parse(markdown);
+        var document = QTextParser.Parse(markdown, profile);
         foreach (var block in document.Blocks)
         {
             switch (block)

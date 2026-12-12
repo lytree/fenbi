@@ -696,14 +696,11 @@
         <item name="android:textSize">@dimen/fb_text_body_sm</item>
     </style>
 
-    <!-- 写画工具条图标按钮：视觉图标约 22dp，触摸区域至少 48dp 宽；
-         宽屏仍等分，窄屏由 HorizontalScrollView 提供横向可达路径。 -->
+    <!-- 窄屏通过工具条横向滚动访问所有按钮。 -->
     <style name="FbInkIcon">
-        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_width">42dp</item>
         <item name="android:layout_height">match_parent</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:minWidth">48dp</item>
-        <item name="android:padding">9dp</item>
+        <item name="android:padding">8dp</item>
         <item name="android:scaleType">fitCenter</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
     </style>

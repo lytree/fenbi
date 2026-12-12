@@ -1,6 +1,6 @@
 import { computed, defineComponent, ref, watch } from 'vue'
 import type { PropType } from 'vue'
-import { PROFILE_LABEL, setSheetConfig, setSheetMetadata, setSheetProfile, state } from '../store'
+import { moveSheetToSet, ui, PROFILE_LABEL, setSheetConfig, setSheetMetadata, setSheetProfile, state } from '../store'
 import { PAPER_KINDS, PAPER_KIND_LABEL, PAPER_PROFILES } from '../types'
 import { specObject, specSyntaxError, specText, type SpecObject } from '../spec'
 
@@ -28,6 +28,7 @@ export default defineComponent({
     onClose: { type: Function as PropType<() => void>, required: true },
   },
   setup(props) {
+    const targetId = ref(0)
     const sheet = computed(() => state.paper?.sheets[props.index] ?? null)
     const configOf = (): SpecObject => {
       const raw = sheet.value?.configJson ?? (isPlainObject(sheet.value?.config) ? sheet.value.config : null)
@@ -91,6 +92,20 @@ export default defineComponent({
             </div>
 
             <div class="drawer-body">
+              {s.serverGid && state.paper?.publishBase ? (
+                <section class="spec-section">
+                  <div class="spec-section-head"><b>所属试卷分组</b><span class="mini-hint">当前为 {state.paper.name}</span></div>
+                  <select class="select" aria-label="目标试卷分组" value={String(targetId.value)}
+                    onChange={e => { targetId.value = Number((e.target as HTMLSelectElement).value) }}>
+                    <option value="0">选择目标分组</option>
+                    {state.sets.filter(group => group.id > 0 && group.id !== state.paper?.id && !group.archived)
+                      .map(group => <option key={group.id} value={String(group.id)}>{group.title}</option>)}
+                  </select>
+                  <button type="button" class="ghost sm" disabled={!targetId.value || ui.busy || state.dirty}
+                    onClick={async () => { if (await moveSheetToSet(props.index, targetId.value)) props.onClose() }}>移动工作表</button>
+                  {state.dirty ? <p class="mini-hint">请先发布修改再移动</p> : null}
+                </section>
+              ) : null}
               <div class="spec-section">
                 <div class="spec-section-head"><b>卷型</b><span class="mini-hint">只影响布局、工具与报告</span></div>
                 <label class="spec-field">

@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   答题页布局：
-  · 顶栏 44dp：闹钟+倒计时 / 居中标题「试卷名（题数）」/ 下载·交卷(图标+文字)·答题卡·更多
-  · 左上角不挂关闭图标：退出本卷走系统返回手势 / 返回键（onBackPressed → confirmExit）
-  · 右侧动作项 28dp，节距 15dp
   · 内容：整页白底通铺的连续卷面，题与题之间只有一条 0.5dp 细线
   · 无底部操作条（粉笔把上一题/下一题交给滚动与答题卡）
 -->
@@ -26,7 +23,16 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <!-- 倒计时（左上角只留它：退出本卷交给系统返回手势 / 返回键，顶栏不再挂关闭图标） -->
+        <ImageView
+            android:id="@+id/btnExamBack"
+            android:layout_width="36dp"
+            android:layout_height="40dp"
+            android:padding="8dp"
+            android:src="@drawable/ic_fb_close"
+            android:contentDescription="@string/action_back"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent" />
         <LinearLayout
             android:id="@+id/timerPill"
             android:layout_width="wrap_content"
@@ -34,7 +40,7 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintStart_toEndOf="@id/btnExamBack"
             app:layout_constraintTop_toTopOf="parent">
 
             <ImageView
@@ -55,24 +61,6 @@
                 tools:text="42:39" />
         </LinearLayout>
 
-        <!-- 居中标题：13sp 常规字重，长卷名也能整行塞下 -->
-        <TextView
-            android:id="@+id/tvPaperName"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/fb_space_8"
-            android:layout_marginEnd="@dimen/fb_space_8"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:textColor="@color/fb_text_title"
-            android:textSize="@dimen/fb_bar_paper_title"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/topActions"
-            app:layout_constraintStart_toEndOf="@id/timerPill"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:text="2027年国考第三十六季行测模考大赛（副省级）（135题）" />
-
         <!-- 右侧动作区 -->
         <LinearLayout
             android:id="@+id/topActions"
@@ -83,6 +71,14 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent">
+
+            <ImageView
+                android:id="@+id/btnExamInk"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="9dp"
+                android:contentDescription="@string/action_ink"
+                android:src="@drawable/ic_fb_edit" />
 
             <ImageView
                 android:id="@+id/btnDownload"
@@ -144,6 +140,31 @@
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 
+    <LinearLayout
+        android:id="@+id/examInfo"
+        android:layout_width="0dp"
+        android:layout_height="28dp"
+        android:gravity="center_vertical"
+        android:background="@color/fb_bar_bg"
+        android:paddingHorizontal="@dimen/fb_bar_padding_left"
+        app:layout_constraintTop_toBottomOf="@id/topBar"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <TextView
+            android:id="@+id/tvPaperName"
+            style="@style/FbCaption"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/tvExamProgress"
+            style="@style/FbCaption"
+            android:layout_marginStart="@dimen/fb_space_8" />
+    </LinearLayout>
+
     <!-- ===== 写画工具条（与解析页 / 分屏页共用一份，见 view_fb_ink_bar.xml） =====
          进写画模式才出现，**悬浮**在卷面上方（不把内容往下推，直接盖住顶部一条）。 -->
     <include
@@ -153,7 +174,7 @@
         android:layout_height="@dimen/fb_ink_bar_h"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar" />
+        app:layout_constraintTop_toBottomOf="@id/examInfo" />
 
     <!-- ===== 题目列表（白底通铺的连续卷面） =====
          宽度不设上限：0dp + 左右都约束到父容器 = 撑满可用宽度（手机竖屏、平板、横屏都一样）。
@@ -168,7 +189,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar" />
+        app:layout_constraintTop_toBottomOf="@id/examInfo" />
 
     <!-- ===== 单题浏览：左右滑动切题（宽度规则同上，同样不设上限） ===== -->
     <androidx.viewpager2.widget.ViewPager2
@@ -179,7 +200,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar" />
+        app:layout_constraintTop_toBottomOf="@id/examInfo" />
 
     <!-- ===== 弹出材料：就地左右分屏（左材料 / 右整组题，中间手柄可左右拖动） =====
          对齐粉笔资料分析：弹出材料不是另开一页，而是把当前这组题的版式就地切成左右两栏，
@@ -193,21 +214,21 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar">
+        app:layout_constraintTop_toBottomOf="@id/examInfo">
 
         <!-- 左栏：材料，可收起（weight 1000 = 与右栏按比例分） -->
         <LinearLayout
             android:id="@+id/splitLeftPane"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="400"
+            android:layout_weight="500"
             android:background="@color/fb_bar_bg"
             android:orientation="vertical"
             android:paddingStart="@dimen/fb_space_12"
             android:paddingTop="@dimen/fb_space_12"
             android:paddingEnd="@dimen/fb_space_12">
 
-            <!-- 第一行：材料标签 + 组内进度。按钮放到第二行——左栏只有 40% 宽，
+            <!-- 第一行：材料标签 + 组内进度。按钮放到第二行——左栏较窄时，
                  四个元素塞一行时「收起材料」会被挤出可视区（手机上直接看不见）。 -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -303,7 +324,9 @@
             android:id="@+id/splitQuestionPane"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="600" />
+            android:layout_weight="500"
+            android:layout_marginTop="@dimen/fb_space_12"
+            android:background="@drawable/bg_fb_sheet" />
     </LinearLayout>
 
     <!-- ===== 遮盖层（可写） =====
@@ -315,7 +338,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar" />
+        app:layout_constraintTop_toBottomOf="@id/examInfo" />
 
     <!-- ===== 更多面板（字号 / 日夜 / 浏览模式） ===== -->
     <!-- 面板内容随触控热区变大后可能超过小屏高度：外层用滚动容器兜底，
@@ -334,7 +357,7 @@
         app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar"
+        app:layout_constraintTop_toBottomOf="@id/examInfo"
         tools:visibility="visible">
 
     <LinearLayout

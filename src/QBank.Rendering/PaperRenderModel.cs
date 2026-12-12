@@ -169,8 +169,9 @@ public sealed class PaperRenderModelBuilder
         {
             var node = JsonNode.Parse(json);
             if (node is JsonArray array)
-                return array.Select(x => x is JsonValue value && value.TryGetValue<string>(out var text)
-                    ? text : x?.ToJsonString() ?? "").ToList();
+                return array.Select(x => x is JsonObject option
+                    ? (option["text"] ?? option["t"])?.ToString() ?? ""
+                    : x?.ToString() ?? "").ToList();
         }
         catch (JsonException) { }
         return [];
@@ -222,7 +223,7 @@ public sealed class PaperRenderQuestion
 public sealed class PaperRenderModel
 {
     /// <summary>Typst 模板版本；健康检查与清单共用，改模板时一起改。</summary>
-    public const string CurrentTemplateVersion = "typst-a4-v1";
+    public const string CurrentTemplateVersion = "typst-a4-v3";
 
     public int SchemaVersion { get; init; }
     public string PaperGid { get; init; } = "";

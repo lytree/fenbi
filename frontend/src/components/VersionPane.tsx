@@ -77,6 +77,8 @@ export default defineComponent({
               {server
                 ? (
                   <div class="ver-actions">
+                    <a class="link-btn" target="_blank" rel="noopener noreferrer"
+                      href={`?view=version&paper=${encodeURIComponent(gid)}&version=${encodeURIComponent(v.id)}`}>查看</a>
                     <button
                       class="link-btn"
                       disabled={ui.busy}

@@ -662,7 +662,7 @@ class ExamActivity : AppCompatActivity() {
                 binding.inkOverlay.invalidate()
                 // 只有多题模式在滚动；单题模式的当前位置由 ViewPager2 回调维护，
                 // 否则隐藏的列表会把手写笔迹 / 答题卡高亮带偏。
-                if (!multiBrowse) return
+                if (!multiBrowse || inkMode || splitMode) return
                 (rv.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
                     ?.let {
                         if (it >= 0 && it != currentPos) {
@@ -712,7 +712,7 @@ class ExamActivity : AppCompatActivity() {
             override fun onPageSelected(position: Int) {
                 // 单题模式下由翻页维护「当前题」；多题模式以列表为准，不受影响。
                 // 页码表里夹着「模块说明页」，所以要换回题号——否则说明页会被当成一道题。
-                if (multiBrowse) return
+                if (multiBrowse || splitMode || inkMode) return
                 // 材料组页一页多题：页内正在看的那道题不该被翻页回调重置成组首题
                 val range = pagerAdapter.questionsOfPage(position)
                 if (range == null || currentPos !in range) {
@@ -750,16 +750,16 @@ class ExamActivity : AppCompatActivity() {
         if (next >= questions.size) return
         if (multiBrowse) {
             binding.questionList.postDelayed({
-                binding.questionList.smoothScrollToPosition(next)
+                if (!inkMode) binding.questionList.smoothScrollToPosition(next)
             }, 220)
         } else if (pagerAdapter.pageOfQuestion(next) == binding.pager.currentItem) {
             // 同一则材料带多道小题：组内不再翻页，把下一题在本页里滚出来
             currentPos = next
-            binding.pager.postDelayed({ locateInPage(next, smooth = true) }, 220)
+            binding.pager.postDelayed({ if (!inkMode) locateInPage(next, smooth = true) }, 220)
         } else {
             // 翻到下一题（跳过夹在中间的模块说明页——作答流不该被说明页打断）
             binding.pager.postDelayed(
-                { binding.pager.setCurrentItem(pagerAdapter.pageOfQuestion(next), true) }, 220
+                { if (!inkMode) binding.pager.setCurrentItem(pagerAdapter.pageOfQuestion(next), true) }, 220
             )
         }
     }
@@ -818,7 +818,8 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun setupTopBar() {
-        // 左上角不再挂关闭图标：退出走系统返回（见 setupBackNavigation → confirmExit）
+        binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
         binding.btnCard.setOnClickListener { openAnswerCard() }
         binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
@@ -1174,6 +1175,9 @@ class ExamActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
+                binding.examInfo.visibility = if (open) View.GONE else View.VISIBLE
+                binding.topActions.visibility = if (open || inkMode) View.GONE else View.VISIBLE
+                binding.btnExamBack.setImageResource(if (open) R.drawable.ic_fb_back else R.drawable.ic_fb_close)
                 if (open) {
                     binding.splitBody.visibility = View.VISIBLE
                     binding.questionList.visibility = View.GONE
@@ -1275,7 +1279,7 @@ class ExamActivity : AppCompatActivity() {
         if (next >= questions.size) return
         // 下一题不在这组里 = 刚做完的是组尾最后一题：留在原地
         if (next !in splitPane.groupOffset until splitPane.groupOffset + splitPane.groupSize) return
-        binding.splitQuestionPane.postDelayed({ splitPane.showQuestion(next) }, 220)
+        binding.splitQuestionPane.postDelayed({ if (!inkMode && splitMode) splitPane.showQuestion(next) }, 220)
     }
 
     private fun toggleMorePanel() {
@@ -1366,32 +1370,21 @@ class ExamActivity : AppCompatActivity() {
         )
         inkToolbar.onModeChanged = { on ->
             inkMode = on
+            binding.pager.isUserInputEnabled = !on
+            if (::splitPane.isInitialized) splitPane.setPagingEnabled(!on)
+            binding.topActions.visibility = if (on || splitMode) View.GONE else View.VISIBLE
+            if (on) binding.questionList.stopScroll()
             // 面板里的开关与工具条是同一份状态：从顶栏「更多」进、从工具条 × 出，两边都要对得上
             binding.switchInkMode.setChecked(on, animate = true)
             if (on) syncInkQuestion()
         }
         // 工具条按钮（笔 / 橡皮 / 撤销 / 重做 / 遮盖 / 笔色 / 清空 / 退出）在控制器里统一绑好
 
-        // 写画模式的滚动通道：分屏时上半屏滚材料、下半屏滚当前题；
-        // 多题滚列表，单题滚当前页；材料组页上下分栏，按纵向落点分流（上滚材料 / 下滚题目）
-        binding.inkOverlay.scrollTargetResolver = { x, y ->
-            when {
-                // 左右分屏：控制器按落点分流（左栏滚材料、右栏滚当前这组题）
-                splitMode -> splitPane.scrollTargetForInk(x)
-                multiBrowse -> binding.questionList
-                else -> currentPageScrollForInk(y)
-            }
-        }
-        // 工具条整条顶在卷面上方：拖拽条顶部让过它，底部可以用到底
-        val inkBarPx = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        binding.inkOverlay.scrollBarTopInset = inkBarPx
-        binding.inkOverlay.scrollBarBottomInset = 0
-        // 写画模式下右边永远有一条拖拽条：这一层吞掉所有触摸，没有它长题干就翻不下去。
-        // 竖屏也画（以前只在横屏画，热区看不见等于没有）；热区宽度按屏幕自适应（见 InkOverlay）
-        binding.inkOverlay.railVisible = true
+        binding.inkOverlay.railVisible = false
         // 笔迹按「本次作答记录 + 目标（题目/材料）」存取；换一轮练习就是另一套圈画
         binding.inkOverlay.recordId = recordId
         // 笔迹钉在题目卡上：卷面滚到哪，圈画跟到哪；不接锚点就退化成「钉在屏幕上」的临时标记
+        binding.inkOverlay.restrictToBoundQuestion = true
         binding.inkOverlay.anchorSource = { inkAnchors() }
         // 页内纵向滚动（NestedScrollView）不会走 RecyclerView 的 onScrolled，靠视图树的滚动回调统一重绘
         binding.root.viewTreeObserver.addOnScrollChangedListener {
@@ -1407,7 +1400,7 @@ class ExamActivity : AppCompatActivity() {
      * 题干顶边则不受模块说明卡、材料块这些「有的模式有、有的模式没有」的前置内容影响——
      * 只在卡片顶上打点的话，同一道题换个浏览模式圈画就会整体上下错一截。
      *
-     * 材料锚点单独取材料正文（`materialContent`）的位置，target 用材料组首题 id。
+     * 材料锚点单独取材料正文（`materialContent`）的位置，target 用当前小题 id。
      * 材料和题目分开存、分开锚定，材料块换版式时圈画跟着材料走，不会串到题干上。
      */
     private fun inkAnchors(): List<InkOverlay.Anchor> {
@@ -1427,9 +1420,9 @@ class ExamActivity : AppCompatActivity() {
             )
         }
 
-        /** 材料组首题 id：材料锚点的稳定身份（组内题共用一份材料） */
+        // 材料只渲染一次，但笔迹归当前小题所有。
         fun materialIdOf(questionIndex: Int): Long =
-            structure.groupAt(questionIndex)?.questions?.first()?.id ?: 0L
+            if (structure.groupAt(questionIndex)?.contains(currentPos) == true) currentQuestion()?.id ?: 0L else 0L
 
         fun addMaterial(view: View, materialId: Long, clip: View? = null) {
             if (materialId == 0L) return
@@ -1541,26 +1534,6 @@ class ExamActivity : AppCompatActivity() {
         return null
     }
 
-    /** 单题浏览时当前页的滚动容器（普通页：整页 NestedScrollView；材料组页：悬浮题目面板） */
-    private fun currentPageScroll(): View? = currentPageRoot()?.findViewById(R.id.pageScroll)
-
-    /**
-     * 写画模式下单题浏览的滚动落点：材料组页上下分栏——手柄以上滚上区材料，
-     * 以下滚悬浮面板里的题目；普通页没有 materialScroll，直接滚整页。
-     * 参数 y 是触摸点在遮盖层坐标系里的纵坐标。
-     */
-    private fun currentPageScrollForInk(y: Float): View? {
-        val root = currentPageRoot() ?: return null
-        val material = root.findViewById<View>(R.id.materialScroll) ?: return currentPageScroll()
-        val question = root.findViewById<View>(R.id.pageScroll) ?: return material
-        val base = IntArray(2)
-        binding.inkOverlay.getLocationOnScreen(base)
-        val qLoc = IntArray(2)
-        question.getLocationOnScreen(qLoc)
-        // 落点在悬浮面板顶边以上 → 材料区；否则 → 题目面板
-        return if (y < qLoc[1] - base[1]) material else question
-    }
-
     /**
      * 翻到某题并把它在页内露出来。
      *
@@ -1598,15 +1571,15 @@ class ExamActivity : AppCompatActivity() {
      *
      * 遮盖层一直挂着——笔迹数据还在，切题 / 翻页 / 滚动时都要换绑，
      * 否则撤销、清空会落到上一题头上；退出写画后只是不再绘制。
-     * 画面上并不是只画这一题：所有可见题的笔迹都由
-     * [inkAnchors] 逐卡绘制，材料组页里同页其它小题的圈画照样显示。
+     * 同屏的其它题卡只用于判定触点，笔迹按当前题隔离。
      *
      * 工具条上的「标记」跟随当前题。
      */
     private fun syncInkQuestion() {
         if (!::inkToolbar.isInitialized) return   // onCreate 期间滚动回调可能先到
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
-        val onModuleIntro = !multiBrowse && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
+        val onModuleIntro = !splitMode && !multiBrowse && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
+        binding.tvExamProgress.text = getString(R.string.question_index, currentPos + 1, questions.size)
         val inkQ = if (onModuleIntro) null else currentQuestion()
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
         // 每题用时：换题就把表拨到当前题（说明页 / 无题时不计时），上一题的秒数同时落库
@@ -1631,7 +1604,7 @@ class ExamActivity : AppCompatActivity() {
             currentPos = idx
             when {
                 // 分屏右栏是一条卷面：滚到这道题，别的容器都是隐藏的
-                splitMode -> splitPane.showQuestion(idx)
+                splitMode -> splitPane.showQuestion(idx, smooth = false)
                 // 通铺：原地进写画，不动滚动位置
                 multiBrowse -> Unit
                 else -> showQuestion(idx)
@@ -1652,12 +1625,13 @@ class ExamActivity : AppCompatActivity() {
                     }
                 }
             }
+            if (idx >= 0) currentPos = idx
             syncInkQuestion()
             inkToolbar.setInkMode(true)
             if (!inkHintShown) {
                 inkHintShown = true
                 android.widget.Toast.makeText(
-                    this, R.string.ink_enter_hint, android.widget.Toast.LENGTH_SHORT
+                    this, R.string.exam_ink_hint, android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
         }
@@ -2266,6 +2240,7 @@ class ExamActivity : AppCompatActivity() {
         pagerAdapter.readOnly = reciteMode
         adapter.showMarkFavorite = !reciteMode
         pagerAdapter.showMarkFavorite = !reciteMode
+        binding.btnExamInk.visibility = if (reciteMode) View.GONE else View.VISIBLE
         adapter.showInk = !reciteMode
         pagerAdapter.showInk = !reciteMode
         adapter.notifyDataSetChanged()
@@ -2409,13 +2384,16 @@ class ExamActivity : AppCompatActivity() {
         // 页面与顶栏
         binding.root.setBackgroundColor(pageBg)
         binding.topBar.setBackgroundColor(barBg)
-        binding.tvPaperName.setTextColor(titleColor)
+        binding.tvPaperName.setTextColor(metaColor)
+        binding.tvExamProgress.setTextColor(metaColor)
+        binding.examInfo.setBackgroundColor(barBg)
+        binding.splitQuestionPane.setBackgroundResource(if (night) R.drawable.bg_fb_sheet_night else R.drawable.bg_fb_sheet)
         binding.tvTimer.setTextColor(bodyColor)
 
         // 顶栏图标：交卷 / 答题卡 / 更多 / 倒计时
         listOf(
             binding.btnCard, binding.btnMore,
-            binding.icTimer, binding.icSubmit
+            binding.btnExamBack, binding.btnExamInk, binding.icTimer, binding.icSubmit
         ).forEach { it.setColorFilter(iconColor) }
         binding.tvSubmitLabel.setTextColor(metaColor)
 
@@ -2798,6 +2776,10 @@ class ExamActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (inkMode) {
+                    inkToolbar.setInkMode(false)
+                    return
+                }
                 if (splitMode) {
                     closeSplit()
                     return

@@ -43,7 +43,9 @@ export default defineComponent({
     const recordId = ref(props.query.recordId)
 
     const sheet = () => state.paper?.sheets[state.sheet] ?? null
-    const questions = () => currentQuestions().length
+    const questions = () => pane.value === 'preview'
+      ? currentQuestions().filter(q => !q.disabled).length
+      : currentQuestions().length
 
     /** 学习端的下拉：套卷按层级摊平，用缩进读出父子关系 */
     const setOptions = computed(() => {

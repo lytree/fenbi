@@ -45,7 +45,7 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
         var fingerprint = _fingerprint.Compute(source);
         var model = _builder.Build(source, mode, fingerprint);
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{accountId}|{source.Gid}|{fingerprint}|{mode}|typst-a4-v1")))[..32];
+            $"{accountId}|{source.Gid}|{fingerprint}|{mode}|{model.TemplateVersion}")))[..32];
         var accountDirectory = Path.Combine(Path.GetFullPath(_options.CacheDirectory), "papers",
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(accountId)))[..24]);
         var artifactDirectory = Path.Combine(accountDirectory, key);
@@ -145,12 +145,20 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
             foreach (var option in question.Options)
             {
                 var cells = new JsonArray();
-                AddBlocks(cells, option, formulas, images);
+                AddBlocks(cells, option, formulas, images, QTextParser.Profile.Inline);
                 optionBlocks.Add(cells);
             }
             var answerBlocks = new JsonArray();
-            if (question.Answer is not null) AddBlocks(answerBlocks, "【答案】" + question.Answer, formulas, images);
-            if (question.Analysis is not null) AddBlocks(answerBlocks, "【解析】" + question.Analysis, formulas, images);
+            if (!string.IsNullOrWhiteSpace(question.Answer))
+            {
+                if (question.Type is "subjective" or "essay" or "writing")
+                    AddBlocks(answerBlocks, question.Answer, formulas, images, QTextParser.Profile.Reference);
+                else
+                    answerBlocks.Add(new JsonObject { ["type"] = "text", ["text"] = question.Answer });
+            }
+            var analysisBlocks = new JsonArray();
+            if (!string.IsNullOrWhiteSpace(question.Analysis))
+                AddBlocks(analysisBlocks, question.Analysis, formulas, images);
             var gradingBlocks = new JsonArray();
             if (!string.IsNullOrWhiteSpace(question.GradingJson))
                 AddBlocks(gradingBlocks, GradingToText(question.GradingJson), formulas, images);
@@ -163,6 +171,7 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
                 ["response"] = question.Response?.DeepClone(),
                 ["blocks"] = blocks,
                 ["answerBlocks"] = answerBlocks,
+                ["analysisBlocks"] = analysisBlocks,
                 ["gradingBlocks"] = gradingBlocks,
                 ["grading"] = question.GradingJson,
             });
@@ -179,10 +188,11 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
     }
 
     private static void AddBlocks(JsonArray target, string markdown,
-        IReadOnlyDictionary<string, FormulaAsset> formulas, IReadOnlyDictionary<string, string> images)
+        IReadOnlyDictionary<string, FormulaAsset> formulas, IReadOnlyDictionary<string, string> images,
+        QTextParser.Profile profile = QTextParser.Profile.Block)
     {
         var blocks = PaperMarkdownConverter.Convert(markdown,
-            formulas.ToDictionary(x => x.Key, x => x.Value.SvgPath ?? ""), images);
+            formulas.ToDictionary(x => x.Key, x => x.Value.SvgPath ?? ""), images, profile);
         if (blocks is not null)
             foreach (var block in blocks) target.Add(block?.DeepClone());
         AnnotateFormulaNodes(target, formulas);
@@ -259,12 +269,22 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
         try
         {
             var node = JsonNode.Parse(json);
-            if (node is JsonObject obj && obj["points"] is JsonArray points)
-                return string.Join('\n', points.Select(p => p?["text"]?.GetValue<string>() is { } text
-                    ? "- " + text : "").Where(x => x.Length > 2));
-            return node?.ToJsonString() ?? "";
+            if (node is not JsonObject obj) return "";
+            var lines = new List<string>();
+            foreach (var key in new[] { "points", "rubric" })
+            {
+                if (obj[key] is not JsonArray entries) continue;
+                foreach (var entry in entries.OfType<JsonObject>())
+                {
+                    var text = (entry["text"] ?? entry["id"])?.ToString();
+                    if (string.IsNullOrWhiteSpace(text)) continue;
+                    var score = entry["maxScore"] ?? entry["score"];
+                    lines.Add(score is null ? $"- {text}" : $"- {text}（{score} 分）");
+                }
+            }
+            return string.Join('\n', lines);
         }
-        catch { return ""; }
+        catch (JsonException) { return ""; }
     }
 
     private static void CopyTemplates(string work)

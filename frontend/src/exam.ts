@@ -9,7 +9,7 @@ import { reactive, ref } from 'vue'
 import type { Question } from './types'
 import { currentQuestions, currentSheet, openClientSet, state, toast } from './paper-store'
 import { clientApi as api, serverMode } from './client-api'
-import { responseSpecOf, specItems, specObject } from './spec'
+import { responseSpecOf, specItems, specObject, splitAnswerBlanks } from './spec'
 import { normKeys } from './qview'
 import {
   canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
@@ -163,13 +163,7 @@ export function scoreOf(q: Question): number {
 
 /** 多空标答：`||` 分空，同一空里 `|` 分可接受答案；旧格式按行 / 分号分空。 */
 export function standardBlanks(answer: string): string[][] {
-  const raw = (answer ?? '').trim()
-  if (!raw) return []
-  const parts = raw.includes('||') ? raw.split('||') : raw.split(/\r?\n|；|;/)
-  return parts.map((part) => {
-    const text = part.trim()
-    return text ? text.split('|').map((x) => x.trim()).filter(Boolean) : []
-  })
+  return splitAnswerBlanks((answer ?? '').trim()).map(part => part.split('|').map(x => x.trim()).filter(Boolean))
 }
 
 export function expectedBlankCount(q: Question): number {
@@ -203,17 +197,25 @@ export function orderItems(q: Question): { id: string; text: string }[] {
 
 /* ------------------------------------------------------------------ 作答状态 */
 
+export function newResponse(q: Question, initialBlanks = Infinity): ExamResponse {
+  const fresh = emptyResponse()
+  if (q.type === 'fill') fresh.blanks = Array(Math.min(expectedBlankCount(q), initialBlanks)).fill('')
+  if (q.type === 'order') fresh.order = orderItems(q).map((x) => x.id)
+  return fresh
+}
+
 export function responseOf(q: Question): ExamResponse {
   const uid = q._uid
   const hit = exam.answers[uid]
   if (hit) {
-    if (!hit.blanks.length && q.type === 'fill') hit.blanks = Array(expectedBlankCount(q)).fill('')
+    if (q.type === 'fill') {
+      const missing = expectedBlankCount(q) - hit.blanks.length
+      if (missing > 0) hit.blanks = hit.blanks.concat(Array(missing).fill(''))
+    }
     if (!hit.order.length && q.type === 'order') hit.order = orderItems(q).map((x) => x.id)
     return hit
   }
-  const fresh = emptyResponse()
-  if (q.type === 'fill') fresh.blanks = Array(expectedBlankCount(q)).fill('')
-  if (q.type === 'order') fresh.order = orderItems(q).map((x) => x.id)
+  const fresh = newResponse(q)
   exam.answers[uid] = fresh
   return fresh
 }
@@ -277,10 +279,7 @@ export function startExam(
   exam.sessionId = lastSession || newSessionId()
   writeDraftPointer(exam.paperGid, sheetKey, exam.sessionId)
   questions.forEach((q, i) => {
-    const resp = emptyResponse()
-    if (q.type === 'fill') resp.blanks = Array(expectedBlankCount(q)).fill('')
-    if (q.type === 'order') resp.order = orderItems(q).map((x) => x.id)
-    exam.answers[q._uid] = resp
+    exam.answers[q._uid] = newResponse(q)
     // 顺手把题号缓存到对象上，报告里不用再按下标找
     ;(q as Question & { _examLabel?: string })._examLabel = labelOf(q, i)
   })
@@ -980,7 +979,7 @@ export interface JudgePolicy {
   orderPartial?: boolean
 }
 
-function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = {}): ExamResult {
+export function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = {}): ExamResult {
   const full = scoreOf(q)
   const base = (patch: Partial<ExamResult> = {}): ExamResult => ({
     question: q, response: resp, correct: false, partial: false, pending: false,

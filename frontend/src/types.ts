@@ -26,6 +26,7 @@ export interface OptionItem {
 }
 
 export interface QIssue {
+  field?: string
   level: 'error' | 'warn'
   message: string
 }
@@ -101,7 +102,17 @@ export interface Sheet {
   [key: string]: unknown
 }
 
+export interface PublishBase {
+  gid: string
+  libraryGid: string
+  rev: number
+  papers: { gid: string; rev: number; questions: { gid: string; rev: number }[] }[]
+}
+
 export interface EditorPaper {
+  publishBase?: PublishBase
+  draftId?: string
+  draftOwner?: string
   id: number
   name: string
   sheets: Sheet[]
@@ -135,11 +146,9 @@ export interface PaperSetInfo {
   papers: SetPaperInfo[]
 }
 
-export interface Issue {
-  level: 'error' | 'warn'
+export interface Issue extends QIssue {
   sheet: number
   index: number
-  message: string
 }
 
 export type Filter =

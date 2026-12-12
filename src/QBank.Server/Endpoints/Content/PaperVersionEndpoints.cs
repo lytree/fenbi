@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+
 namespace QBank.Server.Endpoints.Content;
 
 /// <summary>单卷版本存档：创建 / 查看 / 恢复 / 删除；不影响作答记录与其他试卷。</summary>
@@ -14,6 +17,27 @@ public static class PaperVersionEndpoints
 
             var versions = await PaperVersioning.ListAsync(db, account.Id, gid, limit ?? PaperVersioning.MaxVersionsPerPaper);
             return Results.Json(new { versions });
+        });
+
+        app.MapGet("/v1/papers/{gid}/versions/{versionId:long}",
+            async (HttpRequest request, QBankDbContext db, string gid, long versionId) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var version = await db.PaperVersions.AsNoTracking().SingleOrDefaultAsync(v =>
+                v.Id == versionId && v.AccountId == account.Id && v.PaperGid == gid);
+            if (version is null || await ContentStore.LoadPaperAsync(db, account.Id, gid) is null)
+                return Api.Error(404, "NOT_FOUND", "找不到这一版存档");
+
+            var snapshot = JsonSerializer.Deserialize<PaperVersioning.PaperVersionPayload>(
+                version.PayloadJson, JsonSerializerOptions.Web);
+            if (snapshot?.Paper.Gid != gid) return Api.Error(422, "INVALID_VERSION", "快照内容无效");
+            return Results.Json(new
+            {
+                id = version.Id.ToString(), version.SavedAt, version.Reason,
+                paper = ContentStore.PaperDto(snapshot.Paper),
+                questions = snapshot.Questions.Select(ContentStore.QuestionDto),
+            });
         });
 
         app.MapPost("/v1/papers/{gid}/versions", async (HttpRequest request, QBankDbContext db, string gid) =>

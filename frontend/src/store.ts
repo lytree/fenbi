@@ -5,6 +5,7 @@ import {
   showErrors, state, toast, ui,
 } from './paper-store'
 import { api, serverMode } from './api'
+import { qtextDiagnostics } from './markdown'
 
 export { state, ui } from './paper-store'
 export {
@@ -76,13 +77,17 @@ export type EditorTool = 'issue' | 'version' | 'resource' | 'dedupe' | 'server' 
 export const editorUi = ui as Omit<typeof ui, 'tool'> & { tool: EditorTool | null }
 
 /** 打开工具弹框；版本页顺手拉一次列表（和以前切页签时的口径一致） */
-export function openTool(kind: EditorTool) {
+export const imagePicker = reactive<{ insert: ((path: string) => void) | null }>({ insert: null })
+
+export function openTool(kind: EditorTool, insert?: (path: string) => void) {
+  imagePicker.insert = insert ?? null
   editorUi.tool = kind
   if (kind === 'version') void loadVersions()
   if (kind === 'dedupe' && !dedupeUi.result && !dedupeUi.loading) void runDedupe()
 }
 
 export function closeTool() {
+  imagePicker.insert = null
   ui.tool = null
 }
 
@@ -142,50 +147,91 @@ export function localIssues(q: Question): QIssue[] {
   const out: QIssue[] = []
   // 禁用题不参与卷面，也就不该报「题干为空 / 缺答案」——它本来就没打算发布
   if (q.disabled) return out
-  if (!q.stem.trim()) out.push({ level: 'error', message: '题干为空，App 导入时会被跳过' })
+  if (!q.stem.trim()) out.push({ level: 'error', field: 'stem', message: '题干为空，请填写题干' })
   const opts = q.options.filter((o) => o.text.trim())
   if (CHOICE.includes(q.type) && opts.length < 2) {
-    out.push({ level: 'error', message: '选择题至少要 2 个有内容的选项' })
+    const empty = q.options.findIndex(o => !o.text.trim())
+    out.push({ level: 'error', field: empty < 0 ? 'add-option' : `option-${empty}`, message: '选择题至少要 2 个有内容的选项' })
   }
   if (!q.answer.trim()) {
-    out.push({ level: 'warn', message: '还没填答案（App 里按「待补答案」处理）' })
+    out.push({ level: 'warn', field: 'answer', message: '还没填答案（App 里按「待补答案」处理）' })
   } else if (['single', 'multi', 'uncertain'].includes(q.type)) {
     const letters = ansSet(q)
     const keys = opts.map((o) => o.key)
-    if (letters.some((l) => !keys.includes(l))) out.push({ level: 'warn', message: '答案不在选项范围内' })
-    if (q.type === 'single' && letters.length > 1) out.push({ level: 'warn', message: '单选题给了多个答案，App 会按多选判' })
+    if (letters.some((l) => !keys.includes(l))) out.push({ level: 'warn', field: 'answer', message: '答案不在选项范围内' })
+    if (q.type === 'single' && letters.length > 1) out.push({ level: 'warn', field: 'answer', message: '单选题给了多个答案，App 会按多选判' })
   }
   // 结构化规格：语法错误与字段规则并入同一份校验面板，error 拦发布。
   const responseRaw = responseSpecOf(q)
   const gradingRaw = gradingSpecOf(q)
   const responseSyntax = specSyntaxError(responseRaw)
   const gradingSyntax = specSyntaxError(gradingRaw)
-  if (responseSyntax) out.push({ level: 'error', message: `作答规格：${responseSyntax}` })
+  if (responseSyntax) out.push({ level: 'error', field: 'response', message: `作答规格：${responseSyntax}` })
   else responseSpecIssues(responseRaw, q).forEach((x) => {
-    out.push({ level: x.level, message: `作答规格：${x.message}` })
+    out.push({ level: x.level, field: 'response', message: `作答规格：${x.message}` })
   })
-  if (gradingSyntax) out.push({ level: 'error', message: `评分规格：${gradingSyntax}` })
+  if (gradingSyntax) out.push({ level: 'error', field: 'grading', message: `评分规格：${gradingSyntax}` })
   else gradingSpecIssues(gradingRaw).forEach((x) => {
-    out.push({ level: x.level, message: `评分规格：${x.message}` })
+    out.push({ level: x.level, field: 'grading', message: `评分规格：${x.message}` })
   })
   return out
 }
 
+// 只重新解析发生变化的题目，避免每次输入都对所有卷执行 QText 扫描。
+const questionChecks = new WeakMap<Question, Readonly<{ value: QIssue[] }>>()
+
+function questionIssues(q: Question) {
+  let check = questionChecks.get(q)
+  if (!check) {
+    check = computed(() => {
+      const issues = localIssues(q)
+      const inspect = (field: string, label: string, value: string, profile: 'block' | 'inline' | 'reference' = 'block') => {
+        if (!value) return
+        for (const item of qtextDiagnostics(value, profile)) {
+          issues.push({ level: 'warn', field, message: `${label}：${item.message}` })
+        }
+      }
+      inspect('stem', '题干', q.stem)
+      q.options.forEach((o, index) => inspect(`option-${index}`, `选项 ${o.key}`, o.text, 'inline'))
+      if (q.type === 'subjective') inspect('answer', '参考答案', q.answer, 'reference')
+      inspect('analysis', '解析', q.analysis)
+      return issues
+    })
+    questionChecks.set(q, check)
+  }
+  return check.value
+}
+
 export function collectIssues(): Issue[] {
-  const qs = currentQuestions()
+  return state.paper?.sheets.flatMap((s, sheet) => sheetIssues(s.questions, sheet)) ?? []
+}
+
+function sheetIssues(qs: Question[], sheet: number): Issue[] {
+  const runs = new Map<string, number[]>()
+  let previousMaterial = ''
   const out: Issue[] = []
   const seen = new Map<string, number>()
 
   qs.forEach((q, i) => {
-    localIssues(q).forEach((x) => {
-      out.push({ level: x.level, sheet: state.sheet, index: i, message: `第 ${i + 1} 题：${x.message}` })
+    if (q.disabled) return
+    questionIssues(q).forEach((x) => {
+      out.push({ ...x, sheet, index: i, message: `第 ${i + 1} 题：${x.message}` })
     })
+    const material = (q.material || '').trim()
+    if (material && material !== previousMaterial) {
+      if (!runs.has(material)) runs.set(material, [])
+      runs.get(material)!.push(i)
+      for (const item of qtextDiagnostics(q.material)) {
+        out.push({ level: 'warn', field: 'material', sheet, index: i, message: `第 ${i + 1} 题 · 材料：${item.message}` })
+      }
+    }
+    previousMaterial = material
     const stem = q.stem.trim()
     if (stem) {
       const prev = seen.get(stem)
       if (prev !== undefined) {
         out.push({
-          level: 'warn', sheet: state.sheet, index: i,
+          level: 'warn', field: 'stem', sheet, index: i,
           message: `第 ${i + 1} 题：题干与第 ${prev + 1} 题完全相同，App 会把后一道当重复题去掉`,
         })
       } else {
@@ -195,20 +241,10 @@ export function collectIssues(): Issue[] {
   })
 
   // 材料组被拆：同一段材料在卷面上出现成多段
-  const runs = new Map<string, number[]>()
-  let prevMaterial = ''
-  qs.forEach((q, i) => {
-    const m = (q.material || '').trim()
-    if (m && m !== prevMaterial) {
-      if (!runs.has(m)) runs.set(m, [])
-      runs.get(m)!.push(i)
-    }
-    prevMaterial = m
-  })
   runs.forEach((starts) => {
     if (starts.length > 1) {
       out.push({
-        level: 'warn', sheet: state.sheet, index: starts[1],
+        level: 'warn', field: 'material', sheet, index: starts[1],
         message: `同一则材料分别从第 ${starts.map((s) => s + 1).join('、')} 题开始，中间隔了别的题，会拆成多个材料组`,
       })
     }
@@ -248,6 +284,7 @@ export function toggleExpand(uid: number) {
 
 export function markDirty() {
   state.dirty = true
+  ui.draftSavedAt = 0
   scheduleDraftSave()
 }
 
@@ -310,7 +347,7 @@ export async function setSetArchived(id: number, archived: boolean): Promise<boo
   return true
 }
 
-export async function openSet(id: number, opts: { force?: boolean } = {}): Promise<boolean> {
+export async function openSet(id: number, opts: { force?: boolean; canApply?: () => boolean } = {}): Promise<boolean> {
   if (!opts.force && (state.dirty || hasUnsavedLessonDrafts())) {
     const ok = await askConfirm(
       '这一组还有没保存的内容',
@@ -322,10 +359,12 @@ export async function openSet(id: number, opts: { force?: boolean } = {}): Promi
     if (!ok) return false
   }
   // 讲解草稿按临时题目 uid 保存；换卷后 uid 会重建，不能跨组复用。
-  clearAllLessonDrafts()
   const { loadPaperIntoState } = await import('./paper-store')
-  await loadPaperIntoState(id)
-  clearDraft()
+  const previous = state.paper
+  if (!await loadPaperIntoState(id, { canApply: opts.canApply })) return false
+  if (state.paper) state.paper.draftOwner = draftPrefix()
+  clearAllLessonDrafts()
+  clearDraft(previous)
   void loadVersions()
   return true
 }
@@ -333,7 +372,8 @@ export async function openSet(id: number, opts: { force?: boolean } = {}): Promi
 export function newPaper(name: string, parentId = 0) {
   // 新卷使用新的临时 uid；旧卷讲解草稿不能带过来。
   clearAllLessonDrafts()
-  state.paper = { id: 0, name, parentId, sheets: [{ name: '试卷', questions: [] }] }
+  clearDraft()
+  state.paper = { id: 0, name, parentId, draftOwner: draftPrefix(), sheets: [{ name: '试卷', questions: [] }] }
   state.sheet = 0
   state.expanded = []
   state.focused = null
@@ -341,7 +381,7 @@ export function newPaper(name: string, parentId = 0) {
   state.versions = []
   clearSelection()
   resetFilters()
-  clearDraft()
+  scheduleDraftSave()
   refreshGroups()
 }
 
@@ -365,17 +405,38 @@ export function serialize(): WireSheet[] {
  */
 export async function publish(opts: { replace?: boolean } = {}): Promise<boolean> {
   const paper = state.paper
-  if (!paper) return false
+  if (!paper || ui.busy) return false
   const title = (paper.name || '').trim()
   if (!title) { toast('先给这一组起个名字', 'err'); return false }
-  const sheets = serialize()
+  if (issueCounts().errors) {
+    openTool('issue')
+    toast('请先修复各卷中的错误', 'err')
+    return false
+  }
+  if (paper.draftOwner && paper.draftOwner !== draftPrefix()) {
+    await showErrors('登录状态已变化', '请切回打开这份草稿时的账号和服务器再发布。')
+    return false
+  }
+  if (serverMode() && paper.id > 0 && !paper.publishBase) {
+    await showErrors('缺少发布版本', '旧草稿或离线内容没有服务器版本，请先下载草稿备份，再联网打开原组核对。')
+    return false
+  }
+  const snapshot = JSON.stringify(serialize())
+  const sheets: WireSheet[] = JSON.parse(snapshot)
   if (!sheets.length || sheets.every((s) => s.questions.filter(isEnabled).length === 0)) {
     toast('还一道可用的题都没有，先加题（或启用已禁用的题）', 'err')
     return false
   }
   ui.busy = true
   try {
-    const r = await api.publish(title, !!opts.replace, sheets, paper.parentId ?? 0)
+    const r = await api.publish(title, !!opts.replace, sheets, paper.parentId ?? 0, paper.publishBase)
+    if (paper !== state.paper) return true
+    if (title !== paper.name.trim() || snapshot !== JSON.stringify(serialize())) {
+      markDirty()
+      flushDraft()
+      toast('已发布提交时的版本，后续修改仍在本页。请下载草稿并核对最新版本。')
+      return true
+    }
     await afterPublished(paper, title, r)
     return true
   } catch (e) {
@@ -386,9 +447,9 @@ export async function publish(opts: { replace?: boolean } = {}): Promise<boolean
         `${msg}\n\n覆盖发布是原地合并：题目按 id 更新，练习记录与未交卷草稿全部保留；从卷面上去掉的题只停用、不删除。确定覆盖吗？`,
         '覆盖发布',
       )
-      if (ok) {
+      if (ok && paper === state.paper && title === paper.name.trim() && snapshot === JSON.stringify(serialize())) {
         ui.busy = false
-        return publish({ replace: true })
+        return await publish({ replace: true })
       }
       return false
     }
@@ -408,8 +469,9 @@ async function afterPublished(paper: EditorPaper, title: string, r: PublishRespo
   clearDraft()
   await loadSets()
   // 服务器模式：重新打开这组，把服务端分配的 gid / rev 带回内存，下次发布才不会重复建题
+  if (paper !== state.paper || state.dirty) return
   if (loadServerSession()) {
-    await openSet(paper.id, { force: true })
+    if (!await openSet(paper.id, { force: true, canApply: () => paper === state.paper && !state.dirty })) return
   }
   await loadVersions()
   const archived = r.version ? ' · 旧内容已存为版本' : ''
@@ -503,6 +565,8 @@ export function duplicateQuestion(uid: number) {
   const i = qs.findIndex((q) => q._uid === uid)
   if (i < 0) return
   const copy: Question = JSON.parse(JSON.stringify(qs[i]))
+  delete copy.serverGid
+  delete copy.id
   copy._uid = nextUid()
   copy._issues = null
   qs.splice(i + 1, 0, copy)
@@ -766,7 +830,7 @@ export async function uploadImage(file: File, replacePath?: string): Promise<str
       const url = serverFileUrl(session, media)
       if (replacePath) replaceImageRefs(replacePath, url)
       toast(`图片已上传到服务器：${media.name}`, 'ok')
-      if (state.paper && state.resourceSetId === currentSetId()) void loadResources()
+      if (state.resourceSetId === currentSetId()) void loadResources()
       return url
     } catch (e) {
       toast(e instanceof Error ? e.message : '图片上传失败', 'err')
@@ -789,11 +853,13 @@ export async function uploadImage(file: File, replacePath?: string): Promise<str
 function replaceImageRefs(from: string, to: string) {
   const paper = state.paper
   if (!paper || from === to) return
-  const swap = (text: string) => text.split(from).join(to)
+  const relative = new URL(from).pathname
+  const swap = (text: string) => text.split(from).join(to).split(`](${relative})`).join(`](${to})`)
   for (const sheet of paper.sheets) {
     for (const q of sheet.questions) {
       q.material = swap(q.material)
       q.stem = swap(q.stem)
+      q.answer = swap(q.answer)
       q.analysis = swap(q.analysis)
       for (const option of q.options) option.text = swap(option.text)
     }
@@ -812,7 +878,7 @@ function serverFileId(url: string): string | null {
 /** 拉当前这组的图片列表；新组（id=0）读的是手机端的 draft 目录。 */
 export async function loadResources(): Promise<void> {
   const setId = currentSetId()
-  if (!state.paper) {
+  if (!state.paper && !serverMode()) {
     state.resources = []
     state.resourceSetId = setId
     return
@@ -830,7 +896,8 @@ export async function loadResources(): Promise<void> {
         mtime: f.createdAt,
       }))
       state.resourceSetId = setId
-    } catch {
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '图片资源加载失败', 'err')
       state.resources = []
       state.resourceSetId = setId
     } finally {
@@ -853,7 +920,7 @@ export async function loadResources(): Promise<void> {
 export async function deleteResource(file: ResourceFile): Promise<void> {
   const ok = await askConfirm(
     '删掉这张图？',
-    `${file.path}\n\n题目里引用它的地方会显示成掉的图；要换图可以重新上传。`,
+    `${file.path}\n\n删除后，所有试卷组和历史版本中引用此图的位置都将无法显示。`,
     '删图',
   )
   if (!ok) return
@@ -992,6 +1059,39 @@ export function moveSheet(from: number, to: number) {
   else if (from < state.sheet && to >= state.sheet) state.sheet -= 1
   else if (from > state.sheet && to <= state.sheet) state.sheet += 1
   markDirty()
+}
+
+export async function moveSheetToSet(index: number, targetId: number): Promise<boolean> {
+  const paper = state.paper
+  const sheet = paper?.sheets[index]
+  const gid = sheet?.serverGid
+  const base = paper?.publishBase?.papers.find(p => p.gid === gid)
+  const target = state.sets.find(s => s.id === targetId && !s.archived)
+  if (!paper || !sheet || !gid || !base || !target || paper.id === targetId || ui.busy) return false
+  if (state.dirty || hasUnsavedLessonDrafts()) {
+    toast('请先发布当前修改并保存讲解草稿，再移动工作表', 'err')
+    return false
+  }
+  if (!await askConfirm('移动工作表', `将「${sheet.name}」移至「${target.title}」？立即生效，题目和历史版本一并保留。`, '移动')) return false
+  if (state.paper !== paper || state.dirty || hasUnsavedLessonDrafts() || ui.busy) return false
+  ui.busy = true
+  let moved = false
+  try {
+    const { moveServerPaper } = await import('./server-edit')
+    await moveServerPaper(gid, base.rev, targetId)
+    moved = true
+    await loadSets()
+    if (await openSet(targetId, { force: true, canApply: () => state.paper === paper && !state.dirty && !hasUnsavedLessonDrafts() })) {
+      const next = state.paper?.sheets.findIndex(s => s.serverGid === gid) ?? -1
+      if (next >= 0) switchSheet(next)
+    }
+    toast(`已移至「${target.title}」`, 'ok')
+  } catch (error) {
+    toast(moved ? '工作表已移动，请刷新分组列表' : error instanceof Error ? error.message : '移动失败', 'err')
+  } finally {
+    ui.busy = false
+  }
+  return moved
 }
 
 export function switchSheet(index: number) {
@@ -1522,18 +1622,19 @@ export function confirmImport(): void {
 export async function loadVersions() {
   if (serverMode()) {
     const gid = currentSheet()?.serverGid ?? ''
+    state.versions = []
     if (!gid) {
-      state.versions = []
+      state.versionLoading = false
       return
     }
     state.versionLoading = true
     try {
       const r = await api.paperVersions(gid)
-      state.versions = r.versions ?? []
+      if (currentSheet()?.serverGid === gid) state.versions = r.versions ?? []
     } catch {
-      state.versions = []
+      if (currentSheet()?.serverGid === gid) state.versions = []
     } finally {
-      state.versionLoading = false
+      if (currentSheet()?.serverGid === gid) state.versionLoading = false
     }
     return
   }
@@ -2111,13 +2212,28 @@ export async function deleteWordItem(w: WordItem): Promise<void> {
 
 /* ------------------------------------------------------------------ 草稿（防丢） */
 
-const DRAFT_KEY = 'fenbi.lan-editor.draft.v2'
+const LEGACY_DRAFT_KEY = 'fenbi.lan-editor.draft.v2'
+
+function draftPrefix() {
+  const s = loadServerSession()
+  const owner = s ? [s.baseUrl, s.identifier] : ['local']
+  return 'fenbi.lan-editor.draft.v3.' + encodeURIComponent(JSON.stringify(owner)) + '.'
+}
+
+function draftKey(paper: EditorPaper) {
+  paper.draftOwner ??= draftPrefix()
+  paper.draftId ??= paper.publishBase?.gid || (paper.id ? String(paper.id) : `new-${Date.now()}-${nextUid()}`)
+  return paper.draftOwner + paper.draftId
+}
 
 /** 停手 700ms 落一份，另外每 30 秒兜底存一次（有的改动不经过 markDirty） */
 const DRAFT_DEBOUNCE_MS = 700
 export const DRAFT_INTERVAL_MS = 30_000
 
 interface Draft {
+  publishBase?: EditorPaper['publishBase']
+  draftId?: string
+  parentId?: number
   setId: number
   name: string
   sheets: WireSheet[]
@@ -2138,20 +2254,33 @@ let draftInterval: number | undefined
  * **草稿不设过期时间**：只要还没发布、也没主动丢弃，它就一直在，
  * 隔几天回来打开照样能接着改（旧版本是 3 天过期，删掉了）。
  */
+function draftData(paper: EditorPaper, savedAt: number): Draft {
+  return {
+    setId: paper.id, parentId: paper.parentId, name: paper.name, draftId: paper.draftId,
+    publishBase: paper.publishBase, sheets: serialize(), savedAt,
+  }
+}
+
+export function downloadDraft() {
+  if (!state.paper) return
+  const data = JSON.stringify(draftData(state.paper, Date.now()), null, 2)
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+  link.download = 'qbank-draft.json'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
 function saveDraftNow() {
   const paper = state.paper
   if (!paper || !state.dirty) return
   const savedAt = Date.now()
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({
-      setId: paper.id,
-      name: paper.name,
-      sheets: serialize(),
-      savedAt,
-    } satisfies Draft))
+    localStorage.setItem(draftKey(paper), JSON.stringify(draftData(paper, savedAt)))
+    ui.draftFailed = false
     ui.draftSavedAt = savedAt
   } catch {
-    // 隐私模式 / 配额满：存不下就算了，别打断编辑
+    ui.draftFailed = true
     ui.draftSavedAt = 0
   }
 }
@@ -2180,19 +2309,30 @@ export function stopDraftAutoSave() {
 }
 
 /** 发布成功、或用户明确选择丢弃时才清；草稿本身不会因为时间久了被删 */
-export function clearDraft() {
+export function clearDraft(paper = state.paper) {
   window.clearTimeout(draftTimer)
   ui.draftSavedAt = 0
-  try { localStorage.removeItem(DRAFT_KEY) } catch { /* 忽略 */ }
+  ui.draftFailed = false
+  if (paper?.draftId) {
+    try { localStorage.removeItem(draftKey(paper)) } catch { /* 忽略 */ }
+  }
 }
 
-function readDraft(): Draft | null {
+function readDraft(): (Draft & { key: string }) | null {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY)
-    if (!raw) return null
-    const d = JSON.parse(raw) as Draft
-    if (!d?.name || !Array.isArray(d.sheets)) return null
-    return d
+    const prefix = draftPrefix()
+    const keys = Object.keys(localStorage).filter(key => key.startsWith(prefix))
+    if (!keys.length) keys.push(LEGACY_DRAFT_KEY)
+    let latest: (Draft & { key: string }) | null = null
+    for (const key of keys) {
+      try {
+        const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+        if (typeof d?.name === 'string' && Array.isArray(d.sheets) && (!latest || d.savedAt > latest.savedAt)) {
+          latest = { ...d, key }
+        }
+      } catch { /* 一条损坏不影响其他组 */ }
+    }
+    return latest
   } catch {
     return null
   }
@@ -2213,20 +2353,29 @@ export async function maybeRestoreDraft(): Promise<boolean> {
   const d = readDraft()
   if (!d) return false
   // 本地试卷包模式已经删了：它留下的草稿没有落库对象，读到就丢掉
-  if (d.source === 'local') { clearDraft(); return false }
+  if (d.source === 'local') return false
   const age = Date.now() - (d.savedAt ?? 0)
   const when = age > 24 * 3600_000
     ? `${formatTime(d.savedAt)}（${Math.floor(age / 86_400_000)} 天前）`
     : formatTime(d.savedAt)
   const ok = await askConfirm(
-    '接着上次改？',
-    `本地存着一份 ${when} 的未发布改动：「${d.name}」共 ${d.sheets.length} 卷。\n\n` +
-      '恢复后再点「发布到题库」才会落库；不要的话就从当前内容打开（选「不要」会删掉这份草稿）。',
+    d.key === LEGACY_DRAFT_KEY ? '旧版草稿未记录账号，确认是你的草稿？' : '接着上次改？',
+    (d.key === LEGACY_DRAFT_KEY
+      ? `本机有一份 ${when} 的旧版草稿。确认归属后会迁移到当前账号，取消将保留原件。`
+      : `本地存着一份 ${when} 的未发布改动：「${d.name}」共 ${d.sheets.length} 卷。取消将删除这份草稿。`),
     '接着改',
   )
-  if (!ok) { clearDraft(); return false }
+  if (!ok) {
+    if (d.key === LEGACY_DRAFT_KEY) return false
+    try { localStorage.removeItem(d.key) } catch { /* 忽略 */ }
+    return false
+  }
   state.paper = {
     id: d.setId ?? 0,
+    parentId: d.parentId,
+    publishBase: d.publishBase,
+    draftId: d.draftId,
+    draftOwner: draftPrefix(),
     name: d.name,
     sheets: d.sheets.map((s) => ({
       ...s,
@@ -2250,6 +2399,12 @@ export async function maybeRestoreDraft(): Promise<boolean> {
   state.dirty = true
   clearSelection()
   ui.draftSavedAt = d.savedAt ?? 0
+  if (d.key === LEGACY_DRAFT_KEY) {
+    saveDraftNow()
+    if (!ui.draftFailed) {
+      try { localStorage.removeItem(d.key) } catch { /* 保留旧副本 */ }
+    }
+  }
   refreshGroups()
   return true
 }

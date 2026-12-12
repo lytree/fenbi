@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
  *    （[anchorSource] 给出每块内容在本层里的位置与命中区）。滚动卷面、切浏览模式、
  *    答题页重新排版，笔迹都跟着那道题 / 那份材料走；材料块上的圈画不再按题干定位而偏移。
  *    题目用 [TargetKind.QUESTION]（target = 题目 id），材料用 [TargetKind.MATERIAL]
- *    （target = 材料组首题 id），存储与锚点都分开。
+ *    （target = 当前题 id），存储与锚点都分开。
  * 7. **按笔换色**——每一笔自己记颜色（[PenColors]），当前笔色可在工具条上循环切换，
  *    也可在设置页统一指定。
  */
@@ -339,6 +339,14 @@ class InkOverlay @JvmOverloads constructor(
      */
     var anchorSource: (() -> List<Anchor>)? = null
 
+    /** 同页可见多题时，其他题卡只用于拦截误触。 */
+    var restrictToBoundQuestion = false
+
+    private fun visibleAnchors(): List<Anchor> {
+        val anchors = anchorSource?.invoke().orEmpty()
+        return if (restrictToBoundQuestion) anchors.filter { it.targetId == activeTargetId } else anchors
+    }
+
     // ---------------- 滚动通道（右边缘 / 分屏页左边缘） ----------------
 
     /**
@@ -385,13 +393,7 @@ class InkOverlay @JvmOverloads constructor(
             invalidate()
         }
 
-    /**
-     * 是否把边缘拖拽条画出来。
-     *
-     * 写画模式下这一层吞掉所有触摸，长题干翻不下去，所以右边这条本身就是「唯一裂缝」；
-     * 竖屏也画出来——不然热区看不见，用户根本不知道贴着右边能拖，题干长一点就只能先退出写画。
-     * 关掉只是「不画」，[barTouchWidth] 那条热区仍然有效。
-     */
+    /** 关闭时同时禁用两侧的滚动热区。 */
     var railVisible: Boolean = true
         set(value) {
             if (field == value) return
@@ -460,7 +462,7 @@ class InkOverlay @JvmOverloads constructor(
     /** 换绑到某一题：只影响撤销 / 清空 / 落库的默认目标，画面上所有可见目标的笔迹照画 */
     fun bindQuestion(questionId: Long) = bindTarget(TargetKind.QUESTION, questionId)
 
-    /** 换绑到某份材料（[materialId] 是材料组首题 id） */
+    /** 换绑到某份材料（[materialId] 是当前题 id） */
     fun bindMaterial(materialId: Long) = bindTarget(TargetKind.MATERIAL, materialId)
 
     private fun bindTarget(kind: TargetKind, targetId: Long) {
@@ -499,8 +501,9 @@ class InkOverlay @JvmOverloads constructor(
         if (!writeMode) return
         drawShade(canvas)
 
-        val anchors = anchorSource?.invoke().orEmpty()
+        val anchors = visibleAnchors()
         if (anchors.isEmpty()) {
+            if (restrictToBoundQuestion) return
             // 没接内容锚点（或有页面暂不支持）：退回屏幕坐标，和旧版本行为一致
             activeDoc()?.let { doc ->
                 for (s in doc.strokes) drawStroke(canvas, s, 0f, 0f)
@@ -931,17 +934,18 @@ class InkOverlay @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 if (event.pointerCount > 1) return true
                 // 右边缘轨道：不画线，交给滚动
-                if (isOnBar(event.x, event.y)) return beginBarDrag(event)
+                if (railVisible && isOnBar(event.x, event.y)) return beginBarDrag(event)
                 // 橡皮：整笔擦掉划过的笔迹，不产生新线
                 if (tool == Tool.ERASER) {
                     beginErase(event)
                     return true
                 }
-                parent?.requestDisallowInterceptTouchEvent(true)
-                activePointerId = event.getPointerId(0)
                 // 落点决定这一笔归属于题目还是材料：材料区写材料、题目区写题目，
                 // 之后所有点都换算成「那块内容」的相对坐标，滚动 / 换版式都不会串位
                 val hit = pickAnchor(event.x, event.y)
+                if (restrictToBoundQuestion && hit?.targetId != activeTargetId) return true
+                parent?.requestDisallowInterceptTouchEvent(true)
+                activePointerId = event.getPointerId(0)
                 val origin = if (hit != null) {
                     bindTarget(hit.kind, hit.targetId)
                     floatArrayOf(hit.x, hit.y)
@@ -1104,8 +1108,6 @@ class InkOverlay @JvmOverloads constructor(
         eraserX = -1f
         eraserY = -1f
         parent?.requestDisallowInterceptTouchEvent(false)
-        // 擦完标记落库（合并到本次作答的下一次写），切题 / 退出重进都还是擦干净的样子
-        activeDoc()?.let { persist(it) }
         invalidate()
     }
 
@@ -1117,6 +1119,7 @@ class InkOverlay @JvmOverloads constructor(
      */
     private fun eraseAt(x: Float, y: Float) {
         val hit = pickAnchor(x, y)
+        if (restrictToBoundQuestion && hit?.targetId != activeTargetId) return
         val kind = hit?.kind ?: activeKind
         val targetId = if (hit != null) hit.targetId else activeTargetId
         if (targetId == 0L) return
@@ -1133,6 +1136,8 @@ class InkOverlay @JvmOverloads constructor(
             if (strokeHits(it.next(), px, py, r2)) it.remove()
         }
         if (doc.strokes.size == before) return
+        // 一次擦除可能跨过材料和题干，分别记录实际改动的文档。
+        persist(doc)
         redoStack.clear()   // 擦除也是一次编辑，旧的「重做」不再成立
         onStrokeCountChanged?.invoke(doc.strokes.size)
     }
@@ -1206,7 +1211,7 @@ class InkOverlay @JvmOverloads constructor(
      * 锚点集合变化（切题、翻页、材料弹出）只会补新出现的目标，不是每次全量重取；
      * [reload] 后的第一轮才会按记录整批读一次。
      */
-    fun prefetch(anchors: List<Anchor> = anchorSource?.invoke().orEmpty()) {
+    fun prefetch(anchors: List<Anchor> = visibleAnchors()) {
         val rid = recordId
         if (rid <= 0L || anchors.isEmpty()) return
         val targets = anchors.asSequence()

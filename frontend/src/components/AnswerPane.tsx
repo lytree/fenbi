@@ -1,14 +1,14 @@
-import { defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
-import type { Group, Question } from '../types'
-import { currentQuestions, currentSheet, editNote, focusQuestion, groupsOf, state, toast, TYPE_LABEL } from '../paper-store'
+import { computed, defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
+import type { Question } from '../types'
+import { currentQuestions, currentSheet, editNote, focusQuestion, state, toast, TYPE_LABEL } from '../paper-store'
 import { questionGidOf, reviewUi, setFavorite } from '../review'
 import { esc } from '../util'
 import { renderMaterial, renderStem } from '../markdown'
 import { LEVEL_NONE, level1Of, level2Of } from '../xingce'
-import { answerText, gridHtml, isBlank, materialGroupHtml, noteActionHtml, normKeys, optionListHtml } from '../qview'
+import { answerText, gridHtml, isBlank, noteActionHtml, normKeys, optionListHtml } from '../qview'
 import type { GridCell } from '../qview'
-import { splitGroupHtml, useSplitGroup } from '../splitpane'
-import type { SplitTab } from '../splitpane'
+import { useSplitGroup } from '../splitpane'
+import { paperRows } from './paper-rows'
 import PaperDock from './PaperDock'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import { questionToLessonTarget } from '../lesson-deck'
@@ -40,13 +40,9 @@ export default defineComponent({
     const pane = ref<HTMLElement | null>(null)
     const split = useSplitGroup(pane)
 
-    /**
-     * 分屏里哪枚页签该亮：这组里如果正看着某一题就是它，否则第一题。
-     * 之后右栏一滚，`splitpane` 会自己把页签跟过去。
-     */
-    const activeOf = (cards: Question[]): number => {
-      const hit = cards.find((q) => q._uid === state.focused)
-      return (hit ?? cards[0])._uid
+    const markFocus = () => {
+      pane.value?.querySelector('.pv-q.focus')?.classList.remove('focus')
+      pane.value?.querySelector(`.pv-q[data-uid="${state.focused}"]`)?.classList.add('focus')
     }
 
     /** 把当前选中（state.focused）的那题带到眼前：分屏里的滚两层，独立题滚到顶 */
@@ -55,12 +51,13 @@ export default defineComponent({
       split.scrollToCard(state.focused, smooth)
     }
 
-    watch(() => state.focused, () => { void nextTick(() => scrollToFocused(true)) })
+    watch(() => state.focused, () => {
+      markFocus()
+      void nextTick(() => scrollToFocused(true))
+    })
 
     const blockHtml = (q: Question, index: number): string => {
-      const focus = state.focused === q._uid ? ' focus' : ''
-
-      let h = `<div class="pv-q${focus}" data-uid="${q._uid}">`
+      let h = ''
       // 粉笔口径：题号在前，题型标签跟在后；右端那支笔就是笔记入口（有笔记时染蓝）
       const lv1 = level1Of(q)
       const lv2 = level2Of(q)
@@ -127,17 +124,22 @@ export default defineComponent({
           `<span class="nb">${esc(q.note)}</span>` +
           '</div>'
       }
-      h += '</div>'
       return h
     }
 
-    /** 材料题：材料卡 + 它的小题收进同一个组，头部标出「第 N–M 题」 */
-    const html = (): string => {
+    const AnswerCard = ({ q, index }: { q: Question; index: number }) => (
+      <div class="pv-q" data-uid={q._uid} innerHTML={blockHtml(q, index)} />
+    )
+    const rows = computed(() => {
       const qs = currentQuestions()
-      if (!qs.length) return '<div class="pv-empty">这份卷还没有题目</div>'
-      const groups = groupsOf(qs)
+      return paperRows(qs, 0, qs.length - 1, props.full,
+        (q, index) => <AnswerCard key={q._uid} q={q} index={index} />)
+    })
+    const content = () => {
+      const qs = currentQuestions()
+      if (!qs.length) return <div class="pv-empty">这份卷还没有题目</div>
       const missing = qs.filter((q) => !q.answer).length
-      let out = '<div class="pv-head"><span class="pv-head-t">答案解析</span>' +
+      const header = '<div class="pv-head"><span class="pv-head-t">答案解析</span>' +
         `<span class="pv-head-n">${qs.length} 题${
           missing ? ` · ${missing} 题待补答案` : ' · 答案齐全'
         }</span>` +
@@ -146,45 +148,7 @@ export default defineComponent({
           ? ''
           : '<button type="button" class="ghost sm" data-act="deck" title="按题目顺序分步展示题干、选项、答案与讲解">▶ 整套 PPT 讲解</button>') +
         '</span></div>'
-      let i = 0
-      while (i < qs.length) {
-        const g = groups.find((x) => x.start === i)
-        if (g) {
-          out += props.full
-            ? splitHtml(g, qs)
-            : materialGroupHtml({
-              start: g.start + 1,
-              count: g.end - g.start + 1,
-              materialHtml: renderMaterial(g.material),
-              questionsHtml: qs
-                .slice(g.start, g.end + 1)
-                .map((q, k) => blockHtml(q, g.start + k))
-                .join(''),
-            })
-          i = g.end + 1
-        } else {
-          out += blockHtml(qs[i], i)
-          i += 1
-        }
-      }
-      return out
-    }
-
-    /**
-     * 整页里的资料分屏，与「卷面预览」同一块（`splitpane.ts`）：左边「材料」白卡
-     * （自己的滚动条），中间拖把手，右边题号页签 + 这一组的小题连着排。
-     * 点页签滚到那道小题，滚到哪道页签亮哪枚——和粉笔解析页一样，材料始终在左手边。
-     */
-    const splitHtml = (g: Group, qs: Question[]): string => {
-      const cards = qs.slice(g.start, g.end + 1)
-      const tabs: SplitTab[] = cards.map((q, k) => ({ id: q._uid, label: `${g.start + k + 1}题` }))
-      return splitGroupHtml({
-        key: g.start,
-        tabs,
-        activeId: activeOf(cards),
-        materialHtml: renderMaterial(g.material),
-        bodyHtml: cards.map((q, k) => blockHtml(q, g.start + k)).join(''),
-      })
+      return [<div key="header" innerHTML={header} />, ...rows.value]
     }
 
     const onClick = (e: MouseEvent) => {
@@ -263,15 +227,17 @@ export default defineComponent({
       if (index >= 0) focusQuestion(index)
     }
 
-    // 重绘（换当前题 / 改笔记）会把整段 innerHTML 换掉：右栏的滚动位置、
-    // 拖过的左栏宽度、页签亮态都在 DOM 上，重画前记一份、画完还回去
     onBeforeUpdate(() => split.remember())
-    onUpdated(() => split.restore())
+    onUpdated(() => {
+      split.restore()
+      markFocus()
+    })
 
     const onScrollCapture = (e: Event) => split.onScrollCapture(e)
 
     onMounted(() => {
       pane.value?.addEventListener('scroll', onScrollCapture, true)
+      markFocus()
       void nextTick(() => {
         scrollToFocused(false)
         split.applyWidths()
@@ -285,10 +251,9 @@ export default defineComponent({
         <div
           class="ppane"
           ref={pane}
-          innerHTML={html()}
           onClick={onClick}
           onPointerdown={split.onPointerDown}
-        ></div>
+        >{content()}</div>
         {/* 解析页也有同一条答题卡：整卷滚到哪儿都能一步跳到某一题（分屏组会顺手切页签）。
             这里没有作答进度，收起时只写题数；答案齐没齐页头已经写了。 */}
         {props.full ? <PaperDock progress={false} hint={false} /> : null}

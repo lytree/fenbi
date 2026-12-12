@@ -1,5 +1,7 @@
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
+import { openTool } from '../store'
+import { serverMode } from '../api'
 import { grow } from '../util'
 import { pickImage, uploadPastedImage } from '../images'
 import { qtextDiagnostics, renderQTextField } from '../markdown'
@@ -204,6 +206,12 @@ export default defineComponent({
         { label: 'x²', title: '行内公式', run: () => replaceRange('$', '$', 'x_1') },
         { label: '图', title: '插入或上传图片', run: () => void chooseImage() },
       ]
+      if (serverMode()) items.push({
+        label: '图库', title: '从图片资源库插入', run: () => {
+          rememberSelection()
+          openTool('resource', path => insertSnippet(`![](${path})`))
+        },
+      })
       if (!inline.value) {
         items.splice(3, 0,
           { label: 'H2', title: '二级标题', run: () => insertSnippetAtLine('## ') },
@@ -238,7 +246,9 @@ export default defineComponent({
     }
 
     return () => (
-      <div class={['qtext-field', props.compact && 'compact', props.disabled && 'disabled']}>
+      <div class={['qtext-field', props.compact && 'compact', props.disabled && 'disabled']}
+        data-qfield={props.dataField} tabindex={mode.value === 'preview' ? -1 : undefined}
+        onFocus={() => { if (mode.value === 'preview') handle.focus() }}>
         {props.showToolbar
           ? (
             <div class="qtext-tools" aria-label="题目文本工具">

@@ -166,6 +166,12 @@ public static class ContentVersioning
                     break;
                 case Paper paper when entry.State != EntityState.Deleted && HasPaperContentChange(entry):
                     paperStates[paper.Gid] = paper;
+                    if (entry.State == EntityState.Modified && entry.Property(nameof(Paper.SetGid)).IsModified)
+                    {
+                        // 移卷后原组和目标组的离线目录都需要刷新。
+                        var oldSet = entry.OriginalValues[nameof(Paper.SetGid)]?.ToString();
+                        if (!string.IsNullOrEmpty(oldSet)) setStates[oldSet] = null;
+                    }
                     break;
                 case PaperSet set when entry.State != EntityState.Deleted && HasMembershipChange(entry):
                     setStates[set.Gid] = set;
@@ -446,7 +452,7 @@ public static class ContentVersioning
         if (version.IsModified && !Equals(version.CurrentValue, version.OriginalValue)) return true;
         foreach (var name in new[]
                  {
-                     nameof(Paper.Name), nameof(Paper.Description), nameof(Paper.Mode),
+                     nameof(Paper.SetGid), nameof(Paper.Name), nameof(Paper.Description), nameof(Paper.Mode),
                      nameof(Paper.DurationMin), nameof(Paper.TotalScore), nameof(Paper.Profile),
                      nameof(Paper.ConfigJson), nameof(Paper.SourceKind), nameof(Paper.ExamYear),
                      nameof(Paper.ExamRegion), nameof(Paper.Disabled),

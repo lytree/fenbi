@@ -133,9 +133,6 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 本卷已收藏的题，与答题页共用 `favorites` 表 */
     private val favorites = HashSet<Long>()
 
-    /** 材料 → 组首题 id：材料锚点的稳定身份，与答题页同一口径（笔迹才对得上） */
-    private var materialFirstId: Map<Long, Long> = emptyMap()
-
     /** 写画提示只说一次（同一页面里反复进出写画不必重复教学） */
     private var inkHintShown = false
 
@@ -256,17 +253,6 @@ class QuestionReviewActivity : AppCompatActivity() {
         }
         // 只有建立过本机会话题集的记录不提示；v21 迁移补建的题集不代表冻结了题干。
         snapshotCompatible = record.hasQuestionSnapshot || record.contentFingerprint.isNotBlank()
-        // 材料锚点用「组首题 id」：同一则材料带的几道题共用一份材料笔迹（与答题页一致）
-        val firstOfMaterial = HashMap<String, Long>()
-        val firstIdByQuestion = HashMap<Long, Long>()
-        record.results.forEach { r ->
-            val m = r.question.material
-            if (m.isNotBlank()) {
-                val first = firstOfMaterial.getOrPut(m) { r.question.id }
-                firstIdByQuestion[r.question.id] = first
-            }
-        }
-        materialFirstId = firstIdByQuestion
 
         // 标记是临时记号，进页面时一律从空白开始；收藏按库里的来
         marked.clear()
@@ -974,10 +960,9 @@ class QuestionReviewActivity : AppCompatActivity() {
 
         val materialScroll = root.findViewById<View>(R.id.materialScroll)
         if (materialScroll != null) {
-            // 组页：材料在上区单独一块，锚点按组首题收（与答题页对得上）
+            // 同一材料按当前小题分别读取。
             val content = root.findViewById<View>(R.id.materialContent)
-            val firstIdx = (box.getChildAt(0)?.tag as? QuestionPagerAdapter.CardHolder)?.index ?: -1
-            val qid = questions.getOrNull(firstIdx)?.id ?: 0L
+            val qid = questions.getOrNull(currentPos)?.id ?: 0L
             if (content != null && qid != 0L && content.width > 0 && content.height > 0) {
                 val loc = IntArray(2)
                 content.getLocationOnScreen(loc)
@@ -988,7 +973,7 @@ class QuestionReviewActivity : AppCompatActivity() {
                 out.add(
                     InkOverlay.Anchor(
                         InkOverlay.TargetKind.MATERIAL,
-                        materialFirstId[qid] ?: qid,
+                        qid,
                         left, top, w, h
                     ).hitRegion(left, top, left + w, top + h)
                 )
@@ -1059,7 +1044,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         out.add(
             InkOverlay.Anchor(
                 InkOverlay.TargetKind.MATERIAL,
-                materialFirstId[qid] ?: qid,
+                if (paper.groupAt(currentPos)?.questions?.firstOrNull()?.id == qid) questions[currentPos].id else qid,
                 left, top, w, h
             ).hitRegion(left, top, left + w, top + h)
         )

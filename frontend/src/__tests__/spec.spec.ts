@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   answerBlankCount,
+  joinAnswerBlanks,
   gradingSpecIssues,
   itemsToSpec,
   patchGradingSpec,
@@ -12,7 +13,7 @@ import {
   splitAnswerBlanks,
 } from '../spec'
 
-const fill = { type: 'fill' as const, answer: '甲|乙' }
+const fill = { type: 'fill' as const, answer: '甲||乙' }
 
 describe('spec parsing', () => {
   it('accepts objects, JSON strings and blank values', () => {
@@ -39,9 +40,11 @@ describe('spec parsing', () => {
 })
 
 describe('blank answers', () => {
-  it('splits by pipe and counts non-empty parts', () => {
-    expect(splitAnswerBlanks('甲|乙||丙')).toEqual(['甲', '乙', '', '丙'])
-    expect(answerBlankCount('甲|乙||丙')).toBe(3)
+  it('keeps alternatives within a blank and supports legacy separators', () => {
+    expect(splitAnswerBlanks('甲|乙||丙')).toEqual(['甲|乙', '丙'])
+    expect(joinAnswerBlanks(['甲|乙', '丙'])).toBe('甲|乙||丙')
+    expect(splitAnswerBlanks('甲;乙；丙\n丁')).toEqual(['甲', '乙', '丙', '丁'])
+    expect(answerBlankCount('甲|乙||丙')).toBe(2)
     expect(answerBlankCount('')).toBe(0)
   })
 })

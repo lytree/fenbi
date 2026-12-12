@@ -1,6 +1,6 @@
 import { defineComponent } from 'vue'
 import {
-  issueCounts, markDirty, markReciteDirty, openTool, publish, recite, resetRecite, saveRecite,
+  downloadDraft, flushDraft, issueCounts, markDirty, markReciteDirty, openTool, publish, recite, resetRecite, saveRecite,
   state, switchMode, toast, ui,
 } from '../store'
 import { theme, toggleTheme } from '../theme'
@@ -117,6 +117,12 @@ export default defineComponent({
                   }}
                 />
                 {state.dirty ? <span class="dirty">未发布</span> : null}
+                {state.dirty && <button class="ghost sm" onClick={downloadDraft}>下载草稿</button>}
+                {state.dirty && ui.draftFailed && (
+                  <span role="alert">本机保存失败，最新改动仅在本页
+                    <button class="ghost sm" onClick={flushDraft}>重试</button>
+                  </span>
+                )}
                 {state.dirty && ui.draftSavedAt
                   ? (
                     <span class="draft-saved" title="改动已存到本机浏览器，关掉页面也不会丢；草稿不设过期时间">
@@ -197,7 +203,7 @@ export default defineComponent({
                   >
                     练习本卷
                   </button>
-                  <button class="ghost" disabled={!state.paper} onClick={check}>校验</button>
+                  <button class="ghost" disabled={!state.paper} onClick={check}>检查全部卷</button>
                   <button
                     class="primary"
                     disabled={!state.paper || ui.busy}

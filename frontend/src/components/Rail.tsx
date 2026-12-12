@@ -116,9 +116,9 @@ export default defineComponent({
                       <span class="rl">套卷</span>
                     </button>
                     <button
-                      class={['rail-item', state.pane === 'answer' && 'on']}
+                      class={['rail-item', (state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial') && 'on']}
                       title="编辑：题目列表 / 材料 / 分组板"
-                      aria-current={state.pane === 'answer' ? 'page' : undefined}
+                      aria-current={state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial' ? 'page' : undefined}
                       onClick={() => goPane('answer')}
                     >
                       <Ico d={ICONS.edit} />

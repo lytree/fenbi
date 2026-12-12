@@ -8,25 +8,23 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbListCardLinePressable"
-    android:layout_marginBottom="@dimen/fb_space_4"
+    android:layout_marginTop="@dimen/fb_space_8"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="@dimen/fb_space_4"
-    android:paddingTop="@dimen/fb_space_12"
-    android:paddingEnd="@dimen/fb_space_12"
-    android:paddingBottom="@dimen/fb_space_12">
+    android:padding="@dimen/fb_space_12">
 
     <ImageView
         android:id="@+id/arrow"
-        android:layout_width="16dp"
-        android:layout_height="16dp"
+        android:layout_width="@dimen/fb_space_24"
+        android:layout_height="@dimen/fb_space_24"
+        android:tint="@color/fb_primary"
         android:contentDescription="@null"
         android:src="@drawable/ic_fb_chevron_down" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/fb_space_4"
+        android:layout_marginStart="@dimen/fb_space_8"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -35,7 +33,7 @@
             style="@style/FbItemTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxLines="1" />
+            android:maxLines="2" />
 
         <TextView
             android:id="@+id/subtitle"
@@ -43,13 +41,49 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
-            android:maxLines="1" />
+            android:maxLines="2" />
     </LinearLayout>
 
-    <!-- 整组作答：把这一组的卷子合成一张卷，直接按试卷形式答（组里只有一份卷时不出现） -->
+    <LinearLayout
+        android:id="@+id/downloadSummary"
+        android:layout_width="128dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/fb_space_12"
+        android:layout_marginEnd="@dimen/fb_space_12"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/downloadCount"
+            style="@style/FbItemSub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            tools:text="已下载 17/39" />
+
+        <ProgressBar
+            android:id="@+id/downloadProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/fb_space_4"
+            android:layout_marginTop="@dimen/fb_space_4"
+            android:importantForAccessibility="no"
+            android:progressBackgroundTint="@color/fb_divider"
+            android:progressTint="@color/fb_primary"
+            tools:progress="44" />
+    </LinearLayout>
+
+    <!-- 整组作答只包含本组直属试卷。 -->
     <TextView
         android:id="@+id/groupAnswer"
         style="@style/FbPill"
+        android:background="@drawable/bg_fb_tag"
+        android:textColor="@color/fb_primary"
+        android:textSize="@dimen/fb_text_body_sm"
+        android:minHeight="40dp"
+        android:gravity="center"
+        android:paddingStart="@dimen/fb_space_12"
+        android:paddingEnd="@dimen/fb_space_12"
         android:layout_marginStart="@dimen/fb_space_8"
         android:clickable="true"
         android:focusable="true"

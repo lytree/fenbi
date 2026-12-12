@@ -1486,7 +1486,8 @@ object QuestionCardBinder {
         // 每次重绑先清掉旧富文本，避免 RecyclerView 复用后叠加多个公式 View。
         item.optionRich.removeAllViews()
         item.optionRich.visibility = View.GONE
-        item.tvText.text = InlineMarkdown.render(ctx, content.text)
+        val body = if (content.interleaved) "" else content.text
+        item.tvText.text = InlineMarkdown.render(ctx, body)
         item.tvText.setTextColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
@@ -1494,10 +1495,10 @@ object QuestionCardBinder {
         )
         item.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
         item.tvText.setLineSpacing(5f * ctx.resources.displayMetrics.density * fontScale, 1f)
-        item.tvText.visibility = if (content.text.isNotEmpty()) View.VISIBLE else View.GONE
+        item.tvText.visibility = if (body.isNotEmpty()) View.VISIBLE else View.GONE
 
         // 公式选项与题干共用 RaTeX 原生 Span；普通选项仍走原生 TextView。
-        val formula = content.text.takeIf { MathRenderer.containsFormula(it) }
+        val formula = body.takeIf { MathRenderer.containsFormula(it) }
         if (formula != null) {
             item.tvText.visibility = View.GONE
             item.optionRich.visibility = View.VISIBLE
@@ -1538,6 +1539,18 @@ object QuestionCardBinder {
                 ctx, item.optionMedia, content.images, night,
                 onLongPress = onImageLongPress
             )
+            if (content.interleaved) {
+                // 从后向前插入，前面图片的索引保持不变。
+                for (i in content.textRuns.indices.reversed()) {
+                    val run = content.textRuns[i]
+                    if (run.isEmpty()) continue
+                    val paragraph = MathRenderer.buildParagraph(
+                        ctx, run, night, 16f * fontScale, 5f * fontScale,
+                        if (night) R.color.fb_night_text_body else R.color.fb_option_text
+                    )
+                    item.optionMedia.addView(paragraph, i)
+                }
+            }
         } else {
             item.optionMedia.visibility = View.GONE
             item.optionMedia.removeAllViews()

@@ -162,7 +162,7 @@ export function reviewQuestion(q: Question, sheetName = ''): QuestionReview {
       issues.push({
         code: 'blank-count',
         severity: 'warn',
-        message: `题干有 ${expected} 空，答案能拆出 ${answerCount} 空，请核对 | 分隔`,
+        message: `题干有 ${expected} 空，答案能拆出 ${answerCount} 空，请核对 || 分隔`,
       })
     }
   }
