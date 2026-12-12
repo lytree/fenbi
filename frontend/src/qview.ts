@@ -159,6 +159,29 @@ export function writeZoneHtml(type: string): string {
   return `<div class="pv-write ${esc(type)}"><span>${label}</span></div>`
 }
 
+/** 章头：科目 + 题数 + 说明（粉笔的蓝白渐变小卡） */
+const CHAPTER_DESC: Record<string, string> = {
+  政治理论: '根据题目要求，在四个选项中选出一个最恰当的答案。',
+  常识判断: '根据题目要求，在四个选项中选出一个最恰当的答案。',
+  言语理解与表达:
+    '本部分包括表达与理解两方面的内容。请根据题目要求，在四个选项中选出一个最恰当的答案。',
+  数量关系: '在这部分试题中，每道题呈现一段表述数字关系的文字，要求你迅速、准确地计算出答案。',
+  判断推理:
+    '本部分包括图形推理、定义判断、类比推理与逻辑判断四种类型的试题，在四个选项中选出一个最恰当的答案。',
+  资料分析:
+    '所给出的图、表、文字或综合性资料均有若干个问题要你回答。你应根据资料提供的信息进行分析、比较、计算和判断处理。',
+}
+
+export const chapterHtml = (name: string, count: number): string => {
+  const desc = CHAPTER_DESC[name] || ''
+  return (
+    '<section class="pv-chapter">' +
+    `<div class="ch-name">${esc(name)}<span class="ch-num">（${count}题）</span></div>` +
+    (desc ? `<div class="ch-desc">${esc(desc)}</div>` : '') +
+    '</section>'
+  )
+}
+
 /**
  * 卷面分章：连续同一科目（一级题型）的题算一章，和粉笔作答页的大标题同口径。
  * 卷面预览的章头、底部答题卡的分组都按它走，两处的科目与题数才是同一个数。

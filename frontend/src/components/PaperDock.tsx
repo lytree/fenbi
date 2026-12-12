@@ -1,4 +1,4 @@
-import { defineComponent, ref } from 'vue'
+import { defineComponent, nextTick, ref } from 'vue'
 import type { PropType } from 'vue'
 import { currentQuestions, focusQuestion, state } from '../paper-store'
 import { chaptersOf } from '../qview'
@@ -13,7 +13,7 @@ export interface DockGroup {
 /**
  * 底部那条「答题卡」（照粉笔作答页）。
  *
- * 收起时就是一整行按钮：`答题卡 0/10`（右边写着答案齐没齐）+ 箭头；摊开后按科目铺题号格，
+ * 收起时显示进度按钮：`答题卡 0/10`（右边写着答案齐没齐）+ 箭头；摊开后按科目铺题号格，
  * 点格子跳到那道题。**缺答案的格子右上角一颗橙点**——卷面预览是校样用的，
  * 这一格代表「这题还没录答案」，不是「答错了」。
  *
@@ -28,7 +28,8 @@ export interface DockGroup {
 export default defineComponent({
   name: 'PaperDock',
   props: {
-    /** 收起时的进度：`0/N`；给 false 就只写「N 题」 */
+    answered: { type: Number, default: 0 },
+    current: { type: Number, default: -1 },
     progress: { type: Boolean, default: true },
     /** 缺答案提示（卷面预览校对用）；解析 / 记录页在页头已经说过了，不再重复 */
     hint: { type: Boolean, default: true },
@@ -41,6 +42,21 @@ export default defineComponent({
   },
   setup(props) {
     const open = ref(false)
+    const trigger = ref<HTMLButtonElement>()
+    const panel = ref<HTMLElement>()
+    const toggle = async () => {
+      open.value = !open.value
+      if (!open.value || !props.progress) return
+      await nextTick()
+      const target = panel.value?.querySelector<HTMLElement>('.dock-cell.on')
+        ?? panel.value?.querySelector<HTMLElement>('.dock-cell')
+      target?.focus({ preventScroll: true })
+      target?.scrollIntoView?.({ block: 'nearest' })
+    }
+    const close = () => {
+      open.value = false
+      trigger.value?.focus({ preventScroll: true })
+    }
 
     /** 题目总数：记录页没有 store 里的卷，就按传进来的格数走 */
     const count = () => props.marks?.length ?? currentQuestions().length
@@ -65,7 +81,7 @@ export default defineComponent({
       const mark = props.marks?.[i] ?? ''
       const miss = props.marks ? mark === 'miss' : !currentQuestions()[i]?.answer.trim()
       // 记录页没有「当前题」这回事（题目也不在 store 里），别给格子镀一圈当前态
-      const follow = !props.pick && state.focused !== null && isFocused(i)
+      const follow = props.pick ? props.current === i : isFocused(i)
       return ['dock-cell', follow && 'on', mark, miss && 'miss'].filter(Boolean) as string[]
     }
 
@@ -78,21 +94,20 @@ export default defineComponent({
     const go = (i: number) => {
       if (props.pick) props.pick(i)
       else focusQuestion(i)
-      // 跳过去就把卡片收起来：这条压在页面上，跳完还摊着会挡住最后一道题
-      open.value = false
+      close()
     }
 
     return () => {
       const n = count()
       if (!n) return null
-      const miss = missingCount()
+      const miss = props.hint ? missingCount() : 0
       return (
-        <div class={['paper-dock', open.value && 'open']}>
-          {/* 摊开的题号板在**上面**：这条钉在视口底边，DOM 里放前面，展开时才是「向上长」，
-              标签留在最底下（粉笔那张答题卡也是这么弹的） */}
+        <div class={['paper-dock', open.value && 'open', props.progress && 'paper-drawer']}
+          onKeydown={e => { if (e.key === 'Escape' && open.value) close() }}>
+          {open.value && props.progress && <div class="dock-mask" onClick={close} />}
           {open.value
             ? (
-              <div class="dock-body">
+              <div class="dock-body" ref={panel}>
                 {groups().map((ch) => (
                   <div class="dock-ch" key={`${ch.name}-${ch.start}`}>
                     <div class="dock-ch-name">{ch.name}<span>（{ch.end - ch.start + 1}题）</span></div>
@@ -101,6 +116,8 @@ export default defineComponent({
                         <button
                           key={i}
                           class={cellCls(i)}
+                          aria-current={cellCls(i).includes('on') ? 'step' : undefined}
+                          aria-label={`第 ${i + 1} 题${props.marks?.[i] === 'done' ? '，已答' : ''}`}
                           title={`第 ${i + 1} 题`}
                           onClick={() => go(i)}
                         >
@@ -114,10 +131,10 @@ export default defineComponent({
             )
             : null}
 
-          <button class="dock-tag" title="展开 / 收起题号" onClick={() => { open.value = !open.value }}>
+          <button ref={trigger} class="dock-tag" aria-expanded={open.value} title="展开 / 收起题号" onClick={toggle}>
             <span class="dt-name">答题卡</span>
             <span class="dt-sub">
-              {props.progress ? <>0<i>/</i>{n}</> : <>{n} 题</>}
+              {props.progress ? <>{props.answered}<i>/</i>{n}</> : <>{n} 题</>}
             </span>
             <span class="dt-spacer" />
             {props.hint

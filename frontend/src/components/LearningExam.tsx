@@ -12,7 +12,7 @@ import type { Question } from '../types'
 import { askConfirm, askText, toast, TYPE_LABEL } from '../paper-store'
 import { PRESET_LABEL } from '../session'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
-import { answerText, normKeys, optionListHtml } from '../qview'
+import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml } from '../qview'
 import { api } from '../api'
 import { learningApi } from '../learning-api'
 import {
@@ -64,6 +64,8 @@ export default defineComponent({
     const questions = () => activeExamQuestions()
     const index = computed(() => Math.min(exam.position, Math.max(0, questions().length - 1)))
     const question = computed(() => questions()[index.value] ?? null)
+    const chapters = computed(() => chaptersOf(questions()))
+    const chapter = computed(() => chapters.value.find(ch => ch.start <= index.value && ch.end >= index.value))
     const response = computed(() => question.value ? responseOf(question.value) : null)
 
     const modules = computed(() => {
@@ -545,7 +547,7 @@ export default defineComponent({
             ? '离线，答案已暂存本机'
             : lastSavedAt.value ? '草稿已保存到本机' : '答案自动保存'
       return (
-        <div class="learning-exam" role="dialog" aria-modal="true" aria-label={exam.title}>
+        <div class="learning-exam paper-theme" role="dialog" aria-modal="true" aria-label={exam.title}>
           <header class="le-header">
             <div class="le-head-left">
               <button class="le-exit" onClick={() => void exit()} aria-label="退出并保存草稿">
@@ -591,6 +593,8 @@ export default defineComponent({
           <div class={['le-body', q.material.trim() && 'has-material', `material-${materialMode.value}`]}
             style={{ '--le-material-width': `${materialWidth.value}%` } as Record<string, string>}>
             <main class="le-question-column">
+              {chapter.value && chapter.value.name !== '未分章' &&
+                <div class="le-chapter" innerHTML={chapterHtml(chapter.value.name, chapter.value.end - chapter.value.start + 1)} />}
               {q.material.trim() && materialMode.value === 'stack' ? <Material q={q} /> : null}
               <article class="le-question" key={q._uid}>
                 <div class="le-question-head">

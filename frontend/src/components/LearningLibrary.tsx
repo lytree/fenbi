@@ -54,7 +54,7 @@ export default defineComponent({
       }) => void>,
       required: true,
     },
-    onOpenPaper: { type: Function as PropType<() => void>, required: true },
+    onOpenPaper: { type: Function as PropType<(sheetId: number) => void>, required: true },
     onResumeRecord: {
       type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
       default: undefined,
@@ -355,9 +355,14 @@ export default defineComponent({
       void refreshReview()
     }
 
-    const startCurrentPaper = (preset: 'paper_practice' | 'paper_exam') => {
-      if (!availableQuestions.value.length) { toast('这份卷还没有可作答题目', 'err'); return }
-      props.onStart(availableQuestions.value, `${state.paper?.name ?? '试卷'} · ${preset === 'paper_exam' ? '考试' : '练习'}`, { preset })
+    const startPaper = (index: number, preset: 'paper_practice' | 'paper_exam') => {
+      const sheet = sheets.value[index]
+      const questions = sheet.questions.filter(q => !q.disabled)
+      if (!questions.length) return
+      state.sheet = index
+      props.onStart(questions, `${sheet.name} · ${preset === 'paper_exam' ? '考试' : '练习'}`, {
+        preset, paperGid: sheet.serverGid, paperName: sheet.name, sheetKey: String(sheet.id ?? sheet.serverGid ?? sheet.name),
+      })
     }
 
     const startReview = async (gids: string[], singleGid?: string) => {
@@ -514,7 +519,8 @@ export default defineComponent({
               <div><h1>{state.paper?.name || '题库'}</h1><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
               <div class="ll-section-actions">
                 {serverMode() ? <button class="ghost" onClick={() => void downloadGroup()}>下载本组</button> : null}
-                <button class="ghost" onClick={props.onOpenPaper}>查看卷面</button>
+                <button class="ghost" disabled={!sheets.value.length}
+                  onClick={() => props.onOpenPaper(sheets.value[state.sheet]?.id ?? 0)}>查看卷面</button>
               </div>
             </header>
             {offlineMsg.value ? <div class="ll-offline-note" role="status">{offlineMsg.value}</div> : null}
@@ -527,14 +533,9 @@ export default defineComponent({
                     <div><span class="ll-kicker">试卷 {i + 1}</span><h2>{sheet.name}</h2>
                       <p>{count} 题{sheet.durationMin ? ` · 建议 ${sheet.durationMin} 分钟` : ''}{sheet.totalScore ? ` · ${sheet.totalScore} 分` : ''}</p></div>
                     <div class="ll-paper-actions">
-                      <button class="primary" disabled={!count} onClick={() => {
-                        const qs = sheet.questions.filter((q) => !q.disabled)
-                        props.onStart(qs, `${sheet.name} · 练习`, { preset: 'paper_practice' })
-                      }}>开始练习</button>
-                      <button class="ghost" disabled={!count} onClick={() => {
-                        const qs = sheet.questions.filter((q) => !q.disabled)
-                        props.onStart(qs, `${sheet.name} · 考试`, { preset: 'paper_exam' })
-                      }}>模拟考试</button>
+                      <button class="primary" disabled={!count} onClick={() => startPaper(i, 'paper_practice')}>开始练习</button>
+                      <button class="ghost" disabled={!count} onClick={() => startPaper(i, 'paper_exam')}>模拟考试</button>
+                      <button class="ghost" disabled={!sheet.id} onClick={() => props.onOpenPaper(sheet.id ?? 0)}>卷面预览</button>
                       {serverMode() && sheet.serverGid ? (() => {
                         const task = offlineTaskOf(sheet)
                         const pkg = installedOf(sheet)

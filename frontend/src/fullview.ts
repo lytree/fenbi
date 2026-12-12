@@ -58,7 +58,8 @@ const positiveInt = (v: string | null): number => {
 export function readFullQuery(search?: string, client = false): FullQuery | null {
   const raw = search ?? (typeof window === 'undefined' ? '' : window.location.search)
   const q = new URLSearchParams(raw.startsWith('?') ? raw.slice(1) : raw)
-  const view = q.get('view')
+  const classic = client && q.get('view') === 'classic'
+  const view = classic ? q.get('pane') || 'answer' : q.get('view')
   const valid = client
     ? (CLIENT_PANES as readonly string[]).includes(view ?? '')
     : isFullPane(view)
@@ -66,7 +67,7 @@ export function readFullQuery(search?: string, client = false): FullQuery | null
   return {
     pane: view as ViewPane,
     setId: positiveInt(q.get('setId')),
-    sheetId: positiveInt(q.get('sheet')),
+    sheetId: positiveInt(q.get('sheet') ?? q.get('sheetId')),
     recordId: positiveInt(q.get('recordId')),
   }
 }
@@ -81,8 +82,9 @@ export function editorUrl(): string {
 export function fullUrl(
   pane: ViewPane,
   opts: { setId?: number; sheetId?: number; recordId?: number } = {},
+  classic = false,
 ): string {
-  const q = new URLSearchParams({ view: pane })
+  const q = new URLSearchParams(classic ? { view: 'classic', pane } : { view: pane })
   if (opts.setId && opts.setId > 0) q.set('setId', String(opts.setId))
   if (opts.sheetId && opts.sheetId > 0) q.set('sheet', String(opts.sheetId))
   if (opts.recordId && opts.recordId > 0) q.set('recordId', String(opts.recordId))

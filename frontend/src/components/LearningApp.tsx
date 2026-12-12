@@ -6,6 +6,7 @@ import { serverMode } from '../api'
 import type { Question } from '../types'
 import type { SessionOverrides, SessionPreset } from '../session'
 import { exam } from '../exam'
+import { fullUrl, readFullQuery } from '../fullview'
 import { learningApi, type LearningRecordSummary } from '../learning-api'
 import {
   learningRoute, openLearningLibrary, openLearningRecite, openLearningReport, openLearningStudy,
@@ -55,7 +56,6 @@ export default defineComponent({
   setup() {
     const ready = ref(false)
     const loadError = ref('')
-    const classic = ref(new URLSearchParams(window.location.search).get('view') === 'classic')
     const classicQuery = ref(readClassicQuery())
     const resolvingRecord = ref(false)
 
@@ -136,11 +136,10 @@ export default defineComponent({
     }
 
     const onPopState = () => {
-      if (classic.value) {
-        classicQuery.value = readClassicQuery()
-        return
-      }
-      readLearningRoute()
+      classicQuery.value = readClassicQuery()
+      if (classicQuery.value) return
+      if (!ready.value) void prepare()
+      else readLearningRoute()
     }
 
     const stopAutoSync = ref<(() => void) | null>(null)
@@ -149,7 +148,7 @@ export default defineComponent({
     onMounted(() => {
       initTheme()
       window.addEventListener('popstate', onPopState)
-      void prepare()
+      if (!classicQuery.value) void prepare()
       stopAutoSync.value = startOutboxAutoSync()
       offlineNote.value = offlineCapabilities().reason
       void registerOfflineShell()
@@ -159,15 +158,18 @@ export default defineComponent({
       stopAutoSync.value?.()
     })
 
-    if (classic.value) {
-      return () => <FullView query={classicQuery.value} client={true} />
-    }
-
     if (!hasSession()) {
       return () => <ServerLogin productName="题库学习端" />
     }
 
     return () => {
+      if (classicQuery.value) {
+        return <FullView query={classicQuery.value} client onReturnToLibrary={() => {
+          classicQuery.value = null
+          openLearningLibrary('papers')
+          if (!ready.value) void prepare()
+        }} />
+      }
       if (!ready.value || resolvingRecord.value) {
         return <div class="learning-loading" role="status">正在准备学习记录与试卷…</div>
       }
@@ -224,12 +226,10 @@ export default defineComponent({
                 onStart={start}
                 onResumeRecord={(record) => resumeRecord(record, 'resume')}
                 onPracticeRecord={(record) => resumeRecord(record, 'practice')}
-                onOpenPaper={() => {
-                  classicQuery.value = { pane: 'answer', setId: 0, sheetId: 0, recordId: 0 }
-                  classic.value = true
-                  const url = new URL(window.location.href)
-                  url.searchParams.set('view', 'classic')
+                onOpenPaper={sheetId => {
+                  const url = fullUrl('preview', { setId: state.paper?.id, sheetId }, true)
                   window.history.pushState(null, '', url)
+                  classicQuery.value = readClassicQuery()
                 }}
               />
             ) : null}
@@ -275,13 +275,6 @@ export default defineComponent({
 })
 
 function readClassicQuery() {
-  const params = new URLSearchParams(window.location.search)
-  const pane = params.get('pane')
-  return {
-    pane: (['answer', 'review', 'records'].includes(pane ?? '') ? pane : 'answer') as
-      'answer' | 'review' | 'records',
-    setId: Number(params.get('setId') || 0),
-    sheetId: Number(params.get('sheetId') || 0),
-    recordId: Number(params.get('recordId') || 0),
-  }
+  const view = new URLSearchParams(window.location.search).get('view')
+  return view === 'classic' || view === 'preview' ? readFullQuery(undefined, true) : null
 }

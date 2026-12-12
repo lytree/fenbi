@@ -1,4 +1,5 @@
 import { computed, defineComponent, onMounted, ref } from 'vue'
+import type { PropType } from 'vue'
 import PreviewPane from './PreviewPane'
 import AnswerPane from './AnswerPane'
 import RecordsPane from './RecordsPane'
@@ -32,6 +33,7 @@ export default defineComponent({
     query: { type: Object as () => FullQuery, required: true },
     /** /client 学习端：显示题库切换、复习与开考；编辑器的只读页保持原样。 */
     client: { type: Boolean, default: false },
+    onReturnToLibrary: Function as PropType<() => void>,
   },
   setup(props) {
     const pane = ref<ViewPane>(props.query.pane)
@@ -62,7 +64,7 @@ export default defineComponent({
         setId: state.paper?.id ?? 0,
         sheetId: sheet()?.id ?? 0,
         recordId: pane.value === 'records' ? recordId.value : 0,
-      })
+      }, props.client)
       try { window.history.replaceState(null, '', url) } catch { /* file:// 下不让改就随它 */ }
     }
 
@@ -129,6 +131,8 @@ export default defineComponent({
 
     const onSheetChange = (e: Event) => {
       state.sheet = Number((e.target as HTMLSelectElement).value)
+      props.query.sheetId = sheet()?.id ?? 0
+      state.focused = null
       syncUrl()
     }
 
@@ -199,12 +203,13 @@ export default defineComponent({
     }
 
     return () => (
-      <div class="full-root">
+      <div class={['full-root', pane.value === 'preview' && 'paper-theme']}>
         <header class="fullbar">
+          {props.onReturnToLibrary && <button class="link-btn" onClick={props.onReturnToLibrary}>← 返回练习</button>}
           <div class="full-brand">
-            <span class="full-logo">题</span>
+            {pane.value !== 'preview' && <span class="full-logo">题</span>}
             <div class="full-brand-text">
-              <b>{props.client ? `题库学习 · ${FULL_PANE_LABEL[pane.value]}` : FULL_PANE_LABEL[pane.value]}</b>
+              <b>{pane.value === 'preview' && state.paper ? state.paper.sheets[state.sheet]?.name || state.paper.name : props.client ? `题库学习 · ${FULL_PANE_LABEL[pane.value]}` : FULL_PANE_LABEL[pane.value]}</b>
               <span class="full-meta">
                 {FULL_PANE_HINT[pane.value]}
                 {state.paper ? ` · ${meta()}` : ''}

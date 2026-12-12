@@ -95,6 +95,26 @@ describe('开考配置弹层', () => {
 })
 
 describe('ExamOverlay 即时作答', () => {
+  it('整卷和答题卡按同一科目分章，选项更新进度，跳题后收起', async () => {
+    const items = questions.map((q, i) => ({ ...q, subject: i < 2 ? '判断推理' : '资料分析' }))
+    startExam(items, '分章练习', { preset: 'paper_practice' })
+    const w = mount(ExamOverlay, { attachTo: document.body })
+    await flushPromises()
+    expect(w.findAll('.ch-name').map(el => el.text())).toEqual(['判断推理（2题）', '资料分析（1题）'])
+    await w.get('.exam-opt').trigger('click')
+    expect(w.get('.dt-sub').text()).toBe('1/3')
+    await w.get('.dock-tag').trigger('click')
+    expect(w.findAll('.dock-ch')).toHaveLength(2)
+    expect(w.get('.dock-cell.done').text()).toBe('1')
+    await w.get('.dock-tag').trigger('keydown', { key: 'Escape' })
+    expect(w.get('.dock-tag').attributes('aria-expanded')).toBe('false')
+    await w.get('.dock-tag').trigger('click')
+    await w.findAll('.dock-cell')[2].trigger('click')
+    expect(w.find('.dock-body').exists()).toBe(false)
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(w.findAll('.exam-block')[2].element)
+    w.unmount()
+  })
+
   it('单选选择后立即显示解析；答对且自动下一题开启时只调度一次平滑滚动', async () => {
     const setup = mount(ExamSetupDialog)
     openExamSetup()

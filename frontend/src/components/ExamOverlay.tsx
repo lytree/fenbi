@@ -10,7 +10,8 @@ import {
 import { askConfirm, toast, TYPE_LABEL } from '../paper-store'
 import { PRESET_LABEL } from '../session'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
-import { answerText, gridHtml, isBlank, normKeys, optionListHtml } from '../qview'
+import PaperDock from './PaperDock'
+import { answerText, chapterHtml, chaptersOf, gridHtml, isBlank, normKeys, optionListHtml } from '../qview'
 import type { Question } from '../types'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import { questionToLessonTarget } from '../lesson-deck'
@@ -45,7 +46,9 @@ export default defineComponent({
     let draftTimer: number | undefined
     let autoNextTimer: number | undefined
     let stopDraftWatch: (() => void) | undefined
-    const dockOpen = ref(false)
+    const visibleQuestions = computed(activeExamQuestions)
+    const chapters = computed(() => chaptersOf(visibleQuestions.value))
+    const chapterStarts = computed(() => new Map(chapters.value.map(ch => [ch.start, ch])))
     const selectedLeft = ref<Record<number, string>>({})
     const aiQuestion = ref<Question | null>(null)
     const compact = ref(localStorage.getItem('qbank-exam-compact') === '1')
@@ -106,13 +109,18 @@ export default defineComponent({
       const q = activeExamQuestions()[exam.position]
       if (q) document.getElementById(`exam-q-${q._uid}`)?.scrollIntoView({ block: 'start' })
     }
-    const onExamScroll = () => {
+    const onExamScroll = (event: Event) => {
       if (!exam.open || exam.submitted) return
-      const blocks = activeExamQuestions()
+      const blocks = visibleQuestions.value
         .map((q) => document.getElementById(`exam-q-${q._uid}`))
         .filter((el): el is HTMLElement => !!el)
       if (!blocks.length) return
-      const top = blocks[0].getBoundingClientRect().top
+      const main = event.currentTarget as HTMLElement
+      const top = main.getBoundingClientRect().top + 20
+      if (main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 1) {
+        markExamPosition(blocks.length - 1)
+        return
+      }
       let nearest = 0
       let distance = Number.POSITIVE_INFINITY
       blocks.forEach((el, i) => {
@@ -138,10 +146,9 @@ export default defineComponent({
       return Math.max(0, Math.round((now.value - started) / 1000))
     })
 
-    const answeredCount = computed(() =>
-      activeExamQuestions().filter((q) => isAnswered(q, responseOf(q))).length,
-    )
-    const visibleCount = computed(() => activeExamQuestions().length)
+    const marks = computed(() => visibleQuestions.value.map(q => isAnswered(q, responseOf(q)) ? 'done' : ''))
+    const answeredCount = computed(() => marks.value.filter(Boolean).length)
+    const visibleCount = computed(() => visibleQuestions.value.length)
 
     const quit = async () => {
       if (exam.submitted) { closeExam(); return }
@@ -259,10 +266,10 @@ export default defineComponent({
       responseOf(q).order = orderItems(q).map((x) => x.id)
     }
 
-    /** 答题卡：有作答就点亮，当前题单独描边 */
-    const jumpTo = (uid: number) => {
+    const jumpTo = (i: number) => {
+      markExamPosition(i)
+      const uid = visibleQuestions.value[i]._uid
       document.getElementById(`exam-q-${uid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      dockOpen.value = false
     }
 
     /** 讲解只在 Server 端编辑器提供，学习端连入口带调用一起关掉。 */
@@ -302,6 +309,7 @@ export default defineComponent({
               type="button"
               key={o.key}
               class={['pv-opt', 'exam-opt', selected.has(o.key.toUpperCase()) && 'on']}
+              aria-pressed={selected.has(o.key.toUpperCase())}
               disabled={exam.confirmed[q._uid] && isAutoJudgedChoice(q)}
               onClick={() => pickOption(q, o.key.toUpperCase())}
             >
@@ -636,12 +644,14 @@ export default defineComponent({
 
     const taking = () => (
       <>
-        <main class="exam-main" onScroll={onExamScroll}>
-          {activeExamQuestions().map((q, i) => {
-            const prev = activeExamQuestions()[i - 1]
+        <main class="exam-main paper" onScroll={onExamScroll}>
+          {visibleQuestions.value.map((q, i) => {
+            const chapter = chapterStarts.value.get(i)
+            const prev = visibleQuestions.value[i - 1]
             const showMaterial = q.material.trim() && (!prev || prev.material !== q.material)
             return (
               <section key={q._uid} id={`exam-q-${q._uid}`} class={['exam-block', compact.value && 'compact']}>
+                {chapter && <div innerHTML={chapterHtml(chapter.name, chapter.end - i + 1)} />}
                 {showMaterial
                   ? (
                     <div class="exam-material">
@@ -705,82 +715,75 @@ export default defineComponent({
           })}
         </main>
 
-        <div class={['exam-dock', dockOpen.value && 'open']}>
-          {dockOpen.value
-            ? (
-              <div class="exam-dock-body">
-                <div class="exam-dock-h">
-                  <span>答题卡</span>
-                  <span>{answeredCount.value} / {visibleCount.value}</span>
-                </div>
-                <div class="exam-dock-grid">
-                  {activeExamQuestions().map((q, i) => (
-                    <button
-                      key={q._uid}
-                      class={['dock-cell', isAnswered(q, responseOf(q)) && 'done']}
-                      onClick={() => jumpTo(q._uid)}
-                    >
-                      {i + 1}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )
-            : null}
-          <button class="dock-tag" onClick={() => { dockOpen.value = !dockOpen.value }}>
-            <span class="dt-name">答题卡</span>
-            <span class="dt-sub">{answeredCount.value}<i>/</i>{visibleCount.value}</span>
-            <span class="dt-spacer" />
-            <span class="dock-chev">❯</span>
-          </button>
-        </div>
+        <PaperDock
+          hint={false}
+          answered={answeredCount.value}
+          current={exam.position}
+          groups={chapters.value}
+          marks={marks.value}
+          pick={jumpTo}
+        />
       </>
     )
 
     return () => {
       if (!exam.open) return null
       return (
-        <div class="exam-root" role="dialog" aria-modal="true" aria-label="在线练习">
+        <div class="exam-root paper-theme" role="dialog" aria-modal="true" aria-label="在线练习">
           <header class="exambar">
-            <div class="exam-brand">
-              <span class="exam-logo">练</span>
-              <div class="exam-brand-text">
-                <b>{exam.title}</b>
-                <span>{exam.paperName} · {visibleCount.value} 题 · {PRESET_LABEL[exam.preset]}{exam.wrongOnly ? ' · 错题重练' : ''}</span>
+            <div class="exam-back">
+              <button class="link-btn" onClick={() => void quit()}>← {exam.submitted ? '结束' : '退出'}</button>
+              <div class="exam-timer" title="本次练习用时">
+                {exam.submitted ? '已交卷' : exam.settings.mode === 'recite' ? '浏览' : '用时'}
+                <b>{fmtDuration(exam.submitted ? exam.durationSec : elapsed.value)}</b>
               </div>
             </div>
-            <div class="exam-timer" title="本次练习用时">
-              {exam.submitted ? '已交卷' : exam.settings.mode === 'recite' ? '浏览' : '用时'}
-              <b>{fmtDuration(exam.submitted ? exam.durationSec : elapsed.value)}</b>
+            <div class="exam-brand-text">
+              <b>{exam.paperName || exam.title}</b>
+              <span>{exam.title} · {visibleCount.value} 题 · {PRESET_LABEL[exam.preset]}{exam.wrongOnly ? ' · 错题重练' : ''}</span>
             </div>
             <div class="exam-actions">
-              <button class={['ghost', 'exam-setting-btn', exam.batchMode && 'on']}
-                disabled={exam.submitted || exam.settings.mode === 'exam' || exam.settings.mode === 'recite'}
-                title="每 5 题一组，整组确认后统一判分；切换会清空本次已揭晓状态"
-                onClick={() => toggleBatchMode(!exam.batchMode)}>
-                批量判分
-              </button>
-              <button class={['ghost', 'exam-setting-btn', compact.value && 'on']}
-                title="收紧题干行距和选项留白" onClick={toggleCompact}>
-                紧凑
-              </button>
-              {!exam.submitted && (exam.settings.mode === 'practice' || exam.settings.mode === 'review')
-                ? (
-                  <label class="exam-auto-next" title="单选 / 判断答对，或手动确认后答对时，自动平滑滚动到下一题">
-                    <input
-                      type="checkbox"
-                      checked={autoNext.value}
-                      onChange={(e) => {
-                        const checked = (e.target as HTMLInputElement).checked
-                        setAutoNext(checked)
-                        if (!checked) cancelAutoNext()
-                      }}
-                    />
-                    <span>答对自动下一题</span>
-                  </label>
-                )
-                : null}
-              <button class="ghost" onClick={() => void quit()}>{exam.submitted ? '结束' : '退出'}</button>
+              <details class="exam-options"
+                onFocusout={e => {
+                  const menu = e.currentTarget as HTMLDetailsElement
+                  if (!menu.contains(e.relatedTarget as Node | null)) menu.open = false
+                }}
+                onKeydown={e => {
+                  if (e.key !== 'Escape') return
+                  const menu = e.currentTarget as HTMLDetailsElement
+                  menu.open = false
+                  menu.querySelector('summary')?.focus()
+                }}>
+                <summary>设置</summary>
+                <div class="exam-options-menu">
+                  <button class={['ghost', 'exam-setting-btn', exam.batchMode && 'on']}
+                    disabled={exam.submitted || exam.settings.mode === 'exam' || exam.settings.mode === 'recite'}
+                    title="每 5 题一组，整组确认后统一判分；切换会清空本次已揭晓状态"
+                    onClick={() => toggleBatchMode(!exam.batchMode)}>
+                    批量判分
+                  </button>
+                  <button class={['ghost', 'exam-setting-btn', compact.value && 'on']}
+                    title="收紧题干行距和选项留白" onClick={toggleCompact}>
+                    紧凑
+                  </button>
+                  {!exam.submitted && (exam.settings.mode === 'practice' || exam.settings.mode === 'review')
+                    ? (
+                      <label class="exam-auto-next" title="单选 / 判断答对，或手动确认后答对时，自动平滑滚动到下一题">
+                        <input
+                          type="checkbox"
+                          checked={autoNext.value}
+                          onChange={(e) => {
+                            const checked = (e.target as HTMLInputElement).checked
+                            setAutoNext(checked)
+                            if (!checked) cancelAutoNext()
+                          }}
+                        />
+                        <span>答对自动下一题</span>
+                      </label>
+                    )
+                    : null}
+                </div>
+              </details>
               {!exam.submitted && exam.settings.createsRecord
                 ? <button class="primary" onClick={() => void doSubmit()}>交卷</button>
                 : null}

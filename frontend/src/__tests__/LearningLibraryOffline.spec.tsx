@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   serverMode: vi.fn(() => true),
   sheets: [
     { id: 7, name: '行测卷', serverGid: 'pg-1', contentRev: 3, questions: [] },
-    { id: 8, name: '申论卷', serverGid: 'pg-2', contentRev: 1, questions: [] },
+    { id: 8, name: '申论卷', serverGid: 'pg-2', contentRev: 1, questions: [{ disabled: false }, { disabled: true }] },
   ],
 }))
 
@@ -55,6 +55,22 @@ describe('LearningLibrary 离线试卷下载', () => {
     mocks.downloadTaskOf.mockReturnValue(undefined)
     mocks.enqueuePaperDownload.mockResolvedValue([])
     mocks.enqueueGroupDownload.mockResolvedValue([])
+  })
+
+  it('第二份卷的预览、练习和模拟考试都使用该卷的标识', async () => {
+    const wrapper = mountLibrary()
+    await flushPromises()
+    const card = wrapper.findAll('.ll-paper-card')[1]
+    for (const label of ['卷面预览', '开始练习', '模拟考试']) {
+      await card.findAll('button').find(b => b.text() === label)!.trigger('click')
+    }
+    expect(wrapper.props('onOpenPaper')).toHaveBeenCalledWith(8)
+    for (const preset of ['paper_practice', 'paper_exam']) {
+      expect(wrapper.props('onStart')).toHaveBeenCalledWith([{ disabled: false }], expect.any(String), {
+        preset, paperGid: 'pg-2', paperName: '申论卷', sheetKey: '8',
+      })
+    }
+    wrapper.unmount()
   })
 
   it('单卷下载只入队该卷，并带上本地卷 id 与版本', async () => {
