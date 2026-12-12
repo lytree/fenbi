@@ -65,7 +65,6 @@ function parseInlineNodes(source, diagnostics, strongAllowed, strikeAllowed) {
   const out = []
   let buffer = ''
   let index = 0
-  let hasUnclosedFormula = false
   const formulas = scanFormulas(source)
   let formulaIndex = 0
 
@@ -85,10 +84,21 @@ function parseInlineNodes(source, diagnostics, strongAllowed, strikeAllowed) {
     }
 
     const ch = source[index]
+    if (ch === '\\' && (source[index + 1] === '(' || source[index + 1] === '[')) {
+      // 能闭合的公式已在前面被 scanFormulas 取走；走到这里说明定界符未闭合，
+      // 必须保留反斜杠原文，不能把它当成普通标点转义吃掉。
+      diagnostics.push(diagnostic('UNCLOSED_FORMULA', '可能存在未闭合或不符合边界规则的公式定界符'))
+      buffer += ch
+      index++
+      continue
+    }
     if (ch === '\\' && index + 1 < source.length && SPECIAL_PUNCT.test(source[index + 1])) {
       buffer += source[index + 1]
       index += 2
       continue
+    }
+    if (ch === '$') {
+      diagnostics.push(diagnostic('UNCLOSED_FORMULA', '可能存在未闭合或不符合边界规则的公式定界符'))
     }
     if (ch === '\n') {
       flushText(out, buffer)
@@ -115,6 +125,9 @@ function parseInlineNodes(source, diagnostics, strongAllowed, strikeAllowed) {
         flushText(out, buffer)
         buffer = ''
         out.push(image.node)
+        if (/^https?:\/\//i.test(image.node.src)) {
+          diagnostics.push(diagnostic('REMOTE_IMAGE', '网络图片可能无法在 Android 或打印端显示，建议上传到题库'))
+        }
         index = image.end
         continue
       }
@@ -145,25 +158,23 @@ function parseInlineNodes(source, diagnostics, strongAllowed, strikeAllowed) {
         continue
       }
     }
-    if (ch === '$' || (ch === '\\' && (source[index + 1] === '(' || source[index + 1] === '['))) {
-      hasUnclosedFormula = true
-    }
     if (ch === '<' && /^<\/?[A-Za-z][^>]*>/.test(source.slice(index))) {
       diagnostics.push(diagnostic('UNSUPPORTED_SYNTAX', '原始 HTML 不参与题目排版，将按普通文本显示'))
     }
-    if (ch === '[' && source[index + 1] !== '[') {
+    if (ch === '[' && source[index - 1] !== '!' && source[index + 1] !== '[') {
       const link = /^\[[^\]]*\]\([^)\n]+\)/.exec(source.slice(index))
       if (link) {
         diagnostics.push(diagnostic('UNSUPPORTED_SYNTAX', '链接不在 qtext-v1 承诺范围内，将按普通文本显示'))
       }
     }
+    if (ch === '!' && source[index + 1] === '[' &&
+        /^!\[[^\]]*\]\(\s*https?:\/\//i.test(source.slice(index))) {
+      diagnostics.push(diagnostic('REMOTE_IMAGE', '网络图片可能无法在 Android 或打印端显示，建议上传到题库'))
+    }
     buffer += ch
     index++
   }
   flushText(out, buffer)
-  if (hasUnclosedFormula) {
-    diagnostics.push(diagnostic('UNCLOSED_FORMULA', '可能存在未闭合或不符合边界规则的公式定界符'))
-  }
   return mergeTextNodes(out)
 }
 
@@ -285,7 +296,7 @@ export function parseQText(input, options = {}) {
       contract: QTEXT_CONTRACT,
       profile,
       blocks: [{ type: 'paragraph', children: parseQInline(source, { diagnostics }) }],
-      diagnostics,
+      diagnostics: dedupeDiagnostics(diagnostics),
     }
   }
 
@@ -441,9 +452,8 @@ export function parseQText(input, options = {}) {
 function dedupeDiagnostics(items) {
   const seen = new Set()
   return items.filter((item) => {
-    const key = `${item.code}:${item.message}`
-    if (seen.has(key)) return false
-    seen.add(key)
+    if (seen.has(item.code)) return false
+    seen.add(item.code)
     return true
   })
 }

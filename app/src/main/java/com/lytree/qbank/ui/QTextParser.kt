@@ -42,18 +42,23 @@ object QTextParser {
     private val IMAGE = Regex("^!\\[([^\\]]*)]\\(\\s*([^)\\n]+?)\\s*\\)")
     private val BRACKET_IMAGE = Regex("^\\[\\s*(?:图片|图片地址|图)\\s*]\\(\\s*([^)\\n]+?)\\s*\\)$")
     private val IMAGE_EXT = Regex("(?i).*\\.(png|jpe?g|webp|gif|bmp)(\\?.*)?$")
+    private const val TEXT_LIMIT = 32768
 
     fun normalize(input: String): String = input.replace("\r\n", "\n").replace('\r', '\n')
 
     fun parse(input: String, profile: Profile = Profile.BLOCK): Document {
         val source = normalize(input).trim()
         if (source.isEmpty()) return Document(emptyList())
-        if (profile == Profile.INLINE) return Document(listOf(Block.Paragraph(source)))
+        val diagnostics = ArrayList<String>()
+        if (source.length > TEXT_LIMIT) diagnostics += "FORMULA_LIMIT"
+        if (profile == Profile.INLINE) {
+            inspectInlineDiagnostics(source, diagnostics)
+            return Document(listOf(Block.Paragraph(source)), diagnostics.distinct())
+        }
 
         val lines = source.split('\n')
         val blocks = ArrayList<Block>()
         val paragraph = ArrayList<String>()
-        val diagnostics = ArrayList<String>()
         var index = 0
 
         fun flush() {
@@ -192,13 +197,14 @@ object QTextParser {
                 is Block.Quote -> inspectInlineDiagnostics(block.raw, diagnostics)
                 is Block.ListBlock -> block.items.forEach { inspectInlineDiagnostics(it, diagnostics) }
                 is Block.Table -> block.table.rows.flatten().forEach { inspectInlineDiagnostics(it, diagnostics) }
-                is Block.Code, is Block.Image, Block.Divider -> Unit
+                is Block.Image -> if (block.image.src.startsWith("http", true)) diagnostics += "REMOTE_IMAGE"
+                is Block.Code, Block.Divider -> Unit
             }
         }
         return Document(blocks, diagnostics.distinct())
     }
 
-    /** 只做提示，不改动原文；代码区间与已识别公式内的定界符不提示。 */
+    /** 只做提示，不改动原文；代码区间、转义美元符与已识别公式内的定界符不提示。 */
     private fun inspectInlineDiagnostics(raw: String, diagnostics: MutableList<String>) {
         var index = 0
         var codeFence = 0
@@ -220,6 +226,10 @@ object QTextParser {
                 formulaIndex++
                 continue
             }
+            if (raw[index] == '\\' && raw.getOrNull(index + 1) == '$') {
+                index += 2
+                continue
+            }
             if (raw[index] == '`') {
                 var fence = 1
                 while (raw.getOrNull(index + fence) == '`') fence++
@@ -235,6 +245,14 @@ object QTextParser {
                 if (raw[index] == '<' && Regex("^</?[A-Za-z][^>]*>")
                         .containsMatchIn(raw.substring(index))
                 ) diagnostics += "UNSUPPORTED_SYNTAX"
+                if (raw[index] == '[' && raw.getOrNull(index - 1) != '!' &&
+                    raw.getOrNull(index + 1) != '[' &&
+                    Regex("^\\[[^]]*]\\([^)\\n]+\\)").containsMatchIn(raw.substring(index))
+                ) diagnostics += "UNSUPPORTED_SYNTAX"
+                if (raw[index] == '!' && raw.getOrNull(index + 1) == '[' &&
+                    Regex("^!\\[[^]]*]\\(\\s*https?://", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(raw.substring(index))
+                ) diagnostics += "REMOTE_IMAGE"
             }
             index++
         }
@@ -244,7 +262,7 @@ object QTextParser {
         var value = line.trim()
         var full = false
         val suffix = Regex("\\{\\s*(?:(?:size|尺寸|fit|适配)\\s*[:=]\\s*)?" +
-            "(full|fill|natural|original|满宽|铺满|原尺寸|原图)\\s*}\\s*$", RegexOption.IGNORE_CASE)
+            "(full|fill|natural|original|满宽|铺满|原尺寸|原图)\\s*\\}\\s*$", RegexOption.IGNORE_CASE)
             .find(value)
         if (suffix != null) {
             full = Regex("full|fill|满|铺", RegexOption.IGNORE_CASE).containsMatchIn(suffix.groupValues[1])

@@ -188,7 +188,7 @@ class PaperListFragment : Fragment(), Refreshable {
             binding.tvToday.text = if (stats.first.todayAnswered > 0) {
                 "今日已练 ${stats.first.todayAnswered} 题 · 正确 ${stats.first.todayCorrect}"
             } else {
-                "今日还未练题"
+                "今日还未练习"
             }
             binding.tvStreak.text = "连续 ${stats.first.streakDays} 天"
             binding.btnDue.text = "到期复习\n${stats.second}"

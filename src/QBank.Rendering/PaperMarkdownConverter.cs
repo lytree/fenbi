@@ -122,6 +122,13 @@ public static class PaperMarkdownConverter
                 continue;
             }
             if (raw[position] == '\\' && position + 1 < raw.Length &&
+                (raw[position + 1] == '(' || raw[position + 1] == '['))
+            {
+                AppendText("\\");
+                position++;
+                continue;
+            }
+            if (raw[position] == '\\' && position + 1 < raw.Length &&
                 "\\`*_{}[]()#+-.!|$~>".Contains(raw[position + 1]))
             {
                 AppendText(raw[position + 1].ToString());

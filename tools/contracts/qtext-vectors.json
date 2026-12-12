@@ -111,6 +111,36 @@
     }
   },
   {
+    "name": "escaped-dollar-is-not-unclosed-formula",
+    "input": "价格 \\$100 与 \\$x",
+    "profile": "block",
+    "expected": {
+      "types": ["paragraph"],
+      "plain": "价格 $100 与 $x",
+      "formulaTex": [],
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "inline-profile-reports-html-link-and-remote-image",
+    "input": "<b>x</b> [链接](https://example.com) ![图](https://example.com/a.png)",
+    "profile": "inline",
+    "expected": {
+      "types": ["paragraph"],
+      "diagnosticCodes": ["UNSUPPORTED_SYNTAX", "REMOTE_IMAGE"]
+    }
+  },
+  {
+    "name": "block-remote-image-warns",
+    "input": "![图](https://example.com/a.png)",
+    "profile": "block",
+    "expected": {
+      "types": ["image"],
+      "imageSrcs": ["https://example.com/a.png"],
+      "diagnosticCodes": ["REMOTE_IMAGE"]
+    }
+  },
+  {
     "name": "crlf-normalized-without-changing-source",
     "input": "甲\r\n乙\r丙",
     "profile": "block",

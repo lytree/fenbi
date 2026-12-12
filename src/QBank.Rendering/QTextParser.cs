@@ -41,13 +41,17 @@ public static partial class QTextParser
     {
         var source = Normalize(input ?? string.Empty).Trim();
         if (source.Length == 0) return new Document([], []);
+        var diagnostics = new List<string>();
+        if (source.Length > TextLimit) diagnostics.Add("FORMULA_LIMIT");
         if (profile == Profile.Inline)
-            return new Document([new Block.Paragraph(source)], []);
+        {
+            InspectInlineDiagnostics(source, diagnostics);
+            return new Document([new Block.Paragraph(source)], diagnostics.Distinct().ToList());
+        }
 
         var lines = source.Split('\n');
         var blocks = new List<Block>();
         var paragraph = new List<string>();
-        var diagnostics = new List<string>();
         var index = 0;
 
         void Flush()
@@ -218,6 +222,8 @@ public static partial class QTextParser
                 case Block.Image image when image.Value.Src.StartsWith("http", StringComparison.OrdinalIgnoreCase):
                     diagnostics.Add("REMOTE_IMAGE");
                     break;
+                case Block.Image:
+                    break;
             }
         }
         return new Document(blocks, diagnostics.Distinct().ToList());
@@ -237,6 +243,11 @@ public static partial class QTextParser
                 formulaIndex++;
                 continue;
             }
+            if (raw[i] == '\\' && i + 1 < raw.Length && raw[i + 1] == '$')
+            {
+                i++;
+                continue;
+            }
             if (raw[i] == '`')
             {
                 var fence = 1;
@@ -251,6 +262,13 @@ public static partial class QTextParser
                 diagnostics.Add("UNCLOSED_FORMULA");
             if (raw[i] == '<' && Regex.IsMatch(raw[i..], "^</?[A-Za-z][^>]*>"))
                 diagnostics.Add("UNSUPPORTED_SYNTAX");
+            if (raw[i] == '[' && (i == 0 || raw[i - 1] != '!') &&
+                (i + 1 >= raw.Length || raw[i + 1] != '[') &&
+                LinkRegex().IsMatch(raw[i..]))
+                diagnostics.Add("UNSUPPORTED_SYNTAX");
+            if (raw[i] == '!' && i + 1 < raw.Length && raw[i + 1] == '[' &&
+                RemoteImageRegex().IsMatch(raw[i..]))
+                diagnostics.Add("REMOTE_IMAGE");
         }
     }
 
@@ -342,4 +360,7 @@ public static partial class QTextParser
     [GeneratedRegex(@"^[A-Za-z]:[\\/]")] private static partial Regex DrivePathRegex();
     [GeneratedRegex(@"^\s*(`{3,}|~{3,})\s*([^\s`~]*)\s*$")] private static partial Regex FenceRegex();
     [GeneratedRegex(@"^\s*(\$\$|\\\[)")] private static partial Regex DisplayStartRegex();
+    [GeneratedRegex(@"^\[[^]]*]\([^)\n]+\)")] private static partial Regex LinkRegex();
+    [GeneratedRegex(@"^!\[[^]]*]\(\s*https?://", RegexOptions.IgnoreCase)] private static partial Regex RemoteImageRegex();
+    private const int TextLimit = 32768;
 }

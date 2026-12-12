@@ -37,6 +37,13 @@ class InlineMarkdownTest {
     }
 
     @Test
+    fun `标点转义还原为普通字符且代码内不处理`() {
+        assertEquals(listOf("价格 $100 与 *号*"), texts("价格 \\$100 与 \\*号\\*"))
+        assertEquals(listOf("a" + """\$""" + "b"), texts("`a" + """\$""" + "b`"))
+        assertEquals(listOf("公式 \\( 未闭合"), texts("公式 \\( 未闭合"))
+    }
+
+    @Test
     fun `挖空占位符单独成段`() {
         val runs = InlineMarkdown.runs("宪法是${InlineMarkdown.TOKEN}年颁布的")
         assertEquals(3, runs.size)

@@ -241,11 +241,32 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             }
         }
 
-        // 解析
+        // 解析：公式 / 表格 / 图片走原生富文本，普通文本仍保留「解析：」前缀背景
         if (expanded && q.analysis.isNotBlank()) {
-            b.tvAnalysis.visibility = View.VISIBLE
-            b.tvAnalysis.text = "解析：${q.analysis}"
+            b.analysisRich.visibility = View.VISIBLE
+            b.tvAnalysis.visibility = View.GONE
+            if (b.analysisRich.tag != q.analysis) {
+                b.analysisRich.removeAllViews()
+                val rich = MaterialRenderer.stemNeedsRichRendering(q.analysis)
+                b.tvAnalysis.visibility = if (rich) View.GONE else View.VISIBLE
+                if (rich) {
+                    MaterialRenderer.render(
+                        ctx, b.analysisRich, q.analysis, night = false,
+                        baseFontSp = 13f,
+                    )
+                } else {
+                    b.analysisRich.addView(
+                        com.lytree.qbank.ui.MathRenderer.buildParagraph(
+                            ctx, "解析：${q.analysis}", night = false, fontSp = 13f,
+                        )
+                    )
+                }
+                b.analysisRich.tag = q.analysis
+            }
         } else {
+            b.analysisRich.visibility = View.GONE
+            b.analysisRich.removeAllViews()
+            b.analysisRich.tag = null
             b.tvAnalysis.visibility = View.GONE
         }
 

@@ -37,7 +37,8 @@ object InlineMarkdown {
     /** 行内渲染：没有格式标记时直接返回原文，免得无谓地建一份 Spannable */
     fun render(context: Context, text: CharSequence): CharSequence {
         val runs = runs(text)
-        if (runs.none { it.bold || it.code || it.strike }) return text
+        // 有反斜杠时即使没有样式也要重建文本，才能去掉标点转义；scan 会保留普通反斜杠。
+        if (runs.none { it.bold || it.code || it.strike } && !text.contains('\\')) return text
         val sb = SpannableStringBuilder()
         appendRuns(context, sb, runs)
         return sb
@@ -91,6 +92,21 @@ object InlineMarkdown {
         val n = text.length
         while (i < n) {
             val c = text[i]
+            // qtext 标点转义：公式已经在 LatexSegmenter 中单独切走，这里只处理普通文本；
+            // 行内代码里的反斜杠保持原样。未闭合的 \( / \[ 保留反斜杠，与 Web 诊断一致。
+            if (!code && c == '\\' && i + 1 < n) {
+                val escaped = text[i + 1]
+                if (escaped == '(' || escaped == '[') {
+                    buf.append(c)
+                    i++
+                    continue
+                }
+                if (escaped in "\\`*_{}[]()#+-.!|\$~>") {
+                    buf.append(escaped)
+                    i += 2
+                    continue
+                }
+            }
             if (c == TOKEN) {
                 flush()
                 out += Run("", bold, code, strike, token = true)

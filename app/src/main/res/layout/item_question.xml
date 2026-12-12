@@ -101,6 +101,18 @@
         android:textSize="@dimen/fb_text_body_sm"
         android:visibility="gone" />
 
+    <!-- 解析含公式 / 表格 / 图片时的原生富文本容器，与 tvAnalysis 互斥显示 -->
+    <LinearLayout
+        android:id="@+id/analysisRich"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_12"
+        android:background="@drawable/bg_fb_note"
+        android:orientation="vertical"
+        android:padding="@dimen/fb_space_12"
+        android:visibility="gone"
+        tools:visibility="gone" />
+
     <!-- 展开 / 收起：告诉用户卡片是可点的 -->
     <LinearLayout
         android:layout_width="match_parent"
