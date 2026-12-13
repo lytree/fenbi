@@ -225,6 +225,7 @@ class SyncEngine(
             .put("recordGid", recordGid)
             .put("questionGid", questionGid)
             .put("position", index)
+            .put("questionSnapshot", db.questionSnapshot(result.question))
             .put("userAnswer", result.userAnswer)
             .put("earned", result.effectiveEarned)
             .put("full", result.full)
@@ -287,6 +288,9 @@ class SyncEngine(
     )
 
     private fun applyRemote(change: CloudSync.Change): Boolean {
+        if (change.op == "delete" && (change.entity == "paper" || change.entity == "set")) {
+            return db.applyRemoteContentDeletion(change.entity, change.gid)
+        }
         val payload = change.payload ?: return false
         return when (change.entity) {
             "record" -> db.applyRemoteRecord(
@@ -325,6 +329,7 @@ class SyncEngine(
                 // change.gid 是 recordGid:questionGid；绝不能拿复合 ID 查题目映射。
                 val questionGid = remoteQuestionGid(change.gid, payload.optString("questionGid"))
                 if (recordGid.isBlank() || questionGid.isBlank()) false else db.applyRemoteRecordAnswer(
+                    snapshot = payload.optJSONObject("questionSnapshot")?.let { CloudSync.toQuestion(it) },
                     recordGid = recordGid,
                     questionGid = questionGid,
                     userAnswer = payload.optString("userAnswer"),
@@ -353,6 +358,7 @@ class SyncEngine(
                 val recordGid = payload.optString("recordGid")
                 val questionGid = payload.optString("questionGid")
                 if (recordGid.isBlank() || questionGid.isBlank()) false else db.applyRemoteRecordItem(
+                    snapshot = payload.optJSONObject("questionSnapshot")?.let { CloudSync.toQuestion(it) },
                     recordGid = recordGid,
                     questionGid = questionGid,
                     position = payload.optInt("position"),

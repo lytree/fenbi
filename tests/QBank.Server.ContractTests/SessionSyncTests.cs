@@ -294,7 +294,30 @@ public sealed class SessionSyncTests
     }
 
     [Fact]
-    public async Task Tombstone_deletes_record_children_and_appends_withdraw()
+    public async Task Offline_answer_keeps_original_question_without_current_paper()
+    {
+        var (db, connection) = NewDb();
+        await using (db)
+        await using (connection)
+        {
+            await SeedRecordAsync(db);
+            var account = await db.Accounts.SingleAsync(a => a.Id == AccountId);
+            var result = await SyncPush.ApplyPushItemAsync(db, account, 1, Push("record_answer", "q1", 0,
+                """{"recordGid":"r1","questionSnapshot":{"stem":"作答时的题干","answer":"A","type":"single"}}"""),
+                "dev", 1000);
+            Assert.Equal("applied", result.Status);
+            var frozen = await db.RecordQuestionSnapshots.SingleAsync();
+            Assert.Equal("作答时的题干", Json(frozen.ContentJson).GetProperty("stem").GetString());
+            var change = await db.Changes.SingleAsync(c => c.Entity == "record_answer");
+            var expanded = await SyncPush.LoadChangePayloadAsync(db, AccountId, change.Entity, change.Gid);
+            Assert.Equal("作答时的题干", JsonSerializer.SerializeToElement(expanded)
+                .GetProperty("questionSnapshot").GetProperty("stem").GetString());
+            Assert.Empty(await db.Questions.ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Tombstone_hides_record_children_and_appends_withdraw()
     {
         var (db, connection) = NewDb();
         await using (db)
@@ -320,6 +343,8 @@ public sealed class SessionSyncTests
             Assert.False(await db.Records.AnyAsync(r => r.Gid == "r1"));
             Assert.False(await db.RecordAnswers.AnyAsync(a => a.RecordGid == "r1"));
             Assert.True(await db.RecordTombstones.AnyAsync(t => t.RecordGid == "r1"));
+            Assert.True(await db.Records.IgnoreQueryFilters().AnyAsync(r => r.Gid == "r1"));
+            Assert.True(await db.RecordAnswers.IgnoreQueryFilters().AnyAsync(a => a.RecordGid == "r1"));
             var withdraw = await db.ReviewEvents.SingleAsync(e => e.DedupeKey == "withdraw:r1:q1");
             Assert.Equal("withdrawn", withdraw.EventType);
             Assert.Equal(2, withdraw.AccountSeq);

@@ -212,6 +212,7 @@ export default defineComponent({
     )
 
     const jumpTo = (i: number) => {
+      cancelAutoNext()
       markExamPosition(i)
       const uid = visibleQuestions.value[i]._uid
       document.getElementById(`exam-q-${uid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -466,6 +467,7 @@ export default defineComponent({
         </main>
 
         <PaperDock
+          mode={exam.settings.mode === 'recite' ? undefined : 'exam'}
           hint={false}
           answered={answeredCount.value}
           current={exam.position}

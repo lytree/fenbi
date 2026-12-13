@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { learningApi } from '../learning-api'
+import { learningApi, normalizeLearningRecordSummary } from '../learning-api'
+import { prepareRecordResume } from '../record-resume'
+import { deleteDraft, loadDraft, saveDraft } from '../exam-draft'
 import {
   closeOfflineDatabase, deleteOfflineDatabase, getLocalRecord, listTombstones,
 } from '../offline-db'
@@ -38,6 +40,41 @@ afterEach(async () => {
 })
 
 describe('learningApi.records 分页与墓碑', () => {
+  it('关闭草稿后保留原始内容并从续做入口隐藏', async () => {
+    const sessionId = 'web:retained'
+    await saveDraft({ sessionId, paperGid: 'p', sheetKey: 's', title: '保留题面',
+      startedAt: 1, answers: {}, position: 0, updatedAt: 1 })
+    await deleteDraft(sessionId)
+    expect(await loadDraft(sessionId)).toBeNull()
+    const row = await new Promise<unknown>((resolve, reject) => {
+      const request = indexedDB.open('qbank-exam')
+      request.onsuccess = () => {
+        const db = request.result
+        const get = db.transaction('drafts').objectStore('drafts').get(sessionId)
+        get.onsuccess = () => resolve(get.result)
+        get.onerror = () => reject(get.error)
+        db.close()
+      }
+      request.onerror = () => reject(request.error)
+    })
+    expect(row).toMatchObject({ title: '保留题面', deletedAt: expect.any(Number) })
+  })
+
+  it('从记录题面按原顺序重练，不依赖仍可下载的试卷', async () => {
+    const record = summary('removed-paper')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json({
+      ...record, selection: { questionGids: ['q2', 'q1'] },
+      answers: [
+        { questionGid: 'q1', stem: '一', answer: 'A', snapshotVersion: 1 },
+        { questionGid: 'q2', stem: '二', answer: 'B', snapshotVersion: 1 },
+      ],
+    }))
+    const request = await prepareRecordResume(normalizeLearningRecordSummary(record), 'practice')
+    expect(request.questions.map(q => q.stem)).toEqual(['二', '一'])
+    expect(request.questions.map(q => q._uid)).toEqual([1, 2])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('按 total 继续取页，后续页失败时返回部分结果和 incomplete', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const value = String(url)

@@ -63,7 +63,7 @@ public static class PaperVersioning
             .ToListAsync(cancellationToken);
         foreach (var old in existing.OrderByDescending(v => v.Id).Skip(MaxVersionsPerPaper - 1))
         {
-            db.PaperVersions.Remove(old);
+            old.DeletedAt = now;
         }
 
         db.PaperVersions.Add(version);
@@ -107,7 +107,7 @@ public static class PaperVersioning
             .FirstOrDefaultAsync(v => v.Id == versionId && v.AccountId == accountId && v.PaperGid == paperGid,
                 cancellationToken);
         if (version is null) return false;
-        db.PaperVersions.Remove(version);
+        version.DeletedAt = Api.Now();
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -151,7 +151,7 @@ public static class PaperVersioning
         paper.Rev += 1;
         paper.UpdatedAt = now;
 
-        var currentQuestions = await db.Questions.Where(q => q.PaperGid == paperGid).ToListAsync(cancellationToken);
+        var currentQuestions = await db.Questions.IgnoreQueryFilters().Where(q => q.PaperGid == paperGid).ToListAsync(cancellationToken);
         var currentByGid = currentQuestions.ToDictionary(q => q.Gid, StringComparer.Ordinal);
         var snapshotByGid = snapshot.Questions
             .Where(q => !string.IsNullOrWhiteSpace(q.Gid))
@@ -160,6 +160,8 @@ public static class PaperVersioning
 
         foreach (var current in currentQuestions)
         {
+            if (current.DeletedAt != 0 && !snapshotByGid.ContainsKey(current.Gid)) continue;
+            current.DeletedAt = 0;
             current.Rev += 1;
             current.UpdatedAt = now;
             if (snapshotByGid.TryGetValue(current.Gid, out var saved))
@@ -189,14 +191,6 @@ public static class PaperVersioning
         SyncPush.RecordRevision(db, accountId, "paper", paperGid, paper.Rev, ContentStore.PaperDto(paper), deviceId, now);
         await db.SaveChangesAsync(cancellationToken);
         return version;
-    }
-
-    public static async Task DeletePaperVersionsAsync(QBankDbContext db, IEnumerable<string> paperGids,
-        CancellationToken cancellationToken = default)
-    {
-        var ids = paperGids.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToList();
-        if (ids.Count == 0) return;
-        await db.PaperVersions.Where(v => ids.Contains(v.PaperGid)).ExecuteDeleteAsync(cancellationToken);
     }
 
     private static VersionSummary ToSummary(PaperVersion version) => new()

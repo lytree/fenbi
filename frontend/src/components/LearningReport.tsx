@@ -3,6 +3,7 @@ import {
 } from 'vue'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../types'
+import { answerToQuestion } from '../learning-model'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
 import { answerText, normKeys, optionListHtml } from '../qview'
 import { askText, toast, TYPE_LABEL } from '../paper-store'
@@ -62,11 +63,27 @@ export default defineComponent({
     const currentIndex = computed(() => record.value?.answers.findIndex((a) => a.gid === current.value?.gid) ?? -1)
     const filteredPosition = computed(() => filtered.value.findIndex((a) => a.position === current.value?.position))
     const currentInFilter = computed(() => filteredPosition.value >= 0)
+    const visiblePositions = computed(() => new Set(filtered.value.map(a => a.position)))
+    const positionLabel = computed(() => filter.value === 'all'
+      ? `第 ${currentIndex.value + 1} 题，共 ${record.value?.answers.length ?? 0} 题`
+      : `筛选结果 ${currentInFilter.value ? filteredPosition.value + 1 : '—'} / ${filtered.value.length} · 全卷第 ${currentIndex.value + 1} 题`)
+    const bottomLabel = computed(() => filtered.value.length
+      ? `${Math.max(1, filteredPosition.value + 1)} / ${filtered.value.length}`
+      : '无匹配题目')
     const currentHeading = ref<HTMLElement | null>(null)
     const questionGrid = ref<HTMLElement | null>(null)
     const showQuestionGrid = ref(false)
 
     const statusOf = (a: LearningAnswer) => answerStatus(a)
+    const nextWrong = computed(() => {
+      const candidates = filtered.value.filter(a => ['wrong', 'partial'].includes(statusOf(a)) && a.position !== position.value)
+      return candidates.find(a => a.position > position.value) ?? candidates[0]
+    })
+    const reviewAt = (target: number) => {
+      showQuestionGrid.value = false
+      go(target)
+      void nextTick(() => currentHeading.value?.scrollIntoView?.({ block: 'center' }))
+    }
     const isFavorite = (a: LearningAnswer) => favoriteSet.value.has(a.gid)
 
     const load = async (gid = props.initialGid, numericId = props.initialNumericId) => {
@@ -187,7 +204,9 @@ export default defineComponent({
       showQuestionGrid.value = !showQuestionGrid.value
       if (!showQuestionGrid.value) return
       await nextTick()
-      questionGrid.value?.querySelector<HTMLElement>('[aria-current="step"]')?.scrollIntoView?.({ block: 'center' })
+      const target = questionGrid.value?.querySelector<HTMLElement>('[aria-current="step"]') ?? questionGrid.value
+      target?.scrollIntoView?.({ block: 'center' })
+      target?.focus({ preventScroll: true })
     }
 
     const toggleFavorite = (a: LearningAnswer) => {
@@ -239,7 +258,7 @@ export default defineComponent({
       if (!record.value) return
       let answers = record.value.answers
       if (onlyWrong) answers = answers.filter((a) => ['wrong', 'partial', 'blank'].includes(statusOf(a)))
-      const questions = answers.map((a) => answerToQuestion(a))
+      const questions = answers.map(answerToQuestion)
       if (!questions.length) { toast('当前筛选下没有可重做的已判错题；待评分题不会提前记错', 'ok'); return }
       props.onPractice(questions, `${record.value.paperName || record.value.name} · ${onlyWrong ? '错题重做' : '全部重做'}`, onlyWrong)
     }
@@ -276,7 +295,7 @@ export default defineComponent({
         <section class="lr-comparison" aria-label="答案对比">
           <h3>答案对比与评分</h3>
           {choice
-            ? <div innerHTML={optionListHtml(answerLike(a), { keys, userKeys })}></div>
+            ? <div innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div>
             : (
               <div class="lr-answer-grid">
                 <div class="is-mine"><span>你的答案</span><strong>{a.userAnswer || '未作答'}</strong></div>
@@ -367,9 +386,7 @@ export default defineComponent({
               <div>
                 <h2>逐题复盘</h2>
                 <span class="lr-position" aria-live="polite">
-                  {filter.value === 'all'
-                    ? `第 ${currentIndex.value + 1} 题，共 ${r.answers.length} 题`
-                    : `筛选结果 ${currentInFilter.value ? filteredPosition.value + 1 : '—'} / ${filtered.value.length} · 全卷第 ${currentIndex.value + 1} 题`}
+                  {positionLabel.value}
                   {' · Alt+←→ 连续切换'}
                 </span>
               </div>
@@ -389,16 +406,20 @@ export default defineComponent({
                 aria-controls="lr-question-grid" onClick={() => void toggleQuestionGrid()}>
                 <span aria-hidden="true">▦</span>{showQuestionGrid.value ? '收起答题卡' : '展开答题卡'}
               </button>
-              <span>题号保留对 / 错 / 部分分 / 未答 / 待评文字与形状差异</span>
+              <div class="lr-card-actions" hidden={!showQuestionGrid.value || !currentInFilter.value}>
+                <button class="ghost lr-next-wrong" hidden={!nextWrong.value}
+                  onClick={() => { if (nextWrong.value) reviewAt(nextWrong.value.position) }}>下一错题</button>
+                <button class="primary" onClick={() => reviewAt(position.value)}>继续解析</button>
+              </div>
             </div>
             <div ref={questionGrid} id="lr-question-grid" class="lr-question-grid" aria-label="报告题号"
-              hidden={!showQuestionGrid.value}>
-              {r.answers.map((a, i) => (
-                <button key={a.gid || i} class={[`is-${statusOf(a)}`, c?.gid === a.gid && 'is-current',
-                  filter.value !== 'all' && !filtered.value.some((f) => f.gid === a.gid) && 'is-filtered-out']}
-                  aria-label={`第 ${a.no} 题，${ANSWER_STATUS_TEXT[statusOf(a)]}${filter.value !== 'all' && !filtered.value.some((f) => f.gid === a.gid) ? '，不在当前筛选' : ''}`}
-                  aria-current={c?.gid === a.gid ? 'step' : undefined}
-                  onClick={() => go(i)}>{a.no}</button>
+              tabindex={-1} hidden={!showQuestionGrid.value || !filtered.value.length}>
+              {r.answers.map((a) => (
+                <button key={a.position} hidden={!visiblePositions.value.has(a.position)}
+                  class={[`is-${statusOf(a)}`, c?.position === a.position && 'is-current']}
+                  aria-label={`第 ${a.no} 题，${ANSWER_STATUS_TEXT[statusOf(a)]}`}
+                  aria-current={c?.position === a.position ? 'step' : undefined}
+                  onClick={() => reviewAt(a.position)}>{a.no}</button>
               ))}
             </div>
 
@@ -452,8 +473,8 @@ export default defineComponent({
               <button class="ghost" onClick={() => step(-1)}>‹ 上一题</button>
               <button class="lr-bottom-position" onClick={() => void toggleQuestionGrid()} aria-expanded={showQuestionGrid.value}
                 aria-controls="lr-question-grid">
-                <b>{c?.no ?? currentIndex.value + 1}</b>
-                <span>{`${filtered.value.length ? `${Math.max(1, filteredPosition.value + 1)} / ${filtered.value.length}` : '无匹配题目'} · 题号`}</span>
+                <b>答题卡</b>
+                <span>{bottomLabel.value}</span>
               </button>
               <button class="primary" onClick={() => step(1)}>下一题 ›</button>
             </nav>
@@ -463,35 +484,6 @@ export default defineComponent({
     }
   },
 })
-
-function answerLike(a: LearningAnswer): Question {
-  return {
-    _uid: 0,
-    id: a.localId,
-    serverGid: a.gid,
-    type: a.type as QuestionType,
-    subject: a.subject,
-    material: a.material,
-    images: '',
-    stem: a.stem,
-    options: a.options,
-    answer: a.answer,
-    analysis: a.analysis,
-    knowledge: a.knowledge,
-    difficulty: '',
-    region: '',
-    source: '',
-    year: '',
-    score: a.full,
-    keywords: '',
-    optionLayout: '',
-    note: a.note,
-  }
-}
-
-function answerToQuestion(a: LearningAnswer): Question {
-  return answerLike(a)
-}
 
 function roundScore(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)

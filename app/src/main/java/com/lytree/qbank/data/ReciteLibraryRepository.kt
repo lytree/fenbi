@@ -59,9 +59,9 @@ object ReciteLibraryRepository {
         }
     }
 
-    /** 删掉用户覆盖文件，回到内置内容 */
+    /** 归档用户覆盖文件，回到内置内容 */
     fun resetToAsset(context: Context) {
-        userFile(context).delete()
+        userFile(context).archiveOverride()
         cache = null
     }
 

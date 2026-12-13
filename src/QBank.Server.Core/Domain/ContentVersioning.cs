@@ -181,6 +181,9 @@ public static class ContentVersioning
                     break;
             }
         }
+        var edited = entries.Where(e => e.State == EntityState.Modified && e.Entity is Question)
+            .Select(e => ((Question)e.Entity).Gid).ToArray();
+        await RecordEvidence.FreezeBeforeEditAsync(db, edited, now, cancellationToken);
 
         await LoadMissingPapersAsync(db, paperStates, cancellationToken);
         await LoadMissingSetsAsync(db, setStates, cancellationToken);

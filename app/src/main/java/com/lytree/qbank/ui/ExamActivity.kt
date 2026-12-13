@@ -101,6 +101,7 @@ class ExamActivity : AppCompatActivity() {
 
         /** 用户从开考配置明确开始；记录页续做不传，进程重建由 resumeSessionId 排除。 */
         const val EXTRA_NEW_SESSION = "new_session"
+        const val EXTRA_SOURCE_RECORD = "source_record"
 
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
@@ -362,7 +363,19 @@ class ExamActivity : AppCompatActivity() {
         // 原来除了读卷以外都在主线程串行查库，进卷时首帧要等这几次查询；现在主线程只做装配。
         lifecycleScope.launch {
             val data = withContext(Dispatchers.IO) {
+                val resumeId = resumeSessionId.takeIf { it.isNotBlank() }?.let { db.findOngoingSession(it) }
+                val sourceId = intent.getLongExtra(EXTRA_SOURCE_RECORD, 0L)
+                val original = when {
+                    resumeId != null -> db.sessionQuestions(resumeId)
+                    sourceId > 0 -> db.getRecord(sourceId)?.results?.map { it.question }.orEmpty()
+                    else -> emptyList()
+                }
+                if (sourceId > 0 && original.isEmpty()) return@withContext null
                 val paper = run {
+                    if (original.isNotEmpty()) {
+                        return@run db.getPaperOrGroup(paperId)?.copy(questions = original)
+                            ?: Paper(id = paperId, name = intent.getStringExtra(EXTRA_PAPER_NAME).orEmpty(), questions = original)
+                    }
                     val ids = intent.getLongArrayExtra(EXTRA_QUESTION_IDS)
                     if (ids != null && ids.isNotEmpty()) {
                         val qs = db.getQuestionsInOrder(ids.toList())
@@ -381,7 +394,7 @@ class ExamActivity : AppCompatActivity() {
                 // （范围对不上时 resolve() 会逐级退回，不会给出一张空卷）
                 val full = PaperStructure(paper.questions)
                 val scoped = ExamScope.fromKey(scopeKey)
-                val scopeQuestions = scoped.resolve(full)
+                val scopeQuestions = original.ifEmpty { scoped.resolve(full) }
                 val scopeTitle = scoped.label(full)
                 // 从记录页续做时，题集已由 session_items 固化，绝不能再按新条件截取。
                 val hasLaunchSelection = explicitNewSelection
@@ -408,9 +421,7 @@ class ExamActivity : AppCompatActivity() {
                     ?: paper.name.ifBlank { "练习记录" }
                 // 记录名带范围：「资料分析模块」在记录列表里能一眼看出只做了这一截
                 val name = if (scopeTitle.isBlank()) base else "$base · $scopeTitle"
-                val storedHeader = if (resumeSessionId.isNotBlank()) {
-                    db.findOngoingSession(resumeSessionId)?.let { db.sessionHeader(it) }
-                } else null
+                val storedHeader = resumeId?.let { db.sessionHeader(it) }
                 val storedPreset = storedHeader?.preset?.takeIf { it.isNotBlank() }
                     ?: when (storedHeader?.sessionMode) {
                         SessionMode.PRACTICE.code -> SessionPreset.PAPER_PRACTICE.code
@@ -490,6 +501,7 @@ class ExamActivity : AppCompatActivity() {
                             .toString(),
                         paperKindSnapshot = paper.sourceKind.code,
                         profileSnapshot = paper.profile.code,
+                        originalQuestions = original,
                         // 开考即固化题集：之后原卷改序/停题/删题，旧会话仍按当时的题与顺序恢复。
                         items = scopedQuestions.map {
                             SessionItemSpec(
@@ -815,6 +827,7 @@ class ExamActivity : AppCompatActivity() {
         binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
         binding.btnCard.setOnClickListener { openAnswerCard() }
+        binding.tvExamProgress.setOnClickListener { if (binding.btnCard.isEnabled) binding.btnCard.performClick() }
         binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
         binding.btnMore.setOnClickListener { toggleMorePanel() }
@@ -1570,7 +1583,7 @@ class ExamActivity : AppCompatActivity() {
         if (!::inkToolbar.isInitialized) return   // onCreate 期间滚动回调可能先到
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
         val onModuleIntro = !splitMode && !multiBrowse && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
-        binding.tvExamProgress.text = getString(R.string.question_index, currentPos + 1, questions.size)
+        binding.tvExamProgress.text = getString(R.string.card_progress, currentPos + 1, questions.size)
         val inkQ = if (onModuleIntro) null else currentQuestion()
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
         // 每题用时：换题就把表拨到当前题（说明页 / 无题时不计时），上一题的秒数同时落库

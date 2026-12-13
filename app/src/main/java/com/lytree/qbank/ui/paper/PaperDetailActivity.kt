@@ -74,6 +74,15 @@ class PaperDetailActivity : AppCompatActivity() {
     }
 
     private fun startExam() {
+        if (recordId > 0L) {
+            startActivity(Intent(this, ExamActivity::class.java).apply {
+                putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
+                putExtra(ExamActivity.EXTRA_PAPER_NAME, paperName)
+                putExtra(ExamActivity.EXTRA_SOURCE_RECORD, recordId)
+                putExtra(ExamActivity.EXTRA_NEW_SESSION, true)
+            })
+            return
+        }
         // 读卷放后台；回来在主线程校验后再开答题页，页面销毁后结果丢弃
         lifecycleScope.launch {
             val paper = withContext(Dispatchers.IO) { QBankDb.get(this@PaperDetailActivity).getPaperOrGroup(paperId) }
@@ -96,14 +105,10 @@ class PaperDetailActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val db = QBankDb.get(this@PaperDetailActivity)
             val loaded = withContext(Dispatchers.IO) {
-                val questions = db.getPaperOrGroup(paperId)?.questions ?: emptyList()
-                // 从报告页跳进来才有记录：按题目 id 取出这次的作答与判定
-                val mine = if (recordId > 0L) {
-                    db.getRecord(recordId)?.results?.associateBy { it.question.id }.orEmpty()
-                } else {
-                    emptyMap()
-                }
-                questions to mine
+                val results = if (recordId > 0L) db.getRecord(recordId)?.results.orEmpty() else emptyList()
+                val questions = if (results.isNotEmpty()) results.map { it.question }
+                    else db.getPaperOrGroup(paperId)?.questions.orEmpty()
+                questions to results.associateBy { it.question.id }
             }
             if (isFinishing || isDestroyed) return@launch
             val questions = loaded.first

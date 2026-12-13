@@ -6,6 +6,7 @@ namespace QBank.Server.Data.Entities;
 [Table("paper_sets")]
 public sealed class PaperSet
 {
+    [Column("deleted_at")] public long DeletedAt { get; set; }
     [Key, Column("gid")] public string Gid { get; set; } = "";
     [Column("library_gid")] public string LibraryGid { get; set; } = "";
     [Column("title")] public string Title { get; set; } = "";

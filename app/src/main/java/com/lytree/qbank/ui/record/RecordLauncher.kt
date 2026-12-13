@@ -30,12 +30,11 @@ object RecordLauncher {
             })
             return
         }
-        if (!PaperRef.isValid(record.paperId)) {
-            alertIfAlive(context, "这份试卷已经删掉了，这条记录只看得到当时做了多少题。")
-            return
-        }
         scope.launch {
-            val exists = withContext(Dispatchers.IO) { db.getPaperOrGroup(record.paperId) != null }
+            val exists = withContext(Dispatchers.IO) {
+                db.sessionQuestions(record.id).isNotEmpty() ||
+                    (PaperRef.isValid(record.paperId) && db.getPaperOrGroup(record.paperId) != null)
+            }
             if (exists) {
                 context.startActivity(Intent(context, ExamActivity::class.java).apply {
                     putExtra(ExamActivity.EXTRA_PAPER_ID, record.paperId)

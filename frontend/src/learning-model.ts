@@ -5,6 +5,8 @@
  * 避免报告、答题卡、错题本各自解释 pending / partial / correct。
  */
 
+import type { Question, QuestionType } from './types'
+
 export type LearningAnswerStatus =
   | 'correct'
   | 'partial'
@@ -39,6 +41,10 @@ export interface LearningAnswer {
   options: LearningOption[]
   answer: string
   analysis: string
+  responseJson?: Question['responseJson']
+  gradingJson?: Question['gradingJson']
+  keywords?: string
+  optionLayout?: string
   knowledge: string
   note: string
   userAnswer: string
@@ -63,6 +69,33 @@ export interface LearningAnswer {
   hasSnapshot: boolean
   snapshotFingerprint: string
   contentFingerprint?: string
+}
+
+export function answerToQuestion(a: LearningAnswer, index = 0): Question {
+  return {
+    _uid: index + 1,
+    id: a.localId,
+    serverGid: a.gid,
+    type: a.type as QuestionType,
+    subject: a.subject,
+    material: a.material,
+    images: '',
+    stem: a.stem,
+    options: a.options,
+    answer: a.answer,
+    analysis: a.analysis,
+    knowledge: a.knowledge,
+    difficulty: '',
+    region: '',
+    source: '',
+    year: '',
+    keywords: a.keywords ?? '',
+    optionLayout: a.optionLayout ?? '',
+    responseJson: a.responseJson,
+    gradingJson: a.gradingJson,
+    score: a.full,
+    note: a.note,
+  }
 }
 
 export interface LearningRecord {
@@ -383,8 +416,7 @@ export function mergeLearningChanges(
       }
     }
     if (change.entity === 'record_answer') {
-      // 同步实体的 gid 是 questionGid，记录归属在 payload.recordGid；
-      // 同一道题可能出现在多次考试里，不能把别的记录的修订合并进来。
+      // 新变更使用复合键，优先读取载荷里的题号和记录归属。
       const answerRecordGid = stringValue(payload.recordGid)
       if (answerRecordGid && answerRecordGid !== record.gid) continue
       const gid = stringValue(payload.questionGid, change.gid)

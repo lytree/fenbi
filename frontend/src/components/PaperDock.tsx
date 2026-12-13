@@ -30,6 +30,7 @@ export default defineComponent({
   props: {
     answered: { type: Number, default: 0 },
     current: { type: Number, default: -1 },
+    mode: { type: String as PropType<'exam' | 'review'>, default: undefined },
     progress: { type: Boolean, default: true },
     /** 缺答案提示（卷面预览校对用）；解析 / 记录页在页头已经说过了，不再重复 */
     hint: { type: Boolean, default: true },
@@ -42,6 +43,7 @@ export default defineComponent({
   },
   setup(props) {
     const open = ref(false)
+    const lastPick = ref(-1)
     const trigger = ref<HTMLButtonElement>()
     const panel = ref<HTMLElement>()
     const toggle = async () => {
@@ -92,6 +94,7 @@ export default defineComponent({
     }
 
     const go = (i: number) => {
+      lastPick.value = i
       if (props.pick) props.pick(i)
       else focusQuestion(i)
       close()
@@ -101,6 +104,11 @@ export default defineComponent({
       const n = count()
       if (!n) return null
       const miss = props.hint ? missingCount() : 0
+      const review = props.mode === 'review'
+      const current = review ? lastPick.value : props.current
+      const targets = props.mode ? (props.marks ?? []).flatMap((mark, i) =>
+        mark === (review ? 'no' : '') && i !== current ? [i] : []) : []
+      const next = targets.find(i => i > current) ?? targets[0]
       return (
         <div class={['paper-dock', open.value && 'open', props.progress && 'paper-drawer']}
           onKeydown={e => { if (e.key === 'Escape' && open.value) close() }}>
@@ -108,6 +116,13 @@ export default defineComponent({
           {open.value
             ? (
               <div class="dock-body" ref={panel}>
+                {props.mode && (
+                  <div class="dock-actions">
+                    <span>{review ? `错题 ${props.marks?.filter(m => m === 'no').length}` : `未答 ${n - props.answered}`}</span>
+                    {next !== undefined && <button class="ghost" onClick={() => go(next)}>{review ? '下一错题' : '下一未答'}</button>}
+                    <button class="primary" onClick={close}>{review ? '继续解析' : '继续作答'}</button>
+                  </div>
+                )}
                 {groups().map((ch) => (
                   <div class="dock-ch" key={`${ch.name}-${ch.start}`}>
                     <div class="dock-ch-name">{ch.name}<span>（{ch.end - ch.start + 1}题）</span></div>

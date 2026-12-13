@@ -144,9 +144,9 @@ object MindMapRepository {
         if (totalNodes == 0) throw IllegalArgumentException("整份导图没有节点")
     }
 
-    /** 删掉用户覆盖文件，回到内置资产 */
+    /** 归档用户覆盖文件，回到内置资产 */
     fun resetToAsset(context: Context) {
-        userFile(context).delete()
+        userFile(context).archiveOverride()
         cache = null
     }
 

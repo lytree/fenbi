@@ -59,6 +59,22 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model.Entity<Library>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<PaperSet>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<Paper>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<Question>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<PaperVersion>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<MediaFile>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<ReciteDocRow>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<LessonAnnotationRow>().HasQueryFilter(row => row.DeletedAt == 0);
+        model.Entity<RecordRow>().HasQueryFilter(row =>
+            !RecordTombstones.Any(t => t.RecordGid == row.Gid));
+        model.Entity<RecordAnswerRow>().HasQueryFilter(row =>
+            !RecordTombstones.Any(t => t.RecordGid == row.RecordGid));
+        model.Entity<RecordItemRow>().HasQueryFilter(row =>
+            !RecordTombstones.Any(t => t.RecordGid == row.RecordGid));
+        model.Entity<DraftAnswerRow>().HasQueryFilter(row =>
+            row.DeletedAt == 0 && !RecordTombstones.Any(t => t.RecordGid == row.RecordGid));
         model.Entity<Account>().HasIndex(a => a.Identifier).IsUnique();
         model.Entity<PaperSet>().HasIndex(s => s.LibraryGid);
         model.Entity<PaperSet>().HasIndex(s => s.ParentGid);
@@ -103,7 +119,20 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     /// EnsureCreated 不会给已存在的库补表，增量表单独幂等补齐，
     /// 这样从旧版服务端升级时不用手工迁移。
     /// </summary>
-    public void EnsureExtraSchema() => Database.ExecuteSqlRaw("""
+    private const string TombstoneSchema = """
+        CREATE TABLE IF NOT EXISTS record_tombstones(
+          record_gid TEXT PRIMARY KEY,
+          account_id TEXT NOT NULL,
+          client_session_id TEXT NOT NULL DEFAULT '',
+          deleted_at INTEGER NOT NULL DEFAULT 0,
+          rev INTEGER NOT NULL DEFAULT 1,
+          created_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_record_tombstones_account
+          ON record_tombstones(account_id, deleted_at DESC);
+        """;
+
+    public void EnsureExtraSchema() => Database.ExecuteSqlRaw(TombstoneSchema + """
         CREATE TABLE IF NOT EXISTS media_files(
           id TEXT PRIMARY KEY,
           account_id TEXT NOT NULL,
@@ -287,16 +316,6 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
           updated_at INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY(account_id, key)
         );
-        CREATE TABLE IF NOT EXISTS record_tombstones(
-          record_gid TEXT PRIMARY KEY,
-          account_id TEXT NOT NULL,
-          client_session_id TEXT NOT NULL DEFAULT '',
-          deleted_at INTEGER NOT NULL DEFAULT 0,
-          rev INTEGER NOT NULL DEFAULT 1,
-          created_at INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE INDEX IF NOT EXISTS idx_record_tombstones_account
-          ON record_tombstones(account_id, deleted_at DESC);
         CREATE TABLE IF NOT EXISTS audit_logs(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           account_id TEXT NOT NULL,
@@ -400,6 +419,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public void EnsureRecordSessionColumns()
     {
         EnsureGradingColumns();
+        Database.ExecuteSqlRaw(TombstoneSchema);
         var connection = Database.GetDbConnection();
         var opened = connection.State != ConnectionState.Open;
         if (opened) connection.Open();
@@ -547,6 +567,9 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         if (opened) connection.Open();
         try
         {
+            foreach (var table in new[] { "libraries", "paper_sets", "papers", "questions",
+                "paper_versions", "media_files", "recite_docs", "lesson_annotations", "draft_answers" })
+                EnsureColumns(table, [("deleted_at", "INTEGER NOT NULL DEFAULT 0")]);
             EnsureColumns("papers", new (string Name, string Ddl)[]
             {
                 ("published", "INTEGER NOT NULL DEFAULT 0"),
@@ -615,6 +638,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
                 }
             }
 
+            if (existing.Count == 0) return;
             foreach (var (name, ddl) in columns)
             {
                 if (existing.Contains(name)) continue;

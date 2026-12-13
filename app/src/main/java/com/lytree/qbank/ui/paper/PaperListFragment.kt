@@ -868,15 +868,12 @@ class PaperListFragment : Fragment(), Refreshable {
             message = buildString {
                 append("删除「").append(set.title).append("」这一组？\n\n")
                 if (childCount > 0) {
-                    append("· 连同 ").append(childCount).append(" 个子套卷一起删除（子套卷会变成点不开的孤儿）\n")
+                    append("· 连同 ").append(childCount).append(" 个子套卷一起删除\n")
                 }
                 append("· ").append(allPapers.size).append(" 份卷；")
                 append(allPapers.sumOf { it.questionCount }).append(" 道题\n")
-                append("· 只删除不再被其他卷引用的题；仍被其他卷使用的题保留\n")
-                append("· 删除这些卷的作答、草稿、成绩、笔迹、每题用时、会话明细与整组作答\n")
-                append("· 删除相关课程 / 复习投影并重新计算；题目不再被引用时，题目级收藏与笔记也会清理\n")
-                append("· 已下载离线内容不在本确认范围；如需释放空间，请单独删除离线内容\n\n")
-                append("删了不能恢复；确认前可先创建完整安全备份。")
+                append("· 从目录移除这些试卷，保留练习记录、草稿、笔迹、收藏与笔记。\n")
+                append("· 已下载的离线内容需单独清理。")
             },
             title = "删除整组？",
             okText = getString(R.string.action_delete),
@@ -902,7 +899,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 collapsed.remove(adapter.keyOf(set))
                 saveCollapsed()
                 refresh()
-                toast("已删除「${set.title}」；原数据不能恢复。")
+                toast("已移除「${set.title}」，练习记录已保留。")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

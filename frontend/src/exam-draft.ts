@@ -5,6 +5,7 @@
  * 避免 5MB 配额被长文撑爆。存储不可用/配额不足时抛错，由界面明确提示导出。
  */
 import type { ExamResponse } from './exam'
+import type { Question } from './types'
 
 const DB_NAME = 'qbank-exam'
 const DB_VERSION = 1
@@ -27,7 +28,9 @@ export interface ExamDraft {
   updatedAt: number
   /** 题集与本地 uid 的对应关系；新草稿用于防止重载后答案串题。 */
   questionIdentities?: DraftQuestionIdentity[]
+  deletedAt?: number
   questionGids?: string[]
+  questions?: Question[]
   /** 最后一次确认仍在作答的时间，恢复时排除离开页面的间隔。 */
   activeAt?: number
   elapsedSec?: number
@@ -102,7 +105,7 @@ export async function loadDraft(sessionId: string): Promise<ExamDraft | null> {
   return new Promise<ExamDraft | null>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly')
     const req = tx.objectStore(STORE).get(sessionId)
-    req.onsuccess = () => resolve((req.result as ExamDraft | undefined) ?? null)
+    req.onsuccess = () => resolve(req.result?.deletedAt ? null : req.result ?? null)
     req.onerror = () => reject(req.error ?? new Error('读取草稿失败'))
   }).finally(() => db.close())
 }
@@ -112,7 +115,11 @@ export async function deleteDraft(sessionId: string): Promise<void> {
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).delete(sessionId)
+    const store = tx.objectStore(STORE)
+    const req = store.get(sessionId)
+    req.onsuccess = () => {
+      if (req.result) store.put({ ...req.result, deletedAt: Date.now() })
+    }
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('删除草稿失败'))
   }).finally(() => db.close())

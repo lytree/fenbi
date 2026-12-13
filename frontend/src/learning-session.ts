@@ -342,7 +342,7 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
   const now = Date.now()
   const summary = exam.summary
   const pending = (summary?.pendingReview ?? 0) + (summary?.pending ?? 0)
-  const selection = { questionGids: exam.questions.map((q) => String(q.serverGid)) }
+  const selection = { questionGids: exam.questions.map(questionGidOf) }
   const session = {
     schemaVersion: 1,
     clientSessionId: sessionId,
@@ -382,7 +382,15 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
     session,
   }
   const answers = exam.results.map((result, index) => ({
-    questionGid: String(result.question.serverGid),
+    questionGid: questionGidOf(result.question),
+    questionSnapshot: {
+      type: result.question.type, stem: result.question.stem, material: result.question.material,
+      options: result.question.options, answer: result.question.answer, analysis: result.question.analysis,
+      subject: result.question.subject, knowledge: result.question.knowledge, score: result.full,
+      keywords: result.question.keywords, optionLayout: result.question.optionLayout,
+      responseJson: result.question.responseJson ?? result.question.responseSpec,
+      gradingJson: result.question.gradingJson ?? result.question.gradingSpec,
+    },
     position: index,
     userAnswer: userAnswerText(result.question, result.response),
     answerStateJson: JSON.stringify(result.response),

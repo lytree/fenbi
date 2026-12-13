@@ -411,11 +411,9 @@ export default defineComponent({
     const startRecordPractice = async (record: LearningRecordSummary, mode: 'resume' | 'practice') => {
       const { prepareRecordResume } = await import('../record-resume')
       const request = await prepareRecordResume(record, mode)
-      const gids = request.gids
       startingGids.value = true
       try {
-        const sheets = await loadQuestionSheetsForGids(gids)
-        const collected = collectReviewQuestions(gids, sheets)
+        const collected = request
         if (!collected.questions.length) {
           toast('没有找到这份记录的题目；可能已删除、禁用或属于其他未同步题库', 'err')
           return

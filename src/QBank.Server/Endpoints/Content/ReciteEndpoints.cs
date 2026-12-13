@@ -286,7 +286,7 @@ public static class ReciteEndpoints
 
             var wordsDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectWords, readOnly: true);
             var doc = wordsDoc.Payload;
-            var all = (doc["words"] as JsonArray)?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
+            var all = (doc["words"] as JsonArray)?.OfType<JsonObject>().Where(w => w["deletedAt"] is null).ToList() ?? new List<JsonObject>();
 
             var counts = new Dictionary<string, int>(StringComparer.Ordinal)
             {
@@ -371,7 +371,7 @@ public static class ReciteEndpoints
             if (id > 0)
             {
                 var found = words.OfType<JsonObject>()
-                    .FirstOrDefault(w => ReciteContent.Int(w, "id") == id);
+                    .FirstOrDefault(w => w["deletedAt"] is null && ReciteContent.Int(w, "id") == id);
                 if (found is null) return Api.Error(404, "NOT_FOUND", "找不到这个词条");
                 target = found;
             }
@@ -384,7 +384,7 @@ public static class ReciteEndpoints
             }
 
             var duplicate = words.OfType<JsonObject>()
-                .Any(w => ReciteContent.Int(w, "id") != id && ReciteContent.Str(w, "text") == text);
+                .Any(w => w["deletedAt"] is null && ReciteContent.Int(w, "id") != id && ReciteContent.Str(w, "text") == text);
             if (duplicate) return Api.Error(400, "VALIDATION_FAILED", $"词条「{text}」已经在词库里了", new { field = "text" });
 
             var rawPinyin = ReciteContent.Str(body, "pinyin");
@@ -420,10 +420,10 @@ public static class ReciteEndpoints
             var wordsDoc = await LoadAsync(db, account.Id, ReciteContent.SubjectWords);
             var doc = wordsDoc.Payload;
             var words = doc["words"] as JsonArray ?? new JsonArray();
-            var target = words.OfType<JsonObject>().FirstOrDefault(w => ReciteContent.Int(w, "id") == id);
+            var target = words.OfType<JsonObject>().FirstOrDefault(w => w["deletedAt"] is null && ReciteContent.Int(w, "id") == id);
             if (target is null) return Api.Error(404, "NOT_FOUND", "找不到这个词条");
 
-            words.Remove(target);
+            target["deletedAt"] = Api.Now();
             doc["words"] = words;
             await SaveAsync(db, account.Id, ReciteContent.SubjectWords, doc);
             return Results.Json(new JsonObject { ["ok"] = true, ["id"] = id });
@@ -480,13 +480,14 @@ public static class ReciteEndpoints
         QBankDbContext db, string accountId, string subject, JsonObject payload)
     {
         var now = Api.Now();
-        var row = await db.ReciteDocs
+        var row = await db.ReciteDocs.IgnoreQueryFilters()
             .FirstOrDefaultAsync(d => d.AccountId == accountId && d.Subject == subject);
         if (row is null)
         {
             row = new ReciteDocRow { AccountId = accountId, Subject = subject, Rev = 0 };
             db.ReciteDocs.Add(row);
         }
+        row.DeletedAt = 0;
         row.PayloadJson = payload.ToJsonString();
         row.Rev += 1;
         row.UpdatedAt = now;
@@ -498,7 +499,7 @@ public static class ReciteEndpoints
         var row = await db.ReciteDocs
             .FirstOrDefaultAsync(d => d.AccountId == accountId && d.Subject == subject);
         if (row is null) return false;
-        db.ReciteDocs.Remove(row);
+        row.DeletedAt = Api.Now();
         await db.SaveChangesAsync();
         return true;
     }

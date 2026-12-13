@@ -75,6 +75,17 @@ describe('LearningExam 常驻导航与答题卡', () => {
     expect(w.findAll('.le-footer-next')).toHaveLength(1)
   })
 
+  it('已答卡保留原题号，下一未答从末题回绕', async () => {
+    responseOf(exam.questions[1]).text = 'A'
+    exam.position = 2
+    const w = await mountExam()
+    await w.get('.le-dock-open').trigger('click')
+    await w.get('[aria-label="已答 1 题"]').trigger('click')
+    expect(w.findAll('.le-sheet-grid .le-cell').map(b => b.text())).toEqual(['2'])
+    await w.get('.le-next-blank').trigger('click')
+    expect(exam.position).toBe(0)
+  })
+
   it('答题卡定位当前题，按未答筛选、跳题并支持空态清除', async () => {
     responseOf(exam.questions[0]).text = 'A'
     exam.position = 1

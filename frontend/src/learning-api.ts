@@ -100,6 +100,8 @@ function optionsOf(raw: unknown): { key: string; text: string }[] {
 
 export function normalizeLearningAnswer(rawValue: unknown, index = 0): LearningAnswer {
   const raw = obj(rawValue)
+  const snapshot = obj(raw.questionSnapshot)
+  const content = { ...raw, ...snapshot }
   const snapshotVersion = num(raw.snapshotVersion)
   const snapshotFingerprint = str(raw.snapshotFingerprint)
   const hasSnapshot = snapshotVersion > 0 || snapshotFingerprint.length > 0
@@ -109,14 +111,18 @@ export function normalizeLearningAnswer(rawValue: unknown, index = 0): LearningA
     localId: raw.id === undefined ? undefined : num(raw.id),
     position: num(raw.position, index),
     no: num(raw.no, num(raw.position, index) + 1),
-    type: str(raw.type, 'subjective'),
-    subject: str(raw.subject),
-    stem: str(raw.stem),
-    material: str(raw.material),
-    options: optionsOf(raw.options),
-    answer: str(raw.answer),
-    analysis: str(raw.analysis),
-    knowledge: str(raw.knowledge),
+    type: str(content.type, 'subjective'),
+    subject: str(content.subject),
+    stem: str(content.stem),
+    material: str(content.material),
+    options: optionsOf(content.options),
+    answer: str(content.answer),
+    analysis: str(content.analysis),
+    knowledge: str(content.knowledge),
+    keywords: str(content.keywords),
+    optionLayout: str(content.optionLayout),
+    responseJson: content.responseJson as LearningAnswer['responseJson'],
+    gradingJson: content.gradingJson as LearningAnswer['gradingJson'],
     note: str(raw.note),
     userAnswer: str(raw.userAnswer),
     answerState: raw.answerStateJson ?? raw.answerState,
@@ -418,7 +424,7 @@ export const learningApi = {
       } catch (error) {
         const code = (error as { code?: string } | null)?.code
         if (code === 'unsynced_confirmation_required') {
-          const confirmationError = new Error('这条记录尚未同步，删除后可能丢失唯一答案副本；请再次确认。') as Error & {
+          const confirmationError = new Error('这条记录尚未同步，删除将停止上传并隐藏本机记录，请再次确认。') as Error & {
             code: string
           }
           confirmationError.code = code
@@ -478,6 +484,7 @@ export const learningApi = {
 
   async record(gid: string): Promise<LearningRecord> {
     const owner = offlineOwner()
+    if ((await deletedGids(owner)).has(gid)) throw new Error('这条记录已删除')
     if (serverMode()) {
       try {
         return await remoteRecord(session(), gid)

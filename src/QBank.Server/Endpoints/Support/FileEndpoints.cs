@@ -73,15 +73,14 @@ public static class FileEndpoints
             return Results.Json(Api.MediaDto(media), statusCode: 201);
         });
 
-        app.MapDelete("/v1/files/{id}", async (HttpRequest request, QBankDbContext db, MediaStore store, string id) =>
+        app.MapDelete("/v1/files/{id}", async (HttpRequest request, QBankDbContext db, string id) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var media = await db.MediaFiles.FirstOrDefaultAsync(f => f.Id == id && f.AccountId == account.Id);
             if (media is null) return Api.Error(404, "NOT_FOUND", "找不到这个文件");
-            db.MediaFiles.Remove(media);
+            media.DeletedAt = Api.Now();
             await db.SaveChangesAsync();
-            store.Delete(media.StoragePath);
             return Results.Json(new { ok = true, id });
         });
 

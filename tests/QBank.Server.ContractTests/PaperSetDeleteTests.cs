@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using QBank.Server.Data;
 using QBank.Server.Data.Entities;
+using QBank.Server.Domain;
 using QBank.Server.Http;
 using QBank.Server.Storage;
 using Xunit;
@@ -97,7 +98,27 @@ public sealed class PaperSetDeleteTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Delete_removes_set_papers_questions_and_attached_notes_but_keeps_records()
+    public async Task Replace_then_delete_preserves_original_questions_for_history()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        db.RecordAnswers.Add(new RecordAnswerRow { RecordGid = "r1", QuestionGid = "q1" });
+        await db.SaveChangesAsync();
+        using var payload = JsonDocument.Parse("""[{"gid":"q1","stem":"新版","answer":"B"}]""");
+        await ContentStore.ReplaceQuestionsAsync(db, "p1", payload.RootElement, Api.Now());
+        await db.SaveChangesAsync();
+        Assert.Equal("新版", (await db.Questions.SingleAsync()).Stem);
+        var frozen = await db.RecordQuestionSnapshots.SingleAsync();
+        using var snapshot = JsonDocument.Parse(frozen.ContentJson);
+        Assert.Equal("一", snapshot.RootElement.GetProperty("stem").GetString());
+        Assert.Equal("A", snapshot.RootElement.GetProperty("answer").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await _client.SendAsync(Delete("s1", _token))).StatusCode);
+        Assert.Equal(2, await ContentStore.HistoricalQuestions(db, "a1").CountAsync());
+        Assert.Empty(await ContentStore.HistoricalQuestions(db, "a2").ToListAsync());
+    }
+
+    [Fact]
+    public async Task Delete_hides_content_and_preserves_history()
     {
         var response = await _client.SendAsync(Delete("s1", _token));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -110,10 +131,13 @@ public sealed class PaperSetDeleteTests : IAsyncLifetime
         Assert.Empty(await db.PaperSets.ToListAsync());
         Assert.Empty(await db.Papers.ToListAsync());
         Assert.Empty(await db.Questions.ToListAsync());
-        Assert.Empty(await db.Notes.ToListAsync());
-        Assert.Empty(await db.Favorites.ToListAsync());
-        Assert.Empty(await db.LessonScripts.ToListAsync());
-        Assert.Empty(await db.LessonAnnotations.ToListAsync());
+        Assert.Single(await db.PaperSets.IgnoreQueryFilters().Where(s => s.DeletedAt > 0).ToListAsync());
+        Assert.Single(await db.Papers.IgnoreQueryFilters().Where(p => p.DeletedAt > 0).ToListAsync());
+        Assert.Equal(2, await db.Questions.IgnoreQueryFilters().CountAsync(q => q.DeletedAt > 0));
+        Assert.Single(await db.Notes.ToListAsync());
+        Assert.Single(await db.Favorites.ToListAsync());
+        Assert.Single(await db.LessonScripts.ToListAsync());
+        Assert.Single(await db.LessonAnnotations.ToListAsync());
         Assert.Single(await db.Records.ToListAsync());
         Assert.Contains(await db.Changes.ToListAsync(), c => c.Entity == "set" && c.Op == "delete" && c.Gid == "s1");
         Assert.Contains(await db.AuditLogs.ToListAsync(), a => a.Action == "set.delete" && a.Gid == "s1");

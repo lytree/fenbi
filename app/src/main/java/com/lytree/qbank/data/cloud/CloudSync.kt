@@ -467,7 +467,7 @@ object CloudSync {
         )
     }
 
-    private fun toQuestion(json: JSONObject): Question {
+    internal fun toQuestion(json: JSONObject): Question {
         val optionsJson = json.optJSONArray("options")
         val options = if (optionsJson != null) {
             (0 until optionsJson.length()).mapNotNull { i ->

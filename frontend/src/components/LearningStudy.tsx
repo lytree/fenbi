@@ -161,12 +161,14 @@ export default defineComponent({
         scope?: string
         sourceKey?: string
       } = {},
+      savedQuestions?: Question[],
     ) => {
       if (starting.value || !gids.length) return
       starting.value = true
       try {
-        const sheets = await loadQuestionSheetsForGids(gids)
-        const collected = collectReviewQuestions(gids, sheets)
+        const collected = savedQuestions
+          ? { questions: savedQuestions, missing: gids.length - savedQuestions.length }
+          : collectReviewQuestions(gids, await loadQuestionSheetsForGids(gids))
         if (!collected.questions.length) {
           toast('没有找到可练习的题目；题目可能已删除、禁用或属于其他未同步题库', 'err')
           return false
@@ -212,7 +214,7 @@ export default defineComponent({
     const resumeRecord = async (record: LearningRecordSummary) => {
       const { prepareRecordResume } = await import('../record-resume')
       const request = await prepareRecordResume(record, 'resume')
-      const started = await startRows(request.gids, request.title, request.options.preset || 'paper_practice', request.options)
+      const started = await startRows(request.gids, request.title, request.options.preset || 'paper_practice', request.options, request.questions)
       if (started && request.needsFreshPractice) {
         toast('本机没有这场记录的答案草稿；现在按原题开始新练习，不会取得其他设备上的作答。', 'ok')
       }
@@ -221,7 +223,7 @@ export default defineComponent({
     const practiceRecord = async (record: LearningRecordSummary) => {
       const { prepareRecordResume } = await import('../record-resume')
       const request = await prepareRecordResume(record, 'practice')
-      await startRows(request.gids, request.title, request.options.preset || 'paper_practice', request.options)
+      await startRows(request.gids, request.title, request.options.preset || 'paper_practice', request.options, request.questions)
     }
 
     const master = (gid: string, value: boolean, recordGid?: string) => {

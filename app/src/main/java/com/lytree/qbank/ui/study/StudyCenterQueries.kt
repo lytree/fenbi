@@ -44,7 +44,7 @@ internal object StudyCenterQueries {
 
     fun countPendingGrading(db: QBankDb): Int {
         val sql = """
-            SELECT COUNT(DISTINCT r.id) FROM records r
+            SELECT COUNT(DISTINCT r.id) FROM active_records r
             WHERE IFNULL(r.status, '') = 'done'
               AND IFNULL(r.submitted_at, 0) > 0
               AND (
@@ -63,7 +63,7 @@ internal object StudyCenterQueries {
 
     fun latestOngoingRecord(db: QBankDb): ExamRecord? {
         val sql = """
-            SELECT id FROM records
+            SELECT id FROM active_records
             WHERE IFNULL(status, '') = 'ongoing' AND IFNULL(submitted_at, 0) = 0
             ORDER BY IFNULL(last_saved_at, 0) DESC, id DESC
             LIMIT 1
@@ -76,7 +76,7 @@ internal object StudyCenterQueries {
 
     fun pendingRecordIds(db: QBankDb, limit: Int, offset: Int): List<Long> {
         val sql = """
-            SELECT DISTINCT r.id FROM records r
+            SELECT DISTINCT r.id FROM active_records r
             WHERE IFNULL(r.status, '') = 'done'
               AND IFNULL(r.submitted_at, 0) > 0
               AND (
@@ -101,13 +101,13 @@ internal object StudyCenterQueries {
     fun countRecords(db: QBankDb, filter: StudyRecordFilter): Int {
         val (where, args) = recordFilterWhere(filter)
         return db.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM records r $where", args.toTypedArray(),
+            "SELECT COUNT(*) FROM active_records r $where", args.toTypedArray(),
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 
     fun recordIds(db: QBankDb, filter: StudyRecordFilter, limit: Int, offset: Int): List<Long> {
         val (where, args) = recordFilterWhere(filter)
-        val sql = "SELECT r.id FROM records r $where ORDER BY r.id DESC LIMIT ? OFFSET ?"
+        val sql = "SELECT r.id FROM active_records r $where ORDER BY r.id DESC LIMIT ? OFFSET ?"
         db.readableDatabase.rawQuery(
             sql,
             (args + limit.coerceAtLeast(1).toString() + offset.coerceAtLeast(0).toString()).toTypedArray(),
@@ -146,7 +146,7 @@ internal object StudyCenterQueries {
                       COUNT(*),
                       SUM(CASE WHEN IFNULL(r.status, '') = 'done' THEN 1 ELSE 0 END),
                       IFNULL(SUM(IFNULL(r.duration_sec, 0)), 0)
-               FROM records r
+               FROM active_records r
                WHERE IFNULL(r.started_at, 0) > 0
                GROUP BY d
                ORDER BY d DESC""",
@@ -172,7 +172,7 @@ internal object StudyCenterQueries {
                           ra.record_id, ra.question_id,
                           (IFNULL(ra.pending, 0) = 1 OR IFNULL(ra.pending_review, 0) = 1) AS pending,
                           IFNULL(ra.correct, 0) AS correct
-                   FROM record_answers ra JOIN records r ON r.id = ra.record_id
+                   FROM record_answers ra JOIN active_records r ON r.id = ra.record_id
                    WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
                      AND IFNULL(r.started_at, 0) > 0
                    UNION
@@ -180,7 +180,7 @@ internal object StudyCenterQueries {
                           da.record_id, da.question_id,
                           1 AS pending,
                           0 AS correct
-                   FROM draft_answers da JOIN records r ON r.id = da.record_id
+                   FROM draft_answers da JOIN active_records r ON r.id = da.record_id
                    WHERE IFNULL(TRIM(da.user_answer), '') <> ''
                      AND IFNULL(r.started_at, 0) > 0
                )

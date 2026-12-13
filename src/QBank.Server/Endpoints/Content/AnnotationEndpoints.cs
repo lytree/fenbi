@@ -258,7 +258,10 @@ public static class AnnotationEndpoints
 
         var deleted = await db.LessonAnnotations
             .Where(a => a.Id == row.Id && a.AccountId == account.Id && a.Rev == expectedRev)
-            .ExecuteDeleteAsync();
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.DeletedAt, Api.Now())
+                .SetProperty(a => a.Rev, expectedRev + 1)
+                // 同页再次书写时分配新行，旧批注保留原页和内容版本信息。
+                .SetProperty(a => a.PageKey, "deleted:" + row.Id + ":" + row.PageKey));
         if (deleted != 1)
         {
             db.ChangeTracker.Clear();

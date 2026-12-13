@@ -7730,6 +7730,16 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 .paper-dock.open { flex-wrap: wrap; }
 
+.dock-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  span { margin-right: auto; color: var(--text-secondary); }
+  button { min-height: 40px; }
+}
+
 /* 摊开的题号板：DOM 里排在标签前面，所以分隔线与内距都朝下（它贴在标签上沿） */
 .dock-body {
   flex: 1 0 100%;

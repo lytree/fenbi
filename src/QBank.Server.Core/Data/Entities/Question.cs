@@ -6,6 +6,7 @@ namespace QBank.Server.Data.Entities;
 [Table("questions")]
 public sealed class Question
 {
+    [Column("deleted_at")] public long DeletedAt { get; set; }
     [Key, Column("gid")] public string Gid { get; set; } = "";
     [Column("paper_gid")] public string PaperGid { get; set; } = "";
     [Column("position")] public int Position { get; set; }

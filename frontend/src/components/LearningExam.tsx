@@ -40,7 +40,7 @@ export default defineComponent({
     const materialOpen = ref(false)
     const zoomSrc = ref('')
     const dockModule = ref('all')
-    const dockFilter = ref<'all' | 'unanswered' | 'marked' | 'pending'>('all')
+    const dockFilter = ref<'all' | 'answered' | 'unanswered' | 'marked' | 'pending'>('all')
     const dockGrid = ref<HTMLElement | null>(null)
     const selectedLeft = ref<Record<number, string>>({})
     const marked = ref<number[]>([])
@@ -87,6 +87,7 @@ export default defineComponent({
       .filter(({ q }) => dockModule.value === 'all'
         || (q.subject || q.knowledge || '未分类') === dockModule.value)
       .filter(({ q }) => {
+        if (dockFilter.value === 'answered') return isAnswered(q, responseOf(q))
         if (dockFilter.value === 'unanswered') return !isAnswered(q, responseOf(q))
         if (dockFilter.value === 'marked') return isMarked(q)
         if (dockFilter.value === 'pending') return pendingUids.value.has(q._uid)
@@ -95,6 +96,14 @@ export default defineComponent({
       .map(({ i }) => i))
 
     const answeredCount = computed(() => questions().filter((q) => isAnswered(q, responseOf(q))).length)
+    const nextBlank = computed(() => {
+      const list = questions()
+      for (let offset = 1; offset < list.length; offset++) {
+        const target = (index.value + offset) % list.length
+        if (!isAnswered(list[target], responseOf(list[target]))) return target
+      }
+      return -1
+    })
     const pendingCount = computed(() => questions().filter((q) => {
       const result = exam.results.find((r) => r.question._uid === q._uid)
       return result?.pendingReview || (q.type === 'subjective' && exam.confirmed[q._uid])
@@ -152,7 +161,11 @@ export default defineComponent({
 
     const openOverlay = (kind: 'dock' | 'material') => {
       returnFocus.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      if (kind === 'dock') dockOpen.value = true
+      if (kind === 'dock') {
+        dockFilter.value = 'all'
+        dockModule.value = 'all'
+        dockOpen.value = true
+      }
       else materialOpen.value = true
       void nextTick(() => {
         const panel = kind === 'dock' ? dockPanel.value : materialPanel.value
@@ -702,18 +715,15 @@ export default defineComponent({
             <div class="le-overlay-mask" onPointerdown={(e) => { if (e.target === e.currentTarget) closeOverlays() }}>
               <section ref={dockPanel} class="le-sheet-panel" role="dialog" aria-modal="true" aria-label="答题卡">
                 <header><h3>答题卡</h3><button class="icon-btn" aria-label="关闭答题卡" onClick={closeOverlays}>×</button></header>
-                <div class="le-sheet-summary">
-                  <span>已答 <b>{answeredCount.value}</b></span>
-                  <span>未答 <b>{questions().length - answeredCount.value}</b></span>
-                  <span>待评 <b>{pendingCount.value}</b></span>
-                  <span>标记 <b>{marked.value.length}</b></span>
-                </div>
                 <div class="le-dock-tools">
                   <div class="le-quick-filters" role="group" aria-label="按作答状态筛选答题卡">
                     {([
-                      ['all', '全部'], ['unanswered', '未答'], ['marked', '标记'], ['pending', '待评'],
-                    ] as const).map(([value, label]) => (
+                      ['all', '全部', questions().length], ['answered', '已答', answeredCount.value],
+                      ['unanswered', '未答', questions().length - answeredCount.value],
+                      ['marked', '标记', marked.value.length], ['pending', '待评', pendingCount.value],
+                    ] as const).map(([value, label, count]) => (
                       <button type="button" class={dockFilter.value === value ? 'on' : ''}
+                        data-count={count} aria-label={`${label} ${count} 题`}
                         aria-pressed={dockFilter.value === value}
                         onClick={() => { dockFilter.value = value }}>{label}</button>
                     ))}
@@ -763,7 +773,9 @@ export default defineComponent({
                   <span><i class="is-pending"></i>待评分（角标“待”）</span>
                 </div>
                 <footer>
-                  <button class="ghost" onClick={closeOverlays}>继续作答</button>
+                  {nextBlank.value >= 0
+                    ? <button class="ghost le-next-blank" title="在全卷中查找下一道未答题" onClick={() => go(nextBlank.value)}>下一未答</button>
+                    : <button class="ghost" onClick={closeOverlays}>继续作答</button>}
                   <button class="primary" disabled={learningSubmit.busy} onClick={() => void doSubmit()}>
                     {learningSubmit.busy ? '提交中…' : `交卷（${questions().length - answeredCount.value} 题未答）`}
                   </button>

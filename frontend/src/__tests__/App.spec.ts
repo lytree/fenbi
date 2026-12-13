@@ -733,7 +733,7 @@ describe('局域网题库编辑器', () => {
     await flushPromises()
 
     // 确认框只说后果，不再出现「发到手机确认 / 等手机上点确认」
-    expect(wrapper.text()).toContain('不能恢复')
+    expect(wrapper.text()).toContain('练习记录、收藏和笔记会保留')
     expect(wrapper.text()).not.toContain('发到手机确认')
     expect(wrapper.text()).not.toContain('等手机上点')
 

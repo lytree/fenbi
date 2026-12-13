@@ -64,7 +64,7 @@
     <string name="word_select_none">请先选择要删除的词条</string>
     <string name="word_select_hint">长按词条可多选删除</string>
     <string name="word_delete_confirm_title">删除词条</string>
-    <string name="word_delete_confirm_msg">确定删除选中的 %1$d 条词条？删除后不可恢复（重新导入词表可以再补回来）。</string>
+    <string name="word_delete_confirm_msg">从词表移除选中的 %1$d 条词条？重新导入可再次显示。</string>
     <string name="word_delete_done">已删除 %1$d 条词条</string>
     <string name="word_tag_manage_hint">长按标签可多选删除</string>
     <string name="word_tag_delete_mode">删除标签：选中后点「删除」，标签会从所有词条上摘掉，词条保留</string>

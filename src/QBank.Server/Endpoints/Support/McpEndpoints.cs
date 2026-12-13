@@ -637,15 +637,8 @@ public static class McpEndpoints
                 if (payload.TryGetProperty("questions", out var questions)
                     && questions.ValueKind == JsonValueKind.Array)
                 {
-                    await db.Questions.Where(q => q.PaperGid == paper.Gid).ExecuteDeleteAsync();
-                    await ContentVersioning.TouchPapersAsync(db, [paper.Gid], now,
-                        account.Id, deviceId);
-                    var index = 0;
-                    foreach (var item in questions.EnumerateArray())
-                    {
-                        db.Questions.Add(ContentStore.NewQuestion(item, paper.Gid, index++, now));
-                        replaced++;
-                    }
+                    await ContentStore.ReplaceQuestionsAsync(db, paper.Gid, questions, now);
+                    replaced = questions.GetArrayLength();
                 }
                 Accounts.RecordChange(db, account.Id, "paper", paper.Gid, "upsert", paper.Rev, now);
                 SyncPush.RecordRevision(db, account.Id, "paper", paper.Gid, paper.Rev,

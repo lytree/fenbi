@@ -4,6 +4,7 @@ import android.content.ContentValues
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.AnswerState
 import com.lytree.qbank.data.model.ExamRecord
+import com.lytree.qbank.data.model.SessionItemSpec
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +44,35 @@ class SessionDraftTest {
                 put("question_id", qid)
                 put("position", index)
             })
+        }
+    }
+
+    @Test
+    fun remote_record_opens_without_downloading_the_paper() {
+        assertTrue(helper.applyRemoteRecord("remote", "missing", "原卷", "记录", "exam", "done",
+            "", 1L, 2L, 1, 1.0, 1.0, ""))
+        val snapshot = com.lytree.qbank.data.model.Question(stem = "历史题面", answer = "B")
+        assertTrue(helper.applyRemoteRecordAnswer("remote", "remote-q", userAnswer = "B", snapshot = snapshot))
+        val rid = requireNotNull(helper.localIdOf("record", "remote"))
+        assertEquals("历史题面", helper.getRecord(rid)?.results?.single()?.question?.stem)
+        assertEquals("B", helper.sessionQuestions(rid).single().answer)
+    }
+
+    @Test
+    fun original_questions_survive_replacement_and_soft_deletion() {
+        val rid = helper.ensureDraftRecord(paperId, "exam", 10L, clientSessionId = "history",
+            items = listOf(SessionItemSpec(questionId = q2), SessionItemSpec(questionId = q1)))
+        db.execSQL("UPDATE questions SET stem = '新版' WHERE id = ?", arrayOf<Any>(q1))
+        helper.deletePaper(paperId)
+        assertTrue(helper.listPapers(includeDisabled = true).none { it.id == paperId })
+        assertEquals(listOf("第二题", "第一题"), helper.sessionQuestions(rid).map { it.stem })
+        assertNotNull(helper.getRecord(rid))
+        helper.deleteRecord(rid)
+        assertNull(helper.getRecord(rid))
+        assertTrue(helper.sessionQuestions(rid).isEmpty())
+        db.rawQuery("SELECT COUNT(*) FROM session_questions WHERE record_id = ?", arrayOf(rid.toString())).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(2, it.getInt(0))
         }
     }
 

@@ -85,6 +85,16 @@ describe('LearningReport 连续复盘导航', () => {
     expect(w.get('.lr-question h3').text()).toContain('2.')
   })
 
+  it('错题答题卡保留原题号，下一错题回到解析', async () => {
+    const w = await mountReport()
+    await w.findAll('.lr-filters button').find(b => b.text().includes('错题'))!.trigger('click')
+    await w.get('.lr-bottom-position').trigger('click')
+    expect(w.findAll('#lr-question-grid button:not([hidden])').map(b => b.text())).toEqual(['2', '3'])
+    await w.get('.lr-next-wrong').trigger('click')
+    expect(w.get('.lr-question h3').text()).toContain('3.')
+    expect(w.get('#lr-question-grid').attributes('hidden')).toBeDefined()
+  })
+
   it('展开答题卡定位当前题；空筛选提供查看全部的恢复动作', async () => {
     const w = await mountReport()
     await w.get('.lr-grid-toggle').trigger('click')

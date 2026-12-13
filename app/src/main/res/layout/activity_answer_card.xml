@@ -2,9 +2,9 @@
 <!--
   答题卡（底部弹层）。对齐粉笔口径：
   · 白色弹层，顶部 12dp 圆角，约占屏高 55%
-  · 顶部「答题卡」居中标题 + 右上关闭，无图例、无分割线
+  · 标题下方按状态统计并筛选
   · 按模块分组的圆形题号网格（40dp），已答=雾紫实心，未答=浅灰实心，当前题=雾紫实心+淡紫环
-  · 底部通栏「交卷」胶囊按钮
+  · 底部快速跳题与交卷
 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -19,7 +19,7 @@
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHeight_percent="@dimen/fb_sheet_height_percent"
+        app:layout_constraintHeight_percent="0.78"
         app:layout_constraintStart_toStartOf="parent">
 
         <!-- 标题行 -->
@@ -52,6 +52,13 @@
                 android:src="@drawable/ic_fb_close" />
         </RelativeLayout>
 
+        <LinearLayout
+            android:id="@+id/filters"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="10dp"
+            android:paddingBottom="6dp" />
+
         <!-- 题号网格 -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/list"
@@ -65,19 +72,34 @@
             android:paddingBottom="@dimen/fb_space_8"
             android:scrollbars="none" />
 
-        <!-- 交卷 -->
-        <TextView
-            android:id="@+id/btnSubmit"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="@dimen/fb_btn_h"
             android:layout_marginStart="@dimen/fb_page_pad"
             android:layout_marginTop="@dimen/fb_space_8"
             android:layout_marginEnd="@dimen/fb_page_pad"
-            android:layout_marginBottom="@dimen/fb_space_20"
-            android:background="@drawable/bg_fb_submit_wide"
-            android:gravity="center"
-            android:text="@string/action_submit"
-            android:textColor="@color/fb_text_on_primary"
-            android:textSize="@dimen/fb_btn_text_size" />
+            android:layout_marginBottom="@dimen/fb_space_20">
+
+            <TextView
+                android:id="@+id/btnNextBlank"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="@dimen/fb_space_8"
+                android:gravity="center"
+                android:text="@string/card_next_blank"
+                android:textSize="@dimen/fb_btn_text_size" />
+
+            <TextView
+                android:id="@+id/btnSubmit"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_fb_submit_wide"
+                android:gravity="center"
+                android:text="@string/action_submit"
+                android:textColor="@color/fb_text_on_primary"
+                android:textSize="@dimen/fb_btn_text_size" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -1,6 +1,10 @@
 package com.lytree.qbank.ui
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -15,11 +19,11 @@ import com.lytree.qbank.databinding.ItemCardNumBinding
 
 /**
  * 答题卡（底部弹层）。对齐参考应用真机抓取（1080x1920 @280dpi）：
- * · 顶部「答题卡」居中标题 + 右上关闭，无图例
+ * · 顶部按状态统计、筛选，解析时保留原卷题号
  * · 按模块分组，圆形题号网格（40dp）
  * · 格子状态：已答=雾紫实心 / 未答=浅灰实心 / 当前题=雾紫实心+淡紫环；夜间换晴岚紫与深底；
  *   标记=右上橙点，收藏=下方粉点（对齐真机 answer_card_item_unsure / _collect 角标）
- * · 底部通栏「交卷」按钮（回传给答题页执行交卷）
+ * · 解析模式只允许跳题或返回
  */
 class AnswerCardActivity : AppCompatActivity() {
 
@@ -30,6 +34,9 @@ class AnswerCardActivity : AppCompatActivity() {
         const val EXTRA_FAVORITE = "favorite"
         const val EXTRA_GROUPS = "groups"
         const val EXTRA_CURRENT = "current"
+        const val EXTRA_NUMBERS = "reviewNumbers"
+        const val EXTRA_WRONG = "reviewWrong"
+        const val EXTRA_PENDING = "reviewPending"
         const val EXTRA_JUMP = "jump"
         const val EXTRA_SUBMIT = "submit"
         /** 夜间模式：答题页切了夜间再开答题卡，弹层不能还是白的 */
@@ -95,9 +102,78 @@ class AnswerCardActivity : AppCompatActivity() {
             setResult(RESULT_OK, Intent().putExtra(EXTRA_JUMP, pos))
             dismiss()
         }
-        adapter.submit(count, answered, marked, favorite, groups, current)
-
-        binding.btnSubmit.setOnClickListener {
+        val numbers = intent.getIntArrayExtra(EXTRA_NUMBERS)
+        val review = numbers != null
+        val wrong = intent.getIntArrayExtra(EXTRA_WRONG)?.toSet().orEmpty()
+        val pending = intent.getIntArrayExtra(EXTRA_PENDING)?.toSet().orEmpty()
+        val all = (0 until count).toList()
+        val states = all.map { i ->
+            when {
+                i in pending -> R.string.card_pending
+                i in wrong -> R.string.card_wrong
+                i !in answered -> R.string.card_blank
+                review -> R.string.card_correct
+                else -> R.string.card_done
+            }
+        }
+        val filters = linkedMapOf(R.string.card_all to all)
+        val labels = if (review) listOf(R.string.card_wrong, R.string.card_correct, R.string.card_blank, R.string.card_pending)
+            else listOf(R.string.card_done, R.string.card_blank)
+        for (label in labels) filters[label] = all.filter { states[it] == label }
+        if (!review) {
+            filters[R.string.card_marked] = all.filter { it in marked }
+            filters[R.string.card_favorite] = all.filter { it in favorite }
+        }
+        val accent = getColor(if (night) R.color.fb_night_primary else R.color.fb_primary)
+        val soft = getColor(if (night) R.color.fb_night_primary_bg else R.color.fb_primary_bg)
+        val contrast = getColor(if (night) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary)
+        fun tile(selected: Boolean) = GradientDrawable().apply {
+            cornerRadius = 12 * density
+            setColor(if (selected) accent else soft)
+        }
+        fun select(label: Int) {
+            for (i in 0 until binding.filters.childCount) {
+                val button = binding.filters.getChildAt(i) as Button
+                button.isSelected = button.tag == label
+                button.background = tile(button.isSelected)
+                button.setTextColor(if (button.isSelected) contrast else accent)
+            }
+            val positions = filters.getValue(label)
+            adapter.submit(positions, states, numbers, marked, favorite, groups, current)
+            lm.scrollToPositionWithOffset(adapter.currentRow().coerceAtLeast(0), 0)
+        }
+        for ((label, positions) in filters) {
+            val button = Button(this).apply {
+                tag = label
+                backgroundTintList = null
+                text = getString(R.string.card_stat, getString(label), positions.size)
+                textSize = 13f
+                setPadding(0, 0, 0, 0)
+                isEnabled = positions.isNotEmpty()
+                alpha = if (isEnabled) 1f else 0.55f
+                setOnClickListener { select(label) }
+            }
+            binding.filters.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
+            })
+        }
+        select(R.string.card_all)
+        val targets = filters.getValue(if (review) R.string.card_wrong else R.string.card_blank)
+        val next = targets.firstOrNull { it > current } ?: targets.firstOrNull()
+        binding.btnNextBlank.apply {
+            background = tile(false)
+            setTextColor(accent)
+            if (review) setText(R.string.card_next_wrong)
+            if (next == null || next == current) {
+                if (review) visibility = View.GONE
+                else setText(R.string.card_continue)
+                setOnClickListener { dismiss() }
+            } else setOnClickListener { adapter.onClick?.invoke(next) }
+        }
+        if (review) {
+            binding.btnSubmit.setText(R.string.card_review)
+            binding.btnSubmit.setOnClickListener { dismiss() }
+        } else binding.btnSubmit.setOnClickListener {
             setResult(RESULT_OK, Intent().putExtra(EXTRA_SUBMIT, true))
             dismiss()
         }
@@ -187,7 +263,8 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         data class Group(val label: String) : Row()
         data class Num(
             val position: Int,
-            val answered: Boolean,
+            val number: Int,
+            val state: Int,
             val marked: Boolean,
             val favorite: Boolean
         ) : Row()
@@ -202,8 +279,9 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     fun isGroup(position: Int) = rows.getOrNull(position) is Row.Group
 
     fun submit(
-        count: Int,
-        answered: Set<Int>,
+        positions: List<Int>,
+        states: List<Int>,
+        numbers: IntArray?,
         marked: Set<Int>,
         favorite: Set<Int>,
         groups: List<String>,
@@ -211,7 +289,7 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     ) {
         val out = ArrayList<Row>()
         var lastGroup: String? = null
-        for (i in 0 until count) {
+        for (i in positions) {
             val g = groups.getOrNull(i) ?: "未分类"
             if (g != lastGroup) {
                 out.add(Row.Group(g))
@@ -220,7 +298,8 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             out.add(
                 Row.Num(
                     position = i,
-                    answered = i in answered,
+                    number = (numbers?.getOrNull(i) ?: i) + 1,
+                    state = states[i],
                     marked = i in marked,
                     favorite = i in favorite
                 )
@@ -230,6 +309,8 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         this.current = current
         notifyDataSetChanged()
     }
+
+    fun currentRow() = rows.indexOfFirst { it is Row.Num && it.position == current }
 
     class GroupVH(val label: android.widget.TextView) : RecyclerView.ViewHolder(label)
     class NumVH(val binding: ItemCardNumBinding) : RecyclerView.ViewHolder(binding.root)
@@ -264,16 +345,23 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 val b = (holder as NumVH).binding
                 val ctx = b.root.context
                 val isCurrent = row.position == current
-                b.tvNum.text = (row.position + 1).toString()
-                b.root.contentDescription = "第 ${row.position + 1} 题"
+                val answered = row.state == R.string.card_done
+                b.tvNum.text = row.number.toString()
+                b.root.contentDescription = buildList {
+                    add("第 ${row.number} 题")
+                    add(ctx.getString(row.state))
+                    if (isCurrent) add("当前题")
+                    if (row.marked) add("已标记")
+                    if (row.favorite) add("已收藏")
+                }.joinToString("，")
 
                 // 夜间已答 / 当前题也必须换成晴岚紫，不能沿用日间深紫和白字。
                 b.tvNum.setBackgroundResource(
                     when {
                         isCurrent && night -> R.drawable.bg_num_current_night
                         isCurrent -> R.drawable.bg_num_current
-                        row.answered && night -> R.drawable.bg_num_answered_night
-                        row.answered -> R.drawable.bg_num_answered
+                        answered && night -> R.drawable.bg_num_answered_night
+                        answered -> R.drawable.bg_num_answered
                         night -> R.drawable.bg_num_blank_night
                         else -> R.drawable.bg_num_blank
                     }
@@ -282,13 +370,26 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     androidx.core.content.ContextCompat.getColor(
                         ctx,
                         when {
-                            (isCurrent || row.answered) && night -> R.color.fb_night_text_on_primary
-                            isCurrent || row.answered -> R.color.fb_text_on_primary
+                            (isCurrent || answered) && night -> R.color.fb_night_text_on_primary
+                            isCurrent || answered -> R.color.fb_text_on_primary
                             night -> R.color.fb_night_card_num_blank_text
                             else -> R.color.fb_card_num_blank_text
                         }
                     )
                 )
+                if (row.state == R.string.card_wrong || row.state == R.string.card_correct || row.state == R.string.card_pending) {
+                    val color = when (row.state) {
+                        R.string.card_wrong -> if (night) R.color.fb_night_danger_text else R.color.fb_danger_text
+                        R.string.card_correct -> if (night) R.color.fb_night_success_text else R.color.fb_success_text
+                        else -> if (night) R.color.fb_night_card_num_marked else R.color.fb_primary
+                    }
+                    b.tvNum.setTextColor(ctx.getColor(color))
+                    b.tvNum.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(ctx.getColor(color) and 0x00ffffff or 0x18000000)
+                        if (isCurrent) setStroke((2 * ctx.resources.displayMetrics.density).toInt(), ctx.getColor(color))
+                    }
+                }
                 b.vMark.visibility = if (row.marked) View.VISIBLE else View.GONE
                 b.vFav.visibility = if (row.favorite) View.VISIBLE else View.GONE
                 b.root.setOnClickListener { onClick?.invoke(row.position) }

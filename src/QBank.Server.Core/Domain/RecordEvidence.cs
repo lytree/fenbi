@@ -9,6 +9,25 @@ public static class RecordEvidence
 {
     public const int SnapshotSchemaVersion = 1;
 
+    public static async Task FreezeSyncedQuestionAsync(QBankDbContext db, string accountId,
+        string recordGid, string questionGid, int position, JsonElement payload, long now)
+    {
+        // 离线答题期间原卷可能已改版。客户端题面仅写入本人记录，不回写题库。
+        Question? source;
+        if (payload.TryGetProperty("questionSnapshot", out var snapshot) &&
+            snapshot.ValueKind == JsonValueKind.Object && Api.Text(snapshot, "stem").Length > 0)
+        {
+            source = new Question { Gid = questionGid, Position = position, Rev = 0 };
+            ContentStore.FillQuestion(source, snapshot, now);
+        }
+        else
+        {
+            source = await ContentStore.HistoricalQuestions(db, accountId)
+                .AsNoTracking().FirstOrDefaultAsync(q => q.Gid == questionGid);
+        }
+        if (source is not null) await FreezeQuestionAsync(db, recordGid, source, position, now);
+    }
+
     /// <summary>首次冻结题目；已存在时绝不覆盖，避免修订答案时篡改历史题干。</summary>
     public static async Task<RecordQuestionSnapshotRow> FreezeQuestionAsync(
         QBankDbContext db, string recordGid, Question question, int position, long now)
@@ -16,7 +35,30 @@ public static class RecordEvidence
         var existing = await db.RecordQuestionSnapshots.FirstOrDefaultAsync(s =>
             s.RecordGid == recordGid && s.QuestionGid == question.Gid);
         if (existing is not null) return existing;
+        return AddSnapshot(db, recordGid, question, position, now);
+    }
 
+    // 老记录可能只有题目引用。首次改题前从数据库读取尚未被覆盖的正文。
+    public static async Task FreezeBeforeEditAsync(QBankDbContext db, string[] gids, long now, CancellationToken ct)
+    {
+        if (gids.Length == 0) return;
+        var rows = await (
+            from a in db.RecordAnswers.AsNoTracking()
+            join r in db.Records on a.RecordGid equals r.Gid
+            join q in db.Questions on a.QuestionGid equals q.Gid
+            join p in db.Papers on q.PaperGid equals p.Gid
+            join s in db.PaperSets on p.SetGid equals s.Gid
+            join l in db.Libraries on s.LibraryGid equals l.Gid
+            where gids.Contains(q.Gid) && l.AccountId == r.AccountId &&
+                !db.RecordQuestionSnapshots.Any(f => f.RecordGid == r.Gid && f.QuestionGid == q.Gid)
+            select new { a.RecordGid, a.Position, Question = q }).ToListAsync(ct);
+        foreach (var row in rows)
+            AddSnapshot(db, row.RecordGid, row.Question, row.Position, now);
+    }
+
+    private static RecordQuestionSnapshotRow AddSnapshot(
+        QBankDbContext db, string recordGid, Question question, int position, long now)
+    {
         var content = JsonSerializer.Serialize(ContentStore.QuestionDto(question), JsonSerializerOptions.Web);
         var row = new RecordQuestionSnapshotRow
         {

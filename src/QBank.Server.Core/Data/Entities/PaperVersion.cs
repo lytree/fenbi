@@ -6,6 +6,7 @@ namespace QBank.Server.Data.Entities;
 [Table("paper_versions")]
 public sealed class PaperVersion
 {
+    [Column("deleted_at")] public long DeletedAt { get; set; }
     [Key, DatabaseGenerated(DatabaseGeneratedOption.Identity), Column("id")]
     public long Id { get; set; }
     [Column("account_id")] public string AccountId { get; set; } = "";

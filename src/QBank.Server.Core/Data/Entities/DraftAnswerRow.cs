@@ -7,6 +7,7 @@ namespace QBank.Server.Data.Entities;
 public sealed class DraftAnswerRow
 {
     [Column("record_gid")] public string RecordGid { get; set; } = "";
+    [Column("deleted_at")] public long DeletedAt { get; set; }
     [Column("question_gid")] public string QuestionGid { get; set; } = "";
     [Column("answer_json")] public string AnswerJson { get; set; } = "{}";
     [Column("marked")] public int Marked { get; set; }

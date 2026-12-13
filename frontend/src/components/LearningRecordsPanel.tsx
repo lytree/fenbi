@@ -303,10 +303,10 @@ export default defineComponent({
             <h2 id="ls-delete-title" ref={confirmHeading} tabindex={-1}>删除这条成绩记录？</h2>
             {unsyncedWarning.value ? (
               <p class="is-danger">
-                这条记录尚未同步，删除后会移除本机答案和待上传成绩，可能无法恢复。确认仍要删除吗？
+                这条记录尚未同步，删除后将隐藏本机记录并停止上传成绩。确认仍要删除吗？
               </p>
             ) : (
-              <p>删除会通过同步墓碑移除服务端记录，并撤回对应复习结果；此操作不会删除题目和收藏。</p>
+              <p>同步后各端会隐藏这条成绩并撤回对应复习结果，题目和收藏会保留。</p>
             )}
             <div>
               <button class="ghost" disabled={deleting.value} onClick={() => { confirmDelete.value = null }}>取消</button>

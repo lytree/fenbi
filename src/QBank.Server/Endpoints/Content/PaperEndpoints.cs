@@ -107,14 +107,7 @@ public static class PaperEndpoints
 
                 if (payload.TryGetProperty("questions", out var questions) && questions.ValueKind == JsonValueKind.Array)
                 {
-                    await db.Questions.Where(q => q.PaperGid == gid).ExecuteDeleteAsync();
-                    await ContentVersioning.TouchPapersAsync(db, [gid], now,
-                        account.Id, request.Headers["x-qbank-device"].ToString());
-                    var index = 0;
-                    foreach (var question in questions.EnumerateArray())
-                    {
-                        db.Questions.Add(ContentStore.NewQuestion(question, gid, index++, now));
-                    }
+                    await ContentStore.ReplaceQuestionsAsync(db, gid, questions, now);
                 }
                 Accounts.RecordChange(db, account.Id, "paper", gid, "upsert", existing.Rev, now);
                 SyncPush.RecordRevision(db, account.Id, "paper", gid, existing.Rev, ContentStore.PaperDto(existing),

@@ -6,6 +6,7 @@ namespace QBank.Server.Data.Entities;
 [Table("libraries")]
 public sealed class Library
 {
+    [Column("deleted_at")] public long DeletedAt { get; set; }
     [Key, Column("gid")] public string Gid { get; set; } = "";
     [Column("account_id")] public string AccountId { get; set; } = "";
     [Column("name")] public string Name { get; set; } = "";

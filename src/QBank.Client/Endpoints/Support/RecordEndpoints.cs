@@ -127,7 +127,7 @@ public static class RecordEndpoints
                 .OrderBy(a => a.Position)
                 .ToListAsync();
             var questionGids = answers.Select(a => a.QuestionGid).ToList();
-            var questions = await db.Questions.AsNoTracking()
+            var questions = await ContentStore.HistoricalQuestions(db, account.Id).AsNoTracking()
                 .Where(q => questionGids.Contains(q.Gid))
                 .ToDictionaryAsync(q => q.Gid);
             var notes = await db.Notes.AsNoTracking()
@@ -172,6 +172,13 @@ public static class RecordEndpoints
                     answer = SnapshotText("answer", q?.Answer ?? ""),
                     analysis = SnapshotText("analysis", q?.Analysis ?? ""),
                     knowledge = SnapshotText("knowledge", q?.Knowledge ?? ""),
+                    subject = SnapshotText("subject", q?.Subject ?? ""),
+                    keywords = SnapshotText("keywords", q?.Keywords ?? ""),
+                    optionLayout = SnapshotText("optionLayout", q?.OptionLayout ?? ""),
+                    responseJson = snapshot is { } response && response.TryGetProperty("responseJson", out var spec)
+                        ? spec.Clone() : Api.ParseJson(q?.ResponseJson ?? "", null),
+                    gradingJson = snapshot is { } grading && grading.TryGetProperty("gradingJson", out var rubric)
+                        ? rubric.Clone() : Api.ParseJson(q?.GradingJson ?? "", null),
                     score = snapshot is { } scoreSnap && scoreSnap.TryGetProperty("score", out var scoreNode)
                         && scoreNode.ValueKind == JsonValueKind.Number ? scoreNode.GetDouble() : q?.Score ?? 0,
                     snapshotVersion = frozen?.SchemaVersion ?? 0,

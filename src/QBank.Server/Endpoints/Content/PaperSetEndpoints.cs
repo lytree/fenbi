@@ -220,25 +220,12 @@ public static class PaperSetEndpoints
             await using var tx = await db.Database.BeginTransactionAsync();
             try
             {
-                if (questionGids.Count > 0)
-                {
-                    // 挂在题上的笔记 / 收藏 / 讲解脚本 / 批注随题一起走，避免留下点不开的孤儿数据。
-                    await db.Notes.Where(n => n.AccountId == account.Id && questionGids.Contains(n.QuestionGid))
-                        .ExecuteDeleteAsync();
-                    await db.Favorites.Where(f => f.AccountId == account.Id && questionGids.Contains(f.QuestionGid))
-                        .ExecuteDeleteAsync();
-                    await db.LessonScripts.Where(l => l.AccountId == account.Id && questionGids.Contains(l.QuestionGid))
-                        .ExecuteDeleteAsync();
-                    await db.LessonAnnotations.Where(a => a.AccountId == account.Id
-                        && questionGids.Contains(a.QuestionGid)).ExecuteDeleteAsync();
-                    await db.Questions.Where(q => questionGids.Contains(q.Gid)).ExecuteDeleteAsync();
-                }
-                if (paperGids.Count > 0)
-                {
-                    await db.Papers.Where(p => paperGids.Contains(p.Gid)).ExecuteDeleteAsync();
-                    await PaperVersioning.DeletePaperVersionsAsync(db, paperGids);
-                }
-                await db.PaperSets.Where(s => setGids.Contains(s.Gid)).ExecuteDeleteAsync();
+                await db.Questions.Where(q => paperGids.Contains(q.PaperGid))
+                    .ExecuteUpdateAsync(u => u.SetProperty(q => q.DeletedAt, now));
+                await db.Papers.Where(p => setGids.Contains(p.SetGid))
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.DeletedAt, now));
+                await db.PaperSets.Where(s => setGids.Contains(s.Gid))
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.DeletedAt, now));
 
                 // 变更流：客户端下次同步就知道组和卷没了（题随卷走，不必逐题记一条）。
                 foreach (var deletedSetGid in setGids)

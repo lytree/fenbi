@@ -37,6 +37,17 @@ public static class SyncPush
             _ => false,
         };
 
+    private static async Task<object> WithSnapshotAsync(QBankDbContext db, object value, string recordGid, string questionGid)
+    {
+        var content = await db.RecordQuestionSnapshots.AsNoTracking()
+            .Where(s => s.RecordGid == recordGid && s.QuestionGid == questionGid)
+            .Select(s => s.ContentJson).FirstOrDefaultAsync();
+        if (content is null) return value;
+        var payload = JsonSerializer.SerializeToNode(value)!.AsObject();
+        payload["questionSnapshot"] = JsonNode.Parse(content);
+        return payload;
+    }
+
     public static async Task<object?> LoadChangePayloadAsync(QBankDbContext db, string accountId, string entity, string gid)
     {
         switch (entity)
@@ -110,16 +121,21 @@ public static class SyncPush
             }
             case "record_answer":
             {
-                var row = await RecordStore.LoadAnswerAsync(db, accountId, gid);
-                return row is null ? null : RecordStore.ToDto(row);
+                // 老变更只带题号，新的复合键可区分同一题的多次练习。
+                var pair = SplitPair(gid);
+                var row = pair is null ? null : await db.RecordAnswers.AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.RecordGid == pair.Value.Record && a.QuestionGid == pair.Value.Question &&
+                        db.Records.Any(r => r.Gid == a.RecordGid && r.AccountId == accountId));
+                row ??= await RecordStore.LoadAnswerAsync(db, accountId, gid);
+                return row is null ? null : await WithSnapshotAsync(db, RecordStore.ToDto(row), row.RecordGid, row.QuestionGid);
             }
             case "record_item":
             {
                 var ids = SplitPair(gid);
-                if (ids is null) return null;
+                if (ids is null || !await RecordStore.OwnsRecordAsync(db, accountId, ids.Value.Record)) return null;
                 var row = await db.RecordItems.AsNoTracking().FirstOrDefaultAsync(i =>
                     i.RecordGid == ids.Value.Record && i.QuestionGid == ids.Value.Question);
-                return row is null ? null : RecordStore.ToDto(row);
+                return row is null ? null : await WithSnapshotAsync(db, RecordStore.ToDto(row), row.RecordGid, row.QuestionGid);
             }
             case "draft_answer":
             {
@@ -636,6 +652,8 @@ public static class SyncPush
             {
                 // 记录上行后不可变：首次 baseRev=0；之后只允许评分修订（rev 递增，不覆盖历史）
                 if (op != "upsert") return PushRejected(index, "VALIDATION_FAILED", "记录只支持 upsert");
+                if (await db.RecordTombstones.AnyAsync(t => t.RecordGid == gid))
+                    return PushRejected(index, "NOT_FOUND", "作答记录已删除");
                 var existing = await db.Records
                     .FirstOrDefaultAsync(r => r.AccountId == account.Id && r.Gid == gid);
                 var clientSessionId = Api.Text(payload, "clientSessionId",
@@ -664,10 +682,6 @@ public static class SyncPush
                     var record = new RecordRow { Gid = gid, AccountId = account.Id, Rev = 1 };
                     RecordStore.ApplyRecord(record, payload, now);
                     db.Records.Add(record);
-                    if (record.Status == SessionContract.RecordStatusDone)
-                    {
-                        db.DraftAnswers.RemoveRange(db.DraftAnswers.Where(d => d.RecordGid == gid));
-                    }
                     var change = Accounts.RecordChange(db, account.Id, "record", gid, "upsert", 1, now);
                     RecordRevision(db, account.Id, "record", gid, 1, RecordStore.ToDto(record), deviceId, now);
                     await db.SaveChangesAsync();
@@ -683,7 +697,8 @@ public static class SyncPush
                 existing.Rev += 1;
                 if (existing.Status == SessionContract.RecordStatusDone)
                 {
-                    db.DraftAnswers.RemoveRange(db.DraftAnswers.Where(d => d.RecordGid == gid));
+                    await db.DraftAnswers.Where(d => d.RecordGid == gid)
+                        .ExecuteUpdateAsync(u => u.SetProperty(d => d.DeletedAt, now));
                 }
                 var recordChange = Accounts.RecordChange(db, account.Id, "record", gid, "upsert", existing.Rev, now);
                 RecordRevision(db, account.Id, "record", gid, existing.Rev, RecordStore.ToDto(existing), deviceId, now);
@@ -707,7 +722,9 @@ public static class SyncPush
                     var answer = new RecordAnswerRow { RecordGid = recordGid, QuestionGid = gid, Rev = 1 };
                     RecordStore.ApplyAnswer(answer, payload, now);
                     db.RecordAnswers.Add(answer);
-                    var change = Accounts.RecordChange(db, account.Id, "record_answer", gid, "upsert", 1, now);
+                    await RecordEvidence.FreezeSyncedQuestionAsync(db, account.Id, recordGid, gid,
+                        answer.Position, payload, now);
+                    var change = Accounts.RecordChange(db, account.Id, "record_answer", $"{recordGid}:{gid}", "upsert", 1, now);
                     RecordRevision(db, account.Id, "record_answer", gid, 1, RecordStore.ToDto(answer), deviceId, now);
                     await db.SaveChangesAsync();
                     return PushApplied(index, 1, change.Seq);
@@ -715,7 +732,7 @@ public static class SyncPush
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 RecordStore.ApplyAnswer(existing, payload, now);
                 existing.Rev += 1;
-                var answerChange = Accounts.RecordChange(db, account.Id, "record_answer", gid, "upsert", existing.Rev, now);
+                var answerChange = Accounts.RecordChange(db, account.Id, "record_answer", $"{recordGid}:{gid}", "upsert", existing.Rev, now);
                 RecordRevision(db, account.Id, "record_answer", gid, existing.Rev, RecordStore.ToDto(existing), deviceId, now);
                 await db.SaveChangesAsync();
                 return PushApplied(index, existing.Rev, answerChange.Seq);
@@ -747,6 +764,8 @@ public static class SyncPush
                     };
                     ApplyRecordItem(row, payload, now);
                     db.RecordItems.Add(row);
+                    await RecordEvidence.FreezeSyncedQuestionAsync(db, account.Id, recordGid, questionGid,
+                        row.Position, payload, now);
                     var change = Accounts.RecordChange(db, account.Id, "record_item", gid, "upsert", 1, now);
                     RecordRevision(db, account.Id, "record_item", gid, 1, RecordStore.ToDto(row), deviceId, now);
                     await db.SaveChangesAsync();
@@ -778,9 +797,10 @@ public static class SyncPush
                 {
                     return PushRejected(index, "NOT_FOUND", "找不到对应作答记录");
                 }
-                var existing = await db.DraftAnswers.FirstOrDefaultAsync(d =>
+                var existing = await db.DraftAnswers.IgnoreQueryFilters().FirstOrDefaultAsync(d =>
                     d.RecordGid == recordGid && d.QuestionGid == questionGid);
                 var resolution = Api.Text(payload, "resolution").Trim().ToLowerInvariant();
+                if (existing?.DeletedAt > 0) return PushRejected(index, "GONE", "已交卷，不再接收草稿");
                 if (existing is null)
                 {
                     if (baseRev != 0) return PushConflict(index, 0);
@@ -960,11 +980,6 @@ public static class SyncPush
                     CreatedAt = now,
                 };
                 db.RecordTombstones.Add(tombstone);
-
-                db.RecordAnswers.RemoveRange(db.RecordAnswers.Where(a => a.RecordGid == recordGid));
-                db.RecordItems.RemoveRange(db.RecordItems.Where(i => i.RecordGid == recordGid));
-                db.DraftAnswers.RemoveRange(db.DraftAnswers.Where(d => d.RecordGid == recordGid));
-                db.Records.Remove(record);
 
                 // 同事务补 withdraw：其他端即使拉到旧 result 事件，投影也会把这题作废。
                 var seq = (await db.ReviewEvents.Where(e => e.AccountId == account.Id)

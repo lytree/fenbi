@@ -544,12 +544,12 @@ class StudyFragment : Fragment(), Refreshable {
                 if (pendingReview > 0 || pendingKey > 0) append('\n')
                 if (record.scope.isNotBlank()) append("范围：").append(record.scope).append('\n')
                 append('\n')
-                append("· 删除这一场的作答、草稿、成绩、评分字段、笔迹、每题用时、会话明细\n")
+                append("· 隐藏这场练习，保留作答、成绩、笔迹和每题用时\n")
                 append("· 撤回本场对复习的贡献并重新计算复习投影\n")
                 if (!record.isDone) append("· 清理本范围的续做进度与题序\n")
-                append("· 已同步记录会产生删除同步 / tombstone\n\n")
+                append("· 同步后其他设备也会隐藏此记录\n\n")
                 append("· 不删除题目、题目级收藏、题目级笔记、试卷本身\n")
-                append("删了不能恢复；确认前可先创建完整安全备份。")
+                append("目前没有直接恢复入口。")
             },
             okText = getString(R.string.action_delete),
             cancelText = getString(R.string.action_cancel),

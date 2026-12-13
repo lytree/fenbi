@@ -103,6 +103,35 @@ public static class ContentStore
             existing.UpdatedAt);
     }
 
+    // 仅供本人历史记录使用，仍须沿卷、组和题库验证归属。
+    public static IQueryable<Question> HistoricalQuestions(QBankDbContext db, string accountId) =>
+        db.Questions.IgnoreQueryFilters().Where(q =>
+            db.Papers.Any(p => p.Gid == q.PaperGid &&
+                db.PaperSets.Any(s => s.Gid == p.SetGid &&
+                    db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId))));
+
+    public static async Task ReplaceQuestionsAsync(QBankDbContext db, string paperGid, JsonElement questions, long now)
+    {
+        var previous = await db.Questions.IgnoreQueryFilters().Where(q => q.PaperGid == paperGid)
+            .ToDictionaryAsync(q => q.Gid);
+        var index = 0;
+        foreach (var item in questions.EnumerateArray())
+        {
+            var next = NewQuestion(item, paperGid, index++, now);
+            if (previous.Remove(next.Gid, out var current))
+            {
+                next.Rev = current.Rev + 1;
+                db.Entry(current).CurrentValues.SetValues(next);
+            }
+            else db.Questions.Add(next);
+        }
+        foreach (var removed in previous.Values.Where(q => q.DeletedAt == 0))
+        {
+            removed.DeletedAt = removed.UpdatedAt = now;
+            removed.Rev++;
+        }
+    }
+
     public static Question NewQuestion(JsonElement q, string paperGid, int position, long now)
     {
         var question = new Question
@@ -209,10 +238,12 @@ public static class ContentStore
             var libraryGids = await db.Libraries.Where(l => l.AccountId == accountId).Select(l => l.Gid).ToListAsync();
             var setGids = await db.PaperSets.Where(s => libraryGids.Contains(s.LibraryGid)).Select(s => s.Gid).ToListAsync();
             var paperGids = await db.Papers.Where(p => setGids.Contains(p.SetGid)).Select(p => p.Gid).ToListAsync();
-            await db.Questions.Where(q => paperGids.Contains(q.PaperGid)).ExecuteDeleteAsync();
-            await db.Papers.Where(p => setGids.Contains(p.SetGid)).ExecuteDeleteAsync();
-            await db.PaperSets.Where(s => libraryGids.Contains(s.LibraryGid)).ExecuteDeleteAsync();
-            await db.Libraries.Where(l => l.AccountId == accountId).ExecuteDeleteAsync();
+            var retainedGids = (await HistoricalQuestions(db, accountId)
+                .Select(q => q.Gid).ToListAsync()).ToHashSet();
+            await db.Questions.Where(q => paperGids.Contains(q.PaperGid)).ExecuteUpdateAsync(u => u.SetProperty(row => row.DeletedAt, stamp));
+            await db.Papers.Where(p => setGids.Contains(p.SetGid)).ExecuteUpdateAsync(u => u.SetProperty(row => row.DeletedAt, stamp));
+            await db.PaperSets.Where(s => libraryGids.Contains(s.LibraryGid)).ExecuteUpdateAsync(u => u.SetProperty(row => row.DeletedAt, stamp));
+            await db.Libraries.Where(l => l.AccountId == accountId).ExecuteUpdateAsync(u => u.SetProperty(row => row.DeletedAt, stamp));
 
             var libraryGid = Guid.NewGuid().ToString();
             db.Libraries.Add(new Library
@@ -287,7 +318,9 @@ public static class ContentStore
                         var index = 0;
                         foreach (var question in questionArray.EnumerateArray())
                         {
-                            db.Questions.Add(NewQuestion(question, paperGid, index++, stamp));
+                            var restored = NewQuestion(question, paperGid, index++, stamp);
+                            if (retainedGids.Contains(restored.Gid)) restored.Gid = Guid.NewGuid().ToString();
+                            db.Questions.Add(restored);
                             questions++;
                         }
                     }

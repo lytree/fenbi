@@ -6,6 +6,7 @@ namespace QBank.Server.Data.Entities;
 [Table("media_files")]
 public sealed class MediaFile
 {
+    [Column("deleted_at")] public long DeletedAt { get; set; }
     [Key, Column("id")] public string Id { get; set; } = "";
     [Column("account_id")] public string AccountId { get; set; } = "";
     [Column("name")] public string Name { get; set; } = "";

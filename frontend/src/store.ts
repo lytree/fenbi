@@ -1832,7 +1832,7 @@ export async function deletePaperVersion(versionId: string): Promise<void> {
   const when = version ? formatTime(version.savedAt) : '这版'
   const ok = await askConfirm(
     `删掉 ${when} 的版本存档？`,
-    '只删除这一份快照，题目内容不受影响，删掉后不能找回。',
+    '这份快照将从版本列表移除，当前试卷和练习记录不受影响。',
     '删除',
   )
   if (!ok) return
@@ -1868,7 +1868,7 @@ export async function requestDeleteSet(setId: number, title: string): Promise<vo
   if (setId <= 0) return
   const go = await askConfirm(
     `删除「${title}」这一组？`,
-    '组里的卷和题会从题库里删掉，不能恢复；练习记录会保留。',
+    '组内试卷和题目将从目录移除，练习记录、收藏和笔记会保留。',
     '删除',
   )
   if (!go) return
@@ -2310,7 +2310,7 @@ export async function deleteWordItem(w: WordItem): Promise<void> {
     recite.wordExpanded = recite.wordExpanded.filter((x) => x !== w.id)
     return
   }
-  const ok = await askConfirm(`删除词条「${w.text}」？`, '词库里直接删掉，不过手机确认；删错可以重新加回来。', '删除')
+  const ok = await askConfirm(`删除词条「${w.text}」？`, '此词条将从词表移除，可重新添加。', '删除')
   if (!ok) return
   try {
     await api.wordDelete(w.id)
@@ -2353,6 +2353,7 @@ interface Draft {
   name: string
   sheets: WireSheet[]
   savedAt: number
+  deletedAt?: number
   /** 旧版草稿里有 source / local 字段（本地试卷包模式），现在只认手机题库，读到就忽略 */
   source?: string
 }
@@ -2423,13 +2424,18 @@ export function stopDraftAutoSave() {
   window.clearTimeout(draftTimer)
 }
 
+function hideDraft(key: string) {
+  const raw = localStorage.getItem(key)
+  if (raw) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), deletedAt: Date.now() }))
+}
+
 /** 发布成功、或用户明确选择丢弃时才清；草稿本身不会因为时间久了被删 */
 export function clearDraft(paper = state.paper) {
   window.clearTimeout(draftTimer)
   ui.draftSavedAt = 0
   ui.draftFailed = false
   if (paper?.draftId) {
-    try { localStorage.removeItem(draftKey(paper)) } catch { /* 忽略 */ }
+    try { hideDraft(draftKey(paper)) } catch { /* 忽略 */ }
   }
 }
 
@@ -2442,7 +2448,7 @@ function readDraft(): (Draft & { key: string }) | null {
     for (const key of keys) {
       try {
         const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
-        if (typeof d?.name === 'string' && Array.isArray(d.sheets) && (!latest || d.savedAt > latest.savedAt)) {
+        if (!d?.deletedAt && typeof d?.name === 'string' && Array.isArray(d.sheets) && (!latest || d.savedAt > latest.savedAt)) {
           latest = { ...d, key }
         }
       } catch { /* 一条损坏不影响其他组 */ }
@@ -2482,7 +2488,7 @@ export async function maybeRestoreDraft(): Promise<boolean> {
   )
   if (!ok) {
     if (d.key === LEGACY_DRAFT_KEY) return false
-    try { localStorage.removeItem(d.key) } catch { /* 忽略 */ }
+    try { hideDraft(d.key) } catch { /* 忽略 */ }
     return false
   }
   state.paper = {
@@ -2517,7 +2523,7 @@ export async function maybeRestoreDraft(): Promise<boolean> {
   if (d.key === LEGACY_DRAFT_KEY) {
     saveDraftNow()
     if (!ui.draftFailed) {
-      try { localStorage.removeItem(d.key) } catch { /* 保留旧副本 */ }
+      try { hideDraft(d.key) } catch { /* 保留旧副本 */ }
     }
   }
   refreshGroups()

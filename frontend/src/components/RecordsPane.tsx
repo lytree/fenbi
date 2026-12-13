@@ -629,6 +629,8 @@ export default defineComponent({
         {props.standalone && answers.length
           ? (
             <PaperDock
+              key={d.id}
+              mode="review"
               progress={false}
               hint={false}
               groups={[{ name: d.name || d.paperName || '本卷', start: 0, end: answers.length - 1 }]}

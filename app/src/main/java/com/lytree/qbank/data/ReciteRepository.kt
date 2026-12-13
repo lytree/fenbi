@@ -11,6 +11,13 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+/** 重置只取消覆盖，保留用户保存的原文件。 */
+internal fun File.archiveOverride() {
+    if (!exists()) return
+    val archived = File(parentFile, "$name.deleted-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}")
+    check(renameTo(archived)) { "保存历史副本失败，未重置内容" }
+}
+
 /**
  * 背诵数据。常识有一份随 App 内置的资产（assets/recite_common.json）；
  * 政治卡片库已经退场（政治页改读 `recite_library.json` 的大纲页），
@@ -19,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 内容本身也可以在设备上改：局域网编辑器（网页 / AI）保存的词库落在
  * filesDir 的用户覆盖文件里（[userFile]），读取时**优先于内置资产**——
- * 内置资产只在 APK 里改不了，覆盖文件删掉就回到内置内容（[resetToAsset]）。
+ * 内置资产只在 APK 里改不了，归档覆盖文件就回到内置内容（[resetToAsset]）。
  *
  * 两套内容的收藏、范围、上次卡片分开存（key 里带模块 id），字号与背诵模式共用。
  * 政治模块沿用老版本的 key，升级上来原有的收藏和进度不会丢。
@@ -116,9 +123,9 @@ object ReciteRepository {
         }
     }
 
-    /** 删掉用户覆盖文件，回到内置资产的内容 */
+    /** 归档用户覆盖文件，回到内置资产的内容 */
     fun resetToAsset(context: Context, subject: ReciteSubject) {
-        userFile(context, subject).delete()
+        userFile(context, subject).archiveOverride()
         cache.remove(subject.id)
     }
 

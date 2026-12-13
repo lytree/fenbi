@@ -646,13 +646,16 @@ export async function cacheRemoteRecord(owner: string | OfflineOwner, raw: Recor
 }
 
 export async function getLocalRecord(owner: string | OfflineOwner, gid: string): Promise<OfflineRecord | null> {
+  const key = typeof owner === 'string' ? owner : ownerKey(owner)
+  if (await get<RecordTombstone>('tombstones', `${key}::tombstone:${gid}`)) return null
   return (await get<OfflineRecord>('records', recordId(owner, gid))) ?? null
 }
 
 export async function listLocalRecords(owner: string | OfflineOwner): Promise<OfflineRecord[]> {
   const key = typeof owner === 'string' ? owner : ownerKey(owner)
+  const deleted = new Set((await listTombstones(key)).map(t => t.gid))
   const rows = await getAll<OfflineRecord>('records', key, 'owner')
-  return rows.sort((a, b) => Number(b.submittedAt || b.localUpdatedAt) - Number(a.submittedAt || a.localUpdatedAt))
+  return rows.filter(row => !deleted.has(row.gid)).sort((a, b) => Number(b.submittedAt || b.localUpdatedAt) - Number(a.submittedAt || a.localUpdatedAt))
 }
 
 export async function enqueueOutbox(owner: string | OfflineOwner, seeds: OutboxSeed[]): Promise<void> {
@@ -782,7 +785,6 @@ export async function deleteLocalRecord(
   await enqueueOutbox(key, [tombstoneSeed])
   const db = await openOfflineDb()
   const tx = db.transaction(['records', 'outbox', 'tombstones'], 'readwrite')
-  tx.objectStore('records').delete(recordId(key, gid))
   tx.objectStore('outbox').delete(outboxId(key, `record:${gid}`))
   const outboxIndex = tx.objectStore('outbox').index('recordGid')
   const req = outboxIndex.getAll(IDBKeyRange.only(gid))

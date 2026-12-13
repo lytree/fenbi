@@ -9,6 +9,8 @@ import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.doOnPreDraw
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -18,7 +20,6 @@ import androidx.viewpager2.widget.ViewPager2
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamRecord
-import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityQuestionReviewBinding
@@ -106,6 +107,58 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 当前正看着的题在 [questions] 里的下标（多题取首个可见项，单题取当前页首题） */
     private var currentPos = 0
 
+    private val cardLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val index = result.data?.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1) ?: -1
+        if (result.resultCode == RESULT_OK && index in questions.indices) jumpFromCard(index)
+    }
+
+    private fun openReviewCard() {
+        val results = record?.results ?: return
+        val items = numbers.map { results[it] }
+        val groups = questions.mapIndexed { i, q ->
+            paper.sectionAt(i)?.name ?: q.knowledge.ifBlank { "未分类" }
+        }
+        // 筛选和跳转用当前列表下标，显示题号才映射回原卷。
+        cardLauncher.launch(Intent(this, AnswerCardActivity::class.java).apply {
+            putExtra(AnswerCardActivity.EXTRA_COUNT, items.size)
+            putExtra(AnswerCardActivity.EXTRA_NUMBERS, numbers.toIntArray())
+            putExtra(AnswerCardActivity.EXTRA_CURRENT, currentPos)
+            putExtra(AnswerCardActivity.EXTRA_NIGHT, night)
+            putStringArrayListExtra(AnswerCardActivity.EXTRA_GROUPS, ArrayList(groups))
+            putExtra(AnswerCardActivity.EXTRA_ANSWERED, items.indices.filter { items[it].userAnswer.isNotBlank() }.toIntArray())
+            putExtra(AnswerCardActivity.EXTRA_PENDING, items.indices.filter { items[it].pending || items[it].pendingReview }.toIntArray())
+            putExtra(AnswerCardActivity.EXTRA_WRONG, items.indices.filter { i ->
+                val r = items[i]
+                !r.pending && !r.pendingReview && r.userAnswer.isNotBlank() && !r.correct
+            }.toIntArray())
+            putExtra(AnswerCardActivity.EXTRA_MARKED, questions.indices.filter { questions[it].id in marked }.toIntArray())
+            putExtra(AnswerCardActivity.EXTRA_FAVORITE, questions.indices.filter { questions[it].id in favorites }.toIntArray())
+        })
+    }
+
+    private fun jumpFromCard(index: Int) {
+        binding.inkOverlay.flush()
+        if (splitPane.isOpen) splitPane.close()
+        if (multiBrowse) {
+            (binding.questionList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index, 0)
+        } else {
+            val page = pagerAdapter?.pageOfQuestion(index) ?: return
+            binding.pager.setCurrentItem(page, false)
+            binding.pager.doOnPreDraw {
+                val root = currentPageRoot() ?: return@doOnPreDraw
+                val box = root.findViewById<ViewGroup>(R.id.cardContainer) ?: return@doOnPreDraw
+                val card = (0 until box.childCount).map { box.getChildAt(it) }
+                    .firstOrNull { (it.tag as? QuestionPagerAdapter.CardHolder)?.index == index }
+                if (card != null) root.findViewById<View>(R.id.pageScroll)?.scrollTo(0, card.top)
+            }
+        }
+        currentPos = index
+        syncChrome()
+        clearTempMark()
+        syncInkQuestion()
+        binding.inkOverlay.invalidate()
+    }
+
     /** 作答（题目 id → 用户答案）：解析块里「你的答案 / 结果」由 binder 判 */
     private val answers = HashMap<Long, String>()
 
@@ -144,7 +197,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         setContentView(binding.root)
         setupBackNavigation()
         // 没有底部操作条了，卷面白底直接顶到屏幕底边：最后一张卡要让开手势导航条
-        binding.content.applyNavBarBottomPadding()
+        binding.btnReviewCard.applyNavBarBottomPadding()
         db = QBankDb.get(this)
 
         recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
@@ -295,6 +348,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.titleBar.addTextAction(getString(R.string.report_action_open_paper)) {
             openInPaper(currentPos)
         }
+        binding.btnReviewCard.setOnClickListener { openReviewCard() }
         binding.titleBar.addIconAction(R.drawable.ic_fb_more, getString(R.string.action_more)) {
             toggleMorePanel()
         }
@@ -475,6 +529,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         val total = record?.results?.size ?: numbers.size
         val number = numbers.getOrNull(currentPos) ?: 0
         binding.titleBar.setTitle(getString(R.string.report_analysis_page_title, number + 1, total))
+        binding.btnReviewCard.text = getString(R.string.card_progress, currentPos + 1, numbers.size)
     }
 
     /**
@@ -656,6 +711,8 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun applyNightMode() {
         val barColor = color(R.color.fb_night_bar, R.color.fb_bar_bg)
         binding.titleBar.applyNightMode(night)
+        binding.btnReviewCard.setBackgroundColor(color(R.color.fb_night_card, R.color.fb_primary_bg))
+        binding.btnReviewCard.setTextColor(color(R.color.fb_night_primary, R.color.fb_primary))
         binding.content.setBackgroundColor(color(R.color.fb_night_sheet_bg, R.color.fb_sheet_bg))
 
         // 更多面板：底 / 分段轨道（选中胶囊在 refreshMorePanelState 里按 night 换）
@@ -742,10 +799,6 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun openInPaper(position: Int) {
         val rec = record ?: return
         val qid = rec.results.getOrNull(numbers.getOrNull(position) ?: -1)?.question?.id ?: return
-        if (!PaperRef.isValid(rec.paperId)) {
-            Toast.makeText(this, R.string.report_paper_missing, Toast.LENGTH_SHORT).show()
-            return
-        }
         startActivity(
             Intent(this, PaperDetailActivity::class.java).apply {
                 putExtra(PaperDetailActivity.EXTRA_PAPER_ID, rec.paperId)

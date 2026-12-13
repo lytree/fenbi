@@ -9,6 +9,7 @@ namespace QBank.Server.Data.Entities;
 [Table("recite_docs")]
 public sealed class ReciteDocRow
 {
+    [Column("deleted_at")] public long DeletedAt { get; set; }
     [Column("account_id")] public string AccountId { get; set; } = "";
     [Column("subject")] public string Subject { get; set; } = "";
     [Column("payload_json")] public string PayloadJson { get; set; } = "{}";

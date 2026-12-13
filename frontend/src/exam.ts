@@ -621,6 +621,7 @@ function draftSnapshot(): ExamDraft {
     answers: JSON.parse(JSON.stringify(exam.answers)) as Record<number, ExamResponse>,
     position: exam.position,
     updatedAt: Date.now(),
+    questions: JSON.parse(JSON.stringify(exam.questions)),
     questionIdentities: exam.questions.map((q) => ({ uid: q._uid, gid: questionGidOf(q) })),
     questionGids: exam.questions.map((q) => questionGidOf(q)),
     activeAt: Date.now(),
