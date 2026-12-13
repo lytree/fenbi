@@ -71,21 +71,54 @@ class PaperSetTreeTest {
     }
 
     @Test
-    fun split_retains_ancestors_and_moves_downloaded_paper_only_once() {
+    fun local_archive_marks_server_subtree_and_restores_without_changing_downloads() {
+        val paper = Paper(id = 1, gid = "p", downloadedAt = 1)
+        val parent = set(1, "根", archived = true)
+        val child = set(2, "子组", parent = 1).copy(papers = listOf(paper))
+        fun tree(root: PaperSet) = PaperSetTree.roots(listOf(root, child), includeArchived = true)
+        fun server(root: PaperSet) = PaperSetTree.forSource(tree(root), false, setOf("p"))
+
+        assertEquals(0, PaperSetTree.forSource(tree(parent), true).size)
+        val archived = server(parent).single()
+        assertEquals(true, archived.archived)
+        assertEquals(true, archived.children.single().archived)
+        assertEquals(listOf(paper), archived.children.single().papers)
+        assertEquals(0, PaperSetTree.forSource(tree(parent), false, emptySet()).size)
+        assertEquals(listOf(paper), server(parent.copy(serverArchived = true)).single().children.single().papers)
+
+        val restored = parent.copy(archived = false)
+        assertEquals(false, server(restored).single().children.single().archived)
+        assertEquals(listOf(paper), PaperSetTree.forSource(tree(restored), true).single().children.single().papers)
+    }
+
+    @Test
+    fun catalog_overrides_stale_local_disabled_flag_only_on_server_tab() {
+        val paper = Paper(id = 1, gid = "allowed", downloadedAt = 1, disabled = true)
+        val tree = listOf(set(1, "组").copy(papers = listOf(paper)))
+        assertEquals(0, PaperSetTree.forSource(tree, true).size)
+        assertEquals(listOf(paper), PaperSetTree.forSource(tree, false, setOf("allowed")).single().papers)
+        assertEquals(0, PaperSetTree.forSource(tree, false, setOf("other")).size)
+    }
+
+    @Test
+    fun server_catalog_retains_downloaded_papers_and_excludes_unlisted_papers() {
         val pending = Paper(id = 1, gid = "p")
         val legacy = Paper(id = 2, questionCount = 5)
-        val child = set(2, "子组", parent = 1).copy(papers = listOf(pending, legacy))
+        val unlisted = Paper(id = 3, gid = "old", downloadedAt = 1)
+        val child = set(2, "子组", parent = 1).copy(papers = listOf(pending, legacy, unlisted))
         val archived = set(3, "已归档", archived = true).copy(papers = child.papers)
         val root = set(1, "根")
         val tree = PaperSetTree.roots(listOf(root, child, archived))
-        fun papers(local: Boolean) = PaperSetTree.forSource(tree, local).single().children.single().papers
-        assertEquals(listOf(legacy), papers(true))
+        val catalog = setOf("p")
+        fun papers(local: Boolean) = PaperSetTree.forSource(tree, local, catalog).single().children.single().papers
+        assertEquals(listOf(legacy, unlisted), papers(true))
         assertEquals(listOf(pending), papers(false))
         assertEquals(0, PaperSetTree.forSource(tree, false, emptySet()).size)
-        val installed = child.copy(papers = listOf(pending.copy(downloadedAt = 1), legacy))
+        val downloaded = pending.copy(downloadedAt = 1)
+        val installed = child.copy(papers = listOf(downloaded, legacy, unlisted))
         val updated = PaperSetTree.roots(listOf(root, installed, archived))
-        assertEquals(0, PaperSetTree.forSource(updated, false).size)
-        assertEquals(2, PaperSetTree.forSource(updated, true).single().children.single().paperCount)
+        assertEquals(listOf(downloaded), PaperSetTree.forSource(updated, false, catalog).single().children.single().papers)
+        assertEquals(3, PaperSetTree.forSource(updated, true).single().children.single().paperCount)
     }
 
     private fun set(id: Long, title: String, parent: Long = 0, archived: Boolean = false) =

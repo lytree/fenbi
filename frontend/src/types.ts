@@ -102,11 +102,13 @@ export interface Sheet {
   [key: string]: unknown
 }
 
+export type Publication = 'draft' | 'locked' | 'download'
+
 export interface PublishBase {
   gid: string
   libraryGid: string
   rev: number
-  papers: { gid: string; rev: number; questions: { gid: string; rev: number }[] }[]
+  papers: { gid: string; rev: number; publication?: Publication; questions: { gid: string; rev: number }[] }[]
 }
 
 export interface EditorPaper {

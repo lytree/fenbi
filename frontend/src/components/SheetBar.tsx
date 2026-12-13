@@ -1,9 +1,10 @@
 import { Teleport, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
   addSheet, askConfirm, askText, enabledCount, moveSheet, PROFILE_LABEL, removeSheet, renameSheet,
-  setSheetProfile, state, switchSheet,
+  changePublication, publicationLabels, setSheetProfile, state, switchSheet, ui,
 } from '../store'
-import { PAPER_PROFILES } from '../types'
+import { PAPER_PROFILES, type Publication } from '../types'
+import { clientEnd } from '../platform'
 import PaperConfig from './PaperConfig'
 
 /**
@@ -18,6 +19,12 @@ import PaperConfig from './PaperConfig'
 export default defineComponent({
   name: 'SheetBar',
   setup() {
+    const batch = ref(false)
+    const selected = ref(new Set<string>())
+    const resetBatch = () => { batch.value = false; selected.value.clear() }
+    watch(() => state.paper, resetBatch)
+    const statuses = () => Object.entries(publicationLabels).map(([value, label]) =>
+      <option key={value} value={value}>{label}</option>)
     /** 打开卷配置抽屉的是哪一张工作表；null = 关闭 */
     const configIndex = ref<number | null>(null)
     const menu = ref<{ index: number, x: number, y: number } | null>(null)
@@ -217,6 +224,10 @@ export default defineComponent({
     return () => {
       if (!state.paper) return null
       const sheets = state.paper.sheets
+      const base = !clientEnd.value && state.paper.publishBase
+      const permissions = new Map(base ? base.papers.map(p => [p.gid, p.publication]) : [])
+      const available = sheets.flatMap(s => s.serverGid && permissions.get(s.serverGid) ? [s.serverGid] : [])
+      const checked = available.filter(gid => selected.value.has(gid))
       const removable = sheets.length > 1
       const i = menu.value?.index ?? -1
       const last = sheets.length - 1
@@ -227,8 +238,33 @@ export default defineComponent({
         <aside class="sheetbar">
           <div class="sb-head">
             <span class="sb-title">工作表</span>
-            <span class="sb-count">{sheets.length} 张</span>
+            <span class="sb-count">{batch.value ? `${checked.length}/${available.length}` : `${sheets.length} 张`}</span>
+            {available.length > 0 && (
+              <button type="button" class="link-btn sb-batch" disabled={ui.busy}
+                onClick={() => batch.value ? resetBatch() : batch.value = true}>
+                {batch.value ? '退出' : '批量修改'}
+              </button>
+            )}
           </div>
+          {batch.value && (
+            <div class="sb-batch-tools">
+              <label><input type="checkbox" disabled={ui.busy}
+                checked={checked.length === available.length}
+                indeterminate={checked.length > 0 && checked.length < available.length}
+                onChange={e => { selected.value = new Set((e.target as HTMLInputElement).checked ? available : []) }}
+              />全选本组</label>
+              <select class="sb-publication" aria-label="批量修改发布状态" value="" disabled={ui.busy || !checked.length}
+                onChange={e => {
+                  const select = e.target as HTMLSelectElement
+                  const target = select.value as Publication
+                  select.value = ''
+                  void changePublication(checked, target, true)
+                }}>
+                <option value="" disabled>设置发布状态</option>
+                {statuses()}
+              </select>
+            </div>
+          )}
 
           <div
             class={[
@@ -242,6 +278,8 @@ export default defineComponent({
             onDragend={endDrag}
           >
             {sheets.map((s, i) => {
+              const gid = s.serverGid
+              const status = gid && permissions.get(gid)
               const off = s.questions.filter((q) => q.disabled).length
               return (
                 <div
@@ -261,11 +299,18 @@ export default defineComponent({
                   onDragleave={(e: DragEvent) => onItemDragleave(e, i)}
                   onDrop={(e: DragEvent) => onItemDrop(e, i)}
                 >
-                  <span
+                  {batch.value && gid && status ? (
+                    <input type="checkbox" aria-label={`选择工作表 ${s.name}`} checked={selected.value.has(gid)}
+                      disabled={ui.busy} onClick={e => e.stopPropagation()} onDblclick={e => e.stopPropagation()}
+                      onChange={e => {
+                        if ((e.target as HTMLInputElement).checked) selected.value.add(gid)
+                        else selected.value.delete(gid)
+                      }} />
+                  ) : <span
                     class="sb-grip"
                     draggable={true}
                     title="拖动调整卷序（发布后 App 里的卷序也按这个来）"
-                  >⠿</span>
+                  >⠿</span>}
 
                   <div class="sb-body">
                     <div class="nm-row">
@@ -311,6 +356,18 @@ export default defineComponent({
                         )
                         : null}
                     </div>
+                    {gid && status ? (
+                      <select class={['sb-publication', status]} aria-label={`《${s.name}》发布状态`}
+                        title="立即修改服务端已保存试卷的发布状态，不提交题目修改"
+                        value={status} disabled={ui.busy || batch.value}
+                        onClick={e => e.stopPropagation()} onDblclick={e => e.stopPropagation()}
+                        onChange={e => {
+                          const select = e.target as HTMLSelectElement
+                          const target = select.value as Publication
+                          select.value = status
+                          void changePublication([gid], target)
+                        }}>{statuses()}</select>
+                    ) : base && <span class="mini-hint">{gid ? '发布状态不可用' : '提交到题库后可设置下载权限'}</span>}
                   </div>
                 </div>
               )

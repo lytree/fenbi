@@ -190,8 +190,12 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
   let missing = 0
   for (const summary of summaries) {
     const detail = await serverPaper(s, summary.gid)
+    const published = detail.published ?? summary.published
+    const download = detail.allowDownload ?? summary.allowDownload
     publishBase?.papers.push({
       gid: summary.gid, rev: detail.rev,
+      publication: published === undefined || download === undefined ? undefined
+        : !published ? 'draft' : download ? 'download' : 'locked',
       questions: detail.questions.map(q => ({ gid: q.gid, rev: q.rev })),
     })
     paperGidById.set(idOfGid(summary.gid), summary.gid)

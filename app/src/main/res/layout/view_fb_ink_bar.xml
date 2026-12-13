@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   写画工具条（答题页 / 分屏页 / 解析页 / 讲解页共用）。
-  窄屏可横向滚动，宽屏居中排列。
+  可见工具均分整行，窄屏可横向滚动。
 -->
 <HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"

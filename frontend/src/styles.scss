@@ -2897,6 +2897,7 @@ button {
   overflow: auto;
 }
 .srv-col-head { font-size: 12px; color: var(--text-tertiary); padding: 2px 4px; }
+.srv-transfer summary { cursor: pointer; color: var(--text-secondary); padding: 8px 0; }
 .srv-paper-row {
   display: flex;
   align-items: center;
@@ -8963,6 +8964,27 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     &:disabled { opacity: .4; cursor: default; }
   }
 }
+
+.sheetbar .sb-batch { font-size: 12px; white-space: nowrap; }
+.sheetbar .sb-batch-tools {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  font-size: 12px;
+  label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+}
+.sheetbar .sb-publication {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  &.download { color: var(--primary); background: var(--primary-bg); }
+}
+.sheetbar .sb-item > input[type=checkbox] { align-self: center; justify-self: center; }
 
 .sheetbar .sb-item {
   flex: none;

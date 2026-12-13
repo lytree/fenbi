@@ -44,6 +44,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         /** 一份卷：点整行 = 整卷作答；点行尾箭头 = 展开层级 */
         data class Row(
             val paper: Paper,
+            val archived: Boolean,
             val expanded: Boolean,
             val moduleCount: Int,
             val depth: Int,
@@ -150,7 +151,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         nodes.add(Node.Header(set, folded, depth))
         if (folded) return
         set.papers.forEach { paper ->
-            addPaper(paper, depth, expandedPapers, expandedSections, structures)
+            addPaper(paper, set.archived, depth, expandedPapers, expandedSections, structures)
         }
         set.children.forEach { child ->
             addSet(child, depth + 1, collapsed, expandedPapers, expandedSections, structures)
@@ -159,6 +160,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
 
     private fun addPaper(
         paper: Paper,
+        archived: Boolean,
         depth: Int,
         expandedPapers: Set<Long>,
         expandedSections: Set<String>,
@@ -169,6 +171,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         nodes.add(
             Node.Row(
                 paper = paper,
+                archived = archived,
                 expanded = expanded,
                 moduleCount = structure?.sections?.size ?: 0,
                 depth = depth,
@@ -208,8 +211,9 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
     }
 
     /** 组自己直接挂的卷 + 所有子孙套卷里的卷 */
-    private fun subtreePapers(set: PaperSet): List<Paper> =
-        set.papers + set.children.flatMap { subtreePapers(it) }
+    private fun subtreePapers(set: PaperSet, skipArchived: Boolean = false): List<Paper> =
+        if (skipArchived && set.archived) emptyList()
+        else set.papers + set.children.flatMap { subtreePapers(it, skipArchived) }
 
     /** 折叠状态用的键：未分组（id = 0）用 -1，避免和真实 id 撞上 */
     fun keyOf(set: PaperSet): Long = if (set.id > 0) set.id else UNGROUPED_KEY
@@ -261,13 +265,18 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         val groupPapers = subtreePapers(set)
         val groupGids = groupPapers.map { it.gid }.filter { it.isNotBlank() }
         val selectedCount = groupGids.count { it in selected }
-        holder.binding.title.text = if (selecting && selectedCount > 0) "✓ ${set.title}" else set.title
+        holder.binding.title.text = buildString {
+            if (selecting && selectedCount > 0) append("✓ ")
+            if (set.archived) append("已归档 · ")
+            append(set.title)
+        }
         indent(holder.binding.root, node.depth)
         val compact = columns > 1 && node.tile
         val wide = !compact && holder.itemView.resources.configuration.screenWidthDp >= 600
         holder.binding.subtitle.maxLines = if (compact) 3 else 2
-        // 勾选仅针对当前栏，进度始终按两栏合计。
-        val online = (fullSets[set.id]?.let(::subtreePapers) ?: groupPapers).filter { it.gid.isNotBlank() }
+        // 本地栏补齐未下载的卷，服务端栏只统计目录中可见的卷。
+        val online = (fullSets[set.id]?.let { subtreePapers(it, skipArchived = true) } ?: groupPapers)
+            .filter { it.gid.isNotBlank() && (fullSets.isEmpty() || !it.disabled) }
         val ready = online.count { it.isLocallyUsable }
         val download = "已下载 $ready/${online.size}"
         val showProgress = wide && online.isNotEmpty()
@@ -324,11 +333,10 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         val p = node.paper
         holder.binding.title.text = p.name
         val task = downloads[p.gid]
-        val state = task?.state ?: p.downloadState
         holder.binding.subtitle.text = buildString {
             val count = if (p.questionCount > 0) p.questionCount else p.questions.size
-            append(p.profile.label).append(" · ").append(p.sourceKind.label).append(" · ")
-            append(if (count == 0 && !p.isLocallyUsable) "待下载" else "$count 题")
+            append(p.profile.label).append(" · ").append(p.sourceKind.label)
+            if (count > 0 || p.isLocallyUsable) append(" · $count 题")
             if (p.examYear.isNotBlank()) append(" · ${p.examYear}")
             if (p.examRegion.isNotBlank()) append(" · ${p.examRegion}")
             if (p.totalScore > 0) append(" · 总分 ${formatScore(p.totalScore)}")
@@ -342,7 +350,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         // 还缺标准答案的卷子标出来（长按试卷可以补答案）
         holder.binding.missing.text = "缺 ${p.missingAnswers} 答案"
         holder.binding.missing.visibility = if (p.missingAnswers > 0) View.VISIBLE else View.GONE
-        val label = downloadLabel(p, task)
+        val label = if (node.archived) "已归档" else downloadLabel(p, task)
         holder.binding.downloadState.text = label
         holder.binding.downloadState.visibility = if (label.isNullOrBlank()) View.GONE else View.VISIBLE
         holder.binding.downloadState.setOnClickListener { onDownloadStateClick?.invoke(p) }

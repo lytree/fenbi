@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as server from '../server-api'
 import SheetBar from '../components/SheetBar'
 import { closeModal, state, ui } from '../store'
 
@@ -11,6 +12,57 @@ beforeEach(() => {
   }
   state.sheet = 0
   state.dirty = false
+})
+
+describe('工作表发布权限', () => {
+  beforeEach(() => {
+    server.saveServerSession({ baseUrl: 'https://example.test', identifier: 'editor', token: crypto.randomUUID(), expiresAt: 0 })
+    state.paper!.sheets[0].serverGid = 'a'
+    state.paper!.sheets[1].serverGid = 'b'
+    state.paper!.publishBase = { gid: 'group', libraryGid: 'library', rev: 1, papers: [
+      { gid: 'a', rev: 2, publication: 'draft', questions: [] },
+      { gid: 'b', rev: 5, publication: 'locked', questions: [] },
+    ] }
+  })
+  afterEach(() => {
+    closeModal(false)
+    server.clearServerSession()
+    vi.restoreAllMocks()
+  })
+  it('单卷保存后沿用新版本，不切换工作表或提交正文', async () => {
+    const save = vi.spyOn(server, 'serverUpdatePaperMetadata').mockResolvedValue({ gid: 'b', rev: 6 })
+    const wrapper = mount(SheetBar)
+    const select = wrapper.get('select[aria-label="《B》发布状态"]')
+    await select.setValue('download')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(expect.anything(), 'b', 5, { published: true, allowDownload: true })
+    expect(state.paper!.publishBase!.papers[1]).toMatchObject({ rev: 6, publication: 'download' })
+    await select.setValue('draft')
+    expect(save).toHaveBeenLastCalledWith(expect.anything(), 'b', 6, { published: false, allowDownload: false })
+    expect(state.sheet).toBe(0)
+    expect(state.dirty).toBe(false)
+    wrapper.unmount()
+  })
+  it('全选跳过新卷，取消不写入，部分失败保留原状态并指出卷名', async () => {
+    const save = vi.spyOn(server, 'serverUpdatePaperMetadata')
+      .mockRejectedValueOnce(Error('版本冲突')).mockResolvedValueOnce({ gid: 'b', rev: 6 })
+    const wrapper = mount(SheetBar)
+    await wrapper.get('.sb-batch').trigger('click')
+    expect(wrapper.findAll('.sb-item input[type=checkbox]')).toHaveLength(2)
+    await wrapper.get('.sb-batch-tools input').setValue(true)
+    const select = wrapper.get('.sb-batch-tools select')
+    await select.setValue('download')
+    closeModal(false)
+    await flushPromises()
+    expect(save).not.toHaveBeenCalled()
+    await select.setValue('download')
+    closeModal(true)
+    await flushPromises()
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(state.paper!.publishBase!.papers.map(p => p.publication)).toEqual(['draft', 'download'])
+    expect(ui.modal?.message).toContain('A：版本冲突')
+    wrapper.unmount()
+  })
 })
 
 describe('工作表竖排列表', () => {

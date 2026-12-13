@@ -1,6 +1,7 @@
 package com.lytree.qbank
 
 import com.lytree.qbank.data.cloud.CloudSync
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -43,6 +44,23 @@ class CloudSyncTest {
     @Test
     fun toleratesMissingSnapshotArray() {
         assertEquals(0, CloudSync.parseSnapshotList(JSONObject("{}")).size)
+    }
+
+    @Test
+    fun catalog_keeps_all_libraries_and_matches_papers_by_set_id() {
+        val sets = JSONArray("""[
+            {"gid":"a","libraryGid":"first","archived":true},
+            {"gid":"b","libraryGid":"second"},
+            {"gid":"c","libraryGid":"second"}
+        ]""")
+        val papers = JSONArray("""[
+            {"gid":"p2","setGid":"b"},{"gid":"p1","setGid":"a"},{"gid":"p3","setGid":"b"}
+        ]""")
+        val catalog = CloudSync.buildCatalog(sets, papers)
+        assertEquals(listOf("a", "b", "c"), catalog.map { it.gid })
+        assertEquals(listOf("p1"), catalog[0].papers.map { it.gid })
+        assertEquals(listOf("p2", "p3"), catalog[1].papers.map { it.gid })
+        assertEquals(0, catalog[2].papers.size)
     }
 
     @Test

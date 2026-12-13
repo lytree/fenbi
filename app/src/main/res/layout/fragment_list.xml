@@ -28,7 +28,7 @@
             style="@style/FbSegItem"
             android:layout_marginStart="2dp"
             android:focusable="true"
-            android:text="服务端待下载" />
+            android:text="服务端试卷" />
     </LinearLayout>
 
     <FrameLayout

@@ -3340,7 +3340,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      * @param includeArchived 归档的组要不要一起读。默认不读（首页、网页侧栏都只显示在用的），
      *   归档区与「按标题查重」这类内部查询要传 true，否则归档组会被当成不存在。
      */
-    fun listPaperSets(withPapers: Boolean = true, includeArchived: Boolean = false): List<PaperSet> {
+    fun listPaperSets(
+        withPapers: Boolean = true,
+        includeArchived: Boolean = false,
+        includeDisabledPapers: Boolean = false,
+    ): List<PaperSet> {
         val sets = ArrayList<PaperSet>()
         readableDatabase.rawQuery(
             """SELECT s.id, s.title, s.source, s.created_at,
@@ -3397,7 +3401,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         if (!withPapers) return visible
 
-        val papers = listPapers()
+        val papers = listPapers(includeDisabled = includeDisabledPapers)
         val known = sets.map { it.id }.toHashSet()
         val orphans = papers.filter { it.setId !in known }
         val grouped = papers.groupBy { it.setId }

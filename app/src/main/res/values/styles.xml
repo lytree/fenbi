@@ -696,9 +696,10 @@
         <item name="android:textSize">@dimen/fb_text_body_sm</item>
     </style>
 
-    <!-- 窄屏通过工具条横向滚动访问所有按钮。 -->
+    <!-- 每个工具保留 42dp 基础宽度，均分剩余空间，窄屏可横向滚动。 -->
     <style name="FbInkIcon">
         <item name="android:layout_width">42dp</item>
+        <item name="android:layout_weight">1</item>
         <item name="android:layout_height">match_parent</item>
         <item name="android:padding">8dp</item>
         <item name="android:scaleType">fitCenter</item>

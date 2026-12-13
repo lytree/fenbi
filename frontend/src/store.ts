@@ -15,7 +15,7 @@ export {
 } from './paper-store'
 export type { SetNode } from './paper-store'
 import {
-  loadServerSession, normalizeMediaPath, serverDeleteFile, serverFiles, serverFilePath, serverUploadFile,
+  loadServerSession, normalizeMediaPath, serverDeleteFile, serverFiles, serverFilePath, serverUploadFile, serverUpdatePaperMetadata,
 } from './server-api'
 import type {
   DedupeResponse, PublishResponse, SearchHit, SearchResponse,
@@ -27,7 +27,7 @@ import type {
   MindMapSection, MindMapTopic, PaperSetInfo,
   QIssue, Question, QuestionType, ReciteCard, ReciteCatalog, ReciteCategory,
   ReciteSubjectInfo, ResourceFile, Sheet, SubjectFilter,
-  TypeFilter, WireSheet, WordItem, PaperProfile,
+  TypeFilter, WireSheet, WordItem, PaperProfile, Publication,
 } from './types'
 import { formatTime, nextUid } from './util'
 import { parsePasted } from './paste'
@@ -478,7 +478,7 @@ async function afterPublished(paper: EditorPaper, title: string, r: PublishRespo
   const off = r.disabledQuestions ? ` · ${r.disabledQuestions} 题已禁用` : ''
   toast(
     `已发布「${title}」· ${r.questionCount} 题${off}${r.replaced ? ' · 覆盖了同名组' : ''}${archived}` +
-      (loadServerSession() ? '，手机在设置里点「从服务器下载题库」就能看到' : '，手机上就能刷'),
+      (loadServerSession() ? '，可在工作表中设置下载权限' : '，手机上就能刷'),
     'ok',
   )
 }
@@ -1059,6 +1059,50 @@ export function moveSheet(from: number, to: number) {
   else if (from < state.sheet && to >= state.sheet) state.sheet -= 1
   else if (from > state.sheet && to <= state.sheet) state.sheet += 1
   markDirty()
+}
+
+export const publicationLabels: Record<Publication, string> = {
+  draft: '草稿', locked: '已发布 · 禁止下载', download: '已发布 · 允许下载',
+}
+
+export async function changePublication(gids: string[], target: Publication, batch = false) {
+  const paper = state.paper
+  if (!paper?.publishBase || ui.busy) return
+  const selected = new Set(gids)
+  const changes = paper.publishBase.papers.filter(p =>
+    selected.has(p.gid) && p.publication && p.publication !== target)
+  if (!changes.length) { toast('所选试卷已是该状态'); return }
+  if (batch && !await askConfirm('批量修改发布状态',
+    `将「${paper.name}」中的 ${changes.length} 张工作表设为「${publicationLabels[target]}」？立即生效，仅修改服务器上已保存的试卷，不提交本页的内容修改。`,
+    '确认修改')) return
+  if (state.paper !== paper || ui.busy) return
+  const session = loadServerSession()
+  if (!session || (paper.draftOwner && paper.draftOwner !== draftPrefix())) {
+    toast('请使用打开该组的服务器账号重新登录', 'err')
+    return
+  }
+  const failures: string[] = []
+  const payload = { published: target !== 'draft', allowDownload: target === 'download' }
+  ui.busy = true
+  try {
+    for (const item of changes) {
+      try {
+        const result = await serverUpdatePaperMetadata(session, item.gid, item.rev, payload)
+        // 修改下载权限也会递增版本，保留未提交的题目及原有题目版本。
+        item.rev = result.rev
+        item.publication = target
+      } catch (error) {
+        const sheet = paper.sheets.find(s => s.serverGid === item.gid)
+        failures.push(`${sheet?.name ?? item.gid}：${error instanceof Error ? error.message : '请求失败'}`)
+      }
+    }
+    if (state.paper === paper && state.dirty) scheduleDraftSave()
+  } finally {
+    ui.busy = false
+  }
+  if (failures.length) {
+    await showErrors(`已修改 ${changes.length - failures.length} 张，失败 ${failures.length} 张`, failures.join('\n'))
+  } else toast(`已将 ${changes.length} 张工作表设为「${publicationLabels[target]}」`, 'ok')
 }
 
 export async function moveSheetToSet(index: number, targetId: number): Promise<boolean> {

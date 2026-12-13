@@ -102,7 +102,6 @@ class LessonPlayerActivity : ComponentActivity() {
         b.btnInk.setOnClickListener { setAnnotating(true) }
         b.lessonInkBar.btnInkClose.setOnClickListener { setAnnotating(false) }
         b.lessonInkBar.btnInkHighlighter.visibility = View.VISIBLE
-        b.lessonInkBar.inkBarContent.minimumWidth = (400 * resources.displayMetrics.density).toInt()
         b.lessonInkBar.btnInkPen.setOnClickListener {
             showLessonInk()
             b.lessonInkOverlay.setHighlighter(false)

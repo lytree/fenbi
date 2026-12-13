@@ -336,33 +336,21 @@ object CloudSync {
         session: Session,
         onProgress: (String) -> Unit = {},
     ): List<CatalogSet> = withContext(Dispatchers.IO) {
-        val libraries = getJson("${session.baseUrl}/v1/libraries", session.token)
-            .optJSONArray("libraries") ?: JSONArray()
-        val out = ArrayList<CatalogSet>()
-        for (i in 0 until libraries.length()) {
-            val library = libraries.optJSONObject(i) ?: continue
-            val libraryGid = library.optString("gid")
-            if (libraryGid.isBlank()) continue
-            onProgress("读取题库「${library.optString("name")}」目录…")
-            val setsJson = getJson(
-                "${session.baseUrl}/v1/sets?libraryGid=${url(libraryGid)}",
-                session.token,
-            ).optJSONArray("sets") ?: JSONArray()
-            for (s in 0 until setsJson.length()) {
-                val set = setsJson.optJSONObject(s) ?: continue
-                val setGid = set.optString("gid")
-                if (setGid.isBlank()) continue
-                val papersJson = getJson(
-                    "${session.baseUrl}/v1/papers?setGid=${url(setGid)}",
-                    session.token,
-                ).optJSONArray("papers") ?: JSONArray()
-                val papers = (0 until papersJson.length()).mapNotNull { p ->
-                    papersJson.optJSONObject(p)?.let(::toCatalogPaper)
-                }
-                toCatalogSet(set, papers)?.let(out::add)
-            }
+        onProgress("读取服务端试卷目录…")
+        // 不传 libraryGid / setGid 时，学习端接口返回当前账号全部可见的组和试卷。
+        val sets = getJson("${session.baseUrl}/v1/sets", session.token).getJSONArray("sets")
+        val papers = getJson("${session.baseUrl}/v1/papers", session.token).getJSONArray("papers")
+        buildCatalog(sets, papers)
+    }
+
+    internal fun buildCatalog(sets: JSONArray, papers: JSONArray): List<CatalogSet> {
+        val bySet = (0 until papers.length()).mapNotNull { i ->
+            papers.optJSONObject(i)?.let(::toCatalogPaper)
+        }.groupBy { it.setGid }
+        return (0 until sets.length()).mapNotNull { i ->
+            val set = sets.optJSONObject(i) ?: return@mapNotNull null
+            toCatalogSet(set, bySet[set.optString("gid")].orEmpty())
         }
-        out
     }
 
     /** 按选择拉取单卷详情；返回正文与校验用指纹，不预取媒体。 */

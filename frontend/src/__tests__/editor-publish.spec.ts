@@ -121,7 +121,7 @@ it('发布后重载期间的新输入不会被服务端响应覆盖', async () =
 async function openServerFixture() {
   server.saveServerSession({ baseUrl: 'https://example.test', identifier: 'a', token: crypto.randomUUID(), expiresAt: 0 })
   const set = { gid: 'set', libraryGid: 'lib', title: '模拟', rev: 1 } as server.ServerSet
-  const remote = { gid: 'sheet', name: '卷一', rev: 2, questions: [
+  const remote = { gid: 'sheet', name: '卷一', rev: 2, published: true, allowDownload: false, questions: [
     { gid: 'q1', rev: 1, answer: 'A', options: [] },
   ] } as unknown as server.ServerPaper
   vi.spyOn(server, 'serverLibraries').mockResolvedValue([{ gid: 'lib' } as server.ServerLibrary])
@@ -138,6 +138,7 @@ async function openServerFixture() {
 
 it('版本未变时按原标识发布，改组名也不会新建一组', async () => {
   const { send, opened } = await openServerFixture()
+  expect(opened.publishBase?.papers[0].publication).toBe('locked')
   const sheets = [{ name: '卷一', serverGid: 'sheet', questions: [{ ...question('甲'), serverGid: 'q1' }] }]
   await publishServer('新组名', true, sheets, 0, opened.publishBase)
   expect(send).toHaveBeenCalledTimes(1)

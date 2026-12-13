@@ -14,18 +14,21 @@ import com.lytree.qbank.data.db.PaperSet
  */
 object PaperSetTree {
 
-    /** 对已经排除归档的树逐卷分流，保留通向匹配试卷的父级目录。 */
+    /** 本地按可用性筛选，服务端按当前目录筛选，已下载的卷可以同时出现在两栏。 */
     fun forSource(
         roots: List<PaperSet>,
         local: Boolean,
-        catalogGids: Set<String>? = null,
+        catalogGids: Set<String> = emptySet(),
+        parentArchived: Boolean = false,
     ): List<PaperSet> = roots.mapNotNull { set ->
+        val archived = parentArchived || set.archived
+        if (local && archived) return@mapNotNull null
         val papers = set.papers.filter {
-            if (local) it.isLocallyUsable else !it.isLocallyUsable && it.gid.isNotBlank() &&
-                (catalogGids == null || it.gid in catalogGids)
+            if (local) !it.disabled && it.isLocallyUsable else it.gid.isNotBlank() && it.gid in catalogGids
         }
-        val children = forSource(set.children, local, catalogGids)
+        val children = forSource(set.children, local, catalogGids, archived)
         if (papers.isEmpty() && children.isEmpty()) null else set.copy(
+            archived = archived,
             papers = papers,
             children = children,
             paperCount = papers.size,

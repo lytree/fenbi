@@ -25,7 +25,7 @@ const TITLE = {
   version: '版本',
   resource: '资源',
   dedupe: '查重',
-  server: '服务器',
+  server: '服务器连接与题库预览',
   import: '导入试卷',
   grading: '批改工作台',
   completeness: '答案与解析完整度',
