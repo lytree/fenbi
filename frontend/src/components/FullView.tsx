@@ -283,7 +283,7 @@ export default defineComponent({
         <main class="fullmain">{body()}</main>
         <Toast />
         {props.client ? <ClientModalHost /> : null}
-        <ExamOverlay />
+        {props.client ? <ExamOverlay /> : null}
         {props.client ? <ExamSetupDialog /> : null}
         <LessonPlayer />
       </div>

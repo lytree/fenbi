@@ -57,6 +57,10 @@ const TOOL_LABELS: Record<AnnotationTool, string> = {
   pen: '画笔',
   highlighter: '荧光',
   eraser: '橡皮',
+  line: '直线',
+  arrow: '箭头',
+  rectangle: '矩形',
+  ellipse: '椭圆',
   text: '文字',
 }
 
@@ -113,14 +117,19 @@ export default defineComponent({
     const stepIndex = ref(-1)
     const sequence = ref<'questions' | 'lesson'>('questions')
     const view = ref<ViewMode>('question')
-    const catalogOpen = ref(true)
-    const focusMode = ref(false)
-    const tool = ref<AnnotationTool>('pen')
+    const catalogOpen = ref(false)
+    const focusMode = ref(true)
+    const tool = ref<AnnotationTool>('browse')
+    const toggleTools = () => {
+      tool.value = tool.value === 'browse' ? 'pen' : 'browse'
+      textEditor.value = null
+    }
     const color = ref<string>(ANNOTATION_COLORS[0])
     const strokeWidth = ref(3)
     const zoom = ref(1)
     const fitMode = ref(true)
-    const pageHeight = ref(760)
+    const slideHeight = 563
+    const pageHeight = ref(slideHeight)
     const viewport = ref<HTMLElement | null>(null)
     const pageSurface = ref<HTMLElement | null>(null)
     const root = ref<HTMLElement | null>(null)
@@ -430,7 +439,10 @@ export default defineComponent({
 
     const beforeEdit = () => {
       const state = activePage.value
-      if (state) rememberHistory(state)
+      if (state) {
+        rememberHistory(state)
+        state.doc.canvas.height = pageHeight.value
+      }
     }
 
     const eraseAt = (point: AnnotationPoint) => {
@@ -678,9 +690,12 @@ export default defineComponent({
       markChanged(true)
     }
 
-    const fitWidth = () => {
-      const width = viewport.value?.clientWidth ?? 1000
-      zoom.value = Math.min(2.2, Math.max(0.32, (width - 56) / 1000))
+    const fitSlide = () => {
+      const box = viewport.value
+      if (!box?.clientWidth || !box.clientHeight) return
+      // 长材料按一屏宽度展示，保留纵向滚动，避免整题被缩成小字。
+      zoom.value = Math.max(0.1, Math.min((box.clientWidth - 32) / 1000,
+        (box.clientHeight - 32) / Math.min(pageHeight.value, 760)))
       fitMode.value = true
     }
 
@@ -724,11 +739,11 @@ export default defineComponent({
         redo()
         return
       }
-      if (typing) return
+      if (typing && event.key !== 'Escape') return
       if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
         event.preventDefault(); prev()
       } else if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
-        if (target?.closest('button, a, summary')) return
+        if (event.key === ' ' && target?.closest('button, a, summary')) return
         event.preventDefault(); next()
       } else if (event.key === 'Home' && questions.value.length) {
         event.preventDefault(); selectQuestion(0, 0)
@@ -736,6 +751,8 @@ export default defineComponent({
         event.preventDefault(); selectQuestion(questions.value.length - 1)
       } else if (event.key === 'Escape') {
         if (textEditor.value) textEditor.value = null
+        else if (tool.value !== 'browse') toggleTools()
+        else if (catalogOpen.value) catalogOpen.value = false
         else if (focusMode.value) focusMode.value = false
       }
     }
@@ -743,7 +760,7 @@ export default defineComponent({
     const onTouchStart = (event: TouchEvent) => {
       if (tool.value !== 'browse' || event.touches.length !== 1) return
       const target = event.target as HTMLElement | null
-      if (target?.closest('button, a, input, textarea, select, .awb-text-note, .awb-question-content')) return
+      if (target?.closest('button, a, input, textarea, select, .awb-text-note, summary')) return
       touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY, id: event.touches[0].identifier }
     }
     const onTouchEnd = (event: TouchEvent) => {
@@ -823,7 +840,6 @@ export default defineComponent({
         }
         updateQuery()
         await nextTick()
-        fitWidth()
         ensureActivePage()
       } catch (error) {
         loadError.value = errorMessage(error)
@@ -834,6 +850,10 @@ export default defineComponent({
 
     watch([qIndex, stepIndex, sequence, view], () => {
       if (loading.value || !questions.value.length) return
+      if (viewport.value) {
+        viewport.value.scrollTop = 0
+        viewport.value.scrollLeft = 0
+      }
       updateQuery()
       ensureActivePage()
       const q = currentQuestion.value
@@ -845,27 +865,24 @@ export default defineComponent({
       if (sequence.value === 'lesson') void ensureScript(q)
     })
 
-    watch(pageSurface, async (element, old) => {
+    watch(pageSurface, (element) => {
       surfaceObserver?.disconnect()
       if (!element) return
-      surfaceObserver = new ResizeObserver(() => {
-        const height = Math.max(720, Math.ceil(element.getBoundingClientRect().height / Math.max(zoom.value, 0.01)))
-        if (Math.abs(height - pageHeight.value) > 2) pageHeight.value = height
-      })
+      const measure = () => {
+        pageHeight.value = Math.max(slideHeight, element.offsetHeight)
+        if (fitMode.value) fitSlide()
+      }
+      surfaceObserver = new ResizeObserver(measure)
       surfaceObserver.observe(element)
-      await nextTick()
-      const height = Math.max(720, Math.ceil(element.getBoundingClientRect().height / Math.max(zoom.value, 0.01)))
-      pageHeight.value = height
-      void old
+      measure()
     })
 
-    watch(zoom, async () => {
-      await nextTick()
-      const element = pageSurface.value
-      if (element) {
-        const height = Math.max(720, Math.ceil(element.getBoundingClientRect().height / Math.max(zoom.value, 0.01)))
-        pageHeight.value = height
-      }
+    watch(viewport, box => {
+      viewportObserver?.disconnect()
+      if (!box) return
+      viewportObserver = new ResizeObserver(() => { if (fitMode.value) fitSlide() })
+      viewportObserver.observe(box)
+      fitSlide()
     })
 
     onMounted(async () => {
@@ -873,10 +890,6 @@ export default defineComponent({
       window.addEventListener('online', onOnline)
       window.addEventListener('beforeunload', beforeUnload)
       document.addEventListener('visibilitychange', flushAll)
-      if (viewport.value) {
-        viewportObserver = new ResizeObserver(() => { if (fitMode.value) fitWidth() })
-        viewportObserver.observe(viewport.value)
-      }
       await initialize()
     })
 
@@ -924,7 +937,8 @@ export default defineComponent({
       const material = q.material
       const pageStyle = {
         width: '1000px',
-        minHeight: `${pageHeight.value}px`,
+        minHeight: `${Math.max(slideHeight, state?.doc.strokes.length || state?.doc.textNotes.length
+          ? state.doc.canvas.height : 0)}px`,
         transform: `scale(${zoom.value})`,
       }
       const holderStyle = {
@@ -952,19 +966,11 @@ export default defineComponent({
                 ? <button type="button" class="link-btn" onClick={saveActiveNow}>立即重试</button>
                 : null}
             </div>
-            <div class="awb-top-actions">
-              <button type="button" class={['ghost sm', catalogOpen.value && 'on']}
-                onClick={() => { catalogOpen.value = !catalogOpen.value }}>目录</button>
-              <button type="button" class="ghost sm" onClick={() => { focusMode.value = !focusMode.value }}>
-                {focusMode.value ? '退出专注' : '专注'}
-              </button>
-              <button type="button" class="ghost sm" onClick={() => void toggleFullscreen()}>全屏</button>
-              <button type="button" class="primary sm" onClick={saveActiveNow}>保存</button>
-            </div>
+            <button type="button" class="primary sm" onClick={saveActiveNow}>保存</button>
           </header>
 
           <div class="awb-body">
-            {catalogOpen.value && !focusMode.value
+            {catalogOpen.value
               ? (
                 <aside class="awb-catalog" aria-label="讲解目录">
                   <div class="awb-catalog-tabs">
@@ -982,7 +988,10 @@ export default defineComponent({
                           key={item.gid}
                           class={['awb-cat-q', index === qIndex.value && 'on']}
                           aria-current={index === qIndex.value ? 'page' : undefined}
-                          onClick={() => selectQuestion(index)}
+                          onClick={() => {
+                            selectQuestion(index)
+                            if (window.innerWidth <= 760 && sequence.value === 'questions') catalogOpen.value = false
+                          }}
                         >
                           <span class="n">{index + 1}</span>
                           <span>{plain(item.stem, 34) || '题干为空'}</span>
@@ -995,7 +1004,10 @@ export default defineComponent({
                                   type="button"
                                   key={itemStep.stepId}
                                   class={stepIdx === stepIndex.value ? 'on' : ''}
-                                  onClick={() => jumpStep(stepIdx)}
+                                  onClick={() => {
+                                    jumpStep(stepIdx)
+                                    if (window.innerWidth <= 760) catalogOpen.value = false
+                                  }}
                                 >
                                   {stepIdx + 1}. {itemStep.title || itemStep.type}
                                 </button>
@@ -1015,9 +1027,9 @@ export default defineComponent({
               : null}
 
             <main class="awb-main">
-              <div class="awb-tools" aria-label="批注工具">
+              {tool.value !== 'browse' && <div class="awb-tools" role="toolbar" aria-label="批注工具">
                 <div class="awb-tool-group">
-                  {(['browse', 'pen', 'highlighter', 'eraser', 'text'] as AnnotationTool[]).map(item => (
+                  {(Object.keys(TOOL_LABELS) as AnnotationTool[]).filter(item => item !== 'browse').map(item => (
                     <button
                       type="button"
                       class={['awb-tool', tool.value === item && 'on']}
@@ -1025,10 +1037,8 @@ export default defineComponent({
                       title={TOOL_LABELS[item]}
                       onClick={() => { tool.value = item; textEditor.value = null }}
                     >
-                      <span aria-hidden="true">
-                        {item === 'browse' ? '↖' : item === 'pen' ? '✎' : item === 'highlighter' ? '▰'
-                          : item === 'eraser' ? '⌫' : 'T'}
-                      </span>
+                      <span aria-hidden="true">{{ pen: '✎', highlighter: '▰', line: '╱', arrow: '↗',
+                        rectangle: '▭', ellipse: '◯', eraser: '⌫', text: 'T', browse: '' }[item]}</span>
                       {TOOL_LABELS[item]}
                     </button>
                   ))}
@@ -1064,29 +1074,7 @@ export default defineComponent({
                   <button type="button" class="ghost sm" disabled={!canRedo.value} onClick={redo} title="重做 Ctrl+Shift+Z">重做</button>
                   <button type="button" class="ghost sm danger" onClick={clearPage}>清空本页</button>
                 </div>
-                <div class="awb-tool-group awb-zoom">
-                  <button type="button" class="ghost sm" onClick={() => changeZoom(-0.1)} aria-label="缩小">−</button>
-                  <span>{Math.round(zoom.value * 100)}%</span>
-                  <button type="button" class="ghost sm" onClick={() => changeZoom(0.1)} aria-label="放大">＋</button>
-                  <button type="button" class="ghost sm" onClick={fitWidth}>适应宽度</button>
-                  <button type="button" class="ghost sm" onClick={actualSize}>100%</button>
-                </div>
-              </div>
-
-              <div class="awb-view-tabs">
-                <div class="seg">
-                  {(['question', 'answer', 'analysis'] as ViewMode[]).map(item => (
-                    <button type="button" class={['seg-btn', view.value === item && 'on']}
-                      aria-pressed={view.value === item} onClick={() => setView(item)}>
-                      {VIEW_LABELS[item]}
-                    </button>
-                  ))}
-                </div>
-                <span class="awb-page-label">
-                  第 {qIndex.value + 1} 题{step ? ` · ${step.title || step.type}` : ''}
-                  {record.value ? ' · 记录快照' : ' · 当前试卷'}
-                </span>
-              </div>
+              </div>}
 
               {state?.status === 'conflict'
                 ? (
@@ -1179,6 +1167,7 @@ export default defineComponent({
                           color={color.value}
                           width={strokeWidth.value}
                           pageHeight={pageHeight.value}
+                          zoom={zoom.value}
                           onBefore-edit={beforeEdit}
                           onChange={markChanged}
                           onErase={eraseAt}
@@ -1213,15 +1202,43 @@ export default defineComponent({
               </div>
 
               <footer class="awb-footer">
+                {focusMode.value && <a class="awb-back" href="/web/" title="返回题库编辑器">← 题库</a>}
+                <button type="button" class={['ghost sm', catalogOpen.value && 'on']} aria-expanded={catalogOpen.value}
+                  onClick={() => { catalogOpen.value = !catalogOpen.value }}>目录</button>
                 <button type="button" class="ghost" onClick={prev}
                   disabled={qIndex.value === 0 && (!sequence.value || stepIndex.value <= 0)}>← 上一页</button>
-                <span>{progressText.value} · 方向键翻页 / Ctrl+S 保存</span>
+                <span>{progressText.value}</span>
                 <button type="button" class="primary" onClick={next}
                   disabled={qIndex.value >= questions.value.length - 1 &&
                     (sequence.value !== 'lesson' || stepIndex.value >= currentSteps.value.length - 1)}>
                   下一页 →
                 </button>
+                <div class="awb-view-tabs">
+                  <div class="seg">
+                    {(['question', 'answer', 'analysis'] as ViewMode[]).map(item => (
+                      <button type="button" class={['seg-btn', view.value === item && 'on']}
+                        aria-pressed={view.value === item} onClick={() => setView(item)}>
+                        {VIEW_LABELS[item]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button type="button" class={['ghost sm awb-mark', tool.value !== 'browse' && 'on']}
+                  aria-expanded={tool.value !== 'browse'} onClick={toggleTools}>
+                  {tool.value === 'browse' ? '✎ 标记' : '结束标记'}
+                </button>
+                <div class="awb-tool-group awb-zoom">
+                  <button type="button" class="ghost sm" onClick={() => changeZoom(-0.1)} aria-label="缩小">−</button>
+                  <button type="button" class="ghost sm" onClick={actualSize} title="恢复原始大小">{Math.round(zoom.value * 100)}%</button>
+                  <button type="button" class="ghost sm" onClick={() => changeZoom(0.1)} aria-label="放大">＋</button>
+                  <button type="button" class="ghost sm" onClick={fitSlide}>适应</button>
+                </div>
+                <button type="button" class="ghost sm" onClick={() => { focusMode.value = !focusMode.value }}>
+                  {focusMode.value ? '退出专注' : '专注'}
+                </button>
+                <button type="button" class="ghost sm" onClick={() => void toggleFullscreen()}>全屏</button>
               </footer>
+              <progress class="awb-progress" aria-label="讲解进度" max={totalQuestions.value} value={qIndex.value + 1} />
             </main>
           </div>
           {globalMessage.value

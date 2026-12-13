@@ -75,6 +75,18 @@ class PaperSetOrderTest {
     }
 
     @Test
+    fun catalog_refresh_preserves_sheet_order_and_breaks_set_ties_by_gid() {
+        val a = catalogSet("a", "A", 0, 100).copy(
+            papers = listOf(CatalogPaper("one", "a", "一"), CatalogPaper("two", "a", "二")))
+        val b = catalogSet("b", "B", 0, 200)
+        db.applyCatalog(listOf(b, a))
+        db.applyCatalog(listOf(b, a.copy(papers = a.papers.reversed())))
+        val sets = db.listPaperSets()
+        assertEquals(listOf("A", "B"), sets.map { it.title })
+        assertEquals(listOf("二", "一"), sets.first().papers.map { it.name })
+    }
+
+    @Test
     fun unranked_local_sets_keep_newest_first() {
         // 纯本地导入、从没刷过目录：sort_order 全是默认 0，退回按导入时间倒序
         insertLocalSet("先导的", createdAt = 100)

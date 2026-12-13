@@ -70,7 +70,7 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
             new Library { Gid = "l1", AccountId = "a1", Name = "库一" },
             new Library { Gid = "l2", AccountId = "a1", Name = "库二" },
             new Library { Gid = "lx", AccountId = "a2", Name = "别人的库" });
-        // 三个组都没排过（sort_order = 0），旧次序按更新时间倒序：s3 / s2 / s1。
+        // 三个组排序值相同，更新时间与 gid 顺序相反。
         // 建组时 ContentVersioning 会把 UpdatedAt 统一改成“现在”，所以这里存完再补回有区分度的时间。
         db.PaperSets.AddRange(
             new PaperSet { Gid = "s1", LibraryGid = "l1", Title = "一", Rev = 1 },
@@ -228,9 +228,51 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Sets_default_to_updated_desc_before_any_manual_order()
+    public async Task Sets_break_ties_by_gid_regardless_of_update_time()
     {
+        Assert.Equal(["s1", "s2", "s3"], await ListSetGidsAsync());
+    }
+
+    [Fact]
+    public async Task Paper_order_survives_edits_and_breaks_ties_by_gid()
+    {
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", _token);
+        async Task Push(string gid, int baseRev, object payload)
+        {
+            var response = await _client.PostAsJsonAsync("/v1/sync/push",
+                new { items = new[] { new { entity = "paper", gid, baseRev, payload } } });
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("applied", body.GetProperty("results")[0].GetProperty("status").GetString());
+        }
+        await Push("b", 0, new { setGid = "s1", name = "B", sortOrder = 1 });
+        await Push("c", 0, new { setGid = "s1", name = "C", sortOrder = 0 });
+        await Push("a", 0, new { setGid = "s1", name = "A", sortOrder = 1 });
+        await Push("b", 1, new { name = "edited" });
+        await Push("d", 0, new { setGid = "s1", name = "D" });
+        var result = await _client.GetFromJsonAsync<JsonElement>("/v1/editor/papers?setGid=s1");
+        var papers = result.GetProperty("papers").EnumerateArray().ToList();
+        Assert.Equal(["c", "a", "b", "d"], papers.Select(p => p.GetProperty("gid").GetString()).ToList());
+        Assert.Equal([0, 1, 1, 2], papers.Select(p => p.GetProperty("sortOrder").GetInt32()).ToList());
+    }
+
+    [Fact]
+    public async Task Upgrade_freezes_old_order_only_once()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        db.Papers.AddRange(new Paper { Gid = "a", SetGid = "s1" }, new Paper { Gid = "b", SetGid = "s1" });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE papers SET updated_at = CASE gid WHEN 'b' THEN 20 ELSE 10 END;
+            UPDATE paper_sets SET updated_at = CASE gid WHEN 's3' THEN 30 WHEN 's2' THEN 20 ELSE 10 END;
+            ALTER TABLE papers RENAME COLUMN sort_order TO old_order;
+            """);
+        db.EnsurePaperMetadataColumns();
+        await db.Database.ExecuteSqlRawAsync("UPDATE papers SET updated_at = 100 WHERE gid = 'a'");
+        db.EnsurePaperMetadataColumns();
         Assert.Equal(["s3", "s2", "s1"], await ListSetGidsAsync());
+        Assert.Equal(["b", "a"], await db.Papers.OrderBy(p => p.SortOrder).Select(p => p.Gid).ToListAsync());
     }
 
     [Fact]
@@ -275,11 +317,11 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
     [Fact]
     public async Task Unknown_and_foreign_gids_are_ignored_and_unlisted_sets_go_last()
     {
-        // sx 是别的账号的组；nope 不存在；只传 s2，没传到的 s3 / s1 按原次序排到后面
+        // sx 是别的账号的组；nope 不存在；只传 s2，没传到的 s1 / s3 按原次序排到后面
         var response = await PostOrderAsync(new { setGids = new[] { "s2", "sx", "nope" } });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        Assert.Equal(["s2", "s3", "s1"], await ListSetGidsAsync());
+        Assert.Equal(["s2", "s1", "s3"], await ListSetGidsAsync());
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
         var foreign = await db.PaperSets.AsNoTracking().FirstAsync(s => s.Gid == "sx");
@@ -293,7 +335,7 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await PostOrderAsync(new { nope = 1 })).StatusCode);
 
         // 失败不该改库
-        Assert.Equal(["s3", "s2", "s1"], await ListSetGidsAsync());
+        Assert.Equal(["s1", "s2", "s3"], await ListSetGidsAsync());
     }
 
     [Fact]
@@ -314,6 +356,6 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         // 另一个账号只排得动自己那一组，a1 的列表一点没变
-        Assert.Equal(["s3", "s2", "s1"], await ListSetGidsAsync());
+        Assert.Equal(["s1", "s2", "s3"], await ListSetGidsAsync());
     }
 }

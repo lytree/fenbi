@@ -558,11 +558,37 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
             });
             EnsureColumns("paper_sets", [
                 ("content_rev", "INTEGER NOT NULL DEFAULT 0"),
-                // 套卷顺序：旧库补 0，等于「全都按更新时间倒序」，和加这列之前一样
                 ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
                 // 套卷层级：空串 = 顶层；旧库补空串，层级结构保持原来的平铺
                 ("parent_gid", "TEXT NOT NULL DEFAULT ''"),
             ]);
+            // 仅升级时冻结旧列表顺序，之后编辑时间不再参与排序。
+            using (var order = connection.CreateCommand())
+            {
+                using var transaction = connection.BeginTransaction();
+                order.Transaction = transaction;
+                order.CommandText = "SELECT COUNT(*) FROM pragma_table_info('papers') WHERE name='sort_order'";
+                if (Convert.ToInt32(order.ExecuteScalar()) == 0)
+                {
+                    order.CommandText = """
+                        ALTER TABLE papers ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+                        WITH ranked AS (
+                            SELECT gid, ROW_NUMBER() OVER (PARTITION BY set_gid ORDER BY updated_at DESC, gid) - 1 AS pos
+                            FROM papers
+                        )
+                        UPDATE papers SET sort_order = ranked.pos FROM ranked WHERE papers.gid = ranked.gid;
+                        WITH ranked AS (
+                            SELECT s.gid, ROW_NUMBER() OVER (
+                                PARTITION BY l.account_id, s.parent_gid ORDER BY s.sort_order, s.updated_at DESC, s.gid
+                            ) - 1 AS pos
+                            FROM paper_sets s JOIN libraries l ON l.gid = s.library_gid
+                        )
+                        UPDATE paper_sets SET sort_order = ranked.pos FROM ranked WHERE paper_sets.gid = ranked.gid;
+                        """;
+                    order.ExecuteNonQuery();
+                }
+                transaction.Commit();
+            }
             using (var index = connection.CreateCommand())
             {
                 index.CommandText = "CREATE INDEX IF NOT EXISTS idx_paper_sets_parent ON paper_sets(parent_gid)";

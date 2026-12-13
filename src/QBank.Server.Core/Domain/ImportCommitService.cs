@@ -149,6 +149,7 @@ public static class ImportCommitService
             paper = new Paper
             {
                 Gid = Guid.NewGuid().ToString(), SetGid = setGid, Name = options.NewPaperName.Trim(),
+                SortOrder = await ContentStore.NextPaperOrderAsync(db, setGid),
                 SourceKind = "other", Rev = 0, ContentRev = 0, UpdatedAt = now,
             };
             db.Papers.Add(paper);
@@ -275,6 +276,7 @@ public static class ImportCommitService
         var setGid = Guid.NewGuid().ToString();
         db.PaperSets.Add(new PaperSet
         {
+            SortOrder = await ContentStore.NextSetOrderAsync(db, account.Id, ""),
             Gid = setGid, LibraryGid = libraryGid, Title = "导入试卷", Rev = 1, UpdatedAt = now,
         });
         Accounts.RecordChange(db, account.Id, "set", setGid, "upsert", 1, now);

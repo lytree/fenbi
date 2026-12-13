@@ -46,8 +46,7 @@ public static class LibraryReadEndpoints
                 query = query.Where(s => s.LibraryGid == libraryGid);
             }
             var sets = await query
-                // sort_order 是用户拖出来的次序，跨设备一致；没排过的（0）按更新时间倒序，新组自然在最前
-                .OrderBy(s => s.SortOrder).ThenByDescending(s => s.UpdatedAt)
+                .OrderBy(s => s.SortOrder).ThenBy(s => s.Gid)
                 .Select(s => new
                 {
                     gid = s.Gid,
@@ -119,11 +118,12 @@ public static class LibraryReadEndpoints
                     q.PaperGid == p.Gid && q.Disabled == 0 && q.Subject == module));
             }
             var papers = await query
-                .OrderByDescending(p => p.UpdatedAt)
+                .OrderBy(p => p.SortOrder).ThenBy(p => p.Gid)
                 .Select(p => new
                 {
                     gid = p.Gid,
                     setGid = p.SetGid,
+                    sortOrder = p.SortOrder,
                     name = p.Name,
                     description = p.Description,
                     mode = p.Mode,

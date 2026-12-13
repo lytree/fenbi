@@ -6,7 +6,6 @@ import {
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { formatTime } from '../util'
-import { openExamSetup } from '../exam'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {
@@ -195,14 +194,6 @@ export default defineComponent({
               )
               : (
                 <>
-                  <button
-                    class="ghost"
-                    disabled={!state.paper}
-                    title="用当前卷在线做题：选答案、交卷、出报告，成绩写入记录"
-                    onClick={openExamSetup}
-                  >
-                    练习本卷
-                  </button>
                   <button class="ghost" disabled={!state.paper} onClick={check}>检查全部卷</button>
                   <button
                     class="primary"

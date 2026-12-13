@@ -7,6 +7,14 @@ namespace QBank.Server.Domain;
 /// <summary>题库领域逻辑：归属校验、DTO 映射、载荷铺写、备份恢复。</summary>
 public static class ContentStore
 {
+    public static async Task<int> NextPaperOrderAsync(QBankDbContext db, string setGid) =>
+        (await db.Papers.Where(p => p.SetGid == setGid).MaxAsync(p => (int?)p.SortOrder) ?? -1) + 1;
+
+    public static async Task<int> NextSetOrderAsync(QBankDbContext db, string accountId, string parentGid) =>
+        (await db.PaperSets.Where(s => s.ParentGid == parentGid &&
+            db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == accountId))
+            .MaxAsync(s => (int?)s.SortOrder) ?? -1) + 1;
+
     public static async Task<Paper?> LoadPaperAsync(QBankDbContext db, string accountId, string gid) =>
         await db.Papers
             .Where(p => p.Gid == gid
@@ -233,6 +241,7 @@ public static class ContentStore
                     {
                         Gid = setGid,
                         LibraryGid = libraryGid,
+                        SortOrder = Api.Int(set, "sortOrder", sets),
                         Title = Api.Text(set, "title", "未命名组"),
                         Source = Api.Text(set, "source"),
                         Archived = set.TryGetProperty("archived", out var a) && a.ValueKind == JsonValueKind.True ? 1 : 0,
@@ -247,6 +256,7 @@ public static class ContentStore
                     if (parentTitle.Length > 0) pendingParents.Add((entity, parentTitle));
 
                     if (!set.TryGetProperty("papers", out var paperArray) || paperArray.ValueKind != JsonValueKind.Array) continue;
+                    var paperOrder = 0;
                     foreach (var paper in paperArray.EnumerateArray())
                     {
                         var paperGid = Guid.NewGuid().ToString();
@@ -254,6 +264,7 @@ public static class ContentStore
                         {
                             Gid = paperGid,
                             SetGid = setGid,
+                            SortOrder = Api.Int(paper, "sortOrder", paperOrder++),
                             Name = Api.Text(paper, "name", "未命名卷"),
                             Description = Api.Text(paper, "description"),
                             Mode = Api.Text(paper, "mode"),

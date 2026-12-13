@@ -68,7 +68,7 @@ export default defineComponent({
       if (hasTypeTree) h += `<span class="pv-tag lv2">${esc(lv2 || LEVEL_NONE)}</span>`
       const gid = questionGidOf(q)
       const favOn = !!gid && reviewUi.favoriteGids.includes(gid)
-      const favAct = gid
+      const favAct = clientEnd.value && gid
         ? `<button class="pv-act${favOn ? ' on' : ''}" data-act="fav" title="${
           favOn ? '取消收藏' : '收藏（进入复习中心的收藏题）'
         }" aria-label="收藏">★</button>`

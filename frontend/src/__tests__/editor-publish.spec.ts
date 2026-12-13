@@ -143,6 +143,7 @@ it('版本未变时按原标识发布，改组名也不会新建一组', async (
   await publishServer('新组名', true, sheets, 0, opened.publishBase)
   expect(send).toHaveBeenCalledTimes(1)
   const { items } = JSON.parse(String(send.mock.calls[0][1]?.body))
+  expect(items[1].payload.sortOrder).toBe(0)
   expect(items).toEqual([
     expect.objectContaining({ gid: 'set', baseRev: 1 }),
     expect.objectContaining({ gid: 'sheet', baseRev: 2 }),

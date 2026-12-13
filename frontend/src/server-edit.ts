@@ -585,7 +585,7 @@ export async function publishServer(
   let questionCount = 0
   let disabledQuestions = 0
 
-  for (const sheet of sheets) {
+  for (const [sortOrder, sheet] of sheets.entries()) {
     const byGid = existingPapers.find((p) => p.gid === (sheet.serverGid as string | undefined))
     const byName = existingPapers.find((p) => p.name === sheet.name)
     const existing = byGid ?? (base ? undefined : byName)
@@ -601,6 +601,7 @@ export async function publishServer(
       baseRev: paperBaseRev,
       payload: {
         setGid,
+        sortOrder,
         name: sheet.name,
         durationMin: (sheet as any).durationMin ?? 0,
         totalScore: (sheet as any).totalScore ?? 0,

@@ -10,7 +10,6 @@ import AnswerPane from './components/AnswerPane'
 import PreviewPane from './components/PreviewPane'
 import TrialPane from './components/TrialPane'
 import RecordsPane from './components/RecordsPane'
-import ReviewPane from './components/ReviewPane'
 import ToolDialog from './components/ToolDialog'
 import RecitePane from './components/RecitePane'
 import LibraryPane from './components/LibraryPane'
@@ -20,8 +19,6 @@ import RecitePreview from './components/RecitePreview'
 import ModalHost from './components/ModalHost'
 import Toast from './components/Toast'
 import SearchResults from './components/SearchResults'
-import ExamOverlay from './components/ExamOverlay'
-import ExamSetupDialog from './components/ExamSetupDialog'
 import LessonPlayer from './components/LessonPlayer'
 import AnnotationWorkbench from './AnnotationWorkbench'
 import { readAnnotationQuery } from './annotation-route'
@@ -36,8 +33,6 @@ import {
 import { isFullPane, openFullPage } from './fullview'
 import type { FullPane } from './fullview'
 import type { QuestionType } from './types'
-import { openExamSetup } from './exam'
-import { refreshReviewUi } from './review'
 import { handleFileInput } from './images'
 import { initTheme } from './theme'
 import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './scale'
@@ -79,14 +74,10 @@ export default defineComponent({
       previewHidden.value = hidden
     }
 
-    /**
-     * 记录 / 复习不再挤在 330px 的右栏里：切成宽幅工作区，
-     * 编辑区让位，右栏铺满剩下的整块版面（.pane-wide）。
-     */
-    const paneWide = () => state.mode === 'paper' && (state.pane === 'records' || state.pane === 'review')
+    const paneWide = () => state.mode === 'paper' && state.pane === 'records'
 
     /** 左侧导航轨切视图：窄屏收起过右栏的，也一并拉出来 */
-    const onRailPane = (pane: 'answer' | 'records' | 'review') => {
+    const onRailPane = (pane: 'answer' | 'records') => {
       state.pane = pane
       setsOpen.value = false
       setPreviewHidden(false)
@@ -137,9 +128,6 @@ export default defineComponent({
       syncViewport()
       // 停手 700ms 存一次之外，每 30 秒再兜一次底；关页面时立刻落盘
       startDraftAutoSave()
-      refreshReviewUi()
-      window.addEventListener('qbank:review-changed', refreshReviewUi)
-      window.addEventListener('qbank:records-changed', refreshReviewUi)
       try {
         await loadSets()
       } catch {
@@ -175,8 +163,6 @@ export default defineComponent({
       window.removeEventListener('resize', keepFocusedVisible)
       window.visualViewport?.removeEventListener('resize', keepFocusedVisible)
       document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('qbank:review-changed', refreshReviewUi)
-      window.removeEventListener('qbank:records-changed', refreshReviewUi)
       stopDraftAutoSave()
     })
 
@@ -584,19 +570,6 @@ export default defineComponent({
                       试答
                     </button>
                   </div>
-                  {/* 普通整卷入口统一先进开考设置；错题 / 收藏 / 复习仍直接开始。 */}
-                  <div class="tool-tabs">
-                    <div class="exam-startbar">
-                      <button
-                        class="primary"
-                        data-exam-start
-                        title="设置模板、顺序、题量与判题方式后开考"
-                        onClick={openExamSetup}
-                      >
-                        开考
-                      </button>
-                    </div>
-                  </div>
                   {/* 窄栏里整卷过一遍太憋屈：这三页都能整页铺开看（新标签页，只读） */}
                   {isFullPane(state.pane)
                     ? (
@@ -622,7 +595,7 @@ export default defineComponent({
                   ? <AnswerPane />
                   : state.pane === 'preview' ? <PreviewPane embedded />
                   : state.pane === 'trial' ? <TrialPane wide={wideTrial.value} onWidth={v => { wideTrial.value = v }} />
-                  : state.pane === 'records' ? <RecordsPane /> : <ReviewPane />}
+                  : state.pane === 'records' ? <RecordsPane /> : null}
               </aside>
             )
             : null}
@@ -635,8 +608,6 @@ export default defineComponent({
         <ModalHost />
         <ToolDialog />
         <Toast />
-        <ExamSetupDialog />
-        <ExamOverlay />
         <LessonPlayer />
 
         <input

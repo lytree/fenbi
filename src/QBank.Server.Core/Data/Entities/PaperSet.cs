@@ -19,7 +19,7 @@ public sealed class PaperSet
     [Column("parent_gid")] public string ParentGid { get; set; } = "";
 
     /// <summary>
-    /// 组在列表里的次序，越小越靠前；同值时按更新时间倒序。
+    /// 组在列表里的次序，越小越靠前；同值时按 gid 升序。
     /// 用户拖一次就整串重编号（0..n-1），所以换设备、换浏览器看到的顺序一致。
     /// </summary>
     [Column("sort_order")] public int SortOrder { get; set; }

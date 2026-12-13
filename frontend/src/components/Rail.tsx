@@ -2,7 +2,6 @@ import { defineComponent } from 'vue'
 import type { PropType } from 'vue'
 import { editorUi, issueCounts, openTool, state } from '../store'
 import type { EditorTool } from '../store'
-import { reviewUi } from '../review'
 import { annotationHref } from '../annotation-route'
 import { currentSheet } from '../paper-store'
 
@@ -10,7 +9,7 @@ import { currentSheet } from '../paper-store'
  * 左侧图标导航轨：整套界面的「功能地图」。
  *
  * 顶栏负责切换题库和背诵，导航轨仅显示题库功能。
- *   视图    编辑 / 记录 / 复习（编辑回到三栏，记录与复习铺成宽幅工作区）
+ *   视图    编辑 / 记录 / 批注
  *   工具    校验 / 版本 / 资源 / 服务器（弹层，不占版面）
  *
  * 窄屏时整条轨换成底部导航（见 styles.scss `.rail`）。
@@ -28,7 +27,6 @@ const ICONS = {
   sets: 'M3.4 5.6h4l1.4 1.8h7.8v8.4a1 1 0 0 1-1 1H4.4a1 1 0 0 1-1-1V5.6Z',
   edit: 'M13.2 3.3a1.7 1.7 0 0 1 2.4 0l1.1 1.1a1.7 1.7 0 0 1 0 2.4l-8.8 8.8-3.6.9.9-3.6 8-8.6Z',
   clock: 'M10 3.4a6.6 6.6 0 1 0 0 13.2 6.6 6.6 0 0 0 0-13.2ZM10 6.2V10l2.6 1.6',
-  repeat: 'M4.2 8.2A6 6 0 0 1 15.6 8M15.8 11.8A6 6 0 0 1 4.4 12M15.6 5.2v3h-3M4.4 14.8v-3h3',
   shield: 'M10 3.2 15.6 5v4.4c0 3.4-2.3 5.7-5.6 6.9-3.3-1.2-5.6-3.5-5.6-6.9V5L10 3.2Zm-2.5 6.6 1.8 1.8 3.3-3.5',
   layers: 'M10 3.2 3.4 6.6 10 10l6.6-3.4L10 3.2ZM3.4 10 10 13.4 16.6 10M3.4 13.4 10 16.8l6.6-3.4',
   image: 'M3.6 4.6h12.8v10.8H3.6zM3.6 12.4l3.6-3.4 3 2.8 2.4-2.2 3.8 3.4M12.6 7.6h.01',
@@ -43,14 +41,14 @@ const ICONS = {
 export default defineComponent({
   name: 'Rail',
   props: {
-    /** 切到「编辑 / 记录 / 复习」时由 App 负责展开右栏 */
-    pickPane: { type: Function as PropType<(pane: 'answer' | 'records' | 'review') => void>, required: true },
+    /** 切到「编辑 / 记录」时由 App 负责展开右栏 */
+    pickPane: { type: Function as PropType<(pane: 'answer' | 'records') => void>, required: true },
     /** 拉出 / 收起左侧套卷抽屉 */
     toggleSets: { type: Function as PropType<() => void>, required: true },
     setsOpen: { type: Boolean, default: false },
   },
   setup(props) {
-    const goPane = (pane: 'answer' | 'records' | 'review') => {
+    const goPane = (pane: 'answer' | 'records') => {
       // 闸门先于状态：窄屏收起了右栏，点导航也要把它拉出来
       props.pickPane(pane)
     }
@@ -111,20 +109,6 @@ export default defineComponent({
                 <Ico d="M4 4.5h12v11H9l-4 3v-3H4v-11Zm3 3h6M7 10.5h4" />
                 <span class="rl">批注</span>
               </a>
-              <button
-                class={['rail-item', state.pane === 'review' && 'on']}
-                title="复习日程、错题本、收藏夹；支持全部题库 / 最近开考卷筛选"
-                aria-current={state.pane === 'review' ? 'page' : undefined}
-                onClick={() => {
-                  // 已在复习页时也回到日程；错题/收藏可从学习概览或页内切换。
-                  if (state.pane === 'review') reviewUi.requestedView = 'due'
-                  goPane('review')
-                }}
-              >
-                <Ico d={ICONS.repeat} />
-                <span class="rl">学习</span>
-                {reviewUi.dueCount > 0 ? <span class="rail-badge">{reviewUi.dueCount}</span> : null}
-              </button>
             </div>
 
             <div class="rail-sep" role="presentation"></div>

@@ -1,6 +1,33 @@
 /** Server 私有批注的传输无关模型、定位键与几何辅助。坐标一律相对整页宽高归一化。 */
 
-export type AnnotationTool = 'browse' | 'pen' | 'highlighter' | 'eraser' | 'text'
+export type AnnotationTool = 'browse' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'line' | 'arrow' | 'rectangle' | 'ellipse'
+
+// 用普通笔迹保存图形。重复折点让画布的二次曲线平滑算法保留尖角。
+export function shapePoints(tool: AnnotationTool, start: AnnotationPoint, end: AnnotationPoint,
+  height: number, width: number): AnnotationPoint[] {
+  const [x, y] = start
+  const [u, v] = end
+  if (tool === 'rectangle') {
+    return [start, [u, y], [u, y], end, end, [x, v], [x, v], start]
+  }
+  if (tool === 'ellipse') {
+    return Array.from({ length: 65 }, (_, i) => {
+      const angle = i * Math.PI / 32
+      return [x + (u - x) * (1 + Math.cos(angle)) / 2, y + (v - y) * (1 + Math.sin(angle)) / 2]
+    })
+  }
+  if (tool === 'arrow') {
+    const dx = (u - x) * 1000
+    const dy = (v - y) * height
+    const angle = Math.atan2(dy, dx)
+    const size = Math.min(Math.hypot(dx, dy) / 2, 14 + width * 2)
+    const wing = (a: number) => normalizedPoint(u * 1000 - size * Math.cos(a), v * height - size * Math.sin(a),
+      { left: 0, top: 0, width: 1000, height })
+    const left = wing(angle - 0.48)
+    return [start, end, end, left, left, end, end, wing(angle + 0.48)]
+  }
+  return [start, end]
+}
 
 export interface AnnotationPoint extends Array<number> {
   0: number

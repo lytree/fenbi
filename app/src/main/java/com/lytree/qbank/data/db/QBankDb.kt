@@ -158,6 +158,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV25SetOrder(db)
         createV26SetParent(db)
         createV27LocalArchive(db)
+        createV28PaperOrder(db)
     }
 
     /**
@@ -287,6 +288,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         // v26：套卷允许多层级——parent_id 指向父套卷（0 = 顶层），首页按树展开
         if (oldVersion < 26) createV26SetParent(db)
         if (oldVersion < 27) createV27LocalArchive(db)
+        if (oldVersion < 28) createV28PaperOrder(db)
+    }
+
+    private fun createV28PaperOrder(db: SQLiteDatabase) {
+        if (hasTable(db, "papers") && !hasColumn(db, "papers", "sort_order")) {
+            db.execSQL("ALTER TABLE papers ADD COLUMN sort_order INTEGER")
+        }
     }
 
     private fun createV27LocalArchive(db: SQLiteDatabase) {
@@ -400,8 +408,6 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (hasTable(db, "paper_sets") && !hasColumn(db, "paper_sets", "sort_order")) {
             db.execSQL("ALTER TABLE paper_sets ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
         }
-        // 列表每次刷新都按 (sort_order, updated_at, created_at) 排；组数量级不大，
-        // 但首页每次 onResume 都查一遍，有索引就不至于全表扫。
         // 只引 sort_order 这一列：老库/最小化测试库里没有 archived，索引带它会直接建失败。
         if (hasTable(db, "paper_sets") && hasColumn(db, "paper_sets", "sort_order")) {
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_set_order ON paper_sets(sort_order)")
@@ -2784,11 +2790,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                          AND NOT EXISTS (SELECT 1 FROM paper_questions WHERE paper_id = papers.id)""",
                     arrayOf(Paper.DOWNLOAD_UNAVAILABLE, setId, Paper.DOWNLOAD_NOT_DOWNLOADED),
                 )
-                set.papers.forEach { paper ->
-                    if (paper.gid.isBlank()) return@forEach
+                set.papers.forEachIndexed { index, paper ->
+                    if (paper.gid.isBlank()) return@forEachIndexed
                     paperCount++
                     val existingPaper = rowIdByGid(db, "papers", "paper", paper.gid)
                     val values = ContentValues().apply {
+                        put("sort_order", index)
                         put("name", paper.name.ifBlank { "未命名卷" })
                         put("description", paper.description)
                         put("duration_min", paper.durationMin)
@@ -3327,14 +3334,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /**
      * 列表用：组 + 组内试卷（不含题目正文）。
      *
-     * 次序跟服务端走：`sort_order` 升序，其次「最后更新时间」倒序，最后才是导入时间倒序。
-     * 「最后更新时间」取服务端的 `updated_at`，没有（纯本地导入、从没刷过目录）就用导入时间，
-     * 这样纯本地的库排序结果和升级前逐条一致。
-     * 网页编辑器里拖过组序后，刷新目录会把服务端的序号落到本机（见 [applyCatalog]），
-     * 首页与编辑器看到的是同一个次序。没联网、没刷过目录的老库整列都是 0，
-     * 于是自然退回「按导入时间倒序、最新的那批在最上面」——和升级前一样。
-     * 组内按建卷顺序（id 升序），也就是文件里第 1 个工作表排第 1，
-     * 不会因为先插进去的时间戳差几毫秒而乱序。
+     * 刷新目录后按服务端的组序和组内工作表次序展示。
+     * 未刷过目录的本地卷保留建卷顺序。
      * `set_id = 0` 的漏网卷子兜底归到「未分组」，不让它从列表里消失。
      *
      * @param includeArchived 归档的组要不要一起读。默认不读（首页、网页侧栏都只显示在用的），
@@ -3367,7 +3368,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                       IFNULL(s.parent_id, 0), IFNULL(s.archived, 0)
                FROM paper_sets s
                ORDER BY IFNULL(s.sort_order, 0) ASC,
-                        COALESCE(NULLIF(s.updated_at, 0), s.created_at) DESC,
+                        IFNULL(s.gid, '') ASC,
                         s.created_at DESC, s.id DESC""",
             null
         ).use { c ->
@@ -3401,12 +3402,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         if (!withPapers) return visible
 
-        val papers = listPapers(includeDisabled = includeDisabledPapers)
+        val papers = queryPapers(PaperFilter(includeDisabled = includeDisabledPapers), grouped = true)
         val known = sets.map { it.id }.toHashSet()
         val orphans = papers.filter { it.setId !in known }
         val grouped = papers.groupBy { it.setId }
         val out = visible.map { s ->
-            s.copy(papers = grouped[s.id].orEmpty().sortedBy { it.id })
+            s.copy(papers = grouped[s.id].orEmpty())
         }.toMutableList()
         if (orphans.isNotEmpty()) {
             out.add(
@@ -3518,7 +3519,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      *
      * 条件之间是 AND；空条件表示不限制。默认排除停用卷，显式 [PaperFilter.includeDisabled] 才包含。
      */
-    fun queryPapers(filter: PaperFilter = PaperFilter()): List<Paper> {
+    fun queryPapers(filter: PaperFilter = PaperFilter()): List<Paper> = queryPapers(filter, grouped = false)
+
+    private fun queryPapers(filter: PaperFilter, grouped: Boolean): List<Paper> {
+        val order = if (grouped) "p.sort_order IS NULL, p.sort_order, p.id" else "p.created_at DESC, p.id"
         val clauses = ArrayList<String>()
         val args = ArrayList<String>()
         clauses.add("IFNULL(p.download_state, '') <> '${Paper.DOWNLOAD_UNAVAILABLE}'")
@@ -3570,7 +3574,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                       IFNULL(p.remote_rev, 0), IFNULL(p.remote_updated_at, 0),
                       IFNULL(p.remote_content_hash, '')
                FROM papers p$where
-               ORDER BY p.created_at DESC""", args.toTypedArray()
+               ORDER BY $order""", args.toTypedArray()
         ).use { c ->
             while (c.moveToNext()) {
                 out.add(
@@ -6882,8 +6886,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v26：`paper_sets` 加 `parent_id`（套卷允许多层级）。纯增列、默认 0 = 顶层；
          * 老 App 拒绝恢复 v26 备份，但已有的组、卷与记录一条不少。
+         *
+         * v28：`papers.sort_order` 保存目录中的工作表次序，NULL 表示尚未刷新目录。
          */
-        const val DB_VERSION = 27
+        const val DB_VERSION = 28
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

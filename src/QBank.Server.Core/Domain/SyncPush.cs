@@ -173,6 +173,7 @@ public static class SyncPush
 
     public static void ApplyPaper(Paper paper, JsonElement payload, long now)
     {
+        paper.SortOrder = Api.Int(payload, "sortOrder", paper.SortOrder);
         paper.Name = Api.Text(payload, "name", paper.Name);
         paper.Description = Api.Text(payload, "description", paper.Description);
         paper.Mode = Api.Text(payload, "mode", paper.Mode);
@@ -370,6 +371,8 @@ public static class SyncPush
                     var set = setGid.Length == 0 ? null : await ContentStore.LoadSetAsync(db, account.Id, setGid);
                     if (set is null) return PushRejected(index, "VALIDATION_FAILED", "新卷需要有效的 setGid");
                     var paper = new Paper { Gid = gid, SetGid = setGid, Rev = 1, Profile = "GENERAL" };
+                    if (!payload.TryGetProperty("sortOrder", out _))
+                        paper.SortOrder = await ContentStore.NextPaperOrderAsync(db, setGid);
                     ApplyPaper(paper, payload, now);
                     db.Papers.Add(paper);
                     var change = Accounts.RecordChange(db, account.Id, "paper", gid, "upsert", 1, now);
@@ -418,6 +421,7 @@ public static class SyncPush
                     }
                     var set = new PaperSet { Gid = gid, LibraryGid = libraryGid, Rev = 1 };
                     ApplySet(set, payload, now);
+                    set.SortOrder = await ContentStore.NextSetOrderAsync(db, account.Id, set.ParentGid);
                     db.PaperSets.Add(set);
                     var change = Accounts.RecordChange(db, account.Id, "set", gid, "upsert", 1, now);
                     RecordRevision(db, account.Id, "set", gid, 1, new

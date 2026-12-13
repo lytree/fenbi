@@ -92,7 +92,7 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     vi.useRealTimers()
   })
 
-  it('空批注加载后进入可绘制状态，指针抬笔自动保存且不被代理比较卡住', async () => {
+  it('默认只读，打开标记后可绘制，指针抬笔自动保存且不被代理比较卡住', async () => {
     const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
     await flushPromises()
     await nextTick()
@@ -110,6 +110,14 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
       Object.defineProperty(event, 'currentTarget', { value: canvas.element })
       canvas.element.dispatchEvent(event)
     }
+    expect(wrapper.find('.awb-tools').exists()).toBe(false)
+    expect(wrapper.find('.awb-catalog').exists()).toBe(false)
+    expect(canvas.classes()).toContain('tool-browse')
+    pointer('pointerdown', 100, 100)
+    pointer('pointerup', 100, 100)
+    expect(api.save).not.toHaveBeenCalled()
+    await wrapper.get('.awb-mark').trigger('click')
+    expect(canvas.classes()).toContain('tool-pen')
     pointer('pointerdown', 100, 100)
     pointer('pointermove', 160, 140)
     pointer('pointerup', 220, 180)
@@ -123,6 +131,22 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     const payload = api.save.mock.calls[0][1] as { strokes: unknown[] }
     expect(payload.strokes).toHaveLength(1)
     expect(wrapper.text()).toContain('已自动保存')
+    for (const title of ['直线', '箭头', '矩形', '椭圆']) {
+      await wrapper.get(`button[title="${title}"]`).trigger('click')
+      pointer('pointerdown', 100, 100)
+      pointer('pointermove', 130, 130)
+      pointer('pointerup', 200, 200)
+    }
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(wrapper.find('.awb-tools').exists()).toBe(false)
+    expect(canvas.classes()).toContain('tool-browse')
+    await vi.advanceTimersByTimeAsync(900)
+    await flushPromises()
+    const saved = api.save.mock.calls.at(-1)![1] as { strokes: { tool: string; points: number[][] }[] }
+    expect(saved.strokes.map(s => s.points.length).slice(1)).toEqual([2, 8, 8, 65])
+    expect(saved.strokes.every(s => s.tool === 'pen')).toBe(true)
+    expect(saved.strokes[1].points[1]).toEqual([0.2, 200 / 720])
     wrapper.unmount()
   })
 })

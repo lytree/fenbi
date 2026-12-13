@@ -1,6 +1,6 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 import {
-  createId, normalizedPoint, type AnnotationDoc, type AnnotationPoint, type AnnotationTool,
+  createId, normalizedPoint, shapePoints, type AnnotationDoc, type AnnotationPoint, type AnnotationTool,
 } from './annotation-model'
 
 /**
@@ -15,6 +15,7 @@ export default defineComponent({
     color: { type: String, required: true },
     width: { type: Number, required: true },
     pageHeight: { type: Number, required: true },
+    zoom: { type: Number, required: true },
   },
   emits: ['before-edit', 'change', 'text', 'erase'],
   setup(props, { emit }) {
@@ -23,6 +24,7 @@ export default defineComponent({
     let activePointer: number | null = null
     let drawing = false
     let currentStrokeId = ''
+    let drawingTool: AnnotationTool = 'browse'
 
     const redraw = () => {
       const element = canvas.value
@@ -97,6 +99,7 @@ export default defineComponent({
       event.preventDefault()
       event.stopPropagation()
       activePointer = event.pointerId
+      drawingTool = props.tool
       ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
       emit('before-edit')
       const point = pointFromEvent(event)
@@ -109,7 +112,7 @@ export default defineComponent({
       currentStrokeId = createId('ink')
       props.doc.strokes.push({
         id: currentStrokeId,
-        tool: props.tool,
+        tool: props.tool === 'highlighter' ? 'highlighter' : 'pen',
         color: props.color,
         width: props.width,
         points: [point],
@@ -123,12 +126,18 @@ export default defineComponent({
       event.preventDefault()
       event.stopPropagation()
       const point = pointFromEvent(event)
-      if (props.tool === 'eraser') {
+      if (drawingTool === 'eraser') {
         emit('erase', point)
         return
       }
       const stroke = props.doc.strokes.find(item => item.id === currentStrokeId)
       if (!stroke || stroke.points.length >= 4000) return
+      if (drawingTool !== 'pen' && drawingTool !== 'highlighter') {
+        stroke.points = shapePoints(drawingTool, stroke.points[0], point, props.pageHeight, stroke.width)
+        emit('change', false)
+        redraw()
+        return
+      }
       const last = stroke.points[stroke.points.length - 1]
       // 过滤亚像素级重复点，避免慢速触屏迅速耗尽单笔点数上限。
       if (Math.abs(last[0] - point[0]) < 0.00015 && Math.abs(last[1] - point[1]) < 0.00015) return
@@ -138,6 +147,7 @@ export default defineComponent({
     }
 
     const finish = (event: PointerEvent) => {
+      if (drawing && event.type === 'pointerup' && drawingTool !== 'eraser') onPointerMove(event)
       if (event.pointerId !== activePointer) return
       if (drawing) emit('change', true)
       drawing = false
@@ -149,7 +159,7 @@ export default defineComponent({
     }
 
     watch(() => props.doc, redraw, { deep: true })
-    watch(() => [props.pageHeight, props.tool], () => requestAnimationFrame(redraw))
+    watch(() => [props.pageHeight, props.zoom, props.tool], () => requestAnimationFrame(redraw))
 
     onMounted(() => {
       const element = canvas.value

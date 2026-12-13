@@ -6,7 +6,7 @@ import com.lytree.qbank.data.db.PaperSet
  * 套卷树：**套卷可以任意层级嵌套**，父套卷既能直接挂试卷，也能挂子套卷。
  *
  * 输入是 [com.lytree.qbank.data.db.QBankDb.listPaperSets] 的平铺列表（已按
- * sort_order / updated_at 排好），这里只负责按 `parentId` 建树：
+ * sort_order / gid 排好），这里只负责按 `parentId` 建树：
  * - 同级保持输入次序；
  * - 父级缺失（被删 / 没同步下来）的组当顶层处理，不让整棵子树消失；
  * - 脏数据成环时，环上的组各自当顶层，界面不会互相套死；

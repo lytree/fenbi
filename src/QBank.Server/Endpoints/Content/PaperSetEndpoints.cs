@@ -29,7 +29,7 @@ public static class PaperSetEndpoints
             var body = root.Value;
             var sets = await db.PaperSets
                 .Where(s => db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id))
-                .OrderBy(s => s.SortOrder).ThenByDescending(s => s.UpdatedAt)
+                .OrderBy(s => s.SortOrder).ThenBy(s => s.Gid)
                 .ToListAsync();
             if (sets.Count == 0) return Api.Error(404, "NOT_FOUND", "还没有可排序的题库组");
 
@@ -172,7 +172,7 @@ public static class PaperSetEndpoints
             {
                 ok = true,
                 updated,
-                order = sets.OrderBy(s => s.SortOrder)
+                order = sets.OrderBy(s => s.SortOrder).ThenBy(s => s.Gid, StringComparer.Ordinal)
                     .Select(s => new { gid = s.Gid, parentGid = s.ParentGid, sortOrder = s.SortOrder }),
             });
         });

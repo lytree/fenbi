@@ -7,6 +7,7 @@ namespace QBank.Server.Data.Entities;
 public sealed class Paper
 {
     [Key, Column("gid")] public string Gid { get; set; } = "";
+    [Column("sort_order")] public int SortOrder { get; set; }
     [Column("set_gid")] public string SetGid { get; set; } = "";
     [Column("name")] public string Name { get; set; } = "";
     [Column("description")] public string Description { get; set; } = "";
