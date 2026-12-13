@@ -3,6 +3,7 @@ package com.lytree.qbank.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.os.CountDownTimer
 import android.util.Log
 import android.view.View
@@ -103,7 +104,6 @@ class ExamActivity : AppCompatActivity() {
 
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
-        private const val KEY_NIGHT = "night_mode"
         private const val KEY_MULTI_BROWSE = "multi_browse"
         /** 平板新版式（材料组一题一页）只清一次老的「多题浏览」标记 */
         private const val KEY_TABLET_SPLIT_SEEN = "tablet_split_seen"
@@ -1293,12 +1293,9 @@ class ExamActivity : AppCompatActivity() {
         splitPane.refresh()
     }
 
-    private fun setNightMode(on: Boolean) {        if (nightMode == on) return
-        nightMode = on
-        savePrefs()
-        refreshMorePanelState()
-        // 夜间模式：整页反色配色（参考应用是纯色切换，这里用背景/文字色翻转实现）
-        applyNightMode()
+    private fun setNightMode(on: Boolean) {
+        if (nightMode == on) return
+        SettingsExamPrefs.setNight(this, on)
     }
 
     /**
@@ -2181,6 +2178,11 @@ class ExamActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        val night = SettingsExamPrefs.isNight(this)
+        if (nightMode != night) {
+            nightMode = night
+            if (::adapter.isInitialized) applyNightMode()
+        }
         // 平板横竖屏都放开；手机万一本机型允许旋转，仍然钉在竖屏
         ScreenAdapt.applyOrientation(this)
         if (::adapter.isInitialized) {
@@ -2437,7 +2439,7 @@ class ExamActivity : AppCompatActivity() {
     private fun loadPrefs() {
         val p = getSharedPreferences(PREFS, MODE_PRIVATE)
         fontScale = FONT_SCALES.getOrElse(p.getInt(KEY_FONT_SCALE, 1)) { 1f }
-        nightMode = p.getBoolean(KEY_NIGHT, false)
+        nightMode = SettingsExamPrefs.isNight(this)
         // 平板默认单题浏览：材料组页是「上材料 / 下题目」一题一页，多题连续卷面用不上这套版式
         multiBrowse = p.getBoolean(KEY_MULTI_BROWSE, !isTablet)
         // 老安装里存着「多题浏览」，会把平板新的一题一页盖掉：平板头一次进来清一次，之后按用户选的来
@@ -2455,7 +2457,6 @@ class ExamActivity : AppCompatActivity() {
     private fun savePrefs() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().apply {
             putInt(KEY_FONT_SCALE, FONT_SCALES.indexOfFirst { it == fontScale }.let { if (it < 0) 1 else it })
-            putBoolean(KEY_NIGHT, nightMode)
             putBoolean(KEY_MULTI_BROWSE, multiBrowse)
             putBoolean(KEY_PRACTICE, practiceMode)
             putBoolean(KEY_COMPACT, compactMode)

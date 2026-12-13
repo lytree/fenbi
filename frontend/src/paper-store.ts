@@ -144,9 +144,9 @@ export function askConfirm(title: string, message: string, okText = '确定'): P
   })
 }
 
-export function showErrors(title: string, message: string): Promise<void> {
+export function showErrors(title: string, message: string, label?: string): Promise<void> {
   return new Promise((resolve) => {
-    ui.modal = { kind: 'errors', title, message, resolve }
+    ui.modal = { kind: 'errors', title, message, label, resolve }
   })
 }
 

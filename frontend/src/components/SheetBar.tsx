@@ -230,6 +230,9 @@ export default defineComponent({
       const checked = available.filter(gid => selected.value.has(gid))
       const removable = sheets.length > 1
       const i = menu.value?.index ?? -1
+      const menuGid = sheets[i]?.serverGid
+      const current = menuGid && permissions.get(menuGid)
+      const useSelection = batch.value && menuGid && selected.value.has(menuGid)
       const last = sheets.length - 1
       const action = (label: string, run: () => void, disabled = false) => (
         <button type="button" disabled={disabled} onClick={() => { closeMenu(); run() }}>{label}</button>
@@ -357,16 +360,7 @@ export default defineComponent({
                         : null}
                     </div>
                     {gid && status ? (
-                      <select class={['sb-publication', status]} aria-label={`《${s.name}》发布状态`}
-                        title="立即修改服务端已保存试卷的发布状态，不提交题目修改"
-                        value={status} disabled={ui.busy || batch.value}
-                        onClick={e => e.stopPropagation()} onDblclick={e => e.stopPropagation()}
-                        onChange={e => {
-                          const select = e.target as HTMLSelectElement
-                          const target = select.value as Publication
-                          select.value = status
-                          void changePublication([gid], target)
-                        }}>{statuses()}</select>
+                      <span class={['sb-status', status]} title="右键修改发布状态">{publicationLabels[status]}</span>
                     ) : base && <span class="mini-hint">{gid ? '发布状态不可用' : '提交到题库后可设置下载权限'}</span>}
                   </div>
                 </div>
@@ -376,7 +370,7 @@ export default defineComponent({
 
           {menu.value && sheets[i] && (
             <Teleport to="body">
-              <div ref={menuEl} class="sheet-menu" role="group" aria-label={sheets[i].name}
+              <div ref={menuEl} class={['sheet-menu', current && 'has-publication']} role="group" aria-label={sheets[i].name}
                 style={{ left: menu.value.x + 'px', top: menu.value.y + 'px' }}
                 onContextmenu={(e) => e.preventDefault()}>
                 {action('向上移动', () => moveSheet(i, i - 1), i === 0)}
@@ -387,6 +381,24 @@ export default defineComponent({
                 {action('新建工作表', create)}
                 {action('重命名', () => rename(i))}
                 {action('卷配置', () => { configIndex.value = i })}
+                {menuGid && current && (!batch.value || useSelection) && (
+                  <>
+                    <hr />
+                    <div class="sheet-menu-label">{useSelection ? `修改已选 ${checked.length} 张的发布状态` : '发布状态'}</div>
+                    {(Object.keys(publicationLabels) as Publication[]).map(target => {
+                      const active = useSelection ? checked.every(gid => permissions.get(gid) === target) : current === target
+                      return (
+                        <button key={target} type="button" aria-pressed={active} disabled={ui.busy || active}
+                          title="仅修改服务端已保存的试卷，不提交题目修改"
+                          onClick={() => {
+                            closeMenu()
+                            void changePublication(useSelection ? checked : [menuGid], target, !!useSelection)
+                          }}>{publicationLabels[target]}</button>
+                      )
+                    })}
+                    <hr />
+                  </>
+                )}
                 {action('停用工作表', () => drop(i), !removable)}
               </div>
             </Teleport>

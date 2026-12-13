@@ -8,7 +8,7 @@ import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  * 全屏长文写作。文本先写回调用方提供的内存 state，再由 ExamActivity 的 500ms
  * 防抖落库；本页只在暂停/返回时发一次草稿广播，并在异常退出前保留 onSaveInstanceState。
  */
-class WritingActivity : ComponentActivity() {
+class WritingActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityWritingBinding
     private lateinit var question: Question

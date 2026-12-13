@@ -16,6 +16,7 @@ export {
 export type { SetNode } from './paper-store'
 import {
   loadServerSession, normalizeMediaPath, serverDeleteFile, serverFiles, serverFilePath, serverUploadFile, serverUpdatePaperMetadata,
+  serverSets, serverPapers, ServerRequestError, type ServerSession,
 } from './server-api'
 import type {
   DedupeResponse, PublishResponse, SearchHit, SearchResponse,
@@ -1061,6 +1062,7 @@ export function moveSheet(from: number, to: number) {
   markDirty()
 }
 
+export const publicationProgress = reactive({ done: 0, total: 0 })
 export const publicationLabels: Record<Publication, string> = {
   draft: '草稿', locked: '已发布 · 禁止下载', download: '已发布 · 允许下载',
 }
@@ -1081,27 +1083,96 @@ export async function changePublication(gids: string[], target: Publication, bat
     toast('请使用打开该组的服务器账号重新登录', 'err')
     return
   }
+  await applyPublication(session, changes.map(item => ({
+    gid: item.gid, rev: item.rev, name: paper.sheets.find(s => s.serverGid === item.gid)?.name ?? item.gid,
+  })), target)
+}
+
+export async function publishSetTree(set: PaperSetInfo) {
+  const session = loadServerSession()
+  if (!set.serverGid || !session || ui.busy) return
+  const owner = draftPrefix()
+  ui.busy = true
+  try {
+    const [sets, papers] = await Promise.all([serverSets(session), serverPapers(session, null)])
+    const root = sets.find(s => s.gid === set.serverGid)
+    if (!root) { toast('套卷已变更，请刷新列表', 'err'); return }
+    // 按服务端完整层级取范围，折叠、未打开和归档的子套卷都要计入。
+    const children = new Map<string, typeof sets>()
+    for (const child of sets) {
+      if (!child.parentGid) continue
+      const list = children.get(child.parentGid) ?? []
+      list.push(child)
+      children.set(child.parentGid, list)
+    }
+    const scope = new Map<string, boolean>()
+    function collect(node: typeof sets[number], archived: boolean) {
+      if (scope.has(node.gid)) return
+      scope.set(node.gid, archived || node.archived)
+      for (const child of children.get(node.gid) ?? []) collect(child, archived || node.archived)
+    }
+    collect(root, false)
+    const all = papers.filter(p => scope.has(p.setGid))
+    if (!all.length) { toast('该套卷及子套卷中没有可发布的试卷'); return }
+    if (all.some(p => p.published === undefined || p.allowDownload === undefined)) {
+      toast('当前服务器未提供发布状态，请检查服务端版本', 'err')
+      return
+    }
+    const changes = all.filter(p => !p.published || !p.allowDownload)
+    if (!changes.length) { toast('全部试卷已发布并允许下载', 'ok'); return }
+    const archived = changes.filter(p => scope.get(p.setGid)).length
+    const message = [
+      `「${root.title}」及其 ${scope.size - 1} 个子套卷共 ${all.length} 份试卷。`,
+      `将发布并允许下载 ${changes.length} 份，跳过已允许下载的 ${all.length - changes.length} 份。`,
+      archived ? `其中 ${archived} 份位于归档套卷内，发布后也可下载。套卷保留归档状态。` : '',
+      '只发布服务器已保存的内容，不提交本页的编辑。',
+    ].filter(Boolean).join('\n')
+    if (!await askConfirm('批量发布套卷', message, '发布并允许下载')) return
+    if (owner !== draftPrefix()) { toast('账号已变化，请刷新列表', 'err'); return }
+    await applyPublication(session, changes, 'download')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '批量发布失败', 'err')
+  } finally {
+    ui.busy = false
+  }
+}
+
+async function applyPublication(session: ServerSession, changes: { gid: string; name: string; rev: number }[], target: Publication) {
   const failures: string[] = []
   const payload = { published: target !== 'draft', allowDownload: target === 'download' }
   ui.busy = true
   try {
+    publicationProgress.total = changes.length
     for (const item of changes) {
       try {
-        const result = await serverUpdatePaperMetadata(session, item.gid, item.rev, payload)
+        const save = () => serverUpdatePaperMetadata(session, item.gid, item.rev, payload)
+        const result = await save().catch(async error => {
+          if (!(error instanceof ServerRequestError) || error.status !== 429) throw error
+          const seconds = Number(error.details?.retryAfterSec)
+          if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 60) throw error
+          toast(`服务器请求较多，${seconds} 秒后自动继续`)
+          await new Promise(resolve => setTimeout(resolve, seconds * 1000))
+          return save()
+        })
         // 修改下载权限也会递增版本，保留未提交的题目及原有题目版本。
-        item.rev = result.rev
-        item.publication = target
+        const base = state.paper?.publishBase?.papers.find(p => p.gid === item.gid)
+        if (base && base.rev === item.rev) {
+          base.rev = result.rev
+          base.publication = target
+          if (state.dirty) scheduleDraftSave()
+        }
       } catch (error) {
-        const sheet = paper.sheets.find(s => s.serverGid === item.gid)
-        failures.push(`${sheet?.name ?? item.gid}：${error instanceof Error ? error.message : '请求失败'}`)
+        failures.push(`${item.name}：${error instanceof Error ? error.message : '请求失败'}`)
       }
+      publicationProgress.done++
     }
-    if (state.paper === paper && state.dirty) scheduleDraftSave()
   } finally {
+    publicationProgress.done = publicationProgress.total = 0
     ui.busy = false
   }
   if (failures.length) {
-    await showErrors(`已修改 ${changes.length - failures.length} 张，失败 ${failures.length} 张`, failures.join('\n'))
+    await showErrors(`已修改 ${changes.length - failures.length} 张，失败 ${failures.length} 张`,
+      failures.join('\n'), '已成功的修改会保留。请核对以下试卷后重试。')
   } else toast(`已将 ${changes.length} 张工作表设为「${publicationLabels[target]}」`, 'ok')
 }
 

@@ -69,8 +69,8 @@ powershell -ExecutionPolicy Bypass -File src/QBank.Desktop/build.ps1
 ```
 
 桌面工程是多目标：Windows 用 WebView2，Linux 用 GTK4 + WebKitGTK 6.0，macOS 用 AppKit + WKWebView
-（`net10.0-macos` 只能在 macOS 主机编译）。发版时 CI 会分别产出 win-x64、linux-x64 / arm64、
-osx-arm64 / x64 的自包含包。
+（`net10.0-macos` 只能在 macOS 主机编译）。发版时 CI 只产出 `win-x64` 自包含桌面端包，
+Linux / macOS 桌面端仅在 `ci.yml` 里做编译校验、不再发布。
 
 桌面管理端（Avalonia，管服务端进程的那个壳）：
 
@@ -87,11 +87,11 @@ powershell -ExecutionPolicy Bypass -File src/QBank.Admin/build.ps1 -SelfContaine
 ```
 
 环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。推送 `v*` tag 发版时，
-除 APK 外还会产出 8 个平台（Linux glibc / musl、Windows、macOS，amd64 + arm64）的**自包含服务端包**，
-以及 **Windows / Linux / macOS 自包含桌面端包**（`qbank-desktop-<版本>-<平台>.zip` / `.tar.gz`），
-解压运行均无需安装 .NET。同一批还会产出 **桌面管理端包**（`qbank-admin-<版本>-<平台>`）：
-管理端与服务端是同级单文件 exe，共用包根目录的 `host/` + `shared/` 一份 .NET 运行时，
-启动管理端即自动拉起同级服务端。
+只发布 **Windows x64** 与 **Android** 两类产物：APK、**自包含服务端包**（`qbank-server-<版本>-win-x64.zip`）、
+**自包含桌面端包**（`qbank-desktop-<版本>-win-x64.zip`）以及 **桌面管理端包**（`qbank-admin-<版本>-win-x64.zip`），
+解压运行均无需安装 .NET。管理端包里管理端与服务端是同级单文件 exe，共用包根目录的 `host/` + `shared/`
+一份 .NET 运行时，启动管理端即自动拉起同级服务端。Linux / macOS 的 Server、桌面端、管理端包不再发布
+（`ci.yml` 仍会编译它们，保证跨平台代码不会悄悄编译不过）。
 
 ## 文档
 

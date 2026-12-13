@@ -8346,8 +8346,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
    ========================================================================== */
 
 .app-root {
-  padding-left: calc(var(--rail-w) + 14px);
   transition: padding-left var(--dur-expand) var(--ease), padding-bottom var(--dur-expand) var(--ease);
+  &:has(> .rail) { padding-left: calc(var(--rail-w) + 14px); }
 }
 
 .rail {
@@ -8712,7 +8712,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 /* 左侧导航轨在窄屏翻成底部导航 */
 @media (max-width: 900px) {
-  .app-root {
+  .app-root:has(> .rail) {
     padding-left: 0;
     padding-bottom: 76px;
   }
@@ -8965,6 +8965,19 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 
+.sheet-menu.has-publication {
+  width: min(198px, 100vw - 8px);
+  .sheet-menu-label { padding: 4px 12px; font-size: 12px; color: var(--text-tertiary); }
+  button[aria-pressed=true] {
+    color: var(--primary);
+    opacity: 1;
+    &::after { content: '✓'; float: right; }
+  }
+}
+.sheet-menu.set-publish-menu {
+  width: min(184px, 100vw - 8px);
+  button:last-child { color: var(--primary); }
+}
 .sheetbar .sb-batch { font-size: 12px; white-space: nowrap; }
 .sheetbar .sb-batch-tools {
   display: grid;
@@ -8982,7 +8995,11 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   background: var(--bg-sunken);
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  &.download { color: var(--primary); background: var(--primary-bg); }
+}
+.sheetbar .sb-status {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  &.download { color: var(--primary); }
 }
 .sheetbar .sb-item > input[type=checkbox] { align-self: center; justify-self: center; }
 

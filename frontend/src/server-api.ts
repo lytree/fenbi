@@ -591,7 +591,7 @@ export async function serverDeleteSet(
 
 export async function serverPapers(
   session: ServerSession,
-  setGid: string,
+  setGid: string | null,
   filter: {
     sourceKind?: string
     examYear?: string
@@ -601,7 +601,7 @@ export async function serverPapers(
     includeDisabled?: boolean
   } = {},
 ): Promise<ServerPaperSummary[]> {
-  const qs = new URLSearchParams({ setGid })
+  const qs = new URLSearchParams(setGid === null ? {} : { setGid })
   if (filter.sourceKind && filter.sourceKind !== 'all') qs.set('sourceKind', filter.sourceKind)
   if (filter.examYear?.trim()) qs.set('examYear', filter.examYear.trim())
   if (filter.examRegion?.trim()) qs.set('examRegion', filter.examRegion.trim())

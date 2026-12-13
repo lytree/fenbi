@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   外观与阅读：先收答题页「更多」面板里已有的偏好，读写仍用 exam_prefs 原键。
-  这些设置在下一次进入答题页时生效。
+  夜间模式立即应用到整个应用。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/FbPage">
@@ -83,7 +83,7 @@
 
                         <TextView
                             style="@style/FbRowSub"
-                            android:text="答题页与答题卡使用深色底" />
+                            android:text="整个应用使用深色背景" />
                     </LinearLayout>
 
                     <com.lytree.qbank.ui.FbSwitchView
@@ -123,7 +123,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_space_12"
-                android:text="以上设置在下一次进入答题页时生效；答题页「更多」面板仍可临时调整。" />
+                android:text="夜间模式立即生效。字号和多题浏览在下次进入答题页时生效。" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

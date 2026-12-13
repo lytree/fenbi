@@ -13,7 +13,7 @@ import com.lytree.qbank.ui.ScreenAdapt
  * 外观与阅读：把答题页「更多」面板里的显示偏好提前到设置页。
  *
  * 读写仍用 `exam_prefs` 的原键与原值（字号 0/1/2、夜间、多题浏览），
- * 不引入新的偏好体系；进入答题页后按原逻辑加载。
+ * 夜间模式立即应用到全局，其他选项在下次进入答题页时加载。
  */
 class SettingsAppearanceFragment : SettingsTaskFragment() {
 
@@ -41,9 +41,7 @@ class SettingsAppearanceFragment : SettingsTaskFragment() {
 
         binding.rowFont.setOnClickListener { pickFontScale() }
         binding.swNight.onCheckedChange = { on ->
-            prefs().edit().putBoolean(SettingsExamPrefs.KEY_NIGHT, on).apply()
-            render()
-            toast(if (on) "夜间模式已开启，进入答题页生效" else "已切回日间模式")
+            SettingsExamPrefs.setNight(requireContext(), on)
         }
         binding.swMultiBrowse.onCheckedChange = { on ->
             prefs().edit().putBoolean(SettingsExamPrefs.KEY_MULTI_BROWSE, on).apply()
@@ -74,7 +72,7 @@ class SettingsAppearanceFragment : SettingsTaskFragment() {
         if (_binding == null) return
         val p = prefs()
         val font = p.getInt(SettingsExamPrefs.KEY_FONT_SCALE, 1).coerceIn(0, fontLabels.size - 1)
-        val night = p.getBoolean(SettingsExamPrefs.KEY_NIGHT, false)
+        val night = SettingsExamPrefs.isNight(requireContext())
         val multi = p.getBoolean(
             SettingsExamPrefs.KEY_MULTI_BROWSE,
             !ScreenAdapt.isTablet(resources.configuration),

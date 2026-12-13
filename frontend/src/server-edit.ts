@@ -133,6 +133,7 @@ export async function loadServerSets(): Promise<SetsResponse> {
     paperTotal += papers.length
     out.push({
       id,
+      serverGid: set.gid,
       title: set.title,
       source: set.source,
       paperCount: papers.length,

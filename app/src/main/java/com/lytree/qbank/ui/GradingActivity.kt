@@ -1,6 +1,6 @@
 package com.lytree.qbank.ui
 
-import android.app.Activity
+import androidx.appcompat.app.AppCompatActivity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -44,7 +44,7 @@ import kotlinx.coroutines.withContext
  * 交卷后的人工评分台。只写 record_answers 的人工确认字段；AI 建议仅展示，绝不自动确认。
  * 支持 0、半分、满分和量表逐维输入，所有操作均可点按完成。
  */
-class GradingActivity : Activity() {
+class GradingActivity : AppCompatActivity() {
     private lateinit var b: ActivityGradingBinding
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recordId = 0L

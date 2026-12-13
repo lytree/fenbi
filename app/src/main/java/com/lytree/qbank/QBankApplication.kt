@@ -1,6 +1,7 @@
 package com.lytree.qbank
 
 import android.app.Application
+import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.content.ComponentCallbacks2
 import com.lytree.qbank.data.MindMapRepository
 import com.lytree.qbank.data.ReciteLibraryRepository
@@ -17,6 +18,11 @@ import com.lytree.qbank.ui.SvgPictureCache
  */
 @Suppress("DEPRECATION") // ComponentCallbacks2 的压力等级仍是目前可用的回调口径。
 class QBankApplication : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        SettingsExamPrefs.applyTheme(this)
+    }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

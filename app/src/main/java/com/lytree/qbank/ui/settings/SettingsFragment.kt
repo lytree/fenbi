@@ -59,6 +59,7 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.rowServer.setOnClickListener { open(SettingsServerFragment()) }
         binding.rowSync.setOnClickListener { open(SettingsSyncFragment()) }
         binding.rowData.setOnClickListener { open(SettingsDataFragment()) }
+        binding.rowAppearance.setTitle("外观与阅读")
         binding.rowAppearance.setOnClickListener { open(SettingsAppearanceFragment()) }
         binding.rowPractice.setOnClickListener { open(SettingsPracticeFragment()) }
         binding.rowReview.setOnClickListener { open(ReviewSettingsFragment()) }
@@ -108,7 +109,7 @@ class SettingsFragment : Fragment(), Refreshable {
         val prefs = SettingsExamPrefs.of(context)
         val fonts = arrayOf("小", "中", "大")
         val font = fonts[prefs.getInt(SettingsExamPrefs.KEY_FONT_SCALE, 1).coerceIn(0, fonts.size - 1)]
-        val night = prefs.getBoolean(SettingsExamPrefs.KEY_NIGHT, false)
+        val night = SettingsExamPrefs.isNight(context)
         val multi = prefs.getBoolean(
             SettingsExamPrefs.KEY_MULTI_BROWSE,
             !ScreenAdapt.isTablet(context.resources.configuration),

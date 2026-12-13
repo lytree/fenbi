@@ -187,6 +187,23 @@ async function fillNewQuestion(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('局域网题库编辑器', () => {
+  it('仅顶部切换题库与背诵，背诵模式不保留空工具栏', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    try {
+      expect(wrapper.findAll('.mode-seg button').map(button => button.text())).toEqual(['题库', '背诵'])
+      expect(wrapper.get('.rail .rl').text()).toBe('套卷')
+      expect(wrapper.findAll('.rail .rl').map(item => item.text())).not.toContain('背诵')
+      state.mode = 'recite'
+      await flushPromises()
+      expect(wrapper.find('.rail').exists()).toBe(false)
+      expect(wrapper.get('.mode-seg .on').text()).toBe('背诵')
+    } finally {
+      state.mode = 'paper'
+      wrapper.unmount()
+    }
+  })
+
   it('编辑器试答切宽屏保留选择，返回后不污染正式作答', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()

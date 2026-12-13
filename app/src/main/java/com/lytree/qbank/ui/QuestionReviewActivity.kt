@@ -3,6 +3,7 @@ package com.lytree.qbank.ui
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -64,7 +65,6 @@ class QuestionReviewActivity : AppCompatActivity() {
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
         /** 与答题页共用：日间 / 夜间 */
-        private const val KEY_NIGHT = "night_mode"
         /** 与答题页共用：多题连续卷面 / 单题一屏一题 */
         private const val KEY_MULTI_BROWSE = "multi_browse"
         /** 与答题页同一组字号档位，复习时字号不该和做题时不一样（整体比最初放大一号） */
@@ -217,6 +217,11 @@ class QuestionReviewActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val enabled = SettingsExamPrefs.isNight(this)
+        if (night != enabled) {
+            night = enabled
+            if (::inkToolbar.isInitialized) applyNightMode()
+        }
         ScreenAdapt.applyOrientation(this)
         // 宽度变了：卡片里的表格 / 配图 / 选项行都要重新量一遍
         listAdapter?.notifyDataSetChanged()
@@ -271,7 +276,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         // 显示口径先读进来：字号 / 日夜 / 浏览方式都与答题页共用一份偏好，
         // 做题时怎么设的，回来看解析还是什么样子。
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        night = prefs.getBoolean(KEY_NIGHT, false)
+        night = SettingsExamPrefs.isNight(this)
         multiBrowse = prefs.getBoolean(KEY_MULTI_BROWSE, !isTablet)
 
         setupList(answers, paper, numberOf)
@@ -639,9 +644,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 日间 / 夜间：与答题页同一个偏好键，回答题页也是这个颜色 */
     private fun setNightMode(on: Boolean) {
         if (night == on) return
-        night = on
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_NIGHT, on).apply()
-        applyNightMode()
+        SettingsExamPrefs.setNight(this, on)
     }
 
     /**

@@ -1,9 +1,9 @@
-import { computed, defineComponent, ref } from 'vue'
+import { computed, defineComponent, nextTick, ref, watchEffect, Teleport } from 'vue'
 import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
   askConfirm, askText, loadReciteSubjects, loadSets, mindmap, newPaper, openReciteSubject,
-  openSet, recite, reorderSets, requestDeleteSet, setSetArchived, setTree, state, toast,
+  openSet, publishSetTree, recite, reorderSets, requestDeleteSet, setSetArchived, setTree, state, toast, ui,
 } from '../store'
 import { hasUnsavedLessonDrafts } from '../lesson-draft'
 
@@ -21,6 +21,36 @@ export default defineComponent({
     const hoverPos = ref<'before' | 'after' | 'inside'>('before')
     /** 收起的套卷 id：只影响这次编辑的显示 */
     const collapsedSets = ref<Set<number>>(new Set())
+    const menu = ref<{ set: PaperSetInfo; x: number; y: number } | null>(null)
+    const menuEl = ref<HTMLElement | null>(null)
+    const closeMenu = () => { menu.value = null }
+    const openMenu = async (event: MouseEvent, set: PaperSetInfo) => {
+      if (!set.editable || !set.serverGid) return
+      event.preventDefault()
+      if (ui.busy) { toast('正在处理其他操作，请稍后再试'); return }
+      menu.value = { set, x: event.clientX, y: event.clientY }
+      await nextTick()
+      const el = menuEl.value
+      if (!el || !menu.value) return
+      menu.value.x = Math.max(4, Math.min(event.clientX, window.innerWidth - el.offsetWidth - 4))
+      menu.value.y = Math.max(4, Math.min(event.clientY, window.innerHeight - el.offsetHeight - 4))
+      el.querySelector('button')?.focus({ preventScroll: true })
+    }
+    watchEffect(cleanup => {
+      if (!menu.value) return
+      const controller = new AbortController()
+      const options = { signal: controller.signal, capture: true }
+      document.addEventListener('pointerdown', e => {
+        if (!menuEl.value?.contains(e.target as Node)) closeMenu()
+      }, options)
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.stopPropagation(); closeMenu() }
+      }, options)
+      document.addEventListener('scroll', closeMenu, options)
+      window.addEventListener('resize', closeMenu, options)
+      window.addEventListener('blur', closeMenu, { signal: controller.signal })
+      cleanup(() => controller.abort())
+    })
 
     /** 层级展开后的可见行：树按 DFS 摊平，depth 决定缩进 */
     const setRows = computed(() => {
@@ -237,6 +267,19 @@ export default defineComponent({
 
       return (
         <aside class="sidebar">
+          {menu.value && (
+            <Teleport to="body">
+              <div ref={menuEl} class="sheet-menu set-publish-menu" role="menu" aria-label={menu.value.set.title}
+                style={{ left: `${menu.value.x}px`, top: `${menu.value.y}px` }}
+                onContextmenu={e => e.preventDefault()}>
+                <button type="button" role="menuitem" onClick={() => {
+                  const target = menu.value?.set
+                  closeMenu()
+                  if (target) void publishSetTree(target)
+                }}>批量发布全部试卷</button>
+              </div>
+            </Teleport>
+          )}
           <div class="side-head">
             <button class="primary sm" onClick={() => { void create() }}>＋ 新建一组</button>
             <button class="ghost sm" onClick={refresh}>刷新列表</button>
@@ -258,7 +301,8 @@ export default defineComponent({
                       hoverId.value === s.id && `drop-${hoverPos.value}`,
                     ]}
                     style={{ paddingLeft: `${12 + depth * 16}px` }}
-                    title={`${s.title}（拖把手调整顺序；拖到条目中间可移入子套卷）`}
+                    title={`${s.title}（拖把手调整顺序；拖到条目中间可移入子套卷${s.serverGid ? '；右键批量发布' : ''}）`}
+                    onContextmenu={e => openMenu(e, s)}
                     onClick={() => pick(s.id, s.editable)}
                     onDragstart={(e: DragEvent) => onDragstart(e, s)}
                     onDragover={(e: DragEvent) => onDragover(e, s)}
@@ -336,7 +380,7 @@ export default defineComponent({
                     <span class="hint">点「恢复」回到列表</span>
                   </div>
                   {archived.map((s) => (
-                    <div key={s.id} class="side-item archived" title={s.title}>
+                    <div key={s.id} class="side-item archived" title={s.title} onContextmenu={e => openMenu(e, s)}>
                       <div>
                         <div class="nm">{s.title}</div>
                         <div class="mt">

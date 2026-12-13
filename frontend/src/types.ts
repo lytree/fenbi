@@ -131,6 +131,7 @@ export interface SetPaperInfo {
 
 export interface PaperSetInfo {
   id: number
+  serverGid?: string
   title: string
   source: string
   paperCount: number

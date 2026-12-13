@@ -213,7 +213,7 @@ export default defineComponent({
 
               <div class="spec-section-head">
                 <b>跨题库预览</b>
-                <span class="mini-hint">只读浏览，不切换正在编辑的工作表。下载权限请在「工作表」中单独或批量修改。</span>
+                <span class="mini-hint">只读浏览，不切换正在编辑的工作表。右键工作表可设置下载权限，也可在工作表栏批量修改。</span>
               </div>
               <div class="srv-columns">
                 <section class="srv-col">

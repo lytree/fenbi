@@ -80,7 +80,7 @@ export default defineComponent({
               : m.kind === 'errors'
                 ? (
                   <div class="mbody">
-                    <div class="hint" style="margin:0 0 10px">按 App 的导入规则先卡了一遍，改完这几处再发布：</div>
+                    <div class="hint" style="margin:0 0 10px">{m.label ?? '按 App 的导入规则先卡了一遍，改完这几处再发布：'}</div>
                     <div class="error-text">{m.message}</div>
                   </div>
                 )

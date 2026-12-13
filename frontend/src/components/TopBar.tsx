@@ -1,7 +1,7 @@
 import { defineComponent } from 'vue'
 import {
   downloadDraft, flushDraft, issueCounts, markDirty, markReciteDirty, openTool, publish, recite, resetRecite, saveRecite,
-  state, switchMode, toast, ui,
+  publicationProgress, state, switchMode, toast, ui,
 } from '../store'
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
@@ -210,7 +210,9 @@ export default defineComponent({
                     title="点完还要在手机上点「确认发布」才会写进题库"
                     onClick={runPublish}
                   >
-                    {ui.busy ? '发布中…' : '发布到题库'}
+                    {publicationProgress.total
+                      ? `处理权限 ${publicationProgress.done}/${publicationProgress.total}`
+                      : ui.busy ? '发布中…' : '发布到题库'}
                     <kbd>Ctrl S</kbd>
                   </button>
                 </>

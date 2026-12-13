@@ -1,8 +1,10 @@
 name: Release
 
 # 推送 v* tag（或手动指定 tag）时：先跑 Web / MCP / Server 测试，通过后编译 release APK、
-# 按 8 个平台发布自包含 Server 包（附 .sha256 校验和）、发布 Windows 自包含桌面端包，
+# 只发布 Windows x64 三件套（自包含 Server 包、自包含桌面端包、桌面管理端包，均附 .sha256），
 # 最后发布 GitHub Release。
+# 发布范围只覆盖 Windows x64 + Android；Linux / macOS 的 Server、桌面端、管理端包不再发布
+# （ci.yml 仍会编译它们，保证跨平台代码不会悄悄编译不过）。
 # Android 单测 + Lint + 仪器测试只在功能分支的 ci.yml 运行，发布标签不再重复执行。
 on:
   push:
@@ -168,8 +170,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # 8 个平台的自包含包：目标机器不需要装 .NET，解压后 run.sh / run.bat 直接启动。
-  # 包名形如 qbank-server-1.0.1-linux-x64.tar.gz，每个包旁边跟一个同名 .sha256。
+  # 自包含包：目标机器不需要装 .NET，解压后 run.bat 直接启动。
+  # 只出 Windows x64 一档，包名形如 qbank-server-1.0.1-win-x64.zip，旁边跟一个同名 .sha256。
   bundles:
     name: Server 自包含包（${{ matrix.rid }}）
     needs: [web, mcp, server]
@@ -180,22 +182,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - rid: linux-x64
-            archive: tar.gz
-          - rid: linux-arm64
-            archive: tar.gz
-          - rid: linux-musl-x64
-            archive: tar.gz
-          - rid: linux-musl-arm64
-            archive: tar.gz
           - rid: win-x64
             archive: zip
-          - rid: win-arm64
-            archive: zip
-          - rid: osx-x64
-            archive: tar.gz
-          - rid: osx-arm64
-            archive: tar.gz
 
     steps:
       - name: 检出代码
@@ -304,14 +292,13 @@ jobs:
           版本：${NAME}（commit ${{ github.sha }}）
 
           启动：
-            Linux / macOS：./run.sh
-            Windows：      run.bat
+            双击 run.bat（或直接运行 app\QBank.Server.exe）
           启动后浏览器打开 http://<本机地址>:8787/web/ 进入题库编辑器。
 
           目录：
             app/             QBank.Server 自包含发布（无需安装 .NET）+ wwwroot/editor
             data/            首次启动自动创建：qbank.sqlite（题库）与 media/（图片）
-            run.sh / run.bat 启动脚本，默认监听 0.0.0.0:8787
+            run.bat          启动脚本，默认监听 0.0.0.0:8787
 
           环境变量：
             ASPNETCORE_URLS       监听地址，默认 http://0.0.0.0:8787
@@ -320,8 +307,7 @@ jobs:
             QBANK_ADMIN_PASSWORD  管理员初始密码；不设则首次启动随机生成并打印到控制台
 
           同目录下的 .sha256 是压缩包校验和：
-            Linux / macOS：sha256sum -c 压缩包名.sha256
-            Windows：      certutil -hashfile 压缩包名 SHA256
+            certutil -hashfile 压缩包名.zip SHA256
           EOF
 
       - name: 打包并生成校验和
@@ -354,7 +340,7 @@ jobs:
   # 三个 exe（Admin / Server / Cli）都按「框架依赖 + 单文件」发布，共用 bundle 根上的
   # host/ + shared/ 这一份 .NET 运行时，不再各自带一套自包含依赖；wwwroot/rendering/Assets
   # 直接复用已校验的 Server 包内容。
-  # RID 与 desktop 包一致：GUI 不上 musl，没有 linux-musl-* 两档。
+  # RID 只留 win-x64；Server 内容仍复用 qbank-server-*-win-x64 包。
   adminbundle:
     name: 管理端包（${{ matrix.rid }}）
     needs: [bundles]
@@ -365,18 +351,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - rid: linux-x64
-            archive: tar.gz
-          - rid: linux-arm64
-            archive: tar.gz
           - rid: win-x64
             archive: zip
-          - rid: win-arm64
-            archive: zip
-          - rid: osx-x64
-            archive: tar.gz
-          - rid: osx-arm64
-            archive: tar.gz
 
     steps:
       - name: 检出代码
@@ -522,8 +498,7 @@ jobs:
           版本：${NAME}（commit ${{ github.sha }}）
 
           启动：
-            Linux / macOS：./run.sh（或直接运行 ./QBank.Admin）
-            Windows：      run.bat（或直接双击 QBank.Admin.exe）
+            双击 run.bat（或直接双击 QBank.Admin.exe）
           管理端启动后会自动拉起同目录的 QBank.Server；关闭窗口默认缩到托盘继续后台跑，
           设置里可改成「关闭即退出」，也可以勾「开机自启 + 启动直接进托盘」。
 
@@ -544,8 +519,7 @@ jobs:
             QBANK_SERVER_ADDRESS  服务端监听地址，默认 http://127.0.0.1:8787
 
           同目录下的 .sha256 是压缩包校验和：
-            Linux / macOS：sha256sum -c 压缩包名.sha256
-            Windows：      certutil -hashfile 压缩包名 SHA256
+            certutil -hashfile 压缩包名.zip SHA256
           EOF
 
       - name: 打包并生成校验和
@@ -573,8 +547,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # 桌面端自包含包：Windows / Linux / macOS 各自发布，目标机器无需安装 .NET。
-  # Linux 运行时还需要系统自带的 GTK4 + WebKitGTK 6.0；macOS 只能在 macOS 主机编译 .app。
+  # 桌面端自包含包：只发 Windows x64，目标机器无需安装 .NET（需系统自带 WebView2 Runtime）。
+  # Linux / macOS 桌面端只在 ci.yml 里做编译校验，不再产出发布包。
   desktop:
     name: 桌面端自包含包（${{ matrix.rid }}）
     needs: [web, mcp, server]
@@ -588,24 +562,6 @@ jobs:
             rid: win-x64
             framework: net10.0-windows10.0.19041.0
             archive: zip
-          - os: ubuntu-latest
-            rid: linux-x64
-            framework: net10.0
-            archive: tar.gz
-          - os: ubuntu-latest
-            rid: linux-arm64
-            framework: net10.0
-            archive: tar.gz
-          # 暂时停用 macOS 桌面端（需要 macos-latest runner，且 .app 布局待修）。
-          # 恢复时取消下面两项注释即可；打包/发布步骤按 artifact 通配取件，缺 macOS 不会失败。
-          # - os: macos-latest
-          #   rid: osx-arm64
-          #   framework: net10.0-macos
-          #   archive: zip
-          # - os: macos-latest
-          #   rid: osx-x64
-          #   framework: net10.0-macos
-          #   archive: zip
 
     steps:
       - name: 检出代码
@@ -639,161 +595,18 @@ jobs:
       - name: 预取渲染工具（${{ matrix.rid }}）
         run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
 
-      # .NET for macOS 工作负载与 Xcode 版本强绑定（例如 macOS SDK 27.2 要求 Xcode 27.2），
-      # 写死旧版本会在工作负载升级后直接编译失败；镜像里装了多个 Xcode，这里取最新的稳定版。
-      # 选定后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
-      - name: 选择最新 Xcode
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          ls /Applications | grep -i '^Xcode' || true
-          # macOS 自带的 BSD sort 不支持 -V，这里用 awk 按 主.次.修订 数值比较挑最新稳定版
-          XCODE=""
-          BEST="0"
-          for dir in /Applications/Xcode_*.app; do
-            [ -d "$dir" ] || continue
-            case "$(basename "$dir")" in *beta*) continue ;; esac
-            ver="$(basename "$dir" | sed -E 's/^Xcode_//; s/\.app$//')"
-            case "$ver" in ""|*[!0-9.]*) continue ;; esac
-            if awk -v a="$BEST" -v b="$ver" 'BEGIN { split(a, x, "."); split(b, y, "."); exit !(x[1] * 1000000 + x[2] * 1000 + x[3] < y[1] * 1000000 + y[2] * 1000 + y[3]) }'; then
-              BEST="$ver"
-              XCODE="$dir"
-            fi
-          done
-          test -n "$XCODE"
-          # Xcode_26.6.0.app 这类镜像别名是软链，xcodebuild 通过软链路径找不到 MacOSX.sdk，
-          # 统一解析成真实路径再交给 xcode-select。
-          XCODE="$(cd "$XCODE" && pwd -P)"
-          echo "选择 Xcode ${BEST}: ${XCODE}"
-          sudo xcode-select -s "$XCODE"
-          sudo xcodebuild -version
-          SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
-          ls -l "$SDK_DIR"
-          # 镜像里 MacOSX.sdk 可能是指向不存在版本的悬空软链；此时必须排除它本身，
-          # 在带版本号的 SDK 里挑最高的，否则会把别名指向自己，xcodebuild 找不到 SDK。
-          if [ ! -e "$SDK_DIR/MacOSX.sdk" ]; then
-            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX[0-9]*.sdk | awk -F'MacOSX' '{v=\$2; sub(/\.sdk$/,"",v); split(v,a,"."); k=a[1]*1000+a[2]; if(k>m){m=k;p=\$0}} END{print p}')"
-            test -n "$REAL_SDK"
-            sudo ln -sfn "$REAL_SDK" "$SDK_DIR/MacOSX.sdk"
-          fi
-          ls -l "$SDK_DIR/MacOSX.sdk"
-          xcrun --sdk macosx --show-sdk-path
-
-      # 钉住工作负载集版本：默认装最新集会对齐 Xcode 27.x，而运行器最高只有 Xcode 26.6。
-      # 10.0.400.0 携带 macOS SDK 26.5.10301（要求 Xcode 26.6），与上面的 Xcode 选择一致。
-      - name: 安装 macOS 工作负载
-        if: runner.os == 'macOS'
-        run: dotnet workload install macos --version 10.0.400.0
-
       - name: 发布自包含桌面端
         env:
           NAME: ${{ steps.version.outputs.name }}
         shell: bash
         run: |
           set -euo pipefail
-          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop。
-          # 同时关掉 SDK 内建的逐文件 ad-hoc 签名（详见「归拢 macOS 产物」的说明）：
-          # 它会对运行库里的 dylib 逐个 --force 重签，而 .NET 运行时包里的 dylib 自带
-          # 上一手签名，codesign 重签时会打印旧签名里嵌的时间差并以非零码退出，
-          # 直接让 dotnet publish 失败——与本机时钟、证书都无关。
-          EXTRA=""
-          case "${{ matrix.rid }}" in
-            osx-*) EXTRA="-p:CreatePackage=false -p:EnableCodeSigning=false" ;;
-          esac
-          set +e
           dotnet publish src/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
             -p:RenderingRid="${{ matrix.rid }}" \
             -p:Version="$NAME" \
-            -p:DebugType=none -p:DebugSymbols=false $EXTRA \
-            -o out/desktop > publish-desktop.log 2>&1
-          STATUS=$?
-          set -e
-          cat publish-desktop.log
-          if [ "$STATUS" -ne 0 ]; then
-            # 兜底：万一某个 SDK 版本不认 EnableCodeSigning，仍会死在同一个 codesign 上。
-            # 只有「日志里出现该时间戳提示，且除 codesign 外没有别的 error」才放行，
-            # 后续归拢步骤会整包重签并严格校验，出问题照样卡在构建。
-            OTHER_ERR="$(grep -E ': error' publish-desktop.log | grep -vc 'codesign\|Xamarin.Shared.targets' || true)"
-            if grep -q "timestamps differ by" publish-desktop.log && [ "${OTHER_ERR:-0}" -eq 0 ]; then
-              echo "::warning title=codesign 复述旧签名时间戳::发布在这一步中断，改由「归拢 macOS 产物」整包重签"
-            else
-              exit "$STATUS"
-            fi
-          fi
-
-      # macOS 的 .NET SDK 把自包含产物装进 QBank.Desktop.app 放到
-      # bin/<配置>/<TFM>/<RID>/ 下，-o 目录里往往只剩附属文件（甚至为空）；
-      # 这里统一把产物归拢到 out/desktop，后面的整理 / 校验 / 打包都以它为准。
-      - name: 归拢 macOS 产物
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "== 发布目录 out/desktop =="
-          ls -la out/desktop || true
-          mkdir -p out/desktop
-          # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
-          if [ ! -e out/desktop/QBank.Desktop ] &&
-             [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
-            APP="$(find src/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
-            FLAT="$(find src/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
-            echo "bin 下的 .app：${APP:-未找到}"
-            echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
-            if [ -n "$APP" ]; then
-              rm -rf "out/desktop/$(basename "$APP")"
-              cp -R "$APP" out/desktop/
-            elif [ -n "$FLAT" ]; then
-              cp -R "$(dirname "$FLAT")"/. out/desktop/
-            fi
-          fi
-          # publish 已按 PublishFolderType=Assembly 把 web-dist / rendering / Assets 放进
-          # Contents/MonoBundle —— 那正是 AppContext.BaseDirectory，宿主按它找资源。
-          # 这里只做兜底：SDK 放好了就不动；缺了再从包内别处或仓库补到同一目录。
-          APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
-          if [ -n "$APP_BUNDLE" ]; then
-            if [ -d "$APP_BUNDLE/Contents/MonoBundle" ]; then
-              ASSET_DIR="$APP_BUNDLE/Contents/MonoBundle"
-            else
-              ASSET_DIR="$APP_BUNDLE/Contents/MacOS"
-            fi
-            for d in web-dist rendering; do
-              if [ ! -e "$ASSET_DIR/$d" ]; then
-                SRC="$(find "$APP_BUNDLE/Contents" -maxdepth 2 -type d -name "$d" -print -quit 2>/dev/null || true)"
-                if [ -n "$SRC" ]; then
-                  echo "同步 ${d}：$SRC → $ASSET_DIR"
-                  cp -R "$SRC" "$ASSET_DIR/"
-                fi
-              fi
-            done
-            # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
-            if [ ! -e "$ASSET_DIR/rendering/templates/paper.typ" ] ||
-               [ ! -e "$ASSET_DIR/rendering/bin/typst" ]; then
-              echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
-              mkdir -p "$ASSET_DIR/rendering/templates" "$ASSET_DIR/rendering/licenses" "$ASSET_DIR/rendering/bin"
-              cp -R src/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
-              cp -R src/QBank.Rendering/Assets/licenses/. "$ASSET_DIR/rendering/licenses/"
-              if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
-                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$ASSET_DIR/rendering/bin/"
-              fi
-            fi
-            # 中文字体单独兜底：渲染链按 rendering/fonts 找 Noto Sans SC，缺了公式/整卷导出会糊字
-            if [ ! -e "$ASSET_DIR/rendering/fonts/NotoSansSC-Regular.otf" ] &&
-               [ -d "tools/rendering/.cache/${{ matrix.rid }}/fonts" ]; then
-              echo "从仓库补齐 rendering/fonts（中文字体）"
-              mkdir -p "$ASSET_DIR/rendering/fonts"
-              cp -R "tools/rendering/.cache/${{ matrix.rid }}/fonts/." "$ASSET_DIR/rendering/fonts/"
-            fi
-          fi
-          # 发布时已用 -p:EnableCodeSigning=false 关掉 SDK 的逐文件签名（它重签运行库里的
-          # dylib 会踩到旧签名里嵌的时间差，见上方发布步骤的注释），所以这里对整包做一次
-          # ad-hoc 签名：新增的 web-dist / rendering 一并纳签，且不再请求时间戳。
-          if [ -n "${APP_BUNDLE:-}" ]; then
-            codesign --force --deep --sign - "$APP_BUNDLE"
-            codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
-          fi
-          ls -la out/desktop
+            -p:DebugType=none -p:DebugSymbols=false \
+            -o out/desktop
 
       - name: 整理发布目录
         env:
@@ -817,28 +630,9 @@ jobs:
         run: |
           set -euo pipefail
           BASE="$BUNDLE/app"
-          EXE_DIR="$BUNDLE/app"
-          # macOS 的 .NET SDK 可能直接产出 .app，也可能产出平铺目录；
-          # 可执行文件在 Contents/MacOS，资源在 Contents/MonoBundle（AppContext.BaseDirectory）
-          case "${{ matrix.rid }}" in
-            osx-*)
-              APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
-              if [ -n "$APP_BUNDLE" ]; then
-                EXE_DIR="$APP_BUNDLE/Contents/MacOS"
-                if [ -d "$APP_BUNDLE/Contents/MonoBundle" ]; then
-                  BASE="$APP_BUNDLE/Contents/MonoBundle"
-                else
-                  BASE="$APP_BUNDLE/Contents/MacOS"
-                fi
-              fi
-              ;;
-          esac
-          EXE="$EXE_DIR/QBank.Desktop"
-          RENDER_SVG="$BASE/rendering/bin/render-svg"
-          TYPST="$BASE/rendering/bin/typst"
-          case "${{ matrix.rid }}" in
-            win-*) EXE="$EXE.exe"; RENDER_SVG="$RENDER_SVG.exe"; TYPST="$TYPST.exe" ;;
-          esac
+          EXE="$BASE/QBank.Desktop.exe"
+          RENDER_SVG="$BASE/rendering/bin/render-svg.exe"
+          TYPST="$BASE/rendering/bin/typst.exe"
           for f in "$EXE" \
                    "$BASE/web-dist/index.html" \
                    "$BASE/web-dist/client.html" \
@@ -861,7 +655,6 @@ jobs:
           done
 
       - name: 打包 Windows 桌面端
-        if: runner.os == 'Windows'
         env:
           NAME: ${{ steps.version.outputs.name }}
         shell: pwsh
@@ -886,125 +679,6 @@ jobs:
           $hash = (Get-FileHash "$env:BUNDLE.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $env:BUNDLE.zip" | Set-Content -Path "$env:BUNDLE.zip.sha256" -Encoding ascii
           Get-Content "$env:BUNDLE.zip.sha256"
-
-      - name: 打包 Linux 桌面端
-        if: runner.os == 'Linux'
-        env:
-          NAME: ${{ steps.version.outputs.name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cat > "$BUNDLE/run.sh" <<'EOF'
-          #!/usr/bin/env sh
-          set -eu
-          cd "$(dirname "$0")"
-          exec ./app/QBank.Desktop "$@"
-          EOF
-          chmod +x "$BUNDLE/run.sh"
-          cat > "$BUNDLE/README.txt" <<EOF
-          qbank-desktop-$NAME-${{ matrix.rid }}
-          ================================
-          版本：${NAME}（commit ${{ github.sha }}）
-
-          启动：
-            ./run.sh
-
-          依赖：
-            系统需要安装 GTK4 + WebKitGTK 6.0，例如 Ubuntu/Debian：
-              sudo apt install libgtk-4-1 libwebkitgtk-6.0-4
-            （无需安装 .NET）
-
-          说明：
-            桌面端内嵌本地服务，默认打开 /client/ 学习端；
-            数据写入 ~/.local/share/QBank（web-desktop.sqlite 与 media/）。
-
-          目录：
-            app/   自包含桌面程序 + Web 学习端 / 编辑器产物
-          EOF
-          tar -czf "$BUNDLE.tar.gz" "$BUNDLE"
-          sha256sum "$BUNDLE.tar.gz" > "$BUNDLE.tar.gz.sha256"
-          cat "$BUNDLE.tar.gz.sha256"
-
-      - name: 打包 macOS 桌面端
-        if: runner.os == 'macOS'
-        env:
-          NAME: ${{ steps.version.outputs.name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          NUMERIC_VERSION="${NAME%%-*}"
-          APP="$BUNDLE/QBank Desktop.app"
-          APP_SRC="$(find "$BUNDLE/app" -maxdepth 1 -name '*.app' -print -quit)"
-          rm -rf "$APP"
-          if [ -n "$APP_SRC" ]; then
-            # SDK 已生成 .app，改名后直接使用
-            mv "$APP_SRC" "$APP"
-            rm -rf "$BUNDLE/app"
-          else
-            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-            mv "$BUNDLE/app"/* "$APP/Contents/MacOS"/
-            rm -rf "$BUNDLE/app"
-          fi
-          chmod +x "$APP/Contents/MacOS/QBank.Desktop"
-          cat > "$APP/Contents/Info.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>CFBundleDevelopmentRegion</key>
-              <string>zh_CN</string>
-              <key>CFBundleDisplayName</key>
-              <string>题库学习端</string>
-              <key>CFBundleExecutable</key>
-              <string>QBank.Desktop</string>
-              <key>CFBundleIdentifier</key>
-              <string>io.qbank.desktop</string>
-              <key>CFBundleInfoDictionaryVersion</key>
-              <string>6.0</string>
-              <key>CFBundleName</key>
-              <string>QBank Desktop</string>
-              <key>CFBundlePackageType</key>
-              <string>APPL</string>
-              <key>CFBundleShortVersionString</key>
-              <string>$NAME</string>
-              <key>CFBundleVersion</key>
-              <string>$NUMERIC_VERSION</string>
-              <key>LSMinimumSystemVersion</key>
-              <string>12.0</string>
-              <key>NSHighResolutionCapable</key>
-              <true/>
-              <key>NSPrincipalClass</key>
-              <string>NSApplication</string>
-              <key>NSAppTransportSecurity</key>
-              <dict>
-                  <key>NSAllowsLocalNetworking</key>
-                  <true/>
-              </dict>
-          </dict>
-          </plist>
-          EOF
-          echo "APPL????" > "$APP/Contents/PkgInfo"
-          cat > "$BUNDLE/README.txt" <<EOF
-          qbank-desktop-$NAME-${{ matrix.rid }}
-          ================================
-          版本：${NAME}（commit ${{ github.sha }}）
-
-          启动：
-            双击 QBank Desktop.app（首次打开如被 Gatekeeper 拦截，
-            可在「系统设置 → 隐私与安全性」里选择“仍要打开”）
-
-          说明：
-            桌面端内嵌本地服务，默认打开 /client/ 学习端；
-            数据写入 ~/Library/Application Support/QBank。
-            产物为 ad-hoc 签名，未做 Apple 公证。
-
-          目录：
-            QBank Desktop.app   自包含桌面程序（无需安装 .NET）
-          EOF
-          # ditto 才能保留 .app 内的可执行位与符号链接
-          ditto -c -k --sequesterRsrc --keepParent "$BUNDLE" "$BUNDLE.zip"
-          shasum -a 256 "$BUNDLE.zip" > "$BUNDLE.zip.sha256"
-          cat "$BUNDLE.zip.sha256"
 
       - name: 上传桌面端发布包
         uses: actions/upload-artifact@v4
@@ -1125,9 +799,9 @@ jobs:
           cd out
           {
             sha256sum *.apk *.zip
-            sha256sum bundles/*.tar.gz bundles/*.zip
-            sha256sum desktop/*.tar.gz desktop/*.zip
-            sha256sum admin/*.tar.gz admin/*.zip
+            sha256sum bundles/*.zip
+            sha256sum desktop/*.zip
+            sha256sum admin/*.zip
           } > SHA256SUMS.txt
           if ls mapping-*.txt >/dev/null 2>&1; then
             sha256sum mapping-*.txt >> SHA256SUMS.txt
@@ -1167,20 +841,21 @@ jobs:
 
           appendix = f"""
 
-          ## 服务端与桌面端发布包
+          ## 服务端与桌面端发布包（仅 Windows x64）
 
-          `qbank-server-{ver}-<平台>.tar.gz` / `.zip` 是自包含发布包（Linux glibc / musl、Windows、macOS，amd64 + arm64），
-          目标机器无需安装 .NET：解压后执行 `./run.sh`（Windows 用 `run.bat`）即可启动。
-          每个压缩包旁附带同名 `.sha256` 校验和。
+          `qbank-server-{ver}-win-x64.zip` 是自包含服务端发布包，
+          目标机器无需安装 .NET：解压后双击 `run.bat` 即可启动，浏览器打开 `http://<本机地址>:8787/web/`。
+          包旁附带同名 `.sha256` 校验和。
 
-          `qbank-desktop-{ver}-<平台>.<后缀>` 是自包含桌面端（Wails.Net + 本地服务）：
-           Windows / Linux 为 `.zip` / `.tar.gz`，macOS 为包含 `.app` 的 `.zip`。
-           解压后双击（Windows/macOS）或执行 `./run.sh`（Linux）即可打开学习端，无需安装 .NET。
-           Linux 需要系统自带 GTK4 + WebKitGTK 6.0。
+          `qbank-desktop-{ver}-win-x64.zip` 是自包含桌面端（本地服务 + 学习端）：
+           解压后双击 `app\\QBank.Desktop.exe` 打开学习端，无需安装 .NET，
+           需要系统自带 Microsoft Edge WebView2 Runtime（Win10/11 通常自带）。
 
-          `qbank-admin-{ver}-<平台>.<后缀>` 是自包含桌面管理端（Avalonia）：
+          `qbank-admin-{ver}-win-x64.zip` 是自包含桌面管理端（Avalonia）：
            管理端 `QBank.Admin` 与 `QBank.Server` 在同一层目录，启动管理端会自动拉起同级服务端，
            用来看服务状态 / 日志 / 规模并启停服务；题库编辑仍在浏览器里走 `http://<本机地址>:8787/web/`。
+
+          Linux / macOS 的 Server、桌面端、管理端包本版不再发布；Android 侧继续发布 APK。
           """
 
           pathlib.Path("release-notes.md").write_text(body + appendix + "\n", encoding="utf-8")
@@ -1200,14 +875,11 @@ jobs:
           files: |
             out/*.apk
             out/*.zip
-            out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256
             out/desktop/*.zip
-            out/desktop/*.tar.gz
             out/desktop/*.sha256
             out/admin/*.zip
-            out/admin/*.tar.gz
             out/admin/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt
@@ -1223,14 +895,11 @@ jobs:
           files: |
             out/*.apk
             out/*.zip
-            out/bundles/*.tar.gz
             out/bundles/*.zip
             out/bundles/*.sha256
             out/desktop/*.zip
-            out/desktop/*.tar.gz
             out/desktop/*.sha256
             out/admin/*.zip
-            out/admin/*.tar.gz
             out/admin/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt
