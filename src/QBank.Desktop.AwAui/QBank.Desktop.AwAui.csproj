@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    AwAUI WebView 外壳 PoC：只验证「保留现有 Vue 前端 + 换桌面宿主」是否可行。
+    不加入 QBank.slnx，也不替换 QBank.Desktop；验证稳定前两个壳并行存在。
+
+    页面仍由进程内的 QBank.Web（Kestrel）提供：
+      http://127.0.0.1:879x/client/
+    因此前端代码、/v1 接口、CORS 与本地自动会话全部保持原样。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>QBank.Desktop.AwAui</RootNamespace>
+    <AssemblyName>QBank.Desktop.AwAui</AssemblyName>
+    <!-- PoC 全部用 C# 组件构建 UI，不使用 .awaui 标记。 -->
+    <AwAUIUseMarkup>false</AwAUIUseMarkup>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwAUI" Version="0.2.9" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.9" />
+    <PackageReference Include="AwAUI.WebView.Desktop" Version="0.2.9" />
+    <PackageReference Include="AwAUI.WebView.Win32" Version="0.2.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\QBank.Web\QBank.Web.csproj" />
+  </ItemGroup>
+
+  <!-- 与旧桌面端一致：复制本地排版所需的模板、许可与原生工具。 -->
+  <Import Project="..\QBank.Rendering\RenderingAssets.props" />
+
+  <!--
+    直接复用旧壳已经构建好的 frontend 产物（build.ps1 输出到 QBank.Desktop/web-dist）。
+    用 Link 放到本工程输出的 web-dist，不复制源文件、不改动前端构建。
+  -->
+  <ItemGroup>
+    <Content Include="..\QBank.Desktop\web-dist\**\*"
+             Link="web-dist\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
