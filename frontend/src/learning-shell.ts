@@ -1,8 +1,13 @@
 import { reactive } from 'vue'
+import { reviewTasksEnabled } from './platform'
 
 export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'recite'
 export type LearningTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
 export type StudyTab = 'overview' | 'records' | 'review'
+export function resolveStudyTab(tab: string | null): StudyTab {
+  if (tab === 'records' || (reviewTasksEnabled && tab === 'review')) return tab
+  return 'overview'
+}
 export type ReciteDomain = 'words' | 'politics' | 'common'
 
 /** 地址栏只保存视图与记录定位；试卷 uid 不进 URL，刷新时从当前题库恢复。 */
@@ -40,9 +45,7 @@ export function readLearningRoute(search = window.location.search): void {
   learningRoute.tab = ['papers', 'records', 'wrong', 'favorites', 'mastered'].includes(tab ?? '')
     ? tab as LearningTab
     : 'papers'
-  learningRoute.studyTab = ['overview', 'records', 'review'].includes(studyTab ?? '')
-    ? studyTab as StudyTab
-    : 'overview'
+  learningRoute.studyTab = resolveStudyTab(studyTab)
   learningRoute.reciteDomain = ['words', 'politics', 'common'].includes(subject ?? '')
     ? subject as ReciteDomain
     : 'politics'
@@ -109,7 +112,7 @@ export function openLearningLibrary(tab: LearningTab = 'records'): void {
 
 export function openLearningStudy(tab: StudyTab = 'overview', replace = false): void {
   learningRoute.view = 'study'
-  learningRoute.studyTab = tab
+  learningRoute.studyTab = resolveStudyTab(tab)
   learningRoute.recordGid = ''
   learningRoute.numericRecordId = 0
   writeLearningRoute(replace)

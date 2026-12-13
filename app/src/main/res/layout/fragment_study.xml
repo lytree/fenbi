@@ -127,12 +127,14 @@
         </LinearLayout>
 
         <View
+            android:id="@+id/quickDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginTop="@dimen/fb_space_12"
             android:background="@color/fb_divider" />
 
         <LinearLayout
+            android:id="@+id/quickActions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/fb_space_4"

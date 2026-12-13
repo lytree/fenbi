@@ -8,6 +8,9 @@
  */
 import { ref } from 'vue'
 
+/** 只隐藏复习任务入口，错题、收藏和掌握状态仍使用复习数据。 */
+export const reviewTasksEnabled: boolean = false
+
 /** 当前页面是否是学习端（/client/）。默认 false = 编辑器。 */
 export const clientEnd = ref(false)
 

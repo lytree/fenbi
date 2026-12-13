@@ -149,8 +149,9 @@ describe('单独查看页 · 地址约定', () => {
     expect(readFullQuery('?view=classic&pane=preview')).toBeNull()
   })
 
-  it('学习端接受复习页，并且新窗口链接留在 /client', () => {
-    expect(readFullQuery('?view=review', true)?.pane).toBe('review')
+  it('隐藏复习页和旧版复习链接，并且新窗口链接留在 /client', () => {
+    expect(readFullQuery('?view=review', true)).toBeNull()
+    expect(readFullQuery('?view=classic&pane=review', true)).toBeNull()
     expect(readFullQuery('?view=review')).toBeNull()
     window.history.replaceState(null, '', '/client/?view=answer')
     expect(fullUrl('records', { recordId: 9 })).toBe('/client/?view=records&recordId=9')

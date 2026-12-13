@@ -84,7 +84,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
 
-                <View style="@style/FbDividerInset" />
+                <View
+                    android:id="@+id/reviewDivider"
+                    style="@style/FbDividerInset" />
 
                 <com.lytree.qbank.ui.FbSettingRow
                     android:id="@+id/rowReview"

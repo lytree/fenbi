@@ -6970,14 +6970,15 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 
-.rec-overview-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rec-overview-grid.with-review { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 @media (max-width: 680px) {
-  .rec-overview-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rec-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rec-overview-grid.with-review { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 420px) {
-  .rec-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rec-overview-grid.with-review { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rec-overview-title small { display: block; margin: 3px 0 0; }
 }
 

@@ -13,7 +13,7 @@ import { useSplitGroup } from '../splitpane'
 import PaperDock from './PaperDock'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import type { LessonTarget } from '../lesson-deck'
-import { clientEnd } from '../platform'
+import { clientEnd, reviewTasksEnabled } from '../platform'
 import { startWrongRetry } from '../exam'
 import { downloadAttemptPackage } from '../attempt-package'
 
@@ -110,8 +110,9 @@ export default defineComponent({
     }
 
     const reviewCell = (view: 'due' | 'favorite' | 'weak', label: string, value: number) => {
-      const content = (<><strong>{value}</strong><span>{label}{props.standalone ? '' : ' ›'}</span></>)
-      if (props.standalone) return <div class="rec-overview-cell">{content}</div>
+      const clickable = reviewTasksEnabled && !props.standalone
+      const content = (<><strong>{value}</strong><span>{label}{clickable ? ' ›' : ''}</span></>)
+      if (!clickable) return <div class="rec-overview-cell">{content}</div>
       return (
         <button type="button" class="rec-overview-cell" onClick={() => openReview(view)}>
           {content}
@@ -664,7 +665,7 @@ export default defineComponent({
         {clientEnd.value ? (
           <section class="rec-overview" aria-label="学习概览（仅统计已加载的最近记录）">
             <div class="rec-overview-title">今日学习 <small>按最近 {records.value.length} 条已完成记录统计</small></div>
-            <div class="rec-overview-grid">
+            <div class={['rec-overview-grid', reviewTasksEnabled && 'with-review']}>
             <div class="rec-overview-cell">
               <strong>{overview.value.todaySessions}</strong>
               <span>今日交卷</span>
@@ -673,7 +674,7 @@ export default defineComponent({
               <strong>{overview.value.todayAnswered}</strong>
               <span>今日作答</span>
             </div>
-            {reviewCell('due', '到期复习', overview.value.due)}
+            {reviewTasksEnabled && reviewCell('due', '到期复习', overview.value.due)}
             {reviewCell('weak', '错题本', overview.value.wrong)}
             {reviewCell('favorite', '我的收藏', overview.value.favorites)}
             </div>

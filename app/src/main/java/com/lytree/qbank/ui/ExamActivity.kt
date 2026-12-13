@@ -790,7 +790,7 @@ class ExamActivity : AppCompatActivity() {
         val q = currentQuestion() ?: return
         FbDialog.confirm(
             this,
-            "把本题移出练习池？题目、历史作答和收藏都会保留，可在复习中心「已掌握」恢复。",
+            "把本题移出练习池？题目、历史作答和收藏都会保留。",
             okText = "斩题",
             onOk = {
                 lifecycleScope.launch {
@@ -798,7 +798,7 @@ class ExamActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@launch
                     Toast.makeText(
                         this@ExamActivity,
-                        if (ok) "已斩题，可在复习中心「已掌握」恢复" else "操作失败，请稍后重试",
+                        if (ok) "已斩题" else "操作失败，请稍后重试",
                         Toast.LENGTH_SHORT,
                     ).show()
                 }

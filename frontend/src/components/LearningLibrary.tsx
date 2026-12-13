@@ -2,6 +2,7 @@ import {
   computed, defineComponent, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
+import { reviewTasksEnabled } from '../platform'
 import type { Question, Sheet } from '../types'
 import { askConfirm, openClientSet, loadQuestionSheetsForGids, state, toast } from '../paper-store'
 import {
@@ -501,7 +502,7 @@ export default defineComponent({
           <select value={masteryFilter.value} aria-label="按掌握状态筛选"
             onChange={(e) => { masteryFilter.value = (e.target as HTMLSelectElement).value }}>
             <option value="open">未掌握 / 待巩固</option>
-            <option value="active">复习中</option>
+            {reviewTasksEnabled && <option value="active">复习中</option>}
             <option value="mastered">已掌握</option>
             <option value="all">全部掌握状态</option>
           </select>

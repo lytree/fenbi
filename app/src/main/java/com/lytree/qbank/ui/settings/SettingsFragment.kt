@@ -62,7 +62,12 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.rowAppearance.setTitle("外观与阅读")
         binding.rowAppearance.setOnClickListener { open(SettingsAppearanceFragment()) }
         binding.rowPractice.setOnClickListener { open(SettingsPracticeFragment()) }
-        binding.rowReview.setOnClickListener { open(ReviewSettingsFragment()) }
+        if (resources.getBoolean(R.bool.review_tasks_enabled)) {
+            binding.rowReview.setOnClickListener { open(ReviewSettingsFragment()) }
+        } else {
+            binding.reviewDivider.visibility = View.GONE
+            binding.rowReview.visibility = View.GONE
+        }
         binding.rowAi.setOnClickListener { AiSettingsDialog.show(requireContext()) }
         binding.rowAbout.setOnClickListener { open(SettingsAboutFragment()) }
     }

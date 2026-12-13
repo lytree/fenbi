@@ -14,12 +14,15 @@
  * 刷新、分享、从编辑器 window.open 都直接可用。
  */
 
+import { reviewTasksEnabled } from './platform'
+
 export type FullPane = 'preview' | 'answer' | 'records'
 export type ClientPane = FullPane | 'review'
 export type ViewPane = ClientPane
 
 export const FULL_PANES: FullPane[] = ['preview', 'answer', 'records']
-export const CLIENT_PANES: ClientPane[] = ['answer', 'records', 'review']
+export const CLIENT_PANES: ClientPane[] = ['answer', 'records']
+if (reviewTasksEnabled) CLIENT_PANES.push('review')
 
 export const FULL_PANE_LABEL: Record<ViewPane, string> = {
   preview: '卷面预览',

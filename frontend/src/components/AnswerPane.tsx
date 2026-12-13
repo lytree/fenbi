@@ -70,7 +70,7 @@ export default defineComponent({
       const favOn = !!gid && reviewUi.favoriteGids.includes(gid)
       const favAct = clientEnd.value && gid
         ? `<button class="pv-act${favOn ? ' on' : ''}" data-act="fav" title="${
-          favOn ? '取消收藏' : '收藏（进入复习中心的收藏题）'
+          favOn ? '取消收藏' : '收藏'
         }" aria-label="收藏">★</button>`
         : ''
       // 讲解只在 Server 端编辑器提供，学习端不出现这枚播放键

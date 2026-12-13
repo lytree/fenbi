@@ -18,7 +18,9 @@ describe('学习端路由', () => {
   it('解析学习中心与背诵深链', () => {
     readLearningRoute('?view=study&st=review')
     expect(learningRoute.view).toBe('study')
-    expect(learningRoute.studyTab).toBe('review')
+    expect(learningRoute.studyTab).toBe('overview')
+    openLearningStudy('review')
+    expect(window.location.search).toBe('?view=study')
 
     readLearningRoute('?view=recite&subject=words&item=words%3A12')
     expect(learningRoute.view).toBe('recite')

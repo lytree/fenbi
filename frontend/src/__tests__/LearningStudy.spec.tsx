@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import * as platform from '../platform'
 import type { Question, Sheet } from '../types'
 import type { LearningRecordSummary } from '../learning-api'
 
@@ -83,6 +84,7 @@ describe('LearningStudy 学习中心', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
   })
 
@@ -98,6 +100,8 @@ describe('LearningStudy 学习中心', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('学习中心')
+    expect(wrapper.findAll('[role="tab"]').map((button) => button.text())).toEqual(['概览', '成绩'])
+    expect(wrapper.text()).not.toContain('待复习')
     expect(wrapper.get('.ls-stat').text()).toContain('5')
     expect(wrapper.text()).toContain('连续学习')
     expect(wrapper.text()).toContain('2 天')
@@ -140,6 +144,7 @@ describe('LearningStudy 学习中心', () => {
   })
 
   it('复习页读取到期题并可开始复习；待评记录单独列出', async () => {
+    vi.spyOn(platform, 'reviewTasksEnabled', 'get').mockReturnValue(true)
     const data = emptyReviewData()
     data.events = [{
       key: 'result:r1:q-wrong:1', eventType: 'result', recordGid: 'r1', questionGid: 'q-wrong',

@@ -58,6 +58,7 @@ class StudyFragment : Fragment(), Refreshable {
     private enum class Section { REVIEW, RECORDS, PENDING }
 
     private var section = Section.RECORDS
+    private val reviewTasksEnabled by lazy { resources.getBoolean(R.bool.review_tasks_enabled) }
     private var reviewMode = "due"
     /** 只按试卷筛选；时间范围固定为「今天」，过往记录去「学习记录」页看 */
     private var recordFilter = StudyRecordFilter()
@@ -133,8 +134,14 @@ class StudyFragment : Fragment(), Refreshable {
         binding.titleBar.setTitle("学习中心")
         // 右上角：过往每天的学习记录进独立页；今天的记录就在本页，不再给时间筛选。
         binding.titleBar.addTextAction("学习记录") { openHistory() }
-        // 右上角不再放齿轮；文字入口同样可达，且更明确地表达当前设置范围。
-        binding.titleBar.addTextAction("复习偏好") { openSettings() }
+        if (reviewTasksEnabled) {
+            binding.titleBar.addTextAction("复习偏好") { openSettings() }
+        } else {
+            // 快捷栏中的待评数量和入口也在分栏上，整行收起避免重复。
+            binding.quickDivider.visibility = View.GONE
+            binding.quickActions.visibility = View.GONE
+            binding.segReview.visibility = View.GONE
+        }
 
         reviewTabs["due"] = binding.tabDue
         reviewTabs["weak"] = binding.tabWeak
@@ -620,7 +627,7 @@ class StudyFragment : Fragment(), Refreshable {
         overview = db.studyOverview(),
         ongoing = db.studyLatestOngoingRecord(),
         pendingCount = db.studyPendingGradingCount(),
-        dueCount = db.reviewQuestionIds("due").size,
+        dueCount = if (reviewTasksEnabled) db.reviewQuestionIds("due").size else 0,
     )
 
     /** 首屏只呈现与下一步行动有关的数据；累计值放在摘要，避免六宫格挤占列表。 */

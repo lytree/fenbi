@@ -12,7 +12,8 @@ import {
   refreshReviewUi, syncReviewFromServer,
 } from '../review'
 import { formatPercent, computeLearningStats } from '../learning-stats'
-import { openLearningLibrary, openLearningStudy, type StudyTab } from '../learning-shell'
+import { openLearningLibrary, openLearningStudy, resolveStudyTab, type StudyTab } from '../learning-shell'
+import { reviewTasksEnabled } from '../platform'
 import LearningRecordsPanel from './LearningRecordsPanel'
 
 /**
@@ -60,7 +61,9 @@ export default defineComponent({
     onRetrySync: { type: Function as PropType<() => void>, default: undefined },
   },
   setup(props) {
-    const tab = ref<StudyTab>(props.initialTab)
+    const tabs: [StudyTab, string][] = [['overview', '概览'], ['records', '成绩']]
+    if (reviewTasksEnabled) tabs.push(['review', '复习'])
+    const tab = ref<StudyTab>(resolveStudyTab(props.initialTab))
     const records = ref<LearningRecordSummary[]>([])
     const loading = ref(false)
     const error = ref('')
@@ -126,7 +129,7 @@ export default defineComponent({
     }
 
     watch(() => props.initialTab, (value) => {
-      tab.value = value
+      tab.value = resolveStudyTab(value)
       if (value !== 'records') void syncReview()
     })
     watch(() => props.initialPendingOnly, (value) => { pendingOnly.value = value })
@@ -310,7 +313,7 @@ export default defineComponent({
           </header>
 
           <nav class="ls-tabs" role="tablist" aria-label="学习中心栏目">
-            {([['overview', '概览'], ['records', '成绩'], ['review', '复习']] as [StudyTab, string][]).map(([key, label]) => (
+            {tabs.map(([key, label]) => (
               <button key={key} role="tab" aria-selected={tab.value === key}
                 class={tab.value === key ? 'on' : ''} onClick={() => switchTab(key)}>{label}</button>
             ))}
@@ -347,7 +350,7 @@ export default defineComponent({
               )}
 
               <div class="ls-quick-grid">
-                <QuickCard label="待复习" value={s.due} hint="到期题目" onClick={() => switchTab('review')} />
+                {reviewTasksEnabled && <QuickCard label="待复习" value={s.due} hint="到期题目" onClick={() => switchTab('review')} />}
                 <QuickCard label="错题" value={s.wrong} hint="未掌握" onClick={() => props.onOpenLibrary('wrong')} />
                 <QuickCard label="收藏" value={s.favorites} hint="题卡" onClick={() => props.onOpenLibrary('favorites')} />
                 <QuickCard label="待评" value={s.pendingRecords} hint="份记录" onClick={openPendingRecords} />
