@@ -53,6 +53,14 @@ it('按组去重材料诊断，标明选项，排除禁用题', () => {
   expect(issues.every(i => i.level === 'warn')).toBe(true)
 })
 
+it('同材料组内题干相同不算重复，跨材料组仍提示', () => {
+  const qs = state.paper!.sheets[0].questions
+  qs[0].material = '材料一'
+  qs.push({ ...question('甲'), material: '材料一' }, { ...question('甲'), material: '材料二' })
+  const stems = collectIssues().filter(i => i.field === 'stem').map(i => i.message)
+  expect(stems).toEqual(['第 3 题：题干与第 1 题完全相同，App 会把后一道当重复题去掉'])
+})
+
 it('校样过滤禁用题，同一材料跨章节时不重复题卡', () => {
   const qs = state.paper!.sheets[0].questions
   qs[0].subject = '数量关系'

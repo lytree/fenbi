@@ -210,8 +210,10 @@ export function collectIssues(): Issue[] {
 function sheetIssues(qs: Question[], sheet: number): Issue[] {
   const runs = new Map<string, number[]>()
   let previousMaterial = ''
+  // 材料组以「连续同材料的首题下标」作标识，-1 表示这道题不带材料
+  let materialGroup = -1
   const out: Issue[] = []
-  const seen = new Map<string, number>()
+  const seen = new Map<string, { index: number; group: number }>()
 
   qs.forEach((q, i) => {
     if (q.disabled) return
@@ -222,21 +224,26 @@ function sheetIssues(qs: Question[], sheet: number): Issue[] {
     if (material && material !== previousMaterial) {
       if (!runs.has(material)) runs.set(material, [])
       runs.get(material)!.push(i)
+      materialGroup = i
       for (const item of qtextDiagnostics(q.material)) {
         out.push({ level: 'warn', field: 'material', sheet, index: i, message: `第 ${i + 1} 题 · 材料：${item.message}` })
       }
+    } else if (!material) {
+      materialGroup = -1
     }
     previousMaterial = material
     const stem = q.stem.trim()
     if (stem) {
       const prev = seen.get(stem)
-      if (prev !== undefined) {
+      // 同一材料组内的小题共用材料，题干逐字相同属正常写法，不按重复题处理
+      const sameGroup = prev !== undefined && prev.group >= 0 && prev.group === materialGroup
+      if (prev !== undefined && !sameGroup) {
         out.push({
           level: 'warn', field: 'stem', sheet, index: i,
-          message: `第 ${i + 1} 题：题干与第 ${prev + 1} 题完全相同，App 会把后一道当重复题去掉`,
+          message: `第 ${i + 1} 题：题干与第 ${prev.index + 1} 题完全相同，App 会把后一道当重复题去掉`,
         })
-      } else {
-        seen.set(stem, i)
+      } else if (prev === undefined) {
+        seen.set(stem, { index: i, group: materialGroup })
       }
     }
   })
