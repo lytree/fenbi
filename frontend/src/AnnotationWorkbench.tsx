@@ -110,6 +110,7 @@ export default defineComponent({
     const loading = ref(true)
     const loadError = ref('')
     const questions = ref<WorkbenchQuestion[]>([])
+    const catalogSummaries = computed(() => questions.value.map(item => plain(item.stem, 160) || '题干为空'))
     const record = ref<AnnotationRecordDetail | null>(null)
     const context = ref<AnnotationContext | null>(null)
     const paperName = ref('')
@@ -119,6 +120,19 @@ export default defineComponent({
     const view = ref<ViewMode>('question')
     const catalogOpen = ref(false)
     const focusMode = ref(true)
+    const footerHovered = ref(false)
+    const footerTapped = ref(false)
+    let footerTimer: number | undefined
+    const hideTappedFooter = () => {
+      window.clearTimeout(footerTimer)
+      footerTapped.value = false
+    }
+    const showTappedFooter = () => {
+      if (footerHovered.value) return
+      window.clearTimeout(footerTimer)
+      footerTapped.value = true
+      footerTimer = window.setTimeout(hideTappedFooter, 3000)
+    }
     const tool = ref<AnnotationTool>('browse')
     const toggleTools = () => {
       tool.value = tool.value === 'browse' ? 'pen' : 'browse'
@@ -894,6 +908,7 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      window.clearTimeout(footerTimer)
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('online', onOnline)
       window.removeEventListener('beforeunload', beforeUnload)
@@ -982,10 +997,10 @@ export default defineComponent({
                   <div class="awb-catalog-progress">{progressText.value}</div>
                   <div class="awb-catalog-list">
                     {questions.value.map((item, index) => (
-                      <div>
+                      <div key={item.gid} class={['awb-cat-card', index === qIndex.value && 'on']}>
                         <button
                           type="button"
-                          key={item.gid}
+                          title={catalogSummaries.value[index]}
                           class={['awb-cat-q', index === qIndex.value && 'on']}
                           aria-current={index === qIndex.value ? 'page' : undefined}
                           onClick={() => {
@@ -994,7 +1009,7 @@ export default defineComponent({
                           }}
                         >
                           <span class="n">{index + 1}</span>
-                          <span>{plain(item.stem, 34) || '题干为空'}</span>
+                          <span class="awb-cat-summary">{catalogSummaries.value[index]}</span>
                         </button>
                         {index === qIndex.value && sequence.value === 'lesson'
                           ? (
@@ -1003,6 +1018,7 @@ export default defineComponent({
                                 <button
                                   type="button"
                                   key={itemStep.stepId}
+                                  aria-current={stepIdx === stepIndex.value ? 'step' : undefined}
                                   class={stepIdx === stepIndex.value ? 'on' : ''}
                                   onClick={() => {
                                     jumpStep(stepIdx)
@@ -1097,7 +1113,7 @@ export default defineComponent({
                 )
                 : null}
 
-              <div ref={viewport} class="awb-viewport">
+              <div ref={viewport} class="awb-viewport" onPointerdown={hideTappedFooter}>
                 <div class="awb-page-holder" style={holderStyle}>
                   <div
                     ref={pageSurface}
@@ -1201,7 +1217,14 @@ export default defineComponent({
                 </div>
               </div>
 
-              <footer class="awb-footer">
+              <footer class={['awb-footer', (footerHovered.value || footerTapped.value) && 'is-visible']}
+                onPointerenter={event => {
+                  if (event.pointerType === 'mouse') footerHovered.value = true
+                }}
+                onPointerleave={event => {
+                  if (event.pointerType === 'mouse') footerHovered.value = false
+                }}
+                onClick={showTappedFooter}>
                 {focusMode.value && <a class="awb-back" href="/web/" title="返回题库编辑器">← 题库</a>}
                 <button type="button" class={['ghost sm', catalogOpen.value && 'on']} aria-expanded={catalogOpen.value}
                   onClick={() => { catalogOpen.value = !catalogOpen.value }}>目录</button>

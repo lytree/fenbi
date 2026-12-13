@@ -354,7 +354,7 @@ export default defineComponent({
                           </button>
                           <button
                             class="ghost sm"
-                            title="只读浏览中心服务端题库"
+                            title="服务器连接与整库迁移"
                             onClick={() => openTool('server')}
                           >
                             服务器

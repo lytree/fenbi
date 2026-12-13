@@ -152,7 +152,7 @@ export default defineComponent({
                 <span class="rl">批改</span>
               </button>
               <button class={['rail-item', editorUi.tool === 'server' && 'on']} data-tool-tab="server"
-                title="服务器连接、跨题库预览与整库迁移" onClick={tool('server')}>
+                title="服务器连接与整库迁移" onClick={tool('server')}>
                 <Ico d={ICONS.server} />
                 <span class="rl">服务器</span>
               </button>

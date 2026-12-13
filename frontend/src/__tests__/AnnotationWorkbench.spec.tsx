@@ -92,6 +92,26 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     vi.useRealTimers()
   })
 
+  it('悬浮栏默认隐藏，鼠标移出、点按超时或返回题面时隐藏', async () => {
+    const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
+    await flushPromises()
+    const footer = wrapper.get('.awb-footer')
+    const visible = () => footer.classes().includes('is-visible')
+    expect(visible()).toBe(false)
+    await footer.trigger('pointerenter', { pointerType: 'mouse' })
+    expect(visible()).toBe(true)
+    await footer.trigger('pointerleave', { pointerType: 'mouse' })
+    expect(visible()).toBe(false)
+    await footer.trigger('click')
+    expect(visible()).toBe(true)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(visible()).toBe(false)
+    await footer.trigger('click')
+    await wrapper.get('.awb-viewport').trigger('pointerdown')
+    expect(visible()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('默认只读，打开标记后可绘制，指针抬笔自动保存且不被代理比较卡住', async () => {
     const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
     await flushPromises()
