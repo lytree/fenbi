@@ -57,7 +57,7 @@ class StudyFragment : Fragment(), Refreshable {
 
     private enum class Section { REVIEW, RECORDS, PENDING }
 
-    private var section = Section.REVIEW
+    private var section = Section.RECORDS
     private var reviewMode = "due"
     /** 只按试卷筛选；时间范围固定为「今天」，过往记录去「学习记录」页看 */
     private var recordFilter = StudyRecordFilter()
@@ -168,7 +168,7 @@ class StudyFragment : Fragment(), Refreshable {
             }
         })
 
-        switchSection(Section.REVIEW)
+        switchSection(section)
     }
 
     override fun onDestroyView() {

@@ -106,8 +106,8 @@ describe('CompletenessPane 交互', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/completeness')) return jsonResponse(report)
-      if (url.endsWith('/v1/papers/p1')) return jsonResponse(paper)
-      if (url.endsWith('/v1/libraries')) return jsonResponse({ libraries: [] })
+      if (url.endsWith('/v1/editor/papers/p1')) return jsonResponse(paper)
+      if (url.endsWith('/v1/editor/libraries')) return jsonResponse({ libraries: [] })
       throw new Error(`unexpected ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -141,11 +141,11 @@ describe('CompletenessPane 交互', () => {
         return jsonResponse({ gid: 'q2', rev: 8 })
       }
       if (url.endsWith('/completeness')) return jsonResponse(report)
-      if (url.endsWith('/v1/papers/p1')) {
+      if (url.endsWith('/v1/editor/papers/p1')) {
         paperLoads += 1
         return jsonResponse(paperLoads > 1 ? freshPaper : paper)
       }
-      if (url.endsWith('/v1/libraries')) return jsonResponse({ libraries: [] })
+      if (url.endsWith('/v1/editor/libraries')) return jsonResponse({ libraries: [] })
       throw new Error(`unexpected ${method} ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)

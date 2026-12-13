@@ -14,6 +14,26 @@ import com.lytree.qbank.data.db.PaperSet
  */
 object PaperSetTree {
 
+    /** 对已经排除归档的树逐卷分流，保留通向匹配试卷的父级目录。 */
+    fun forSource(
+        roots: List<PaperSet>,
+        local: Boolean,
+        catalogGids: Set<String>? = null,
+    ): List<PaperSet> = roots.mapNotNull { set ->
+        val papers = set.papers.filter {
+            if (local) it.isLocallyUsable else !it.isLocallyUsable && it.gid.isNotBlank() &&
+                (catalogGids == null || it.gid in catalogGids)
+        }
+        val children = forSource(set.children, local, catalogGids)
+        if (papers.isEmpty() && children.isEmpty()) null else set.copy(
+            papers = papers,
+            children = children,
+            paperCount = papers.size,
+            questionCount = papers.sumOf { it.questionCount },
+            missingAnswers = papers.sumOf { it.missingAnswers },
+        )
+    }
+
     /** 建树，返回顶层套卷；子套卷在 [PaperSet.children] 里。 */
     fun roots(sets: List<PaperSet>, includeArchived: Boolean = false): List<PaperSet> {
         if (sets.isEmpty()) return emptyList()

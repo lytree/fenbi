@@ -2897,6 +2897,15 @@ button {
   overflow: auto;
 }
 .srv-col-head { font-size: 12px; color: var(--text-tertiary); padding: 2px 4px; }
+.srv-paper-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  .srv-item { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+  .field { width: auto; max-width: 100%; }
+}
 .srv-item {
   display: flex;
   flex-direction: column;
@@ -8959,10 +8968,9 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   flex: none;
   min-width: 0;
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr);
-  align-items: start;
-  gap: 0 4px;
-  padding: 6px 8px 6px 2px;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: stretch;
+  padding: 0 4px 0 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -8988,9 +8996,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   .sb-grip {
     display: grid;
     place-items: center;
-    width: 12px;
-    height: 18px;
-    font-size: 12px;
+    font-size: 16px;
+    border-radius: var(--radius-sm);
     line-height: 1;
     color: var(--text-tertiary);
     opacity: .3;
@@ -8998,12 +9005,13 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     user-select: none;
     transition: opacity .15s, color .15s;
 
-    &:hover { opacity: 1; color: var(--primary); }
+    &:hover { opacity: 1; color: var(--primary); background: var(--primary-bg); }
     &:active { cursor: grabbing; }
   }
-  &:hover .sb-grip { opacity: .7; }
+  &:hover .sb-grip:not(:hover) { opacity: .7; }
 
   .sb-body {
+    padding-block: 6px;
     display: flex;
     flex-direction: column;
     gap: 2px;

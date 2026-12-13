@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  背诵工作台：一个标题栏 + 一级段位胶囊 + 政治二级胶囊 + 内容容器。
+  背诵工作台：一个标题栏 + 段位胶囊 + 内容容器。
   词库 / 政治 / 常识三个内容页在这里原位切换（show/hide），不再整页 replace。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -37,29 +37,6 @@
             style="@style/ReciteTab"
             android:layout_marginStart="@dimen/fb_space_8"
             android:text="常识" />
-    </LinearLayout>
-
-    <!-- 政治二级页：大纲 / 导图（只有政治段位显示） -->
-    <LinearLayout
-        android:id="@+id/politicsTabs"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/fb_page_pad"
-        android:paddingTop="@dimen/fb_space_8"
-        android:paddingEnd="@dimen/fb_page_pad"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/segOutline"
-            style="@style/ReciteTab"
-            android:text="大纲" />
-
-        <TextView
-            android:id="@+id/segMindMap"
-            style="@style/ReciteTab"
-            android:layout_marginStart="@dimen/fb_space_8"
-            android:text="导图" />
     </LinearLayout>
 
     <FrameLayout

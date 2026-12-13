@@ -5,9 +5,6 @@ import com.lytree.qbank.ui.FbTitleBar
 /** 背诵工作台的一级段位。 */
 enum class ReciteSection { WORDS, POLITICS, COMMON }
 
-/** 政治段位里的二级页：大纲 / 导图。 */
-enum class PoliticsPage { OUTLINE, MINDMAP }
-
 /**
  * 背诵工作台里的内容页。
  *
@@ -21,8 +18,6 @@ interface RecitePage {
 /** 内容页请求宿主换段位 / 开聚焦页。 */
 interface ReciteHost {
     fun selectSection(section: ReciteSection)
-
-    fun showPoliticsPage(page: PoliticsPage)
 
     fun openDrill(anchorId: String)
 

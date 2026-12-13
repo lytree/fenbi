@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using QBank.Server.Data;
 using QBank.Server.Data.Entities;
 using QBank.Server.Endpoints.Content;
+using QBank.Server.Endpoints.Sync;
 using QBank.Server.Http;
 using QBank.Server.Storage;
 using Xunit;
@@ -44,11 +45,15 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
             {
                 app.UseRouting();
                 // 编辑器写 /v1/sets/order，学习端只读 /v1/sets：两个目录都要挂上。
-                // 这里只挂读组列表那一个端点，避免把 AI / 缓存等依赖一起拉进测试宿主。
                 app.UseEndpoints(endpoints =>
                 {
                     endpoints.MapLibraryReadEndpoints();
+                    endpoints.MapPaperReadEndpoints();
+                    endpoints.MapQuestionReadEndpoints();
+                    endpoints.MapSyncEndpoints();
+                    endpoints.MapContentVersionEndpoints();
                     endpoints.MapEditorEndpoints();
+                    endpoints.MapRoleAliases();
                 });
             });
         });
@@ -98,6 +103,52 @@ public sealed class PaperSetOrderTests : IAsyncLifetime
         };
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
         return await _client.SendAsync(request);
+    }
+
+    [Fact]
+    public async Task Only_published_downloadable_papers_reach_the_learning_catalog()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        db.Papers.AddRange(
+            new Paper { Gid = "draft", SetGid = "s1" },
+            new Paper { Gid = "locked", SetGid = "s1", Published = true },
+            new Paper { Gid = "open", SetGid = "s1", Published = true, AllowDownload = true },
+            new Paper { Gid = "off", SetGid = "s1", Published = true, AllowDownload = true, Disabled = 1 },
+            new Paper { Gid = "other", SetGid = "sx", Published = true, AllowDownload = true });
+        db.Questions.AddRange(
+            new Question { Gid = "q-draft", PaperGid = "draft" },
+            new Question { Gid = "q-open", PaperGid = "open" });
+        await db.SaveChangesAsync();
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", _token);
+        foreach (var url in new[] { "/v1/papers?includeDisabled=true", "/v1/client/papers", "/v1/content/versions" })
+        {
+            var result = await _client.GetFromJsonAsync<JsonElement>(url);
+            Assert.Equal("open", Assert.Single(result.GetProperty("papers").EnumerateArray()).GetProperty("gid").GetString());
+        }
+        foreach (var gid in new[] { "draft", "locked", "off", "other" })
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/v1/papers/{gid}?includeDisabled=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/v1/papers/open")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/v1/questions/q-draft")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/v1/questions/q-open")).StatusCode);
+        var groups = await _client.GetFromJsonAsync<JsonElement>("/v1/sets");
+        var group = groups.GetProperty("sets").EnumerateArray().Single(s => s.GetProperty("gid").GetString() == "s1");
+        Assert.Equal(1, group.GetProperty("paperCount").GetInt32());
+        Assert.Equal(1, group.GetProperty("questionCount").GetInt32());
+        var editor = await _client.GetFromJsonAsync<JsonElement>("/v1/editor/papers");
+        var draft = editor.GetProperty("papers").EnumerateArray().Single(p => p.GetProperty("gid").GetString() == "draft");
+        var change = new { baseRev = draft.GetProperty("rev").GetInt32(), payload = new { published = true, allowDownload = true } };
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PutAsJsonAsync("/v1/client/papers/draft/config", change)).StatusCode);
+        var published = await _client.PutAsJsonAsync("/v1/editor/papers/draft/config", change);
+        published.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/v1/client/papers/draft")).StatusCode);
+        var updated = await published.Content.ReadFromJsonAsync<JsonElement>();
+        var lockDownload = new { baseRev = updated.GetProperty("rev").GetInt32(), payload = new { published = true, allowDownload = false } };
+        (await _client.PutAsJsonAsync("/v1/editor/papers/draft/config", lockDownload)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/v1/papers/draft")).StatusCode);
+        var sync = await _client.GetFromJsonAsync<JsonElement>("/v1/sync/changes?expand=true");
+        Assert.DoesNotContain(sync.GetProperty("changes").EnumerateArray(),
+            c => c.GetProperty("gid").GetString() == "draft");
     }
 
     private async Task<List<string>> ListSetGidsAsync()

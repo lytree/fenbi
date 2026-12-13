@@ -49,7 +49,8 @@ export default defineComponent({
       document.addEventListener('scroll', outside, options)
       document.addEventListener('keydown', escape, options)
       window.addEventListener('resize', closeMenu, options)
-      window.addEventListener('blur', closeMenu, options)
+      // 捕获阶段会收到菜单按钮的 blur，导致切换焦点时在 click 前卸载菜单。
+      window.addEventListener('blur', closeMenu, { signal: controller.signal })
       cleanup(() => controller.abort())
     })
 

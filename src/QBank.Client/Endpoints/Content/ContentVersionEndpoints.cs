@@ -48,7 +48,7 @@ public static class ContentVersionEndpoints
                 .ToListAsync();
             var setIds = sets.Select(s => s.gid).ToHashSet(StringComparer.Ordinal);
 
-            var paperQuery = db.Papers.AsNoTracking()
+            var paperQuery = db.VisiblePapers(request).AsNoTracking()
                 .Where(p => setIds.Contains(p.SetGid));
             if (paperGids.Count > 0) paperQuery = paperQuery.Where(p => paperGids.Contains(p.Gid));
             var papers = await paperQuery

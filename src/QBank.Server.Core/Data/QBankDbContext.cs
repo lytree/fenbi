@@ -549,6 +549,8 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         {
             EnsureColumns("papers", new (string Name, string Ddl)[]
             {
+                ("published", "INTEGER NOT NULL DEFAULT 0"),
+                ("allow_download", "INTEGER NOT NULL DEFAULT 0"),
                 ("source_kind", "TEXT NOT NULL DEFAULT 'other'"),
                 ("exam_year", "TEXT NOT NULL DEFAULT ''"),
                 ("exam_region", "TEXT NOT NULL DEFAULT ''"),

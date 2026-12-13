@@ -193,7 +193,7 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
 
     /** 鸟瞰：导图是政治段位里的二级页，由宿主原位切过去 */
     private fun openGraph() {
-        (parentFragment as? ReciteHost)?.showPoliticsPage(PoliticsPage.MINDMAP)
+        (parentFragment as? ReciteHost)?.selectSection(ReciteSection.POLITICS)
     }
 
     /** 聚焦背诵：范围由背诵页按「同标签同来源 / 同主题」自己算，这里只给起始那条 */

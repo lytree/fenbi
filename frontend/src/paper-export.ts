@@ -1,4 +1,4 @@
-import { request, type ServerSession } from './server-api'
+import { contentPrefix, request, type ServerSession } from './server-api'
 
 export type PaperAnswerMode = 'student' | 'practice' | 'teacher'
 
@@ -36,17 +36,17 @@ export interface RenderManifest {
 }
 
 export async function fetchManifest(session: ServerSession, gid: string, mode: PaperAnswerMode): Promise<RenderManifest> {
-  return request<RenderManifest>(session, `/v1/papers/${encodeURIComponent(gid)}/render-manifest?mode=${mode}`)
+  return request<RenderManifest>(session, `${contentPrefix()}/papers/${encodeURIComponent(gid)}/render-manifest?mode=${mode}`)
 }
 
 export async function startExport(session: ServerSession, gid: string, mode: PaperAnswerMode): Promise<ExportJob> {
-  return request<ExportJob>(session, `/v1/papers/${encodeURIComponent(gid)}/exports?mode=${mode}`, { method: 'POST' })
+  return request<ExportJob>(session, `${contentPrefix()}/papers/${encodeURIComponent(gid)}/exports?mode=${mode}`, { method: 'POST' })
 }
 
 export async function pollExport(session: ServerSession, gid: string, id: string, signal?: AbortSignal): Promise<ExportJob> {
   for (let i = 0; i < 240; i++) {
     if (signal?.aborted) throw new DOMException('已取消', 'AbortError')
-    const job = await request<ExportJob>(session, `/v1/papers/${encodeURIComponent(gid)}/exports/${encodeURIComponent(id)}`, { signal })
+    const job = await request<ExportJob>(session, `${contentPrefix()}/papers/${encodeURIComponent(gid)}/exports/${encodeURIComponent(id)}`, { signal })
     if (job.status === 'ready' || job.status === 'failed') return job
     await new Promise(resolve => setTimeout(resolve, 500))
   }
@@ -64,7 +64,7 @@ async function authorizedBlob(session: ServerSession, path: string, signal?: Abo
 
 export async function downloadPdf(session: ServerSession, job: ExportJob, signal?: AbortSignal): Promise<void> {
   if (!job.pdfUrl) throw new Error('PDF 尚未就绪')
-  const blob = await authorizedBlob(session, job.pdfUrl, signal)
+  const blob = await authorizedBlob(session, job.pdfUrl.replace(/^\/v1\/papers\//, `${contentPrefix()}/papers/`), signal)
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -76,6 +76,6 @@ export async function downloadPdf(session: ServerSession, job: ExportJob, signal
 export async function fetchPageUrl(session: ServerSession, gid: string, job: ExportJob,
   page: number, signal?: AbortSignal): Promise<string> {
   const blob = await authorizedBlob(session,
-    `/v1/papers/${encodeURIComponent(gid)}/exports/${encodeURIComponent(job.id)}/pages/${page}`, signal)
+    `${contentPrefix()}/papers/${encodeURIComponent(gid)}/exports/${encodeURIComponent(job.id)}/pages/${page}`, signal)
   return URL.createObjectURL(blob)
 }

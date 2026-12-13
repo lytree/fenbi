@@ -60,6 +60,7 @@ public sealed class ImportFormatE2ETests : IAsyncLifetime
                 {
                     endpoints.MapEditorEndpoints();
                     endpoints.MapPaperReadEndpoints();
+                    endpoints.MapRoleAliases();
                 });
             });
         });
@@ -184,7 +185,7 @@ public sealed class ImportFormatE2ETests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var commit = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var paperGid = commit.RootElement.GetProperty("targetPaperGid").GetString()!;
-        var get = await Send(HttpMethod.Get, $"/v1/papers/{paperGid}");
+        var get = await Send(HttpMethod.Get, $"/v1/editor/papers/{paperGid}");
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
         using var paper = JsonDocument.Parse(await get.Content.ReadAsStringAsync());
         return paper.RootElement.GetProperty("questions").EnumerateArray().Select(q => q.Clone()).ToList();

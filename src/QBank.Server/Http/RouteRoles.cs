@@ -32,9 +32,9 @@ public static class RouteRoles
     /// 在全部端点映射完成后调用：为每个 `/v1/**` 端点补上编辑器与客户端两个角色别名。
     /// 这里使用 RouteEndpoint 的 RequestDelegate 复制端点，避免改动 60+ 处硬编码路径。
     /// </summary>
-    public static WebApplication MapRoleAliases(this WebApplication app)
+    public static IEndpointRouteBuilder MapRoleAliases(this IEndpointRouteBuilder app)
     {
-        var endpoints = ((IEndpointRouteBuilder)app).DataSources
+        var endpoints = app.DataSources
             .SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>()
             .ToList();

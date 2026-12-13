@@ -34,10 +34,12 @@ import java.util.Locale
  * 层级是**懒加载**的：试卷行展开时才读题、建 [PaperStructure]，首页不用一次性把几十份卷的
  * 题目全读进内存。展开状态由 Fragment 持有（跨刷新 / 切 Tab 保持）。
  */
-class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private sealed interface Node {
-        data class Header(val set: PaperSet, val collapsed: Boolean, val depth: Int) : Node
+        data class Header(val set: PaperSet, val collapsed: Boolean, val depth: Int) : Node {
+            val tile get() = depth == 0 && collapsed
+        }
 
         /** 一份卷：点整行 = 整卷作答；点行尾箭头 = 展开层级 */
         data class Row(
@@ -101,6 +103,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private var downloads: Map<String, DownloadTask> = emptyMap()
     private var selecting = false
     private var selected: Set<String> = emptySet()
+    private var fullSets: Map<Long, PaperSet> = emptyMap()
 
     /**
      * @param collapsed 已收起的组 id；组 id 为 0（未分组）时用 [UNGROUPED_KEY] 表示
@@ -118,7 +121,9 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         downloads: Map<String, DownloadTask> = emptyMap(),
         selecting: Boolean = false,
         selected: Set<String> = emptySet(),
+        fullSets: Map<Long, PaperSet> = emptyMap(),
     ) {
+        this.fullSets = fullSets
         this.downloads = downloads
         this.selecting = selecting
         this.selected = selected
@@ -233,6 +238,12 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     override fun getItemCount() = nodes.size
 
+    // 只有收起的顶层套卷并排，展开后整棵子树独占行，避免相邻套卷的内容混排。
+    fun spanSize(position: Int): Int {
+        val node = nodes[position]
+        return if (node is Node.Header && node.tile) 1 else columns
+    }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val node = nodes[position]) {
             is Node.Header -> bindHeader(holder as SetVH, node)
@@ -252,14 +263,18 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val selectedCount = groupGids.count { it in selected }
         holder.binding.title.text = if (selecting && selectedCount > 0) "✓ ${set.title}" else set.title
         indent(holder.binding.root, node.depth)
-        val wide = holder.itemView.resources.configuration.screenWidthDp >= 600
-        val ready = groupPapers.count { it.gid.isNotBlank() && it.isLocallyUsable }
-        val download = "已下载 $ready/${groupGids.size}"
-        val showProgress = wide && groupGids.isNotEmpty()
+        val compact = columns > 1 && node.tile
+        val wide = !compact && holder.itemView.resources.configuration.screenWidthDp >= 600
+        holder.binding.subtitle.maxLines = if (compact) 3 else 2
+        // 勾选仅针对当前栏，进度始终按两栏合计。
+        val online = (fullSets[set.id]?.let(::subtreePapers) ?: groupPapers).filter { it.gid.isNotBlank() }
+        val ready = online.count { it.isLocallyUsable }
+        val download = "已下载 $ready/${online.size}"
+        val showProgress = wide && online.isNotEmpty()
         holder.binding.downloadSummary.visibility = if (showProgress) View.VISIBLE else View.GONE
         if (showProgress) {
             holder.binding.downloadCount.text = download
-            holder.binding.downloadProgress.max = groupGids.size
+            holder.binding.downloadProgress.max = online.size
             holder.binding.downloadProgress.progress = ready
         }
         // 目录未下载的卷没有本地题量，不能把部分下载的题数标作全组总数。
@@ -268,8 +283,8 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             if (set.children.isNotEmpty()) add("${set.children.size} 个子套卷")
             if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份试卷")
             val count = groupPapers.sumOf { it.questionCount }
-            if (count > 0) add(if (ready < groupGids.size) "本地 $count 题" else "$count 题")
-            if (!wide && groupGids.isNotEmpty()) add(download)
+            if (count > 0) add(if (ready < online.size) "本地 $count 题" else "$count 题")
+            if (!wide && online.isNotEmpty()) add(download)
             if (!wide && missing > 0) add("缺 $missing 答案")
             dateText(set.createdAt)?.let { add(it) }
         }.joinToString(" · ")
@@ -277,7 +292,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         holder.binding.missing.visibility = if (wide && missing > 0) View.VISIBLE else View.GONE
         // 整组作答：「未分组」是兜底伪组（没有组行可查），隐藏；
         // 组里只有一份卷时照样给入口，点的就是那份卷本身（见 Fragment.answerGroup）
-        val canAnswerGroup = set.id > 0L && set.papers.isNotEmpty() && !selecting
+        val canAnswerGroup = set.id > 0L && set.papers.any { it.isLocallyUsable } && !selecting
         holder.binding.groupAnswer.visibility = when {
             canAnswerGroup -> View.VISIBLE
             wide && !selecting -> View.INVISIBLE
@@ -313,7 +328,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         holder.binding.subtitle.text = buildString {
             val count = if (p.questionCount > 0) p.questionCount else p.questions.size
             append(p.profile.label).append(" · ").append(p.sourceKind.label).append(" · ")
-            append("$count 题")
+            append(if (count == 0 && !p.isLocallyUsable) "待下载" else "$count 题")
             if (p.examYear.isNotBlank()) append(" · ${p.examYear}")
             if (p.examRegion.isNotBlank()) append(" · ${p.examRegion}")
             if (p.totalScore > 0) append(" · 总分 ${formatScore(p.totalScore)}")
@@ -346,6 +361,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         holder.binding.profileAction.setOnClickListener { onProfileClick?.invoke(p) }
         // 行尾箭头只管「展开层级」，点整行才是整卷开练
         holder.binding.expand.rotation = if (node.expanded) 90f else 0f
+        holder.binding.expand.visibility = if (p.isLocallyUsable) View.VISIBLE else View.GONE
         holder.binding.expand.setOnClickListener { onTogglePaper?.invoke(p, !node.expanded) }
     }
 
@@ -407,7 +423,10 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** 所有行共用页面边距，子套卷与父组下的试卷对齐。深层缩进封顶，给标题留足空间。 */
     private fun indent(view: View, level: Int) {
         val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val base = view.resources.getDimensionPixelSize(R.dimen.fb_page_pad)
+        val base = view.resources.getDimensionPixelSize(
+            if (columns > 1) R.dimen.fb_space_4 else R.dimen.fb_page_pad
+        )
+        lp.marginEnd = base
         val step = (view.resources.displayMetrics.density * INDENT_STEP_DP).toInt()
         lp.marginStart = base + step * level.coerceAtMost(5)
         view.layoutParams = lp

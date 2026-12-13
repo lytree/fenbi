@@ -41,12 +41,8 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setOnItemReselectedListener { item ->
             showRootFragment(item.itemId)
         }
-        // 首次启动直接放首页：BottomNavigationView 载入菜单时第一项已经是选中态，
-        // 再 setSelectedItemId 同一个 id 不会回调 onItemSelected，容器会一直是空的
         if (savedInstanceState == null && supportFragmentManager.findFragmentById(R.id.container) == null) {
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.container, PaperListFragment())
-                .commit()
+            binding.bottomNav.selectedItemId = R.id.nav_records
         }
     }
 

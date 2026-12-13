@@ -1,14 +1,14 @@
-import { computed, defineComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import {
   closeTool, imagePicker, currentSetId, deleteResource, loadResources, migrateImages, state, toast, uploadImage,
 } from '../store'
-import { loadServerSession } from '../server-api'
+import { loadServerSession, normalizeMediaPath } from '../server-api'
 import type { Question } from '../types'
 
 /** 题目里的图片引用（与手机端 IMAGE_REF 同一口径，排除绝对路径里的 images/） */
 const IMAGE_REF = /(?<![\w./\\-])(?:\.\/)?images\/([^)\s"'<>]+)/g
-/** 服务器图片：上传后题目里写的是完整 URL */
+/** 兼容旧题里的完整服务器地址。 */
 const MD_IMAGE = /!\[[^\]]*\]\(\s*([^)\n]+?)\s*\)/g
 
 function refsOf(q: Question): string[] {
@@ -20,7 +20,7 @@ function refsOf(q: Question): string[] {
   MD_IMAGE.lastIndex = 0
   while ((m = MD_IMAGE.exec(blob))) {
     const src = m[1].trim()
-    if (/^https?:\/\//i.test(src) || src.startsWith('/v1/files/')) out.push(api.imgUrl(src))
+    if (/^https?:\/\//i.test(src) || src.startsWith('/v1/files/')) out.push(normalizeMediaPath(src))
   }
   return out
 }
@@ -74,7 +74,24 @@ export default defineComponent({
 
     const unpublished = computed(() => !!state.paper && state.paper.id <= 0)
 
-    onMounted(() => { void loadResources() })
+    function onPaste(event: ClipboardEvent) {
+      if (event.defaultPrevented || !loadServerSession()) return
+      const data = event.clipboardData
+      const file = Array.from(data?.files ?? []).find(f => f.type.startsWith('image/'))
+        ?? Array.from(data?.items ?? []).find(i => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile()
+      if (!file) return
+      event.preventDefault()
+      // 打开图库时焦点可能还留在题干，避免同一张图又被插入题目。
+      event.stopPropagation()
+      search.value = ''
+      void uploadImage(file)
+    }
+
+    onMounted(() => {
+      void loadResources()
+      if (serverMode) document.addEventListener('paste', onPaste, true)
+    })
+    onBeforeUnmount(() => document.removeEventListener('paste', onPaste, true))
     // 换组（整个 paper 对象换掉）或新组发布拿到编号后，资源目录跟着变
     watch([() => state.paper, () => state.paper?.id], () => { void loadResources() })
 
@@ -112,7 +129,7 @@ export default defineComponent({
           <div class="res-tip">
             <span>
               {serverMode
-                ? '账号图片库 · 引用次数仅统计当前打开的试卷组'
+                ? '账号图片库 · Ctrl+V 粘贴上传图片 · 引用次数仅统计当前打开的试卷组'
                 : unpublished.value
                   ? '这一组还没发布，图片先存在临时目录，发布后自动归入本组编号的文件夹'
                   : `本组图片目录：images/${currentSetId()}`}

@@ -2,6 +2,7 @@ package com.lytree.qbank
 
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.data.db.PaperSet
@@ -25,6 +26,33 @@ class PaperTreeAdapterTest {
         Paper(id = 2, gid = "b"),
     ))
     private val root = PaperSet(id = 1, title = "父组", children = listOf(child))
+
+    @Test
+    @Config(qualifiers = "sw800dp-w1200dp-h800dp")
+    fun collapsedRootsShareRowAndExpandedTreeUsesFullWidth() {
+        val grid = PaperTreeAdapter(3)
+        list.layoutManager = GridLayoutManager(context, grid.columns).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = grid.spanSize(position)
+            }
+        }
+        list.adapter = grid
+        val sets = listOf(root.copy(id = 3), root.copy(id = 4), root.copy(id = 5), root)
+        grid.submit(sets, setOf(3L, 4L, 5L), emptySet(), emptySet(), emptyMap())
+        val width = View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY)
+        list.measure(width, width)
+        list.layout(0, 0, 1200, 1200)
+        val first = list.getChildAt(0)
+        assertEquals(first.top, list.getChildAt(2).top)
+        assertTrue(first.right < list.getChildAt(1).left)
+        assertTrue(list.getChildAt(3).top > first.top)
+        for (i in 3 until grid.itemCount) assertEquals(3, grid.spanSize(i))
+        val holder = list.getChildViewHolder(first) as PaperTreeAdapter.SetVH
+        assertEquals(View.GONE, holder.binding.downloadSummary.visibility)
+        assertTrue(holder.binding.subtitle.text.contains("已下载 1/2"))
+        grid.onBindViewHolder(holder, 3)
+        assertEquals(View.VISIBLE, holder.binding.downloadSummary.visibility)
+    }
 
     private fun header(): PaperTreeAdapter.SetVH {
         adapter.submit(listOf(root), emptySet(), emptySet(), emptySet(), emptyMap())

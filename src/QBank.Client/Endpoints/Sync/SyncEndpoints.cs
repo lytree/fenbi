@@ -70,8 +70,13 @@ public static class SyncEndpoints
             if (account is null) return Api.Unauthorized();
             var from = cursor ?? 0;
             var take = Math.Clamp(limit ?? 200, 1, 500);
+            var papers = db.VisiblePapers(request);
             var rows = await db.Changes.AsNoTracking()
                 .Where(c => c.AccountId == account.Id && c.Seq > from)
+                .Where(c => c.Op == "delete" ||
+                    ((c.Entity != "paper" || papers.Any(p => p.Gid == c.Gid)) &&
+                     (c.Entity != "question" || db.Questions.Any(q => q.Gid == c.Gid &&
+                         papers.Any(p => p.Gid == q.PaperGid)))))
                 .OrderBy(c => c.Seq)
                 .Take(take)
                 .ToListAsync();
@@ -121,7 +126,11 @@ public static class SyncEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             entity = entity.Trim().ToLowerInvariant();
-            if (!await SyncPush.OwnsEntityAsync(db, account.Id, entity, gid))
+            var papers = db.VisiblePapers(request);
+            if (!await SyncPush.OwnsEntityAsync(db, account.Id, entity, gid)
+                || (entity == "paper" && !await papers.AnyAsync(p => p.Gid == gid))
+                || (entity == "question" && !await db.Questions.AnyAsync(q => q.Gid == gid &&
+                    papers.Any(p => p.Gid == q.PaperGid))))
             {
                 return Api.Error(404, "NOT_FOUND", "找不到这个对象的修订历史");
             }

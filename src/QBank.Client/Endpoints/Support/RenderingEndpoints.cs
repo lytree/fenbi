@@ -58,7 +58,7 @@ public static class RenderingEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var paper = await ContentStore.LoadPaperAsync(db, account.Id, gid);
+            var paper = await db.ReadPaperAsync(request, account.Id, gid);
             if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到这份试卷");
             var source = await LoadSourceAsync(db, paper);
             var hash = fingerprint.Compute(source);
@@ -90,7 +90,7 @@ PaperFingerprint fingerprint, PaperRenderModelBuilder builder,
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var paper = await ContentStore.LoadPaperAsync(db, account.Id, gid);
+            var paper = await db.ReadPaperAsync(request, account.Id, gid);
             if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到这份试卷");
             if (!exports.IsAvailable) return Api.Error(503, "RENDERER_UNAVAILABLE", "排版工具不可用");
             var source = await LoadSourceAsync(db, paper);
@@ -108,7 +108,7 @@ PaperFingerprint fingerprint, PaperExportService exports,
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var paper = await ContentStore.LoadPaperAsync(db, account.Id, gid);
+            var paper = await db.ReadPaperAsync(request, account.Id, gid);
             if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到这份试卷");
             var source = await LoadSourceAsync(db, paper);
             var currentFingerprint = fingerprint.Compute(source);
@@ -168,7 +168,7 @@ PaperFingerprint fingerprint, PaperExportService exports,
     {
         var account = await Api.Auth(request, db, Api.Now());
         if (account is null) return (null, Api.Unauthorized());
-        var paper = await ContentStore.LoadPaperAsync(db, account.Id, gid);
+        var paper = await db.ReadPaperAsync(request, account.Id, gid);
         if (paper is null) return (null, Api.Error(404, "NOT_FOUND", "找不到这份试卷"));
         var job = exports.Get(account.Id, gid, id);
         if (job is null) return (null, Api.Error(404, "NOT_FOUND", "导出任务不存在"));

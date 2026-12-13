@@ -49,6 +49,17 @@ class PaperDownloadsTest {
     }
 
     @Test
+    fun refreshedCatalogHidesWithdrawnEntriesAndRestoresTheirIds() {
+        val previous = db.listPapers().associate { it.gid to it.id }
+        val set = CatalogSet(gid = "set-1", title = "在线组", papers = listOf(catalogPaper("p-1")))
+        db.applyCatalog(listOf(set))
+        assertEquals(listOf("p-1"), db.listPapers().map { it.gid })
+        assertEquals(listOf("p-1"), db.paperGidsForSetGid(set.gid))
+        db.applyCatalog(listOf(set.copy(papers = previous.keys.map(::catalogPaper))))
+        assertEquals(previous, db.listPapers().associate { it.gid to it.id })
+    }
+
+    @Test
     fun duplicateSelectionsShareOneTaskAndCancelRetryArePersistent() = runBlocking {
         val repo = PaperDownloadRepository(context, db, autoStart = false)
         repo.enqueuePapers(listOf("p-1", "p-1", "p-2"))

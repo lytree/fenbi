@@ -13,6 +13,7 @@ import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperProfile
 import com.lytree.qbank.data.model.PaperRef
+import com.lytree.qbank.data.model.PaperSetTree
 import com.lytree.qbank.data.model.ProgressAnswerEnvelope
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
@@ -156,6 +157,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV24OfflineSchema(db)
         createV25SetOrder(db)
         createV26SetParent(db)
+        createV27LocalArchive(db)
     }
 
     /**
@@ -284,6 +286,21 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 25) createV25SetOrder(db)
         // v26：套卷允许多层级——parent_id 指向父套卷（0 = 顶层），首页按树展开
         if (oldVersion < 26) createV26SetParent(db)
+        if (oldVersion < 27) createV27LocalArchive(db)
+    }
+
+    private fun createV27LocalArchive(db: SQLiteDatabase) {
+        if (!hasTable(db, "paper_sets") || hasColumn(db, "paper_sets", "local_archived")) return
+        db.execSQL("ALTER TABLE paper_sets ADD COLUMN local_archived INTEGER NOT NULL DEFAULT 0")
+        // 旧版在本机归档时写入 set 变更，服务端目录写入不留这条记录。
+        if (hasTable(db, "change_log") && hasColumn(db, "paper_sets", "archived")) {
+            db.execSQL(
+                """UPDATE paper_sets SET local_archived = 1, archived = 0
+                   WHERE archived = 1 AND id IN (
+                       SELECT local_id FROM change_log WHERE entity = 'set' AND op = 'upsert'
+                   )"""
+            )
+        }
     }
 
     /**
@@ -2759,6 +2776,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     db.insert("paper_sets", null, setValues)
                 }
                 ensureGid(db, "set", setId, set.gid)
+                // 目录是整组快照。只隐藏已撤回的云端占位行，保留本地正文、记录和行 ID。
+                db.execSQL(
+                    """UPDATE papers SET download_state = ?
+                       WHERE set_id = ? AND download_state = ? AND downloaded_at = 0
+                         AND (remote_rev > 0 OR remote_updated_at > 0 OR remote_content_rev > 0)
+                         AND NOT EXISTS (SELECT 1 FROM paper_questions WHERE paper_id = papers.id)""",
+                    arrayOf(Paper.DOWNLOAD_UNAVAILABLE, setId, Paper.DOWNLOAD_NOT_DOWNLOADED),
+                )
                 set.papers.forEach { paper ->
                     if (paper.gid.isBlank()) return@forEach
                     paperCount++
@@ -2781,6 +2806,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     }
                     if (existingPaper != null) {
                         db.update("papers", values, "id = ?", arrayOf(existingPaper.toString()))
+                        db.execSQL(
+                            "UPDATE papers SET download_state = ? WHERE id = ? AND download_state = ?",
+                            arrayOf(Paper.DOWNLOAD_NOT_DOWNLOADED, existingPaper, Paper.DOWNLOAD_UNAVAILABLE),
+                        )
                     } else {
                         values.put("created_at", System.currentTimeMillis())
                         values.put("mode", MODE_IMPORT)
@@ -3045,6 +3074,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return readableDatabase.rawQuery(
             """SELECT p.gid FROM papers p JOIN paper_sets s ON s.id = p.set_id
                WHERE s.gid = ? AND IFNULL(p.gid, '') <> ''
+                 AND IFNULL(p.download_state, '') <> '${Paper.DOWNLOAD_UNAVAILABLE}'
                ORDER BY p.created_at, p.id""",
             arrayOf(setGid),
         ).use { c ->
@@ -3325,13 +3355,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                          WHERE p.set_id = s.id AND IFNULL(p.disabled, 0) = 0
                            AND IFNULL(q.disabled, 0) = 0
                            AND TRIM(IFNULL(q.answer, '')) = ''),
-                      IFNULL(s.archived, 0),
+                      IFNULL(s.archived, 0) OR s.local_archived,
                       (SELECT COUNT(*) FROM paper_questions pq JOIN papers p ON p.id = pq.paper_id
                          JOIN questions q ON q.id = pq.question_id
                          WHERE p.set_id = s.id AND IFNULL(p.disabled, 0) = 0
                            AND IFNULL(q.disabled, 0) = 1),
-                      IFNULL(s.parent_id, 0)
-               FROM paper_sets s${if (includeArchived) "" else " WHERE IFNULL(s.archived, 0) = 0"}
+                      IFNULL(s.parent_id, 0), IFNULL(s.archived, 0)
+               FROM paper_sets s
                ORDER BY IFNULL(s.sort_order, 0) ASC,
                         COALESCE(NULLIF(s.updated_at, 0), s.created_at) DESC,
                         s.created_at DESC, s.id DESC""",
@@ -3349,18 +3379,29 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         missingAnswers = c.getInt(6),
                         archived = c.getInt(7) != 0,
                         disabledQuestions = c.getInt(8),
-                        parentId = c.getLong(9)
+                        parentId = c.getLong(9),
+                        serverArchived = c.getInt(10) != 0,
                     )
                 )
             }
         }
-        if (!withPapers) return sets
+        // 先建树再过滤，避免归档的子孙组变成顶层、归档卷被当成未分组。
+        val visible = if (includeArchived || sets.none { it.archived }) sets else {
+            val ids = HashSet<Long>()
+            fun collect(set: PaperSet) {
+                ids.add(set.id)
+                set.children.forEach(::collect)
+            }
+            PaperSetTree.roots(sets).forEach(::collect)
+            sets.filter { it.id in ids }
+        }
+        if (!withPapers) return visible
 
         val papers = listPapers()
         val known = sets.map { it.id }.toHashSet()
         val orphans = papers.filter { it.setId !in known }
         val grouped = papers.groupBy { it.setId }
-        val out = sets.map { s ->
+        val out = visible.map { s ->
             s.copy(papers = grouped[s.id].orEmpty().sortedBy { it.id })
         }.toMutableList()
         if (orphans.isNotEmpty()) {
@@ -3397,11 +3438,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (id <= 0) return
         writableDatabase.update(
             "paper_sets",
-            ContentValues().apply { put("archived", if (archived) 1 else 0) },
+            ContentValues().apply { put("local_archived", if (archived) 1 else 0) },
             "id = ?",
             arrayOf(id.toString())
         )
-        appendChange("set", id, "upsert")
     }
 
     /**
@@ -3477,6 +3517,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun queryPapers(filter: PaperFilter = PaperFilter()): List<Paper> {
         val clauses = ArrayList<String>()
         val args = ArrayList<String>()
+        clauses.add("IFNULL(p.download_state, '') <> '${Paper.DOWNLOAD_UNAVAILABLE}'")
         if (!filter.includeDisabled) clauses.add("IFNULL(p.disabled, 0) = 0")
         filter.sourceKind?.let {
             clauses.add("LOWER(IFNULL(p.source_kind, 'other')) = ?")
@@ -6838,7 +6879,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          * v26：`paper_sets` 加 `parent_id`（套卷允许多层级）。纯增列、默认 0 = 顶层；
          * 老 App 拒绝恢复 v26 备份，但已有的组、卷与记录一条不少。
          */
-        const val DB_VERSION = 26
+        const val DB_VERSION = 27
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"
@@ -7082,6 +7123,7 @@ data class PaperSet(
     val papers: List<Paper> = emptyList(),
     /** 子套卷（只有 [PaperSetTree] 建树后才有值） */
     val children: List<PaperSet> = emptyList(),
+    val serverArchived: Boolean = false,
 )
 
 /** 待写入的一组导入：标题 + 来源 + 组里的各份卷 */

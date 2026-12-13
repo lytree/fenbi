@@ -21,8 +21,7 @@ import com.lytree.qbank.ui.word.WordListFragment
  * 背诵工作台：词库 / 政治 / 常识共用一个标题栏、一条段位胶囊与一个内容容器。
  *
  * 切换用 show/hide 而不是 replace：各页的搜索词、滚动位置、展开状态在切走再回来时都还在。
- * 政治段位再分「大纲 / 导图」两级；聚焦背诵（[ReciteDrillFragment]）是宿主内的聚焦页，
- * 打开时收起段位胶囊，返回键回到大纲。
+ * 政治直接显示思维导图。
  *
  * 标题栏由宿主统一持有，切页时先清空动作，再把标题栏交给当前页（[RecitePage]）。
  */
@@ -32,7 +31,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     private val binding get() = _binding!!
 
     private var section = ReciteSection.WORDS
-    private var politicsPage = PoliticsPage.OUTLINE
     private var drillActive = false
     private lateinit var backCallback: OnBackPressedCallback
 
@@ -49,9 +47,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         section = savedInstanceState?.getString(KEY_SECTION)
             ?.let { runCatching { ReciteSection.valueOf(it) }.getOrNull() }
             ?: ReciteSection.WORDS
-        politicsPage = savedInstanceState?.getString(KEY_POLITICS)
-            ?.let { runCatching { PoliticsPage.valueOf(it) }.getOrNull() }
-            ?: PoliticsPage.OUTLINE
         drillActive = savedInstanceState?.getBoolean(KEY_DRILL) ?: false
 
         binding.titleBar.usePageTitleStyle()
@@ -61,8 +56,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         binding.segWords.setOnClickListener { selectSection(ReciteSection.WORDS) }
         binding.segPolitics.setOnClickListener { selectSection(ReciteSection.POLITICS) }
         binding.segCommon.setOnClickListener { selectSection(ReciteSection.COMMON) }
-        binding.segOutline.setOnClickListener { showPoliticsPage(PoliticsPage.OUTLINE) }
-        binding.segMindMap.setOnClickListener { showPoliticsPage(PoliticsPage.MINDMAP) }
 
         backCallback = object : OnBackPressedCallback(drillActive) {
             override fun handleOnBackPressed() = closeDrill()
@@ -75,7 +68,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_SECTION, section.name)
-        outState.putString(KEY_POLITICS, politicsPage.name)
         outState.putBoolean(KEY_DRILL, drillActive)
     }
 
@@ -84,15 +76,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     override fun selectSection(section: ReciteSection) {
         if (!drillActive && this.section == section) return
         this.section = section
-        drillActive = false
-        backCallback.isEnabled = false
-        applyCurrentPage()
-    }
-
-    override fun showPoliticsPage(page: PoliticsPage) {
-        if (!drillActive && section == ReciteSection.POLITICS && politicsPage == page) return
-        section = ReciteSection.POLITICS
-        politicsPage = page
         drillActive = false
         backCallback.isEnabled = false
         applyCurrentPage()
@@ -122,7 +105,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
 
     /** 按当前状态显示对应页面：不存在就建，其余全部 hide 掉保留状态。 */
     private fun applyCurrentPage() {
-        val targetTag = if (drillActive) TAG_DRILL else tagOf(section, politicsPage)
+        val targetTag = if (drillActive) TAG_DRILL else tagOf(section)
         val fm = childFragmentManager
         val target = fm.findFragmentByTag(targetTag) ?: run {
             val page = createPage(targetTag)
@@ -138,7 +121,6 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     }
 
     private fun createPage(tag: String): Fragment = when (tag) {
-        TAG_OUTLINE -> ReciteOutlineFragment()
         TAG_MINDMAP -> MindMapFragment()
         TAG_COMMON -> ReciteFragment.newInstance(ReciteSubject.COMMON)
         else -> WordListFragment()
@@ -166,25 +148,19 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         (page as? RecitePage)?.bindTitleBar(binding.titleBar)
     }
 
-    private fun tagOf(section: ReciteSection, politicsPage: PoliticsPage): String = when (section) {
+    private fun tagOf(section: ReciteSection): String = when (section) {
         ReciteSection.WORDS -> TAG_WORDS
         ReciteSection.COMMON -> TAG_COMMON
-        ReciteSection.POLITICS ->
-            if (politicsPage == PoliticsPage.OUTLINE) TAG_OUTLINE else TAG_MINDMAP
+        ReciteSection.POLITICS -> TAG_MINDMAP
     }
 
     // ---------------------------------------------------------------- 段位胶囊
 
     private fun updateTabs() {
         binding.sectionTabs.visibility = if (drillActive) View.GONE else View.VISIBLE
-        binding.politicsTabs.visibility =
-            if (!drillActive && section == ReciteSection.POLITICS) View.VISIBLE else View.GONE
-
         stylePill(binding.segWords, !drillActive && section == ReciteSection.WORDS)
         stylePill(binding.segPolitics, !drillActive && section == ReciteSection.POLITICS)
         stylePill(binding.segCommon, !drillActive && section == ReciteSection.COMMON)
-        stylePill(binding.segOutline, politicsPage == PoliticsPage.OUTLINE)
-        stylePill(binding.segMindMap, politicsPage == PoliticsPage.MINDMAP)
     }
 
     private fun stylePill(tab: TextView, active: Boolean) {
@@ -210,13 +186,11 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
 
     private companion object {
         const val TAG_WORDS = "recite_words"
-        const val TAG_OUTLINE = "recite_outline"
         const val TAG_MINDMAP = "recite_mindmap"
         const val TAG_COMMON = "recite_common"
         const val TAG_DRILL = "recite_drill"
 
         const val KEY_SECTION = "recite_section"
-        const val KEY_POLITICS = "recite_politics_page"
         const val KEY_DRILL = "recite_drill_active"
     }
 }

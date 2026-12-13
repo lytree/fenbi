@@ -41,8 +41,8 @@ android {
         applicationId = "com.lytree.qbank"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 122
-        versionName = versionNameOverride ?: "1.6.5"
+        versionCode = versionCodeOverride ?: 123
+        versionName = versionNameOverride ?: "1.6.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 云端凭证编进 BuildConfig；空串表示未配置，运行时回落到 App 内手填的值
@@ -111,9 +111,9 @@ android {
         jvmTarget = "21"
     }
 
-    // 跨端共享资产（背诵库 / 拼音表 / 内置词库）只有一份，放在仓库根 assets/shared，
-    // 这里把它并入 APK 的 assets 根，保持应用内路径仍为 recite_library.json、pinyin.txt、builtin/words.csv。
+    // 政治页只使用导图，大纲库仍供 Web 和服务端使用。
     sourceSets["main"].assets.srcDir("../assets/shared")
+    androidResources.ignoreAssetsPatterns.add("recite_library.json")
 
     buildFeatures {
         viewBinding = true

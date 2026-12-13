@@ -15,7 +15,7 @@ export {
 } from './paper-store'
 export type { SetNode } from './paper-store'
 import {
-  loadServerSession, serverDeleteFile, serverFiles, serverFileUrl, serverUploadFile,
+  loadServerSession, normalizeMediaPath, serverDeleteFile, serverFiles, serverFilePath, serverUploadFile,
 } from './server-api'
 import type {
   DedupeResponse, PublishResponse, SearchHit, SearchResponse,
@@ -822,12 +822,12 @@ export function currentSetId(): number {
 }
 
 export async function uploadImage(file: File, replacePath?: string): Promise<string | null> {
-  // 登录了中心服务端就存服务器；题目里写绝对 URL，Web / 后续端都能直接取。
+  // 只在显示图片时拼接当前登录的服务器地址。
   const session = loadServerSession()
   if (session) {
     try {
       const media = await serverUploadFile(session, file)
-      const url = serverFileUrl(session, media)
+      const url = serverFilePath(media)
       if (replacePath) replaceImageRefs(replacePath, url)
       toast(`图片已上传到服务器：${media.name}`, 'ok')
       if (state.resourceSetId === currentSetId()) void loadResources()
@@ -853,8 +853,8 @@ export async function uploadImage(file: File, replacePath?: string): Promise<str
 function replaceImageRefs(from: string, to: string) {
   const paper = state.paper
   if (!paper || from === to) return
-  const relative = new URL(from).pathname
-  const swap = (text: string) => text.split(from).join(to).split(`](${relative})`).join(`](${to})`)
+  const swap = (text: string) => text.replace(/(!\[[^\]]*\]\(\s*)([^)\s]+)(\s*\))/g,
+    (match, prefix, src, suffix) => normalizeMediaPath(src) === from ? prefix + to + suffix : match)
   for (const sheet of paper.sheets) {
     for (const q of sheet.questions) {
       q.material = swap(q.material)
@@ -890,7 +890,7 @@ export async function loadResources(): Promise<void> {
     try {
       const files = await serverFiles(session, 'image')
       state.resources = files.map((f) => ({
-        path: serverFileUrl(session, f),
+        path: serverFilePath(f),
         name: f.name,
         size: f.bytes,
         mtime: f.createdAt,
@@ -925,7 +925,7 @@ export async function deleteResource(file: ResourceFile): Promise<void> {
   )
   if (!ok) return
   const session = loadServerSession()
-  const id = /^https?:\/\//i.test(file.path) ? serverFileId(file.path) : null
+  const id = session ? serverFileId(file.path) : null
   if (session && id) {
     try {
       await serverDeleteFile(session, id)

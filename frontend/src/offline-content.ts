@@ -501,7 +501,7 @@ async function serverPaperWithSignal(
   gid: string,
   signal?: AbortSignal,
 ): Promise<ServerPaper> {
-  if (!signal) return serverPaper(session, gid)
+  if (!signal) return serverPaper(session, gid, '/v1')
   const response = await fetch(`${session.baseUrl}/v1/papers/${encodeURIComponent(gid)}`, {
     headers: { accept: 'application/json', authorization: `Bearer ${session.token}` },
     signal,

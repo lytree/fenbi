@@ -1,6 +1,7 @@
 package com.lytree.qbank
 
 import com.lytree.qbank.data.db.PaperSet
+import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperSetTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -67,6 +68,24 @@ class PaperSetTreeTest {
         val all = PaperSetTree.roots(sets, includeArchived = true)
         assertEquals(listOf(1L, 3L), all.map { it.id })
         assertEquals(listOf(2L), all[0].children.map { it.id })
+    }
+
+    @Test
+    fun split_retains_ancestors_and_moves_downloaded_paper_only_once() {
+        val pending = Paper(id = 1, gid = "p")
+        val legacy = Paper(id = 2, questionCount = 5)
+        val child = set(2, "子组", parent = 1).copy(papers = listOf(pending, legacy))
+        val archived = set(3, "已归档", archived = true).copy(papers = child.papers)
+        val root = set(1, "根")
+        val tree = PaperSetTree.roots(listOf(root, child, archived))
+        fun papers(local: Boolean) = PaperSetTree.forSource(tree, local).single().children.single().papers
+        assertEquals(listOf(legacy), papers(true))
+        assertEquals(listOf(pending), papers(false))
+        assertEquals(0, PaperSetTree.forSource(tree, false, emptySet()).size)
+        val installed = child.copy(papers = listOf(pending.copy(downloadedAt = 1), legacy))
+        val updated = PaperSetTree.roots(listOf(root, installed, archived))
+        assertEquals(0, PaperSetTree.forSource(updated, false).size)
+        assertEquals(2, PaperSetTree.forSource(updated, true).single().children.single().paperCount)
     }
 
     private fun set(id: Long, title: String, parent: Long = 0, archived: Boolean = false) =

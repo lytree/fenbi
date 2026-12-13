@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SheetBar from '../components/SheetBar'
-import { state } from '../store'
+import { closeModal, state, ui } from '../store'
 
 beforeEach(() => {
   state.paper = {
@@ -14,6 +14,46 @@ beforeEach(() => {
 })
 
 describe('工作表竖排列表', () => {
+  it('菜单内切换焦点后仍可操作右键选中的工作表，窗口失焦时关闭', async () => {
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    const choose = async (label: string) => {
+      await wrapper.findAll('.sb-item')[1].trigger('contextmenu')
+      await flushPromises()
+      const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.sheet-menu button'))
+        .find(b => b.textContent === label)!
+      // 浏览器按下鼠标后先转移焦点，直接 click() 会跳过这一步。
+      button.focus()
+      await flushPromises()
+      expect(button.isConnected).toBe(true)
+      button.click()
+      await flushPromises()
+    }
+    try {
+      await choose('重命名')
+      expect(ui.modal).toMatchObject({ kind: 'text', value: 'B' })
+      closeModal('新卷名')
+      await flushPromises()
+      expect(state.paper!.sheets[1].name).toBe('新卷名')
+      await choose('新建工作表')
+      closeModal('D')
+      await flushPromises()
+      expect(state.paper!.sheets[3].name).toBe('D')
+      await choose('停用工作表')
+      expect(ui.modal?.kind).toBe('confirm')
+      closeModal(true)
+      await flushPromises()
+      expect(state.paper!.sheets.map(s => s.name)).toEqual(['A', 'C', 'D'])
+      await wrapper.find('.sb-item').trigger('contextmenu')
+      window.dispatchEvent(new Event('blur'))
+      await flushPromises()
+      expect(document.querySelector('.sheet-menu')).toBeNull()
+      await choose('卷配置')
+      expect(document.querySelector('.drawer')).toBeTruthy()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('右键移动指定卷，保留当前卷并禁用越界操作', async () => {
     const wrapper = mount(SheetBar, { attachTo: document.body })
     const button = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.sheet-menu button'))

@@ -5,6 +5,7 @@
  * 只做题库 / 组 / 卷 / 题浏览，不参与编辑与发布。
  */
 
+import { clientEnd } from './platform'
 import type {
   LibraryCatalog, LibrarySaveResult, MindMapCatalog, MindMapSaveResult,
   ReciteCatalog, ReciteSaveResult, ReciteSubjectInfo, WordItem, WordsResponse,
@@ -42,7 +43,13 @@ export interface ServerSet {
   questionCount: number
 }
 
+export function contentPrefix(): string {
+  return clientEnd.value ? '/v1' : '/v1/editor'
+}
+
 export interface ServerPaperSummary {
+  published?: boolean
+  allowDownload?: boolean
   gid: string
   setGid: string
   name: string
@@ -524,7 +531,7 @@ export async function serverWordDelete(session: ServerSession, id: number): Prom
 }
 
 export async function serverLibraries(session: ServerSession): Promise<ServerLibrary[]> {
-  const data = await request<{ libraries: ServerLibrary[] }>(session, '/v1/libraries')
+  const data = await request<{ libraries: ServerLibrary[] }>(session, `${contentPrefix()}/libraries`)
   return data.libraries ?? []
 }
 
@@ -534,8 +541,8 @@ export async function serverLibraries(session: ServerSession): Promise<ServerLib
  */
 export async function serverSets(session: ServerSession, libraryGid?: string): Promise<ServerSet[]> {
   const path = libraryGid
-    ? `/v1/sets?libraryGid=${encodeURIComponent(libraryGid)}`
-    : '/v1/sets'
+    ? `${contentPrefix()}/sets?libraryGid=${encodeURIComponent(libraryGid)}`
+    : `${contentPrefix()}/sets`
   const data = await request<{ sets: ServerSet[] }>(session, path)
   return data.sets ?? []
 }
@@ -603,7 +610,7 @@ export async function serverPapers(
   if (filter.includeDisabled) qs.set('includeDisabled', 'true')
   const data = await request<{ papers: ServerPaperSummary[] }>(
     session,
-    `/v1/papers?${qs.toString()}`,
+    `${contentPrefix()}/papers?${qs.toString()}`,
   )
   return data.papers ?? []
 }
@@ -613,11 +620,11 @@ export async function serverUpdatePaperMetadata(
   session: ServerSession,
   paperGid: string,
   baseRev: number,
-  payload: { sourceKind?: string; examYear?: string; examRegion?: string },
+  payload: { sourceKind?: string; examYear?: string; examRegion?: string } | { published: boolean; allowDownload: boolean },
 ): Promise<{ gid: string; rev: number }> {
   return request<{ gid: string; rev: number }>(
     session,
-    `/v1/papers/${encodeURIComponent(paperGid)}/config`,
+    `${contentPrefix()}/papers/${encodeURIComponent(paperGid)}/config`,
     {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -626,8 +633,8 @@ export async function serverUpdatePaperMetadata(
   )
 }
 
-export async function serverPaper(session: ServerSession, paperGid: string): Promise<ServerPaper> {
-  return request<ServerPaper>(session, `/v1/papers/${encodeURIComponent(paperGid)}`)
+export async function serverPaper(session: ServerSession, paperGid: string, prefix = contentPrefix()): Promise<ServerPaper> {
+  return request<ServerPaper>(session, `${prefix}/papers/${encodeURIComponent(paperGid)}`)
 }
 
 /* ---------------------------------------------------------------- 试卷导入 */
@@ -767,9 +774,17 @@ export async function serverSuggestGrade(
 
 /* ---------------------------------------------------------------- 媒体文件 */
 
-/** 绝对地址：题目里引用的是完整 URL，换设备 / 换端口也能打开。 */
-export function serverFileUrl(session: ServerSession, file: ServerMedia): string {
-  return /^https?:\/\//i.test(file.url) ? file.url : `${session.baseUrl}${file.url}`
+/** 题目只存媒体路径，避免把编辑器所在机器的地址带到其他设备。 */
+export function serverFilePath(file: ServerMedia): string {
+  return `/v1/files/${encodeURIComponent(file.id)}`
+}
+
+export function normalizeMediaPath(path: string): string {
+  if (!/^https?:\/\//i.test(path)) return path
+  const base = loadServerSession()?.baseUrl
+  if (!base) return path
+  if (path.startsWith(base + '/v1/files/')) return path.slice(base.length)
+  return path.replace(/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?=\/v1\/files\/)/i, '')
 }
 
 /** 已上传的媒体列表（默认只看图片）。 */
@@ -924,7 +939,7 @@ export async function serverSearch(session: ServerSession, query: URLSearchParam
 }> {
   const data = await request<{ total: number; items: ServerSearchItem[] }>(
     session,
-    `/v1/search?${query.toString()}`,
+    `${contentPrefix()}/search?${query.toString()}`,
   )
   return { total: data.total ?? 0, items: data.items ?? [] }
 }

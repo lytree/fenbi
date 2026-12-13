@@ -11,7 +11,7 @@ public static class PaperReadEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var paper = await ContentStore.LoadPaperAsync(db, account.Id, gid);
+            var paper = await db.ReadPaperAsync(request, account.Id, gid);
             if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到这份试卷");
             var questions = await db.Questions.AsNoTracking()
                 .Where(q => q.PaperGid == gid && (includeDisabled == true || q.Disabled == 0))
@@ -34,6 +34,8 @@ public static class PaperReadEndpoints
                 paper.ExamRegion,
                 paper.ContentRev,
                 paper.Disabled,
+                paper.Published,
+                paper.AllowDownload,
                 paper.Rev,
                 paper.UpdatedAt,
                 contentHash,

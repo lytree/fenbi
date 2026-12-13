@@ -1,5 +1,6 @@
 import katex from 'katex'
 import { api } from './api'
+import { normalizeMediaPath } from './server-api'
 import { esc } from './util'
 import { formulaKey, normalizeFormulaTex } from '@fenbi/contracts/formula'
 import { parseQText, qtextPlainText } from '@fenbi/contracts/qtext'
@@ -20,7 +21,7 @@ function safeImageSrc(src: string): string {
 }
 
 function imgTag(src: string, full = false): string {
-  const s = safeImageSrc(src)
+  const s = normalizeMediaPath(safeImageSrc(src))
   if (!s) return '<span class="pv-note">图片地址不可用</span>'
   const cls = `pv-img${full ? ' pv-img-full' : ''}`
   if (s.startsWith('data:')) return `<img class="${cls}" src="${esc(s)}" alt="">`

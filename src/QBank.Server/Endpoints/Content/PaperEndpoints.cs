@@ -157,6 +157,19 @@ public static class PaperEndpoints
             }
 
             var now = Api.Now();
+            if (payload.TryGetProperty("published", out var published) ||
+                payload.TryGetProperty("allowDownload", out _))
+            {
+                if (!request.Path.StartsWithSegments("/v1/editor"))
+                    return Api.Error(403, "EDITOR_REQUIRED", "请通过编辑器设置发布状态");
+                if (published.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                    !payload.TryGetProperty("allowDownload", out var download) ||
+                    download.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                    (!published.GetBoolean() && download.GetBoolean()))
+                    return Api.Error(400, "VALIDATION_FAILED", "请同时指定发布和下载开关，草稿不能允许下载");
+                paper.Published = published.GetBoolean();
+                paper.AllowDownload = download.GetBoolean();
+            }
             if (payload.TryGetProperty("profile", out _)) paper.Profile = Api.Text(payload, "profile", paper.Profile);
             if (payload.TryGetProperty("configJson", out _) || payload.TryGetProperty("config", out _))
             {
@@ -185,7 +198,7 @@ public static class PaperEndpoints
             return Results.Json(new
             {
                 gid, rev = paper.Rev, updatedAt = now, paper.Profile, paper.ConfigJson,
-                paper.SourceKind, paper.ExamYear, paper.ExamRegion, paper.ContentRev,
+                paper.SourceKind, paper.ExamYear, paper.ExamRegion, paper.ContentRev, paper.Published, paper.AllowDownload,
             });
         });
 

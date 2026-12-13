@@ -11,6 +11,7 @@ public static class LibraryReadEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            var visiblePapers = db.VisiblePapers(request);
             var libraries = await db.Libraries.AsNoTracking()
                 .Where(l => l.AccountId == account.Id)
                 .OrderByDescending(l => l.UpdatedAt)
@@ -23,10 +24,10 @@ public static class LibraryReadEndpoints
                     contentRev = l.ContentRev,
                     updatedAt = l.UpdatedAt,
                     setCount = db.PaperSets.Count(s => s.LibraryGid == l.Gid),
-                    paperCount = db.Papers.Count(p =>
+                    paperCount = visiblePapers.Count(p =>
                         db.PaperSets.Any(s => s.Gid == p.SetGid && s.LibraryGid == l.Gid)),
                     questionCount = db.Questions.Count(q =>
-                        db.Papers.Any(p => p.Gid == q.PaperGid
+                        visiblePapers.Any(p => p.Gid == q.PaperGid
                             && db.PaperSets.Any(s => s.Gid == p.SetGid && s.LibraryGid == l.Gid))),
                 })
                 .ToListAsync();
@@ -37,6 +38,7 @@ public static class LibraryReadEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            var visiblePapers = db.VisiblePapers(request);
             var query = db.PaperSets.AsNoTracking()
                 .Where(s => db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id));
             if (!string.IsNullOrWhiteSpace(libraryGid))
@@ -58,9 +60,9 @@ public static class LibraryReadEndpoints
                     rev = s.Rev,
                     contentRev = s.ContentRev,
                     updatedAt = s.UpdatedAt,
-                    paperCount = db.Papers.Count(p => p.SetGid == s.Gid),
+                    paperCount = visiblePapers.Count(p => p.SetGid == s.Gid),
                     questionCount = db.Questions.Count(q => q.Disabled == 0
-                        && db.Papers.Any(p => p.Gid == q.PaperGid && p.SetGid == s.Gid)),
+                        && visiblePapers.Any(p => p.Gid == q.PaperGid && p.SetGid == s.Gid)),
                 })
                 .ToListAsync();
             return Results.Json(new { sets });
@@ -72,7 +74,8 @@ public static class LibraryReadEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
-            var query = db.Papers.AsNoTracking()
+            var visiblePapers = db.VisiblePapers(request);
+            var query = visiblePapers.AsNoTracking()
                 .Where(p => db.PaperSets.Any(s => s.Gid == p.SetGid
                     && db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id)));
             if (!string.IsNullOrWhiteSpace(setGid))
@@ -135,6 +138,8 @@ public static class LibraryReadEndpoints
                     disabled = p.Disabled != 0,
                     rev = p.Rev,
                     updatedAt = p.UpdatedAt,
+                    published = p.Published,
+                    allowDownload = p.AllowDownload,
                     questionCount = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0),
                     missingAnswers = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0
                         && q.Answer.Trim() == ""),

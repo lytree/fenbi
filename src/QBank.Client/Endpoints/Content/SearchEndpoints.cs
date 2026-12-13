@@ -19,8 +19,9 @@ public static class SearchEndpoints
             var take = Math.Clamp(limit ?? 50, 1, 200);
 
             // 过滤条件统一作用在实体上，避免先投影成 record 再访问其成员导致 EF 无法翻译
+            var visiblePapers = db.VisiblePapers(request);
             var scoped = db.Questions.AsNoTracking().Where(x =>
-                db.Papers.Any(p => p.Gid == x.PaperGid &&
+                visiblePapers.Any(p => p.Gid == x.PaperGid &&
                     db.PaperSets.Any(s => s.Gid == p.SetGid &&
                         db.Libraries.Any(l => l.Gid == s.LibraryGid && l.AccountId == account.Id))));
 

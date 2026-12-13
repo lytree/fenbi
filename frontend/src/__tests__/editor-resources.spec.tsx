@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import * as server from '../server-api'
+import { renderStem } from '../markdown'
 import { closeModal, closeTool, loadSets, moveSheetToSet, state, ui } from '../store'
 import { loadPaperIntoState } from '../paper-store'
 import QTextField from '../components/QTextField'
@@ -62,10 +63,64 @@ it('从图库按名称筛选，在原光标位置复用图片', async () => {
   await pane.get('input[type=search]').setValue('乙')
   expect(pane.findAll('.res-item')).toHaveLength(1)
   await pane.get('.res-ops button').trigger('click')
-  expect(field.emitted('update:modelValue')?.[0]).toEqual(['前![](https://example.test/v1/files/1)后'])
+  expect(field.emitted('update:modelValue')?.[0]).toEqual(['前![](/v1/files/1)后'])
   expect(ui.tool).toBeNull()
   field.unmount()
   pane.unmount()
+})
+
+it('粘贴图片只写媒体路径，切换服务器后新旧引用都能预览', async () => {
+  const session = server.loadServerSession()!
+  server.saveServerSession({ ...session, baseUrl: 'http://127.0.0.1:8080' })
+  vi.spyOn(server, 'serverFiles').mockResolvedValue([])
+  vi.spyOn(server, 'serverUploadFile').mockResolvedValue({
+    name: '截图.png', id: '42', url: 'http://127.0.0.1:8080/v1/files/42', kind: 'image',
+    contentType: 'image/png', bytes: 42, sha256: '', createdAt: 0,
+  })
+  const field = mount(QTextField, { props: { modelValue: '' } })
+  const file = new File(['png'], '截图.png', { type: 'image/png' })
+  await field.get('textarea').trigger('paste', {
+    clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] },
+  })
+  await flushPromises()
+  expect(field.emitted('update:modelValue')?.[0]).toEqual(['![](/v1/files/42)'])
+  field.unmount()
+  server.saveServerSession(session)
+  for (const base of ['', 'http://127.0.0.1:8080']) {
+    expect(renderStem('![](' + base + '/v1/files/42)')).toContain('src="https://example.test/v1/files/42"')
+  }
+  expect(renderStem('![](https://other.test/v1/files/42)')).toContain('src="https://other.test/v1/files/42"')
+})
+
+it('图库打开时只上传一次粘贴的截图，保留文本粘贴，关闭后停止监听', async () => {
+  const media = {
+    name: '截图.png', id: '1', url: '/v1/files/1', kind: 'image', contentType: 'image/png',
+    bytes: 42, sha256: '', createdAt: 0,
+  }
+  vi.spyOn(server, 'serverFiles').mockResolvedValueOnce([]).mockResolvedValue([media])
+  const upload = vi.spyOn(server, 'serverUploadFile').mockResolvedValue(media)
+  const pane = mount(ResourcePane, { attachTo: document.body })
+  const file = new File(['png'], media.name, { type: media.contentType })
+  function paste(target: EventTarget, files: File[]) {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { files } })
+    target.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  try {
+    await flushPromises()
+    const search = pane.get('input[type=search]')
+    expect(paste(search.element, [])).toBe(false)
+    await search.setValue('旧图')
+    expect(paste(document.body, [file])).toBe(true)
+    await flushPromises()
+    expect(upload).toHaveBeenCalledWith(expect.anything(), file)
+    expect(pane.get('.res-name').text()).toBe(media.name)
+  } finally {
+    pane.unmount()
+  }
+  expect(paste(document.body, [file])).toBe(false)
+  expect(upload).toHaveBeenCalledTimes(1)
 })
 
 it('历史版本在新标签页只读取快照，不修改当前工作表', async () => {

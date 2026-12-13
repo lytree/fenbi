@@ -1,14 +1,15 @@
 import { defineComponent, ref } from 'vue'
+import { clientEnd } from '../platform'
 import { closeTool, TYPE_SHORT } from '../store'
 import { PAPER_KINDS, PAPER_KIND_LABEL } from '../types'
 import {
   clearServerSession, loadServerSession, serverLibraries, serverLogin, serverPaper, serverPapers,
-  serverSets, serverUploadLocalToRemote, type ServerLibrary, type ServerPaper,
+  serverSets, serverUpdatePaperMetadata, serverUploadLocalToRemote, type ServerLibrary, type ServerPaper,
   type ServerPaperSummary, type ServerSession, type ServerSet,
 } from '../server-api'
 
 /**
- * 中心服务端登录 / 只读浏览。
+ * 中心服务端登录、浏览与试卷发布。
  *
  * 由服务端托管（`/web/`）时，这里也是编辑器的登录入口：登录成功后整页刷新，
  * 编辑器进入服务器模式，直接在「题库 / 组 / 卷 / 题」上编辑并发布。
@@ -136,6 +137,21 @@ export default defineComponent({
     const reloadPapers = async () => {
       if (!currentSet.value) return
       await openSet(currentSet.value)
+    }
+
+    const changePublication = async (item: ServerPaperSummary, state: string) => {
+      if (!session.value || loading.value || clientEnd.value) return
+      const payload = { published: state !== 'draft', allowDownload: state === 'download' }
+      loading.value = true
+      error.value = ''
+      try {
+        const result = await serverUpdatePaperMetadata(session.value, item.gid, item.rev, payload)
+        Object.assign(item, payload, { rev: result.rev })
+      } catch (e) {
+        fail(e)
+      } finally {
+        loading.value = false
+      }
     }
 
     const openPaper = async (summary: ServerPaperSummary) => {
@@ -305,17 +321,39 @@ export default defineComponent({
                       onChange={() => void reloadPapers()}
                     />
                   </div>
-                  {papers.value.map((item) => listButton(
-                    item.name,
-                    [
-                      item.profile,
-                      item.sourceKind ? item.sourceKind : '',
-                      item.examYear || '',
-                      item.examRegion || '',
-                      `题 ${item.questionCount}`,
-                      item.missingAnswers ? `缺答案 ${item.missingAnswers}` : '',
-                    ].filter(Boolean).join(' · '),
-                    () => void openPaper(item),
+                  {papers.value.map((item) => (
+                    <div key={item.gid} class="srv-paper-row">
+                      {listButton(
+                        item.name,
+                        [
+                          item.profile,
+                          item.sourceKind ? item.sourceKind : '',
+                          item.examYear || '',
+                          item.examRegion || '',
+                          `题 ${item.questionCount}`,
+                          item.missingAnswers ? `缺答案 ${item.missingAnswers}` : '',
+                        ].filter(Boolean).join(' · '),
+                        () => void openPaper(item),
+                      )}
+                      {!clientEnd.value && item.published !== undefined && item.allowDownload !== undefined && (
+                        <select
+                          class="field"
+                          aria-label={`《${item.name}》发布状态`}
+                          disabled={loading.value}
+                          value={!item.published ? 'draft' : item.allowDownload ? 'download' : 'locked'}
+                          onChange={(event) => {
+                            const select = event.target as HTMLSelectElement
+                            const next = select.value
+                            select.value = !item.published ? 'draft' : item.allowDownload ? 'download' : 'locked'
+                            void changePublication(item, next)
+                          }}
+                        >
+                          <option value="draft">草稿</option>
+                          <option value="locked">已发布 · 禁止下载</option>
+                          <option value="download">已发布 · 允许下载</option>
+                        </select>
+                      )}
+                    </div>
                   ))}
                   {!papers.value.length ? <div class="srv-empty">选一个组看卷</div> : null}
                 </section>

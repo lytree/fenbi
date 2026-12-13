@@ -202,6 +202,7 @@ data class Paper(
 ) {
     companion object {
         const val DOWNLOAD_NOT_DOWNLOADED = "not_downloaded"
+        const val DOWNLOAD_UNAVAILABLE = "unavailable"
         const val DOWNLOAD_LOCAL = "local"
         const val DOWNLOAD_QUEUED = "queued"
         const val DOWNLOAD_DOWNLOADING = "downloading"

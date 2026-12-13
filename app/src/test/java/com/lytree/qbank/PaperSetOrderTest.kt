@@ -2,6 +2,7 @@ package com.lytree.qbank
 
 import android.content.ContentValues
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.offline.CatalogPaper
 import com.lytree.qbank.data.offline.CatalogSet
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -151,6 +152,26 @@ class PaperSetOrderTest {
         val rootId = db.listPaperSets(withPapers = false).first { it.title == "根" }.id
         db.deletePaperSet(rootId)
         assertEquals(emptyList<String>(), db.listPaperSets(withPapers = false).map { it.title })
+    }
+
+    @Test
+    fun local_archive_survives_catalog_and_incremental_sync_without_orphans() {
+        val root = CatalogSet("parent", "父组")
+        val child = CatalogSet("child", "子组", parentGid = root.gid,
+            papers = listOf(CatalogPaper("paper", "child", "试卷")))
+        val catalog = listOf(root, child)
+        db.applyCatalog(catalog)
+        val id = db.listPaperSets().first { it.title == root.title }.id
+        db.setPaperSetArchived(id, true)
+        db.applyCatalog(catalog)
+        db.applyRemoteSet(root.gid, null, archived = false, rev = 2)
+        assertEquals(emptyList<String>(), db.listPaperSets().map { it.title })
+        db.setPaperSetArchived(id, false)
+        assertEquals("试卷", db.listPaperSets().flatMap { it.papers }.single().name)
+        db.applyCatalog(listOf(root.copy(archived = true), child))
+        assertEquals(0, db.listPaperSets().size)
+        db.applyCatalog(catalog)
+        assertEquals(2, db.listPaperSets().size)
     }
 
     private fun catalogSet(
