@@ -87,6 +87,15 @@ class FbTitleBar @JvmOverloads constructor(
         tvTitle.text = title
     }
 
+    fun fitTitleBetweenActions() {
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            tvTitle, 10, 17, 1, TypedValue.COMPLEX_UNIT_SP
+        )
+        actions.addOnLayoutChangeListener { _, left, _, _, _, _, _, _, _ ->
+            tvTitle.setPadding(btnBack.right, 0, (width - left).coerceAtLeast(0), 0)
+        }
+    }
+
     /**
      * 顶栏计时胶囊（返回键右侧的「🕐 01:08」）。
      * 传 null 或空串即隐藏——默认就是隐藏的，只有分屏这类专注作答的页面会打开。

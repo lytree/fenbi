@@ -827,7 +827,6 @@ class ExamActivity : AppCompatActivity() {
         binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
         binding.btnCard.setOnClickListener { openAnswerCard() }
-        binding.tvExamProgress.setOnClickListener { if (binding.btnCard.isEnabled) binding.btnCard.performClick() }
         binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
         binding.btnMore.setOnClickListener { toggleMorePanel() }
@@ -1583,7 +1582,7 @@ class ExamActivity : AppCompatActivity() {
         if (!::inkToolbar.isInitialized) return   // onCreate 期间滚动回调可能先到
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
         val onModuleIntro = !splitMode && !multiBrowse && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
-        binding.tvExamProgress.text = getString(R.string.card_progress, currentPos + 1, questions.size)
+        binding.tvExamProgress.text = getString(R.string.question_index, currentPos + 1, questions.size)
         val inkQ = if (onModuleIntro) null else currentQuestion()
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
         // 每题用时：换题就把表拨到当前题（说明页 / 无题时不计时），上一题的秒数同时落库

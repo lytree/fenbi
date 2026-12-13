@@ -6,8 +6,7 @@
     默认多题连续卷面（与答题页默认的多题浏览同一份列表适配器）：一则材料带多道小题时
     材料只在组首题渲染一次，左侧树脊与「材料 N」标签、题间细线都跟答题页一样；
     切到单题就是答题页那套 ViewPager2 一屏一题（材料组页上材料 / 下题目上下分栏）
-  · 顶栏标题显示「第 N/M 题」（跟随当前看到的题），右侧「看原题」回试卷定位
-  · 底部答题卡显示本次解析进度，题卡内保留原卷题号
+  · 顶栏显示原卷题号，右侧答题卡图标可跳题
   · 题目卡右上角的「笔」照样能写画：卷面上盖一层可写薄纸（inkOverlay），
     进写画才铺纸拦触摸、并浮出工具条（view_fb_ink_bar.xml）——与答题页同一套交互
 
@@ -252,14 +251,4 @@
         </LinearLayout>
     </FrameLayout>
 
-    <TextView
-        android:id="@+id/btnReviewCard"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:foreground="?attr/selectableItemBackground"
-        android:gravity="center"
-        android:paddingVertical="14dp"
-        android:text="@string/action_answer_card"
-        android:textSize="16sp"
-        android:textStyle="bold" />
 </LinearLayout>

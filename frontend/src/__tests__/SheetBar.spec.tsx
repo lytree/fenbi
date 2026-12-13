@@ -29,6 +29,32 @@ describe('工作表发布权限', () => {
     server.clearServerSession()
     vi.restoreAllMocks()
   })
+  it('切换关联套卷只移动右键工作表，排除当前和归档套卷', async () => {
+    const previous = state.sets
+    const group = (id: number, title: string, parentId = 0, archived = false) => ({
+      id, title, parentId, archived, serverGid: String(id), editable: true,
+      source: '', paperCount: 0, questionCount: 0, missingAnswers: 0, papers: [],
+    })
+    state.sets = [group(1, '组'), group(2, '子卷', 1), group(3, '归档', 0, true)]
+    const wrapper = mount(SheetBar, { attachTo: document.body })
+    try {
+      await wrapper.findAll('.sb-item')[1].trigger('contextmenu')
+      const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.sheet-menu button'))
+      buttons().find(b => b.textContent === '切换关联套卷')!.click()
+      await flushPromises()
+      expect(buttons().map(b => b.textContent)).toEqual(['‹ 返回', '组 / 子卷'])
+      buttons()[1].click()
+      expect(ui.modal?.kind).toBe('confirm')
+      expect(ui.modal?.message).toContain('将「B」移至「子卷」')
+      closeModal(false)
+      await flushPromises()
+      expect(state.sheet).toBe(0)
+      expect(document.querySelector('.sheet-menu')).toBeNull()
+    } finally {
+      wrapper.unmount()
+      state.sets = previous
+    }
+  })
   it('右键单卷显示当前状态，保存后沿用新版本，不切换工作表或提交正文', async () => {
     const save = vi.spyOn(server, 'serverUpdatePaperMetadata').mockResolvedValue({ gid: 'b', rev: 6 })
     const wrapper = mount(SheetBar, { attachTo: document.body })

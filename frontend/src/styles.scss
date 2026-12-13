@@ -8922,8 +8922,13 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 
-.sheet-menu.has-publication {
-  width: min(198px, 100vw - 8px);
+.sheet-menu.has-publication { width: min(198px, 100vw - 8px); }
+.sheet-menu.set-choices {
+  width: min(280px, 100vw - 8px);
+  overflow-wrap: anywhere;
+  button:last-child { color: inherit; }
+}
+.sheet-menu.has-publication, .sheet-menu.set-choices {
   .sheet-menu-label { padding: 4px 12px; font-size: 12px; color: var(--text-tertiary); }
   button[aria-pressed=true] {
     color: var(--primary);

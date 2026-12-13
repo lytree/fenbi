@@ -1,7 +1,7 @@
 import { Teleport, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
   addSheet, askConfirm, askText, enabledCount, moveSheet, PROFILE_LABEL, removeSheet, renameSheet,
-  changePublication, publicationLabels, setSheetProfile, state, switchSheet, ui,
+  changePublication, moveSheetToSet, publicationLabels, setSheetProfile, setTree, state, switchSheet, ui,
 } from '../store'
 import { PAPER_PROFILES, type Publication } from '../types'
 import { clientEnd } from '../platform'
@@ -27,18 +27,51 @@ export default defineComponent({
       <option key={value} value={value}>{label}</option>)
     /** 打开卷配置抽屉的是哪一张工作表；null = 关闭 */
     const configIndex = ref<number | null>(null)
-    const menu = ref<{ index: number, x: number, y: number } | null>(null)
+    const menu = ref<{ index: number, x: number, y: number, choosingSet: boolean } | null>(null)
     const menuEl = ref<HTMLElement | null>(null)
     const closeMenu = () => { menu.value = null }
     const openMenu = async (e: MouseEvent, index: number) => {
       e.preventDefault()
-      menu.value = { index, x: e.clientX, y: e.clientY }
+      menu.value = { index, x: e.clientX, y: e.clientY, choosingSet: false }
+      await positionMenu()
+    }
+    const positionMenu = async () => {
       await nextTick()
       const el = menuEl.value
       if (!el || !menu.value) return
-      menu.value.x = Math.max(4, Math.min(e.clientX, window.innerWidth - el.offsetWidth - 4))
-      menu.value.y = Math.max(4, Math.min(e.clientY, window.innerHeight - el.offsetHeight - 4))
+      menu.value.x = Math.max(4, Math.min(menu.value.x, window.innerWidth - el.offsetWidth - 4))
+      menu.value.y = Math.max(4, Math.min(menu.value.y, window.innerHeight - el.offsetHeight - 4))
+      el.scrollTop = 0
       el.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true })
+    }
+    const showSetChoices = (show: boolean) => {
+      if (!menu.value) return
+      menu.value.choosingSet = show
+      void positionMenu()
+    }
+    const setChoices = (index: number) => {
+      const targets: { id: number, path: string }[] = []
+      const walk = (nodes: ReturnType<typeof setTree>, parent = '') => {
+        for (const { set, children } of nodes) {
+          const path = parent ? `${parent} / ${set.title}` : set.title
+          if (set.id > 0 && set.id !== state.paper?.id && set.serverGid && set.editable) {
+            targets.push({ id: set.id, path })
+          }
+          walk(children, path)
+        }
+      }
+      walk(setTree(state.sets))
+      return <>
+        <button type="button" onClick={() => showSetChoices(false)}>‹ 返回</button>
+        <hr />
+        <div class="sheet-menu-label">{targets.length ? '选择目标套卷' : '暂无可切换的套卷'}</div>
+        {targets.map(({ id, path }) => (
+          <button key={id} type="button" disabled={ui.busy} onClick={() => {
+            closeMenu()
+            void moveSheetToSet(index, id)
+          }}>{path}</button>
+        ))}
+      </>
     }
     watch(() => state.paper?.sheets.slice(), closeMenu)
     watchEffect((cleanup) => {
@@ -370,36 +403,41 @@ export default defineComponent({
 
           {menu.value && sheets[i] && (
             <Teleport to="body">
-              <div ref={menuEl} class={['sheet-menu', current && 'has-publication']} role="group" aria-label={sheets[i].name}
+              <div ref={menuEl} class={['sheet-menu', current && 'has-publication', menu.value.choosingSet && 'set-choices']} role="group" aria-label={sheets[i].name}
                 style={{ left: menu.value.x + 'px', top: menu.value.y + 'px' }}
                 onContextmenu={(e) => e.preventDefault()}>
-                {action('向上移动', () => moveSheet(i, i - 1), i === 0)}
-                {action('向下移动', () => moveSheet(i, i + 1), i === last)}
-                {action('移到顶部', () => moveSheet(i, 0), i === 0)}
-                {action('移到底部', () => moveSheet(i, last), i === last)}
-                <hr />
-                {action('新建工作表', create)}
-                {action('重命名', () => rename(i))}
-                {action('卷配置', () => { configIndex.value = i })}
-                {menuGid && current && (!batch.value || useSelection) && (
-                  <>
-                    <hr />
-                    <div class="sheet-menu-label">{useSelection ? `修改已选 ${checked.length} 张的发布状态` : '发布状态'}</div>
-                    {(Object.keys(publicationLabels) as Publication[]).map(target => {
-                      const active = useSelection ? checked.every(gid => permissions.get(gid) === target) : current === target
-                      return (
-                        <button key={target} type="button" aria-pressed={active} disabled={ui.busy || active}
-                          title="仅修改服务端已保存的试卷，不提交题目修改"
-                          onClick={() => {
-                            closeMenu()
-                            void changePublication(useSelection ? checked : [menuGid], target, !!useSelection)
-                          }}>{publicationLabels[target]}</button>
-                      )
-                    })}
-                    <hr />
-                  </>
-                )}
-                {action('停用工作表', () => drop(i), !removable)}
+                {menu.value.choosingSet ? setChoices(i) : <>
+                  {action('向上移动', () => moveSheet(i, i - 1), i === 0)}
+                  {action('向下移动', () => moveSheet(i, i + 1), i === last)}
+                  {action('移到顶部', () => moveSheet(i, 0), i === 0)}
+                  {action('移到底部', () => moveSheet(i, last), i === last)}
+                  <hr />
+                  {action('新建工作表', create)}
+                  {action('重命名', () => rename(i))}
+                  {action('卷配置', () => { configIndex.value = i })}
+                  {base && menuGid && permissions.has(menuGid) && (
+                    <button type="button" disabled={ui.busy} onClick={() => showSetChoices(true)}>切换关联套卷</button>
+                  )}
+                  {menuGid && current && (!batch.value || useSelection) && (
+                    <>
+                      <hr />
+                      <div class="sheet-menu-label">{useSelection ? `修改已选 ${checked.length} 张的发布状态` : '发布状态'}</div>
+                      {(Object.keys(publicationLabels) as Publication[]).map(target => {
+                        const active = useSelection ? checked.every(gid => permissions.get(gid) === target) : current === target
+                        return (
+                          <button key={target} type="button" aria-pressed={active} disabled={ui.busy || active}
+                            title="仅修改服务端已保存的试卷，不提交题目修改"
+                            onClick={() => {
+                              closeMenu()
+                              void changePublication(useSelection ? checked : [menuGid], target, !!useSelection)
+                            }}>{publicationLabels[target]}</button>
+                        )
+                      })}
+                      <hr />
+                    </>
+                  )}
+                  {action('停用工作表', () => drop(i), !removable)}
+                </>}
               </div>
             </Teleport>
           )}

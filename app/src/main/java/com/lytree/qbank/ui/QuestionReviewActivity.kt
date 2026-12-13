@@ -6,6 +6,7 @@ import android.os.Bundle
 import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -89,6 +90,7 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 顶栏那颗「多题 / 单题」：文字写当前方式，点一下换另一种 */
     private lateinit var modeAction: TextView
+    private lateinit var cardAction: ImageView
 
     private var recordId = 0L
     private var record: ExamRecord? = null
@@ -197,7 +199,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         setContentView(binding.root)
         setupBackNavigation()
         // 没有底部操作条了，卷面白底直接顶到屏幕底边：最后一张卡要让开手势导航条
-        binding.btnReviewCard.applyNavBarBottomPadding()
+        binding.content.applyNavBarBottomPadding()
         db = QBankDb.get(this)
 
         recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
@@ -335,7 +337,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         setupList(answers, paper, numberOf)
         setupPager(answers, paper, numberOf)
 
-        // 顶栏右侧：浏览方式（写当前方式，点一下换）+ 看原题 + 更多（字号 / 日夜）
+        // 顶栏动作较多，标题只占返回键和动作区之间的空间。
+        binding.titleBar.fitTitleBetweenActions()
         modeAction = binding.titleBar.addTextAction(getString(R.string.review_mode_multi)) {
             toggleBrowse()
         }
@@ -348,7 +351,9 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.titleBar.addTextAction(getString(R.string.report_action_open_paper)) {
             openInPaper(currentPos)
         }
-        binding.btnReviewCard.setOnClickListener { openReviewCard() }
+        cardAction = binding.titleBar.addIconAction(R.drawable.ic_fb_card, getString(R.string.action_answer_card)) {
+            openReviewCard()
+        }
         binding.titleBar.addIconAction(R.drawable.ic_fb_more, getString(R.string.action_more)) {
             toggleMorePanel()
         }
@@ -528,8 +533,8 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun syncChrome() {
         val total = record?.results?.size ?: numbers.size
         val number = numbers.getOrNull(currentPos) ?: 0
-        binding.titleBar.setTitle(getString(R.string.report_analysis_page_title, number + 1, total))
-        binding.btnReviewCard.text = getString(R.string.card_progress, currentPos + 1, numbers.size)
+        binding.titleBar.setTitle(getString(R.string.question_index, number + 1, total))
+        cardAction.contentDescription = getString(R.string.card_progress, currentPos + 1, numbers.size)
     }
 
     /**
@@ -711,8 +716,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun applyNightMode() {
         val barColor = color(R.color.fb_night_bar, R.color.fb_bar_bg)
         binding.titleBar.applyNightMode(night)
-        binding.btnReviewCard.setBackgroundColor(color(R.color.fb_night_card, R.color.fb_primary_bg))
-        binding.btnReviewCard.setTextColor(color(R.color.fb_night_primary, R.color.fb_primary))
+        cardAction.setColorFilter(color(R.color.fb_night_icon, R.color.fb_icon))
         binding.content.setBackgroundColor(color(R.color.fb_night_sheet_bg, R.color.fb_sheet_bg))
 
         // 更多面板：底 / 分段轨道（选中胶囊在 refreshMorePanelState 里按 night 换）
