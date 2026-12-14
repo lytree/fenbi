@@ -16,14 +16,14 @@ Web 客户端前端源码：**Vue 3 + TSX，禁模板**（仓库里没有 `.vue`
 - `tsconfig.json` → `"jsx": "preserve"` + `"jsxImportSource": "vue-jsx"`（这个包里没有全局 JSX 命名空间，
   所以 `jsxImportSource` 不能省）
 
-## 为什么要单独一个工程
+## 构建入口与源码结构
 
-默认产物写进 `frontend/dist/`，`src/QBank.Web` 与中心服务端都把 `/web/**`
-映射到构建目录直接吐给浏览器。所以这里只做一件事：把 `src/` 编成 `index.html + assets/*.js|css`。
+Vite 从 `index.html` 和 `client.html` 构建编辑器与学习端。两个服务都从 `/web/assets/` 加载共享资源。
 
 ```
 frontend/
-  index.html              # 入口（Vite 用）
+  index.html              # 编辑器 /web/
+  client.html             # 学习端 /client/
   vite.config.ts          # base=/web/、outDir 默认 dist（可用 WEB_OUT_DIR 覆盖）
   src/
     main.tsx              # createApp（按 ?view= 决定挂编辑器还是整页视图）
@@ -88,7 +88,7 @@ pnpm build         # 产物写进 dist/
 WEB_OUT_DIR=../src/QBank.Server/wwwroot/editor pnpm build   # 或直接写进中心服务端静态目录
 ```
 
-`pnpm build` 之后重启（或重新发布）服务端即可，`/web/` 直接读新产物；App 不再内置编辑器。
+默认构建供 `QBank.Web` 使用。中心服务端需要构建到 `src/QBank.Server/wwwroot/editor/`，详见 [启动说明](../README.md#从源码启动)。
 
 包管理用 **pnpm 12**（`packageManager` 已钉在 `package.json` 里）。
 pnpm 10+ 默认拦掉依赖的安装脚本，要在 `pnpm-workspace.yaml` 的白名单里放行：
@@ -119,11 +119,11 @@ Received 'file:///vue-jsx/vdom'`。`vite.config.ts` 因此用 `resolve.alias` �
 - **不许用模板**：不建 `.vue`、不写 `template` 字符串；组件一律 TSX 渲染函数。
 - **不引 UI 库**：按钮、弹层、开关都是自己写的几十行，跟 App 的浅色版式对齐即可。
 - **状态只在 `store.ts`**：组件不各自持有业务状态，避免「左边改了右边没变」。
-- **数据模型只有一套**：`types.ts` 与 Server 契约（[docs/21](../../docs/21-Server端schema与API契约.md)）一一对应，
+- **数据模型只有一套**：`types.ts` 与 Server 契约（[docs/21](../docs/21-Server端schema与API契约.md)）一一对应，
   改字段两边一起改；`_uid` / `_issues` 是前端临时字段，`serialize()` 时会剥掉。
 - **材料逐行重复**是 App 的硬规则：材料只在「材料组头」或「材料模式」的材料编辑区里改，
   两条路径都走 `setGroupMaterial()` 写回组内每一题，不要在单题上散着改（除非点「移出材料组」）。
-  材料模式的说明见 [docs/14](../../docs/14-材料多题编辑模式.md)。
+  材料模式的说明见 [docs/14](../docs/14-材料多题编辑模式.md)。
 - **答案解析 / 记录共用一套骨架**：`.pv-head` / `.pv-q` / `.pv-opt` / `.sol-box`（可折叠解析盒），
   颜色只用令牌（`var(--*)`）。记录页**不要再引入自己的固定色**——以前那套粉笔蓝在夜间主题下就是一块白。
 - **卷面预览是另一套皮**：`PreviewPane` 的根是 `.ppane.paper`，样式全部挂在 `.paper` 下（章卡 `.pv-chapter`、
