@@ -72,7 +72,7 @@ export const dedupeUi = reactive({
 })
 
 /** 管理端工具；import 只出现在试卷编辑模式，不进入共享学习端。 */
-export type EditorTool = 'issue' | 'version' | 'resource' | 'dedupe' | 'server' | 'import' | 'grading' | 'completeness'
+export type EditorTool = 'issue' | 'version' | 'resource' | 'dedupe' | 'server' | 'import' | 'grading' | 'completeness' | 'paperStats'
 
 /** 同一 ui 的管理端视图；import 不进入共享学习端的工具类型。 */
 export const editorUi = ui as Omit<typeof ui, 'tool'> & { tool: EditorTool | null }

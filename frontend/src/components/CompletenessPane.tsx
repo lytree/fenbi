@@ -116,6 +116,8 @@ export default defineComponent({
   props: {
     /** 主代理接入时可传当前 Server 试卷 gid；不传则在面板内选择或输入。 */
     paperGid: { type: String, default: '' },
+    initialLibraryGid: { type: String, default: '' },
+    initialSetGid: { type: String, default: '' },
   },
   emits: {
     locate: (_questionGid: string) => true,
@@ -125,8 +127,8 @@ export default defineComponent({
     const libraries = ref<ServerLibrary[]>([])
     const sets = ref<ServerSet[]>([])
     const papers = ref<ServerPaperSummary[]>([])
-    const libraryGid = ref('')
-    const setGid = ref('')
+    const libraryGid = ref(props.initialLibraryGid)
+    const setGid = ref(props.initialSetGid)
     const paperGid = ref(props.paperGid)
     const manualGid = ref(props.paperGid)
     const report = ref<PaperCompleteness | null>(null)

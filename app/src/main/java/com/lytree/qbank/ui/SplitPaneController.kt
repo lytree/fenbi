@@ -110,6 +110,10 @@ class SplitPaneController(
 
     init {
         installResize()
+        // 异步配图撑高材料后，即使没有滚动事件也要刷新手柄。
+        views.materialContent.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (isOpen) inkOverlay.invalidate()
+        }
         views.btnCollapse.setOnClickListener { close() }
         views.btnExpand.setOnClickListener {
             val material = group.firstOrNull()?.material.orEmpty()
@@ -142,8 +146,7 @@ class SplitPaneController(
         setupPager(page)
         // 左栏材料底色 / 标签 / 手柄：打开时按当前日夜刷一次（收起期间改过日夜也跟得上）
         applyColors()
-        // 写画（笔记）模式下左右两栏各滚各的：左边缘也放一条拖拽条，左栏材料长了才翻得动
-        inkOverlay.leftRailEnabled = true
+        inkOverlay.materialScroll = views.materialScroll
         onQuestionChanged(currentIndex())
         inkOverlay.invalidate()
         return true
@@ -157,8 +160,7 @@ class SplitPaneController(
         adapter = null
         cards.clear()
         views.questionPane.removeAllViews()
-        // 退出分屏就收掉左边缘那条拖拽条：普通页面左边缘是书写区，只留右边一条
-        inkOverlay.leftRailEnabled = false
+        inkOverlay.materialScroll = null
         onVisibilityChanged(false)
     }
 

@@ -4,33 +4,24 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteHubBinding
-import com.lytree.qbank.ui.FbTitleBar
 import com.lytree.qbank.ui.Refreshable
+import com.lytree.qbank.ui.calculation.CalculationFragment
 import com.lytree.qbank.ui.word.WordListFragment
 
-/**
- * 背诵工作台：词库 / 政治 / 常识共用一个标题栏、一条段位胶囊与一个内容容器。
- *
- * 切换用 show/hide 而不是 replace：各页的搜索词、滚动位置、展开状态在切走再回来时都还在。
- * 政治直接显示思维导图。
- *
- * 标题栏由宿主统一持有，切页时先清空动作，再把标题栏交给当前页（[RecitePage]）。
- */
+/** 单项训练详情页，共用标题栏，聚焦背诵时保留原页面状态。 */
 class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
 
     private var _binding: FragmentReciteHubBinding? = null
     private val binding get() = _binding!!
 
-    private var section = ReciteSection.WORDS
+    private var section = ReciteSection.POLITICS
     private var drillActive = false
     private lateinit var backCallback: OnBackPressedCallback
 
@@ -44,19 +35,15 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        section = savedInstanceState?.getString(KEY_SECTION)
+        section = (savedInstanceState ?: arguments)?.getString(KEY_SECTION)
             ?.let { runCatching { ReciteSection.valueOf(it) }.getOrNull() }
-            ?: ReciteSection.WORDS
+            ?: ReciteSection.POLITICS
         drillActive = savedInstanceState?.getBoolean(KEY_DRILL) ?: false
 
         binding.titleBar.usePageTitleStyle()
         // 词库没有右侧动作，也要为其他页的 48dp 按钮留出相同高度。
         binding.titleBar.findViewById<View>(R.id.barActions).minimumHeight =
             (48 * resources.displayMetrics.density).toInt()
-        binding.segWords.setOnClickListener { selectSection(ReciteSection.WORDS) }
-        binding.segPolitics.setOnClickListener { selectSection(ReciteSection.POLITICS) }
-        binding.segCommon.setOnClickListener { selectSection(ReciteSection.COMMON) }
-
         backCallback = object : OnBackPressedCallback(drillActive) {
             override fun handleOnBackPressed() = closeDrill()
         }
@@ -116,12 +103,12 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         fm.fragments.forEach { fragment -> if (fragment !== target) tx.hide(fragment) }
         if (target.isHidden) tx.show(target)
         tx.commitNow()
-        updateTabs()
         bindTitle(target)
     }
 
     private fun createPage(tag: String): Fragment = when (tag) {
         TAG_MINDMAP -> MindMapFragment()
+        TAG_CALC -> CalculationFragment()
         TAG_COMMON -> ReciteFragment.newInstance(ReciteSubject.COMMON)
         else -> WordListFragment()
     }
@@ -143,38 +130,16 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
 
     private fun bindTitleNow(page: Fragment) {
         binding.titleBar.clearActions()
-        binding.titleBar.showBack(false)
-        binding.titleBar.onBack = null
+        binding.titleBar.showBack(true)
+        binding.titleBar.onBack = { parentFragmentManager.popBackStack() }
         (page as? RecitePage)?.bindTitleBar(binding.titleBar)
     }
 
     private fun tagOf(section: ReciteSection): String = when (section) {
         ReciteSection.WORDS -> TAG_WORDS
+        ReciteSection.CALC -> TAG_CALC
         ReciteSection.COMMON -> TAG_COMMON
         ReciteSection.POLITICS -> TAG_MINDMAP
-    }
-
-    // ---------------------------------------------------------------- 段位胶囊
-
-    private fun updateTabs() {
-        binding.sectionTabs.visibility = if (drillActive) View.GONE else View.VISIBLE
-        stylePill(binding.segWords, !drillActive && section == ReciteSection.WORDS)
-        stylePill(binding.segPolitics, !drillActive && section == ReciteSection.POLITICS)
-        stylePill(binding.segCommon, !drillActive && section == ReciteSection.COMMON)
-    }
-
-    private fun stylePill(tab: TextView, active: Boolean) {
-        val context = requireContext()
-        tab.isSelected = active
-        tab.setBackgroundResource(
-            if (active) R.drawable.bg_fb_chip_selected else R.drawable.bg_fb_chip
-        )
-        tab.setTextColor(
-            ContextCompat.getColor(
-                context, if (active) R.color.fb_text_on_primary else R.color.fb_text_secondary
-            )
-        )
-        tab.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     }
 
     override fun refresh() = Unit
@@ -184,13 +149,18 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         _binding = null
     }
 
-    private companion object {
-        const val TAG_WORDS = "recite_words"
-        const val TAG_MINDMAP = "recite_mindmap"
-        const val TAG_COMMON = "recite_common"
-        const val TAG_DRILL = "recite_drill"
+    companion object {
+        fun newInstance(section: ReciteSection) = ReciteHubFragment().apply {
+            arguments = Bundle().apply { putString(KEY_SECTION, section.name) }
+        }
 
-        const val KEY_SECTION = "recite_section"
-        const val KEY_DRILL = "recite_drill_active"
+        private const val TAG_CALC = "recite_calc"
+        private const val TAG_WORDS = "recite_words"
+        private const val TAG_MINDMAP = "recite_mindmap"
+        private const val TAG_COMMON = "recite_common"
+        private const val TAG_DRILL = "recite_drill"
+
+        private const val KEY_SECTION = "recite_section"
+        private const val KEY_DRILL = "recite_drill_active"
     }
 }

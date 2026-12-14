@@ -34,6 +34,8 @@ const cacheMocks = vi.hoisted(() => ({
 }))
 vi.mock('../offline-db', () => cacheMocks)
 
+import TrainingList from '../components/TrainingList'
+import { readLearningRoute, learningRoute } from '../learning-shell'
 import LearningRecite from '../components/LearningRecite'
 import { clearReciteProgress, loadReciteProgress } from '../recite-model'
 
@@ -132,10 +134,15 @@ describe('LearningRecite 背诵学习视图', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('政治理论')
+    expect(wrapper.find('.lrc-card').exists()).toBe(false)
+    await wrapper.get('.lrc-branch-head').trigger('click')
     expect(wrapper.findAll('.lrc-card')).toHaveLength(2)
     await wrapper.findAll('.lrc-subtabs button').find((b) => b.text() === '导图')!.trigger('click')
     expect(wrapper.findAll('.lrc-topic')).toHaveLength(1)
     expect(wrapper.get('.lrc-topic-detail').text()).toContain('中国式现代化')
+    await wrapper.get('.lrc-toolbar input').setValue('共同富裕')
+    expect(wrapper.get('[data-path="0.0"]').text()).toContain('全体人民共同富裕')
+    await wrapper.get('.lrc-toolbar input').setValue('')
 
     await wrapper.findAll('.lrc-topic button').find((b) => b.text() === '标记已背')!.trigger('click')
     expect(loadReciteProgress().items['politics:topic-1'].read).toBe(true)
@@ -147,12 +154,109 @@ describe('LearningRecite 背诵学习视图', () => {
     wrapper.unmount()
   })
 
-  it('切换常识会按需加载并记录路由；空搜索展示空态', async () => {
+  it('大纲遮答独立于进度，练习按讲结束，可重练难点', async () => {
+    apiMocks.library.mockResolvedValueOnce({ ...LIBRARY, items: [
+      ...LIBRARY.items, { ...LIBRARY.items[0], id: 'p3', source: '下一讲' },
+    ] })
+    const wrapper = mountRecite('politics')
+    await flushPromises()
+    const click = (text: string) => wrapper.findAll('button').find(b => b.text() === text)!.trigger('click')
+    await click('全部展开')
+    expect(wrapper.get('.lrc-card-main').text()).toContain('社会主义民主')
+    await click('遮答预览')
+    expect(wrapper.get('.lrc-card-main').text()).not.toContain('社会主义民主')
+    await wrapper.get('.lrc-card-main').trigger('click')
+    expect(wrapper.get('.lrc-card-main').text()).toContain('社会主义民主')
+    expect(loadReciteProgress().items['politics:p1']).toBeUndefined()
+    await click('开始背诵')
+    expect(wrapper.text()).toContain('第 1 / 2 条')
+    await click('还不熟')
+    await click('背会了')
+    expect(loadReciteProgress().items['politics:p2'].read).toBe(true)
+    expect(wrapper.text()).toContain('本轮小结')
+    await click('只练还不熟')
+    expect(wrapper.text()).toContain('第 1 / 1 条')
+    expect(wrapper.text()).toContain('全过程人民民主')
+    wrapper.unmount()
+  })
+
+  it('常识按组练习，已背自动前进不会跳过未背条目', async () => {
+    apiMocks.reciteCatalog.mockResolvedValueOnce({ ...COMMON,
+      categories: [...COMMON.categories, { id: 'c2', group: '其他', name: '法律' }],
+      cards: [...COMMON.cards, { ...COMMON.cards[0], id: 'b', text: '第二条' },
+        { ...COMMON.cards[0], id: 'c', cat: 'c2' }],
+    })
+    const wrapper = mountRecite('common')
+    await flushPromises()
+    await wrapper.get('[aria-label="常识目录"]').setValue('group:常识')
+    await wrapper.get('[aria-label="按学习状态筛选"]').setValue('unread')
+    await wrapper.get('.lrc-card-main').trigger('click')
+    await wrapper.get('.lrc-decisions .primary').trigger('click')
+    expect(wrapper.text()).toContain('第 2 / 2 条')
+    expect(wrapper.text()).toContain('第二条')
+    wrapper.unmount()
+  })
+
+  it('词条标签、首字母和分类可叠加筛选', async () => {
+    apiMocks.words.mockResolvedValueOnce({ words: [...WORDS, { ...WORDS[0], id: 3, category: 'word', tag: '低频' }] })
     const wrapper = mountRecite('words')
     await flushPromises()
-    await wrapper.findAll('.lrc-domains button').find((b) => b.text().includes('常识'))!.trigger('click')
-    await flushPromises()
+    await wrapper.get('[aria-label="词条分类"]').setValue('idiom')
+    await wrapper.get('.lrc-tag-filter input').setValue(true)
+    await wrapper.get('[aria-label="拼音首字母"]').setValue('N')
+    expect(wrapper.findAll('.lrc-card')).toHaveLength(1)
+    expect(wrapper.text()).toContain('南辕北辙')
+    await wrapper.get('[aria-label="词条分类"]').setValue('word')
+    expect(wrapper.get('.lrc-card').text()).toContain('低频')
+    wrapper.unmount()
+  })
 
+  it('打开导图链接时恢复主题，词条深链可直接自测', async () => {
+    const map = mountRecite('politics', 'politics:topic-1')
+    await flushPromises()
+    expect(map.get('.lrc-topic-detail').text()).toContain('中国式现代化')
+    map.unmount()
+    const wrapper = mountRecite('words', 'words:2')
+    await flushPromises()
+    expect(wrapper.get('.lrc-focus-body').text()).not.toContain('行动和目的相反')
+    await wrapper.get('.lrc-focus-body').trigger('click')
+    expect(wrapper.get('.lrc-focus-body').text()).toContain('行动和目的相反')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+    await flushPromises()
+    expect(wrapper.get('.lrc-focus-body').text()).toContain('一蹴而就')
+    expect(wrapper.get('.lrc-focus-body').text()).not.toContain('一次就完成')
+    wrapper.unmount()
+  })
+
+  it('专项训练首页只展示入口，各项打开独立页面', async () => {
+    const wrapper = mount(TrainingList)
+    const rows = wrapper.findAll('.training-list button')
+    expect(rows.map(row => row.get('strong').text())).toEqual(['政治理论', '常识判断', '言语词库', '计算练习'])
+    expect(apiMocks.reciteCatalog).not.toHaveBeenCalled()
+    for (const [index, subject] of ['politics', 'common', 'words'].entries()) {
+      await rows[index].trigger('click')
+      expect(window.location.search).toContain('subject=' + subject)
+    }
+    await rows[3].trigger('click')
+    expect(window.location.search).toContain('view=calc')
+    wrapper.unmount()
+  })
+
+  it('常识页可返回专项训练，刷新后保留列表', async () => {
+    const wrapper = mountRecite('common')
+    await flushPromises()
+    expect(wrapper.find('.training-list').exists()).toBe(false)
+    await wrapper.get('.lrc-head button').trigger('click')
+    expect(window.location.search).toBe('?view=training')
+    readLearningRoute()
+    expect(learningRoute.view).toBe('training')
+    wrapper.unmount()
+  })
+
+  it('常识按需加载，空搜索展示空态', async () => {
+    window.history.replaceState(null, '', '/client/?view=recite&subject=common')
+    const wrapper = mountRecite('common')
+    await flushPromises()
     expect(apiMocks.reciteCatalog).toHaveBeenCalledWith('common')
     expect(window.location.search).toContain('subject=common')
     expect(wrapper.text()).toContain('我国的根本制度')

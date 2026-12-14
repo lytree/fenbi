@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
  *   左侧树脊、「材料 N」标签、题间细线、大类说明卡全都在；
  * - **单题**：一屏一题 [QuestionPagerAdapter] + ViewPager2，材料组页上材料 / 下题目上下分栏。
  *
- * 顶栏右侧的「多题 / 单题」写的是**当前**方式，点一下换另一种，档位与答题页共用一份偏好
+ * 「更多」面板里的浏览方式与答题页共用一份偏好
  * （`exam_prefs.multi_browse`）——做题时怎么翻，看解析时还是怎么翻。
  *
  * 与答题页的差别只有两处：
@@ -88,9 +88,8 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 日间 / 夜间：与答题页共用 `exam_prefs.night_mode` */
     private var night = false
 
-    /** 顶栏那颗「多题 / 单题」：文字写当前方式，点一下换另一种 */
-    private lateinit var modeAction: TextView
     private lateinit var cardAction: ImageView
+    private lateinit var inkAction: ImageView
 
     private var recordId = 0L
     private var record: ExamRecord? = null
@@ -339,9 +338,6 @@ class QuestionReviewActivity : AppCompatActivity() {
 
         // 顶栏动作较多，标题只占返回键和动作区之间的空间。
         binding.titleBar.fitTitleBetweenActions()
-        modeAction = binding.titleBar.addTextAction(getString(R.string.review_mode_multi)) {
-            toggleBrowse()
-        }
         // AI 单题解析与追问
         binding.titleBar.addTextAction("AI") {
             val q = questions.getOrNull(currentPos) ?: return@addTextAction
@@ -350,6 +346,10 @@ class QuestionReviewActivity : AppCompatActivity() {
         // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全（0.5.x 的「看原题」）
         binding.titleBar.addTextAction(getString(R.string.report_action_open_paper)) {
             openInPaper(currentPos)
+        }
+        inkAction = binding.titleBar.addIconAction(R.drawable.ic_fb_annotate, getString(R.string.action_ink)) {
+            binding.morePanel.visibility = View.GONE
+            questions.getOrNull(currentPos)?.let { startInkFor(it) }
         }
         cardAction = binding.titleBar.addIconAction(R.drawable.ic_fb_card, getString(R.string.action_answer_card)) {
             openReviewCard()
@@ -361,7 +361,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         setupSplitPane()
         setupMorePanel()
         setupInk()
-        applyMode(persist = false)
+        applyMode()
         applyNightMode()
     }
 
@@ -477,17 +477,13 @@ class QuestionReviewActivity : AppCompatActivity() {
      * 落地当前浏览方式：两个容器只显一个，位置接着刚才那道题。
      *
      * 多题 → 单题：翻到这道题所在的那一页；单题 → 多题：把这题滚到顶部。
-     * [persist] 为 true 才写偏好（进页面时只是读出偏好，不该回写）。
      */
-    private fun applyMode(persist: Boolean = true) {
+    private fun applyMode() {
         // 分屏开着时不动两个容器的显隐：收起分屏那一步会自己按当前题恢复
         if (splitPane.isOpen) return
         val multi = multiBrowse
         binding.questionList.visibility = if (multi) View.VISIBLE else View.GONE
         binding.pager.visibility = if (multi) View.GONE else View.VISIBLE
-        modeAction.text = getString(
-            if (multi) R.string.review_mode_multi else R.string.review_mode_single
-        )
 
         if (multi) {
             binding.questionList.post {
@@ -505,18 +501,16 @@ class QuestionReviewActivity : AppCompatActivity() {
         syncChrome()
         syncInkQuestion()
         binding.inkOverlay.invalidate()
-        if (persist) {
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean(KEY_MULTI_BROWSE, multi).apply()
-        }
     }
 
-    /** 顶栏「多题 / 单题」：换浏览方式并给一句反馈 */
-    private fun toggleBrowse() {
-        // 分屏里换浏览方式：先收起，再按新方式还原（否则容器显隐被分屏挡住）
-        if (splitPane.isOpen) splitPane.close()
-        multiBrowse = !multiBrowse
-        applyMode()
+    private fun setBrowseMode(multi: Boolean) {
+        binding.morePanel.visibility = View.GONE
+        if (multiBrowse == multi && !splitPane.isOpen) return
+        multiBrowse = multi
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putBoolean(KEY_MULTI_BROWSE, multi).apply()
+        if (splitPane.isOpen) splitPane.close() else applyMode()
+        refreshMorePanelState()
         Toast.makeText(
             this,
             getString(
@@ -598,7 +592,7 @@ class QuestionReviewActivity : AppCompatActivity() {
                     // 收起分屏顺手收起「更多」面板（否则它浮在还原后的卷面上）
                     binding.morePanel.visibility = View.GONE
                     // 收起后按当前题恢复多题 / 单题版式
-                    applyMode(persist = false)
+                    applyMode()
                     syncChrome()
                     syncInkQuestion()
                 }
@@ -665,19 +659,13 @@ class QuestionReviewActivity : AppCompatActivity() {
         )
     }
 
-    // ---------------- 更多（字号 / 日夜）：与答题页共用偏好 ----------------
-
-    /**
-     * 「更多」面板：只放**显示相关**的两项（字号、日夜）。
-     *
-     * 答题页那份面板里还有自动下一题 / 练习模式 / 导入答案，那些是作答专属，
-     * 解析页不该出现；字号与日夜是看题时的眼睛问题，做题时怎么调，看解析还能接着调，
-     * 所以档位与答题页写同一份 `exam_prefs`。
-     */
+    /** 解析页只保留与答题页共用的显示设置。 */
     private fun setupMorePanel() {
         binding.btnFontSmall.setOnClickListener { setFontScale(0) }
         binding.btnFontMedium.setOnClickListener { setFontScale(1) }
         binding.btnFontLarge.setOnClickListener { setFontScale(2) }
+        binding.btnMultiBrowse.setOnClickListener { setBrowseMode(true) }
+        binding.btnSingleBrowse.setOnClickListener { setBrowseMode(false) }
         binding.btnDay.setOnClickListener { setNightMode(false) }
         binding.btnNight.setOnClickListener { setNightMode(true) }
         refreshMorePanelState()
@@ -717,15 +705,16 @@ class QuestionReviewActivity : AppCompatActivity() {
         val barColor = color(R.color.fb_night_bar, R.color.fb_bar_bg)
         binding.titleBar.applyNightMode(night)
         cardAction.setColorFilter(color(R.color.fb_night_icon, R.color.fb_icon))
+        inkAction.setColorFilter(color(R.color.fb_night_icon, R.color.fb_icon))
         binding.content.setBackgroundColor(color(R.color.fb_night_sheet_bg, R.color.fb_sheet_bg))
 
         // 更多面板：底 / 分段轨道（选中胶囊在 refreshMorePanelState 里按 night 换）
         binding.morePanel.setBackgroundResource(
             if (night) R.drawable.bg_fb_panel_night else R.drawable.bg_fb_panel
         )
-        binding.rowDayNight.setBackgroundResource(
-            if (night) R.drawable.bg_fb_segment_track_night else R.drawable.bg_fb_segment_track
-        )
+        val trackRes = if (night) R.drawable.bg_fb_segment_track_night else R.drawable.bg_fb_segment_track
+        binding.rowBrowseMode.setBackgroundResource(trackRes)
+        binding.rowDayNight.setBackgroundResource(trackRes)
 
         // 写画：工具条底色、图标两态、遮盖纸
         binding.inkBar.root.setBackgroundColor(barColor)
@@ -755,6 +744,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         styleAa(binding.btnFontSmall, idx == 0)
         styleAa(binding.btnFontMedium, idx == 1)
         styleAa(binding.btnFontLarge, idx == 2)
+        styleSegment(binding.btnMultiBrowse, multiBrowse)
+        styleSegment(binding.btnSingleBrowse, !multiBrowse)
         styleSegment(binding.btnDay, !night)
         styleSegment(binding.btnNight, night)
     }

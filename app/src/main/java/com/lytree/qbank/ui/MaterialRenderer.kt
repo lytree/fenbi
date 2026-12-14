@@ -33,16 +33,11 @@ import com.lytree.qbank.R
  * | 1 | 废钢铁 | 25021.0 |
  * ```
  *
- * 单张图可以单独指定尺寸：行尾写 `{size=full}`（或 `{full}`）让这张图铺满宽度。
+ * 图片默认满宽，行尾写 `{size=natural}` 可限制小图放大。
  */
 object MaterialRenderer {
 
-    /**
-     * 配图最多放大到原图像素的几倍。
-     *
-     * 图形推理的选项图常常只有几十像素（从截图里切出来的），铺满格子要放大三四倍，糊成一片；
-     * 2 倍是「还能看」的折中——再想看清细节就点图看大图。
-     */
+    /** 仅原图模式限制小图放大倍数。 */
     private const val UPSCALE_CAP = 2
 
     /**
@@ -212,7 +207,7 @@ object MaterialRenderer {
     internal data class ImageRef(
         val src: String,
         val alt: String = "",
-        val size: ImageSize = ImageSize.NATURAL
+        val size: ImageSize = ImageSize.FULL
     )
 
     /** 行首标题：`#` ~ `######`，后面必须有空格（避免把正文里的 # 误当成标题）。 */
@@ -272,7 +267,7 @@ object MaterialRenderer {
     /**
      * 图片行：`![图1](路径)`、`[图片](路径)`，或整行就是一个图片地址
      * （`/sdcard/...`、`file://`、`content://`、`asset://`、`data:image/...`）。
-     * 行尾还可以挂尺寸：`![图](a.png){size=full}` / `{满宽}`，不写就按原图尺寸排。
+     * 默认满宽，行尾可用 `{size=natural}` / `{原图}` 限制放大。
      * 不是图片行返回 null。
      */
     internal fun parseImageLine(line: String): ImageRef? {
@@ -390,9 +385,8 @@ object MaterialRenderer {
     }
 
     /**
-     * 把选项里的图片铺进 [container]（按选项正文宽度，最高 240dp）。
+     * 把选项里的图片按正文宽度铺进 [container]。
      *
-     * 尺寸口径与材料配图一致：按原图尺寸排、最多放大 2 倍，小图居中、不被拉满一行。
      * 材料配图点一下整屏看，这里也一样——选项整行仍然点一下选中，
      * 但**落在图上的点击**给预览（字母圈照样能选中，见 [QuestionCardBinder.bindOptionInteractions]）。
      *
@@ -740,14 +734,7 @@ object MaterialRenderer {
     }
 
     /**
-     * 配图：按原图尺寸排，**最多放大 2 倍**，绝不为了填满一行硬拉（高度顶到 [maxHeightDp] 再回缩）。
-     *
-     * 以前是所有图一律铺满可用宽度：图形推理那种几十像素的选项图被拉到整行，
-     * 一张 66×54 的图放成 200 多像素宽，糊得看不清细节。现在的口径：
-     * - 宽度 = min(可用宽度, 原图宽 × 2)，图比这更窄就居中放着；2 倍是「小图还不至于太糊」的上限；
-     * - 高度按原图比例算，超过 [maxHeightDp]（材料 420dp / 选项 240dp）就按比例把宽度也收回，
-     *   不留左右空白，比例始终是原图的；
-     * - 点图整屏预览（按原图重新解码，不复用格子里的低清位图）。
+     * 配图默认铺满栏宽，高度按原图比例展开。仅紧凑选项格和指定原图尺寸的图片限制高度。
      *
      * [onImageLongPress] 非空时图片自己吃掉长按（选项图长按 = 打叉排除），否则图可点会把父容器的长按挡掉。
      */
@@ -763,8 +750,7 @@ object MaterialRenderer {
         reqWidthPx: Int? = null,
         /** 紧凑排版：占位与上下留白收窄，给四图一行的格子用 */
         compact: Boolean = false,
-        /** 铺满这一栏：不再受「原图宽 × [UPSCALE_CAP]」的限制（`size: full` / `{size=full}`） */
-        fillWidth: Boolean = false
+        fillWidth: Boolean = true
     ): View {
         val metaColor = ContextCompat.getColor(
             context, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta
@@ -792,11 +778,11 @@ object MaterialRenderer {
         )
         holder.addView(hint)
 
-        val image = AdaptiveImageView(context, dp(context, maxHeightDp), fillWidth)
+        val heightLimit = if (compact || !fillWidth) dp(context, maxHeightDp) else Int.MAX_VALUE
+        val image = AdaptiveImageView(context, heightLimit)
         image.visibility = View.GONE
         image.scaleType = ImageView.ScaleType.FIT_CENTER
         image.contentDescription = alt
-        // 宽度由 onMeasure 按「原图多宽」定，父容器只负责把它居中
         image.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
@@ -814,8 +800,7 @@ object MaterialRenderer {
                 hint.visibility = View.GONE
                 image.setImageBitmap(loaded.bitmap)
                 image.ratio = loaded.srcHeight.toFloat() / loaded.srcWidth.coerceAtLeast(1)
-                // 原图像素宽 ×2 就是允许的最大显示宽度：比这更宽的行不再拉，比这窄就居中放着
-                image.naturalWidthPx = loaded.srcWidth * UPSCALE_CAP
+                if (!fillWidth) image.widthLimit = loaded.srcWidth * UPSCALE_CAP
                 image.visibility = View.VISIBLE
                 image.requestLayout()
                 if (previewOnTap) {
@@ -840,20 +825,13 @@ object MaterialRenderer {
         ImagePreviewDialog.show(activity, src)
     }
 
-    /**
-     * 按原图比例自适应：宽 = min(可用宽度, 原图宽 × [UPSCALE_CAP])，高 = 宽 × 比例；
-     * 高超过 [maxHeight] 时按比例回缩宽度，保证图始终是原图比例、不留大片空白。
-     * [fillWidth] 为真时不看原图宽度、直接铺满可用宽度（`size: full`）。
-     */
     private class AdaptiveImageView(
         context: Context,
-        private val maxHeight: Int,
-        private val fillWidth: Boolean = false
+        private val maxHeight: Int
     ) : AppCompatImageView(context) {
 
         var ratio: Float = 0f
-        /** 允许的最大显示宽度（像素）= 原图宽 × 放大上限 */
-        var naturalWidthPx: Int = 0
+        var widthLimit: Int = Int.MAX_VALUE
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val avail = MeasureSpec.getSize(widthMeasureSpec)
@@ -861,12 +839,7 @@ object MaterialRenderer {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
                 return
             }
-            val cap = when {
-                fillWidth -> avail
-                naturalWidthPx > 0 -> minOf(avail, naturalWidthPx)
-                else -> avail
-            }
-            var w = cap
+            var w = minOf(avail, widthLimit)
             var h = (w * ratio).toInt()
             if (h > maxHeight) {
                 h = maxHeight

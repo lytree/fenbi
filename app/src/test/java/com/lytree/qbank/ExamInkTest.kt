@@ -18,7 +18,7 @@ class ExamInkTest {
             layout(0, 0, 1000, 1000)
             restrictToBoundQuestion = true
             railVisible = false
-            leftRailEnabled = true
+            materialScroll = androidx.core.widget.NestedScrollView(context)
             scrollTargetResolver = { _, _ -> error("标注时不应触发边缘滚动") }
             anchorSource = {
                 listOf(

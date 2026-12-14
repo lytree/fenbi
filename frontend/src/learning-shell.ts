@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { reviewTasksEnabled } from './platform'
 
-export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'recite' | 'calc'
+export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'training' | 'recite' | 'calc'
 export type LearningTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
 export type StudyTab = 'overview' | 'records' | 'review'
 export function resolveStudyTab(tab: string | null): StudyTab {
@@ -60,6 +60,8 @@ export function readLearningRoute(search = window.location.search): void {
     learningRoute.view = 'exam'
   } else if (view === 'study') {
     learningRoute.view = 'study'
+  } else if (view === 'training') {
+    learningRoute.view = 'training'
   } else if (view === 'recite') {
     learningRoute.view = 'recite'
   } else if (view === 'calc') {
@@ -82,6 +84,8 @@ export function writeLearningRoute(replace = false): void {
   } else if (learningRoute.view === 'study') {
     params.set('view', 'study')
     if (learningRoute.studyTab !== 'overview') params.set('st', learningRoute.studyTab)
+  } else if (learningRoute.view === 'training') {
+    params.set('view', 'training')
   } else if (learningRoute.view === 'recite') {
     params.set('view', 'recite')
     params.set('subject', learningRoute.reciteDomain)
@@ -117,6 +121,14 @@ export function openLearningLibrary(tab: LearningTab = 'records'): void {
 export function openLearningStudy(tab: StudyTab = 'overview', replace = false): void {
   learningRoute.view = 'study'
   learningRoute.studyTab = resolveStudyTab(tab)
+  learningRoute.recordGid = ''
+  learningRoute.numericRecordId = 0
+  writeLearningRoute(replace)
+}
+
+export function openTrainingList(replace = false): void {
+  learningRoute.view = 'training'
+  learningRoute.reciteItem = ''
   learningRoute.recordGid = ''
   learningRoute.numericRecordId = 0
   writeLearningRoute(replace)

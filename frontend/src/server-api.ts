@@ -48,6 +48,7 @@ export function contentPrefix(): string {
 }
 
 export interface ServerPaperSummary {
+  disabled?: boolean
   sortOrder?: number
   published?: boolean
   allowDownload?: boolean

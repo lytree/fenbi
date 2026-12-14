@@ -7,6 +7,7 @@ import ServerPane from './ServerPane'
 import ImportPane from './ImportPane'
 import GradingPane from './GradingPane'
 import CompletenessPane from './CompletenessPane'
+import PaperStatsPane from './PaperStatsPane'
 import { closeTool, currentQuestions, dedupeUi, editorUi, focusQuestion, issueCounts, state, toast } from '../store'
 
 /**
@@ -29,11 +30,21 @@ const TITLE = {
   import: '导入试卷',
   grading: '批改工作台',
   completeness: '答案与解析完整度',
+  paperStats: '试卷情况统计',
 } as const
 
 export default defineComponent({
   name: 'ToolDialog',
   setup() {
+    const locate = (questionGid: string) => {
+      const index = currentQuestions().findIndex(q => q.serverGid === questionGid)
+      if (index < 0) {
+        toast('这道题不在当前打开的卷中，请先打开对应试卷', 'err')
+        return
+      }
+      closeTool()
+      focusQuestion(index)
+    }
     return () => {
       const tool = editorUi.tool
       if (!tool || state.mode !== 'paper') return null
@@ -53,13 +64,12 @@ export default defineComponent({
           const n = dedupeUi.result?.groups.length ?? 0
           return n ? <span class="tool-badge">{n}</span> : null
         }
-        if (tool === 'server' || tool === 'import' || tool === 'grading' || tool === 'completeness') return null
-        return state.resources.length ? <span class="tool-badge">{state.resources.length}</span> : null
+        return tool === 'resource' && state.resources.length ? <span class="tool-badge">{state.resources.length}</span> : null
       }
 
       return (
         <div class="modal-mask tool-mask" onClick={(e) => { if (e.target === e.currentTarget) closeTool() }}>
-          <div class={['modal', 'tool-dialog', tool === 'import' && 'tool-dialog-import', tool === 'grading' && 'tool-dialog-grading', tool === 'completeness' && 'tool-dialog-completeness']} data-tool={tool}>
+          <div class={['modal', 'tool-dialog', tool === 'import' && 'tool-dialog-import', tool === 'grading' && 'tool-dialog-grading', (tool === 'completeness' || tool === 'paperStats') && 'tool-dialog-completeness']} data-tool={tool}>
             <h3 class="tool-head">
               <span class="tool-title">{TITLE[tool]}</span>
               {badge()}
@@ -80,17 +90,8 @@ export default defineComponent({
                           ? <GradingPane />
                           : tool === 'completeness'
                             ? <CompletenessPane paper-gid={(state.paper?.sheets?.[state.sheet]?.serverGid as string | undefined) || ''}
-                                onLocate={(questionGid: string) => {
-                                  const qs = currentQuestions()
-                                  const index = qs.findIndex((q) => q.serverGid === questionGid)
-                                  if (index >= 0) {
-                                    closeTool()
-                                    focusQuestion(index)
-                                  } else {
-                                    toast('这道题不在当前打开的卷中；请在完整度面板切换到对应试卷', 'err')
-                                  }
-                                }} />
-                            : <ResourcePane />}
+                                onLocate={locate} />
+                            : tool === 'paperStats' ? <PaperStatsPane onLocate={locate} /> : <ResourcePane />}
             </div>
           </div>
         </div>

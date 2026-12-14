@@ -347,7 +347,7 @@ class InkOverlay @JvmOverloads constructor(
         return if (restrictToBoundQuestion) anchors.filter { it.targetId == activeTargetId } else anchors
     }
 
-    // ---------------- 滚动通道（右边缘 / 分屏页左边缘） ----------------
+    // ---------------- 滚动通道（题目与材料各自的右边缘） ----------------
 
     /**
      * 写画模式下手按住右边缘这条轨道，就能滚动题目。
@@ -382,18 +382,17 @@ class InkOverlay @JvmOverloads constructor(
             invalidate()
         }
 
-    /**
-     * 左边缘是否也放一条滚动手柄。分屏页左右两栏各滚各的，需要两条；
-     * 普通页面左边缘是宝贵的书写区，保持默认关闭。
-     */
-    var leftRailEnabled: Boolean = false
+    /** 分屏时在材料栏右边缘绘制独立手柄，避免占用正文的书写区。 */
+    var materialScroll: androidx.core.widget.NestedScrollView? = null
         set(value) {
             if (field == value) return
+            if (barDragging && barLeftEdge) endBarDrag()
             field = value
+            handleHLeft = 0f
             invalidate()
         }
 
-    /** 关闭时同时禁用两侧的滚动热区。 */
+    /** 控制题目栏的滚动热区，材料栏独立判断。 */
     var railVisible: Boolean = true
         set(value) {
             if (field == value) return
@@ -503,7 +502,10 @@ class InkOverlay @JvmOverloads constructor(
 
         val anchors = visibleAnchors()
         if (anchors.isEmpty()) {
-            if (restrictToBoundQuestion) return
+            if (restrictToBoundQuestion) {
+                drawScrollBar(canvas)
+                return
+            }
             // 没接内容锚点（或有页面暂不支持）：退回屏幕坐标，和旧版本行为一致
             activeDoc()?.let { doc ->
                 for (s in doc.strokes) drawStroke(canvas, s, 0f, 0f)
@@ -656,7 +658,7 @@ class InkOverlay @JvmOverloads constructor(
         return dx * dx + dy * dy
     }
 
-    // ---------------- 滚动手柄（右边缘 / 分屏页左边缘）：绘制 ----------------
+    // ---------------- 滚动手柄：绘制 ----------------
 
     /** 轨道上下边界（本层坐标）；空间不够时返回 null */
     private fun barRange(): Pair<Float, Float>? {
@@ -672,15 +674,16 @@ class InkOverlay @JvmOverloads constructor(
         scrollTargetResolver?.invoke(x, height / 2f) ?: scrollTarget
 
     private fun drawScrollBar(canvas: Canvas) {
-        if (!railVisible) return
         val range = barRange() ?: return
         val d = density
-        drawRail(canvas, width - 11f * d, barTargetAt(width - 1f), false, range)
-        // 分屏页左边缘也有一条，滚左边的材料；普通页面左边缘仍然是画布
-        if (leftRailEnabled) {
-            drawRail(canvas, 11f * d, barTargetAt(0f), true, range)
+        if (railVisible) drawRail(canvas, width - 11f * d, barTargetAt(width - 1f), false, range)
+        materialScroll?.let { scroll ->
+            drawRail(canvas, materialEdge(scroll) - 16f * d, scroll, true, range)
         }
     }
+
+    // 两个页面的分屏容器都与遮盖层对齐，左栏宽度随中缝拖动变化。
+    private fun materialEdge(scroll: View) = ((scroll.parent as? View)?.right ?: scroll.right).toFloat()
 
     /**
      * 画一根拖拽条：一条淡轨道 + 一颗比轨道宽的胶囊手柄。
@@ -706,12 +709,12 @@ class InkOverlay @JvmOverloads constructor(
         val (top, bottom) = range
         val railH = bottom - top
         val trackW = 3.5f * d
-        val handleW = 8f * d
+        val handleW = (if (leftEdge) 32f else 8f) * d
 
         // 轨道底
         barPaint.color = if (night) 0x1FFFFFFF else 0x14000000
         barRect.set(cx - trackW / 2f, top, cx + trackW / 2f, bottom)
-        canvas.drawRoundRect(barRect, trackW / 2f, trackW / 2f, barPaint)
+        if (!leftEdge) canvas.drawRoundRect(barRect, trackW / 2f, trackW / 2f, barPaint)
 
         // 手柄：位置 / 长度按实际滚动进度算，滚不动时退化成一根短柄提示「这里能拖」
         val offset = scrollOffsetOf(t)
@@ -724,19 +727,29 @@ class InkOverlay @JvmOverloads constructor(
             val span = (total - extent).coerceAtLeast(1)
             fraction = (offset.toFloat() / span).coerceIn(0f, 1f)
         }
-        handleH = handleH.coerceAtMost(railH)
+        handleH = if (leftEdge) 40f * d else handleH.coerceAtMost(railH)
         val handleTop = top + (railH - handleH) * fraction
         val dragging = barDragging && barLeftEdge == leftEdge
         // 记下手柄位置：手指按下时要判断是捏在手柄上（按比例拖）还是按在轨道上（1:1 拖）
         rememberHandle(leftEdge, handleTop, handleH)
 
         barPaint.color = when {
+            leftEdge -> if (dragging) 0xFF507BE0.toInt() else 0xE639424D.toInt()
             dragging -> if (night) 0xCCFFFFFF.toInt() else 0xCCF04C4C.toInt()
             night -> 0x99FFFFFF.toInt()
             else -> 0x4D000000
         }
         barRect.set(cx - handleW / 2f, handleTop, cx + handleW / 2f, handleTop + handleH)
         canvas.drawRoundRect(barRect, handleW / 2f, handleW / 2f, barPaint)
+        if (leftEdge) {
+            canvas.drawRect(cx, handleTop, barRect.right, barRect.bottom, barPaint)
+            gripPaint.color = Color.WHITE
+            for (i in -1..1) {
+                val y = handleTop + handleH / 2f + i * 6f * d
+                canvas.drawRoundRect(cx - 6f * d, y - d, cx + 8f * d, y + d, d, d, gripPaint)
+            }
+            return
+        }
 
         // 三道短横纹：给手柄一个「可以捏住拖」的图形线索；手柄太短就不画，免得糊成一团
         if (handleH >= GRIP_MIN_H_DP * d) {
@@ -772,8 +785,12 @@ class InkOverlay @JvmOverloads constructor(
 
     /** 落点是否在左/右边缘的滚动手柄上（工具条背后不算） */
     private fun isOnBar(x: Float, y: Float): Boolean {
-        val onRight = x >= width - barTouchWidth
-        val onLeft = leftRailEnabled && x <= barTouchWidth
+        val onRight = railVisible && x >= width - barTouchWidth
+        val onLeft = handleHLeft > 0 && materialScroll?.let {
+            val edge = materialEdge(it)
+            x in (edge - 44f * density)..edge &&
+                y in handleTopLeft..(handleTopLeft + handleHLeft)
+        } == true
         if (!onRight && !onLeft) return false
         val (top, bottom) = barRange() ?: return false
         return y >= top - 12f * density &&
@@ -781,8 +798,8 @@ class InkOverlay @JvmOverloads constructor(
     }
 
     private fun beginBarDrag(e: MotionEvent): Boolean {
-        barLeftEdge = e.x < barTouchWidth
-        val target = scrollTargetResolver?.invoke(if (barLeftEdge) 0f else width - 1f, e.y)
+        barLeftEdge = !railVisible || e.x < width - barTouchWidth
+        val target = if (barLeftEdge) materialScroll else scrollTargetResolver?.invoke(width - 1f, e.y)
             ?: scrollTarget
         barTarget = target
         barAnchor = (target as? android.view.ViewGroup)?.getChildAt(0)
@@ -900,9 +917,12 @@ class InkOverlay @JvmOverloads constructor(
     // computeVerticalScroll* 是 View 的 protected 方法，RecyclerView / NestedScrollView 各自重写过，
     // 反射调用会正常走虚分派，拿到的是它们算好的像素值（没有公开 API 可用）。
 
-    private fun scrollOffsetOf(v: View?): Int? = invokeScrollInt(v, OFFSET_M)
-    private fun scrollExtentOf(v: View?): Int? = invokeScrollInt(v, EXTENT_M)
-    private fun scrollRangeOf(v: View?): Int? = invokeScrollInt(v, RANGE_M)
+    private fun scrollOffsetOf(v: View?): Int? =
+        if (v != null && v === materialScroll) v.scrollY else invokeScrollInt(v, OFFSET_M)
+    private fun scrollExtentOf(v: View?): Int? =
+        if (v != null && v === materialScroll) v.height - v.paddingTop - v.paddingBottom else invokeScrollInt(v, EXTENT_M)
+    private fun scrollRangeOf(v: View?): Int? =
+        if (v != null && v === materialScroll) materialScroll?.getChildAt(0)?.height else invokeScrollInt(v, RANGE_M)
 
     private fun invokeScrollInt(v: View?, m: java.lang.reflect.Method?): Int? {
         if (v == null || m == null) return null
@@ -934,7 +954,7 @@ class InkOverlay @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 if (event.pointerCount > 1) return true
                 // 右边缘轨道：不画线，交给滚动
-                if (railVisible && isOnBar(event.x, event.y)) return beginBarDrag(event)
+                if (isOnBar(event.x, event.y)) return beginBarDrag(event)
                 // 橡皮：整笔擦掉划过的笔迹，不产生新线
                 if (tool == Tool.ERASER) {
                     beginErase(event)

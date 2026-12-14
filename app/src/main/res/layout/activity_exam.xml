@@ -73,14 +73,6 @@
             app:layout_constraintTop_toTopOf="parent">
 
             <ImageView
-                android:id="@+id/btnExamInk"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:padding="9dp"
-                android:contentDescription="@string/action_ink"
-                android:src="@drawable/ic_fb_edit" />
-
-            <ImageView
                 android:id="@+id/btnDownload"
                 android:layout_width="44dp"
                 android:layout_height="40dp"
@@ -117,6 +109,15 @@
                     android:textColor="@color/fb_text_secondary"
                     android:textSize="@dimen/fb_nav_text" />
             </LinearLayout>
+
+            <ImageView
+                android:id="@+id/btnExamInk"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="8dp"
+                android:contentDescription="@string/action_ink"
+                android:src="@drawable/ic_fb_annotate" />
 
             <ImageView
                 android:id="@+id/btnCard"

@@ -9,13 +9,14 @@ import { exam } from '../exam'
 import { readFullQuery } from '../fullview'
 import { learningApi, type LearningRecordSummary } from '../learning-api'
 import {
-  learningRoute, openLearningCalc, openLearningLibrary, openLearningRecite, openLearningReport,
+  learningRoute, openLearningLibrary, openTrainingList, openLearningReport,
   openLearningStudy, readLearningRoute, writeLearningRoute,
 } from '../learning-shell'
 import { startLearningExam } from '../learning-session'
 import { prepareRecordResume } from '../record-resume'
 import LearningLibrary from './LearningLibrary'
 import LearningStudy from './LearningStudy'
+import TrainingList from './TrainingList'
 import LearningRecite from './LearningRecite'
 import LearningCalc from './LearningCalc'
 import LearningExam from './LearningExam'
@@ -191,10 +192,8 @@ export default defineComponent({
                 || (learningRoute.view === 'library' && ['wrong', 'favorites', 'mastered'].includes(learningRoute.tab))
                 ? 'on' : ''}
                 onClick={() => openLearningStudy('overview')}>学习中心</button>
-              <button class={learningRoute.view === 'recite' ? 'on' : ''}
-                onClick={() => openLearningRecite('politics')}>背诵</button>
-              <button class={learningRoute.view === 'calc' ? 'on' : ''}
-                onClick={() => openLearningCalc()}>计算</button>
+              <button class={learningRoute.view === 'training' || learningRoute.view === 'recite' || learningRoute.view === 'calc' ? 'on' : ''}
+                onClick={() => openTrainingList()}>专项训练</button>
               <button class={learningRoute.view === 'report'
                 || (learningRoute.view === 'library' && learningRoute.tab === 'records')
                 || (learningRoute.view === 'study' && learningRoute.studyTab === 'records') ? 'on' : ''}
@@ -240,6 +239,7 @@ export default defineComponent({
                 onPracticeRecord={(record) => resumeRecord(record, 'practice')}
               />
             ) : null}
+            {learningRoute.view === 'training' ? <TrainingList /> : null}
             {learningRoute.view === 'recite' ? (
               <LearningRecite
                 initialDomain={learningRoute.reciteDomain}

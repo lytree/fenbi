@@ -73,13 +73,6 @@
             <LinearLayout style="@style/FbCard">
 
                 <com.lytree.qbank.ui.FbSettingRow
-                    android:id="@+id/rowCalc"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <View style="@style/FbDividerInset" />
-
-                <com.lytree.qbank.ui.FbSettingRow
                     android:id="@+id/rowAppearance"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />

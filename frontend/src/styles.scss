@@ -953,6 +953,17 @@ button {
     align-items: center;
     gap: 11px;
     min-width: 208px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    font: inherit;
+    border-radius: var(--radius);
+
+    &:enabled { cursor: pointer; }
+    &:enabled:hover .brand-text b { color: var(--primary); }
+    &:focus-visible { box-shadow: var(--focus-ring); }
+    &:disabled { opacity: 1; cursor: default; }
 
     /* 站点标识：紫雾渐变圆角块 + 白字 + 一圈内高光 */
     .logo {
@@ -1016,6 +1027,22 @@ button {
   }
 
   .title-wrap { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+  .set-title {
+    flex: 1;
+    min-width: 0;
+    .paper-name { width: 100%; min-width: 0; text-overflow: ellipsis; }
+    .set-path {
+      padding-inline: 11px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      line-height: 18px;
+      white-space: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .set-path + .paper-name { height: 28px; }
+  }
 
   /* 卷名：平时只有字，hover / focus 才浮出一层淡紫底 */
   .paper-name {
@@ -5330,6 +5357,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   .topbar .brand-text .ws { display: none; }
   .topbar .title-wrap { order: 3; flex: 1 0 100%; }
   .topbar .paper-name { flex: 1; max-width: none; padding-left: 0; }
+  .topbar .set-title .set-path { padding-left: 1px; }
   .topbar .top-actions { margin-left: auto; }
 
   .preview-fab { right: 8px; }

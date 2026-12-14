@@ -10,6 +10,7 @@ import type {
   Evaluation, KeyboardMode, SessionSize,
 } from '../calc'
 import CalcCustomDialog from './CalcCustomDialog'
+import { openTrainingList } from '../learning-shell'
 
 const trimSeconds = (value: number) => value.toFixed(1).replace(/\.0$/, '')
 
@@ -442,8 +443,8 @@ export default defineComponent({
       <div class="lc">
         <header class="lc-head">
           <div>
-            <p class="lc-kicker">基础计算</p>
-            <h1>基础计算练习</h1>
+            {screen.value === 'setup' ? <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button> : null}
+            <h1>计算练习</h1>
             <p>17 个预设题型 + 自定义，逐题口算、即时判题；纯本地练习，不上传作答数据。</p>
           </div>
           {screen.value === 'practice'

@@ -334,6 +334,7 @@ export interface LibraryItem {
   id: string
   /** card = 一句话一条；line = 导图还原出来的行（历史数据，编辑器不再新建） */
   kind: 'card' | 'line'
+  context?: { topic?: string; name?: string; depth?: number }
   text: string
   answers: string[]
   /** 来自哪一节，大纲里作视觉分段的小标题 */

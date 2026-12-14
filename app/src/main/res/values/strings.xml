@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">自定义试卷</string>
-    <!-- 底部导航这一项叫「背诵」，里面分 词库 / 政治 / 常识 三块 -->
-    <string name="tab_recite">背诵</string>
+    <!-- 专项训练 -->
+    <string name="recite_tab_politics">政治理论</string>
+    <string name="recite_tab_common">常识判断</string>
+    <string name="recite_tab_words">言语词库</string>
+    <string name="recite_tab_calc">计算练习</string>
+    <string name="tab_recite">专项训练</string>
+    <string name="training_politics_desc">用思维导图梳理理论知识</string>
+    <string name="training_common_desc">按分类背诵常识卡片</string>
+    <string name="training_words_desc">查词释义，积累近义词和成语</string>
+    <string name="training_calc_desc">选择题型和题量，练习口算</string>
     <string name="tab_words">词库</string>
     <string name="switch_politics">政治</string>
     <string name="switch_common">常识</string>
@@ -11,7 +19,7 @@
     <string name="tab_settings">设置</string>
 
     <!-- 页面大标题 -->
-    <string name="page_words">我的词库</string>
+    <string name="page_words">@string/recite_tab_words</string>
     <string name="page_papers">我的试卷</string>
     <string name="page_records">练习记录</string>
     <string name="page_settings">设置</string>
@@ -206,9 +214,6 @@
     <string name="report_action_all_analysis">全部解析</string>
     <!-- 解析页（与答题页同款卷面）：顶栏「第 8/30 题」，右侧「看原题」回试卷定位 -->
     <string name="report_analysis_page_title">第 %1$d/%2$d 题</string>
-    <!-- 解析页顶栏的浏览方式切换：按钮上写的是**当前**方式，点一下换另一种 -->
-    <string name="review_mode_multi">多题</string>
-    <string name="review_mode_single">单题</string>
     <!-- 切完给一句反馈（%1$s = 多题浏览 / 单题浏览） -->
     <string name="review_mode_switched">已切到%1$s</string>
     <!-- 解析页统计两项（对齐参考应用；数据来自本机记录聚合：用时表 + 历史作答表） -->
@@ -342,7 +347,7 @@
 
     <!-- ===== 背诵（政治 / 常识，两套独立内容） ===== -->
     <string name="title_recite_politics">政治背诵</string>
-    <string name="title_recite_common">常识背诵</string>
+    <string name="title_recite_common">@string/recite_tab_common</string>
     <string name="recite_favorite">标为重点</string>
     <string name="recite_favorite_remove">取消重点</string>
     <string name="recite_unfavorited">已取消重点</string>
@@ -389,7 +394,7 @@
     <string name="recite_total_fmt">共 %1$d 个考点</string>
 
     <!-- 思维导图浏览页 -->
-    <string name="mindmap_title">思维导图</string>
+    <string name="mindmap_title">@string/recite_tab_politics</string>
     <string name="mindmap_empty">导图内容还没整理好</string>
     <string name="mindmap_intro_fmt">共 %1$d 个板块 %2$d 个主题 · 点主题看图，双指缩放</string>
     <string name="mindmap_section_all">全部（%1$d）</string>
@@ -504,7 +509,10 @@
     <string name="calc_auto_next">答对自动下一题</string>
     <string name="calc_auto_next_hint">答对后自动进入下一题，缩短等待</string>
     <string name="calc_start">开始练习</string>
-    <string name="calc_setup_hint">数字键盘作答，点「确定」即时判对错并自动进入下一题；自定义题型不支持导出图片。历史记录只保存在本机。</string>
+    <string name="calc_setup_hint">答错或跳过后可查看正确答案，点「下一题」继续。自定义题型不支持导出，练习记录仅保存在本机。</string>
+    <string name="calc_restart_confirm">重开会清空本组已答内容，重新出题。确定重开吗？</string>
+    <string name="calc_count_picker">题量 · %1$d 题</string>
+    <string name="calc_skipped_fmt">已跳过 · 正确答案：%1$s</string>
     <string name="calc_basic_title">基础计算练习</string>
     <string name="calc_export">导出题目</string>
     <string name="calc_export_confirm_fmt">题型：%1$s\n题量：%2$d 题</string>
@@ -513,8 +521,6 @@
     <string name="calc_export_done_fmt">已保存到相册：%1$s</string>
     <string name="calc_export_failed_fmt">导出失败：%1$s</string>
     <string name="calc_export_need_permission">没有存储权限，无法保存到相册</string>
-    <string name="calc_settings_entry">基础计算练习</string>
-    <string name="calc_settings_summary">17 个预设题型 + 自定义，纯本地口算训练</string>
 
     <!-- 练习过程 -->
     <string name="calc_exit">退出</string>
@@ -612,8 +618,8 @@
     <string name="calc_feedback_answer_fmt">正确答案：%1$s</string>
 
     <string name="calc_completion_msg">共答对了：%1$d 道题，共答错了：%2$d 道题，总计用时：%3$s</string>
-    <string name="calc_completion_ok">确定</string>
-    <string name="calc_completion_back">返回</string>
+    <string name="calc_completion_ok">再练一组</string>
+    <string name="calc_completion_back">返回选题</string>
 
     <string name="calc_eval_excellent">优秀</string>
     <string name="calc_eval_good">良好</string>

@@ -1223,7 +1223,6 @@ class ExamActivity : AppCompatActivity() {
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
                 binding.examInfo.visibility = if (open) View.GONE else View.VISIBLE
-                binding.topActions.visibility = if (open || inkMode) View.GONE else View.VISIBLE
                 binding.btnExamBack.setImageResource(if (open) R.drawable.ic_fb_back else R.drawable.ic_fb_close)
                 if (open) {
                     binding.splitBody.visibility = View.VISIBLE
@@ -1358,14 +1357,17 @@ class ExamActivity : AppCompatActivity() {
      * 切过去时把目标容器定位到同一道题，所以从第 7 题切过去还在第 7 题。
      */
     private fun setBrowseMode(multi: Boolean) {
-        if (multiBrowse == multi) return
+        if (multiBrowse == multi && !splitMode) return
         // 以「当前正在看的容器」为位置真值：多题看列表首个可见题，单题看 ViewPager2 当前页。
         // 不直接信 currentPos——它可能被隐藏容器的回调改写。单题这边的页码要先换成题号。
-        currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
+        val fromSplit = splitMode
+        if (!fromSplit) {
+            currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
+        }
         multiBrowse = multi
         savePrefs()
         refreshMorePanelState()
-        applyBrowseMode()
+        if (fromSplit) closeSplit() else applyBrowseMode()
         // 选完即收起面板，避免挡住题目
         binding.morePanel.visibility = View.GONE
     }
@@ -1416,7 +1418,7 @@ class ExamActivity : AppCompatActivity() {
             inkMode = on
             binding.pager.isUserInputEnabled = !on
             if (::splitPane.isInitialized) splitPane.setPagingEnabled(!on)
-            binding.topActions.visibility = if (on || splitMode) View.GONE else View.VISIBLE
+            binding.topActions.visibility = if (on) View.GONE else View.VISIBLE
             if (on) binding.questionList.stopScroll()
             // 面板里的开关与工具条是同一份状态：从顶栏「更多」进、从工具条 × 出，两边都要对得上
             binding.switchInkMode.setChecked(on, animate = true)
@@ -1425,6 +1427,7 @@ class ExamActivity : AppCompatActivity() {
         // 工具条按钮（笔 / 橡皮 / 撤销 / 重做 / 遮盖 / 笔色 / 清空 / 退出）在控制器里统一绑好
 
         binding.inkOverlay.railVisible = false
+        binding.inkOverlay.scrollBarTopInset = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
         // 笔迹按「本次作答记录 + 目标（题目/材料）」存取；换一轮练习就是另一套圈画
         binding.inkOverlay.recordId = recordId
         // 笔迹钉在题目卡上：卷面滚到哪，圈画跟到哪；不接锚点就退化成「钉在屏幕上」的临时标记

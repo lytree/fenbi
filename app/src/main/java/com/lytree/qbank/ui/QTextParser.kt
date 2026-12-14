@@ -11,7 +11,7 @@ object QTextParser {
     enum class Profile { BLOCK, INLINE, REFERENCE }
     enum class Align { LEFT, CENTER, RIGHT }
 
-    data class Image(val src: String, val alt: String, val full: Boolean = false)
+    data class Image(val src: String, val alt: String, val full: Boolean = true)
 
     data class Table(
         val align: List<Align>,
@@ -260,7 +260,7 @@ object QTextParser {
 
     fun parseImageLine(line: String): Image? {
         var value = line.trim()
-        var full = false
+        var full = true
         val suffix = Regex("\\{\\s*(?:(?:size|尺寸|fit|适配)\\s*[:=]\\s*)?" +
             "(full|fill|natural|original|满宽|铺满|原尺寸|原图)\\s*\\}\\s*$", RegexOption.IGNORE_CASE)
             .find(value)

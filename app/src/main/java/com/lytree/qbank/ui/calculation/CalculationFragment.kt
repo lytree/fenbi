@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -21,22 +20,51 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.FragmentCalculationBinding
 import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.recite.RecitePage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * 基础计算练习（docs/18 精简版，入口在设置页）。
+ * 基础计算练习（docs/18 精简版，入口在专项训练）。
  *
  * 纯本地：17 个预设题型 + 自定义标准 / 幂运算、题量、数字键盘作答、
  * 即时判对错、自动下一题、完成弹窗、本地历史；支持把预设题型导出成练习图片。
  */
-class CalculationFragment : Fragment() {
+class CalculationFragment : Fragment(), RecitePage {
+    private var sharedBar: FbTitleBar? = null
+    private lateinit var practiceBack: androidx.activity.OnBackPressedCallback
+
+    class PracticeState : ViewModel() {
+        // 选择页状态
+        var basicKind = CalculationKind.TWO_DIGIT_ADD_SUB
+        var sessionSize = SessionSize.FAST
+        var customCount = 30
+        var customSpec: CustomSpec = CustomSpec.Standard()
+        var customTitle = ""
+
+        // 练习页状态
+
+        val questions = mutableListOf<BasicQuestion>()
+        val answers = mutableListOf<BasicAnswerRecord>()
+        var index = 0
+        var input = StringBuilder()
+        var feedback: Boolean? = null
+        var accumulatedMs = 0L
+        var questionStartedAt = 0L
+        var skipped = false
+        var completed = false
+    }
+
+    private val state by lazy { ViewModelProvider(this)[PracticeState::class.java] }
 
     private var _binding: FragmentCalculationBinding? = null
     private val binding get() = _binding!!
@@ -45,25 +73,9 @@ class CalculationFragment : Fragment() {
     private lateinit var generator: BasicCalculationGenerator
     private lateinit var historyStore: CalculationHistoryStore
 
-    // 选择页状态
-    private var basicKind: CalculationKind? = null
-    private var sessionSize = SessionSize.FAST
-    private var customCount = 30
-    private var customSpec: CustomSpec = CustomSpec.Standard()
-    private var customTitle = ""
     private var keyboardMode = KeyboardMode.NORMAL
-
-    // 练习页状态
     private enum class Screen { SETUP, PRACTICE }
-
     private var screen = Screen.SETUP
-    private val questions = mutableListOf<BasicQuestion>()
-    private val answers = mutableListOf<BasicAnswerRecord>()
-    private var index = 0
-    private var input = StringBuilder()
-    private var feedback: Boolean? = null
-    private var accumulatedMs = 0L
-    private var questionStartedAt = 0L
 
     private val handler = Handler(Looper.getMainLooper())
     private var ticker: Runnable? = null
@@ -95,24 +107,26 @@ class CalculationFragment : Fragment() {
             enumValueOf<KeyboardMode>(prefs.getString(KEY_KEYBOARD, KeyboardMode.NORMAL.name)!!)
         }.getOrDefault(KeyboardMode.NORMAL)
 
-        binding.titleBar.usePageTitleStyle()
-        binding.titleBar.showBack(true)
-        binding.titleBar.onBack = { handleBack() }
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { handleBack() }
+        practiceBack = requireActivity().onBackPressedDispatcher.addCallback(
+            viewLifecycleOwner, enabled = false
+        ) { exitPractice() }
 
         binding.practiceView.root.visibility = View.GONE
         bindSetup()
         bindPractice()
-        showScreen(Screen.SETUP)
         renderSetup()
-    }
-
-    /** 返回：练习中先确认，选择页直接退回设置页 */
-    private fun handleBack() {
-        if (screen == Screen.PRACTICE) {
-            exitPractice()
+        if (state.questions.isEmpty()) {
+            showScreen(Screen.SETUP)
         } else {
-            parentFragmentManager.popBackStack()
+            showScreen(Screen.PRACTICE)
+            renderQuestion()
+            val correct = state.feedback
+            if (correct == null) {
+                startTicker()
+            } else {
+                showFeedback(state.questions[state.index], correct, state.skipped)
+                if (state.completed) finish()
+            }
         }
     }
 
@@ -120,7 +134,11 @@ class CalculationFragment : Fragment() {
 
     private fun bindSetup() {
         val s = binding.setupView
-        s.tvKeyboard.setOnClickListener {
+        s.autoRow.setOnClickListener { s.swAuto.performClick() }
+        s.penRow.setOnClickListener { s.swPen.performClick() }
+        s.swAuto.setChecked(prefs.getBoolean(KEY_AUTO_NEXT, true))
+        s.swAuto.onCheckedChange = { prefs.edit().putBoolean(KEY_AUTO_NEXT, it).apply() }
+        s.keyboardRow.setOnClickListener {
             keyboardMode = keyboardMode.next()
             prefs.edit().putString(KEY_KEYBOARD, keyboardMode.name).apply()
             renderSetup()
@@ -130,12 +148,13 @@ class CalculationFragment : Fragment() {
             prefs.edit().putBoolean(KEY_PEN_MODE, checked).apply()
         }
         s.countRow.setOnClickListener {
-            CalcDialogs.showCount(requireContext(), sessionSize, customCount) { size, count ->
-                sessionSize = size
-                customCount = count
+            CalcDialogs.showCount(requireContext(), state.sessionSize, state.customCount) { size, count ->
+                state.sessionSize = size
+                state.customCount = count
                 renderSetup()
             }
         }
+        renderKindGrid()
         s.btnStart.setOnClickListener { start() }
         s.btnExport.setOnClickListener { export() }
         s.btnHistory.setOnClickListener { CalcDialogs.showHistory(requireContext(), historyStore) }
@@ -145,18 +164,20 @@ class CalculationFragment : Fragment() {
         _binding ?: return
         val s = binding.setupView
         s.tvKeyboard.text = keyboardLabel(keyboardMode)
-        renderKindGrid()
-        s.tvCustomTitle.visibility =
-            if (basicKind?.isCustom == true && customTitle.isNotBlank()) View.VISIBLE else View.GONE
-        s.tvCustomTitle.text = customTitle
-
-        val count = currentCount()
-        val sizeLabel = when (sessionSize) {
-            SessionSize.FAST -> getString(R.string.calc_count_short_fast)
-            SessionSize.NORMAL -> getString(R.string.calc_count_short_normal)
-            SessionSize.CUSTOM -> getString(R.string.calc_count_short_custom)
+        for (i in 0 until s.kindRows.childCount) {
+            val row = s.kindRows.getChildAt(i) as LinearLayout
+            for (j in 0 until row.childCount) {
+                val chip = row.getChildAt(j) as? TextView ?: continue
+                applyChip(chip, chip.tag == state.basicKind)
+            }
         }
-        s.tvCountValue.text = getString(R.string.calc_count_value_fmt, sizeLabel, count)
+        s.btnExport.isEnabled = !state.basicKind.isCustom
+        s.btnExport.alpha = if (state.basicKind.isCustom) 0.45f else 1f
+        s.tvCustomTitle.visibility =
+            if (state.basicKind.isCustom && state.customTitle.isNotBlank()) View.VISIBLE else View.GONE
+        s.tvCustomTitle.text = state.customTitle
+
+        s.tvCountValue.text = getString(R.string.calc_count_picker, currentCount())
     }
 
     /** 3 列题型网格：17 个预设 + 2 个自定义入口 */
@@ -175,14 +196,14 @@ class CalculationFragment : Fragment() {
             rowKinds.forEach { kind ->
                 val chip = TextView(requireContext(), null, 0, R.style.FbChip).apply {
                     text = getString(kind.titleRes)
-                    textSize = 12f
+                    tag = kind
+                    textSize = 13f
+                    setPadding(dp(3), dp(4), dp(3), dp(4))
+                    minHeight = dp(48)
                     gravity = Gravity.CENTER
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         marginStart = dp(6)
                     }
-                    applyChip(this, basicKind == kind)
                     setOnClickListener { pickKind(kind) }
                 }
                 row.addView(chip)
@@ -198,44 +219,41 @@ class CalculationFragment : Fragment() {
 
     private fun pickKind(kind: CalculationKind) {
         if (!kind.isCustom) {
-            basicKind = kind
+            state.basicKind = kind
             renderSetup()
             return
         }
         val initial = when {
-            kind == CalculationKind.CUSTOM_POWER && customSpec !is CustomSpec.Power -> CustomSpec.Power()
-            kind == CalculationKind.CUSTOM_STANDARD && customSpec !is CustomSpec.Standard -> CustomSpec.Standard()
-            else -> customSpec
+            kind == CalculationKind.CUSTOM_POWER && state.customSpec !is CustomSpec.Power -> CustomSpec.Power()
+            kind == CalculationKind.CUSTOM_STANDARD && state.customSpec !is CustomSpec.Standard -> CustomSpec.Standard()
+            else -> state.customSpec
         }
         CalcDialogs.showCustom(requireContext(), initial) { spec ->
-            customSpec = spec
-            customTitle = generator.describe(spec)
-            basicKind = kind
+            state.customSpec = spec
+            state.customTitle = generator.describe(spec)
+            state.basicKind = if (spec is CustomSpec.Power) CalculationKind.CUSTOM_POWER else CalculationKind.CUSTOM_STANDARD
             renderSetup()
         }
     }
 
     private fun currentCount(): Int =
-        if (sessionSize == SessionSize.CUSTOM) customCount else sessionSize.fixedCount
+        if (state.sessionSize == SessionSize.CUSTOM) state.customCount else state.sessionSize.fixedCount
 
     private fun start() {
-        val kind = basicKind
-        if (kind == null) {
-            FbDialog.alert(requireContext(), getString(R.string.calc_select_kind_hint))
-            return
-        }
+        val kind = state.basicKind
         val count = currentCount()
-        val list = generator.generate(kind, count, customSpec)
+        val list = generator.generate(kind, count, state.customSpec)
         cancelAutoNext()
         stopTicker()
-        questions.clear()
-        questions.addAll(list)
-        answers.clear()
-        index = 0
-        input = StringBuilder()
-        feedback = null
-        accumulatedMs = 0L
-        questionStartedAt = SystemClock.elapsedRealtime()
+        state.completed = false
+        state.questions.clear()
+        state.questions.addAll(list)
+        state.answers.clear()
+        state.index = 0
+        state.input = StringBuilder()
+        state.feedback = null
+        state.accumulatedMs = 0L
+        state.questionStartedAt = SystemClock.elapsedRealtime()
         showScreen(Screen.PRACTICE)
         renderQuestion()
         startTicker()
@@ -244,11 +262,7 @@ class CalculationFragment : Fragment() {
     // ---------------------------------------------------------------- 导出图片
 
     private fun export() {
-        val kind = basicKind
-        if (kind == null) {
-            FbDialog.alert(requireContext(), getString(R.string.calc_select_kind_hint))
-            return
-        }
+        val kind = state.basicKind
         if (kind.isCustom) {
             FbDialog.alert(requireContext(), getString(R.string.calc_export_custom_unsupported))
             return
@@ -302,14 +316,17 @@ class CalculationFragment : Fragment() {
     private fun bindPractice() {
         val p = binding.practiceView
         p.keySign.setOnClickListener { toggleSign() }
-        p.keyClear.setOnClickListener { input.clear(); updateEcho() }
+        p.keyClear.setOnClickListener { state.input.clear(); updateEcho() }
         p.keyBackspace.setOnClickListener {
-            if (input.isNotEmpty()) input.deleteCharAt(input.lastIndex)
+            if (state.input.isNotEmpty()) state.input.deleteCharAt(state.input.lastIndex)
             updateEcho()
         }
         p.keyDot.setOnClickListener { appendKey(".") }
         p.key0.setOnClickListener { appendKey("0") }
-        p.keyConfirm.setOnClickListener { submit() }
+        p.keySkip.setOnClickListener { submit(skip = true) }
+        p.keyConfirm.setOnClickListener {
+            if (state.feedback == null) submit() else advance()
+        }
         listOf(
             p.key1, p.key2, p.key3, p.key4, p.key5,
             p.key6, p.key7, p.key8, p.key9
@@ -337,40 +354,44 @@ class CalculationFragment : Fragment() {
     }
 
     private fun appendKey(text: String) {
-        if (feedback != null) return
-        if (text == "." && input.contains('.')) return
-        if (input.length >= 12) return
-        input.append(text)
+        if (state.feedback != null) return
+        if (text == "." && state.input.contains('.')) return
+        if (state.input.length >= 12) return
+        state.input.append(text)
         updateEcho()
     }
 
     private fun toggleSign() {
-        if (feedback != null) return
-        if (input.startsWith("-")) input.deleteCharAt(0) else input.insert(0, '-')
+        if (state.feedback != null) return
+        if (state.input.startsWith("-")) state.input.deleteCharAt(0) else state.input.insert(0, '-')
         updateEcho()
     }
 
     private fun updateEcho() {
         _binding ?: return
-        binding.practiceView.tvAnswerEcho.text = input.toString()
+        val p = binding.practiceView
+        val valid = state.input.any { it.isDigit() }
+        p.tvAnswerEcho.text = if (valid && state.questions.getOrNull(state.index)?.percentInput == true) "${state.input}%" else state.input.toString()
+        p.keyConfirm.isEnabled = valid
+        p.keyConfirm.alpha = if (valid) 1f else 0.45f
     }
 
     private fun renderQuestion() {
         _binding ?: return
-        val q = questions.getOrNull(index) ?: return
+        val q = state.questions.getOrNull(state.index) ?: return
         val p = binding.practiceView
-        binding.titleBar.setTitle(if (q.kind.isCustom) q.title else getString(q.kind.titleRes))
-        p.tvProgress.text = getString(R.string.calc_progress_fmt, index + 1, questions.size)
+        sharedBar?.setTitle(if (q.kind.isCustom) q.title else getString(q.kind.titleRes))
+        p.tvProgress.text = getString(R.string.calc_progress_fmt, state.index + 1, state.questions.size)
         p.tvPrompt.text = q.display
-        p.tvAnswerEcho.text = ""
         p.tvExplanation.visibility = View.GONE
         p.tvExplanation.text = ""
-        p.feedbackOverlay.visibility = View.GONE
+        p.keyConfirm.setText(R.string.calc_key_confirm)
+        setEditing(true)
 
         val targets = q.targets
-        p.tvTargets.visibility = if (targets != null) View.VISIBLE else View.GONE
+        p.tvTargets.visibility = if (targets != null && !q.percentInput) View.VISIBLE else View.GONE
         if (targets != null) {
-            val count = questions.size
+            val count = state.questions.size
             p.tvTargets.text = getString(
                 R.string.calc_targets_fmt,
                 formatSeconds(targets.pass * count),
@@ -381,19 +402,31 @@ class CalculationFragment : Fragment() {
         p.tvHint.visibility = if (q.percentInput) View.VISIBLE else View.GONE
         if (q.percentInput) p.tvHint.text = getString(R.string.calc_targets_percent)
 
-        input = StringBuilder()
-        feedback = null
+        updateEcho()
         applyKeyboardOrder()
     }
 
-    private fun submit() {
-        if (feedback != null) return
-        val q = questions.getOrNull(index) ?: return
-        val duration = SystemClock.elapsedRealtime() - questionStartedAt
-        accumulatedMs += duration
-        val raw = input.toString()
+    private fun setEditing(editing: Boolean) {
+        val p = binding.practiceView
+        p.keySkip.visibility = if (editing) View.VISIBLE else View.INVISIBLE
+        for (i in 0 until p.keypad.childCount) {
+            val row = p.keypad.getChildAt(i) as ViewGroup
+            for (j in 0 until row.childCount) {
+                val key = row.getChildAt(j)
+                key.isEnabled = editing || key == p.keyConfirm
+                key.alpha = if (key.isEnabled) 1f else 0.45f
+            }
+        }
+    }
+
+    private fun submit(skip: Boolean = false) {
+        if (state.feedback != null || (!skip && state.input.none { it.isDigit() })) return
+        val q = state.questions.getOrNull(state.index) ?: return
+        val duration = SystemClock.elapsedRealtime() - state.questionStartedAt
+        state.accumulatedMs += duration
+        val raw = if (skip) "" else state.input.toString()
         val correct = CalculationJudge.judge(raw, q)
-        answers.add(
+        state.answers.add(
             BasicAnswerRecord(
                 question = q,
                 userAnswer = if (raw.isBlank()) getString(R.string.calc_unanswered) else raw,
@@ -401,44 +434,53 @@ class CalculationFragment : Fragment() {
                 durationMs = duration
             )
         )
-        feedback = correct
+        state.feedback = correct
+        state.skipped = skip
+        showFeedback(q, correct, skip)
+    }
+
+    private fun showFeedback(q: BasicQuestion, correct: Boolean, skip: Boolean) {
         stopTicker()
-        showFeedback(correct, if (correct) null else CalculationJudge.correctText(q))
         updateTimerText()
+        val p = binding.practiceView
+        setEditing(false)
+        p.keyConfirm.setText(if (state.index == state.questions.lastIndex) R.string.calc_view_result else R.string.calc_next)
+        p.tvHint.visibility = View.GONE
+        p.tvTargets.visibility = View.GONE
+        if (skip) p.tvAnswerEcho.setText(R.string.calc_unanswered)
+        p.tvExplanation.visibility = View.VISIBLE
+        p.tvExplanation.setTextColor(
+            ContextCompat.getColor(requireContext(), if (correct) R.color.fb_success else R.color.fb_danger)
+        )
+        val expected = if (q.percentInput) {
+            CalculationJudge.format(q.correctValue * 100, q.decimals - 2) + "%"
+        } else CalculationJudge.correctText(q).removeSuffix(".00")
+        p.tvExplanation.text = when {
+            correct -> getString(R.string.calc_result_correct)
+            skip -> getString(R.string.calc_skipped_fmt, expected)
+            else -> getString(R.string.calc_feedback_answer_fmt, expected)
+        }
+        scheduleAdvance()
+    }
+
+    private fun scheduleAdvance() {
         cancelAutoNext()
+        if (state.feedback != true || !binding.setupView.swAuto.isChecked) return
         val runnable = Runnable { advance() }
         autoNext = runnable
         handler.postDelayed(runnable, AUTO_NEXT_DELAY_MS)
     }
 
-    private fun showFeedback(correct: Boolean, correctText: String?) {
-        _binding ?: return
-        val p = binding.practiceView
-        p.feedbackOverlay.visibility = View.VISIBLE
-        p.feedbackOverlay.setBackgroundResource(
-            if (correct) R.drawable.bg_calc_feedback_right else R.drawable.bg_calc_feedback_wrong
-        )
-        p.feedbackOverlay.setTextColor(
-            ContextCompat.getColor(requireContext(), if (correct) R.color.fb_success else R.color.fb_danger)
-        )
-        p.feedbackOverlay.text = getString(
-            if (correct) R.string.calc_feedback_right else R.string.calc_feedback_wrong
-        )
-        if (!correct && correctText != null) {
-            p.tvExplanation.visibility = View.VISIBLE
-            p.tvExplanation.text = getString(R.string.calc_feedback_answer_fmt, correctText)
-        }
-    }
-
     private fun advance() {
         cancelAutoNext()
-        if (index + 1 >= questions.size) {
+        if (state.index + 1 >= state.questions.size) {
             finish()
             return
         }
-        index += 1
-        feedback = null
-        questionStartedAt = SystemClock.elapsedRealtime()
+        state.index += 1
+        state.input.clear()
+        state.feedback = null
+        state.questionStartedAt = SystemClock.elapsedRealtime()
         renderQuestion()
         startTicker()
     }
@@ -446,29 +488,32 @@ class CalculationFragment : Fragment() {
     private fun finish() {
         cancelAutoNext()
         stopTicker()
-        val answered = answers.size
-        val correct = answers.count { it.isCorrect }
-        val totalMs = answers.sumOf { it.durationMs }
+        val answered = state.answers.size
+        val correct = state.answers.count { it.isCorrect }
+        val totalMs = state.answers.sumOf { it.durationMs }
         val totalSeconds = totalMs / 1000
-        val kind = basicKind ?: CalculationKind.TWO_DIGIT_ADD_SUB
-        val title = if (kind.isCustom) customTitle.ifBlank { getString(kind.titleRes) } else getString(kind.titleRes)
+        val kind = state.basicKind
+        val title = if (kind.isCustom) state.customTitle.ifBlank { getString(kind.titleRes) } else getString(kind.titleRes)
         val evaluation = evaluateSession(correct, answered, totalSeconds, timeTargetsOf(kind))
         val wrong = answered - correct
 
-        historyStore.append(
-            BasicSessionRecord(
-                finishedAt = CalculationHistoryStore.nowText(),
-                kind = kind,
-                title = title,
-                answered = answered,
-                correct = correct,
-                accuracy = if (answered > 0) Math.round(correct * 100.0 / answered).toInt() else 0,
-                timeSeconds = totalSeconds,
-                evaluation = evaluation,
-                mode = "",
-                answers = answers.toList()
+        if (!state.completed) {
+            historyStore.append(
+                BasicSessionRecord(
+                    finishedAt = CalculationHistoryStore.nowText(),
+                    kind = kind,
+                    title = title,
+                    answered = answered,
+                    correct = correct,
+                    accuracy = if (answered > 0) Math.round(correct * 100.0 / answered).toInt() else 0,
+                    timeSeconds = totalSeconds,
+                    evaluation = evaluation,
+                    mode = "",
+                    answers = state.answers.toList()
+                )
             )
-        )
+            state.completed = true
+        }
 
         FbDialog.confirm(
             context = requireContext(),
@@ -482,58 +527,48 @@ class CalculationFragment : Fragment() {
             okText = getString(R.string.calc_completion_ok),
             cancelText = getString(R.string.calc_completion_back),
             cancelable = false,
-            onOk = { resetToSetup() },
-            onCancel = { exitToSettings() }
+            onOk = { start() },
+            onCancel = { resetToSetup() }
         )
     }
 
-    private fun exitPractice() {
+    private fun exitPractice() = confirmChange(R.string.calc_exit_confirm, R.string.calc_exit, ::resetToSetup)
+
+    private fun confirmChange(message: Int, action: Int, proceed: () -> Unit) {
         cancelAutoNext()
-        if (answers.isEmpty()) {
-            exitToSettings()
+        if (state.answers.isEmpty() && state.input.isEmpty()) {
+            proceed()
             return
         }
+        val pausedAt = SystemClock.elapsedRealtime()
+        stopTicker()
         FbDialog.confirm(
             context = requireContext(),
-            message = getString(R.string.calc_exit_confirm),
-            okText = getString(R.string.calc_exit),
-            onOk = { exitToSettings() }
+            message = getString(message),
+            okText = getString(action),
+            destructive = true,
+            onOk = { if (_binding != null) proceed() },
+            onCancel = {
+                if (_binding != null) {
+                    if (state.feedback == null) {
+                        state.questionStartedAt += SystemClock.elapsedRealtime() - pausedAt
+                        startTicker()
+                    } else scheduleAdvance()
+                }
+            }
         )
-    }
-
-    private fun exitToSettings() {
-        cancelAutoNext()
-        stopTicker()
-        if (isAdded) parentFragmentManager.popBackStack()
-    }
-
-    private fun restart() {
-        cancelAutoNext()
-        val kind = basicKind ?: return
-        val count = currentCount()
-        val list = generator.generate(kind, count, customSpec)
-        stopTicker()
-        questions.clear()
-        questions.addAll(list)
-        answers.clear()
-        index = 0
-        input = StringBuilder()
-        feedback = null
-        accumulatedMs = 0L
-        questionStartedAt = SystemClock.elapsedRealtime()
-        renderQuestion()
-        startTicker()
     }
 
     private fun resetToSetup() {
         cancelAutoNext()
         stopTicker()
-        questions.clear()
-        answers.clear()
-        index = 0
-        input = StringBuilder()
-        feedback = null
-        accumulatedMs = 0L
+        state.completed = false
+        state.questions.clear()
+        state.answers.clear()
+        state.index = 0
+        state.input = StringBuilder()
+        state.feedback = null
+        state.accumulatedMs = 0L
         showScreen(Screen.SETUP)
         renderSetup()
     }
@@ -559,10 +594,10 @@ class CalculationFragment : Fragment() {
 
     private fun updateTimerText() {
         _binding ?: return
-        if (questions.isEmpty()) return
-        val running = feedback == null
-        val totalMs = accumulatedMs + if (running) {
-            SystemClock.elapsedRealtime() - questionStartedAt
+        if (state.questions.isEmpty()) return
+        val running = state.feedback == null
+        val totalMs = state.accumulatedMs + if (running) {
+            SystemClock.elapsedRealtime() - state.questionStartedAt
         } else {
             0L
         }
@@ -581,24 +616,30 @@ class CalculationFragment : Fragment() {
         screen = next
         binding.setupView.root.visibility = if (next == Screen.SETUP) View.VISIBLE else View.GONE
         binding.practiceView.root.visibility = if (next == Screen.PRACTICE) View.VISIBLE else View.GONE
-        binding.titleBar.clearActions()
-        if (next == Screen.SETUP) {
-            binding.titleBar.setTitle(getString(R.string.calc_basic_title))
+        practiceBack.isEnabled = next == Screen.PRACTICE
+        sharedBar?.let { bindTitleBar(it) }
+    }
+
+    override fun bindTitleBar(bar: FbTitleBar) {
+        sharedBar = bar
+        val practicing = screen == Screen.PRACTICE
+        bar.clearActions()
+        bar.showBack(true)
+        bar.onBack = { requireActivity().onBackPressedDispatcher.onBackPressed() }
+        if (!practicing) {
+            bar.setTitle(getString(R.string.recite_tab_calc))
         } else {
-            val kind = basicKind
-            binding.titleBar.setTitle(
-                when {
-                    kind == null -> getString(R.string.calc_basic_title)
-                    kind.isCustom -> customTitle.ifBlank { getString(kind.titleRes) }
-                    else -> getString(kind.titleRes)
-                }
-            )
-            binding.titleBar.addTextAction(getString(R.string.calc_restart)) { restart() }
-            binding.titleBar.addTextAction(getString(R.string.calc_exit)) { exitPractice() }
+            val kind = state.basicKind
+            bar.setTitle(if (kind.isCustom) state.customTitle.ifBlank { getString(kind.titleRes) } else getString(kind.titleRes))
+            bar.addTextAction(getString(R.string.calc_restart)) {
+                confirmChange(R.string.calc_restart_confirm, R.string.calc_restart, ::start)
+            }
+            bar.addTextAction(getString(R.string.calc_exit)) { exitPractice() }
         }
     }
 
     private fun applyChip(chip: TextView, selected: Boolean) {
+        chip.isSelected = selected
         chip.setBackgroundResource(
             if (selected) R.drawable.bg_fb_chip_selected else R.drawable.bg_fb_chip
         )
@@ -630,6 +671,7 @@ class CalculationFragment : Fragment() {
     override fun onDestroyView() {
         cancelAutoNext()
         stopTicker()
+        sharedBar = null
         super.onDestroyView()
         _binding = null
     }
@@ -637,6 +679,7 @@ class CalculationFragment : Fragment() {
     private companion object {
         const val PREFS_NAME = "calc_prefs"
         const val KEY_KEYBOARD = "keyboard_mode"
+        const val KEY_AUTO_NEXT = "auto_next"
         const val KEY_PEN_MODE = "is_pen_mode"
         const val TICK_MS = 250L
         const val AUTO_NEXT_DELAY_MS = 600L

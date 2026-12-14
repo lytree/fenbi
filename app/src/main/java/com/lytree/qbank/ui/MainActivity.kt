@@ -8,12 +8,12 @@ import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityMainBinding
 import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.ui.paper.PaperListFragment
-import com.lytree.qbank.ui.recite.ReciteHubFragment
+import com.lytree.qbank.ui.recite.TrainingListFragment
 import com.lytree.qbank.ui.settings.SettingsFragment
 import com.lytree.qbank.ui.study.StudyFragment
 
 /**
- * 主框架：试卷（做题入口）、背诵（词库 / 政治 / 常识）、记录（学习中心）与设置。
+ * 主框架：试卷（做题入口）、专项训练、记录（学习中心）与设置。
  *
  * 「记录」Tab 就是学习中心：概览、复习任务与练习记录同页切换，不再拆成两个页面。
  * 题库编辑已迁移到 Web / Server，手机端负责离线作答、背诵与记录复盘。
@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
         if (isRootFragment(fm.findFragmentById(R.id.container), tabId)) return
 
         val root: Fragment = when (tabId) {
-            R.id.nav_recite -> ReciteHubFragment()
+            R.id.nav_recite -> TrainingListFragment()
             R.id.nav_records -> StudyFragment()
             R.id.nav_settings -> SettingsFragment.newRootTab()
             else -> PaperListFragment()
@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isRootFragment(fragment: Fragment?, tabId: Int): Boolean = when (tabId) {
-        R.id.nav_recite -> fragment is ReciteHubFragment
+        R.id.nav_recite -> fragment is TrainingListFragment
         R.id.nav_records -> fragment is StudyFragment
         // 试卷页也会打开不带 root_tab 参数的 SettingsFragment，不能仅凭类型复用
         R.id.nav_settings -> fragment is SettingsFragment &&

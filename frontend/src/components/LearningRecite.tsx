@@ -1,25 +1,27 @@
-import { computed, defineComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineComponent, nextTick, onMounted, shallowRef, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type {
   LibraryCatalog, LibraryItem, MindMapCatalog, MindMapNode, MindMapTopic, ReciteCard,
   ReciteCatalog, ReciteSubjectInfo, WordItem,
 } from '../types'
 import { api } from '../api'
-import { renderRecite, renderRich } from '../markdown'
+import { renderRecite } from '../markdown'
 import { theme } from '../theme'
 import { paginate } from '../learning-stats'
 import { currentOfflineOwner, loadCatalog, saveCatalog } from '../offline-db'
-import { openLearningRecite, type ReciteDomain } from '../learning-shell'
+import { openLearningRecite, openTrainingList, type ReciteDomain } from '../learning-shell'
+import { trainingTitles } from './TrainingList'
 import {
   RECITE_DOMAIN_LABEL, commonCardKey, filterReciteRows, lastReciteItem, libraryItemKey,
   loadReciteProgress, reciteCounts, setReciteAction, wordKey, mindMapTopicKey,
   type ReciteFilter, type ReciteProgressData, type ReciteProgressRow,
 } from '../recite-model'
+import ReciteDrill from './ReciteDrill'
 import MindMapGraph from './MindMapGraph'
 
 type PoliticsView = 'outline' | 'mindmap'
 
-interface ReciteRow extends ReciteProgressRow {
+export interface ReciteRow extends ReciteProgressRow {
   title: string
   subtitle: string
   text: string
@@ -42,8 +44,11 @@ function stripMarkup(text: string): string {
     .trim()
 }
 
-function nodeTextCount(nodes: MindMapNode[]): number {
-  return nodes.reduce((n, node) => n + 1 + nodeTextCount(node.children ?? []), 0)
+function outlineNodes(nodes: MindMapNode[], prefix = ''): { path: string; text: string; depth: number }[] {
+  return nodes.flatMap((node, i) => {
+    const path = prefix + i
+    return [{ path, text: node.text, depth: path.split('.').length - 1 }, ...outlineNodes(node.children ?? [], path + '.')]
+  })
 }
 
 /**
@@ -71,7 +76,23 @@ export default defineComponent({
     const progress = ref<ReciteProgressData>(loadReciteProgress())
     const revealed = ref<Record<string, boolean>>({})
     const focusKey = ref('')
-    const focusHeading = ref<HTMLElement | null>(null)
+    const scope = shallowRef<ReciteRow[]>([])
+    const category = ref('')
+    const tags = ref<string[]>([])
+    const initial = ref('')
+    const blind = ref(false)
+    const expanded = ref<string[]>([])
+    const size = ref(18)
+    try {
+      const prefs = JSON.parse(localStorage.getItem('recite.display') || '{}')
+      if (Array.isArray(prefs.expanded)) expanded.value = prefs.expanded
+      if ([16, 18, 20, 24].includes(prefs.size)) size.value = prefs.size
+    } catch { /* 使用默认显示设置 */ }
+    watch([expanded, size], () => {
+      try {
+        localStorage.setItem('recite.display', JSON.stringify({ expanded: expanded.value, size: size.value }))
+      } catch { /* 本次会话仍可调整 */ }
+    })
     const selectedTopicId = ref('')
     const pickedPath = ref('')
 
@@ -104,6 +125,8 @@ export default defineComponent({
     watch(() => props.initialDomain, (value) => {
       if (value !== domain.value) {
         domain.value = value
+        category.value = initial.value = ''
+        tags.value = []
         page.value = 1
         search.value = ''
         filter.value = 'all'
@@ -162,55 +185,80 @@ export default defineComponent({
       }
     }))
 
-    const topicRows = computed<ReciteRow[]>(() => (mindmapCatalog.value?.sections ?? []).flatMap((section) => section.topics.map((topic) => ({
-      key: mindMapTopicKey(topic),
-      domain: 'politics' as const,
-      title: topic.name || '（未命名主题）',
-      subtitle: [section.name, topic.label, `${nodeTextCount(topic.nodes)} 条`].filter(Boolean).join(' · '),
-      text: topic.nodes.map((n) => n.text).join(' '),
-      answers: [] as string[],
-      tags: [section.name, topic.label].filter(Boolean),
-      topic,
-      searchText: [topic.name, topic.label, section.name, ...topic.nodes.map((n) => n.text)].join(' '),
-    }))))
+    const topicRows = computed<ReciteRow[]>(() => (mindmapCatalog.value?.sections ?? []).flatMap((section) => section.topics.map((topic) => {
+      const nodes = outlineNodes(topic.nodes)
+      const text = nodes.map(node => node.text).join(' ')
+      return {
+        key: mindMapTopicKey(topic),
+        domain: 'politics' as const,
+        title: topic.name || '（未命名主题）',
+        subtitle: [section.name, topic.label, `${nodes.length} 条`].filter(Boolean).join(' · '),
+        text,
+        answers: [] as string[],
+        tags: [section.name, topic.label].filter(Boolean),
+        topic,
+        searchText: [topic.name, topic.label, section.name, text].join(' '),
+      }
+    })))
 
     const allRows = computed<ReciteRow[]>(() => {
       if (domain.value === 'words') return wordRows.value
       if (domain.value === 'common') return commonRows.value
       return politicsView.value === 'mindmap' ? topicRows.value : libraryRows.value
     })
-    const filteredRows = computed(() => filterReciteRows(allRows.value, {
+    const categories = computed(() => commonCatalog.value?.categories ?? [])
+    const wordOptions = computed(() => {
+      const matching = words.value.filter(w => !category.value || category.value === w.category)
+      return [...new Set(matching.map(w => w.tag))].sort()
+    })
+    const candidates = computed(() => {
+      if (domain.value === 'words') return wordRows.value.filter(({ word }) => word
+        && (!category.value || word.category === category.value)
+        && (!tags.value.length || tags.value.includes(word.tag)))
+      if (domain.value === 'common' && category.value) {
+        const ids = new Set(categories.value.filter(c => category.value === 'group:' + c.group
+          || category.value === 'cat:' + c.id).map(c => c.id))
+        return commonRows.value.filter(r => ids.has(r.card!.cat))
+      }
+      return allRows.value
+    })
+    const matches = computed(() => filterReciteRows(candidates.value, {
       query: search.value,
       filter: filter.value,
     }, progress.value))
+    const letters = computed(() => [...new Set(matches.value.map(r => r.word?.initial || '#'))].sort())
+    const filteredRows = computed(() => domain.value === 'words' && initial.value
+      ? matches.value.filter(r => (r.word?.initial || '#') === initial.value) : matches.value)
+    const branches = computed(() => {
+      const groups = new Map((libraryCatalog.value?.tags ?? []).filter(t => t.kind === 'topic')
+        .map(t => [t.id, { id: t.id, name: t.name, rows: [] as ReciteRow[], done: 0 }]))
+      groups.set('', { id: '', name: '未分类', rows: [], done: 0 })
+      for (const row of filteredRows.value) {
+        const group = groups.get(row.item?.tags.find(id => groups.has(id)) || '')!
+        group.rows.push(row)
+        if (readOf(row.key)) group.done++
+      }
+      return [...groups.values()].filter(g => g.rows.length)
+    })
     const pageSize = computed(() => domain.value === 'words' ? 40 : 30)
     const paged = computed(() => paginate(filteredRows.value, page.value, pageSize.value))
     const counts = computed(() => reciteCounts(allRows.value, progress.value))
     const continueRows = computed(() => domain.value === 'politics'
       ? [...libraryRows.value, ...topicRows.value]
       : allRows.value)
-    const continueRow = computed(() => lastReciteItem(continueRows.value, domain.value, progress.value))
-    const focusRow = computed(() => allRows.value.find((row) => !row.topic && row.key === focusKey.value) ?? null)
+    const continueRow = computed(() => lastReciteItem(
+      search.value || filter.value !== 'all' || category.value || tags.value.length || initial.value
+        ? filteredRows.value : continueRows.value, domain.value, progress.value,
+    ))
     const isMindmap = computed(() => domain.value === 'politics' && politicsView.value === 'mindmap')
     const selectedTopic = computed<MindMapTopic | null>(() => {
       const id = selectedTopicId.value
-      const fromAll = topicRows.value.find((row) => row.topic?.id === id)?.topic
-      return fromAll ?? filteredRows.value.find((row) => row.topic)?.topic
-        ?? topicRows.value[0]?.topic ?? null
+      if (!isMindmap.value) return null
+      return filteredRows.value.find(row => row.topic?.id === id)?.topic ?? filteredRows.value[0]?.topic ?? null
     })
 
-    watch([search, filter, domain, politicsView], () => { page.value = 1 })
-    watch(() => props.initialItem, (value) => {
-      if (!value) return
-      const target = allRows.value.find((row) => row.key === value)
-      if (!target) return
-      if (target.topic) {
-        politicsView.value = 'mindmap'
-        selectedTopicId.value = target.topic.id
-      } else {
-        focusKey.value = value
-      }
-    })
+    watch([search, filter, domain, politicsView, category, tags], () => { page.value = 1; initial.value = '' })
+    watch(initial, () => { page.value = 1 })
 
     const readOf = (key: string) => progress.value.items[key]?.read === true
     const favoriteOf = (key: string) => progress.value.items[key]?.favorite === true
@@ -232,58 +280,47 @@ export default defineComponent({
       revealed.value = { ...revealed.value, [key]: !revealedOf(key) }
     }
 
-    const openFocus = (row: ReciteRow) => {
-      if (row.topic) {
-        selectedTopicId.value = row.topic.id
-        pickedPath.value = ''
-        progress.value = setReciteAction({ key: row.key, domain: 'politics', action: 'visit' })
-        openLearningRecite('politics', row.key, true)
-        return
-      }
-      focusKey.value = row.key
-      revealed.value = { ...revealed.value, [row.key]: false }
+    const visit = (row: ReciteRow) => {
       progress.value = setReciteAction({ key: row.key, domain: row.domain, action: 'visit' })
       openLearningRecite(row.domain, row.key, true)
-      void nextTick(() => focusHeading.value?.focus())
     }
-
+    const openFocus = (row: ReciteRow) => {
+      if (row.topic) {
+        politicsView.value = 'mindmap'
+        selectedTopicId.value = row.topic.id
+        pickedPath.value = ''
+        visit(row)
+        return
+      }
+      if (row.item) politicsView.value = 'outline'
+      const list = filteredRows.value.some(r => r.key === row.key) ? filteredRows.value : allRows.value
+      const anchor = row.item
+      scope.value = !anchor ? list : list.filter(({ item }) => {
+        if (!item || item.kind !== anchor.kind) return false
+        if (anchor.kind === 'line' && anchor.context?.topic) return item.context?.topic === anchor.context.topic
+        return anchor.source ? item.source === anchor.source : item.id === anchor.id
+      })
+      focusKey.value = row.key
+    }
     const closeFocus = () => {
+      const anchor = focusKey.value
       focusKey.value = ''
       openLearningRecite(domain.value, '', true)
+      void nextTick(() => {
+        const cards = document.querySelectorAll<HTMLElement>('.learning-recite [data-recitation]')
+        Array.from(cards).find(card => card.dataset.recitation === anchor)?.scrollIntoView?.({ block: 'center' })
+      })
     }
-
-    const stepFocus = (delta: number) => {
-      if (!focusRow.value) return
-      const list = filteredRows.value
-      if (!list.length) return
-      const index = list.findIndex((row) => row.key === focusKey.value)
-      const next = list[index < 0 ? 0 : (index + delta + list.length) % list.length]
-      if (next) openFocus(next)
+    const restoreItem = (key: string) => {
+      if (!key) { focusKey.value = ''; return }
+      if (focusKey.value && scope.value.some(row => row.key === key)) return
+      const target = continueRows.value.find(row => row.key === key)
+      if (target?.topic) {
+        politicsView.value = 'mindmap'
+        selectedTopicId.value = target.topic.id
+      } else if (target) openFocus(target)
     }
-
-    const resume = () => {
-      if (continueRow.value) {
-        if (continueRow.value.topic) {
-          politicsView.value = 'mindmap'
-          selectedTopicId.value = continueRow.value.topic.id
-          openLearningRecite('politics', continueRow.value.key, true)
-        } else {
-          openFocus(continueRow.value)
-        }
-      }
-    }
-
-    const switchDomain = (next: ReciteDomain) => {
-      if (domain.value === next) return
-      domain.value = next
-      page.value = 1
-      search.value = ''
-      filter.value = 'all'
-      focusKey.value = ''
-      selectedTopicId.value = ''
-      openLearningRecite(next, '')
-      if (!loaded.value[next]) void loadDomain(next)
-    }
+    watch(() => props.initialItem, restoreItem)
 
     const loadSubjects = async () => {
       try {
@@ -350,13 +387,7 @@ export default defineComponent({
           cacheNote.value = '当前网络不可用，正在显示本机缓存的背诵内容；联网后会重新读取最新版本，已背与收藏不会丢失。'
         }
         if (props.initialItem && props.initialDomain === target) {
-          const initial = allRows.value.find((row) => row.key === props.initialItem)
-          if (initial?.topic) {
-            politicsView.value = 'mindmap'
-            selectedTopicId.value = initial.topic.id
-          } else if (initial) {
-            focusKey.value = props.initialItem
-          }
+          restoreItem(props.initialItem)
         }
       } catch (e) {
         error.value = e instanceof Error ? e.message : '读取背诵内容失败'
@@ -365,22 +396,11 @@ export default defineComponent({
       }
     }
 
-    const onKey = (e: KeyboardEvent) => {
-      if (!focusKey.value) return
-      const target = e.target as HTMLElement
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return
-      if (e.key === 'Escape') { e.preventDefault(); closeFocus() }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); stepFocus(-1) }
-      if (e.key === 'ArrowRight') { e.preventDefault(); stepFocus(1) }
-    }
-
     onMounted(async () => {
       progress.value = loadReciteProgress()
-      window.addEventListener('keydown', onKey)
       await loadSubjects()
       await loadDomain(domain.value)
     })
-    onUnmounted(() => window.removeEventListener('keydown', onKey))
 
     const answerCount = (row: ReciteRow) => (row.text.match(/_{2,}/g) ?? []).length
 
@@ -392,7 +412,7 @@ export default defineComponent({
     )
 
     const ListCard = ({ row }: { row: ReciteRow }) => (
-      <article class={['lrc-card', readOf(row.key) && 'is-read']}>
+      <article data-recitation={row.key} class={['lrc-card', readOf(row.key) && 'is-read']}>
         <button class="lrc-card-main" onClick={() => openFocus(row)}
           aria-label={`${readOf(row.key) ? '已背' : '未背'}，${row.title}`}>
           <span class="lrc-card-title">{row.title}</span>
@@ -410,72 +430,128 @@ export default defineComponent({
       </article>
     )
 
-    const FocusPanel = ({ row }: { row: ReciteRow }) => {
-      const revealedValue = revealedOf(row.key)
+    const FontSize = () => (
+      <select aria-label="背诵字号" value={size.value}
+        onChange={e => { size.value = Number((e.target as HTMLSelectElement).value) }}>
+        {[16, 18, 20, 24].map(n => <option value={n}>字号 {n}</option>)}
+      </select>
+    )
+
+    const Outline = () => {
+      const auto = !!search.value.trim() || filter.value !== 'all'
+      const allOpen = branches.value.every(g => expanded.value.includes(g.id))
       return (
-        <section class="lrc-focus" aria-label="聚焦背诵">
-          <header class="lrc-focus-head">
-            <div>
-              <span class="lrc-kicker">{RECITE_DOMAIN_LABEL[row.domain]} · {filter.value === 'all' ? '聚焦' : '筛选结果'}</span>
-              <h2 ref={focusHeading} tabindex={-1}>{row.title}</h2>
-              <small>{row.subtitle}</small>
-            </div>
-            <button class="ghost sm" onClick={closeFocus}>退出聚焦</button>
-          </header>
-
-          <div class="lrc-focus-body">
-            {row.word ? (
-              <div class="lrc-word">
-                <b>{row.word.text}</b>
-                {row.word.pinyin ? <span>{row.word.pinyin}</span> : null}
-                {revealedValue ? (
-                  row.word.meaning
-                    ? <div class="lrc-rich" innerHTML={renderRich(row.word.meaning, 'lrc-p')} />
-                    : <p class="lrc-hint">这条还没有释义</p>
-                ) : <p class="lrc-hint">先回想释义，再点“显示答案”核对。</p>}
-                {revealedValue && row.word.example ? <p class="lrc-example">例句：{row.word.example}</p> : null}
-              </div>
-            ) : (
-              <div class={['lrc-card-body', revealedValue && 'is-revealed']}
-                innerHTML={renderRecite(row.text, row.answers, revealedValue)} />
-            )}
-
-            {revealedValue && !row.word && row.answers.length ? (
-              <ol class="lrc-answers">
-                {row.answers.map((answer, index) => (
-                  <li><span>{index + 1}</span>{answer || '（未填）'}</li>
-                ))}
-              </ol>
-            ) : null}
-            {revealedValue && row.card?.note ? <p class="lrc-note">{row.card.note}</p> : null}
-            {row.card?.source ? <p class="lrc-source">来源：{row.card.source}</p> : null}
+        <div class="lrc-branches">
+          <div class="lrc-toolbar">
+            {!auto && <button class="ghost sm" onClick={() => {
+              expanded.value = allOpen ? [] : branches.value.map(g => g.id)
+            }}>{allOpen ? '全部收起' : '全部展开'}</button>}
+            <button class="ghost sm" aria-pressed={blind.value} onClick={() => {
+              blind.value = !blind.value
+              revealed.value = {}
+            }}>{blind.value ? '显示全部答案' : '遮答预览'}</button>
+            <span class="lrc-count">点击正文{blind.value ? '揭答' : '开始背诵'}，单独标记进度</span>
           </div>
-
-          <nav class="lrc-focus-nav" aria-label="聚焦背诵操作">
-            <button class="ghost" onClick={() => stepFocus(-1)}>‹ 上一条</button>
-            {row.word || answerCount(row)
-              ? <button class="primary" onClick={() => toggleReveal(row.key)}>
-                {revealedValue ? '隐藏答案' : '显示答案'}
-              </button>
-              : null}
-            <button class={['ghost', readOf(row.key) && 'on']} aria-pressed={readOf(row.key)}
-              onClick={() => toggleRead(row)}>{readOf(row.key) ? '已背' : '标记已背'}</button>
-            <button class={['ghost', favoriteOf(row.key) && 'on']} aria-pressed={favoriteOf(row.key)}
-              onClick={() => toggleFavorite(row)}>{favoriteOf(row.key) ? '已收藏' : '收藏'}</button>
-            <button class="ghost" onClick={() => stepFocus(1)}>下一条 ›</button>
-          </nav>
-        </section>
+          {branches.value.map(g => {
+            const open = auto || expanded.value.includes(g.id)
+            return (
+              <section key={g.id} class="lrc-branch">
+                <button class="lrc-branch-head" aria-expanded={open} disabled={auto}
+                  onClick={() => {
+                    expanded.value = open ? expanded.value.filter(id => id !== g.id) : [...expanded.value, g.id]
+                  }}>
+                  <span>{open ? '▾' : '▸'}　{g.name}</span>
+                  <progress value={g.done} max={g.rows.length} />
+                  <small>{g.done} / {g.rows.length}</small>
+                </button>
+                {open && g.rows.map((r, i) => (
+                  <div key={r.key}>
+                    {r.item?.source && r.item.source !== g.rows[i - 1]?.item?.source &&
+                      <h3>{r.item.context?.name || r.item.source}</h3>}
+                    <article data-recitation={r.key} class={['lrc-card', readOf(r.key) && 'is-read']}>
+                      <button class="lrc-card-main" style={{ paddingLeft: Math.min(6, r.item?.context?.depth || 0) + 'em' }}
+                        onClick={() => blind.value && r.answers.length ? toggleReveal(r.key) : openFocus(r)}
+                        innerHTML={renderRecite(r.text, r.answers, !blind.value || revealedOf(r.key))} />
+                      <div class="lrc-card-actions">
+                        <button class="ghost sm" onClick={() => openFocus(r)}>背诵</button>
+                        <button class="ghost sm" aria-pressed={favoriteOf(r.key)} onClick={() => toggleFavorite(r)}>{favoriteOf(r.key) ? '已收藏' : '收藏'}</button>
+                        <button class="ghost sm" aria-pressed={readOf(r.key)} onClick={() => toggleRead(r)}>{readOf(r.key) ? '已背' : '标记已背'}</button>
+                      </div>
+                    </article>
+                  </div>
+                ))}
+              </section>
+            )
+          })}
+        </div>
       )
     }
 
+    const Filters = () => (
+      <>
+        {domain.value === 'common' && (
+          <select aria-label="常识目录" value={category.value}
+            onChange={e => { category.value = (e.target as HTMLSelectElement).value }}>
+            <option value="">全部常识</option>
+            {[...new Set(categories.value.map(c => c.group))].map(group => (
+              <optgroup label={group || '未分组'}>
+                {group && <option value={'group:' + group}>整组 · {group}</option>}
+                {categories.value.filter(c => c.group === group).map(c => (
+                  <option value={'cat:' + c.id}>{c.name} · {c.count ?? commonRows.value.filter(r => r.card?.cat === c.id).length}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
+        {domain.value === 'words' && (
+          <>
+            <select aria-label="词条分类" value={category.value}
+              onChange={e => { category.value = (e.target as HTMLSelectElement).value; tags.value = [] }}>
+              <option value="">全部词条</option>
+              {Object.entries(WORD_CATEGORY).map(([key, label]) => <option value={key}>{label}</option>)}
+            </select>
+            <details class="lrc-tag-filter">
+              <summary>标签 · {tags.value.length || '全部'}</summary>
+              <div>
+                <button class="ghost sm" onClick={() => { tags.value = [] }}>清空选择</button>
+                {wordOptions.value.map(t => (
+                  <label><input type="checkbox" checked={tags.value.includes(t)} onChange={() => {
+                    tags.value = tags.value.includes(t) ? tags.value.filter(v => v !== t) : [...tags.value, t]
+                  }} />{t || '未标注'}</label>
+                ))}
+              </div>
+            </details>
+            <select aria-label="拼音首字母" value={initial.value}
+              onChange={e => { initial.value = (e.target as HTMLSelectElement).value }}>
+              <option value="">全部首字母</option>
+              {letters.value.map(letter => <option value={letter}>{letter}</option>)}
+            </select>
+          </>
+        )}
+      </>
+    )
+
     return () => {
-      const row = focusRow.value
+      const style = { '--recite-size': size.value + 'px' }
+      if (focusKey.value) return (
+        <div key="drill" class="learning-recite" style={style}>
+          <div class="lrc-toolbar">
+            <FontSize />
+            <span class="lrc-count">← → 切换条目 · Esc 退出</span>
+          </div>
+          <ReciteDrill key={focusKey.value} rows={scope.value} anchor={focusKey.value}
+            favorite={favoriteOf} onVisit={visit} onFavorite={toggleFavorite} onClose={closeFocus}
+            onMark={(r: ReciteRow, done: boolean) => act(r, done ? 'read' : 'unread')} />
+        </div>
+      )
       const topic = selectedTopic.value
+      const nodes = topic ? outlineNodes(topic.nodes) : []
       return (
-        <div class="learning-recite">
+        <div key="catalog" class="learning-recite" style={style}>
           <header class="lrc-head">
             <div>
-              <h1>背诵</h1>
+              <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button>
+              <h1>{trainingTitles[domain.value]}</h1>
               <p aria-live="polite">
                 {subjectTitle(domain.value)} · 已背 {counts.value.read} / {counts.value.total} · 收藏 {counts.value.favorite}
               </p>
@@ -486,21 +562,11 @@ export default defineComponent({
                 ? <button class="ghost sm" onClick={() => props.onRetrySync?.()}>待同步 {props.pendingSync}</button>
                 : null}
               {continueRow.value
-                ? <button class="ghost sm" onClick={resume}>继续学习：{continueRow.value.title}</button>
+                ? <button class="ghost sm" onClick={() => openFocus(continueRow.value!)}>继续学习：{continueRow.value.title}</button>
                 : null}
             </div>
           </header>
           {cacheNote.value ? <p class="lrc-offline-note" role="status">{cacheNote.value}</p> : null}
-
-          <div class="lrc-domains" role="tablist" aria-label="背诵内容">
-            {(['words', 'politics', 'common'] as ReciteDomain[]).map((key) => (
-              <button key={key} role="tab" aria-selected={domain.value === key}
-                class={domain.value === key ? 'on' : ''} onClick={() => switchDomain(key)}>
-                {RECITE_DOMAIN_LABEL[key]}
-                {key === 'words' && loaded.value.words ? ` ${words.value.length}` : ''}
-              </button>
-            ))}
-          </div>
 
           {domain.value === 'politics' ? (
             <div class="lrc-subtabs" role="tablist" aria-label="政治内容视图">
@@ -523,6 +589,10 @@ export default defineComponent({
               <option value="read">只看已背</option>
               <option value="favorite">只看收藏</option>
             </select>
+            <Filters />
+            {!isMindmap.value && <FontSize />}
+            {!isMindmap.value && filteredRows.value.length > 0 &&
+              <button class="primary" onClick={() => openFocus(filteredRows.value[0])}>开始背诵</button>}
             <span class="lrc-count" aria-live="polite">{filteredRows.value.length} / {counts.value.total} 条</span>
           </div>
 
@@ -533,9 +603,8 @@ export default defineComponent({
           ) : null}
           {loading.value && !allRows.value.length ? <div class="learning-loading" role="status">正在读取背诵内容…</div> : null}
 
-          {row ? <FocusPanel row={row} /> : null}
 
-          {!row && isMindmap.value ? (
+          {isMindmap.value ? (
             <div class="lrc-mindmap">
               <div class="lrc-topic-list">
                 {filteredRows.value.length ? filteredRows.value.map((topicRow) => (
@@ -554,16 +623,19 @@ export default defineComponent({
                     <header>
                       <span class="tag">{topic.label}</span>
                       <h2>{topic.name}</h2>
-                      <small>{nodeTextCount(topic.nodes)} 条要点</small>
+                      <small>{nodes.length} 条要点</small>
                     </header>
                     <div class="lrc-graph">
                       <MindMapGraph key={topic.id} topic={topic} mode={theme.mode}
-                        onPick={(path: number[]) => { pickedPath.value = path.join('.') }} />
+                        onPick={(path: number[]) => {
+                          pickedPath.value = path.join('.')
+                          void nextTick(() => document.querySelector('.lrc-outline .is-picked')?.scrollIntoView?.({ block: 'nearest' }))
+                        }} />
                     </div>
                     <ol class="lrc-outline">
-                      {topic.nodes.map((node, index) => (
-                        <li key={`${index}:${node.text}`} data-path={String(index)}
-                          class={pickedPath.value === String(index) ? 'is-picked' : ''}>
+                      {nodes.map(node => (
+                        <li key={node.path} data-path={node.path} style={{ marginLeft: Math.min(6, node.depth) + 'em' }}
+                          class={pickedPath.value === node.path ? 'is-picked' : ''}>
                           {node.text}
                         </li>
                       ))}
@@ -586,7 +658,7 @@ export default defineComponent({
             </div>
           ) : null}
 
-          {!row && !isMindmap.value ? (
+          {!isMindmap.value ? (
             <>
               {!loading.value && !error.value && !filteredRows.value.length ? (
                 <div class="learning-empty">
@@ -595,10 +667,10 @@ export default defineComponent({
                     : `还没有可学习的${RECITE_DOMAIN_LABEL[domain.value]}内容。`}
                 </div>
               ) : null}
-              <div class="lrc-list">
+              {domain.value === 'politics' ? <Outline /> : <div class="lrc-list">
                 {paged.value.items.map((item) => <ListCard key={item.key} row={item} />)}
-              </div>
-              {paged.value.pageCount > 1 ? (
+              </div>}
+              {domain.value !== 'politics' && paged.value.pageCount > 1 ? (
                 <nav class="ls-pager" aria-label="背诵分页">
                   <button class="ghost sm" disabled={paged.value.page <= 1}
                     onClick={() => { page.value = Math.max(1, paged.value.page - 1) }}>‹ 上一页</button>

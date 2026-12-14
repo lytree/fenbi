@@ -1,4 +1,5 @@
-import { defineComponent } from 'vue'
+import { computed, defineComponent } from 'vue'
+import { serverMode } from '../api'
 import {
   downloadDraft, flushDraft, issueCounts, markDirty, markReciteDirty, openTool, publish, recite, resetRecite, saveRecite,
   publicationProgress, state, switchMode, toast, ui,
@@ -28,6 +29,30 @@ const ThemeIcon = () => {
 export default defineComponent({
   name: 'TopBar',
   setup() {
+    const parentPath = computed(() => {
+      const paper = state.paper
+      if (!paper) return ''
+      const sets = new Map(state.sets.map(set => [set.id, set]))
+      // 拖动后以列表中的层级为准，新建套卷尚未入列时使用草稿的父级。
+      const current = sets.get(paper.id)
+      let id = current ? current.parentId : paper.parentId
+      const seen = new Set([paper.id])
+      const titles: string[] = []
+      while (id && !seen.has(id)) {
+        const parent = sets.get(id)
+        if (!parent) break
+        seen.add(id)
+        titles.push(parent.title)
+        id = parent.parentId
+      }
+      return titles.reverse().join(' / ')
+    })
+
+    const showStats = async () => {
+      if (state.mode !== 'paper') await switchMode('paper')
+      if (state.mode === 'paper') openTool('paperStats')
+    }
+
     const check = () => {
       if (!state.paper) return
       const { errors, warns } = issueCounts()
@@ -44,6 +69,7 @@ export default defineComponent({
 
     return () => {
       const reciteMode = state.mode === 'recite'
+      const canShowStats = serverMode()
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
       // 服务器托管（/web）时题库与背诵都走服务端存储
@@ -51,13 +77,16 @@ export default defineComponent({
 
       return (
         <header class="topbar">
-          <div class="brand">
+          <button type="button" class="brand" disabled={!canShowStats}
+            title={canShowStats ? '打开试卷情况统计' : undefined}
+            aria-label={canShowStats ? '题库编辑器，打开试卷情况统计' : undefined}
+            onClick={showStats}>
             <span class="logo">题</span>
-            <div class="brand-text">
+            <span class="brand-text">
               <b>题库编辑器</b>
               <span class="ws">{serverHosted ? '中心服务端 · 题库与背诵' : '手机里的题库 · 局域网直连'}</span>
-            </div>
-          </div>
+            </span>
+          </button>
 
           <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
             <button
@@ -103,18 +132,22 @@ export default defineComponent({
             )
             : (
               <div class="title-wrap">
-                <input
-                  class="paper-name"
-                  value={state.paper?.name ?? ''}
-                  readonly={!state.paper}
-                  spellcheck={false}
-                  placeholder="这一组叫什么（会成为 App 首页的标题）"
-                  onInput={(e) => {
-                    if (!state.paper) return
-                    state.paper.name = (e.target as HTMLInputElement).value
-                    markDirty()
-                  }}
-                />
+                <div class="set-title" title={[parentPath.value, state.paper?.name].filter(Boolean).join(' / ')}>
+                  {parentPath.value && <div class="set-path">{parentPath.value}</div>}
+                  <input
+                    class="paper-name"
+                    aria-label="当前套卷名称"
+                    value={state.paper?.name ?? ''}
+                    readonly={!state.paper}
+                    spellcheck={false}
+                    placeholder="这一组叫什么（会成为 App 首页的标题）"
+                    onInput={(e) => {
+                      if (!state.paper) return
+                      state.paper.name = (e.target as HTMLInputElement).value
+                      markDirty()
+                    }}
+                  />
+                </div>
                 {state.dirty ? <span class="dirty">未发布</span> : null}
                 {state.dirty && <button class="ghost sm" onClick={downloadDraft}>下载草稿</button>}
                 {state.dirty && ui.draftFailed && (
