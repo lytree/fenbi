@@ -61,19 +61,6 @@ internal object StudyCenterQueries {
         }
     }
 
-    fun latestOngoingRecord(db: QBankDb): ExamRecord? {
-        val sql = """
-            SELECT id FROM active_records
-            WHERE IFNULL(status, '') = 'ongoing' AND IFNULL(submitted_at, 0) = 0
-            ORDER BY IFNULL(last_saved_at, 0) DESC, id DESC
-            LIMIT 1
-        """.trimIndent()
-        val id = db.readableDatabase.rawQuery(sql, null).use { c ->
-            if (c.moveToFirst()) c.getLong(0) else 0L
-        }
-        return id.takeIf { it > 0 }?.let(db::recordById)
-    }
-
     fun pendingRecordIds(db: QBankDb, limit: Int, offset: Int): List<Long> {
         val sql = """
             SELECT DISTINCT r.id FROM active_records r
@@ -223,8 +210,6 @@ internal fun QBankDb.studyRecords(
 ): List<ExamRecord> = StudyCenterQueries.recordIds(this, filter, limit, offset).mapNotNull(::recordById)
 
 internal fun QBankDb.studyPendingGradingCount(): Int = StudyCenterQueries.countPendingGrading(this)
-
-internal fun QBankDb.studyLatestOngoingRecord(): ExamRecord? = StudyCenterQueries.latestOngoingRecord(this)
 
 internal fun QBankDb.studyPendingGradingRecords(limit: Int, offset: Int): List<ExamRecord> =
     StudyCenterQueries.pendingRecordIds(this, limit, offset).mapNotNull(::recordById)

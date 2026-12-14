@@ -88,12 +88,10 @@ class StudyFragment : Fragment(), Refreshable {
 
     private data class HeaderData(
         val overview: StudyOverview,
-        val ongoing: ExamRecord?,
         val pendingCount: Int,
         val dueCount: Int,
     )
 
-    private var latestOngoing: ExamRecord? = null
     private var recordFilterAction: TextView? = null
 
     private data class PendingPackage(val json: String)
@@ -159,7 +157,6 @@ class StudyFragment : Fragment(), Refreshable {
         binding.quickWrong.setOnClickListener { openQuickReview("weak") }
         binding.quickFavorite.setOnClickListener { openQuickReview("favorite") }
         binding.quickPending.setOnClickListener { switchSection(Section.PENDING) }
-        binding.continueCard.setOnClickListener { latestOngoing?.let(::openRecord) }
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         reviewAdapter.onOpen = { question -> startQuestions(listOf(question), "单题复习") }
@@ -625,7 +622,6 @@ class StudyFragment : Fragment(), Refreshable {
 
     private fun loadHeader(): HeaderData = HeaderData(
         overview = db.studyOverview(),
-        ongoing = db.studyLatestOngoingRecord(),
         pendingCount = db.studyPendingGradingCount(),
         dueCount = if (reviewTasksEnabled) db.reviewQuestionIds("due").size else 0,
     )
@@ -633,7 +629,6 @@ class StudyFragment : Fragment(), Refreshable {
     /** 首屏只呈现与下一步行动有关的数据；累计值放在摘要，避免六宫格挤占列表。 */
     private fun bindHeader(header: HeaderData) {
         val overview = header.overview
-        latestOngoing = header.ongoing
         val todayRate = if (overview.todayGraded > 0) {
             overview.todayCorrect.toDouble() / overview.todayGraded
         } else {
@@ -648,19 +643,6 @@ class StudyFragment : Fragment(), Refreshable {
         binding.quickFavoriteValue.text = overview.favoriteCount.toString()
         binding.quickPendingValue.text = header.pendingCount.toString()
         binding.segPending.text = if (header.pendingCount > 0) "待评 ${header.pendingCount}" else "待评"
-
-        val ongoing = header.ongoing
-        binding.continueCard.visibility = if (ongoing == null) View.GONE else View.VISIBLE
-        if (ongoing != null) {
-            binding.continueTitle.text = ongoing.displayTitle
-            binding.continueMeta.text = buildString {
-                append("已答 ${ongoing.answeredCount}/${ongoing.totalCount}")
-                if (ongoing.scope.isNotBlank()) append(" · ${ongoing.scope}")
-                append(" · 点击恢复")
-            }
-            binding.continueCard.contentDescription =
-                "继续 ${ongoing.displayTitle}，已答 ${ongoing.answeredCount} 题，共 ${ongoing.totalCount} 题"
-        }
     }
 
     private fun showEmpty(empty: Boolean, text: String) {

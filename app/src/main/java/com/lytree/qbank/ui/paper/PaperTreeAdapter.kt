@@ -22,10 +22,10 @@ import java.util.Locale
 /**
  * 首页试卷树：**导入组 → 试卷 → 大类 → 材料** 四级，一层层摊开。
  *
- * 每一层都能直接当一张卷来答（[ExamScope] 负责把范围带进答题页）：
+ * 试卷、大类和材料都能直接作答（[ExamScope] 负责把范围带进答题页）：
  *
  * ```
- * 2024国考行测           6 份 · 240 题   [整组作答]   ← 整组合成一张卷
+ * 2024国考行测           6 份 · 240 题
  *   资料分析             30 题  ›                     ← 整卷作答
  *     资料分析           20 题  ›                     ← 只做这个大类
  *       材料1             5 题                        ← 只做这一则材料
@@ -77,9 +77,6 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
     var onPaperClick: ((Paper) -> Unit)? = null
     var onPaperLongClick: ((Paper) -> Unit)? = null
     var onProfileClick: ((Paper) -> Unit)? = null
-
-    /** 点组标题上的「整组作答」：把整组的卷子合成一张卷 */
-    var onGroupAnswer: ((PaperSet) -> Unit)? = null
 
     /** 点了组标题：参数是这一组和「点完之后是否收起」 */
     var onToggleSet: ((PaperSet, Boolean) -> Unit)? = null
@@ -261,7 +258,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         val set = node.set
         // chevron 往右指 = 展开，往「下」指 = 收起，靠旋转同一个图标，不用备两张图
         holder.binding.arrow.rotation = if (node.collapsed) -90f else 0f
-        // 多选 / 下载按整棵子树算；整组作答仍只合并直接挂的卷（见 canAnswerGroup）
+        // 多选 / 下载按整棵子树算
         val groupPapers = subtreePapers(set)
         val groupGids = groupPapers.map { it.gid }.filter { it.isNotBlank() }
         val selectedCount = groupGids.count { it in selected }
@@ -299,20 +296,6 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         }.joinToString(" · ")
         holder.binding.missing.text = "缺 $missing 答案"
         holder.binding.missing.visibility = if (wide && missing > 0) View.VISIBLE else View.GONE
-        // 整组作答：「未分组」是兜底伪组（没有组行可查），隐藏；
-        // 组里只有一份卷时照样给入口，点的就是那份卷本身（见 Fragment.answerGroup）
-        val canAnswerGroup = set.id > 0L && set.papers.any { it.isLocallyUsable } && !selecting
-        holder.binding.groupAnswer.visibility = when {
-            canAnswerGroup -> View.VISIBLE
-            wide && !selecting -> View.INVISIBLE
-            else -> View.GONE
-        }
-        holder.binding.groupAnswer.text = if (set.children.isEmpty() || !canAnswerGroup) {
-            holder.itemView.context.getString(R.string.tree_answer_group)
-        } else {
-            "本级作答"
-        }
-        holder.binding.groupAnswer.setOnClickListener { onGroupAnswer?.invoke(set) }
         holder.binding.select.visibility = if (selecting) View.VISIBLE else View.GONE
         holder.binding.select.alpha = when {
             !selecting -> 0f

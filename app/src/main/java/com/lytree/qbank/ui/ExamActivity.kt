@@ -48,6 +48,7 @@ import com.lytree.qbank.engine.SessionRequest
 import com.lytree.qbank.engine.SessionSettings
 import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -341,6 +342,25 @@ class ExamActivity : AppCompatActivity() {
         }
     }
 
+    private suspend fun confirmQuestionUpdates(count: Int): Boolean = withContext(Dispatchers.Main) {
+        if (isFinishing || isDestroyed) return@withContext false
+        val choice = CompletableDeferred<Boolean>()
+        val dialog = FbDialog.confirm(
+            this@ExamActivity,
+            title = "有 $count 道题已更新",
+            message = "是否更新本次练习中的这些题目？题目数量、顺序、已有作答和用时都会保留。若选项或题型有变化，请重新核对答案。",
+            okText = "更新题目",
+            cancelText = "沿用原题",
+            onOk = { choice.complete(true) },
+            onCancel = { choice.complete(false) },
+        )
+        try {
+            choice.await()
+        } finally {
+            dialog.dismiss()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 手机继续锁竖屏（答题页是按竖屏设计的）；平板不能锁——见 ScreenAdapt 里的说明
@@ -514,6 +534,26 @@ class ExamActivity : AppCompatActivity() {
                         },
                     )
                 } else 0L
+                val resumed = when (rid) {
+                    resumeId -> original
+                    launchSession?.first -> db.sessionQuestions(rid)
+                    else -> emptyList()
+                }
+                val sessionQuestions = if (resumed.isEmpty() || savedInstanceState != null) {
+                    resumed.ifEmpty { scopedQuestions }
+                } else {
+                    val updates = db.pendingQuestionUpdates(rid, resumed)
+                    if (updates.isNotEmpty() && confirmQuestionUpdates(updates.size)) {
+                        if (!db.applyQuestionUpdates(rid, updates)) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(this@ExamActivity, "记录或题库已变化，请重新打开练习", Toast.LENGTH_LONG).show()
+                                finish()
+                            }
+                            return@withContext null
+                        }
+                        db.sessionQuestions(rid)
+                    } else resumed
+                }
                 // 续做时沿用最初那次的开始时间，别每进一次就把「开始时间」刷成今天
                 val firstStart = if (rid > 0L) {
                     db.recordStartedAt(rid).takeIf { it > 0L } ?: wall
@@ -524,12 +564,13 @@ class ExamActivity : AppCompatActivity() {
                 StartupData(
                     paperName = paper.name,
                     displayTitle = name,
-                    questions = scopedQuestions,
+                    questions = sessionQuestions,
                     durationMin = settings.durationMin,
                     recordName = name,
                     recordId = rid,
                     startedAt = firstStart,
-                    sessionStartWall = wall,
+                    // 等待用户选择题目版本的时间不计入答题用时。
+                    sessionStartWall = System.currentTimeMillis(),
                     // 收藏跨会话保留：从库里读出本卷题目的收藏状态（对齐参考应用「我的收藏」）
                     favorites = db.listFavoriteIds(),
                     progress = if (settings.createsRecord && paper.id > 0L) db.getProgress(paper.id, scoped.key) else null,

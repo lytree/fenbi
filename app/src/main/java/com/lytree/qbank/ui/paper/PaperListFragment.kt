@@ -126,7 +126,6 @@ class PaperListFragment : Fragment(), Refreshable {
         adapter.onTogglePaper = { paper, expand -> togglePaper(paper, expand) }
         adapter.onToggleSection = { key -> toggleSection(key) }
         adapter.onAnswerScope = { paperId, scopeKey -> answerScope(paperId, scopeKey) }
-        adapter.onGroupAnswer = { set -> answerGroup(set) }
         adapter.onToggleSet = { set, fold -> toggle(set, fold) }
         adapter.onSetLongClick = { set -> showSetActions(set) }
         adapter.onPaperLongClick = { paper -> showPaperMetaActions(paper) }

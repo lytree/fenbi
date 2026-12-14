@@ -66,7 +66,6 @@ class PaperTreeAdapterTest {
         val row = holder.binding
         adapter.onBindViewHolder(holder, 1)
         val childMargin = (row.root.layoutParams as ViewGroup.MarginLayoutParams).marginStart
-        assertEquals(View.VISIBLE, row.groupAnswer.visibility)
         adapter.onBindViewHolder(holder, 0)
         val margins = row.root.layoutParams as ViewGroup.MarginLayoutParams
         assertEquals(margins.marginEnd, margins.marginStart)
@@ -75,7 +74,6 @@ class PaperTreeAdapterTest {
         assertEquals(View.VISIBLE, row.downloadSummary.visibility)
         assertEquals(2, row.downloadProgress.max)
         assertEquals(1, row.downloadProgress.progress)
-        assertTrue(row.groupAnswer.visibility != View.VISIBLE)
     }
 
     @Test
@@ -88,9 +86,9 @@ class PaperTreeAdapterTest {
         val row = holder.binding
         assertEquals(View.GONE, row.downloadSummary.visibility)
         assertTrue(row.subtitle.text.contains("3 份试卷 · 本地 35 题 · 已下载 1/2"))
-        var answered: PaperSet? = null
-        adapter.onGroupAnswer = { answered = it }
-        row.groupAnswer.performClick()
-        assertEquals(mixed, answered)
+        var toggled: PaperSet? = null
+        adapter.onToggleSet = { set, _ -> toggled = set }
+        row.root.performClick()
+        assertEquals(mixed, toggled)
     }
 }

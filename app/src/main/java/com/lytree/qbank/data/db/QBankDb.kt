@@ -5575,6 +5575,49 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             arrayOf(recordId.toString()),
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(readQuestion(cursor)) } }
 
+    /** 只比较本场已选题，停用或缺失的题继续使用原快照。 */
+    fun pendingQuestionUpdates(recordId: Long, original: List<Question>): List<Question> {
+        if (original.isEmpty() || !canWriteDraft(recordId)) return emptyList()
+        val previous = original.associateBy { it.id }
+        return readableDatabase.rawQuery(
+            """SELECT q.* FROM session_items si JOIN questions q ON q.id = si.question_id
+               WHERE si.record_id = ? AND q.disabled = 0 ORDER BY si.position, si.id""",
+            arrayOf(recordId.toString()),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val current = readQuestion(cursor)
+                    val old = previous[current.id] ?: continue
+                    if (old.gid.isNotBlank() && old.gid != current.gid) continue
+                    if (old.copy(gid = current.gid, disabled = false) != current) add(current)
+                }
+            }
+        }
+    }
+
+    fun applyQuestionUpdates(recordId: Long, updates: List<Question>): Boolean {
+        if (updates.isEmpty()) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            // 弹窗期间可能已经交卷，或题库再次更新。仅应用用户确认过的版本。
+            if (pendingQuestionUpdates(recordId, sessionQuestions(recordId)) != updates) return false
+            val recordGid = ensureGid(db, "record", recordId, "")
+            for (q in updates) {
+                setInitialSnapshot(db, recordId, q.id, q)
+                val questionGid = ensureGid(db, "question", q.id, "")
+                appendChange(db, "record_item", recordId, "$recordGid:$questionGid", "upsert", 0, refId = q.id)
+            }
+            db.execSQL("UPDATE records SET content_fingerprint = ? WHERE id = ?",
+                arrayOf(sessionFingerprint(db, recordId), recordId))
+            appendChange(db, "record", recordId, recordGid, "upsert", 0)
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun getRecord(id: Long, useSnapshot: Boolean = true): ExamRecord? {
         val base = recordById(id) ?: return null
         val frozen = if (useSnapshot) sessionQuestions(id).associateBy { it.id } else emptyMap()

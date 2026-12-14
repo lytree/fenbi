@@ -73,25 +73,6 @@
             tools:progress="44" />
     </LinearLayout>
 
-    <!-- 整组作答只包含本组直属试卷。 -->
-    <TextView
-        android:id="@+id/groupAnswer"
-        style="@style/FbPill"
-        android:background="@drawable/bg_fb_tag"
-        android:textColor="@color/fb_primary"
-        android:textSize="@dimen/fb_text_body_sm"
-        android:minHeight="40dp"
-        android:gravity="center"
-        android:paddingStart="@dimen/fb_space_12"
-        android:paddingEnd="@dimen/fb_space_12"
-        android:layout_marginStart="@dimen/fb_space_8"
-        android:clickable="true"
-        android:focusable="true"
-        android:foreground="?attr/selectableItemBackground"
-        android:text="@string/tree_answer_group"
-        android:visibility="gone"
-        tools:visibility="visible" />
-
     <ImageView
         android:id="@+id/select"
         android:layout_width="24dp"
