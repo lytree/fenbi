@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
+import LearningCalc from '../components/LearningCalc'
+import { CALCULATION_KINDS } from '../calc'
+
+function buttonWithText(wrapper: VueWrapper, text: string) {
+  const target = wrapper.findAll('button').find((item) => item.text().trim() === text)
+  if (!target) throw new Error(`找不到按钮：${text}`)
+  return target
+}
+
+async function click(wrapper: VueWrapper, text: string) {
+  await buttonWithText(wrapper, text).trigger('click')
+}
+
+/** 把题面 `a + b =` 算成答案字符串，用于按键输入 */
+function answerOf(prompt: string): string {
+  const matched = /^(-?\d+) ([+\-×÷]) (-?\d+) =$/.exec(prompt.trim())
+  if (!matched) throw new Error(`无法解析题面：${prompt}`)
+  const a = Number(matched[1])
+  const b = Number(matched[3])
+  const value = matched[2] === '+' ? a + b : matched[2] === '-' ? a - b : matched[2] === '×' ? a * b : a / b
+  return String(value)
+}
+
+async function typeDigits(wrapper: VueWrapper, text: string) {
+  for (const char of text) await click(wrapper, char)
+}
+
+const wait = (ms: number) => new Promise((resolve) => { window.setTimeout(resolve, ms) })
+
+describe('学习端基础计算', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('列出全部预设题型与两个自定义入口', () => {
+    const wrapper = mount(LearningCalc)
+    expect(wrapper.findAll('.lc-kind').length).toBe(CALCULATION_KINDS.length)
+    expect(wrapper.findAll('.lc-kind').map((item) => item.text())).toContain('两位数加减')
+    expect(wrapper.findAll('.lc-kind').map((item) => item.text())).toContain('自定义幂运算')
+    wrapper.unmount()
+  })
+
+  it('未选题型就开始 / 导出会提示', async () => {
+    const wrapper = mount(LearningCalc)
+    await click(wrapper, '开始练习')
+    expect(wrapper.find('.lc-note').text()).toContain('请先选择题型')
+
+    await click(wrapper, '导出题目')
+    expect(wrapper.find('.lc-prewrap').text()).toContain('请先选择题型')
+    wrapper.unmount()
+  })
+
+  it('答题对错都会自动进入下一题', async () => {
+    const wrapper = mount(LearningCalc)
+    await click(wrapper, '两位数加减')
+    await click(wrapper, '开始练习')
+
+    expect(wrapper.find('.lc-practice-card').exists()).toBe(true)
+    expect(wrapper.find('.lc-practice-head').text()).toContain('1/10')
+
+    const prompt = wrapper.find('.lc-prompt').text()
+    await typeDigits(wrapper, answerOf(prompt))
+    await click(wrapper, '确定')
+    expect(wrapper.find('.lc-feedback').text()).toBe('对')
+
+    await wait(700)
+    expect(wrapper.find('.lc-practice-head').text()).toContain('2/10')
+    expect(wrapper.find('.lc-echo').text().trim()).toBe('')
+
+    await click(wrapper, '确定')
+    expect(wrapper.find('.lc-feedback').text()).toBe('错')
+    expect(wrapper.find('.lc-answer').text()).toContain('正确答案')
+    wrapper.unmount()
+  })
+
+  it('自定义题型确认后回填标题', async () => {
+    const wrapper = mount(LearningCalc)
+    await click(wrapper, '自定义')
+    expect(wrapper.find('.lc-tabs').exists()).toBe(true)
+    await click(wrapper, '确定')
+    expect(wrapper.find('.lc-preview').text()).toContain('位数')
+    wrapper.unmount()
+  })
+
+  it('题量与历史弹层可用', async () => {
+    const wrapper = mount(LearningCalc)
+    await wrapper.find('.lc-clickable').trigger('click')
+    expect(wrapper.findAll('.lc-chip').map((item) => item.text())).toContain('正常 15')
+    await click(wrapper, '正常 15')
+    await click(wrapper, '确定')
+    expect(wrapper.find('.lc-row-value').text()).toContain('正常(15题)')
+
+    await click(wrapper, '历史记录')
+    expect(wrapper.find('.lc-empty').text()).toBe('暂无数据')
+    wrapper.unmount()
+  })
+})

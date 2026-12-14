@@ -9,14 +9,15 @@ import { exam } from '../exam'
 import { readFullQuery } from '../fullview'
 import { learningApi, type LearningRecordSummary } from '../learning-api'
 import {
-  learningRoute, openLearningLibrary, openLearningRecite, openLearningReport, openLearningStudy,
-  readLearningRoute, writeLearningRoute,
+  learningRoute, openLearningCalc, openLearningLibrary, openLearningRecite, openLearningReport,
+  openLearningStudy, readLearningRoute, writeLearningRoute,
 } from '../learning-shell'
 import { startLearningExam } from '../learning-session'
 import { prepareRecordResume } from '../record-resume'
 import LearningLibrary from './LearningLibrary'
 import LearningStudy from './LearningStudy'
 import LearningRecite from './LearningRecite'
+import LearningCalc from './LearningCalc'
 import LearningExam from './LearningExam'
 import LearningReport from './LearningReport'
 import OfflineSyncBadge from './OfflineSyncBadge'
@@ -192,6 +193,8 @@ export default defineComponent({
                 onClick={() => openLearningStudy('overview')}>学习中心</button>
               <button class={learningRoute.view === 'recite' ? 'on' : ''}
                 onClick={() => openLearningRecite('politics')}>背诵</button>
+              <button class={learningRoute.view === 'calc' ? 'on' : ''}
+                onClick={() => openLearningCalc()}>计算</button>
               <button class={learningRoute.view === 'report'
                 || (learningRoute.view === 'library' && learningRoute.tab === 'records')
                 || (learningRoute.view === 'study' && learningRoute.studyTab === 'records') ? 'on' : ''}
@@ -242,6 +245,9 @@ export default defineComponent({
                 initialDomain={learningRoute.reciteDomain}
                 initialItem={learningRoute.reciteItem}
               />
+            ) : null}
+            {learningRoute.view === 'calc' ? (
+              <LearningCalc />
             ) : null}
             {learningRoute.view === 'report' ? (
               <LearningReport

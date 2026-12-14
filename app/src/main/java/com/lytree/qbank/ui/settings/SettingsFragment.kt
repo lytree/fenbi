@@ -16,6 +16,7 @@ import com.lytree.qbank.databinding.FragmentSettingsBinding
 import com.lytree.qbank.ui.AiSettingsDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.ScreenAdapt
+import com.lytree.qbank.ui.calculation.CalculationFragment
 import com.lytree.qbank.ui.review.ReviewSettingsFragment
 
 /**
@@ -59,6 +60,9 @@ class SettingsFragment : Fragment(), Refreshable {
         binding.rowServer.setOnClickListener { open(SettingsServerFragment()) }
         binding.rowSync.setOnClickListener { open(SettingsSyncFragment()) }
         binding.rowData.setOnClickListener { open(SettingsDataFragment()) }
+        binding.rowCalc.setTitle(getString(R.string.calc_settings_entry))
+        binding.rowCalc.setSummary(getString(R.string.calc_settings_summary))
+        binding.rowCalc.setOnClickListener { open(CalculationFragment()) }
         binding.rowAppearance.setTitle("外观与阅读")
         binding.rowAppearance.setOnClickListener { open(SettingsAppearanceFragment()) }
         binding.rowPractice.setOnClickListener { open(SettingsPracticeFragment()) }

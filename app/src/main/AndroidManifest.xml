@@ -7,6 +7,10 @@
     <!-- 自动发现：mDNS 组播接收需要 MulticastLock（部分机型息屏后会过滤组播） -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- 基础计算练习导出图片：Android 10 以下写公共相册需要，10+ 走 MediaStore 不再需要 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <application
         android:name=".QBankApplication"

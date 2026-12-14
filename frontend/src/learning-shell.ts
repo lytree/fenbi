@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { reviewTasksEnabled } from './platform'
 
-export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'recite'
+export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'recite' | 'calc'
 export type LearningTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
 export type StudyTab = 'overview' | 'records' | 'review'
 export function resolveStudyTab(tab: string | null): StudyTab {
@@ -62,6 +62,8 @@ export function readLearningRoute(search = window.location.search): void {
     learningRoute.view = 'study'
   } else if (view === 'recite') {
     learningRoute.view = 'recite'
+  } else if (view === 'calc') {
+    learningRoute.view = 'calc'
   } else {
     learningRoute.view = 'library'
   }
@@ -84,6 +86,8 @@ export function writeLearningRoute(replace = false): void {
     params.set('view', 'recite')
     params.set('subject', learningRoute.reciteDomain)
     if (learningRoute.reciteItem) params.set('item', learningRoute.reciteItem)
+  } else if (learningRoute.view === 'calc') {
+    params.set('view', 'calc')
   } else if (learningRoute.tab !== 'papers') {
     params.set('tab', learningRoute.tab)
   }
@@ -126,6 +130,14 @@ export function openLearningRecite(
   learningRoute.view = 'recite'
   learningRoute.reciteDomain = domain
   learningRoute.reciteItem = item
+  learningRoute.recordGid = ''
+  learningRoute.numericRecordId = 0
+  writeLearningRoute(replace)
+}
+
+/** 基础计算练习：纯本地口算，不依赖题库，切视图时清掉记录定位。 */
+export function openLearningCalc(replace = false): void {
+  learningRoute.view = 'calc'
   learningRoute.recordGid = ''
   learningRoute.numericRecordId = 0
   writeLearningRoute(replace)

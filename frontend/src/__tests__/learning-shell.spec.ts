@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
-  learningRoute, openLearningLibrary, openLearningRecite, openLearningReport,
+  learningRoute, openLearningCalc, openLearningLibrary, openLearningRecite, openLearningReport,
   openLearningStudy, readLearningRoute, writeLearningRoute,
 } from '../learning-shell'
 
@@ -69,6 +69,20 @@ describe('学习端路由', () => {
     expect(window.location.search).toContain('record=web-2')
     expect(window.location.search).toContain('recordId=7')
     expect(window.location.search).toContain('q=4')
+  })
+
+  it('基础计算视图可深链且只写 view=calc', () => {
+    readLearningRoute('?view=calc&record=web-9')
+    expect(learningRoute.view).toBe('calc')
+    readLearningRoute('?view=calc')
+    expect(learningRoute.view).toBe('calc')
+
+    learningRoute.reciteItem = 'words:9'
+    learningRoute.recordGid = 'web-9'
+    openLearningCalc()
+    expect(window.location.search).toBe('?view=calc')
+    expect(learningRoute.recordGid).toBe('')
+    expect(learningRoute.numericRecordId).toBe(0)
   })
 
   it('study 默认概览不写 st 参数', () => {
