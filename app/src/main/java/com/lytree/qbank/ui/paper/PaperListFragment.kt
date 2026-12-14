@@ -18,7 +18,6 @@ import com.lytree.qbank.data.db.PaperSet
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperKind
-import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperSetTree
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.data.offline.DownloadTask
@@ -507,47 +506,6 @@ class PaperListFragment : Fragment(), Refreshable {
         })
     }
 
-    /**
-     * 整组作答：组里各份卷合成一张卷（虚拟卷 id = -组 id，见 [PaperRef]）。
-     *
-     * 组里只剩一份卷时直接开那份卷：合成出来的卷跟它一模一样，再开一个虚拟卷只会多出一条
-     * 换着名头的记录（「组名」和「组名」两套进度，看着像重复）。
-     */
-    private fun answerGroup(set: PaperSet) {
-        val only = set.papers.singleOrNull()
-        if (only != null) {
-            if (only.needsDownload) promptDownload(only) else startExam(only.id, only.name)
-            return
-        }
-        if (set.papers.isEmpty()) {
-            FbDialog.alert(requireContext(), "这一组还没有试卷。")
-            return
-        }
-        val missing = set.papers.filter { it.needsDownload }
-        if (missing.isNotEmpty()) {
-            val usable = set.papers.size - missing.size
-            if (usable == 0) {
-                FbDialog.confirm(
-                    requireContext(),
-                    "整组还没有下载正文。现在下载这 ${missing.size} 份试卷？下载完成后再整组作答。",
-                    okText = getString(R.string.action_download),
-                    onOk = { enqueueSet(set) },
-                )
-            } else {
-                FbDialog.list(
-                    requireContext(),
-                    title = set.title,
-                    message = "组内还有 ${missing.size} 份卷未下载，整组练习只包含已下载的 $usable 份。",
-                    items = arrayOf("下载整组（${missing.size} 份）", "仅用已下载内容开练"),
-                ) { which ->
-                    if (which == 0) enqueueSet(set) else startExam(PaperRef.groupPaperId(set.id), set.title)
-                }
-            }
-            return
-        }
-        startExam(PaperRef.groupPaperId(set.id), set.title)
-    }
-
     /** 大类 / 材料：答题页按范围切题，记录与进度也按范围分桶 */
     private fun answerScope(paperId: Long, scopeKey: String) {
         val paper = visiblePapers().firstOrNull { it.id == paperId } ?: return
@@ -684,16 +642,12 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun showSetActions(set: PaperSet) {
-        // 整组作答只合并「直接挂」的卷；下载 / 删除这类整组操作则连子套卷一起
-        val canAnswerGroup = local && set.id > 0 && set.papers.isNotEmpty()
         val allPapers = subtreePapers(set)
         // 归档和删除影响整个套卷，确认数量包括另一栏的卷。
         val full = fullSets[set.id] ?: return
         val childCount = full.children.size
         val fullCount = subtreePapers(full).size
         val items = ArrayList<String>()
-        if (canAnswerGroup) items.add(getString(R.string.tree_answer_group))
-        val answerIndex = if (canAnswerGroup) items.size - 1 else -1
         val downloadGids = allPapers.map { it.gid }.filter { it.isNotBlank() }
         val downloadIndex = if (downloadGids.isNotEmpty()) {
             items.add("下载 / 更新整组（${downloadGids.size} 卷）"); items.size - 1
@@ -735,7 +689,6 @@ class PaperListFragment : Fragment(), Refreshable {
             items = items.toTypedArray(),
             onPick = { which ->
                 when (which) {
-                    answerIndex -> answerGroup(set)
                     downloadIndex -> enqueueSet(set)
                     checkIndex -> checkUpdates(downloadGids, "「${set.title}」")
                     deleteDownloadIndex -> confirmDeleteSetDownloads(set)

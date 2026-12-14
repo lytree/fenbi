@@ -337,7 +337,6 @@
     <string name="paper_title">%1$s（%2$d题）</string>
 
     <!-- ===== 首页试卷树（组 → 试卷 → 大类 → 材料，每层都能当一张卷做） ===== -->
-    <string name="tree_answer_group">整组作答</string>
     <string name="tree_count">%1$d 题</string>
     <string name="tree_expand">展开层级</string>
 
