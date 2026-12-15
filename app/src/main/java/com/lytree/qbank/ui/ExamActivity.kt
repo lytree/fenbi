@@ -745,6 +745,9 @@ class ExamActivity : AppCompatActivity() {
             revealAnswers = revealAnswers || reciteMode || submitted,
             revealed = revealed,
             readOnly = reciteMode,
+            // 单题模式：题目右上角不挂「标记 / 标注（笔）/ 收藏」三图标，保持卷面干净
+            showMarkFavorite = false,
+            showInk = false,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
@@ -2301,10 +2304,11 @@ class ExamActivity : AppCompatActivity() {
         adapter.readOnly = reciteMode
         pagerAdapter.readOnly = reciteMode
         adapter.showMarkFavorite = !reciteMode
-        pagerAdapter.showMarkFavorite = !reciteMode
+        // 单题模式固定不显示题目右上角的「标记 / 标注 / 收藏」图标：多题通铺保留，单题这排图标去掉
+        pagerAdapter.showMarkFavorite = false
         binding.btnExamInk.visibility = if (reciteMode) View.GONE else View.VISIBLE
         adapter.showInk = !reciteMode
-        pagerAdapter.showInk = !reciteMode
+        pagerAdapter.showInk = false
         adapter.notifyDataSetChanged()
         pagerAdapter.notifyDataSetChanged()
         refreshAnswerEntry()
