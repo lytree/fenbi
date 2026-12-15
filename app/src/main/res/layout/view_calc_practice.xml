@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 基础计算 · 练习页：进度 / 计时 / 评价线 + 题面 + 数字键盘 + 行内反馈 -->
+<!-- 基础计算 · 练习页：进度 / 计时 / 评价线 + 题面（可手写标注） + 数字键盘，整组答完统一出结果 -->
 <FrameLayout xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -29,6 +29,17 @@
                     android:layout_weight="1" />
 
                 <TextView
+                    android:id="@+id/keyAnnotate"
+                    style="@style/FbBodySm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:minWidth="56dp"
+                    android:gravity="center"
+                    android:background="?attr/selectableItemBackground"
+                    android:textColor="@color/fb_primary"
+                    android:text="@string/calc_annotate" />
+
+                <TextView
                     android:id="@+id/keySkip"
                     style="@style/FbBodySm"
                     android:layout_width="wrap_content"
@@ -46,68 +57,81 @@
                     android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <LinearLayout
-                style="@style/FbCard"
-                android:layout_weight="1"
-                android:gravity="center_vertical"
-                android:paddingTop="@dimen/fb_space_8"
-                android:paddingBottom="@dimen/fb_space_8">
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
 
-                <TextView
-                    android:id="@+id/tvTargets"
-                    style="@style/FbCaption"
+                <LinearLayout
+                    style="@style/FbCard"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center" />
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:paddingTop="@dimen/fb_space_8"
+                    android:paddingBottom="@dimen/fb_space_8">
 
-                <androidx.appcompat.widget.AppCompatTextView
-                    android:id="@+id/tvPrompt"
-                    android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    app:autoSizeTextType="uniform"
-                    app:autoSizeMinTextSize="16sp"
-                    app:autoSizeMaxTextSize="@dimen/fb_text_display"
-                    app:autoSizeStepGranularity="1sp"
-                    android:maxLines="2"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:lineSpacingExtra="@dimen/fb_space_4"
-                    android:textColor="@color/fb_text_title"
-                    android:textSize="@dimen/fb_text_display"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/tvTargets"
+                        style="@style/FbCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center" />
 
-                <TextView
-                    android:id="@+id/tvAnswerEcho"
-                    android:hint="@string/calc_input_hint"
-                    android:textColorHint="@color/fb_text_secondary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:minHeight="32dp"
-                    android:textColor="@color/fb_primary"
-                    android:textSize="@dimen/fb_text_page_title"
-                    android:textStyle="bold" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:id="@+id/tvPrompt"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="16sp"
+                        app:autoSizeMaxTextSize="@dimen/fb_text_display"
+                        app:autoSizeStepGranularity="1sp"
+                        android:maxLines="2"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:lineSpacingExtra="@dimen/fb_space_4"
+                        android:textColor="@color/fb_text_title"
+                        android:textSize="@dimen/fb_text_display"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tvHint"
-                    style="@style/FbCaption"
+                    <TextView
+                        android:id="@+id/tvAnswerEcho"
+                        android:hint="@string/calc_input_hint"
+                        android:textColorHint="@color/fb_text_secondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:minHeight="32dp"
+                        android:textColor="@color/fb_primary"
+                        android:textSize="@dimen/fb_text_page_title"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvHint"
+                        style="@style/FbCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- 手写标注层：盖住题面卡片，换题自动清空 -->
+                <com.lytree.qbank.ui.calculation.PenBoardView
+                    android:id="@+id/penBoard"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
+                    android:layout_height="match_parent"
                     android:visibility="gone" />
 
                 <TextView
-                    android:id="@+id/tvExplanation"
-                    android:accessibilityLiveRegion="polite"
-                    android:textStyle="bold"
-                    style="@style/FbCaption"
-                    android:layout_width="match_parent"
+                    android:id="@+id/penClear"
+                    style="@style/FbChip"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textSize="@dimen/fb_text_item_title"
-                    android:gravity="center"
+                    android:layout_gravity="top|end"
+                    android:layout_margin="@dimen/fb_space_8"
+                    android:text="@string/calc_annotate_clear"
                     android:visibility="gone" />
-            </LinearLayout>
+            </FrameLayout>
 
             <!-- 数字键盘 -->
             <LinearLayout

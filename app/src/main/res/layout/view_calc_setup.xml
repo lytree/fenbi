@@ -73,26 +73,6 @@
                 </LinearLayout>
 
                 <LinearLayout
-                    android:id="@+id/autoRow"
-                    android:minHeight="48dp"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/FbRowTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/calc_auto_next" />
-
-                    <com.lytree.qbank.ui.FbSwitchView
-                        android:id="@+id/swAuto"
-                        style="@style/FbSwitch" />
-                </LinearLayout>
-                <LinearLayout
                     android:id="@+id/penRow"
                     android:minHeight="48dp"
                     android:layout_width="match_parent"

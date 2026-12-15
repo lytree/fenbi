@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import LearningCalc from '../components/LearningCalc'
@@ -31,6 +31,14 @@ async function typeDigits(wrapper: VueWrapper, text: string) {
 const wait = (ms: number) => new Promise((resolve) => { window.setTimeout(resolve, ms) })
 
 describe('学习端基础计算', () => {
+  beforeAll(() => {
+    // jsdom 没有画布实现，标注层只需要挂载，不需要真的出笔迹
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: () => null,
+    })
+  })
+
   beforeEach(() => {
     localStorage.clear()
   })
@@ -53,7 +61,7 @@ describe('学习端基础计算', () => {
     wrapper.unmount()
   })
 
-  it('答题对错都会自动进入下一题', async () => {
+  it('整组答完才统一出结果，中途不揭示对错', async () => {
     const wrapper = mount(LearningCalc)
     await click(wrapper, '两位数加减')
     await click(wrapper, '开始练习')
@@ -61,18 +69,33 @@ describe('学习端基础计算', () => {
     expect(wrapper.find('.lc-practice-card').exists()).toBe(true)
     expect(wrapper.find('.lc-practice-head').text()).toContain('1/10')
 
-    const prompt = wrapper.find('.lc-prompt').text()
-    await typeDigits(wrapper, answerOf(prompt))
-    await click(wrapper, '确定')
-    expect(wrapper.find('.lc-feedback').text()).toBe('对')
+    for (let i = 0; i < 10; i += 1) {
+      const prompt = wrapper.find('.lc-prompt').text()
+      await typeDigits(wrapper, answerOf(prompt))
+      await click(wrapper, i === 9 ? '提交本组' : '确定')
+      expect(wrapper.find('.lc-feedback').exists()).toBe(false)
+      if (i < 9) expect(wrapper.find('.lc-practice-head').text()).toContain(`${i + 2}/10`)
+    }
 
-    await wait(700)
-    expect(wrapper.find('.lc-practice-head').text()).toContain('2/10')
-    expect(wrapper.find('.lc-echo').text().trim()).toBe('')
+    expect(wrapper.find('[aria-label="练习结果"]').exists()).toBe(true)
+    expect(wrapper.find('.lc-result-line').text()).toContain('共答对了：10')
+    wrapper.unmount()
+  })
 
-    await click(wrapper, '确定')
-    expect(wrapper.find('.lc-feedback').text()).toBe('错')
-    expect(wrapper.find('.lc-answer').text()).toContain('正确答案')
+  it('题面可以开标注层并清空', async () => {
+    const wrapper = mount(LearningCalc)
+    await click(wrapper, '两位数加减')
+    await click(wrapper, '开始练习')
+
+    expect(wrapper.find('.lc-annotate-canvas').exists()).toBe(true)
+    expect(wrapper.find('.lc-annotate-canvas.on').exists()).toBe(false)
+    await click(wrapper, '标注')
+    await wait(0)
+    expect(wrapper.find('.lc-annotate-canvas.on').exists()).toBe(true)
+    expect(wrapper.find('.lc-annotate-clear').exists()).toBe(true)
+
+    await click(wrapper, '结束标注')
+    expect(wrapper.find('.lc-annotate-canvas.on').exists()).toBe(false)
     wrapper.unmount()
   })
 

@@ -16,6 +16,7 @@ import com.lytree.qbank.R
 import com.lytree.qbank.databinding.DialogCalcCountBinding
 import com.lytree.qbank.databinding.DialogCalcCustomBinding
 import com.lytree.qbank.databinding.DialogCalcHistoryBinding
+import com.lytree.qbank.databinding.DialogCalcResultBinding
 import com.lytree.qbank.databinding.ItemCalcHistoryBinding
 import com.lytree.qbank.ui.FbDialog
 
@@ -474,6 +475,91 @@ object CalcDialogs {
         dialog.show()
         limitHeight(context, b.scroll)
     }
+
+    // ---------------------------------------------------------------- 练习结果
+
+    /** 整组答完后统一公布对错：汇总 + 逐题明细，按钮决定再来一组还是回选题页 */
+    fun showResult(
+        context: Context,
+        answers: List<BasicAnswerRecord>,
+        correct: Int,
+        wrong: Int,
+        timeSeconds: Long,
+        evaluation: Evaluation,
+        onAgain: () -> Unit,
+        onBack: () -> Unit
+    ) {
+        val b = DialogCalcResultBinding.inflate(android.view.LayoutInflater.from(context))
+        val dialog = prepare(context, b.root, 360)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+
+        b.tvEval.setText(evaluation.labelRes)
+        b.tvEval.setTextColor(
+            ContextCompat.getColor(
+                context,
+                when (evaluation) {
+                    Evaluation.EXCELLENT, Evaluation.GOOD -> R.color.fb_success
+                    Evaluation.PASS -> R.color.fb_primary
+                    Evaluation.KEEP_GOING -> R.color.fb_text_meta
+                }
+            )
+        )
+        b.tvSummary.text = context.getString(
+            R.string.calc_completion_msg,
+            correct,
+            wrong,
+            formatHms(timeSeconds)
+        )
+
+        b.detailContainer.removeAllViews()
+        answers.forEachIndexed { index, answer ->
+            b.detailContainer.addView(detailRow(context, index, answer))
+        }
+
+        b.btnBack.setOnClickListener {
+            dialog.dismiss()
+            onBack()
+        }
+        b.btnAgain.setOnClickListener {
+            dialog.dismiss()
+            onAgain()
+        }
+
+        dialog.show()
+        limitHeight(context, b.scroll)
+    }
+
+    private fun detailRow(context: Context, index: Int, answer: BasicAnswerRecord): TextView =
+        TextView(context, null, 0, R.style.FbCaption).apply {
+            text = buildString {
+                append(context.getString(R.string.calc_question_no_fmt, index + 1))
+                append(' ')
+                append(answer.question.display)
+                append("  ")
+                append(context.getString(R.string.calc_your_answer_fmt, answer.userAnswer))
+                append("  ")
+                append(
+                    context.getString(
+                        R.string.calc_correct_answer_fmt,
+                        CalculationJudge.correctText(answer.question)
+                    )
+                )
+                append("  ")
+                append(
+                    context.getString(
+                        if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
+                    )
+                )
+            }
+            setTextColor(
+                ContextCompat.getColor(
+                    context,
+                    if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
+                )
+            )
+            setPadding(0, dp(context, 2), 0, dp(context, 2))
+        }
 
     // ---------------------------------------------------------------- 通用
 

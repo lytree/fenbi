@@ -509,7 +509,7 @@
     <string name="calc_auto_next">答对自动下一题</string>
     <string name="calc_auto_next_hint">答对后自动进入下一题，缩短等待</string>
     <string name="calc_start">开始练习</string>
-    <string name="calc_setup_hint">答错或跳过后可查看正确答案，点「下一题」继续。自定义题型不支持导出，练习记录仅保存在本机。</string>
+    <string name="calc_setup_hint">逐题作答，本组全部完成后统一查看对错与用时。自定义题型不支持导出，练习记录仅保存在本机。</string>
     <string name="calc_restart_confirm">重开会清空本组已答内容，重新出题。确定重开吗？</string>
     <string name="calc_count_picker">题量 · %1$d 题</string>
     <string name="calc_skipped_fmt">已跳过 · 正确答案：%1$s</string>
@@ -572,7 +572,7 @@
     <string name="calc_section_legacy">速算专项</string>
     <string name="calc_section_legacy_desc">百化分、隔空运算、资料估算，保留原有练法</string>
     <string name="calc_section_basic">基础计算</string>
-    <string name="calc_section_basic_desc">17 个预设题型 + 自定义，逐题口算、即时判题</string>
+    <string name="calc_section_basic_desc">17 个预设题型 + 自定义，整组作答后统一判题</string>
 
     <string name="calc_tool_title">训练偏好</string>
     <string name="calc_keyboard_label">键盘顺序</string>
@@ -621,6 +621,9 @@
     <string name="calc_completion_ok">再练一组</string>
     <string name="calc_completion_back">返回选题</string>
 
+    <string name="calc_annotate">标注</string>
+    <string name="calc_annotate_done">结束标注</string>
+    <string name="calc_annotate_clear">清空</string>
     <string name="calc_eval_excellent">优秀</string>
     <string name="calc_eval_good">良好</string>
     <string name="calc_eval_pass">合格</string>

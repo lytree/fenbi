@@ -1,4 +1,4 @@
-import { computed, defineComponent, onBeforeUnmount, ref } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, ref } from 'vue'
 import {
   CALCULATION_KINDS, CUSTOM_COUNT_MAX, CUSTOM_COUNT_MIN, DEFAULT_POWER_SPEC, DEFAULT_STANDARD_SPEC,
   EVALUATION_LABEL, KEYBOARD_LABEL, MAX_EXPORT, SESSION_SIZE_COUNT, clearCalcHistory, correctText,
@@ -36,10 +36,11 @@ export default defineComponent({
     const answers = ref<{ display: string; userAnswer: string; correctAnswer: string; isCorrect: boolean; durationMs: number }[]>([])
     const index = ref(0)
     const input = ref('')
-    const feedback = ref<boolean | null>(null)
     const digitOrder = ref<number[]>([1, 2, 3, 4, 5, 6, 7, 8, 9])
     const timerText = ref('0:0:0')
     const elapsedForResult = ref(0)
+    // 手写标注层：只覆盖题面区域，换题即清空，不写入历史
+    const annotateOn = ref(false)
 
     const countOpen = ref(false)
     const countMode = ref<SessionSize>('fast')
@@ -58,9 +59,12 @@ export default defineComponent({
     let noticeTimer: number | undefined
 
     let ticker: number | undefined
-    let autoNext: number | undefined
     let questionStartedAt = 0
     let accumulated = 0
+    let canvasEl: HTMLCanvasElement | null = null
+    let ctx: CanvasRenderingContext2D | null = null
+    let drawing = false
+    let lastPoint: { x: number; y: number } | null = null
 
     const kind = computed<CalculationKind | undefined>(() =>
       CALCULATION_KINDS.find((item) => item.id === kindId.value))
@@ -189,14 +193,8 @@ export default defineComponent({
       ticker = undefined
     }
 
-    const clearAutoNext = () => {
-      if (autoNext) window.clearTimeout(autoNext)
-      autoNext = undefined
-    }
-
     const updateTimer = () => {
-      const total = accumulated + (feedback.value === null ? nowMs() - questionStartedAt : 0)
-      timerText.value = formatHms(total / 1000)
+      timerText.value = formatHms((accumulated + nowMs() - questionStartedAt) / 1000)
     }
 
     const startPractice = () => {
@@ -205,80 +203,66 @@ export default defineComponent({
         showNotice('请先选择题型', true)
         return
       }
-      clearAutoNext()
       stopTicker()
+      resetAnnotation()
       questions.value = generateQuestions(item.id, currentCount.value, customSpec.value)
       answers.value = []
       index.value = 0
       input.value = ''
-      feedback.value = null
       accumulated = 0
       elapsedForResult.value = 0
       questionStartedAt = nowMs()
       screen.value = 'practice'
       resetKeypad()
+      void nextTick(prepareCanvas)
       startTicker()
       updateTimer()
     }
 
     const appendKey = (key: string) => {
-      if (feedback.value !== null) return
       if (key === '.' && input.value.includes('.')) return
       if (input.value.length >= 12) return
       input.value += key
     }
 
     const toggleSign = () => {
-      if (feedback.value !== null) return
       input.value = input.value.startsWith('-') ? input.value.slice(1) : `-${input.value}`
     }
 
     const backspace = () => {
-      if (feedback.value !== null) return
       input.value = input.value.slice(0, -1)
     }
 
+    /** 整组作答：提交只记答案并进入下一题，对错留到本组结束统一公布 */
     const submit = () => {
-      if (feedback.value !== null) return
       const question = currentQuestion.value
       if (!question) return
       const duration = nowMs() - questionStartedAt
       accumulated += duration
       const raw = input.value
-      const isCorrect = judge(raw, question)
       answers.value = [
         ...answers.value,
         {
           display: question.display,
           userAnswer: raw || '未作答',
           correctAnswer: correctText(question),
-          isCorrect,
+          isCorrect: judge(raw, question),
           durationMs: duration,
         },
       ]
-      feedback.value = isCorrect
-      stopTicker()
-      updateTimer()
-      clearAutoNext()
-      autoNext = window.setTimeout(advance, 600)
-    }
-
-    const advance = () => {
-      clearAutoNext()
       if (index.value + 1 >= questions.value.length) {
         finish()
         return
       }
       index.value += 1
-      feedback.value = null
       input.value = ''
       questionStartedAt = nowMs()
+      resetAnnotation()
       resetKeypad()
-      startTicker()
+      updateTimer()
     }
 
     const finish = () => {
-      clearAutoNext()
       stopTicker()
       const correct = answers.value.filter((item) => item.isCorrect).length
       const answered = answers.value.length
@@ -306,13 +290,12 @@ export default defineComponent({
     }
 
     const resetToSetup = () => {
-      clearAutoNext()
       stopTicker()
+      resetAnnotation()
       questions.value = []
       answers.value = []
       index.value = 0
       input.value = ''
-      feedback.value = null
       resultOpen.value = false
       result.value = null
       screen.value = 'setup'
@@ -331,8 +314,101 @@ export default defineComponent({
       }
     }
 
+    // ------------------------------------------------------------ 手写标注
+
+    const attachCanvas = (el: unknown) => {
+      canvasEl = (el as HTMLCanvasElement | null) ?? null
+    }
+
+    /** 按题面区域实际尺寸铺画布，避免高分屏下笔迹发虚 */
+    const prepareCanvas = () => {
+      const canvas = canvasEl
+      if (!canvas) return
+      const rect = canvas.getBoundingClientRect()
+      const ratio = Math.min(window.devicePixelRatio || 1, 2)
+      canvas.width = Math.max(1, Math.round((rect.width || 1) * ratio))
+      canvas.height = Math.max(1, Math.round((rect.height || 1) * ratio))
+      const context = canvas.getContext('2d')
+      if (!context) {
+        ctx = null
+        return
+      }
+      context.setTransform(ratio, 0, 0, ratio, 0, 0)
+      const ink = window.getComputedStyle(document.documentElement).getPropertyValue('--ink-deep').trim()
+      if (ink) context.strokeStyle = ink
+      context.lineWidth = 2.5
+      context.lineCap = 'round'
+      context.lineJoin = 'round'
+      ctx = context
+    }
+
+    const resetAnnotation = () => {
+      drawing = false
+      lastPoint = null
+      annotateOn.value = false
+      const canvas = canvasEl
+      if (!canvas || !ctx) return
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.restore()
+    }
+
+    const toggleAnnotate = () => {
+      annotateOn.value = !annotateOn.value
+      if (!annotateOn.value) {
+        drawing = false
+        lastPoint = null
+        return
+      }
+      void nextTick(prepareCanvas)
+    }
+
+    const clearAnnotation = () => {
+      const canvas = canvasEl
+      if (!canvas || !ctx) return
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.restore()
+    }
+
+    const pointOf = (event: PointerEvent) => {
+      const canvas = canvasEl
+      if (!canvas) return { x: 0, y: 0 }
+      const rect = canvas.getBoundingClientRect()
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+    }
+
+    const penDown = (event: PointerEvent) => {
+      if (!annotateOn.value || !ctx || !canvasEl) return
+      event.preventDefault()
+      drawing = true
+      lastPoint = pointOf(event)
+      ctx.beginPath()
+      ctx.moveTo(lastPoint.x, lastPoint.y)
+      ctx.lineTo(lastPoint.x + 0.1, lastPoint.y + 0.1)
+      ctx.stroke()
+      canvasEl.setPointerCapture?.(event.pointerId)
+    }
+
+    const penMove = (event: PointerEvent) => {
+      if (!drawing || !ctx || !lastPoint) return
+      event.preventDefault()
+      const point = pointOf(event)
+      ctx.beginPath()
+      ctx.moveTo(lastPoint.x, lastPoint.y)
+      ctx.lineTo(point.x, point.y)
+      ctx.stroke()
+      lastPoint = point
+    }
+
+    const penUp = () => {
+      drawing = false
+      lastPoint = null
+    }
+
     onBeforeUnmount(() => {
-      clearAutoNext()
       stopTicker()
       if (noticeTimer) window.clearTimeout(noticeTimer)
     })
@@ -382,7 +458,7 @@ export default defineComponent({
         </section>
 
         <p class="lc-hint">
-          数字键盘作答，点「确定」即时判对错并自动进入下一题；自定义题型不支持导出图片。历史记录只保存在本机浏览器。
+          数字键盘逐题作答，整组答完再统一判对错；可以在题面上手写打草稿。自定义题型不支持导出图片，历史记录只保存在本机浏览器。
         </p>
       </>
     )
@@ -404,7 +480,9 @@ export default defineComponent({
         <div class="lc-key-row">
           <button class="lc-key" onClick={() => appendKey('.')}>·</button>
           <button class="lc-key" onClick={() => appendKey('0')}>0</button>
-          <button class="lc-key lc-key-primary" onClick={submit}>确定</button>
+          <button class="lc-key lc-key-primary" onClick={submit}>
+            {index.value + 1 >= questions.value.length ? '提交本组' : '确定'}
+          </button>
         </div>
       </div>
     )
@@ -416,25 +494,38 @@ export default defineComponent({
           <section class="lc-card lc-practice-card">
             <div class="lc-practice-head">
               <span>{progressText.value}</span>
-              <span class="lc-timer">{timerText.value}</span>
-            </div>
-            {targetsText.value ? <p class="lc-targets">{targetsText.value}</p> : null}
-            <p class="lc-prompt">{question?.display ?? ''}</p>
-            <p class="lc-echo">{input.value || '\u00a0'}</p>
-            {question?.percentInput
-              ? <p class="lc-hint">按百分数输入，如 25 表示 0.25</p>
-              : null}
-            {feedback.value !== null ? (
-              <div class={['lc-feedback', feedback.value ? 'is-right' : 'is-wrong']} role="status">
-                {feedback.value ? '对' : '错'}
+              <div class="lc-practice-tools">
+                <button
+                  class={['lc-annotate', annotateOn.value && 'on']}
+                  aria-pressed={annotateOn.value}
+                  onClick={toggleAnnotate}
+                >{annotateOn.value ? '结束标注' : '标注'}</button>
+                {annotateOn.value
+                  ? <button class="lc-annotate-clear" onClick={clearAnnotation}>清空标注</button>
+                  : null}
+                <span class="lc-timer">{timerText.value}</span>
               </div>
-            ) : null}
-            {feedback.value === false && question ? (
-              <p class="lc-answer">正确答案：{correctText(question)}</p>
-            ) : null}
+            </div>
+            <div class="lc-practice-body">
+              {targetsText.value ? <p class="lc-targets">{targetsText.value}</p> : null}
+              <p class="lc-prompt">{question?.display ?? ''}</p>
+              <p class="lc-echo">{input.value || '\u00a0'}</p>
+              {question?.percentInput
+                ? <p class="lc-hint">按百分数输入，如 25 表示 0.25</p>
+                : null}
+              <canvas
+                ref={attachCanvas}
+                class={['lc-annotate-canvas', annotateOn.value && 'on']}
+                onPointerdown={penDown}
+                onPointermove={penMove}
+                onPointerup={penUp}
+                onPointercancel={penUp}
+                onPointerleave={penUp}
+              />
+            </div>
           </section>
           {keypadView()}
-          <p class="lc-hint">每题提交后自动进入下一题；中途退出不会写入历史记录。</p>
+          <p class="lc-hint">整组答完后统一判对错并写入历史；中途退出不会保存本次练习。</p>
         </>
       )
     }
@@ -445,7 +536,7 @@ export default defineComponent({
           <div>
             {screen.value === 'setup' ? <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button> : null}
             <h1>计算练习</h1>
-            <p>17 个预设题型 + 自定义，逐题口算、即时判题；纯本地练习，不上传作答数据。</p>
+            <p>17 个预设题型 + 自定义，整组作答后统一判题；纯本地练习，不上传作答数据。</p>
           </div>
           {screen.value === 'practice'
             ? <button class="ghost" onClick={askExit}>退出练习</button>
