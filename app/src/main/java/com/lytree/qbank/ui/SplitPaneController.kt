@@ -329,6 +329,35 @@ class SplitPaneController(
     }
 
     /**
+     * 进写画前的「最小让位」：右栏和通铺一样是一条连续卷面，点的是眼前这题，
+     * 不能把它整张顶到最上面——那样上下文的题全被挪走，还会把卡片塞进工具条底下。
+     *
+     * 卡片顶部本来就预留了工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），
+     * 所以只有卡片顶边已经滑到视口上方、且离顶边不到一条工具条时，才把这点补回来；
+     * 滑过头（用户正看题目中段）就不动。目标题不在当前组（极少见，如顶栏入口）才整页换过去落位。
+     */
+    fun nudgeCardOutOfInkBar(index: Int) {
+        if (!isOpen) return
+        val page = pages.indexOfFirst { it.contains(index) }
+        if (page < 0) return
+        if (page != pager?.currentItem) {
+            showQuestion(index, smooth = false)
+            return
+        }
+        val list = currentList() ?: return
+        val scroll = currentScroll() ?: return
+        val barH = ctx.resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            val ref = child.tag as? SheetCard ?: continue
+            if (ref.index != index) continue
+            val top = child.top - scroll.scrollY
+            if (top < 0 && top >= -barH) scroll.scrollBy(0, top)
+            return
+        }
+    }
+
+    /**
      * 字号 / 夜间变了：整组卡片按新档位重绑，左栏材料重排并重新着色，
      * 位置滚回当前题（重排会把页内滚动顶回顶部）。
      */

@@ -1139,10 +1139,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx >= 0) {
             currentPos = idx
-            if (splitPane.isOpen) {
-                // 分屏右栏是一条卷面：滚到这道题，别的容器都是隐藏的
-                splitPane.showQuestion(idx)
-            } else if (!multiBrowse) {
+            // 分屏 / 通铺都是连续卷面：原地进写画，不把题顶到最上面
+            if (!splitPane.isOpen && !multiBrowse) {
                 val page = pagerAdapter?.pageOfQuestion(idx) ?: 0
                 binding.pager.setCurrentItem(page, false)
                 // 组页一页多题：落点就是点的这一题，别被翻页回调改成组首
@@ -1155,7 +1153,8 @@ class QuestionReviewActivity : AppCompatActivity() {
             if (idx >= 0) {
                 currentPos = idx
                 when {
-                    splitPane.isOpen -> splitPane.scrollTo(idx)
+                    // 分屏：不整题落位，只把被工具条压住的那点补回来
+                    splitPane.isOpen -> splitPane.nudgeCardOutOfInkBar(idx)
                     // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
                     multiBrowse -> nudgeCardOutOfInkBar(idx)
                 }

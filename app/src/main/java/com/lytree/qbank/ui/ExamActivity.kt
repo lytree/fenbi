@@ -1643,17 +1643,16 @@ class ExamActivity : AppCompatActivity() {
      * 题目前后的上下文全丢了，写的时候还得先回想「我刚才在看哪段」。卡片顶部本来就预留了
      * 一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），工具条盖的是那条空白；
      * 只有卡片顶边已经被工具条压住几十 dp 时补一点（[nudgeCardOutOfInkBar]），不做整题落位。
-     * 单题 / 分屏仍要落位——那边只是把这一页 / 这一组切出来，不是把卷面挪走。
+     * 单题仍要落位：那边只是把这一页切出来，不是把卷面挪走。
+     * 分屏右栏同样是一条连续卷面，走同一份最小让位（[SplitPaneController.nudgeCardOutOfInkBar]）。
      */
     private fun startInkFor(q: Question) {
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx >= 0) {
             currentPos = idx
             when {
-                // 分屏右栏是一条卷面：滚到这道题，别的容器都是隐藏的
-                splitMode -> splitPane.showQuestion(idx, smooth = false)
-                // 通铺：原地进写画，不动滚动位置
-                multiBrowse -> Unit
+                // 分屏 / 通铺：原地进写画，不动滚动位置
+                splitMode || multiBrowse -> Unit
                 else -> showQuestion(idx)
             }
         }
@@ -1663,7 +1662,8 @@ class ExamActivity : AppCompatActivity() {
             if (idx >= 0) {
                 currentPos = idx
                 when {
-                    splitMode -> splitPane.scrollTo(idx)
+                    // 分屏：不整题落位，只把被工具条压住的那点补回来
+                    splitMode -> splitPane.nudgeCardOutOfInkBar(idx)
                     // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
                     multiBrowse -> nudgeCardOutOfInkBar(idx)
                     else -> {
