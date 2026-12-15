@@ -419,29 +419,16 @@ object QuestionCardBinder {
     }
 
     /**
-     * 题卡顶部预留一条写画工具条的高度。
+     * 题卡顶部不再为写画工具条预留高度。
      *
-     * 工具条（[InkToolbarController] + `view_fb_ink_bar.xml`）是**悬浮**在内容区最上面的一条：
-     * 进写画时这道题会被顶到内容区顶边（[ExamActivity.startInkFor]），卡片自己不预留，
-     * 工具条正好压在题号 / 材料标签上，一进写画就看不见这题在问什么。
-     *
-     * 预留量 = 工具条高 − 首块内容自带的上留白。首块可能是模块说明卡（外边距）、
-     * 材料块（paddingTop）或题号行（paddingTop），三者不一样，所以各算各的；
-     * 直接整条加上去的话，每题顶上会白多出十几 dp，题与题之间空得离谱。
+     * 工具条已经移到全屏最顶部、直接盖住标题栏（见 activity_exam.xml / activity_question_review.xml），
+     * 内容区从标题栏下方开始，题卡和工具条不再重叠；进写画把题卡滚到内容区顶部时不会被压住。
+     * 布局里的 `inkBarReserve` 保留但高度归零。
      */
     private fun bindInkBarReserve(b: ItemQuestionPageBinding) {
-        val barH = b.root.resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        val firstInset = when {
-            b.moduleHeader.root.visibility == View.VISIBLE ->
-                (b.moduleHeader.root.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-
-            b.materialBox.visibility == View.VISIBLE -> b.materialBox.paddingTop
-            else -> b.questionActionBar.paddingTop
-        }
-        val h = (barH - firstInset).coerceAtLeast(0)
         val lp = b.inkBarReserve.layoutParams
-        if (lp.height != h) {
-            lp.height = h
+        if (lp.height != 0) {
+            lp.height = 0
             b.inkBarReserve.layoutParams = lp
         }
     }

@@ -17,10 +17,8 @@
   所以加了脊线之后正文的左右边界一点没动（手机 16+6=22 / sw600 20+12=32 / sw720 24+16=40）。
   选项行例外：它本来就贴着卡片左沿 16dp，树栏占了这段，行内起始留白相应减掉（fb_tree_option_pad_start）。
 
-  顶部那条 inkBarReserve 是给写画工具条让位的：工具条悬浮在内容区最上面，进写画时这道题会被
-  顶到内容区顶边（见 startInkFor），卡片自己不预留这一条的话，工具条正好压在题号 / 材料标签上。
-  高度由 QuestionCardBinder 按「工具条高 − 首块内容自带的上留白」算好塞进来，所以每题顶上
-  空出来的正好是一条工具条，不多也不少。
+  顶部那条 inkBarReserve 保留但不再占高度：写画工具条已移到全屏最顶部盖住标题栏，
+  内容区从标题栏下方开始，题卡与工具条不再重叠（见 QuestionCardBinder.bindInkBarReserve）。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -29,9 +27,8 @@
     android:background="@color/fb_sheet_bg"
     android:orientation="vertical">
 
-    <!-- ===== 写画工具条的顶部预留 =====
-         高度由代码定（工具条高 − 首块内容自带的上留白），默认 0 表示不预留；
-         卡片里第一块是模块说明卡 / 材料 / 题号行，三者自带的上留白不一样，代码会各算各的。 -->
+    <!-- ===== 写画工具条预留（已归零）=====
+         工具条移到最顶部标题栏后题卡不再需要让位，保留这个 Space 只是为了不动绑定名。 -->
     <Space
         android:id="@+id/inkBarReserve"
         android:layout_width="match_parent"

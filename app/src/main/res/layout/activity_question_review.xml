@@ -10,12 +10,16 @@
   · 题目卡右上角的「笔」照样能写画：卷面上盖一层可写薄纸（inkOverlay），
     进写画才铺纸拦触摸、并浮出工具条（view_fb_ink_bar.xml）——与答题页同一套交互
 
-  卷面这块用 FrameLayout 叠三层（题面 / 遮盖层 / 工具条）：遮盖层平时 isEnabled=false、
-  writeMode 关着，触摸照旧落到下面的卷面上，滚动与点题都不受影响。
--->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  卷面这块叠三层（题面 / 遮盖层）：遮盖层平时 isEnabled=false、writeMode 关着，
+  触摸照旧落到下面的卷面上，滚动与点题都不受影响；写画工具条单独放在最顶层，盖住标题栏。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     style="@style/FbPage">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
     <com.lytree.qbank.ui.FbTitleBar
         android:id="@+id/titleBar"
@@ -170,13 +174,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <!-- 写画工具条：与答题页 / 分屏页同一份，进写画模式才出现 -->
-        <include
-            android:id="@+id/inkBar"
-            layout="@layout/view_fb_ink_bar"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/fb_ink_bar_h"
-            android:layout_gravity="top" />
+        <!-- 写画工具条移出内容区，见根布局末尾（最顶部盖住标题栏） -->
 
         <!-- ===== 更多（字号 / 日夜 / 浏览模式） =====
              答题页的这些显示设置放在「更多」面板里；解析页不给作答专属项（自动下一题 / 练习模式 /
@@ -268,4 +266,14 @@
         </LinearLayout>
     </FrameLayout>
 
-</LinearLayout>
+    </LinearLayout>
+
+    <!-- 写画工具条：与答题页 / 分屏页同一份，进写画模式才出现；最顶部盖住标题栏 -->
+    <include
+        android:id="@+id/inkBar"
+        layout="@layout/view_fb_ink_bar"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/fb_ink_bar_h"
+        android:layout_gravity="top" />
+
+</FrameLayout>

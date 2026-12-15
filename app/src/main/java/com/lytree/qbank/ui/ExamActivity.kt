@@ -1397,6 +1397,13 @@ class ExamActivity : AppCompatActivity() {
             v.setPadding(padL, top, padR, 0)
             insets
         }
+        // 写画工具条盖在标题栏上：高度由约束对齐 topBar（已含状态栏），内容自己让开状态栏
+        val inkBar = binding.inkBar.root
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(inkBar) { v, insets ->
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            if (v.paddingTop != top) v.setPadding(v.paddingLeft, top, v.paddingRight, v.paddingBottom)
+            insets
+        }
         androidx.core.view.ViewCompat.requestApplyInsets(binding.root)
     }
 
@@ -1427,7 +1434,8 @@ class ExamActivity : AppCompatActivity() {
         // 工具条按钮（笔 / 橡皮 / 撤销 / 重做 / 遮盖 / 笔色 / 清空 / 退出）在控制器里统一绑好
 
         binding.inkOverlay.railVisible = false
-        binding.inkOverlay.scrollBarTopInset = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
+        // 工具条已盖到最顶部标题栏上，不再占遮盖层内容区，拖拽条无需再让位
+        binding.inkOverlay.scrollBarTopInset = 0
         // 笔迹按「本次作答记录 + 目标（题目/材料）」存取；换一轮练习就是另一套圈画
         binding.inkOverlay.recordId = recordId
         // 笔迹钉在题目卡上：卷面滚到哪，圈画跟到哪；不接锚点就退化成「钉在屏幕上」的临时标记
@@ -1644,15 +1652,18 @@ class ExamActivity : AppCompatActivity() {
      * 一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），工具条盖的是那条空白；
      * 只有卡片顶边已经被工具条压住几十 dp 时补一点（[nudgeCardOutOfInkBar]），不做整题落位。
      * 单题仍要落位：那边只是把这一页切出来，不是把卷面挪走。
-     * 分屏右栏同样是一条连续卷面，走同一份最小让位（[SplitPaneController.nudgeCardOutOfInkBar]）。
+     * 分屏右栏是一条连续卷面，点笔把这一题滚到右栏顶部；工具条已盖在最顶部标题栏上，
+     * 内容区从标题栏下方开始，落位后的题卡不会被工具条压住。
      */
     private fun startInkFor(q: Question) {
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx >= 0) {
             currentPos = idx
             when {
-                // 分屏 / 通铺：原地进写画，不动滚动位置
-                splitMode || multiBrowse -> Unit
+                // 分屏右栏：滚到这道题（别的容器都是隐藏的）
+                splitMode -> splitPane.showQuestion(idx, smooth = false)
+                // 通铺：原地进写画，不动滚动位置
+                multiBrowse -> Unit
                 else -> showQuestion(idx)
             }
         }
@@ -1662,8 +1673,7 @@ class ExamActivity : AppCompatActivity() {
             if (idx >= 0) {
                 currentPos = idx
                 when {
-                    // 分屏：不整题落位，只把被工具条压住的那点补回来
-                    splitMode -> splitPane.nudgeCardOutOfInkBar(idx)
+                    splitMode -> splitPane.scrollTo(idx)
                     // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
                     multiBrowse -> nudgeCardOutOfInkBar(idx)
                     else -> {

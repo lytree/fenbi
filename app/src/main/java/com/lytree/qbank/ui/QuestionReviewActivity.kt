@@ -928,14 +928,29 @@ class QuestionReviewActivity : AppCompatActivity() {
             if (on) syncInkQuestion()
         }
 
+        // 工具条盖在最顶部标题栏上：高度对齐标题栏（含状态栏 inset），内容自己让开状态栏
+        val inkBarView = binding.inkBar.root
+        val inkBarBaseH = resources.getDimensionPixelSize(R.dimen.fb_bar_h)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(inkBarView) { v, insets ->
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            val lp = v.layoutParams
+            val want = inkBarBaseH + top
+            if (lp.height != want) {
+                lp.height = want
+                v.layoutParams = lp
+            }
+            if (v.paddingTop != top) v.setPadding(v.paddingLeft, top, v.paddingRight, v.paddingBottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(inkBarView)
+
         // 写画时按右边缘的拖拽条滚卷面：多题滚列表，单题滚当前页
         //（材料组页上区是材料、下面是题目，按落点分流；分屏时左栏材料 / 右栏整组题）。
-        // 与答题页同一套手感：条顶让过写画工具条，条本身竖屏也画出来
+        // 与答题页同一套手感：工具条已盖到最顶部标题栏上，拖拽条无需再给它让位
         binding.inkOverlay.scrollTargetResolver = { x, y ->
             if (splitPane.isOpen) splitPane.scrollTargetForInk(x) else inkScrollTarget(y)
         }
-        binding.inkOverlay.scrollBarTopInset =
-            resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
+        binding.inkOverlay.scrollBarTopInset = 0
         binding.inkOverlay.scrollBarBottomInset = 0
         binding.inkOverlay.railVisible = true
         binding.inkOverlay.recordId = recordId
@@ -1139,22 +1154,26 @@ class QuestionReviewActivity : AppCompatActivity() {
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx >= 0) {
             currentPos = idx
-            // 分屏 / 通铺都是连续卷面：原地进写画，不把题顶到最上面
-            if (!splitPane.isOpen && !multiBrowse) {
-                val page = pagerAdapter?.pageOfQuestion(idx) ?: 0
-                binding.pager.setCurrentItem(page, false)
-                // 组页一页多题：落点就是点的这一题，别被翻页回调改成组首
-                if (pagerAdapter?.questionsOfPage(page)?.contains(idx) == true) currentPos = idx
+            if (idx >= 0) {
+                currentPos = idx
+                if (splitPane.isOpen) {
+                    // 分屏右栏是一条卷面：滚到这道题（工具条盖在标题栏上，不压内容区）
+                    splitPane.showQuestion(idx)
+                } else if (!multiBrowse) {
+                    val page = pagerAdapter?.pageOfQuestion(idx) ?: 0
+                    binding.pager.setCurrentItem(page, false)
+                    // 组页一页多题：落点就是点的这一题，别被翻页回调改成组首
+                    if (pagerAdapter?.questionsOfPage(page)?.contains(idx) == true) currentPos = idx
+                }
+                syncChrome()
             }
-            syncChrome()
         }
         // 落位要等下一帧：那时卡片已经排好版，遮罩才是对着这张卡铺的
         binding.inkOverlay.post {
             if (idx >= 0) {
                 currentPos = idx
                 when {
-                    // 分屏：不整题落位，只把被工具条压住的那点补回来
-                    splitPane.isOpen -> splitPane.nudgeCardOutOfInkBar(idx)
+                    splitPane.isOpen -> splitPane.scrollTo(idx)
                     // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
                     multiBrowse -> nudgeCardOutOfInkBar(idx)
                 }
