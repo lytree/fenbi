@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * 基础计算练习（docs/18 精简版，入口在专项训练）。
@@ -164,6 +165,10 @@ class CalculationFragment : Fragment(), RecitePage {
         s.tvCustomTitle.visibility =
             if (state.basicKind.isCustom && state.customTitle.isNotBlank()) View.VISIBLE else View.GONE
         s.tvCustomTitle.text = state.customTitle
+
+        val kindTolerance = kindTolerance(state.basicKind)
+        s.tvKindTolerance.visibility = if (kindTolerance != null) View.VISIBLE else View.GONE
+        if (kindTolerance != null) s.tvKindTolerance.text = toleranceLabel(kindTolerance)
 
         s.tvCountValue.text = getString(R.string.calc_count_picker, currentCount())
     }
@@ -367,6 +372,8 @@ class CalculationFragment : Fragment(), RecitePage {
         sharedBar?.setTitle(if (q.kind.isCustom) q.title else getString(q.kind.titleRes))
         p.tvProgress.text = getString(R.string.calc_progress_fmt, state.index + 1, state.questions.size)
         p.tvPrompt.text = q.display
+        p.tvTolerance.text = toleranceLabel(q.tolerance)
+        p.tvTolerance.visibility = View.VISIBLE
         p.keyConfirm.setText(
             if (state.index == state.questions.lastIndex) R.string.calc_submit else R.string.calc_key_confirm
         )
@@ -572,6 +579,25 @@ class CalculationFragment : Fragment(), RecitePage {
                 if (selected) R.color.fb_text_on_primary else R.color.fb_text_secondary
             )
         )
+    }
+
+    private fun toleranceLabel(tolerance: CalcTolerance): String = when (tolerance) {
+        CalcTolerance.Exact -> getString(R.string.calc_tolerance_exact)
+        is CalcTolerance.Percent -> getString(
+            R.string.calc_tolerance_percent_fmt,
+            (tolerance.ratio * 100).roundToInt()
+        )
+    }
+
+    private fun kindTolerance(kind: CalculationKind): CalcTolerance? = when (kind) {
+        CalculationKind.THREE_BY_ONE_DIV -> CalcTolerance.Percent(0.01)
+        CalculationKind.THREE_BY_TWO_DIV,
+        CalculationKind.FIVE_BY_THREE_DIV,
+        CalculationKind.THREE_BY_FOUR_DIV -> CalcTolerance.Percent(0.03)
+
+        CalculationKind.MULTIPLY_ESTIMATE -> CalcTolerance.Percent(0.05)
+        CalculationKind.CUSTOM_STANDARD -> null
+        else -> CalcTolerance.Exact
     }
 
     private fun keyboardLabel(mode: KeyboardMode): String = getString(

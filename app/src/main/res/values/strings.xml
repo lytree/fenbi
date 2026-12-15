@@ -609,6 +609,8 @@
     <string name="calc_select_kind_hint">请先选择题型</string>
     <string name="calc_targets_fmt">合格：%1$ss 良好：%2$ss 优秀：%3$ss</string>
     <string name="calc_targets_percent">按百分数输入，如 25 表示 0.25</string>
+    <string name="calc_tolerance_percent_fmt">判题容差：允许误差 ±%1$d%%</string>
+    <string name="calc_tolerance_exact">判题容差：精确判题</string>
     <string name="calc_key_clear">清空</string>
     <string name="calc_key_backspace">退格</string>
     <string name="calc_key_confirm">确定</string>

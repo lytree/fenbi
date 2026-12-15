@@ -107,6 +107,14 @@
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/tvTolerance"
+                        style="@style/FbCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/fb_space_4"
+                        android:gravity="center" />
+
+                    <TextView
                         android:id="@+id/tvHint"
                         style="@style/FbCaption"
                         android:layout_width="match_parent"

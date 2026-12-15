@@ -35,6 +35,12 @@
                     android:orientation="vertical" />
 
                 <TextView
+                    android:id="@+id/tvKindTolerance"
+                    style="@style/FbCaption"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/tvCustomTitle"
                     style="@style/FbCaption"
                     android:layout_marginTop="@dimen/fb_space_8"
