@@ -70,8 +70,7 @@
                 android:paddingTop="@dimen/fb_space_12"
                 android:paddingEnd="@dimen/fb_space_12">
 
-                <!-- 第一行：材料标签 + 组内进度。按钮放到第二行——左栏只有 40% 宽，
-                     四个元素塞一行时「收起材料」会被挤出可视区。与答题页同一份结构。 -->
+                <!-- 一行：材料标签 + 组内进度，右侧「弹出整页看 / 收起材料」 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -87,15 +86,12 @@
                         android:id="@+id/tvSplitProgress"
                         style="@style/FbCaption"
                         android:layout_marginStart="@dimen/fb_space_8" />
-                </LinearLayout>
 
-                <!-- 第二行：弹出整页看 / 收起材料，右对齐 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/fb_space_4"
-                    android:gravity="end|center_vertical"
-                    android:orientation="horizontal">
+                    <!-- 栏宽变化时先压中间这段空白，两个按钮始终贴右 -->
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
 
                     <!-- 左栏窄，表格 / 图表看不全时弹到整页看 -->
                     <LinearLayout

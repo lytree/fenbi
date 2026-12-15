@@ -180,6 +180,19 @@ class FbTitleBar @JvmOverloads constructor(
 
     fun clearActions() = actions.removeAllViews()
 
+    /**
+     * 右侧动作区整体显隐。
+     *
+     * 分屏这类「只看材料 + 题目」的专注版式里，动作区会把标题与卷面挤窄，整块收起来；
+     * 收起后标题右侧没人占位，两侧让位宽度改成一样，题号才是真居中。
+     * 重新显示时 [fitTitleBetweenActions] 的布局回调会把右侧让位宽度按动作区宽度算回来。
+     */
+    fun showActions(show: Boolean) {
+        actions.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) return
+        tvTitle.setPadding(tvTitle.paddingLeft, 0, tvTitle.paddingLeft, 0)
+    }
+
     /** 右侧文字动作（主蓝 13sp），最后一个动作不再留右边距 */
     fun addTextAction(text: CharSequence, onClick: () -> Unit): TextView {
         val tv = TextView(context).apply {

@@ -583,6 +583,9 @@ class QuestionReviewActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
+                // 分屏是「只看材料 + 这组题」的专注版式：右上角动作（AI / 看原题 / 笔 / 答题卡 / 更多）
+                // 整块收起，宽度让给卷面；收起分屏再放回来
+                binding.titleBar.showActions(!open)
                 if (open) {
                     binding.splitBody.visibility = View.VISIBLE
                     binding.questionList.visibility = View.GONE
