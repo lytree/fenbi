@@ -172,10 +172,11 @@ internal object SvgPictureCache {
 
     @Synchronized
     fun trim() {
-        if (cache.size > MAX_ENTRIES / 2) {
-            val keep = cache.entries.take(min(cache.size, MAX_ENTRIES / 2))
-            cache.clear()
-            keep.forEach { (key, value) -> cache[key] = value }
+        val target = MAX_ENTRIES / 2
+        val iterator = cache.entries.iterator()
+        while (cache.size > target && iterator.hasNext()) {
+            iterator.next()
+            iterator.remove()
         }
     }
 }

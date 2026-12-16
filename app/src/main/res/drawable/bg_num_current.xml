@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 答题卡「当前题」：蓝实心 + 外圈淡蓝环 -->
+<!-- 答题卡「当前题」：雾紫实心 + 外圈淡紫环 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">

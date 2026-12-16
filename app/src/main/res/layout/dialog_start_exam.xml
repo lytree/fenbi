@@ -10,6 +10,7 @@
     android:paddingBottom="@dimen/fb_space_16">
 
     <TextView
+        android:id="@+id/tvDialogTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:includeFontPadding="false"
@@ -26,40 +27,51 @@
         android:textColor="@color/fb_text_meta"
         android:textSize="@dimen/fb_text_item_sub" />
 
+    <!-- 模式：考试模式倒计时、交卷后统一判分；练习模式正计时、作答后即时判分 -->
     <TextView
         style="@style/FbSectionTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/fb_space_16"
-        android:text="顺序" />
+        android:text="模式" />
 
     <RadioGroup
-        android:id="@+id/groupOrder"
+        android:id="@+id/groupMode"
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:layout_marginTop="@dimen/fb_space_8"
         android:orientation="horizontal">
 
         <RadioButton
-            android:id="@+id/rbPaperOrder"
+            android:id="@+id/rbExamMode"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:button="@null"
             android:gravity="center"
-            android:text="原顺序"
+            android:text="考试·倒计时"
             android:textColor="@color/fb_text_title" />
 
         <RadioButton
-            android:id="@+id/rbRandomOrder"
+            android:id="@+id/rbPracticeMode"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:button="@null"
             android:gravity="center"
-            android:text="随机顺序"
+            android:text="练习·正计时"
             android:textColor="@color/fb_text_title" />
     </RadioGroup>
+
+    <TextView
+        android:id="@+id/tvModeHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/fb_space_4"
+        android:lineSpacingExtra="2dp"
+        android:text="考试模式：按试卷时长倒计时，交卷后统一判分"
+        android:textColor="@color/fb_text_meta"
+        android:textSize="@dimen/fb_text_tag" />
 
     <LinearLayout
         android:layout_width="match_parent"

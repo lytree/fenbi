@@ -27,7 +27,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        app:layout_constraintGuide_percent="0.45" />
+        app:layout_constraintGuide_percent="0.51" />
 
     <!-- ===== 上区：材料头（材料标签 + 弹出材料）=====
          与题目卡上的材料头同一套样子：左边浅蓝「材料」标签，右边「弹出材料」。

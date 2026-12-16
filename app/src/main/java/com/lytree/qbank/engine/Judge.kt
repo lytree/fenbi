@@ -221,7 +221,7 @@ object Judge {
         if (expected.isEmpty()) {
             return AnswerResult(q, ua, 0.0, full, false, false, pending = true, answerState = state)
         }
-        if (actual == null || actual.isEmpty() || actual.values.toSet().size != actual.size) {
+        if (actual.isEmpty() || actual.values.toSet().size != actual.size) {
             return AnswerResult(q, ua, 0.0, full, false, false, answerState = state)
         }
         val hit = expected.count { (left, right) -> actual[left] == right }

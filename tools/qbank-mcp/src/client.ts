@@ -47,7 +47,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  *
  * 认证走请求头 `X-Lan-Key: <口令>`——口令不放进 URL，网页那边也就拿不到写权限。
  * 没配 key 时读接口照常，发布会被服务端转成「等手机确认」。
- * 所有写操作最终都落到 `/api/publish`——和网页上点「发布到 App」是同一条路。
+ * 所有写操作最终都落到 `/api/publish`——和网页上点「发布到题库」是同一条路。
  */
 export class QbankClient {
   private readonly base: string

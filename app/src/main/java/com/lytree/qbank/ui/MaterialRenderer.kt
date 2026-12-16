@@ -33,16 +33,11 @@ import com.lytree.qbank.R
  * | 1 | 废钢铁 | 25021.0 |
  * ```
  *
- * 单张图可以单独指定尺寸：行尾写 `{size=full}`（或 `{full}`）让这张图铺满宽度。
+ * 图片默认满宽，行尾写 `{size=natural}` 可限制小图放大。
  */
 object MaterialRenderer {
 
-    /**
-     * 配图最多放大到原图像素的几倍。
-     *
-     * 图形推理的选项图常常只有几十像素（从截图里切出来的），铺满格子要放大三四倍，糊成一片；
-     * 2 倍是「还能看」的折中——再想看清细节就点图看大图。
-     */
+    /** 仅原图模式限制小图放大倍数。 */
     private const val UPSCALE_CAP = 2
 
     /**
@@ -54,7 +49,8 @@ object MaterialRenderer {
         container: ViewGroup,
         material: String,
         night: Boolean = false,
-        scale: Float = 1f
+        scale: Float = 1f,
+        baseFontSp: Float? = null,
     ) {
         container.removeAllViews()
         if (material.isBlank()) return
@@ -63,7 +59,12 @@ object MaterialRenderer {
         blocks.forEach { block ->
             when (block) {
                 is Block.Table -> container.addView(buildTable(context, block, night, scale))
-                is Block.Paragraph -> container.addView(buildParagraph(context, block.text, night, scale))
+                is Block.Paragraph -> container.addView(
+                    if (baseFontSp == null) buildParagraph(context, block.text, night, scale)
+                    else MathRenderer.buildParagraph(
+                        context, block.text, night, baseFontSp * scale, 8f * scale
+                    )
+                )
                 is Block.Image -> container.addView(
                     buildImage(
                         context, block.image.src, block.image.alt, night,
@@ -71,22 +72,27 @@ object MaterialRenderer {
                     )
                 )
                 is Block.Heading -> container.addView(
-                    buildHeading(context, block, night, scale, materialFontSp(context))
+                    buildHeading(context, block, night, scale, baseFontSp ?: materialFontSp(context))
                 )
                 is Block.ListBlock -> container.addView(
-                    buildList(context, block, night, scale, materialFontSp(context))
+                    buildList(context, block, night, scale, baseFontSp ?: materialFontSp(context))
                 )
                 is Block.Quote -> container.addView(
-                    buildQuote(context, block.text, night, scale, materialFontSp(context))
+                    buildQuote(context, block.text, night, scale, baseFontSp ?: materialFontSp(context))
                 )
                 is Block.Divider -> container.addView(buildDivider(context, night))
+                is Block.Code -> container.addView(buildCode(context, block, night, scale))
             }
         }
     }
 
     private fun materialFontSp(context: Context): Float =
         context.resources.getDimension(R.dimen.fb_text_item_title) /
-            context.resources.displayMetrics.scaledDensity
+            context.resources.spUnit()
+
+    /** 1sp 对应多少 px：displayMetrics.scaledDensity 在 API 34 起废弃，改用 applyDimension 换算 */
+    private fun android.content.res.Resources.spUnit(): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, displayMetrics)
 
     // ---------------- 题干 ----------------
 
@@ -107,14 +113,15 @@ object MaterialRenderer {
         if (stem.isBlank()) return false
         if (MathRenderer.containsFormula(stem)) return true
         // 便宜的预筛：既没有表格竖线、也没有行首标题 / 列表 / 引用 / 分隔线标记，就不用整段解析
-        val maybeRich = stem.contains('|') || stem.lineSequence().any { line ->
-            val t = line.trim()
-            HEADING.matches(t) || LIST_ITEM.matches(t) || QUOTE.matches(t) || DIVIDER.matches(t)
-        }
+        val maybeRich = stem.contains('|') || stem.contains("```") || stem.contains("~~~") ||
+            stem.lineSequence().any { line ->
+                val t = line.trim()
+                HEADING.matches(t) || LIST_ITEM.matches(t) || QUOTE.matches(t) || DIVIDER.matches(t)
+            }
         if (!maybeRich) return false
         return parse(stem).any {
             it is Block.Table || it is Block.Heading || it is Block.ListBlock ||
-                it is Block.Quote || it is Block.Divider
+                it is Block.Quote || it is Block.Divider || it is Block.Code
         }
     }
 
@@ -152,6 +159,7 @@ object MaterialRenderer {
                 is Block.ListBlock -> buildList(context, block, night, fontScale, STEM_FONT_SP)
                 is Block.Quote -> buildQuote(context, block.text, night, fontScale, STEM_FONT_SP)
                 is Block.Divider -> buildDivider(context, night)
+                is Block.Code -> buildCode(context, block, night, fontScale)
             }
             if (view != null) container.addView(view)
         }
@@ -177,7 +185,11 @@ object MaterialRenderer {
 
     internal sealed class Block {
         data class Paragraph(val text: String) : Block()
-        data class Table(val rows: List<List<String>>, val headerRows: Int) : Block()
+        data class Table(
+            val rows: List<List<String>>,
+            val headerRows: Int,
+            val align: List<QTextParser.Align> = emptyList(),
+        ) : Block()
         data class Image(val image: ImageRef) : Block()
         /** 行首 `#` ~ `######`，与 Web `renderMaterial` 同一口径 */
         data class Heading(val level: Int, val text: String) : Block()
@@ -185,6 +197,8 @@ object MaterialRenderer {
         data class ListBlock(val ordered: Boolean, val start: Int, val items: List<String>) : Block()
         /** 行首 `>` 引用块：连续多行合成一段 */
         data class Quote(val text: String) : Block()
+        /** 围栏代码：内部不解析公式和 Markdown。 */
+        data class Code(val language: String, val text: String) : Block()
         /** 分隔线：`---` / `***` / `___`（独占一行） */
         object Divider : Block()
     }
@@ -193,7 +207,7 @@ object MaterialRenderer {
     internal data class ImageRef(
         val src: String,
         val alt: String = "",
-        val size: ImageSize = ImageSize.NATURAL
+        val size: ImageSize = ImageSize.FULL
     )
 
     /** 行首标题：`#` ~ `######`，后面必须有空格（避免把正文里的 # 误当成标题）。 */
@@ -209,125 +223,21 @@ object MaterialRenderer {
     private val DIVIDER = Regex("^(?:-{3,}|\\*{3,}|_{3,})$")
 
     internal fun parse(material: String): List<Block> {
-        val lines = material.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        val blocks = ArrayList<Block>()
-        val buf = ArrayList<String>()
-
-        var i = 0
-        while (i < lines.size) {
-            val raw = lines[i]
-            val trimmed = raw.trim()
-
-            // 图片：![说明](路径) 或单独一行的图片路径
-            val image = parseImageLine(trimmed)
-            if (image != null) {
-                flushParagraph(blocks, buf)
-                blocks.add(Block.Image(image))
-                i++
-                continue
+        return QTextParser.parse(material).blocks.map { block ->
+            when (block) {
+                is QTextParser.Block.Paragraph -> Block.Paragraph(block.raw)
+                is QTextParser.Block.Heading -> Block.Heading(block.level, block.raw)
+                is QTextParser.Block.ListBlock -> Block.ListBlock(block.ordered, block.start, block.items)
+                is QTextParser.Block.Quote -> Block.Quote(block.raw)
+                is QTextParser.Block.Table -> Block.Table(block.table.rows, 1, block.table.align)
+                is QTextParser.Block.Image -> Block.Image(
+                    ImageRef(block.image.src, block.image.alt,
+                        if (block.image.full) ImageSize.FULL else ImageSize.NATURAL)
+                )
+                is QTextParser.Block.Code -> Block.Code(block.language, block.value)
+                QTextParser.Block.Divider -> Block.Divider
             }
-
-            // Markdown 表格：当前行含 | 且下一行是分隔行
-            if (trimmed.contains('|') && i + 1 < lines.size && isSeparator(lines[i + 1])) {
-                flushParagraph(blocks, buf)
-                val rows = ArrayList<List<String>>()
-                var headerRows = 0
-                // 表头行
-                rows.add(splitCells(trimmed))
-                headerRows = 1
-                i += 2 // 跳过表头与分隔行
-                // 数据行：连续的含 | 行
-                while (i < lines.size) {
-                    val l = lines[i].trim()
-                    if (!l.contains('|') || isSeparator(l)) break
-                    rows.add(splitCells(l))
-                    i++
-                }
-                blocks.add(Block.Table(rows, headerRows))
-                continue
-            }
-
-            // 分隔线：独占一行的 `---` / `***` / `___`
-            if (DIVIDER.matches(trimmed)) {
-                flushParagraph(blocks, buf)
-                blocks.add(Block.Divider)
-                i++
-                continue
-            }
-
-            // 行首引用：连续的 `> ` 行合成一段
-            val quoted = ArrayList<String>()
-            if (QUOTE.matchEntire(trimmed) != null) {
-                flushParagraph(blocks, buf)
-                var j = i
-                while (j < lines.size) {
-                    val match = QUOTE.matchEntire(lines[j].trim()) ?: break
-                    quoted.add(match.groupValues[1].trim())
-                    j++
-                }
-                blocks.add(Block.Quote(quoted.joinToString("\n")))
-                i = j
-                continue
-            }
-
-            // 行首标题：`# 标题` / `## 标题`
-            val heading = HEADING.matchEntire(trimmed)
-            if (heading != null) {
-                flushParagraph(blocks, buf)
-                blocks.add(Block.Heading(heading.groupValues[1].length, heading.groupValues[2].trim()))
-                i++
-                continue
-            }
-
-            // 行首列表：连续同类列表项合成一个块
-            val listItem = LIST_ITEM.matchEntire(trimmed)
-            if (listItem != null) {
-                flushParagraph(blocks, buf)
-                val ordered = listItem.groupValues[2].isNotEmpty()
-                val start = if (ordered) listItem.groupValues[2].toIntOrNull() ?: 1 else 1
-                val items = ArrayList<String>()
-                var j = i
-                while (j < lines.size) {
-                    val item = LIST_ITEM.matchEntire(lines[j].trim()) ?: break
-                    if (item.groupValues[2].isNotEmpty() != ordered) break
-                    items.add(item.groupValues[3].trim())
-                    j++
-                }
-                blocks.add(Block.ListBlock(ordered, start, items))
-                i = j
-                continue
-            }
-
-            if (trimmed.isEmpty()) {
-                flushParagraph(blocks, buf)
-            } else {
-                buf.add(raw)
-            }
-            i++
         }
-        flushParagraph(blocks, buf)
-        return blocks
-    }
-
-    private fun flushParagraph(blocks: MutableList<Block>, buf: MutableList<String>) {
-        if (buf.isEmpty()) return
-        val text = buf.joinToString("\n").trim()
-        if (text.isNotEmpty()) blocks.add(Block.Paragraph(text))
-        buf.clear()
-    }
-
-    /** `|---|---|:--:|` 这类分隔行 */
-    private fun isSeparator(line: String): Boolean {
-        val t = line.trim()
-        if (t.isEmpty() || !t.contains('-')) return false
-        return t.all { it == '|' || it == '-' || it == ':' || it == ' ' }
-    }
-
-    private fun splitCells(line: String): List<String> {
-        var t = line.trim()
-        if (t.startsWith("|")) t = t.substring(1)
-        if (t.endsWith("|")) t = t.substring(0, t.length - 1)
-        return t.split('|').map { it.trim() }
     }
 
     // ---------------- 图片 ----------------
@@ -357,34 +267,16 @@ object MaterialRenderer {
     /**
      * 图片行：`![图1](路径)`、`[图片](路径)`，或整行就是一个图片地址
      * （`/sdcard/...`、`file://`、`content://`、`asset://`、`data:image/...`）。
-     * 行尾还可以挂尺寸：`![图](a.png){size=full}` / `{满宽}`，不写就按原图尺寸排。
+     * 默认满宽，行尾可用 `{size=natural}` / `{原图}` 限制放大。
      * 不是图片行返回 null。
      */
     internal fun parseImageLine(line: String): ImageRef? {
-        var t = line.trim()
-        var size = ImageSize.NATURAL
-        SIZE_SUFFIX.find(t)?.let { m ->
-            size = if (parseImageSize(m.groupValues[1]) == ImageSize.FULL) {
-                ImageSize.FULL
-            } else {
-                ImageSize.NATURAL
-            }
-            t = t.substring(0, m.range.first).trim()
-        }
-        MD_IMAGE.matchEntire(t)?.let {
-            return ImageRef(it.groupValues[2].trim(), it.groupValues[1].trim(), size)
-        }
-        // `[图片](路径)`：括号里没感叹号，单独认一种，别把普通链接当真
-        BRACKET_IMAGE_INLINE.matchEntire(t)?.let {
-            return ImageRef(it.groupValues[1].trim(), "", size)
-        }
-        val path = t.removePrefix("[图片]").trim()
-        if (!IMAGE_EXT.matches(path) && !path.startsWith("data:image/", true)) return null
-        val looksLikePath = path.contains("://") ||
-            path.startsWith("/") ||
-            Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(path) ||
-            path.startsWith("data:", true)
-        return if (looksLikePath) ImageRef(path, "", size) else null
+        val image = QTextParser.parseImageLine(line) ?: return null
+        return ImageRef(
+            image.src,
+            image.alt,
+            if (image.full) ImageSize.FULL else ImageSize.NATURAL,
+        )
     }
 
     // ---------------- 选项图文 ----------------
@@ -396,26 +288,34 @@ object MaterialRenderer {
      * 选项正文拆出来的两块：[text] 是去掉图片引用后的文字，[images] 按出现顺序。
      * 图形推理那种「四个选项就是四张图」的题，选项单元格里写的就是图片地址。
      */
-    data class OptionContent(val text: String, val images: List<OptionImage>) {
+    data class OptionContent(
+        val text: String,
+        val images: List<OptionImage>,
+        val textRuns: List<String> = emptyList()
+    ) {
         val hasImages: Boolean get() = images.isNotEmpty()
+        val interleaved: Boolean get() = textRuns.drop(1).any { it.isNotEmpty() }
     }
+
+    private val optionImage = Regex("${MD_IMAGE_INLINE.pattern}|${BRACKET_IMAGE_INLINE.pattern}")
 
     /**
      * 拆选项正文。认三种写法（与材料图片同口径）：
      * `![说明](地址)`、`[图片](地址)`、整格只有一个图片地址。
-     * 其余文字原样保留——文字在前、图片在后，不为了混排把一行字拆成好几段。
+     * 保留每张图前后的文字位置，避免「甲图乙」显示成「甲乙图」。
      */
     fun splitOption(text: String): OptionContent {
         if (text.isBlank()) return OptionContent("", emptyList())
         val images = ArrayList<OptionImage>(2)
-        var rest = MD_IMAGE_INLINE.replace(text) { m ->
-            images += OptionImage(m.groupValues[2].trim(), m.groupValues[1].trim())
+        val runs = mutableListOf<String>()
+        var start = 0
+        val rest = optionImage.replace(text) { m ->
+            runs += tidyOptionText(text.substring(start, m.range.first))
+            start = m.range.last + 1
+            images += OptionImage((m.groups[2] ?: m.groups[3]!!).value.trim(), m.groupValues[1].trim())
             ""
         }
-        rest = BRACKET_IMAGE_INLINE.replace(rest) { m ->
-            images += OptionImage(m.groupValues[1].trim())
-            ""
-        }
+        if (images.isNotEmpty()) runs += tidyOptionText(text.substring(start))
         var plain = tidyOptionText(rest)
         if (images.isEmpty()) {
             // 整格就是一个图片地址（导出的试卷里常见）：没有别的文字才算，免得把题干话术当路径
@@ -427,7 +327,7 @@ object MaterialRenderer {
                 }
             }
         }
-        return OptionContent(plain, images)
+        return OptionContent(plain, images, runs)
     }
 
     /** 去掉图片引用后收拾一下：空行与行首尾空白（`![..](..)` 单独占一行时容易留下空行） */
@@ -485,9 +385,8 @@ object MaterialRenderer {
     }
 
     /**
-     * 把选项里的图片铺进 [container]（按选项正文宽度，最高 240dp）。
+     * 把选项里的图片按正文宽度铺进 [container]。
      *
-     * 尺寸口径与材料配图一致：按原图尺寸排、最多放大 2 倍，小图居中、不被拉满一行。
      * 材料配图点一下整屏看，这里也一样——选项整行仍然点一下选中，
      * 但**落在图上的点击**给预览（字母圈照样能选中，见 [QuestionCardBinder.bindOptionInteractions]）。
      *
@@ -539,16 +438,10 @@ object MaterialRenderer {
             3 -> 1.18f
             else -> 1.05f
         }
-        return TextView(context).apply {
-            text = InlineMarkdown.render(context, heading.text)
-            typeface = Typeface.create(typeface, Typeface.BOLD)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * factor * scale)
-            setTextColor(
-                ContextCompat.getColor(
-                    context, if (night) R.color.fb_night_text else R.color.fb_text_title
-                )
-            )
-            setLineSpacing(dp(context, 4f).toFloat(), 1f)
+        val colorRes = if (night) R.color.fb_night_text else R.color.fb_text_title
+        return MathRenderer.buildParagraph(
+            context, heading.text, night, baseSp * factor * scale, 4f, colorRes, bold = true
+        ).apply {
             setPadding(0, dp(context, 6f), 0, dp(context, 2f))
         }
     }
@@ -568,15 +461,9 @@ object MaterialRenderer {
             else text.append("• ")
             text.append(item)
         }
-        return TextView(context).apply {
-            this.text = InlineMarkdown.render(context, text.toString())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
-            setTextColor(
-                ContextCompat.getColor(
-                    context, if (night) R.color.fb_night_text_body else R.color.fb_text_body
-                )
-            )
-            setLineSpacing(dp(context, 6f).toFloat(), 1f)
+        return MathRenderer.buildParagraph(
+            context, text.toString(), night, baseSp * scale, 6f
+        ).apply {
             setPadding(0, dp(context, 2f), 0, dp(context, 2f))
         }
     }
@@ -624,6 +511,20 @@ object MaterialRenderer {
             )
         }
 
+    private fun buildCode(
+        context: Context,
+        block: Block.Code,
+        night: Boolean,
+        scale: Float,
+    ): View {
+        return MathRenderer.buildParagraph(
+            context, block.text, night, 12f * scale, 2f, monospace = true, selectable = true
+        ).apply {
+            setBackgroundColor(ContextCompat.getColor(context, R.color.fb_primary_soft))
+            setPadding(dp(context, 10f), dp(context, 8f), dp(context, 10f), dp(context, 8f))
+        }
+    }
+
     private fun buildParagraph(
         context: Context,
         text: String,
@@ -631,7 +532,7 @@ object MaterialRenderer {
         scale: Float
     ): View {
         val fontSp = context.resources.getDimension(R.dimen.fb_text_item_title) /
-            context.resources.displayMetrics.scaledDensity * scale
+            context.resources.spUnit() * scale
         return MathRenderer.buildParagraph(context, text, night, fontSp, 6f).apply {
             setPadding(0, dp(context, 2f), 0, dp(context, 2f))
         }
@@ -683,24 +584,26 @@ object MaterialRenderer {
             for (c in 0 until colCount) {
                 val value = row.getOrElse(c) { "" }
                 val isHeader = rowIndex < table.headerRows
-                val cell = TextView(context)
-                cell.text = InlineMarkdown.render(context, value)
-                cell.textSize = fontSp
-                cell.setTextColor(
-                    ContextCompat.getColor(
-                        context,
-                        if (night) {
-                            if (isHeader) R.color.fb_night_text else R.color.fb_night_text_body
-                        } else {
-                            if (isHeader) R.color.text_primary else R.color.text_secondary
-                        }
+                val textColorRes = if (night) {
+                    if (isHeader) R.color.fb_night_text else R.color.fb_night_text_body
+                } else {
+                    if (isHeader) R.color.text_primary else R.color.text_secondary
+                }
+                val cellGravity = when (table.align.getOrNull(c)) {
+                    QTextParser.Align.LEFT -> Gravity.START or Gravity.CENTER_VERTICAL
+                    QTextParser.Align.RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
+                    QTextParser.Align.CENTER -> Gravity.CENTER
+                    null -> Gravity.CENTER
+                }
+                val cell = MathRenderer.buildParagraph(
+                    context, value, night, fontSp, 2f, textColorRes,
+                    bold = isHeader, gravity = cellGravity,
+                ).apply {
+                    minimumWidth = 0
+                    setPadding(
+                        dp(context, 4f), dp(context, 7f), dp(context, 4f), dp(context, 7f)
                     )
-                )
-                cell.gravity = Gravity.CENTER
-                cell.minWidth = 0
-                cell.setPadding(
-                    dp(context, 4f), dp(context, 7f), dp(context, 4f), dp(context, 7f)
-                )
+                }
                 cell.setBackgroundResource(
                     when {
                         night && isHeader -> R.drawable.bg_fb_table_cell_header_night
@@ -709,7 +612,6 @@ object MaterialRenderer {
                         else -> R.drawable.bg_fb_table_cell
                     }
                 )
-                if (isHeader) cell.setTypeface(cell.typeface, android.graphics.Typeface.BOLD)
                 cell.layoutParams = android.widget.TableRow.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT
                 )
@@ -832,14 +734,7 @@ object MaterialRenderer {
     }
 
     /**
-     * 配图：按原图尺寸排，**最多放大 2 倍**，绝不为了填满一行硬拉（高度顶到 [maxHeightDp] 再回缩）。
-     *
-     * 以前是所有图一律铺满可用宽度：图形推理那种几十像素的选项图被拉到整行，
-     * 一张 66×54 的图放成 200 多像素宽，糊得看不清细节。现在的口径：
-     * - 宽度 = min(可用宽度, 原图宽 × 2)，图比这更窄就居中放着；2 倍是「小图还不至于太糊」的上限；
-     * - 高度按原图比例算，超过 [maxHeightDp]（材料 420dp / 选项 240dp）就按比例把宽度也收回，
-     *   不留左右空白，比例始终是原图的；
-     * - 点图整屏预览（按原图重新解码，不复用格子里的低清位图）。
+     * 配图默认铺满栏宽，高度按原图比例展开。仅紧凑选项格和指定原图尺寸的图片限制高度。
      *
      * [onImageLongPress] 非空时图片自己吃掉长按（选项图长按 = 打叉排除），否则图可点会把父容器的长按挡掉。
      */
@@ -855,8 +750,7 @@ object MaterialRenderer {
         reqWidthPx: Int? = null,
         /** 紧凑排版：占位与上下留白收窄，给四图一行的格子用 */
         compact: Boolean = false,
-        /** 铺满这一栏：不再受「原图宽 × [UPSCALE_CAP]」的限制（`size: full` / `{size=full}`） */
-        fillWidth: Boolean = false
+        fillWidth: Boolean = true
     ): View {
         val metaColor = ContextCompat.getColor(
             context, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta
@@ -884,11 +778,11 @@ object MaterialRenderer {
         )
         holder.addView(hint)
 
-        val image = AdaptiveImageView(context, dp(context, maxHeightDp), fillWidth)
+        val heightLimit = if (compact || !fillWidth) dp(context, maxHeightDp) else Int.MAX_VALUE
+        val image = AdaptiveImageView(context, heightLimit)
         image.visibility = View.GONE
         image.scaleType = ImageView.ScaleType.FIT_CENTER
         image.contentDescription = alt
-        // 宽度由 onMeasure 按「原图多宽」定，父容器只负责把它居中
         image.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
@@ -906,8 +800,7 @@ object MaterialRenderer {
                 hint.visibility = View.GONE
                 image.setImageBitmap(loaded.bitmap)
                 image.ratio = loaded.srcHeight.toFloat() / loaded.srcWidth.coerceAtLeast(1)
-                // 原图像素宽 ×2 就是允许的最大显示宽度：比这更宽的行不再拉，比这窄就居中放着
-                image.naturalWidthPx = loaded.srcWidth * UPSCALE_CAP
+                if (!fillWidth) image.widthLimit = loaded.srcWidth * UPSCALE_CAP
                 image.visibility = View.VISIBLE
                 image.requestLayout()
                 if (previewOnTap) {
@@ -932,20 +825,13 @@ object MaterialRenderer {
         ImagePreviewDialog.show(activity, src)
     }
 
-    /**
-     * 按原图比例自适应：宽 = min(可用宽度, 原图宽 × [UPSCALE_CAP])，高 = 宽 × 比例；
-     * 高超过 [maxHeight] 时按比例回缩宽度，保证图始终是原图比例、不留大片空白。
-     * [fillWidth] 为真时不看原图宽度、直接铺满可用宽度（`size: full`）。
-     */
     private class AdaptiveImageView(
         context: Context,
-        private val maxHeight: Int,
-        private val fillWidth: Boolean = false
+        private val maxHeight: Int
     ) : AppCompatImageView(context) {
 
         var ratio: Float = 0f
-        /** 允许的最大显示宽度（像素）= 原图宽 × 放大上限 */
-        var naturalWidthPx: Int = 0
+        var widthLimit: Int = Int.MAX_VALUE
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val avail = MeasureSpec.getSize(widthMeasureSpec)
@@ -953,12 +839,7 @@ object MaterialRenderer {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
                 return
             }
-            val cap = when {
-                fillWidth -> avail
-                naturalWidthPx > 0 -> minOf(avail, naturalWidthPx)
-                else -> avail
-            }
-            var w = cap
+            var w = minOf(avail, widthLimit)
             var h = (w * ratio).toInt()
             if (h > maxHeight) {
                 h = maxHeight

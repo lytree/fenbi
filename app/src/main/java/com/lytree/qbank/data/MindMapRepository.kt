@@ -45,6 +45,11 @@ object MindMapRepository {
 
     fun hasUserEdits(context: Context): Boolean = userFile(context).exists()
 
+    /** 内存紧张时释放共享目录；页面自己持有的引用仍可继续使用。 */
+    fun clearMemoryCache() {
+        cache = null
+    }
+
     fun catalog(context: Context): MindMapCatalog {
         val file = userFile(context)
         val stamp = if (file.exists()) file.lastModified() else -1L
@@ -139,9 +144,9 @@ object MindMapRepository {
         if (totalNodes == 0) throw IllegalArgumentException("整份导图没有节点")
     }
 
-    /** 删掉用户覆盖文件，回到内置资产 */
+    /** 归档用户覆盖文件，回到内置资产 */
     fun resetToAsset(context: Context) {
-        userFile(context).delete()
+        userFile(context).archiveOverride()
         cache = null
     }
 
@@ -156,23 +161,6 @@ object MindMapRepository {
     }
 
     private const val KEY_SECTION = "mindmap_section"
-
-    // ---------------------------------------------------------------- 夜读
-
-    /**
-     * 导图页的夜读开关。
-     *
-     * 背诵模块没有全局夜间（夜间只做在答题页），导图是全屏看图的页面、
-     * 晚上看白底刺眼，所以这一页自带一个开关；选择与板块筛选一样存库，重进沿用。
-     */
-    fun nightMode(context: Context): Boolean =
-        QBankDb.get(context).getSetting(KEY_NIGHT) == "1"
-
-    fun setNightMode(context: Context, on: Boolean) {
-        QBankDb.get(context).setSetting(KEY_NIGHT, if (on) "1" else "0")
-    }
-
-    private const val KEY_NIGHT = "mindmap_graph_night"
 
     // ---------------------------------------------------------------- 解析
 

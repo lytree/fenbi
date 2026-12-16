@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 弹窗危险确认：红色实心胶囊 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/fb_danger" />
+    <corners android:radius="@dimen/fb_radius_dialog_btn" />
+</shape>

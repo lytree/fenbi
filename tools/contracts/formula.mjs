@@ -96,6 +96,11 @@ export function formulaKey(tex, display, theme = 'light') {
 
 /** 与 Android LatexSegmenter 对齐的边界识别；只返回公式，raw 保留原始定界符。 */
 export function extractFormulas(text) {
+  return scanFormulas(text).map(({ tex, display, raw }) => ({ tex, display, raw }))
+}
+
+/** 同 extractFormulas，额外返回公式在原文中的 [start, end) 位置，供 qtext AST 使用。 */
+export function scanFormulas(text) {
   const source = String(text ?? '')
   if (!source || source.length > MAX_TEXT_LENGTH) return []
   if (!source.includes('$') && !source.includes('\\(') && !source.includes('\\[')) return []
@@ -124,7 +129,7 @@ export function extractFormulas(text) {
         const display = next === '['
         const parsed = parseDelimited(source, index + 2, display ? '\\]' : '\\)', display, index,
           display, display ? MAX_DISPLAY_LENGTH : MAX_INLINE_LENGTH)
-        if (parsed) { formulas.push(parsed.formula); index = parsed.end; continue }
+        if (parsed) { formulas.push({ ...parsed.formula, start: index, end: parsed.end }); index = parsed.end; continue }
       } else if (next === '$' || next === '\\') {
         index += 2
         continue
@@ -137,7 +142,7 @@ export function extractFormulas(text) {
       if (double || source[index + 1] !== undefined && !/\s/.test(source[index + 1])) {
         const parsed = parseDelimited(source, index + (double ? 2 : 1), double ? '$$' : '$', double, index,
           double, double ? MAX_DISPLAY_LENGTH : MAX_INLINE_LENGTH)
-        if (parsed) { formulas.push(parsed.formula); index = parsed.end; continue }
+        if (parsed) { formulas.push({ ...parsed.formula, start: index, end: parsed.end }); index = parsed.end; continue }
       }
       index += double ? 2 : 1
       continue

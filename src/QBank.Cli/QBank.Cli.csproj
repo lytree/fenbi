@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    命令行导入器：一个只干「无宿主导入」的独立小进程。
+
+    为什么单独成 exe，而不是塞进 QBank.Server 的 Program：
+    服务端是常驻的 Web 宿主，命令行只是管理端导入时临时拉起来的苦力 ——
+    分开放两边都好读，管理端也不必为了导一个文件去碰服务端的启动参数解析。
+
+    它只引用 QBank.Server.Core（领域方法 + EF Core + SQLite），不引用 Server 宿主，
+    所以不背 Kestrel / 自动发现 / 渲染这些常驻开销。随管理端 bundle 一起发布。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>QBank.Cli</RootNamespace>
+    <AssemblyName>QBank.Cli</AssemblyName>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\QBank.Server.Core\QBank.Server.Core.csproj" />
+  </ItemGroup>
+</Project>

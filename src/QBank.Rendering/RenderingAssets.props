@@ -1,0 +1,68 @@
+<Project>
+
+  <!--
+    渲染资产随宿主输出/发布：Typst 模板、第三方许可、以及按 RID 预取的原生工具。
+
+    - 模板与许可是纯文本，始终复制，保证 `rendering/templates`、`rendering/licenses` 存在；
+    - RaTeX / Typst 可执行文件与中文字体体积大且不入库，只在
+      `tools/rendering/.cache/<rid>/{bin,fonts}` 存在时复制（先运行 tools/rendering/fetch-assets.mjs）；
+    - 目录不存在时通配为空，`dotnet build` 不会因此失败——缺少工具时渲染按
+      `RENDERER_UNAVAILABLE` 降级，题库、答题与同步不受影响。
+
+    由中心 Server 与 QBank.Web / 桌面宿主共同 Import，避免两边各写一份复制规则。
+  -->
+  <PropertyGroup>
+    <RenderingRid Condition="'$(RenderingRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</RenderingRid>
+    <RenderingRid Condition="'$(RenderingRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</RenderingRid>
+    <RenderingCacheDir>$(MSBuildThisFileDirectory)..\..\tools\rendering\.cache\$(RenderingRid)</RenderingCacheDir>
+
+    <!--
+      PublishFolderType 只在 macOS / Mac Catalyst 的 app bundle 里生效，其余平台是惰性元数据。
+      但本项目组是「被引用项目」产出的，net10.0 项目默认会走 SDK 的 GCTPDI 优化，
+      该优化只保留 CopyToPublishDirectory / ExcludeFromSingleFile / TargetPath，
+      会把 PublishFolderType 连带 Link 一起丢掉——macOS 打包时于是判为「未知类型」并告警。
+      关掉这个优化，元数据才能完整传到桌面宿主的 ResolvedFileToPublish。
+      见 https://github.com/dotnet/macios/issues/20947
+    -->
+    <MSBuildDisableGetCopyToPublishDirectoryItemsOptimization>true</MSBuildDisableGetCopyToPublishDirectoryItemsOptimization>
+  </PropertyGroup>
+
+  <!--
+    PublishFolderType=Assembly 表示落进 app bundle 的 Contents/MonoBundle，也就是
+    AppContext.BaseDirectory。宿主（RatexFormulaRenderer）正是按 BaseDirectory/rendering/...
+    找模板、字体与 typst/render-svg，所以这里不能用默认的 Resource（Contents/Resources）
+    或手动塞进 Contents/MacOS，否则运行期一律找不到。
+
+    这里刻意用 Content 而不是 None：macOS 打包时只有 Content 派生项的自定义元数据能
+    完整传到 ResolvedFileToPublish，None 派生项会被判成「未知类型」丢弃（真机日志里
+    TypstTemplates / licenses / bin / fonts 仍刷 PublishFolderType 告警）。
+  -->
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)TypstTemplates\**\*"
+             Link="rendering\templates\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
+    <Content Include="$(MSBuildThisFileDirectory)Assets\licenses\**\*"
+             Link="rendering\licenses\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
+    <Content Include="$(RenderingCacheDir)\bin\**\*"
+             Link="rendering\bin\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
+    <Content Include="$(RenderingCacheDir)\fonts\**\*"
+             Link="rendering\fonts\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest"
+             PublishFolderType="Assembly" />
+  </ItemGroup>
+
+  <Target Name="QBankRenderingAssetsCheck" AfterTargets="Publish">
+    <Warning Condition="!Exists('$(PublishDir)rendering\bin')"
+             Text="发布包缺少 rendering/bin（RID=$(RenderingRid)）：公式 SVG 与整卷导出会返回 RENDERER_UNAVAILABLE。先运行 node tools/rendering/fetch-assets.mjs --rid $(RenderingRid)。" />
+  </Target>
+
+</Project>

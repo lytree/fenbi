@@ -241,8 +241,15 @@ class QuestionSearchActivity : AppCompatActivity() {
                 Intent(this, ExamActivity::class.java).apply {
                     putExtra(ExamActivity.EXTRA_QUESTION_IDS, ids.toLongArray())
                     putExtra(ExamActivity.EXTRA_PAPER_NAME, "题目检索")
-                    // 安卓端统一考试模式：检索勾选的题也按整卷考试口径判分。
-                    putExtra(ExamActivity.EXTRA_SESSION_PRESET, SessionPreset.PAPER_EXAM.code)
+                    // 开考弹窗选的模式：练习走正计时、即时判分；考试走倒计时、交卷后判分
+                    putExtra(
+                        ExamActivity.EXTRA_SESSION_PRESET,
+                        if (result.practice) {
+                            SessionPreset.PAPER_PRACTICE.code
+                        } else {
+                            SessionPreset.PAPER_EXAM.code
+                        },
+                    )
                     putExtra(ExamActivity.EXTRA_NEW_SESSION, true)
                     putExtra(ExamActivity.EXTRA_COUNT, result.options.count)
                     putExtra(ExamActivity.EXTRA_UNANSWERED_ONLY, result.options.unansweredOnly)

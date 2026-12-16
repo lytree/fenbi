@@ -46,6 +46,21 @@ object FormulaStore {
         memory[key] = svg
     }
 
+    /** 系统内存紧张时释放 SVG 字节；磁盘缓存仍在，重新显示时无需联网。 */
+    @Synchronized
+    fun clearMemory() = memory.clear()
+
+    /** 保留最近使用的一半条目；LinkedHashMap 的迭代顺序是最旧到最新。 */
+    @Synchronized
+    fun trimMemory() {
+        val target = MEMORY_ENTRIES / 2
+        val iterator = memory.entries.iterator()
+        while (memory.size > target && iterator.hasNext()) {
+            iterator.next()
+            iterator.remove()
+        }
+    }
+
     /** 先内存再磁盘；都没有返回 null，由调用方决定是否请求服务端。 */
     fun cached(context: Context, key: String, theme: String): CachedSvg? {
         if (!FormulaKey.isValid(key)) return null

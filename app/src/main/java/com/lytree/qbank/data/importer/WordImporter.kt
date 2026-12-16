@@ -148,7 +148,19 @@ object WordImporter {
         bytes: ByteArray,
         selectedIndices: Set<Int>? = null
     ): WordOutcome {
-        PinyinTable.ensure(context)
+        PinyinTable.acquire(context)
+        try {
+            return buildWithPinyin(format, bytes, selectedIndices)
+        } finally {
+            PinyinTable.release()
+        }
+    }
+
+    private fun buildWithPinyin(
+        format: WordFormat,
+        bytes: ByteArray,
+        selectedIndices: Set<Int>?
+    ): WordOutcome {
         val issues = ArrayList<ImportIssue>()
 
         val rows = extractRows(format, bytes, issues)

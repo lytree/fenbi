@@ -53,8 +53,8 @@
 | `accounts` | `accountId` | `email`/`phone`、`status`、`createdAt` | 账号 |
 | `devices` | `deviceId` | `accountId`、`tokenHash`、`lastSeenAt`、`revokedAt` | 设备与令牌 |
 | `libraries` | `gid` | `ownerAccountId`、`name`、`visibility`(private/shared)、`rev` | 题库（对应端上「导入组」之上的一层，可先 1:1 映射到组） |
-| `paper_sets` | `gid` | `libraryGid`、`title`、`source`、`createdAt`、`rev` | 导入组 |
-| `papers` | `gid` | `setGid`、`name`、`description`、`mode`、`durationMin`、`totalScore`、`profile`、`configJson`、`sourceKind`、`examYear`、`examRegion`、`contentRev`、`disabled`、`rev`、`updatedAt` | 试卷；`sourceKind` ∈ real/mock/section/exercise/other，旧卷 `other`，不按卷名猜 |
+| `paper_sets` | `gid` | `libraryGid`、`parentGid`、`title`、`source`、`createdAt`、`sortOrder`、`rev` | 导入组（套卷）；`parent_gid` 为空 = 顶层，套卷可以任意层级嵌套；`sort_order` 是同级内的列表次序，拖一次同级重编号，属于列表偏好、不进内容版本 |
+| `papers` | `gid` | `setGid`、`name`、`description`、`mode`、`durationMin`、`totalScore`、`profile`、`configJson`、`sourceKind`、`examYear`、`examRegion`、`contentRev`、`published`、`allowDownload`、`disabled`、`rev`、`updatedAt` | 试卷；`sourceKind` ∈ real/mock/section/exercise/other，旧卷 `other`，不按卷名猜 |
 | `questions` | `gid` | `paperGid`(可多对多时改关联表)、`position`、`type`、`stem`、`material`、`optionsJson`、`answer`、`analysis`、`knowledge`、`difficulty`、`region`、`subject`、`source`、`year`、`score`、`keywords`、`optionLayout`、`responseJson`、`gradingJson`、`disabled`、`rev`、`updatedAt` | 题目 |
 | `paper_questions` | (`paperGid`,`questionGid`) | `position` | 多对多（错题重练复用题目行时必需） |
 | `revisions` | (`entity`,`gid`,`rev`) | `payloadJson`、`actorDeviceId`、`createdAt` | 内容修订历史，用于冲突对比与回滚 |
@@ -84,7 +84,7 @@
 
 | 端上模型 | 端上字段 | 服务端字段 | 备注 |
 |---|---|---|---|
-| `PaperSet` | `id` / `title` / `source` / `createdAt` | `paper_sets.gid` / `title` / `source` / `createdAt` | 端上 `id` 走本地映射表 |
+| `PaperSet` | `id` / `title` / `source` / `createdAt` / `parentId` | `paper_sets.gid` / `title` / `source` / `createdAt` / `parent_gid` | 端上 `id` 走本地映射表；`parentId` 0 = 顶层 |
 | `Paper` | `id`、`setId`、`profile`、`configJson`、`sourceKind`、`examYear`、`examRegion`、`contentRev`、`disabled`、`durationMin`、`totalScore`、`mode` | `papers.*` 同名 + `rev` | `profile` 枚举沿用 `PaperProfile.code`；`sourceKind` 存小写 code，API 接受大写并规范化；`examYear/examRegion` 是可编辑显示值，与题目 `year/region` 独立 |
 | `Question` | `type.code`、`options[{k,t}]`、`optionLayout`、`responseJson`、`gradingJson`、`disabled` | `questions.*` 同名 | 选项落库为 `optionsJson`；API 出入参用 `options:[{key,text}]`（与 MCP `optionSchema` 一致） |
 | `ResponseSpec` | `version`、`kind`、`taskKind`、`minChars`、`maxChars`、`recommendedChars`、`inputModes`、`charCount`、`expectedCount`、`blankIds`、`lefts`、`rights`、`fragments`、`number`、`caseSensitive`、`ignorePunctuation` | `questions.responseJson` | 保持端上 JSON 结构，服务端只做 schema 校验不重排字段 |
@@ -133,9 +133,12 @@
 | 端点 | 方法 | 说明 |
 |---|---|---|
 | `/v1/libraries` | GET / POST | 列出 / 新建题库 |
-| `/v1/sets?libraryGid=` | GET | 导入组列表 |
-| `/v1/papers?setGid=&sourceKind=&examYear=&examRegion=&profile=&subject=&includeDisabled=` | GET | 试卷列表（不含题目，带 `questionCount`、`missingAnswers`）；筛选项按 AND 组合，默认不含停用卷 |
-| `/v1/papers/{paperGid}` | GET | 单卷 + 全部题目（可 `?includeDisabled=true`） |
+| `/v1/sets?libraryGid=` | GET | 导入组（套卷）列表，带 `parentGid` / `sortOrder`；按 `sort_order` 升序，没排过的（0）按 `updatedAt` 倒序，端上按 `parentGid` 拼树。`libraryGid` 可省 → 返回全账号的组（跨题库的整体次序只有一次查询才对得上，端上要拼全量时用这个） |
+| `/v1/sets/order` | POST | `{items:[{gid, parentGid}]}`：数组次序 = 同级次序，`parentGid` 决定挂到哪个父套卷（空 = 顶层）；每级各自重编号 0..n-1；父级不存在、挂到自己下面或成环返回 400；不传的组排在后面，不认识的 gid 忽略；不动 `rev` / `contentRev`。兼容旧格式 `{setGids:[...]}`（只排序、不改层级） |
+| `/v1/papers?setGid=&sourceKind=&examYear=&examRegion=&profile=&subject=&includeDisabled=` | GET | 学习端仅列出 `published && allowDownload && !disabled` 的卷，带题量、缺答案数和这三个标记。其他筛选按 AND 组合，`includeDisabled` 不放宽试卷限制 |
+| `/v1/papers/{paperGid}` | GET | 学习端按列表同一条件取卷，不可下载返回 404。`includeDisabled=true` 仅影响卷内题目 |
+| `/v1/editor/papers`、`/v1/editor/papers/{paperGid}` | GET | 所属账号管理自己的试卷，含草稿与禁止下载的卷。列表默认隐藏停用卷 |
+| `/v1/editor/papers/{paperGid}/config` | PUT | 传 `{baseRev,payload:{published,allowDownload}}`。两个布尔值依次为 false/false（草稿）、true/false（已发布但禁止下载）、true/true（已发布且允许下载）。新卷和迁移时没有发布记录的旧卷默认草稿。撤回不删除已有离线副本 |
 | `/v1/papers/{paperGid}` | PUT | 整卷覆盖写（带 `baseRev`；`sourceKind` 非法返回 400） |
 | `/v1/papers/metadata` | PUT | 批量改 `sourceKind` / `examYear` / `examRegion`，逐卷 `baseRev` 冲突返回 409，不动题目与成绩 |
 | `/v1/papers/{paperGid}/questions` | POST | 追加题目 |
@@ -474,4 +477,4 @@ avahi-browse -rt _qbank._tcp     # Linux
 
 - 服务端须监听 `0.0.0.0`（只听 `127.0.0.1` 时手机连不上，启动日志会告警）。
 - 防火墙放行 **UDP 48787**（广播）、**UDP 5353**（mDNS 组播）、**TCP 8787**。
-- 实现：服务端 `server/Http/DiscoveryService.cs`（UDP）与 `server/Http/MdnsAdvertiserService.cs`（mDNS），共用 `DiscoveryEndpoints` 解析监听端口；安卓端 `data/cloud/ServerDiscovery.kt`（设置页「自动发现局域网服务器」）。
+- 实现：服务端 `src/QBank.Server/Http/DiscoveryService.cs`（UDP）与 `src/QBank.Server/Http/MdnsAdvertiserService.cs`（mDNS），共用 `DiscoveryEndpoints` 解析监听端口；安卓端 `data/cloud/ServerDiscovery.kt`（设置页「自动发现局域网服务器」）。

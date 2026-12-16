@@ -41,8 +41,8 @@ android {
         applicationId = "com.lytree.qbank"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 98
-        versionName = versionNameOverride ?: "1.2.1"
+        versionCode = versionCodeOverride ?: 136
+        versionName = versionNameOverride ?: "1.7.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 云端凭证编进 BuildConfig；空串表示未配置，运行时回落到 App 内手填的值
@@ -110,6 +110,10 @@ android {
     kotlinOptions {
         jvmTarget = "21"
     }
+
+    // 政治页只使用导图，大纲库仍供 Web 和服务端使用。
+    sourceSets["main"].assets.srcDir("../assets/shared")
+    androidResources.ignoreAssetsPatterns.add("recite_library.json")
 
     buildFeatures {
         viewBinding = true

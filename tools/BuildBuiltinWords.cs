@@ -3,7 +3,7 @@
 //
 // 用法：
 //   dotnet run tools/BuildBuiltinWords.cs -- <源文件.docx> <输出.csv>
-//   dotnet run tools/BuildBuiltinWords.cs -- "C:/Users/me/Downloads/成语与实词汇总（合并版）.docx" app/src/main/assets/builtin/words.csv
+//   dotnet run tools/BuildBuiltinWords.cs -- "C:/Users/me/Downloads/成语与实词汇总（合并版）.docx" assets/shared/builtin/words.csv
 //
 // 源文档结构（必须一致，否则脚本会报错而不是瞎猜）：
 //   子表一 · 成语汇总

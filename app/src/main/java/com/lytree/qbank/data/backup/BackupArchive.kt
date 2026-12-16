@@ -250,7 +250,16 @@ object BackupArchive {
     /**
      * 把备份包解到 [destDir]（会先清空）。只读不写库，落地由 [BackupManager.restore] 负责。
      */
-    fun open(zip: File, destDir: File): Opened {
+    fun open(zip: File, destDir: File): Opened =
+        try {
+            openUnchecked(zip, destDir)
+        } catch (e: Exception) {
+            // 校验失败也不能把半解压的临时库 / 配图留在 cache。
+            runCatching { destDir.deleteRecursively() }
+            throw e
+        }
+
+    private fun openUnchecked(zip: File, destDir: File): Opened {
         if (!zip.isFile || zip.length() == 0L) throw BackupException("备份文件读不到")
 
         destDir.deleteRecursively()

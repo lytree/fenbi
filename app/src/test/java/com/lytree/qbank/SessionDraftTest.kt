@@ -4,6 +4,7 @@ import android.content.ContentValues
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.AnswerState
 import com.lytree.qbank.data.model.ExamRecord
+import com.lytree.qbank.data.model.SessionItemSpec
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +45,74 @@ class SessionDraftTest {
                 put("position", index)
             })
         }
+    }
+
+    @Test
+    fun remote_record_opens_without_downloading_the_paper() {
+        assertTrue(helper.applyRemoteRecord("remote", "missing", "原卷", "记录", "exam", "done",
+            "", 1L, 2L, 1, 1.0, 1.0, ""))
+        val snapshot = com.lytree.qbank.data.model.Question(stem = "历史题面", answer = "B")
+        assertTrue(helper.applyRemoteRecordAnswer("remote", "remote-q", userAnswer = "B", snapshot = snapshot))
+        val rid = requireNotNull(helper.localIdOf("record", "remote"))
+        assertEquals("历史题面", helper.getRecord(rid)?.results?.single()?.question?.stem)
+        assertEquals("B", helper.sessionQuestions(rid).single().answer)
+    }
+
+    @Test
+    fun original_questions_survive_replacement_and_soft_deletion() {
+        val rid = helper.ensureDraftRecord(paperId, "exam", 10L, clientSessionId = "history",
+            items = listOf(SessionItemSpec(questionId = q2), SessionItemSpec(questionId = q1)))
+        db.execSQL("UPDATE questions SET stem = '新版' WHERE id = ?", arrayOf<Any>(q1))
+        helper.deletePaper(paperId)
+        assertTrue(helper.listPapers(includeDisabled = true).none { it.id == paperId })
+        assertEquals(listOf("第二题", "第一题"), helper.sessionQuestions(rid).map { it.stem })
+        assertNotNull(helper.getRecord(rid))
+        helper.deleteRecord(rid)
+        assertNull(helper.getRecord(rid))
+        assertTrue(helper.sessionQuestions(rid).isEmpty())
+        db.rawQuery("SELECT COUNT(*) FROM session_questions WHERE record_id = ?", arrayOf(rid.toString())).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(2, it.getInt(0))
+        }
+    }
+
+    @Test
+    fun refresh_only_the_selected_draft_and_keep_answers_and_order() {
+        fun start(key: String) = helper.ensureDraftRecord(paperId, "exam", 10L, clientSessionId = key,
+            items = listOf(SessionItemSpec(questionId = q2), SessionItemSpec(questionId = q1)))
+        val rid = start("refresh")
+        val other = start("other")
+        helper.saveDraftAnswer(rid, q1, AnswerState.text(q1, "A", updatedAt = 100L).toEnvelopeJson().toString(),
+            "A", marked = true, clientUpdatedAt = 100L)
+        val before = helper.sessionQuestions(rid)
+        assertTrue(helper.pendingQuestionUpdates(rid, before).isEmpty())
+        db.execSQL("UPDATE questions SET stem = '新版' WHERE id = ?", arrayOf<Any>(q1))
+        db.execSQL("UPDATE questions SET disabled = 1, stem = '停用' WHERE id = ?", arrayOf<Any>(q2))
+        val updates = helper.pendingQuestionUpdates(rid, before)
+        assertEquals(listOf(q1), updates.map { it.id })
+        assertEquals(before, helper.sessionQuestions(rid))
+        assertTrue(helper.applyQuestionUpdates(rid, updates))
+        assertEquals(listOf("第二题", "新版"), helper.sessionQuestions(rid).map { it.stem })
+        assertEquals(before, helper.sessionQuestions(other))
+        assertEquals("A", helper.loadDraftAnswers(rid).single().userAnswer)
+        assertTrue(helper.pendingQuestionUpdates(rid, helper.sessionQuestions(rid)).isEmpty())
+    }
+
+    @Test
+    fun refresh_rejects_stale_versions_and_completed_sessions() {
+        val rid = helper.ensureDraftRecord(paperId, "exam", 10L, clientSessionId = "locked",
+            items = listOf(SessionItemSpec(questionId = q1)))
+        val before = helper.sessionQuestions(rid)
+        db.execSQL("UPDATE questions SET answer = 'B'")
+        val updates = helper.pendingQuestionUpdates(rid, before)
+        db.execSQL("UPDATE questions SET answer = 'C'")
+        assertFalse(helper.applyQuestionUpdates(rid, updates))
+        val latest = helper.pendingQuestionUpdates(rid, before)
+        assertEquals("C", latest.single().answer)
+        finalize(rid)
+        assertTrue(helper.pendingQuestionUpdates(rid, before).isEmpty())
+        assertFalse(helper.applyQuestionUpdates(rid, latest))
+        assertEquals(before, helper.sessionQuestions(rid))
     }
 
     @After

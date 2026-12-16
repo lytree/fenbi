@@ -3,7 +3,7 @@
 //   资料分析试卷包.zip     —— 试卷包新结构：试卷.xlsx + images/资料分析折线图.png + README.txt
 //   材料题示例.xlsx        —— 一则材料带多道小题（4 组材料，题量 4/5/2/2），试「弹出材料」左右切题用
 //
-// 数据源：仓库根的 sample/*.json（资料分析示例、行测基础示例、材料题示例）。
+// 数据源：仓库根的 assets/samples/*.json（资料分析示例、行测基础示例、材料题示例）。
 // 用法：node tools/make_samples.js
 const fs = require('fs');
 const path = require('path');
@@ -12,7 +12,7 @@ const ROOT = path.join(__dirname, '..');
 const SAMPLES = path.join(ROOT, 'app/src/main/assets/samples');
 const HEADERS = ['题型', '题干', '材料', '图片', '选项A', '选项B', '选项C', '选项D', '答案', '解析', '知识点', '难度', '地区', '科目', '来源', '年份', '分值'];
 
-/* ---------------- 最小 xlsx 写入器（与 templates/make_templates.js 同一套实现） ---------------- */
+/* ---------------- 最小 xlsx 写入器（与 assets/templates/make_templates.js 同一套实现） ---------------- */
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const colName = i => {
   let s = ''; i++;
@@ -103,7 +103,7 @@ function writeZip(entries, outFile) {
 
 /* ---------------- 数据准备 ---------------- */
 
-const src = JSON.parse(fs.readFileSync(path.join(ROOT, 'sample/资料分析示例.json'), 'utf8'));
+const src = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/samples/资料分析示例.json'), 'utf8'));
 const PNG_NAME = '资料分析折线图.png';
 const pngBuf = fs.readFileSync(path.join(SAMPLES, PNG_NAME));
 
@@ -134,7 +134,7 @@ const pkgReadme = `资料分析试卷包（示例）
   README.txt                   这个文件，不参与导入（也可以删）
 
 怎么用：
-  1. 把 试卷.xlsx 换成你自己的（模板见仓库 templates/试卷模板.xlsx）；
+  1. 把 试卷.xlsx 换成你自己的（模板见仓库 assets/templates/试卷模板.xlsx）；
   2. 图片放进 images/（文件名任意，Excel 的「材料 / 图片」列里写 images/xxx.png 这样的相对路径）；
   3. 整个文件夹压成 zip（外层多包一层文件夹也没关系）；
   4. App 里「导入」选这个 zip。
@@ -181,15 +181,15 @@ console.log('示例已生成：资料分析示例.xlsx / 资料分析试卷包.z
 
 /* ---------------- 行测基础示例.xlsx（同步为新表头） ---------------- */
 
-const baseSrc = JSON.parse(fs.readFileSync(path.join(ROOT, 'sample/行测基础示例.json'), 'utf8'));
+const baseSrc = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/samples/行测基础示例.json'), 'utf8'));
 const baseRows = baseSrc.questions.map(q => toRow(q, q.material));
 fs.writeFileSync(path.join(SAMPLES, '行测基础示例.xlsx'),
   Buffer.concat(writeZipChunks(buildXlsx([{ name: '试卷', rows: [HEADERS, ...baseRows] }]))));
 console.log(`行测基础示例.xlsx：${baseSrc.questions.length} 题`);
 
-/* ---------------- 仓库 sample/ 目录同步（新结构：xlsx + images/） ---------------- */
+/* ---------------- 仓库 assets/samples/ 目录同步（新结构：xlsx + images/） ---------------- */
 
-const SAMPLE_DIR = path.join(ROOT, 'sample');
+const SAMPLE_DIR = path.join(ROOT, 'assets/samples');
 fs.writeFileSync(path.join(SAMPLE_DIR, '行测基础示例.xlsx'),
   Buffer.concat(writeZipChunks(buildXlsx([{ name: '试卷', rows: [HEADERS, ...baseRows] }]))));
 
@@ -213,13 +213,13 @@ for (const f of ['行测基础示例.csv', '行测基础示例.txt', '资料分�
   const p2 = path.join(SAMPLE_DIR, f);
   if (fs.existsSync(p2)) fs.unlinkSync(p2);
 }
-console.log('sample/ 已同步：行测基础示例.xlsx / 资料分析试卷包（试卷.xlsx + images/）');
+console.log('assets/samples/ 已同步：行测基础示例.xlsx / 资料分析试卷包（试卷.xlsx + images/）');
 
 /* ---------------- 材料题示例.xlsx（一则材料带多道小题 · 多组） ---------------- */
 
 // 材料列的写法就是「同一段文本逐行重复」——一组材料的判据是**连续相同的材料文本**，
 // 所以这里不另建分组字段，直接按 JSON 里的 material 原样铺成行，靠行序把它们排在一起。
-const materialSrc = JSON.parse(fs.readFileSync(path.join(ROOT, 'sample/材料题示例.json'), 'utf8'));
+const materialSrc = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/samples/材料题示例.json'), 'utf8'));
 const materialRows = materialSrc.questions.map(q => toRow(q, q.material));
 const materialXlsx = Buffer.concat(
   writeZipChunks(buildXlsx([{ name: '试卷', rows: [HEADERS, ...materialRows] }])));

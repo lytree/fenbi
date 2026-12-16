@@ -98,13 +98,7 @@ class MindMapGraphView @JvmOverloads constructor(
         typeface = Typeface.DEFAULT_BOLD
     }
 
-    /**
-     * 夜读开关。
-     *
-     * 本 App 的夜间不是系统 DayNight（见 themes.xml 的说明），只在需要的地方局部换色；
-     * 背诵模块其余页面没有夜间，但导图是全屏看图的页面，晚上盯着白底很刺眼，
-     * 所以这一页自带一个开关（宿主放在标题栏右上角，选择存库，下次进来沿用）。
-     */
+    /** 自绘节点需要根据全局主题重建文字布局。 */
     private var night = false
 
     // 配色：日间 / 夜间两套令牌，换肤时由 [applyPalette] 整体改写

@@ -18,6 +18,15 @@ import org.junit.Test
 class OptionImageParseTest {
 
     @Test
+    fun `混用两种图片标记时保留图文顺序`() {
+        val c = MaterialRenderer.splitOption("甲[图片](a.png)乙![图](b.png)丙")
+        assertEquals(listOf("a.png", "b.png"), c.images.map { it.src })
+        assertEquals(listOf("甲", "乙", "丙"), c.textRuns)
+        assertTrue(c.interleaved)
+        assertFalse(MaterialRenderer.splitOption("甲![图](b.png)").interleaved)
+    }
+
+    @Test
     fun `纯文字选项原样保留`() {
         val c = MaterialRenderer.splitOption("甲、乙两地相距 120 公里")
         assertEquals("甲、乙两地相距 120 公里", c.text)

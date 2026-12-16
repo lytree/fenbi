@@ -74,14 +74,6 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:text="发送追问" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAiSave"
-            style="@style/FbPrimaryButton"
-            android:layout_width="0dp"
-            android:layout_marginStart="@dimen/fb_space_8"
-            android:layout_weight="1"
-            android:text="保存到解析" />
     </LinearLayout>
 
     <com.google.android.material.button.MaterialButton

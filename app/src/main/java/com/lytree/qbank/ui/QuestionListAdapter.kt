@@ -123,7 +123,7 @@ class QuestionListAdapter(
         // 本题在卷面树上的位置：「材料组」内才有脊线，组首还多一个材料节点
         val group = structure.groupAt(position)
         val inTree = group?.isMaterialGroup == true && !hideAllMaterials
-        val rail = if (inTree && group != null) {
+        val rail = if (inTree) {
             QuestionCardBinder.RailMark(
                 above = position > group.startIndex,
                 below = position < group.endIndex - 1,
@@ -161,12 +161,12 @@ class QuestionListAdapter(
                     ?.let { ModuleHeaders.headerOf(ctx, it) }
             },
             rail = rail,
-            materialLabel = if (inTree && group != null) {
+            materialLabel = if (inTree) {
                 ctx.getString(R.string.tree_material_label, structure.materialOrdinal(group))
             } else {
                 null
             },
-            materialCollapsed = inTree && group != null &&
+            materialCollapsed = inTree &&
                 position == group.startIndex && group.startIndex in collapsedGroups,
             // 解析页：选项只读，但笔 / 标记 / 收藏照旧；统计与笔记卡只在传了才画
             readOnly = readOnly,

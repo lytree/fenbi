@@ -7,6 +7,7 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -236,7 +237,11 @@ object QuestionCardBinder {
             b.tvPending.setBackgroundResource(
                 if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag
             )
-            b.tvPending.setTextColor(ContextCompat.getColor(ctx, R.color.partial))
+            b.tvPending.setTextColor(
+                ContextCompat.getColor(
+                    ctx, if (night) R.color.fb_night_warning_text else R.color.partial
+                )
+            )
         }
 
         val iconColor = ContextCompat.getColor(
@@ -248,14 +253,25 @@ object QuestionCardBinder {
             if (isMarked) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
         )
         b.btnMark.setColorFilter(
-            if (isMarked) ContextCompat.getColor(ctx, R.color.fb_primary) else iconColor
+            if (isMarked) {
+                ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
+            } else {
+                iconColor
+            }
         )
         val isFavorite = q.id in favorites
         b.btnFavorite.setImageResource(
             if (isFavorite) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star
         )
         b.btnFavorite.setColorFilter(
-            if (isFavorite) ContextCompat.getColor(ctx, R.color.fb_card_num_favorite) else iconColor
+            if (isFavorite) {
+                ContextCompat.getColor(
+                    ctx,
+                    if (night) R.color.fb_night_card_num_favorite else R.color.fb_card_num_favorite
+                )
+            } else {
+                iconColor
+            }
         )
         b.btnScratch.setColorFilter(iconColor)
 
@@ -294,7 +310,7 @@ object QuestionCardBinder {
             b.stemRich.visibility = View.GONE
             b.stemRich.removeAllViews()
             val stem = MaterialRenderer.splitInline(q.stem)
-            b.tvStem.text = stem.text
+            b.tvStem.text = InlineMarkdown.render(ctx, stem.text)
             b.tvStem.visibility = if (stem.text.isBlank()) View.GONE else View.VISIBLE
             b.tvStem.setTextColor(
                 ContextCompat.getColor(
@@ -357,7 +373,7 @@ object QuestionCardBinder {
         } else if (q.type == QuestionType.FILL) {
             buildFillAnswerInputs(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly)
         } else if (q.type == QuestionType.MATCH || q.type == QuestionType.ORDER) {
-            val structured = StructuredAnswerView(ctx).apply {
+            val structured = StructuredAnswerView(ctx, night).apply {
                 onCommit = { payload, summary ->
                     answers[q.id] = summary
                     if (cb.onStructuredAnswerChanged != null) {
@@ -403,29 +419,16 @@ object QuestionCardBinder {
     }
 
     /**
-     * 题卡顶部预留一条写画工具条的高度。
+     * 题卡顶部不再为写画工具条预留高度。
      *
-     * 工具条（[InkToolbarController] + `view_fb_ink_bar.xml`）是**悬浮**在内容区最上面的一条：
-     * 进写画时这道题会被顶到内容区顶边（[ExamActivity.startInkFor]），卡片自己不预留，
-     * 工具条正好压在题号 / 材料标签上，一进写画就看不见这题在问什么。
-     *
-     * 预留量 = 工具条高 − 首块内容自带的上留白。首块可能是模块说明卡（外边距）、
-     * 材料块（paddingTop）或题号行（paddingTop），三者不一样，所以各算各的；
-     * 直接整条加上去的话，每题顶上会白多出十几 dp，题与题之间空得离谱。
+     * 工具条已经移到全屏最顶部、直接盖住标题栏（见 activity_exam.xml / activity_question_review.xml），
+     * 内容区从标题栏下方开始，题卡和工具条不再重叠；进写画把题卡滚到内容区顶部时不会被压住。
+     * 布局里的 `inkBarReserve` 保留但高度归零。
      */
     private fun bindInkBarReserve(b: ItemQuestionPageBinding) {
-        val barH = b.root.resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        val firstInset = when {
-            b.moduleHeader.root.visibility == View.VISIBLE ->
-                (b.moduleHeader.root.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-
-            b.materialBox.visibility == View.VISIBLE -> b.materialBox.paddingTop
-            else -> b.questionActionBar.paddingTop
-        }
-        val h = (barH - firstInset).coerceAtLeast(0)
         val lp = b.inkBarReserve.layoutParams
-        if (lp.height != h) {
-            lp.height = h
+        if (lp.height != 0) {
+            lp.height = 0
             b.inkBarReserve.layoutParams = lp
         }
     }
@@ -689,10 +692,10 @@ object QuestionCardBinder {
         val correctness = if (revealNow) Judge.fillBlankCorrectness(q, raw, answerState) else emptyList()
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
-        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
-        val okColor = ContextCompat.getColor(ctx, R.color.right)
+        val errorColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_danger else R.color.wrong)
+        val okColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_success else R.color.right)
         val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
-        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val inputs = ArrayList<android.widget.EditText>()
         val unitInputs = ArrayList<android.widget.EditText?>()
         val fixedUnit = response?.number?.unit?.takeIf { it.isNotBlank() }.orEmpty()
@@ -961,10 +964,10 @@ object QuestionCardBinder {
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
         val metaColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)
-        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
-        val primaryColor = ContextCompat.getColor(ctx, R.color.fb_primary)
+        val errorColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_danger else R.color.wrong)
+        val primaryColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
         val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
-        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val padH = ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start)
         val padEnd = ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h)
 
@@ -1329,7 +1332,7 @@ object QuestionCardBinder {
      * A/B/C/D 徽标放在图上方居中——图一高，徽标在左侧会把整行撑歪。
      *
      * 手势：**点图 = 看大图，点字母圈 / 行内空白 = 选中，长按 = 打叉**。
-     * 图比格子窄时按原图宽度居中放着，不为了填满格子把图拉糊。
+     * 图片按格宽等比显示，过高时缩回格子内。
      *
      * [selectedProvider] 传函数而不是快照：行内的「打叉 / 恢复」是就地重画的，
      * 得快照会读到打叉前的选中态（叉还在、圈还是蓝的）。
@@ -1467,7 +1470,11 @@ object QuestionCardBinder {
     ) {
         val ctx = item.root.context
         val content = MaterialRenderer.splitOption(text)
-        item.tvText.text = content.text
+        // 每次重绑先清掉旧富文本，避免 RecyclerView 复用后叠加多个公式 View。
+        item.optionRich.removeAllViews()
+        item.optionRich.visibility = View.GONE
+        val body = if (content.interleaved) "" else content.text
+        item.tvText.text = InlineMarkdown.render(ctx, body)
         item.tvText.setTextColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
@@ -1475,23 +1482,22 @@ object QuestionCardBinder {
         )
         item.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
         item.tvText.setLineSpacing(5f * ctx.resources.displayMetrics.density * fontScale, 1f)
-        item.tvText.visibility = if (content.text.isNotEmpty()) View.VISIBLE else View.GONE
+        item.tvText.visibility = if (body.isNotEmpty()) View.VISIBLE else View.GONE
 
         // 公式选项与题干共用 RaTeX 原生 Span；普通选项仍走原生 TextView。
-        val formula = content.text.takeIf { MathRenderer.containsFormula(it) }
+        val formula = body.takeIf { MathRenderer.containsFormula(it) }
         if (formula != null) {
             item.tvText.visibility = View.GONE
-            val body = item.optionBody
+            item.optionRich.visibility = View.VISIBLE
             val rich = MathRenderer.buildParagraph(
                 ctx, formula, night, 16f * fontScale, 5f * fontScale,
                 if (night) R.color.fb_night_text_body else R.color.fb_option_text
             )
-            body.addView(
+            item.optionRich.addView(
                 rich,
-                1,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
         }
@@ -1520,6 +1526,18 @@ object QuestionCardBinder {
                 ctx, item.optionMedia, content.images, night,
                 onLongPress = onImageLongPress
             )
+            if (content.interleaved) {
+                // 从后向前插入，前面图片的索引保持不变。
+                for (i in content.textRuns.indices.reversed()) {
+                    val run = content.textRuns[i]
+                    if (run.isEmpty()) continue
+                    val paragraph = MathRenderer.buildParagraph(
+                        ctx, run, night, 16f * fontScale, 5f * fontScale,
+                        if (night) R.color.fb_night_text_body else R.color.fb_option_text
+                    )
+                    item.optionMedia.addView(paragraph, i)
+                }
+            }
         } else {
             item.optionMedia.visibility = View.GONE
             item.optionMedia.removeAllViews()
@@ -1659,7 +1677,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标三态：未选（灰描边灰字）/ 已选（蓝实心白字）/ 判分后对错（绿·红实心白字） */
+    /** 圆形徽标：未选灰描边 / 已选雾紫实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
@@ -1671,16 +1689,30 @@ object QuestionCardBinder {
         val ctx = item.root.context
         when {
             reveal == Reveal.RIGHT -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_right)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, android.R.color.white))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_right_night else R.drawable.bg_fb_circle_right
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else R.color.on_right)
+                )
             }
             reveal == Reveal.WRONG -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_wrong)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, android.R.color.white))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_wrong_night else R.drawable.bg_fb_circle_wrong
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_danger else R.color.on_wrong)
+                )
             }
             selected -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_selected)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, R.color.fb_circle_on))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_selected_night else R.drawable.bg_fb_circle_selected
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(
+                        ctx, if (night) R.color.fb_night_text_on_primary else R.color.fb_circle_on
+                    )
+                )
             }
             else -> {
                 item.tvKey.setBackgroundResource(

@@ -11,6 +11,7 @@ import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamScope
 import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperStructure
+import com.lytree.qbank.data.offline.DownloadTask
 import com.lytree.qbank.databinding.ItemPaperBinding
 import com.lytree.qbank.databinding.ItemPaperLevelBinding
 import com.lytree.qbank.databinding.ItemPaperSetBinding
@@ -21,10 +22,10 @@ import java.util.Locale
 /**
  * 首页试卷树：**导入组 → 试卷 → 大类 → 材料** 四级，一层层摊开。
  *
- * 每一层都能直接当一张卷来答（[ExamScope] 负责把范围带进答题页）：
+ * 试卷、大类和材料都能直接作答（[ExamScope] 负责把范围带进答题页）：
  *
  * ```
- * 2024国考行测           6 份 · 240 题   [整组作答]   ← 整组合成一张卷
+ * 2024国考行测           6 份 · 240 题
  *   资料分析             30 题  ›                     ← 整卷作答
  *     资料分析           20 题  ›                     ← 只做这个大类
  *       材料1             5 题                        ← 只做这一则材料
@@ -33,13 +34,21 @@ import java.util.Locale
  * 层级是**懒加载**的：试卷行展开时才读题、建 [PaperStructure]，首页不用一次性把几十份卷的
  * 题目全读进内存。展开状态由 Fragment 持有（跨刷新 / 切 Tab 保持）。
  */
-class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private sealed interface Node {
-        data class Header(val set: PaperSet, val collapsed: Boolean) : Node
+        data class Header(val set: PaperSet, val collapsed: Boolean, val depth: Int) : Node {
+            val tile get() = depth == 0 && collapsed
+        }
 
         /** 一份卷：点整行 = 整卷作答；点行尾箭头 = 展开层级 */
-        data class Row(val paper: Paper, val expanded: Boolean, val moduleCount: Int) : Node
+        data class Row(
+            val paper: Paper,
+            val archived: Boolean,
+            val expanded: Boolean,
+            val moduleCount: Int,
+            val depth: Int,
+        ) : Node
 
         /** 一个大类：点整行 = 只做这个大类；有材料时箭头可展开 */
         data class SectionRow(
@@ -49,7 +58,8 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             val scopeKey: String,
             val sectionKey: String,
             val expanded: Boolean,
-            val expandable: Boolean
+            val expandable: Boolean,
+            val depth: Int,
         ) : Node
 
         /** 一则材料：点整行 = 只做这一则材料 */
@@ -57,7 +67,8 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             val paperId: Long,
             val title: String,
             val count: Int,
-            val scopeKey: String
+            val scopeKey: String,
+            val depth: Int,
         ) : Node
     }
 
@@ -66,9 +77,6 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var onPaperClick: ((Paper) -> Unit)? = null
     var onPaperLongClick: ((Paper) -> Unit)? = null
     var onProfileClick: ((Paper) -> Unit)? = null
-
-    /** 点组标题上的「整组作答」：把整组的卷子合成一张卷 */
-    var onGroupAnswer: ((PaperSet) -> Unit)? = null
 
     /** 点了组标题：参数是这一组和「点完之后是否收起」 */
     var onToggleSet: ((PaperSet, Boolean) -> Unit)? = null
@@ -83,67 +91,126 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** 点了大类 / 材料行：按范围开练（题目页自己算标题） */
     var onAnswerScope: ((paperId: Long, scopeKey: String) -> Unit)? = null
 
+    /** 多选下载：点行只切换勾选，不进入答题 */
+    var onTogglePaperSelect: ((Paper) -> Unit)? = null
+    var onToggleSetSelect: ((PaperSet) -> Unit)? = null
+
+    /** 点下载状态胶囊：查看失败原因 / 重试 / 更新入口 */
+    var onDownloadStateClick: ((Paper) -> Unit)? = null
+
+    private var downloads: Map<String, DownloadTask> = emptyMap()
+    private var selecting = false
+    private var selected: Set<String> = emptySet()
+    private var fullSets: Map<Long, PaperSet> = emptyMap()
+
     /**
      * @param collapsed 已收起的组 id；组 id 为 0（未分组）时用 [UNGROUPED_KEY] 表示
      * @param expandedPapers 已展开大类的试卷 id
      * @param expandedSections 已展开材料的 sectionKey 集合（见 [sectionKey]）
      * @param structures 已加载的试卷结构（只有展开过的卷才在里面）
+     * @param downloads 进行中的下载任务，按 paper gid 索引
      */
     fun submit(
         sets: List<PaperSet>,
         collapsed: Set<Long>,
         expandedPapers: Set<Long>,
         expandedSections: Set<String>,
-        structures: Map<Long, PaperStructure>
+        structures: Map<Long, PaperStructure>,
+        downloads: Map<String, DownloadTask> = emptyMap(),
+        selecting: Boolean = false,
+        selected: Set<String> = emptySet(),
+        fullSets: Map<Long, PaperSet> = emptyMap(),
     ) {
+        this.fullSets = fullSets
+        this.downloads = downloads
+        this.selecting = selecting
+        this.selected = selected
         nodes.clear()
         sets.forEach { set ->
-            val folded = keyOf(set) in collapsed
-            nodes.add(Node.Header(set, folded))
-            if (folded) return@forEach
-            set.papers.forEach { paper ->
-                val structure = structures[paper.id]
-                val expanded = paper.id in expandedPapers && structure != null
-                nodes.add(
-                    Node.Row(
-                        paper = paper,
-                        expanded = expanded,
-                        moduleCount = structure?.sections?.size ?: 0
-                    )
-                )
-                if (!expanded) return@forEach
-                structure!!.sections.forEachIndexed { sectionIndex, section ->
-                    val key = sectionKey(paper.id, section.startIndex)
-                    val expandable = section.groups.any { it.isMaterialGroup }
-                    val sectionExpanded = expandable && key in expandedSections
-                    nodes.add(
-                        Node.SectionRow(
-                            paperId = paper.id,
-                            title = section.name ?: UNCATEGORIZED,
-                            count = section.count,
-                            scopeKey = ExamScope.ofSection(section).key,
-                            sectionKey = key,
-                            expanded = sectionExpanded,
-                            expandable = expandable
-                        )
-                    )
-                    if (!sectionExpanded) return@forEachIndexed
-                    // 材料序号在同一大类内从 1 数，与 ExamScope.label() 的「材料N」一致
-                    section.groups.filter { it.isMaterialGroup }.forEachIndexed { index, group ->
-                        nodes.add(
-                            Node.MaterialRow(
-                                paperId = paper.id,
-                                title = MATERIAL_FMT.format(index + 1),
-                                count = group.count,
-                                scopeKey = ExamScope.ofMaterial(group).key
-                            )
-                        )
-                    }
-                }
-            }
+            addSet(set, depth = 0, collapsed, expandedPapers, expandedSections, structures)
         }
         notifyDataSetChanged()
     }
+
+    /**
+     * 套卷树按 DFS 摊平：**父套卷 → 自己直接挂的卷 → 子套卷（再往里缩一格）**。
+     * 深度不限；子套卷的卷、大类、材料依次多缩一层。
+     */
+    private fun addSet(
+        set: PaperSet,
+        depth: Int,
+        collapsed: Set<Long>,
+        expandedPapers: Set<Long>,
+        expandedSections: Set<String>,
+        structures: Map<Long, PaperStructure>,
+    ) {
+        val folded = keyOf(set) in collapsed
+        nodes.add(Node.Header(set, folded, depth))
+        if (folded) return
+        set.papers.forEach { paper ->
+            addPaper(paper, set.archived, depth, expandedPapers, expandedSections, structures)
+        }
+        set.children.forEach { child ->
+            addSet(child, depth + 1, collapsed, expandedPapers, expandedSections, structures)
+        }
+    }
+
+    private fun addPaper(
+        paper: Paper,
+        archived: Boolean,
+        depth: Int,
+        expandedPapers: Set<Long>,
+        expandedSections: Set<String>,
+        structures: Map<Long, PaperStructure>,
+    ) {
+        val structure = structures[paper.id]
+        val expanded = paper.id in expandedPapers && structure != null
+        nodes.add(
+            Node.Row(
+                paper = paper,
+                archived = archived,
+                expanded = expanded,
+                moduleCount = structure?.sections?.size ?: 0,
+                depth = depth,
+            )
+        )
+        if (!expanded) return
+        structure!!.sections.forEach { section ->
+            val key = sectionKey(paper.id, section.startIndex)
+            val expandable = section.groups.any { it.isMaterialGroup }
+            val sectionExpanded = expandable && key in expandedSections
+            nodes.add(
+                Node.SectionRow(
+                    paperId = paper.id,
+                    title = section.name ?: UNCATEGORIZED,
+                    count = section.count,
+                    scopeKey = ExamScope.ofSection(section).key,
+                    sectionKey = key,
+                    expanded = sectionExpanded,
+                    expandable = expandable,
+                    depth = depth,
+                )
+            )
+            if (!sectionExpanded) return@forEach
+            // 材料序号在同一大类内从 1 数，与 ExamScope.label() 的「材料N」一致
+            section.groups.filter { it.isMaterialGroup }.forEachIndexed { index, group ->
+                nodes.add(
+                    Node.MaterialRow(
+                        paperId = paper.id,
+                        title = MATERIAL_FMT.format(index + 1),
+                        count = group.count,
+                        scopeKey = ExamScope.ofMaterial(group).key,
+                        depth = depth,
+                    )
+                )
+            }
+        }
+    }
+
+    /** 组自己直接挂的卷 + 所有子孙套卷里的卷 */
+    private fun subtreePapers(set: PaperSet, skipArchived: Boolean = false): List<Paper> =
+        if (skipArchived && set.archived) emptyList()
+        else set.papers + set.children.flatMap { subtreePapers(it, skipArchived) }
 
     /** 折叠状态用的键：未分组（id = 0）用 -1，避免和真实 id 撞上 */
     fun keyOf(set: PaperSet): Long = if (set.id > 0) set.id else UNGROUPED_KEY
@@ -172,6 +239,12 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     override fun getItemCount() = nodes.size
 
+    // 只有收起的顶层套卷并排，展开后整棵子树独占行，避免相邻套卷的内容混排。
+    fun spanSize(position: Int): Int {
+        val node = nodes[position]
+        return if (node is Node.Header && node.tile) 1 else columns
+    }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val node = nodes[position]) {
             is Node.Header -> bindHeader(holder as SetVH, node)
@@ -185,24 +258,56 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val set = node.set
         // chevron 往右指 = 展开，往「下」指 = 收起，靠旋转同一个图标，不用备两张图
         holder.binding.arrow.rotation = if (node.collapsed) -90f else 0f
-        holder.binding.title.text = set.title
-        holder.binding.subtitle.text = buildString {
-            append("${set.paperCount} 份 · ${set.questionCount} 题")
-            dateText(set.createdAt)?.let { append(" · ").append(it) }
+        // 多选 / 下载按整棵子树算
+        val groupPapers = subtreePapers(set)
+        val groupGids = groupPapers.map { it.gid }.filter { it.isNotBlank() }
+        val selectedCount = groupGids.count { it in selected }
+        holder.binding.title.text = buildString {
+            if (selecting && selectedCount > 0) append("✓ ")
+            if (set.archived) append("已归档 · ")
+            append(set.title)
         }
-        // 缺答案从灰字里提出来做成橙色胶囊：扫列表时先看到「要补答案」的组
-        holder.binding.missing.text = "缺 ${set.missingAnswers} 答案"
-        holder.binding.missing.visibility = if (set.missingAnswers > 0) View.VISIBLE else View.GONE
-        // 整组作答：「未分组」是兜底伪组（没有组行可查），隐藏；
-        // 组里只有一份卷时照样给入口，点的就是那份卷本身（见 Fragment.answerGroup）
-        val canAnswerGroup = set.id > 0L && set.papers.isNotEmpty()
-        holder.binding.groupAnswer.visibility = if (canAnswerGroup) View.VISIBLE else View.GONE
-        holder.binding.groupAnswer.setOnClickListener { onGroupAnswer?.invoke(set) }
+        indent(holder.binding.root, node.depth)
+        val compact = columns > 1 && node.tile
+        val wide = !compact && holder.itemView.resources.configuration.screenWidthDp >= 600
+        holder.binding.subtitle.maxLines = if (compact) 3 else 2
+        // 本地栏补齐未下载的卷，服务端栏只统计目录中可见的卷。
+        val online = (fullSets[set.id]?.let { subtreePapers(it, skipArchived = true) } ?: groupPapers)
+            .filter { it.gid.isNotBlank() && (fullSets.isEmpty() || !it.disabled) }
+        val ready = online.count { it.isLocallyUsable }
+        val download = "已下载 $ready/${online.size}"
+        val showProgress = wide && online.isNotEmpty()
+        holder.binding.downloadSummary.visibility = if (showProgress) View.VISIBLE else View.GONE
+        if (showProgress) {
+            holder.binding.downloadCount.text = download
+            holder.binding.downloadProgress.max = online.size
+            holder.binding.downloadProgress.progress = ready
+        }
+        // 目录未下载的卷没有本地题量，不能把部分下载的题数标作全组总数。
+        val missing = groupPapers.sumOf { it.missingAnswers }
+        holder.binding.subtitle.text = buildList {
+            if (set.children.isNotEmpty()) add("${set.children.size} 个子套卷")
+            if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份试卷")
+            val count = groupPapers.sumOf { it.questionCount }
+            if (count > 0) add(if (ready < online.size) "本地 $count 题" else "$count 题")
+            if (!wide && online.isNotEmpty()) add(download)
+            if (!wide && missing > 0) add("缺 $missing 答案")
+            dateText(set.createdAt)?.let { add(it) }
+        }.joinToString(" · ")
+        holder.binding.missing.text = "缺 $missing 答案"
+        holder.binding.missing.visibility = if (wide && missing > 0) View.VISIBLE else View.GONE
+        holder.binding.select.visibility = if (selecting) View.VISIBLE else View.GONE
+        holder.binding.select.alpha = when {
+            !selecting -> 0f
+            selectedCount == groupGids.size && groupGids.isNotEmpty() -> 1f
+            selectedCount > 0 -> 0.55f
+            else -> 0.25f
+        }
         holder.binding.root.setOnClickListener {
-            onToggleSet?.invoke(set, !node.collapsed)
+            if (selecting) onToggleSetSelect?.invoke(set) else onToggleSet?.invoke(set, !node.collapsed)
         }
         holder.binding.root.setOnLongClickListener {
-            onSetLongClick?.invoke(set)
+            if (!selecting) onSetLongClick?.invoke(set)
             true
         }
     }
@@ -210,15 +315,17 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private fun bindPaper(holder: PaperVH, node: Node.Row) {
         val p = node.paper
         holder.binding.title.text = p.name
+        val task = downloads[p.gid]
         holder.binding.subtitle.text = buildString {
             val count = if (p.questionCount > 0) p.questionCount else p.questions.size
-            append(p.profile.label).append(" · ").append(p.sourceKind.label).append(" · ")
-            append("$count 题")
+            append(p.profile.label).append(" · ").append(p.sourceKind.label)
+            if (count > 0 || p.isLocallyUsable) append(" · $count 题")
             if (p.examYear.isNotBlank()) append(" · ${p.examYear}")
             if (p.examRegion.isNotBlank()) append(" · ${p.examRegion}")
             if (p.totalScore > 0) append(" · 总分 ${formatScore(p.totalScore)}")
             if (p.durationMin > 0) append(" · 限时 ${p.durationMin} 分钟")
             if (node.moduleCount > 1) append(" · ${node.moduleCount} 个模块")
+            if (p.displayContentRev > 0) append(" · v${p.displayContentRev}")
             // 导入生成的卷子占绝大多数，不必每题都挂个「导入」；
             // 只标注历史遗留的组卷来源，方便区分。
             if (p.mode.isNotBlank() && p.mode != QBankDb.MODE_IMPORT) append(" · ${p.mode}")
@@ -226,15 +333,47 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         // 还缺标准答案的卷子标出来（长按试卷可以补答案）
         holder.binding.missing.text = "缺 ${p.missingAnswers} 答案"
         holder.binding.missing.visibility = if (p.missingAnswers > 0) View.VISIBLE else View.GONE
-        indent(holder.binding.root, LEVEL_PAPER)
-        holder.binding.root.setOnClickListener { onPaperClick?.invoke(p) }
-        holder.binding.root.setOnLongClickListener { onPaperLongClick?.invoke(p); true }
+        val label = if (node.archived) "已归档" else downloadLabel(p, task)
+        holder.binding.downloadState.text = label
+        holder.binding.downloadState.visibility = if (label.isNullOrBlank()) View.GONE else View.VISIBLE
+        holder.binding.downloadState.setOnClickListener { onDownloadStateClick?.invoke(p) }
+        holder.binding.select.visibility = if (selecting) View.VISIBLE else View.GONE
+        holder.binding.select.alpha = if (p.gid in selected) 1f else 0.25f
+        indent(holder.binding.root, node.depth + LEVEL_PAPER)
+        holder.binding.root.setOnClickListener {
+            if (selecting) onTogglePaperSelect?.invoke(p) else onPaperClick?.invoke(p)
+        }
+        holder.binding.root.setOnLongClickListener {
+            if (!selecting) onPaperLongClick?.invoke(p)
+            true
+        }
         holder.binding.profileAction.text = p.profile.label
         holder.binding.profileAction.contentDescription = "修改《${p.name}》卷型，当前${p.profile.label}"
         holder.binding.profileAction.setOnClickListener { onProfileClick?.invoke(p) }
         // 行尾箭头只管「展开层级」，点整行才是整卷开练
         holder.binding.expand.rotation = if (node.expanded) 90f else 0f
+        holder.binding.expand.visibility = if (p.isLocallyUsable) View.VISIBLE else View.GONE
         holder.binding.expand.setOnClickListener { onTogglePaper?.invoke(p, !node.expanded) }
+    }
+
+    /** 下载状态胶囊：状态 + 大小；失败时由 Fragment 弹重试，不在这里改状态。 */
+    private fun downloadLabel(paper: Paper, task: DownloadTask?): String? {
+        val state = task?.state ?: paper.downloadState
+        val size = (task?.totalBytes ?: 0L).takeIf { it > 0 } ?: paper.downloadSizeBytes
+        val sizeText = if (size > 0) " · ${formatSize(size)}" else ""
+        return when (state) {
+            DownloadTask.STATE_QUEUED -> "排队中"
+            DownloadTask.STATE_DOWNLOADING -> "下载中 ${((task?.progress ?: 0f) * 100).toInt()}%"
+            DownloadTask.STATE_VERIFYING -> "校验中"
+            DownloadTask.STATE_INSTALLING -> "安装中"
+            DownloadTask.STATE_FAILED -> if (paper.isLocallyUsable) "更新失败 · 重试" else "下载失败 · 重试"
+            DownloadTask.STATE_CANCELLED -> "已取消 · 重试"
+            DownloadTask.STATE_DOWNLOADED -> if (paper.updateAvailable) "待更新$sizeText" else "已下载$sizeText"
+            Paper.DOWNLOAD_LOCAL -> "本地可用"
+            Paper.DOWNLOAD_UPDATE_AVAILABLE -> "待更新$sizeText"
+            Paper.DOWNLOAD_INCOMPLETE -> "下载不完整"
+            else -> if (paper.isLocallyUsable) "本地可用" else "未下载"
+        }
     }
 
     private fun bindSection(holder: LevelVH, node: Node.SectionRow) {
@@ -252,7 +391,7 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         b.chevron.rotation = if (node.expanded) 90f else 0f
         b.chevron.setOnClickListener { onToggleSection?.invoke(node.sectionKey) }
         b.root.setOnClickListener { onAnswerScope?.invoke(node.paperId, node.scopeKey) }
-        indent(b.root, LEVEL_SECTION)
+        indent(b.root, node.depth + LEVEL_SECTION)
     }
 
     private fun bindMaterial(holder: LevelVH, node: Node.MaterialRow) {
@@ -269,18 +408,18 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         b.chevron.visibility = View.INVISIBLE
         b.chevron.setOnClickListener(null)
         b.root.setOnClickListener { onAnswerScope?.invoke(node.paperId, node.scopeKey) }
-        indent(b.root, LEVEL_MATERIAL)
+        indent(b.root, node.depth + LEVEL_MATERIAL)
     }
 
-    /**
-     * 组内卷子往里缩一格：靠缩进读出层级，不额外画连接线。
-     * 卡片本身有 16dp 的页面边距，每深一层再加 14dp。
-     */
+    /** 所有行共用页面边距，子套卷与父组下的试卷对齐。深层缩进封顶，给标题留足空间。 */
     private fun indent(view: View, level: Int) {
         val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val base = view.resources.getDimensionPixelSize(R.dimen.fb_page_pad)
+        val base = view.resources.getDimensionPixelSize(
+            if (columns > 1) R.dimen.fb_space_4 else R.dimen.fb_page_pad
+        )
+        lp.marginEnd = base
         val step = (view.resources.displayMetrics.density * INDENT_STEP_DP).toInt()
-        lp.marginStart = base + step * (level - 1)
+        lp.marginStart = base + step * level.coerceAtMost(5)
         view.layoutParams = lp
     }
 
@@ -313,5 +452,11 @@ class PaperTreeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         private fun formatScore(value: Double): String =
             if (value % 1.0 == 0.0) value.toInt().toString()
             else String.format(Locale.getDefault(), "%.1f", value)
+
+        private fun formatSize(bytes: Long): String = when {
+            bytes >= 1024L * 1024L -> String.format(Locale.CHINA, "%.1f MB", bytes / 1024.0 / 1024.0)
+            bytes >= 1024L -> String.format(Locale.CHINA, "%.0f KB", bytes / 1024.0)
+            else -> "$bytes B"
+        }
     }
 }

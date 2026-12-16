@@ -74,6 +74,15 @@ class PaperDetailActivity : AppCompatActivity() {
     }
 
     private fun startExam() {
+        if (recordId > 0L) {
+            startActivity(Intent(this, ExamActivity::class.java).apply {
+                putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
+                putExtra(ExamActivity.EXTRA_PAPER_NAME, paperName)
+                putExtra(ExamActivity.EXTRA_SOURCE_RECORD, recordId)
+                putExtra(ExamActivity.EXTRA_NEW_SESSION, true)
+            })
+            return
+        }
         // 读卷放后台；回来在主线程校验后再开答题页，页面销毁后结果丢弃
         lifecycleScope.launch {
             val paper = withContext(Dispatchers.IO) { QBankDb.get(this@PaperDetailActivity).getPaperOrGroup(paperId) }
@@ -96,14 +105,10 @@ class PaperDetailActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val db = QBankDb.get(this@PaperDetailActivity)
             val loaded = withContext(Dispatchers.IO) {
-                val questions = db.getPaperOrGroup(paperId)?.questions ?: emptyList()
-                // 从报告页跳进来才有记录：按题目 id 取出这次的作答与判定
-                val mine = if (recordId > 0L) {
-                    db.getRecord(recordId)?.results?.associateBy { it.question.id }.orEmpty()
-                } else {
-                    emptyMap()
-                }
-                questions to mine
+                val results = if (recordId > 0L) db.getRecord(recordId)?.results.orEmpty() else emptyList()
+                val questions = if (results.isNotEmpty()) results.map { it.question }
+                    else db.getPaperOrGroup(paperId)?.questions.orEmpty()
+                questions to results.associateBy { it.question.id }
             }
             if (isFinishing || isDestroyed) return@launch
             val questions = loaded.first
@@ -181,7 +186,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             b.stemRich.visibility = View.GONE
             b.stemRich.removeAllViews()
             b.tvStem.visibility = View.VISIBLE
-            b.tvStem.text = q.stem
+            b.tvStem.text = com.lytree.qbank.ui.InlineMarkdown.render(ctx, q.stem)
         }
         b.tvOptions.text = q.options.joinToString("\n") {
             "${it.key}. ${MaterialRenderer.optionSummary(it.text)}"
@@ -241,11 +246,32 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             }
         }
 
-        // 解析
+        // 解析：公式 / 表格 / 图片走原生富文本，普通文本仍保留「解析：」前缀背景
         if (expanded && q.analysis.isNotBlank()) {
-            b.tvAnalysis.visibility = View.VISIBLE
-            b.tvAnalysis.text = "解析：${q.analysis}"
+            b.analysisRich.visibility = View.VISIBLE
+            b.tvAnalysis.visibility = View.GONE
+            if (b.analysisRich.tag != q.analysis) {
+                b.analysisRich.removeAllViews()
+                val rich = MaterialRenderer.stemNeedsRichRendering(q.analysis)
+                b.tvAnalysis.visibility = if (rich) View.GONE else View.VISIBLE
+                if (rich) {
+                    MaterialRenderer.render(
+                        ctx, b.analysisRich, q.analysis, night = false,
+                        baseFontSp = 13f,
+                    )
+                } else {
+                    b.analysisRich.addView(
+                        com.lytree.qbank.ui.MathRenderer.buildParagraph(
+                            ctx, "解析：${q.analysis}", night = false, fontSp = 13f,
+                        )
+                    )
+                }
+                b.analysisRich.tag = q.analysis
+            }
         } else {
+            b.analysisRich.visibility = View.GONE
+            b.analysisRich.removeAllViews()
+            b.analysisRich.tag = null
             b.tvAnalysis.visibility = View.GONE
         }
 

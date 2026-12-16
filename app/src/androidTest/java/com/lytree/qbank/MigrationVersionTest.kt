@@ -89,8 +89,24 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_23() {
-        assertEquals("v23 补齐服务端评分修订元数据", 23, QBankDb.DB_VERSION)
+    fun upgrade_26_keeps_local_and_server_archives_separate() {
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE paper_sets(id INTEGER PRIMARY KEY, archived INTEGER)")
+            db.execSQL("CREATE TABLE change_log(local_id INTEGER, entity TEXT, op TEXT)")
+            db.execSQL("INSERT INTO paper_sets VALUES (1, 1), (2, 1), (3, 0)")
+            db.execSQL("INSERT INTO change_log VALUES (1, 'set', 'upsert')")
+            QBankDb.get(ctx).onUpgrade(db, 26, 27)
+            db.rawQuery("SELECT archived, local_archived FROM paper_sets ORDER BY id", null).use { c ->
+                val flags = mutableListOf<Pair<Int, Int>>()
+                while (c.moveToNext()) flags.add(c.getInt(0) to c.getInt(1))
+                assertEquals(listOf(0 to 1, 1 to 0, 0 to 0), flags)
+            }
+        }
+    }
+
+    @Test
+    fun db_version_is_27() {
+        assertEquals("v27 本机归档与服务端归档独立保存", 27, QBankDb.DB_VERSION)
     }
 
     @Test

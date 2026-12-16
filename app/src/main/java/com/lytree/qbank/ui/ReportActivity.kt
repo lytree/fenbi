@@ -12,7 +12,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -498,19 +497,22 @@ class ReportActivity : AppCompatActivity() {
         )
         val values = intArrayOf(FILTER_ALL, FILTER_WRONG, FILTER_PENDING, FILTER_FAVORITE, FILTER_MARKED)
         val checked = values.indexOf(overviewFilter).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("答题卡筛选（不改变成绩统计）")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
+        FbDialog.list(
+            context = this,
+            title = "答题卡筛选（不改变成绩统计）",
+            items = labels.mapIndexed { index, label ->
+                if (index == checked) "✓ $label" else label
+            }.toTypedArray(),
+            cancelText = "关闭",
+            onPick = { which ->
                 overviewFilter = values[which]
                 renderOverviewGrid(record)
                 updateOverviewHint(record)
-                dialog.dismiss()
                 if (overviewFilter != FILTER_ALL && filteredIndices(record).isEmpty()) {
                     Toast.makeText(this, "该筛选下没有题目", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("关闭", null)
-            .show()
+            },
+        )
     }
 
     private fun filterLabel(): String = when (overviewFilter) {
@@ -786,9 +788,11 @@ class ReportGridAdapter(
         else -> R.color.fb_warning_bg
     }
 
-    /** 填充色重的那几种用白字，浅底用深字 */
+    /** 实心判分色按实际对比度选前景：绿/橙用深色字，红用白字。 */
     private fun textRes(status: String) = when (status) {
-        "right", "wrong", "partial" -> android.R.color.white
+        "right" -> R.color.on_right
+        "wrong" -> R.color.on_wrong
+        "partial" -> R.color.on_partial
         "blank" -> R.color.fb_card_num_blank_text
         else -> R.color.fb_warning
     }

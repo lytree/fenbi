@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  刷题与考试：只放「跨试卷仍然生效」的默认作答方式。
+  批量练习、背题模式、倒计时属于当前试卷的临时开关，仍在答题页「更多」面板。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            style="@style/FbPageColumn"
+            android:paddingBottom="@dimen/fb_space_32">
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_20"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="作答方式" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <LinearLayout
+                    style="@style/FbSwitchRow"
+                    android:background="@null">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/FbRowTitle"
+                            android:text="默认练习模式" />
+
+                        <TextView
+                            style="@style/FbRowSub"
+                            android:text="考试卷进入后即时判题并显示答案；关闭后交卷再统一判题" />
+                    </LinearLayout>
+
+                    <com.lytree.qbank.ui.FbSwitchView
+                        android:id="@+id/swPractice"
+                        style="@style/FbSwitch" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                style="@style/FbCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_12"
+                android:text="批量练习（每 5 题一组）、背题模式、多题浏览与倒计时属于当前试卷的作答方式，仍在答题页「更多」面板里切换；这里只保存跨试卷的默认值。" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

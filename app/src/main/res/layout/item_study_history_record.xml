@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 学习记录里的一天中的一场练习：时间 + 卷名 + 作答情况，右侧是得分 / 继续 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
+    android:paddingTop="@dimen/fb_space_8"
+    android:paddingBottom="@dimen/fb_space_8">
+
+    <TextView
+        android:id="@+id/tvTime"
+        style="@style/FbCaption"
+        android:layout_width="40dp"
+        android:layout_height="wrap_content"
+        android:gravity="start" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/fb_space_4"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvTitle"
+            style="@style/FbItemTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/tvMeta"
+            style="@style/FbItemSub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:maxLines="1" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvRight"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/fb_space_12"
+        android:includeFontPadding="false"
+        android:textColor="@color/fb_primary"
+        android:textSize="@dimen/fb_text_bar_title"
+        android:textStyle="bold" />
+</LinearLayout>

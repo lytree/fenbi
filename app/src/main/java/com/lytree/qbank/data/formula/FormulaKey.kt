@@ -3,7 +3,7 @@ package com.lytree.qbank.data.formula
 import java.security.MessageDigest
 
 /**
- * 公式缓存键：与 `tools/contracts/formula.mjs`、`server/QBank.Rendering/FormulaModels.cs`
+ * 公式缓存键：与 `tools/contracts/formula.mjs`、`src/QBank.Rendering/FormulaModels.cs`
  * 三端必须逐字节一致，否则同一道题在 Web、服务端和 Android 会算出不同键，缓存与清单都对不上。
  *
  * 键 = SHA-256(规范化文本)，输出 64 位小写十六进制；任何影响输出的参数（版本、字号、

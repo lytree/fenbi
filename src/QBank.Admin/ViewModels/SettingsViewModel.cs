@@ -1,0 +1,226 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using QBank.Admin.Services;
+
+namespace QBank.Admin.ViewModels;
+
+/// <summary>
+/// 设置页：连接方式、服务进程、账号、外观与行为。
+///
+/// <para>
+/// 端口 / 数据目录 / 账号这类改完要重启服务端的项，页面上明确写出来 ——
+/// 服务端只在进程启动时读一次环境变量，热改没有任何意义。
+/// </para>
+/// </summary>
+public sealed partial class SettingsViewModel : ObservableObject
+{
+    private readonly AdminSettings _settings;
+    private readonly ServerHost _host;
+    private readonly NotificationCenter _toast;
+
+    public SettingsViewModel(AdminSettings settings, ServerHost host, NotificationCenter toast)
+    {
+        _settings = settings;
+        _host = host;
+        _toast = toast;
+        LoadFromSettings();
+    }
+
+    /// <summary>保存后广播，供概览页重读模式与地址。</summary>
+    public event Action? Saved;
+
+    // ---------------------------------------------------------------- 连接
+
+    /// <summary>0 = 本地托管，1 = 远程连接（ComboBox 的 SelectedIndex）。</summary>
+    [ObservableProperty]
+    private int _modeIndex;
+
+    [ObservableProperty]
+    private string _remoteUrl = "";
+
+    [ObservableProperty]
+    private string _portText = "8787";
+
+    public bool IsRemoteMode => ModeIndex == 1;
+
+    partial void OnModeIndexChanged(int value) => OnPropertyChanged(nameof(IsRemoteMode));
+
+    // ---------------------------------------------------------------- 服务进程
+
+    [ObservableProperty]
+    private string _serverExePath = "";
+
+    [ObservableProperty]
+    private string _dataDir = "";
+
+    [ObservableProperty]
+    private string _resolvedServerPath = "";
+
+    [ObservableProperty]
+    private string _resolvedDataDir = "";
+
+    [ObservableProperty]
+    private bool _autoStartServer;
+
+    [ObservableProperty]
+    private bool _autoRestartServer;
+
+    // ---------------------------------------------------------------- 账号
+
+    [ObservableProperty]
+    private string _adminIdentifier = "";
+
+    [ObservableProperty]
+    private string _adminPassword = "";
+
+    [ObservableProperty]
+    private bool _autoLogin;
+
+    // ---------------------------------------------------------------- 外观与行为
+
+    [ObservableProperty]
+    private string _healthIntervalText = "5";
+
+    [ObservableProperty]
+    private bool _launchOnSystemStartup;
+
+    [ObservableProperty]
+    private bool _closeToTray;
+
+    [ObservableProperty]
+    private bool _startMinimized;
+
+    // ---------------------------------------------------------------- 读取 / 保存
+
+    private void LoadFromSettings()
+    {
+        ModeIndex = _settings.Mode == ManageMode.Remote ? 1 : 0;
+        RemoteUrl = _settings.RemoteUrl;
+        PortText = _settings.Port.ToString();
+        ServerExePath = _settings.ServerExePath;
+        DataDir = _settings.DataDir;
+        AutoStartServer = _settings.AutoStartServer;
+        AutoRestartServer = _settings.AutoRestartServer;
+        AdminIdentifier = _settings.AdminIdentifier;
+        AdminPassword = _settings.AdminPassword;
+        AutoLogin = _settings.AutoLogin;
+        HealthIntervalText = _settings.HealthIntervalSeconds.ToString();
+        LaunchOnSystemStartup = Autostart.IsEnabled();
+        CloseToTray = _settings.CloseToTray;
+        StartMinimized = _settings.StartMinimized;
+        RefreshResolvedPaths();
+    }
+
+    /// <summary>重新展示自动探测结果（点「探测」或保存后刷新）。</summary>
+    private void RefreshResolvedPaths()
+    {
+        ResolvedServerPath = _host.ResolveServerPath() ?? "未找到 QBank.Server";
+        ResolvedDataDir = _host.ResolveDataDir();
+    }
+
+    [RelayCommand]
+    private void Probe()
+    {
+        // 用当前输入框的值临时探一次，不落盘：用户只想看看填的路径对不对
+        var before = _settings.ServerExePath;
+        _settings.ServerExePath = ServerExePath;
+        var found = _host.ResolveServerPath();
+        _settings.ServerExePath = before;
+
+        ResolvedServerPath = found ?? "未找到 QBank.Server";
+        if (found is null) _toast.Warn("没找到服务端", "填错路径或还没构建：先 dotnet build src/QBank.Server/QBank.Server.csproj。");
+        else _toast.Success("已找到服务端", found);
+    }
+
+    [RelayCommand]
+    private void Save()
+    {
+        if (!int.TryParse(PortText.Trim(), out var port) || port is < 1 or > 65535)
+        {
+            _toast.Warn("端口不合法", "端口要在 1–65535 之间。");
+            return;
+        }
+        if (!int.TryParse(HealthIntervalText.Trim(), out var interval)
+            || interval is < AdminSettings.MinHealthIntervalSeconds or > AdminSettings.MaxHealthIntervalSeconds)
+        {
+            _toast.Warn("刷新间隔不合法",
+                $"刷新间隔要在 {AdminSettings.MinHealthIntervalSeconds}–{AdminSettings.MaxHealthIntervalSeconds} 秒之间。");
+            return;
+        }
+        if (ModeIndex == 1 && string.IsNullOrWhiteSpace(RemoteUrl))
+        {
+            _toast.Warn("还差远程地址", "远程连接模式要填服务端地址，例如 http://192.168.1.10:8787。");
+            return;
+        }
+
+        var previousPort = _settings.Port;
+        var previousMode = _settings.Mode;
+        var previousDataDir = _settings.DataDir;
+
+        _settings.Mode = ModeIndex == 1 ? ManageMode.Remote : ManageMode.Local;
+        _settings.RemoteUrl = RemoteUrl.Trim();
+        _settings.Port = port;
+        _settings.ServerExePath = ServerExePath.Trim();
+        _settings.DataDir = DataDir.Trim();
+        _settings.AutoStartServer = AutoStartServer;
+        _settings.AutoRestartServer = AutoRestartServer;
+        _settings.AdminIdentifier = AdminIdentifier.Trim();
+        _settings.AdminPassword = AdminPassword;
+        _settings.AutoLogin = AutoLogin;
+        _settings.HealthIntervalSeconds = interval;
+        _settings.LaunchOnSystemStartup = LaunchOnSystemStartup;
+        _settings.CloseToTray = CloseToTray;
+        _settings.StartMinimized = StartMinimized;
+
+        try
+        {
+            _settings.Save();
+        }
+        catch (Exception ex)
+        {
+            _toast.Error("保存失败", ex.Message);
+            return;
+        }
+
+        if (LaunchOnSystemStartup && !Autostart.Set(true, StartMinimized))
+            _toast.Warn("开机自启没写成", "当前平台不支持或注册表不可写（目前只实现了 Windows）。");
+        else if (!LaunchOnSystemStartup)
+            Autostart.Set(false);
+
+        RefreshResolvedPaths();
+        OnPropertyChanged(nameof(IsRemoteMode));
+        Saved?.Invoke();
+
+        var needsRestart =
+            previousPort != _settings.Port
+            || previousMode != _settings.Mode
+            || !string.Equals(previousDataDir, _settings.DataDir, StringComparison.OrdinalIgnoreCase);
+
+        if (needsRestart && _settings.IsLocal && _host.Status == ServerStatus.Running)
+            _toast.Warn("已保存，需要重启服务端", "端口 / 数据目录 / 连接方式的改动要重启服务端才生效。");
+        else
+            _toast.Success("设置已保存", AdminSettings.FilePath);
+    }
+
+    [RelayCommand]
+    private void Reload()
+    {
+        LoadFromSettings();
+        _toast.Notify("已重新读取设置", "文件里的改动已载入表单，点「保存」才会写回。");
+    }
+
+    [RelayCommand]
+    private void OpenSettingsFile()
+    {
+        var path = AdminSettings.FilePath;
+        if (File.Exists(path)) Ui.RevealFile(path);
+        else _toast.Notify("设置文件还没生成", "点一次「保存」就会写到 " + path);
+    }
+
+    [RelayCommand]
+    private void OpenDataDir()
+    {
+        var dir = _host.ResolveDataDir();
+        if (!Ui.OpenFolder(dir)) _toast.Warn("打不开数据目录", dir);
+    }
+}

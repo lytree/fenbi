@@ -9,9 +9,11 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.lytree.qbank.R
 import com.lytree.qbank.data.BuiltinWords
+import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.importer.WordFormat
 import com.lytree.qbank.data.importer.WordImporter
@@ -19,9 +21,35 @@ import com.lytree.qbank.data.importer.WordOutcome
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.databinding.ActivityWordImportBinding
 import com.lytree.qbank.databinding.ItemWordImportBinding
+import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.IssueAdapter
 import com.lytree.qbank.ui.applyNavBarBottomPadding
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal fun replaceAllConfirmationMessage(
+    existingTotal: Int,
+    selectedCount: Int,
+    parsedTotal: Int,
+    willWriteCount: Int,
+    retainedOrOverwrittenCount: Int,
+    willDeleteCount: Int,
+): String = buildString {
+    append("覆盖整个词库？\n\n")
+    if (selectedCount < parsedTotal) {
+        append("本次只勾了部分导入词条；")
+    }
+    append("当前词库已有 ").append(existingTotal).append(" 条；")
+    append("本次勾选 ").append(selectedCount).append(" 条，")
+    append("实际将写入 ").append(willWriteCount).append(" 个不同词条。\n\n")
+    append("将保留 / 覆盖已有词条 ").append(retainedOrOverwrittenCount).append(" 条；")
+    append("将删除未被本次写入覆盖的旧词条 ").append(willDeleteCount).append(" 条。\n")
+    append("覆盖会先清空整个词库；取消不会改变。\n")
+    append("确认后会先创建完整安全备份；删除后可用安全备份恢复，也可重新导入。")
+}
 
 /**
  * 词库导入：选文档 → 解析预览 → 勾选 → 入库。
@@ -45,6 +73,7 @@ class WordImportActivity : AppCompatActivity() {
 
     /** 本次解析出来的词条里，有多少是库里已经有的 */
     private var duplicateCount = 0
+    private var committing = false
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) loadFile(uri)
@@ -97,13 +126,13 @@ class WordImportActivity : AppCompatActivity() {
             getString(R.string.word_sample_builtin) to BuiltinWords.ASSET,
             getString(R.string.word_sample_xlsx) to "samples/词库示例.xlsx"
         )
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.word_sample_title)
-            .setItems(samples.map { it.first }.toTypedArray()) { _, which ->
-                loadSampleFile(samples[which].second)
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
+        FbDialog.list(
+            context = this,
+            title = getString(R.string.word_sample_title),
+            items = samples.map { it.first }.toTypedArray(),
+            cancelText = getString(R.string.action_cancel),
+            onPick = { which -> loadSampleFile(samples[which].second) },
+        )
     }
 
     private fun loadSampleFile(assetPath: String) {
@@ -211,25 +240,78 @@ class WordImportActivity : AppCompatActivity() {
             )
             return
         }
-        if (replaceAll && outcome != null && selected.size < (outcome?.words?.size ?: 0)) {
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.word_import_replace_confirm_title)
-                .setMessage(getString(R.string.word_import_replace_confirm_msg, selected.size))
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_confirm) { _, _ -> commitImport(selected) }
-                .show()
+        if (replaceAll) {
+            confirmReplaceAll(selected)
             return
         }
         commitImport(selected)
     }
 
+    /** 覆盖模式无论勾选部分还是全部导入词条，都必须确认“先清空整个词库”。 */
+    private fun confirmReplaceAll(selected: List<Word>) {
+        val existingTotal = db.countWords()
+        val selectedCount = selected.size
+        val parsedTotal = outcome?.words?.size ?: selectedCount
+        val willWrite = selected
+            .filter { it.text.isNotBlank() }
+            .map { it.text }
+            .distinct()
+        val willWriteCount = willWrite.size
+        val existingSelectedTexts = db.existingWordTexts(willWrite)
+        val retainedOrOverwrittenCount = willWrite.count { it in existingSelectedTexts }
+        val willDeleteCount = (existingTotal - retainedOrOverwrittenCount).coerceAtLeast(0)
+
+        FbDialog.confirm(
+            context = this,
+            message = replaceAllConfirmationMessage(
+                existingTotal = existingTotal,
+                selectedCount = selectedCount,
+                parsedTotal = parsedTotal,
+                willWriteCount = willWriteCount,
+                retainedOrOverwrittenCount = retainedOrOverwrittenCount,
+                willDeleteCount = willDeleteCount,
+            ),
+            okText = "覆盖整个词库",
+            cancelText = getString(R.string.action_cancel),
+            title = "覆盖整个词库？",
+            destructive = true,
+            onOk = { commitImport(selected) },
+        )
+    }
+
     private fun commitImport(selected: List<Word>) {
-        val count = db.upsertWords(selected, replaceAll)
-        val idiom = selected.count { it.categoryEnum == com.lytree.qbank.data.model.WordCategory.IDIOM }
-        val content = selected.count { it.categoryEnum == com.lytree.qbank.data.model.WordCategory.WORD }
-        toast(getString(R.string.word_import_done, count, idiom, content))
-        setResult(Activity.RESULT_OK)
-        finish()
+        if (committing) return
+        committing = true
+        binding.btnImport.isEnabled = false
+        val replaceAllSnapshot = replaceAll
+        lifecycleScope.launch {
+            var safetyBackupName = ""
+            try {
+                if (replaceAllSnapshot) {
+                    val safetyBackup = BackupManager.createSafetyBackup(applicationContext).localFile
+                    safetyBackupName = safetyBackup.name
+                }
+                val count = withContext(Dispatchers.IO) { db.upsertWords(selected, replaceAllSnapshot) }
+                val idiom = selected.count { it.categoryEnum == com.lytree.qbank.data.model.WordCategory.IDIOM }
+                val content = selected.count { it.categoryEnum == com.lytree.qbank.data.model.WordCategory.WORD }
+                toast(getString(R.string.word_import_done, count, idiom, content))
+                if (safetyBackupName.isNotBlank()) toast("已创建安全备份：$safetyBackupName")
+                setResult(Activity.RESULT_OK)
+                finish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val suffix = if (safetyBackupName.isBlank()) "" else "\n\n已创建安全备份：$safetyBackupName"
+                FbDialog.alert(
+                    context = this@WordImportActivity,
+                    title = "导入失败",
+                    message = (e.message ?: "导入失败；原数据未修改。") + suffix,
+                )
+                binding.btnImport.isEnabled = true
+            } finally {
+                committing = false
+            }
+        }
     }
 
     private fun displayName(uri: Uri): String = try {

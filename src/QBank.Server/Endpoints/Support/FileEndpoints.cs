@@ -1,0 +1,89 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace QBank.Server.Endpoints.Support;
+
+public static class FileEndpoints
+{
+    public static IEndpointRouteBuilder MapFileEndpoints(this IEndpointRouteBuilder app)
+    {
+        // ---------------------------------------------------------------- 媒体文件
+
+        app.MapPost("/v1/files", async (HttpRequest request, QBankDbContext db, MediaStore store) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            if (!request.HasFormContentType)
+            {
+                return Api.Error(415, "UNSUPPORTED_MEDIA_TYPE", "请用 multipart/form-data 上传，字段名 file");
+            }
+            var form = await request.ReadFormAsync();
+            var file = form.Files.GetFile("file");
+            if (file is null || file.Length == 0) return Api.Error(400, "BAD_REQUEST", "缺少 file 字段或文件为空");
+            // 单个媒体文件不设上限：管理端导入试卷包时可能带大图。
+
+            var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
+            var kind = Api.MediaKind(contentType, file.FileName);
+            if (kind is null) return Api.Error(415, "UNSUPPORTED_MEDIA_TYPE", "只接受图片 / 音频 / 视频文件");
+
+            var id = Guid.NewGuid().ToString();
+            var relative = Path.Combine(id[..2], id + Api.SafeExtension(file.FileName, contentType));
+            var full = store.Resolve(relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            string sha;
+            try
+            {
+                await using (var output = File.Create(full))
+                {
+                    await file.CopyToAsync(output);
+                }
+                sha = await Api.HashFileAsync(full);
+            }
+            catch
+            {
+                if (File.Exists(full)) File.Delete(full);
+                throw;
+            }
+
+            var name = form["name"].ToString().Trim();
+            if (name.Length == 0) name = Path.GetFileName(file.FileName);
+            if (name.Length == 0) name = id;
+            var now = Api.Now();
+            var media = new MediaFile
+            {
+                Id = id,
+                AccountId = account.Id,
+                Name = name,
+                ContentType = contentType,
+                Kind = kind,
+                Bytes = file.Length,
+                Sha256 = sha,
+                StoragePath = relative,
+                CreatedAt = now,
+            };
+            db.MediaFiles.Add(media);
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch
+            {
+                if (File.Exists(full)) File.Delete(full);
+                throw;
+            }
+            return Results.Json(Api.MediaDto(media), statusCode: 201);
+        });
+
+        app.MapDelete("/v1/files/{id}", async (HttpRequest request, QBankDbContext db, string id) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var media = await db.MediaFiles.FirstOrDefaultAsync(f => f.Id == id && f.AccountId == account.Id);
+            if (media is null) return Api.Error(404, "NOT_FOUND", "找不到这个文件");
+            media.DeletedAt = Api.Now();
+            await db.SaveChangesAsync();
+            return Results.Json(new { ok = true, id });
+        });
+
+        return app;
+    }
+}

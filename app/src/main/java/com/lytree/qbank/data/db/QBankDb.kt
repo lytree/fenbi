@@ -13,6 +13,7 @@ import com.lytree.qbank.data.model.Paper
 import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperProfile
 import com.lytree.qbank.data.model.PaperRef
+import com.lytree.qbank.data.model.PaperSetTree
 import com.lytree.qbank.data.model.ProgressAnswerEnvelope
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
@@ -25,6 +26,10 @@ import com.lytree.qbank.data.model.SessionItemSpec
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.data.model.WordTagCount
 import com.lytree.qbank.data.model.mergeAnswerStates
+import com.lytree.qbank.data.offline.CatalogSet
+import com.lytree.qbank.data.offline.ContentVersion
+import com.lytree.qbank.data.offline.DownloadTask
+import com.lytree.qbank.data.offline.hasContentUpdate
 import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
 import com.lytree.qbank.engine.ReviewScheduler
@@ -79,6 +84,8 @@ data class StudyOverview(
     val todayAnswered: Int = 0,
     /** 其中判为完全正确的题数 */
     val todayCorrect: Int = 0,
+    /** 今日已交卷且已判分的作答数，作为今日正确率分母；不含草稿和待评题 */
+    val todayGraded: Int = 0,
 )
 
 /** 一条会话草稿：结构化答案 + 标记/用时，按 `record_id + question_id` 隔离。 */
@@ -147,6 +154,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV21SessionSchema(db)
         createV22DraftColumns(db)
         createV23GradingColumns(db)
+        createV24OfflineSchema(db)
+        createV25SetOrder(db)
+        createV26SetParent(db)
+        createV27LocalArchive(db)
+        createV28PaperOrder(db)
+        createV29History(db)
     }
 
     /**
@@ -270,6 +283,176 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 21) createV21SessionSchema(db)
         if (oldVersion < 22) createV22DraftColumns(db)
         if (oldVersion < 23) createV23GradingColumns(db)
+        if (oldVersion < 24) createV24OfflineSchema(db)
+        // v25：组的次序跟服务端一致——「刷新目录」把服务端的 sort_order 落到本机，首页按它排
+        if (oldVersion < 25) createV25SetOrder(db)
+        // v26：套卷允许多层级——parent_id 指向父套卷（0 = 顶层），首页按树展开
+        if (oldVersion < 26) createV26SetParent(db)
+        if (oldVersion < 27) createV27LocalArchive(db)
+        if (oldVersion < 28) createV28PaperOrder(db)
+        if (oldVersion < 29) createV29History(db)
+    }
+
+    private fun createV29History(db: SQLiteDatabase) {
+        for (table in listOf("paper_sets", "papers", "records", "words", "favorites", "lesson_scripts",
+            "lesson_states", "lesson_inks", "record_inks", "draft_answers", "exam_progress")) {
+            if (hasTable(db, table) && !hasColumn(db, table, "deleted_at")) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN deleted_at INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        if (hasTable(db, "words")) db.execSQL("CREATE VIEW IF NOT EXISTS active_words AS SELECT * FROM words WHERE deleted_at = 0")
+        if (!hasTable(db, "records")) return
+        db.execSQL("CREATE VIEW IF NOT EXISTS active_records AS SELECT * FROM records WHERE deleted_at = 0")
+        if (hasTable(db, "record_answers")) db.execSQL("""CREATE VIEW IF NOT EXISTS active_answers AS SELECT a.* FROM record_answers a
+            JOIN active_records r ON r.id = a.record_id""")
+        if (!hasTable(db, "questions") || !hasTable(db, "session_items")) return
+        // 保留答题时的题面。旧记录只能从升级时仍在本机的题目补齐。
+        db.execSQL("""CREATE TABLE IF NOT EXISTS session_questions AS
+            SELECT si.record_id, q.* FROM session_items si JOIN questions q ON q.id = si.question_id""")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_session_questions ON session_questions(record_id, id)")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS freeze_session_question AFTER INSERT ON session_items
+            BEGIN
+                INSERT OR IGNORE INTO session_questions SELECT NEW.record_id, q.* FROM questions q WHERE id = NEW.question_id;
+            END""")
+    }
+
+    private fun createV28PaperOrder(db: SQLiteDatabase) {
+        if (hasTable(db, "papers") && !hasColumn(db, "papers", "sort_order")) {
+            db.execSQL("ALTER TABLE papers ADD COLUMN sort_order INTEGER")
+        }
+    }
+
+    private fun createV27LocalArchive(db: SQLiteDatabase) {
+        if (!hasTable(db, "paper_sets") || hasColumn(db, "paper_sets", "local_archived")) return
+        db.execSQL("ALTER TABLE paper_sets ADD COLUMN local_archived INTEGER NOT NULL DEFAULT 0")
+        // 旧版在本机归档时写入 set 变更，服务端目录写入不留这条记录。
+        if (hasTable(db, "change_log") && hasColumn(db, "paper_sets", "archived")) {
+            db.execSQL(
+                """UPDATE paper_sets SET local_archived = 1, archived = 0
+                   WHERE archived = 1 AND id IN (
+                       SELECT local_id FROM change_log WHERE entity = 'set' AND op = 'upsert'
+                   )"""
+            )
+        }
+    }
+
+    /**
+     * v24：按需离线包与目录版本。全部为增列/新表，不删除任何学习数据。
+     *
+     * papers 上两组字段分开：`installed_*` 是当前可用正文包，`remote_*` 是最近一次
+     * 轻量目录信息。旧全量导入没有下载时间，但题目正文已经在本地，读取时按 local 兜底。
+     */
+    private fun createV24OfflineSchema(db: SQLiteDatabase) {
+        if (hasTable(db, "papers")) {
+            listOf(
+                "rev" to "INTEGER NOT NULL DEFAULT 0",
+                "updated_at" to "INTEGER NOT NULL DEFAULT 0",
+                "content_hash" to "TEXT NOT NULL DEFAULT ''",
+                "downloaded_at" to "INTEGER NOT NULL DEFAULT 0",
+                "download_state" to "TEXT NOT NULL DEFAULT 'not_downloaded'",
+                "download_size_bytes" to "INTEGER NOT NULL DEFAULT 0",
+                "download_error" to "TEXT NOT NULL DEFAULT ''",
+                "manifest_json" to "TEXT NOT NULL DEFAULT '{}'",
+                "remote_content_rev" to "INTEGER NOT NULL DEFAULT 0",
+                "remote_rev" to "INTEGER NOT NULL DEFAULT 0",
+                "remote_updated_at" to "INTEGER NOT NULL DEFAULT 0",
+                "remote_content_hash" to "TEXT NOT NULL DEFAULT ''",
+            ).forEach { (column, ddl) ->
+                if (!hasColumn(db, "papers", column)) {
+                    db.execSQL("ALTER TABLE papers ADD COLUMN $column $ddl")
+                }
+            }
+        }
+        if (hasTable(db, "paper_sets") && !hasColumn(db, "paper_sets", "updated_at")) {
+            db.execSQL("ALTER TABLE paper_sets ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+        }
+        // 旧全量导入的正文还在本地，但从未走过下载流程：标成 local，避免升级后被误判成「未下载」。
+        if (hasTable(db, "papers") && hasTable(db, "paper_questions")) {
+            db.execSQL(
+                """UPDATE papers SET download_state = 'local'
+                   WHERE IFNULL(download_state, 'not_downloaded') = 'not_downloaded'
+                     AND EXISTS (SELECT 1 FROM paper_questions pq WHERE pq.paper_id = papers.id)"""
+            )
+        }
+        // 老库的 gid 可能只记在 sync_gids 映射里，先回填实体列，后续按 gid 安装包才能对上。
+        if (hasTable(db, "sync_gids")) {
+            listOf("paper_sets" to "set", "papers" to "paper", "questions" to "question").forEach { (table, entity) ->
+                if (hasTable(db, table) && hasColumn(db, table, "gid")) {
+                    db.execSQL(
+                        """UPDATE $table SET gid = (
+                               SELECT g.gid FROM sync_gids g
+                               WHERE g.entity = '$entity' AND g.local_id = $table.id LIMIT 1)
+                           WHERE IFNULL(gid, '') = ''
+                             AND EXISTS (SELECT 1 FROM sync_gids g
+                                         WHERE g.entity = '$entity' AND g.local_id = $table.id)"""
+                    )
+                }
+            }
+        }
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS download_tasks(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scope_type TEXT NOT NULL,
+                scope_gid TEXT NOT NULL,
+                paper_gid TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL DEFAULT 'queued',
+                progress REAL NOT NULL DEFAULT 0,
+                downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                total_bytes INTEGER NOT NULL DEFAULT 0,
+                error_code TEXT NOT NULL DEFAULT '',
+                error_message TEXT NOT NULL DEFAULT '',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(scope_type, scope_gid, paper_gid)
+            )""".trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_download_tasks_state ON download_tasks(state, updated_at)"
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS offline_resources(
+                paper_gid TEXT NOT NULL,
+                url TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'file',
+                sha256 TEXT NOT NULL DEFAULT '',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(paper_gid, url)
+            )""".trimIndent()
+        )
+    }
+
+    /**
+     * v25：组（导入标题）的顺序跟服务端对齐。
+     *
+     * 以前首页组列表只有「导入时间倒序」一种排法，网页编辑器里拖过的次序到 App 就丢了。
+     * 现在多一列 `sort_order`：刷新目录时把服务端的次序落到本机，首页按它排。
+     * 只增列、默认 0——没联网的老库升上来还是原来的「按时间倒序」，不会被排成乱序。
+     */
+    private fun createV25SetOrder(db: SQLiteDatabase) {
+        if (hasTable(db, "paper_sets") && !hasColumn(db, "paper_sets", "sort_order")) {
+            db.execSQL("ALTER TABLE paper_sets ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        }
+        // 只引 sort_order 这一列：老库/最小化测试库里没有 archived，索引带它会直接建失败。
+        if (hasTable(db, "paper_sets") && hasColumn(db, "paper_sets", "sort_order")) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_set_order ON paper_sets(sort_order)")
+        }
+    }
+
+    /**
+     * v26：**套卷允许多层级**。
+     *
+     * `paper_sets.parent_id` 指向父套卷（0 = 顶层），父套卷既能直接挂试卷，也能挂子套卷，
+     * 深度不限。只增列、默认 0——老库升上来还是原来的一层平铺。
+     */
+    private fun createV26SetParent(db: SQLiteDatabase) {
+        if (hasTable(db, "paper_sets") && !hasColumn(db, "paper_sets", "parent_id")) {
+            db.execSQL("ALTER TABLE paper_sets ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0")
+        }
+        // 建树、删子树都要按 parent_id 找子节点
+        if (hasTable(db, "paper_sets") && hasColumn(db, "paper_sets", "parent_id")) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_set_parent ON paper_sets(parent_id)")
+        }
     }
 
     /**
@@ -1267,7 +1450,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val db = writableDatabase
         db.beginTransaction()
         try {
-            if (replaceAll) db.delete("words", null, null)
+            if (replaceAll) db.softDelete("words", null, null)
             var n = 0
             for (w in words) {
                 if (w.text.isBlank()) continue
@@ -1369,7 +1552,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         val where = if (clauses.isEmpty()) "" else "WHERE " + clauses.joinToString(" AND ")
         readableDatabase.rawQuery(
-            "SELECT * FROM words $where ORDER BY initial, pinyin, text LIMIT $limit",
+            "SELECT * FROM active_words $where ORDER BY initial, pinyin, text LIMIT $limit",
             if (args.isEmpty()) null else args.toTypedArray()
         ).use { c -> while (c.moveToNext()) out.add(readWord(c)) }
         return out
@@ -1386,7 +1569,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val where = if (category.isNullOrBlank()) "" else "WHERE category = ?"
         val args = if (category.isNullOrBlank()) null else arrayOf(category)
         val counts = HashMap<String, Int>()
-        readableDatabase.rawQuery("SELECT tag FROM words $where", args).use { c ->
+        readableDatabase.rawQuery("SELECT tag FROM active_words $where", args).use { c ->
             while (c.moveToNext()) {
                 Word.splitTags(c.getString(0)).forEach { t ->
                     counts[t] = (counts[t] ?: 0) + 1
@@ -1404,19 +1587,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 分类计数：key 为分类 code（idiom / word / other），空词库返回空表 */
     fun countWordsByCategory(): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
-        readableDatabase.rawQuery("SELECT category, COUNT(*) FROM words GROUP BY category", null)
+        readableDatabase.rawQuery("SELECT category, COUNT(*) FROM active_words GROUP BY category", null)
             .use { c -> while (c.moveToNext()) out[c.getString(0) ?: ""] = c.getInt(1) }
         return out
     }
 
     fun countWords(): Int {
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM words", null)
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM active_words", null)
             .use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
     }
 
     /** 单条取词（网页编辑器用）；不存在返回 null */
     fun getWord(id: Long): Word? {
-        readableDatabase.rawQuery("SELECT * FROM words WHERE id = ?", arrayOf(id.toString())).use { c ->
+        readableDatabase.rawQuery("SELECT * FROM active_words WHERE id = ?", arrayOf(id.toString())).use { c ->
             return if (c.moveToFirst()) readWord(c) else null
         }
     }
@@ -1433,7 +1616,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (w.text.isBlank()) return "词条不能为空"
         val db = writableDatabase
         db.rawQuery(
-            "SELECT id FROM words WHERE text = ? AND id <> ?",
+            "SELECT id FROM active_words WHERE text = ? AND id <> ?",
             arrayOf(w.text, id.toString()),
         ).use { c -> if (c.moveToFirst()) return "词库里已经有「${w.text}」了" }
 
@@ -1453,12 +1636,18 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             } else null
         } else {
             cv.put("created_at", if (w.createdAt > 0) w.createdAt else System.currentTimeMillis())
-            if (db.insert("words", null, cv) == -1L) "写入失败" else null
+            cv.put("deleted_at", 0L)
+            if (db.update("words", cv, "text = ? AND deleted_at <> 0", arrayOf(w.text)) == 0 &&
+                db.insert("words", null, cv) == -1L) "写入失败" else null
         }
     }
 
+    private fun SQLiteDatabase.softDelete(table: String, where: String?, args: Array<String>?): Int =
+        update(table, ContentValues().apply { put("deleted_at", System.currentTimeMillis()) },
+            if (where == null) "deleted_at = 0" else "deleted_at = 0 AND ($where)", args)
+
     fun deleteWord(id: Long) {
-        writableDatabase.delete("words", "id = ?", arrayOf(id.toString()))
+        writableDatabase.softDelete("words", "id = ?", arrayOf(id.toString()))
     }
 
     /** 批量删除词条（列表页长按多选删除），返回真正删掉的条数 */
@@ -1472,7 +1661,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             ids.toList().chunked(500).forEach { chunk ->
                 val marks = chunk.joinToString(",") { "?" }
                 val args = chunk.map { it.toString() }.toTypedArray()
-                n += db.delete("words", "id IN ($marks)", args)
+                n += db.softDelete("words", "id IN ($marks)", args)
             }
             db.setTransactionSuccessful()
             return n
@@ -1494,7 +1683,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         want.chunked(500).forEach { chunk ->
             val marks = chunk.joinToString(",") { "?" }
             readableDatabase.rawQuery(
-                "SELECT text FROM words WHERE text IN ($marks)",
+                "SELECT text FROM active_words WHERE text IN ($marks)",
                 chunk.toTypedArray()
             ).use { c -> while (c.moveToNext()) out.add(c.getString(0) ?: "") }
         }
@@ -1515,7 +1704,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         val db = writableDatabase
         val fixes = ArrayList<Pair<Long, String>>()
-        db.rawQuery("SELECT id, tag FROM words WHERE tag <> ''", null).use { c ->
+        db.rawQuery("SELECT id, tag FROM active_words WHERE tag <> ''", null).use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val old = c.getString(1) ?: ""
@@ -1538,7 +1727,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     fun clearWords() {
-        writableDatabase.delete("words", null, null)
+        writableDatabase.softDelete("words", null, null)
     }
 
     private fun readWord(c: Cursor) = Word(
@@ -1658,7 +1847,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 某题最近一条有效结果所属的记录，供复习中心“暂停/不再复习”定位事件。 */
     fun latestReviewSource(questionId: Long): Long? = readableDatabase.rawQuery(
         """SELECT r.id FROM review_events e
-           JOIN records r ON r.gid = e.record_gid
+           JOIN active_records r ON r.gid = e.record_gid
            WHERE e.question_gid = (SELECT IFNULL(gid, '') FROM questions WHERE id = ?)
              AND e.event_type = 'result'
            ORDER BY e.account_seq DESC, e.id DESC LIMIT 1""",
@@ -1901,8 +2090,6 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         try {
             // 旧组里可以复用的题目 id：先记下来，重建完再把这次没用上的收尾
             val reusable = HashMap<String, Set<Long>>()
-            // 覆盖前把旧组的作答记录舀一份快照：重建完按卷名 / 题目 id 把记录带回来（见 RecordMigration）
-            val snapshots = HashMap<String, RecordMigration.Snapshot>()
             if (replace) {
                 val titles = usable.map { it.title }.toSet()
                 listPaperSets(withPapers = false, includeArchived = true)
@@ -1911,8 +2098,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         if (reuseQuestionIds) {
                             val ids = questionIdsOfSet(old.id)
                             reusable[old.title] = ids
-                            snapshots[old.title] = snapshotSetRecords(db, old.id, ids)
-                            dropSetStructure(old.id)
+                            db.execSQL("UPDATE papers SET disabled = 1, deleted_at = ? WHERE set_id = ?",
+                                arrayOf<Any>(System.currentTimeMillis(), old.id))
+                            db.execSQL("UPDATE paper_sets SET deleted_at = ? WHERE id = ?",
+                                arrayOf<Any>(System.currentTimeMillis(), old.id))
                         } else {
                             deletePaperSet(old.id)
                         }
@@ -1928,201 +2117,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 val papers = s.papers.map { p ->
                     insertPaper(db, setId, p, oldIds, usedIds, logChanges)
                 }
-                // 网页上删掉的题：确认它不再属于任何卷之后才真正删掉（顺带清收藏 / 笔记）
-                pruneOrphanQuestions(db, oldIds - usedIds)
-                // 新结构定型了才回填记录：旧卷按卷名挂新卷、悬空的题目明细按内容指纹找替身
-                snapshots[s.title]?.let { restoreSetRecords(db, it, setId) }
                 out.add(SetImportResult(setId, s.title, papers))
             }
             db.setTransactionSuccessful()
             return out
         } finally {
             db.endTransaction()
-        }
-    }
-
-    /**
-     * 覆盖发布前舀一份旧组的作答数据：records + 逐题明细 + 笔迹 + 逐题用时 + 题目内容键。
-     *
-     * 只搬**交过卷的**历史（`submitted_at > 0`）——没交的草稿跟着旧卷一起走，
-     * 半途的作答接不到新卷头上硬接反而是错的数据。映射规则见 [RecordMigration]。
-     */
-    private fun snapshotSetRecords(db: SQLiteDatabase, setId: Long, questionIds: Set<Long>): RecordMigration.Snapshot {
-        val papers = LinkedHashMap<Long, String>()
-        db.rawQuery("SELECT id, name FROM papers WHERE set_id = ?", arrayOf(setId.toString())).use { c ->
-            while (c.moveToNext()) papers[c.getLong(0)] = c.getString(1) ?: ""
-        }
-
-        val records = ArrayList<RecordMigration.RecordRow>()
-        val answers = ArrayList<RecordMigration.AnswerRow>()
-        val inks = ArrayList<RecordMigration.InkRow>()
-        val times = ArrayList<RecordMigration.TimeRow>()
-
-        if (papers.isNotEmpty()) {
-            // 卷的记录 + 「整组作答」那条虚拟卷（paper_id = -组 id）的记录都在这一口里
-            val pidIn = (papers.keys + PaperRef.groupPaperId(setId)).joinToString(",")
-            db.rawQuery(
-                """SELECT id, paper_id, name, mode, IFNULL(scope, ''), started_at, submitted_at,
-                          duration_sec, total_count, answered_count, correct_count, partial_count,
-                          score, full_score, IFNULL(marked, ''), IFNULL(status, '')
-                   FROM records WHERE paper_id IN ($pidIn)""",
-                null
-            ).use { c ->
-                while (c.moveToNext()) {
-                    records.add(
-                        RecordMigration.RecordRow(
-                            id = c.getLong(0), paperId = c.getLong(1), name = c.getString(2) ?: "",
-                            mode = c.getString(3) ?: "", scope = c.getString(4) ?: "",
-                            startedAt = c.getLong(5), submittedAt = c.getLong(6), durationSec = c.getInt(7),
-                            totalCount = c.getInt(8), answeredCount = c.getInt(9), correctCount = c.getInt(10),
-                            partialCount = c.getInt(11), score = c.getDouble(12), fullScore = c.getDouble(13),
-                            marked = c.getString(14) ?: "", status = c.getString(15) ?: "",
-                        )
-                    )
-                }
-            }
-        }
-
-        if (records.isNotEmpty()) {
-            records.map { it.id }.chunked(400).forEach { chunk ->
-                val inCl = chunk.joinToString(",")
-                db.rawQuery(
-                    "SELECT record_id, question_id, user_answer, earned, correct FROM record_answers WHERE record_id IN ($inCl)",
-                    null
-                ).use { c ->
-                    while (c.moveToNext()) {
-                        answers.add(
-                            RecordMigration.AnswerRow(
-                                recordId = c.getLong(0), questionId = c.getLong(1),
-                                userAnswer = c.getString(2) ?: "", earned = c.getDouble(3), correct = c.getInt(4),
-                            )
-                        )
-                    }
-                }
-                db.rawQuery(
-                    "SELECT record_id, kind, target_id, strokes, updated_at FROM record_inks WHERE record_id IN ($inCl)",
-                    null
-                ).use { c ->
-                    while (c.moveToNext()) {
-                        inks.add(
-                            RecordMigration.InkRow(
-                                recordId = c.getLong(0), kind = c.getString(1) ?: "", targetId = c.getLong(2),
-                                strokes = c.getString(3) ?: "", updatedAt = c.getLong(4),
-                            )
-                        )
-                    }
-                }
-                db.rawQuery(
-                    "SELECT record_id, question_id, seconds, updated_at FROM record_question_times WHERE record_id IN ($inCl)",
-                    null
-                ).use { c ->
-                    while (c.moveToNext()) {
-                        times.add(
-                            RecordMigration.TimeRow(
-                                recordId = c.getLong(0), questionId = c.getLong(1),
-                                seconds = c.getInt(2), updatedAt = c.getLong(3),
-                            )
-                        )
-                    }
-                }
-            }
-        }
-
-        // 旧组出现过的题目内容：指纹建表用（删了又加回来的题靠它找回替身）
-        val questions = HashMap<Long, RecordMigration.QuestionKey>()
-        questionIds.chunked(400).forEach { chunk ->
-            val inCl = chunk.joinToString(",")
-            db.rawQuery("SELECT id, type, stem, answer FROM questions WHERE id IN ($inCl)", null).use { c ->
-                while (c.moveToNext()) {
-                    questions[c.getLong(0)] = RecordMigration.QuestionKey(
-                        type = c.getString(1) ?: "", stem = c.getString(2) ?: "", answer = c.getString(3) ?: "",
-                    )
-                }
-            }
-        }
-
-        return RecordMigration.Snapshot(setId, papers, records, answers, inks, times, questions)
-    }
-
-    /** 新组建好了，按 [RecordMigration.plan] 的口径把快照里的记录挂回去 */
-    private fun restoreSetRecords(db: SQLiteDatabase, snapshot: RecordMigration.Snapshot, newSetId: Long) {
-        val newPapers = LinkedHashMap<Long, String>()
-        db.rawQuery("SELECT id, name FROM papers WHERE set_id = ?", arrayOf(newSetId.toString())).use { c ->
-            while (c.moveToNext()) newPapers[c.getLong(0)] = c.getString(1) ?: ""
-        }
-        val newQuestions = LinkedHashMap<Long, RecordMigration.QuestionKey>()
-        db.rawQuery(
-            """SELECT DISTINCT q.id, q.type, q.stem, q.answer FROM questions q
-               JOIN paper_questions pq ON pq.question_id = q.id
-               JOIN papers p ON p.id = pq.paper_id
-               WHERE p.set_id = ? ORDER BY q.id""",
-            arrayOf(newSetId.toString())
-        ).use { c ->
-            while (c.moveToNext()) {
-                newQuestions[c.getLong(0)] = RecordMigration.QuestionKey(
-                    type = c.getString(1) ?: "", stem = c.getString(2) ?: "", answer = c.getString(3) ?: "",
-                )
-            }
-        }
-
-        val plan = RecordMigration.plan(snapshot, newSetId, newPapers, newQuestions)
-        if (plan.records.isEmpty()) return
-
-        val recordMap = HashMap<Long, Long>()
-        plan.records.forEach { pr ->
-            val cv = ContentValues().apply {
-                put("paper_id", pr.newPaperId)
-                put("name", pr.old.name)
-                put("mode", pr.old.mode)
-                put("scope", pr.scope)
-                put("started_at", pr.old.startedAt)
-                put("submitted_at", pr.old.submittedAt)
-                put("duration_sec", pr.old.durationSec)
-                put("total_count", pr.old.totalCount)
-                put("answered_count", pr.old.answeredCount)
-                put("correct_count", pr.old.correctCount)
-                put("partial_count", pr.old.partialCount)
-                put("score", pr.old.score)
-                put("full_score", pr.old.fullScore)
-                put("marked", pr.markedIds.joinToString(","))
-                put("status", pr.old.status.ifBlank { "done" })
-            }
-            val rid = db.insertOrThrow("records", null, cv)
-            recordMap[pr.old.id] = rid
-        }
-
-        plan.answers.forEach { (oldRid, qid, a) ->
-            val rid = recordMap[oldRid] ?: return@forEach
-            db.insertWithOnConflict(
-                "record_answers", null,
-                ContentValues().apply {
-                    put("record_id", rid); put("question_id", qid)
-                    put("user_answer", a.userAnswer); put("earned", a.earned); put("correct", a.correct)
-                },
-                SQLiteDatabase.CONFLICT_IGNORE
-            )
-        }
-        plan.inks.forEach { (oldRid, tid, i) ->
-            val rid = recordMap[oldRid] ?: return@forEach
-            db.insertWithOnConflict(
-                "record_inks", null,
-                ContentValues().apply {
-                    put("record_id", rid); put("kind", i.kind); put("target_id", tid)
-                    put("strokes", i.strokes); put("updated_at", i.updatedAt)
-                },
-                SQLiteDatabase.CONFLICT_IGNORE
-            )
-        }
-        plan.times.forEach { (oldRid, qid, t) ->
-            val rid = recordMap[oldRid] ?: return@forEach
-            db.insertWithOnConflict(
-                "record_question_times", null,
-                ContentValues().apply {
-                    put("record_id", rid); put("question_id", qid)
-                    put("seconds", t.seconds); put("updated_at", t.updatedAt)
-                },
-                SQLiteDatabase.CONFLICT_IGNORE
-            )
         }
     }
 
@@ -2135,45 +2135,6 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             arrayOf(setId.toString())
         ).use { c -> while (c.moveToNext()) out.add(c.getLong(0)) }
         return out
-    }
-
-    /**
-     * 覆盖发布专用：拆掉组里的卷结构，但**保留题目行**。
-     *
-     * [deletePaperSet] 会把只属于这些卷的题目一并删掉，收藏和笔记就跟着没了；
-     * 这里只清卷、卷-题关系与作答记录，题目行留给 [insertPaper] 按 id 原地更新。
-     */
-    private fun dropSetStructure(setId: Long) {
-        val db = writableDatabase
-        val paperIds = ArrayList<Long>()
-        db.rawQuery("SELECT id FROM papers WHERE set_id = ?", arrayOf(setId.toString()))
-            .use { c -> while (c.moveToNext()) paperIds.add(c.getLong(0)) }
-        paperIds.forEach { paperId ->
-            val args = arrayOf<Any>(paperId)
-            db.execSQL("DELETE FROM record_answers WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)", args)
-            db.execSQL("DELETE FROM record_inks WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)", args)
-            db.execSQL("DELETE FROM record_question_times WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)", args)
-            db.execSQL("DELETE FROM records WHERE paper_id = ?", args)
-            db.execSQL("DELETE FROM exam_progress WHERE paper_id = ?", args)
-            db.delete("paper_questions", "paper_id = ?", arrayOf(paperId.toString()))
-            db.delete("papers", "id = ?", arrayOf(paperId.toString()))
-        }
-        deleteGroupRecords(setId)
-        db.delete("paper_sets", "id = ?", arrayOf(setId.toString()))
-    }
-
-    /** 删掉已经不属于任何卷的旧题，并清掉挂在它们身上的收藏 / 笔记 */
-    private fun pruneOrphanQuestions(db: SQLiteDatabase, candidates: Set<Long>) {
-        if (candidates.isEmpty()) return
-        // 分批：一次塞几千个 id 会让 SQL 长得离谱
-        candidates.chunked(400).forEach { chunk ->
-            val inClause = chunk.joinToString(",")
-            val orphan = "SELECT id FROM questions WHERE id IN ($inClause) " +
-                "AND id NOT IN (SELECT question_id FROM paper_questions)"
-            db.execSQL("DELETE FROM favorites WHERE question_id IN ($orphan)")
-            db.execSQL("DELETE FROM notes WHERE question_id IN ($orphan)")
-            db.execSQL("DELETE FROM questions WHERE id IN ($orphan)")
-        }
     }
 
     /**
@@ -2261,7 +2222,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
             // 旧卷（含已停用的）：id → 卷名
             val oldPapers = LinkedHashMap<Long, String>()
-            db.rawQuery("SELECT id, name FROM papers WHERE set_id = ? ORDER BY id", arrayOf(setId.toString()))
+            db.rawQuery("SELECT id, name FROM papers WHERE deleted_at = 0 AND set_id = ? ORDER BY id", arrayOf(setId.toString()))
                 .use { c -> while (c.moveToNext()) oldPapers[c.getLong(0)] = c.getString(1) ?: "" }
             // 卷名 → id：重名不猜（只认唯一的那个）
             val oldPaperByName = oldPapers.entries.groupBy({ it.value }, { it.key })
@@ -2587,6 +2548,559 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return writableDatabase.update("papers", values, "id = ?", arrayOf(paperId.toString()))
     }
 
+    // ---------------- 按需离线：目录 / 包安装 / 删除 / 下载队列 ----------------
+
+    /**
+     * 写入在线目录：只同步组/卷的元数据与远端版本，不碰题目、记录、草稿和已有下载包。
+     *
+     * 组的次序（`sort_order`）也在这里落地：它是网页编辑器拖出来、存在服务端的列表偏好，
+     * 同步变更流不带它（改顺序不算内容版本），所以只有刷新目录时才跟得上。
+     * 本地已有但服务端目录里消失的卷不删除——旧数据仍可离线使用；是否更新由用户确认。
+     * 返回本次新增或更新的卷数。
+     */
+    fun applyCatalog(catalog: List<CatalogSet>): Int {
+        if (catalog.isEmpty()) return 0
+        val db = writableDatabase
+        var paperCount = 0
+        db.beginTransaction()
+        try {
+            catalog.forEach { set ->
+                if (set.gid.isBlank()) return@forEach
+                val existingSet = rowIdByGid(db, "paper_sets", "set", set.gid)
+                val setValues = ContentValues().apply {
+                    put("title", set.title.ifBlank { "未命名组" })
+                    put("source", set.source)
+                    put("updated_at", set.updatedAt)
+                    put("archived", if (set.archived) 1 else 0)
+                    // 组的次序由网页编辑器拖出来、存在服务端；目录是它在端上的唯一来源，
+                    // 所以每次刷新都整列覆盖，首页列表才能和服务端一致。
+                    put("sort_order", set.sortOrder)
+                    put("gid", set.gid)
+                }
+                val setId = if (existingSet != null) {
+                    db.update("paper_sets", setValues, "id = ?", arrayOf(existingSet.toString()))
+                    existingSet
+                } else {
+                    setValues.put("created_at", System.currentTimeMillis())
+                    db.insert("paper_sets", null, setValues)
+                }
+                ensureGid(db, "set", setId, set.gid)
+                // 目录是整组快照。只隐藏已撤回的云端占位行，保留本地正文、记录和行 ID。
+                db.execSQL(
+                    """UPDATE papers SET download_state = ?
+                       WHERE set_id = ? AND download_state = ? AND downloaded_at = 0
+                         AND (remote_rev > 0 OR remote_updated_at > 0 OR remote_content_rev > 0)
+                         AND NOT EXISTS (SELECT 1 FROM paper_questions WHERE paper_id = papers.id)""",
+                    arrayOf(Paper.DOWNLOAD_UNAVAILABLE, setId, Paper.DOWNLOAD_NOT_DOWNLOADED),
+                )
+                set.papers.forEachIndexed { index, paper ->
+                    if (paper.gid.isBlank()) return@forEachIndexed
+                    paperCount++
+                    val existingPaper = rowIdByGid(db, "papers", "paper", paper.gid)
+                    val values = ContentValues().apply {
+                        put("sort_order", index)
+                        put("name", paper.name.ifBlank { "未命名卷" })
+                        put("description", paper.description)
+                        put("duration_min", paper.durationMin)
+                        put("set_id", setId)
+                        put("profile", paper.profile.code)
+                        put("config_json", normalizePaperConfig(paper.configJson))
+                        put("source_kind", paper.sourceKind.code)
+                        put("exam_year", paper.examYear.trim())
+                        put("exam_region", paper.examRegion.trim())
+                        put("remote_content_rev", paper.contentRev)
+                        put("remote_rev", paper.rev)
+                        put("remote_updated_at", paper.updatedAt)
+                        put("remote_content_hash", paper.contentHash)
+                        put("gid", paper.gid)
+                    }
+                    if (existingPaper != null) {
+                        db.update("papers", values, "id = ?", arrayOf(existingPaper.toString()))
+                        db.execSQL(
+                            "UPDATE papers SET download_state = ? WHERE id = ? AND download_state = ?",
+                            arrayOf(Paper.DOWNLOAD_NOT_DOWNLOADED, existingPaper, Paper.DOWNLOAD_UNAVAILABLE),
+                        )
+                    } else {
+                        values.put("created_at", System.currentTimeMillis())
+                        values.put("mode", MODE_IMPORT)
+                        values.put("downloaded_at", 0)
+                        values.put("download_state", Paper.DOWNLOAD_NOT_DOWNLOADED)
+                        values.put("download_error", "")
+                        values.put("manifest_json", "{}")
+                        val id = db.insert("papers", null, values)
+                        ensureGid(db, "paper", id, paper.gid)
+                    }
+                }
+            }
+            // 第二趟才落父子关系：父套卷可能排在子套卷后面，先全部建行再按 gid 找父行。
+            catalog.forEach { set ->
+                val childId = rowIdByGid(db, "paper_sets", "set", set.gid) ?: return@forEach
+                val parentId = set.parentGid
+                    .takeIf { it.isNotBlank() && it != set.gid }
+                    ?.let { rowIdByGid(db, "paper_sets", "set", it) }
+                    ?: 0L
+                db.update(
+                    "paper_sets",
+                    ContentValues().apply { put("parent_id", parentId) },
+                    "id = ?",
+                    arrayOf(childId.toString()),
+                )
+            }
+            db.setTransactionSuccessful()
+            return paperCount
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * 安装一份已校验的离线包：按 paper gid 原地 upsert，按题目 gid/内容指纹复用旧题行。
+     *
+     * 更新失败时事务回滚，旧包继续可用；成功时不删除 records / 草稿 / 收藏 / 笔记 / 复习事件，
+     * 也不调用会清空整组数据的 `importSets(replace = true)`。
+     * 本次没出现的旧题只标记 disabled，不删除题目行。
+     */
+    fun installPaperPackage(
+        paper: PaperImport,
+        setTitle: String = "",
+        manifestJson: String = "{}",
+        mediaUrls: List<String> = emptyList(),
+    ): Long {
+        require(paper.gid.isNotBlank()) { "离线包缺少 paper gid" }
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val setId = resolveSetId(db, paper.setGid, setTitle.ifBlank { paper.name })
+            val existingPaper = rowIdByGid(db, "papers", "paper", paper.gid)
+            val values = ContentValues().apply {
+                put("deleted_at", 0L)
+                put("disabled", 0)
+                put("name", paper.name.ifBlank { "未命名卷" })
+                put("description", paper.description)
+                put("duration_min", paper.durationMin)
+                put("set_id", setId)
+                put("profile", paper.profile.code)
+                put("config_json", normalizePaperConfig(paper.configJson))
+                put("source_kind", (paper.sourceKind ?: PaperKind.OTHER).code)
+                put("exam_year", paper.examYear.orEmpty().trim())
+                put("exam_region", paper.examRegion.orEmpty().trim())
+                put("content_rev", paper.contentRev.coerceAtLeast(0))
+                put("rev", paper.rev.coerceAtLeast(0))
+                put("updated_at", paper.updatedAt)
+                put("content_hash", paper.contentHash)
+                put("downloaded_at", now)
+                put("download_state", Paper.DOWNLOAD_DOWNLOADED)
+                put("download_size_bytes", paper.downloadSizeBytes.coerceAtLeast(0))
+                put("download_error", "")
+                put("manifest_json", manifestJson.ifBlank { "{}" })
+                put("gid", paper.gid)
+            }
+            val paperId = if (existingPaper != null) {
+                db.update("papers", values, "id = ?", arrayOf(existingPaper.toString()))
+                existingPaper
+            } else {
+                values.put("created_at", now)
+                values.put("mode", MODE_IMPORT)
+                db.insert("papers", null, values)
+            }
+            ensureGid(db, "paper", paperId, paper.gid)
+
+            val oldQuestions = ArrayList<OldQuestionRow>()
+            db.rawQuery(
+                """SELECT q.id, IFNULL(q.gid, ''), q.type, q.stem, q.answer, pq.position
+                   FROM paper_questions pq JOIN questions q ON q.id = pq.question_id
+                   WHERE pq.paper_id = ? ORDER BY pq.position, q.id""",
+                arrayOf(paperId.toString())
+            ).use { c ->
+                while (c.moveToNext()) {
+                    oldQuestions.add(
+                        OldQuestionRow(
+                            id = c.getLong(0),
+                            gid = c.getString(1).orEmpty(),
+                            key = RecordMigration.QuestionKey(
+                                type = c.getString(2).orEmpty(),
+                                stem = c.getString(3).orEmpty(),
+                                answer = c.getString(4).orEmpty(),
+                            ),
+                            position = c.getInt(5),
+                        )
+                    )
+                }
+            }
+            db.delete("paper_questions", "paper_id = ?", arrayOf(paperId.toString()))
+
+            val used = HashSet<Long>()
+            paper.questions.distinctBy { it.gid.ifBlank { "${it.type.code}\u0000${it.stem}\u0000${it.answer}" } }
+                .forEachIndexed { position, question ->
+                    var questionId = -1L
+                    if (question.gid.isNotBlank()) {
+                        questionId = oldQuestions.firstOrNull { it.gid == question.gid }?.id ?: -1L
+                    }
+                    if (questionId <= 0) {
+                        val fp = RecordMigration.QuestionKey(
+                            type = question.type.code,
+                            stem = question.stem,
+                            answer = question.answer,
+                        ).fingerprint
+                        questionId = oldQuestions.firstOrNull {
+                            it.id !in used && it.key.fingerprint == fp
+                        }?.id ?: -1L
+                    }
+                    val qid = if (questionId > 0) {
+                        db.update("questions", questionValues(question), "id = ?", arrayOf(questionId.toString()))
+                        questionId
+                    } else {
+                        db.insert("questions", null, questionValues(question))
+                    }
+                    if (qid <= 0) return@forEachIndexed
+                    used.add(qid)
+                    ensureGid(db, "question", qid, question.gid)
+                    db.insertWithOnConflict(
+                        "paper_questions", null,
+                        ContentValues().apply {
+                            put("paper_id", paperId)
+                            put("question_id", qid)
+                            put("position", position)
+                        },
+                        SQLiteDatabase.CONFLICT_IGNORE,
+                    )
+                }
+
+            // 新包里没有的旧题：留在卷上但停用，历史记录仍能按题目 id 找到它们。
+            // 若这道题还被别的卷引用，不能全局停用，否则会把别的卷也一起藏掉。
+            oldQuestions.filter { it.id !in used }.forEach { old ->
+                db.execSQL(
+                    """UPDATE questions SET disabled = 1
+                       WHERE id = ? AND NOT EXISTS (
+                           SELECT 1 FROM paper_questions pq
+                           WHERE pq.question_id = ? AND pq.paper_id <> ?)""",
+                    arrayOf(old.id, old.id, paperId),
+                )
+                db.insertWithOnConflict(
+                    "paper_questions", null,
+                    ContentValues().apply {
+                        put("paper_id", paperId)
+                        put("question_id", old.id)
+                        put("position", old.position + 1000)
+                    },
+                    SQLiteDatabase.CONFLICT_IGNORE,
+                )
+            }
+
+            db.delete("offline_resources", "paper_gid = ?", arrayOf(paper.gid))
+            mediaUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { url ->
+                db.insertWithOnConflict(
+                    "offline_resources", null,
+                    ContentValues().apply {
+                        put("paper_gid", paper.gid)
+                        put("url", url)
+                        put("kind", "image")
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+            db.setTransactionSuccessful()
+            return paperId
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * 默认删除离线包：只清正文挂载与下载元数据，保留 records / 草稿 / 收藏 / 笔记 / 复习事件。
+     * 显式删除学习记录仍走原来的 [deletePaper]（需要二次确认）。
+     */
+    fun deletePaperDownload(paperGid: String): Boolean {
+        if (paperGid.isBlank()) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val paperId = rowIdByGid(db, "papers", "paper", paperGid) ?: return false
+            // 保留挂载关系与题目行（记录/收藏/笔记都挂在题目 id 上），只把正文停用；
+            // 这样重新下载时仍能按 gid 复用旧题行，学习数据不会换一批 id 后失联。
+            db.execSQL(
+                """UPDATE questions SET disabled = 1
+                   WHERE id IN (SELECT question_id FROM paper_questions WHERE paper_id = ?)
+                     AND NOT EXISTS (SELECT 1 FROM paper_questions pq
+                                     WHERE pq.question_id = questions.id AND pq.paper_id <> ?)""",
+                arrayOf(paperId, paperId),
+            )
+            db.update(
+                "papers",
+                ContentValues().apply {
+                    put("download_state", Paper.DOWNLOAD_NOT_DOWNLOADED)
+                    put("downloaded_at", 0)
+                    put("download_size_bytes", 0)
+                    put("download_error", "")
+                    put("content_hash", "")
+                    put("content_rev", 0)
+                    put("rev", 0)
+                    put("updated_at", 0)
+                    put("manifest_json", "{}")
+                },
+                "id = ?", arrayOf(paperId.toString()),
+            )
+            db.delete("offline_resources", "paper_gid = ?", arrayOf(paperGid))
+            db.delete("download_tasks", "paper_gid = ?", arrayOf(paperGid))
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** 某份卷的媒体 URL（删除前先取，删完再用 [offlineResourceReferenceCount] 判断是否仍被别的卷引用）。 */
+    fun offlineResourceUrls(paperGid: String): List<String> =
+        readableDatabase.rawQuery(
+            "SELECT DISTINCT url FROM offline_resources WHERE paper_gid = ?",
+            arrayOf(paperGid),
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0).orEmpty())
+            out
+        }
+
+    fun offlineResourceReferenceCount(url: String): Int =
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM offline_resources WHERE url = ?",
+            arrayOf(url),
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    fun paperIdByGid(gid: String): Long? =
+        if (gid.isBlank()) null else rowIdByGid(readableDatabase, "papers", "paper", gid)
+
+    fun paperGidOfId(paperId: Long): String? =
+        if (paperId <= 0) null else gidInTx(readableDatabase, "paper", paperId).takeIf { it.isNotBlank() }
+
+    fun catalogSetTitleForPaperGid(paperGid: String): String =
+        readableDatabase.rawQuery(
+            """SELECT IFNULL(s.title, '') FROM papers p
+               JOIN paper_sets s ON s.id = p.set_id
+               WHERE p.gid = ? LIMIT 1""",
+            arrayOf(paperGid),
+        ).use { if (it.moveToFirst()) it.getString(0).orEmpty() else "" }
+
+    fun paperGidsForSetGid(setGid: String): List<String> {
+        if (setGid.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            """SELECT p.gid FROM papers p JOIN paper_sets s ON s.id = p.set_id
+               WHERE s.gid = ? AND IFNULL(p.gid, '') <> ''
+                 AND IFNULL(p.download_state, '') <> '${Paper.DOWNLOAD_UNAVAILABLE}'
+               ORDER BY p.created_at, p.id""",
+            arrayOf(setGid),
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0))
+            out
+        }
+    }
+
+    fun listDownloadedPaperGids(): List<String> =
+        readableDatabase.rawQuery(
+            """SELECT gid FROM papers
+               WHERE IFNULL(gid, '') <> ''
+                 AND (IFNULL(downloaded_at, 0) > 0
+                      OR IFNULL(download_state, '') IN ('local', 'downloaded', 'update_available'))
+               ORDER BY id""",
+            null,
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0))
+            out
+        }
+
+    fun updatePaperRemoteVersions(
+        paperGid: String,
+        contentRev: Int,
+        rev: Int,
+        updatedAt: Long,
+        contentHash: String,
+    ): Int = writableDatabase.update(
+        "papers",
+        ContentValues().apply {
+            put("remote_content_rev", contentRev)
+            put("remote_rev", rev)
+            put("remote_updated_at", updatedAt)
+            put("remote_content_hash", contentHash)
+        },
+        "gid = ?", arrayOf(paperGid),
+    )
+
+    /** 只读版本列，不加载题目；更新检查不能因为「看看有没有新版」把整库正文读一遍。 */
+    fun paperVersionByGid(gid: String): ContentVersion? =
+        readableDatabase.rawQuery(
+            """SELECT IFNULL(content_rev, 0), IFNULL(rev, 0), IFNULL(updated_at, 0),
+                      IFNULL(content_hash, '')
+               FROM papers WHERE gid = ? LIMIT 1""",
+            arrayOf(gid),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            ContentVersion(
+                contentRev = c.getInt(0),
+                rev = c.getInt(1),
+                updatedAt = c.getLong(2),
+                contentHash = c.getString(3).orEmpty(),
+            )
+        }
+
+    fun findDownloadTask(paperGid: String): DownloadTask? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM download_tasks WHERE paper_gid = ? LIMIT 1",
+            arrayOf(paperGid),
+        ).use { c -> if (c.moveToFirst()) readDownloadTask(c) else null }
+
+    fun listDownloadTasks(): List<DownloadTask> =
+        readableDatabase.rawQuery(
+            "SELECT * FROM download_tasks ORDER BY created_at, id", null,
+        ).use { c ->
+            val out = ArrayList<DownloadTask>()
+            while (c.moveToNext()) out.add(readDownloadTask(c))
+            out
+        }
+
+    fun enqueueDownloadTask(paperGid: String, now: Long = System.currentTimeMillis()): DownloadTask? {
+        if (paperGid.isBlank()) return null
+        val existing = findDownloadTask(paperGid)
+        if (existing != null) {
+            if (existing.state in DownloadTask.TERMINAL_STATES) {
+                writableDatabase.update(
+                    "download_tasks",
+                    ContentValues().apply {
+                        put("state", DownloadTask.STATE_QUEUED)
+                        put("progress", 0f)
+                        put("downloaded_bytes", 0)
+                        put("error_code", "")
+                        put("error_message", "")
+                        put("updated_at", now)
+                    },
+                    "id = ?", arrayOf(existing.id.toString()),
+                )
+                return existing.copy(
+                    state = DownloadTask.STATE_QUEUED, progress = 0f,
+                    downloadedBytes = 0, errorCode = "", errorMessage = "", updatedAt = now,
+                )
+            }
+            return existing
+        }
+        val values = ContentValues().apply {
+            put("scope_type", DownloadTask.SCOPE_PAPER)
+            put("scope_gid", paperGid)
+            put("paper_gid", paperGid)
+            put("state", DownloadTask.STATE_QUEUED)
+            put("created_at", now)
+            put("updated_at", now)
+        }
+        val id = writableDatabase.insertOrThrow("download_tasks", null, values)
+        return DownloadTask(
+            id = id,
+            scopeType = DownloadTask.SCOPE_PAPER,
+            scopeGid = paperGid,
+            paperGid = paperGid,
+            state = DownloadTask.STATE_QUEUED,
+            createdAt = now,
+            updatedAt = now,
+        )
+    }
+
+    fun updateDownloadTask(task: DownloadTask) {
+        writableDatabase.update(
+            "download_tasks",
+            ContentValues().apply {
+                put("state", task.state)
+                put("progress", task.progress)
+                put("downloaded_bytes", task.downloadedBytes)
+                put("total_bytes", task.totalBytes)
+                put("error_code", task.errorCode)
+                put("error_message", task.errorMessage)
+                put("attempts", task.attempts)
+                put("updated_at", System.currentTimeMillis())
+            },
+            "id = ?", arrayOf(task.id.toString()),
+        )
+    }
+
+    fun nextQueuedDownloadTask(): DownloadTask? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM download_tasks WHERE state = ? ORDER BY created_at, id LIMIT 1",
+            arrayOf(DownloadTask.STATE_QUEUED),
+        ).use { c -> if (c.moveToFirst()) readDownloadTask(c) else null }
+
+    fun requeueInterruptedDownloadTasks(now: Long = System.currentTimeMillis()): Int =
+        writableDatabase.update(
+            "download_tasks",
+            ContentValues().apply {
+                put("state", DownloadTask.STATE_QUEUED)
+                put("error_code", "")
+                put("error_message", "")
+                put("updated_at", now)
+            },
+            "state IN (?, ?, ?)",
+            arrayOf(
+                DownloadTask.STATE_DOWNLOADING,
+                DownloadTask.STATE_VERIFYING,
+                DownloadTask.STATE_INSTALLING,
+            ),
+        )
+
+    fun deleteDownloadTask(id: Long) {
+        if (id > 0) writableDatabase.delete("download_tasks", "id = ?", arrayOf(id.toString()))
+    }
+
+    private fun readDownloadTask(c: Cursor): DownloadTask = DownloadTask(
+        id = c.getLong(c.getColumnIndexOrThrow("id")),
+        scopeType = c.getString(c.getColumnIndexOrThrow("scope_type")).orEmpty(),
+        scopeGid = c.getString(c.getColumnIndexOrThrow("scope_gid")).orEmpty(),
+        paperGid = c.getString(c.getColumnIndexOrThrow("paper_gid")).orEmpty(),
+        state = c.getString(c.getColumnIndexOrThrow("state")).orEmpty(),
+        progress = c.getFloat(c.getColumnIndexOrThrow("progress")),
+        downloadedBytes = c.getLong(c.getColumnIndexOrThrow("downloaded_bytes")),
+        totalBytes = c.getLong(c.getColumnIndexOrThrow("total_bytes")),
+        errorCode = c.getString(c.getColumnIndexOrThrow("error_code")).orEmpty(),
+        errorMessage = c.getString(c.getColumnIndexOrThrow("error_message")).orEmpty(),
+        attempts = c.getInt(c.getColumnIndexOrThrow("attempts")),
+        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+        updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
+    )
+
+    private data class OldQuestionRow(
+        val id: Long,
+        val gid: String,
+        val key: RecordMigration.QuestionKey,
+        val position: Int,
+    )
+
+    private fun rowIdByGid(db: SQLiteDatabase, table: String, entity: String, gid: String): Long? {
+        if (gid.isBlank() || !hasTable(db, table) || !hasColumn(db, table, "gid")) return null
+        db.rawQuery("SELECT id FROM $table WHERE gid = ? LIMIT 1", arrayOf(gid)).use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
+        }
+        if (!hasTable(db, "sync_gids")) return null
+        db.rawQuery(
+            "SELECT local_id FROM sync_gids WHERE entity = ? AND gid = ? LIMIT 1",
+            arrayOf(entity, gid),
+        ).use { c -> if (c.moveToFirst()) return c.getLong(0) }
+        return null
+    }
+
+    private fun resolveSetId(db: SQLiteDatabase, setGid: String, title: String): Long {
+        if (setGid.isNotBlank()) {
+            rowIdByGid(db, "paper_sets", "set", setGid)?.let {
+                db.execSQL("UPDATE paper_sets SET deleted_at = 0 WHERE id = ?", arrayOf<Any>(it))
+                return it
+            }
+        }
+        db.rawQuery("SELECT id FROM paper_sets WHERE deleted_at = 0 AND title = ? LIMIT 1", arrayOf(title)).use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
+        }
+        val values = setValues(title.ifBlank { "在线题库" }, "在线题库", setGid).apply {
+            put("updated_at", System.currentTimeMillis())
+        }
+        val id = db.insert("paper_sets", null, values)
+        if (setGid.isNotBlank()) ensureGid(db, "set", id, setGid)
+        return id
+    }
+
     /** 卷配置只接受 JSON 对象；具体键由卷型设置页按版本解释，此处不做未知键拒绝。 */
     private fun normalizePaperConfig(raw: String): String {
         if (raw.isBlank()) return "{}"
@@ -2598,7 +3112,6 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             throw IllegalArgumentException("试卷 configJson 必须是合法 JSON 对象", e)
         }
     }
-
     private fun setValues(title: String, source: String, gid: String = ""): ContentValues = ContentValues().apply {
         put("title", title)
         put("source", source)
@@ -2611,26 +3124,36 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 组 id；没有就新建一个（错题重练这类的固定组用） */
     private fun findOrCreateSet(title: String, source: String): Long {
         val db = writableDatabase
-        db.rawQuery("SELECT id FROM paper_sets WHERE title = ? LIMIT 1", arrayOf(title)).use { c ->
+        // 本机导入只会生成顶层组：别把同名子套卷当成导入目标
+        db.rawQuery(
+            "SELECT id FROM paper_sets WHERE deleted_at = 0 AND title = ? AND IFNULL(parent_id, 0) = 0 LIMIT 1",
+            arrayOf(title),
+        ).use { c ->
             if (c.moveToFirst()) return c.getLong(0)
         }
         return db.insert("paper_sets", null, setValues(title, source))
     }
 
-    fun findPaperSetByTitle(title: String): PaperSet? =
-        listPaperSets(withPapers = false, includeArchived = true).firstOrNull { it.title == title }
+    /** 按标题查重；传 [parentId] 时只在同一层级里查（子套卷可以在不同父套卷下同名） */
+    fun findPaperSetByTitle(title: String, parentId: Long? = null): PaperSet? =
+        listPaperSets(withPapers = false, includeArchived = true)
+            .firstOrNull { it.title == title && (parentId == null || it.parentId == parentId) }
 
     /**
      * 列表用：组 + 组内试卷（不含题目正文）。
      *
-     * 按导入时间倒序，最新的那批在最上面；组内按建卷顺序（id 升序），
-     * 也就是文件里第 1 个工作表排第 1，不会因为先插进去的时间戳差几毫秒而乱序。
+     * 刷新目录后按服务端的组序和组内工作表次序展示。
+     * 未刷过目录的本地卷保留建卷顺序。
      * `set_id = 0` 的漏网卷子兜底归到「未分组」，不让它从列表里消失。
      *
      * @param includeArchived 归档的组要不要一起读。默认不读（首页、网页侧栏都只显示在用的），
      *   归档区与「按标题查重」这类内部查询要传 true，否则归档组会被当成不存在。
      */
-    fun listPaperSets(withPapers: Boolean = true, includeArchived: Boolean = false): List<PaperSet> {
+    fun listPaperSets(
+        withPapers: Boolean = true,
+        includeArchived: Boolean = false,
+        includeDisabledPapers: Boolean = false,
+    ): List<PaperSet> {
         val sets = ArrayList<PaperSet>()
         readableDatabase.rawQuery(
             """SELECT s.id, s.title, s.source, s.created_at,
@@ -2645,13 +3168,17 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                          WHERE p.set_id = s.id AND IFNULL(p.disabled, 0) = 0
                            AND IFNULL(q.disabled, 0) = 0
                            AND TRIM(IFNULL(q.answer, '')) = ''),
-                      IFNULL(s.archived, 0),
+                      IFNULL(s.archived, 0) OR s.local_archived,
                       (SELECT COUNT(*) FROM paper_questions pq JOIN papers p ON p.id = pq.paper_id
                          JOIN questions q ON q.id = pq.question_id
                          WHERE p.set_id = s.id AND IFNULL(p.disabled, 0) = 0
-                           AND IFNULL(q.disabled, 0) = 1)
-               FROM paper_sets s${if (includeArchived) "" else " WHERE IFNULL(s.archived, 0) = 0"}
-               ORDER BY s.created_at DESC, s.id DESC""",
+                           AND IFNULL(q.disabled, 0) = 1),
+                      IFNULL(s.parent_id, 0), IFNULL(s.archived, 0)
+               FROM paper_sets s
+               WHERE s.deleted_at = 0
+               ORDER BY IFNULL(s.sort_order, 0) ASC,
+                        IFNULL(s.gid, '') ASC,
+                        s.created_at DESC, s.id DESC""",
             null
         ).use { c ->
             while (c.moveToNext()) {
@@ -2665,19 +3192,31 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         questionCount = c.getInt(5),
                         missingAnswers = c.getInt(6),
                         archived = c.getInt(7) != 0,
-                        disabledQuestions = c.getInt(8)
+                        disabledQuestions = c.getInt(8),
+                        parentId = c.getLong(9),
+                        serverArchived = c.getInt(10) != 0,
                     )
                 )
             }
         }
-        if (!withPapers) return sets
+        // 先建树再过滤，避免归档的子孙组变成顶层、归档卷被当成未分组。
+        val visible = if (includeArchived || sets.none { it.archived }) sets else {
+            val ids = HashSet<Long>()
+            fun collect(set: PaperSet) {
+                ids.add(set.id)
+                set.children.forEach(::collect)
+            }
+            PaperSetTree.roots(sets).forEach(::collect)
+            sets.filter { it.id in ids }
+        }
+        if (!withPapers) return visible
 
-        val papers = listPapers()
+        val papers = queryPapers(PaperFilter(includeDisabled = includeDisabledPapers), grouped = true)
         val known = sets.map { it.id }.toHashSet()
         val orphans = papers.filter { it.setId !in known }
         val grouped = papers.groupBy { it.setId }
-        val out = sets.map { s ->
-            s.copy(papers = grouped[s.id].orEmpty().sortedBy { it.id })
+        val out = visible.map { s ->
+            s.copy(papers = grouped[s.id].orEmpty())
         }.toMutableList()
         if (orphans.isNotEmpty()) {
             out.add(
@@ -2713,46 +3252,49 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (id <= 0) return
         writableDatabase.update(
             "paper_sets",
-            ContentValues().apply { put("archived", if (archived) 1 else 0) },
+            ContentValues().apply { put("local_archived", if (archived) 1 else 0) },
             "id = ?",
             arrayOf(id.toString())
         )
-        appendChange("set", id, "upsert")
     }
 
-    /** 删掉一整组：组里的每份卷连同作答记录一起走，最后删组本身 */
+    /** 整组隐藏，保留卷题关系和整组作答的负数 paper_id。 */
     fun deletePaperSet(id: Long) {
         if (id <= 0) return
-        gidOf("set", id)?.takeIf { it.isNotBlank() }?.let { appendChange("set", id, "disable", gid = it) }
-        val paperIds = ArrayList<Long>()
-        readableDatabase.rawQuery("SELECT id FROM papers WHERE set_id = ?", arrayOf(id.toString()))
-            .use { c -> while (c.moveToNext()) paperIds.add(c.getLong(0)) }
-        paperIds.forEach { deletePaper(it, keepSetCleanup = true) }
-        deleteGroupRecords(id)
-        writableDatabase.delete("paper_sets", "id = ?", arrayOf(id.toString()))
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            setSubtreeIds(db, id).forEach { sid ->
+                val gid = gidInTx(db, "set", sid)
+                if (gid.isNotBlank()) appendChange(db, "set", sid, gid, "disable", 0)
+                val paperIds = ArrayList<Long>()
+                db.rawQuery("SELECT id FROM papers WHERE set_id = ? AND deleted_at = 0", arrayOf(sid.toString()))
+                    .use { c -> while (c.moveToNext()) paperIds.add(c.getLong(0)) }
+                paperIds.forEach { deletePaper(it, keepSetCleanup = true) }
+                db.execSQL("UPDATE paper_sets SET deleted_at = ? WHERE id = ?", arrayOf<Any>(System.currentTimeMillis(), sid))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
-    /**
-     * 删掉「整组作答」留下的记录与进度（`paper_id = -组 id`）。
-     *
-     * 这些记录不挂在任何一份真实卷上，[deletePaper] 的清理语句扫不到；
-     * 组没了就该一起走，别在记录列表里留一条点不开的「整组练习」。
-     */
-    private fun deleteGroupRecords(setId: Long) {
-        if (setId <= 0L) return
-        val db = writableDatabase
-        val pid = arrayOf<Any>(PaperRef.groupPaperId(setId))
-        db.execSQL(
-            "DELETE FROM record_answers WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)", pid
-        )
-        db.execSQL(
-            "DELETE FROM record_inks WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)", pid
-        )
-        db.execSQL(
-            "DELETE FROM record_question_times WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)", pid
-        )
-        db.execSQL("DELETE FROM records WHERE paper_id = ?", pid)
-        db.execSQL("DELETE FROM exam_progress WHERE paper_id = ?", pid)
+    /** 组自己 + 所有子孙组的 id（按 parent_id 一层层往下找，保证先删子再删父）。 */
+    private fun setSubtreeIds(db: SQLiteDatabase, rootId: Long): List<Long> {
+        val out = ArrayList<Long>()
+        val seen = HashSet<Long>()
+        val pending = ArrayDeque<Long>()
+        pending.add(rootId)
+        while (pending.isNotEmpty()) {
+            val id = pending.removeFirst()
+            if (!seen.add(id)) continue
+            out.add(id)
+            db.rawQuery("SELECT id FROM paper_sets WHERE parent_id = ?", arrayOf(id.toString())).use { c ->
+                while (c.moveToNext()) pending.add(c.getLong(0))
+            }
+        }
+        // 子在前、父在后：先删叶子组，父组最后删
+        return out.asReversed()
     }
 
     fun listPapers(includeDisabled: Boolean = false): List<Paper> =
@@ -2763,9 +3305,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      *
      * 条件之间是 AND；空条件表示不限制。默认排除停用卷，显式 [PaperFilter.includeDisabled] 才包含。
      */
-    fun queryPapers(filter: PaperFilter = PaperFilter()): List<Paper> {
+    fun queryPapers(filter: PaperFilter = PaperFilter()): List<Paper> = queryPapers(filter, grouped = false)
+
+    private fun queryPapers(filter: PaperFilter, grouped: Boolean): List<Paper> {
+        val order = if (grouped) "p.sort_order IS NULL, p.sort_order, p.id" else "p.created_at DESC, p.id"
         val clauses = ArrayList<String>()
         val args = ArrayList<String>()
+        clauses.add("IFNULL(p.download_state, '') <> '${Paper.DOWNLOAD_UNAVAILABLE}'")
+        clauses.add("p.deleted_at = 0")
         if (!filter.includeDisabled) clauses.add("IFNULL(p.disabled, 0) = 0")
         filter.sourceKind?.let {
             clauses.add("LOWER(IFNULL(p.source_kind, 'other')) = ?")
@@ -2806,9 +3353,15 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                            AND TRIM(IFNULL(q2.answer, '')) = ''),
                       IFNULL(p.set_id, 0), IFNULL(p.disabled, 0),
                       IFNULL(p.source_kind, 'other'), IFNULL(p.exam_year, ''),
-                      IFNULL(p.exam_region, ''), IFNULL(p.content_rev, 0)
+                      IFNULL(p.exam_region, ''), IFNULL(p.content_rev, 0),
+                      IFNULL(p.gid, ''), IFNULL(p.rev, 0), IFNULL(p.updated_at, 0),
+                      IFNULL(p.content_hash, ''), IFNULL(p.downloaded_at, 0),
+                      IFNULL(p.download_state, 'not_downloaded'), IFNULL(p.download_size_bytes, 0),
+                      IFNULL(p.download_error, ''), IFNULL(p.remote_content_rev, 0),
+                      IFNULL(p.remote_rev, 0), IFNULL(p.remote_updated_at, 0),
+                      IFNULL(p.remote_content_hash, '')
                FROM papers p$where
-               ORDER BY p.created_at DESC""", args.toTypedArray()
+               ORDER BY $order""", args.toTypedArray()
         ).use { c ->
             while (c.moveToNext()) {
                 out.add(
@@ -2822,8 +3375,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                         sourceKind = PaperKind.parse(c.getString(12)),
                         examYear = c.getString(13).orEmpty(),
                         examRegion = c.getString(14).orEmpty(),
-                        contentRev = c.getInt(15)
-                    )
+                        contentRev = c.getInt(15),
+                        gid = c.getString(16).orEmpty(),
+                        rev = c.getInt(17),
+                        updatedAt = c.getLong(18),
+                        contentHash = c.getString(19).orEmpty(),
+                        downloadedAt = c.getLong(20),
+                        downloadState = c.getString(21).orEmpty().ifBlank { Paper.DOWNLOAD_NOT_DOWNLOADED },
+                        downloadSizeBytes = c.getLong(22),
+                        downloadError = c.getString(23).orEmpty(),
+                        remoteContentRev = c.getInt(24),
+                        remoteRev = c.getInt(25),
+                        remoteUpdatedAt = c.getLong(26),
+                        remoteContentHash = c.getString(27).orEmpty()
+                    ).withUpdateFlag()
                 )
             }
         }
@@ -2836,7 +3401,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             """SELECT id, name, description, created_at, duration_min, mode, IFNULL(set_id, 0),
                       IFNULL(disabled, 0), IFNULL(profile, 'GENERAL'), IFNULL(config_json, '{}'),
                       IFNULL(source_kind, 'other'), IFNULL(exam_year, ''),
-                      IFNULL(exam_region, ''), IFNULL(content_rev, 0)
+                      IFNULL(exam_region, ''), IFNULL(content_rev, 0),
+                      IFNULL(gid, ''), IFNULL(rev, 0), IFNULL(updated_at, 0),
+                      IFNULL(content_hash, ''), IFNULL(downloaded_at, 0),
+                      IFNULL(download_state, 'not_downloaded'), IFNULL(download_size_bytes, 0),
+                      IFNULL(download_error, ''), IFNULL(remote_content_rev, 0),
+                      IFNULL(remote_rev, 0), IFNULL(remote_updated_at, 0),
+                      IFNULL(remote_content_hash, '')
                FROM papers WHERE id = ? LIMIT 1""",
             arrayOf(id.toString())
         ).use { c ->
@@ -2851,8 +3422,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 sourceKind = PaperKind.parse(c.getString(10)),
                 examYear = c.getString(11).orEmpty(),
                 examRegion = c.getString(12).orEmpty(),
-                contentRev = c.getInt(13)
-            )
+                contentRev = c.getInt(13),
+                gid = c.getString(14).orEmpty(),
+                rev = c.getInt(15),
+                updatedAt = c.getLong(16),
+                contentHash = c.getString(17).orEmpty(),
+                downloadedAt = c.getLong(18),
+                downloadState = c.getString(19).orEmpty().ifBlank { Paper.DOWNLOAD_NOT_DOWNLOADED },
+                downloadSizeBytes = c.getLong(20),
+                downloadError = c.getString(21).orEmpty(),
+                remoteContentRev = c.getInt(22),
+                remoteRev = c.getInt(23),
+                remoteUpdatedAt = c.getLong(24),
+                remoteContentHash = c.getString(25).orEmpty()
+            ).withUpdateFlag()
         }
         val qs = ArrayList<Question>()
         readableDatabase.rawQuery(
@@ -2951,6 +3534,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createdAt = c.getLong(3), durationMin = c.getInt(4), mode = c.getString(5) ?: ""
     )
 
+    /** 在线目录版本比本地安装包新时挂上「待更新」，旧本地包仍可继续使用。 */
+    private fun Paper.withUpdateFlag(): Paper {
+        if (!isLocallyUsable) return copy(updateAvailable = false)
+        val remote = ContentVersion(remoteContentRev, remoteRev, remoteUpdatedAt, remoteContentHash)
+        val local = ContentVersion(contentRev, rev, updatedAt, contentHash)
+        return copy(updateAvailable = hasContentUpdate(remote, local))
+    }
+
     private fun countPaperQuestions(paperId: Long): Int =
         readableDatabase.rawQuery(
             """SELECT COUNT(*) FROM paper_questions pq
@@ -2972,12 +3563,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun findPaperByName(name: String): Paper? =
         listPapers().firstOrNull { it.name == name }
 
-    /**
-     * 删除一份试卷：卷面关系、只属于这份卷的题目、以及这份卷的作答记录一起清掉。
-     *
-     * 「只属于」指没有别的卷引用它——错题重练复用原卷的题目行，那些题要留着。
-     * 收藏 / 笔记 / 笔迹按题目 id 挂，题目真的没人用了才一并删除，不留孤儿行。
-     */
+    /** 仅从目录移除，历史记录仍可按原 id 读取卷、题和批注。 */
     fun deletePaper(id: Long) = deletePaper(id, keepSetCleanup = false)
 
     /**
@@ -2992,11 +3578,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val orphanQuestions = """
             SELECT question_id FROM paper_questions
             WHERE paper_id = ? AND question_id NOT IN
-                  (SELECT question_id FROM paper_questions WHERE paper_id <> ?)
+                  (SELECT pq.question_id FROM paper_questions pq JOIN papers p ON p.id = pq.paper_id
+                   WHERE pq.paper_id <> ? AND p.deleted_at = 0)
         """.trimIndent()
         db.beginTransaction()
         try {
-            // 同步：删卷在服务端落成 disable，先记变更再删本地行
             val paperGid = gidInTx(db, "paper", id)
             if (paperGid.isNotBlank()) appendChange(db, "paper", id, paperGid, "disable", 0)
             db.rawQuery(orphanQuestions, arrayOf(id.toString(), id.toString())).use { c ->
@@ -3006,47 +3592,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     if (gid.isNotBlank()) appendChange(db, "question", qid, gid, "disable", 0)
                 }
             }
-            db.execSQL(
-                "DELETE FROM record_answers WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)",
-                arrayOf<Any>(id)
-            )
-            db.execSQL(
-                "DELETE FROM record_inks WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)",
-                arrayOf<Any>(id)
-            )
-            db.execSQL(
-                "DELETE FROM record_question_times WHERE record_id IN (SELECT id FROM records WHERE paper_id = ?)",
-                arrayOf<Any>(id)
-            )
-            db.execSQL(
-                "DELETE FROM lesson_states WHERE session_key IN (SELECT 'record:' || id FROM records WHERE paper_id = ?)",
-                arrayOf<Any>(id)
-            )
-            db.execSQL(
-                "DELETE FROM lesson_inks WHERE session_key IN (SELECT 'record:' || id FROM records WHERE paper_id = ?)",
-                arrayOf<Any>(id)
-            )
-            db.execSQL("DELETE FROM records WHERE paper_id = ?", arrayOf<Any>(id))
-            db.execSQL("DELETE FROM exam_progress WHERE paper_id = ?", arrayOf<Any>(id))
-            db.execSQL("DELETE FROM favorites WHERE question_id IN ($orphanQuestions)", args)
-            db.execSQL("DELETE FROM notes WHERE question_id IN ($orphanQuestions)", args)
-            db.execSQL("DELETE FROM lesson_states WHERE question_id IN ($orphanQuestions)", args)
-            db.execSQL("DELETE FROM lesson_inks WHERE question_id IN ($orphanQuestions)", args)
-            db.execSQL("DELETE FROM lesson_scripts WHERE question_id IN ($orphanQuestions)", args)
-            db.execSQL("DELETE FROM questions WHERE id IN ($orphanQuestions)", args)
-            db.delete("paper_questions", "paper_id = ?", arrayOf(id.toString()))
-            db.delete("papers", "id = ?", arrayOf(id.toString()))
+            val now = System.currentTimeMillis()
+            db.execSQL("UPDATE questions SET disabled = 1 WHERE id IN ($orphanQuestions)", args)
+            db.execSQL("UPDATE papers SET disabled = 1, deleted_at = ? WHERE id = ?", arrayOf<Any>(now, id))
             if (!keepSetCleanup && setId > 0) {
-                val left = db.rawQuery(
-                    "SELECT COUNT(*) FROM papers WHERE set_id = ?", arrayOf(setId.toString())
-                ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-                if (left == 0) {
-                    // 卷都删光了，组本身要清掉，整组作答的记录也一起清（见 deleteGroupRecords）
-                    val setGid = gidInTx(db, "set", setId)
-                    if (setGid.isNotBlank()) appendChange(db, "set", setId, setGid, "disable", 0)
-                    deleteGroupRecords(setId)
-                    db.delete("paper_sets", "id = ?", arrayOf(setId.toString()))
-                }
+                db.execSQL("""UPDATE paper_sets SET deleted_at = ? WHERE id = ?
+                    AND NOT EXISTS (SELECT 1 FROM papers WHERE set_id = ? AND deleted_at = 0)
+                    AND NOT EXISTS (SELECT 1 FROM paper_sets WHERE parent_id = ? AND deleted_at = 0)""",
+                    arrayOf<Any>(now, setId, setId, setId))
             }
             db.setTransactionSuccessful()
         } finally {
@@ -3123,7 +3676,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      * 所以「先做完、后补答案」的卷子能直接出对比结果，不需要重做一遍。
      */
     fun rejudgeRecord(recordId: Long): ExamRecord? {
-        val record = getRecord(recordId) ?: return null
+        val record = getRecord(recordId, useSnapshot = false) ?: return null
         val policy = getPolicy()
         val results = record.results.map { old ->
             if (old.question.type == QuestionType.SUBJECTIVE &&
@@ -3229,7 +3782,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         score: Double?,
         rubricScores: Map<String, Double>? = null
     ): ExamRecord? {
-        val record = getRecord(recordId) ?: return null
+        val record = getRecord(recordId, useSnapshot = false) ?: return null
         val target = record.results.firstOrNull { it.question.id == questionId }
             ?: throw IllegalArgumentException("记录中没有题目 $questionId")
         require(target.question.type == QuestionType.SUBJECTIVE) { "只有主观题可以人工评分" }
@@ -3344,7 +3897,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun getLessonScript(questionId: Long): com.lytree.qbank.data.model.LessonScript? {
         if (questionId <= 0) return null
         return readableDatabase.rawQuery(
-            "SELECT script_json FROM lesson_scripts WHERE question_id = ?",
+            "SELECT script_json FROM lesson_scripts WHERE deleted_at = 0 AND question_id = ?",
             arrayOf(questionId.toString())
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -3371,7 +3924,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     fun deleteLessonScript(questionId: Long) {
-        writableDatabase.delete("lesson_scripts", "question_id = ?", arrayOf(questionId.toString()))
+        writableDatabase.softDelete("lesson_scripts", "question_id = ?", arrayOf(questionId.toString()))
     }
 
     fun getLessonState(
@@ -3379,9 +3932,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         questionId: Long
     ): com.lytree.qbank.data.model.LessonState? {
         require(com.lytree.qbank.data.model.LessonSessions.isValid(sessionKey, questionId))
+        if (sessionKey.startsWith("record:") && !recordExists(readableDatabase, sessionKey.removePrefix("record:").toLong())) return null
         return readableDatabase.rawQuery(
             """SELECT current_step_id, viewed_step_ids_json, bookmarks_json, script_mode, updated_at
-               FROM lesson_states WHERE session_key = ? AND question_id = ?""",
+               FROM lesson_states WHERE deleted_at = 0 AND session_key = ? AND question_id = ?""",
             arrayOf(sessionKey, questionId.toString())
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -3442,10 +3996,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         anchorType: String
     ): com.lytree.qbank.data.model.LessonInk? {
         require(com.lytree.qbank.data.model.LessonSessions.isValid(sessionKey, questionId))
+        if (sessionKey.startsWith("record:") && !recordExists(readableDatabase, sessionKey.removePrefix("record:").toLong())) return null
         require(anchorType in com.lytree.qbank.data.model.LessonSessions.ANCHORS)
         return readableDatabase.rawQuery(
             """SELECT content_version, strokes_json, updated_at FROM lesson_inks
-               WHERE session_key=? AND question_id=? AND step_id=? AND anchor_type=?""",
+               WHERE deleted_at = 0 AND session_key=? AND question_id=? AND step_id=? AND anchor_type=?""",
             arrayOf(sessionKey, questionId.toString(), stepId, anchorType)
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -3484,7 +4039,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         require(com.lytree.qbank.data.model.LessonSessions.isValid(sessionKey))
         return readableDatabase.rawQuery(
             """SELECT question_id, step_id, anchor_type, content_version, strokes_json, updated_at
-               FROM lesson_inks WHERE session_key=? ORDER BY question_id, step_id, anchor_type""",
+               FROM lesson_inks WHERE deleted_at = 0 AND session_key=? ORDER BY question_id, step_id, anchor_type""",
             arrayOf(sessionKey)
         ).use { c ->
             buildList {
@@ -3506,8 +4061,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         try {
             recordIds.forEach { id ->
                 val key = com.lytree.qbank.data.model.LessonSessions.record(id)
-                db.delete("lesson_states", "session_key=?", arrayOf(key))
-                db.delete("lesson_inks", "session_key=?", arrayOf(key))
+                db.softDelete("lesson_states", "session_key=?", arrayOf(key))
+                db.softDelete("lesson_inks", "session_key=?", arrayOf(key))
             }
             db.setTransactionSuccessful()
         } finally {
@@ -3551,6 +4106,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         paperKindSnapshot: String = "",
         profileSnapshot: String = "",
         items: List<SessionItemSpec> = emptyList(),
+        originalQuestions: List<Question> = emptyList(),
     ): Long {
         val db = writableDatabase
         // 「查有没有 + 没有就插」放进同一个事务：答题页与分屏页先后进入同一份卷时，
@@ -3562,7 +4118,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             // 新开一场必须显式传入已有 sessionId（记录列表续做 / 进程重建），否则新建。
             val existing = if (clientSessionId.isNotBlank()) {
                 db.rawQuery(
-                    """SELECT id FROM records
+                    """SELECT id FROM active_records
                        WHERE client_session_id = ? AND submitted_at = 0 AND status = ?
                        ORDER BY id DESC LIMIT 1""",
                     arrayOf(clientSessionId, STATUS_ONGOING)
@@ -3570,7 +4126,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             } else {
                 // 不传会话 id 的旧调用（分屏页/墨迹/测试）保持原语义：同卷同范围共用一条未完成。
                 db.rawQuery(
-                    """SELECT id FROM records
+                    """SELECT id FROM active_records
                        WHERE paper_id = ? AND IFNULL(scope, '') = ? AND submitted_at = 0 AND status = ?
                        ORDER BY id DESC LIMIT 1""",
                     arrayOf(paperId.toString(), scope, STATUS_ONGOING)
@@ -3611,6 +4167,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             val id = db.insertOrThrow("records", null, cv)
             if (items.isNotEmpty()) {
                 insertSessionItems(db, id, items, startedAt)
+                originalQuestions.forEach { q -> setInitialSnapshot(db, id, q.id, q) }
                 db.execSQL(
                     "UPDATE records SET content_fingerprint = ?, has_question_snapshot = 1 WHERE id = ?",
                     arrayOf(sessionFingerprint(db, id), id),
@@ -3636,19 +4193,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun canWriteDraft(recordId: Long): Boolean {
         if (recordId <= 0L) return false
         return readableDatabase.rawQuery(
-            "SELECT 1 FROM records WHERE id = ? AND IFNULL(submitted_at, 0) = 0 AND status = ?",
+            "SELECT 1 FROM active_records WHERE id = ? AND IFNULL(submitted_at, 0) = 0 AND status = ?",
             arrayOf(recordId.toString(), STATUS_ONGOING),
         ).use { it.moveToFirst() }
     }
 
     fun loadDraftAnswers(recordId: Long): List<DraftAnswerRow> {
-        if (recordId <= 0L) return emptyList()
+        if (recordId <= 0L || !recordExists(readableDatabase, recordId)) return emptyList()
         val out = ArrayList<DraftAnswerRow>()
         readableDatabase.rawQuery(
             """SELECT question_id, IFNULL(answer_json, '{}'), IFNULL(user_answer, ''),
                       IFNULL(marked, 0), IFNULL(spent_sec, 0), IFNULL(client_updated_at, 0),
                       IFNULL(dirty, 0)
-               FROM draft_answers WHERE record_id = ? ORDER BY question_id""",
+               FROM draft_answers WHERE deleted_at = 0 AND record_id = ? ORDER BY question_id""",
             arrayOf(recordId.toString()),
         ).use { c ->
             while (c.moveToNext()) {
@@ -3685,7 +4242,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (!canWriteDraft(recordId) || questionId <= 0L) return false
         val db = writableDatabase
         val existingTs = db.rawQuery(
-            "SELECT IFNULL(client_updated_at, 0) FROM draft_answers WHERE record_id = ? AND question_id = ?",
+            "SELECT IFNULL(client_updated_at, 0) FROM draft_answers WHERE deleted_at = 0 AND record_id = ? AND question_id = ?",
             arrayOf(recordId.toString(), questionId.toString()),
         ).use { if (it.moveToFirst()) it.getLong(0) else -1L }
         if (existingTs >= 0L && clientUpdatedAt < existingTs) return false
@@ -3732,7 +4289,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 交卷只关闭/清理本会话的草稿。 */
     fun clearDraftAnswers(recordId: Long) {
         if (recordId <= 0L) return
-        writableDatabase.delete("draft_answers", "record_id = ?", arrayOf(recordId.toString()))
+        writableDatabase.softDelete("draft_answers", "record_id = ?", arrayOf(recordId.toString()))
     }
 
     /** 卷名（记录标题用它，别让列表里全是「练习记录」）；整组虚拟卷取组标题 */
@@ -3811,23 +4368,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             args.add(scope)
         }
         val whereText = recordWhere.toString()
-        // 子查询版本：清笔迹 / 作答 / 每题用时都用「记录 id 属于这条草稿」
-        val inRecords = "record_id IN (SELECT id FROM records WHERE $whereText)"
-        val argArray = args.toTypedArray()
         db.beginTransaction()
         try {
-            db.delete("record_inks", inRecords, argArray)
-            db.delete("record_answers", inRecords, argArray)
-            db.delete("draft_answers", inRecords, argArray)
-            db.delete("record_question_times", inRecords, argArray)
-            db.delete("records", whereText, argArray)
+            val ids = db.rawQuery("SELECT id FROM active_records WHERE $whereText", args.toTypedArray()).use { c ->
+                buildList { while (c.moveToNext()) add(c.getLong(0)) }
+            }
+            ids.forEach { deleteRecord(it) }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
     }
 
-    /** 删掉一条记录（含逐题作答、笔迹、每题用时）；未完成的记录删掉就等于放弃这一轮 */
+    /** 隐藏记录，保留逐题作答、笔迹及计时。 */
     fun deleteRecord(recordId: Long) {
         if (recordId <= 0L) return
         val db = writableDatabase
@@ -3836,7 +4389,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         try {
             // 已同步记录必须先留墓碑与删除变更，否则另一端会把它当“没删过”再拉回来。
             db.rawQuery(
-                "SELECT IFNULL(gid, ''), IFNULL(client_session_id, '') FROM records WHERE id = ?",
+                "SELECT IFNULL(gid, ''), IFNULL(client_session_id, '') FROM active_records WHERE id = ?",
                 id,
             ).use { c ->
                 if (c.moveToFirst()) {
@@ -3877,15 +4430,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     )
                 }
             }
-            db.delete("record_answers", "record_id = ?", id)
-            db.delete("draft_answers", "record_id = ?", id)
-            db.delete("session_items", "record_id = ?", id)
-            db.delete("record_inks", "record_id = ?", id)
-            db.delete("record_question_times", "record_id = ?", id)
-            val session = com.lytree.qbank.data.model.LessonSessions.record(recordId)
-            db.delete("lesson_states", "session_key = ?", arrayOf(session))
-            db.delete("lesson_inks", "session_key = ?", arrayOf(session))
-            db.delete("records", "id = ?", id)
+            db.execSQL("UPDATE records SET deleted_at = ? WHERE id = ?", arrayOf<Any>(System.currentTimeMillis(), recordId))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -4335,7 +4880,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
     /** 会话题集，按 0 起算的位置排序；停用题也返回，历史会话不受后续停用影响。 */
     fun listSessionItems(recordId: Long): List<SessionItem> {
-        if (recordId <= 0L) return emptyList()
+        if (recordId <= 0L || !recordExists(readableDatabase, recordId)) return emptyList()
         val out = ArrayList<SessionItem>()
         readableDatabase.rawQuery(
             """SELECT id, record_id, position, question_id, source_paper_id, source_kind,
@@ -4370,7 +4915,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             """SELECT id, client_session_id, session_mode, source_type, source_key, preset,
                       settings_json, grading_status, selection_json, paper_kind_snapshot,
                       profile_snapshot, content_fingerprint, last_position, last_saved_at, sync_rev
-               FROM records WHERE id = ?""",
+               FROM active_records WHERE id = ?""",
             arrayOf(recordId.toString()),
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -4398,7 +4943,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun findOngoingSession(clientSessionId: String): Long? {
         if (clientSessionId.isBlank()) return null
         return readableDatabase.rawQuery(
-            "SELECT id FROM records WHERE client_session_id = ? AND status = ? ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM active_records WHERE client_session_id = ? AND status = ? ORDER BY id DESC LIMIT 1",
             arrayOf(clientSessionId, STATUS_ONGOING),
         ).use { if (it.moveToFirst()) it.getLong(0) else null }
     }
@@ -4416,7 +4961,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     ): Pair<Long, String>? {
         if (paperId <= 0L) return null
         return readableDatabase.rawQuery(
-            """SELECT id, IFNULL(client_session_id, '') FROM records
+            """SELECT id, IFNULL(client_session_id, '') FROM active_records
                WHERE paper_id = ? AND IFNULL(scope, '') = ? AND submitted_at = 0 AND status = ?
                  AND (IFNULL(session_mode, '') = '' OR session_mode = ?)
                  AND (IFNULL(preset, '') = '' OR preset = ?)
@@ -4428,7 +4973,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 该会话键是否已被任意状态的记录占用（防止拿旧键新建时撞唯一索引）。 */
     private fun sessionIdUsed(db: SQLiteDatabase, clientSessionId: String): Boolean =
         db.rawQuery(
-            "SELECT 1 FROM records WHERE client_session_id = ? LIMIT 1",
+            "SELECT 1 FROM active_records WHERE client_session_id = ? LIMIT 1",
             arrayOf(clientSessionId),
         ).use { it.moveToFirst() }
 
@@ -4437,7 +4982,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (clientSessionId.isBlank()) return emptyList()
         val out = ArrayList<Long>()
         readableDatabase.rawQuery(
-            "SELECT id FROM records WHERE client_session_id = ? ORDER BY id",
+            "SELECT id FROM active_records WHERE client_session_id = ? ORDER BY id",
             arrayOf(clientSessionId),
         ).use { c -> while (c.moveToNext()) out.add(c.getLong(0)) }
         return out
@@ -4477,7 +5022,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         try {
             val rid = finalizeRecordInTransaction(db, recordId, record, results, answerStates)
             // 交卷只清理本会话草稿，同卷其他重练会话不受影响。
-            db.delete("draft_answers", "record_id = ?", arrayOf(rid.toString()))
+            db.softDelete("draft_answers", "record_id = ?", arrayOf(rid.toString()))
             val grading = if (results.any { it.pendingReview }) "pending_review" else "not_required"
             db.execSQL(
                 """UPDATE records
@@ -4561,7 +5106,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 一条记录的逐题用时：题目 id → 秒数 */
     fun getQuestionTimes(recordId: Long): Map<Long, Int> {
         val out = HashMap<Long, Int>()
-        if (recordId <= 0L) return out
+        if (recordId <= 0L || !recordExists(readableDatabase, recordId)) return out
         readableDatabase.rawQuery(
             "SELECT question_id, seconds FROM record_question_times WHERE record_id = ?",
             arrayOf(recordId.toString())
@@ -4584,7 +5129,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         var answered = 0
         var right = 0
         readableDatabase.rawQuery(
-            "SELECT COUNT(*), IFNULL(SUM(correct), 0) FROM record_answers " +
+            "SELECT COUNT(*), IFNULL(SUM(correct), 0) FROM active_answers " +
                 "WHERE question_id = ? AND user_answer != ''",
             arrayOf(questionId.toString())
         ).use { c ->
@@ -4595,7 +5140,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         var commonWrong: String? = null
         readableDatabase.rawQuery(
-            "SELECT user_answer FROM record_answers " +
+            "SELECT user_answer FROM active_answers " +
                 "WHERE question_id = ? AND correct = 0 AND user_answer != '' " +
                 "GROUP BY user_answer ORDER BY COUNT(*) DESC LIMIT 1",
             arrayOf(questionId.toString())
@@ -4666,11 +5211,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 )
             }
             // 只清本范围的进度：整卷交卷不该把「资料分析模块」的未交卷进度一起抹掉
-            db.delete(
+            db.softDelete(
                 "exam_progress", "paper_id = ? AND scope = ?", arrayOf(paperId.toString(), scope)
             )
             // 本会话草稿在交卷时关闭；同卷其他会话保留。
-            db.delete("draft_answers", "record_id = ?", arrayOf(rid.toString()))
+            db.softDelete("draft_answers", "record_id = ?", arrayOf(rid.toString()))
             db.setTransactionSuccessful()
             return rid
         } finally {
@@ -4806,12 +5351,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     private fun recordExists(db: SQLiteDatabase, id: Long): Boolean =
-        db.rawQuery("SELECT 1 FROM records WHERE id = ?", arrayOf(id.toString()))
+        db.rawQuery("SELECT 1 FROM active_records WHERE id = ?", arrayOf(id.toString()))
             .use { it.moveToFirst() }
 
     /** 记录状态；记录不存在时返回空串（交卷时按「没交过」处理） */
     private fun recordStatus(db: SQLiteDatabase, id: Long): String =
-        db.rawQuery("SELECT status FROM records WHERE id = ?", arrayOf(id.toString()))
+        db.rawQuery("SELECT status FROM active_records WHERE id = ?", arrayOf(id.toString()))
             .use { if (it.moveToFirst()) it.getString(0).orEmpty() else "" }
 
     private fun recordValues(record: ExamRecord): ContentValues = ContentValues().apply {
@@ -4852,7 +5397,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
     /** 记录总条数：列表分页用来判断「到底了没有」 */
     fun countRecords(): Int = readableDatabase
-        .rawQuery("SELECT COUNT(*) FROM records", null)
+        .rawQuery("SELECT COUNT(*) FROM active_records", null)
         .use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     /**
@@ -4864,13 +5409,13 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun studyOverview(today: java.time.LocalDate = java.time.LocalDate.now()): StudyOverview {
         val db = readableDatabase
         val done = db.rawQuery(
-            "SELECT COUNT(*) FROM records WHERE status = 'done'", null
+            "SELECT COUNT(*) FROM active_records WHERE status = 'done'", null
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
         var answered = 0
         var correct = 0
         db.rawQuery(
-            """SELECT COUNT(*), IFNULL(SUM(correct), 0) FROM record_answers
+            """SELECT COUNT(*), IFNULL(SUM(correct), 0) FROM active_answers
                WHERE IFNULL(TRIM(user_answer), '') <> ''""",
             null
         ).use {
@@ -4886,38 +5431,41 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             null
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
-        val favorites = db.rawQuery("SELECT COUNT(*) FROM favorites", null)
+        val favorites = db.rawQuery("SELECT COUNT(*) FROM favorites WHERE deleted_at = 0", null)
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
         var todayAnswered = 0
         var todayCorrect = 0
-        // 已交卷答案在 record_answers，未交卷的作答在 draft_answers；按会话+题号去重。
+        var todayGraded = 0
+        // 今日已练包含未交卷草稿；正确率只统计已交卷且已判分的答案，否则草稿会把
+        // 分母抬高、却没有对应 correct 分子。待评题同样不进入正确率分母。
         db.rawQuery(
             """SELECT COUNT(*) FROM (
                    SELECT ra.record_id, ra.question_id
-                   FROM record_answers ra JOIN records r ON r.id = ra.record_id
+                   FROM active_answers ra JOIN active_records r ON r.id = ra.record_id
                    WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
                      AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')
                    UNION
                    SELECT da.record_id, da.question_id
-                   FROM draft_answers da JOIN records r ON r.id = da.record_id
+                   FROM draft_answers da JOIN active_records r ON r.id = da.record_id AND da.deleted_at = 0
                    WHERE IFNULL(TRIM(da.user_answer), '') <> ''
                      AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')
                )""",
             null,
         ).use { if (it.moveToFirst()) todayAnswered = it.getInt(0) }
         db.rawQuery(
-            """SELECT IFNULL(SUM(CASE WHEN ra.correct = 1 THEN 1 ELSE 0 END), 0)
-               FROM record_answers ra JOIN records r ON r.id = ra.record_id
+            """SELECT COUNT(*), IFNULL(SUM(CASE WHEN ra.correct = 1 THEN 1 ELSE 0 END), 0)
+               FROM active_answers ra JOIN active_records r ON r.id = ra.record_id
                WHERE IFNULL(TRIM(ra.user_answer), '') <> ''
+                 AND IFNULL(ra.pending, 0) = 0 AND IFNULL(ra.pending_review, 0) = 0
                  AND date(r.started_at / 1000, 'unixepoch', 'localtime') = date('now', 'localtime')""",
             null,
-        ).use { if (it.moveToFirst()) todayCorrect = it.getInt(0) }
+        ).use { if (it.moveToFirst()) { todayGraded = it.getInt(0); todayCorrect = it.getInt(1) } }
 
         // 有记录的本地日期（新 → 旧），连续天数从今天或昨天往前数
         val days = db.rawQuery(
             """SELECT DISTINCT date(started_at / 1000, 'unixepoch', 'localtime') AS d
-               FROM records WHERE started_at > 0 ORDER BY d DESC""",
+               FROM active_records WHERE started_at > 0 ORDER BY d DESC""",
             null
         ).use { c ->
             buildList {
@@ -4954,6 +5502,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             streakDays = streak,
             todayAnswered = todayAnswered,
             todayCorrect = todayCorrect,
+            todayGraded = todayGraded,
         )
     }
 
@@ -4982,7 +5531,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                       IFNULL(r.graded_at, 0), IFNULL(r.server_rev, 0),
                       IFNULL(r.has_question_snapshot, 0), IFNULL(r.content_fingerprint, ''),
                       IFNULL(r.gid, '')
-               FROM records r LEFT JOIN papers p ON p.id = r.paper_id$filter
+               FROM active_records r LEFT JOIN papers p ON p.id = r.paper_id$filter
                ORDER BY r.id DESC$page""",
             args
         ).use { c ->
@@ -5017,9 +5566,61 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return out
     }
 
-    /** 载入一条记录及其逐题作答 */
-    fun getRecord(id: Long): ExamRecord? {
+    /** 按本次作答的原始顺序读取题面 */
+    fun sessionQuestions(recordId: Long): List<Question> =
+        readableDatabase.rawQuery(
+            """SELECT q.* FROM session_questions q JOIN session_items si
+                ON si.record_id = q.record_id AND si.question_id = q.id
+                JOIN active_records r ON r.id = q.record_id WHERE q.record_id = ? ORDER BY si.position, si.id""",
+            arrayOf(recordId.toString()),
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(readQuestion(cursor)) } }
+
+    /** 只比较本场已选题，停用或缺失的题继续使用原快照。 */
+    fun pendingQuestionUpdates(recordId: Long, original: List<Question>): List<Question> {
+        if (original.isEmpty() || !canWriteDraft(recordId)) return emptyList()
+        val previous = original.associateBy { it.id }
+        return readableDatabase.rawQuery(
+            """SELECT q.* FROM session_items si JOIN questions q ON q.id = si.question_id
+               WHERE si.record_id = ? AND q.disabled = 0 ORDER BY si.position, si.id""",
+            arrayOf(recordId.toString()),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val current = readQuestion(cursor)
+                    val old = previous[current.id] ?: continue
+                    if (old.gid.isNotBlank() && old.gid != current.gid) continue
+                    if (old.copy(gid = current.gid, disabled = false) != current) add(current)
+                }
+            }
+        }
+    }
+
+    fun applyQuestionUpdates(recordId: Long, updates: List<Question>): Boolean {
+        if (updates.isEmpty()) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            // 弹窗期间可能已经交卷，或题库再次更新。仅应用用户确认过的版本。
+            if (pendingQuestionUpdates(recordId, sessionQuestions(recordId)) != updates) return false
+            val recordGid = ensureGid(db, "record", recordId, "")
+            for (q in updates) {
+                setInitialSnapshot(db, recordId, q.id, q)
+                val questionGid = ensureGid(db, "question", q.id, "")
+                appendChange(db, "record_item", recordId, "$recordGid:$questionGid", "upsert", 0, refId = q.id)
+            }
+            db.execSQL("UPDATE records SET content_fingerprint = ? WHERE id = ?",
+                arrayOf(sessionFingerprint(db, recordId), recordId))
+            appendChange(db, "record", recordId, recordGid, "upsert", 0)
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getRecord(id: Long, useSnapshot: Boolean = true): ExamRecord? {
         val base = recordById(id) ?: return null
+        val frozen = if (useSnapshot) sessionQuestions(id).associateBy { it.id } else emptyMap()
         val results = ArrayList<com.lytree.qbank.data.model.AnswerResult>()
         readableDatabase.rawQuery(
             """SELECT q.*, ra.user_answer, ra.answer_json, ra.earned, ra.correct,
@@ -5036,11 +5637,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                       IFNULL(ra.position,0) AS position
                FROM record_answers ra
                JOIN questions q ON q.id = ra.question_id
-               WHERE ra.record_id = ? ORDER BY q.id""",
+               WHERE ra.record_id = ? ORDER BY ra.position, q.id""",
             arrayOf(id.toString())
         ).use { c ->
             while (c.moveToNext()) {
-                val q = readQuestion(c)
+                val q = frozen[c.getLong(c.getColumnIndexOrThrow("id"))] ?: readQuestion(c)
                 val earned = c.getDouble(c.getColumnIndexOrThrow("earned"))
                 val full = q.score
                 val answerJsonColumn = c.getColumnIndex("answer_json")
@@ -5168,9 +5769,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      * 或材料组首题 id。旧 `inks` 表不再读取——那份数据没有记录归属，无法安全迁移到某一轮练习。
      */
     fun getInk(recordId: Long, kind: String, targetId: Long): String? {
-        if (recordId <= 0L) return null
+        if (recordId <= 0L || !recordExists(readableDatabase, recordId)) return null
         readableDatabase.rawQuery(
-            "SELECT strokes FROM record_inks WHERE record_id = ? AND kind = ? AND target_id = ?",
+            "SELECT strokes FROM record_inks WHERE deleted_at = 0 AND record_id = ? AND kind = ? AND target_id = ?",
             arrayOf(recordId.toString(), kind, targetId.toString())
         ).use { c -> return if (c.moveToFirst()) c.getString(0) else null }
     }
@@ -5182,10 +5783,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      * 按锚点逐个 [getInk] 会在开页时连查好几次库。
      */
     fun listInkForRecord(recordId: Long): List<InkRow> {
-        if (recordId <= 0L) return emptyList()
+        if (recordId <= 0L || !recordExists(readableDatabase, recordId)) return emptyList()
         val out = ArrayList<InkRow>()
         readableDatabase.rawQuery(
-            "SELECT kind, target_id, strokes FROM record_inks WHERE record_id = ?",
+            "SELECT kind, target_id, strokes FROM record_inks WHERE deleted_at = 0 AND record_id = ?",
             arrayOf(recordId.toString())
         ).use { c ->
             while (c.moveToNext()) {
@@ -5213,10 +5814,10 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         )
     }
 
-    /** 撤销到一笔不剩时删掉这一行，别在库里留空串 */
+    /** 撤销到空白时保留最后一次保存的笔迹。 */
     fun deleteInk(recordId: Long, kind: String, targetId: Long) {
         if (recordId <= 0L) return
-        writableDatabase.delete(
+        writableDatabase.softDelete(
             "record_inks", "record_id = ? AND kind = ? AND target_id = ?",
             arrayOf(recordId.toString(), kind, targetId.toString())
         )
@@ -5244,7 +5845,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
 
     fun isFavorite(questionId: Long): Boolean {
         readableDatabase.rawQuery(
-            "SELECT 1 FROM favorites WHERE question_id = ?", arrayOf(questionId.toString())
+            "SELECT 1 FROM favorites WHERE deleted_at = 0 AND question_id = ?", arrayOf(questionId.toString())
         ).use { return it.moveToFirst() }
     }
 
@@ -5257,14 +5858,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 SQLiteDatabase.CONFLICT_REPLACE
             )
         } else {
-            writableDatabase.delete("favorites", "question_id = ?", arrayOf(questionId.toString()))
+            writableDatabase.softDelete("favorites", "question_id = ?", arrayOf(questionId.toString()))
         }
     }
 
     /** 全部收藏题 id（答题页按本卷题 id 过滤使用） */
     fun listFavoriteIds(): Set<Long> {
         val out = HashSet<Long>()
-        readableDatabase.rawQuery("SELECT question_id FROM favorites", null).use { c ->
+        readableDatabase.rawQuery("SELECT question_id FROM favorites WHERE deleted_at = 0", null).use { c ->
             while (c.moveToNext()) out.add(c.getLong(0))
         }
         return out
@@ -5274,7 +5875,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     fun answeredQuestionIds(): Set<Long> {
         val out = HashSet<Long>()
         readableDatabase.rawQuery(
-            """SELECT DISTINCT question_id FROM record_answers
+            """SELECT DISTINCT question_id FROM active_answers
                WHERE IFNULL(TRIM(user_answer), '') <> ''""",
             null,
         ).use { c ->
@@ -5284,7 +5885,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     /** 清空全部收藏，返回删除条数；复习设置里的「清空全部收藏」用。 */
-    fun clearFavorites(): Int = writableDatabase.delete("favorites", null, null)
+    fun clearFavorites(): Int = writableDatabase.softDelete("favorites", null, null)
 
     // ---------------- 服务端变更落到本地（不产生新的 change_log） ----------------
 
@@ -5312,7 +5913,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val answered: Int,
     )
 
-    /** 服务端记录落到本地：有 gid 映射就更新，没有就新建；卷 gid 找不到时跳过。 */
+    /** 设备未下载原卷时也接收记录，题面由后续会话项或答案快照补齐。 */
     fun applyRemoteRecord(
         gid: String,
         paperGid: String,
@@ -5345,7 +5946,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         gradedAt: Long = 0,
     ): Boolean {
         if (gid.isBlank()) return false
-        val paperId = if (paperGid.isBlank()) 0L else (localIdOf("paper", paperGid) ?: return false)
+        if (readableDatabase.rawQuery("SELECT 1 FROM record_tombstones WHERE record_gid = ?", arrayOf(gid))
+                .use { it.moveToFirst() }) return false
+        val paperId = localIdOf("paper", paperGid) ?: 0L
         val db = writableDatabase
         val existing = localIdOf("record", gid)
         val old = existing?.let { id ->
@@ -5457,8 +6060,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         gradedAt: Long? = null,
         comment: String? = null,
         selfEarnedProvided: Boolean = true,
+        snapshot: Question? = null,
     ): Boolean {
         val rid = localIdOf("record", recordGid) ?: return false
+        if (snapshot != null && !applyRemoteRecordItem(recordGid, questionGid, position,
+                "", "", "", "", "", snapshot, onlyIfMissing = true)) return false
         val qid = localIdOf("question", questionGid) ?: return false
         val db = writableDatabase
         db.beginTransaction()
@@ -5595,6 +6201,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return true
     }
 
+    fun applyRemoteContentDeletion(entity: String, gid: String): Boolean {
+        val id = localIdOf(entity, gid) ?: return false
+        val db = writableDatabase
+        val args = arrayOf(id.toString())
+        return when (entity) {
+            "set" -> db.softDelete("paper_sets", "id = ?", args) > 0
+            "paper" -> db.update("papers", ContentValues().apply {
+                put("deleted_at", System.currentTimeMillis())
+                put("disabled", 1)
+            }, "id = ?", args) > 0
+            else -> false
+        }
+    }
+
     fun applyRemotePaper(
         gid: String,
         name: String?,
@@ -5616,11 +6236,22 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return true
     }
 
-    fun applyRemoteSet(gid: String, title: String?, archived: Boolean?, rev: Int): Boolean {
+    fun applyRemoteSet(
+        gid: String,
+        title: String?,
+        archived: Boolean?,
+        parentGid: String? = null,
+        rev: Int,
+    ): Boolean {
         val sid = localIdOf("set", gid) ?: return false
         val values = ContentValues()
         title?.takeIf { it.isNotBlank() }?.let { values.put("title", it) }
         archived?.let { values.put("archived", if (it) 1 else 0) }
+        parentGid?.let { parent ->
+            // 空串 = 挪回顶层；父行还没同步下来时保持原值，等目录刷新再纠正。
+            if (parent.isBlank()) values.put("parent_id", 0)
+            else localIdOf("set", parent)?.let { values.put("parent_id", it) }
+        }
         if (values.size() > 0) writableDatabase.update("paper_sets", values, "id = ?", arrayOf(sid.toString()))
         setSyncRev("set", gid, rev)
         return true
@@ -5699,10 +6330,21 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             .put("sourcePaperNameSnapshot", dbPaperName(item.sourcePaperId))
             .put("sourcePaperKindSnapshot", item.paperKindSnapshot)
             .put("sourceProfileSnapshot", item.profileSnapshot)
+        readableDatabase.rawQuery("SELECT * FROM session_questions WHERE record_id = ? AND id = ?",
+            arrayOf(recordId.toString(), questionId.toString())).use { c ->
+            if (c.moveToFirst()) body.put("questionSnapshot", questionSnapshot(readQuestion(c)))
+        }
         val sourcePaperGid = if (item.sourcePaperId > 0) gidOf("paper", item.sourcePaperId).orEmpty() else ""
         if (sourcePaperGid.isNotBlank()) body.put("sourcePaperGid", sourcePaperGid)
         return body
     }
+
+    fun questionSnapshot(q: Question): org.json.JSONObject = org.json.JSONObject()
+        .put("type", q.type.code).put("stem", q.stem).put("material", q.material)
+        .put("options", org.json.JSONArray(q.optionsJson())).put("answer", q.answer)
+        .put("analysis", q.analysis).put("knowledge", q.knowledge).put("score", q.score)
+        .put("subject", q.subject).put("keywords", q.keywords).put("optionLayout", q.optionLayout)
+        .put("responseJson", q.responseJson).put("gradingJson", q.gradingJson)
 
     private fun dbPaperName(paperId: Long): String =
         if (paperId <= 0) "" else rawPaperName(paperId)
@@ -5726,7 +6368,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val db = writableDatabase
         val local = db.rawQuery(
             """SELECT IFNULL(dirty, 0), IFNULL(client_updated_at, 0), IFNULL(user_answer, '')
-               FROM draft_answers WHERE record_id = ? AND question_id = ?""",
+               FROM draft_answers WHERE deleted_at = 0 AND record_id = ? AND question_id = ?""",
             arrayOf(rid.toString(), qid.toString()),
         ).use { c ->
             if (!c.moveToFirst()) null else Triple(c.getInt(0) != 0, c.getLong(1), c.getString(2).orEmpty())
@@ -5756,7 +6398,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return true
     }
 
-    /** 跨端会话题集：只补本地能映射的题，无法映射的等题库全量下载。 */
+    private fun setInitialSnapshot(db: SQLiteDatabase, rid: Long, qid: Long, question: Question) {
+        db.update("session_questions", questionValues(question.copy(disabled = false)),
+            "record_id = ? AND id = ?", arrayOf(rid.toString(), qid.toString()))
+    }
+
+    /** 新设备没有下载过原卷时，用同步快照建立仅供历史引用的题目。 */
     fun applyRemoteRecordItem(
         recordGid: String,
         questionGid: String,
@@ -5766,11 +6413,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         sourceSubject: String,
         sourceProfile: String,
         sourcePaperKind: String,
+        snapshot: Question? = null,
+        onlyIfMissing: Boolean = false,
     ): Boolean {
         val rid = localIdOf("record", recordGid) ?: return false
-        val qid = localIdOf("question", questionGid) ?: return false
-        val sourcePaperId = if (sourcePaperGid.isBlank()) 0L else localIdOf("paper", sourcePaperGid) ?: 0L
         val db = writableDatabase
+        if (!recordExists(db, rid)) return false
+        val qid = localIdOf("question", questionGid) ?: run {
+            val q = snapshot ?: return false
+            val id = db.insertOrThrow("questions", null, questionValues(q.copy(gid = questionGid, disabled = true)))
+            rememberGid(db, "question", id, questionGid)
+            id
+        }
+        val sourcePaperId = if (sourcePaperGid.isBlank()) 0L else localIdOf("paper", sourcePaperGid) ?: 0L
         val values = ContentValues().apply {
             put("record_id", rid)
             put("position", position.coerceAtLeast(0))
@@ -5788,9 +6443,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             arrayOf(rid.toString(), qid.toString()),
         ).use { if (it.moveToFirst()) it.getLong(0) else 0L }
         if (existing > 0) {
-            db.update("session_items", values, "id = ?", arrayOf(existing.toString()))
+            if (!onlyIfMissing) db.update("session_items", values, "id = ?", arrayOf(existing.toString()))
         } else {
-            db.insertWithOnConflict("session_items", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            db.beginTransaction()
+            try {
+                val inserted = db.insertWithOnConflict("session_items", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                if (inserted > 0 && snapshot != null) {
+                    setInitialSnapshot(db, rid, qid, snapshot.copy(gid = questionGid))
+                    db.execSQL("UPDATE records SET has_question_snapshot = 1 WHERE id = ?", arrayOf<Any>(rid))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
         }
         return true
     }
@@ -5861,20 +6526,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             SQLiteDatabase.CONFLICT_REPLACE,
         )
         if (rid == null) return true
-        val id = arrayOf(rid.toString())
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.delete("record_answers", "record_id = ?", id)
-            db.delete("draft_answers", "record_id = ?", id)
-            db.delete("session_items", "record_id = ?", id)
-            db.delete("record_inks", "record_id = ?", id)
-            db.delete("record_question_times", "record_id = ?", id)
-            db.delete("records", "id = ?", id)
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
+        writableDatabase.execSQL("UPDATE records SET deleted_at = ? WHERE id = ?", arrayOf<Any>(System.currentTimeMillis(), rid))
         return true
     }
 
@@ -5887,7 +6539,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
      */
     fun getProgress(paperId: Long, scope: String = ""): ExamProgress? {
         readableDatabase.rawQuery(
-            "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE paper_id = ? AND scope = ?",
+            "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE deleted_at = 0 AND paper_id = ? AND scope = ?",
             arrayOf(paperId.toString(), scope)
         ).use { c ->
             if (!c.moveToFirst()) return null
@@ -5968,7 +6620,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             // 旧页面的整卷快照既不能覆盖较新的同题输入，也不能抹掉刚新增的其它题。
             // marked 只有分屏 merge=true 时取并集；主页面传 false 仍可正常取消星标。
             db.rawQuery(
-                "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE paper_id = ? AND scope = ?",
+                "SELECT answers, marked, elapsed_sec FROM exam_progress WHERE deleted_at = 0 AND paper_id = ? AND scope = ?",
                 arrayOf(paperId.toString(), scope)
             ).use { c ->
                 if (c.moveToFirst()) {
@@ -6027,7 +6679,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     fun clearProgress(paperId: Long, scope: String = "") {
-        writableDatabase.delete(
+        writableDatabase.softDelete(
             "exam_progress", "paper_id = ? AND scope = ?", arrayOf(paperId.toString(), scope)
         )
     }
@@ -6058,8 +6710,19 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v16：`questions` / `papers` 各加 `disabled` 列（题目、卷都不再物理删除，只停用）。
          * 纯增列、默认 0；老 App 拒绝恢复 v16 备份，但当前库里已有的题与记录一条不少。
+         *
+         * v24：按需离线包与目录版本（见 `createV24OfflineSchema`）。版本号必须同步递增，
+         * 否则已经到 v23 的库不会执行这段迁移。
+         *
+         * v25：`paper_sets` 加 `sort_order`（组的次序跟服务端一致）。
+         * 纯增列、默认 0；老 App 拒绝恢复 v25 备份，但已有的组与卷一条不少。
+         *
+         * v26：`paper_sets` 加 `parent_id`（套卷允许多层级）。纯增列、默认 0 = 顶层；
+         * 老 App 拒绝恢复 v26 备份，但已有的组、卷与记录一条不少。
+         *
+         * v28：`papers.sort_order` 保存目录中的工作表次序，NULL 表示尚未刷新目录。
          */
-        const val DB_VERSION = 23
+        const val DB_VERSION = 29
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"
@@ -6298,7 +6961,12 @@ data class PaperSet(
     val archived: Boolean = false,
     /** 组里被禁用的题数（题还在，只是不参与卷面与统计） */
     val disabledQuestions: Int = 0,
-    val papers: List<Paper> = emptyList()
+    /** 父套卷 id；0 = 顶层。套卷可以任意层级嵌套 */
+    val parentId: Long = 0L,
+    val papers: List<Paper> = emptyList(),
+    /** 子套卷（只有 [PaperSetTree] 建树后才有值） */
+    val children: List<PaperSet> = emptyList(),
+    val serverArchived: Boolean = false,
 )
 
 /** 待写入的一组导入：标题 + 来源 + 组里的各份卷 */
@@ -6308,6 +6976,8 @@ data class SetImport(
     val papers: List<PaperImport>,
     /** 服务端全局 id；本机新导入的组为空，写库时补齐。 */
     val gid: String = "",
+    val rev: Int = 0,
+    val updatedAt: Long = 0L,
 )
 
 /** 一组导入写完的结果 */
@@ -6341,6 +7011,15 @@ data class PaperImport(
     val examYear: String? = null,
     /** 考试地区；null 表示本次没有提供，覆盖发布时保留旧值。 */
     val examRegion: String? = null,
+    val contentRev: Int = 0,
+    val rev: Int = 0,
+    val updatedAt: Long = 0L,
+    /** 服务端或客户端按规范化内容计算的 SHA-256。 */
+    val contentHash: String = "",
+    val setGid: String = "",
+    /** true = 本次确实下载了完整正文，而不是仅同步目录。 */
+    val completeDownload: Boolean = false,
+    val downloadSizeBytes: Long = 0L,
 )
 
 /** 待写入的标准答案（[analysis] 为空时保留题目原有解析） */

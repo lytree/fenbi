@@ -2,20 +2,25 @@
 <!--
   主题（只放 Theme，不放组件样式；组件样式见 styles.xml）。
 
-  统一用 Light 主题：本 App 的「夜间模式」是答题页自绘的局部换色，
-  不走系统 DayNight，否则 Spinner 等系统控件在深色系统下会出现白字白底。
+  AppCompat 按应用内偏好选择日间或夜间资源。
 -->
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.QBank" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <bool name="light_system_bars">true</bool>
+    <style name="PlatformAlertBase" parent="android:Theme.Material.Light.Dialog.Alert" />
+
+    <style name="Theme.QBank" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorSurface">@color/fb_card_bg</item>
+        <item name="colorOnSurface">@color/fb_text_title</item>
+        <item name="colorOnPrimary">@color/fb_text_on_primary</item>
         <item name="colorPrimary">@color/fb_primary</item>
         <item name="colorPrimaryDark">@color/fb_primary_deep</item>
         <item name="colorAccent">@color/fb_primary</item>
         <item name="colorControlActivated">@color/fb_primary</item>
         <item name="android:statusBarColor" tools:targetApi="l">@color/fb_bar_bg</item>
-        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">@bool/light_system_bars</item>
         <item name="android:navigationBarColor" tools:targetApi="l">@color/fb_bar_bg</item>
-        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">@bool/light_system_bars</item>
         <item name="android:windowBackground">@color/fb_page_bg</item>
         <!-- 弹窗默认走 Material 时也保持同一套圆角/底色，避免漏改的弹窗风格跳脱 -->
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.QBank.Dialog</item>
@@ -23,7 +28,7 @@
     </style>
 
     <!-- android.app.AlertDialog 使用平台主题；不能只配置 MaterialAlertDialog 主题。 -->
-    <style name="Theme.QBank.AlertDialog" parent="android:Theme.Material.Light.Dialog.Alert">
+    <style name="Theme.QBank.AlertDialog" parent="@style/PlatformAlertBase">
         <item name="android:colorAccent">@color/fb_primary</item>
         <item name="android:textColorPrimary">@color/fb_text_title</item>
         <item name="android:textColorSecondary">@color/fb_text_meta</item>

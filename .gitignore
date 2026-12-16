@@ -62,6 +62,7 @@ tmp/
 .temp/
 release-notes.md
 /gen_exam_csv.py
+/.tmp-*
 
 # ---- Python 工具脚本 ----
 __pycache__/
@@ -99,12 +100,12 @@ desktop.ini
 
 # ---- 局域网编辑器前端（Vue 3 + TSX，pnpm）----
 node_modules/
-web/frontend/node_modules/
-web/frontend/dist/
-web/frontend/.pnpm-debug.log
-desktop/QBank.Desktop/web-dist/
-web/QBank.Web/data/
-web/QBank.Web/media/
+frontend/node_modules/
+frontend/dist/
+frontend/.pnpm-debug.log
+src/QBank.Desktop/web-dist/
+src/QBank.Web/data/
+src/QBank.Web/media/
 *.tsbuildinfo
 .pnpm-store/
 coverage/
@@ -115,7 +116,7 @@ tools/qbank-mcp/node_modules/
 tools/qbank-mcp/dist/
 tools/qbank-mcp/.pnpm-debug.log
 
-# ---- C# / .NET（server、tools、spike 的编译产物）----
+# ---- C# / .NET（src、tests、tools、spike 的编译产物）----
 obj/
 .vs/
 *.user
@@ -127,8 +128,8 @@ TestResults/
 *.snupkg
 
 # ---- 服务端运行时数据（默认 data/qbank.sqlite + data/media，可用 QBANK_DB / Files:Path 覆盖）----
-# 只忽略运行时 media；不要忽略整个 data/，否则 Windows 大小写不敏感会误伤 server/Data 源码。
-/server/data/media/
+# 只忽略运行时 media；不要忽略整个 data/，否则 Windows 大小写不敏感会误伤 src/QBank.Server/Data 源码。
+/src/QBank.Server/data/media/
 /data/
 *.sqlite
 *.sqlite-wal

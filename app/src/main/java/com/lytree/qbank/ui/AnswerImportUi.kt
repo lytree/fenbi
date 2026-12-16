@@ -13,6 +13,49 @@ import com.lytree.qbank.data.importer.ImportIssue
 import com.lytree.qbank.data.model.Question
 import java.io.ByteArrayOutputStream
 
+internal data class AnswerImportOverwriteCounts(
+    val answers: Int,
+    val analyses: Int,
+    val answerAdditions: Int = 0,
+    val analysisAdditions: Int = 0,
+)
+
+/**
+ * 按 [QBankDb.updateAnswers] 的实际写入规则统计字段级覆盖：
+ * incoming 非空且原值非空；未匹配题、incoming 空白、原值空白都不算覆盖。
+ */
+internal fun answerImportOverwriteCounts(
+    hits: List<AnswerMatcher.Hit>,
+    analysisOnly: Boolean,
+): AnswerImportOverwriteCounts {
+    val answerOverwrites = if (analysisOnly) {
+        0
+    } else {
+        hits.count { hit ->
+            hit.answer.isNotBlank() && hit.question.answer.isNotBlank()
+        }
+    }
+    val answerAdditions = if (analysisOnly) {
+        0
+    } else {
+        hits.count { hit ->
+            hit.answer.isNotBlank() && hit.question.answer.isBlank()
+        }
+    }
+    val analysisOverwrites = hits.count { hit ->
+        hit.analysis.isNotBlank() && hit.question.analysis.isNotBlank()
+    }
+    val analysisAdditions = hits.count { hit ->
+        hit.analysis.isNotBlank() && hit.question.analysis.isBlank()
+    }
+    return AnswerImportOverwriteCounts(
+        answers = answerOverwrites,
+        analyses = analysisOverwrites,
+        answerAdditions = answerAdditions,
+        analysisAdditions = analysisAdditions,
+    )
+}
+
 /**
  * 「导入答案 / 解析」的公共流程：读文件 → 解析 → 与本卷题目匹配 → 确认 → 写库。
  *
@@ -101,11 +144,7 @@ object AnswerImportUi {
             return
         }
 
-        val existing = if (analysisOnly) {
-            questions.count { it.analysis.isNotBlank() }
-        } else {
-            questions.count { it.answer.isNotBlank() }
-        }
+        val overwriting = answerImportOverwriteCounts(matched.hits, analysisOnly)
         val missingAfter = questions.size - matched.hits.size
         val message = buildString {
             append("文件：").append(fileName).append('\n')
@@ -114,7 +153,18 @@ object AnswerImportUi {
             }
             append("识别$what：").append(entries.size).append(" 条\n")
             append("匹配本题：").append(matched.hits.size).append('/').append(questions.size).append(" 题")
-            if (existing > 0) append("（其中 ").append(existing).append(" 题原有${what}将被覆盖）")
+            if (overwriting.answers > 0) {
+                append("\n将覆盖已有答案：").append(overwriting.answers).append(" 题")
+            }
+            if (overwriting.answerAdditions > 0) {
+                append("\n将新增答案：").append(overwriting.answerAdditions).append(" 题")
+            }
+            if (overwriting.analyses > 0) {
+                append("\n将覆盖已有解析：").append(overwriting.analyses).append(" 题")
+            }
+            if (overwriting.analysisAdditions > 0) {
+                append("\n将新增解析：").append(overwriting.analysisAdditions).append(" 题")
+            }
             if (missingAfter > 0) append("\n未匹配：").append(missingAfter).append(" 题，保持原样")
             matched.notes.take(3).forEach { append("\n· ").append(it) }
         }

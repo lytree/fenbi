@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  账号与服务器：局域网发现、服务地址与登录。
+  从设置首页进入；返回键回到设置首页。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <LinearLayout
+        android:id="@+id/progressBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_8"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/tvProgress"
+            style="@style/FbCaption"
+            android:layout_width="match_parent"
+            android:layout_marginTop="@dimen/fb_space_8"
+            tools:text="正在搜索局域网服务器…" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            style="@style/FbPageColumn"
+            android:paddingBottom="@dimen/fb_space_32">
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_20"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="服务器" />
+
+            <LinearLayout style="@style/FbCard">
+
+                <EditText
+                    android:id="@+id/etBaseUrl"
+                    style="@style/FbEditText"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:background="@drawable/bg_fb_answer_input"
+                    android:hint="服务地址，如 http://192.168.1.10:8787"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="@dimen/fb_space_12"
+                    android:singleLine="true" />
+
+                <!-- 自动发现：同 Wi-Fi 下广播找服务器，找到后直接填进上面的地址框 -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDiscover"
+                    style="@style/FbTextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:text="自动发现局域网服务器" />
+
+                <TextView
+                    android:id="@+id/tvDiscoverHint"
+                    style="@style/FbCaption"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:text="发现结果会填写到上面的地址框"
+                    android:visibility="gone"
+                    tools:text="已发现：DESKTOP-123 · 192.168.1.10:8787" />
+
+                <EditText
+                    android:id="@+id/etIdentifier"
+                    style="@style/FbEditText"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:background="@drawable/bg_fb_answer_input"
+                    android:hint="账号（邮箱 / 手机号）"
+                    android:importantForAutofill="no"
+                    android:inputType="textEmailAddress"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="@dimen/fb_space_12"
+                    android:singleLine="true" />
+
+                <EditText
+                    android:id="@+id/etPassword"
+                    style="@style/FbEditText"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:background="@drawable/bg_fb_answer_input"
+                    android:hint="密码"
+                    android:importantForAutofill="no"
+                    android:inputType="textPassword"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="@dimen/fb_space_12"
+                    android:singleLine="true" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLogin"
+                    style="@style/FbPrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="登录" />
+
+                <TextView
+                    android:id="@+id/tvSession"
+                    style="@style/FbRowSub"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    tools:text="已登录：teacher@example.com" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLogout"
+                    style="@style/FbTextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_4"
+                    android:text="退出登录" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

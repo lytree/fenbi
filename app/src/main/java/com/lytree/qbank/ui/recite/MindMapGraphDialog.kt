@@ -11,7 +11,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
@@ -20,6 +19,9 @@ import com.lytree.qbank.data.MindMapRepository
 import com.lytree.qbank.data.ReciteRepository
 import com.lytree.qbank.databinding.DialogMindmapGraphBinding
 import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.settings.SettingsExamPrefs
+import com.lytree.qbank.ui.applySystemBarColors
+import com.lytree.qbank.ui.applySystemBarIcons
 
 /**
  * 一页书一张导图，全屏看。
@@ -28,8 +30,7 @@ import com.lytree.qbank.ui.FbDialog
  * 画布铺满、双指缩放、拖动平移、点节点折叠，底部还有「适应屏幕 / 展开全部 / 只看主干」，
  * 这一页带「内涵连线」的主题会多一颗配对按钮。
  *
- * 还有一颗「夜读」：背诵模块本身没有夜间模式，但导图是全屏看图，
- * 晚上盯白底太刺眼，所以这一页自带开关，标题栏 / 画布 / 底部动作一起换深色，选择存库。
+ * 「夜读」与设置页共用全局主题。
  *
  * 用对话框而不是换 Fragment：关掉就回到原来的列表，滚动位置和板块筛选都还在。
  */
@@ -100,11 +101,11 @@ class MindMapGraphDialog : DialogFragment() {
 
         // 夜读：先把上次的选择套上再灌数据——画布换肤要清布局缓存，
         // 放在 setNodes 之后会多排一次（而且首次分栏会被这次重排按住不重算）
-        night = MindMapRepository.nightMode(requireContext())
+        night = SettingsExamPrefs.isNight(requireContext())
         nightAction = binding.titleBar.addTextAction(getString(R.string.mindmap_graph_night)) {
-            applyNight(!night, persist = true)
+            SettingsExamPrefs.setNight(requireContext(), !night)
         }
-        applyNight(night, persist = false)
+        applyNight(night)
 
         binding.graph.setFontLevel(ReciteRepository.fontLevel(requireContext()))
         // 画布里的节点是 Canvas 画的，读屏读不到逐条文字；至少给整图一句能听的概述
@@ -145,9 +146,7 @@ class MindMapGraphDialog : DialogFragment() {
      * 顺序上先定 `night` 再刷控件——[paintSystemBars] 也要读它。
      * 画布那边自己换色并清布局缓存（文字颜色是烤进 StaticLayout 的）。
      */
-    private fun applyNight(on: Boolean, persist: Boolean) {
-        night = on
-        if (persist) MindMapRepository.setNightMode(requireContext(), on)
+    private fun applyNight(on: Boolean) {
 
         fun c(dayRes: Int, nightRes: Int): Int =
             ContextCompat.getColor(requireContext(), if (on) nightRes else dayRes)
@@ -171,19 +170,15 @@ class MindMapGraphDialog : DialogFragment() {
     }
 
     /** 系统栏跟着换：深色底 + 浅色图标，否则夜间模式下状态栏还是亮底黑字，顶端一道白 */
-    @Suppress("DEPRECATION")
     private fun paintSystemBars() {
         val window = dialog?.window ?: return
-        val bar = ContextCompat.getColor(
-            requireContext(),
-            if (night) R.color.fb_night_bar else R.color.fb_bar_bg
+        window.applySystemBarColors(
+            ContextCompat.getColor(
+                requireContext(),
+                if (night) R.color.fb_night_bar else R.color.fb_bar_bg
+            )
         )
-        window.statusBarColor = bar
-        window.navigationBarColor = bar
-        WindowInsetsControllerCompat(window, binding.root).apply {
-            isAppearanceLightStatusBars = !night
-            isAppearanceLightNavigationBars = !night
-        }
+        window.applySystemBarIcons(darkIcons = !night)
     }
 
     override fun onDestroyView() {

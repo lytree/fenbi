@@ -2,7 +2,7 @@
 // 从 mozillazg/pinyin-data 的 pinyin.txt 生成 App 内置拼音表 assets/pinyin.txt。
 //
 // 用法：
-//   dotnet run tools/GenPinyin.cs                          # 读 ./pinyin_full.txt，写 app/src/main/assets/pinyin.txt
+//   dotnet run tools/GenPinyin.cs                          # 读 ./pinyin_full.txt，写 assets/shared/pinyin.txt
 //   dotnet run tools/GenPinyin.cs -- <源 pinyin.txt> <输出.txt>
 //
 // 源文件格式（pinyin-data 原样）：
@@ -22,7 +22,7 @@ using System.Text.RegularExpressions;
 Console.OutputEncoding = Encoding.UTF8;
 
 var src = args.Length > 0 ? args[0] : "pinyin_full.txt";
-var dst = args.Length > 1 ? args[1] : Path.Combine("app", "src", "main", "assets", "pinyin.txt");
+var dst = args.Length > 1 ? args[1] : Path.Combine("assets", "shared", "pinyin.txt");
 
 if (!File.Exists(src))
 {

@@ -82,7 +82,7 @@ class SplitPaneController(
         const val KEY_RATIO = "split_material_ratio"
         const val RATIO_MIN = 0.25f
         const val RATIO_MAX = 0.75f
-        const val RATIO_DEFAULT = 0.4f
+        const val RATIO_DEFAULT = 0.5f
     }
 
     /** 一组一页：换组时左栏材料整块换掉，右栏换一整组题 */
@@ -110,6 +110,10 @@ class SplitPaneController(
 
     init {
         installResize()
+        // 异步配图撑高材料后，即使没有滚动事件也要刷新手柄。
+        views.materialContent.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (isOpen) inkOverlay.invalidate()
+        }
         views.btnCollapse.setOnClickListener { close() }
         views.btnExpand.setOnClickListener {
             val material = group.firstOrNull()?.material.orEmpty()
@@ -142,8 +146,7 @@ class SplitPaneController(
         setupPager(page)
         // 左栏材料底色 / 标签 / 手柄：打开时按当前日夜刷一次（收起期间改过日夜也跟得上）
         applyColors()
-        // 写画（笔记）模式下左右两栏各滚各的：左边缘也放一条拖拽条，左栏材料长了才翻得动
-        inkOverlay.leftRailEnabled = true
+        inkOverlay.materialScroll = views.materialScroll
         onQuestionChanged(currentIndex())
         inkOverlay.invalidate()
         return true
@@ -157,8 +160,7 @@ class SplitPaneController(
         adapter = null
         cards.clear()
         views.questionPane.removeAllViews()
-        // 退出分屏就收掉左边缘那条拖拽条：普通页面左边缘是书写区，只留右边一条
-        inkOverlay.leftRailEnabled = false
+        inkOverlay.materialScroll = null
         onVisibilityChanged(false)
     }
 
@@ -167,6 +169,10 @@ class SplitPaneController(
     private fun applyGroup(g: PaperStructure.Group?) {
         group = g?.questions.orEmpty()
         groupStartIndex = g?.startIndex ?: 0
+    }
+
+    fun setPagingEnabled(enabled: Boolean) {
+        pager?.isUserInputEnabled = enabled
     }
 
     private fun setupPager(page: Int) {
@@ -350,7 +356,7 @@ class SplitPaneController(
      */
     fun collectAnchors(out: MutableList<InkOverlay.Anchor>, base: IntArray) {
         if (!isOpen) return
-        group.firstOrNull()?.let {
+        questions().getOrNull(currentIndex())?.let {
             addMaterial(views.materialContent, it.id, views.materialScroll, base, out)
         }
         val list = currentList() ?: return
@@ -457,6 +463,7 @@ class SplitPaneController(
      * 每帧都算太费，只在下标真的变了才刷新。
      */
     private fun onSheetScrolled(list: LinearLayout, scrollY: Int) {
+        if (inkOverlay.writeMode && inkOverlay.restrictToBoundQuestion) return
         val line = scrollY + (ctx.resources.displayMetrics.density * 24).toInt()
         var index = -1
         for (i in 0 until list.childCount) {

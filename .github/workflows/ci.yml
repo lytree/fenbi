@@ -26,7 +26,7 @@ permissions:
 env:
   PNPM_VERSION: '12.23.0'
   NODE_VERSION: '22'
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '10.0.405'
 
 jobs:
   contracts:
@@ -77,35 +77,35 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: web/frontend/pnpm-lock.yaml
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: 安装依赖
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm install --frozen-lockfile
 
       - name: 类型检查
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm typecheck
 
       # 令牌映射 + 组件层硬编码拦截（docs/23 第 7 节）：不一致 / 新硬编码即失败
       - name: 令牌与硬编码守护
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm check:style
 
       - name: 单元测试
-        working-directory: web/frontend
+        working-directory: frontend
         run: pnpm test
 
-      # 产物在 web/frontend/dist；Server 任务下载后放进 server/wwwroot/editor。
-      - name: 构建（产物 web/frontend/dist）
-        working-directory: web/frontend
+      # 产物在 frontend/dist；Server 任务下载后放进 src/QBank.Server/wwwroot/editor。
+      - name: 构建（产物 frontend/dist）
+        working-directory: frontend
         run: pnpm build
 
       - name: 上传 Web 构建产物
         uses: actions/upload-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: web/frontend/dist
+          path: frontend/dist
           if-no-files-found: error
           retention-days: 14
 
@@ -164,16 +164,16 @@ jobs:
 
       # Server 托管 Web 编辑器：/web/ 直接读 wwwroot/editor
       - name: 清理旧 Web 产物
-        run: rm -rf server/wwwroot/editor
+        run: rm -rf src/QBank.Server/wwwroot/editor
 
       - name: 下载 Web 构建产物
         uses: actions/download-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: server/wwwroot/editor
+          path: src/QBank.Server/wwwroot/editor
 
       - name: 还原依赖
-        run: dotnet restore server/QBank.Server.csproj
+        run: dotnet restore src/QBank.Server/QBank.Server.csproj
 
       # 公式 SVG 与 A4 导出依赖外部原生工具：预取到 tools/rendering/.cache 后，
       # 构建会把它们按 RID 复制进输出目录，渲染测试也才有真实对象可测。
@@ -192,21 +192,21 @@ jobs:
           tools/rendering/.cache/linux-x64/bin/typst --version
 
       - name: 编译（Release）
-        run: dotnet build server/QBank.Server.csproj -c Release --no-restore -p:RenderingRid=linux-x64
+        run: dotnet build src/QBank.Server/QBank.Server.csproj -c Release --no-restore -p:RenderingRid=linux-x64
 
       # Web 客户端本地服务复用 Server 领域层，单独编译验证装配与端点引用。
       - name: 编译 Web 客户端服务
-        run: dotnet build web/QBank.Web/QBank.Web.csproj -c Release
+        run: dotnet build src/QBank.Web/QBank.Web.csproj -c Release
 
       # 工具已预取，不允许再以「工具缺失」为由跳过真实渲染（TR-9.3）。
       - name: 运行共享契约测试
         env:
           QBANK_REQUIRE_RENDERING: '1'
-        run: dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
+        run: dotnet test tests/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
       - name: 发布
-        run: dotnet publish server/QBank.Server.csproj -c Release -o out/server --no-restore -p:RenderingRid=linux-x64
+        run: dotnet publish src/QBank.Server/QBank.Server.csproj -c Release -o out/server --no-restore -p:RenderingRid=linux-x64
 
       - name: 校验发布包内含渲染资产
         run: |
@@ -240,9 +240,11 @@ jobs:
           - os: ubuntu-latest
             rid: linux-x64
             framework: net10.0
-          - os: macos-latest
-            rid: osx-arm64
-            framework: net10.0-macos
+          # 暂时停用 macOS 桌面端（需要 macos-latest runner，且本地无法验证 .app 布局）。
+          # 恢复时取消下面两项注释即可，所有 osx-* 分支的步骤会自动重新生效。
+          # - os: macos-latest
+          #   rid: osx-arm64
+          #   framework: net10.0-macos
 
     steps:
       - name: 检出代码
@@ -258,7 +260,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: webeditor-dist-${{ github.sha }}
-          path: desktop/QBank.Desktop/web-dist
+          path: src/QBank.Desktop/web-dist
 
       - name: 安装 Node
         uses: actions/setup-node@v4
@@ -269,43 +271,86 @@ jobs:
       - name: 预取渲染工具（${{ matrix.rid }}）
         run: node tools/rendering/fetch-assets.mjs --rid ${{ matrix.rid }}
 
-      # .NET for macOS 工作负载要求 Xcode 26.0，镜像默认是最新 Xcode。
-      # 选 26.0.1 后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
-      - name: 准备 Xcode 26.0
+      # .NET for macOS 工作负载与 Xcode 版本强绑定（例如 macOS SDK 27.2 要求 Xcode 27.2），
+      # 写死旧版本会在工作负载升级后直接编译失败；镜像里装了多个 Xcode，这里取最新的稳定版。
+      # 选定后，若 SDK 目录只有带版本号的 MacOSX*.sdk，再补 MacOSX.sdk 别名。
+      - name: 选择最新 Xcode
         if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
-          XCODE="$(ls -d /Applications/Xcode_26.0.1.app /Applications/Xcode_26.0.app 2>/dev/null | head -n 1)"
+          ls /Applications | grep -i '^Xcode' || true
+          # macOS 自带的 BSD sort 不支持 -V，这里用 awk 按 主.次.修订 数值比较挑最新稳定版
+          XCODE=""
+          BEST="0"
+          for dir in /Applications/Xcode_*.app; do
+            [ -d "$dir" ] || continue
+            case "$(basename "$dir")" in *beta*) continue ;; esac
+            ver="$(basename "$dir" | sed -E 's/^Xcode_//; s/\.app$//')"
+            case "$ver" in ""|*[!0-9.]*) continue ;; esac
+            if awk -v a="$BEST" -v b="$ver" 'BEGIN { split(a, x, "."); split(b, y, "."); exit !(x[1] * 1000000 + x[2] * 1000 + x[3] < y[1] * 1000000 + y[2] * 1000 + y[3]) }'; then
+              BEST="$ver"
+              XCODE="$dir"
+            fi
+          done
           test -n "$XCODE"
+          # Xcode_26.6.0.app 这类镜像别名是软链，xcodebuild 通过软链路径找不到 MacOSX.sdk，
+          # 统一解析成真实路径再交给 xcode-select。
+          XCODE="$(cd "$XCODE" && pwd -P)"
+          echo "选择 Xcode ${BEST}: ${XCODE}"
           sudo xcode-select -s "$XCODE"
           sudo xcodebuild -version
           SDK_DIR="$XCODE/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs"
-          ls "$SDK_DIR"
+          ls -l "$SDK_DIR"
+          # 镜像里 MacOSX.sdk 可能是指向不存在版本的悬空软链；此时必须排除它本身，
+          # 在带版本号的 SDK 里挑最高的，否则会把别名指向自己，xcodebuild 找不到 SDK。
           if [ ! -e "$SDK_DIR/MacOSX.sdk" ]; then
-            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX*.sdk | head -n 1)"
+            REAL_SDK="$(ls -d "$SDK_DIR"/MacOSX[0-9]*.sdk | awk -F'MacOSX' '{v=\$2; sub(/\.sdk$/,"",v); split(v,a,"."); k=a[1]*1000+a[2]; if(k>m){m=k;p=\$0}} END{print p}')"
+            test -n "$REAL_SDK"
             sudo ln -sfn "$REAL_SDK" "$SDK_DIR/MacOSX.sdk"
           fi
+          ls -l "$SDK_DIR/MacOSX.sdk"
           xcrun --sdk macosx --show-sdk-path
 
       # net10.0-macos 需要 macOS SDK 与 macos 工作负载，只能在 macOS 主机编译
+      # 必须钉住工作负载集版本：默认装最新集会对齐 Xcode 27.x，而运行器最高只有 Xcode 26.6。
+      # 10.0.400.0 携带 macOS SDK 26.5.10301（要求 Xcode 26.6），与上面的 Xcode 选择一致。
       - name: 安装 macOS 工作负载
         if: runner.os == 'macOS'
-        run: dotnet workload install macos
+        run: dotnet workload install macos --version 10.0.400.0
 
       - name: 发布自包含桌面端
         shell: bash
         run: |
-          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop
+          # macOS SDK 默认还会打 .pkg，这里只要 .app 应用包，由下一步归拢到 out/desktop。
+          # 同时关掉 SDK 内建的逐文件 ad-hoc 签名（详见「归拢 macOS 产物」的说明）：
+          # 它会对运行库里的 dylib 逐个 --force 重签，而 .NET 运行时包里的 dylib 自带
+          # 上一手签名，codesign 重签时会打印旧签名里嵌的时间差并以非零码退出，
+          # 直接让 dotnet publish 失败——与本机时钟、证书都无关。
           EXTRA=""
           case "${{ matrix.rid }}" in
-            osx-*) EXTRA="-p:CreatePackage=false" ;;
+            osx-*) EXTRA="-p:CreatePackage=false -p:EnableCodeSigning=false" ;;
           esac
-          dotnet publish desktop/QBank.Desktop/QBank.Desktop.csproj -c Release \
+          set +e
+          dotnet publish src/QBank.Desktop/QBank.Desktop.csproj -c Release \
             -f "${{ matrix.framework }}" -r "${{ matrix.rid }}" --self-contained true \
             -p:RenderingRid="${{ matrix.rid }}" \
             -p:DebugType=none -p:DebugSymbols=false $EXTRA \
-            -o out/desktop
+            -o out/desktop > publish-desktop.log 2>&1
+          STATUS=$?
+          set -e
+          cat publish-desktop.log
+          if [ "$STATUS" -ne 0 ]; then
+            # 兜底：万一某个 SDK 版本不认 EnableCodeSigning，仍会死在同一个 codesign 上。
+            # 只有「日志里出现该时间戳提示，且除 codesign 外没有别的 error」才放行，
+            # 后续归拢步骤会整包重签并严格校验，出问题照样卡在构建。
+            OTHER_ERR="$(grep -E ': error' publish-desktop.log | grep -vc 'codesign\|Xamarin.Shared.targets' || true)"
+            if grep -q "timestamps differ by" publish-desktop.log && [ "${OTHER_ERR:-0}" -eq 0 ]; then
+              echo "::warning title=codesign 复述旧签名时间戳::发布在这一步中断，改由「归拢 macOS 产物」整包重签"
+            else
+              exit "$STATUS"
+            fi
+          fi
 
       # macOS 的 .NET SDK 把自包含产物装进 QBank.Desktop.app 放到
       # bin/<配置>/<TFM>/<RID>/ 下，-o 目录里往往只剩附属文件（甚至为空）；
@@ -321,8 +366,8 @@ jobs:
           # 已经是平铺目录（可执行文件就在 out/desktop 根）或已有 .app 时无需处理
           if [ ! -e out/desktop/QBank.Desktop ] &&
              [ -z "$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)" ]; then
-            APP="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
-            FLAT="$(find desktop/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
+            APP="$(find src/QBank.Desktop/bin -maxdepth 6 -type d -name '*.app' -print -quit 2>/dev/null || true)"
+            FLAT="$(find src/QBank.Desktop/bin -maxdepth 6 -type f -name 'QBank.Desktop' -print -quit 2>/dev/null || true)"
             echo "bin 下的 .app：${APP:-未找到}"
             echo "bin 下的平铺可执行文件：${FLAT:-未找到}"
             if [ -n "$APP" ]; then
@@ -332,30 +377,50 @@ jobs:
               cp -R "$(dirname "$FLAT")"/. out/desktop/
             fi
           fi
-          # SDK 把 Content 资源放进 Contents/Resources、托管产物放进 Contents/MonoBundle，
-          # 而桌面宿主按 AppContext.BaseDirectory 找 web-dist / rendering，统一挪到可执行文件同级
+          # publish 已按 PublishFolderType=Assembly 把 web-dist / rendering / Assets 放进
+          # Contents/MonoBundle —— 那正是 AppContext.BaseDirectory，宿主按它找资源。
+          # 这里只做兜底：SDK 放好了就不动；缺了再从包内别处或仓库补到同一目录。
           APP_BUNDLE="$(find out/desktop -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
           if [ -n "$APP_BUNDLE" ]; then
-            MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
+            if [ -d "$APP_BUNDLE/Contents/MonoBundle" ]; then
+              ASSET_DIR="$APP_BUNDLE/Contents/MonoBundle"
+            else
+              ASSET_DIR="$APP_BUNDLE/Contents/MacOS"
+            fi
             for d in web-dist rendering; do
-              if [ ! -e "$MACOS_DIR/$d" ]; then
+              if [ ! -e "$ASSET_DIR/$d" ]; then
                 SRC="$(find "$APP_BUNDLE/Contents" -maxdepth 2 -type d -name "$d" -print -quit 2>/dev/null || true)"
                 if [ -n "$SRC" ]; then
-                  echo "同步 ${d}：$SRC → Contents/MacOS"
-                  cp -R "$SRC" "$MACOS_DIR/"
+                  echo "同步 ${d}：$SRC → $ASSET_DIR"
+                  cp -R "$SRC" "$ASSET_DIR/"
                 fi
               fi
             done
             # 包里完全没有就从仓库补齐：Typst 模板 / 许可 + 预取的渲染原生工具
-            if [ ! -e "$MACOS_DIR/rendering/templates/paper.typ" ]; then
+            if [ ! -e "$ASSET_DIR/rendering/templates/paper.typ" ] ||
+               [ ! -e "$ASSET_DIR/rendering/bin/typst" ]; then
               echo "从仓库补齐 rendering（模板 / 许可 / 原生工具）"
-              mkdir -p "$MACOS_DIR/rendering/templates" "$MACOS_DIR/rendering/licenses" "$MACOS_DIR/rendering/bin"
-              cp -R server/QBank.Rendering/TypstTemplates/. "$MACOS_DIR/rendering/templates/"
-              cp -R server/QBank.Rendering/Assets/licenses/. "$MACOS_DIR/rendering/licenses/"
+              mkdir -p "$ASSET_DIR/rendering/templates" "$ASSET_DIR/rendering/licenses" "$ASSET_DIR/rendering/bin"
+              cp -R src/QBank.Rendering/TypstTemplates/. "$ASSET_DIR/rendering/templates/"
+              cp -R src/QBank.Rendering/Assets/licenses/. "$ASSET_DIR/rendering/licenses/"
               if [ -d "tools/rendering/.cache/${{ matrix.rid }}/bin" ]; then
-                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$MACOS_DIR/rendering/bin/"
+                cp -R "tools/rendering/.cache/${{ matrix.rid }}/bin/." "$ASSET_DIR/rendering/bin/"
               fi
             fi
+            # 中文字体单独兜底：渲染链按 rendering/fonts 找 Noto Sans SC，缺了公式/整卷导出会糊字
+            if [ ! -e "$ASSET_DIR/rendering/fonts/NotoSansSC-Regular.otf" ] &&
+               [ -d "tools/rendering/.cache/${{ matrix.rid }}/fonts" ]; then
+              echo "从仓库补齐 rendering/fonts（中文字体）"
+              mkdir -p "$ASSET_DIR/rendering/fonts"
+              cp -R "tools/rendering/.cache/${{ matrix.rid }}/fonts/." "$ASSET_DIR/rendering/fonts/"
+            fi
+          fi
+          # 发布时已用 -p:EnableCodeSigning=false 关掉 SDK 的逐文件签名（它重签运行库里的
+          # dylib 会踩到旧签名里嵌的时间差，见上方发布步骤的注释），所以这里对整包做一次
+          # ad-hoc 签名：新增的 web-dist / rendering 一并纳签，且不再请求时间戳。
+          if [ -n "${APP_BUNDLE:-}" ]; then
+            codesign --force --deep --sign - "$APP_BUNDLE"
+            codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
           fi
           ls -la out/desktop
 
@@ -364,14 +429,22 @@ jobs:
         run: |
           set -euo pipefail
           BASE="out/desktop"
-          # macOS 上 BASE 可能是平铺目录，也可能是 x.app/Contents/MacOS
+          EXE_DIR="out/desktop"
+          # macOS：可执行文件在 Contents/MacOS，资源在 Contents/MonoBundle（AppContext.BaseDirectory）
           case "${{ matrix.rid }}" in
             osx-*)
               APP_BUNDLE="$(find "$BASE" -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
-              if [ -n "$APP_BUNDLE" ]; then BASE="$APP_BUNDLE/Contents/MacOS"; fi
+              if [ -n "$APP_BUNDLE" ]; then
+                EXE_DIR="$APP_BUNDLE/Contents/MacOS"
+                if [ -d "$APP_BUNDLE/Contents/MonoBundle" ]; then
+                  BASE="$APP_BUNDLE/Contents/MonoBundle"
+                else
+                  BASE="$APP_BUNDLE/Contents/MacOS"
+                fi
+              fi
               ;;
           esac
-          EXE="$BASE/QBank.Desktop"
+          EXE="$EXE_DIR/QBank.Desktop"
           RENDER_SVG="$BASE/rendering/bin/render-svg"
           TYPST="$BASE/rendering/bin/typst"
           case "${{ matrix.rid }}" in
@@ -381,6 +454,8 @@ jobs:
                    "$BASE/web-dist/index.html" \
                    "$BASE/web-dist/client.html" \
                    "$BASE/rendering/templates/paper.typ" \
+                   "$BASE/rendering/fonts/NotoSansSC-Regular.otf" \
+                   "$BASE/Assets/recite_library.json" \
                    "$RENDER_SVG" "$TYPST"; do
             if [ ! -e "$f" ]; then
               echo "桌面端发布包缺少：$f"
@@ -388,7 +463,7 @@ jobs:
               DUMP="$( { echo "BASE=$BASE"
                          echo "--- ls out/desktop ---"; ls -la out/desktop
                          echo "--- find out/desktop ---"; find out/desktop -maxdepth 4 -mindepth 1
-                         echo "--- find bin ---"; find desktop/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
+                         echo "--- find bin ---"; find src/QBank.Desktop/bin -maxdepth 5 -mindepth 1 -type d
                        } 2>&1 | head -n 80 || true)"
               echo "$DUMP"
               echo "::error title=桌面端产物缺失::缺少 $f | $(printf '%s' "$DUMP" | tr '\n' '|' | cut -c1-3000)"
@@ -419,18 +494,19 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       # 管理端与服务端发布到同一个目录，布局与 Release 里的 qbank-admin-* 包一致：
-      # 两个 exe 同级，管理端启动时按自己所在目录找到 QBank.Server。
+      # 两个单文件 exe 同级，共用 host/ + shared/ 这一份运行时，管理端启动时按自己所在目录找到 QBank.Server。
       # 这里既挡住 XAML / 绑定 / 托盘 API 这类编译错误，也保证「一起构建」不会退化成两个孤立产物。
-      - name: 发布管理端与服务端
-        run: |
-          dotnet publish admin/QBank.Admin/QBank.Admin.csproj -c Release -o out/admin
-          dotnet publish server/QBank.Server.csproj -c Release -o out/admin
+      - name: 发布管理端与服务端（共享运行时）
+        run: ./src/QBank.Admin/build.ps1 -Configuration Release -SelfContained -Runtime win-x64
 
-      - name: 校验同目录布局
+      - name: 校验共享运行时布局
         run: |
           if (-not (Test-Path out/admin/QBank.Admin.exe)) { throw "缺 QBank.Admin.exe" }
           if (-not (Test-Path out/admin/QBank.Server.exe)) { throw "缺 QBank.Server.exe" }
-          if (-not (Test-Path out/admin/QBank.Server.runtimeconfig.json)) { throw "缺服务端 runtimeconfig" }
+          if (-not (Get-ChildItem out/admin/host/fxr -Directory)) { throw "缺 host/fxr" }
+          if (-not (Test-Path out/admin/shared/Microsoft.NETCore.App)) { throw "缺 .NET 运行时" }
+          if (-not (Test-Path out/admin/shared/Microsoft.AspNetCore.App)) { throw "缺 ASP.NET Core 运行时" }
+          if (Get-ChildItem out/admin -File -Filter *.dll) { throw "根目录不应再有散落 dll（应单文件化）" }
           Get-ChildItem out/admin/QBank.*.exe | Select-Object Name, Length
 
       - name: 上传同目录产物

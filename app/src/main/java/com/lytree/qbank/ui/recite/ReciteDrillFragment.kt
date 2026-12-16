@@ -242,8 +242,8 @@ class ReciteDrillFragment : Fragment(), RecitePage {
             cloze = item.cloze,
             reveal = show,
             card = item.isCard,
-            fontSp = 18f + fontLevel * 2,
-            lineSpacingDp = (8 + fontLevel * 2).toFloat(),
+            fontSp = ReciteFontPicker.bodySp(fontLevel),
+            lineSpacingDp = ReciteFontPicker.lineSpacingDp(fontLevel),
             colorRes = R.color.fb_text_primary,
         )
         // 没有可遮的东西（单句短语、短标题）时，别提示「轻点揭示」——点了没反应更让人犯嘀咕
@@ -479,6 +479,8 @@ class ReciteDrillFragment : Fragment(), RecitePage {
     /** 顶栏睁眼 = 答案常显，与常识页同一套语义：随时能开能关，不用退回列表 */
     private fun setReciteMode(on: Boolean) {
         if (reciteMode == on) return
+        revealed = false
+        peeking = false
         reciteMode = on
         ReciteRepository.setReciteMode(requireContext(), on)
         updateModeAction()

@@ -23,20 +23,22 @@ import com.lytree.qbank.engine.StructuredAnswerEditor
  *
  * 每次成功变更立即通过 [onCommit] 输出 payload + 旧格式摘要；宿主负责草稿和判分。
  */
-class StructuredAnswerView(context: Context) : LinearLayout(context) {
+class StructuredAnswerView(
+    context: Context,
+    private val night: Boolean = (context.resources.configuration.uiMode and
+        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+) : LinearLayout(context) {
 
     var onCommit: ((payload: Any, summary: String) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
-    private val night = (context.resources.configuration.uiMode and
-        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-        android.content.res.Configuration.UI_MODE_NIGHT_YES
     private val textColor = ContextCompat.getColor(context, if (night) R.color.fb_night_text_body else R.color.fb_text_body)
     private val metaColor = ContextCompat.getColor(context, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
     private val dividerColor = ContextCompat.getColor(context, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
-    private val noteColor = ContextCompat.getColor(context, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
-    private val primary = ContextCompat.getColor(context, R.color.fb_primary)
-    private val correct = ContextCompat.getColor(context, R.color.right)
+    private val noteColor = ContextCompat.getColor(context, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
+    private val primary = ContextCompat.getColor(context, if (night) R.color.fb_night_primary else R.color.fb_primary)
+    private val correct = ContextCompat.getColor(context, if (night) R.color.fb_night_success else R.color.right)
 
     init {
         orientation = VERTICAL

@@ -8,12 +8,12 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
-import androidx.appcompat.app.AlertDialog
 import androidx.core.widget.doAfterTextChanged
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.WordTagCount
 import com.lytree.qbank.databinding.DialogWordTagsBinding
 import com.lytree.qbank.databinding.ItemWordTagBinding
+import com.lytree.qbank.ui.FbDialog
 
 /**
  * 标签筛选弹窗：一个分类下的所有细分标签，多选，标签之间取并集。
@@ -171,15 +171,18 @@ object WordTagDialog {
                 return@setOnClickListener
             }
             val toDelete = doomed.toSet()
-            AlertDialog.Builder(context)
-                .setTitle(R.string.word_tag_delete_confirm_title)
-                .setMessage(context.getString(R.string.word_tag_delete_confirm_msg, toDelete.size))
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.word_tag_delete_action) { _, _ ->
+            FbDialog.confirm(
+                context = context,
+                title = context.getString(R.string.word_tag_delete_confirm_title),
+                message = context.getString(R.string.word_tag_delete_confirm_msg, toDelete.size),
+                okText = context.getString(R.string.word_tag_delete_action),
+                cancelText = context.getString(R.string.action_cancel),
+                destructive = true,
+                onOk = {
                     dialog.dismiss()
                     onDelete?.invoke(toDelete)
-                }
-                .show()
+                },
+            )
         }
 
         dialog.window?.apply {
