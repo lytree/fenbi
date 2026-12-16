@@ -308,7 +308,7 @@ export default defineComponent({
         ? records.value
         : await learningApi.records()
       if (requestSeq !== reviewRequestSeq) return
-      const targets = summaries.filter((r) => r.pendingReview > 0 || r.gradingStatus === 'pending_review')
+      const targets = summaries.filter((r) => r.pendingAnswer > 0 || r.pendingReview > 0 || r.gradingStatus === 'pending_review')
       const details = await Promise.all(targets.map((r) => learningApi.record(r.gid)))
       if (requestSeq !== reviewRequestSeq) return
       pendingQuestions.value = details.flatMap((detail) => detail.answers

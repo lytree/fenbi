@@ -68,6 +68,12 @@ object AnswerBlock {
         bindStats(b, stats, night)
         val analysis = buildString {
             append(analysisText(b.root.resources, q, r))
+            if (r.gradedAt > 0 && r.gradingSource == "human") {
+                if (isNotBlank()) append("\n\n")
+                append("人工评分时间：").append(java.text.DateFormat.getDateTimeInstance(
+                    java.text.DateFormat.SHORT, java.text.DateFormat.SHORT
+                ).format(java.util.Date(r.gradedAt)))
+            }
             if (r.comment.isNotBlank()) {
                 if (isNotBlank()) append("\n\n")
                 append("评分评语：").append(r.comment.trim())

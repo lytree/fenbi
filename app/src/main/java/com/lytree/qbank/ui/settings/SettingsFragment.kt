@@ -124,9 +124,9 @@ class SettingsFragment : Fragment(), Refreshable {
 
     private fun practiceSummary(context: Context): String =
         if (SettingsExamPrefs.of(context).getBoolean(SettingsExamPrefs.KEY_PRACTICE, false)) {
-            "练习模式 · 即时判题"
+            "练习模式 · 正计时"
         } else {
-            "考试模式 · 交卷后判题"
+            "考试模式 · 倒计时"
         }
 
     private fun aiSummary(context: Context): String = try {

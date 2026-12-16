@@ -109,7 +109,6 @@ class ExamActivity : AppCompatActivity() {
         private const val KEY_MULTI_BROWSE = "multi_browse"
         /** 平板新版式（材料组一题一页）只清一次老的「多题浏览」标记 */
         private const val KEY_TABLET_SPLIT_SEEN = "tablet_split_seen"
-        private const val KEY_PRACTICE = "practice_mode"
         private const val KEY_COMPACT = "compact_mode"
 
         /**
@@ -143,8 +142,6 @@ class ExamActivity : AppCompatActivity() {
     private val answerStates = HashMap<Long, AnswerState>()
     private val marked = HashSet<Long>()
     private val favorites = HashSet<Long>()
-    /** 练习模式：作答后立即判分出解析的题 id（对齐参考应用「练习」口径） */
-    private val revealed = HashSet<Long>()
     /** 缺答案引导后，导入/补录成功只自动继续这一次交卷。 */
     private var submitAfterAnswerEntry = false
     private var timer: CountDownTimer? = null
@@ -203,10 +200,6 @@ class ExamActivity : AppCompatActivity() {
     private var submitting = false
     private var revealAnswers = false
     private var inkMode = false
-    /** 练习模式开关（更多面板），持久化偏好 */
-    private var practiceMode = false
-    /** 批量练习：每 [BATCH_SIZE] 题成组，答完一组再统一判分。 */
-    private var batchPractice = false
     /** 紧凑模式：收紧题干行距与选项留白。 */
     private var compactMode = false
     /** 背题模式：只读展示答案，不把查看答案计作作答；仅本次会话有效。 */
@@ -220,8 +213,6 @@ class ExamActivity : AppCompatActivity() {
 
     /** 字号缩放系数 */
     private var fontScale = 1f
-    /** 批量练习每组题数（固定 5 题，避免再增加一层设置）。 */
-    private val batchSize = 5
     /** 是否多题浏览（参考应用默认多题） */
     private var multiBrowse = true
     /** 夜间模式 */
@@ -613,9 +604,6 @@ class ExamActivity : AppCompatActivity() {
             paperOrder = data.questions.toList()
             sessionSettings = data.settings
             sessionKey = data.sessionKey
-            practiceMode = data.settings.mode == SessionMode.PRACTICE ||
-                data.settings.mode == SessionMode.REVIEW ||
-                (data.settings.mode == SessionMode.EXAM && practiceMode)
             reciteMode = data.settings.mode == SessionMode.RECITE
             val savedOrder = if (sessionKey.isNotBlank()) {
                 ExamOrder.loadSession(this@ExamActivity, sessionKey, data.questions)
@@ -706,7 +694,6 @@ class ExamActivity : AppCompatActivity() {
             marked = marked,
             favorites = favorites,
             revealAnswers = revealAnswers || reciteMode,
-            revealed = revealed,
             readOnly = reciteMode,
             policyProvider = { judgePolicy },
             fontScale = fontScale,
@@ -760,7 +747,6 @@ class ExamActivity : AppCompatActivity() {
             fontScale = fontScale,
             compact = compactMode,
             revealAnswers = revealAnswers || reciteMode || submitted,
-            revealed = revealed,
             readOnly = reciteMode,
             // 单题模式：题目右上角只留一支笔（标记 / 收藏交给顶栏），其余图标不挂，保持卷面干净
             showMarkFavorite = false,
@@ -802,22 +788,13 @@ class ExamActivity : AppCompatActivity() {
         })
     }
 
-    /** 作答后的联动：练习模式即时判分；单选题「自动展示下一题」时翻到 / 滚到下一题 */
+    /** 单选作答后自动定位下一题。 */
     private fun onAnswered(q: Question) {
         if (reciteMode) return
         markAnswerMutation(q)
         questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }?.let { currentPos = it }
         // 记录里的「答了几题 / 已用多久」实时回写：退出时列表看到的就是当时的进度
         syncLiveRecord()
-        if (practiceMode && !submitted && q.id !in revealed) {
-            // 练习模式（参考应用「练习」口径）：作答立刻判色 + 内联解析，不等交卷
-            revealed.add(q.id)
-            refreshCard(q)
-        }
-        if (batchPractice && !submitted) {
-            // 批量练习：这一组（最多 5 题）全部作答后才统一判分
-            revealCompletedBatch()
-        }
         if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
         val next = currentPos + 1
         if (next >= questions.size) return
@@ -835,27 +812,6 @@ class ExamActivity : AppCompatActivity() {
                 { if (!inkMode) binding.pager.setCurrentItem(pagerAdapter.pageOfQuestion(next), true) }, 220
             )
         }
-    }
-
-    /**
-     * 批量练习的判分时机：当前这一组（按题序每 [batchSize] 题一组）全部作答后，
-     * 才把整组加入 [revealed]，与逐题即时判分互斥。
-     */
-    private fun revealCompletedBatch() {
-        if (questions.isEmpty()) return
-        val groupStart = (currentPos / batchSize) * batchSize
-        val groupEnd = (groupStart + batchSize).coerceAtMost(questions.size)
-        if (groupStart >= groupEnd) return
-        val group = questions.subList(groupStart, groupEnd)
-        if (group.any { !hasVisibleAnswer(it) }) return
-        var changed = false
-        group.forEach { item ->
-            if (item.id !in revealed) {
-                revealed.add(item.id)
-                changed = true
-            }
-        }
-        if (changed) refreshCards()
     }
 
     /** 斩题：只改复习投影，不删题、不删记录；可在「已掌握」里恢复。 */
@@ -987,44 +943,7 @@ class ExamActivity : AppCompatActivity() {
             }
         }
 
-        binding.switchReciteMode.setChecked(reciteMode, animate = false)
-        binding.switchReciteMode.onCheckedChange = { on ->
-            if (on && !submitted) {
-                FbDialog.confirm(
-                    this,
-                    "背题模式将直接显示答案和解析，本题库不会把查看答案计为作答。已有草稿仍保留，退出后背题模式自动关闭。",
-                    okText = "进入背题",
-                    cancelText = "取消",
-                    onOk = {
-                        reciteMode = true
-                        practiceMode = false
-                        binding.switchReciteMode.setChecked(true, animate = false)
-                        binding.btnSubmitTop.visibility = View.GONE
-                        refreshCards()
-                    },
-                    onCancel = { binding.switchReciteMode.setChecked(false, animate = false) }
-                )
-            } else {
-                reciteMode = false
-                binding.btnSubmitTop.visibility = View.VISIBLE
-                refreshCards()
-            }
-        }
-
-        // 0.5.X 已有的练习开关保留在“更多”中；批量练习是后续实验能力，不恢复入口。
-        // 普通试卷仍默认考试，只有用户当场或旧偏好明确打开练习时才逐题揭示答案。
-        binding.switchPracticeMode.setChecked(practiceMode, animate = false)
-        binding.switchPracticeMode.onCheckedChange = { on ->
-            if (on && reciteMode) {
-                reciteMode = false
-                binding.switchReciteMode.setChecked(false, animate = false)
-                binding.btnSubmitTop.visibility = View.VISIBLE
-            }
-            practiceMode = on
-            if (!on && !batchPractice) revealed.clear()
-            savePrefs()
-            refreshCards()
-        }
+        listOf(binding.switchPracticeMode, binding.switchReciteMode).forEach { (it.parent as View).visibility = View.GONE }
 
         // 紧凑模式：只收行距/选项留白，题面结构不动
         binding.switchCompactMode.setChecked(compactMode, animate = false)
@@ -1062,9 +981,7 @@ class ExamActivity : AppCompatActivity() {
         // 更多面板的开关行整行可点（48dp 热区），点标签等同点开关，避免只盯 38dp 的小轨道
         listOf(
             binding.switchInkMode,
-            binding.switchPracticeMode,
             binding.switchCompactMode,
-            binding.switchReciteMode,
             binding.switchRandomOrder
         ).forEach { sw ->
             (sw.parent as? View)?.setOnClickListener { sw.performClick() }
@@ -1103,7 +1020,7 @@ class ExamActivity : AppCompatActivity() {
         binding.morePanel.visibility = View.GONE
         currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
         val q = currentQuestion() ?: return
-        val reveal = submitted || revealAnswers || reciteMode || (practiceMode && q.id in revealed)
+        val reveal = submitted || revealAnswers || reciteMode
         if (!reveal) {
             Toast.makeText(this, "交卷后或练习模式查看解析后，可打开讲解", Toast.LENGTH_LONG).show()
             return
@@ -1111,8 +1028,8 @@ class ExamActivity : AppCompatActivity() {
         startActivity(
             LessonPlayerActivity.intent(
                 this, q.id, recordId = recordId, allowAnswers = true,
-                ongoingRecordAnswersAllowed = !submitted && (reciteMode || q.id in revealed),
-                revealedQuestionId = if (!submitted && (reciteMode || q.id in revealed)) q.id else 0L
+                ongoingRecordAnswersAllowed = !submitted && reciteMode,
+                revealedQuestionId = if (!submitted && reciteMode) q.id else 0L
             )
         )
     }
@@ -1252,6 +1169,7 @@ class ExamActivity : AppCompatActivity() {
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
                 binding.examInfo.visibility = if (open) View.GONE else View.VISIBLE
+                binding.topActions.visibility = if (open || inkMode) View.GONE else View.VISIBLE
                 binding.btnExamBack.setImageResource(if (open) R.drawable.ic_fb_back else R.drawable.ic_fb_close)
                 if (open) {
                     binding.splitBody.visibility = View.VISIBLE
@@ -1303,7 +1221,6 @@ class ExamActivity : AppCompatActivity() {
             marked = marked,
             favorites = favorites,
             revealAnswers = revealAnswers,
-            revealed = revealed,
             policy = judgePolicy,
             fontScale = fontScale,
             cb = QuestionCardBinder.Callbacks(
@@ -1335,7 +1252,7 @@ class ExamActivity : AppCompatActivity() {
     }
 
     /**
-     * 分屏里作答后的联动：练习模式即时判分、刷新进度，单选题自动滚到下一题。
+     * 分屏里作答后刷新进度，单选题自动滚到下一题。
      *
      * 自动滚只限**组内**：右栏整组小题连排，下一题滚出来就行；做完组内最后一道
      * 不翻到下一组——换组翻页（左栏材料整块换掉）是用户自己的动作，不替他做。
@@ -1345,11 +1262,6 @@ class ExamActivity : AppCompatActivity() {
         if (reciteMode) return
         markAnswerMutation(q)
         currentPos = questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 } ?: currentPos
-        if (practiceMode && !submitted && q.id !in revealed) {
-            revealed.add(q.id)
-            // 已判分集合是答题页那一份，重绑这一张就带上对错与解析
-            splitPane.rebind(q)
-        }
         syncLiveRecord()
         if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
         val next = currentPos + 1
@@ -1456,7 +1368,7 @@ class ExamActivity : AppCompatActivity() {
             inkMode = on
             binding.pager.isUserInputEnabled = !on
             if (::splitPane.isInitialized) splitPane.setPagingEnabled(!on)
-            binding.topActions.visibility = if (on) View.GONE else View.VISIBLE
+            binding.topActions.visibility = if (on || splitMode) View.GONE else View.VISIBLE
             if (on) binding.questionList.stopScroll()
             // 面板里的开关与工具条是同一份状态：从顶栏「更多」进、从工具条 × 出，两边都要对得上
             binding.switchInkMode.setChecked(on, animate = true)
@@ -2413,8 +2325,6 @@ class ExamActivity : AppCompatActivity() {
         val showAllAnswers = submitted || revealAnswers || reciteMode
         adapter.revealAnswers = showAllAnswers
         pagerAdapter.revealAnswers = showAllAnswers
-        adapter.revealed = revealed
-        pagerAdapter.revealed = revealed
         adapter.compact = compactMode
         pagerAdapter.compact = compactMode
         adapter.readOnly = reciteMode
@@ -2636,10 +2546,6 @@ class ExamActivity : AppCompatActivity() {
             multiBrowse = false
             p.edit().putBoolean(KEY_TABLET_SPLIT_SEEN, true).apply()
         }
-        // 练习开关是 v0.5.12 已有偏好，按基线恢复；批量练习是后续实验，始终不自动恢复。
-        // 显式考试/错题/复习模板在启动后仍会覆盖 practiceMode，避免续做串模式。
-        practiceMode = p.getBoolean(KEY_PRACTICE, false)
-        batchPractice = false
         compactMode = false
     }
 
@@ -2647,7 +2553,6 @@ class ExamActivity : AppCompatActivity() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().apply {
             putInt(KEY_FONT_SCALE, FONT_SCALES.indexOfFirst { it == fontScale }.let { if (it < 0) 1 else it })
             putBoolean(KEY_MULTI_BROWSE, multiBrowse)
-            putBoolean(KEY_PRACTICE, practiceMode)
             putBoolean(KEY_COMPACT, compactMode)
         }.apply()
     }

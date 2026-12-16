@@ -29,8 +29,6 @@ class QuestionListAdapter(
     private val marked: MutableSet<Long>,
     private val favorites: MutableSet<Long>,
     var revealAnswers: Boolean = false,
-    /** 练习模式：已触发即时判分的题 id（作答后立即出对错与解析） */
-    var revealed: Set<Long> = emptySet(),
     private val policyProvider: () -> Policy,
     var fontScale: Float = 1f,
     /** 紧凑模式：收紧行距与选项留白，透传给 [QuestionCardBinder] */
@@ -141,7 +139,6 @@ class QuestionListAdapter(
             marked = marked,
             favorites = favorites,
             revealAnswers = revealAnswers,
-            revealed = revealed,
             policy = policyProvider(),
             fontScale = fontScale,
             compact = compact,

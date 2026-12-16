@@ -39,7 +39,7 @@ class SettingsPracticeFragment : SettingsTaskFragment() {
             SettingsExamPrefs.of(requireContext()).edit()
                 .putBoolean(SettingsExamPrefs.KEY_PRACTICE, on)
                 .apply()
-            toast(if (on) "考试卷将默认即时判题" else "考试卷将默认交卷后判题")
+            toast(if (on) "默认选择练习模式" else "默认选择考试模式")
         }
         binding.swPractice.setChecked(
             SettingsExamPrefs.of(requireContext()).getBoolean(SettingsExamPrefs.KEY_PRACTICE, false),

@@ -9290,6 +9290,9 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .tool-dialog-completeness .tool-body { max-height: calc(92vh - 56px); overflow: auto; }
 .tool-dialog-grading .tool-body { max-height: calc(94vh - 56px); overflow: auto; }
 .grading-pane { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--text); }
+.lesson-jump, .grade-parts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px; background: var(--bg-container); border: 1px solid var(--line); border-radius: 8px; }
+.grade-parts input { width: 5em; margin-left: 8px; color: var(--text); background: var(--bg-container); border: 1px solid var(--line); padding: 6px; }
+.grading-question small { overflow-wrap: anywhere; }
 .grading-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .grading-toolbar > div:first-child { display: flex; flex-direction: column; gap: 3px; margin-right: auto; }
 .grading-toolbar label { display: flex; align-items: center; gap: 6px; font-size: 13px; }

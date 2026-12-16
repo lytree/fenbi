@@ -44,10 +44,10 @@ class SessionPolicyTest {
 
         val practice = resolve(SessionPreset.PAPER_PRACTICE)
         assertEquals(SessionMode.PRACTICE, practice.mode)
-        assertEquals("after_confirm", practice.feedback)
-        assertTrue(practice.confirmEachQuestion)
+        assertEquals("after_submit", practice.feedback)
+        assertFalse(practice.confirmEachQuestion)
         assertFalse(practice.canReveal(confirmed = false))
-        assertTrue(practice.canReveal(confirmed = true))
+        assertFalse(practice.canReveal(confirmed = true))
 
         val recite = resolve(SessionPreset.RECITE)
         assertEquals(SessionMode.RECITE, recite.mode)
@@ -60,7 +60,7 @@ class SessionPolicyTest {
         val wrong = resolve(SessionPreset.WRONG_REDO)
         assertEquals(SessionMode.PRACTICE, wrong.mode)
         assertEquals(SessionSourceType.RECORD_WRONG, wrong.sourceType)
-        assertFalse(wrong.timingEnabled)
+        assertTrue(wrong.timingEnabled)
 
         val favorite = resolve(SessionPreset.FAVORITE_REDO)
         assertEquals(SessionSourceType.FAVORITE, favorite.sourceType)
@@ -81,8 +81,8 @@ class SessionPolicyTest {
             preference = SessionPreferences(timingEnabled = true, durationMin = 60, order = "paper"),
             paperDefaults = SessionPreferences(timingEnabled = true, durationMin = 90),
         )
-        assertFalse(settings.timingEnabled)
-        // 关计时后不再保留倒计时时长；时长本身仍由更高优先级决定，但不会生效
+        assertTrue(settings.timingEnabled)
+        assertEquals("after_submit", settings.showAnalysis)
         assertEquals(0, settings.durationMin)
         assertEquals("random", settings.order)
 
@@ -91,7 +91,7 @@ class SessionPolicyTest {
             paperDefaults = SessionPreferences(timingEnabled = true, durationMin = 90, order = "random"),
         )
         assertTrue(paper.timingEnabled)
-        assertEquals(90, paper.durationMin)
+        assertEquals(0, paper.durationMin)
         assertEquals("random", paper.order)
 
         val builtIn = resolve(SessionPreset.PAPER_PRACTICE)
@@ -114,7 +114,7 @@ class SessionPolicyTest {
         assertEquals("after_submit", exam.showAnalysis)
         assertFalse(exam.canReveal(confirmed = false))
         assertFalse(exam.canReveal(confirmed = true))
-        assertEquals(0, exam.durationMin)
+        assertEquals(120, exam.durationMin)
     }
 
     @Test
@@ -147,7 +147,7 @@ class SessionPolicyTest {
                     )
                     assertEquals(if (order == "random") "random" else "paper", s.order)
                     if (preset == SessionPreset.RECITE) assertFalse(s.timingEnabled)
-                    else assertEquals(timing, s.timingEnabled)
+                    else assertTrue(s.timingEnabled)
                 }
             }
         }

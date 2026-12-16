@@ -43,6 +43,14 @@ export default defineComponent({
     const filter = ref<Filter>('pending')
     const items = ref<GradingQueueItem[]>([])
     const total = ref(0)
+    const offset = ref(0)
+    const limit = 100
+    const paper = ref('')
+    const record = ref('')
+    let generation = 0
+    let selection = 0
+    const drafts = new Map<string, { score: string; comment: string; rev: number }>()
+    const keyOf = (item: GradingQueueItem) => JSON.stringify([item.recordGid, item.questionGid])
     const index = ref(0)
     const loading = ref(false)
     const saving = ref(false)
@@ -64,46 +72,87 @@ export default defineComponent({
     const evidenceSource = computed(() => current.value?.evidenceSource
       ?? (current.value?.snapshot ? 'snapshot' : current.value?.currentQuestion ? 'current' : 'missing'))
     const progress = computed(() => items.value.length ? `${index.value + 1} / ${items.value.length}` : '0 / 0')
-    const full = computed(() => Number(current.value?.full ?? content.value?.score ?? 0))
+    const full = computed(() => Number(current.value?.pending && !current.value.full
+      ? content.value?.score ?? 0 : current.value?.full ?? content.value?.score ?? 0))
+    const rubric = computed(() => {
+      const raw = content.value?.gradingJson
+      try {
+        const spec = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!Array.isArray(spec?.rubric)) return []
+        const rows = spec.rubric as { id: string; label?: string; name?: string; maxScore: number }[]
+        return rows.every(r => r?.id && Number.isFinite(r.maxScore) && r.maxScore > 0) ? rows : []
+      } catch { return [] }
+    })
+    const parts = new Map<string, string[]>()
+    const marks = ref<string[]>([])
+    const updateMark = (i: number, value: string) => {
+      marks.value[i] = value
+      parts.set(keyOf(current.value!), marks.value)
+      score.value = rubric.value.every((r, j) => marks.value[j]?.trim() && Number(marks.value[j]) >= 0 && Number(marks.value[j]) <= r.maxScore)
+        ? String(Number(marks.value.reduce((n, x) => n + Number(x), 0).toFixed(8))) : ''
+    }
 
+    watch([score, comment], () => {
+      const item = current.value
+      if (item && !resetting) drafts.set(keyOf(item), { score: score.value, comment: comment.value, rev: conflict.value ? drafts.get(keyOf(item))!.rev : baseRev.value })
+    }, { flush: 'sync' })
+    let resetting = false
+    const conflict = ref(false)
     const syncEditor = (item: GradingQueueItem | null) => {
+      marks.value = item ? parts.get(keyOf(item)) ?? [] : []
+      const seq = ++selection
+      resetting = true
+      aiConfigured.value = false
       score.value = item?.reviewStatus === 'confirmed'
         ? String(item.earned)
         : item?.selfEarned != null ? String(item.selfEarned) : ''
       comment.value = item?.comment ?? ''
       baseRev.value = item?.rev ?? 0
+      const draft = item && drafts.get(keyOf(item))
+      conflict.value = !!draft && draft.rev !== baseRev.value
+      if (draft) {
+        score.value = draft.score
+        comment.value = draft.comment
+      }
+      resetting = false
       history.value = []
       if (item?.recordGid) {
         void serverGradingRecord(session.value!, item.recordGid).then((detail) => {
+          if (seq !== selection) return
           history.value = detail.revisions.filter((r) => r.questionGid === item.questionGid).slice(0, 20)
           aiConfigured.value = detail.aiConfigured
         }).catch(() => { /* 历史加载失败不阻塞评分 */ })
       }
     }
 
-    const load = async () => {
+    const load = async (start = offset.value): Promise<void> => {
+      const seq = ++generation
       if (!session.value) { error.value = '请先在「服务器」中登录'; return }
       loading.value = true
       error.value = ''
       try {
         const status = filter.value === 'all' ? undefined : filter.value
-        const res = await serverGradingQueue(session.value, { status, limit: 100 })
+        const res = await serverGradingQueue(session.value, { status, limit, offset: start, paperGid: paper.value, recordGid: record.value })
+        if (seq !== generation) return
+        if (!res.items.length && start > 0) return await load(Math.max(0, start - limit))
+        offset.value = start
         items.value = res.items
         total.value = res.total
         index.value = Math.min(index.value, Math.max(0, res.items.length - 1))
         syncEditor(current.value)
       } catch (e) {
+        if (seq !== generation) return
         error.value = e instanceof Error ? e.message : '读取待评队列失败'
-      } finally { loading.value = false }
+      } finally { if (seq === generation) loading.value = false }
     }
 
-    watch(filter, () => { index.value = 0; void load() })
+    watch([filter, paper, record], () => { index.value = 0; items.value = []; void load(0) })
     watch(index, () => { notice.value = ''; syncEditor(current.value) })
     onMounted(load)
 
     const select = (next: number) => {
-      if (next < 0 || next >= items.value.length) return
-      index.value = next
+      if (loading.value || next < 0 || next >= items.value.length) return
+      if (!saving.value) index.value = next
     }
 
     const applySuggestion = () => {
@@ -114,14 +163,18 @@ export default defineComponent({
     }
 
     const requestSuggestion = async () => {
-      if (!current.value || !session.value || suggesting.value) return
+      if (!current.value || !session.value || suggesting.value || saving.value || conflict.value) return
+      const target = current.value
       suggesting.value = true
       error.value = ''
       try {
         const res = await serverSuggestGrade(session.value, current.value.recordGid,
           current.value.questionGid, baseRev.value)
         const updated = res.answer as unknown as GradingQueueItem
-        items.value[index.value] = { ...current.value!, ...updated }
+        if (target !== current.value) { await load(); return }
+        const draft = drafts.get(keyOf(target))
+        if (draft) draft.rev = updated.rev ?? baseRev.value
+        items.value[index.value] = { ...target, ...updated }
         baseRev.value = Number(updated.rev ?? baseRev.value)
         notice.value = 'AI 建议已生成，最终成绩仍需人工确认。'
         syncEditor(current.value)
@@ -131,8 +184,18 @@ export default defineComponent({
     }
 
     const confirm = async (goNext: boolean) => {
-      if (!current.value || !session.value || saving.value) return
+      if (!current.value || !session.value || saving.value || suggesting.value || loading.value || conflict.value) return
+      if (!score.value.trim()) { error.value = '请输入得分，零分请明确填写 0'; return }
+      const target = current.value
       const numeric = Number(score.value)
+      const rows = marks.value.length ? rubric.value.map((r, i) => ({
+        id: r.id, label: r.label || r.name || r.id, full: r.maxScore, score: Number(marks.value[i]),
+      })) : []
+      if (marks.value.length && (!rows.length || rows.some((r, i) => !marks.value[i]?.trim() || !Number.isFinite(r.score) || r.score < 0 || r.score > r.full)
+          || Math.abs(rows.reduce((sum, r) => sum + r.score, 0) - numeric) > 1e-8)) {
+        error.value = '请检查分项得分及合计，或退出分项评分'
+        return
+      }
       if (!Number.isFinite(numeric) || numeric < 0 || numeric > full.value + 1e-9) {
         error.value = `请输入 0–${full.value} 之间的分数`
         return
@@ -142,25 +205,27 @@ export default defineComponent({
       notice.value = ''
       try {
         await serverConfirmGrade(session.value, current.value.recordGid, current.value.questionGid, {
+          ...(rows.length ? { rubricScoresJson: JSON.stringify(rows) } : {}),
           score: numeric, comment: comment.value, baseRev: baseRev.value,
         })
+        parts.delete(keyOf(target))
+        drafts.delete(keyOf(target))
+        if (target !== current.value) { await load(); return }
         notice.value = '成绩已确认并写入修订历史。'
         const wasLast = index.value >= items.value.length - 1
         if (filter.value === 'pending') {
           items.value.splice(index.value, 1)
           total.value = Math.max(0, total.value - 1)
-          if (!items.value.length) syncEditor(null)
+          if (offset.value + items.value.length < total.value) await load()
+          else if (!items.value.length) { syncEditor(null); if (total.value) await load() }
           else {
             index.value = Math.min(index.value, items.value.length - 1)
             syncEditor(current.value)
           }
         } else {
-          const fresh = await serverGradingQueue(session.value, { status: filter.value === 'all' ? undefined : filter.value, limit: 100 })
-          items.value = fresh.items
-          total.value = fresh.total
-          syncEditor(current.value)
+          await load()
         }
-        if (goNext && filter.value !== 'pending' && !wasLast) select(index.value + 1)
+        if (goNext && filter.value !== 'pending' && !wasLast && index.value + 1 < items.value.length) index.value++
       } catch (e) {
         error.value = e instanceof Error ? e.message : '保存失败'
         if (e instanceof Error && 'status' in e && (e as { status?: number }).status === 409) await load()
@@ -218,14 +283,22 @@ export default defineComponent({
           </div>
           <label>
             筛选
-            <select value={filter.value} onChange={(e) => { filter.value = (e.target as HTMLSelectElement).value as Filter }}>
+            <select disabled={saving.value} value={filter.value} onChange={(e) => { filter.value = (e.target as HTMLSelectElement).value as Filter }}>
               <option value="pending">待人工评阅</option>
               <option value="pending_key">待补标准答案</option>
               <option value="confirmed">已确认</option>
               <option value="all">全部作答</option>
             </select>
           </label>
-          <button type="button" class="btn" onClick={() => void load()} disabled={loading.value}>刷新</button>
+          <button type="button" class="btn" onClick={() => void load()} disabled={loading.value || saving.value}>刷新</button>
+        {current.value && <button class="btn" disabled={saving.value} onClick={() => { paper.value = paper.value ? '' : current.value!.paperGid ?? ''; record.value = '' }}>{paper.value ? '全部试卷' : '仅本卷'}</button>}
+          {current.value && <button class="btn" disabled={saving.value} onClick={() => { record.value = record.value ? '' : current.value!.recordGid }}>{record.value ? '全部记录' : '仅本次作答'}</button>}
+          {!current.value && (paper.value || record.value) && <button class="btn" onClick={() => { paper.value = ''; record.value = '' }}>清除范围</button>}
+          {(offset.value > 0 || total.value > limit) && <div>
+            <button class="btn" disabled={!offset.value || saving.value || loading.value} onClick={() => void load(offset.value - limit)}>上一页</button>
+            {offset.value + 1}–{offset.value + items.value.length}
+            <button class="btn" disabled={offset.value + items.value.length >= total.value || saving.value || loading.value} onClick={() => void load(offset.value + limit)}>下一页</button>
+          </div>}
         </header>
         <details class="grading-package-import">
           <summary>从文件导入作答包（JSON / ZIP）</summary>
@@ -254,7 +327,7 @@ export default defineComponent({
                     class={['grading-question', i === index.value && 'on']}
                     aria-current={i === index.value ? 'true' : undefined}
                     onClick={() => select(i)}>
-                    <span>第 {item.position + 1} 题</span>
+                    <small>{item.paperName} · {item.recordGid.slice(-6)}</small><span>第 {item.position + 1} 题</span>
                     <small>{item.pending ? '缺答案' : item.pendingReview ? '待评' : item.reviewStatus === 'confirmed' ? '已确认' : `${item.earned}/${item.full}`}</small>
                   </button>
                 ))}
@@ -274,19 +347,19 @@ export default defineComponent({
               <div class="grading-columns">
                 <section>
                   <h4>题目与参考答案</h4>
-                  {content.value?.material && <div class="grading-material">{content.value.material}</div>}
+                  {content.value?.material && <div class="grading-material" innerHTML={renderStem(String(content.value.material))} />}
                   <div class="grading-stem" innerHTML={renderStem(content.value?.stem || '（快照缺少题干，请核对题库）')} />
                   {Array.isArray(content.value?.options) && (
                     <ol class="grading-options">
                       {(content.value.options as Array<string | { key?: string; text?: string }>).map((option, i) => {
                         const text = typeof option === 'string' ? option : option.text ?? ''
                         const key = typeof option === 'object' ? option.key : ''
-                        return <li key={i}>{key || String.fromCharCode(65 + i)}. {text}</li>
+                        return <li key={i}>{key || String.fromCharCode(65 + i)}. <span innerHTML={renderStem(text)} /></li>
                       })}
                     </ol>
                   )}
-                  <div class="grading-reference"><b>参考答案：</b>{content.value?.answer || '（缺失）'}</div>
-                  <div class="grading-reference"><b>解析：</b>{content.value?.analysis || '（暂无）'}</div>
+                  <div class="grading-reference"><b>参考答案：</b><span innerHTML={renderStem(String(content.value?.answer || '（缺失）'))} /></div>
+                  <div class="grading-reference"><b>解析：</b><span innerHTML={renderStem(String(content.value?.analysis || '（暂无）'))} /></div>
                   <div class="grading-reference"><b>评分要点：</b>{content.value?.keywords || '（暂无）'}</div>
                 </section>
                 <section>
@@ -298,7 +371,7 @@ export default defineComponent({
                       <strong>{suggestion.value.score ?? '—'} / {full.value}</strong>
                       <p>{suggestion.value.reason || '未提供理由'}</p>
                       {!!suggestion.value.rubricHits?.length && <ul>{suggestion.value.rubricHits.map((hit) => <li key={hit}>{hit}</li>)}</ul>}
-                      <button type="button" class="btn" onClick={applySuggestion}>采用到分数输入框</button>
+                      <button type="button" class="btn" disabled={saving.value} onClick={applySuggestion}>采用到分数输入框</button>
                     </div>
                   )}
                   <button type="button" class="btn" disabled={suggesting.value || !aiConfigured.value}
@@ -308,13 +381,25 @@ export default defineComponent({
                   </button>
                 </section>
               </div>
+              {conflict.value && <div role="alert">评分版本已更新，当前显示本地草稿。服务器得分 {current.value.earned}，评语 {current.value.comment || '无'}
+                <button class="btn" onClick={() => { parts.delete(keyOf(current.value!)); drafts.delete(keyOf(current.value!)); syncEditor(current.value) }}>采用服务器</button>
+                <button class="btn" onClick={() => { drafts.get(keyOf(current.value!))!.rev = baseRev.value; conflict.value = false }}>保留草稿继续核对</button>
+              </div>}
+              {rubric.value.length > 0 && <fieldset disabled={saving.value} class="grade-parts">
+                <legend>分项评分 · 填写后自动合计</legend>
+                {rubric.value.map((r, i) => <label key={r.id}>{r.label || r.name || r.id}
+                  <input type="number" min="0" max={r.maxScore} step="any" value={marks.value[i] ?? ''}
+                    onInput={e => updateMark(i, (e.target as HTMLInputElement).value)} /> / {r.maxScore}
+                </label>)}
+                {!!marks.value.length && <button class="btn" onClick={() => { parts.delete(keyOf(current.value!)); marks.value = []; score.value = '' }}>退出分项评分</button>}
+              </fieldset>}
               <div class="grading-score-box">
                 <label>得分（0–{full.value}）
-                  <input type="number" min="0" max={full.value} step="0.5" value={score.value}
+                  <input disabled={saving.value} type="number" min="0" max={full.value} step="0.5" value={score.value}
                     onInput={(e) => { score.value = (e.target as HTMLInputElement).value }} />
                 </label>
                 <label class="grading-comment">教师评语
-                  <textarea rows={3} value={comment.value} maxlength={4000}
+                  <textarea disabled={saving.value} rows={3} value={comment.value} maxlength={4000}
                     onInput={(e) => { comment.value = (e.target as HTMLTextAreaElement).value }}
                     placeholder="说明扣分原因、评分要点或订正建议" />
                 </label>
@@ -322,9 +407,11 @@ export default defineComponent({
               <footer class="grading-actions">
                 <button type="button" class="btn" disabled={index.value <= 0} onClick={() => select(index.value - 1)}>上一题</button>
                 <button type="button" class="btn" disabled={index.value >= items.value.length - 1} onClick={() => select(index.value + 1)}>下一题</button>
+                <button class="btn" disabled={saving.value} onClick={() => { score.value = '0' }}>零分</button>
+                <button class="btn" disabled={saving.value} onClick={() => { score.value = String(full.value) }}>满分</button>
                 <span class="spacer" />
-                <button type="button" class="btn primary" disabled={saving.value} onClick={() => void confirm(false)}>确认成绩（Ctrl+Enter）</button>
-                <button type="button" class="btn" disabled={saving.value} onClick={() => void confirm(true)}>保存并继续</button>
+                <button type="button" class="btn primary" disabled={saving.value || suggesting.value || conflict.value} onClick={() => void confirm(false)}>确认成绩（Ctrl+Enter）</button>
+                <button type="button" class="btn" disabled={saving.value || suggesting.value || conflict.value} onClick={() => void confirm(true)}>保存并继续</button>
               </footer>
               {!!history.value.length && (
                 <details class="grading-history">

@@ -1,6 +1,7 @@
 import {
   computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue'
+import AiExplainDialog from './AiExplainDialog'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../types'
 import { answerToQuestion } from '../learning-model'
@@ -37,6 +38,7 @@ export default defineComponent({
     onOpenRecord: { type: Function as PropType<(gid: string) => void>, default: () => {} },
   },
   setup(props) {
+    const explain = ref<Question | null>(null)
     const record = ref<LearningRecord | null>(null)
     const loading = ref(false)
     const error = ref('')
@@ -305,6 +307,7 @@ export default defineComponent({
           <div class="lr-score-line">
             <span>得分 <b>{roundScore(a.earned)}</b> / {roundScore(a.full)}</span>
             <span>{a.reviewStatus === 'confirmed' ? '人工已确认' : a.pendingReview ? '尚未最终评分' : '系统/记录结果'}</span>
+            {a.gradedAt > 0 && <time>{new Date(a.gradedAt).toLocaleString()}</time>}
             {isHumanRevised(a) ? <span class="lr-revised">曾人工修订 · rev {a.rev}</span> : null}
           </div>
           {a.rubric.length ? (
@@ -436,6 +439,7 @@ export default defineComponent({
                   </h3>
                   <div class="lr-question-actions">
                     {statusBadge(c)}
+                    <button onClick={() => { explain.value = answerToQuestion(c) }}>AI 讲解与追问</button>
                     {isHumanRevised(c) ? <span class="lr-revised">人工修订</span> : null}
                     <button class={isFavorite(c) ? 'on' : ''} aria-pressed={isFavorite(c)} onClick={() => toggleFavorite(c)}>
                       ★ {isFavorite(c) ? '已收藏' : '收藏'}
@@ -478,6 +482,7 @@ export default defineComponent({
               </button>
               <button class="primary" onClick={() => step(1)}>下一题 ›</button>
             </nav>
+            {explain.value && <AiExplainDialog question={explain.value} onClose={() => { explain.value = null }} />}
           </section>
         </div>
       )

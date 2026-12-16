@@ -50,8 +50,6 @@ class QuestionPagerAdapter(
     /** 紧凑模式：收紧行距与选项留白 */
     var compact: Boolean = false,
     var revealAnswers: Boolean = false,
-    /** 练习模式：已触发即时判分的题 id（作答后立即出对错与解析） */
-    var revealed: Set<Long> = emptySet(),
     /** 夜间模式：透传给 [QuestionCardBinder] */
     var night: Boolean = false,
     /** 分屏右栏：材料已在左栏展示，卡片不再重复渲染材料 */
@@ -323,7 +321,6 @@ class QuestionPagerAdapter(
                 marked = marked,
                 favorites = favorites,
                 revealAnswers = revealAnswers,
-                revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
                 compact = compact,
@@ -471,7 +468,6 @@ class QuestionPagerAdapter(
                 marked = marked,
                 favorites = favorites,
                 revealAnswers = revealAnswers,
-                revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
                 compact = compact,

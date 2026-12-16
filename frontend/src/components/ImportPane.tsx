@@ -427,6 +427,21 @@ export default defineComponent({
     const selectedCount = computed(() => questions.value.filter((q) => q.selected).length)
     const issueCount = computed(() => questions.value.filter((q) => q.issues.length).length)
     const duplicateCount = computed(() => questions.value.filter((q) => q.selected && q.duplicateOf).length)
+    const estimate = computed(() => {
+      const counts = { create: 0, overwrite: 0, skip: 0, verify: 0 }
+      for (const q of questions.value) {
+        if (!q.selected) counts.skip++
+        else if (targetMode.value === 'new') counts.create++
+        else if (q.duplicateOf || q.choiceRequired) {
+          const action = duplicateStrategy.value === 'ask' ? q.action : duplicateStrategy.value
+          if (action === 'overwrite') counts.overwrite++
+          else if (action === 'skip') counts.skip++
+          else if (action === 'new') counts.create++
+          else counts.verify++
+        } else counts.verify++
+      }
+      return counts
+    })
     const pendingCount = computed(() => pendingDuplicateChoices(
       questions.value, duplicateStrategy.value, targetMode.value === 'existing',
     ).length)
@@ -689,6 +704,7 @@ export default defineComponent({
         error.value = '请填写新试卷名称'
         return
       }
+      if (estimate.value.overwrite && !window.confirm(`将覆盖「${targetPaperName.value}」中的 ${estimate.value.overwrite} 道原题，确认继续？`)) return
       const submittedExisting = targetMode.value === 'existing'
       const submittedGid = paperGid.value
       const submittedName = submittedExisting ? targetPaperName.value : newPaperName.value.trim()
@@ -1088,6 +1104,7 @@ export default defineComponent({
                 </select>
               </label>
             </div>
+            <p class="mini-hint" role="status">预计新增 {estimate.value.create} · 覆盖 {estimate.value.overwrite} · 跳过 {estimate.value.skip} · 待确认或服务端复核 {estimate.value.verify}</p>
             {pendingCount.value
               ? <div class="lesson-notice warn" role="status">
                 还有 {pendingCount.value} 道重复题未选择。请展开对应题目，选择跳过、新建或覆盖。

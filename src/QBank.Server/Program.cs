@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using QBank.Server.Http;
 using QBank.Rendering;
@@ -8,16 +7,17 @@ var builder = WebApplication.CreateBuilder(args);
 var dbPath = builder.Configuration["Db:Path"]
     ?? Environment.GetEnvironmentVariable("QBANK_DB")
     ?? "data/qbank.sqlite";
-var connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
+var backupPath = builder.Configuration["Backup:Output"];
 var mediaPath = builder.Configuration["Files:Path"]
     ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath)) ?? ".", "media");
 // 池化 DbContext：导入 / 同步这类高频短请求不再反复构造模型与 ChangeTracker。
 // 连接级 PRAGMA 由拦截器统一设置（journal_size_limit / wal_autocheckpoint / busy_timeout），
 // 只在启动时对一条连接跑 PRAGMA 是无效的 —— EF 每条新连接都是默认值。
 builder.Services.AddDbContextPool<QBankDbContext>(
-    options => options.UseSqlite(connectionString).AddInterceptors(new SqlitePragmaInterceptor()),
+    options => DatabaseSetup.Configure(options, builder.Configuration["Db:Provider"],
+        builder.Configuration["Db:ConnectionString"], dbPath, backupPath is not null),
     poolSize: 8);
-builder.Services.AddSingleton(new MediaStore(mediaPath));
+builder.Services.AddSingleton(_ => new MediaStore(mediaPath));
 builder.Services.AddHttpClient("grading-ai");
 // 题库导入 / 媒体上传不限制 multipart 体积（请求体上限在下面一并放开）。
 builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = long.MaxValue);
@@ -33,14 +33,15 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    var dir = Path.GetDirectoryName(Path.GetFullPath(dbPath));
-    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
     var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
-    db.Database.EnsureCreated();
-    db.EnsureExtraSchema();
-    db.EnsureRecordSessionColumns();
-    db.EnsurePaperMetadataColumns();
-    db.Database.ExecuteSqlRaw("PRAGMA journal_mode = WAL;");
+    if (backupPath is not null)
+    {
+        await FullBackup.CreateAsync(db, mediaPath, backupPath, builder.Configuration["Backup:PgDump"] ?? "pg_dump");
+        Console.WriteLine($"[qbank] 全量备份完成 {Path.GetFullPath(backupPath)}");
+        return;
+    }
+    if (db.Database.IsSqlite()) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
+    DatabaseSetup.Initialize(db);
     var bootstrap = await Accounts.EnsureBootstrapAdminAsync(db, builder.Configuration, Api.Now());
     if (bootstrap is { } created)
     {

@@ -548,6 +548,8 @@ public sealed class CliImportGateway(AdminSettings settings, ServerHost host, Lo
     public async Task<ImportRunResult> ImportFileAsync(
         string filePath, string? paperName, IProgress<string>? progress, CancellationToken ct = default)
     {
+        if (host.DatabaseRestartPending)
+            return new ImportRunResult(false, "", "failed", "数据库配置已变更，请先重启服务端再导入");
         var exe = host.ResolveCliPath();
         if (exe is null)
             return new ImportRunResult(false, "", "failed", "找不到 QBank.Cli 可执行文件");
@@ -580,7 +582,7 @@ public sealed class CliImportGateway(AdminSettings settings, ServerHost host, Lo
         psi.ArgumentList.Add("admin-desktop");
 
         // 密码只走环境变量：命令行参数在进程列表里人人可见。
-        psi.Environment["QBANK_DB"] = host.ResolveDbPath();
+        settings.Database.Apply(psi, host.ResolveDbPath());
         psi.Environment["QBANK_ADMIN_ID"] = settings.AdminIdentifier;
         psi.Environment["QBANK_ADMIN_PASSWORD"] = settings.AdminPassword;
 

@@ -125,11 +125,6 @@ object QuestionCardBinder {
         night: Boolean = false,
         /** 分屏右栏：材料已在左栏整栏展示，卡片不再重复渲染材料 */
         hideMaterial: Boolean = false,
-        /**
-         * 练习模式（参考应用的「练习」作答口径）：本题作答后立即判色出解析，
-         * 不必等整卷交卷。集合里是已触发即时判分的题 id。
-         */
-        revealed: Set<Long> = emptySet(),
         /** 模块说明卡：只在该模块第一题传值，其余题传 null（卷面上一模块只出现一次） */
         moduleHeader: ModuleHeader? = null,
         /**
@@ -193,7 +188,7 @@ object QuestionCardBinder {
         val ctx = b.root.context
         val res = ctx.resources
         val density = res.displayMetrics.density
-        val revealNow = revealAnswers || q.id in revealed
+        val revealNow = revealAnswers
 
         // ---- 卷面底色 ----
         // 对齐参考应用：整页白底通铺，题目不再是独立圆角卡片，题与题之间只有一条细线。
@@ -389,7 +384,7 @@ object QuestionCardBinder {
             buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact)
         }
 
-        // ---- 作答小结 + 解析（交卷后 / 练习模式即时判分后）----
+        // 交卷后或只读复习时展示解析。
         // 版式与配色集中在 AnswerBlock，分屏右栏、解析页用的是同一份
         if (revealNow) {
             val rawAnswer = answers[q.id].orEmpty()

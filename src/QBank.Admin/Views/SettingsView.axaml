@@ -78,7 +78,7 @@
             <Grid ColumnDefinitions="130,*,Auto" ColumnSpacing="12">
               <TextBlock Classes="field-label" Text="数据目录" />
               <TextBox Grid.Column="1" Text="{Binding DataDir}"
-                       PlaceholderText="留空用管理端同级的 data/（数据库与图片都在这里）" />
+                       PlaceholderText="留空用管理端同级的 data/（存放媒体和 SQLite 文件）" />
               <Button Grid.Column="2" Classes="btn btn-secondary" Command="{Binding OpenDataDirCommand}">
                 <TextBlock Text="打开" />
               </Button>
@@ -89,6 +89,43 @@
 
             <CheckBox Content="管理端启动时自动拉起服务端" IsChecked="{Binding AutoStartServer}" />
             <CheckBox Content="服务端意外退出时自动重启（指数退避，最多 5 次）" IsChecked="{Binding AutoRestartServer}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card" IsVisible="{Binding !IsRemoteMode}">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="card-title" Text="本地服务数据库" />
+            <Grid ColumnDefinitions="130,*" ColumnSpacing="12">
+              <TextBlock Classes="field-label" Text="数据库类型" />
+              <ComboBox Grid.Column="1" SelectedIndex="{Binding DatabaseIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="SQLite · 本地文件" />
+                <ComboBoxItem Content="PostgreSQL" />
+              </ComboBox>
+            </Grid>
+            <TextBlock Classes="field-hint" Margin="142,0,0,0" IsVisible="{Binding !IsPostgres}"
+                       Text="使用数据目录中的 qbank.sqlite 文件。" />
+            <StackPanel Spacing="12" IsVisible="{Binding IsPostgres}">
+              <Grid ColumnDefinitions="130,*,Auto,100" ColumnSpacing="12">
+                <TextBlock Classes="field-label" Text="主机" />
+                <TextBox Grid.Column="1" Text="{Binding PgHost}" />
+                <TextBlock Grid.Column="2" Classes="field-label" Text="端口" />
+                <TextBox Grid.Column="3" Text="{Binding PgPort}" />
+              </Grid>
+              <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12" ColumnSpacing="12">
+                <TextBlock Classes="field-label" Text="数据库名" />
+                <TextBox Grid.Column="1" Text="{Binding PgDatabase}" />
+                <TextBlock Grid.Row="1" Classes="field-label" Text="用户名" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding PgUser}" />
+                <TextBlock Grid.Row="2" Classes="field-label" Text="密码" />
+                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PgPassword}" PasswordChar="●"
+                         PlaceholderText="留空使用环境变量或 PostgreSQL 密码文件" />
+              </Grid>
+              <TextBlock Classes="field-hint" Margin="142,0,0,0" TextWrapping="Wrap"
+                         Text="Windows 使用当前用户加密保存密码。其他平台请使用密码文件。" />
+              <Button Classes="btn btn-secondary" Margin="142,0,0,0" Command="{Binding TestDatabaseCommand}" Content="测试连接" />
+            </StackPanel>
+            <TextBlock Classes="field-hint" TextWrapping="Wrap"
+                       Text="切换不会迁移数据。媒体存放在数据目录的 media 子目录。保存后请先重启服务端，再导入题库。" />
           </StackPanel>
         </Border>
 

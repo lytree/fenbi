@@ -28,6 +28,23 @@ describe('GradingPane 旧记录证据与已确认成绩', () => {
     api.detail.mockResolvedValue({ revisions: [], aiConfigured: false })
   })
 
+  it('空分不提交，切题保留草稿，明确零分可以确认', async () => {
+    api.queue.mockResolvedValue({ total: 2, items: ['q1', 'q2'].map(questionGid => ({
+      recordGid: 'r', questionGid, rev: 1, full: 10, pendingReview: true,
+    })) })
+    const wrapper = mount(GradingPane)
+    await flushPromises()
+    const submit = () => wrapper.get('.grading-actions .primary').trigger('click')
+    await submit()
+    expect(api.confirm).not.toHaveBeenCalled()
+    await wrapper.get('textarea').setValue('核对')
+    await wrapper.get('input[type=number]').setValue('0')
+    await wrapper.findAll('.grading-question')[1].trigger('click')
+    await wrapper.findAll('.grading-question')[0].trigger('click')
+    await submit()
+    expect(api.confirm).toHaveBeenCalledWith(expect.anything(), 'r', 'q1', { score: 0, comment: '核对', baseRev: 1 })
+  })
+
   it('无快照时显示账号所属当前题目和明确警告，已确认分数/评语不丢失', async () => {
     api.queue.mockResolvedValue({
       total: 1,

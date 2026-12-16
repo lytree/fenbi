@@ -231,7 +231,7 @@ export default defineComponent({
                   <button
                     class="primary"
                     disabled={!state.paper || ui.busy}
-                    title="点完还要在手机上点「确认发布」才会写进题库"
+                    title={serverHosted ? '检查全部工作表并保存到服务端题库，下载权限在发布状态中设置' : '检查全部工作表并写入题库'}
                     onClick={runPublish}
                   >
                     {publicationProgress.total
