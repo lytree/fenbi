@@ -309,7 +309,6 @@ class ReportActivity : AppCompatActivity() {
         binding.titleBar.addTextAction(getString(R.string.action_answer_fix)) {
             pickAnswerEntry(record)
         }
-        binding.titleBar.addIconAction(R.drawable.ic_fb_download, "导出记录") { exportRecord() }
         val pending = record.pendingCount
         val pendingReview = record.results.count { it.pendingReview }
         val confirmed = record.results.count {

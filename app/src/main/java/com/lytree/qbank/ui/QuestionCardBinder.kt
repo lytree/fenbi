@@ -148,16 +148,14 @@ object QuestionCardBinder {
          */
         readOnly: Boolean = false,
         /**
-         * 右上角「标记 / 收藏」两颗星是否显示。默认与只读同步——答题页显示、复习页不显示；
+         * 右上角「标记 / 收藏」两个按钮是否显示。默认与只读同步——答题页显示、复习页不显示；
          * 成绩报告打开的解析页把这里显式传 true：看解析时照样能标一下、收一题。
          */
         showMarkFavorite: Boolean = !readOnly,
-        /**
-         * 右上角「笔」（手写标注 / 长按写笔记）是否显示。
-         * 解析页也传 true——那边接了同一套遮盖层（[InkOverlay]），笔迹还能接着画；
-         * 长按写笔记在那边没有承接方，只是不弹输入框。
+        /** 手写功能也供主观题使用，题头的笔只在左右分屏显示。
          */
         showInk: Boolean = !readOnly,
+        showQuestionPen: Boolean = false,
         /**
          * 树脊：本卡在「材料 → 小题」这条树枝上的位置。
          * null 表示不参与树形卷面（普通单题 / 分屏右栏 / 复习页），左侧那条线不画。
@@ -243,10 +241,10 @@ object QuestionCardBinder {
             ctx, if (night) R.color.fb_night_icon else R.color.fb_icon
         )
         val isMarked = q.id in marked
-        // 标记用「细线星」、收藏用「星」——参考应用里这两颗星形状不同，选中后各自填实
         b.btnMark.setImageResource(
-            if (isMarked) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
+            if (isMarked) R.drawable.ic_fb_pin_filled else R.drawable.ic_fb_pin
         )
+        b.btnMark.contentDescription = ctx.getString(if (isMarked) R.string.action_marked else R.string.action_mark)
         b.btnMark.setColorFilter(
             if (isMarked) {
                 ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
@@ -282,7 +280,7 @@ object QuestionCardBinder {
         // 复习页只读：选项不能改答案；笔 / 标记 / 收藏各自还有承接方，由调用方开关
         b.btnMark.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
         b.btnFavorite.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
-        b.btnScratch.visibility = if (showInk) View.VISIBLE else View.GONE
+        b.btnScratch.visibility = if (showQuestionPen && showInk) View.VISIBLE else View.GONE
 
         // ---- 题干（字号随「更多」面板缩放；基准 16sp / 额外行距 7dp）----
         // 三种情况：

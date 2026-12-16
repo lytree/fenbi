@@ -843,16 +843,15 @@ class ExamActivity : AppCompatActivity() {
     private fun setupTopBar() {
         binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
-        // 单题浏览时这两颗星在顶栏（紧挨答题卡），作用于当前正在看的那道题
+        // 单题浏览时这两个按钮在顶栏（紧挨答题卡），作用于当前正在看的那道题
         binding.btnMarkTop.setOnClickListener { currentQuestion()?.let { toggleMark(it) } }
         binding.btnFavoriteTop.setOnClickListener { currentQuestion()?.let { toggleFavorite(it) } }
         binding.btnCard.setOnClickListener { openAnswerCard() }
-        binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
         binding.btnMore.setOnClickListener { toggleMorePanel() }
     }
 
-    /** 顶栏「下载」：导出当前整卷为可再次导入的 xlsx；不改变作答与草稿。 */
+    /** 导出当前整卷为可再次导入的 xlsx，不改变作答与草稿。 */
     private fun exportPaper() {
         lifecycleScope.launch {
             try {
@@ -961,7 +960,6 @@ class ExamActivity : AppCompatActivity() {
             slashCurrentQuestion()
         }
 
-        // 导出试卷：单题浏览的顶栏让位给标记 / 收藏后，导出入口收进这里
         binding.rowExportPaper.setOnClickListener {
             binding.morePanel.visibility = View.GONE
             exportPaper()
@@ -1175,7 +1173,7 @@ class ExamActivity : AppCompatActivity() {
                     binding.splitBody.visibility = View.VISIBLE
                     binding.questionList.visibility = View.GONE
                     binding.pager.visibility = View.GONE
-                    // 分屏一屏多题：顶栏两颗星收起，标记 / 收藏留在每道题右上角
+                    // 分屏一屏多题：顶栏两个按钮收起，标记 / 收藏留在每道题右上角
                     refreshTopActions()
                 } else {
                     binding.splitBody.visibility = View.GONE
@@ -1216,6 +1214,7 @@ class ExamActivity : AppCompatActivity() {
         QuestionCardBinder.bind(
             b = card,
             position = index,
+            showQuestionPen = true,
             q = q,
             answers = answers,
             marked = marked,
@@ -1671,32 +1670,27 @@ class ExamActivity : AppCompatActivity() {
     /**
      * 顶栏的「标记 / 收藏」：单题浏览（一屏一题）时从题卡挪到顶栏、紧挨答题卡图标。
      *
-     * 多题连续卷面与左右分屏一屏有多道题，两颗星留在各题右上角才不会指错题；
+     * 多题连续卷面与左右分屏一屏有多道题，两个按钮留在各题右上角才不会指错题；
      * 单题浏览的材料组页一页多题、当前题说不准，顶栏这两个隐藏（卡上也不挂，保持卷面干净）。
-     * 单题模式顶栏还收起「下载 / 手写」给它们腾位置——笔仍在每题右上角，
-     * 导出入口收进「更多」面板，避免顶栏挤到倒计时胶囊上。
      */
     private fun refreshTopActions() {
         if (!::pagerAdapter.isInitialized) return
         val singleMode = !multiBrowse && !splitMode
         val page = binding.pager.currentItem
-        // 一页一题（普通题页 / 平板材料页）才把两颗星交给顶栏；说明页没有题目，也不给
+        // 一页一题（普通题页 / 平板材料页）才把两个按钮交给顶栏；说明页没有题目，也不给
         val singleQuestionPage = singleMode && !pagerAdapter.isModuleIntroPage(page) &&
             (pagerAdapter.questionsOfPage(page)?.count() ?: 2) <= 1
         val showTop = singleQuestionPage && !reciteMode
         binding.btnMarkTop.visibility = if (showTop) View.VISIBLE else View.GONE
         binding.btnFavoriteTop.visibility = if (showTop) View.VISIBLE else View.GONE
-        // 手机单题模式顶栏放不下六颗图标：收起「下载 / 手写」腾位置；
-        // 平板宽度足够，两个入口照旧留着（笔与导出在平板上也常用）
         val tightTopBar = singleMode && !isTablet
-        binding.btnDownload.visibility = if (tightTopBar) View.GONE else View.VISIBLE
         binding.btnExamInk.visibility = if (tightTopBar || reciteMode) View.GONE else View.VISIBLE
         if (!showTop) return
         val q = currentQuestion() ?: return
         val iconColor = ContextCompat.getColor(this, if (nightMode) R.color.fb_night_icon else R.color.fb_icon)
         val markedOn = q.id in marked
         binding.btnMarkTop.setImageResource(
-            if (markedOn) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
+            if (markedOn) R.drawable.ic_fb_pin_filled else R.drawable.ic_fb_pin
         )
         binding.btnMarkTop.setColorFilter(
             if (markedOn) {
@@ -2315,7 +2309,7 @@ class ExamActivity : AppCompatActivity() {
         if (idx < 0) return
         adapter.notifyItemChanged(idx)
         pagerAdapter.notifyItemChanged(pagerAdapter.pageOfQuestion(idx))
-        // 单题浏览时同一个状态还挂在顶栏那两颗星上
+        // 单题浏览时同一个状态还挂在顶栏那两个按钮上
         refreshTopActions()
     }
 
@@ -2330,15 +2324,14 @@ class ExamActivity : AppCompatActivity() {
         adapter.readOnly = reciteMode
         pagerAdapter.readOnly = reciteMode
         adapter.showMarkFavorite = !reciteMode
-        // 单题模式卡上不再挂「标记 / 收藏」：这两颗星交给顶栏（答题卡图标旁）
+        // 单题模式卡上不再挂「标记 / 收藏」：这两个按钮交给顶栏（答题卡图标旁）
         pagerAdapter.showMarkFavorite = false
         adapter.showInk = !reciteMode
-        // 单题模式卡片保留那支笔：顶栏在手机上不再重复放笔（导出收进「更多」）
         pagerAdapter.showInk = !reciteMode
         adapter.notifyDataSetChanged()
         pagerAdapter.notifyDataSetChanged()
         refreshAnswerEntry()
-        // 顶栏两颗星的显隐 / 状态与题卡口径一起刷新（夜间颜色也在这里换）
+        // 顶栏两个按钮的显隐 / 状态与题卡口径一起刷新（夜间颜色也在这里换）
         refreshTopActions()
     }
 

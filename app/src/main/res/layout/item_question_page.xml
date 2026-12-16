@@ -201,7 +201,7 @@
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
-                <!-- 标记（细线星）/ 笔（手写标注，长按写笔记）/ 收藏（星） -->
+                <!-- 标记（图钉）/ 笔（手写标注，长按写笔记）/ 收藏（星） -->
                 <ImageView
                     android:id="@+id/btnMark"
                     android:layout_width="@dimen/fb_bar_item_width"
@@ -209,7 +209,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/action_mark"
                     android:padding="12dp"
-                    android:src="@drawable/ic_fb_star_outline" />
+                    android:src="@drawable/ic_fb_pin" />
 
                 <ImageView
                     android:id="@+id/btnScratch"
