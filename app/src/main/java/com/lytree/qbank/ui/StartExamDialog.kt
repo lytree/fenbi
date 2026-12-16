@@ -14,14 +14,17 @@ import com.lytree.qbank.databinding.DialogStartExamBinding
 import com.lytree.qbank.engine.ExamSelectionOptions
 
 /**
- * 开考前统一收集顺序、题量和未答过滤；只影响新会话。
+ * 开考前统一收集模式、顺序、题量和未答过滤；只影响新会话。
  *
- * 安卓端统一按**考试**模式开卷（不再提供练习 / 背题模板选择）：
- * 作答后不即时判分，交卷后再看答案与解析，记录与成绩口径一致。
+ * 两种模式与参考应用同一口径：
+ * - **考试模式**：按试卷时长倒计时，到点自动交卷，交卷后统一判分；
+ * - **练习模式**：正计时累计用时，作答后即时判分出解析，不倒计时、不到点交卷。
  */
 object StartExamDialog {
     data class Result(
         val options: ExamSelectionOptions,
+        /** false = 考试模式（倒计时）；true = 练习模式（正计时 + 即时判分） */
+        val practice: Boolean,
     )
 
     fun show(
@@ -36,7 +39,7 @@ object StartExamDialog {
         b.tvScope.text = "$scopeName · 共 $totalCount 题"
         b.switchUnanswered.setChecked(false)
 
-        fun styleOrder(group: android.widget.RadioGroup) {
+        fun styleGroup(group: android.widget.RadioGroup) {
             for (i in 0 until group.childCount) {
                 val button = group.getChildAt(i) as RadioButton
                 val selected = button.isChecked
@@ -53,9 +56,27 @@ object StartExamDialog {
             }
         }
 
-        b.groupOrder.setOnCheckedChangeListener { group, _ -> styleOrder(group) }
-        b.groupOrder.check(b.rbPaperOrder.id)
-        styleOrder(b.groupOrder)
+        fun isPractice(): Boolean = b.groupMode.checkedRadioButtonId == b.rbPracticeMode.id
+
+        // 模式文案跟着选中项走：标题、开始按钮、说明三处保持一致
+        fun applyModeCopy() {
+            val practice = isPractice()
+            b.tvDialogTitle.text = if (practice) "开始练习" else "开始考试"
+            b.btnStart.text = if (practice) "开始练习" else "开始考试"
+            b.tvModeHint.text = if (practice) {
+                "练习模式：正计时累计用时，作答后立即判分并显示解析，不到点自动交卷"
+            } else {
+                "考试模式：按试卷时长倒计时，交卷后统一判分"
+            }
+        }
+
+        b.groupMode.setOnCheckedChangeListener { group, _ ->
+            styleGroup(group)
+            applyModeCopy()
+        }
+        b.groupMode.check(b.rbExamMode.id)
+        styleGroup(b.groupMode)
+        applyModeCopy()
 
         fun currentCount(): Int = b.etCount.text?.toString()?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
 
@@ -80,7 +101,7 @@ object StartExamDialog {
                 }
             }
         })
-        b.tvCountHint.text = "留空或 0 表示全部；随机顺序下先洗牌再截取"
+        b.tvCountHint.text = "留空或 0 表示全部"
 
         b.btnCancel.setOnClickListener { dialog.dismiss() }
         b.btnStart.setOnClickListener {
@@ -90,11 +111,15 @@ object StartExamDialog {
                 return@setOnClickListener
             }
             dialog.dismiss()
-            onStart(Result(ExamSelectionOptions(
-                randomOrder = b.groupOrder.checkedRadioButtonId == b.rbRandomOrder.id,
-                count = currentCount(),
-                unansweredOnly = b.switchUnanswered.isChecked,
-            )))
+            onStart(Result(
+                options = ExamSelectionOptions(
+                    // 开考弹窗不再提供顺序选择：题序按试卷自身的配置走
+                    randomOrder = false,
+                    count = currentCount(),
+                    unansweredOnly = b.switchUnanswered.isChecked,
+                ),
+                practice = isPractice(),
+            ))
         }
 
         dialog.window?.apply {

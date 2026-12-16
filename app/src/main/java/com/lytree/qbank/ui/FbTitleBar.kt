@@ -219,11 +219,19 @@ class FbTitleBar @JvmOverloads constructor(
         return tv
     }
 
-    /** 右侧图标动作：48dp 触控容器内放置 28dp 视觉图标。 */
-    fun addIconAction(@DrawableRes icon: Int, desc: CharSequence?, onClick: () -> Unit): ImageView {
+    /**
+     * 右侧图标动作：48dp 触控容器内放置 28dp 视觉图标。
+     * [touchWidth] 可收窄（解析页单题模式要在动作区再塞两颗星，顶栏宽度有限）。
+     */
+    fun addIconAction(
+        @DrawableRes icon: Int,
+        desc: CharSequence?,
+        touchWidth: Int = (48 * density).toInt(),
+        onClick: () -> Unit
+    ): ImageView {
         val touch = (48 * density).toInt()
         val iv = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(touch, touch)
+            layoutParams = LinearLayout.LayoutParams(touchWidth, touch)
             setImageResource(icon)
             contentDescription = desc
             val pad = resources.getDimensionPixelSize(R.dimen.fb_space_8)

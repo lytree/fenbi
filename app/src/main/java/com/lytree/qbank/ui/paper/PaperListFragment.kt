@@ -472,7 +472,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 requireContext(), name, total,
             ) { result ->
                 val options = if (order == "random") result.options.copy(randomOrder = true) else result.options
-                launchExam(paperId, name, scopeKey, order, options)
+                launchExam(paperId, name, scopeKey, order, options, result.practice)
             }
         }
     }
@@ -483,6 +483,8 @@ class PaperListFragment : Fragment(), Refreshable {
         scopeKey: String,
         order: String?,
         selection: com.lytree.qbank.engine.ExamSelectionOptions?,
+        /** true = 练习模式（正计时 + 即时判分）；false = 考试模式（倒计时） */
+        practice: Boolean = false,
     ) {
         // 错题本 / 收藏夹的「当前试卷」筛选靠它：真实试卷才记，整组虚拟卷（负数）不记。
         if (paperId > 0) {
@@ -494,8 +496,11 @@ class PaperListFragment : Fragment(), Refreshable {
             // 卷名不带范围，范围单独带：答题页自己拼「卷名 · 资料分析」
             putExtra(ExamActivity.EXTRA_PAPER_NAME, name)
             putExtra(ExamActivity.EXTRA_SCOPE_KEY, scopeKey)
-            // 安卓端开卷统一走考试模板：不传模板时答题页也会回退考试，这里显式带上更直观。
-            putExtra(ExamActivity.EXTRA_SESSION_PRESET, SessionPreset.PAPER_EXAM.code)
+            // 开考弹窗选的模式落到会话模板：练习走正计时，考试走倒计时
+            putExtra(
+                ExamActivity.EXTRA_SESSION_PRESET,
+                if (practice) SessionPreset.PAPER_PRACTICE.code else SessionPreset.PAPER_EXAM.code,
+            )
             val selectedOrder = selection?.randomOrder?.let { if (it) "random" else "paper" } ?: order
             selectedOrder?.let { putExtra(ExamActivity.EXTRA_ORDER, it) }
             if (selection != null) {

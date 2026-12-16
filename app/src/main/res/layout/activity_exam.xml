@@ -119,6 +119,30 @@
                 android:contentDescription="@string/action_ink"
                 android:src="@drawable/ic_fb_annotate" />
 
+            <!-- 标记 / 收藏：单题浏览时从题卡挪到顶栏（紧挨答题卡图标）；
+                 多题卷面与左右分屏每屏多题，仍留在各题右上角，顶栏这两个隐藏 -->
+            <ImageView
+                android:id="@+id/btnMarkTop"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_mark"
+                android:padding="8dp"
+                android:src="@drawable/ic_fb_star_outline"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <ImageView
+                android:id="@+id/btnFavoriteTop"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_favorite"
+                android:padding="8dp"
+                android:src="@drawable/ic_fb_star"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
             <ImageView
                 android:id="@+id/btnCard"
                 android:layout_width="44dp"
@@ -587,6 +611,17 @@
             android:background="?attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:text="@string/more_fill_answer"
+            android:textColor="@color/fb_text_primary" />
+
+        <!-- 导出试卷：单题浏览的顶栏把「下载」位置让给了标记 / 收藏，导出入口收进这里 -->
+        <TextView
+            android:id="@+id/rowExportPaper"
+            style="@style/FbCaption"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:text="导出试卷（xlsx）"
             android:textColor="@color/fb_text_primary" />
 
         <TextView

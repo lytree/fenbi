@@ -90,6 +90,9 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     private lateinit var cardAction: ImageView
     private lateinit var inkAction: ImageView
+    /** 单题浏览时顶栏的「标记 / 收藏」：紧挨答题卡图标，一屏多题时收起、留在题卡上 */
+    private lateinit var markAction: ImageView
+    private lateinit var favoriteAction: ImageView
 
     private var recordId = 0L
     private var record: ExamRecord? = null
@@ -351,6 +354,18 @@ class QuestionReviewActivity : AppCompatActivity() {
             binding.morePanel.visibility = View.GONE
             questions.getOrNull(currentPos)?.let { startInkFor(it) }
         }
+        // 单题浏览把标记 / 收藏从题卡挪到顶栏，紧挨答题卡图标；动作区有限，两颗星用 40dp
+        val starTouch = (40 * resources.displayMetrics.density).toInt()
+        markAction = binding.titleBar.addIconAction(
+            R.drawable.ic_fb_star_outline, getString(R.string.action_mark), starTouch
+        ) {
+            questions.getOrNull(currentPos)?.let { toggleMark(it) }
+        }
+        favoriteAction = binding.titleBar.addIconAction(
+            R.drawable.ic_fb_star, getString(R.string.action_favorite), starTouch
+        ) {
+            questions.getOrNull(currentPos)?.let { toggleFavorite(it) }
+        }
         cardAction = binding.titleBar.addIconAction(R.drawable.ic_fb_card, getString(R.string.action_answer_card)) {
             openReviewCard()
         }
@@ -442,7 +457,8 @@ class QuestionReviewActivity : AppCompatActivity() {
             // 平板与答题页同一套版式：材料组按题拆页，材料固定在这页上区
             tabletSplit = isTablet,
             readOnly = true,
-            showMarkFavorite = true,
+            // 单题模式卡上不挂「标记 / 收藏」：这两颗星在顶栏答题卡图标旁（多题列表仍保留）
+            showMarkFavorite = false,
             showInk = true,
             stats = stats,
             notes = notes,
@@ -501,6 +517,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         syncChrome()
         syncInkQuestion()
         binding.inkOverlay.invalidate()
+        refreshTopActions()
     }
 
     private fun setBrowseMode(multi: Boolean) {
@@ -529,6 +546,50 @@ class QuestionReviewActivity : AppCompatActivity() {
         val number = numbers.getOrNull(currentPos) ?: 0
         binding.titleBar.setTitle(getString(R.string.question_index, number + 1, total))
         cardAction.contentDescription = getString(R.string.card_progress, currentPos + 1, numbers.size)
+        // 顶栏两颗星跟着当前题换状态
+        refreshTopActions()
+    }
+
+    /**
+     * 顶栏的「标记 / 收藏」：单题浏览（一屏一题）时从题卡挪到顶栏、紧挨答题卡图标。
+     *
+     * 多题连续卷面与左右分屏一屏有多道题，两颗星留在各题右上角；材料组页一页多题同理。
+     * 单题模式顶栏收起那支笔（每题右上角仍有一支），把位置让给这两颗星，动作区不至于挤到标题。
+     */
+    private fun refreshTopActions() {
+        if (!::markAction.isInitialized) return
+        val pagerAdapter = pagerAdapter ?: return
+        val singleMode = !multiBrowse && !splitPane.isOpen
+        val page = binding.pager.currentItem
+        val singleQuestionPage = singleMode && !pagerAdapter.isModuleIntroPage(page) &&
+            (pagerAdapter.questionsOfPage(page)?.count() ?: 2) <= 1
+        markAction.visibility = if (singleQuestionPage) View.VISIBLE else View.GONE
+        favoriteAction.visibility = if (singleQuestionPage) View.VISIBLE else View.GONE
+        // 手机单题模式动作区放不下：收起那支笔（每题右上角仍有一支）；平板宽度足够，照旧留着
+        inkAction.visibility = if (singleMode && !isTablet) View.GONE else View.VISIBLE
+        if (!singleQuestionPage) return
+        val q = questions.getOrNull(currentPos) ?: return
+        val iconColor = color(R.color.fb_night_icon, R.color.fb_icon)
+        val markedOn = q.id in marked
+        markAction.setImageResource(
+            if (markedOn) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
+        )
+        markAction.setColorFilter(
+            if (markedOn) color(R.color.fb_night_primary, R.color.fb_primary) else iconColor
+        )
+        markAction.contentDescription =
+            getString(if (markedOn) R.string.action_marked else R.string.action_mark)
+        val favoriteOn = q.id in favorites
+        favoriteAction.setImageResource(
+            if (favoriteOn) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star
+        )
+        favoriteAction.setColorFilter(
+            if (favoriteOn) {
+                color(R.color.fb_night_card_num_favorite, R.color.fb_card_num_favorite)
+            } else {
+                iconColor
+            }
+        )
     }
 
     /**
@@ -590,6 +651,8 @@ class QuestionReviewActivity : AppCompatActivity() {
                     binding.splitBody.visibility = View.VISIBLE
                     binding.questionList.visibility = View.GONE
                     binding.pager.visibility = View.GONE
+                    // 分屏一屏多题：顶栏两颗星收起，标记 / 收藏留在每道题右上角
+                    refreshTopActions()
                 } else {
                     binding.splitBody.visibility = View.GONE
                     // 收起分屏顺手收起「更多」面板（否则它浮在还原后的卷面上）
@@ -734,6 +797,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         pagerAdapter?.notifyDataSetChanged()
         splitPane.refresh()
         refreshMorePanelState()
+        // 顶栏两颗星按日夜换色
+        refreshTopActions()
     }
 
     /** 状态栏 / 导航栏：夜间用深底 + 浅色图标，日间反之（旋转后窗口属性可能被系统重置，也要重下一次） */
@@ -860,6 +925,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         if (marked.isEmpty()) return
         val qids = marked.mapNotNull { qid -> questions.firstOrNull { it.id == qid } }
         marked.clear()
+        // 单题浏览的顶栏那颗星也退回未标记态
+        refreshTopActions()
         if (qids.isEmpty()) return
         // 分屏右栏是另一套卡片容器：直接按题重绑（列表 / 分页器此时都是 GONE，通知它们也没用）
         if (splitPane.isOpen) {
@@ -888,6 +955,8 @@ class QuestionReviewActivity : AppCompatActivity() {
      * 可能把「当前题」带跑——与答题页的刷新口径一致。
      */
     private fun refreshCard(q: Question) {
+        // 顶栏两颗星与卡片是同一份状态
+        refreshTopActions()
         // 分屏右栏：卡片在控制器的映射里
         if (splitPane.isOpen) {
             splitPane.rebind(q)

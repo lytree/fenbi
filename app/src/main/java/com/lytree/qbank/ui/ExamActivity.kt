@@ -245,6 +245,23 @@ class ExamActivity : AppCompatActivity() {
     /** 本次起表时的剩余秒数；限时累计只能加“本次实际走过”的秒数。 */
     private var timerStartRemainingSec = -1
 
+    /**
+     * 练习 / 复习会话走**正计时**：只累计用时，不倒计时、不到点自动交卷。
+     * 考试模式（[SessionMode.EXAM]）保持倒计时，与参考应用「练习模式 / 考试模式」同一口径。
+     */
+    private val countUpTimer: Boolean
+        get() = sessionSettings?.mode == SessionMode.PRACTICE ||
+            sessionSettings?.mode == SessionMode.REVIEW
+
+    /** 正计时每秒刷新（倒计时用 [timer]，两者不会同时跑） */
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val countUpTick = object : Runnable {
+        override fun run() {
+            binding.tvTimer.text = clockText(elapsedSec())
+            uiHandler.postDelayed(this, 1000L)
+        }
+    }
+
     // ---------------- 弹出材料：就地左右分屏 ----------------
 
     /** 平板判定：最小屏宽 ≥ 600dp（与系统 sw600dp 断点一致）。平板单题浏览默认一题一页 */
@@ -745,9 +762,9 @@ class ExamActivity : AppCompatActivity() {
             revealAnswers = revealAnswers || reciteMode || submitted,
             revealed = revealed,
             readOnly = reciteMode,
-            // 单题模式：题目右上角不挂「标记 / 标注（笔）/ 收藏」三图标，保持卷面干净
+            // 单题模式：题目右上角只留一支笔（标记 / 收藏交给顶栏），其余图标不挂，保持卷面干净
             showMarkFavorite = false,
-            showInk = false,
+            showInk = !reciteMode,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
@@ -870,6 +887,9 @@ class ExamActivity : AppCompatActivity() {
     private fun setupTopBar() {
         binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
+        // 单题浏览时这两颗星在顶栏（紧挨答题卡），作用于当前正在看的那道题
+        binding.btnMarkTop.setOnClickListener { currentQuestion()?.let { toggleMark(it) } }
+        binding.btnFavoriteTop.setOnClickListener { currentQuestion()?.let { toggleFavorite(it) } }
         binding.btnCard.setOnClickListener { openAnswerCard() }
         binding.btnDownload.setOnClickListener { exportPaper() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
@@ -1020,6 +1040,12 @@ class ExamActivity : AppCompatActivity() {
         binding.rowSlash.setOnClickListener {
             binding.morePanel.visibility = View.GONE
             slashCurrentQuestion()
+        }
+
+        // 导出试卷：单题浏览的顶栏让位给标记 / 收藏后，导出入口收进这里
+        binding.rowExportPaper.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            exportPaper()
         }
 
         // AI 单题解析与追问
@@ -1231,6 +1257,8 @@ class ExamActivity : AppCompatActivity() {
                     binding.splitBody.visibility = View.VISIBLE
                     binding.questionList.visibility = View.GONE
                     binding.pager.visibility = View.GONE
+                    // 分屏一屏多题：顶栏两颗星收起，标记 / 收藏留在每道题右上角
+                    refreshTopActions()
                 } else {
                     binding.splitBody.visibility = View.GONE
                     // 收起分屏顺手收起「更多」面板（否则它浮在还原后的卷面上）
@@ -1638,6 +1666,8 @@ class ExamActivity : AppCompatActivity() {
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
         val onModuleIntro = !splitMode && !multiBrowse && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
         binding.tvExamProgress.text = getString(R.string.question_index, currentPos + 1, questions.size)
+        // 顶栏标记 / 收藏跟着当前题换（单题浏览时才显示）
+        refreshTopActions()
         val inkQ = if (onModuleIntro) null else currentQuestion()
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
         // 每题用时：换题就把表拨到当前题（说明页 / 无题时不计时），上一题的秒数同时落库
@@ -1726,15 +1756,78 @@ class ExamActivity : AppCompatActivity() {
         binding.tvPaperName.text = getString(R.string.paper_title, name, questions.size)
     }
 
+    /**
+     * 顶栏的「标记 / 收藏」：单题浏览（一屏一题）时从题卡挪到顶栏、紧挨答题卡图标。
+     *
+     * 多题连续卷面与左右分屏一屏有多道题，两颗星留在各题右上角才不会指错题；
+     * 单题浏览的材料组页一页多题、当前题说不准，顶栏这两个隐藏（卡上也不挂，保持卷面干净）。
+     * 单题模式顶栏还收起「下载 / 手写」给它们腾位置——笔仍在每题右上角，
+     * 导出入口收进「更多」面板，避免顶栏挤到倒计时胶囊上。
+     */
+    private fun refreshTopActions() {
+        if (!::pagerAdapter.isInitialized) return
+        val singleMode = !multiBrowse && !splitMode
+        val page = binding.pager.currentItem
+        // 一页一题（普通题页 / 平板材料页）才把两颗星交给顶栏；说明页没有题目，也不给
+        val singleQuestionPage = singleMode && !pagerAdapter.isModuleIntroPage(page) &&
+            (pagerAdapter.questionsOfPage(page)?.count() ?: 2) <= 1
+        val showTop = singleQuestionPage && !reciteMode
+        binding.btnMarkTop.visibility = if (showTop) View.VISIBLE else View.GONE
+        binding.btnFavoriteTop.visibility = if (showTop) View.VISIBLE else View.GONE
+        // 手机单题模式顶栏放不下六颗图标：收起「下载 / 手写」腾位置；
+        // 平板宽度足够，两个入口照旧留着（笔与导出在平板上也常用）
+        val tightTopBar = singleMode && !isTablet
+        binding.btnDownload.visibility = if (tightTopBar) View.GONE else View.VISIBLE
+        binding.btnExamInk.visibility = if (tightTopBar || reciteMode) View.GONE else View.VISIBLE
+        if (!showTop) return
+        val q = currentQuestion() ?: return
+        val iconColor = ContextCompat.getColor(this, if (nightMode) R.color.fb_night_icon else R.color.fb_icon)
+        val markedOn = q.id in marked
+        binding.btnMarkTop.setImageResource(
+            if (markedOn) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
+        )
+        binding.btnMarkTop.setColorFilter(
+            if (markedOn) {
+                ContextCompat.getColor(this, if (nightMode) R.color.fb_night_primary else R.color.fb_primary)
+            } else {
+                iconColor
+            }
+        )
+        binding.btnMarkTop.contentDescription =
+            getString(if (markedOn) R.string.action_marked else R.string.action_mark)
+        val favoriteOn = q.id in favorites
+        binding.btnFavoriteTop.setImageResource(
+            if (favoriteOn) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star
+        )
+        binding.btnFavoriteTop.setColorFilter(
+            if (favoriteOn) {
+                ContextCompat.getColor(
+                    this,
+                    if (nightMode) R.color.fb_night_card_num_favorite else R.color.fb_card_num_favorite
+                )
+            } else {
+                iconColor
+            }
+        )
+    }
+
     // ---------------- 计时 ----------------
 
     /**
-     * 起倒计时。[elapsedSec] 为续做时上次已用掉的秒数：
-     * 剩余时间 = 总时长 - 已用时，接上次退出的地方继续，而不是重新满时长。
+     * 起表。[elapsedSec] 为续做时上次已用掉的秒数：
+     * 倒计时模式剩余时间 = 总时长 - 已用时；正计时模式直接从已用时接着往上走。
      */
     private fun startTimer(elapsedSec: Int = 0) {
         elapsedBaseSec = elapsedSec
         sessionStartWall = System.currentTimeMillis()
+        timer?.cancel()
+        uiHandler.removeCallbacks(countUpTick)
+        // 练习 / 复习：正计时累计用时，没有截止时间
+        if (countUpTimer) {
+            binding.tvTimer.text = clockText(elapsedSec)
+            uiHandler.post(countUpTick)
+            return
+        }
         if (durationMin <= 0) {
             binding.tvTimer.text = "不限时"
             return
@@ -1747,6 +1840,12 @@ class ExamActivity : AppCompatActivity() {
         armCountDown(remaining)
     }
 
+    /** 秒数 → 顶栏时钟文案（正计时 / 倒计时共用） */
+    private fun clockText(seconds: Int): String {
+        val s = seconds.coerceAtLeast(0)
+        return String.format(Locale.CHINA, "%02d:%02d", s / 60, s % 60)
+    }
+
     /**
      * 挂上倒计时（先撤掉旧表，重复调用不会叠两个计时器）。
      *
@@ -1754,6 +1853,7 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun armCountDown(remainingMs: Long) {
         timer?.cancel()
+        uiHandler.removeCallbacks(countUpTick)
         timer = object : CountDownTimer(remainingMs, 1000L) {
             override fun onTick(millisUntilFinished: Long) {
                 val s = millisUntilFinished / 1000
@@ -1791,8 +1891,14 @@ class ExamActivity : AppCompatActivity() {
         // 每题用时续上（stop() 已把失败前的秒数结算进 pending，switchTo 不会重复计）
         syncInkQuestion()
         val now = System.currentTimeMillis()
-        if (durationMin <= 0) {
+        if (countUpTimer || durationMin <= 0) {
+            // 正计时 / 不限时都按墙上时间记，把失败窗口从已用时长里摘掉
             sessionStartWall += (now - submitStartedAt).coerceAtLeast(0L)
+            if (countUpTimer) {
+                binding.tvTimer.text = clockText(elapsedSec())
+                uiHandler.removeCallbacks(countUpTick)
+                uiHandler.post(countUpTick)
+            }
             return
         }
         val remainingMs = lastRemainingSec.coerceAtLeast(0).toLong() * 1000L
@@ -1816,8 +1922,8 @@ class ExamActivity : AppCompatActivity() {
 
     /** 本次答题已用掉的秒数（保存进度用，含续做前几次会话的累计） */
     private fun elapsedSec(): Int {
-        if (durationMin <= 0) {
-            // 不限时卷按自然流逝记录，方便「用时」统计
+        if (countUpTimer || durationMin <= 0) {
+            // 正计时 / 不限时卷按自然流逝记录，方便「用时」统计
             return elapsedBaseSec + ((System.currentTimeMillis() - sessionStartWall) / 1000).toInt()
         }
         // 限时卷：只算本次倒计时实际走过的时间。startRemaining 已扣除 elapsedBase，
@@ -2215,6 +2321,8 @@ class ExamActivity : AppCompatActivity() {
     /** 离开页面就把进度落库（交卷后不需要）。进程被杀也能从最后一次 onPause 恢复 */
     override fun onPause() {
         super.onPause()
+        // 正计时只在页面可见时刷 UI（用时按墙上时间算，回到页面会自动补齐）
+        uiHandler.removeCallbacks(countUpTick)
         // 笔迹是节流合并后再写的：离开页面前必须把没落库的最后一笔写出去，
         // 否则切后台 / 被系统回收就丢笔了（交卷后也照样 flush，标注不会因为交卷丢）
         binding.inkOverlay.flush()
@@ -2234,6 +2342,12 @@ class ExamActivity : AppCompatActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // 练习 / 复习的正计时在后台停过表，回到页面按累计用时接着走
+        if (countUpTimer && !submitted) {
+            binding.tvTimer.text = clockText(elapsedSec())
+            uiHandler.removeCallbacks(countUpTick)
+            uiHandler.post(countUpTick)
+        }
         if (::inkToolbar.isInitialized && ::pagerAdapter.isInitialized) {
             binding.inkOverlay.reload()
             syncInkQuestion()
@@ -2289,6 +2403,8 @@ class ExamActivity : AppCompatActivity() {
         if (idx < 0) return
         adapter.notifyItemChanged(idx)
         pagerAdapter.notifyItemChanged(pagerAdapter.pageOfQuestion(idx))
+        // 单题浏览时同一个状态还挂在顶栏那两颗星上
+        refreshTopActions()
     }
 
     /** 字号 / 夜间 / 交卷这类全局状态变化，两套容器都要重绘 */
@@ -2304,14 +2420,16 @@ class ExamActivity : AppCompatActivity() {
         adapter.readOnly = reciteMode
         pagerAdapter.readOnly = reciteMode
         adapter.showMarkFavorite = !reciteMode
-        // 单题模式固定不显示题目右上角的「标记 / 标注 / 收藏」图标：多题通铺保留，单题这排图标去掉
+        // 单题模式卡上不再挂「标记 / 收藏」：这两颗星交给顶栏（答题卡图标旁）
         pagerAdapter.showMarkFavorite = false
-        binding.btnExamInk.visibility = if (reciteMode) View.GONE else View.VISIBLE
         adapter.showInk = !reciteMode
-        pagerAdapter.showInk = false
+        // 单题模式卡片保留那支笔：顶栏在手机上不再重复放笔（导出收进「更多」）
+        pagerAdapter.showInk = !reciteMode
         adapter.notifyDataSetChanged()
         pagerAdapter.notifyDataSetChanged()
         refreshAnswerEntry()
+        // 顶栏两颗星的显隐 / 状态与题卡口径一起刷新（夜间颜色也在这里换）
+        refreshTopActions()
     }
 
     /** 「导入答案」行标出还差多少题没答案，免得补完不知道有没有补全。 */
@@ -2410,6 +2528,7 @@ class ExamActivity : AppCompatActivity() {
         }
         // 容器刚切完还没排版，遮盖层这一帧拿不到「能不能滚动」，等排版完再让它重画一次右侧轨道
         binding.inkOverlay.post { binding.inkOverlay.invalidate() }
+        refreshTopActions()
     }
 
     /** 定位到第 [position] 题（答题卡跳转 / 单题内切换共用），两种模式都生效 */
@@ -2628,7 +2747,8 @@ class ExamActivity : AppCompatActivity() {
         }
         val markedNumbers = questions.indices.filter { questions[it].id in marked }
         val unanswered = unansweredNumbers.size
-        val remainingSeconds = if (durationMin <= 0) null else lastRemainingSec.coerceAtLeast(0)
+        val remainingSeconds =
+            if (countUpTimer || durationMin <= 0) null else lastRemainingSec.coerceAtLeast(0)
 
         val summary = buildString {
             append("试卷：").append(displayTitle.ifBlank { paperName }.ifBlank { "本卷" }).append('\n')
@@ -2650,10 +2770,11 @@ class ExamActivity : AppCompatActivity() {
                 append("已作答主观题 ").append(subjectiveNumbers.size).append(" 题：")
                     .append(formatQuestionNumbers(subjectiveNumbers)).append("；交卷后进入待人工确认\n")
             }
-            if (remainingSeconds == null) {
-                append("剩余时间：不限时\n")
-            } else {
-                append("剩余时间：")
+            when {
+                // 练习 / 复习是正计时：交卷确认里说「已用时」，不编一个剩余时间
+                countUpTimer -> append("已用时：").append(clockText(elapsedSec())).append('\n')
+                remainingSeconds == null -> append("剩余时间：不限时\n")
+                else -> append("剩余时间：")
                     .append(String.format(Locale.CHINA, "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60))
                     .append('\n')
             }
@@ -2709,6 +2830,7 @@ class ExamActivity : AppCompatActivity() {
         // 收表：把当前题的秒数结算掉，之后的时间不再算进任何一题
         if (::questionTimer.isInitialized) questionTimer.stop()
         timer?.cancel()
+        uiHandler.removeCallbacks(countUpTick)
         // 交卷前先把节流中的笔迹写出去：交卷事务里不含笔迹，
         // 之后进程立刻退出的话内存里那几笔就没机会落库了
         binding.inkOverlay.flush()
