@@ -52,14 +52,6 @@
                 android:src="@drawable/ic_fb_close" />
         </RelativeLayout>
 
-        <LinearLayout
-            android:id="@+id/filters"
-            android:orientation="horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="10dp"
-            android:paddingBottom="6dp" />
-
         <!-- 题号网格 -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/list"
@@ -73,34 +65,18 @@
             android:paddingBottom="@dimen/fb_space_8"
             android:scrollbars="none" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/btnSubmit"
             android:layout_width="match_parent"
             android:layout_height="@dimen/fb_btn_h"
-            android:layout_marginStart="@dimen/fb_page_pad"
+            android:layout_marginHorizontal="@dimen/fb_page_pad"
             android:layout_marginTop="@dimen/fb_space_8"
-            android:layout_marginEnd="@dimen/fb_page_pad"
-            android:layout_marginBottom="@dimen/fb_space_20">
-
-            <TextView
-                android:id="@+id/btnNextBlank"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="@dimen/fb_space_8"
-                android:gravity="center"
-                android:text="@string/card_next_blank"
-                android:textSize="@dimen/fb_btn_text_size" />
-
-            <TextView
-                android:id="@+id/btnSubmit"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:background="@drawable/bg_fb_submit_wide"
-                android:gravity="center"
-                android:text="@string/action_submit"
-                android:textColor="@color/fb_text_on_primary"
-                android:textSize="@dimen/fb_btn_text_size" />
-        </LinearLayout>
+            android:layout_marginBottom="@dimen/fb_space_20"
+            android:background="@drawable/bg_fb_submit_wide"
+            android:backgroundTint="@color/practice_blue"
+            android:gravity="center"
+            android:text="@string/action_submit"
+            android:textColor="@color/fb_text_on_primary"
+            android:textSize="@dimen/fb_btn_text_size" />
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

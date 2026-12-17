@@ -1,0 +1,90 @@
+package com.lytree.qbank
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.LinearLayout
+import com.lytree.qbank.data.model.Option
+import com.lytree.qbank.data.model.Question
+import com.lytree.qbank.databinding.ActivityExamBinding
+import com.lytree.qbank.databinding.ItemOptionBinding
+import com.lytree.qbank.databinding.ItemQuestionPageBinding
+import com.lytree.qbank.engine.Policy
+import com.lytree.qbank.ui.QuestionCardBinder
+import com.lytree.qbank.ui.configurePracticeInk
+import com.lytree.qbank.ui.renderPracticeHeader
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+class PracticeLayoutTest {
+    private val context = RuntimeEnvironment.getApplication().apply { setTheme(R.style.Theme_QBank) }
+    private val inflater = LayoutInflater.from(context)
+
+    @Test fun headerAndInkActions() {
+        val b = ActivityExamBinding.inflate(inflater)
+        fun visible(row: LinearLayout) = (0 until row.childCount).map { row.getChildAt(it) }
+            .filter { it.visibility == View.VISIBLE }
+        b.renderPracticeHeader(true, false, false, false)
+        assertEquals(listOf(b.btnSubmitTop, b.btnCard, b.btnMore), visible(b.topActions))
+        assertEquals(View.GONE, b.examInfo.visibility)
+        b.renderPracticeHeader(false, true, false, false)
+        assertEquals(listOf(b.btnMarkTop, b.btnExamInk, b.btnCard, b.btnMore), visible(b.topActions))
+        assertEquals(View.VISIBLE, b.examInfo.visibility)
+        b.renderPracticeHeader(false, false, false, false)
+        assertEquals(listOf(b.btnCard, b.btnMore), visible(b.topActions))
+        b.configurePracticeInk()
+        with(b.inkBar) {
+            assertEquals(listOf(btnInkClose, btnInkPen, btnInkEraser, btnInkUndo, btnInkRedo, btnInkClear),
+                visible(inkBarContent))
+        }
+    }
+
+    private fun card(list: Boolean): ItemQuestionPageBinding {
+        val b = ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+        QuestionCardBinder.bind(
+            b = b, position = 0, q = Question(id = 42, stem = "选择", answer = "A",
+                options = listOf(Option("A", "甲"), Option("B", "乙"))),
+            answers = mutableMapOf(), marked = emptySet(), favorites = emptySet(),
+            revealAnswers = false, policy = Policy.DEFAULT, fontScale = 1f,
+            practiceList = list, practice = true, showQuestionMark = list, showQuestionPen = list,
+            cb = QuestionCardBinder.Callbacks(onMarkToggle = {}, onFavoriteToggle = {},
+                onInkClicked = {}, onNoteClicked = {}, onAnswerChanged = {})
+        )
+        return b
+    }
+
+    @Test @Config(qualifiers = "land")
+    fun landscapeListAndSinglePage() {
+        val list = card(true)
+        assertTrue(list.root.background is GradientDrawable)
+        assertEquals(View.GONE, list.vDivider.visibility)
+        assertEquals(View.VISIBLE, list.btnScratch.visibility)
+        val single = card(false)
+        assertFalse(single.root.background is GradientDrawable)
+        assertEquals(View.GONE, single.btnMark.visibility)
+        assertEquals(View.GONE, single.btnScratch.visibility)
+        assertEquals(View.VISIBLE, single.btnFavorite.visibility)
+    }
+
+    @Test @Config(qualifiers = "port")
+    fun portraitSelectionResetsPreviousRow() {
+        val b = card(true)
+        assertEquals(View.VISIBLE, b.vDivider.visibility)
+        val first = b.optionsBox.getChildAt(0).tag as ItemOptionBinding
+        val second = b.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        first.root.performClick()
+        assertEquals(Color.WHITE, first.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.practice_blue), first.tvText.currentTextColor)
+        assertTrue(first.tvText.paintFlags and android.graphics.Paint.FAKE_BOLD_TEXT_FLAG != 0)
+        second.root.performClick()
+        assertEquals(0, first.tvText.paintFlags and android.graphics.Paint.FAKE_BOLD_TEXT_FLAG)
+        assertEquals(context.getColor(R.color.fb_option_text), first.tvText.currentTextColor)
+        assertTrue(second.tvText.paintFlags and android.graphics.Paint.FAKE_BOLD_TEXT_FLAG != 0)
+    }
+}

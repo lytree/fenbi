@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   答题页布局：
-  · 内容：整页白底通铺的连续卷面，题与题之间只有一条 0.5dp 细线
+  · 内容：横屏多题采用独立卡片，单题和竖屏采用通铺卷面
   · 无底部操作条（粉笔把上一题/下一题交给滚动与答题卡）
 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -15,7 +15,7 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
-        android:layout_height="@dimen/fb_title_bar_h"
+        android:layout_height="48dp"
         android:background="@color/fb_bar_bg"
         android:paddingStart="@dimen/fb_bar_padding_left"
         android:paddingEnd="@dimen/fb_bar_padding_left"
@@ -28,7 +28,7 @@
             android:layout_width="36dp"
             android:layout_height="40dp"
             android:padding="8dp"
-            android:src="@drawable/ic_fb_close"
+            android:src="@drawable/ic_fb_back"
             android:contentDescription="@string/action_back"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
@@ -60,6 +60,20 @@
                 android:textSize="@dimen/fb_text_card_title"
                 tools:text="42:39" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvExamTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            app:layout_constraintStart_toEndOf="@id/timerPill"
+            app:layout_constraintEnd_toStartOf="@id/topActions"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent" />
 
         <!-- 右侧动作区 -->
         <LinearLayout
@@ -102,17 +116,6 @@
             </LinearLayout>
 
             <ImageView
-                android:id="@+id/btnExamInk"
-                android:layout_width="44dp"
-                android:layout_height="40dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:padding="8dp"
-                android:contentDescription="@string/action_ink"
-                android:src="@drawable/ic_fb_annotate" />
-
-            <!-- 标记 / 收藏：单题浏览时从题卡挪到顶栏（紧挨答题卡图标）；
-                 多题卷面与左右分屏每屏多题，仍留在各题右上角，顶栏这两个隐藏 -->
-            <ImageView
                 android:id="@+id/btnMarkTop"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
@@ -124,15 +127,13 @@
                 tools:visibility="visible" />
 
             <ImageView
-                android:id="@+id/btnFavoriteTop"
-                android:layout_width="40dp"
+                android:id="@+id/btnExamInk"
+                android:layout_width="44dp"
                 android:layout_height="40dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/action_favorite"
                 android:padding="8dp"
-                android:src="@drawable/ic_fb_star"
-                android:visibility="gone"
-                tools:visibility="visible" />
+                android:contentDescription="@string/action_ink"
+                android:src="@drawable/ic_fb_annotate" />
 
             <ImageView
                 android:id="@+id/btnCard"
@@ -194,9 +195,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- ===== 题目列表（白底通铺的连续卷面） =====
-         宽度不设上限：0dp + 左右都约束到父容器 = 撑满可用宽度（手机竖屏、平板、横屏都一样）。
-         卷面本身没有外边距，正文可读性靠题块内部的行宽与字号令牌维持。 -->
+    <!-- 横屏多题的题卡边距随窗口方向重算。 -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/questionList"
         android:layout_width="0dp"
@@ -494,6 +493,28 @@
 
             <com.lytree.qbank.ui.FbSwitchView
                 android:id="@+id/switchPracticeMode"
+                style="@style/FbSwitch" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_8"
+            android:minHeight="44dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:background="?attr/selectableItemBackground">
+
+            <TextView
+                android:id="@+id/tvAutoNextLabel"
+                style="@style/FbCaption"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="自动展示下一题"
+                android:textColor="@color/fb_text_primary" />
+
+            <com.lytree.qbank.ui.FbSwitchView
+                android:id="@+id/switchAutoNext"
                 style="@style/FbSwitch" />
         </LinearLayout>
 

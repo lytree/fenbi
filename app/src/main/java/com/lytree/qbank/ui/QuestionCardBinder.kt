@@ -156,6 +156,9 @@ object QuestionCardBinder {
          */
         showInk: Boolean = !readOnly,
         showQuestionPen: Boolean = false,
+        showQuestionMark: Boolean = true,
+        practiceList: Boolean = false,
+        practice: Boolean = practiceList,
         /**
          * 树脊：本卡在「材料 → 小题」这条树枝上的位置。
          * null 表示不参与树形卷面（普通单题 / 分屏右栏 / 复习页），左侧那条线不画。
@@ -189,16 +192,33 @@ object QuestionCardBinder {
         val revealNow = revealAnswers
 
         // ---- 卷面底色 ----
-        // 对齐参考应用：整页白底通铺，题目不再是独立圆角卡片，题与题之间只有一条细线。
-        b.root.setBackgroundColor(
-            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
-        )
+        val landscapeCard = practiceList && ctx.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (practiceList) {
+            // 旋转时 Activity 不重建，复用的题卡也要清除横屏留白。
+            val lp = b.root.layoutParams as android.view.ViewGroup.MarginLayoutParams
+            val metrics = ctx.resources.displayMetrics
+            val side = if (landscapeCard) (metrics.widthPixels * 88f / 1920f).toInt() else 0
+            val gap = if (landscapeCard) (15 * metrics.density).toInt() else 0
+            lp.setMargins(side, gap, side, 0)
+            b.root.layoutParams = lp
+        }
+        if (landscapeCard) {
+            b.root.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12 * ctx.resources.displayMetrics.density
+                setColor(ctx.getColor(if (night) R.color.practice_night_card else R.color.fb_sheet_bg))
+            }
+        } else {
+            b.root.setBackgroundColor(
+                ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+            )
+        }
         b.vDivider.setBackgroundColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider
             )
         )
-        b.vDivider.visibility = if (showDivider) View.VISIBLE else View.GONE
+        b.vDivider.visibility = if (showDivider && !landscapeCard) View.VISIBLE else View.GONE
 
         // ---- 模块说明卡（卷面内嵌版；单题浏览里它单独占一页，见 QuestionPagerAdapter）----
         if (moduleHeader == null) {
@@ -214,14 +234,16 @@ object QuestionCardBinder {
             ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_title)
         )
         b.tvType.text = q.type.label
-        b.tvType.setBackgroundResource(
-            if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag
-        )
-        b.tvType.setTextColor(
-            ContextCompat.getColor(
-                ctx, if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text
-            )
-        )
+        if (practice) {
+            b.tvType.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 24 * ctx.resources.displayMetrics.density
+                setColor(ctx.getColor(if (night) R.color.practice_night_tag_bg else R.color.practice_tag_bg))
+            }
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue))
+        } else {
+            b.tvType.setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text))
+        }
 
         // 本题没有标准答案（试卷先导入、答案后补）→ 挂一个「待补答案」小标签
         val noStandard = !Judge.hasStandard(q)
@@ -247,7 +269,7 @@ object QuestionCardBinder {
         b.btnMark.contentDescription = ctx.getString(if (isMarked) R.string.action_marked else R.string.action_mark)
         b.btnMark.setColorFilter(
             if (isMarked) {
-                ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
+                ctx.getColor(if (practice) R.color.practice_current else if (night) R.color.fb_night_primary else R.color.fb_primary)
             } else {
                 iconColor
             }
@@ -278,7 +300,7 @@ object QuestionCardBinder {
             true
         }
         // 复习页只读：选项不能改答案；笔 / 标记 / 收藏各自还有承接方，由调用方开关
-        b.btnMark.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
+        b.btnMark.visibility = if (showMarkFavorite && showQuestionMark) View.VISIBLE else View.GONE
         b.btnFavorite.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
         b.btnScratch.visibility = if (showQuestionPen && showInk) View.VISIBLE else View.GONE
 
@@ -379,7 +401,7 @@ object QuestionCardBinder {
             }
             b.optionsBox.addView(structured)
         } else {
-            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact)
+            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact, practice)
         }
 
         // 交卷后或只读复习时展示解析。
@@ -1163,7 +1185,8 @@ object QuestionCardBinder {
         night: Boolean,
         revealNow: Boolean,
         readOnly: Boolean = false,
-        compact: Boolean = false
+        compact: Boolean = false,
+        practice: Boolean = false
     ) {
         val ctx = b.root.context
         val inflater = LayoutInflater.from(ctx)
@@ -1200,7 +1223,7 @@ object QuestionCardBinder {
 
         // 图形推理那种「每个选项就是一张图」的题：横排一行、图按格宽等比缩小，
         // 四个图放一起才比得出来；文字选项仍旧单列。
-        if (isImageOnlyOptions(q)) {
+        if (!practice && isImageOnlyOptions(q)) {
             val revealFor: (String) -> Reveal = { key ->
                 when {
                     revealNow && correctKeys.isNotEmpty() && key in correctKeys -> Reveal.RIGHT
@@ -1223,6 +1246,14 @@ object QuestionCardBinder {
         /** 绑定单个选项行 */
         fun bindOption(opt: com.lytree.qbank.data.model.Option): ItemOptionBinding {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
+            if (practice && ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                val density = ctx.resources.displayMetrics.density
+                val size = (28 * density * fontScale.coerceAtLeast(1f)).toInt()
+                item.tvKey.layoutParams = item.tvKey.layoutParams.apply { width = size; height = size }
+                val pad = (10 * density).toInt()
+                item.root.setPadding(item.root.paddingLeft, pad, item.root.paddingRight, pad)
+                item.root.minimumHeight = ((if (compact) 48 else 60) * density).toInt()
+            }
             if (compact) {
                 val pad = (5 * ctx.resources.displayMetrics.density).toInt()
                 item.root.setPadding(
@@ -1276,7 +1307,7 @@ object QuestionCardBinder {
 
         // 文字选项默认单列（对齐参考应用手机端：即便「2个 / 3个」这种超短选项也是竖排一列）；
         // 网页编辑器给这一题设了「两列」时，2~4 个选项两两一行（2×2），短选项一眼看全。
-        if (q.twoColumnOptions && q.options.size in 2..4) {
+        if (!practice && q.twoColumnOptions && q.options.size in 2..4) {
             val gap = (10 * ctx.resources.displayMetrics.density).toInt()
             var start = 0
             while (start < q.options.size) {
@@ -1607,15 +1638,17 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
-        // 正文：删除线 + 灰；恢复时把两样一起撤掉
-        val flags = item.tvText.paintFlags
-        item.tvText.paintFlags = if (crossed) {
-            flags or Paint.STRIKE_THRU_TEXT_FLAG
-        } else {
-            flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+        val highlight = selected && !crossed && reveal == Reveal.NONE
+        val baseFlags = item.tvText.paintFlags and (Paint.STRIKE_THRU_TEXT_FLAG or Paint.FAKE_BOLD_TEXT_FLAG).inv()
+        item.tvText.paintFlags = when {
+            crossed -> baseFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            highlight -> baseFlags or Paint.FAKE_BOLD_TEXT_FLAG
+            else -> baseFlags
         }
         item.tvText.setTextColor(
-            if (crossed) {
+            if (highlight) {
+                ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue)
+            } else if (crossed) {
                 gray
             } else {
                 ContextCompat.getColor(
@@ -1670,7 +1703,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标：未选灰描边 / 已选雾紫实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
+    /** 圆形徽标：未选灰描边 / 已选蓝色实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
@@ -1698,14 +1731,11 @@ object QuestionCardBinder {
                 )
             }
             selected -> {
-                item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_selected_night else R.drawable.bg_fb_circle_selected
-                )
-                item.tvKey.setTextColor(
-                    ContextCompat.getColor(
-                        ctx, if (night) R.color.fb_night_text_on_primary else R.color.fb_circle_on
-                    )
-                )
+                item.tvKey.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(ctx.getColor(R.color.practice_blue))
+                }
+                item.tvKey.setTextColor(android.graphics.Color.WHITE)
             }
             else -> {
                 item.tvKey.setBackgroundResource(

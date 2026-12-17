@@ -74,6 +74,7 @@ class QuestionListAdapter(
     private val resultProvider: ((Question) -> com.lytree.qbank.data.model.AnswerResult?)? = null,
     private val snapshotCompatible: Boolean = true,
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
+    private val practiceLayout: Boolean = false,
     private val paperTextConfig: PaperTextConfig = PaperTextConfig()
 ) : RecyclerView.Adapter<QuestionListAdapter.VH>() {
 
@@ -169,6 +170,8 @@ class QuestionListAdapter(
             readOnly = readOnly,
             showMarkFavorite = showMarkFavorite,
             showInk = showInk,
+            showQuestionPen = practiceLayout,
+            practiceList = practiceLayout,
             stats = stats,
             notes = notes,
             answerState = answerStateProvider?.invoke(q),

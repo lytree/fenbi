@@ -103,6 +103,8 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 多题连续卷面 / 单题一屏一题：与答题页共用同一份偏好 */
     private var multiBrowse = true
+    private var materialPages = false
+    private val useList get() = multiBrowse && !materialPages
 
     private var listAdapter: QuestionListAdapter? = null
     private var pagerAdapter: QuestionPagerAdapter? = null
@@ -116,12 +118,13 @@ class QuestionReviewActivity : AppCompatActivity() {
     }
 
     private fun openReviewCard() {
-        val results = record?.results ?: return
+        val record = record ?: return
+        val results = record.results
         val items = numbers.map { results[it] }
         val groups = questions.mapIndexed { i, q ->
             paper.sectionAt(i)?.name ?: q.knowledge.ifBlank { "未分类" }
         }
-        // 筛选和跳转用当前列表下标，显示题号才映射回原卷。
+        // 跳转用当前列表下标，显示题号才映射回原卷。
         cardLauncher.launch(Intent(this, AnswerCardActivity::class.java).apply {
             putExtra(AnswerCardActivity.EXTRA_COUNT, items.size)
             putExtra(AnswerCardActivity.EXTRA_NUMBERS, numbers.toIntArray())
@@ -134,7 +137,7 @@ class QuestionReviewActivity : AppCompatActivity() {
                 val r = items[i]
                 !r.pending && !r.pendingReview && r.userAnswer.isNotBlank() && !r.correct
             }.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_MARKED, questions.indices.filter { questions[it].id in marked }.toIntArray())
+            putExtra(AnswerCardActivity.EXTRA_MARKED, questions.indices.filter { questions[it].id in record.marked }.toIntArray())
             putExtra(AnswerCardActivity.EXTRA_FAVORITE, questions.indices.filter { questions[it].id in favorites }.toIntArray())
         })
     }
@@ -142,7 +145,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun jumpFromCard(index: Int) {
         binding.inkOverlay.flush()
         if (splitPane.isOpen) splitPane.close()
-        if (multiBrowse) {
+        if (useList) {
             (binding.questionList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index, 0)
         } else {
             val page = pagerAdapter?.pageOfQuestion(index) ?: return
@@ -323,6 +326,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         // 卷面结构：材料组 / 大类 / 组内题量都从这里取，与答题页同一份口径。
         // 错题解析给的是子集，结构按子集重算——相邻同材料的题照样并成一组。
         paper = PaperStructure(questions)
+        materialPages = !isTablet && paper.groups.all { it.isMaterialGroup }
         // 题号按原卷编号：错题解析只翻错题，但卡上还得写「第 8 题」而不是「第 3 题」
         val numberOf: (Int) -> Int = { index -> numbers[index] }
 
@@ -418,7 +422,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 // 笔迹钉在题目卡上，卡片位置一变就得重画（RecyclerView 不触发视图树的滚动回调）
                 binding.inkOverlay.invalidate()
-                if (!multiBrowse) return
+                if (!useList) return
                 val first = (rv.layoutManager as? LinearLayoutManager)
                     ?.findFirstVisibleItemPosition() ?: return
                 if (first < 0 || first == currentPos) return
@@ -450,6 +454,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             night = night,
             numberAt = numberOf,
             // 平板与答题页同一套版式：材料组按题拆页，材料固定在这页上区
+            fixedMaterial = !isTablet,
             tabletSplit = isTablet,
             readOnly = true,
             // 单题模式卡上不挂「标记 / 收藏」：这两个按钮在顶栏答题卡图标旁（多题列表仍保留）
@@ -473,7 +478,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.pager.adapter = pagerAdapter
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                if (multiBrowse) return
+                if (useList) return
                 // 页码表里夹着「大类说明页」，换回题号才是当前题
                 currentPos = pagerAdapter.questionOfPage(position)
                 syncChrome()
@@ -492,7 +497,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun applyMode() {
         // 分屏开着时不动两个容器的显隐：收起分屏那一步会自己按当前题恢复
         if (splitPane.isOpen) return
-        val multi = multiBrowse
+        val multi = useList
         binding.questionList.visibility = if (multi) View.VISIBLE else View.GONE
         binding.pager.visibility = if (multi) View.GONE else View.VISIBLE
 
@@ -879,25 +884,12 @@ class QuestionReviewActivity : AppCompatActivity() {
         refreshCard(q)
     }
 
-    /**
-     * 笔记编辑：与答题页长按「笔」同一个弹窗（[FbDialog.input]），保存后
-     * 就地更新 [notes] 并重绑那一张卡——笔记卡立即回显，退回报告页再进来也还在。
-     */
     private fun showNoteDialog(q: Question) {
-        FbDialog.input(
-            context = this,
-            title = getString(R.string.note_title),
-            initial = db.getNote(q.id).orEmpty(),
-            hint = getString(R.string.note_hint),
-            multiline = true,
-            onOk = { text ->
-                val note = text.trim()
-                db.setNote(q.id, note)
-                if (note.isBlank()) notes.remove(q.id) else notes[q.id] = note
-                Toast.makeText(this, R.string.note_saved, Toast.LENGTH_SHORT).show()
-                refreshCard(q)
-            }
-        )
+        openNoteEditor(q.id, db.getNote(q.id)) { note ->
+            db.setNote(q.id, note)
+            if (note.isBlank()) notes.remove(q.id) else notes[q.id] = note
+            refreshCard(q)
+        }
     }
 
     /** 换题时抹掉临时标记：只重绑被标过的那几张卡，不动当前滚动位置 */
@@ -918,10 +910,10 @@ class QuestionReviewActivity : AppCompatActivity() {
         }
         if (indexes.isEmpty()) return
         // 滚动回调里容器正在滚，放到下一帧再重绑
-        val host: View = if (multiBrowse) binding.questionList else binding.pager
+        val host: View = if (useList) binding.questionList else binding.pager
         host.post {
             indexes.forEach { idx ->
-                if (multiBrowse) {
+                if (useList) {
                     listAdapter?.notifyItemChanged(idx)
                 } else {
                     pagerAdapter?.pageOfQuestion(idx)?.let { pagerAdapter?.notifyItemChanged(it) }
@@ -944,7 +936,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         }
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx < 0) return
-        if (multiBrowse) {
+        if (useList) {
             listAdapter?.notifyItemChanged(idx)
         } else {
             pagerAdapter?.pageOfQuestion(idx)?.let { pagerAdapter?.notifyItemChanged(it) }
@@ -1012,7 +1004,7 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 写画时拖拽条要滚哪个容器：多题 = 列表；单题 = 当前页（材料组页按落点分上区 / 下区） */
     private fun inkScrollTarget(y: Float): View? {
-        if (multiBrowse) return binding.questionList
+        if (useList) return binding.questionList
         val root = currentPageRoot() ?: return binding.questionList
         val materialScroll = root.findViewById<View>(R.id.materialScroll)
         if (materialScroll != null) {
@@ -1041,7 +1033,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             splitPane.collectAnchors(out, base)
             return out
         }
-        return if (multiBrowse) listAnchors() else pageAnchors()
+        return if (useList) listAnchors() else pageAnchors()
     }
 
     /** 多题连续卷面：列表里每张可见卡 = 一道题 */
@@ -1179,7 +1171,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun syncInkQuestion() {
         if (!::inkToolbar.isInitialized) return
         // 单题浏览停在大类说明页时这一页没有题目——不绑任何笔迹
-        val onModuleIntro = !multiBrowse &&
+        val onModuleIntro = !useList &&
             pagerAdapter?.isModuleIntroPage(binding.pager.currentItem) == true
         val qid = if (onModuleIntro) 0L else questions.getOrNull(currentPos)?.id ?: 0L
         binding.inkOverlay.bindQuestion(qid)
@@ -1208,7 +1200,7 @@ class QuestionReviewActivity : AppCompatActivity() {
                 if (splitPane.isOpen) {
                     // 分屏右栏是一条卷面：滚到这道题（工具条盖在标题栏上，不压内容区）
                     splitPane.showQuestion(idx)
-                } else if (!multiBrowse) {
+                } else if (!useList) {
                     val page = pagerAdapter?.pageOfQuestion(idx) ?: 0
                     binding.pager.setCurrentItem(page, false)
                     // 组页一页多题：落点就是点的这一题，别被翻页回调改成组首
@@ -1224,7 +1216,7 @@ class QuestionReviewActivity : AppCompatActivity() {
                 when {
                     splitPane.isOpen -> splitPane.scrollTo(idx)
                     // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
-                    multiBrowse -> nudgeCardOutOfInkBar(idx)
+                    useList -> nudgeCardOutOfInkBar(idx)
                 }
             }
             binding.inkOverlay.bindQuestion(q.id)

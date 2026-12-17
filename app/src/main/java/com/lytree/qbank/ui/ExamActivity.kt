@@ -106,6 +106,7 @@ class ExamActivity : AppCompatActivity() {
 
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
+        private const val KEY_AUTO_NEXT = "auto_next"
         private const val KEY_MULTI_BROWSE = "multi_browse"
         /** 平板新版式（材料组一题一页）只清一次老的「多题浏览」标记 */
         private const val KEY_TABLET_SPLIT_SEEN = "tablet_split_seen"
@@ -215,6 +216,9 @@ class ExamActivity : AppCompatActivity() {
     private var fontScale = 1f
     /** 是否多题浏览（参考应用默认多题） */
     private var multiBrowse = true
+    private var autoNext = true
+    private var materialPages = false
+    private val useList get() = multiBrowse && !materialPages
     /** 夜间模式 */
     private var nightMode = false
     /** 当前最靠上的题目位置（答题卡高亮「当前题」用） */
@@ -300,7 +304,7 @@ class ExamActivity : AppCompatActivity() {
             refreshCard(q)
             if (data?.getBooleanExtra(WritingActivity.EXTRA_OPEN_INK, false) == true) {
                 binding.root.post { startInkFor(q) }
-            } else if (!multiBrowse) {
+            } else if (!useList) {
                 binding.root.post { locateInPage(currentPos) }
             }
         } else {
@@ -622,6 +626,7 @@ class ExamActivity : AppCompatActivity() {
             val hasDrafts = data.drafts.isNotEmpty()
             if (hasDrafts) applyDrafts(data.drafts)
             structure = PaperStructure(questions)
+            materialPages = !isTablet && structure.groups.all { it.isMaterialGroup }
             // 范围的标题在 IO 批里按**整卷结构**算好（材料序号要数整卷里的第几则），这里直接用
             scope = ExamScope.fromKey(scopeKey)
             displayTitle = data.displayTitle
@@ -688,6 +693,7 @@ class ExamActivity : AppCompatActivity() {
 
     private fun setupList() {
         adapter = QuestionListAdapter(
+            practiceLayout = true,
             questions = questions,
             structure = structure,
             answers = answers,
@@ -719,7 +725,7 @@ class ExamActivity : AppCompatActivity() {
                 binding.inkOverlay.invalidate()
                 // 只有多题模式在滚动；单题模式的当前位置由 ViewPager2 回调维护，
                 // 否则隐藏的列表会把手写笔迹 / 答题卡高亮带偏。
-                if (!multiBrowse || inkMode || splitMode) return
+                if (!useList || inkMode || splitMode) return
                 (rv.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
                     ?.let {
                         if (it >= 0 && it != currentPos) {
@@ -748,8 +754,8 @@ class ExamActivity : AppCompatActivity() {
             compact = compactMode,
             revealAnswers = revealAnswers || reciteMode || submitted,
             readOnly = reciteMode,
-            // 单题模式：题目右上角只留一支笔（标记 / 收藏交给顶栏），其余图标不挂，保持卷面干净
-            showMarkFavorite = false,
+            practiceLayout = true,
+            showMarkFavorite = !reciteMode,
             showInk = !reciteMode,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
@@ -763,6 +769,7 @@ class ExamActivity : AppCompatActivity() {
             onMaterialExpand = { q -> showMaterialPopup(q) },
             answerStateProvider = { q -> answerStates[q.id] },
             // 平板：材料组一题一页、材料固定上区（上下分栏），不用再点「弹出材料」
+            fixedMaterial = !isTablet,
             tabletSplit = isTablet
         )
         binding.pager.offscreenPageLimit = 1
@@ -771,7 +778,7 @@ class ExamActivity : AppCompatActivity() {
             override fun onPageSelected(position: Int) {
                 // 单题模式下由翻页维护「当前题」；多题模式以列表为准，不受影响。
                 // 页码表里夹着「模块说明页」，所以要换回题号——否则说明页会被当成一道题。
-                if (multiBrowse || splitMode || inkMode) return
+                if (useList || splitMode || inkMode) return
                 // 材料组页一页多题：页内正在看的那道题不该被翻页回调重置成组首题
                 val range = pagerAdapter.questionsOfPage(position)
                 if (range == null || currentPos !in range) {
@@ -798,20 +805,15 @@ class ExamActivity : AppCompatActivity() {
         if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
         val next = currentPos + 1
         if (next >= questions.size) return
-        if (multiBrowse) {
-            binding.questionList.postDelayed({
-                if (!inkMode) binding.questionList.smoothScrollToPosition(next)
-            }, 220)
-        } else if (pagerAdapter.pageOfQuestion(next) == binding.pager.currentItem) {
-            // 同一则材料带多道小题：组内不再翻页，把下一题在本页里滚出来
-            currentPos = next
-            binding.pager.postDelayed({ if (!inkMode) locateInPage(next, smooth = true) }, 220)
-        } else {
-            // 翻到下一题（跳过夹在中间的模块说明页——作答流不该被说明页打断）
-            binding.pager.postDelayed(
-                { if (!inkMode) binding.pager.setCurrentItem(pagerAdapter.pageOfQuestion(next), true) }, 220
-            )
-        }
+        if (!multiBrowse || !autoNext) return
+        binding.root.postDelayed({
+            if (inkMode || splitMode || !multiBrowse || !autoNext || currentPos != next - 1) return@postDelayed
+            if (useList) binding.questionList.smoothScrollToPosition(next)
+            else if (pagerAdapter.pageOfQuestion(next) == binding.pager.currentItem) {
+                currentPos = next
+                locateInPage(next, smooth = true)
+            }
+        }, 220)
     }
 
     /** 斩题：只改复习投影，不删题、不删记录；可在「已掌握」里恢复。 */
@@ -841,11 +843,20 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun setupTopBar() {
+        // 左右动作宽度不同，给较窄的一侧补留白，短屏优先保留标题可读宽度。
+        binding.tvExamTitle.addOnLayoutChangeListener { title, left, _, right, _, _, _, _, _ ->
+            val offset = (binding.topBar.width - right - left)
+                .coerceIn(-(title.width / 2), title.width / 2)
+            title.setPadding(offset.coerceAtLeast(0), 0, (-offset).coerceAtLeast(0), 0)
+        }
         binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
         // 单题浏览时这两个按钮在顶栏（紧挨答题卡），作用于当前正在看的那道题
         binding.btnMarkTop.setOnClickListener { currentQuestion()?.let { toggleMark(it) } }
-        binding.btnFavoriteTop.setOnClickListener { currentQuestion()?.let { toggleFavorite(it) } }
+        binding.btnExamInk.setOnLongClickListener {
+            currentQuestion()?.let { showNoteDialog(it) }
+            true
+        }
         binding.btnCard.setOnClickListener { openAnswerCard() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
         binding.btnMore.setOnClickListener { toggleMorePanel() }
@@ -945,6 +956,11 @@ class ExamActivity : AppCompatActivity() {
         listOf(binding.switchPracticeMode, binding.switchReciteMode).forEach { (it.parent as View).visibility = View.GONE }
 
         // 紧凑模式：只收行距/选项留白，题面结构不动
+        binding.switchAutoNext.setChecked(autoNext, animate = false)
+        binding.switchAutoNext.onCheckedChange = { on ->
+            autoNext = on
+            savePrefs()
+        }
         binding.switchCompactMode.setChecked(compactMode, animate = false)
         binding.switchCompactMode.onCheckedChange = { on ->
             compactMode = on
@@ -979,13 +995,12 @@ class ExamActivity : AppCompatActivity() {
         // 更多面板的开关行整行可点（48dp 热区），点标签等同点开关，避免只盯 38dp 的小轨道
         listOf(
             binding.switchInkMode,
+            binding.switchAutoNext,
             binding.switchCompactMode,
             binding.switchRandomOrder
         ).forEach { sw ->
             (sw.parent as? View)?.setOnClickListener { sw.performClick() }
         }
-        // 从入口直接以背题打开时，交卷入口必须一开始就隐藏。
-        binding.btnSubmitTop.visibility = if (reciteMode) View.GONE else View.VISIBLE
         refreshMorePanelState()
     }
 
@@ -1016,7 +1031,7 @@ class ExamActivity : AppCompatActivity() {
     @Suppress("unused")
     private fun openCurrentLesson() {
         binding.morePanel.visibility = View.GONE
-        currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
+        currentPos = if (useList) listFirstVisible() else if (materialPages) currentPos else pagerAdapter.questionOfPage(binding.pager.currentItem)
         val q = currentQuestion() ?: return
         val reveal = submitted || revealAnswers || reciteMode
         if (!reveal) {
@@ -1038,6 +1053,7 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun rebuildStructure() {
         structure = PaperStructure(questions)
+        materialPages = !isTablet && structure.groups.all { it.isMaterialGroup }
         if (::adapter.isInitialized) adapter.updateStructure(structure)
         if (::pagerAdapter.isInitialized) pagerAdapter.updateStructure(structure)
     }
@@ -1101,7 +1117,7 @@ class ExamActivity : AppCompatActivity() {
         currentPos = currentQid?.let { id -> questions.indexOfFirst { it.id == id } }
             ?.takeIf { it >= 0 } ?: 0
         binding.root.post {
-            if (multiBrowse) {
+            if (useList) {
                 (binding.questionList.layoutManager as? LinearLayoutManager)
                     ?.scrollToPositionWithOffset(currentPos, 0)
             } else {
@@ -1166,7 +1182,7 @@ class ExamActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
-                binding.examInfo.visibility = if (open) View.GONE else View.VISIBLE
+                binding.examInfo.visibility = if (open || multiBrowse) View.GONE else View.VISIBLE
                 binding.topActions.visibility = if (open || inkMode) View.GONE else View.VISIBLE
                 binding.btnExamBack.setImageResource(if (open) R.drawable.ic_fb_back else R.drawable.ic_fb_close)
                 if (open) {
@@ -1215,6 +1231,7 @@ class ExamActivity : AppCompatActivity() {
             b = card,
             position = index,
             showQuestionPen = true,
+            practice = true,
             q = q,
             answers = answers,
             marked = marked,
@@ -1255,7 +1272,6 @@ class ExamActivity : AppCompatActivity() {
      *
      * 自动滚只限**组内**：右栏整组小题连排，下一题滚出来就行；做完组内最后一道
      * 不翻到下一组——换组翻页（左栏材料整块换掉）是用户自己的动作，不替他做。
-     * 自动下一题固定开启（0.5.9 起不再提供开关）。
      */
     private fun onSplitAnswered(q: Question) {
         if (reciteMode) return
@@ -1267,7 +1283,7 @@ class ExamActivity : AppCompatActivity() {
         if (next >= questions.size) return
         // 下一题不在这组里 = 刚做完的是组尾最后一题：留在原地
         if (next !in splitPane.groupOffset until splitPane.groupOffset + splitPane.groupSize) return
-        binding.splitQuestionPane.postDelayed({ if (!inkMode && splitMode) splitPane.showQuestion(next) }, 220)
+        binding.splitQuestionPane.postDelayed({ if (!inkMode && splitMode && multiBrowse && autoNext && currentPos == next - 1) splitPane.showQuestion(next) }, 220)
     }
 
     private fun toggleMorePanel() {
@@ -1304,7 +1320,7 @@ class ExamActivity : AppCompatActivity() {
         // 不直接信 currentPos——它可能被隐藏容器的回调改写。单题这边的页码要先换成题号。
         val fromSplit = splitMode
         if (!fromSplit) {
-            currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
+            currentPos = if (useList) listFirstVisible() else if (materialPages) currentPos else pagerAdapter.questionOfPage(binding.pager.currentItem)
         }
         multiBrowse = multi
         savePrefs()
@@ -1324,8 +1340,7 @@ class ExamActivity : AppCompatActivity() {
      * 这里把状态栏高度加进顶栏高度内边距，保持「白色顶栏 + 倒计时居中」的原样。
      */
     private fun applyWindowInsets() {
-        // 高度与布局同源（activity_exam.xml 的 fb_title_bar_h），改令牌时不用两处一起改
-        val baseH = resources.getDimensionPixelSize(R.dimen.fb_title_bar_h)
+        val baseH = binding.topBar.layoutParams.height
         val padL = binding.topBar.paddingLeft
         val padR = binding.topBar.paddingRight
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.topBar) { v, insets ->
@@ -1350,7 +1365,9 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun setupInk() {
+        binding.configurePracticeInk()
         inkToolbar = InkToolbarController(
+            practiceStyle = true,
             inkOverlay = binding.inkOverlay,
             // 工具条是共用布局（view_fb_ink_bar.xml），子控件从 include 的绑定里取
             inkBar = binding.inkBar.root,
@@ -1487,7 +1504,7 @@ class ExamActivity : AppCompatActivity() {
             // 就地分屏：左栏材料 + 右栏这组题的每一张卡，各自锚定互不串位
             splitMode -> splitPane.collectAnchors(out, base)
             // 多题浏览：列表里的每张卡 = 一道题（材料只在材料组首题卡上）
-            multiBrowse -> {
+            useList -> {
                 val rv = binding.questionList
                 for (i in 0 until rv.childCount) {
                     val child = rv.getChildAt(i)
@@ -1575,9 +1592,9 @@ class ExamActivity : AppCompatActivity() {
     private fun syncInkQuestion() {
         if (!::inkToolbar.isInitialized) return   // onCreate 期间滚动回调可能先到
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
-        val onModuleIntro = !splitMode && !multiBrowse && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
+        val onModuleIntro = !splitMode && !useList && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
         binding.tvExamProgress.text = getString(R.string.question_index, currentPos + 1, questions.size)
-        // 顶栏标记 / 收藏跟着当前题换（单题浏览时才显示）
+        // 顶栏标记跟随当前题。
         refreshTopActions()
         val inkQ = if (onModuleIntro) null else currentQuestion()
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
@@ -1607,7 +1624,7 @@ class ExamActivity : AppCompatActivity() {
                 // 分屏右栏：滚到这道题（别的容器都是隐藏的）
                 splitMode -> splitPane.showQuestion(idx, smooth = false)
                 // 通铺：原地进写画，不动滚动位置
-                multiBrowse -> Unit
+                useList -> Unit
                 else -> showQuestion(idx)
             }
         }
@@ -1619,7 +1636,7 @@ class ExamActivity : AppCompatActivity() {
                 when {
                     splitMode -> splitPane.scrollTo(idx)
                     // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
-                    multiBrowse -> nudgeCardOutOfInkBar(idx)
+                    useList -> nudgeCardOutOfInkBar(idx)
                     else -> {
                         // 材料组页里这一题未必是组首题，排版完再在页内对齐一次
                         locateInPage(idx)
@@ -1664,15 +1681,10 @@ class ExamActivity : AppCompatActivity() {
         val name = displayTitle.ifBlank {
             intent.getStringExtra(EXTRA_PAPER_NAME) ?: paperName.ifBlank { "练习" }
         }
-        binding.tvPaperName.text = getString(R.string.paper_title, name, questions.size)
+        binding.tvExamTitle.text = getString(R.string.paper_title, name, questions.size)
+        binding.tvPaperName.text = if (reciteMode) "$name-背题" else name
     }
 
-    /**
-     * 顶栏的「标记 / 收藏」：单题浏览（一屏一题）时从题卡挪到顶栏、紧挨答题卡图标。
-     *
-     * 多题连续卷面与左右分屏一屏有多道题，两个按钮留在各题右上角才不会指错题；
-     * 单题浏览的材料组页一页多题、当前题说不准，顶栏这两个隐藏（卡上也不挂，保持卷面干净）。
-     */
     private fun refreshTopActions() {
         if (!::pagerAdapter.isInitialized) return
         val singleMode = !multiBrowse && !splitMode
@@ -1680,12 +1692,8 @@ class ExamActivity : AppCompatActivity() {
         // 一页一题（普通题页 / 平板材料页）才把两个按钮交给顶栏；说明页没有题目，也不给
         val singleQuestionPage = singleMode && !pagerAdapter.isModuleIntroPage(page) &&
             (pagerAdapter.questionsOfPage(page)?.count() ?: 2) <= 1
-        val showTop = singleQuestionPage && !reciteMode
-        binding.btnMarkTop.visibility = if (showTop) View.VISIBLE else View.GONE
-        binding.btnFavoriteTop.visibility = if (showTop) View.VISIBLE else View.GONE
-        val tightTopBar = singleMode && !isTablet
-        binding.btnExamInk.visibility = if (tightTopBar || reciteMode) View.GONE else View.VISIBLE
-        if (!showTop) return
+        binding.renderPracticeHeader(multiBrowse, singleQuestionPage, splitMode, reciteMode)
+        if (!singleQuestionPage) return
         val q = currentQuestion() ?: return
         val iconColor = ContextCompat.getColor(this, if (nightMode) R.color.fb_night_icon else R.color.fb_icon)
         val markedOn = q.id in marked
@@ -1694,27 +1702,13 @@ class ExamActivity : AppCompatActivity() {
         )
         binding.btnMarkTop.setColorFilter(
             if (markedOn) {
-                ContextCompat.getColor(this, if (nightMode) R.color.fb_night_primary else R.color.fb_primary)
+                getColor(R.color.practice_current)
             } else {
                 iconColor
             }
         )
         binding.btnMarkTop.contentDescription =
             getString(if (markedOn) R.string.action_marked else R.string.action_mark)
-        val favoriteOn = q.id in favorites
-        binding.btnFavoriteTop.setImageResource(
-            if (favoriteOn) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star
-        )
-        binding.btnFavoriteTop.setColorFilter(
-            if (favoriteOn) {
-                ContextCompat.getColor(
-                    this,
-                    if (nightMode) R.color.fb_night_card_num_favorite else R.color.fb_card_num_favorite
-                )
-            } else {
-                iconColor
-            }
-        )
     }
 
     // ---------------- 计时 ----------------
@@ -2265,8 +2259,17 @@ class ExamActivity : AppCompatActivity() {
      * 免得重走「继续答题 / 重新开始」；但题卡里的材料图与图表是按当时宽度渲染的，
      * 宽度变了要重绑一次，否则图片会按旧宽度留白或溢出。
      */
+    private fun updateListSurface() {
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        binding.questionList.setBackgroundColor(
+            if (!landscape) android.graphics.Color.TRANSPARENT
+            else getColor(if (nightMode) R.color.practice_night_page else R.color.fb_page_bg)
+        )
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        updateListSurface()
         val night = SettingsExamPrefs.isNight(this)
         if (nightMode != night) {
             nightMode = night
@@ -2324,8 +2327,7 @@ class ExamActivity : AppCompatActivity() {
         adapter.readOnly = reciteMode
         pagerAdapter.readOnly = reciteMode
         adapter.showMarkFavorite = !reciteMode
-        // 单题模式卡上不再挂「标记 / 收藏」：这两个按钮交给顶栏（答题卡图标旁）
-        pagerAdapter.showMarkFavorite = false
+        pagerAdapter.showMarkFavorite = !reciteMode
         adapter.showInk = !reciteMode
         pagerAdapter.showInk = !reciteMode
         adapter.notifyDataSetChanged()
@@ -2346,17 +2348,9 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun showNoteDialog(q: Question) {
-        FbDialog.input(
-            context = this,
-            title = getString(R.string.note_title),
-            initial = db.getNote(q.id).orEmpty(),
-            hint = getString(R.string.note_hint),
-            multiline = true,
-            onOk = { text ->
-                db.setNote(q.id, text.trim())
-                android.widget.Toast.makeText(this, R.string.note_saved, android.widget.Toast.LENGTH_SHORT).show()
-            }
-        )
+        openNoteEditor(q.id, db.getNote(q.id)) { note ->
+            db.setNote(q.id, note)
+        }
     }
 
     // ---------------- 更多面板：状态同步 ----------------
@@ -2370,6 +2364,8 @@ class ExamActivity : AppCompatActivity() {
         styleSegment(binding.btnDay, !nightMode)
         styleSegment(binding.btnNight, nightMode)
 
+        (binding.switchAutoNext.parent as View).visibility =
+            if (multiBrowse && !reciteMode) View.VISIBLE else View.GONE
         styleSegment(binding.btnMultiBrowse, multiBrowse)
         styleSegment(binding.btnSingleBrowse, !multiBrowse)
     }
@@ -2420,7 +2416,11 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun applyBrowseMode() {
         val target = currentPos.coerceIn(0, (questions.size - 1).coerceAtLeast(0))
-        if (multiBrowse) {
+        if (pagerAdapter.multiQuestionActions != multiBrowse) {
+            pagerAdapter.multiQuestionActions = multiBrowse
+            pagerAdapter.notifyDataSetChanged()
+        }
+        if (useList) {
             binding.pager.visibility = View.GONE
             binding.questionList.visibility = View.VISIBLE
             binding.questionList.scrollToPosition(target)
@@ -2438,7 +2438,7 @@ class ExamActivity : AppCompatActivity() {
     private fun jumpTo(position: Int) {
         if (position !in questions.indices) return
         currentPos = position
-        if (multiBrowse) {
+        if (useList) {
             binding.questionList.scrollToPosition(position)
         } else {
             // 材料组页一页多题：换页之后还要在页内滚到这一题
@@ -2471,7 +2471,9 @@ class ExamActivity : AppCompatActivity() {
 
         // 页面与顶栏
         binding.root.setBackgroundColor(pageBg)
+        updateListSurface()
         binding.topBar.setBackgroundColor(barBg)
+        binding.tvExamTitle.setTextColor(titleColor)
         binding.tvPaperName.setTextColor(metaColor)
         binding.tvExamProgress.setTextColor(metaColor)
         binding.examInfo.setBackgroundColor(barBg)
@@ -2496,9 +2498,10 @@ class ExamActivity : AppCompatActivity() {
         binding.tvPracticeModeLabel.setTextColor(titleColor)
         binding.tvInkModeLabel.setTextColor(titleColor)
         binding.switchInkMode.setNightMode(night)
+        binding.switchAutoNext.setNightMode(night)
+        binding.tvAutoNextLabel.setTextColor(if (night) getColor(R.color.fb_night_text) else getColor(R.color.fb_text_primary))
 
         // 写画工具条：底色跟着日夜走，图标（含笔/橡皮选中态）由控制器算
-        binding.inkBar.root.setBackgroundColor(color(if (night) R.color.fb_night_bar else R.color.fb_bar_bg))
         inkToolbar.applyNightMode(night)
         binding.inkOverlay.night = night
 
@@ -2533,6 +2536,7 @@ class ExamActivity : AppCompatActivity() {
         fontScale = FONT_SCALES.getOrElse(p.getInt(KEY_FONT_SCALE, 1)) { 1f }
         nightMode = SettingsExamPrefs.isNight(this)
         // 平板默认单题浏览：材料组页是「上材料 / 下题目」一题一页，多题连续卷面用不上这套版式
+        autoNext = p.getBoolean(KEY_AUTO_NEXT, true)
         multiBrowse = p.getBoolean(KEY_MULTI_BROWSE, !isTablet)
         // 老安装里存着「多题浏览」，会把平板新的一题一页盖掉：平板头一次进来清一次，之后按用户选的来
         if (isTablet && !p.getBoolean(KEY_TABLET_SPLIT_SEEN, false)) {
@@ -2545,6 +2549,7 @@ class ExamActivity : AppCompatActivity() {
     private fun savePrefs() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().apply {
             putInt(KEY_FONT_SCALE, FONT_SCALES.indexOfFirst { it == fontScale }.let { if (it < 0) 1 else it })
+            putBoolean(KEY_AUTO_NEXT, autoNext)
             putBoolean(KEY_MULTI_BROWSE, multiBrowse)
             putBoolean(KEY_COMPACT, compactMode)
         }.apply()
@@ -2558,6 +2563,7 @@ class ExamActivity : AppCompatActivity() {
         val markedPos = questions.indices.filter { questions[it].id in marked }
         val favoritePos = questions.indices.filter { questions[it].id in favorites }
         val intent = Intent(this, AnswerCardActivity::class.java).apply {
+            putExtra(AnswerCardActivity.EXTRA_READ_ONLY, reciteMode)
             putExtra(AnswerCardActivity.EXTRA_COUNT, questions.size)
             putExtra(AnswerCardActivity.EXTRA_ANSWERED, answeredPos.toIntArray())
             putExtra(AnswerCardActivity.EXTRA_MARKED, markedPos.toIntArray())
