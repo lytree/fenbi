@@ -1,0 +1,14 @@
+==================== check_submit_answer ====================
+N: android=http://schemas.android.com/apk/res/android
+  E: LinearLayout
+    A: android:gravity=0x00000005
+    A: android:orientation=0
+    A: android:layout_width=-1
+    A: android:layout_height=-2
+      E: TextView
+        A: android:textSize=16.000000sp
+        A: android:textColor=@color/fb_blue
+        A: android:id=@id/check_submit_answer
+        A: android:layout_width=-2
+        A: android:layout_height=-2
+        A: android:text="提交答案" (Raw: "提交答案")

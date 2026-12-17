@@ -1,0 +1,8 @@
+==================== question_answer_card_chapter_view ====================
+N: android=http://schemas.android.com/apk/res/android
+  E: TextView
+    A: android:textSize=14.000000sp
+    A: android:textColor=@color/fb_gray
+    A: android:orientation=1
+    A: android:layout_width=-2
+    A: android:layout_height=-2

@@ -1,0 +1,18 @@
+==================== question_common_writing_fragment ====================
+N: android=http://schemas.android.com/apk/res/android
+  N: app=http://schemas.android.com/apk/res-auto
+    E: androidx.constraintlayout.widget.ConstraintLayout
+      A: android:orientation=1
+      A: android:layout_width=-1
+      A: android:layout_height=-1
+        E: FrameLayout
+          A: android:id=@id/writing_fragment_content
+          A: android:layout_width=-1
+          A: android:layout_height=0.000000dp
+          A: app:layout_constraintBottom_toTopOf=@id/control_bar
+          A: app:layout_constraintTop_toTopOf=0
+        E: com.fenbi.android.common.ui.container.FbConstraintLayout
+          A: android:id=@id/control_bar
+          A: android:layout_width=-1
+          A: android:layout_height=-2
+          A: app:layout_constraintBottom_toBottomOf=0

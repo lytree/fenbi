@@ -1,0 +1,9 @@
+==================== solution_page_view ====================
+N: android=http://schemas.android.com/apk/res/android
+  N: app=http://schemas.android.com/apk/res-auto
+    E: androidx.recyclerview.widget.RecyclerView
+      A: android:orientation=1
+      A: android:id=@id/recycler_view
+      A: android:layout_width=-1
+      A: android:layout_height=-1
+      A: app:layoutManager="com.fenbi.android.recyclerview.LinearLayoutManagerAccurateOffset" (Raw: "com.fenbi.android.recyclerview.LinearLayoutManagerAccurateOffset")

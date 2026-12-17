@@ -1,0 +1,15 @@
+==================== question_odd_lines_question_view ====================
+N: android=http://schemas.android.com/apk/res/android
+  N: app=http://schemas.android.com/apk/res-auto
+    E: androidx.constraintlayout.widget.ConstraintLayout
+      A: android:layout_width=-1
+      A: android:layout_height=-2
+        E: com.fenbi.android.graphics.svg.SVGView
+          A: android:id=@id/odd_svg_view
+          A: android:padding=20.000000dp
+          A: android:layout_width=315.000000dp
+          A: android:layout_height=0.000000dp
+          A: app:layout_constraintDimensionRatio="1" (Raw: "1")
+          A: app:layout_constraintLeft_toLeftOf=0
+          A: app:layout_constraintRight_toRightOf=0
+          A: app:layout_constraintTop_toTopOf=0

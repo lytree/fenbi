@@ -1,0 +1,36 @@
+==================== question_solution_keypoint_section ====================
+N: android=http://schemas.android.com/apk/res/android
+  E: FrameLayout
+    A: android:id=@id/keypoint_tip_container
+    A: android:layout_width=-1
+    A: android:layout_height=-2
+      E: LinearLayout
+        A: android:orientation=1
+        A: android:padding=20.000000dp
+        A: android:layout_width=-1
+        A: android:layout_height=-2
+          E: com.fenbi.android.question.common.view.common.SectionHeadView
+            A: android:id=@id/section_head
+            A: android:layout_width=-1
+            A: android:layout_height=-2
+            A: android:layout_marginTop=2.000000dp
+          E: com.fenbi.android.question.common.view.KeypointTagFlowLayout
+            A: android:id=@id/keypoints
+            A: android:layout_width=-1
+            A: android:layout_height=-2
+            A: android:layout_marginTop=22.000000dp
+          E: TextView
+            A: android:textSize=14.000000sp
+            A: android:textColor=@color/fb_dark
+            A: android:id=@id/source_title
+            A: android:layout_width=-2
+            A: android:layout_height=-2
+            A: android:layout_marginTop=16.000000dp
+            A: android:text="考点来源：" (Raw: "考点来源：")
+          E: TextView
+            A: android:textSize=14.000000sp
+            A: android:textColor=@color/option_text
+            A: android:id=@id/source
+            A: android:layout_width=-1
+            A: android:layout_height=-2
+            A: android:layout_marginTop=6.000000dp

@@ -1,0 +1,27 @@
+==================== exercise_pad_chapter ====================
+N: android=http://schemas.android.com/apk/res/android
+  N: app=http://schemas.android.com/apk/res-auto
+    E: com.fenbi.android.ui.shadow.ShadowConstraintLayout
+      A: android:background=@drawable/question_pad_chapter_bg
+      A: android:padding=20.000000dp
+      A: android:layout_width=-1
+      A: android:layout_height=-2
+      A: app:borderColor=@color/question_pad_card_bg
+      A: app:borderWidth=1.000000dp
+      A: app:radius=10.000000dp
+        E: TextView
+          A: android:textSize=18.000000sp
+          A: android:textColor=@color/fb_dark
+          A: android:id=@id/title
+          A: android:layout_width=-1
+          A: android:layout_height=-2
+          A: app:layout_constraintStart_toStartOf=0
+          A: app:layout_constraintTop_toTopOf=0
+        E: TextView
+          A: android:textSize=14.000000sp
+          A: android:textColor=@color/question_pad_chapter_subtitle
+          A: android:id=@id/desc
+          A: android:layout_width=-1
+          A: android:layout_height=-2
+          A: android:layout_marginTop=6.000000dp
+          A: app:layout_constraintTop_toBottomOf=@id/title
