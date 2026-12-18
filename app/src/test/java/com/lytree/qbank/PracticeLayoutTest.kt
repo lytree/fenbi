@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
 import com.lytree.qbank.data.model.Option
+import com.lytree.qbank.data.model.AnswerResult
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityExamBinding
 import com.lytree.qbank.databinding.ItemOptionBinding
@@ -46,18 +47,44 @@ class PracticeLayoutTest {
         }
     }
 
-    private fun card(list: Boolean): ItemQuestionPageBinding {
+    private fun card(list: Boolean, reviewAnswer: String? = null): ItemQuestionPageBinding {
         val b = ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+        val question = Question(id = 42, stem = "选择", answer = "A",
+            options = listOf(Option("A", "甲"), Option("B", "乙")))
+        val review = reviewAnswer != null
         QuestionCardBinder.bind(
-            b = b, position = 0, q = Question(id = 42, stem = "选择", answer = "A",
-                options = listOf(Option("A", "甲"), Option("B", "乙"))),
-            answers = mutableMapOf(), marked = emptySet(), favorites = emptySet(),
-            revealAnswers = false, policy = Policy.DEFAULT, fontScale = 1f,
+            b = b, position = 0, q = question,
+            answers = mutableMapOf(42L to reviewAnswer.orEmpty()), marked = emptySet(), favorites = emptySet(),
+            revealAnswers = review, policy = Policy.DEFAULT, fontScale = 1f,
+            readOnly = review, notes = if (review) emptyMap() else null,
+            showInk = true, showMarkFavorite = true,
+            savedResult = reviewAnswer?.let {
+                AnswerResult(question = question, userAnswer = it, correct = it == "A",
+                    earned = if (it == "A") 1.0 else 0.0, full = 1.0, partial = false)
+            },
             practiceList = list, practice = true, showQuestionMark = list, showQuestionPen = list,
             cb = QuestionCardBinder.Callbacks(onMarkToggle = {}, onFavoriteToggle = {},
                 onInkClicked = {}, onNoteClicked = {}, onAnswerChanged = {})
         )
         return b
+    }
+
+    @Test @Config(qualifiers = "land")
+    fun reviewKeepsQuestionActionsAndOnlyShowsMineForMistakes() {
+        for (list in listOf(true, false)) {
+            val correct = card(list, "A")
+            val wrong = card(list, "B")
+            assertEquals(View.GONE, correct.answerBlock.summary.mineGroup.visibility)
+            assertEquals(View.VISIBLE, wrong.answerBlock.summary.mineGroup.visibility)
+            assertEquals("B", wrong.answerBlock.summary.tvMineValue.text.toString())
+            for (row in listOf(correct, wrong)) {
+                assertEquals(View.VISIBLE, row.tvIndex.visibility)
+                assertEquals(View.VISIBLE, row.btnScratch.visibility)
+                assertEquals(View.VISIBLE, row.btnFavorite.visibility)
+                assertEquals(View.GONE, row.btnMark.visibility)
+                assertFalse(row.optionsBox.getChildAt(0).isClickable)
+            }
+        }
     }
 
     @Test @Config(qualifiers = "land")

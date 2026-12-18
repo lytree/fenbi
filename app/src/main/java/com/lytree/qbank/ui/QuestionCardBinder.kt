@@ -190,6 +190,10 @@ object QuestionCardBinder {
         val res = ctx.resources
         val density = res.displayMetrics.density
         val revealNow = revealAnswers
+        val review = readOnly && revealNow && notes != null
+        val verdict = savedResult?.takeIf {
+            review && q.type.objective && !it.pending && !it.pendingReview && it.userAnswer.isNotBlank()
+        }?.correct
 
         // ---- 卷面底色 ----
         val landscapeCard = practiceList && ctx.resources.configuration.orientation ==
@@ -203,7 +207,14 @@ object QuestionCardBinder {
             lp.setMargins(side, gap, side, 0)
             b.root.layoutParams = lp
         }
-        if (landscapeCard) {
+        if (verdict != null && !night) {
+            b.root.background = android.graphics.drawable.GradientDrawable().apply {
+                orientation = android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+                cornerRadius = if (landscapeCard) 12 * density else 0f
+                val tint = ctx.getColor(if (verdict) R.color.review_right_header else R.color.review_wrong_header)
+                colors = intArrayOf(tint, *IntArray(7) { android.graphics.Color.WHITE })
+            }
+        } else if (landscapeCard) {
             b.root.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 12 * ctx.resources.displayMetrics.density
                 setColor(ctx.getColor(if (night) R.color.practice_night_card else R.color.fb_sheet_bg))
@@ -230,7 +241,7 @@ object QuestionCardBinder {
 
         // ---- 题目行：题号 + 题型 + 三图标 ----
         if (practice) {
-            val single = !showQuestionMark
+            val single = !showQuestionMark && !review
             b.tvIndex.visibility = if (single) View.GONE else View.VISIBLE
             val bar = b.questionActionBar
             bar.setPadding(0, ((if (single) 6 else 10) * density).toInt(), (4 * density).toInt(), 0)
@@ -261,6 +272,13 @@ object QuestionCardBinder {
         } else {
             b.tvType.setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
             b.tvType.setTextColor(ctx.getColor(if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text))
+        }
+
+        if (verdict != null && !night) {
+            b.tvType.setTextColor(ctx.getColor(if (verdict) R.color.review_right else R.color.review_wrong))
+            b.tvType.backgroundTintList = android.content.res.ColorStateList.valueOf(0x88FFFFFF.toInt())
+        } else {
+            b.tvType.backgroundTintList = null
         }
 
         // 本题没有标准答案（试卷先导入、答案后补）→ 挂一个「待补答案」小标签
@@ -318,9 +336,10 @@ object QuestionCardBinder {
             true
         }
         // 复习页只读：选项不能改答案；笔 / 标记 / 收藏各自还有承接方，由调用方开关
-        b.btnMark.visibility = if (showMarkFavorite && showQuestionMark) View.VISIBLE else View.GONE
+        b.btnMark.visibility = if (if (review) isMarked else showMarkFavorite && showQuestionMark) View.VISIBLE else View.GONE
+        b.btnMark.isClickable = !review
         b.btnFavorite.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
-        b.btnScratch.visibility = if (showQuestionPen && showInk) View.VISIBLE else View.GONE
+        b.btnScratch.visibility = if ((review || showQuestionPen) && showInk) View.VISIBLE else View.GONE
 
         // ---- 题干（字号随「更多」面板缩放；基准 16sp / 额外行距 7dp）----
         // 三种情况：
@@ -434,7 +453,22 @@ object QuestionCardBinder {
                 savedResult = savedResult,
                 snapshotCompatible = snapshotCompatible,
             )
-            bindSolutionMeta(b, q, night)
+            bindSolutionMeta(b, q, night, showSource = !review)
+            if (review) {
+                val block = b.answerBlock
+                block.summary.mineGroup.visibility = if (verdict == true) View.GONE else View.VISIBLE
+                block.summary.mineGroup.gravity = Gravity.CENTER_VERTICAL
+                val inset = (14 * density).toInt()
+                block.root.setPadding(inset, inset, inset, inset)
+                block.root.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10 * density
+                    setStroke(density.toInt().coerceAtLeast(1), ctx.getColor(if (night) R.color.fb_night_divider else R.color.fb_divider))
+                }
+                if (!night) {
+                    b.answerBlock.summary.tvCorrectValue.setTextColor(ctx.getColor(R.color.review_right))
+                    if (verdict == false) b.answerBlock.summary.tvMineValue.setTextColor(ctx.getColor(R.color.review_wrong))
+                }
+            }
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）
             if (notes != null) {
                 bindNoteCard(b, q, notes[q.id].orEmpty(), cb, night)
@@ -507,7 +541,7 @@ object QuestionCardBinder {
      * 考点 / 来源行（对齐参考应用解析页：解析正文下的考点胶囊与题目来源块）。
      * 只在解析态出现，两行各自有数据才显示——没标考点的卷子不留一排空标签。
      */
-    private fun bindSolutionMeta(b: ItemQuestionPageBinding, q: Question, night: Boolean) {
+    private fun bindSolutionMeta(b: ItemQuestionPageBinding, q: Question, night: Boolean, showSource: Boolean) {
         val ctx = b.root.context
         val metaColor = ContextCompat.getColor(
             ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta
@@ -551,7 +585,7 @@ object QuestionCardBinder {
         }
 
         // 来源块：来源 · 年份 · 地区 拼一行，全空就不出现
-        val sourceParts = listOf(q.source, q.year, q.region).filter { it.isNotBlank() }
+        val sourceParts = if (showSource) listOf(q.source, q.year, q.region).filter { it.isNotBlank() } else emptyList()
         if (sourceParts.isEmpty()) {
             b.tvSource.visibility = View.GONE
         } else {
@@ -1729,7 +1763,7 @@ object QuestionCardBinder {
                     if (night) R.drawable.bg_fb_circle_right_night else R.drawable.bg_fb_circle_right
                 )
                 item.tvKey.setTextColor(
-                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else R.color.on_right)
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else android.R.color.white)
                 )
             }
             reveal == Reveal.WRONG -> {

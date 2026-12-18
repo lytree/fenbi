@@ -320,4 +320,8 @@
     <color name="practice_blue">#3276FF</color>
     <color name="practice_current">#FF8A34</color>
     <color name="practice_favorite">#FFC928</color>
+    <color name="review_right_header">#DAF6EC</color>
+    <color name="review_wrong_header">#FFE5DC</color>
+    <color name="review_right">#28CC95</color>
+    <color name="review_wrong">#FF4C4C</color>
 </resources>

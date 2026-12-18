@@ -23,6 +23,11 @@ internal fun ActivityExamBinding.renderPracticeHeader(
 }
 
 internal fun ActivityExamBinding.configurePracticeInk() {
+    inkBar.configurePracticeTools(inkOverlay)
+}
+
+internal fun com.lytree.qbank.databinding.ViewFbInkBarBinding.configurePracticeTools(inkOverlay: InkOverlay) {
+    val inkBar = this
     inkOverlay.practiceShade = true
     inkBar.root.setBackgroundResource(R.color.practice_ink_bar)
     val density = root.resources.displayMetrics.density
