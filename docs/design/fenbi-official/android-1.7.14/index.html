@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>答题页截图对照 · MuMu</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5fa;color:#182539;font:15px/1.6 system-ui;margin:0 auto;padding:3vw;max-width:2000px}
+h1{font-size:25px;margin:0}p,small{color:#526379}nav,section{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+button{cursor:pointer;font:inherit;border:1px solid #d6dfea;color:inherit;padding:6px 13px;background:white;border-radius:8px}
+button[aria-pressed=true]{background:#2359cb;border-color:#2359cb;color:white}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:18px}
+figure{margin:0}figcaption{font-weight:600;margin-bottom:8px}img{display:block;width:100%;border-radius:6px;box-shadow:0 2px 12px #10234012}
+.port img{max-width:450px}a{color:#1753cb}footer{border-top:1px solid #cdd8e5;margin-top:24px;padding-top:16px}
+</style>
+<header><small>ANDROID 1.7.14　/　MUMU ANDROID 15　/　2026-12-18</small>
+<h1>答题页截图对照</h1></header>
+<nav id="mode"></nav><section id="tabs"></section><p id="note"></p>
+<main id="shots"></main>
+<footer>点击截图查看原图。官方图来自粉笔 6.19.6 归档。横屏 1920 × 1080，竖屏 900 × 1600。测试卷仅用于界面验证，作答状态和计时可能不同。</footer>
+<script>
+const modes=['横屏','竖屏'], states=[
+ ['多题','multi','D01-答题页-多题浏览','多题顶栏保留交卷、答题卡、更多。标记、手写和收藏在各题右侧。'],
+ ['选中','selected','D02-答题页-选中选项','A 项变为蓝圆白字，正文保持原色和字重。'],
+ ['单题','unanswered','D06-答题页-单题浏览','单题通过答题卡交卷。按项目约定保留题头收藏，省略下载。'],
+ ['标记','marked','D07-答题页-单题模式标记','顶栏标记作用于当前题，卷名与进度单独一行。'],
+ ['多题更多','more','D03-答题页-更多面板','自动下一题仅多题可配置，项目扩展收进其他工具。'],
+ ['单题更多','single-more','D08-答题页-单题模式更多面板','单题不显示自动下一题。'],
+ ['手写','stroke','D09-答题页-手写笔模式','关闭、笔、橡皮、撤销、重做、清空。对照工具位置和题面遮罩。'],
+ ['撤销与重做','undo',null,'按顺序对照同一笔迹，撤销后消失，重做后恢复。'],
+ ['关闭手写','closed',null,'对照进入手写前、手写中、关闭后。'],
+ ['其他工具','extra',null,'展开项目扩展，保留导入、补录及导出入口。']
+]
+let mode=0,tab=0
+const el=id=>document.getElementById(id)
+function buttons(id,labels,active,select){
+ el(id).replaceChildren(...labels.map((label,i)=>{
+  const b=document.createElement('button')
+  b.textContent=label;b.setAttribute('aria-pressed',i===active)
+  b.onclick=()=>{select(i);render()};return b
+ }))
+}
+function render(){
+ buttons('mode',modes,mode,i=>mode=i)
+ buttons('tabs',states.map(s=>s[0]),tab,i=>tab=i)
+ const [,key,ref,desc]=states[tab],dir=mode?'port':'land'
+ const panel=el('shots');panel.className=dir;panel.replaceChildren()
+ const add=(title,path)=>{
+  const f=document.createElement('figure'),c=document.createElement('figcaption'),a=document.createElement('a'),im=new Image()
+  c.textContent=title;im.alt=title;im.src=a.href=path;a.target='_blank';a.append(im);f.append(c,a);panel.append(f)
+ }
+ const local=(name,k,phase='final')=>add(name,phase+'-'+dir+'-'+k+'.png')
+ el('note').textContent=desc
+ if(key==='undo'||key==='closed'){
+  if(key==='closed') local('进入前','marked')
+  local('书写','stroke')
+  if(key==='undo'){local('撤销','undo');local('重做','redo')}else local('关闭后','closed')
+  return
+ }
+ if(mode&&key==='unanswered'){
+  add('官方 D61 · 题目不同','../shots/D61-竖屏-答题页-多题做题.png')
+  el('note').textContent+=' D61 文件名标为多题，画面呈现单题顶栏，仅用作布局参照。'
+ }else if(!mode&&ref)add('官方 '+ref.slice(0,3),'../shots/'+ref+'.png')
+ else if(mode)el('note').textContent+=' 此状态缺少官方同屏样张，仅展示本地验证。'
+ if(key==='extra')local('收起','more')
+ else if(key!=='single-more')local('修改前'+(key==='unanswered'?' · 已选 A':''),key==='unanswered'?'single':key,'before')
+ local('修改后',key)
+}
+render()
+</script></html>

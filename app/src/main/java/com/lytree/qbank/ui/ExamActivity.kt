@@ -891,6 +891,11 @@ class ExamActivity : AppCompatActivity() {
      * 交互对齐参考应用——点哪个就切哪个，选中态即时高亮。
      */
     private fun setupMorePanel() {
+        binding.btnExtraTools.setOnClickListener {
+            val expand = binding.extraTools.visibility != View.VISIBLE
+            binding.extraTools.visibility = if (expand) View.VISIBLE else View.GONE
+            binding.btnExtraTools.text = if (expand) "收起工具  ▴" else "其他工具  ▾"
+        }
         binding.btnFontSmall.setOnClickListener { setFontScale(0) }
         binding.btnFontMedium.setOnClickListener { setFontScale(1) }
         binding.btnFontLarge.setOnClickListener { setFontScale(2) }
@@ -956,6 +961,7 @@ class ExamActivity : AppCompatActivity() {
         listOf(binding.switchPracticeMode, binding.switchReciteMode).forEach { (it.parent as View).visibility = View.GONE }
 
         // 紧凑模式：只收行距/选项留白，题面结构不动
+        binding.switchAutoNext.onColor = getColor(R.color.practice_blue)
         binding.switchAutoNext.setChecked(autoNext, animate = false)
         binding.switchAutoNext.onCheckedChange = { on ->
             autoNext = on
@@ -1182,7 +1188,7 @@ class ExamActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
-                binding.examInfo.visibility = if (open || multiBrowse) View.GONE else View.VISIBLE
+                if (open) binding.examInfo.visibility = View.GONE
                 binding.topActions.visibility = if (open || inkMode) View.GONE else View.VISIBLE
                 binding.btnExamBack.setImageResource(if (open) R.drawable.ic_fb_back else R.drawable.ic_fb_close)
                 if (open) {
@@ -1382,6 +1388,8 @@ class ExamActivity : AppCompatActivity() {
         )
         inkToolbar.onModeChanged = { on ->
             inkMode = on
+            window.applySystemBarIcons(darkIcons = !on && !nightMode)
+            binding.examInfo.foreground = if (on) android.graphics.drawable.ColorDrawable(0x2C000000) else null
             binding.pager.isUserInputEnabled = !on
             if (::splitPane.isInitialized) splitPane.setPagingEnabled(!on)
             binding.topActions.visibility = if (on || splitMode) View.GONE else View.VISIBLE
@@ -2270,6 +2278,7 @@ class ExamActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         updateListSurface()
+        refreshTopActions()
         val night = SettingsExamPrefs.isNight(this)
         if (nightMode != night) {
             nightMode = night
@@ -2485,7 +2494,8 @@ class ExamActivity : AppCompatActivity() {
             binding.btnCard, binding.btnMore,
             binding.btnExamBack, binding.btnExamInk, binding.icTimer, binding.icSubmit
         ).forEach { it.setColorFilter(iconColor) }
-        binding.tvSubmitLabel.setTextColor(metaColor)
+        binding.tvSubmitLabel.setTextColor(iconColor)
+        binding.btnExtraTools.setTextColor(metaColor)
 
         // 更多面板
         binding.morePanel.setBackgroundResource(
@@ -2524,7 +2534,7 @@ class ExamActivity : AppCompatActivity() {
     /** 状态栏 / 导航栏：夜间用深底 + 浅色图标，日间反之 */
     private fun applySystemBars(night: Boolean, barColor: Int) {
         window.applySystemBarColors(barColor)
-        window.applySystemBarIcons(darkIcons = !night)
+        window.applySystemBarIcons(darkIcons = !night && !inkMode)
     }
 
     private fun color(res: Int): Int = ContextCompat.getColor(this, res)

@@ -26,7 +26,8 @@ class PracticeLayoutTest {
     private val context = RuntimeEnvironment.getApplication().apply { setTheme(R.style.Theme_QBank) }
     private val inflater = LayoutInflater.from(context)
 
-    @Test fun headerAndInkActions() {
+    @Test @Config(qualifiers = "land")
+    fun headerAndInkActions() {
         val b = ActivityExamBinding.inflate(inflater)
         fun visible(row: LinearLayout) = (0 until row.childCount).map { row.getChildAt(it) }
             .filter { it.visibility == View.VISIBLE }
@@ -66,6 +67,8 @@ class PracticeLayoutTest {
         assertEquals(View.GONE, list.vDivider.visibility)
         assertEquals(View.VISIBLE, list.btnScratch.visibility)
         val single = card(false)
+        assertEquals(View.GONE, single.tvIndex.visibility)
+        assertEquals(View.VISIBLE, list.tvIndex.visibility)
         assertFalse(single.root.background is GradientDrawable)
         assertEquals(View.GONE, single.btnMark.visibility)
         assertEquals(View.GONE, single.btnScratch.visibility)
@@ -74,17 +77,26 @@ class PracticeLayoutTest {
 
     @Test @Config(qualifiers = "port")
     fun portraitSelectionResetsPreviousRow() {
+        val header = ActivityExamBinding.inflate(inflater)
+        header.renderPracticeHeader(true, false, false, false)
+        assertEquals(View.VISIBLE, header.examInfo.visibility)
+        assertEquals(View.GONE, header.tvExamTitle.visibility)
+        assertEquals(View.VISIBLE, header.btnSubmitTop.visibility)
         val b = card(true)
         assertEquals(View.VISIBLE, b.vDivider.visibility)
         val first = b.optionsBox.getChildAt(0).tag as ItemOptionBinding
         val second = b.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        val neutral = first.tvKey.currentTextColor
+        val originalFlags = first.tvText.paintFlags
         first.root.performClick()
         assertEquals(Color.WHITE, first.tvKey.currentTextColor)
-        assertEquals(context.getColor(R.color.practice_blue), first.tvText.currentTextColor)
-        assertTrue(first.tvText.paintFlags and android.graphics.Paint.FAKE_BOLD_TEXT_FLAG != 0)
-        second.root.performClick()
-        assertEquals(0, first.tvText.paintFlags and android.graphics.Paint.FAKE_BOLD_TEXT_FLAG)
+        assertEquals(context.getColor(R.color.practice_blue), (first.tvKey.background as GradientDrawable).color?.defaultColor)
         assertEquals(context.getColor(R.color.fb_option_text), first.tvText.currentTextColor)
-        assertTrue(second.tvText.paintFlags and android.graphics.Paint.FAKE_BOLD_TEXT_FLAG != 0)
+        assertEquals(originalFlags, first.tvText.paintFlags)
+        second.root.performClick()
+        assertEquals(neutral, first.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.fb_option_text), first.tvText.currentTextColor)
+        assertEquals(Color.WHITE, second.tvKey.currentTextColor)
+        assertEquals(originalFlags, second.tvText.paintFlags)
     }
 }

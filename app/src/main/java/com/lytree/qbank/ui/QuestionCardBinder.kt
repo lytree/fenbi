@@ -229,6 +229,24 @@ object QuestionCardBinder {
         }
 
         // ---- 题目行：题号 + 题型 + 三图标 ----
+        if (practice) {
+            val single = !showQuestionMark
+            b.tvIndex.visibility = if (single) View.GONE else View.VISIBLE
+            val bar = b.questionActionBar
+            bar.setPadding(0, ((if (single) 6 else 10) * density).toInt(), (4 * density).toInt(), 0)
+            for (icon in listOf(b.btnMark, b.btnScratch, b.btnFavorite)) {
+                val lp = icon.layoutParams as LinearLayout.LayoutParams
+                lp.marginStart = 0
+                icon.layoutParams = lp
+                val inset = (9 * density).toInt()
+                icon.setPadding(inset, inset, inset, inset)
+            }
+            b.btnMark.rotation = 35f
+            b.tvStem.setPadding(0, b.tvStem.paddingTop, b.tvStem.paddingRight, b.tvStem.paddingBottom)
+            val stemParams = b.tvStem.layoutParams as LinearLayout.LayoutParams
+            stemParams.topMargin = ((if (single) 2 else 10) * density).toInt()
+            b.tvStem.layoutParams = stemParams
+        }
         b.tvIndex.text = "${position + 1}."
         b.tvIndex.setTextColor(
             ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_title)
@@ -236,7 +254,7 @@ object QuestionCardBinder {
         b.tvType.text = q.type.label
         if (practice) {
             b.tvType.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 24 * ctx.resources.displayMetrics.density
+                cornerRadius = 4 * density
                 setColor(ctx.getColor(if (night) R.color.practice_night_tag_bg else R.color.practice_tag_bg))
             }
             b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue))
@@ -1246,12 +1264,15 @@ object QuestionCardBinder {
         /** 绑定单个选项行 */
         fun bindOption(opt: com.lytree.qbank.data.model.Option): ItemOptionBinding {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
-            if (practice && ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            if (practice) {
                 val density = ctx.resources.displayMetrics.density
-                val size = (28 * density * fontScale.coerceAtLeast(1f)).toInt()
-                item.tvKey.layoutParams = item.tvKey.layoutParams.apply { width = size; height = size }
-                val pad = (10 * density).toInt()
-                item.root.setPadding(item.root.paddingLeft, pad, item.root.paddingRight, pad)
+                val size = (38 * density * (fontScale / 1.15f).coerceAtLeast(1f)).toInt()
+                item.tvKey.layoutParams = item.tvKey.layoutParams.apply {
+                    width = size
+                    height = size
+                }
+                val pad = (8 * density).toInt()
+                item.root.setPadding(0, pad, item.root.paddingRight, pad)
                 item.root.minimumHeight = ((if (compact) 48 else 60) * density).toInt()
             }
             if (compact) {
@@ -1638,23 +1659,12 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
-        val highlight = selected && !crossed && reveal == Reveal.NONE
-        val baseFlags = item.tvText.paintFlags and (Paint.STRIKE_THRU_TEXT_FLAG or Paint.FAKE_BOLD_TEXT_FLAG).inv()
-        item.tvText.paintFlags = when {
-            crossed -> baseFlags or Paint.STRIKE_THRU_TEXT_FLAG
-            highlight -> baseFlags or Paint.FAKE_BOLD_TEXT_FLAG
-            else -> baseFlags
-        }
+        // 官方 D01、D02 选中前后正文不变，只有字母圆切换状态。
+        val flags = item.tvText.paintFlags
+        item.tvText.paintFlags = if (crossed) flags or Paint.STRIKE_THRU_TEXT_FLAG
+            else flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
         item.tvText.setTextColor(
-            if (highlight) {
-                ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue)
-            } else if (crossed) {
-                gray
-            } else {
-                ContextCompat.getColor(
-                    ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
-                )
-            }
+            if (crossed) gray else ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_option_text)
         )
         // 图上看不出删除线，压暗 + 叉号一起说明「这项排除了」
         item.optionMedia.alpha = if (crossed) 0.3f else 1f
@@ -1739,7 +1749,7 @@ object QuestionCardBinder {
             }
             else -> {
                 item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_night else R.drawable.bg_fb_circle
+                    if (night) R.drawable.bg_fb_circle_night else R.drawable.bg_practice_circle
                 )
                 item.tvKey.setTextColor(
                     ContextCompat.getColor(

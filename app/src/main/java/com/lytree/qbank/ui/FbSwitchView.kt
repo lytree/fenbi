@@ -29,7 +29,11 @@ class FbSwitchView @JvmOverloads constructor(
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
-    private val onColor = ContextCompat.getColor(context, R.color.fb_primary)
+    var onColor = ContextCompat.getColor(context, R.color.fb_primary)
+        set(value) {
+            field = value
+            invalidate()
+        }
     /** 轨道「关」态颜色，夜间模式会换深一档 */
     private var offColor = ContextCompat.getColor(context, R.color.fb_switch_track_off)
     private var thumbColor = ContextCompat.getColor(context, R.color.fb_switch_thumb)
