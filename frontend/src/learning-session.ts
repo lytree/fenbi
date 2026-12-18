@@ -79,7 +79,7 @@ function extrasKey(sessionId: string): string {
 }
 
 export function loadSessionExtras(sessionId: string): LearningSessionExtras {
-  const fallback: LearningSessionExtras = { marked: [], materialMode: 'split', materialWidth: 42 }
+  const fallback: LearningSessionExtras = { marked: [], materialMode: 'stack', materialWidth: 42 }
   if (!sessionId) return fallback
   try {
     const raw = JSON.parse(localStorage.getItem(extrasKey(sessionId)) || 'null') as Partial<LearningSessionExtras> | null

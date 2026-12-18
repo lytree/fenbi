@@ -47,7 +47,7 @@ class PaperListFragment : Fragment(), Refreshable {
     private var _binding: FragmentListBinding? = null
     private val binding get() = _binding!!
     private val adapter by lazy {
-        PaperTreeAdapter((resources.configuration.screenWidthDp / 360).coerceIn(1, 3))
+        PaperTreeAdapter((resources.configuration.screenWidthDp / 300).coerceIn(1, 4))
     }
     /** 列表刷新任务：连续刷新时取消上一次，避免旧结果后到覆盖新结果 */
     private var refreshJob: Job? = null
@@ -98,6 +98,7 @@ class PaperListFragment : Fragment(), Refreshable {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
+        binding.studyFilter.setOnCheckedChangeListener { _, _ -> render() }
         binding.titleBar.setTitle(getString(R.string.page_papers))
         archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) {
             if (selecting) exitSelection() else showArchivedSets()
@@ -119,6 +120,9 @@ class PaperListFragment : Fragment(), Refreshable {
         }
         binding.list.adapter = adapter
         // 整张卡 = 整卷作答；行尾箭头才是展开层级
+        adapter.onRecord = { record ->
+            com.lytree.qbank.ui.record.RecordLauncher.open(requireContext(), db, record, viewLifecycleOwner.lifecycleScope)
+        }
         adapter.onPaperClick = { paper ->
             if (paper.isLocallyUsable) startExam(paper.id, paper.name) else promptDownload(paper)
         }
@@ -883,10 +887,17 @@ class PaperListFragment : Fragment(), Refreshable {
         if (_binding == null) return
         refreshJob?.cancel()
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                db.listPaperSets(includeArchived = true, includeDisabledPapers = true)
+            val (loaded, progress) = withContext(Dispatchers.IO) {
+                val sets = db.listPaperSets(includeArchived = true, includeDisabledPapers = true)
+                val records = db.listRecords().asSequence()
+                    .filter { it.paperId > 0 && (it.isDone || it.isOngoing) &&
+                        it.preset in listOf("", SessionPreset.PAPER_EXAM.code, SessionPreset.PAPER_PRACTICE.code) }
+                    .groupBy { it.paperId to it.scope }
+                    .mapValues { (_, rows) -> rows.firstOrNull { it.isOngoing } ?: rows.first() }
+                sets to records
             }
             if (_binding == null) return@launch
+            adapter.progress = progress
             archivedSets = loaded.filter { it.archived }
             // 保留归档父组，分栏时再决定隐藏整棵子树还是标记本机归档。
             val allRoots = PaperSetTree.roots(loaded, includeArchived = true)
@@ -969,8 +980,27 @@ class PaperListFragment : Fragment(), Refreshable {
     /** 按当前展开状态重排这棵树（不查库） */
     private fun render() {
         if (_binding == null) return
+        val filter = binding.studyFilter.checkedRadioButtonId
+        fun matching(set: PaperSet): PaperSet? {
+            val children = set.children.mapNotNull(::matching)
+            val papers = set.papers.filter { paper ->
+                val record = adapter.progress[paper.id to ""]
+                when (filter) {
+                    R.id.filterActive -> record?.isOngoing == true
+                    R.id.filterDone -> record?.isDone == true
+                    R.id.filterLocal -> paper.isLocallyUsable
+                    else -> true
+                }
+            }
+            if (children.isEmpty() && papers.isEmpty()) return null
+            return set.copy(papers = papers, children = children)
+        }
+        val filtering = filter != R.id.filterAll && filter != View.NO_ID
+        val shown = if (filtering) roots.mapNotNull(::matching) else roots
+        binding.emptyBox.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        if (roots.isNotEmpty() && shown.isEmpty()) binding.empty.text = "当前筛选下暂无试卷"
         adapter.submit(
-            sets = roots,
+            sets = shown,
             fullSets = if (local) fullSets else emptyMap(),
             collapsed = collapsed,
             expandedPapers = expandedPapers,

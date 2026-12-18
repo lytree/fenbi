@@ -73,16 +73,16 @@ describe('LearningReport 连续复盘导航', () => {
     await w.findAll('.lr-filters button').find((b) => b.text().includes('错题'))!.trigger('click')
     await flushPromises()
     expect(w.get('.lr-position').text()).toContain('筛选结果 1 / 2')
-    expect(w.get('.lr-question h3').text()).toContain('2.')
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('2.')
 
     await w.get('.lr-bottom-nav > button:last-child').trigger('click')
     await nextTick()
     expect(w.get('.lr-position').text()).toContain('筛选结果 2 / 2')
-    expect(w.get('.lr-question h3').text()).toContain('3.')
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('3.')
 
     await w.get('.lr-bottom-nav > button:first-child').trigger('click')
     await nextTick()
-    expect(w.get('.lr-question h3').text()).toContain('2.')
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('2.')
   })
 
   it('错题答题卡保留原题号，下一错题回到解析', async () => {
@@ -91,7 +91,7 @@ describe('LearningReport 连续复盘导航', () => {
     await w.get('.lr-bottom-position').trigger('click')
     expect(w.findAll('#lr-question-grid button:not([hidden])').map(b => b.text())).toEqual(['2', '3'])
     await w.get('.lr-next-wrong').trigger('click')
-    expect(w.get('.lr-question h3').text()).toContain('3.')
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('3.')
     expect(w.get('#lr-question-grid').attributes('hidden')).toBeDefined()
   })
 
@@ -106,14 +106,14 @@ describe('LearningReport 连续复盘导航', () => {
     await nextTick()
     await flushPromises()
     expect(w.get('.lr-empty-filter').text()).toContain('没有题目')
-    expect(w.get('.lr-question').attributes('hidden')).toBeDefined()
+    expect(w.findAll('.lr-question')).toHaveLength(0)
     expect(w.get('.lr-bottom-position').text()).toContain('无匹配题目')
 
     await w.get('.lr-empty-filter button').trigger('click')
     await flushPromises()
     await nextTick()
     expect(w.get('.lr-empty-filter').attributes('hidden')).toBeDefined()
-    expect(w.get('.lr-question').attributes('hidden')).toBeUndefined()
+    expect(w.findAll('.lr-question')).toHaveLength(3)
     expect(w.findAll('#lr-question-grid button')).toHaveLength(3)
   })
 })

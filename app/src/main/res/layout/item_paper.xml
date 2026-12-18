@@ -10,7 +10,7 @@
     android:layout_marginTop="@dimen/fb_space_4"
     android:padding="@dimen/fb_space_12"
     android:gravity="center_vertical"
-    android:orientation="horizontal">
+    android:orientation="vertical">
 
     <ImageView
         android:id="@+id/select"
@@ -23,9 +23,8 @@
         tools:visibility="visible" />
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
         android:orientation="vertical">
 
         <TextView
@@ -44,6 +43,19 @@
             android:maxLines="1" />
     </LinearLayout>
 
+    <ProgressBar
+        android:id="@+id/answerProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:layout_marginTop="6dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
     <TextView
         android:id="@+id/profileAction"
         style="@style/FbTextButton"
@@ -59,6 +71,11 @@
 
     <TextView
         android:id="@+id/downloadState"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:minHeight="48dp"
+        android:gravity="center"
+        android:maxLines="2"
         style="@style/FbPill"
         android:layout_marginStart="@dimen/fb_space_8"
         android:clickable="true"
@@ -78,11 +95,22 @@
     <!-- 展开层级：默认朝右，展开后转 90° 朝下 -->
     <ImageView
         android:id="@+id/expand"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_marginStart="@dimen/fb_space_8"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/tree_expand"
-        android:padding="3dp"
+        android:padding="14dp"
         android:src="@drawable/ic_fb_chevron" />
+    </LinearLayout>
+    <TextView
+        android:id="@+id/studyAction"
+        style="@style/FbTextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:gravity="center"
+        android:clickable="true"
+        android:focusable="true"
+        tools:text="继续作答  12/30" />
 </LinearLayout>

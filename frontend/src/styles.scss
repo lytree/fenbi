@@ -9743,3 +9743,59 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     white-space: nowrap;
   }
 }
+
+/* 统计首页和桌面编辑区 */
+.tool-mask:has([data-tool="paperStats"]) {
+  padding: 0;
+  .tool-dialog {
+    width: 100%; max-width: none; height: 100dvh; max-height: none;
+    border: 0; border-radius: 0; background: var(--bg-layout);
+  }
+  .tool-head, .tool-body { width: min(100%, 1520px); margin-inline: auto; padding: clamp(14px, 2vw, 32px); }
+  .tool-close { width: auto; color: var(--primary); padding-inline: 12px; }
+  .tool-body { overflow: auto; }
+  .stats-metrics, .paper-stats dl {
+    display: grid; gap: 16px; grid-template-columns: repeat(4,minmax(0,1fr)); margin-block: 20px;
+    > * { text-align: left; background: var(--bg-container); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    strong, dd { display: block; margin: 10px 0 0; font-size: clamp(20px,2vw,32px); color: var(--primary); }
+    [aria-pressed=true] { border-color: var(--primary); }
+    @media (max-width: 1279px) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    @media (max-width: 767px) { grid-template-columns: 1fr; }
+  }
+  .stats-set {
+    display: grid; grid-template-columns: 2fr repeat(3,1fr); gap: 12px; align-items: center;
+    text-align: left; width: 100%; margin-top: 10px; padding: 16px; border: none;
+    border-radius: 8px; background: var(--bg-container); color: var(--text);
+    progress { width: 100%; accent-color: var(--primary); }
+    &:hover { background: var(--primary-bg); }
+    @media (max-width: 767px) { grid-template-columns: repeat(2,1fr); }
+  }
+}
+@media (min-width: 1280px) {
+  .layout.sets-open:not(.pane-wide):not(.recite-layout) {
+    grid-template-columns: clamp(200px,15vw,260px) minmax(0,1fr) min(38vw,var(--preview-w,32vw));
+    gap: clamp(8px,1vw,18px);
+    &.no-preview { grid-template-columns: clamp(200px,15vw,260px) minmax(0,1fr); }
+    > .sidebar { position: static; width: 100%; min-width: 0; z-index: auto; box-shadow: none; }
+    > .drawer-mask { display: none; }
+    .editor { max-width: none; min-width: 0; }
+  }
+}
+@media (max-width: 1023px) {
+  .layout:not(.pane-wide) > .preview {
+    position: fixed; inset: var(--header-h) 0 0 auto; width: min(94vw,560px);
+    z-index: 45; background: var(--bg-container); box-shadow: var(--shadow-secondary);
+  }
+  .layout:not(.pane-wide) { grid-template-columns: minmax(0,1fr); }
+}
+.question-grid {
+  width: 100%; min-width: 540px; border-spacing: 0; background: var(--bg-container);
+  th, td { padding: 6px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { position: sticky; top: 0; background: var(--bg-sunken); z-index: 1; }
+  th:nth-child(3) { width: 38%; }
+  th:nth-child(4) { width: 15%; }
+  tr.active { background: var(--primary-bg); }
+  textarea { display: block; width: 100%; resize: vertical; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; color: inherit; }
+  textarea:focus { border-color: var(--primary); background: var(--bg-container); }
+  textarea::placeholder { color: var(--warning); }
+}

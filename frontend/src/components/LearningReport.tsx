@@ -430,11 +430,11 @@ export default defineComponent({
               <p>当前筛选下没有题目。</p>
               <button class="primary sm" onClick={() => setFilter('all')}>查看全部题目</button>
             </div>
-            {c ? (
-              <article class="lr-question"
-                hidden={filter.value !== 'all' && !currentInFilter.value}>
+            {filtered.value.map(c => (
+              <article key={c.position} class={['lr-question', 'lr-' + statusOf(c)]}
+                aria-current={c.position === position.value ? 'step' : undefined}>
                 <header>
-                  <h3 ref={currentHeading} tabindex={-1}>{c.no}. {TYPE_LABEL[c.type as QuestionType] ?? c.type}
+                  <h3 ref={el => { if (el instanceof HTMLElement && c.position === position.value) currentHeading.value = el }} tabindex={-1}>{c.no}. {TYPE_LABEL[c.type as QuestionType] ?? c.type}
                     {Number(c.full) > 0 ? <span>{roundScore(c.full)} 分</span> : null}
                   </h3>
                   <div class="lr-question-actions">
@@ -463,8 +463,8 @@ export default defineComponent({
                 {c.note ? <div class="lr-note"><b>我的笔记</b><p>{c.note}</p></div> : null}
                 <nav class="lr-pager" aria-label="复盘题目操作">
                   <div class="lr-pager-nav">
-                    <button class="ghost" onClick={() => step(-1)}>‹ 上一题</button>
-                    <button class="ghost" onClick={() => step(1)}>下一题 ›</button>
+                    <button class="ghost" onClick={() => { position.value = c.position; step(-1) }}>‹ 上一题</button>
+                    <button class="ghost" onClick={() => { position.value = c.position; step(1) }}>下一题 ›</button>
                   </div>
                   <div class="lr-pager-practice">
                     <button class="primary" onClick={() => retry(true)}>错题重做</button>
@@ -472,7 +472,7 @@ export default defineComponent({
                   </div>
                 </nav>
               </article>
-            ) : null}
+            ))}
             <nav class="lr-bottom-nav" aria-label="常驻复盘导航">
               <button class="ghost" onClick={() => step(-1)}>‹ 上一题</button>
               <button class="lr-bottom-position" onClick={() => void toggleQuestionGrid()} aria-expanded={showQuestionGrid.value}

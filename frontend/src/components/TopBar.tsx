@@ -1,5 +1,4 @@
 import { computed, defineComponent } from 'vue'
-import { serverMode } from '../api'
 import {
   downloadDraft, flushDraft, issueCounts, markDirty, markReciteDirty, openTool, publish, recite, resetRecite, saveRecite,
   publicationProgress, state, switchMode, toast, ui,
@@ -69,7 +68,7 @@ export default defineComponent({
 
     return () => {
       const reciteMode = state.mode === 'recite'
-      const canShowStats = serverMode()
+      const canShowStats = true
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
       // 服务器托管（/web）时题库与背诵都走服务端存储

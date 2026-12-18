@@ -1763,7 +1763,7 @@ object QuestionCardBinder {
                     if (night) R.drawable.bg_fb_circle_right_night else R.drawable.bg_fb_circle_right
                 )
                 item.tvKey.setTextColor(
-                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else android.R.color.white)
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else R.color.on_right)
                 )
             }
             reveal == Reveal.WRONG -> {

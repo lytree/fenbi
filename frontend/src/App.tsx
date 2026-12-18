@@ -28,7 +28,7 @@ import {
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   openSet, openTool, publish, recite, resetFilters, saveLibrary,
   saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
-  stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes,
+  stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes, updateQuestion,
 } from './store'
 import { isFullPane, openFullPage } from './fullview'
 import type { FullPane } from './fullview'
@@ -42,18 +42,23 @@ export default defineComponent({
   name: 'App',
   setup() {
     /** 低于这个宽度默认收起预览，把地方让给编辑区；手动开合后按手动来 */
-    const NARROW_PREVIEW = 1180
+    const NARROW_PREVIEW = 1023
+    const tableMode = ref(false)
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
     const previewHidden = ref(typeof window !== 'undefined' && window.innerWidth <= NARROW_PREVIEW)
     let previewManual: boolean | null = null
 
-    /** 套卷列表改成左侧抽屉：默认收起，按导航轨的「套卷」拉出来 */
-    const setsOpen = ref(false)
+    let desktop = window.innerWidth >= 1280
+    const setsOpen = ref(window.innerWidth >= 1280)
     const toggleSets = () => { setsOpen.value = !setsOpen.value }
-    const closeSets = () => { setsOpen.value = false }
+    const closeSets = () => { if (window.innerWidth < 1280) setsOpen.value = false }
 
     const syncViewport = () => {
+      if (desktop !== (window.innerWidth >= 1280)) {
+        desktop = window.innerWidth >= 1280
+        setsOpen.value = desktop
+      }
       const narrow = window.innerWidth <= NARROW_PREVIEW
       previewHidden.value = previewManual ?? narrow
     }
@@ -145,6 +150,7 @@ export default defineComponent({
         // 自动打开的「第一组」跳过归档的：归档组不在编辑列表里，打开它只会让人以为点错了
         const first = state.sets.find((s) => s.id > 0 && !s.archived)
         if (first) await openSet(first.id, { force: true })
+        if (!location.search && !location.hash) openTool('paperStats')
       } catch (e) {
         // 这里也可能是「这组太大，超过单卷上限」这类业务错误，别一律说成连不上
         const msg = e instanceof Error ? e.message : '加载失败'
@@ -294,12 +300,14 @@ export default defineComponent({
                       <div class="tb-row">
                         <div class="seg" title="编辑视图：按题平铺 / 按材料成块">
                           <button
-                            class={['seg-btn', state.view === 'list' && 'on']}
+                            class={['seg-btn', state.view === 'list' && !tableMode.value && 'on']}
                             data-view="list"
-                            onClick={() => { state.view = 'list' }}
+                            onClick={() => { tableMode.value = false; state.view = 'list' }}
                           >
                             题目 {currentQuestions().length}
                           </button>
+                          <button class={['seg-btn', state.view === 'list' && tableMode.value && 'on']}
+                            data-view="table" onClick={() => { state.view = 'list'; tableMode.value = true }}>表格</button>
                           <button
                             class={['seg-btn', state.view === 'material' && 'on']}
                             data-view="material"
@@ -509,7 +517,22 @@ export default defineComponent({
                           ? <MaterialList />
                           : state.view === 'board'
                             ? <GroupBoard />
-                            : <QuestionList />}
+                            : tableMode.value ? <table class="question-grid">
+                              <thead><tr>{['题号','题型','题干','答案','解析'].map(label => <th key={label}>{label}</th>)}</tr></thead>
+                              <tbody>{visibleIndexes().map(i => {
+                                const q = currentQuestions()[i]
+                                const select = () => { state.focused = q._uid }
+                                return <tr key={q._uid} class={{ active: state.focused === q._uid }}
+                                  onFocusin={select} onClick={select}>
+                                  <td>{i+1}</td><td>{TYPE_SHORT[q.type]}</td>
+                                  {(['stem','answer','analysis'] as const).map(field =>
+                                    <td key={field}><textarea rows={2} value={q[field]}
+                                      aria-label={`第${i+1}题${field === 'stem' ? '题干' : field === 'answer' ? '答案' : '解析'}`}
+                                      placeholder={field === 'answer' ? '缺答案' : '待填写'}
+                                      onInput={ev => updateQuestion(q,field,(ev.target as HTMLTextAreaElement).value)} /></td>)}
+                                </tr>
+                              })}</tbody>
+                            </table> : <QuestionList />}
                     </div>
                   </div>
                 </div>

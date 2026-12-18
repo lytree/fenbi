@@ -683,3 +683,31 @@
   .le-timer.is-urgent { animation: none; }
   .ll-paper-card, .ll-record-card { transition: none; }
 }
+
+.le-block { max-width: var(--paper-width); margin: 0 auto 20px; }
+.le-block h2 { scroll-margin-top: 20px; }
+.learning-exam, .exam-root, .learning-report {
+  --paper-width: 1150px;
+  .le-question, .exam-block:not(.compact) .exam-q, .lr-question, .exam-report-list .pv-q {
+    border-radius: 8px; padding: 0 20px 20px; background: var(--bg-container);
+    box-shadow: var(--shadow-tertiary);
+  }
+  .le-stem, .lr-stem, .pv-stem { font-size: 15px; line-height: 1.95; }
+  .pv-tagrow { min-height: 50px; }
+  .le-options, .exam-block:not(.compact) .pv-opts { row-gap: clamp(12px,3.8vh,34px); }
+  .le-option, .exam-block:not(.compact) .exam-opt { min-height: 48px; font-size: 15px; }
+  .le-option-key, .exam-opt .pv-key { flex: 0 0 30px; width: 30px; height: 30px; }
+  .lr-question { margin-bottom: 20px; border-top: 2px solid var(--border); }
+  .lr-correct { border-top-color: var(--success); }
+  .lr-wrong { border-top-color: var(--error); }
+}
+@media (min-width: 960px) {
+  .learning-exam .le-header, .exam-root .exambar {
+    min-height: 60px; padding-inline: max(20px, (100% - 1150px) / 2);
+  }
+  .learning-exam .le-sheet-panel { max-height: min(70dvh,480px); border-radius: 14px 14px 0 0; }
+  .le-sheet-panel .le-sheet-grid {
+    max-width: 820px; grid-template-columns: repeat(auto-fill,36px); gap: 20px;
+    .le-cell { height: 36px; border-radius: 6px; }
+  }
+}

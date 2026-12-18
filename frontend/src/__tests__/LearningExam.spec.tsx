@@ -62,6 +62,10 @@ describe('LearningExam 常驻导航与答题卡', () => {
   it('固定底栏可连续翻题，首尾禁用且末题显示交卷', async () => {
     const w = await mountExam()
     const prev = w.get('.le-footer-prev')
+    expect(w.findAll('.le-block .le-question')).toHaveLength(3)
+    await w.findAll('.le-block')[1].trigger('pointerdown')
+    expect(exam.position).toBe(1)
+    await prev.trigger('click')
     expect((prev.element as HTMLButtonElement).disabled).toBe(true)
     expect(w.get('.le-sheet-button').text()).toContain('1/3')
 
