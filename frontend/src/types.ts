@@ -420,6 +420,7 @@ export interface MindMapTopic {
   nodes: MindMapNode[]
   /** 连线题单独存：新树把它们错还原成了父子，配对关系以这里为准 */
   pairs: MindMapPair[]
+  questions?: { prompt: string, answer: string }[]
 }
 
 /** 书里的一个大板块 */

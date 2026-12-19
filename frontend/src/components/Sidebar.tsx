@@ -2,12 +2,12 @@ import { computed, defineComponent, nextTick, ref, watchEffect, Teleport } from 
 import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
-  askConfirm, askText, loadSets, mindmap, newPaper,
+  askConfirm, askText, loadSets, newPaper,
   openSet, publishSetTree, reorderSets, requestDeleteSet, setSetArchived, setTree, state, toast, ui,
 } from '../store'
 import { hasUnsavedLessonDrafts } from '../lesson-draft'
 
-/** 左侧：题库模式 = App 里的「导入组」列表；背诵模式 = 背诵集目录 */
+/** 左侧：题库模式 = App 里的「导入组」列表 */
 export default defineComponent({
   name: 'Sidebar',
   props: {
@@ -202,38 +202,6 @@ export default defineComponent({
     }
 
     return () => {
-      if (state.mode === 'recite') {
-        const sections = mindmap.catalog?.sections ?? []
-        const collections = [...new Set(sections.map(s => s.collection ?? ''))]
-        return (
-          <aside class="sidebar" aria-label="背诵集目录">
-            <div class="side-head">
-              <strong>背诵集</strong>
-              <span class="pill">{collections.length} 套</span>
-            </div>
-            <div class="side-list">
-              {[null, ...collections].map(name => {
-                const groups = sections.filter(s => name === null || (s.collection ?? '') === name)
-                return (
-                  <button key={name === null ? 'all' : 'set:' + name}
-                    class={['side-item', mindmap.collection === name && 'active']}
-                    onClick={() => {
-                      mindmap.collection = name
-                      mindmap.section = 'all'
-                      props.afterPick?.()
-                    }}>
-                    <span>
-                      <span class="nm">{name === null ? '全部背诵集' : name || '默认背诵集'}</span>
-                      <span class="mt">{groups.length} 组 · {groups.reduce((sum, g) => sum + g.topics.length, 0)} 主题</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </aside>
-        )
-      }
-
       const archived = state.sets.filter((s) => s.archived)
 
       return (

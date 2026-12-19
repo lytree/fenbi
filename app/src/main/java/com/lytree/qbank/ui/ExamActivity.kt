@@ -709,6 +709,7 @@ class ExamActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = { q -> onAnswered(q) },
+            bindExamEnd = ::bindExamEnd,
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
@@ -763,6 +764,7 @@ class ExamActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = { q -> onAnswered(q) },
+            bindExamEnd = ::bindExamEnd,
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
@@ -1259,6 +1261,7 @@ class ExamActivity : AppCompatActivity() {
                 onInkClicked = { qq -> startInkFor(qq) },
                 onNoteClicked = { qq -> showNoteDialog(qq) },
                 onAnswerChanged = { qq -> onSplitAnswered(qq) },
+                bindExamEnd = ::bindExamEnd,
                 onTextAnswerChanged = { qq -> onTextAnswered(qq) },
                 onStructuredAnswerChanged = { qq, payload, summary -> onStructuredAnswered(qq, payload, summary) },
                 onFullScreenWrite = { qq, text -> launchFullScreenWriting(qq, text) },
@@ -1860,6 +1863,7 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun scheduleProgressSave() {
+        refreshExamEnd()
         // 输入后短延迟落库；连续点选不会每个事件都写一次 SQLite。
         binding.root.removeCallbacks(progressSaveRunnable)
         binding.root.postDelayed(progressSaveRunnable, PROGRESS_SAVE_DEBOUNCE_MS)
@@ -2514,6 +2518,30 @@ class ExamActivity : AppCompatActivity() {
     }
 
     // ---------------- 答题卡 ----------------
+
+    private val endCards = java.util.WeakHashMap<android.widget.TextView, Unit>()
+
+    private fun bindExamEnd(card: ItemQuestionPageBinding, position: Int) {
+        endCards.remove(card.endCard)
+        if (position != questions.lastIndex || reciteMode || submitted) return
+        card.examEnd.visibility = View.VISIBLE
+        val color = getColor(if (nightMode) R.color.fb_night_card_num_answered else R.color.fb_primary)
+        card.endCard.setTextColor(color)
+        card.endSubmit.setTextColor(color)
+        card.endCard.setOnClickListener { openAnswerCard() }
+        card.endSubmit.setOnClickListener { if (!submitting && !submitted) confirmSubmit() }
+        endCards[card.endCard] = Unit
+        refreshExamEnd()
+    }
+
+    private fun refreshExamEnd() {
+        if (endCards.isEmpty()) return
+        val answered = questions.count { hasVisibleAnswer(it) }
+        val partial = answered - questions.count { isFullyAnswered(it) }
+        val status = "答题卡  ›\n已答 ${answered - partial} · 未答 ${questions.size - answered}" +
+            if (partial > 0) " · 部分作答 $partial" else ""
+        endCards.keys.forEach { it.text = status }
+    }
 
     private fun openAnswerCard() {
         // 答题卡用的是「题号位置」(0-based)，不是数据库里的 question.id

@@ -171,7 +171,7 @@ export default defineComponent({
               class="search"
               value={queryInput.value}
               spellcheck={false}
-              placeholder="搜词条 / 拼音 / 释义 / 标签…（回车也行，输入会自动搜）"
+              placeholder="搜词条、拼音、释义或标签"
               onInput={onQueryInput}
             />
             <div class="toolbar-actions">
@@ -179,7 +179,7 @@ export default defineComponent({
             </div>
           </div>
 
-          <div class="qlist rlist">
+          <div key={page} class="qlist rlist word-list">
             {shown.length === 0
               ? <div class="empty-inline">{recite.loading ? '读取中…' : '没有命中的词条'}</div>
               : shown.map((w) => {
@@ -203,31 +203,31 @@ export default defineComponent({
                   </div>
                 )
               })}
-            {recite.words.length > recite.wordPageSize
-              ? (
-                <div class="pager">
-                  <button class="pager-step" disabled={page <= 1} onClick={() => setWordPage(page - 1)}>上一页</button>
-                  <div class="pager-pages">
-                    {pageWindow(page, pageCount).map((p, i) =>
-                      p === '…'
-                        ? <span key={`gap-${i}`} class="pager-gap">…</span>
-                        : (
-                          <button
-                            key={p}
-                            class={['pager-num', p === page && 'on']}
-                            title={`第 ${p} 页`}
-                            onClick={() => setWordPage(p)}
-                          >
-                            {p}
-                          </button>
-                        ))}
-                  </div>
-                  <button class="pager-step" disabled={page >= pageCount} onClick={() => setWordPage(page + 1)}>下一页</button>
-                  <span class="pager-info">共 {recite.words.length} 条 · {pageCount} 页</span>
-                </div>
-              )
-              : null}
           </div>
+          {recite.words.length > recite.wordPageSize
+            ? (
+              <div class="pager">
+                <button class="pager-step" disabled={page <= 1} onClick={() => setWordPage(page - 1)}>上一页</button>
+                <div class="pager-pages">
+                  {pageWindow(page, pageCount).map((p, i) =>
+                    p === '…'
+                      ? <span key={`gap-${i}`} class="pager-gap">…</span>
+                      : (
+                        <button
+                          key={p}
+                          class={['pager-num', p === page && 'on']}
+                          title={`第 ${p} 页`}
+                          onClick={() => setWordPage(p)}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                </div>
+                <button class="pager-step" disabled={page >= pageCount} onClick={() => setWordPage(page + 1)}>下一页</button>
+                <span class="pager-info">{page} / {pageCount} 页 · 共 {recite.words.length} 条</span>
+              </div>
+            )
+            : null}
         </>
       )
     }

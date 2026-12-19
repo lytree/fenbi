@@ -4,6 +4,7 @@ import MindMapPane from '../components/MindMapPane'
 import {
   addMindMapChild, addMindMapSibling, indentMindMapNode, mindMapIssue, mindMapLocate,
   mindmap, moveMindMapNode, outdentMindMapNode, removeMindMapNode, toggleMindMapTopic,
+  editCollection, namedCollections, openCollection, recite, ui,
 } from '../store'
 import type { MindMapCatalog } from '../types'
 
@@ -54,6 +55,29 @@ const topic = () => mindmap.catalog!.sections[0].topics[0]
 beforeEach(() => {
   mindmap.catalog = catalog()
   mindmap.dirty = false
+})
+
+it('新增背诵集后选中第一组，切回全部时保留新入口', async () => {
+  const previous = recite.subject
+  recite.subject = 'mindmap'
+  try {
+    const pending = editCollection()
+    const modal = ui.modal
+    if (modal?.kind !== 'text') throw new Error('未显示名称输入框')
+    modal.resolve(' 专项复习 ')
+    await pending
+    expect(namedCollections.value).toEqual(['专项复习'])
+    expect(mindmap.collection).toBe('专项复习')
+    expect(mindmap.catalog!.sections[0]).toMatchObject({ id: mindmap.section, name: '第一组', mode: 'list' })
+    expect(mindmap.dirty).toBe(true)
+    await openCollection(null)
+    expect(mindmap.collection).toBeNull()
+    expect(namedCollections.value).toEqual(['专项复习'])
+  } finally {
+    ui.modal = null
+    recite.subject = previous
+    mindmap.openTopics = []
+  }
 })
 
 describe('mindMapLocate', () => {

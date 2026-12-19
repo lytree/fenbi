@@ -19,13 +19,21 @@
         android:paddingBottom="@dimen/fb_space_8"
         tools:text="共 10 个板块 36 个主题 · 点主题展开，点分支收起" />
 
-    <Spinner
+    <HorizontalScrollView
         android:id="@+id/collectionPicker"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
         android:layout_marginHorizontal="@dimen/fb_page_pad"
         android:contentDescription="@string/recite_collections"
-        android:visibility="gone" />
+        android:visibility="gone">
+        <LinearLayout
+            android:id="@+id/collectionChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingBottom="@dimen/fb_space_8" />
+    </HorizontalScrollView>
 
     <HorizontalScrollView
         android:id="@+id/sectionBar"

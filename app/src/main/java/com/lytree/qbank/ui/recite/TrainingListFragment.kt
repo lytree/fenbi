@@ -26,6 +26,7 @@ class TrainingListFragment : Fragment(R.layout.fragment_training_list) {
         }
 
         binding.politics.entry(ReciteSection.POLITICS, R.string.recite_tab_politics, R.string.training_politics_desc)
+        binding.library.entry(ReciteSection.LIBRARY, R.string.title_recite_politics, R.string.training_library_desc)
         binding.common.entry(ReciteSection.COMMON, R.string.recite_tab_common, R.string.training_common_desc)
         binding.words.entry(ReciteSection.WORDS, R.string.recite_tab_words, R.string.training_words_desc)
         binding.calc.entry(ReciteSection.CALC, R.string.recite_tab_calc, R.string.training_calc_desc)

@@ -49,7 +49,7 @@ export default defineComponent({
     }
     return () => {
       const tool = editorUi.tool
-      if (!tool || state.mode !== 'paper') return null
+      if (!tool || (state.mode !== 'paper' && tool !== 'server')) return null
       const counts = issueCounts()
 
       const badge = () => {

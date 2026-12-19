@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api'
 import { mount } from '@vue/test-utils'
 import RecitePreview from '../components/RecitePreview'
 import LibraryPane from '../components/LibraryPane'
 import {
   LIBRARY_PAGE, library, libraryBlankCount, libraryGroups, libraryItemIssue, libraryPreviewItem,
   libraryShown, libraryShowMore, libraryVisibleItems, moveLibraryItemToTag, recite,
-  toggleLibraryItem, updateLibraryItemText,
+  loadLibrary, toggleLibraryItem, updateLibraryItemText, ui,
 } from '../store'
 import type { LibraryCatalog } from '../types'
 
@@ -74,6 +75,45 @@ beforeEach(() => {
 })
 
 describe('大纲分组与筛选', () => {
+  it('重命名保留关联，新增后仍能返回全部主题', async () => {
+    const pane = mount(LibraryPane)
+    mounted.push(pane)
+    const submit = async (selector: string, value: string) => {
+      await pane.get(selector).trigger('click')
+      const modal = ui.modal
+      if (modal?.kind !== 'text') throw new Error('未打开主题编辑框')
+      modal.resolve(value)
+      ui.modal = null
+      await pane.vm.$nextTick()
+      await pane.vm.$nextTick()
+    }
+    await submit('.lib-rename', '政策文件')
+    expect(library.catalog!.items[0].tags).toContain('wenjian')
+    expect(pane.get('.lib-group-head').text()).toContain('政策文件')
+    await submit('.lib-topic-title button', '时事')
+    expect(library.tag).not.toBe('all')
+    expect(library.dirty).toBe(true)
+    await pane.get('.lib-topic').trigger('click')
+    expect(library.tag).toBe('all')
+    expect(pane.findAll('.lib-item')).toHaveLength(3)
+  })
+
+  it('无挖空条目省略 answers 时仍能显示正文和搜索答案', async () => {
+    const data = catalog()
+    Reflect.deleteProperty(data.items[2], 'answers')
+    const request = vi.spyOn(api, 'library').mockResolvedValueOnce(data)
+    try {
+      await loadLibrary(true)
+      const pane = mount(LibraryPane)
+      mounted.push(pane)
+      expect(pane.text()).toContain('这一步没有挖空，整句显示。')
+      library.query = '2035'
+      expect(libraryVisibleItems.value.map(item => item.id)).toEqual(['a1'])
+    } finally {
+      request.mockRestore()
+    }
+  })
+
   it('按内容标签分段，来源标签不单独成段', () => {
     const groups = libraryGroups.value
     expect(groups.map((g) => g.tag?.id)).toEqual(['wenjian', 'jingji'])

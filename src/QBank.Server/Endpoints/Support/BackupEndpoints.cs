@@ -40,6 +40,17 @@ public static class BackupEndpoints
             return Results.Json(new { id, bytes = payloadBytes.Length, sha256 = sha, createdAt = now }, statusCode: 201);
         });
 
+        app.MapDelete("/v1/backups/files/{id}", async (HttpRequest request, QBankDbContext db, string id) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var count = await db.SnapshotFiles
+                .Where(s => s.Id == id && s.AccountId == account.Id)
+                .ExecuteDeleteAsync();
+            if (count == 0) return Api.Error(404, "NOT_FOUND", "找不到这份云端备份");
+            return Results.NoContent();
+        });
+
         app.MapGet("/v1/backups", async (HttpRequest request, QBankDbContext db) =>
         {
             var account = await Api.Auth(request, db, Api.Now());

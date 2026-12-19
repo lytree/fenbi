@@ -11,7 +11,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.lytree.qbank.R
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.db.PaperSet
@@ -46,9 +46,7 @@ class PaperListFragment : Fragment(), Refreshable {
 
     private var _binding: FragmentListBinding? = null
     private val binding get() = _binding!!
-    private val adapter by lazy {
-        PaperTreeAdapter((resources.configuration.screenWidthDp / 300).coerceIn(1, 4))
-    }
+    private val adapter = PaperTreeAdapter()
     /** 列表刷新任务：连续刷新时取消上一次，避免旧结果后到覆盖新结果 */
     private var refreshJob: Job? = null
     private var paperOperationBusy = false
@@ -108,16 +106,7 @@ class PaperListFragment : Fragment(), Refreshable {
         }
         binding.titleBar.addIconAction(R.drawable.ic_search, "题目检索") { openQuestionSearch() }
 
-        if (adapter.columns > 1) {
-            val side = resources.getDimensionPixelSize(R.dimen.fb_page_pad) -
-                resources.getDimensionPixelSize(R.dimen.fb_space_4)
-            binding.list.setPadding(side, 0, side, binding.list.paddingBottom)
-        }
-        binding.list.layoutManager = GridLayoutManager(requireContext(), adapter.columns).apply {
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int) = adapter.spanSize(position)
-            }
-        }
+        binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
         // 整张卡 = 整卷作答；行尾箭头才是展开层级
         adapter.onRecord = { record ->
@@ -910,12 +899,6 @@ class PaperListFragment : Fragment(), Refreshable {
             }
             localRoots = PaperSetTree.forSource(allRoots, local = true)
             remoteRoots = PaperSetTree.forSource(allRoots, local = false, catalogGids = catalogGids.orEmpty())
-            // 宽屏首次进入先展示套卷概览，已有的展开选择优先。
-            if (allRoots.isNotEmpty() && adapter.columns > 1 &&
-                !prefs().contains(KEY_COLLAPSED) && expandedPapers.isEmpty()
-            ) {
-                allRoots.mapTo(collapsed, adapter::keyOf)
-            }
             // 卷被删 / 重组后，缓存里的结构与展开状态跟着失效，别在树上留下点不开的行
             val ids = (localRoots + remoteRoots).flatMap(::subtreePapers)
                 .filter { it.isLocallyUsable }.map { it.id }.toHashSet()

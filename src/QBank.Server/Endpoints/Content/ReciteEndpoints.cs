@@ -19,6 +19,30 @@ public static class ReciteEndpoints
 
     public static IEndpointRouteBuilder MapReciteEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/v1/recite/offline", async (HttpRequest request, QBankDbContext db) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Results.Unauthorized();
+            request.HttpContext.Response.Headers.CacheControl = "private, no-store";
+            var bundle = new JsonObject();
+            foreach (var key in new[] { ReciteContent.SubjectLibrary, ReciteContent.SubjectCommon,
+                         ReciteContent.SubjectMindMap, ReciteContent.SubjectWords })
+            {
+                var doc = await LoadAsync(db, account.Id, key);
+                var content = key switch
+                {
+                    ReciteContent.SubjectLibrary => ReciteContent.SummarizeLibrary(doc.Payload, doc.HasEdits),
+                    ReciteContent.SubjectCommon => ReciteContent.SummarizeCards(doc.Payload, key, doc.HasEdits),
+                    ReciteContent.SubjectMindMap => ReciteContent.SummarizeMindMap(doc.Payload, doc.HasEdits),
+                    _ => new JsonObject { ["words"] = new JsonArray(doc.Payload["words"]!.AsArray()
+                        .OfType<JsonObject>().Where(w => w["deletedAt"] is null).Select(w => w.DeepClone()).ToArray()) },
+                };
+                ApplyMetadata(content, doc);
+                bundle[key] = content;
+            }
+            return Results.Json(bundle);
+        });
+
         app.MapGet("/v1/recite/subjects", async (HttpRequest request, QBankDbContext db) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
@@ -307,7 +331,11 @@ public static class ReciteEndpoints
             {
                 filtered = filtered.Where(w => ReciteContent.Str(w, "category") == category);
             }
-            if (tag is not ("all" or ""))
+            if (tag == "" && request.Query.ContainsKey("tag"))
+            {
+                filtered = filtered.Where(w => SplitTags(ReciteContent.Str(w, "tag")).Count == 0);
+            }
+            else if (tag is not ("all" or ""))
             {
                 filtered = filtered.Where(w => SplitTags(ReciteContent.Str(w, "tag")).Contains(tag));
             }
@@ -348,6 +376,34 @@ public static class ReciteEndpoints
                 ["updatedAt"] = wordsDoc.UpdatedAt,
                 ["contentHash"] = wordsDoc.ContentHash,
             });
+        });
+
+        app.MapPost("/v1/words/rename-tag", async (HttpRequest request, QBankDbContext db) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if (account is null) return Api.Unauthorized();
+            var body = await ReadObject(request);
+            if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON 对象");
+            var old = ReciteContent.Str(body, "old").Trim();
+            var name = ReciteContent.Str(body, "name").Trim();
+            if (old.Length == 0 || name is "" or "all" || name == old || name.Contains('·') ||
+                ReciteContent.NormalizeTag(name) != name)
+                return Api.Error(400, "VALIDATION_FAILED", "请输入有效的单个标签名");
+            var doc = (await LoadAsync(db, account.Id, ReciteContent.SubjectWords)).Payload;
+            var changed = 0;
+            foreach (var word in doc["words"]!.AsArray().OfType<JsonObject>().Where(w => w["deletedAt"] is null))
+            {
+                var tags = SplitTags(ReciteContent.Str(word, "tag"));
+                if (tags.Contains(name)) return Api.Error(409, "DUPLICATE_TAG", "标签名已存在");
+                var index = tags.IndexOf(old);
+                if (index < 0) continue;
+                tags[index] = name;
+                word["tag"] = string.Join("·", tags);
+                changed++;
+            }
+            if (changed == 0) return Api.Error(404, "TAG_NOT_FOUND", "原标签不存在");
+            await SaveAsync(db, account.Id, ReciteContent.SubjectWords, doc);
+            return Results.Json(new { changed });
         });
 
         app.MapPost("/v1/word", async (HttpRequest request, QBankDbContext db) =>

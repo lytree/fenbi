@@ -3,11 +3,12 @@
     <string name="app_name">自定义试卷</string>
     <!-- 专项训练 -->
     <string name="recite_tab_politics">背诵集</string>
-    <string name="recite_tab_common">常识判断</string>
-    <string name="recite_tab_words">言语词库</string>
+    <string name="recite_tab_common">常识背诵</string>
+    <string name="recite_tab_words">词库</string>
     <string name="recite_tab_calc">计算练习</string>
     <string name="tab_recite">专项训练</string>
     <string name="training_politics_desc">按分组学习导图、列表和问答卡片</string>
+    <string name="training_library_desc">按主题遮答背诵，筛选未掌握条目</string>
     <string name="training_common_desc">按分类背诵常识卡片</string>
     <string name="training_words_desc">查词释义，积累近义词和成语</string>
     <string name="training_calc_desc">选择题型和题量，练习口算</string>
@@ -345,7 +346,7 @@
     <string name="tree_expand">展开层级</string>
 
     <!-- ===== 背诵（政治 / 常识，两套独立内容） ===== -->
-    <string name="title_recite_politics">政治背诵</string>
+    <string name="title_recite_politics">政治理论</string>
     <string name="title_recite_common">@string/recite_tab_common</string>
     <string name="recite_favorite">标为重点</string>
     <string name="recite_favorite_remove">取消重点</string>
@@ -442,7 +443,7 @@
     <string name="lib_tag_remain_fmt">剩 %1$d 条</string>
     <string name="lib_only_unmastered">只看未背</string>
     <string name="lib_untagged">未归类</string>
-    <string name="lib_empty">内容还没整理好</string>
+    <string name="lib_empty">暂无背诵条目，请登录后联网同步</string>
     <string name="lib_empty_unmastered">没有未背的内容了 · 关掉「只看未背」看全部</string>
     <string name="lib_blind">遮答预览</string>
     <string name="lib_blind_on">遮答预览已开 · 点行揭示</string>

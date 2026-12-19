@@ -79,7 +79,7 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
     private val folded = HashSet<String>()
 
     /** 资产里真实存在的标签 id：用来判断一条是「打了标签」还是「未归类」 */
-    private val tagIds by lazy { library.topicTags.map { it.id }.toHashSet() }
+    private var tagIds = emptySet<String>()
 
     private var fontLevel = 0
     /** 遮答预览：默认关。大纲页是「读」的地方，一进来就满屏下划线没法读 */
@@ -102,6 +102,7 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
         viewLifecycleOwner.lifecycleScope.launch {
             val context = requireContext()
             library = ReciteLibraryRepository.libraryAsync(context)
+            tagIds = library.topicTags.map { it.id }.toHashSet()
             done = ReciteLibraryRepository.doneIds(context)
             fontLevel = ReciteRepository.fontLevel(context)
             blind = ReciteLibraryRepository.blind(context)
@@ -126,6 +127,18 @@ class ReciteOutlineFragment : Fragment(), RecitePage {
             val last = ReciteLibraryRepository.lastScroll(context)
             if (last in rows.indices) binding.list.scrollToPosition(last)
             refreshEmpty()
+        }
+    }
+
+    fun reloadOffline() {
+        if (_binding == null) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val updated = ReciteLibraryRepository.libraryAsync(requireContext())
+            if (binding.list.adapter == null || updated === library) return@launch
+            library = updated
+            tagIds = library.topicTags.map { it.id }.toHashSet()
+            renderProgress()
+            rebuildRows()
         }
     }
 

@@ -1,10 +1,10 @@
-import { defineComponent, ref } from 'vue'
+import { computed, defineComponent, onUnmounted, ref } from 'vue'
 import type { LibraryItem } from '../types'
 import type { LibraryGroup } from '../store'
 import { renderRecite } from '../markdown'
 import {
-  addLibraryItem, askConfirm, library, libraryBlankCount, libraryGroups, libraryItemIssue,
-  libraryIssueCount, libraryLimitOf, libraryMainTag, libraryShowMore, libraryShown, librarySources,
+  addLibraryItem, askConfirm, askText, markLibraryDirty, toast, library, libraryBlankCount, libraryGroups, libraryItemIssue,
+  libraryIssueCount, libraryMainTag, libraryShowMore, libraryShown, librarySources,
   librarySourceTags, libraryTopicTags, libraryVisibleItems, loadLibrary, moveLibraryItemToTag,
   removeLibraryItem, resetLibrary, saveLibrary, toggleLibraryItem, ui, updateLibraryItemAnswer,
   updateLibraryItemSource, updateLibraryItemText,
@@ -32,8 +32,45 @@ export default defineComponent({
   setup() {
     if (!library.catalog && !library.loading) void loadLibrary()
 
-    const query = ref('')
+    const query = ref(library.query)
+    const topics = computed(() => {
+      const items = library.catalog?.items ?? []
+      const counts = new Map<string, number>()
+      for (const item of items) {
+        for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+      }
+      return [
+        { id: 'all', name: '全部主题', count: items.length },
+        ...libraryTopicTags.value.map(t => ({ ...t, count: counts.get(t.id) ?? 0 })),
+      ]
+    })
     let timer: number | undefined
+    onUnmounted(() => window.clearTimeout(timer))
+    const editTopic = async (id?: string) => {
+      const cat = library.catalog
+      if (!cat || ui.busy) return
+      const topic = libraryTopicTags.value.find(t => t.id === id)
+      if (id && !topic) return
+      const name = (await askText({
+        title: topic ? '重命名主题' : '新增主题', label: '主题名称', value: topic?.name ?? '', rows: 1,
+      }))?.trim()
+      if (name === undefined || name === topic?.name || cat !== library.catalog) return
+      if (!name || name === '全部主题' || libraryTopicTags.value.some(t => t.name.trim() === name)) {
+        toast(name ? '主题名称已存在' : '请输入主题名称', 'err')
+        return
+      }
+      if (topic) {
+        topic.name = name
+      } else {
+        const key = 'topic-' + Date.now().toString(36)
+        cat.tags.push({ id: key, name, kind: 'topic' })
+        library.tag = key
+        library.source = 'all'
+        window.clearTimeout(timer)
+        query.value = library.query = ''
+      }
+      markLibraryDirty()
+    }
     const onQuery = (e: Event) => {
       const v = (e.target as HTMLInputElement).value
       query.value = v
@@ -51,15 +88,21 @@ export default defineComponent({
       if (ok) removeLibraryItem(item.id)
     }
 
-    const Row = (item: LibraryItem) => {
+    const Row = (item: LibraryItem, index: number) => {
       const open = library.expanded.includes(item.id)
       const issue = libraryItemIssue(item)
       const blanks = libraryBlankCount(item.text)
       const tag = libraryMainTag(item)
       return (
         <div class={['lib-item', open && 'open', issue && 'bad']} key={item.id}>
-          <div class="lib-sum" onClick={() => toggleLibraryItem(item.id)}>
-            <span class={['lib-dot', issue ? 'bad' : '']} title={issue ?? '没问题'} />
+          <div class="lib-sum" role="button" tabindex={0} aria-expanded={open}
+            onKeydown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                toggleLibraryItem(item.id)
+              }
+            }} onClick={() => toggleLibraryItem(item.id)}>
+            <span class="lib-index" title={issue ?? undefined}>{issue ? '!' : String(index + 1).padStart(2, '0')}</span>
             <span
               class="lib-text"
               // 折叠时按 App 的样子显示挖空（编号方格），点开才是可编辑的原文
@@ -68,12 +111,13 @@ export default defineComponent({
                 : '<i class="rcp-hint-inline">（还没写正文）</i>'}
             />
             <span class="lib-tags">
-              {item.tags.map((t) => {
+              {item.source && <span class="lib-source" title={item.source}>{item.source}</span>}
+              {item.tags.filter(t => t !== tag).map((t) => {
                 const name = library.catalog?.tags.find((x) => x.id === t)?.name ?? t
-                return <span class={['tag', t === tag ? '' : 'src']}>{name}</span>
+                return <span class="tag src">{name}</span>
               })}
             </span>
-            <span class="lib-count">{blanks ? `${blanks} 空` : '无填空'}</span>
+            {blanks > 0 && <span class="lib-count">{blanks} 空</span>}
           </div>
 
           {open
@@ -165,7 +209,7 @@ export default defineComponent({
           {rest > 0
             ? (
               <button class="ghost sm lib-more" onClick={() => libraryShowMore(key)}>
-                显示更多（还剩 {Math.min(rest, libraryLimitOf(key))} 条没显示）
+                显示更多（还剩 {rest} 条）
               </button>
             )
             : null}
@@ -178,23 +222,38 @@ export default defineComponent({
       const issues = libraryIssueCount()
       return (
         <div class="lib-pane">
+          <nav class="lib-topics" aria-label="政治理论主题">
+            <div class="lib-topic-title">主题目录
+              <button class="ghost sm" disabled={!cat || ui.busy} onClick={() => editTopic()}>＋ 新增</button>
+            </div>
+            {topics.value.map(topic => (
+              <div class="lib-topic-row" key={topic.id}>
+                <button class="lib-topic" aria-pressed={library.tag === topic.id}
+                  onClick={() => { library.tag = topic.id }}>
+                  <span>{topic.name}</span><small>{topic.count}</small>
+                </button>
+                {topic.id !== 'all' && <button class="lib-rename" title={'重命名主题「' + topic.name + '」'}
+                  aria-label={'重命名主题「' + topic.name + '」'} disabled={ui.busy}
+                  onClick={() => editTopic(topic.id)}>✎</button>}
+              </div>
+            ))}
+          </nav>
           <div class="lib-toolbar">
             <input
               class="search"
               value={query.value}
               spellcheck={false}
-              placeholder="搜索正文 / 节名…"
+              placeholder="搜索正文、答案或节名"
               onInput={onQuery}
             />
             <select
-              class="select"
+              class="select lib-topic-select"
               title="按内容标签筛"
               value={library.tag}
               onChange={(e) => { library.tag = (e.target as HTMLSelectElement).value }}
             >
-              <option value="all">全部标签（{(cat?.items ?? []).length} 条）</option>
-              {libraryTopicTags.value.map((t) => (
-                <option value={t.id}>{t.name}（{t.count ?? 0}）</option>
+              {topics.value.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}（{t.count} 条）</option>
               ))}
             </select>
             <select
@@ -215,7 +274,11 @@ export default defineComponent({
               {issues ? ` · ${issues} 处待改` : ''}
             </span>
             <span class="grow" />
-            <button class="ghost sm" onClick={() => addLibraryItem()}>＋ 新条目</button>
+            <div class="lib-topic-tools">
+              <button class="ghost sm" disabled={!cat || ui.busy} onClick={() => editTopic()}>＋ 主题</button>
+              {library.tag !== 'all' && <button class="ghost sm" disabled={ui.busy} onClick={() => editTopic(library.tag)}>改主题名</button>}
+            </div>
+            <button class="ghost sm" onClick={() => addLibraryItem(library.tag === 'all' ? undefined : library.tag)}>＋ 新条目</button>
             <button class="ghost sm danger" onClick={() => void resetLibrary()}>重置内置</button>
             <button
               class="primary sm"
@@ -232,7 +295,7 @@ export default defineComponent({
             ? <div class="side-empty">读不到大纲<br />确认服务端已登录（工具条「服务器」）</div>
             : libraryVisibleItems.value.length === 0
             ? <div class="side-empty">这个筛选下没有条目</div>
-            : <div class="lib-groups">{libraryGroups.value.map(Group)}</div>}
+            : <div class="lib-groups" key={JSON.stringify([library.tag, library.source, library.query])}>{libraryGroups.value.map(Group)}</div>}
         </div>
       )
     }

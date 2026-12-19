@@ -311,8 +311,39 @@ class LocalBackupFragment : Fragment() {
             row.addView(info)
             row.addView(share)
             row.addView(restore)
+            row.addView(action("删除") { confirmDelete(file) }.apply {
+                setTextColor(requireContext().getColor(R.color.fb_danger))
+                minimumHeight = dp(48)
+            })
             box.addView(row)
         }
+    }
+
+    private fun confirmDelete(file: File) {
+        if (busy) return
+        FbDialog.confirm(
+            requireContext(), "删除 ${file.name}？此操作无法撤销，不影响当前学习数据和云端快照。",
+            title = "删除本机备份", okText = "删除", cancelText = "取消", destructive = true,
+            onOk = {
+                if (!busy && _binding != null) {
+                    val context = requireContext().applicationContext
+                    busy = true
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        try {
+                            val deleted = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    file in BackupManager.localBackups(context) && file.isFile && file.delete()
+                                }.getOrDefault(false)
+                            }
+                            renderFiles()
+                            toast(if (deleted) "备份已删除" else "删除失败，请检查文件是否存在或可写")
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            }
+        )
     }
 
     private fun confirmLocalFile(file: File) {
@@ -374,12 +405,12 @@ class LocalBackupFragment : Fragment() {
             }
             val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
             snapshots.forEach { snapshot ->
-                box.addView(cloudRow(snapshot, fmt))
+                box.addView(cloudRow(session, snapshot, fmt))
             }
         }
     }
 
-    private fun cloudRow(snapshot: CloudSync.Snapshot, fmt: SimpleDateFormat): View {
+    private fun cloudRow(session: CloudSync.Session, snapshot: CloudSync.Snapshot, fmt: SimpleDateFormat): View {
         val row = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -395,6 +426,33 @@ class LocalBackupFragment : Fragment() {
         }
         row.addView(info)
         row.addView(action("下载恢复") { downloadCloud(snapshot) })
+        row.addView(action("删除") {
+            if (busy) return@action
+            FbDialog.confirm(
+                requireContext(),
+                "删除 ${fmt.format(Date(snapshot.createdAt))} 的云端快照（${humanSize(snapshot.bytes)}）？此操作无法撤销，本机备份会保留。",
+                title = "删除云端快照", okText = "删除", cancelText = "取消", destructive = true,
+                onOk = {
+                    if (!busy && _binding != null && CloudSync.load(requireContext()) == session) {
+                        busy = true
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            try {
+                                CloudSync.deleteSnapshot(session, snapshot.id)
+                                toast("云端快照已删除")
+                            } catch (e: Exception) {
+                                toast("删除失败：${e.message}")
+                            } finally {
+                                busy = false
+                                renderCloud()
+                            }
+                        }
+                    }
+                }
+            )
+        }.apply {
+            setTextColor(requireContext().getColor(R.color.fb_danger))
+            minimumHeight = dp(48)
+        })
         return row
     }
 

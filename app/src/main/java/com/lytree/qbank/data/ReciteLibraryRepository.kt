@@ -28,7 +28,7 @@ object ReciteLibraryRepository {
     private const val ASSET = "recite_library.json"
 
     /** 缓存带上覆盖文件的时间戳：被改写后自动重读 */
-    private class Cached(val stamp: Long, val library: ReciteLibrary)
+    private class Cached(val path: String, val stamp: Long, val library: ReciteLibrary)
 
     @Volatile
     private var cache: Cached? = null
@@ -44,17 +44,17 @@ object ReciteLibraryRepository {
     }
 
     fun library(context: Context): ReciteLibrary {
-        val file = userFile(context)
+        val file = ReciteOffline.cached(context, "library") ?: userFile(context)
         val stamp = if (file.exists()) file.lastModified() else -1L
-        cache?.let { if (it.stamp == stamp) return it.library }
+        cache?.let { if (it.path == file.path && it.stamp == stamp) return it.library }
         synchronized(this) {
-            cache?.let { if (it.stamp == stamp) return it.library }
+            cache?.let { if (it.path == file.path && it.stamp == stamp) return it.library }
             val text = runCatching {
                 if (file.exists()) file.readText(Charsets.UTF_8)
                 else context.assets.open(ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
             }.getOrElse { return ReciteLibrary.EMPTY }
             val loaded = runCatching { parse(text) }.getOrElse { ReciteLibrary.EMPTY }
-            cache = Cached(stamp, loaded)
+            cache = Cached(file.path, stamp, loaded)
             return loaded
         }
     }

@@ -1,20 +1,13 @@
 package com.lytree.qbank.ui.recite
 
 import android.graphics.Typeface
-import androidx.lifecycle.lifecycleScope
-import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.model.MindMapNode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -80,16 +73,12 @@ class MindMapFragment : Fragment(), RecitePage {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val context = requireContext().applicationContext
         showCatalog(MindMapRepository.catalog(context))
-        val session = CloudSync.load(context) ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { MindMapRepository.refresh(context, session) }
-            }
-            if (CloudSync.load(context) != session) return@launch
-            result.onSuccess { showCatalog(it) }.onFailure {
-                binding.tvIntro.setText(R.string.mindmap_offline)
-            }
-        }
+    }
+
+    fun reloadOffline(success: Boolean) {
+        if (_binding == null) return
+        if (success) showCatalog(MindMapRepository.catalog(requireContext()))
+        else binding.tvIntro.setText(R.string.mindmap_offline)
     }
 
     private fun showCatalog(value: MindMapCatalog) {
@@ -142,22 +131,21 @@ class MindMapFragment : Fragment(), RecitePage {
         if (collection !in names) collection = null
         val labels = listOf(getString(R.string.recite_all_collections)) +
             names.map { it.ifEmpty { getString(R.string.recite_default_collection) } }
-        picker.onItemSelectedListener = null
-        picker.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, labels)
-        picker.setSelection(names.indexOf(collection) + 1)
-        picker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>) = Unit
-            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
-                val next = names.getOrNull(position - 1)
-                if (collection == next) return
+        val bar = binding.collectionChips
+        bar.removeAllViews()
+        labels.forEachIndexed { position, label ->
+            val next = names.getOrNull(position - 1)
+            bar.addView(chip(label, collection == next) {
+                if (collection == next) return@chip
                 collection = next
+                for (i in 0 until bar.childCount) styleChip(bar.getChildAt(i) as TextView, i == position)
                 activeSection = null
                 MindMapRepository.setSectionFilter(requireContext(), null)
                 buildChips()
                 rebuildRows()
                 binding.list.scrollToPosition(0)
                 binding.sectionBar.scrollTo(0, 0)
-            }
+            })
         }
     }
 
@@ -350,11 +338,36 @@ class MindMapFragment : Fragment(), RecitePage {
             .setMessage(if (cards) getString(R.string.recite_card_hint) else content.trimEnd())
             .setPositiveButton(android.R.string.ok, null)
             .apply {
+                if (!cards && topic.questions.isNotEmpty()) {
+                    setNegativeButton("自测题（${topic.questions.size}）", null)
+                }
+            }
+            .apply {
                 if (cards) setNeutralButton(R.string.recite_show_answer, null)
                 else setNeutralButton(R.string.mindmap_show_graph) { _, _ ->
                     MindMapGraphDialog.show(parentFragmentManager, topic.id)
                 }
             }.show()
+        if (!cards && topic.questions.isNotEmpty()) {
+            dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+                val context = requireContext()
+                androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setTitle("自测题")
+                    .setItems(topic.questions.mapIndexed { i, q -> "${i + 1}. ${q.prompt}" }.toTypedArray(), null)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show().listView.setOnItemClickListener { _, _, index, _ ->
+                        val question = topic.questions[index]
+                        val detail = androidx.appcompat.app.AlertDialog.Builder(context)
+                            .setMessage(question.prompt)
+                            .setPositiveButton(R.string.recite_show_answer, null)
+                            .setNegativeButton(android.R.string.cancel, null).show()
+                        detail.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                            detail.setMessage("${question.prompt}\n\n${question.answer}")
+                            it.isVisible = false
+                        }
+                    }
+            }
+        }
         if (cards) dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
             dialog.setMessage(content.trimEnd())
             it.isVisible = false

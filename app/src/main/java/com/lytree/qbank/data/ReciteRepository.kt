@@ -49,14 +49,14 @@ object ReciteRepository {
     fun clearMemoryCache() = cache.clear()
 
     fun catalog(context: Context, subject: ReciteSubject): ReciteCatalog {
-        val file = userFile(context, subject)
+        val file = ReciteOffline.cached(context, subject.id) ?: userFile(context, subject)
         val stamp = if (file.exists()) file.lastModified() else -1L
-        cache[subject.id]?.let { if (it.stamp == stamp) return it.catalog }
+        cache[file.path]?.let { if (it.stamp == stamp) return it.catalog }
         synchronized(this) {
-            cache[subject.id]?.let { if (it.stamp == stamp) return it.catalog }
+            cache[file.path]?.let { if (it.stamp == stamp) return it.catalog }
             val loaded = runCatching { parse(context, subject, file) }
                 .getOrElse { ReciteCatalog.EMPTY }
-            cache[subject.id] = Cached(stamp, loaded)
+            cache[file.path] = Cached(stamp, loaded)
             return loaded
         }
     }
@@ -75,7 +75,7 @@ object ReciteRepository {
             tmp.delete()
             throw IllegalStateException("覆盖文件写入失败（重命名没成功）")
         }
-        cache.remove(subject.id)
+        cache.remove(userFile(context, subject).path)
     }
 
     /**
@@ -126,7 +126,7 @@ object ReciteRepository {
     /** 归档用户覆盖文件，回到内置资产的内容 */
     fun resetToAsset(context: Context, subject: ReciteSubject) {
         userFile(context, subject).archiveOverride()
-        cache.remove(subject.id)
+        cache.remove(userFile(context, subject).path)
     }
 
     private fun countBlanks(text: String): Int {

@@ -1,6 +1,7 @@
 import { defineComponent } from 'vue'
 import type { PropType } from 'vue'
 import { editorUi, issueCounts, openReciteSubject, openTool, recite, state } from '../store'
+import { editCollection, mindmap, namedCollections, openCollection } from '../store'
 import type { EditorTool } from '../store'
 import { annotationHref } from '../annotation-route'
 import { currentSheet } from '../paper-store'
@@ -75,26 +76,33 @@ export default defineComponent({
         <nav class="rail recite-nav" aria-label="背诵编辑">
           <div class="rail-scroll">
             <div class="rail-group">
-              {recite.subject === 'mindmap' && <button class={['rail-item', props.setsOpen && 'on']}
-                aria-expanded={props.setsOpen} title="打开背诵集目录" onClick={() => props.toggleSets()}>
-                <Ico d={ICONS.sets} /><span class="rl">目录</span>
-              </button>}
               {[
                 { id: 'mindmap', title: '背诵集', icon: ICONS.layers },
                 ...recite.subjects.map(s => ({ id: s.id, title: s.title, icon: s.id === 'library' ? ICONS.sets : ICONS.check })),
                 { id: 'words', title: '词库', icon: ICONS.edit },
-              ].map(item => (
-                <button key={item.id} class={['rail-item', recite.subject === item.id && 'on']}
-                  title={item.title} aria-current={recite.subject === item.id ? 'page' : undefined}
-                  onClick={() => void openReciteSubject(item.id)}>
+              ].map(item => {
+                const active = recite.subject === item.id && (item.id !== 'mindmap' || !mindmap.collection)
+                return <button key={item.id} class={['rail-item', active && 'on']}
+                  title={item.title} aria-current={active ? 'page' : undefined}
+                  onClick={() => item.id === 'mindmap' ? openCollection(null) : openReciteSubject(item.id)}>
                   <Ico d={item.icon} />
                   <span class="rl">{item.title}</span>
                 </button>
-              ))}
+              })}
+              {namedCollections.value.map(name => {
+                const active = recite.subject === 'mindmap' && mindmap.collection === name
+                return <button key={'set:' + name} class={['rail-item', active && 'on']}
+                  title={name} aria-current={active ? 'page' : undefined} onClick={() => openCollection(name)}>
+                  <Ico d={ICONS.layers} /><span class="rl">{name}</span>
+                </button>
+              })}
+              <button class="rail-item" title="新建背诵集" disabled={mindmap.loading} onClick={() => editCollection()}>
+                <span aria-hidden="true">＋</span><span class="rl">新增</span>
+              </button>
             </div>
             <div class="rail-sep" role="presentation" />
             <div class="rail-group">
-              <button class={['rail-item', editorUi.tool === 'server' && 'on']} onClick={() => openTool('server')}>
+              <button class={['rail-item', editorUi.tool === 'server' && 'on']} data-tool-tab="server" onClick={() => openTool('server')}>
                 <Ico d={ICONS.server} /><span class="rl">服务器</span>
               </button>
             </div>

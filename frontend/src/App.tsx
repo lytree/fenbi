@@ -16,6 +16,7 @@ import ToolDialog from './components/ToolDialog'
 import RecitePane from './components/RecitePane'
 import LibraryPane from './components/LibraryPane'
 import WordsPane from './components/WordsPane'
+import ReciteDirectory from './components/ReciteDirectory'
 import MindMapPane from './components/MindMapPane'
 import RecitePreview from './components/RecitePreview'
 import ModalHost from './components/ModalHost'
@@ -56,13 +57,7 @@ export default defineComponent({
     watch(showHome, home => {
       if (home) setsOpen.value = false
     })
-    const collectionsOpen = ref(false)
-    watch(() => recite.subject, () => { collectionsOpen.value = false })
     const toggleSets = () => {
-      if (state.mode === 'recite') {
-        collectionsOpen.value = !collectionsOpen.value
-        return
-      }
       if (showHome.value) {
         showHome.value = false
         state.pane = 'answer'
@@ -70,8 +65,7 @@ export default defineComponent({
       } else setsOpen.value = !setsOpen.value
     }
     const closeSets = () => {
-      if (state.mode === 'recite') collectionsOpen.value = false
-      else if (window.innerWidth < 1280) setsOpen.value = false
+      if (window.innerWidth < 1280) setsOpen.value = false
     }
 
     const syncViewport = () => {
@@ -229,10 +223,6 @@ export default defineComponent({
         e.preventDefault()
         closeTool()
       }
-      if (e.key === 'Escape' && state.mode === 'recite' && collectionsOpen.value) {
-        collectionsOpen.value = false
-        return
-      }
       if (e.key === 'Escape' && setsOpen.value) {
         e.preventDefault()
         setsOpen.value = false
@@ -276,7 +266,7 @@ export default defineComponent({
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       const overview = bankOverview()
       const home = showHome.value && state.mode === 'paper'
-      const sidebarOpen = state.mode === 'recite' ? collectionsOpen.value : !home && setsOpen.value
+      const sidebarOpen = state.mode === 'paper' && !home && setsOpen.value
       const diffCounts = difficultyCounts()
       return (
       <div class="app-root">
@@ -298,10 +288,10 @@ export default defineComponent({
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
           {sidebarOpen
-            ? <button class="drawer-mask" aria-label={state.mode === 'recite' ? '关闭背诵集目录' : '关闭套卷列表'} onClick={closeSets}></button>
+            ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
             : null}
 
-          {!home && (state.mode === 'paper' || sidebarOpen) &&
+          {!home && state.mode === 'paper' &&
             <Sidebar afterPick={() => {
               if (state.mode === 'paper') showHome.value = false
               closeSets()
@@ -311,10 +301,10 @@ export default defineComponent({
             ? (
               <section class="editor recite-editor">
                 {recite.subject === 'words'
-                  ? <WordsPane />
+                  ? <ReciteDirectory words><WordsPane /></ReciteDirectory>
                   : recite.subject === 'library'
                   ? <LibraryPane />
-                  : recite.subject === 'mindmap' ? <MindMapPane /> : <RecitePane />}
+                  : recite.subject === 'mindmap' ? <MindMapPane /> : <ReciteDirectory><RecitePane /></ReciteDirectory>}
               </section>
             )
             : showHome.value ? <section class="editor home-editor"><EditorStats /></section> : (

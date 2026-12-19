@@ -1,7 +1,7 @@
 import { defineComponent, ref, watch } from 'vue'
 import type { MindMapNode, MindMapTopic } from '../types'
 import {
-  addMindMapChild, addMindMapPair, addMindMapRoot, addMindMapSibling, addMindMapTopic, askConfirm, askText, toast,
+  addMindMapChild, addMindMapPair, addMindMapRoot, addMindMapSibling, addMindMapTopic, askConfirm, askText, editCollection,
   markMindMapDirty, indentMindMapNode, loadMindMap, mindMapCount, mindMapIsOpen, mindmap,
   mindMapVisibleSections, moveMindMapNode, outdentMindMapNode, removeMindMapNode, removeMindMapPair,
   removeMindMapTopic, renameMindMapLabel, renameMindMapTopic, resetMindMap, saveMindMap,
@@ -60,24 +60,6 @@ export default defineComponent({
       query.value = ''
       mindmap.collection = name
       mindmap.section = 'all'
-    }
-    const editCollection = async (rename: boolean) => {
-      const cat = mindmap.catalog
-      if (!cat) return
-      const old = mindmap.collection
-      const name = (await askText({ title: rename ? '重命名背诵集' : '新建背诵集',
-        label: '背诵集名称', value: rename ? old ?? '' : '', rows: 1 }))?.trim()
-      if (!name || (rename && old === name)) return
-      if (name === '默认背诵集' || cat.sections.some(s => s.collection === name)) {
-        toast('已有同名背诵集', 'err')
-        return
-      }
-      if (!rename) return createSection('list', '第一组', name)
-      for (const section of cat.sections) {
-        if ((section.collection ?? '') === old) section.collection = name
-      }
-      chooseCollection(name)
-      markMindMapDirty()
     }
 
     const beginLoad = () => { void loadMindMap() }
@@ -215,6 +197,14 @@ export default defineComponent({
           <aside class="sheetbar recite-groups" aria-label="背诵分组">
             <div class="sb-head">
               <span class="sb-title">分组</span>
+              {mindmap.section !== 'all' && <button class="lib-rename" aria-label="重命名当前分组" onClick={async () => {
+                const group = groups.find(g => g.id === mindmap.section)
+                if (!group) return
+                const name = (await askText({ title: '重命名分组', value: group.name, rows: 1 }))?.trim()
+                if (!name || name === group.name || name === '全部分组') return
+                group.name = name
+                markMindMapDirty()
+              }}>✎</button>}
               <span class="sb-count">{groups.length} 组</span>
             </div>
             <div class="sb-list">
@@ -236,7 +226,7 @@ export default defineComponent({
             }}>＋ 新建分组</button>
           </aside>
           <div class="editor-main">
-          <div class="toolbar">
+          <div class="toolbar mm-toolbar">
             <div class="tb-row">
               <select class="select" aria-label="背诵集" value={mindmap.collection === null ? 'all' : 'set:' + mindmap.collection}
                 onChange={e => {
@@ -281,7 +271,7 @@ export default defineComponent({
                 <div key={section.id} class="mm-section">
                   <div class="mm-section-head">
                     <span class="bar"></span>
-                    <input class="nm" aria-label="分组名称" value={section.name}
+                    <input class="nm" aria-label="分组名称" title={section.name} placeholder="未命名分组" value={section.name}
                       onInput={e => {
                         const source = cat.sections.find(s => s.id === section.id)!
                         source.name = (e.target as HTMLInputElement).value
@@ -338,7 +328,7 @@ export default defineComponent({
                             </div>
                           </div>
                           <div class="ops" onClick={(e) => e.stopPropagation()}>
-                            <button title="删掉这个主题（整棵树）" onClick={() => void removeMindMapTopic(section.id, topic.id)}>删</button>
+                            <button title="删掉这个主题（整棵树）" onClick={() => void removeMindMapTopic(section.id, topic.id)}>删除</button>
                           </div>
                         </div>
 
@@ -396,6 +386,34 @@ export default defineComponent({
                                 )
                                 : null}
 
+                              {section.mode === 'list' && <div class="mm-pairs">
+                                <div class="mm-pairs-head">
+                                  <span>自测题</span>
+                                  <button class="ghost sm" onClick={() => {
+                                    topic.questions ??= []
+                                    topic.questions.push({ prompt: '', answer: '' })
+                                    markMindMapDirty()
+                                  }}>＋ 添加题目</button>
+                                </div>
+                                {topic.questions?.map((q, i) => (
+                                  <div class="mm-pair" key={i}>
+                                    <span class="idx">{i + 1}</span>
+                                    <input placeholder="题干" value={q.prompt} onInput={e => {
+                                      q.prompt = (e.target as HTMLInputElement).value
+                                      markMindMapDirty()
+                                    }} />
+                                    <span class="arrow">→</span>
+                                    <input placeholder="答案" value={q.answer} onInput={e => {
+                                      q.answer = (e.target as HTMLInputElement).value
+                                      markMindMapDirty()
+                                    }} />
+                                    <button class="danger" onClick={() => {
+                                      topic.questions?.splice(i, 1)
+                                      markMindMapDirty()
+                                    }}>删除</button>
+                                  </div>
+                                ))}
+                              </div>}
                               <div class="mm-pairs">
                                 <div class="mm-pairs-head">
                                   <span>内涵连线</span>
