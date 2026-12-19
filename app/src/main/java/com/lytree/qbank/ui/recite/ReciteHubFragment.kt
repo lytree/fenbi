@@ -68,6 +68,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
             if (ok && !drillActive && !outlineActive && section == ReciteSection.POLITICS) applyCurrentPage()
             childFragmentManager.fragments.forEach { page ->
                 when (page) {
+                    is ReciteOutlineFragment -> if (ok) page.reloadOffline()
                     is MindMapFragment -> page.reloadOffline(ok)
                     is WordListFragment -> if (ok) page.reloadOffline()
                     is ReciteFragment -> if (ok) page.reloadOffline()
@@ -182,6 +183,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     }
 
     private fun tagOf(section: ReciteSection): String = when (section) {
+        ReciteSection.LIBRARY -> TAG_OUTLINE
         ReciteSection.WORDS -> TAG_WORDS
         ReciteSection.CALC -> TAG_CALC
         ReciteSection.COMMON -> TAG_COMMON

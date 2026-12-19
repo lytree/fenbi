@@ -51,10 +51,8 @@ class PaperTreeAdapterTest {
             mapOf(1L to com.lytree.qbank.data.model.PaperStructure(emptyList())))
         assertEquals(3, grid.spanSize(5))
         val holder = list.getChildViewHolder(first) as PaperTreeAdapter.SetVH
-        assertEquals(View.GONE, holder.binding.downloadSummary.visibility)
-        assertTrue(holder.binding.subtitle.text.contains("已下载 1/2"))
+        assertTrue("已下载" !in holder.binding.subtitle.text)
         grid.onBindViewHolder(holder, 3)
-        assertEquals(View.VISIBLE, holder.binding.downloadSummary.visibility)
     }
 
     private fun header(): PaperTreeAdapter.SetVH {
@@ -74,21 +72,17 @@ class PaperTreeAdapterTest {
         assertEquals(margins.marginEnd, margins.marginStart)
         assertTrue(childMargin > margins.marginStart)
         assertEquals("1 个子套卷 · 2 份试卷 · 本地 30 题", row.subtitle.text.toString())
-        assertEquals(View.VISIBLE, row.downloadSummary.visibility)
-        assertEquals(2, row.downloadProgress.max)
-        assertEquals(1, row.downloadProgress.progress)
     }
 
     @Test
     @Config(qualifiers = "w360dp-h760dp")
-    fun phoneShowsProgressInlineAndExcludesLocalOnlyPapersFromDownloadCount() {
+    fun phoneShowsLocalQuestionCountWithoutDownloadProgress() {
         val holder = header()
         val mixed = root.copy(papers = listOf(Paper(id = 3, questionCount = 5)))
         adapter.submit(listOf(mixed), setOf(1L), emptySet(), emptySet(), emptyMap())
         adapter.onBindViewHolder(holder, 0)
         val row = holder.binding
-        assertEquals(View.GONE, row.downloadSummary.visibility)
-        assertTrue(row.subtitle.text.contains("3 份试卷 · 本地 35 题 · 已下载 1/2"))
+        assertTrue(row.subtitle.text.contains("3 份试卷 · 本地 35 题"))
         var toggled: PaperSet? = null
         adapter.onToggleSet = { set, _ -> toggled = set }
         row.root.performClick()

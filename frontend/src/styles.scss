@@ -6524,8 +6524,9 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
   &.open {
     border-color: var(--primary-border);
-    background: var(--primary-bg);
-    margin: 6px 0;
+    background: var(--bg-container);
+    margin: 4px 0;
+    .lib-sum { background: var(--primary-bg); }
   }
 
   &.bad .lib-sum { color: var(--error); }
@@ -6534,8 +6535,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .lib-sum {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto;
-  gap: 6px 10px;
-  padding: 14px 10px;
+  gap: 2px 8px;
+  padding: 8px 10px;
   cursor: pointer;
   &:focus-visible { outline: 2px solid var(--primary); }
 }
@@ -6561,6 +6562,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 .lib-tags {
+  flex-wrap: wrap;
+  &:empty { display: none; }
   min-width: 0;
   display: flex;
   align-items: center;
@@ -6569,6 +6572,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 .lib-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-tertiary); }
 
 .lib-count {
+  grid-column: 3;
   flex: none;
   padding-top: 3px;
   font-size: 11px;
@@ -6577,7 +6581,30 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 .lib-edit {
-  padding: 4px 8px 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-secondary);
+
+  .rfield {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    gap: 4px;
+    margin: 0;
+    > span { font-size: 12px; color: var(--text-tertiary); }
+    input, select {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+      height: 34px;
+      padding: 0 8px;
+      color: var(--text);
+      background: var(--bg-layout);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      &:focus { border-color: var(--primary); }
+    }
+  }
 }
 
 .lib-fields {
@@ -6593,8 +6620,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 }
 
 .lib-answers {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 6px;
 }
 

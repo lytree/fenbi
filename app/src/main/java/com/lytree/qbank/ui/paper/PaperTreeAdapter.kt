@@ -278,15 +278,6 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         val online = (fullSets[set.id]?.let { subtreePapers(it, skipArchived = true) } ?: groupPapers)
             .filter { it.gid.isNotBlank() && (fullSets.isEmpty() || !it.disabled) }
         val ready = online.count { it.isLocallyUsable }
-        val download = "已下载 $ready/${online.size}"
-        val showProgress = wide && online.isNotEmpty()
-        holder.binding.downloadSummary.visibility = if (showProgress) View.VISIBLE else View.GONE
-        if (showProgress) {
-            holder.binding.downloadCount.text = download
-            holder.binding.downloadProgress.max = online.size
-            holder.binding.downloadProgress.progress = ready
-            holder.binding.downloadProgress.visibility = View.GONE
-        }
         // 目录未下载的卷没有本地题量，不能把部分下载的题数标作全组总数。
         val missing = groupPapers.sumOf { it.missingAnswers }
         holder.binding.subtitle.text = buildList {
@@ -294,7 +285,6 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份试卷")
             val count = groupPapers.sumOf { it.questionCount }
             if (count > 0) add(if (ready < online.size) "本地 $count 题" else "$count 题")
-            if (!wide && online.isNotEmpty()) add(download)
             if (!wide && missing > 0) add("缺 $missing 答案")
             dateText(set.createdAt)?.let { add(it) }
         }.joinToString(" · ")
@@ -321,19 +311,14 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         holder.binding.title.text = p.name
         val record = progress[p.id to ""]?.takeIf { p.isLocallyUsable && !node.archived }
         val ongoing = record?.isOngoing == true
-        holder.binding.answerProgress.apply {
-            visibility = if (ongoing) View.VISIBLE else View.GONE
-            max = record?.totalCount?.coerceAtLeast(1) ?: 1
-            progress = record?.answeredCount ?: 0
-        }
         holder.binding.studyAction.apply {
             visibility = if (selecting || node.archived) View.GONE else View.VISIBLE
             text = when {
                 !p.isLocallyUsable -> "下载试卷"
                 record == null -> "开始作答"
-                ongoing -> "继续作答  ${record.answeredCount}/${record.totalCount}"
-                record.gradingStatus == "pending_review" -> "待评分 · 查看报告"
-                else -> "已完成 · 查看报告"
+                ongoing -> "继续 ${record.answeredCount}/${record.totalCount}"
+                record.gradingStatus == "pending_review" -> "待评分"
+                else -> "查看报告"
             }
             setOnClickListener { if (record != null) onRecord?.invoke(record) else onPaperClick?.invoke(p) }
         }
@@ -390,11 +375,11 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             DownloadTask.STATE_INSTALLING -> "安装中"
             DownloadTask.STATE_FAILED -> if (paper.isLocallyUsable) "更新失败 · 重试" else "下载失败 · 重试"
             DownloadTask.STATE_CANCELLED -> "已取消 · 重试"
-            DownloadTask.STATE_DOWNLOADED -> if (paper.updateAvailable) "待更新$sizeText" else "已下载$sizeText"
-            Paper.DOWNLOAD_LOCAL -> "本地可用"
+            DownloadTask.STATE_DOWNLOADED -> if (paper.updateAvailable) "待更新$sizeText" else null
+            Paper.DOWNLOAD_LOCAL -> null
             Paper.DOWNLOAD_UPDATE_AVAILABLE -> "待更新$sizeText"
             Paper.DOWNLOAD_INCOMPLETE -> "下载不完整"
-            else -> if (paper.isLocallyUsable) "本地可用" else "未下载"
+            else -> null
         }
     }
 

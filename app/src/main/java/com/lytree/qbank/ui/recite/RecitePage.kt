@@ -3,7 +3,7 @@ package com.lytree.qbank.ui.recite
 import com.lytree.qbank.ui.FbTitleBar
 
 /** 专项训练的二级页面。 */
-enum class ReciteSection { POLITICS, COMMON, WORDS, CALC }
+enum class ReciteSection { LIBRARY, POLITICS, COMMON, WORDS, CALC }
 
 /**
  * 专项训练里的内容页。

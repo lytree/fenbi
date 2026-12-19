@@ -91,7 +91,8 @@ object QuestionCardBinder {
         /** 材料右上角「弹出材料」：把材料单独放大展示 */
         val onMaterialExpand: ((Question) -> Unit)? = null,
         /** 点材料标题栏：收起 / 展开材料正文（不传 = 不给折叠入口） */
-        val onMaterialToggle: ((Question) -> Unit)? = null
+        val onMaterialToggle: ((Question) -> Unit)? = null,
+        val bindExamEnd: ((ItemQuestionPageBinding, Int) -> Unit)? = null
     )
 
     /**
@@ -224,6 +225,8 @@ object QuestionCardBinder {
                 ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
             )
         }
+        b.examEnd.visibility = View.GONE
+        if (!readOnly) cb.bindExamEnd?.invoke(b, position)
         b.vDivider.setBackgroundColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider

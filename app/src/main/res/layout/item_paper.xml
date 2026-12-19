@@ -7,8 +7,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbListCardLinePressable"
-    android:layout_marginTop="@dimen/fb_space_4"
-    android:padding="@dimen/fb_space_8"
+    android:layout_marginTop="2dp"
+    android:padding="6dp"
     android:gravity="center_vertical"
     android:orientation="vertical">
 
@@ -43,13 +43,6 @@
             android:maxLines="1" />
     </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/answerProgress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:layout_marginTop="6dp"
-        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -81,7 +74,7 @@
         android:clickable="true"
         android:focusable="true"
         android:visibility="gone"
-        tools:text="已下载 2.4 MB"
+        tools:text="待更新"
         tools:visibility="visible" />
 
     <TextView
@@ -102,15 +95,16 @@
         android:contentDescription="@string/tree_expand"
         android:padding="14dp"
         android:src="@drawable/ic_fb_chevron" />
-    </LinearLayout>
     <TextView
         android:id="@+id/studyAction"
         style="@style/FbTextButton"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:minHeight="48dp"
         android:gravity="center"
         android:clickable="true"
         android:focusable="true"
-        tools:text="继续作答  12/30" />
+        tools:text="继续作答  12/30"  />
+    </LinearLayout>
 </LinearLayout>

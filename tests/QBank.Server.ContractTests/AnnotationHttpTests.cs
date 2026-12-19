@@ -81,6 +81,23 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task Only_owner_can_delete_a_backup_file()
+    {
+        const string path = "/v1/backups/files";
+        using var upload = Request(HttpMethod.Post, path);
+        upload.Content = new ByteArrayContent([1, 2, 3]);
+        using var created = await _client.SendAsync(upload);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        var url = $"{path}/{id}";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.DeleteAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(Request(HttpMethod.Delete, url, _otherToken))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.SendAsync(Request(HttpMethod.Get, url))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(Request(HttpMethod.Delete, url))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(Request(HttpMethod.Get, url))).StatusCode);
+    }
+
+    [Fact]
     public async Task Word_tag_rename_preserves_other_tags_and_all_filter()
     {
         using var scope = _host.Services.CreateScope();

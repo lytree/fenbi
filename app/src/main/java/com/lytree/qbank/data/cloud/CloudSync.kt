@@ -213,6 +213,18 @@ object CloudSync {
         }
     }
 
+    suspend fun deleteSnapshot(session: Session, id: String) {
+        require(id.matches(Regex("[a-zA-Z0-9_-]+")))
+        withContext(Dispatchers.IO) {
+            val conn = open("${session.baseUrl}/v1/backups/files/$id", "DELETE", session.token)
+            try {
+                readText(conn)
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
     suspend fun list(session: Session): List<Snapshot> = withContext(Dispatchers.IO) {
         val conn = open("${session.baseUrl}/v1/backups/files", "GET", session.token)
         try {

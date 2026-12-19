@@ -400,6 +400,35 @@
                     android:src="@drawable/ic_fb_edit" />
             </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/examEnd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center_vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/endCard"
+                    style="@style/FbTextButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:gravity="start|center_vertical" />
+
+                <TextView
+                    android:id="@+id/endSubmit"
+                    style="@style/FbTextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="72dp"
+                    android:minHeight="48dp"
+                    android:gravity="center"
+                    android:text="交卷"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <!-- ===== 题间分隔线 =====
                  放在内容列里而不是卡片底部：树脊要一路连到下一条目的顶边，
                  这条线若通栏压在卡片底部，脊线就被它截断成一段一段的；

@@ -65,6 +65,7 @@ class QuestionListAdapter(
     /** 点卡片上的「笔」→ 进手写标注；不传时退回旧行为（打开笔记） */
     onInkClicked: (Question) -> Unit = onNoteClicked,
     onAnswerChanged: (Question) -> Unit,
+    bindExamEnd: ((ItemQuestionPageBinding, Int) -> Unit)? = null,
     onTextAnswerChanged: ((Question) -> Unit)? = null,
     onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
     /** 材料卡右上角「弹出材料」 */
@@ -84,6 +85,7 @@ class QuestionListAdapter(
         onInkClicked = onInkClicked,
         onNoteClicked = onNoteClicked,
         onAnswerChanged = onAnswerChanged,
+        bindExamEnd = bindExamEnd,
         onTextAnswerChanged = onTextAnswerChanged,
         onStructuredAnswerChanged = onStructuredAnswerChanged,
         onFullScreenWrite = onFullScreenWrite,
