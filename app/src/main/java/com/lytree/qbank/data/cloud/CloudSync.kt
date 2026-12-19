@@ -528,6 +528,15 @@ object CloudSync {
 
     private fun url(raw: String): String = java.net.URLEncoder.encode(raw, "UTF-8")
 
+    internal fun fetchWorkspaces(session: Session, cursor: Long): JSONObject? {
+        val conn = open("${session.baseUrl}/v1/recite/v2/changes?after=$cursor", "GET", session.token)
+        return try {
+            if (conn.responseCode == HttpURLConnection.HTTP_NOT_FOUND) null else JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     internal fun fetchReciteOffline(session: Session): JSONObject {
         val conn = open("${session.baseUrl}/v1/recite/offline", "GET", session.token)
         try {

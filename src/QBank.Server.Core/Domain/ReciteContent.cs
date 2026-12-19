@@ -40,6 +40,16 @@ public static class ReciteContent
         _ => new JsonObject(),
     };
 
+    // 迁移不能将缺失资产当作用户主动清空。
+    internal static JsonObject RequiredDefault(string subject) => subject switch
+    {
+        SubjectLibrary => LibraryAsset.Value.DeepClone().AsObject(),
+        SubjectCommon => CommonAsset.Value.DeepClone().AsObject(),
+        SubjectMindMap => MindMapAsset.Value.DeepClone().AsObject(),
+        SubjectWords when WordsAsset.Value.Count > 0 => new() { ["words"] = WordsAsset.Value.DeepClone() },
+        _ => throw new InvalidDataException($"缺少内置资料 {subject}"),
+    };
+
     private static T SafeClone<T>(Lazy<T> lazy, Func<T> fallback) where T : JsonNode
     {
         try

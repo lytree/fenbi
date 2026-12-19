@@ -108,7 +108,7 @@ export default defineComponent({
                   ? <strong>政治理论</strong>
                   : isWords
                   ? (
-                    <input class="paper-name" value="词条词库（App：背诵 → 词库）" readonly />
+                    <input class="paper-name" value="词条词库（背诵 → 词库）" readonly />
                   )
                   : (
                     <input
