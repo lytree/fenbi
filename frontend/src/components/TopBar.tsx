@@ -126,7 +126,7 @@ export default defineComponent({
                   : null}
               </div>
             )
-            : (
+            : showHome.value ? null : (
               <div class="title-wrap">
                 <div class="set-title" title={[parentPath.value, state.paper?.name].filter(Boolean).join(' / ')}>
                   {parentPath.value && <div class="set-path">{parentPath.value}</div>}

@@ -265,11 +265,7 @@
             </LinearLayout>
             <TextView
                 android:id="@+id/btnReviewAi"
-                style="@style/FbCaption"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:gravity="center"
-                android:background="?attr/selectableItemBackground"
+                style="@style/PracticeAiButton"
                 android:text="AI 解析" />
         </LinearLayout>
     </FrameLayout>

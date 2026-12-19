@@ -31,7 +31,7 @@ internal fun com.lytree.qbank.databinding.ViewFbInkBarBinding.configurePracticeT
     inkOverlay.practiceShade = true
     inkBar.root.setBackgroundResource(R.color.practice_ink_bar)
     val density = root.resources.displayMetrics.density
-    val pad = (10 * density).toInt()
+    val pad = (6 * density).toInt()
     with(inkBar) {
         val actions = listOf(btnInkClose, btnInkPen, btnInkEraser, btnInkUndo, btnInkRedo, btnInkClear)
         // 额外宽度分给按钮之间的空隙，使两端图标靠近屏幕边缘。
@@ -47,3 +47,7 @@ internal fun com.lytree.qbank.databinding.ViewFbInkBarBinding.configurePracticeT
     inkBar.btnInkClose.setImageResource(R.drawable.ic_fb_close)
     inkBar.btnInkShade.visibility = View.GONE
 }
+
+internal fun View.practiceBarHeight(ink: Boolean): Int = resources.getDimensionPixelSize(
+    if (ink) R.dimen.fb_ink_bar_h else R.dimen.fb_title_bar_h
+)

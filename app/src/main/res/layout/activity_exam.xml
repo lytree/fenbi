@@ -15,7 +15,7 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
-        android:layout_height="44dp"
+        android:layout_height="@dimen/fb_title_bar_h"
         android:background="@color/fb_bar_bg"
         android:paddingStart="8dp"
         android:paddingEnd="6dp"
@@ -656,13 +656,8 @@
 
             <TextView
                 android:id="@+id/rowAiExplain"
-                style="@style/FbCaption"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:text="AI 解析本题"
-                android:textColor="@color/fb_text_primary" />
+                style="@style/PracticeAiButton"
+                android:text="AI 解析本题" />
 
             <TextView
                 android:id="@+id/rowSlash"

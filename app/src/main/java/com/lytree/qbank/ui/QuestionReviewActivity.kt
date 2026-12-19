@@ -137,13 +137,21 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     private fun jumpFromCard(index: Int) {
         binding.inkOverlay.flush()
-        if (splitPane.isOpen) splitPane.close()
+        if (splitPane.isOpen) {
+            splitPane.showQuestion(index)
+            return
+        }
+        locateQuestion(index)
+    }
+
+    private fun locateQuestion(index: Int) {
         if (useList) {
             (binding.questionList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index, 0)
         } else {
             val page = pagerAdapter?.pageOfQuestion(index) ?: return
             binding.pager.setCurrentItem(page, false)
             binding.pager.doOnPreDraw {
+                if (splitPane.isOpen || useList || currentPos != index) return@doOnPreDraw
                 val root = currentPageRoot() ?: return@doOnPreDraw
                 val box = root.findViewById<ViewGroup>(R.id.cardContainer) ?: return@doOnPreDraw
                 val card = (0 until box.childCount).map { box.getChildAt(it) }
@@ -187,6 +195,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         ScreenAdapt.applyOrientation(this)
         binding = ActivityQuestionReviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.titleBar.setPracticeHeight(false)
         setupBackNavigation()
         // 没有底部操作条了，卷面白底直接顶到屏幕底边：最后一张卡要让开手势导航条
         binding.content.applyNavBarBottomPadding()
@@ -231,6 +240,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (::splitPane.isInitialized && splitPane.isOpen) {
+                    if (::inkToolbar.isInitialized && inkToolbar.isInkMode) return
                     splitPane.close()
                     return
                 }
@@ -380,7 +390,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 // 笔迹钉在题目卡上，卡片位置一变就得重画（RecyclerView 不触发视图树的滚动回调）
                 binding.inkOverlay.invalidate()
-                if (!useList) return
+                if (!useList || splitPane.isOpen) return
                 val first = (rv.layoutManager as? LinearLayoutManager)
                     ?.findFirstVisibleItemPosition() ?: return
                 if (first < 0 || first == currentPos) return
@@ -399,6 +409,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     ) {
         val judge = policy ?: return
         val pagerAdapter = QuestionPagerAdapter(
+            currentQuestionIndex = { currentPos },
             practiceLayout = true,
             questions = questions,
             structure = paper,
@@ -434,9 +445,10 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.pager.adapter = pagerAdapter
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                if (useList) return
-                // 页码表里夹着「大类说明页」，换回题号才是当前题
-                currentPos = pagerAdapter.questionOfPage(position)
+                if (useList || splitPane.isOpen) return
+                if (pagerAdapter.questionsOfPage(position)?.contains(currentPos) != true) {
+                    currentPos = pagerAdapter.questionOfPage(position)
+                }
                 syncChrome()
                 syncInkQuestion()
                 binding.inkOverlay.invalidate()
@@ -456,22 +468,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.questionList.visibility = if (multi) View.VISIBLE else View.GONE
         binding.pager.visibility = if (multi) View.GONE else View.VISIBLE
 
-        if (multi) {
-            binding.questionList.post {
-                (binding.questionList.layoutManager as? LinearLayoutManager)
-                    ?.scrollToPositionWithOffset(currentPos, 0)
-            }
-        } else {
-            val page = pagerAdapter?.pageOfQuestion(currentPos) ?: 0
-            binding.pager.setCurrentItem(page, false)
-            // 页内还有多题（材料组页）时保住原来那道题：标题不该掉到组首
-            if (pagerAdapter?.questionsOfPage(page)?.contains(currentPos) != true) {
-                currentPos = pagerAdapter?.questionOfPage(page) ?: currentPos
-            }
-        }
-        syncChrome()
-        syncInkQuestion()
-        binding.inkOverlay.invalidate()
+        locateQuestion(currentPos)
     }
 
     private fun setBrowseMode(multi: Boolean) {
@@ -674,7 +671,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun applyNightMode() {
         binding.titleBar.applyNightMode(night)
         cardAction.setColorFilter(color(R.color.fb_night_icon, R.color.fb_icon))
-        binding.btnReviewAi.setTextColor(color(R.color.fb_night_text, R.color.fb_text_title))
+        binding.btnReviewAi.setTextColor(color(R.color.practice_night_blue, R.color.practice_blue))
         binding.questionList.setBackgroundColor(color(R.color.practice_night_page, R.color.fb_page_bg))
         binding.content.setBackgroundColor(color(R.color.fb_night_sheet_bg, R.color.fb_sheet_bg))
 
@@ -822,6 +819,8 @@ class QuestionReviewActivity : AppCompatActivity() {
             styleInkButton = { }
         )
         inkToolbar.onModeChanged = { on ->
+            splitPane.setPagingEnabled(!on)
+            binding.titleBar.setPracticeHeight(on)
             window.applySystemBarIcons(darkIcons = !on && !night)
             // 进写画时把笔迹绑到当前题：撤销 / 清空 / 落库都落到它身上
             if (on) syncInkQuestion()
@@ -829,7 +828,7 @@ class QuestionReviewActivity : AppCompatActivity() {
 
         // 工具条盖在最顶部标题栏上：高度对齐标题栏（含状态栏 inset），内容自己让开状态栏
         val inkBarView = binding.inkBar.root
-        val inkBarBaseH = resources.getDimensionPixelSize(R.dimen.fb_bar_h)
+        val inkBarBaseH = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(inkBarView) { v, insets ->
             val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
             val lp = v.layoutParams
@@ -1053,29 +1052,18 @@ class QuestionReviewActivity : AppCompatActivity() {
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx >= 0) {
             currentPos = idx
-            if (idx >= 0) {
-                currentPos = idx
-                if (splitPane.isOpen) {
-                    // 分屏右栏是一条卷面：滚到这道题（工具条盖在标题栏上，不压内容区）
-                    splitPane.showQuestion(idx)
-                } else if (!useList) {
-                    val page = pagerAdapter?.pageOfQuestion(idx) ?: 0
-                    binding.pager.setCurrentItem(page, false)
-                    // 组页一页多题：落点就是点的这一题，别被翻页回调改成组首
-                    if (pagerAdapter?.questionsOfPage(page)?.contains(idx) == true) currentPos = idx
-                }
-                syncChrome()
+            if (splitPane.isOpen) {
+                splitPane.showQuestion(idx)
+            } else if (!useList) {
+                binding.pager.setCurrentItem(pagerAdapter?.pageOfQuestion(idx) ?: 0, false)
             }
+            syncChrome()
         }
         // 落位要等下一帧：那时卡片已经排好版，遮罩才是对着这张卡铺的
         binding.inkOverlay.post {
             if (idx >= 0) {
                 currentPos = idx
-                when {
-                    splitPane.isOpen -> splitPane.scrollTo(idx)
-                    // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
-                    useList -> nudgeCardOutOfInkBar(idx)
-                }
+                if (!splitPane.isOpen && useList) nudgeCardOutOfInkBar(idx)
             }
             binding.inkOverlay.bindQuestion(q.id)
             inkToolbar.setInkMode(true)

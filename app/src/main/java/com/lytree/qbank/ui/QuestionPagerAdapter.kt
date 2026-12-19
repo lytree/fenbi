@@ -93,7 +93,8 @@ class QuestionPagerAdapter(
     private val snapshotCompatible: Boolean = true,
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
     private val practiceLayout: Boolean = false,
-    private val paperTextConfig: PaperTextConfig = PaperTextConfig()
+    private val paperTextConfig: PaperTextConfig = PaperTextConfig(),
+    private val currentQuestionIndex: () -> Int = { -1 }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var multiQuestionActions = false
 
@@ -417,7 +418,23 @@ class QuestionPagerAdapter(
         b.icGroupMaterialExpand.setColorFilter(metaColor)
         b.btnGroupMaterialExpand.visibility =
             if (!fixedMaterial && !hideMaterial && expandMaterial != null && (structure.groupAt(page.start)?.count ?: 0) > 1) View.VISIBLE else View.GONE
-        b.btnGroupMaterialExpand.setOnClickListener { expandMaterial?.invoke(questions[page.start]) }
+        b.btnGroupMaterialExpand.setOnClickListener {
+            val box = b.cardContainer
+            val scroll = b.pageScroll
+            val selected = currentQuestionIndex()
+            val card = box.getChildAt(selected - page.start)
+            // 末题可能无法顶到页首。仍在视口内时保留点选题，否则跟随手动滚动。
+            val index = if (card != null && card.bottom > scroll.scrollY &&
+                card.top < scroll.scrollY + scroll.height) {
+                selected
+            } else {
+                val first = (0 until box.childCount).firstOrNull {
+                    box.getChildAt(it).bottom > scroll.scrollY
+                } ?: 0
+                page.start + first
+            }
+            expandMaterial?.invoke(questions[index])
+        }
         val groupAtPage = structure.groupAt(page.start)
         // 平板一题一页的材料页：告诉用户这是这则材料的第几题
         val splitPage = isSplitPage(page)

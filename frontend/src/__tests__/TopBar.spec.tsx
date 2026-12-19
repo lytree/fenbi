@@ -14,6 +14,7 @@ it('标题返回主页', async () => {
   await w.get('.brand').trigger('click')
   expect(editorUi.tool).toBeNull()
   expect(showHome.value).toBe(true)
+  expect(w.find('.set-title').exists()).toBe(false)
   w.unmount()
 })
 function group(id: number, title: string, parentId = 0): PaperSetInfo {
@@ -22,6 +23,7 @@ function group(id: number, title: string, parentId = 0): PaperSetInfo {
 }
 
 it('显示从根到当前套卷的路径，改名只修改当前层，移动到顶层后移除路径', async () => {
+  showHome.value = false
   state.paper = { id: 3, name: '实战', sheets: [], parentId: 2 }
   state.sets = [group(2, '2027国考行测', 1), group(1, '上岸村'), group(3, '实战', 2)]
   const w = mount(TopBar)
@@ -36,6 +38,7 @@ it('显示从根到当前套卷的路径，改名只修改当前层，移动到�
 })
 
 it('草稿从父级开始查找，遇到断链或循环停止', async () => {
+  showHome.value = false
   state.paper = { id: 0, name: '新卷', parentId: 2, sheets: [] }
   state.sets = [group(2, '行测', 1)]
   const w = mount(TopBar)

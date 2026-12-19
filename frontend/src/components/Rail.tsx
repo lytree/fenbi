@@ -4,6 +4,7 @@ import { editorUi, issueCounts, openTool, state } from '../store'
 import type { EditorTool } from '../store'
 import { annotationHref } from '../annotation-route'
 import { currentSheet } from '../paper-store'
+import { showHome } from '../home-view'
 
 
 /**
@@ -76,7 +77,7 @@ export default defineComponent({
           <div class="rail-scroll">
             <div class="rail-group">
               <button
-                class={['rail-item', props.setsOpen && 'on']}
+                class={['rail-item', !showHome.value && props.setsOpen && 'on']}
                 title="套卷：拉出左侧题库列表"
                 aria-expanded={props.setsOpen ? 'true' : 'false'}
                 onClick={() => props.toggleSets()}
@@ -85,18 +86,18 @@ export default defineComponent({
                 <span class="rl">套卷</span>
               </button>
               <button
-                class={['rail-item', (state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial') && 'on']}
+                class={['rail-item', !showHome.value && (state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial') && 'on']}
                 title="编辑：题目列表 / 材料 / 分组板"
-                aria-current={state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial' ? 'page' : undefined}
+                aria-current={!showHome.value && (state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial') ? 'page' : undefined}
                 onClick={() => goPane('answer')}
               >
                 <Ico d={ICONS.edit} />
                 <span class="rl">编辑</span>
               </button>
               <button
-                class={['rail-item', state.pane === 'records' && 'on']}
+                class={['rail-item', !showHome.value && state.pane === 'records' && 'on']}
                 title="记录：整库作答记录与逐题回看"
-                aria-current={state.pane === 'records' ? 'page' : undefined}
+                aria-current={!showHome.value && state.pane === 'records' ? 'page' : undefined}
                 onClick={() => goPane('records')}
               >
                 <Ico d={ICONS.clock} />
@@ -135,24 +136,24 @@ export default defineComponent({
                 <span class="rl">资源</span>
                 {state.resources.length ? <span class="rail-badge">{state.resources.length}</span> : null}
               </button>
-              <button class={['rail-item', editorUi.tool === 'import' && 'on']} data-tool-tab="import"
+              <button class={['rail-item', !showHome.value && editorUi.tool === 'import' && 'on']} data-tool-tab="import"
                 title="导入试卷：解析 xlsx / docx / csv / tsv / txt，校对后入库"
-                aria-current={editorUi.tool === 'import' ? 'page' : undefined}
+                aria-current={!showHome.value && editorUi.tool === 'import' ? 'page' : undefined}
                 onClick={tool('import')}>
                 <Ico d={ICONS.import} />
                 <span class="rl">导入试卷</span>
               </button>
-              <button class={['rail-item', editorUi.tool === 'completeness' && 'on']} data-tool-tab="completeness"
+              <button class={['rail-item', !showHome.value && editorUi.tool === 'completeness' && 'on']} data-tool-tab="completeness"
                 title="完整度：逐题补答案、解析、评分要点和分值" onClick={tool('completeness')}>
                 <Ico d={ICONS.edit} />
                 <span class="rl">完整度</span>
               </button>
-              <button class={['rail-item', editorUi.tool === 'grading' && 'on']} data-tool-tab="grading"
+              <button class={['rail-item', !showHome.value && editorUi.tool === 'grading' && 'on']} data-tool-tab="grading"
                 title="批改：主观题待评、AI 建议与人工确认" onClick={tool('grading')}>
                 <Ico d={ICONS.check} />
                 <span class="rl">批改</span>
               </button>
-              <button class={['rail-item', editorUi.tool === 'server' && 'on']} data-tool-tab="server"
+              <button class={['rail-item', !showHome.value && editorUi.tool === 'server' && 'on']} data-tool-tab="server"
                 title="服务器连接与整库迁移" onClick={tool('server')}>
                 <Ico d={ICONS.server} />
                 <span class="rl">服务器</span>

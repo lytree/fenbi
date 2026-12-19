@@ -198,11 +198,21 @@ describe('局域网题库编辑器', () => {
     try {
       expect(wrapper.find('[data-tool="paperStats"]').exists()).toBe(false)
       expect(wrapper.find('.qcard').exists()).toBe(false)
+      expect(wrapper.find('.sidebar').exists()).toBe(false)
+      expect(wrapper.find('.rail .rail-item.on').exists()).toBe(false)
       expect(wrapper.findAll('.stats-metrics button')).toHaveLength(4)
+      await wrapper.get('[title^="套卷：拉出"]').trigger('click')
+      expect(wrapper.find('.sidebar').exists()).toBe(true)
+      expect(wrapper.find('.editor-stats').exists()).toBe(false)
+      await wrapper.get('.brand').trigger('click')
+      expect(wrapper.find('.home-layout .sidebar').exists()).toBe(false)
+      expect(wrapper.find('.home-layout.sets-open').exists()).toBe(false)
       await wrapper.get('[title^="编辑：题目列表"]').trigger('click')
       expect(wrapper.find('.local-stats').exists()).toBe(false)
       await wrapper.get('.brand').trigger('click')
       expect(wrapper.find('.local-stats').exists()).toBe(true)
+      expect(wrapper.find('.sidebar').exists()).toBe(false)
+      expect(wrapper.find('.rail .rail-item.on').exists()).toBe(false)
     } finally {
       wrapper.unmount()
     }

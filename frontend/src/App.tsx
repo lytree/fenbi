@@ -1,4 +1,4 @@
-import { defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TopBar from './components/TopBar'
 import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
@@ -52,14 +52,23 @@ export default defineComponent({
     let previewManual: boolean | null = null
 
     let desktop = window.innerWidth >= 1280
-    const setsOpen = ref(window.innerWidth >= 1280)
-    const toggleSets = () => { setsOpen.value = !setsOpen.value }
+    const setsOpen = ref(!showHome.value && window.innerWidth >= 1280)
+    watch(showHome, home => {
+      if (home) setsOpen.value = false
+    })
+    const toggleSets = () => {
+      if (showHome.value) {
+        showHome.value = false
+        state.pane = 'answer'
+        setsOpen.value = true
+      } else setsOpen.value = !setsOpen.value
+    }
     const closeSets = () => { if (window.innerWidth < 1280) setsOpen.value = false }
 
     const syncViewport = () => {
       if (desktop !== (window.innerWidth >= 1280)) {
         desktop = window.innerWidth >= 1280
-        setsOpen.value = desktop
+        setsOpen.value = !showHome.value && desktop
       }
       const narrow = window.innerWidth <= NARROW_PREVIEW
       previewHidden.value = previewManual ?? narrow
@@ -253,31 +262,34 @@ export default defineComponent({
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       const overview = bankOverview()
+      const home = showHome.value && state.mode === 'paper'
+      const sidebarOpen = !home && setsOpen.value
       const diffCounts = difficultyCounts()
       return (
       <div class="app-root">
         <TopBar />
-        <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={setsOpen.value} />
+        <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={sidebarOpen} />
 
         <main
           class={[
             'layout',
-            showHome.value && state.mode === 'paper' && 'home-layout',
+            home && 'home-layout',
             state.mode === 'recite' && 'recite-layout',
-            paneWide() && 'pane-wide',
+            !showHome.value && paneWide() && 'pane-wide',
             previewHidden.value && !paneWide() && 'no-preview',
-            setsOpen.value && 'sets-open',
+            sidebarOpen && 'sets-open',
           ]}
           style={state.mode === 'paper' && state.pane === 'trial' && wideTrial.value
             ? { '--preview-w': 'clamp(560px, 55vw, 760px)' }
             : previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
-          {setsOpen.value
+          {sidebarOpen
             ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
             : null}
 
-          <Sidebar afterPick={() => { showHome.value = false; closeSets() }} />
+          {!home &&
+            <Sidebar afterPick={() => { showHome.value = false; closeSets() }} />}
 
           {state.mode === 'recite'
             ? (

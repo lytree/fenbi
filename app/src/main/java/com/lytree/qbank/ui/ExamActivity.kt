@@ -744,6 +744,7 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun setupPager() {
         pagerAdapter = QuestionPagerAdapter(
+            currentQuestionIndex = { currentPos },
             questions = questions,
             structure = structure,
             answers = answers,
@@ -1346,13 +1347,12 @@ class ExamActivity : AppCompatActivity() {
      * 这里把状态栏高度加进顶栏高度内边距，保持「白色顶栏 + 倒计时居中」的原样。
      */
     private fun applyWindowInsets() {
-        val baseH = binding.topBar.layoutParams.height
         val padL = binding.topBar.paddingLeft
         val padR = binding.topBar.paddingRight
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.topBar) { v, insets ->
             val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
             val lp = v.layoutParams
-            val want = baseH + top
+            val want = v.practiceBarHeight(inkMode) + top
             if (lp.height != want) {
                 lp.height = want
                 v.layoutParams = lp
@@ -1392,6 +1392,9 @@ class ExamActivity : AppCompatActivity() {
             binding.examInfo.foreground = if (on) android.graphics.drawable.ColorDrawable(0x2C000000) else null
             binding.pager.isUserInputEnabled = !on
             if (::splitPane.isInitialized) splitPane.setPagingEnabled(!on)
+            binding.topBar.apply {
+                layoutParams = layoutParams.apply { height = practiceBarHeight(on) + paddingTop }
+            }
             binding.topActions.visibility = if (on || splitMode) View.GONE else View.VISIBLE
             if (on) binding.questionList.stopScroll()
             // 面板里的开关与工具条是同一份状态：从顶栏「更多」进、从工具条 × 出，两边都要对得上
@@ -1630,7 +1633,7 @@ class ExamActivity : AppCompatActivity() {
             currentPos = idx
             when {
                 // 分屏右栏：滚到这道题（别的容器都是隐藏的）
-                splitMode -> splitPane.showQuestion(idx, smooth = false)
+                splitMode -> splitPane.showQuestion(idx)
                 // 通铺：原地进写画，不动滚动位置
                 useList -> Unit
                 else -> showQuestion(idx)
@@ -1642,7 +1645,7 @@ class ExamActivity : AppCompatActivity() {
             if (idx >= 0) {
                 currentPos = idx
                 when {
-                    splitMode -> splitPane.scrollTo(idx)
+                    splitMode -> Unit
                     // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
                     useList -> nudgeCardOutOfInkBar(idx)
                     else -> {
@@ -2877,6 +2880,7 @@ class ExamActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (splitMode && inkMode) return
                 if (inkMode) {
                     inkToolbar.setInkMode(false)
                     return
