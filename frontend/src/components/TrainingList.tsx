@@ -1,11 +1,11 @@
 import { openLearningCalc, openLearningRecite } from '../learning-shell'
 
 export const trainingTitles = {
-  politics: '政治理论', common: '常识判断', words: '言语词库', calc: '计算练习',
+  politics: '政治理论与背诵集', common: '常识判断', words: '言语词库', calc: '计算练习',
 }
 
 const entries = [
-  ['politics', '用大纲和思维导图梳理理论知识'],
+  ['politics', '政治大纲、思维导图、列表和问答卡片'],
   ['common', '按分类背诵常识卡片'],
   ['words', '查词释义，积累近义词和成语'],
   ['calc', '选择题型和题量，练习口算'],

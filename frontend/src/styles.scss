@@ -5771,8 +5771,22 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 .mm-section:first-child { margin-top: 0; }
 
+.recite-nav .rail-item .rl { white-space: normal; line-height: 1.25; }
+.recite-groups .sb-item {
+  text-align: left;
+  .group-index { align-self: center; text-align: center; color: var(--text-tertiary); font-size: 12px; }
+  small { color: var(--text-secondary); font-size: 12px; }
+}
+.recite-editor .toolbar-actions { flex-wrap: wrap; }
+.recite-editor .select { max-width: 100%; }
+.recite-editor .mm-section-head .select { max-width: 12em; }
+.recite-editor .mm-body > .select { margin: 8px 0; }
+.recite-editor .mm-card .qhead { flex-wrap: wrap; }
+
 .mm-section-head {
   display: flex;
+  flex-wrap: wrap;
+  input.nm { flex: 1 1 10em; min-width: 0; }
   align-items: center;
   gap: 8px;
   padding: 0 2px 8px;

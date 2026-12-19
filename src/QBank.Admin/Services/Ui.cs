@@ -21,7 +21,7 @@ public static class Ui
         {
             Patterns =
             [
-                "*.xlsx", "*.docx", "*.csv", "*.tsv", "*.txt", "*.zip",
+                "*.xlsx", "*.docx", "*.csv", "*.tsv", "*.txt", "*.zip", "*.json",
                 "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.heic", "*.svg",
             ],
         };

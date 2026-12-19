@@ -1,3 +1,4 @@
+using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using QBank.Admin.Services;
@@ -28,6 +29,77 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>保存后广播，供概览页重读模式与地址。</summary>
     public event Action? Saved;
+
+    [ObservableProperty] private bool _backupBusy;
+    [ObservableProperty] private string _backupStatus = "";
+
+    [RelayCommand]
+    private Task ExportBackupAsync() => RunBackupAsync(false);
+
+    [RelayCommand]
+    private Task ImportBackupAsync() => RunBackupAsync(true);
+
+    private async Task RunBackupAsync(bool restore)
+    {
+        if (BackupBusy || Ui.MainWindow is not { } window) return;
+        BackupBusy = true;
+        try
+        {
+            if (!_settings.IsLocal) throw new InvalidOperationException("请先保存本地托管模式");
+            var exe = _host.ResolveCliPath() ?? throw new FileNotFoundException("找不到 QBank.Cli，请检查管理端安装目录");
+            var storage = window.StorageProvider;
+            var filter = new FilePickerFileType("系统备份包") { Patterns = ["*.zip"] };
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            string? destination = null;
+            string? path;
+            var config = _settings.Database;
+            if (restore)
+            {
+                config = ReadDatabase();
+                var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+                    { Title = "选择可信的系统备份包", FileTypeFilter = [filter], AllowMultiple = false });
+                path = files.FirstOrDefault()?.TryGetLocalPath();
+                if (path == null) return;
+                var kind = await Task.Run(() => BackupTool.PackageKind(path));
+                if (kind != "系统备份包") throw new InvalidDataException(kind == "做题包"
+                    ? "这是做题包，请到批改页导入" : $"识别为{kind}，请选择系统备份包");
+                var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = config.PostgreSql ? $"选择目录后将导入空库 {config.Host}/{config.Database}" : "选择存放恢复数据的父目录",
+                    AllowMultiple = false,
+                });
+                if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } parent) return;
+                destination = Path.Combine(parent, $"qbank-restore-{stamp}");
+            }
+            else
+            {
+                if (_host.DatabaseRestartPending) throw new InvalidOperationException("请先重启服务端使数据库配置生效");
+                var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "保存系统备份包", SuggestedFileName = $"qbank-system-backup-{stamp}.zip",
+                    DefaultExtension = "zip", FileTypeChoices = [filter],
+                });
+                path = file?.TryGetLocalPath();
+                if (path == null) return;
+                if (File.Exists(path)) throw new IOException("文件已存在，请换一个文件名");
+            }
+            BackupStatus = restore ? "正在导入并校验系统备份包…" : "正在生成系统备份包…";
+            await BackupTool.RunAsync(exe, config, _host.ResolveDbPath(), path, destination);
+            if (destination != null)
+            {
+                DataDir = destination;
+                BackupStatus = $"已恢复至 {destination}。请核对数据库和数据目录，保存后重启服务端。";
+            }
+            else BackupStatus = $"系统备份包已保存至 {path}";
+            _toast.Success(restore ? "导入完成" : "备份完成", BackupStatus);
+        }
+        catch (Exception ex)
+        {
+            BackupStatus = ex.Message;
+            _toast.Error(restore ? "导入失败" : "备份失败", BackupStatus);
+        }
+        finally { BackupBusy = false; }
+    }
 
     // ---------------------------------------------------------------- 连接
 

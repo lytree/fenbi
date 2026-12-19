@@ -47,7 +47,3 @@ internal fun com.lytree.qbank.databinding.ViewFbInkBarBinding.configurePracticeT
     inkBar.btnInkClose.setImageResource(R.drawable.ic_fb_close)
     inkBar.btnInkShade.visibility = View.GONE
 }
-
-internal fun View.practiceBarHeight(ink: Boolean): Int = resources.getDimensionPixelSize(
-    if (ink) R.dimen.fb_ink_bar_h else R.dimen.fb_title_bar_h
-)

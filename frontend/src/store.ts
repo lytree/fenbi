@@ -1946,7 +1946,7 @@ function nextReciteCardId(): string {
 
 export async function switchMode(mode: 'paper' | 'recite'): Promise<void> {
   if (state.mode === mode) return
-  if (mode === 'recite' && (recite.dirty || library.dirty)) {
+  if (mode === 'paper' && (recite.dirty || library.dirty || mindmap.dirty)) {
     const ok = await askConfirm(
       '背诵词库还有没保存的改动',
       '切回题库编辑不会丢内容，但改动要记得保存；确定切换吗？',
@@ -1955,10 +1955,11 @@ export async function switchMode(mode: 'paper' | 'recite'): Promise<void> {
     if (!ok) return
   }
   state.mode = mode
-  if (mode === 'recite' && !recite.subjects.length) {
-    await loadReciteSubjects()
-    // 第一次进来默认打开政治大纲（App 政治页就是这份库），别让人对着空页面猜
-    if (!recite.subject) await openReciteSubject('library')
+  if (mode === 'recite') {
+    await Promise.all([
+      !recite.subjects.length && loadReciteSubjects(),
+      !recite.subject && openReciteSubject('mindmap'),
+    ])
   }
 }
 
@@ -2551,6 +2552,7 @@ export const mindmap = reactive({
   /** 有没保存的改动（保存成功后清掉） */
   dirty: false,
   /** 顶部板块筛选；'all' = 全部板块 */
+  collection: null as string | null,
   section: 'all',
   /** 展开的主题 id */
   openTopics: [] as string[],
@@ -2570,6 +2572,7 @@ export async function loadMindMap(force = false): Promise<void> {
   mindmap.loading = true
   try {
     mindmap.catalog = await api.mindmap()
+    if (!mindmap.catalog.sections.some(s => (s.collection ?? '') === mindmap.collection)) mindmap.collection = null
     mindmap.dirty = false
     mindmap.section = 'all'
     mindmap.openTopics = []
@@ -2583,7 +2586,8 @@ export async function loadMindMap(force = false): Promise<void> {
 
 /** 当前筛选下的板块（保留板块外壳，界面上要按板块分段显示） */
 export const mindMapVisibleSections = computed<MindMapSection[]>(() => {
-  const sections = mindmap.catalog?.sections ?? []
+  const sections = (mindmap.catalog?.sections ?? []).filter(s =>
+    mindmap.collection === null || (s.collection ?? '') === mindmap.collection)
   return mindmap.section === 'all' ? sections : sections.filter((s) => s.id === mindmap.section)
 })
 
@@ -2804,17 +2808,20 @@ export async function removeMindMapTopic(sectionId: string, topicId: string): Pr
 
 /** 保存前的本地校验：和手机端落盘校验同一套口径，先在网页上兜住 */
 export function mindMapIssue(cat: MindMapCatalog): string | null {
-  if (!cat.sections.length) return '至少要保留一个板块'
+  if (!cat.sections.length) return '至少要保留一个分组'
+  if (!cat.sections.some(s => s.topics.length)) return '背诵内容至少要有一个主题'
   for (const s of cat.sections) {
     if (!s.name.trim()) return '有板块没填名字'
-    if (!s.topics.length) return `板块「${s.name}」里至少要有一个主题`
+
     for (const t of s.topics) {
       if (!t.name.trim()) return '有主题没填名字'
       if (!t.nodes.length) return `主题「${t.name}」里至少要有一个节点`
-      const walk = (nodes: MindMapNode[]): string | null => {
+      if (t.pairs?.some(p => !p.left.trim() || !p.right.trim())) return `「${t.name}」的配对题左右都要填写`
+      const walk = (nodes: MindMapNode[], depth = 1): string | null => {
+        if (nodes.length && depth > 12) return `「${t.name}」超过安卓端支持的 12 层`
         for (const n of nodes) {
           if (!n.text.trim()) return `「${t.name}」里有空白节点，删掉或补上文字再保存`
-          const deep = walk(n.children ?? [])
+          const deep = walk(n.children ?? [], depth + 1)
           if (deep) return deep
         }
         return null
@@ -2833,12 +2840,14 @@ export async function saveMindMap(): Promise<boolean> {
   if (problem) { toast(problem, 'err'); return false }
   ui.busy = true
   try {
+    const section = mindmap.section
     const result = await api.mindmapSave({ ...cat })
     mindmap.dirty = false
     await loadMindMap(true)
+    if (mindmap.catalog?.sections.some(s => s.id === section)) mindmap.section = section
     const topics = (result as MindMapSaveResult).topicCount
     toast(
-      `已保存思维导图 · ${topics ?? '?'} 个主题` + (loadServerSession() ? '，已同步到服务端' : '，回手机就能看'),
+      `已保存背诵集 · ${topics ?? '?'} 个主题` + (loadServerSession() ? '，已同步到服务端' : '，回手机就能看'),
       'ok',
     )
     return true
@@ -2855,8 +2864,8 @@ export async function resetMindMap(): Promise<void> {
   const cat = mindmap.catalog
   if (!cat) return
   const ok = await askConfirm(
-    '把思维导图重置回 App 内置内容？',
-    '会删掉网页 / AI 存过的那版导图，回到 APK 里内置的树。' +
+    '重置全部背诵集？',
+    '将移除所有自定义背诵集、分组和内容，包括未保存的改动，并恢复内置导图。' +
       (cat.hasEdits ? '\n\n现在有覆盖版，重置后当前网页上的未保存改动也一并丢弃。' : ''),
     '重置',
   )
@@ -2938,10 +2947,10 @@ export function wordPreviewItem(): WordItem | null {
 export function mindMapPreviewTopic(): MindMapTopic | null {
   for (let i = mindmap.openTopics.length - 1; i >= 0; i--) {
     const t = mindMapTopicById(mindmap.openTopics[i])
-    if (t) return t
+    if (t && mindMapVisibleSections.value.some(s => s.topics.includes(t))) return t
   }
   const sections = mindMapVisibleSections.value
-  return sections[0]?.topics[0] ?? null
+  return sections.find(s => s.topics.length)?.topics[0] ?? null
 }
 
 /* ------------------------------------------------------------------ 政治理论大纲（统一库） */

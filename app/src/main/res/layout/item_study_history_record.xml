@@ -34,10 +34,10 @@
         <TextView
             android:id="@+id/tvMeta"
             style="@style/FbItemSub"
+            android:maxLines="3"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:maxLines="1" />
+            android:layout_marginTop="2dp" />
     </LinearLayout>
 
     <TextView

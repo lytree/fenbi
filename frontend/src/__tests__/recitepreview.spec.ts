@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
+import MindMapPane from '../components/MindMapPane'
 import RecitePreview from '../components/RecitePreview'
 import { mindmap, recite } from '../store'
 import type { MindMapCatalog, ReciteCatalog } from '../types'
@@ -72,9 +73,46 @@ beforeEach(() => {
   recite.catFilter = 'all'
   mindmap.catalog = null
   mindmap.openTopics = []
+  mindmap.collection = null
+  mindmap.section = 'all'
+  mindmap.dirty = false
 })
 
 describe('RecitePreview', () => {
+  it('选择背诵集后可新增卡片分组，切换分组时同步预览', async () => {
+    recite.subject = 'mindmap'
+    mindmap.catalog = mindMapCatalog()
+    mindmap.catalog.sections[0].collection = '专项复习'
+    const editor = mount(MindMapPane)
+    await editor.get('select[aria-label="背诵集"]').setValue('set:专项复习')
+    await editor.findAll('button').find(b => b.text() === '＋ 卡片')!.trigger('click')
+    expect(mindmap.catalog.sections[0]).toMatchObject({ collection: '专项复习', mode: 'cards' })
+    await editor.get('textarea.mm-text').setValue('隐藏的答案')
+    const preview = mount(RecitePreview)
+    expect(preview.text()).not.toContain('隐藏的答案')
+    await preview.get('.rcp-mm-title button').trigger('click')
+    expect(preview.text()).toContain('隐藏的答案')
+    await editor.get('button[title="下移分组"]').trigger('click')
+    expect(mindmap.catalog.sections[1].mode).toBe('cards')
+  })
+
+  it('创建列表、编辑内容并切换到导图时保留要点', async () => {
+    recite.subject = 'mindmap'
+    mindmap.catalog = mindMapCatalog()
+    const editor = mount(MindMapPane)
+    await editor.findAll('button').find(b => b.text() === '＋ 列表')!.trigger('click')
+    await editor.get('input[aria-label="分组名称"]').setValue('法学')
+    await editor.get('textarea.mm-text').setValue('宪法原则')
+    const preview = mount(RecitePreview)
+    expect(preview.text()).toContain('宪法原则')
+    expect(preview.find('.rcp-graph').exists()).toBe(false)
+    await editor.get('select[aria-label="展示模式"]').setValue('graph')
+    expect(preview.find('.rcp-graph').exists()).toBe(true)
+    expect(mindmap.catalog.sections[0]).toMatchObject({ name: '法学', mode: 'graph' })
+    expect(mindmap.catalog.sections[0].topics[0].nodes[0].text).toBe('宪法原则')
+    expect(mindmap.dirty).toBe(true)
+  })
+
   it('默认看第一条：正面是编号空位，不露答案', () => {
     const w = mount(RecitePreview)
     expect(w.text()).toContain('宪法')

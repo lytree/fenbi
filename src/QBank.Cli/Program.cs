@@ -56,8 +56,8 @@ internal static class Program
             return args.Length == 0 ? 1 : 0;
         }
 
-        if (!string.Equals(args[0], "import", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(args[0], "--cli-import", StringComparison.OrdinalIgnoreCase))
+        var command = args[0].ToLowerInvariant();
+        if (command is not ("import" or "--cli-import" or "backup" or "restore"))
         {
             Console.Error.WriteLine($"未知命令：{args[0]}");
             PrintUsage();
@@ -67,7 +67,7 @@ internal static class Program
         var filePath = FirstValue(args, 1);
         if (filePath is null)
         {
-            Fail("import 需要一个文件路径", 1);
+            Fail($"{command} 需要一个文件路径", 1);
             return 1;
         }
 
@@ -78,6 +78,8 @@ internal static class Program
 
         try
         {
+            if (command is "backup" or "restore")
+                return RunBackupAsync(command, filePath, args).GetAwaiter().GetResult();
             return RunImportAsync(filePath, paperName, deviceId, dbPath, mediaDir).GetAwaiter().GetResult();
         }
         catch (Exception ex)
@@ -85,6 +87,39 @@ internal static class Program
             Fail($"{ex.GetType().Name}: {ex.Message}", 1);
             return 1;
         }
+    }
+
+    private static async Task<int> RunBackupAsync(string command, string file, string[] args)
+    {
+        var provider = (Environment.GetEnvironmentVariable("Db__Provider") ?? "sqlite").Trim().ToLowerInvariant();
+        if (provider is "postgres" or "pgsql") provider = "postgresql";
+        var connection = Environment.GetEnvironmentVariable("Db__ConnectionString");
+        var path = Path.GetFullPath(file);
+        if (command == "restore")
+        {
+            var destination = ValueOf(args, "--destination");
+            if (string.IsNullOrWhiteSpace(destination)) throw new ArgumentException("restore 需要 --destination <新目录>");
+            if (provider == "postgresql" && string.IsNullOrWhiteSpace(connection))
+                throw new ArgumentException("缺少 Db__ConnectionString");
+            Console.WriteLine(ProgressPrefix + "正在恢复并校验系统备份包…");
+            await FullBackup.RestoreAsync(path, destination, provider, connection,
+                Environment.GetEnvironmentVariable("Backup__PgRestore") ?? "pg_restore");
+            path = Path.GetFullPath(destination);
+        }
+        else
+        {
+            var dbPath = Path.GetFullPath(ValueOf(args, "--db") ?? Environment.GetEnvironmentVariable("Db__Path")
+                ?? Environment.GetEnvironmentVariable("QBANK_DB") ?? Path.Combine("data", "qbank.sqlite"));
+            var media = ValueOf(args, "--media") ?? Environment.GetEnvironmentVariable("Files__Path")
+                ?? Path.Combine(Path.GetDirectoryName(dbPath)!, "media");
+            var options = new DbContextOptionsBuilder<QBankDbContext>();
+            DatabaseSetup.Configure(options, provider, connection, dbPath, backup: true);
+            await using var db = new QBankDbContext(options.Options);
+            Console.WriteLine(ProgressPrefix + "正在生成系统备份包…");
+            await FullBackup.CreateAsync(db, media, path, Environment.GetEnvironmentVariable("Backup__PgDump") ?? "pg_dump");
+        }
+        Console.WriteLine(ResultPrefix + JsonSerializer.Serialize(new { ok = true, kind = command, packageType = "system-backup", path }, Json));
+        return 0;
     }
 
     private static async Task<int> RunImportAsync(
@@ -187,10 +222,16 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.WriteLine("""
-            QBank.Cli —— 题库静默导入
+            QBank.Cli —— 题库导入与系统备份
 
             用法：
               QBank.Cli import <文件> [选项]
+              QBank.Cli backup <系统备份包.zip> [--db <路径>] [--media <目录>]
+              QBank.Cli restore <可信系统备份包.zip> --destination <新目录>
+
+            系统备份包含账号和令牌，未加密。PostgreSQL 恢复需要独立空库。
+            备份与恢复环境变量：Db__Provider / Db__ConnectionString / Db__Path / Files__Path
+                                Backup__PgDump / Backup__PgRestore
 
             选项：
               --paper <名称>     指定试卷名（默认用文件名 / 压缩包名）

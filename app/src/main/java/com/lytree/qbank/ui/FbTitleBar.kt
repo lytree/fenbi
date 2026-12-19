@@ -48,8 +48,8 @@ class FbTitleBar @JvmOverloads constructor(
     private var baseHeight = resources.getDimensionPixelSize(R.dimen.fb_bar_h)
     private var lastInset = -1
 
-    internal fun setPracticeHeight(ink: Boolean) {
-        baseHeight = practiceBarHeight(ink)
+    internal fun setPracticeHeight() {
+        baseHeight = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
         layoutParams = layoutParams.apply { height = baseHeight + paddingTop }
     }
 

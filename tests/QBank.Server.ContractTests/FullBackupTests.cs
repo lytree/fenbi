@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using QBank.Server.Data;
@@ -46,7 +47,34 @@ public sealed class FullBackupTests
             var output = Local("full.zip");
             await FullBackup.CreateAsync(db, dir.FullName, output, "");
             await Assert.ThrowsAsync<IOException>(() => FullBackup.CreateAsync(db, dir.FullName, output, ""));
-            ZipFile.ExtractToDirectory(output, Local("restore"));
+            await FullBackup.RestoreAsync(output, Local("restore"), "sqlite");
+            await Assert.ThrowsAsync<IOException>(() => FullBackup.RestoreAsync(output, Local("restore"), "sqlite"));
+            await Assert.ThrowsAsync<InvalidDataException>(() => FullBackup.RestoreAsync(output, Local("wrong"), "postgresql"));
+            void ChangeType(string? expected, string? next)
+            {
+                using var archive = ZipFile.Open(output, ZipArchiveMode.Update);
+                var entry = archive.GetEntry("manifest.json")!;
+                JsonObject manifest;
+                using (var reader = entry.Open()) manifest = JsonNode.Parse(reader)!.AsObject();
+                Assert.Equal(expected, manifest["packageType"]?.GetValue<string>());
+                if (next == null) manifest.Remove("packageType");
+                else manifest["packageType"] = next;
+                entry.Delete();
+                using var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open());
+                writer.Write(manifest.ToJsonString());
+            }
+            ChangeType("system-backup", "attempt-package");
+            await Assert.ThrowsAsync<InvalidDataException>(() => FullBackup.RestoreAsync(output, Local("attempt"), "sqlite"));
+            ChangeType("attempt-package", null);
+            await FullBackup.RestoreAsync(output, Local("legacy"), "sqlite");
+            using (var zip = ZipFile.Open(output, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("media/ab/a.jpg")!.Delete();
+                using var stream = zip.CreateEntry("media/ab/a.jpg").Open();
+                stream.Write([3, 2, 1]);
+            }
+            await Assert.ThrowsAsync<InvalidDataException>(() => FullBackup.RestoreAsync(output, Local("broken"), "sqlite"));
+            Assert.False(Directory.Exists(Local("broken")));
             Assert.Equal(bytes, await File.ReadAllBytesAsync(Local("restore/media/ab/a.jpg")));
             await using var restored = Open("restore/qbank.sqlite");
             Assert.Equal(2, await restored.MediaFiles.IgnoreQueryFilters().CountAsync());

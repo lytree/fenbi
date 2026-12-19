@@ -516,6 +516,9 @@ object CloudSync {
 
     private fun url(raw: String): String = java.net.URLEncoder.encode(raw, "UTF-8")
 
+    internal fun fetchMindMap(session: Session): JSONObject =
+        getJson("${session.baseUrl}/v1/mindmap", session.token)
+
     private fun getJson(url: String, token: String): JSONObject {
         val conn = open(url, "GET", token)
         try {

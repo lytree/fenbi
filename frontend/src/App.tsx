@@ -28,7 +28,7 @@ import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
-  openSet, openTool, publish, recite, resetFilters, saveLibrary,
+  mindmap, openSet, openTool, publish, recite, resetFilters, saveLibrary,
   saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes, updateQuestion,
 } from './store'
@@ -56,14 +56,23 @@ export default defineComponent({
     watch(showHome, home => {
       if (home) setsOpen.value = false
     })
+    const collectionsOpen = ref(false)
+    watch(() => recite.subject, () => { collectionsOpen.value = false })
     const toggleSets = () => {
+      if (state.mode === 'recite') {
+        collectionsOpen.value = !collectionsOpen.value
+        return
+      }
       if (showHome.value) {
         showHome.value = false
         state.pane = 'answer'
         setsOpen.value = true
       } else setsOpen.value = !setsOpen.value
     }
-    const closeSets = () => { if (window.innerWidth < 1280) setsOpen.value = false }
+    const closeSets = () => {
+      if (state.mode === 'recite') collectionsOpen.value = false
+      else if (window.innerWidth < 1280) setsOpen.value = false
+    }
 
     const syncViewport = () => {
       if (desktop !== (window.innerWidth >= 1280)) {
@@ -189,7 +198,7 @@ export default defineComponent({
     }
 
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!state.dirty && !recite.dirty && !library.dirty && !hasUnsavedLessonDrafts()) return
+      if (!state.dirty && !recite.dirty && !mindmap.dirty && !library.dirty && !hasUnsavedLessonDrafts()) return
       // 背诵词库 / 讲解脚本的改动没有题目草稿兜底，只能靠浏览器自己的离开确认提醒一句
       flushDraft()
       e.preventDefault()
@@ -219,6 +228,10 @@ export default defineComponent({
       if (e.key === 'Escape' && ui.tool) {
         e.preventDefault()
         closeTool()
+      }
+      if (e.key === 'Escape' && state.mode === 'recite' && collectionsOpen.value) {
+        collectionsOpen.value = false
+        return
       }
       if (e.key === 'Escape' && setsOpen.value) {
         e.preventDefault()
@@ -263,7 +276,7 @@ export default defineComponent({
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       const overview = bankOverview()
       const home = showHome.value && state.mode === 'paper'
-      const sidebarOpen = !home && setsOpen.value
+      const sidebarOpen = state.mode === 'recite' ? collectionsOpen.value : !home && setsOpen.value
       const diffCounts = difficultyCounts()
       return (
       <div class="app-root">
@@ -285,15 +298,17 @@ export default defineComponent({
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
           {sidebarOpen
-            ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
+            ? <button class="drawer-mask" aria-label={state.mode === 'recite' ? '关闭背诵集目录' : '关闭套卷列表'} onClick={closeSets}></button>
             : null}
 
-          {!home &&
-            <Sidebar afterPick={() => { showHome.value = false; closeSets() }} />}
+          {!home && (state.mode === 'paper' || sidebarOpen) &&
+            <Sidebar afterPick={() => {
+              if (state.mode === 'paper') showHome.value = false
+              closeSets()
+            }} />}
 
           {state.mode === 'recite'
             ? (
-              // 背诵模式：单栏工作区（词库 / 政治 / 常识），不需要右栏预览
               <section class="editor recite-editor">
                 {recite.subject === 'words'
                   ? <WordsPane />

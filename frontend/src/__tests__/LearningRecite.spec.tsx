@@ -129,6 +129,34 @@ describe('LearningRecite 背诵学习视图', () => {
     wrapper.unmount()
   })
 
+  it('按背诵集过滤并在问答卡片中主动揭示答案', async () => {
+    apiMocks.mindmap.mockResolvedValueOnce({ ...MINDMAP, sections: [
+      { ...MINDMAP.sections[0], collection: '复习', mode: 'cards' },
+      { id: 'other', name: '其他组', collection: '预习', topics: [] },
+    ] })
+    const wrapper = mountRecite('politics')
+    await flushPromises()
+    await wrapper.findAll('.lrc-subtabs button').find(b => b.text() === '背诵集')!.trigger('click')
+    await wrapper.get('select[aria-label="背诵集"]').setValue('set:复习')
+    expect(wrapper.get('select[aria-label="背诵板块"]').text()).not.toContain('其他组')
+    expect(wrapper.find('.lrc-graph').exists()).toBe(false)
+    expect(wrapper.find('.lrc-outline').exists()).toBe(false)
+    await wrapper.get('.lrc-topic-detail button[aria-expanded]').trigger('click')
+    expect(wrapper.get('.lrc-outline').text()).toContain('全体人民共同富裕')
+    wrapper.unmount()
+  })
+
+  it('列表板块显示多级要点并隐藏画布', async () => {
+    apiMocks.mindmap.mockResolvedValueOnce({ ...MINDMAP, sections: [{ ...MINDMAP.sections[0], mode: 'list' }] })
+    const wrapper = mountRecite('politics')
+    await flushPromises()
+    await wrapper.findAll('.lrc-subtabs button').find(b => b.text() === '背诵集')!.trigger('click')
+    await wrapper.get('select[aria-label="背诵板块"]').setValue('s1')
+    expect(wrapper.find('.lrc-graph').exists()).toBe(false)
+    expect(wrapper.get('[data-path="0.0"]').text()).toContain('全体人民共同富裕')
+    wrapper.unmount()
+  })
+
   it('政治提供大纲与导图，导图主题可标记已背', async () => {
     const wrapper = mountRecite('politics')
     await flushPromises()
@@ -137,7 +165,7 @@ describe('LearningRecite 背诵学习视图', () => {
     expect(wrapper.find('.lrc-card').exists()).toBe(false)
     await wrapper.get('.lrc-branch-head').trigger('click')
     expect(wrapper.findAll('.lrc-card')).toHaveLength(2)
-    await wrapper.findAll('.lrc-subtabs button').find((b) => b.text() === '导图')!.trigger('click')
+    await wrapper.findAll('.lrc-subtabs button').find((b) => b.text() === '背诵集')!.trigger('click')
     expect(wrapper.findAll('.lrc-topic')).toHaveLength(1)
     expect(wrapper.get('.lrc-topic-detail').text()).toContain('中国式现代化')
     await wrapper.get('.lrc-toolbar input').setValue('共同富裕')
@@ -231,7 +259,7 @@ describe('LearningRecite 背诵学习视图', () => {
   it('专项训练首页只展示入口，各项打开独立页面', async () => {
     const wrapper = mount(TrainingList)
     const rows = wrapper.findAll('.training-list button')
-    expect(rows.map(row => row.get('strong').text())).toEqual(['政治理论', '常识判断', '言语词库', '计算练习'])
+    expect(rows.map(row => row.get('strong').text())).toEqual(['政治理论与背诵集', '常识判断', '言语词库', '计算练习'])
     expect(apiMocks.reciteCatalog).not.toHaveBeenCalled()
     for (const [index, subject] of ['politics', 'common', 'words'].entries()) {
       await rows[index].trigger('click')

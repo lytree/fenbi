@@ -2,12 +2,12 @@ import { computed, defineComponent, nextTick, ref, watchEffect, Teleport } from 
 import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
-  askConfirm, askText, loadReciteSubjects, loadSets, mindmap, newPaper, openReciteSubject,
-  openSet, publishSetTree, recite, reorderSets, requestDeleteSet, setSetArchived, setTree, state, toast, ui,
+  askConfirm, askText, loadSets, mindmap, newPaper,
+  openSet, publishSetTree, reorderSets, requestDeleteSet, setSetArchived, setTree, state, toast, ui,
 } from '../store'
 import { hasUnsavedLessonDrafts } from '../lesson-draft'
 
-/** 左侧：题库模式 = App 里的「导入组」列表；背诵模式 = 词库 / 政治 / 常识 / 思维导图 四块内容 */
+/** 左侧：题库模式 = App 里的「导入组」列表；背诵模式 = 背诵集目录 */
 export default defineComponent({
   name: 'Sidebar',
   props: {
@@ -169,7 +169,7 @@ export default defineComponent({
       }
     }
 
-    const refreshRecite = () => void loadReciteSubjects()
+
 
     /** 归档一整组：数据不删，只是从列表和 App 首页收起来，随时能恢复 */
     const archive = async (s: PaperSetInfo) => {
@@ -203,61 +203,32 @@ export default defineComponent({
 
     return () => {
       if (state.mode === 'recite') {
+        const sections = mindmap.catalog?.sections ?? []
+        const collections = [...new Set(sections.map(s => s.collection ?? ''))]
         return (
-          <aside class="sidebar">
+          <aside class="sidebar" aria-label="背诵集目录">
             <div class="side-head">
-              <button class="ghost sm" onClick={refreshRecite}>刷新</button>
+              <strong>背诵集</strong>
+              <span class="pill">{collections.length} 套</span>
             </div>
             <div class="side-list">
-              <div
-                class={['side-item', recite.subject === 'words' && 'active']}
-                onClick={() => { void openReciteSubject('words'); props.afterPick?.() }}
-              >
-                <div>
-                  <div class="nm">词库</div>
-                  <div class="mt">{recite.wordsTotal || '…'} 条词条 · 逐条编辑</div>
-                </div>
-              </div>
-              {recite.subjects.map((s) => (
-                <div
-                  key={s.id}
-                  class={['side-item', recite.subject === s.id && 'active']}
-                  title={s.intro}
-                  onClick={() => { void openReciteSubject(s.id); props.afterPick?.() }}
-                >
-                  <div>
-                    <div class="nm">{s.title}</div>
-                    <div class="mt">
-                      {s.kind === 'library'
-                        ? `${s.tagCount ?? 0} 标签 · ${s.itemCount ?? 0} 条`
-                        : `${s.categoryCount ?? 0} 分类 · ${s.cardCount ?? 0} 卡`}
-                      {s.hasEdits ? <span class="tag">有覆盖版</span> : <span class="tag">内置</span>}
-                    </div>
-                  </div>
-                </div>
-              ))}
-              <div
-                class={['side-item', recite.subject === 'mindmap' && 'active']}
-                title="原书 10 个板块的导图，按板块 / 主题 / 层级浏览和编辑"
-                onClick={() => { void openReciteSubject('mindmap'); props.afterPick?.() }}
-              >
-                <div>
-                  <div class="nm">思维导图</div>
-                  <div class="mt">
-                    {mindmap.catalog
-                      ? `${mindmap.catalog.sections.length} 板块 · ${mindmap.catalog.topicCount ?? 0} 主题`
-                      : '点开才读'}
-                    {mindmap.catalog?.hasEdits ? <span class="tag">有覆盖版</span> : null}
-                  </div>
-                </div>
-              </div>
-              {recite.subjects.length === 0
-                ? <div class="side-empty">读不到背诵内容<br />服务端模式确认已登录，局域网模式确认手机编辑器还开着</div>
-                : null}
-            </div>
-            <div class="side-foot">
-              <span class="dot"></span>
-              <span>大纲 / 常识整份保存在当前数据源</span>
+              {[null, ...collections].map(name => {
+                const groups = sections.filter(s => name === null || (s.collection ?? '') === name)
+                return (
+                  <button key={name === null ? 'all' : 'set:' + name}
+                    class={['side-item', mindmap.collection === name && 'active']}
+                    onClick={() => {
+                      mindmap.collection = name
+                      mindmap.section = 'all'
+                      props.afterPick?.()
+                    }}>
+                    <span>
+                      <span class="nm">{name === null ? '全部背诵集' : name || '默认背诵集'}</span>
+                      <span class="mt">{groups.length} 组 · {groups.reduce((sum, g) => sum + g.topics.length, 0)} 主题</span>
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           </aside>
         )

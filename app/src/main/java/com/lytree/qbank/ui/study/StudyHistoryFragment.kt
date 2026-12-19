@@ -158,7 +158,7 @@ class StudyHistoryFragment : Fragment() {
         row.tvTitle.text = record.displayTitle
         row.tvMeta.text = buildString {
             append(if (record.isDone) "已交卷" else "未完成")
-            append(" · 答 ${record.answeredCount}/${record.totalCount}")
+            append(" · ").append(RecordAdapter.fmtCounts(record))
             if (record.isDone && record.answeredCount > 0) {
                 append(" · 正确率 ${record.correctCount * 100 / record.answeredCount}%")
             }

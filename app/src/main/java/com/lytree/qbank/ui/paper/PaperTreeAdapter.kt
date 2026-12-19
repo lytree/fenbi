@@ -285,6 +285,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             holder.binding.downloadCount.text = download
             holder.binding.downloadProgress.max = online.size
             holder.binding.downloadProgress.progress = ready
+            holder.binding.downloadProgress.visibility = View.GONE
         }
         // 目录未下载的卷没有本地题量，不能把部分下载的题数标作全组总数。
         val missing = groupPapers.sumOf { it.missingAnswers }

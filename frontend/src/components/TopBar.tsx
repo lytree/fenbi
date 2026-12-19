@@ -102,7 +102,9 @@ export default defineComponent({
           {reciteMode
             ? (
               <div class="title-wrap">
-                {isWords
+                {recite.subject === 'mindmap'
+                  ? <strong>背诵集</strong>
+                  : isWords
                   ? (
                     <input class="paper-name" value="词条词库（App：背诵 → 词库）" readonly />
                   )

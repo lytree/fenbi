@@ -43,6 +43,8 @@ data class MindMapSection(
     val id: String,
     val name: String,
     val topics: List<MindMapTopic>,
+    val mode: String = "graph",
+    val collection: String = "",
 ) {
     val nodeCount: Int get() = topics.sumOf { it.nodeCount }
 

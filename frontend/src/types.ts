@@ -424,6 +424,8 @@ export interface MindMapTopic {
 
 /** 书里的一个大板块 */
 export interface MindMapSection {
+  collection?: string
+  mode?: 'list' | 'graph' | 'cards'
   id: string
   name: string
   nodeCount?: number
