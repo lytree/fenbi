@@ -1,0 +1,19 @@
+==================== question_single_option_btn ====================
+N: android=http://schemas.android.com/apk/res/android
+  E: merge
+    A: android:orientation=1
+    A: android:layout_width=-1
+    A: android:layout_height=-1
+      E: view
+        A: android:id=@id/single_option_bg
+        A: android:layout_width=-1
+        A: android:layout_height=-1
+        A: class="com.fenbi.android.question.common.view.OptionButton$CircleBg" (Raw: "com.fenbi.android.question.common.view.OptionButton$CircleBg")
+      E: TextView
+        A: android:textSize=@dimen/question_option_text_size
+        A: android:textStyle=0x00000001
+        A: android:gravity=0x00000011
+        A: android:layout_gravity=0x00000011
+        A: android:id=@id/single_option_text
+        A: android:layout_width=-2
+        A: android:layout_height=-2

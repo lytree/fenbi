@@ -125,11 +125,6 @@ object QuestionCardBinder {
         night: Boolean = false,
         /** 分屏右栏：材料已在左栏整栏展示，卡片不再重复渲染材料 */
         hideMaterial: Boolean = false,
-        /**
-         * 练习模式（参考应用的「练习」作答口径）：本题作答后立即判色出解析，
-         * 不必等整卷交卷。集合里是已触发即时判分的题 id。
-         */
-        revealed: Set<Long> = emptySet(),
         /** 模块说明卡：只在该模块第一题传值，其余题传 null（卷面上一模块只出现一次） */
         moduleHeader: ModuleHeader? = null,
         /**
@@ -153,16 +148,17 @@ object QuestionCardBinder {
          */
         readOnly: Boolean = false,
         /**
-         * 右上角「标记 / 收藏」两颗星是否显示。默认与只读同步——答题页显示、复习页不显示；
+         * 右上角「标记 / 收藏」两个按钮是否显示。默认与只读同步——答题页显示、复习页不显示；
          * 成绩报告打开的解析页把这里显式传 true：看解析时照样能标一下、收一题。
          */
         showMarkFavorite: Boolean = !readOnly,
-        /**
-         * 右上角「笔」（手写标注 / 长按写笔记）是否显示。
-         * 解析页也传 true——那边接了同一套遮盖层（[InkOverlay]），笔迹还能接着画；
-         * 长按写笔记在那边没有承接方，只是不弹输入框。
+        /** 手写功能也供主观题使用，题头的笔只在左右分屏显示。
          */
         showInk: Boolean = !readOnly,
+        showQuestionPen: Boolean = false,
+        showQuestionMark: Boolean = true,
+        practiceList: Boolean = false,
+        practice: Boolean = practiceList,
         /**
          * 树脊：本卡在「材料 → 小题」这条树枝上的位置。
          * null 表示不参与树形卷面（普通单题 / 分屏右栏 / 复习页），左侧那条线不画。
@@ -193,19 +189,47 @@ object QuestionCardBinder {
         val ctx = b.root.context
         val res = ctx.resources
         val density = res.displayMetrics.density
-        val revealNow = revealAnswers || q.id in revealed
+        val revealNow = revealAnswers
+        val review = readOnly && revealNow && notes != null
+        val verdict = savedResult?.takeIf {
+            review && q.type.objective && !it.pending && !it.pendingReview && it.userAnswer.isNotBlank()
+        }?.correct
 
         // ---- 卷面底色 ----
-        // 对齐参考应用：整页白底通铺，题目不再是独立圆角卡片，题与题之间只有一条细线。
-        b.root.setBackgroundColor(
-            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
-        )
+        val landscapeCard = practiceList && ctx.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (practiceList) {
+            // 旋转时 Activity 不重建，复用的题卡也要清除横屏留白。
+            val lp = b.root.layoutParams as android.view.ViewGroup.MarginLayoutParams
+            val metrics = ctx.resources.displayMetrics
+            val side = if (landscapeCard) (metrics.widthPixels * 88f / 1920f).toInt() else 0
+            val gap = if (landscapeCard) (15 * metrics.density).toInt() else 0
+            lp.setMargins(side, gap, side, 0)
+            b.root.layoutParams = lp
+        }
+        if (verdict != null && !night) {
+            b.root.background = android.graphics.drawable.GradientDrawable().apply {
+                orientation = android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+                cornerRadius = if (landscapeCard) 12 * density else 0f
+                val tint = ctx.getColor(if (verdict) R.color.review_right_header else R.color.review_wrong_header)
+                colors = intArrayOf(tint, *IntArray(7) { android.graphics.Color.WHITE })
+            }
+        } else if (landscapeCard) {
+            b.root.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12 * ctx.resources.displayMetrics.density
+                setColor(ctx.getColor(if (night) R.color.practice_night_card else R.color.fb_sheet_bg))
+            }
+        } else {
+            b.root.setBackgroundColor(
+                ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+            )
+        }
         b.vDivider.setBackgroundColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider
             )
         )
-        b.vDivider.visibility = if (showDivider) View.VISIBLE else View.GONE
+        b.vDivider.visibility = if (showDivider && !landscapeCard) View.VISIBLE else View.GONE
 
         // ---- 模块说明卡（卷面内嵌版；单题浏览里它单独占一页，见 QuestionPagerAdapter）----
         if (moduleHeader == null) {
@@ -216,19 +240,46 @@ object QuestionCardBinder {
         }
 
         // ---- 题目行：题号 + 题型 + 三图标 ----
+        if (practice) {
+            val single = !showQuestionMark && !review
+            b.tvIndex.visibility = if (single) View.GONE else View.VISIBLE
+            val bar = b.questionActionBar
+            bar.setPadding(0, ((if (single) 6 else 10) * density).toInt(), (4 * density).toInt(), 0)
+            for (icon in listOf(b.btnMark, b.btnScratch, b.btnFavorite)) {
+                val lp = icon.layoutParams as LinearLayout.LayoutParams
+                lp.marginStart = 0
+                icon.layoutParams = lp
+                val inset = (9 * density).toInt()
+                icon.setPadding(inset, inset, inset, inset)
+            }
+            b.btnMark.rotation = 35f
+            b.tvStem.setPadding(0, b.tvStem.paddingTop, b.tvStem.paddingRight, b.tvStem.paddingBottom)
+            val stemParams = b.tvStem.layoutParams as LinearLayout.LayoutParams
+            stemParams.topMargin = ((if (single) 2 else 10) * density).toInt()
+            b.tvStem.layoutParams = stemParams
+        }
         b.tvIndex.text = "${position + 1}."
         b.tvIndex.setTextColor(
             ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_title)
         )
         b.tvType.text = q.type.label
-        b.tvType.setBackgroundResource(
-            if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag
-        )
-        b.tvType.setTextColor(
-            ContextCompat.getColor(
-                ctx, if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text
-            )
-        )
+        if (practice) {
+            b.tvType.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 4 * density
+                setColor(ctx.getColor(if (night) R.color.practice_night_tag_bg else R.color.practice_tag_bg))
+            }
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue))
+        } else {
+            b.tvType.setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text))
+        }
+
+        if (verdict != null && !night) {
+            b.tvType.setTextColor(ctx.getColor(if (verdict) R.color.review_right else R.color.review_wrong))
+            b.tvType.backgroundTintList = android.content.res.ColorStateList.valueOf(0x88FFFFFF.toInt())
+        } else {
+            b.tvType.backgroundTintList = null
+        }
 
         // 本题没有标准答案（试卷先导入、答案后补）→ 挂一个「待补答案」小标签
         val noStandard = !Judge.hasStandard(q)
@@ -248,13 +299,13 @@ object QuestionCardBinder {
             ctx, if (night) R.color.fb_night_icon else R.color.fb_icon
         )
         val isMarked = q.id in marked
-        // 标记用「细线星」、收藏用「星」——参考应用里这两颗星形状不同，选中后各自填实
         b.btnMark.setImageResource(
-            if (isMarked) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
+            if (isMarked) R.drawable.ic_fb_pin_filled else R.drawable.ic_fb_pin
         )
+        b.btnMark.contentDescription = ctx.getString(if (isMarked) R.string.action_marked else R.string.action_mark)
         b.btnMark.setColorFilter(
             if (isMarked) {
-                ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
+                ctx.getColor(if (practice) R.color.practice_current else if (night) R.color.fb_night_primary else R.color.fb_primary)
             } else {
                 iconColor
             }
@@ -285,9 +336,10 @@ object QuestionCardBinder {
             true
         }
         // 复习页只读：选项不能改答案；笔 / 标记 / 收藏各自还有承接方，由调用方开关
-        b.btnMark.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
+        b.btnMark.visibility = if (if (review) isMarked else showMarkFavorite && showQuestionMark) View.VISIBLE else View.GONE
+        b.btnMark.isClickable = !review
         b.btnFavorite.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
-        b.btnScratch.visibility = if (showInk) View.VISIBLE else View.GONE
+        b.btnScratch.visibility = if ((review || showQuestionPen) && showInk) View.VISIBLE else View.GONE
 
         // ---- 题干（字号随「更多」面板缩放；基准 16sp / 额外行距 7dp）----
         // 三种情况：
@@ -386,10 +438,10 @@ object QuestionCardBinder {
             }
             b.optionsBox.addView(structured)
         } else {
-            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact)
+            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact, practice)
         }
 
-        // ---- 作答小结 + 解析（交卷后 / 练习模式即时判分后）----
+        // 交卷后或只读复习时展示解析。
         // 版式与配色集中在 AnswerBlock，分屏右栏、解析页用的是同一份
         if (revealNow) {
             val rawAnswer = answers[q.id].orEmpty()
@@ -401,7 +453,22 @@ object QuestionCardBinder {
                 savedResult = savedResult,
                 snapshotCompatible = snapshotCompatible,
             )
-            bindSolutionMeta(b, q, night)
+            bindSolutionMeta(b, q, night, showSource = !review)
+            if (review) {
+                val block = b.answerBlock
+                block.summary.mineGroup.visibility = if (verdict == true) View.GONE else View.VISIBLE
+                block.summary.mineGroup.gravity = Gravity.CENTER_VERTICAL
+                val inset = (14 * density).toInt()
+                block.root.setPadding(inset, inset, inset, inset)
+                block.root.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10 * density
+                    setStroke(density.toInt().coerceAtLeast(1), ctx.getColor(if (night) R.color.fb_night_divider else R.color.fb_divider))
+                }
+                if (!night) {
+                    b.answerBlock.summary.tvCorrectValue.setTextColor(ctx.getColor(R.color.review_right))
+                    if (verdict == false) b.answerBlock.summary.tvMineValue.setTextColor(ctx.getColor(R.color.review_wrong))
+                }
+            }
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）
             if (notes != null) {
                 bindNoteCard(b, q, notes[q.id].orEmpty(), cb, night)
@@ -474,7 +541,7 @@ object QuestionCardBinder {
      * 考点 / 来源行（对齐参考应用解析页：解析正文下的考点胶囊与题目来源块）。
      * 只在解析态出现，两行各自有数据才显示——没标考点的卷子不留一排空标签。
      */
-    private fun bindSolutionMeta(b: ItemQuestionPageBinding, q: Question, night: Boolean) {
+    private fun bindSolutionMeta(b: ItemQuestionPageBinding, q: Question, night: Boolean, showSource: Boolean) {
         val ctx = b.root.context
         val metaColor = ContextCompat.getColor(
             ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta
@@ -518,7 +585,7 @@ object QuestionCardBinder {
         }
 
         // 来源块：来源 · 年份 · 地区 拼一行，全空就不出现
-        val sourceParts = listOf(q.source, q.year, q.region).filter { it.isNotBlank() }
+        val sourceParts = if (showSource) listOf(q.source, q.year, q.region).filter { it.isNotBlank() } else emptyList()
         if (sourceParts.isEmpty()) {
             b.tvSource.visibility = View.GONE
         } else {
@@ -1170,7 +1237,8 @@ object QuestionCardBinder {
         night: Boolean,
         revealNow: Boolean,
         readOnly: Boolean = false,
-        compact: Boolean = false
+        compact: Boolean = false,
+        practice: Boolean = false
     ) {
         val ctx = b.root.context
         val inflater = LayoutInflater.from(ctx)
@@ -1207,7 +1275,7 @@ object QuestionCardBinder {
 
         // 图形推理那种「每个选项就是一张图」的题：横排一行、图按格宽等比缩小，
         // 四个图放一起才比得出来；文字选项仍旧单列。
-        if (isImageOnlyOptions(q)) {
+        if (!practice && isImageOnlyOptions(q)) {
             val revealFor: (String) -> Reveal = { key ->
                 when {
                     revealNow && correctKeys.isNotEmpty() && key in correctKeys -> Reveal.RIGHT
@@ -1230,6 +1298,17 @@ object QuestionCardBinder {
         /** 绑定单个选项行 */
         fun bindOption(opt: com.lytree.qbank.data.model.Option): ItemOptionBinding {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
+            if (practice) {
+                val density = ctx.resources.displayMetrics.density
+                val size = (38 * density * (fontScale / 1.15f).coerceAtLeast(1f)).toInt()
+                item.tvKey.layoutParams = item.tvKey.layoutParams.apply {
+                    width = size
+                    height = size
+                }
+                val pad = (8 * density).toInt()
+                item.root.setPadding(0, pad, item.root.paddingRight, pad)
+                item.root.minimumHeight = ((if (compact) 48 else 60) * density).toInt()
+            }
             if (compact) {
                 val pad = (5 * ctx.resources.displayMetrics.density).toInt()
                 item.root.setPadding(
@@ -1283,7 +1362,7 @@ object QuestionCardBinder {
 
         // 文字选项默认单列（对齐参考应用手机端：即便「2个 / 3个」这种超短选项也是竖排一列）；
         // 网页编辑器给这一题设了「两列」时，2~4 个选项两两一行（2×2），短选项一眼看全。
-        if (q.twoColumnOptions && q.options.size in 2..4) {
+        if (!practice && q.twoColumnOptions && q.options.size in 2..4) {
             val gap = (10 * ctx.resources.displayMetrics.density).toInt()
             var start = 0
             while (start < q.options.size) {
@@ -1614,21 +1693,12 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
-        // 正文：删除线 + 灰；恢复时把两样一起撤掉
+        // 官方 D01、D02 选中前后正文不变，只有字母圆切换状态。
         val flags = item.tvText.paintFlags
-        item.tvText.paintFlags = if (crossed) {
-            flags or Paint.STRIKE_THRU_TEXT_FLAG
-        } else {
-            flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
-        }
+        item.tvText.paintFlags = if (crossed) flags or Paint.STRIKE_THRU_TEXT_FLAG
+            else flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
         item.tvText.setTextColor(
-            if (crossed) {
-                gray
-            } else {
-                ContextCompat.getColor(
-                    ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
-                )
-            }
+            if (crossed) gray else ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_option_text)
         )
         // 图上看不出删除线，压暗 + 叉号一起说明「这项排除了」
         item.optionMedia.alpha = if (crossed) 0.3f else 1f
@@ -1677,7 +1747,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标：未选灰描边 / 已选雾紫实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
+    /** 圆形徽标：未选灰描边 / 已选蓝色实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
@@ -1705,18 +1775,15 @@ object QuestionCardBinder {
                 )
             }
             selected -> {
-                item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_selected_night else R.drawable.bg_fb_circle_selected
-                )
-                item.tvKey.setTextColor(
-                    ContextCompat.getColor(
-                        ctx, if (night) R.color.fb_night_text_on_primary else R.color.fb_circle_on
-                    )
-                )
+                item.tvKey.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(ctx.getColor(R.color.practice_blue))
+                }
+                item.tvKey.setTextColor(android.graphics.Color.WHITE)
             }
             else -> {
                 item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_night else R.drawable.bg_fb_circle
+                    if (night) R.drawable.bg_fb_circle_night else R.drawable.bg_practice_circle
                 )
                 item.tvKey.setTextColor(
                     ContextCompat.getColor(

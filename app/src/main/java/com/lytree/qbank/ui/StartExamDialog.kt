@@ -18,12 +18,12 @@ import com.lytree.qbank.engine.ExamSelectionOptions
  *
  * 两种模式与参考应用同一口径：
  * - **考试模式**：按试卷时长倒计时，到点自动交卷，交卷后统一判分；
- * - **练习模式**：正计时累计用时，作答后即时判分出解析，不倒计时、不到点交卷。
+ * - **练习模式**：正计时，交卷后统一判分。
  */
 object StartExamDialog {
     data class Result(
         val options: ExamSelectionOptions,
-        /** false = 考试模式（倒计时）；true = 练习模式（正计时 + 即时判分） */
+        /** true 选择正计时练习。 */
         val practice: Boolean,
     )
 
@@ -64,9 +64,9 @@ object StartExamDialog {
             b.tvDialogTitle.text = if (practice) "开始练习" else "开始考试"
             b.btnStart.text = if (practice) "开始练习" else "开始考试"
             b.tvModeHint.text = if (practice) {
-                "练习模式：正计时累计用时，作答后立即判分并显示解析，不到点自动交卷"
+                "练习模式：正计时，不限时，交卷后统一判分并显示解析"
             } else {
-                "考试模式：按试卷时长倒计时，交卷后统一判分"
+                "考试模式：按试卷时长倒计时，到时自动交卷，交卷后统一判分"
             }
         }
 
@@ -74,7 +74,9 @@ object StartExamDialog {
             styleGroup(group)
             applyModeCopy()
         }
-        b.groupMode.check(b.rbExamMode.id)
+        val practiceDefault = com.lytree.qbank.ui.settings.SettingsExamPrefs.of(context)
+            .getBoolean(com.lytree.qbank.ui.settings.SettingsExamPrefs.KEY_PRACTICE, false)
+        b.groupMode.check(if (practiceDefault) b.rbPracticeMode.id else b.rbExamMode.id)
         styleGroup(b.groupMode)
         applyModeCopy()
 

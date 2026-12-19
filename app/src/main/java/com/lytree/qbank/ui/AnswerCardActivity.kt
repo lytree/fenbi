@@ -3,8 +3,6 @@ package com.lytree.qbank.ui
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.widget.Button
-import android.widget.LinearLayout
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -19,10 +17,10 @@ import com.lytree.qbank.databinding.ItemCardNumBinding
 
 /**
  * 答题卡（底部弹层）。对齐参考应用真机抓取（1080x1920 @280dpi）：
- * · 顶部按状态统计、筛选，解析时保留原卷题号
+ * · 显示完整题集，解析时保留原卷题号
  * · 按模块分组，圆形题号网格（40dp）
  * · 格子状态：已答=雾紫实心 / 未答=浅灰实心 / 当前题=雾紫实心+淡紫环；夜间换晴岚紫与深底；
- *   标记=右上橙点，收藏=下方粉点（对齐真机 answer_card_item_unsure / _collect 角标）
+ *   标记=右上橙点，收藏=下方黄点（对齐真机 answer_card_item_unsure / _collect 角标）
  * · 解析模式只允许跳题或返回
  */
 class AnswerCardActivity : AppCompatActivity() {
@@ -38,6 +36,7 @@ class AnswerCardActivity : AppCompatActivity() {
         const val EXTRA_WRONG = "reviewWrong"
         const val EXTRA_PENDING = "reviewPending"
         const val EXTRA_JUMP = "jump"
+        const val EXTRA_READ_ONLY = "readOnly"
         const val EXTRA_SUBMIT = "submit"
         /** 夜间模式：答题页切了夜间再开答题卡，弹层不能还是白的 */
         const val EXTRA_NIGHT = "night"
@@ -83,7 +82,7 @@ class AnswerCardActivity : AppCompatActivity() {
         // 800dp 宽的屏上右边会空出一大块。
         val density = resources.displayMetrics.density
         val cellDp = maxOf(
-            48f,
+            if (ScreenAdapt.isTablet(resources.configuration)) 48f else 60f,
             (resources.getDimension(R.dimen.fb_card_num_size)
                 + resources.getDimension(R.dimen.fb_card_num_pad) * 2) / density
         )
@@ -116,63 +115,10 @@ class AnswerCardActivity : AppCompatActivity() {
                 else -> R.string.card_done
             }
         }
-        val filters = linkedMapOf(R.string.card_all to all)
-        val labels = if (review) listOf(R.string.card_wrong, R.string.card_correct, R.string.card_blank, R.string.card_pending)
-            else listOf(R.string.card_done, R.string.card_blank)
-        for (label in labels) filters[label] = all.filter { states[it] == label }
-        if (!review) {
-            filters[R.string.card_marked] = all.filter { it in marked }
-            filters[R.string.card_favorite] = all.filter { it in favorite }
-        }
-        val accent = getColor(if (night) R.color.fb_night_primary else R.color.fb_primary)
-        val soft = getColor(if (night) R.color.fb_night_primary_bg else R.color.fb_primary_bg)
-        val contrast = getColor(if (night) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary)
-        fun tile(selected: Boolean) = GradientDrawable().apply {
-            cornerRadius = 12 * density
-            setColor(if (selected) accent else soft)
-        }
-        fun select(label: Int) {
-            for (i in 0 until binding.filters.childCount) {
-                val button = binding.filters.getChildAt(i) as Button
-                button.isSelected = button.tag == label
-                button.background = tile(button.isSelected)
-                button.setTextColor(if (button.isSelected) contrast else accent)
-            }
-            val positions = filters.getValue(label)
-            adapter.submit(positions, states, numbers, marked, favorite, groups, current)
-            lm.scrollToPositionWithOffset(adapter.currentRow().coerceAtLeast(0), 0)
-        }
-        for ((label, positions) in filters) {
-            val button = Button(this).apply {
-                tag = label
-                backgroundTintList = null
-                text = getString(R.string.card_stat, getString(label), positions.size)
-                textSize = 13f
-                setPadding(0, 0, 0, 0)
-                isEnabled = positions.isNotEmpty()
-                alpha = if (isEnabled) 1f else 0.55f
-                setOnClickListener { select(label) }
-            }
-            binding.filters.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
-            })
-        }
-        select(R.string.card_all)
-        val targets = filters.getValue(if (review) R.string.card_wrong else R.string.card_blank)
-        val next = targets.firstOrNull { it > current } ?: targets.firstOrNull()
-        binding.btnNextBlank.apply {
-            background = tile(false)
-            setTextColor(accent)
-            if (review) setText(R.string.card_next_wrong)
-            if (next == null || next == current) {
-                if (review) visibility = View.GONE
-                else setText(R.string.card_continue)
-                setOnClickListener { dismiss() }
-            } else setOnClickListener { adapter.onClick?.invoke(next) }
-        }
-        if (review) {
-            binding.btnSubmit.setText(R.string.card_review)
-            binding.btnSubmit.setOnClickListener { dismiss() }
+        adapter.submit(all, states, numbers, marked, favorite, groups, current)
+        lm.scrollToPositionWithOffset(adapter.currentRow().coerceAtLeast(0), 0)
+        if (review || intent.getBooleanExtra(EXTRA_READ_ONLY, false)) {
+            binding.btnSubmit.visibility = View.GONE
         } else binding.btnSubmit.setOnClickListener {
             setResult(RESULT_OK, Intent().putExtra(EXTRA_SUBMIT, true))
             dismiss()
@@ -249,6 +195,7 @@ class AnswerCardActivity : AppCompatActivity() {
         binding.btnClose.setColorFilter(
             androidx.core.content.ContextCompat.getColor(this, R.color.fb_night_icon)
         )
+        binding.btnSubmit.backgroundTintList = null
         binding.btnSubmit.setBackgroundResource(R.drawable.bg_fb_submit_wide_night)
         binding.btnSubmit.setTextColor(
             androidx.core.content.ContextCompat.getColor(this, R.color.fb_night_text_on_primary)
@@ -355,41 +302,26 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     if (row.favorite) add("已收藏")
                 }.joinToString("，")
 
-                // 夜间已答 / 当前题也必须换成晴岚紫，不能沿用日间深紫和白字。
-                b.tvNum.setBackgroundResource(
-                    when {
-                        isCurrent && night -> R.drawable.bg_num_current_night
-                        isCurrent -> R.drawable.bg_num_current
-                        answered && night -> R.drawable.bg_num_answered_night
-                        answered -> R.drawable.bg_num_answered
-                        night -> R.drawable.bg_num_blank_night
-                        else -> R.drawable.bg_num_blank
-                    }
-                )
-                b.tvNum.setTextColor(
-                    androidx.core.content.ContextCompat.getColor(
-                        ctx,
-                        when {
-                            (isCurrent || answered) && night -> R.color.fb_night_text_on_primary
-                            isCurrent || answered -> R.color.fb_text_on_primary
-                            night -> R.color.fb_night_card_num_blank_text
-                            else -> R.color.fb_card_num_blank_text
-                        }
-                    )
-                )
-                if (row.state == R.string.card_wrong || row.state == R.string.card_correct || row.state == R.string.card_pending) {
-                    val color = when (row.state) {
-                        R.string.card_wrong -> if (night) R.color.fb_night_danger_text else R.color.fb_danger_text
-                        R.string.card_correct -> if (night) R.color.fb_night_success_text else R.color.fb_success_text
-                        else -> if (night) R.color.fb_night_card_num_marked else R.color.fb_primary
-                    }
-                    b.tvNum.setTextColor(ctx.getColor(color))
-                    b.tvNum.background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(ctx.getColor(color) and 0x00ffffff or 0x18000000)
-                        if (isCurrent) setStroke((2 * ctx.resources.displayMetrics.density).toInt(), ctx.getColor(color))
-                    }
+                val fill = when (row.state) {
+                    R.string.card_wrong -> R.color.fb_danger
+                    R.string.card_correct -> R.color.fb_success
+                    R.string.card_pending -> R.color.fb_warning
+                    R.string.card_done -> if (night) R.color.fb_night_primary else R.color.practice_blue
+                    else -> if (night) R.color.fb_night_card_num_blank_bg else R.color.fb_card_num_blank_bg
                 }
+                b.tvNum.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(ctx.getColor(fill))
+                    if (isCurrent) setStroke((2 * ctx.resources.displayMetrics.density).toInt(), ctx.getColor(R.color.practice_current))
+                }
+                val textColor = when {
+                    row.state == R.string.card_blank -> if (night) R.color.fb_night_card_num_blank_text else R.color.fb_card_num_blank_text
+                    answered && night -> R.color.fb_night_text_on_primary
+                    else -> R.color.fb_text_on_primary
+                }
+                b.tvNum.setTextColor(ctx.getColor(textColor))
+                b.vMark.backgroundTintList = android.content.res.ColorStateList.valueOf(ctx.getColor(R.color.practice_current))
+                b.vFav.backgroundTintList = android.content.res.ColorStateList.valueOf(ctx.getColor(R.color.practice_favorite))
                 b.vMark.visibility = if (row.marked) View.VISIBLE else View.GONE
                 b.vFav.visibility = if (row.favorite) View.VISIBLE else View.GONE
                 b.root.setOnClickListener { onClick?.invoke(row.position) }

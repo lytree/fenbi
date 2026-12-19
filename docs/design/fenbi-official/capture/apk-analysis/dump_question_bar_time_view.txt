@@ -1,0 +1,26 @@
+==================== question_bar_time_view ====================
+N: android=http://schemas.android.com/apk/res/android
+  N: app=http://schemas.android.com/apk/res-auto
+    E: LinearLayout
+      A: android:id=@id/question_bar_time
+      A: android:layout_width=-2
+      A: android:layout_height=-1
+      A: app:layout_constraintBottom_toBottomOf=0
+      A: app:layout_constraintLeft_toRightOf=@id/title_bar_back_btn
+      A: app:layout_constraintTop_toTopOf=0
+        E: ImageView
+          A: android:layout_gravity=0x00000010
+          A: android:id=@id/question_bar_time_icon
+          A: android:layout_width=22.000000dp
+          A: android:layout_height=22.000000dp
+          A: android:src=@drawable/question_bar_time
+          A: android:layout_marginStart=10.000000dp
+        E: TextView
+          A: android:textSize=13.000000sp
+          A: android:textColor=@color/question_bar_time_text
+          A: android:gravity=0x00000011
+          A: android:id=@id/question_bar_time_text
+          A: android:layout_width=-2
+          A: android:layout_height=-1
+          A: android:layout_marginLeft=6.000000dp
+          A: android:text="00:00" (Raw: "00:00")

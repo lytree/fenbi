@@ -38,6 +38,8 @@ public sealed class AdminSettings
     /// <summary>数据目录（数据库与图片都在这里）；留空用管理端 exe 同级的 <c>data/</c>。</summary>
     public string DataDir { get; set; } = "";
 
+    public DatabaseSettings Database { get; set; } = new();
+
     /// <summary>管理端启动时自动拉起服务端。</summary>
     public bool AutoStartServer { get; set; } = true;
 
@@ -129,6 +131,7 @@ public sealed class AdminSettings
         s.DataDir = (s.DataDir ?? "").Trim();
         s.AdminIdentifier = string.IsNullOrWhiteSpace(s.AdminIdentifier) ? "admin" : s.AdminIdentifier.Trim();
         s.AdminPassword ??= "";
+        s.Database ??= new();
         s.Theme = s.Theme == "dark" ? "dark" : "light";
         return s;
     }

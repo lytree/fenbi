@@ -1,5 +1,4 @@
 import { computed, defineComponent } from 'vue'
-import { serverMode } from '../api'
 import {
   downloadDraft, flushDraft, issueCounts, markDirty, markReciteDirty, openTool, publish, recite, resetRecite, saveRecite,
   publicationProgress, state, switchMode, toast, ui,
@@ -7,6 +6,7 @@ import {
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { formatTime } from '../util'
+import { showHome } from '../home-view'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {
@@ -48,10 +48,6 @@ export default defineComponent({
       return titles.reverse().join(' / ')
     })
 
-    const showStats = async () => {
-      if (state.mode !== 'paper') await switchMode('paper')
-      if (state.mode === 'paper') openTool('paperStats')
-    }
 
     const check = () => {
       if (!state.paper) return
@@ -69,7 +65,7 @@ export default defineComponent({
 
     return () => {
       const reciteMode = state.mode === 'recite'
-      const canShowStats = serverMode()
+
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
       // 服务器托管（/web）时题库与背诵都走服务端存储
@@ -77,10 +73,10 @@ export default defineComponent({
 
       return (
         <header class="topbar">
-          <button type="button" class="brand" disabled={!canShowStats}
-            title={canShowStats ? '打开试卷情况统计' : undefined}
-            aria-label={canShowStats ? '题库编辑器，打开试卷情况统计' : undefined}
-            onClick={showStats}>
+          <button type="button" class="brand" title="返回主页" onClick={() => {
+            showHome.value = true
+            if (state.mode !== 'paper') void switchMode('paper')
+          }}>
             <span class="logo">题</span>
             <span class="brand-text">
               <b>题库编辑器</b>
@@ -130,7 +126,7 @@ export default defineComponent({
                   : null}
               </div>
             )
-            : (
+            : showHome.value ? null : (
               <div class="title-wrap">
                 <div class="set-title" title={[parentPath.value, state.paper?.name].filter(Boolean).join(' / ')}>
                   {parentPath.value && <div class="set-path">{parentPath.value}</div>}
@@ -231,7 +227,7 @@ export default defineComponent({
                   <button
                     class="primary"
                     disabled={!state.paper || ui.busy}
-                    title="点完还要在手机上点「确认发布」才会写进题库"
+                    title={serverHosted ? '检查全部工作表并保存到服务端题库，下载权限在发布状态中设置' : '检查全部工作表并写入题库'}
                     onClick={runPublish}
                   >
                     {publicationProgress.total

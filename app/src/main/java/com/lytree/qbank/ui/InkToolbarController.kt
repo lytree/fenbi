@@ -34,6 +34,7 @@ class InkToolbarController(
     private val btnShade: ImageView,
     private val btnClear: ImageView,
     private val btnClose: ImageView,
+    private val practiceStyle: Boolean = false,
     private val styleInkButton: (Boolean) -> Unit
 ) {
 
@@ -87,6 +88,7 @@ class InkToolbarController(
     }
 
     private fun render() {
+        if (practiceStyle) tint(btnClose, iconColor())
         renderTool()
         renderHistory()
         renderShade()
@@ -101,7 +103,7 @@ class InkToolbarController(
 
     /** 撤销 / 重做：没得操作时变淡，按了也不会有反应 */
     private fun renderHistory() {
-        val dim = if (night) R.color.fb_night_text_meta else R.color.fb_text_hint
+        val dim = if (practiceStyle) iconColor() else if (night) R.color.fb_night_text_meta else R.color.fb_text_hint
         val canUndo = inkOverlay.canUndo
         val canRedo = inkOverlay.canRedo
         // 先定可用性再上色：tint 里按 isEnabled 决定透明度
@@ -120,9 +122,9 @@ class InkToolbarController(
         btnShade.contentDescription = "题目遮盖：${inkOverlay.shade.label}"
     }
 
-    private fun iconColor() = if (night) R.color.fb_night_icon else R.color.fb_icon
+    private fun iconColor() = if (practiceStyle) android.R.color.white else if (night) R.color.fb_night_icon else R.color.fb_icon
 
-    private fun accentColor() = if (night) R.color.fb_night_tag_text else R.color.fb_primary
+    private fun accentColor() = if (practiceStyle) R.color.practice_blue else if (night) R.color.fb_night_tag_text else R.color.fb_primary
 
     /** 矢量图标换色：imageTintList 会盖掉 vector 里写死的 strokeColor */
     private fun tint(v: ImageView, colorRes: Int) {

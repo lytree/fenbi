@@ -99,8 +99,8 @@
     <string name="action_prev">上一题</string>
     <string name="action_next">下一题</string>
     <string name="action_favorite">收藏</string>
-    <string name="action_mark">标记</string>
-    <string name="action_marked">已标记</string>
+    <string name="action_mark">标记为有疑问</string>
+    <string name="action_marked">已标记为有疑问</string>
     <string name="action_confirm">确定</string>
     <string name="action_cancel">取消</string>
     <string name="action_delete">删除</string>
@@ -181,9 +181,9 @@
     <string name="more_submit">交卷</string>
     <string name="split_material_title">材料</string>
 
-    <!-- 练习模式（即时判分，v0.5.X 已有入口） -->
-    <string name="more_practice_mode">练习模式·即时判分</string>
-    <string name="practice_reveal_hint">练习模式：作答后立即显示对错与解析</string>
+    <!-- 作答模式 -->
+    <string name="more_practice_mode">练习模式·正计时</string>
+    <string name="practice_reveal_hint">练习模式：交卷后统一判分并显示解析</string>
 
     <!-- 中途退出续做 -->
     <string name="resume_title">继续答题？</string>
@@ -212,7 +212,7 @@
     <string name="report_legend_pending">待补答案</string>
     <!-- 解析入口：错题解析 / 全部解析——进的是同一个解析页，只是翻的题不同 -->
     <string name="report_action_all_analysis">全部解析</string>
-    <!-- 解析页（与答题页同款卷面）：顶栏「第 8/30 题」，右侧「看原题」回试卷定位 -->
+    <!-- 解析页 -->
     <string name="report_analysis_page_title">第 %1$d/%2$d 题</string>
     <!-- 切完给一句反馈（%1$s = 多题浏览 / 单题浏览） -->
     <string name="review_mode_switched">已切到%1$s</string>
@@ -224,7 +224,6 @@
     <string name="solution_meta_source">来源：%1$s</string>
     <!-- 解析页笔记卡：展示本题笔记，点开可编辑（标题沿用 note_title「本题笔记」弹窗） -->
     <string name="solution_note_label">笔记</string>
-    <string name="report_action_open_paper">看原题</string>
     <!-- 报告页点题：跳到试卷里对应的题，看完整资料（材料 / 选项 / 答案解析） -->
     <string name="report_open_question">在试卷中查看这道题</string>
     <string name="report_paper_missing">试卷已删除，无法查看这道题</string>

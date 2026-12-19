@@ -265,6 +265,8 @@ class InkOverlay @JvmOverloads constructor(
 
     private val prefs = context.getSharedPreferences(PenColors.PREFS, Context.MODE_PRIVATE)
 
+    var practiceShade = false
+
     /** 遮盖纸的档位，跨题目 / 跨页面记住上次选择 */
     var shade: Shade = Shade.entries.getOrElse(prefs.getInt(KEY_SHADE, Shade.LIGHT.ordinal)) { Shade.LIGHT }
         set(value) {
@@ -535,6 +537,10 @@ class InkOverlay @JvmOverloads constructor(
 
     /** 遮盖纸：日间铺一层白、夜间铺一层黑，厚度由 [shade] 决定 */
     private fun drawShade(canvas: Canvas) {
+        if (practiceShade && writeMode) {
+            canvas.drawColor(Color.argb(44, 0, 0, 0))
+            return
+        }
         val alpha = if (writeMode) shade.alpha else 0
         if (alpha <= 0) return
         shadePaint.color = if (night) {

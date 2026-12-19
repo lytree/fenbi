@@ -1,0 +1,24 @@
+==================== solution_answer_header_smartpen ====================
+N: android=http://schemas.android.com/apk/res/android
+  N: app=http://schemas.android.com/apk/res-auto
+    E: RelativeLayout
+      A: android:layout_width=-1
+      A: android:layout_height=-2
+        E: com.fenbi.android.ui.shadow.ShadowButton
+          A: android:textSize=11.000000sp
+          A: android:textColor=@color/fb_yellow
+          A: android:gravity=0x00000011
+          A: android:id=@id/answer_header_wait_marking
+          A: android:layout_width=45.000000dp
+          A: android:layout_height=20.000000dp
+          A: android:text="待批改" (Raw: "待批改")
+          A: android:layout_centerVertical=true
+          A: app:bgColor=#fffffaee
+          A: app:radius=4.000000dp
+        E: ImageView
+          A: android:id=@id/answer_header_smartpen
+          A: android:layout_width=-2
+          A: android:layout_height=28.000000dp
+          A: android:src=@drawable/solution_smartpen
+          A: android:layout_alignParentRight=true
+          A: android:layout_centerVertical=true

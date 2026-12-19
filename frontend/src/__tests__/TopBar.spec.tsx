@@ -1,32 +1,29 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { expect, it, vi } from 'vitest'
-import * as api from '../api'
+import { expect, it } from 'vitest'
+
 import TopBar from '../components/TopBar'
-import { closeTool, editorUi, state } from '../store'
+import { editorUi, state } from '../store'
+import { showHome } from '../home-view'
 import type { PaperSetInfo } from '../types'
 
-it.each(['paper', 'recite'] as const)('从 %s 模式点击品牌区打开试卷统计', async mode => {
-  const server = vi.spyOn(api, 'serverMode').mockReturnValue(true)
-  state.mode = mode
+it('标题返回主页', async () => {
+  showHome.value = false
+  state.mode = 'paper'
   const w = mount(TopBar)
-  try {
-    await w.get(mode === 'paper' ? '.logo' : '.brand-text').trigger('click')
-    expect(state.mode).toBe('paper')
-    expect(editorUi.tool).toBe('paperStats')
-  } finally {
-    closeTool()
-    w.unmount()
-    server.mockRestore()
-  }
+  await w.get('.brand').trigger('click')
+  expect(editorUi.tool).toBeNull()
+  expect(showHome.value).toBe(true)
+  expect(w.find('.set-title').exists()).toBe(false)
+  w.unmount()
 })
-
 function group(id: number, title: string, parentId = 0): PaperSetInfo {
   return { id, title, parentId, source: '', archived: false, editable: true,
     paperCount: 0, questionCount: 0, missingAnswers: 0, papers: [] }
 }
 
 it('显示从根到当前套卷的路径，改名只修改当前层，移动到顶层后移除路径', async () => {
+  showHome.value = false
   state.paper = { id: 3, name: '实战', sheets: [], parentId: 2 }
   state.sets = [group(2, '2027国考行测', 1), group(1, '上岸村'), group(3, '实战', 2)]
   const w = mount(TopBar)
@@ -41,6 +38,7 @@ it('显示从根到当前套卷的路径，改名只修改当前层，移动到�
 })
 
 it('草稿从父级开始查找，遇到断链或循环停止', async () => {
+  showHome.value = false
   state.paper = { id: 0, name: '新卷', parentId: 2, sheets: [] }
   state.sets = [group(2, '行测', 1)]
   const w = mount(TopBar)

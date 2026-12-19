@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using QBank.Server.Data;
 using QBank.Server.Data.Entities;
@@ -96,17 +95,11 @@ internal static class Program
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         mediaDir ??= Path.Combine(dir ?? AppContext.BaseDirectory, "media");
 
-        var options = new DbContextOptionsBuilder<QBankDbContext>()
-            .UseSqlite(new SqliteConnectionStringBuilder { DataSource = fullDbPath }.ToString())
-            .AddInterceptors(new SqlitePragmaInterceptor())
-            .Options;
-
-        await using var db = new QBankDbContext(options);
-        db.Database.EnsureCreated();
-        db.EnsureExtraSchema();
-        db.EnsureRecordSessionColumns();
-        db.EnsurePaperMetadataColumns();
-        await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL;");
+        var options = new DbContextOptionsBuilder<QBankDbContext>();
+        DatabaseSetup.Configure(options, Environment.GetEnvironmentVariable("Db__Provider"),
+            Environment.GetEnvironmentVariable("Db__ConnectionString"), fullDbPath);
+        await using var db = new QBankDbContext(options.Options);
+        DatabaseSetup.Initialize(db);
 
         var (account, error) = await ResolveAccountAsync(db);
         if (account is null)

@@ -263,6 +263,10 @@
                     style="@style/FbSegmentPill"
                     android:text="@string/mode_single_browse" />
             </LinearLayout>
+            <TextView
+                android:id="@+id/btnReviewAi"
+                style="@style/PracticeAiButton"
+                android:text="AI 解析" />
         </LinearLayout>
     </FrameLayout>
 

@@ -31,6 +31,59 @@
             android:text="服务端试卷" />
     </LinearLayout>
 
+    <RadioGroup
+        android:id="@+id/studyFilter"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/fb_page_pad"
+        android:orientation="horizontal"
+        android:checkedButton="@+id/filterAll">
+        <RadioButton
+            android:id="@+id/filterAll"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:button="@null"
+            android:gravity="center"
+            android:background="@drawable/bg_study_filter"
+            android:textColor="@color/fb_text_title"
+            android:text="全部" />
+        <RadioButton
+            android:id="@+id/filterActive"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:button="@null"
+            android:gravity="center"
+            android:background="@drawable/bg_study_filter"
+            android:textColor="@color/fb_text_title"
+            android:text="进行中" />
+        <RadioButton
+            android:id="@+id/filterDone"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:button="@null"
+            android:gravity="center"
+            android:background="@drawable/bg_study_filter"
+            android:textColor="@color/fb_text_title"
+            android:text="已完成" />
+        <RadioButton
+            android:id="@+id/filterLocal"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:button="@null"
+            android:gravity="center"
+            android:background="@drawable/bg_study_filter"
+            android:textColor="@color/fb_text_title"
+            android:text="已下载" />
+    </RadioGroup>
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

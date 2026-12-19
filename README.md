@@ -36,6 +36,8 @@ dotnet run --project src/QBank.Web
 
 ### 发布题库给 Android
 
+中心服务端默认使用 SQLite，也支持 [PostgreSQL 配置与全量备份恢复](docs/server-backup.md)。
+
 在可信局域网内启动中心服务端。下面的命令会监听所有网卡的 8787 端口。如果本机已在运行 QBank.Web，先按 Ctrl+C 停止它，或为中心服务端另选端口。
 
 ```powershell

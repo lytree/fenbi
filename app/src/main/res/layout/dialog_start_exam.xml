@@ -27,7 +27,7 @@
         android:textColor="@color/fb_text_meta"
         android:textSize="@dimen/fb_text_item_sub" />
 
-    <!-- 模式：考试模式倒计时、交卷后统一判分；练习模式正计时、作答后即时判分 -->
+    <!-- 两种模式交卷后统一判分 -->
     <TextView
         style="@style/FbSectionTitle"
         android:layout_width="match_parent"

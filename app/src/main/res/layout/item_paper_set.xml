@@ -6,6 +6,7 @@
   · 缺答案不混在灰字里，改成行尾橙色胶囊——待补的组扫一眼就能挑出来
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbListCardLinePressable"
     android:layout_marginTop="@dimen/fb_space_8"
@@ -17,7 +18,7 @@
         android:id="@+id/arrow"
         android:layout_width="@dimen/fb_space_24"
         android:layout_height="@dimen/fb_space_24"
-        android:tint="@color/fb_primary"
+        app:tint="@color/fb_primary"
         android:contentDescription="@null"
         android:src="@drawable/ic_fb_chevron_down" />
 

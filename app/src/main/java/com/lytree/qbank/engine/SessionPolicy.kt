@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** 会话模式，与 `tools/contracts/enums.json` 的 `sessionMode` 对齐。 */
 enum class SessionMode(val code: String, val label: String) {
     EXAM("exam", "整卷考试"),
-    PRACTICE("practice", "即时练习"),
+    PRACTICE("practice", "正计时练习"),
     RECITE("recite", "背题"),
     REVIEW("review", "到期复习");
 
@@ -42,7 +42,7 @@ enum class SessionPreset(
     val defaultSource: SessionSourceType,
 ) {
     PAPER_EXAM("paper_exam", "整卷考试", SessionMode.EXAM, SessionSourceType.PAPER),
-    PAPER_PRACTICE("paper_practice", "即时练习", SessionMode.PRACTICE, SessionSourceType.PAPER),
+    PAPER_PRACTICE("paper_practice", "正计时练习", SessionMode.PRACTICE, SessionSourceType.PAPER),
     RECITE("recite", "背题", SessionMode.RECITE, SessionSourceType.SCOPE),
     WRONG_REDO("wrong_redo", "错题重练", SessionMode.PRACTICE, SessionSourceType.RECORD_WRONG),
     FAVORITE_REDO("favorite_redo", "收藏重练", SessionMode.PRACTICE, SessionSourceType.FAVORITE),
@@ -130,10 +130,6 @@ object SessionPolicy {
         val mode = request.explicitMode ?: preset.defaultMode
         val sourceType = request.sourceType ?: preset.defaultSource
         val defaults = builtIn(preset)
-        val timing = request.explicit.timingEnabled
-            ?: request.preference.timingEnabled
-            ?: request.paperDefaults.timingEnabled
-            ?: defaults.timingEnabled
         val duration = request.explicit.durationMin
             ?: request.preference.durationMin
             ?: request.paperDefaults.durationMin
@@ -144,14 +140,6 @@ object SessionPolicy {
                 ?: request.paperDefaults.order
                 ?: defaults.order
         )
-        val feedback = request.explicit.feedback
-            ?: request.preference.feedback
-            ?: request.paperDefaults.feedback
-            ?: defaults.feedback
-        val analysis = request.explicit.showAnalysis
-            ?: request.preference.showAnalysis
-            ?: request.paperDefaults.showAnalysis
-            ?: defaults.showAnalysis
         val calculator = request.explicit.calculator
             ?: request.preference.calculator
             ?: request.paperDefaults.calculator
@@ -169,9 +157,8 @@ object SessionPolicy {
         return when (mode) {
             SessionMode.EXAM -> settings(
                 request, preset, mode, sourceType, defaults,
-                timingEnabled = timing,
-                // 考试可以关计时（不限时），但不能在交卷前看答案或解析。
-                durationMin = if (timing) duration.coerceAtLeast(0) else 0,
+                timingEnabled = true,
+                durationMin = duration.takeIf { it > 0 } ?: 120,
                 order = order,
                 feedback = "after_submit",
                 showAnalysis = "after_submit",
@@ -200,17 +187,17 @@ object SessionPolicy {
             )
             SessionMode.REVIEW, SessionMode.PRACTICE -> settings(
                 request, preset, mode, sourceType, defaults,
-                timingEnabled = timing,
-                durationMin = if (timing) duration.coerceAtLeast(0) else 0,
+                timingEnabled = true,
+                durationMin = 0,
                 order = order,
-                feedback = normalizeFeedback(feedback),
-                showAnalysis = normalizeFeedback(analysis),
+                feedback = "after_submit",
+                showAnalysis = "after_submit",
                 calculator = calculator,
                 materialLayout = materialLayout,
-                confirmEachQuestion = true,
+                confirmEachQuestion = false,
                 autoAdvance = false,
                 canRevealBeforeSubmit = false,
-                canRevealAfterConfirm = true,
+                canRevealAfterConfirm = false,
                 randomSeed = seed,
             )
         }
@@ -293,17 +280,17 @@ object SessionPolicy {
             timingEnabled = true,
             durationMin = 0,
             order = "paper",
-            feedback = "after_confirm",
-            showAnalysis = "after_confirm",
+            feedback = "after_submit",
+            showAnalysis = "after_submit",
             calculator = false,
             materialLayout = "auto",
             createsRecord = true,
             writesScore = true,
             writesReview = true,
-            confirmEachQuestion = true,
+            confirmEachQuestion = false,
             autoAdvance = false,
             canRevealBeforeSubmit = false,
-            canRevealAfterConfirm = true,
+            canRevealAfterConfirm = false,
             randomSeed = 0L,
         )
         return when (preset) {
@@ -329,12 +316,10 @@ object SessionPolicy {
             )
             SessionPreset.WRONG_REDO, SessionPreset.FAVORITE_REDO -> base.copy(
                 mode = SessionMode.PRACTICE,
-                timingEnabled = false,
                 durationMin = 0,
             )
             SessionPreset.REVIEW_DUE -> base.copy(
                 mode = SessionMode.REVIEW,
-                timingEnabled = false,
                 durationMin = 0,
             )
             SessionPreset.CUSTOM_SCOPE -> base
@@ -344,10 +329,6 @@ object SessionPolicy {
     private fun normalizeOrder(raw: String?): String =
         if (raw?.trim()?.lowercase() == "random") "random" else "paper"
 
-    private fun normalizeFeedback(raw: String?): String = when (raw?.trim()?.lowercase()) {
-        "immediate", "after_confirm", "after_submit", "none" -> raw.trim().lowercase()
-        else -> "after_confirm"
-    }
 }
 
 /** 一次开考请求；页面只填它知道的，不知道的留 null。 */

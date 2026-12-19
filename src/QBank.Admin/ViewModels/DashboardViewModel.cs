@@ -307,6 +307,11 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         try
         {
+            if (_settings.Database.PostgreSql)
+            {
+                DbSizeText = $"PostgreSQL · {_settings.Database.Database}";
+                return;
+            }
             var dbPath = _host.ResolveDbPath();
             DbSizeText = File.Exists(dbPath) ? FormatBytes(new FileInfo(dbPath).Length) : "还没有数据库";
         }

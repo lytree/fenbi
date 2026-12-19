@@ -65,6 +65,47 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _autoRestartServer;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPostgres))]
+    private int _databaseIndex;
+    public bool IsPostgres => DatabaseIndex == 1;
+
+    [ObservableProperty] private string _pgHost = "";
+    [ObservableProperty] private string _pgPort = "";
+    [ObservableProperty] private string _pgDatabase = "";
+    [ObservableProperty] private string _pgUser = "";
+    [ObservableProperty] private string _pgPassword = "";
+    private string? _loadedPassword;
+
+    private DatabaseSettings ReadDatabase()
+    {
+        var old = _settings.Database;
+        if (!IsPostgres) return old with { PostgreSql = false };
+        if (string.IsNullOrWhiteSpace(PgHost) || string.IsNullOrWhiteSpace(PgUser)
+            || string.IsNullOrWhiteSpace(PgDatabase) || !int.TryParse(PgPort, out var port) || port is < 1 or > 65535)
+            throw new ArgumentException("请填写主机、数据库、用户名和有效端口（1–65535）。");
+        return old with
+        {
+            PostgreSql = true, Host = PgHost.Trim(), Port = port,
+            Database = PgDatabase.Trim(), Username = PgUser.Trim(),
+            ProtectedPassword = PgPassword == _loadedPassword ? old.ProtectedPassword : DatabaseSettings.Protect(PgPassword),
+        };
+    }
+
+    [RelayCommand]
+    private async Task TestDatabaseAsync()
+    {
+        try
+        {
+            var config = ReadDatabase();
+            var options = new Npgsql.NpgsqlConnectionStringBuilder(config.ConnectionString(PgPassword))
+                { Timeout = 5, Pooling = false };
+            await using var connection = new Npgsql.NpgsqlConnection(options.ConnectionString);
+            await connection.OpenAsync();
+            _toast.Success("连接成功", $"PostgreSQL {connection.PostgreSqlVersion} · {connection.Database}");
+        }
+        catch (Exception ex) { _toast.Error("连接失败", ex.Message); }
+    }
+
     // ---------------------------------------------------------------- 账号
 
     [ObservableProperty]
@@ -99,6 +140,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         PortText = _settings.Port.ToString();
         ServerExePath = _settings.ServerExePath;
         DataDir = _settings.DataDir;
+        var database = _settings.Database;
+        DatabaseIndex = database.PostgreSql ? 1 : 0;
+        PgHost = database.Host;
+        PgPort = database.Port.ToString();
+        PgDatabase = database.Database;
+        PgUser = database.Username;
+        try { PgPassword = _loadedPassword = database.ReadPassword(); }
+        catch { _loadedPassword = null; PgPassword = ""; _toast.Warn("数据库密码无法读取", "请重新输入并保存。"); }
         AutoStartServer = _settings.AutoStartServer;
         AutoRestartServer = _settings.AutoRestartServer;
         AdminIdentifier = _settings.AdminIdentifier;
@@ -153,6 +202,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        var previousDatabase = _settings.Database;
+        try { if (!IsRemoteMode) _settings.Database = ReadDatabase(); }
+        catch (Exception ex) { _toast.Warn("数据库设置无效", ex.Message); return; }
         var previousPort = _settings.Port;
         var previousMode = _settings.Mode;
         var previousDataDir = _settings.DataDir;
@@ -175,9 +227,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             _settings.Save();
+            if (!IsRemoteMode && IsPostgres) _loadedPassword = PgPassword;
         }
         catch (Exception ex)
         {
+            _settings.Database = previousDatabase;
             _toast.Error("保存失败", ex.Message);
             return;
         }
@@ -192,12 +246,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         Saved?.Invoke();
 
         var needsRestart =
-            previousPort != _settings.Port
+            previousDatabase != _settings.Database
+            || previousPort != _settings.Port
             || previousMode != _settings.Mode
             || !string.Equals(previousDataDir, _settings.DataDir, StringComparison.OrdinalIgnoreCase);
 
         if (needsRestart && _settings.IsLocal && _host.Status == ServerStatus.Running)
-            _toast.Warn("已保存，需要重启服务端", "端口 / 数据目录 / 连接方式的改动要重启服务端才生效。");
+            _toast.Warn("已保存，需要重启服务端", "数据库 / 端口 / 数据目录 / 连接方式的改动要重启服务端才生效。");
         else
             _toast.Success("设置已保存", AdminSettings.FilePath);
     }

@@ -29,7 +29,7 @@ class PaperTreeAdapterTest {
 
     @Test
     @Config(qualifiers = "sw800dp-w1200dp-h800dp")
-    fun collapsedRootsShareRowAndExpandedTreeUsesFullWidth() {
+    fun categoriesSpanFullWidthAndPapersShareRows() {
         val grid = PaperTreeAdapter(3)
         list.layoutManager = GridLayoutManager(context, grid.columns).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -43,10 +43,13 @@ class PaperTreeAdapterTest {
         list.measure(width, width)
         list.layout(0, 0, 1200, 1200)
         val first = list.getChildAt(0)
-        assertEquals(first.top, list.getChildAt(2).top)
-        assertTrue(first.right < list.getChildAt(1).left)
-        assertTrue(list.getChildAt(3).top > first.top)
-        for (i in 3 until grid.itemCount) assertEquals(3, grid.spanSize(i))
+        assertTrue(first.top < list.getChildAt(1).top)
+        for (i in 0..4) assertEquals(3, grid.spanSize(i))
+        assertEquals(1, grid.spanSize(5))
+        assertEquals(1, grid.spanSize(6))
+        grid.submit(sets, setOf(3L, 4L, 5L), setOf(1L), emptySet(),
+            mapOf(1L to com.lytree.qbank.data.model.PaperStructure(emptyList())))
+        assertEquals(3, grid.spanSize(5))
         val holder = list.getChildViewHolder(first) as PaperTreeAdapter.SetVH
         assertEquals(View.GONE, holder.binding.downloadSummary.visibility)
         assertTrue(holder.binding.subtitle.text.contains("已下载 1/2"))

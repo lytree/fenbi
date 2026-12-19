@@ -305,6 +305,10 @@ public sealed class ServerHost : IDisposable
 
     public string ResolveDbPath() => Path.Combine(ResolveDataDir(), "qbank.sqlite");
 
+    private (DatabaseSettings Database, string Path)? _startedDatabase;
+    public bool DatabaseRestartPending => Status != ServerStatus.Stopped &&
+        _startedDatabase != (_settings.Database, ResolveDbPath());
+
     // ================================================================ 进程管理
 
     public async Task StartAsync()
@@ -353,7 +357,8 @@ public sealed class ServerHost : IDisposable
             }
 
             psi.Environment["ASPNETCORE_URLS"] = $"http://0.0.0.0:{_settings.Port}";
-            psi.Environment["QBANK_DB"] = dbPath;
+            _settings.Database.Apply(psi, dbPath);
+            _startedDatabase = (_settings.Database, dbPath);
             if (!string.IsNullOrWhiteSpace(_settings.AdminIdentifier))
                 psi.Environment["QBANK_ADMIN_ID"] = _settings.AdminIdentifier;
             // 只有填了密码才传：留空时由服务端自己生成并打印，管理端再从日志里捞。

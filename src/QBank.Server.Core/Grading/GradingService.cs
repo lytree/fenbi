@@ -171,6 +171,36 @@ public static class GradingService
             try
             {
                 using var doc = JsonDocument.Parse(rubricScoresJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array &&
+                    doc.RootElement.EnumerateArray().Any(row => row.ValueKind == JsonValueKind.Object && row.TryGetProperty("id", out _)))
+                {
+                    using var spec = JsonDocument.Parse(data.GradingJson);
+                    if (spec.RootElement.ValueKind != JsonValueKind.Object ||
+                        !spec.RootElement.TryGetProperty("rubric", out var rubric) || rubric.ValueKind != JsonValueKind.Array)
+                        return (null, "题目缺少评分量表");
+                    var limits = new Dictionary<string, double>();
+                    foreach (var entry in rubric.EnumerateArray())
+                    {
+                        if (entry.ValueKind != JsonValueKind.Object ||
+                            !entry.TryGetProperty("id", out var key) || key.ValueKind != JsonValueKind.String ||
+                            !entry.TryGetProperty("maxScore", out var max) || max.ValueKind != JsonValueKind.Number ||
+                            !max.TryGetDouble(out var cap) || !double.IsFinite(cap) || cap <= 0 ||
+                            !limits.TryAdd(key.GetString()!, cap)) return (null, "评分量表无效");
+                    }
+                    double sum = 0;
+                    foreach (var row in doc.RootElement.EnumerateArray())
+                    {
+                        if (row.ValueKind != JsonValueKind.Object ||
+                            !row.TryGetProperty("id", out var key) || key.ValueKind != JsonValueKind.String ||
+                            !limits.Remove(key.GetString()!, out var cap) ||
+                            !row.TryGetProperty("score", out var mark) || mark.ValueKind != JsonValueKind.Number ||
+                            !mark.TryGetDouble(out var points) || !double.IsFinite(points) || points < 0 || points > cap)
+                            return (null, "评分要点重复、未知或得分越界");
+                        sum += points;
+                    }
+                    if (limits.Count != 0 || Math.Abs(sum - score) > 1e-8)
+                        return (null, "评分要点未填全或合计与总分不一致");
+                }
                 if (doc.RootElement.ValueKind != JsonValueKind.Object && doc.RootElement.ValueKind != JsonValueKind.Array)
                     return (null, "评分要点结果必须是 JSON 对象或数组");
             }

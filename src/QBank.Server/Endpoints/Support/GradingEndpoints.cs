@@ -34,7 +34,7 @@ public static class GradingEndpoints
                 query = query.Where(x => x.a.Pending != 0);
 
             var total = await query.CountAsync();
-            var rows = await query.OrderByDescending(x => x.r.SubmittedAt).ThenBy(x => x.a.Position)
+            var rows = await query.OrderByDescending(x => x.r.SubmittedAt).ThenBy(x => x.r.Gid).ThenBy(x => x.a.Position).ThenBy(x => x.a.QuestionGid)
                 .Skip(skip).Take(take).ToListAsync();
             var gids = rows.Select(x => x.a.QuestionGid).Distinct().ToList();
             var snapshots = await db.RecordQuestionSnapshots.AsNoTracking()

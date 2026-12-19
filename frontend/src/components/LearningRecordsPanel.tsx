@@ -105,6 +105,7 @@ export default defineComponent({
 
     const recordStatus = (record: LearningRecordSummary) => {
       if (record.status === 'ongoing') return '进行中'
+      if (record.pendingAnswer > 0) return record.pendingReview > 0 ? '待补答案 · 待人工评分' : '待补答案'
       if (record.gradingStatus === 'pending_review' || record.pendingReview > 0) return '待人工评分'
       if (record.gradingStatus === 'complete') return '成绩已确认'
       return record.gradingStatus || '已交卷'

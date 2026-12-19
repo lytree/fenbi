@@ -543,6 +543,16 @@ export default defineComponent({
                 {current
                   ? (
                     <>
+                      <div class="lesson-jump">
+                        <span>演示 {current.steps.filter(s => !s.hidden).length} / {current.steps.length} 步</span>
+                        <button type="button" class="ghost sm" onClick={e => {
+                          const list = (e.currentTarget as HTMLElement).parentElement?.nextElementSibling
+                          const bad = list?.querySelector<HTMLElement>('.bad-reference select.ls-type')
+                          if (!bad) { toast('未发现失效选项引用', 'ok'); return }
+                          bad.scrollIntoView({ block: 'center' })
+                          bad.focus()
+                        }}>定位失效引用</button>
+                      </div>
                       <ol class="lesson-steps">
                         {current.steps.map((step, index) => {
                           const invalidOption = serverInvalidOptions.value.includes(step.stepId) ||

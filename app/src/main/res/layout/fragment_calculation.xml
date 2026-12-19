@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 基础计算练习：同一个 Fragment 内切换 选择 / 练习 两屏，完成后弹窗并写入本地历史 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
     style="@style/FbPage">
 
     <FrameLayout

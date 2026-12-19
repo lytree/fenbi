@@ -48,7 +48,19 @@ export default defineComponent({
     const materialWidth = ref(42)
     const saveState = ref<'saved' | 'saving' | 'error' | 'offline'>('saved')
     const lastSavedAt = ref(0)
-    const currentHeading = ref<HTMLElement | null>(null)
+    const column = ref<HTMLElement | null>(null)
+    const heading = (i: number) => column.value?.querySelector<HTMLElement>(`[data-position="${i}"] h2`)
+    let frame = 0
+    function trackScroll() {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const el = column.value
+        if (!el || document.activeElement?.matches('input,textarea')) return
+        const top = el.getBoundingClientRect().top + 70
+        const card = Array.from(el.querySelectorAll<HTMLElement>('[data-position]')).find(c => c.getBoundingClientRect().bottom > top)
+        if (card && Number(card.dataset.position) !== index.value) markExamPosition(Number(card.dataset.position))
+      })
+    }
     const dockPanel = ref<HTMLElement | null>(null)
     const materialPanel = ref<HTMLElement | null>(null)
     const zoomPanel = ref<HTMLElement | null>(null)
@@ -65,7 +77,6 @@ export default defineComponent({
     const index = computed(() => Math.min(exam.position, Math.max(0, questions().length - 1)))
     const question = computed(() => questions()[index.value] ?? null)
     const chapters = computed(() => chaptersOf(questions()))
-    const chapter = computed(() => chapters.value.find(ch => ch.start <= index.value && ch.end >= index.value))
     const response = computed(() => question.value ? responseOf(question.value) : null)
 
     const modules = computed(() => {
@@ -155,7 +166,10 @@ export default defineComponent({
       materialOpen.value = false
       void saveNow()
       if (focus) {
-        void nextTick(() => currentHeading.value?.focus())
+        void nextTick(() => {
+          heading(next)?.focus({ preventScroll: true })
+          heading(next)?.scrollIntoView?.({ block: 'start' })
+        })
       }
     }
 
@@ -248,7 +262,7 @@ export default defineComponent({
           const result = judgeChoiceImmediately(q)
           if (result?.correct && autoNext.value) {
             window.setTimeout(() => {
-              if (exam.open && !exam.submitted && exam.position < questions().length - 1) go(exam.position + 1)
+              if (question.value?._uid === q._uid && exam.open && !exam.submitted && exam.position < questions().length - 1) go(exam.position + 1)
             }, 450)
           }
         }
@@ -358,6 +372,7 @@ export default defineComponent({
       marked.value = extras.marked.filter((uid) => exam.questions.some((q) => q._uid === uid))
       materialMode.value = extras.materialMode
       materialWidth.value = extras.materialWidth
+      if (index.value) void nextTick(() => heading(index.value)?.scrollIntoView?.({ block: 'start' }))
       clock = window.setInterval(() => {
         now.value = Date.now()
         if (remaining.value === 0 && !autoSubmitted && !exam.submitted) {
@@ -376,6 +391,7 @@ export default defineComponent({
       if (clock) window.clearInterval(clock)
       if (draftTimer) window.clearTimeout(draftTimer)
       stopWatch?.()
+      cancelAnimationFrame(frame)
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('online', onOnline)
       window.removeEventListener('visibilitychange', onVisibility)
@@ -551,7 +567,6 @@ export default defineComponent({
       if (!exam.open || !question.value) return null
       const q = question.value
       const i = index.value
-      const showSolution = exam.submitted || canShowAnswer(q)
       const saveText = saveState.value === 'saving'
         ? '正在保存…'
         : saveState.value === 'error'
@@ -605,13 +620,18 @@ export default defineComponent({
 
           <div class={['le-body', q.material.trim() && 'has-material', `material-${materialMode.value}`]}
             style={{ '--le-material-width': `${materialWidth.value}%` } as Record<string, string>}>
-            <main class="le-question-column">
-              {chapter.value && chapter.value.name !== '未分章' &&
-                <div class="le-chapter" innerHTML={chapterHtml(chapter.value.name, chapter.value.end - chapter.value.start + 1)} />}
-              {q.material.trim() && materialMode.value === 'stack' ? <Material q={q} /> : null}
-              <article class="le-question" key={q._uid}>
+            <main class="le-question-column" ref={column} onScroll={trackScroll}>
+              {questions().map((q, i) => {
+                const chapter = chapters.value.find(ch => ch.start === i)
+                const activate = () => { if (index.value !== i) markExamPosition(i) }
+                return <section class="le-block" key={q._uid} data-position={i}
+                  onPointerdown={activate} onFocusin={activate}>
+                  {chapter && chapter.name !== '未分章' &&
+                    <div class="le-chapter" innerHTML={chapterHtml(chapter.name, chapter.end - chapter.start + 1)} />}
+                  {q.material.trim() && materialMode.value === 'stack' ? <Material q={q} /> : null}
+                  <article class="le-question">
                 <div class="le-question-head">
-                  <h2 ref={currentHeading} tabindex={-1}>
+                  <h2 tabindex={-1}>
                     <span class="le-q-no">{i + 1}.</span>
                     <span class="le-q-type">{TYPE_LABEL[q.type]}</span>
                     {Number(q.score) > 0 ? <span class="le-q-score">{q.score} 分</span> : null}
@@ -647,9 +667,10 @@ export default defineComponent({
                       <span>确认后显示答案与解析；考试模式不显示此操作。</span>
                     </div>
                   : null}
-                {showSolution ? <Solution q={q} /> : null}
+                {exam.submitted || canShowAnswer(q) ? <Solution q={q} /> : null}
               </article>
-
+                </section>
+              })}
               <nav class="le-pager" aria-label="题目导航">
                 <button class="ghost" disabled={i === 0} onClick={() => go(i - 1)}>上一题</button>
                 <span>{i + 1} / {questions().length} · 已答 {answeredCount.value}</span>

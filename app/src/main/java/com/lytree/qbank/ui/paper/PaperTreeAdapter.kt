@@ -1,5 +1,6 @@
 package com.lytree.qbank.ui.paper
 
+import com.lytree.qbank.data.model.ExamRecord
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -73,6 +74,8 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
     }
 
     private val nodes = ArrayList<Node>()
+    var progress: Map<Pair<Long, String>, ExamRecord> = emptyMap()
+    var onRecord: ((ExamRecord) -> Unit)? = null
 
     var onPaperClick: ((Paper) -> Unit)? = null
     var onPaperLongClick: ((Paper) -> Unit)? = null
@@ -242,7 +245,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
     // 只有收起的顶层套卷并排，展开后整棵子树独占行，避免相邻套卷的内容混排。
     fun spanSize(position: Int): Int {
         val node = nodes[position]
-        return if (node is Node.Header && node.tile) 1 else columns
+        return if (node is Node.Row && !node.expanded) 1 else columns
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -315,6 +318,24 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
     private fun bindPaper(holder: PaperVH, node: Node.Row) {
         val p = node.paper
         holder.binding.title.text = p.name
+        val record = progress[p.id to ""]?.takeIf { p.isLocallyUsable && !node.archived }
+        val ongoing = record?.isOngoing == true
+        holder.binding.answerProgress.apply {
+            visibility = if (ongoing) View.VISIBLE else View.GONE
+            max = record?.totalCount?.coerceAtLeast(1) ?: 1
+            progress = record?.answeredCount ?: 0
+        }
+        holder.binding.studyAction.apply {
+            visibility = if (selecting || node.archived) View.GONE else View.VISIBLE
+            text = when {
+                !p.isLocallyUsable -> "下载试卷"
+                record == null -> "开始作答"
+                ongoing -> "继续作答  ${record.answeredCount}/${record.totalCount}"
+                record.gradingStatus == "pending_review" -> "待评分 · 查看报告"
+                else -> "已完成 · 查看报告"
+            }
+            setOnClickListener { if (record != null) onRecord?.invoke(record) else onPaperClick?.invoke(p) }
+        }
         val task = downloads[p.gid]
         holder.binding.subtitle.text = buildString {
             val count = if (p.questionCount > 0) p.questionCount else p.questions.size
@@ -390,7 +411,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         b.chevron.visibility = if (node.expandable) View.VISIBLE else View.INVISIBLE
         b.chevron.rotation = if (node.expanded) 90f else 0f
         b.chevron.setOnClickListener { onToggleSection?.invoke(node.sectionKey) }
-        b.root.setOnClickListener { onAnswerScope?.invoke(node.paperId, node.scopeKey) }
+        bindScope(b, node.paperId, node.scopeKey)
         indent(b.root, node.depth + LEVEL_SECTION)
     }
 
@@ -407,8 +428,16 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         b.count.text = ctx.getString(R.string.tree_count, node.count)
         b.chevron.visibility = View.INVISIBLE
         b.chevron.setOnClickListener(null)
-        b.root.setOnClickListener { onAnswerScope?.invoke(node.paperId, node.scopeKey) }
+        bindScope(b, node.paperId, node.scopeKey)
         indent(b.root, node.depth + LEVEL_MATERIAL)
+    }
+
+    private fun bindScope(b: ItemPaperLevelBinding, paperId: Long, key: String) {
+        val draft = progress[paperId to key]?.takeIf { it.isOngoing }
+        if (draft != null) b.count.text = "继续 ${draft.answeredCount}/${draft.totalCount}"
+        b.root.setOnClickListener {
+            if (draft != null) onRecord?.invoke(draft) else onAnswerScope?.invoke(paperId, key)
+        }
     }
 
     /** 所有行共用页面边距，子套卷与父组下的试卷对齐。深层缩进封顶，给标题留足空间。 */

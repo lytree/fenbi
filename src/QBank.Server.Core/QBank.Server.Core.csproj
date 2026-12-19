@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
     <!--
       Microsoft.EntityFrameworkCore.Sqlite 10.0.0 → Microsoft.Data.Sqlite → SQLitePCLRaw.bundle_e_sqlite3

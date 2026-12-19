@@ -1,8 +1,10 @@
-import { defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TopBar from './components/TopBar'
 import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
 import SheetBar from './components/SheetBar'
+import EditorStats from './components/EditorStats'
+import { showHome } from './home-view'
 import QuestionList from './components/QuestionList'
 import MaterialList from './components/MaterialList'
 import GroupBoard from './components/GroupBoard'
@@ -28,7 +30,7 @@ import {
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   openSet, openTool, publish, recite, resetFilters, saveLibrary,
   saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
-  stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes,
+  stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes, updateQuestion,
 } from './store'
 import { isFullPane, openFullPage } from './fullview'
 import type { FullPane } from './fullview'
@@ -42,18 +44,32 @@ export default defineComponent({
   name: 'App',
   setup() {
     /** 低于这个宽度默认收起预览，把地方让给编辑区；手动开合后按手动来 */
-    const NARROW_PREVIEW = 1180
+    const NARROW_PREVIEW = 1023
+    const tableMode = ref(false)
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
     const previewHidden = ref(typeof window !== 'undefined' && window.innerWidth <= NARROW_PREVIEW)
     let previewManual: boolean | null = null
 
-    /** 套卷列表改成左侧抽屉：默认收起，按导航轨的「套卷」拉出来 */
-    const setsOpen = ref(false)
-    const toggleSets = () => { setsOpen.value = !setsOpen.value }
-    const closeSets = () => { setsOpen.value = false }
+    let desktop = window.innerWidth >= 1280
+    const setsOpen = ref(!showHome.value && window.innerWidth >= 1280)
+    watch(showHome, home => {
+      if (home) setsOpen.value = false
+    })
+    const toggleSets = () => {
+      if (showHome.value) {
+        showHome.value = false
+        state.pane = 'answer'
+        setsOpen.value = true
+      } else setsOpen.value = !setsOpen.value
+    }
+    const closeSets = () => { if (window.innerWidth < 1280) setsOpen.value = false }
 
     const syncViewport = () => {
+      if (desktop !== (window.innerWidth >= 1280)) {
+        desktop = window.innerWidth >= 1280
+        setsOpen.value = !showHome.value && desktop
+      }
       const narrow = window.innerWidth <= NARROW_PREVIEW
       previewHidden.value = previewManual ?? narrow
     }
@@ -78,6 +94,7 @@ export default defineComponent({
 
     /** 左侧导航轨切视图：窄屏收起过右栏的，也一并拉出来 */
     const onRailPane = (pane: 'answer' | 'records') => {
+      showHome.value = false
       state.pane = pane
       setsOpen.value = false
       setPreviewHidden(false)
@@ -245,30 +262,34 @@ export default defineComponent({
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       const overview = bankOverview()
+      const home = showHome.value && state.mode === 'paper'
+      const sidebarOpen = !home && setsOpen.value
       const diffCounts = difficultyCounts()
       return (
       <div class="app-root">
         <TopBar />
-        <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={setsOpen.value} />
+        <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={sidebarOpen} />
 
         <main
           class={[
             'layout',
+            home && 'home-layout',
             state.mode === 'recite' && 'recite-layout',
-            paneWide() && 'pane-wide',
+            !showHome.value && paneWide() && 'pane-wide',
             previewHidden.value && !paneWide() && 'no-preview',
-            setsOpen.value && 'sets-open',
+            sidebarOpen && 'sets-open',
           ]}
           style={state.mode === 'paper' && state.pane === 'trial' && wideTrial.value
             ? { '--preview-w': 'clamp(560px, 55vw, 760px)' }
             : previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
-          {setsOpen.value
+          {sidebarOpen
             ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
             : null}
 
-          <Sidebar afterPick={closeSets} />
+          {!home &&
+            <Sidebar afterPick={() => { showHome.value = false; closeSets() }} />}
 
           {state.mode === 'recite'
             ? (
@@ -281,7 +302,7 @@ export default defineComponent({
                   : recite.subject === 'mindmap' ? <MindMapPane /> : <RecitePane />}
               </section>
             )
-            : (
+            : showHome.value ? <section class="editor home-editor"><EditorStats /></section> : (
               <section class="editor" onContextmenu={(e) => {
                 if (!(e.target as Element).closest('input, textarea, [contenteditable="true"]')) e.preventDefault()
               }}>
@@ -294,12 +315,14 @@ export default defineComponent({
                       <div class="tb-row">
                         <div class="seg" title="编辑视图：按题平铺 / 按材料成块">
                           <button
-                            class={['seg-btn', state.view === 'list' && 'on']}
+                            class={['seg-btn', state.view === 'list' && !tableMode.value && 'on']}
                             data-view="list"
-                            onClick={() => { state.view = 'list' }}
+                            onClick={() => { tableMode.value = false; state.view = 'list' }}
                           >
                             题目 {currentQuestions().length}
                           </button>
+                          <button class={['seg-btn', state.view === 'list' && tableMode.value && 'on']}
+                            data-view="table" onClick={() => { state.view = 'list'; tableMode.value = true }}>表格</button>
                           <button
                             class={['seg-btn', state.view === 'material' && 'on']}
                             data-view="material"
@@ -509,7 +532,22 @@ export default defineComponent({
                           ? <MaterialList />
                           : state.view === 'board'
                             ? <GroupBoard />
-                            : <QuestionList />}
+                            : tableMode.value ? <table class="question-grid">
+                              <thead><tr>{['题号','题型','题干','答案','解析'].map(label => <th key={label}>{label}</th>)}</tr></thead>
+                              <tbody>{visibleIndexes().map(i => {
+                                const q = currentQuestions()[i]
+                                const select = () => { state.focused = q._uid }
+                                return <tr key={q._uid} class={{ active: state.focused === q._uid }}
+                                  onFocusin={select} onClick={select}>
+                                  <td>{i+1}</td><td>{TYPE_SHORT[q.type]}</td>
+                                  {(['stem','answer','analysis'] as const).map(field =>
+                                    <td key={field}><textarea rows={2} value={q[field]}
+                                      aria-label={`第${i+1}题${field === 'stem' ? '题干' : field === 'answer' ? '答案' : '解析'}`}
+                                      placeholder={field === 'answer' ? '缺答案' : '待填写'}
+                                      onInput={ev => updateQuestion(q,field,(ev.target as HTMLTextAreaElement).value)} /></td>)}
+                                </tr>
+                              })}</tbody>
+                            </table> : <QuestionList />}
                     </div>
                   </div>
                 </div>
@@ -546,7 +584,7 @@ export default defineComponent({
             )
             : null}
 
-          {state.mode === 'paper' && (!previewHidden.value || paneWide())
+          {state.mode === 'paper' && !showHome.value && (!previewHidden.value || paneWide())
             ? (
               <aside class={['preview', paneWide() && 'workspace']}>
                 {paneWide() || (state.pane === 'trial' && wideTrial.value)
@@ -600,7 +638,7 @@ export default defineComponent({
             )
             : null}
 
-          {(state.mode === 'paper' || state.mode === 'recite') && previewHidden.value && !paneWide()
+          {((state.mode === 'paper' && !showHome.value) || state.mode === 'recite') && previewHidden.value && !paneWide()
             ? <button class="preview-fab" title="展开预览" onClick={() => setPreviewHidden(false)}>⟨</button>
             : null}
         </main>

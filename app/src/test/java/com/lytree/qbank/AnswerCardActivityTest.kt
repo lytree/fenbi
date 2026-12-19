@@ -1,7 +1,9 @@
 package com.lytree.qbank
 
 import android.content.Intent
-import android.widget.LinearLayout
+import android.view.View
+import androidx.recyclerview.widget.GridLayoutManager
+import org.robolectric.annotation.Config
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.ui.AnswerCardActivity
@@ -32,15 +34,15 @@ class AnswerCardActivityTest {
         val holder = adapter.createViewHolder(list, 1) as CardAdapter.NumVH
         adapter.bindViewHolder(holder, 2)
         assertEquals("8", holder.binding.tvNum.text.toString())
-        assertEquals("继续解析", activity.findViewById<TextView>(R.id.btnSubmit).text)
-        activity.findViewById<TextView>(R.id.btnNextBlank).performClick()
+        assertEquals(View.GONE, activity.findViewById<TextView>(R.id.btnSubmit).visibility)
+        holder.itemView.performClick()
         val result = shadowOf(activity).resultIntent
-        assertEquals(0, result.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1))
+        assertEquals(1, result.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1))
         assertFalse(result.hasExtra(AnswerCardActivity.EXTRA_SUBMIT))
     }
 
     @Test
-    fun fullReviewFiltersWrongWithoutRenumbering() {
+    fun fullReviewKeepsAllQuestionsWithoutRenumbering() {
         val activity = open(Intent().apply {
             putExtra(AnswerCardActivity.EXTRA_COUNT, 4)
             putExtra(AnswerCardActivity.EXTRA_NUMBERS, intArrayOf(0, 1, 2, 3))
@@ -49,14 +51,23 @@ class AnswerCardActivityTest {
             putExtra(AnswerCardActivity.EXTRA_PENDING, intArrayOf(3))
             putExtra(AnswerCardActivity.EXTRA_NIGHT, true)
         })
-        activity.findViewById<LinearLayout>(R.id.filters).findViewWithTag<TextView>(R.string.card_wrong).performClick()
         val list = activity.findViewById<RecyclerView>(R.id.list)
         val adapter = list.adapter as CardAdapter
-        assertEquals(2, adapter.itemCount)
+        assertEquals(5, adapter.itemCount)
         val holder = adapter.createViewHolder(list, 1) as CardAdapter.NumVH
-        adapter.bindViewHolder(holder, 1)
+        adapter.bindViewHolder(holder, 3)
         assertEquals("3", holder.binding.tvNum.text.toString())
         holder.itemView.performClick()
         assertEquals(2, shadowOf(activity).resultIntent.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1))
+    }
+
+    @Test
+    @Config(qualifiers = "w450dp-h800dp-port-xhdpi")
+    fun portraitUsesSevenColumnsAndSubmitReturnsResult() {
+        val activity = open(Intent().putExtra(AnswerCardActivity.EXTRA_COUNT, 64))
+        val grid = activity.findViewById<RecyclerView>(R.id.list).layoutManager as GridLayoutManager
+        assertEquals(7, grid.spanCount)
+        activity.findViewById<View>(R.id.btnSubmit).performClick()
+        assertEquals(true, shadowOf(activity).resultIntent.getBooleanExtra(AnswerCardActivity.EXTRA_SUBMIT, false))
     }
 }

@@ -311,4 +311,17 @@
     <color name="partial_bg">#FDF3E3</color>
     <color name="on_partial">#1E2028</color>
     <color name="blank">#8E95A5</color>
+    <color name="practice_night_blue">#82ADFF</color>
+    <color name="practice_tag_bg">#ECF3FF</color>
+    <color name="practice_night_tag_bg">#243451</color>
+    <color name="practice_ink_bar">#353743</color>
+    <color name="practice_night_page">#17181A</color>
+    <color name="practice_night_card">#202125</color>
+    <color name="practice_blue">#3276FF</color>
+    <color name="practice_current">#FF8A34</color>
+    <color name="practice_favorite">#FFC928</color>
+    <color name="review_right_header">#DAF6EC</color>
+    <color name="review_wrong_header">#FFE5DC</color>
+    <color name="review_right">#28CC95</color>
+    <color name="review_wrong">#FF4C4C</color>
 </resources>

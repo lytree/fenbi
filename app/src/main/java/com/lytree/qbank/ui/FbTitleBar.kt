@@ -45,8 +45,13 @@ class FbTitleBar @JvmOverloads constructor(
     private val icTimer: ImageView
 
     private val density = resources.displayMetrics.density
-    private val baseHeight = resources.getDimensionPixelSize(R.dimen.fb_bar_h)
+    private var baseHeight = resources.getDimensionPixelSize(R.dimen.fb_bar_h)
     private var lastInset = -1
+
+    internal fun setPracticeHeight(ink: Boolean) {
+        baseHeight = practiceBarHeight(ink)
+        layoutParams = layoutParams.apply { height = baseHeight + paddingTop }
+    }
 
     /** Tab 页样式的标题左边距（px）；0 表示还没切到「左对齐大标题」 */
     private var pageTitleMarginStart = 0

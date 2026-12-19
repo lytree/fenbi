@@ -50,8 +50,6 @@ class QuestionPagerAdapter(
     /** 紧凑模式：收紧行距与选项留白 */
     var compact: Boolean = false,
     var revealAnswers: Boolean = false,
-    /** 练习模式：已触发即时判分的题 id（作答后立即出对错与解析） */
-    var revealed: Set<Long> = emptySet(),
     /** 夜间模式：透传给 [QuestionCardBinder] */
     var night: Boolean = false,
     /** 分屏右栏：材料已在左栏展示，卡片不再重复渲染材料 */
@@ -63,6 +61,7 @@ class QuestionPagerAdapter(
      * 左右两半；页内中缝手柄上下拖动调占比（比例与手机材料组页共用一份偏好）。
      */
     private val tabletSplit: Boolean = false,
+    private val fixedMaterial: Boolean = false,
     /**
      * 逐题题号（题号下标 → 原卷题号，0 起）。解析页的错题解析只翻错题时题号不连号，
      * 不传就按列表下标原样写。
@@ -93,8 +92,11 @@ class QuestionPagerAdapter(
     private val resultProvider: ((Question) -> com.lytree.qbank.data.model.AnswerResult?)? = null,
     private val snapshotCompatible: Boolean = true,
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
-    private val paperTextConfig: PaperTextConfig = PaperTextConfig()
+    private val practiceLayout: Boolean = false,
+    private val paperTextConfig: PaperTextConfig = PaperTextConfig(),
+    private val currentQuestionIndex: () -> Int = { -1 }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    var multiQuestionActions = false
 
     private companion object {
         const val TYPE_QUESTION = 0
@@ -159,7 +161,7 @@ class QuestionPagerAdapter(
 
     /** 这一页是不是「上材料 / 下题目」的上下分栏页（平板一题一页的材料页） */
     private fun isSplitPage(page: Page): Boolean =
-        tabletSplit && !page.isModuleIntro && page.questionCount == 1 &&
+        (tabletSplit || fixedMaterial) && !page.isModuleIntro && page.questionCount == 1 &&
             questions.getOrNull(page.start)?.material?.isNotBlank() == true
 
     private fun buildPageIndex(): IntArray =
@@ -243,7 +245,7 @@ class QuestionPagerAdapter(
             TYPE_GROUP -> {
                 val b = ItemGroupPagerPageBinding.inflate(inflater, parent, false)
                 // 手柄拖拽只挂一次（重绑不重复挂），拖动时改 guideline 占比
-                attachGroupDrag(b)
+                if (!fixedMaterial) attachGroupDrag(b)
                 GroupVH(b)
             }
             else -> QuestionVH(ItemQuestionPagerPageBinding.inflate(inflater, parent, false))
@@ -316,6 +318,7 @@ class QuestionPagerAdapter(
             val inTree = !hideMaterial && group?.isMaterialGroup == true
             QuestionCardBinder.bind(
                 b = card,
+                practice = practiceLayout,
                 // 解析页的错题解析题号不连号：调用方给映射就按原卷题号写
                 position = numberAt?.invoke(qi) ?: qi,
                 q = questions[qi],
@@ -323,7 +326,6 @@ class QuestionPagerAdapter(
                 marked = marked,
                 favorites = favorites,
                 revealAnswers = revealAnswers,
-                revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
                 compact = compact,
@@ -356,6 +358,8 @@ class QuestionPagerAdapter(
                 // 解析页：选项只读，但笔 / 标记 / 收藏照旧；统计与笔记卡只在传了才画
                 readOnly = readOnly,
                 showMarkFavorite = showMarkFavorite,
+                showQuestionMark = !practiceLayout || multiQuestionActions || page.questionCount > 1,
+                showQuestionPen = practiceLayout && (multiQuestionActions || page.questionCount > 1),
                 showInk = showInk,
                 stats = stats,
                 notes = notes,
@@ -412,11 +416,25 @@ class QuestionPagerAdapter(
         )
         b.tvGroupMaterialExpand.setTextColor(metaColor)
         b.icGroupMaterialExpand.setColorFilter(metaColor)
-        // 弹出材料 = 就地左右分屏：单题 / 多题、手机 / 平板都留着这个入口——
-        // 上下分栏里材料只有半屏高，表格 / 图表想看清还是得切成左右分屏
         b.btnGroupMaterialExpand.visibility =
-            if (!hideMaterial && expandMaterial != null && (structure.groupAt(page.start)?.count ?: 0) > 1) View.VISIBLE else View.GONE
-        b.btnGroupMaterialExpand.setOnClickListener { expandMaterial?.invoke(questions[page.start]) }
+            if (!fixedMaterial && !hideMaterial && expandMaterial != null && (structure.groupAt(page.start)?.count ?: 0) > 1) View.VISIBLE else View.GONE
+        b.btnGroupMaterialExpand.setOnClickListener {
+            val box = b.cardContainer
+            val scroll = b.pageScroll
+            val selected = currentQuestionIndex()
+            val card = box.getChildAt(selected - page.start)
+            // 末题可能无法顶到页首。仍在视口内时保留点选题，否则跟随手动滚动。
+            val index = if (card != null && card.bottom > scroll.scrollY &&
+                card.top < scroll.scrollY + scroll.height) {
+                selected
+            } else {
+                val first = (0 until box.childCount).firstOrNull {
+                    box.getChildAt(it).bottom > scroll.scrollY
+                } ?: 0
+                page.start + first
+            }
+            expandMaterial?.invoke(questions[index])
+        }
         val groupAtPage = structure.groupAt(page.start)
         // 平板一题一页的材料页：告诉用户这是这则材料的第几题
         val splitPage = isSplitPage(page)
@@ -433,7 +451,7 @@ class QuestionPagerAdapter(
         }
 
         // 上下占比：偏好记忆（拖动结束时写回，见 attachGroupDrag）
-        applyGroupRatio(b, groupRatioPrefs(ctx).getFloat(KEY_GROUP_RATIO, RATIO_DEFAULT))
+        applyGroupRatio(b, if (fixedMaterial) RATIO_DEFAULT else groupRatioPrefs(ctx).getFloat(KEY_GROUP_RATIO, RATIO_DEFAULT))
 
         // 材料：只在这页的上区渲染一次；材料 / 夜间任一变化、或宽度在「非 0 → 不同的非 0」
         // （旋转 / 多窗口）时才重排——重排会把上区滚动位置顶回顶部，作答后的重绑不该动它。
@@ -465,13 +483,13 @@ class QuestionPagerAdapter(
             val card = (container.getChildAt(k).tag as CardHolder).binding
             QuestionCardBinder.bind(
                 b = card,
+                practice = practiceLayout,
                 position = numberAt?.invoke(qi) ?: qi,
                 q = questions[qi],
                 answers = answers,
                 marked = marked,
                 favorites = favorites,
                 revealAnswers = revealAnswers,
-                revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
                 compact = compact,
@@ -484,6 +502,8 @@ class QuestionPagerAdapter(
                 showDivider = k < page.questionCount - 1,
                 readOnly = readOnly,
                 showMarkFavorite = showMarkFavorite,
+                showQuestionMark = !practiceLayout || multiQuestionActions || page.questionCount > 1,
+                showQuestionPen = practiceLayout && (multiQuestionActions || page.questionCount > 1),
                 showInk = showInk,
                 stats = stats,
                 notes = notes,

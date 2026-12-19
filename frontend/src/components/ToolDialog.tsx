@@ -1,3 +1,6 @@
+
+
+
 import { defineComponent } from 'vue'
 import IssuePane from './IssuePane'
 import VersionPane from './VersionPane'
@@ -7,7 +10,7 @@ import ServerPane from './ServerPane'
 import ImportPane from './ImportPane'
 import GradingPane from './GradingPane'
 import CompletenessPane from './CompletenessPane'
-import PaperStatsPane from './PaperStatsPane'
+
 import { closeTool, currentQuestions, dedupeUi, editorUi, focusQuestion, issueCounts, state, toast } from '../store'
 
 /**
@@ -30,7 +33,6 @@ const TITLE = {
   import: '导入试卷',
   grading: '批改工作台',
   completeness: '答案与解析完整度',
-  paperStats: '试卷情况统计',
 } as const
 
 export default defineComponent({
@@ -69,7 +71,7 @@ export default defineComponent({
 
       return (
         <div class="modal-mask tool-mask" onClick={(e) => { if (e.target === e.currentTarget) closeTool() }}>
-          <div class={['modal', 'tool-dialog', tool === 'import' && 'tool-dialog-import', tool === 'grading' && 'tool-dialog-grading', (tool === 'completeness' || tool === 'paperStats') && 'tool-dialog-completeness']} data-tool={tool}>
+          <div class={['modal', 'tool-dialog', tool === 'import' && 'tool-dialog-import', tool === 'grading' && 'tool-dialog-grading', tool === 'completeness' && 'tool-dialog-completeness']} data-tool={tool}>
             <h3 class="tool-head">
               <span class="tool-title">{TITLE[tool]}</span>
               {badge()}
@@ -91,7 +93,7 @@ export default defineComponent({
                           : tool === 'completeness'
                             ? <CompletenessPane paper-gid={(state.paper?.sheets?.[state.sheet]?.serverGid as string | undefined) || ''}
                                 onLocate={locate} />
-                            : tool === 'paperStats' ? <PaperStatsPane onLocate={locate} /> : <ResourcePane />}
+                            : <ResourcePane />}
             </div>
           </div>
         </div>
