@@ -1,9 +1,7 @@
 package com.lytree.qbank.data
 
 import android.content.Context
-import android.util.AtomicFile
 import com.lytree.qbank.data.cloud.CloudSync
-import java.util.UUID
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.MindMapCatalog
 import com.lytree.qbank.data.model.MindMapNode
@@ -53,34 +51,8 @@ object MindMapRepository {
         cache = null
     }
 
-    private fun cloudFile(context: Context, session: CloudSync.Session): File {
-        val key = UUID.nameUUIDFromBytes("${session.baseUrl}\n${session.identifier}".toByteArray())
-        return File(context.noBackupFilesDir, "mindmap-$key.json")
-    }
-
-    fun refresh(context: Context, session: CloudSync.Session): MindMapCatalog {
-        val root = CloudSync.fetchMindMap(session)
-        validateUserCatalog(root)
-        val text = root.toString()
-        val loaded = parse(text)
-        synchronized(this) {
-            val file = cloudFile(context, session)
-            val atomic = AtomicFile(file)
-            val out = atomic.startWrite()
-            try {
-                out.write(text.toByteArray())
-                atomic.finishWrite(out)
-            } catch (e: Exception) {
-                atomic.failWrite(out)
-                throw e
-            }
-            cache = Cached(file.path, file.lastModified(), loaded)
-        }
-        return loaded
-    }
-
     fun catalog(context: Context): MindMapCatalog {
-        val file = CloudSync.load(context)?.let { cloudFile(context, it) } ?: userFile(context)
+        val file = CloudSync.load(context)?.let { ReciteOffline.file(context, "mindmap", it) } ?: userFile(context)
         val stamp = if (file.exists()) file.lastModified() else -1L
         cache?.let { if (it.path == file.path && it.stamp == stamp) return it.catalog }
         synchronized(this) {

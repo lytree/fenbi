@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { LibraryCatalog, MindMapCatalog, ReciteCatalog, WordItem } from '../types'
 
 const apiMocks = vi.hoisted(() => ({
+  reciteOffline: vi.fn(),
   reciteSubjects: vi.fn(),
   words: vi.fn(),
   library: vi.fn(),
@@ -12,6 +13,7 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock('../api', () => ({
   api: {
+    reciteOffline: apiMocks.reciteOffline,
     reciteSubjects: apiMocks.reciteSubjects,
     words: apiMocks.words,
     library: apiMocks.library,
@@ -137,7 +139,9 @@ describe('LearningRecite 背诵学习视图', () => {
     const wrapper = mountRecite('politics')
     await flushPromises()
     await wrapper.findAll('.lrc-subtabs button').find(b => b.text() === '背诵集')!.trigger('click')
-    await wrapper.get('select[aria-label="背诵集"]').setValue('set:复习')
+    await wrapper.get('select[aria-label="背诵集"]').setValue('set:预习')
+    expect(wrapper.get('select[aria-label="背诵板块"]').text()).toContain('其他组')
+    await wrapper.findAll('.lrc-subtabs button').find(b => b.text() === '复习')!.trigger('click')
     expect(wrapper.get('select[aria-label="背诵板块"]').text()).not.toContain('其他组')
     expect(wrapper.find('.lrc-graph').exists()).toBe(false)
     expect(wrapper.find('.lrc-outline').exists()).toBe(false)
@@ -304,6 +308,23 @@ describe('LearningRecite 背诵学习视图', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('一蹴而就')
     wrapper.unmount()
+  })
+
+  it('打开常识时同时保存其他分类，重新进入词库可断网读取', async () => {
+    const saved = new Map<string, unknown[]>()
+    cacheMocks.saveCatalog.mockImplementation(async (_owner, kind, items) => { saved.set(kind, items) })
+    apiMocks.reciteOffline.mockResolvedValueOnce({ library: LIBRARY, common: COMMON, mindmap: MINDMAP, words: { words: WORDS } })
+    const first = mountRecite('common')
+    await flushPromises()
+    first.unmount()
+    expect([...saved.keys()]).toEqual(expect.arrayContaining(['recite:common', 'recite:words', 'recite:library', 'recite:mindmap']))
+    cacheMocks.loadCatalog.mockImplementation(async (_owner, kind) => ({ items: saved.get(kind) }))
+    apiMocks.reciteOffline.mockRejectedValueOnce(new Error('offline'))
+    apiMocks.words.mockRejectedValueOnce(new Error('offline'))
+    const second = mountRecite('words')
+    await flushPromises()
+    expect(second.findAll('.lrc-card')).toHaveLength(2)
+    second.unmount()
   })
 
   it('断网时读取本机缓存的词库，并提示当前使用缓存', async () => {

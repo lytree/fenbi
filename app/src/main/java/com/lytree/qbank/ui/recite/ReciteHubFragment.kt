@@ -8,6 +8,12 @@ import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.lytree.qbank.data.ReciteOffline
+import com.lytree.qbank.data.cloud.CloudSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteHubBinding
@@ -22,6 +28,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     private val binding get() = _binding!!
 
     private var section = ReciteSection.POLITICS
+    private var outlineActive = false
     private var drillActive = false
     private lateinit var backCallback: OnBackPressedCallback
 
@@ -38,30 +45,49 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         section = (savedInstanceState ?: arguments)?.getString(KEY_SECTION)
             ?.let { runCatching { ReciteSection.valueOf(it) }.getOrNull() }
             ?: ReciteSection.POLITICS
+        outlineActive = savedInstanceState?.getBoolean(KEY_OUTLINE) ?: false
         drillActive = savedInstanceState?.getBoolean(KEY_DRILL) ?: false
 
         binding.titleBar.usePageTitleStyle()
         // 词库没有右侧动作，也要为其他页的 48dp 按钮留出相同高度。
         binding.titleBar.findViewById<View>(R.id.barActions).minimumHeight =
             (48 * resources.displayMetrics.density).toInt()
-        backCallback = object : OnBackPressedCallback(drillActive) {
-            override fun handleOnBackPressed() = closeDrill()
+        backCallback = object : OnBackPressedCallback(drillActive || outlineActive) {
+            override fun handleOnBackPressed() = navigateBack()
         }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
 
         applyCurrentPage()
+        val context = requireContext().applicationContext
+        val session = CloudSync.load(context) ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { ReciteOffline.refresh(context, session) }.isSuccess
+            }
+            if (CloudSync.load(context) != session) return@launch
+            if (ok && !drillActive && !outlineActive && section == ReciteSection.POLITICS) applyCurrentPage()
+            childFragmentManager.fragments.forEach { page ->
+                when (page) {
+                    is MindMapFragment -> page.reloadOffline(ok)
+                    is WordListFragment -> if (ok) page.reloadOffline()
+                    is ReciteFragment -> if (ok) page.reloadOffline()
+                }
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_SECTION, section.name)
+        outState.putBoolean(KEY_OUTLINE, outlineActive)
         outState.putBoolean(KEY_DRILL, drillActive)
     }
 
     // ---------------------------------------------------------------- 段位 / 页面切换
 
     override fun selectSection(section: ReciteSection) {
-        if (!drillActive && this.section == section) return
+        if (!drillActive && !outlineActive && this.section == section) return
+        outlineActive = false
         this.section = section
         drillActive = false
         backCallback.isEnabled = false
@@ -83,7 +109,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     override fun closeDrill() {
         if (!drillActive) return
         drillActive = false
-        backCallback.isEnabled = false
+        backCallback.isEnabled = outlineActive
         childFragmentManager.findFragmentByTag(TAG_DRILL)?.let {
             childFragmentManager.beginTransaction().remove(it).commitNow()
         }
@@ -92,7 +118,11 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
 
     /** 按当前状态显示对应页面：不存在就建，其余全部 hide 掉保留状态。 */
     private fun applyCurrentPage() {
-        val targetTag = if (drillActive) TAG_DRILL else tagOf(section)
+        val targetTag = when {
+            drillActive -> TAG_DRILL
+            outlineActive -> TAG_OUTLINE
+            else -> tagOf(section)
+        }
         val fm = childFragmentManager
         val target = fm.findFragmentByTag(targetTag) ?: run {
             val page = createPage(targetTag)
@@ -107,6 +137,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     }
 
     private fun createPage(tag: String): Fragment = when (tag) {
+        TAG_OUTLINE -> ReciteOutlineFragment()
         TAG_MINDMAP -> MindMapFragment()
         TAG_CALC -> CalculationFragment()
         TAG_COMMON -> ReciteFragment.newInstance(ReciteSubject.COMMON)
@@ -131,8 +162,23 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     private fun bindTitleNow(page: Fragment) {
         binding.titleBar.clearActions()
         binding.titleBar.showBack(true)
-        binding.titleBar.onBack = { parentFragmentManager.popBackStack() }
+        binding.titleBar.onBack = { navigateBack() }
         (page as? RecitePage)?.bindTitleBar(binding.titleBar)
+        if (page is MindMapFragment && ReciteOffline.cached(requireContext(), "library") != null) {
+            binding.titleBar.addTextAction(getString(R.string.title_recite_politics)) {
+                outlineActive = true
+                backCallback.isEnabled = true
+                applyCurrentPage()
+            }
+        }
+    }
+
+    private fun navigateBack() {
+        when {
+            drillActive -> closeDrill()
+            outlineActive -> selectSection(ReciteSection.POLITICS)
+            else -> parentFragmentManager.popBackStack()
+        }
     }
 
     private fun tagOf(section: ReciteSection): String = when (section) {
@@ -154,6 +200,8 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
             arguments = Bundle().apply { putString(KEY_SECTION, section.name) }
         }
 
+        private const val KEY_OUTLINE = "recite_outline_active"
+        private const val TAG_OUTLINE = "recite_outline"
         private const val TAG_CALC = "recite_calc"
         private const val TAG_WORDS = "recite_words"
         private const val TAG_MINDMAP = "recite_mindmap"

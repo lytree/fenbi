@@ -16,6 +16,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.data.BuiltinWords
+import com.lytree.qbank.data.ReciteOffline
+import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.model.WordTagCount
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.data.model.WordCategory
@@ -52,6 +55,7 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
     private var sharedBar: FbTitleBar? = null
     private val titleBar get() = requireNotNull(sharedBar) { "标题栏还没由宿主挂载" }
 
+    private var cloudWords: List<Word>? = null
     private val adapter = WordAdapter()
     private lateinit var db: QBankDb
 
@@ -92,7 +96,7 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
         binding.list.adapter = adapter
 
         // 长按词条 → 多选删除模式（顶栏换成 已选 N / 全选 / 删除 / 取消）
-        adapter.onLongPress = { word -> enterSelection(word) }
+        adapter.onLongPress = { word -> if (cloudWords == null) enterSelection(word) }
         adapter.onSelectionChanged = { count -> onSelectionCount(count) }
 
         binding.chipAll.setOnClickListener { selectFilter(null) }
@@ -103,6 +107,13 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
         binding.btnClearFilter.setOnClickListener { clearFilters() }
 
         // 内置词库：首次打开时后台灌一次（两千多条，主线程算拼音会卡），灌完再刷新
+        if (CloudSync.load(requireContext()) != null) {
+            cloudWords = emptyList()
+            binding.emptyAction.visibility = View.GONE
+            reloadOffline()
+            return
+        }
+        cloudWords = null
         binding.tvCount.setText(R.string.word_builtin_loading)
         BuiltinWords.seedIfNeeded(requireContext(), db) { n ->
             if (_binding == null || !isAdded) return@seedIfNeeded
@@ -111,6 +122,21 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
                 n > 0 -> toast(getString(R.string.word_builtin_done, n))
                 n < 0 -> toast(getString(R.string.word_builtin_failed))
             }
+        }
+    }
+
+    private var offlineJob: Job? = null
+
+    fun reloadOffline() {
+        if (_binding == null) return
+        val context = requireContext().applicationContext
+        val session = CloudSync.load(context) ?: return
+        offlineJob?.cancel()
+        offlineJob = viewLifecycleOwner.lifecycleScope.launch {
+            val rows = withContext(Dispatchers.IO) { ReciteOffline.words(context) }
+            if (CloudSync.load(context) != session) return@launch
+            cloudWords = rows.orEmpty()
+            refresh()
         }
     }
 
@@ -150,7 +176,9 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
 
     /** 标签清单只列当前分类下的（跟着分类走），弹窗里点确定才生效；长按可进多选删除 */
     private fun openTagDialog() {
-        val tags = db.listWordTags(filter)
+        val tags = cloudWords?.asSequence()?.filter { filter == null || it.category == filter }
+            ?.flatMap { Word.splitTags(it.tag) }?.groupingBy { it }?.eachCount()
+            ?.map { WordTagCount(it.key, it.value) } ?: db.listWordTags(filter)
         if (tags.isEmpty()) {
             toast(getString(R.string.word_tag_empty))
             return
@@ -163,7 +191,7 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
                 binding.list.scrollToPosition(0)
                 refresh()
             },
-            onDelete = { doomed -> deleteTags(doomed) }
+            onDelete = if (cloudWords == null) ::deleteTags else null
         )
     }
 
@@ -258,9 +286,16 @@ class WordListFragment : Fragment(), Refreshable, RecitePage {
         refreshJob?.cancel()
         val filterSnapshot = filter
         val tagsSnapshot = tagFilter.toSet()
+        val snapshot = cloudWords
         val querySnapshot = query
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
             val (total, words) = withContext(Dispatchers.IO) {
+                if (snapshot != null) return@withContext snapshot.size to snapshot.filter { word ->
+                    (filterSnapshot == null || word.category == filterSnapshot) &&
+                        (tagsSnapshot.isEmpty() || Word.splitTags(word.tag).any { it in tagsSnapshot }) &&
+                        (querySnapshot.isEmpty() || listOf(word.text, word.pinyin, word.meaning, word.example, word.source, word.tag)
+                            .any { it.contains(querySnapshot, ignoreCase = true) })
+                }
                 val n = db.countWords()
                 n to (if (n == 0) emptyList() else db.listWords(filterSnapshot, tagsSnapshot, querySnapshot))
             }

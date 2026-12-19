@@ -2107,12 +2107,14 @@ export async function addReciteCategory(): Promise<void> {
   if (group === null) return
   const name = await askText({ title: '新分类 · 名称', label: '分类名（范围弹层里的一行）', rows: 1 })
   if (!name?.trim()) return
+  const id = reciteCategoryId(name.trim())
   recite.catalog.categories.push({
-    id: reciteCategoryId(name.trim()),
+    id,
     name: name.trim(),
     group: group.trim(),
   })
   markReciteDirty()
+  recite.catFilter = id
   toast('分类已加，记得「＋ 新卡」往里放内容', 'ok')
 }
 
@@ -2278,10 +2280,10 @@ export function setWordPage(page: number) {
 
 export function addWordRow(): void {
   const blank: WordItem = {
-    id: 0, text: '', pinyin: '', initial: '#', category: 'idiom',
-    tag: '', meaning: '', example: '', source: '',
+    id: 0, text: '', pinyin: '', initial: '#', category: recite.wordCategory === 'all' ? 'idiom' : recite.wordCategory,
+    tag: recite.wordTag === 'all' ? '' : recite.wordTag, meaning: '', example: '', source: '',
   }
-  recite.words = [blank, ...recite.words]
+  if (!recite.words.some(w => w.id === 0)) recite.words = [blank, ...recite.words]
   recite.wordExpanded = [0]
   recite.wordPage = 1
 }
@@ -2571,7 +2573,11 @@ export async function loadMindMap(force = false): Promise<void> {
   if (mindmap.catalog && !force) return
   mindmap.loading = true
   try {
-    mindmap.catalog = await api.mindmap()
+    const catalog = await api.mindmap()
+    for (const section of catalog.sections) {
+      for (const topic of section.topics) topic.pairs ??= []
+    }
+    mindmap.catalog = catalog
     if (!mindmap.catalog.sections.some(s => (s.collection ?? '') === mindmap.collection)) mindmap.collection = null
     mindmap.dirty = false
     mindmap.section = 'all'
@@ -2770,6 +2776,45 @@ export function renameMindMapTopic(topicId: string, name: string) {
   if (!topic) return
   topic.name = name
   markMindMapDirty()
+}
+
+export const namedCollections = computed(() => [...new Set(
+  (mindmap.catalog?.sections ?? []).map(s => s.collection ?? '').filter(Boolean),
+)])
+
+export async function openCollection(name: string | null) {
+  await openReciteSubject('mindmap')
+  if (recite.subject !== 'mindmap') return
+  mindmap.collection = name
+  mindmap.section = 'all'
+}
+
+export async function editCollection(rename = false) {
+  if (recite.subject !== 'mindmap') await openReciteSubject('mindmap')
+  const cat = mindmap.catalog
+  if (!cat || recite.subject !== 'mindmap') return
+  const old = mindmap.collection
+  const name = (await askText({ title: rename ? '重命名背诵集' : '新建背诵集',
+    label: '背诵集名称', value: rename ? old ?? '' : '', rows: 1 }))?.trim()
+  if (!name || (rename && old === name)) return
+  if (['默认背诵集', '全部背诵集', '背诵集', '词库', '新增', '服务器', '大纲',
+    ...recite.subjects.map(s => s.title), ...namedCollections.value].includes(name)) {
+    toast('已有同名背诵集或导航入口', 'err')
+    return
+  }
+  mindmap.collection = name
+  if (rename) {
+    for (const section of cat.sections) {
+      if ((section.collection ?? '') === old) section.collection = name
+    }
+    mindmap.section = 'all'
+    markMindMapDirty()
+  } else {
+    const id = 'section-' + Date.now().toString(36)
+    cat.sections.unshift({ id, collection: name, name: '第一组', mode: 'list', topics: [] })
+    mindmap.section = id
+    addMindMapTopic(id)
+  }
 }
 
 export function addMindMapTopic(sectionId: string): string | null {
@@ -2999,7 +3044,10 @@ export async function loadLibrary(force = false): Promise<void> {
   if (library.catalog && !force) return
   library.loading = true
   try {
-    library.catalog = await api.library()
+    const catalog = await api.library()
+    // 内置大纲的无挖空条目会省略 answers。
+    for (const item of catalog.items) item.answers ??= []
+    library.catalog = catalog
     library.dirty = false
     library.tag = 'all'
     library.source = 'all'

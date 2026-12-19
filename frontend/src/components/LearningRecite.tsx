@@ -113,12 +113,15 @@ export default defineComponent({
      * 背诵正文按域缓存到 IndexedDB：在线读取成功后顺手落缓存，断网时回退到上次内容。
      * 进度标记独立存放在 localStorage，内容刷新不会清掉已背/收藏。
      */
+    const owner = currentOfflineOwner()
     const cachePayload = (kind: string, payload: unknown) => {
-      void saveCatalog(currentOfflineOwner(), `recite:${kind}`, [payload]).catch(() => {})
+      return saveCatalog(owner, `recite:${kind}`, [payload]).catch(() => {
+        cacheNote.value = '本机保存失败，请检查浏览器存储空间。'
+      })
     }
     const cachedPayload = async <T,>(kind: string): Promise<T | null> => {
       try {
-        const row = await loadCatalog(currentOfflineOwner(), `recite:${kind}`)
+        const row = await loadCatalog(owner, `recite:${kind}`)
         return (row?.items?.[0] as T) ?? null
       } catch {
         return null
@@ -156,6 +159,7 @@ export default defineComponent({
     })))
 
     const libraryRows = computed<ReciteRow[]>(() => (libraryCatalog.value?.items ?? []).map((item) => {
+      const answers = item.answers ?? []
       const tagNames = item.tags
         .map((tag) => libraryCatalog.value?.tags.find((t) => t.id === tag)?.name ?? tag)
         .filter(Boolean)
@@ -165,10 +169,10 @@ export default defineComponent({
         title: stripMarkup(item.text).slice(0, 60) || '（未写正文）',
         subtitle: [item.source, tagNames[0]].filter(Boolean).join(' · '),
         text: item.text,
-        answers: item.answers,
+        answers,
         tags: tagNames.slice(0, 3),
         item,
-        searchText: `${item.text} ${item.answers.join(' ')} ${item.source} ${tagNames.join(' ')}`,
+        searchText: `${item.text} ${answers.join(' ')} ${item.source} ${tagNames.join(' ')}`,
       }
     }))
 
@@ -409,7 +413,19 @@ export default defineComponent({
 
     onMounted(async () => {
       progress.value = loadReciteProgress()
-      await loadSubjects()
+      const [, bundle] = await Promise.all([loadSubjects(), api.reciteOffline()?.catch(() => null)])
+      if (bundle && Array.isArray(bundle.library?.items) && Array.isArray(bundle.mindmap?.sections)
+        && Array.isArray(bundle.common?.cards) && Array.isArray(bundle.words?.words)) {
+        libraryCatalog.value = bundle.library
+        mindmapCatalog.value = bundle.mindmap
+        commonCatalog.value = bundle.common
+        words.value = bundle.words.words
+        loaded.value = { politics: true, common: true, words: true }
+        selectedTopicId.value ||= bundle.mindmap.sections[0]?.topics[0]?.id ?? ''
+        if (props.initialItem) restoreItem(props.initialItem)
+        await Promise.all(Object.entries(bundle).map(([key, value]) => cachePayload(key, value)))
+        return
+      }
       await loadDomain(domain.value)
     })
 
@@ -588,9 +604,19 @@ export default defineComponent({
               <button role="tab" aria-selected={politicsView.value === 'outline'}
                 class={politicsView.value === 'outline' ? 'on' : ''}
                 onClick={() => { politicsView.value = 'outline'; page.value = 1 }}>大纲</button>
-              <button role="tab" aria-selected={politicsView.value === 'mindmap'}
-                class={politicsView.value === 'mindmap' ? 'on' : ''}
-                onClick={() => { politicsView.value = 'mindmap'; page.value = 1 }}>背诵集</button>
+              {['', ...collections.filter(Boolean)].map(name => {
+                const value = name ? 'set:' + name : 'all'
+                const active = politicsView.value === 'mindmap' && (collectionFilter.value === value ||
+                  (!name && collectionFilter.value === 'set:'))
+                return <button key={value} role="tab" aria-selected={active} class={active ? 'on' : ''}
+                  onClick={() => {
+                    politicsView.value = 'mindmap'
+                    collectionFilter.value = value
+                    sectionId.value = ''
+                    selectedTopicId.value = ''
+                    page.value = 1
+                  }}>{name || '背诵集'}</button>
+              })}
             </div>
           ) : null}
 

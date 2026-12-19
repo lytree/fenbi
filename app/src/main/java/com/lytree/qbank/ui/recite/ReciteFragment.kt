@@ -119,6 +119,13 @@ class ReciteFragment : Fragment(), RecitePage {
         render(animate = false)
     }
 
+    fun reloadOffline() {
+        if (_binding == null) return
+        catalog = ReciteRepository.catalog(requireContext(), subject)
+        if (!isValidScope(categoryFilter)) categoryFilter = null
+        render(animate = false)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_CATEGORY, categoryFilter)

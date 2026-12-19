@@ -123,6 +123,7 @@ public static class ReciteContent
                 foreach (var candidate in new[]
                          {
                              Path.Combine(dir.FullName, "Assets", relative),
+                             Path.Combine(dir.FullName, "assets", "shared", relative),
                              Path.Combine(dir.FullName, "app", "src", "main", "assets", relative),
                          })
                 {

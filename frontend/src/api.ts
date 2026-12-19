@@ -8,8 +8,8 @@ import type { LessonScript } from './lesson'
 import {
   loadServerSession, serverDeleteFile, serverFavorites, serverFiles, serverLibrary, serverLibraryReset,
   serverLibrarySave, serverMindMap, serverMindMapReset, serverMindMapSave, serverReciteCatalog,
-  serverReciteReset, serverReciteSave, serverReciteSubjects, serverReviewEvents, serverReviewPreferences,
-  serverReviewPreferencesSave, serverSyncPush, serverUploadFile, serverWordDelete, serverWordSave, serverWords,
+  serverReciteOffline, serverReciteReset, serverReciteSave, serverReciteSubjects, serverReviewEvents, serverReviewPreferences,
+  serverReviewPreferencesSave, serverSyncPush, serverUploadFile, serverWordDelete, serverWordSave, serverWords, serverRenameWordTag,
 } from './server-api'
 import {
   createServerPaperVersion, deleteServerPaperVersion, listServerPaperVersions,
@@ -569,6 +569,7 @@ export const api = {
 
   /* ------------ 背诵词库（政治 / 常识） ------------ */
 
+  reciteOffline: () => serverMode() ? serverReciteOffline(loadServerSession()!) : null,
   reciteSubjects: () => (
     serverMode()
       ? serverReciteSubjects(loadServerSession()!)
@@ -648,6 +649,8 @@ export const api = {
       ? serverWords(loadServerSession()!, opts)
       : request<WordsResponse>('/api/words' + (s ? `?${s}` : ''))
   },
+
+  renameWordTag: (old: string, name: string) => serverRenameWordTag(loadServerSession()!, old, name),
 
   wordSave: (w: Partial<WordItem>) => (
     serverMode()

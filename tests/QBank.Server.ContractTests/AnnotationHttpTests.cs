@@ -81,6 +81,45 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task Word_tag_rename_preserves_other_tags_and_all_filter()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        db.ReciteDocs.Add(new ReciteDocRow { AccountId = "a1", Subject = "words", Rev = 1,
+            PayloadJson = """{"words":[{"id":1,"text":"例","tag":"旧·其他"},{"id":2,"text":"空","tag":""}]}""" });
+        await db.SaveChangesAsync();
+        var result = await _client.SendAsync(Request(HttpMethod.Post, "/v1/words/rename-tag", body: new { old = "旧", name = "新" }));
+        result.EnsureSuccessStatusCode();
+        async Task<JsonElement> Words(string query)
+        {
+            var response = await _client.SendAsync(Request(HttpMethod.Get, "/v1/words" + query));
+            return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("words");
+        }
+        Assert.Equal(2, (await Words("")).GetArrayLength());
+        Assert.Equal(1, (await Words("?tag=")).GetArrayLength());
+        Assert.Equal("新·其他", (await Words("?tag=新"))[0].GetProperty("tag").GetString());
+    }
+
+    [Fact]
+    public async Task Recite_offline_bundle_requires_auth_and_filters_deleted_words()
+    {
+        const string route = "/v1/recite/offline";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync(route)).StatusCode);
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        db.ReciteDocs.Add(new ReciteDocRow { AccountId = "a1", Subject = "words", Rev = 3,
+            PayloadJson = """{"words":[{"id":1,"text":"visible"},{"id":2,"deletedAt":42}]}""" });
+        await db.SaveChangesAsync();
+        var response = await _client.SendAsync(Request(HttpMethod.Get, route));
+        var bundle = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(3, bundle.GetProperty("words").GetProperty("rev").GetInt32());
+        Assert.Single(bundle.GetProperty("words").GetProperty("words").EnumerateArray());
+        Assert.True(bundle.GetProperty("library").GetProperty("items").GetArrayLength() > 0);
+        Assert.True(bundle.GetProperty("mindmap").GetProperty("sections").GetArrayLength() > 0);
+        Assert.Equal(JsonValueKind.Array, bundle.GetProperty("common").GetProperty("cards").ValueKind);
+    }
+
+    [Fact]
     public async Task Annotation_is_private_revisioned_and_idempotent()
     {
         var payload = new

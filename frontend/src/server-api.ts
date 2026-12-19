@@ -441,6 +441,19 @@ export async function serverUploadLocalToRemote(
 
 /* ------------------------------------------------------------------ 背诵内容（服务端存储） */
 
+export async function serverReciteOffline(session: ServerSession) {
+  try {
+    return await request<{ library: LibraryCatalog; mindmap: MindMapCatalog; common: ReciteCatalog; words: { words: WordItem[] } }>(
+      session, '/v1/recite/offline')
+  } catch (error) {
+    if (!(error instanceof ServerRequestError) || error.status !== 404) throw error
+    const [library, mindmap, common, words] = await Promise.all([
+      serverLibrary(session), serverMindMap(session), serverReciteCatalog(session, 'common'), serverWords(session),
+    ])
+    return { library, mindmap, common, words }
+  }
+}
+
 export async function serverReciteSubjects(session: ServerSession): Promise<{ subjects: ReciteSubjectInfo[] }> {
   return request<{ subjects: ReciteSubjectInfo[] }>(session, '/v1/recite/subjects')
 }
@@ -515,9 +528,15 @@ export async function serverWords(
   const qs = new URLSearchParams()
   if (opts.q) qs.set('q', opts.q)
   if (opts.category && opts.category !== 'all') qs.set('category', opts.category)
-  if (opts.tag && opts.tag !== 'all') qs.set('tag', opts.tag)
+  if (opts.tag !== undefined && opts.tag !== 'all') qs.set('tag', opts.tag)
   const suffix = qs.toString()
   return request<WordsResponse>(session, '/v1/words' + (suffix ? `?${suffix}` : ''))
+}
+
+export async function serverRenameWordTag(session: ServerSession, old: string, name: string) {
+  return request<{ changed: number }>(session, '/v1/words/rename-tag', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ old, name }),
+  })
 }
 
 export async function serverWordSave(session: ServerSession, word: Partial<WordItem>): Promise<WordItem> {

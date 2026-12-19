@@ -516,8 +516,18 @@ object CloudSync {
 
     private fun url(raw: String): String = java.net.URLEncoder.encode(raw, "UTF-8")
 
-    internal fun fetchMindMap(session: Session): JSONObject =
-        getJson("${session.baseUrl}/v1/mindmap", session.token)
+    internal fun fetchReciteOffline(session: Session): JSONObject {
+        val conn = open("${session.baseUrl}/v1/recite/offline", "GET", session.token)
+        try {
+            if (conn.responseCode != HttpURLConnection.HTTP_NOT_FOUND) return JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+        // 已部署的旧版服务端只提供分科接口。
+        fun fetch(path: String) = getJson("${session.baseUrl}/v1/$path", session.token)
+        return JSONObject().put("library", fetch("library")).put("common", fetch("recite/catalog?subject=common"))
+            .put("mindmap", fetch("mindmap")).put("words", fetch("words"))
+    }
 
     private fun getJson(url: String, token: String): JSONObject {
         val conn = open(url, "GET", token)
