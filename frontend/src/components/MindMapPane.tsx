@@ -386,6 +386,34 @@ export default defineComponent({
                                 )
                                 : null}
 
+                              {section.mode === 'list' && <div class="mm-pairs">
+                                <div class="mm-pairs-head">
+                                  <span>自测题</span>
+                                  <button class="ghost sm" onClick={() => {
+                                    topic.questions ??= []
+                                    topic.questions.push({ prompt: '', answer: '' })
+                                    markMindMapDirty()
+                                  }}>＋ 添加题目</button>
+                                </div>
+                                {topic.questions?.map((q, i) => (
+                                  <div class="mm-pair" key={i}>
+                                    <span class="idx">{i + 1}</span>
+                                    <input placeholder="题干" value={q.prompt} onInput={e => {
+                                      q.prompt = (e.target as HTMLInputElement).value
+                                      markMindMapDirty()
+                                    }} />
+                                    <span class="arrow">→</span>
+                                    <input placeholder="答案" value={q.answer} onInput={e => {
+                                      q.answer = (e.target as HTMLInputElement).value
+                                      markMindMapDirty()
+                                    }} />
+                                    <button class="danger" onClick={() => {
+                                      topic.questions?.splice(i, 1)
+                                      markMindMapDirty()
+                                    }}>删除</button>
+                                  </div>
+                                ))}
+                              </div>}
                               <div class="mm-pairs">
                                 <div class="mm-pairs-head">
                                   <span>内涵连线</span>

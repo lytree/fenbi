@@ -212,6 +212,15 @@ object MindMapRepository {
                         name = t.optString("name").trim(),
                         nodes = nodes,
                         pairs = pairs,
+                        questions = t.optJSONArray("questions")?.let { rows ->
+                            (0 until rows.length()).mapNotNull { index ->
+                                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                                val prompt = row.optString("prompt").trim()
+                                val answer = row.optString("answer").trim()
+                                if (prompt.isBlank() || answer.isBlank()) null
+                                else com.lytree.qbank.data.model.MindMapQuestion(prompt, answer)
+                            }
+                        }.orEmpty(),
                     )
                 )
             }

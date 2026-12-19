@@ -338,11 +338,36 @@ class MindMapFragment : Fragment(), RecitePage {
             .setMessage(if (cards) getString(R.string.recite_card_hint) else content.trimEnd())
             .setPositiveButton(android.R.string.ok, null)
             .apply {
+                if (!cards && topic.questions.isNotEmpty()) {
+                    setNegativeButton("自测题（${topic.questions.size}）", null)
+                }
+            }
+            .apply {
                 if (cards) setNeutralButton(R.string.recite_show_answer, null)
                 else setNeutralButton(R.string.mindmap_show_graph) { _, _ ->
                     MindMapGraphDialog.show(parentFragmentManager, topic.id)
                 }
             }.show()
+        if (!cards && topic.questions.isNotEmpty()) {
+            dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+                val context = requireContext()
+                androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setTitle("自测题")
+                    .setItems(topic.questions.mapIndexed { i, q -> "${i + 1}. ${q.prompt}" }.toTypedArray(), null)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show().listView.setOnItemClickListener { _, _, index, _ ->
+                        val question = topic.questions[index]
+                        val detail = androidx.appcompat.app.AlertDialog.Builder(context)
+                            .setMessage(question.prompt)
+                            .setPositiveButton(R.string.recite_show_answer, null)
+                            .setNegativeButton(android.R.string.cancel, null).show()
+                        detail.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                            detail.setMessage("${question.prompt}\n\n${question.answer}")
+                            it.isVisible = false
+                        }
+                    }
+            }
+        }
         if (cards) dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
             dialog.setMessage(content.trimEnd())
             it.isVisible = false

@@ -697,6 +697,12 @@ export default defineComponent({
                         </li>
                       ))}
                     </ol>}
+                    {listMode && topic.questions?.map((q, i) => (
+                      <details key={topic.id + ':' + i} style={{ padding: '0.6em', overflowWrap: 'anywhere' }}>
+                        <summary style={{ cursor: 'pointer' }}>自测 {i + 1} · {q.prompt}（查看答案）</summary>
+                        <p>{q.answer}</p>
+                      </details>
+                    ))}
                     <div class="lrc-focus-nav">
                       <button class={['ghost', readOf(mindMapTopicKey(topic)) && 'on']}
                         aria-pressed={readOf(mindMapTopicKey(topic))}

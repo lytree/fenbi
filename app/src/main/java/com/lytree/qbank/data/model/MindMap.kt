@@ -20,6 +20,8 @@ data class MindMapNode(val text: String, val children: List<MindMapNode>) {
 data class MindMapPair(val left: String, val right: String)
 
 /** 一页书 = 一个主题 */
+data class MindMapQuestion(val prompt: String, val answer: String)
+
 data class MindMapTopic(
     val id: String,
     /** 源 PDF 页码（书页号 + 2），对照扫件用；0 表示未知 */
@@ -31,6 +33,7 @@ data class MindMapTopic(
     /** 中心主题，通常 1~2 个 */
     val nodes: List<MindMapNode>,
     val pairs: List<MindMapPair>,
+    val questions: List<MindMapQuestion> = emptyList(),
 ) {
     val nodeCount: Int get() = nodes.sumOf { it.size }
 

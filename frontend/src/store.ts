@@ -2862,6 +2862,7 @@ export function mindMapIssue(cat: MindMapCatalog): string | null {
       if (!t.name.trim()) return '有主题没填名字'
       if (!t.nodes.length) return `主题「${t.name}」里至少要有一个节点`
       if (t.pairs?.some(p => !p.left.trim() || !p.right.trim())) return `「${t.name}」的配对题左右都要填写`
+      if (t.questions?.some(q => !q.prompt.trim() || !q.answer.trim())) return `「${t.name}」的自测题须填写题干和答案`
       const walk = (nodes: MindMapNode[], depth = 1): string | null => {
         if (nodes.length && depth > 12) return `「${t.name}」超过安卓端支持的 12 层`
         for (const n of nodes) {

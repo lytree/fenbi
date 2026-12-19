@@ -151,13 +151,21 @@ describe('LearningRecite 背诵学习视图', () => {
   })
 
   it('列表板块显示多级要点并隐藏画布', async () => {
-    apiMocks.mindmap.mockResolvedValueOnce({ ...MINDMAP, sections: [{ ...MINDMAP.sections[0], mode: 'list' }] })
+    const section = MINDMAP.sections[0]
+    apiMocks.mindmap.mockResolvedValueOnce({ ...MINDMAP, sections: [{
+      ...section, mode: 'list', topics: section.topics.map(t => ({
+        ...t, questions: [{ prompt: '测试题干', answer: '参考答案' }],
+      })),
+    }] })
     const wrapper = mountRecite('politics')
     await flushPromises()
     await wrapper.findAll('.lrc-subtabs button').find(b => b.text() === '背诵集')!.trigger('click')
     await wrapper.get('select[aria-label="背诵板块"]').setValue('s1')
     expect(wrapper.find('.lrc-graph').exists()).toBe(false)
     expect(wrapper.get('[data-path="0.0"]').text()).toContain('全体人民共同富裕')
+    expect(wrapper.get('details summary').text()).toContain('测试题干')
+    expect(wrapper.get('details').attributes('open')).toBeUndefined()
+    expect(wrapper.get('details p').text()).toBe('参考答案')
     wrapper.unmount()
   })
 
