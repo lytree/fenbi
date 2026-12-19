@@ -124,7 +124,7 @@ class RecordAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             }
             append(fmtDate(r.startedAt))
             append(" · 用时 ${fmtDuration(r.durationSec)}")
-            append(" · 答 ${r.answeredCount}/${r.totalCount}")
+            append(" · ").append(fmtCounts(r))
             if (r.isDone) {
                 val rate = if (r.answeredCount > 0) r.correctCount * 100 / r.answeredCount else 0
                 append(" · 正确率 $rate%")
@@ -156,6 +156,11 @@ class RecordAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     }
 
     companion object {
+        fun fmtCounts(record: ExamRecord): String {
+            val correct = if (record.isDone) record.correctCount.toString() else "—"
+            return "做对 $correct / 已做 ${record.answeredCount} / 共 ${record.totalCount} 题"
+        }
+
         /** 一页取多少条：一屏七八条，一页给两屏多，滚到底之前下一页通常已经回来了 */
         const val PAGE_SIZE = 20
 

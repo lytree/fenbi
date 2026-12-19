@@ -93,6 +93,9 @@ export default defineComponent({
         localStorage.setItem('recite.display', JSON.stringify({ expanded: expanded.value, size: size.value }))
       } catch { /* 本次会话仍可调整 */ }
     })
+    const collectionFilter = ref('all')
+    const cardRevealed = ref(false)
+    const sectionId = ref('')
     const selectedTopicId = ref('')
     const pickedPath = ref('')
 
@@ -185,6 +188,8 @@ export default defineComponent({
       }
     }))
 
+    const visibleGroups = computed(() => (mindmapCatalog.value?.sections ?? []).filter(s =>
+      collectionFilter.value === 'all' || collectionFilter.value === 'set:' + (s.collection ?? '')))
     const topicRows = computed<ReciteRow[]>(() => (mindmapCatalog.value?.sections ?? []).flatMap((section) => section.topics.map((topic) => {
       const nodes = outlineNodes(topic.nodes)
       const text = nodes.map(node => node.text).join(' ')
@@ -192,12 +197,12 @@ export default defineComponent({
         key: mindMapTopicKey(topic),
         domain: 'politics' as const,
         title: topic.name || '（未命名主题）',
-        subtitle: [section.name, topic.label, `${nodes.length} 条`].filter(Boolean).join(' · '),
+        subtitle: [section.collection, section.name, topic.label, `${nodes.length} 条`].filter(Boolean).join(' · '),
         text,
         answers: [] as string[],
         tags: [section.name, topic.label].filter(Boolean),
         topic,
-        searchText: [topic.name, topic.label, section.name, text].join(' '),
+        searchText: [topic.name, topic.label, section.collection, section.name, text].join(' '),
       }
     })))
 
@@ -219,6 +224,11 @@ export default defineComponent({
         const ids = new Set(categories.value.filter(c => category.value === 'group:' + c.group
           || category.value === 'cat:' + c.id).map(c => c.id))
         return commonRows.value.filter(r => ids.has(r.card!.cat))
+      }
+      if (domain.value === 'politics' && politicsView.value === 'mindmap') {
+        const topics = new Set(visibleGroups.value.filter(s => !sectionId.value || sectionId.value === s.id)
+          .flatMap(s => s.topics))
+        return topicRows.value.filter(row => row.topic && topics.has(row.topic))
       }
       return allRows.value
     })
@@ -257,6 +267,7 @@ export default defineComponent({
       return filteredRows.value.find(row => row.topic?.id === id)?.topic ?? filteredRows.value[0]?.topic ?? null
     })
 
+    watch(selectedTopic, () => { cardRevealed.value = false })
     watch([search, filter, domain, politicsView, category, tags], () => { page.value = 1; initial.value = '' })
     watch(initial, () => { page.value = 1 })
 
@@ -545,6 +556,10 @@ export default defineComponent({
         </div>
       )
       const topic = selectedTopic.value
+      const mode = topic && mindmapCatalog.value?.sections.find(s => s.topics.includes(topic))?.mode
+      const listMode = mode === 'list'
+      const cards = mode === 'cards'
+      const collections = [...new Set(mindmapCatalog.value?.sections.map(s => s.collection ?? ''))]
       const nodes = topic ? outlineNodes(topic.nodes) : []
       return (
         <div key="catalog" class="learning-recite" style={style}>
@@ -575,7 +590,7 @@ export default defineComponent({
                 onClick={() => { politicsView.value = 'outline'; page.value = 1 }}>大纲</button>
               <button role="tab" aria-selected={politicsView.value === 'mindmap'}
                 class={politicsView.value === 'mindmap' ? 'on' : ''}
-                onClick={() => { politicsView.value = 'mindmap'; page.value = 1 }}>导图</button>
+                onClick={() => { politicsView.value = 'mindmap'; page.value = 1 }}>背诵集</button>
             </div>
           ) : null}
 
@@ -607,6 +622,18 @@ export default defineComponent({
           {isMindmap.value ? (
             <div class="lrc-mindmap">
               <div class="lrc-topic-list">
+                <select aria-label="背诵集" value={collectionFilter.value} onChange={e => {
+                  collectionFilter.value = (e.target as HTMLSelectElement).value
+                  sectionId.value = ''
+                }}>
+                  <option value="all">全部背诵集</option>
+                  {collections.map(name => <option key={name} value={'set:' + name}>{name || '默认背诵集'}</option>)}
+                </select>
+                <select aria-label="背诵板块" style={{ width: '100%' }} value={sectionId.value}
+                  onChange={e => { sectionId.value = (e.target as HTMLSelectElement).value }}>
+                  <option value="">全部分组</option>
+                  {visibleGroups.value.map(s => <option key={s.id} value={s.id}>{s.name} · {s.mode === 'cards' ? '问答' : s.mode === 'list' ? '列表' : '导图'}</option>)}
+                </select>
                 {filteredRows.value.length ? filteredRows.value.map((topicRow) => (
                   <div class={['lrc-topic', selectedTopic.value?.id === topicRow.topic?.id && 'on']} key={topicRow.key}>
                     <button class="lrc-topic-main" onClick={() => openFocus(topicRow)}>
@@ -625,21 +652,25 @@ export default defineComponent({
                       <h2>{topic.name}</h2>
                       <small>{nodes.length} 条要点</small>
                     </header>
-                    <div class="lrc-graph">
+                    {!listMode && !cards && <div class="lrc-graph">
                       <MindMapGraph key={topic.id} topic={topic} mode={theme.mode}
                         onPick={(path: number[]) => {
                           pickedPath.value = path.join('.')
                           void nextTick(() => document.querySelector('.lrc-outline .is-picked')?.scrollIntoView?.({ block: 'nearest' }))
                         }} />
-                    </div>
-                    <ol class="lrc-outline">
+                    </div>}
+                    {cards && <button class="primary" aria-expanded={cardRevealed.value}
+                      onClick={() => { cardRevealed.value = !cardRevealed.value }}>
+                      {cardRevealed.value ? '隐藏答案' : '显示答案'}
+                    </button>}
+                    {(!cards || cardRevealed.value) && <ol class="lrc-outline">
                       {nodes.map(node => (
                         <li key={node.path} data-path={node.path} style={{ marginLeft: Math.min(6, node.depth) + 'em' }}
                           class={pickedPath.value === node.path ? 'is-picked' : ''}>
-                          {node.text}
+                          {listMode && <strong>{node.path.split('.').map(i => Number(i) + 1).join('.')}　</strong>}{node.text}
                         </li>
                       ))}
-                    </ol>
+                    </ol>}
                     <div class="lrc-focus-nav">
                       <button class={['ghost', readOf(mindMapTopicKey(topic)) && 'on']}
                         aria-pressed={readOf(mindMapTopicKey(topic))}

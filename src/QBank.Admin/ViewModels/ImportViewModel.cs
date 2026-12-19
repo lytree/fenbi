@@ -148,6 +148,21 @@ public sealed partial class ImportViewModel : ObservableObject
         {
             using var gateway = _gateways.Create();
             ModeText = gateway.ModeText;
+            static bool NeedsOtherEntry(ImportItem item) => item.KindText is "系统备份包" or "做题包"
+                || Path.GetExtension(item.FilePath).Equals(".json", StringComparison.OrdinalIgnoreCase);
+            foreach (var item in items.Where(NeedsOtherEntry))
+            {
+                item.IsError = true;
+                item.Status = "请选择对应入口";
+                item.Message = item.KindText switch
+                {
+                    "做题包" => "请到批改页导入做题包",
+                    "系统备份包" => "请到设置 → 系统备份与导入",
+                    _ => "无法识别的 JSON 文件",
+                };
+            }
+            items = items.Where(i => !NeedsOtherEntry(i)).ToArray();
+            if (items.Count == 0) return;
 
             (bool Ok, string? Error) session;
             try
@@ -224,7 +239,7 @@ public sealed partial class ImportViewModel : ObservableObject
     public static string KindOf(string filePath)
     {
         var ext = Path.GetExtension(filePath).ToLowerInvariant();
-        if (ext == ".zip") return "压缩包";
+        if (ext is ".zip" or ".json") return BackupTool.PackageKind(filePath);
         if (ImageExtensions.Contains(ext)) return "图片";
         if (DocumentExtensions.Contains(ext)) return "题库文件";
         return "文件";

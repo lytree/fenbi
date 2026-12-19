@@ -27,7 +27,7 @@
     </StackPanel>
 
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="12" MaxWidth="920" HorizontalAlignment="Stretch">
+      <StackPanel Spacing="12" MaxWidth="920" HorizontalAlignment="Stretch" IsEnabled="{Binding !BackupBusy}">
 
         <!-- 连接 -->
         <Border Classes="card">
@@ -89,6 +89,21 @@
 
             <CheckBox Content="管理端启动时自动拉起服务端" IsChecked="{Binding AutoStartServer}" />
             <CheckBox Content="服务端意外退出时自动重启（指数退避，最多 5 次）" IsChecked="{Binding AutoRestartServer}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card" IsVisible="{Binding !IsRemoteMode}">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="card-title" Text="系统备份与导入" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="按已保存配置备份所有账号、令牌、题库、记录和媒体。ZIP 未加密，请妥善保管。仅导入可信的系统备份包，做题包请到批改页导入。" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="导入按下方数据库配置恢复到新子目录，原目录保留。PostgreSQL 将直接写入下方指定的独立空库，需安装 pg_restore。" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Button Classes="btn btn-primary" Content="全量备份" Command="{Binding ExportBackupCommand}" />
+              <Button Classes="btn btn-secondary" Content="导入系统备份包" Command="{Binding ImportBackupCommand}" />
+            </StackPanel>
+            <TextBlock Text="{Binding BackupStatus}" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
 
@@ -190,7 +205,7 @@
     </ScrollViewer>
 
     <!-- ===== 底部动作条 ===== -->
-    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto">
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" IsEnabled="{Binding !BackupBusy}">
       <Button Classes="btn btn-secondary" Command="{Binding ReloadCommand}" HorizontalAlignment="Left">
         <TextBlock Text="重新读取" />
       </Button>

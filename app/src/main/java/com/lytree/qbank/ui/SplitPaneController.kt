@@ -493,7 +493,7 @@ class SplitPaneController(
     }
 
     /** 左栏头部的小进度：组内第几题 / 共几题 */
-    private fun refreshProgress() {
+    fun refreshProgress() {
         val inGroup = (currentIndex() - groupStartIndex)
             .coerceIn(0, (group.size - 1).coerceAtLeast(0))
         views.tvProgress.text = ctx.getString(R.string.question_index, inGroup + 1, group.size)

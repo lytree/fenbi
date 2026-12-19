@@ -1,6 +1,6 @@
 # QBank.Server 数据库与全量备份
 
-以下 PowerShell 命令从仓库根目录运行。已发布的服务端可将 `dotnet run --project src/QBank.Server --` 换成 `.\QBank.Server.exe`，保持与正常启动相同的工作目录和配置。
+以下 PowerShell 命令从仓库根目录运行。已发布的程序可将 `dotnet run --project src/QBank.Cli --` 换成 `.\QBank.Cli.exe`。桌面管理端也调用这两个 CLI 命令，无需启动 HTTP 服务。CLI 不读取服务端 appsettings.json，请通过参数或环境变量指定相同的数据源。
 
 ## 选择数据库
 
@@ -18,20 +18,36 @@ $env:Files__Path = 'G:\QBank\media'
 dotnet run --project src/QBank.Server -- --urls http://localhost:8787
 ```
 
+## 桌面管理端
+
+在 QBank.Admin 本地托管模式打开「设置 → 系统备份与导入」。全量备份使用已保存的数据库配置，生成未加密的 `qbank-system-backup-时间.zip`。清单中的 `packageType` 为 `system-backup`，旧版无类型的全量备份仍可恢复。做题包（`attempt-package`）请在批改页导入。
+
+只导入可信备份。先在设置中选择与包一致的数据库类型，再选择 ZIP 和父目录。恢复成功后核对自动填入的新数据目录，保存并重启服务端。原目录保留。PostgreSQL 需要 PATH 中的 pg_dump 和 pg_restore，导入前填写独立空库。选择目录后会立即写入该库，若后续媒体校验失败，数据库可能已写入，请勿切换到该库。
+
 ## 生成全量 ZIP
 
 使用与启动服务相同的数据库和媒体配置执行。PostgreSQL 需在 PATH 中提供与服务器版本匹配的 pg_dump，或通过 `Backup__PgDump` 指定可执行文件绝对路径。使用单一主机直连，账号需有整个数据库的读取权限。
 
 ```powershell
 $zip = "G:\Backups\qbank-$(Get-Date -Format yyyyMMdd-HHmmss).zip"
-dotnet run --project src/QBank.Server -- --Backup:Output $zip
+dotnet run --project src/QBank.Cli -- backup $zip
 ```
 
 命令执行后退出，不启动 HTTP 服务。可在线备份，建议避开批量删除媒体的时段。目标文件必须不存在，目标盘需容纳数据库副本和 ZIP。媒体缺失或校验失败时命令报错，不发布 ZIP。
 
 包内包含完整数据库（所有账号、令牌、题库、记录、历史快照和软删除行）、数据库中有效媒体记录对应的文件及 manifest.json。未引用文件、已删除媒体的残留文件、服务配置和 PostgreSQL 集群角色不在包内。ZIP 未加密，需限制目录访问权限并单独保管配置。
 
-## 恢复到新位置
+## 使用 CLI 恢复到新位置
+
+使用与备份一致的数据库类型。SQLite 将恢复到新目录中的 qbank.sqlite，PostgreSQL 须事先将 `Db__ConnectionString` 指向独立空库，可通过 `Backup__PgRestore` 指定 pg_restore 路径。目标目录必须不存在。
+
+```powershell
+dotnet run --project src/QBank.Cli -- restore $zip --destination 'G:\QBank-Restored'
+```
+
+退出码为 0 后再切换服务端数据目录和数据库配置。旧版服务端导出参数 `--Backup:Output` 仍可使用。
+
+## 手动恢复到新位置
 
 解压至空目录并核对数据库 SHA-256。保留原实例和数据，恢复验证完成后再切换。
 

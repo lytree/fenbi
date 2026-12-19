@@ -1352,7 +1352,7 @@ class ExamActivity : AppCompatActivity() {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.topBar) { v, insets ->
             val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
             val lp = v.layoutParams
-            val want = v.practiceBarHeight(inkMode) + top
+            val want = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h) + top
             if (lp.height != want) {
                 lp.height = want
                 v.layoutParams = lp
@@ -1392,9 +1392,6 @@ class ExamActivity : AppCompatActivity() {
             binding.examInfo.foreground = if (on) android.graphics.drawable.ColorDrawable(0x2C000000) else null
             binding.pager.isUserInputEnabled = !on
             if (::splitPane.isInitialized) splitPane.setPagingEnabled(!on)
-            binding.topBar.apply {
-                layoutParams = layoutParams.apply { height = practiceBarHeight(on) + paddingTop }
-            }
             binding.topActions.visibility = if (on || splitMode) View.GONE else View.VISIBLE
             if (on) binding.questionList.stopScroll()
             // 面板里的开关与工具条是同一份状态：从顶栏「更多」进、从工具条 × 出，两边都要对得上
@@ -1613,49 +1610,16 @@ class ExamActivity : AppCompatActivity() {
         if (::questionTimer.isInitialized) questionTimer.switchTo(inkQ?.id)
     }
 
-    /**
-     * 从题目卡上的「笔」直接进手写标注。
-     *
-     * 以前这支笔点开的是「文字笔记」输入框，跟遮盖层没有任何关系——用户点了笔却看不到画布。
-     * 现在点笔 = 给**这一题**盖上可写薄纸；文字笔记改成长按这支笔。
-     *
-     * **多题通铺不再把这题顶到内容区最上面**：手指点的是眼前这一题，一进写画整卷往上跳一屏，
-     * 题目前后的上下文全丢了，写的时候还得先回想「我刚才在看哪段」。卡片顶部本来就预留了
-     * 一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），工具条盖的是那条空白；
-     * 只有卡片顶边已经被工具条压住几十 dp 时补一点（[nudgeCardOutOfInkBar]），不做整题落位。
-     * 单题仍要落位：那边只是把这一页切出来，不是把卷面挪走。
-     * 分屏右栏是一条连续卷面，点笔把这一题滚到右栏顶部；工具条已盖在最顶部标题栏上，
-     * 内容区从标题栏下方开始，落位后的题卡不会被工具条压住。
-     */
+    /** 工具栏覆盖等高标题栏，点笔只切换笔迹归属，保留卷面位置。 */
     private fun startInkFor(q: Question) {
         val idx = questions.indexOfFirst { it.id == q.id }
-        if (idx >= 0) {
-            currentPos = idx
-            when {
-                // 分屏右栏：滚到这道题（别的容器都是隐藏的）
-                splitMode -> splitPane.showQuestion(idx)
-                // 通铺：原地进写画，不动滚动位置
-                useList -> Unit
-                else -> showQuestion(idx)
-            }
-        }
+        if (idx < 0) return
+        currentPos = idx
+        if (splitMode) splitPane.refreshProgress()
         syncInkQuestion()
-        // 落位要等下一帧，等排版好了再进写画，遮罩才是对着这张卡铺的
         binding.inkOverlay.post {
-            if (idx >= 0) {
-                currentPos = idx
-                when {
-                    splitMode -> Unit
-                    // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
-                    useList -> nudgeCardOutOfInkBar(idx)
-                    else -> {
-                        // 材料组页里这一题未必是组首题，排版完再在页内对齐一次
-                        locateInPage(idx)
-                    }
-                }
-            }
-            if (idx >= 0) currentPos = idx
-            syncInkQuestion()
+            currentPos = idx
+            binding.inkOverlay.bindQuestion(q.id)
             inkToolbar.setInkMode(true)
             if (!inkHintShown) {
                 inkHintShown = true
@@ -1664,25 +1628,6 @@ class ExamActivity : AppCompatActivity() {
                 ).show()
             }
         }
-    }
-
-    /**
-     * 通铺里的「最小让位」：这道题的卡片顶边已经滑到工具条底下一点点时，把那一点补回来。
-     *
-     * 卡片顶边到第一行字之间正好留了一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），
-     * 所以「题号不被压住」等价于「卡片顶边 ≥ 内容区顶边」。滑过头（卡片顶边早就在上面很远）就
-     * 一点不动——那说明用户正在看题目中间，为了露出题号把内容往下拉一屏反而更烦。
-     *
-     * 补的距离最多一条工具条（32dp / 平板 36dp），而且是直接跳、不做动画：马上要落笔，
-     * 让内容在手指底下滑半秒，笔迹会跟着卡片一起飘。
-     */
-    private fun nudgeCardOutOfInkBar(idx: Int) {
-        val rv = binding.questionList
-        val barH = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        val card = (rv.layoutManager as? LinearLayoutManager)
-            ?.findViewByPosition(idx) ?: return
-        val top = card.top
-        if (top < 0 && top >= -barH) rv.scrollBy(0, top)   // top < 0 → dy 取负，内容整块往下回来
     }
 
     // ---------------- 顶栏状态 ----------------

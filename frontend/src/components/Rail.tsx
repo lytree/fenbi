@@ -1,6 +1,6 @@
 import { defineComponent } from 'vue'
 import type { PropType } from 'vue'
-import { editorUi, issueCounts, openTool, state } from '../store'
+import { editorUi, issueCounts, openReciteSubject, openTool, recite, state } from '../store'
 import type { EditorTool } from '../store'
 import { annotationHref } from '../annotation-route'
 import { currentSheet } from '../paper-store'
@@ -10,7 +10,7 @@ import { showHome } from '../home-view'
 /**
  * 左侧图标导航轨：整套界面的「功能地图」。
  *
- * 顶栏负责切换题库和背诵，导航轨仅显示题库功能。
+ * 顶栏切换题库和背诵，导航轨显示当前模式的入口。
  *   视图    编辑 / 记录 / 批注
  *   工具    校验 / 版本 / 资源 / 服务器（弹层，不占版面）
  *
@@ -71,7 +71,36 @@ export default defineComponent({
     }
 
     return () => {
-      if (state.mode !== 'paper') return null
+      if (state.mode === 'recite') return (
+        <nav class="rail recite-nav" aria-label="背诵编辑">
+          <div class="rail-scroll">
+            <div class="rail-group">
+              {recite.subject === 'mindmap' && <button class={['rail-item', props.setsOpen && 'on']}
+                aria-expanded={props.setsOpen} title="打开背诵集目录" onClick={() => props.toggleSets()}>
+                <Ico d={ICONS.sets} /><span class="rl">目录</span>
+              </button>}
+              {[
+                { id: 'mindmap', title: '背诵集', icon: ICONS.layers },
+                ...recite.subjects.map(s => ({ id: s.id, title: s.title, icon: s.id === 'library' ? ICONS.sets : ICONS.check })),
+                { id: 'words', title: '词库', icon: ICONS.edit },
+              ].map(item => (
+                <button key={item.id} class={['rail-item', recite.subject === item.id && 'on']}
+                  title={item.title} aria-current={recite.subject === item.id ? 'page' : undefined}
+                  onClick={() => void openReciteSubject(item.id)}>
+                  <Ico d={item.icon} />
+                  <span class="rl">{item.title}</span>
+                </button>
+              ))}
+            </div>
+            <div class="rail-sep" role="presentation" />
+            <div class="rail-group">
+              <button class={['rail-item', editorUi.tool === 'server' && 'on']} onClick={() => openTool('server')}>
+                <Ico d={ICONS.server} /><span class="rl">服务器</span>
+              </button>
+            </div>
+          </div>
+        </nav>
+      )
       return (
         <nav class="rail" aria-label="题库工具">
           <div class="rail-scroll">

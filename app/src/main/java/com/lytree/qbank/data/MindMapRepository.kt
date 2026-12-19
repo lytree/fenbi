@@ -1,6 +1,9 @@
 package com.lytree.qbank.data
 
 import android.content.Context
+import android.util.AtomicFile
+import com.lytree.qbank.data.cloud.CloudSync
+import java.util.UUID
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.MindMapCatalog
 import com.lytree.qbank.data.model.MindMapNode
@@ -34,7 +37,7 @@ object MindMapRepository {
     private const val MAX_DEPTH = 12
 
     /** 缓存带上覆盖文件的时间戳：被编辑器改写后自动重读 */
-    private class Cached(val stamp: Long, val catalog: MindMapCatalog)
+    private class Cached(val path: String, val stamp: Long, val catalog: MindMapCatalog)
 
     @Volatile
     private var cache: Cached? = null
@@ -50,18 +53,44 @@ object MindMapRepository {
         cache = null
     }
 
-    fun catalog(context: Context): MindMapCatalog {
-        val file = userFile(context)
-        val stamp = if (file.exists()) file.lastModified() else -1L
-        cache?.let { if (it.stamp == stamp) return it.catalog }
+    private fun cloudFile(context: Context, session: CloudSync.Session): File {
+        val key = UUID.nameUUIDFromBytes("${session.baseUrl}\n${session.identifier}".toByteArray())
+        return File(context.noBackupFilesDir, "mindmap-$key.json")
+    }
+
+    fun refresh(context: Context, session: CloudSync.Session): MindMapCatalog {
+        val root = CloudSync.fetchMindMap(session)
+        validateUserCatalog(root)
+        val text = root.toString()
+        val loaded = parse(text)
         synchronized(this) {
-            cache?.let { if (it.stamp == stamp) return it.catalog }
+            val file = cloudFile(context, session)
+            val atomic = AtomicFile(file)
+            val out = atomic.startWrite()
+            try {
+                out.write(text.toByteArray())
+                atomic.finishWrite(out)
+            } catch (e: Exception) {
+                atomic.failWrite(out)
+                throw e
+            }
+            cache = Cached(file.path, file.lastModified(), loaded)
+        }
+        return loaded
+    }
+
+    fun catalog(context: Context): MindMapCatalog {
+        val file = CloudSync.load(context)?.let { cloudFile(context, it) } ?: userFile(context)
+        val stamp = if (file.exists()) file.lastModified() else -1L
+        cache?.let { if (it.path == file.path && it.stamp == stamp) return it.catalog }
+        synchronized(this) {
+            cache?.let { if (it.path == file.path && it.stamp == stamp) return it.catalog }
             val text = runCatching {
                 if (file.exists()) file.readText(Charsets.UTF_8)
                 else context.assets.open(ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
             }.getOrElse { return MindMapCatalog.EMPTY }
             val loaded = runCatching { parse(text) }.getOrElse { MindMapCatalog.EMPTY }
-            cache = Cached(stamp, loaded)
+            cache = Cached(file.path, stamp, loaded)
             return loaded
         }
     }
@@ -107,9 +136,6 @@ object MindMapRepository {
 
             val topics = s.optJSONArray("topics")
                 ?: throw IllegalArgumentException("板块「$sid」缺少 topics")
-            if (topics.length() == 0) {
-                throw IllegalArgumentException("板块「$sid」至少要有一个主题")
-            }
             for (j in 0 until topics.length()) {
                 val t = topics.optJSONObject(j)
                     ?: throw IllegalArgumentException("板块「$sid」的 topics[$j] 不是对象")
@@ -223,6 +249,8 @@ object MindMapRepository {
                     id = s.optString("id").trim().ifEmpty { "s${i + 1}" },
                     name = s.optString("name").trim(),
                     topics = topics,
+                    mode = s.optString("mode", "graph"),
+                    collection = s.optString("collection").trim(),
                 )
             )
         }

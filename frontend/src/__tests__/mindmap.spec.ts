@@ -140,6 +140,14 @@ describe('保存前校验', () => {
     expect(mindMapIssue(mindmap.catalog!)).toBeNull()
   })
 
+  it('保存前拦截安卓端不支持的层级和空配对', () => {
+    topic().pairs = [{ left: '概念', right: ' ' }]
+    expect(mindMapIssue(mindmap.catalog!)).toContain('配对')
+    topic().pairs = []
+    for (let i = 0; i < 12; i++) topic().nodes = [{ text: '层级', children: topic().nodes }]
+    expect(mindMapIssue(mindmap.catalog!)).toContain('12 层')
+  })
+
   it('空白节点会被拦下来（改了一半直接保存的状态）', () => {
     topic().nodes[0].children!.push({ text: '  ' })
     expect(mindMapIssue(mindmap.catalog!)).toContain('空白节点')

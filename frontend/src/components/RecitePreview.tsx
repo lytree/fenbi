@@ -38,6 +38,11 @@ export default defineComponent({
     watch(currentCardId, () => { reveal.value = false })
 
     const currentTopicId = () => mindMapPreviewTopic()?.id ?? ''
+    watch(() => [currentTopicId(), mindMapSectionOf(currentTopicId())?.mode] as const,
+      ([, mode]) => {
+        reveal.value = false
+        mmView.value = mode === 'list' || mode === 'cards' ? 'outline' : 'graph'
+      }, { immediate: true })
     watch(currentTopicId, () => { openNodes.value = {} })
 
     /**
@@ -211,7 +216,7 @@ export default defineComponent({
 
     const MindMapView = () => {
       const topic = mindMapPreviewTopic()
-      if (!topic) return <div class="rcp-empty">当前板块下没有主题</div>
+      if (!topic) return <div class="rcp-empty">当前分组下没有主题</div>
       const section = mindMapSectionOf(topic.id)
       const nodes = topic.nodes ?? []
       const isGraph = mmView.value === 'graph'
@@ -219,12 +224,16 @@ export default defineComponent({
         <div class="rcp-card">
           <div class="rcp-section">
             <span class="bar"></span>
-            <span class="nm">{section?.name ?? '未分板块'}</span>
+            <span class="nm">{[section?.collection, section?.name].filter(Boolean).join(' / ') || '未分组'}</span>
           </div>
           <div class="rcp-mm-title">
             <span class="tag">{topic.label}</span>
             <b>{topic.name}</b>
-            <div class="seg rcp-mm-seg" title="图 = App 里的画布；大纲 = 一条条文字，折起来看">
+            {section?.mode === 'cards'
+              ? <button class="primary sm" onClick={() => { reveal.value = !reveal.value }}>
+                  {reveal.value ? '隐藏答案' : '显示答案'}
+                </button>
+              : <div class="seg rcp-mm-seg" title="图 = App 里的画布；大纲 = 一条条文字，折起来看">
               <button
                 class={['seg-btn', isGraph && 'on']}
                 data-view="graph"
@@ -235,9 +244,9 @@ export default defineComponent({
                 data-view="outline"
                 onClick={() => { mmView.value = 'outline' }}
               >大纲</button>
-            </div>
+            </div>}
           </div>
-          {!isGraph
+          {section?.mode === 'cards' && !reveal.value ? null : !isGraph
             ? (
               <div class="rcp-tree">
                 {nodes.length

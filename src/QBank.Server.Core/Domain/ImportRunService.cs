@@ -188,6 +188,9 @@ public static class ImportRunService
     {
         var root = Path.GetFullPath(destDir);
         using var archive = ZipFile.OpenRead(zipPath);
+        if (archive.GetEntry("manifest.json") != null &&
+            (archive.GetEntry("qbank.sqlite") != null || archive.GetEntry("qbank.dump") != null))
+            throw new InvalidDataException("这是系统备份包，请使用 QBank.Cli restore 并指定 --destination 新目录");
         foreach (var entry in archive.Entries)
         {
             if (string.IsNullOrEmpty(entry.Name)) continue;

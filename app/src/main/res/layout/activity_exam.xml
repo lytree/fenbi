@@ -15,7 +15,7 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
-        android:layout_height="@dimen/fb_title_bar_h"
+        android:layout_height="@dimen/fb_ink_bar_h"
         android:background="@color/fb_bar_bg"
         android:paddingStart="8dp"
         android:paddingEnd="6dp"
@@ -26,8 +26,8 @@
         <ImageView
             android:id="@+id/btnExamBack"
             android:layout_width="36dp"
-            android:layout_height="40dp"
-            android:padding="8dp"
+            android:layout_height="@dimen/fb_ink_bar_h"
+            android:padding="6dp"
             android:src="@drawable/ic_fb_close"
             android:contentDescription="@string/action_back"
             app:layout_constraintStart_toStartOf="parent"
@@ -91,7 +91,6 @@
                 android:id="@+id/btnSubmitTop"
                 android:layout_width="48dp"
                 android:layout_height="match_parent"
-                android:minHeight="40dp"
                 android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_submit"
@@ -119,10 +118,10 @@
                 android:id="@+id/btnMarkTop"
                 android:rotation="35"
                 android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_height="@dimen/fb_ink_bar_h"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_mark"
-                android:padding="8dp"
+                android:padding="6dp"
                 android:src="@drawable/ic_fb_pin"
                 android:visibility="gone"
                 tools:visibility="visible" />
@@ -130,30 +129,30 @@
             <ImageView
                 android:id="@+id/btnExamInk"
                 android:layout_width="44dp"
-                android:layout_height="40dp"
+                android:layout_height="@dimen/fb_ink_bar_h"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:padding="8dp"
+                android:padding="6dp"
                 android:contentDescription="@string/action_ink"
                 android:src="@drawable/ic_fb_annotate" />
 
             <ImageView
                 android:id="@+id/btnCard"
                 android:layout_width="44dp"
-                android:layout_height="40dp"
+                android:layout_height="@dimen/fb_ink_bar_h"
                 android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_answer_card"
-                android:padding="8dp"
+                android:padding="6dp"
                 android:src="@drawable/ic_fb_card" />
 
             <ImageView
                 android:id="@+id/btnMore"
                 android:layout_width="44dp"
-                android:layout_height="40dp"
+                android:layout_height="@dimen/fb_ink_bar_h"
                 android:layout_marginStart="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_more"
-                android:padding="8dp"
+                android:padding="6dp"
                 android:src="@drawable/ic_fb_more" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>

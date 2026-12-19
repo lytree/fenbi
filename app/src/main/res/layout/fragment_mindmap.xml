@@ -19,6 +19,14 @@
         android:paddingBottom="@dimen/fb_space_8"
         tools:text="共 10 个板块 36 个主题 · 点主题展开，点分支收起" />
 
+    <Spinner
+        android:id="@+id/collectionPicker"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginHorizontal="@dimen/fb_page_pad"
+        android:contentDescription="@string/recite_collections"
+        android:visibility="gone" />
+
     <HorizontalScrollView
         android:id="@+id/sectionBar"
         android:layout_width="match_parent"

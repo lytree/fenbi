@@ -1,12 +1,20 @@
 package com.lytree.qbank.ui.recite
 
 import android.graphics.Typeface
+import androidx.lifecycle.lifecycleScope
+import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.model.MindMapNode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -52,6 +60,8 @@ class MindMapFragment : Fragment(), RecitePage {
 
     /** 当前筛的板块 id；null = 全部板块 */
     private var activeSection: String? = null
+    private var collection: String? = null
+    private val groups get() = catalog.sections.filter { collection == null || it.collection == collection }
 
     /** 胶囊视图与它对应的板块 id：切筛选时只改选中态，不整排重建 */
     private val chipViews = ArrayList<Pair<String?, TextView>>()
@@ -68,7 +78,22 @@ class MindMapFragment : Fragment(), RecitePage {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        catalog = MindMapRepository.catalog(requireContext())
+        val context = requireContext().applicationContext
+        showCatalog(MindMapRepository.catalog(context))
+        val session = CloudSync.load(context) ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { MindMapRepository.refresh(context, session) }
+            }
+            if (CloudSync.load(context) != session) return@launch
+            result.onSuccess { showCatalog(it) }.onFailure {
+                binding.tvIntro.setText(R.string.mindmap_offline)
+            }
+        }
+    }
+
+    private fun showCatalog(value: MindMapCatalog) {
+        catalog = value
 
         val empty = catalog.isEmpty
         binding.tvIntro.text = if (empty) {
@@ -88,6 +113,7 @@ class MindMapFragment : Fragment(), RecitePage {
             // 上次筛的板块还在就沿用；资产更新后板块没了就退回「全部」
             activeSection = MindMapRepository.sectionFilter(requireContext())
                 ?.takeIf { id -> catalog.sections.any { it.id == id } }
+            setupCollections()
             buildChips()
             rebuildRows()
             // 布局完才有宽度，等一帧再把选中的胶囊滚进视野
@@ -109,6 +135,32 @@ class MindMapFragment : Fragment(), RecitePage {
 
     // ---------------------------------------------------------------- 板块筛选
 
+    private fun setupCollections() {
+        val names = catalog.sections.map { it.collection }.distinct()
+        val picker = binding.collectionPicker
+        picker.isVisible = names.size > 1 || names.any { it.isNotEmpty() }
+        if (collection !in names) collection = null
+        val labels = listOf(getString(R.string.recite_all_collections)) +
+            names.map { it.ifEmpty { getString(R.string.recite_default_collection) } }
+        picker.onItemSelectedListener = null
+        picker.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, labels)
+        picker.setSelection(names.indexOf(collection) + 1)
+        picker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>) = Unit
+            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
+                val next = names.getOrNull(position - 1)
+                if (collection == next) return
+                collection = next
+                activeSection = null
+                MindMapRepository.setSectionFilter(requireContext(), null)
+                buildChips()
+                rebuildRows()
+                binding.list.scrollToPosition(0)
+                binding.sectionBar.scrollTo(0, 0)
+            }
+        }
+    }
+
     private fun buildChips() {
         val bar = binding.sectionChips
         bar.removeAllViews()
@@ -116,9 +168,9 @@ class MindMapFragment : Fragment(), RecitePage {
         addChip(
             bar,
             null,
-            getString(R.string.mindmap_section_all, catalog.topicCount),
+            getString(R.string.mindmap_section_all, groups.sumOf { it.topics.size }),
         )
-        for (section in catalog.sections) {
+        for (section in groups) {
             addChip(
                 bar,
                 section.id,
@@ -205,7 +257,7 @@ class MindMapFragment : Fragment(), RecitePage {
 
     private fun rebuildRows() {
         rows.clear()
-        val sections = catalog.sections.filter { activeSection == null || it.id == activeSection }
+        val sections = groups.filter { activeSection == null || it.id == activeSection }
         for (section in sections) {
             rows.add(Row.Head(section))
             for (topic in section.topics) rows.add(Row.Card(section, topic))
@@ -234,7 +286,7 @@ class MindMapFragment : Fragment(), RecitePage {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (val row = rows[position]) {
                 is Row.Head -> (holder as SectionHolder).bind(row.section)
-                is Row.Card -> (holder as CardHolder).bind(row.topic)
+                is Row.Card -> (holder as CardHolder).bind(row.topic, row.section.mode)
             }
         }
     }
@@ -244,7 +296,12 @@ class MindMapFragment : Fragment(), RecitePage {
     ) : RecyclerView.ViewHolder(item.root) {
 
         fun bind(section: MindMapSection) {
-            item.tvSectionName.text = section.name
+            val name = listOf(section.collection, section.name).filter { it.isNotBlank() }.joinToString(" / ")
+            item.tvSectionName.text = when (section.mode) {
+                "list" -> getString(R.string.mindmap_list_name, name)
+                "cards" -> getString(R.string.recite_card_group, name)
+                else -> name
+            }
             item.tvSectionMeta.text = getString(
                 R.string.mindmap_section_meta_fmt, section.topics.size, section.nodeCount
             )
@@ -255,7 +312,7 @@ class MindMapFragment : Fragment(), RecitePage {
         private val item: ItemMindmapPageBinding
     ) : RecyclerView.ViewHolder(item.root) {
 
-        fun bind(topic: MindMapTopic) {
+        fun bind(topic: MindMapTopic, mode: String) {
             // 书页标签是「书页 02」，列表上只要那两位数字；新建的主题没有号，留个占位
             item.tvIndex.text = topic.label.filter { it.isDigit() }.takeLast(2).ifEmpty { "·" }
             item.tvName.text = topic.name
@@ -268,12 +325,41 @@ class MindMapFragment : Fragment(), RecitePage {
                 )
             }
             item.header.setOnClickListener {
-                MindMapGraphDialog.show(parentFragmentManager, topic.id)
+                if (mode == "list" || mode == "cards") showList(topic, mode == "cards")
+                else MindMapGraphDialog.show(parentFragmentManager, topic.id)
             }
         }
     }
 
     // ---------------------------------------------------------------- 小工具
+
+    private fun showList(topic: MindMapTopic, cards: Boolean) {
+        val content = buildString {
+            fun appendItems(nodes: List<MindMapNode>, depth: Int) {
+                nodes.forEachIndexed { index, node ->
+                    append("    ".repeat(depth)).append(index + 1).append(". ").appendLine(node.text)
+                    appendItems(node.children, depth + 1)
+                    if (depth == 0) appendLine()
+                }
+            }
+            appendItems(topic.nodes, 0)
+            topic.pairs.forEach { appendLine("${it.left} → ${it.right}") }
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle(topic.name)
+            .setMessage(if (cards) getString(R.string.recite_card_hint) else content.trimEnd())
+            .setPositiveButton(android.R.string.ok, null)
+            .apply {
+                if (cards) setNeutralButton(R.string.recite_show_answer, null)
+                else setNeutralButton(R.string.mindmap_show_graph) { _, _ ->
+                    MindMapGraphDialog.show(parentFragmentManager, topic.id)
+                }
+            }.show()
+        if (cards) dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+            dialog.setMessage(content.trimEnd())
+            it.isVisible = false
+        }
+    }
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density + 0.5f).toInt()

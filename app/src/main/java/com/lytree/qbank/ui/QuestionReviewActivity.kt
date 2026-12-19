@@ -195,7 +195,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         ScreenAdapt.applyOrientation(this)
         binding = ActivityQuestionReviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        binding.titleBar.setPracticeHeight(false)
+        binding.titleBar.setPracticeHeight()
         setupBackNavigation()
         // 没有底部操作条了，卷面白底直接顶到屏幕底边：最后一张卡要让开手势导航条
         binding.content.applyNavBarBottomPadding()
@@ -820,7 +820,6 @@ class QuestionReviewActivity : AppCompatActivity() {
         )
         inkToolbar.onModeChanged = { on ->
             splitPane.setPagingEnabled(!on)
-            binding.titleBar.setPracticeHeight(on)
             window.applySystemBarIcons(darkIcons = !on && !night)
             // 进写画时把笔迹绑到当前题：撤销 / 清空 / 落库都落到它身上
             if (on) syncInkQuestion()
@@ -1034,37 +1033,15 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.inkOverlay.bindQuestion(qid)
     }
 
-    /**
-     * 点题目卡上的「笔」直接进写画。
-     *
-     * 口径与答题页完全一致（见 [ExamActivity.startInkFor]）：
-     * - **多题通铺不把这题顶到内容区最上面**：手指点的是眼前这一题，一进写画整卷往上跳一屏，
-     *   题目前后的上下文全丢了，想补一笔还得先回想「刚才在看哪段」。卡片顶部本来就预留了
-     *   一条工具条的高度（[QuestionCardBinder.bindInkBarReserve]），工具条盖的是那条空白；
-     *   只有卡片顶边已经被工具条压住几十 dp 时补一点（[nudgeCardOutOfInkBar]），不做整题落位。
-     *   以前这里走 `scrollToPositionWithOffset(idx, 0)`，点笔就等于跳题，题卡被顶到最上面、
-     *   大半压在写画工具条底下。
-     * - **单题仍要落位**：那边只是把这一页切出来，不是把卷面挪走。
-     *
-     * 材料组页一页多题，绑笔按**点的这一题**来（不跟着页首题走）。
-     */
+    /** 工具栏覆盖等高标题栏，点笔只切换笔迹归属，保留卷面位置。 */
     private fun startInkFor(q: Question) {
         val idx = questions.indexOfFirst { it.id == q.id }
-        if (idx >= 0) {
-            currentPos = idx
-            if (splitPane.isOpen) {
-                splitPane.showQuestion(idx)
-            } else if (!useList) {
-                binding.pager.setCurrentItem(pagerAdapter?.pageOfQuestion(idx) ?: 0, false)
-            }
-            syncChrome()
-        }
-        // 落位要等下一帧：那时卡片已经排好版，遮罩才是对着这张卡铺的
+        if (idx < 0) return
+        currentPos = idx
+        if (splitPane.isOpen) splitPane.refreshProgress()
+        syncChrome()
         binding.inkOverlay.post {
-            if (idx >= 0) {
-                currentPos = idx
-                if (!splitPane.isOpen && useList) nudgeCardOutOfInkBar(idx)
-            }
+            currentPos = idx
             binding.inkOverlay.bindQuestion(q.id)
             inkToolbar.setInkMode(true)
             if (!inkHintShown) {
@@ -1072,25 +1049,6 @@ class QuestionReviewActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.ink_enter_hint, Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    /**
-     * 通铺里的「最小让位」：这道题的卡片顶边已经滑到工具条底下一点点时，把那一点补回来。
-     *
-     * 卡片顶边到第一行字之间正好留了一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），
-     * 所以「题号不被压住」等价于「卡片顶边 ≥ 内容区顶边」。滑过头（卡片顶边早就在上面很远）就
-     * 一点不动——那说明用户正在看题目中间，为了露出题号把内容往下拉一屏反而更烦。
-     *
-     * 补的距离最多一条工具条（32dp / 平板 36dp），而且是直接跳、不做动画：马上要落笔，
-     * 让内容在手指底下滑半秒，笔迹会跟着卡片一起飘。与答题页同一份算法。
-     */
-    private fun nudgeCardOutOfInkBar(idx: Int) {
-        val rv = binding.questionList
-        val barH = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        val card = (rv.layoutManager as? LinearLayoutManager)
-            ?.findViewByPosition(idx) ?: return
-        val top = card.top
-        if (top < 0 && top >= -barH) rv.scrollBy(0, top)   // top < 0 → dy 取负，内容整块往下回来
     }
 
     /** 与答题页共用同一份字号偏好：复习时字号跟着用户在答题页调过的档位 */

@@ -2,12 +2,12 @@
 <resources>
     <string name="app_name">自定义试卷</string>
     <!-- 专项训练 -->
-    <string name="recite_tab_politics">政治理论</string>
+    <string name="recite_tab_politics">背诵集</string>
     <string name="recite_tab_common">常识判断</string>
     <string name="recite_tab_words">言语词库</string>
     <string name="recite_tab_calc">计算练习</string>
     <string name="tab_recite">专项训练</string>
-    <string name="training_politics_desc">用思维导图梳理理论知识</string>
+    <string name="training_politics_desc">按分组学习导图、列表和问答卡片</string>
     <string name="training_common_desc">按分类背诵常识卡片</string>
     <string name="training_words_desc">查词释义，积累近义词和成语</string>
     <string name="training_calc_desc">选择题型和题量，练习口算</string>
@@ -395,7 +395,16 @@
     <!-- 思维导图浏览页 -->
     <string name="mindmap_title">@string/recite_tab_politics</string>
     <string name="mindmap_empty">导图内容还没整理好</string>
-    <string name="mindmap_intro_fmt">共 %1$d 个板块 %2$d 个主题 · 点主题看图，双指缩放</string>
+    <string name="mindmap_intro_fmt">共 %1$d 个分组 %2$d 个主题 · 点主题查看导图、列表或卡片</string>
+    <string name="mindmap_offline">同步失败，当前显示本地内容</string>
+    <string name="mindmap_show_graph">查看导图</string>
+    <string name="recite_collections">背诵集</string>
+    <string name="recite_default_collection">默认背诵集</string>
+    <string name="recite_all_collections">全部背诵集</string>
+    <string name="recite_card_group">%1$s · 问答卡片</string>
+    <string name="recite_show_answer">显示答案</string>
+    <string name="recite_card_hint">先回想答案，再点击下方按钮核对。</string>
+    <string name="mindmap_list_name">%1$s · 列表</string>
     <string name="mindmap_section_all">全部（%1$d）</string>
     <string name="mindmap_section_chip_fmt">%1$s %2$d</string>
     <string name="mindmap_section_meta_fmt">%1$d 主题 · %2$d 条</string>

@@ -127,6 +127,8 @@ function mockFetch() {
   const fn = vi.fn(async (input: any, init?: RequestInit) => {
     const url = String(input)
     calls.push(url)
+    if (url === '/api/recite/subjects') return json({ subjects: [{ id: 'library', title: '政治大纲' }] })
+    if (url === '/api/mindmap') return json({ sections: [] })
     if (url.startsWith('/api/papers')) return json(SETS)
     if (url.startsWith('/api/paper')) return json(PAPER)
     if (url.startsWith('/api/versions')) return json(VERSIONS)
@@ -224,9 +226,18 @@ describe('局域网题库编辑器', () => {
       expect(wrapper.findAll('.mode-seg button').map(button => button.text())).toEqual(['题库', '背诵'])
       expect(wrapper.get('.rail .rl').text()).toBe('套卷')
       expect(wrapper.findAll('.rail .rl').map(item => item.text())).not.toContain('背诵')
-      state.mode = 'recite'
+      await wrapper.findAll('.mode-seg button')[1].trigger('click')
       await flushPromises()
-      expect(wrapper.find('.rail').exists()).toBe(false)
+      expect(wrapper.get('.recite-nav').text()).toContain('背诵集')
+      expect(wrapper.get('.recite-nav').text()).toContain('政治大纲')
+      expect(wrapper.get('.recite-editor').text()).toContain('＋ 列表')
+      expect(wrapper.get('.recite-editor').text()).toContain('＋ 导图')
+      expect(wrapper.get('.rail .rail-item.on').text()).toBe('背诵集')
+      expect(wrapper.get('.sheetbar .sheet-add').text()).toContain('分组')
+      await wrapper.get('[title="打开背诵集目录"]').trigger('click')
+      expect(wrapper.get('.sidebar').text()).toContain('全部背诵集')
+      await wrapper.get('.sidebar .side-item').trigger('click')
+      expect(wrapper.find('.sidebar').exists()).toBe(false)
       expect(wrapper.get('.mode-seg .on').text()).toBe('背诵')
     } finally {
       state.mode = 'paper'
