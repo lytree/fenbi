@@ -9744,16 +9744,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 
-/* 统计首页和桌面编辑区 */
-.tool-mask:has([data-tool="paperStats"]) {
-  padding: 0;
-  .tool-dialog {
-    width: 100%; max-width: none; height: 100dvh; max-height: none;
-    border: 0; border-radius: 0; background: var(--bg-layout);
-  }
-  .tool-head, .tool-body { width: min(100%, 1520px); margin-inline: auto; padding: clamp(14px, 2vw, 32px); }
-  .tool-close { width: auto; color: var(--primary); padding-inline: 12px; }
-  .tool-body { overflow: auto; }
+.editor-stats-body {
   .stats-metrics, .paper-stats dl {
     display: grid; gap: 16px; grid-template-columns: repeat(4,minmax(0,1fr)); margin-block: 20px;
     > * { text-align: left; background: var(--bg-container); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
@@ -9799,3 +9790,6 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   textarea:focus { border-color: var(--primary); background: var(--bg-container); }
   textarea::placeholder { color: var(--warning); }
 }
+
+.home-layout > .home-editor { grid-column: 1 / -1; min-width: 0; overflow: auto; }
+.editor-stats { padding: clamp(14px, 2vw, 32px); }

@@ -160,7 +160,7 @@ export default defineComponent({
         toast('「未分组」里的卷不支持在线编辑，先在 App 里归到某个标题下', 'err')
         return
       }
-      if (state.paper && state.paper.id === id) return
+      if (state.paper && state.paper.id === id) { props.afterPick?.(); return }
       try {
         await openSet(id)
         props.afterPick?.()

@@ -3,6 +3,8 @@ import TopBar from './components/TopBar'
 import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
 import SheetBar from './components/SheetBar'
+import EditorStats from './components/EditorStats'
+import { showHome } from './home-view'
 import QuestionList from './components/QuestionList'
 import MaterialList from './components/MaterialList'
 import GroupBoard from './components/GroupBoard'
@@ -83,6 +85,7 @@ export default defineComponent({
 
     /** 左侧导航轨切视图：窄屏收起过右栏的，也一并拉出来 */
     const onRailPane = (pane: 'answer' | 'records') => {
+      showHome.value = false
       state.pane = pane
       setsOpen.value = false
       setPreviewHidden(false)
@@ -150,7 +153,6 @@ export default defineComponent({
         // 自动打开的「第一组」跳过归档的：归档组不在编辑列表里，打开它只会让人以为点错了
         const first = state.sets.find((s) => s.id > 0 && !s.archived)
         if (first) await openSet(first.id, { force: true })
-        if (!location.search && !location.hash) openTool('paperStats')
       } catch (e) {
         // 这里也可能是「这组太大，超过单卷上限」这类业务错误，别一律说成连不上
         const msg = e instanceof Error ? e.message : '加载失败'
@@ -260,6 +262,7 @@ export default defineComponent({
         <main
           class={[
             'layout',
+            showHome.value && state.mode === 'paper' && 'home-layout',
             state.mode === 'recite' && 'recite-layout',
             paneWide() && 'pane-wide',
             previewHidden.value && !paneWide() && 'no-preview',
@@ -274,7 +277,7 @@ export default defineComponent({
             ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
             : null}
 
-          <Sidebar afterPick={closeSets} />
+          <Sidebar afterPick={() => { showHome.value = false; closeSets() }} />
 
           {state.mode === 'recite'
             ? (
@@ -287,7 +290,7 @@ export default defineComponent({
                   : recite.subject === 'mindmap' ? <MindMapPane /> : <RecitePane />}
               </section>
             )
-            : (
+            : showHome.value ? <section class="editor home-editor"><EditorStats /></section> : (
               <section class="editor" onContextmenu={(e) => {
                 if (!(e.target as Element).closest('input, textarea, [contenteditable="true"]')) e.preventDefault()
               }}>
@@ -569,7 +572,7 @@ export default defineComponent({
             )
             : null}
 
-          {state.mode === 'paper' && (!previewHidden.value || paneWide())
+          {state.mode === 'paper' && !showHome.value && (!previewHidden.value || paneWide())
             ? (
               <aside class={['preview', paneWide() && 'workspace']}>
                 {paneWide() || (state.pane === 'trial' && wideTrial.value)
@@ -623,7 +626,7 @@ export default defineComponent({
             )
             : null}
 
-          {(state.mode === 'paper' || state.mode === 'recite') && previewHidden.value && !paneWide()
+          {((state.mode === 'paper' && !showHome.value) || state.mode === 'recite') && previewHidden.value && !paneWide()
             ? <button class="preview-fab" title="展开预览" onClick={() => setPreviewHidden(false)}>⟨</button>
             : null}
         </main>

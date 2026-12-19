@@ -4,7 +4,7 @@ import { editorUi, issueCounts, openTool, state } from '../store'
 import type { EditorTool } from '../store'
 import { annotationHref } from '../annotation-route'
 import { currentSheet } from '../paper-store'
-import { serverMode } from '../api'
+
 
 /**
  * 左侧图标导航轨：整套界面的「功能地图」。
@@ -102,11 +102,6 @@ export default defineComponent({
                 <Ico d={ICONS.clock} />
                 <span class="rl">记录</span>
               </button>
-              {serverMode() && <button class={['rail-item', editorUi.tool === 'paperStats' && 'on']}
-                data-tool-tab="paperStats" title="试卷情况统计" onClick={() => openTool('paperStats')}>
-                <Ico d="M3 3v14h14M7 13V9m4 4V5m4 8V7" />
-                <span class="rl">统计</span>
-              </button>}
               <a
                 class="rail-item"
                 href={annotationEntryHref()}

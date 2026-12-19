@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import App from '../App'
 import { state, ui } from '../store'
+import { showHome } from '../home-view'
 
 /**
  * 冒烟测试：不连手机也能验证「打开一组 → 加题 → 发布」这条主链路。
@@ -171,6 +172,7 @@ function json(body: unknown, status = 200) {
 }
 
 beforeEach(() => {
+  showHome.value = false
   history.replaceState(null, '', '?view=editor')
   Element.prototype.scrollIntoView = () => {}
   // jsdom 默认 1024 宽会触发窄屏逻辑（自动收起预览），这里按常见桌面宽度跑
@@ -188,20 +190,23 @@ async function fillNewQuestion(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('局域网题库编辑器', () => {
-  it('无路由时默认展示统计，可返回已加载的编辑区', async () => {
+  it('主页展示统计，点击标题返回主页', async () => {
+    showHome.value = true
     history.replaceState(null, '', location.pathname)
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
     try {
+      expect(wrapper.find('[data-tool="paperStats"]').exists()).toBe(false)
+      expect(wrapper.find('.qcard').exists()).toBe(false)
       expect(wrapper.findAll('.stats-metrics button')).toHaveLength(4)
-      await wrapper.get('[data-tool="paperStats"] .tool-close').trigger('click')
+      await wrapper.get('[title^="编辑：题目列表"]').trigger('click')
       expect(wrapper.find('.local-stats').exists()).toBe(false)
-      expect(wrapper.find('.qcard').exists()).toBe(true)
+      await wrapper.get('.brand').trigger('click')
+      expect(wrapper.find('.local-stats').exists()).toBe(true)
     } finally {
       wrapper.unmount()
     }
   })
-
   it('仅顶部切换题库与背诵，背诵模式不保留空工具栏', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()

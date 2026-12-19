@@ -6,6 +6,7 @@ import {
 import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { formatTime } from '../util'
+import { showHome } from '../home-view'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {
@@ -47,10 +48,6 @@ export default defineComponent({
       return titles.reverse().join(' / ')
     })
 
-    const showStats = async () => {
-      if (state.mode !== 'paper') await switchMode('paper')
-      if (state.mode === 'paper') openTool('paperStats')
-    }
 
     const check = () => {
       if (!state.paper) return
@@ -68,7 +65,7 @@ export default defineComponent({
 
     return () => {
       const reciteMode = state.mode === 'recite'
-      const canShowStats = true
+
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
       // 服务器托管（/web）时题库与背诵都走服务端存储
@@ -76,10 +73,10 @@ export default defineComponent({
 
       return (
         <header class="topbar">
-          <button type="button" class="brand" disabled={!canShowStats}
-            title={canShowStats ? '打开试卷情况统计' : undefined}
-            aria-label={canShowStats ? '题库编辑器，打开试卷情况统计' : undefined}
-            onClick={showStats}>
+          <button type="button" class="brand" title="返回主页" onClick={() => {
+            showHome.value = true
+            if (state.mode !== 'paper') void switchMode('paper')
+          }}>
             <span class="logo">题</span>
             <span class="brand-text">
               <b>题库编辑器</b>
