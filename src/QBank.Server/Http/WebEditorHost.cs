@@ -14,9 +14,11 @@ public static class WebEditorHost
         var webRoot = app.Environment.WebRootPath
             ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
         var root = Path.GetFullPath(editorRoot ?? Path.Combine(webRoot, "editor"));
+        // 允许只运行 API。目录检查只在注册中间件时执行，首次补齐前端目录后需要重启服务。
         if (!Directory.Exists(root)) return app;
 
         var contentTypes = new FileExtensionContentTypeProvider();
+        // 保留目录分隔符，避免规范化后的同级目录（如 editor-old）也匹配 editor 前缀。
         var rootPrefix = root + Path.DirectorySeparatorChar;
         app.Use(async (ctx, next) =>
         {

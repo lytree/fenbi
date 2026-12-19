@@ -55,6 +55,7 @@ public static class GradingService
                 continue;
             }
 
+            // 优先按作答时的题面判分，避免后续改题影响历史记录。缺少快照时才回查题库。
             QuestionData data;
             if (snapshotByQid.TryGetValue(answer.QuestionGid, out var snapshot))
                 data = QuestionData.FromSnapshot(snapshot.ContentJson);

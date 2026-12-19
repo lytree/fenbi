@@ -14,11 +14,10 @@ const jsxHelper = (name: string) => require.resolve(`@vue-jsx/runtime/dist/${nam
 
 /**
  * Web 端是独立客户端：默认构建到 frontend/dist，由 src/QBank.Web 或
- * 桌面端（Wails.Net）直接托管；需要兼容中心服务端 `/web/` 托管时，
- * 用 WEB_OUT_DIR 指向 src/QBank.Server/wwwroot/editor 再构建即可。
+ * 桌面端托管。中心服务端使用独立的 wwwroot/editor 目录。
  *
- * base 写 `/web/`：QBank.Web 与中心服务端都把 `/web/**` 映射到构建目录，
- * 打包出来的引用路径不用改代码就能命中。
+ * 学习端只在 /client/ 提供入口，脚本和样式仍从 /web/assets/ 加载。
+ * 修改 base 时要同步检查 WebEditorHost 对两个入口的映射。
  */
 const outDir = process.env.WEB_OUT_DIR || 'dist'
 export default defineConfig({

@@ -27,6 +27,7 @@ public static class WebClientApp
             ?? "data/web-client.sqlite";
         if (!Path.IsPathRooted(dbPath)) dbPath = Path.GetFullPath(Path.Combine(root, dbPath));
 
+        // 默认从数据库所在目录查找媒体。显式指定的相对路径仍以应用内容根目录为基准。
         var mediaPath = builder.Configuration["Files:Path"]
             ?? Path.Combine(Path.GetDirectoryName(dbPath) ?? root, "media");
         if (!Path.IsPathRooted(mediaPath)) mediaPath = Path.GetFullPath(Path.Combine(root, mediaPath));

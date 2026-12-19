@@ -4,7 +4,7 @@
 
 [快速开始](docs/01-快速开始.md) · [示例试卷](assets/samples/行测基础示例.xlsx) · [空白模板](assets/templates/试卷模板.xlsx) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)
 
-## 选择运行方式
+## 先选运行方式
 
 | 我想做什么 | 启动哪个程序 | 从哪里开始 |
 |---|---|---|
@@ -12,6 +12,8 @@
 | 编题并分发给手机 | QBank.Server | 在 `/web/` 发布试卷，手机登录后下载 |
 | 管理服务进程、查看日志 | QBank.Admin | [桌面管理端](docs/26-桌面管理端.md) |
 | 批量导入或接入 AI 工具 | QBank.Cli 或服务端 MCP | [导入命令](src/QBank.Cli/Program.cs) · [API 与 MCP](docs/21-Server端schema与API契约.md) |
+
+本机和中心服务各自保存数据。准备给手机下载的试卷，请直接在中心服务的编辑器里导入并发布。两个程序可以使用相同的页面路径，切换程序时请核对终端里的监听地址。
 
 ## 从源码启动
 
@@ -29,16 +31,18 @@ Pop-Location
 Push-Location frontend
 corepack pnpm build
 Pop-Location
-dotnet run --project src/QBank.Web
+dotnet run --project src/QBank.Web -- --urls http://127.0.0.1:8787
 ```
 
-打开 [编辑器](http://127.0.0.1:8787/web/) 准备试卷，再进入 [学习端](http://127.0.0.1:8787/client/) 作答。两个入口共用 `frontend/dist/` 下的资源。
+1. 在 [编辑器](http://127.0.0.1:8787/web/) 导入 [行测基础示例](assets/samples/行测基础示例.xlsx)，核对题数、选项和答案后保存。
+2. 打开 [学习端](http://127.0.0.1:8787/client/)，找到刚导入的试卷，完成一次作答并交卷。
+3. 在「记录」中打开成绩报告，确认能看到本次作答。
+
+本机数据库默认为应用内容根目录下的 `data/web-client.sqlite`，媒体文件默认放在数据库旁的 `media/`。迁移时请同时保留两者。自定义路径见 [WebClientApp.cs](src/QBank.Web/WebClientApp.cs)。
 
 ### 发布题库给 Android
 
-中心服务端默认使用 SQLite，也支持 [PostgreSQL 配置与全量备份恢复](docs/server-backup.md)。
-
-在可信局域网内启动中心服务端。下面的命令会监听所有网卡的 8787 端口。如果本机已在运行 QBank.Web，先按 Ctrl+C 停止它，或为中心服务端另选端口。
+先停止占用 8787 端口的本机服务，或换用其他端口并同步修改访问地址。下面的命令监听所有网卡，仅适合可信局域网。中心服务默认使用 SQLite，也支持 [PostgreSQL 和全量备份恢复](docs/server-backup.md)。
 
 ```powershell
 Push-Location frontend
@@ -47,11 +51,16 @@ Pop-Location
 dotnet run --project src/QBank.Server -- --urls http://0.0.0.0:8787
 ```
 
-1. 在电脑上打开 [编辑器](http://127.0.0.1:8787/web/)。首次创建管理员时查看终端输出，自动生成的密码只显示一次。
-2. 导入 [行测基础示例.xlsx](assets/samples/行测基础示例.xlsx)，检查预览后发布。
-3. 手机连接同一局域网，在「设置 → 服务器」填写电脑的局域网地址（例如 `http://192.168.1.10:8787`），登录并选择「从服务器下载题库」。回到「试卷」页开练。
+首次创建管理员时，请保存自动生成的密码，终端只显示一次。打开 [编辑器](http://127.0.0.1:8787/web/) 登录，按 [快速开始](docs/01-快速开始.md) 发布示例卷并在手机上下载。
 
-如果页面返回 404，检查对应构建目录下是否同时有 `index.html` 和 `client.html`，再重启对应服务。两个服务使用不同的静态目录，默认构建只更新本机 Web 客户端。
+### 页面打不开时
+
+| 现象 | 检查方法 |
+|---|---|
+| 电脑也连不上 | 对照终端中的监听地址，访问 [健康检查](http://127.0.0.1:8787/healthz)。如果启动报端口占用，先解决端口冲突。 |
+| 健康检查有响应，页面却返回 404 | 本机服务检查 `frontend/dist/`，中心服务检查 `src/QBank.Server/wwwroot/editor/`。确认有 `index.html`、`client.html` 和 `assets/`。若启动时目录不存在，构建后重启服务。 |
+| 学习端能打开却没有样式 | 两个入口都从 `/web/assets/` 加载资源。检查部署时是否复制了整个构建目录，以及代理是否转发了 `/web/`。 |
+| 手机连不上 | 用手机浏览器访问电脑的局域网地址加 `/healthz`，例如 `http://192.168.1.10:8787/healthz`。手机上的 `127.0.0.1` 指向手机自身。 |
 
 ## Android 构建与测试
 

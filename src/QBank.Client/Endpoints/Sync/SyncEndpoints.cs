@@ -20,6 +20,7 @@ public static class SyncEndpoints
                 return Api.Error(400, "BAD_REQUEST", "缺少 items");
             }
 
+            // 响应丢失后客户端可重发同一批次。按账号隔离重放结果，避免重复应用已提交的写入。
             var key = request.Headers["Idempotency-Key"].ToString().Trim();
             if (key.Length > 0)
             {
