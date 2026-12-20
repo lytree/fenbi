@@ -50,3 +50,22 @@
 .ws-pairs button.active { border-color:var(--primary); background:var(--primary-bg) }
 .ws-edit > .ws-line:first-child { position:sticky; top:-20px; background:var(--bg-container); padding-block:10px; z-index:1; border-bottom:1px solid var(--line) }
 .workspace-page header span:not(:empty) { border-radius:var(--radius-sm); padding:8px 12px; background:var(--warning-bg) }
+.ws-structure { text-align:left; margin-block:16px }
+.ws-views { position:relative; margin-block:12px }
+.ws-views > div { overflow:auto; max-height:45vh }
+.ws-views .concealed { position:absolute; inset:0 0 auto; visibility:hidden; pointer-events:none }
+.ws-views svg { display:block; height:380px; width:100% }
+.ws-branch .ws-branch { border-left:1px solid var(--line); padding-left:16px }
+.ws-branch > div { border-bottom:1px solid var(--line) }
+@media(max-width:800px) {
+  .workspace-page .ws-columns { grid-template-columns:minmax(0,1fr); display:block }
+  .workspace-page .ws-columns nav { max-height:26vh }
+  .workspace-page .ws-edit { min-width:0 }
+}
+.ws-toggle { display:none }
+@media(max-width:800px) {
+  .ws-toggle { display:inline-block }
+  .workspace-page:not(.ws-learn) .ws-columns:not(.ws-drawer) nav { display:none }
+  .workspace-page:not(.ws-learn) .ws-drawer nav { max-height:none }
+  .workspace-page:not(.ws-learn) .ws-drawer .ws-edit { display:none }
+}

@@ -3,7 +3,7 @@ import { currentOfflineOwner, loadCatalog, saveCatalog } from './offline-db'
 import { loadServerSession, request, ServerRequestError } from './server-api'
 import type { MindMapNode, MindMapPair } from './types'
 
-export const kinds = { words: '词库', cards: '知识卡片', outline: '知识大纲', map: '思维导图', qa: '问答', pairs: '配对' }
+export const kinds = { words: '词库', cards: '知识卡片', outline: '结构笔记', map: '结构笔记', qa: '问答', pairs: '配对' }
 export type Kind = keyof typeof kinds
 export type Space = { id: string; kind: Kind; name: string; icon: string; color: string }
 export type Entry = {

@@ -398,6 +398,7 @@ export interface WordsResponse {
  */
 export interface MindMapNode {
   text: string
+  body?: string
   children?: MindMapNode[]
 }
 

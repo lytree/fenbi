@@ -5,6 +5,7 @@ namespace QBank.Server.Endpoints.Content;
 
 public static class WorkspaceEndpoints
 {
+    public sealed record CatalogEntry(string Id, string WorkspaceId);
     public sealed record Space(string Id, string Kind, string Name, string Icon, string Color);
     public sealed record Folder(string Id, string WorkspaceId, string? ParentId, string Name);
     public sealed record Label(string Id, string WorkspaceId, string Name);
@@ -49,6 +50,15 @@ public static class WorkspaceEndpoints
             SELECT id AS "Id",kind AS "Kind",name AS "Name",icon AS "Icon",color AS "Color"
             FROM recite_workspaces WHERE account_id={a} ORDER BY position,id
             """).ToListAsync();
+        var scope = request.Query["workspaceId"].ToString();
+        if (request.Query["catalog"] == "1")
+        {
+            var entries = await db.Database.SqlQuery<CatalogEntry>($"""
+                SELECT id AS "Id",workspace_id AS "WorkspaceId" FROM recite_items WHERE account_id={a}
+                """).ToListAsync();
+            return Results.Ok(new { cursor, spaces, items = entries });
+        }
+        if (scope.Length > 0 && !spaces.Any(w => w.Id == scope)) return Results.StatusCode(403);
         var folders = await db.Database.SqlQuery<Folder>($"""
             SELECT id AS "Id", workspace_id AS "WorkspaceId",parent_id AS "ParentId",name AS "Name"
             FROM recite_directories WHERE account_id={a} ORDER BY position,id
@@ -60,11 +70,11 @@ public static class WorkspaceEndpoints
         var rows = await db.Database.SqlQuery<DataRow>($"""
             SELECT id AS "Id",workspace_id AS "WorkspaceId",directory_id AS "DirectoryId",
             title AS "Title",body_json AS "Body",rev AS "Rev"
-            FROM recite_items WHERE account_id={a} AND ({since}=0 OR rev>{since}) ORDER BY position,id
+            FROM recite_items WHERE account_id={a} AND ({scope}='' OR workspace_id={scope}) AND ({since}=0 OR rev>{since}) ORDER BY position,id
             """).ToListAsync();
         var assignments = (await db.Database.SqlQuery<Assignment>($"""
             SELECT item_id AS "ItemId",tag_id AS "TagId" FROM recite_item_tags
-            WHERE account_id={a} AND item_id IN (SELECT id FROM recite_items WHERE account_id={a} AND ({since}=0 OR rev>{since}))
+            WHERE account_id={a} AND item_id IN (SELECT id FROM recite_items WHERE account_id={a} AND ({scope}='' OR workspace_id={scope}) AND ({since}=0 OR rev>{since}))
             """).ToListAsync()).ToLookup(t => t.ItemId, t => t.TagId);
         var links = await db.Database.SqlQuery<Relation>($"""
             SELECT first_id AS "FirstId",second_id AS "SecondId" FROM recite_relations WHERE account_id={a}
@@ -75,6 +85,15 @@ public static class WorkspaceEndpoints
         var items = rows.Select(i => new { i.Id, i.Title, i.WorkspaceId, i.DirectoryId, i.Rev,
             body = JsonNode.Parse(i.Body), tags = assignments[i.Id] }).ToArray();
         await tx.CommitAsync();
+        if (scope.Length > 0)
+        {
+            spaces.RemoveAll(w => w.Id != scope);
+            folders.RemoveAll(f => f.WorkspaceId != scope);
+            tags.RemoveAll(t => t.WorkspaceId != scope);
+            var ids = items.Select(i => i.Id).ToHashSet();
+            links.RemoveAll(l => !ids.Contains(l.FirstId) || !ids.Contains(l.SecondId));
+            removed.Clear();
+        }
         return Results.Ok(new { cursor, since, spaces, folders, tags, links, items, removed });
     }
 
