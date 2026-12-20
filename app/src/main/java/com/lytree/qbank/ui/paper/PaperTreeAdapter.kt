@@ -16,8 +16,6 @@ import com.lytree.qbank.data.offline.DownloadTask
 import com.lytree.qbank.databinding.ItemPaperBinding
 import com.lytree.qbank.databinding.ItemPaperLevelBinding
 import com.lytree.qbank.databinding.ItemPaperSetBinding
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -271,25 +269,23 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             append(set.title)
         }
         indent(holder.binding.root, node.depth)
-        val compact = columns > 1 && node.tile
-        val wide = !compact && holder.itemView.resources.configuration.screenWidthDp >= 600
-        holder.binding.subtitle.maxLines = if (compact) 3 else 2
         // 本地栏补齐未下载的卷，服务端栏只统计目录中可见的卷。
         val online = (fullSets[set.id]?.let { subtreePapers(it, skipArchived = true) } ?: groupPapers)
             .filter { it.gid.isNotBlank() && (fullSets.isEmpty() || !it.disabled) }
         val ready = online.count { it.isLocallyUsable }
         // 目录未下载的卷没有本地题量，不能把部分下载的题数标作全组总数。
         val missing = groupPapers.sumOf { it.missingAnswers }
+        val count = groupPapers.sumOf { it.questionCount }
+        val answered = groupPapers.filter { it.isLocallyUsable }.sumOf {
+            (progress[it.id to ""]?.answeredCount ?: 0).coerceIn(0, it.questionCount.coerceAtLeast(0))
+        }
         holder.binding.subtitle.text = buildList {
-            if (set.children.isNotEmpty()) add("${set.children.size} 个子套卷")
-            if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份试卷")
-            val count = groupPapers.sumOf { it.questionCount }
-            if (count > 0) add(if (ready < online.size) "本地 $count 题" else "$count 题")
-            if (!wide && missing > 0) add("缺 $missing 答案")
-            dateText(set.createdAt)?.let { add(it) }
+            if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份")
+            if (count > 0) add(if (ready < online.size) "本地 $answered/$count 题" else "$answered/$count 题")
         }.joinToString(" · ")
-        holder.binding.missing.text = "缺 $missing 答案"
-        holder.binding.missing.visibility = if (wide && missing > 0) View.VISIBLE else View.GONE
+        holder.binding.missing.text = "缺 $missing"
+        holder.binding.missing.contentDescription = "缺 $missing 个答案"
+        holder.binding.missing.visibility = if (missing > 0) View.VISIBLE else View.GONE
         holder.binding.select.visibility = if (selecting) View.VISIBLE else View.GONE
         holder.binding.select.alpha = when {
             !selecting -> 0f
@@ -315,7 +311,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             visibility = if (selecting || node.archived) View.GONE else View.VISIBLE
             text = when {
                 !p.isLocallyUsable -> "下载试卷"
-                record == null -> "开始作答"
+                record == null -> if (p.questionCount > 0) "开始 ${p.questionCount}题" else "开始作答"
                 ongoing -> "继续 ${record.answeredCount}/${record.totalCount}"
                 record.gradingStatus == "pending_review" -> "待评分"
                 else -> "查看报告"
@@ -323,9 +319,11 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             setOnClickListener { if (record != null) onRecord?.invoke(record) else onPaperClick?.invoke(p) }
         }
         val task = downloads[p.gid]
+        val wide = columns == 1 && holder.itemView.resources.configuration.screenWidthDp >= 600
+        holder.binding.subtitle.visibility = if (wide) View.VISIBLE else View.GONE
         holder.binding.subtitle.text = buildString {
             val count = if (p.questionCount > 0) p.questionCount else p.questions.size
-            append(p.profile.label).append(" · ").append(p.sourceKind.label)
+            append(p.sourceKind.label)
             if (count > 0 || p.isLocallyUsable) append(" · $count 题")
             if (p.examYear.isNotBlank()) append(" · ${p.examYear}")
             if (p.examRegion.isNotBlank()) append(" · ${p.examRegion}")
@@ -420,7 +418,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
 
     private fun bindScope(b: ItemPaperLevelBinding, paperId: Long, key: String) {
         val draft = progress[paperId to key]?.takeIf { it.isOngoing }
-        if (draft != null) b.count.text = "继续 ${draft.answeredCount}/${draft.totalCount}"
+        progress[paperId to key]?.let { b.count.text = "${it.answeredCount}/${it.totalCount} 题" }
         b.root.setOnClickListener {
             if (draft != null) onRecord?.invoke(draft) else onAnswerScope?.invoke(paperId, key)
         }
@@ -436,15 +434,6 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         val step = (view.resources.displayMetrics.density * INDENT_STEP_DP).toInt()
         lp.marginStart = base + step * level.coerceAtMost(5)
         view.layoutParams = lp
-    }
-
-    private fun dateText(millis: Long): String? {
-        if (millis <= 0L) return null
-        return try {
-            SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(millis))
-        } catch (_: Exception) {
-            null
-        }
     }
 
     companion object {
