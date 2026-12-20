@@ -263,6 +263,7 @@ class SyncEngine(
                 if (applyRemote(change)) pulled++
                 db.setSyncRev(change.entity, change.gid, change.rev)
             }
+            // 整页处理完再推进游标。中途写库失败时，下次仍能从上一页的边界重新拉取。
             cursor = page.nextCursor
             db.setSyncState(KEY_CURSOR, cursor.toString())
             more = page.hasMore

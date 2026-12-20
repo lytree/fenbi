@@ -1,6 +1,16 @@
 # 背诵工作集迁移
 
-新版按账号启用。升级代码和安装 APK 不会自动转换现有账号。未迁移账号继续使用旧版，迁移成功的账号通过 /v1/recite/v2 读取工作集，旧版写入返回 409。独立的 /api 编辑模式仍使用旧版接口。
+## 如何判断账号使用哪个版本
+
+升级应用不会自动转换所有账号。先确认当前账号是否已迁移，再选择接口。旧版内容操作见 [ReciteEndpoints.cs](../src/QBank.Server/Endpoints/Content/ReciteEndpoints.cs)，工作集读写见 [WorkspaceEndpoints.cs](../src/QBank.Server/Endpoints/Content/WorkspaceEndpoints.cs)。
+
+迁移后用 `GET /v1/recite/v2/snapshot` 读取快照，`GET /v1/recite/v2/changes` 查询变化，`POST /v1/recite/v2/edit` 保存编辑。遇到 `409 STALE`，先保留草稿，再读取新游标并核对内容。旧版写入被拒绝时先检查账号迁移状态，避免重复提交。
+
+## 校验增量刷新
+
+[服务端读接口](../src/QBank.Server/Endpoints/Content/WorkspaceEndpoints.cs) 用 `after` 表示客户端已有的游标。未启用工作集的账号返回 404。游标相等时只返回 `cursor`。游标为正且小于服务端当前值时，返回变更条目和 `removed` 列表。其他情况按完整快照返回，`since` 为 0。
+
+[网页端](../frontend/src/workspaces.ts) 只合并与本地版本匹配的增量，也会忽略低于当前版本的响应。恢复较早的数据库后，如果界面仍显示旧缓存，请先用独立浏览器配置核对服务端内容，保留原草稿再处理缓存。
 
 ## 切换前
 

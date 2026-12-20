@@ -1,17 +1,18 @@
 # 19 Web 端功能设计
 
-中心服务端托管的 Web 编辑器（`tools/webeditor`，`/web/`）与配套 MCP（`tools/qbank-mcp`，现由服务端 `POST /mcp` 提供）的功能设计。
-本文只描述设计，不含实现；落地顺序见 [分期与验收](#7-分期与验收)。
+## 从操作定位实现
 
-> **实现状态（2026-12-05）**：S1 结构化作答 / 评分规格编辑器、S2 卷配置抽屉 + 讲解播放预览 + optionKey 下拉、S3 手机侧 `/api/search` `/api/dedupe` 与 Web 本组/全库检索、S4 导入预览工作台（九类异常可见 / 可就地修 / 可跳过 + 整批撤销）、S5 Web 在线练习（作答 / 交卷 / 报告）+ 单题讲解播放器 + 记录错题重练均已落地；Web 与 MCP 测试已接入 CI。
->
-> **架构更新（2026-12）**：编辑入口已迁到中心服务端 `/web/`，手机侧 `/api` 与确认队列随局域网编辑器下线。现行实现默认走服务器模式（`server-api.ts` / `server-edit.ts`），`api.ts` 的局域网分支仅用于本地直连调试；文中「手机确认」相关设计仅在该调试分支有效。
->
-> **背诵恢复（2026-12-06）**：Web 端服务器模式恢复背诵工作区（词库 / 政治 / 常识 / 思维导图）。内置资产随服务端发布，用户编辑后的整份覆盖存 `recite_docs`，接口为 `/v1/recite/*`、`/v1/library*`、`/v1/mindmap*`、`/v1/word*`；Android 端同步恢复「背诵」Tab。
+| 操作 | 入口 | 核对内容 |
+|---|---|---|
+| 导入试卷 | [预览](../frontend/src/import-review.ts) · [导入端点](../src/QBank.Server/Endpoints/Content/ImportEndpoints.cs) | 先确认解析状态，再检查候选题、异常行和提交结果。 |
+| 修改并发布 | [编辑请求](../frontend/src/server-edit.ts) · [卷面状态](../frontend/src/paper-store.ts) | 核对目标试卷与修订号，发布后重新打开检查。 |
+| 练习和续答 | [学习会话](../frontend/src/learning-session.ts) · [浏览器草稿](../frontend/src/exam-draft.ts) | 用同一会话检查本地保存和恢复。 |
+| 主观题批改 | [批改面板](../frontend/src/components/GradingPane.tsx) | 对照[评分与同步](30-评分与同步.md)检查版本冲突。 |
+| 背诵 | [工作集迁移](recite-workspace-migration.md) | 核对账号使用的接口版本。 |
 
-关联文档：[12 局域网编辑器](12-局域网编辑器.md)、[13 MCP 接入](13-MCP接入.md)、[14 材料多题编辑模式](14-材料多题编辑模式.md)、[17 Markdown 解析与两端一致性评估](17-markdown解析与两端一致性评估.md)。
+中心服务提供 `/web/` 编辑器、`/client/` 学习端和 [MCP 网关](13-MCP接入.md)。下文保留最初的设计和验收计划，手机端 `/api` 和手机确认队列已下线。
 
-## 0 现状基线
+## 0 设计时的基线
 
 已有能力：
 
@@ -32,7 +33,7 @@
 - 搜索仅限当前卷，且在前端整卷过滤
 - 讲解脚本无播放预览，`optionKey` 为自由文本
 - 校验三处各自实现：webeditor `localIssues`、MCP zod、Android `LessonScripts` + `DisciplineSpecValidator`
-- `tools/webeditor`、`tools/qbank-mcp` 的测试未进 CI
+- `frontend`、`tools/qbank-mcp` 的测试现已纳入 [CI](../.github/workflows/ci.yml)
 
 ## 1 目标与非目标
 
@@ -118,7 +119,7 @@
 
 - 抽出共享 schema（复用 `tools/qbank-mcp/src/schema.ts` 与 `lesson-schema.ts`），webeditor 与 MCP 同时引用；Android 侧以同名 fixture 单测对齐（含内容指纹算法）。
 - 契约测试：一份 fixture（多空 / 数值 / 配对 / 排序 / 主观 / 讲解脚本）分别跑 Web 校验、MCP 校验、Android `LessonScripts.validate` 与 `DisciplineSpecValidator`，三者结论必须一致。
-- CI 增补 `tools/webeditor`（`vitest run`）与 `tools/qbank-mcp` 测试 job，纳入分支推送门禁。
+- CI 增补 `frontend`（`vitest run`）与 `tools/qbank-mcp` 测试 job，纳入分支推送门禁。
 
 ### 3.8 渲染一致性（公式 / 表格 / 图表）
 

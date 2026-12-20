@@ -98,6 +98,7 @@ public static class SyncEndpoints
                     payload,
                 });
             }
+            // 游标只推进到本页实际返回的最后一项。满页时还需再查一次，下一页可能为空。
             var next = rows.Count > 0 ? rows[^1].Seq : from;
             return Results.Json(new { changes, nextCursor = next.ToString(), hasMore = rows.Count == take }, Api.PushJson);
         });

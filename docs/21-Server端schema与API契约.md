@@ -1,43 +1,47 @@
 # 21 Server 端 schema 与 API 契约
 
-[docs/README](README.md)「当前架构」中 Server 侧的落地细化：数据表、字段与端上模型的映射、API 请求/响应契约、错误码、幂等与冲突、分页与限流。与 [20 三端拆分与同步设计](20-三端拆分与同步设计.md) 配套阅读。
+## 按请求定位代码
 
-字段命名尽量沿用安卓端现有模型与 `tools/qbank-mcp` 的 zod schema，避免三端漂移。
+| 请求 | 处理位置 | 客户端应检查什么 |
+|---|---|---|
+| `POST /v1/imports` | [ImportEndpoints](../src/QBank.Server/Endpoints/Content/ImportEndpoints.cs) | HTTP 201 表示任务已创建。检查 `status`，解析失败也会返回任务。通过 `GET /v1/imports/{importId}` 查看详情，核对后再提交到 `POST /v1/imports/{importId}/commit`。 |
+| `POST /v1/sync/push` | [SyncEndpoints](../src/QBank.Client/Endpoints/Sync/SyncEndpoints.cs) | 检查每个 `results` 元素，重试同一批次时复用幂等键。 |
+| `GET /v1/grading/queue` | [GradingEndpoints](../src/QBank.Server/Endpoints/Support/GradingEndpoints.cs) | 人工确认使用题目作答的 `baseRev`，冲突处理见 [评分与同步](30-评分与同步.md)。 |
+| `GET /v1/recite/v2/snapshot`、`GET /v1/recite/v2/changes`、`POST /v1/recite/v2/edit` | [WorkspaceEndpoints](../src/QBank.Server/Endpoints/Content/WorkspaceEndpoints.cs) | 编辑游标过期返回 `409 STALE`。保留草稿，刷新后核对改动。 |
+| `POST /mcp`、`POST /v1/mcp` | [McpEndpoints](../src/QBank.Server/Endpoints/Support/McpEndpoints.cs) | 通过 `tools/list` 获取当前参数定义。 |
 
-> **实现状态（2026-12-07）**：已落地身份与内容读写、讲解脚本、同步 push/changes/status、修订历史、检索与查重、记录读取、审计、**限流（读 600/min、写 120/min、push 60/min、检索 60/min）**、备份快照；**§3 设备管理 `/v1/devices`**、**§8 导入解析与确认入库 `/v1/imports`**（csv / tsv / txt / xlsx / docx，异常码对齐 Web 预览）、**§10 作答包、Server 判分与人工确认**、**§11 AI 代理 `/v1/ai/grade`**（原有学习讲解配置 `AI:BaseUrl` / `AI:ApiKey` / `AI:Model`；主观题批改建议另用 `QBANK_AI_*`）、**§12 MCP 网关 `POST /mcp`**（Streamable HTTP JSON-RPC）均已接入。新功能的验证边界以 `.trae/specs/shared-learning-grading-workbench/tasks.md` 的证据为准。
+中心服务注册入口见 [Program.cs](../src/QBank.Server/Program.cs)，本机宿主见 [WebClientApp.cs](../src/QBank.Web/WebClientApp.cs)。共享代码不保证两个宿主开放相同的管理接口。
 
 ## 0 通用约定
 
 | 项 | 约定 |
 |---|---|
-| 基础路径 | `/v1`；按角色另提供 `/v1/editor/**`（编辑 / 预览）与 `/v1/client/**`（作答 / 同步）别名，均指向同一实现；破坏性变更升 `/v2`，旧版至少保留 90 天 |
-| 传输 | HTTPS only；请求体 JSON（UTF-8），上传走 multipart 或预签名 URL |
-| 认证 | `Authorization: Bearer <deviceToken>`；令牌按设备签发、可吊销、可轮换 |
+| 基础路径 | `/v1`，角色别名由 [RouteRoles.cs](../src/QBank.Server/Http/RouteRoles.cs) 按端点生成。 |
+| 传输 | 部署地址由宿主配置。常规请求使用 UTF-8 JSON，导入可上传 multipart，手机备份直接发送 ZIP 字节。 |
+| 认证 | 登录返回的 `accessToken` 或设备令牌放入 `Authorization: Bearer <token>`。 |
 | 时间 | 毫秒 epoch（UTC），字段名统一 `*At` / `*_at` |
-| ID | 服务端 `gid` 用 UUIDv7（时间有序）；端上本地自增 `id` 不跨设备，仅用于本地映射 |
-| 修订 | 内容实体带 `rev`（服务端递增整数）；写操作必须带 `baseRev` |
-| 变更序号 | 每账号一条全局递增 `seq`（bigint），用于增量拉取游标 |
-| 幂等 | 写请求带 `Idempotency-Key`（建议 `deviceId + 本地批次号`），服务端保留 24h |
-| 分页 | `?cursor=<opaque>&limit=<n>`，响应 `nextCursor`（无则到底）；`limit` 默认 50、上限 500 |
+| ID | 跨设备按实体的 `gid` 关联，本地自增 ID 仅用于设备内映射。 |
+| 修订 | 需要并发校验的更新使用 `baseRev`，具体检查条件见各端点。 |
+| 变更序号 | 同步拉取通过 `nextCursor` 续页，单个实体的 `rev` 不能充当拉取游标。 |
+| 幂等 | `/v1/sync/push` 可按账号和 `Idempotency-Key` 重放批次结果。其他接口单独核对。 |
+| 分页 | 参数随端点变化。同步拉取使用 `cursor`、`limit`，按响应的 `hasMore` 判断是否续页。 |
 | 错误体 | `{"error":{"code":"...","message":"...","details":{...}}}`，HTTP 状态码语义化 |
-| 软删 | 统一 `disabled: true` + 变更条目 `op: "disable"`，不做物理删除 |
-| 载荷上限 | 单请求 JSON ≤ 2MB；单条题目 ≤ 256KB；讲解脚本 ≤ 100KB（沿用端上上限） |
+| 删除 | 题库内容可使用 `disabled`，记录删除走墓碑，云端备份文件支持直接删除。 |
+| 载荷上限 | [Api.cs](../src/QBank.Server.Core/Http/Api.cs) 定义 `MaxJsonBytes` 和 `MaxFileBytes` 为 25 MiB、`MaxZipBytes` 为 50 MiB。端点可以另设限制，例如人工评分确认读取最多 1 MiB。 |
 
 ### 错误码
 
 | code | HTTP | 含义 |
 |---|---|---|
-| `AUTH_REQUIRED` | 401 | 未登录或令牌缺失 |
-| `TOKEN_REVOKED` | 401 | 设备令牌已吊销 |
-| `FORBIDDEN` | 403 | 无该题库/资源的访问或写权限 |
+| `UNAUTHORIZED` | 401 | 需要登录或令牌无效 |
+| `INVALID_CREDENTIALS` | 401 | 登录账号或密码不正确 |
 | `NOT_FOUND` | 404 | gid 不存在或不可见 |
 | `REVISION_CONFLICT` | 409 | `baseRev` 与服务端不一致，响应带服务端版本 |
 | `FINGERPRINT_MISMATCH` | 409 | 讲解脚本 `contentVersion` 与题目当前指纹不一致 |
-| `VALIDATION_FAILED` | 422 | 字段或枚举非法，`details.issues[]` 逐条给出 |
-| `IDEMPOTENCY_REPLAY` | 409 | 同一 `Idempotency-Key` 载荷不同 |
+| `VALIDATION_FAILED` | 400 | 参数不符合契约。同步批次也可能在单项结果中返回此代码。 |
+| `STALE` | 409 | 背诵工作集游标已过期 |
 | `PAYLOAD_TOO_LARGE` | 413 | 超上限 |
 | `RATE_LIMITED` | 429 | 限流，`details.retryAfterSec` |
-| `QUOTA_EXCEEDED` | 402/429 | 存储或调用配额用尽 |
 | `INTERNAL` | 500 | 服务端异常，带 `requestId` |
 
 **统一异常出口**（`Http/UnifiedExceptionMiddleware.cs`）：任何未处理异常都返回固定
@@ -50,9 +54,9 @@
 
 | 表 | 主键 | 关键字段 | 说明 |
 |---|---|---|---|
-| `accounts` | `accountId` | `email`/`phone`、`status`、`createdAt` | 账号 |
+| `accounts` | `id` | `identifier`、`passwordHash`、`createdAt`、`deletedAt` | [账号实体](../src/QBank.Server.Core/Data/Entities/Account.cs) |
 | `devices` | `deviceId` | `accountId`、`tokenHash`、`lastSeenAt`、`revokedAt` | 设备与令牌 |
-| `libraries` | `gid` | `ownerAccountId`、`name`、`visibility`(private/shared)、`rev` | 题库（对应端上「导入组」之上的一层，可先 1:1 映射到组） |
+| `libraries` | `gid` | `accountId`、`name`、`visibility`(private/shared)、`rev` | 题库（对应端上「导入组」之上的一层，可先 1:1 映射到组） |
 | `paper_sets` | `gid` | `libraryGid`、`parentGid`、`title`、`source`、`createdAt`、`sortOrder`、`rev` | 导入组（套卷）；`parent_gid` 为空 = 顶层，套卷可以任意层级嵌套；`sort_order` 是同级内的列表次序，拖一次同级重编号，属于列表偏好、不进内容版本 |
 | `papers` | `gid` | `setGid`、`name`、`description`、`mode`、`durationMin`、`totalScore`、`profile`、`configJson`、`sourceKind`、`examYear`、`examRegion`、`contentRev`、`published`、`allowDownload`、`disabled`、`rev`、`updatedAt` | 试卷；`sourceKind` ∈ real/mock/section/exercise/other，旧卷 `other`，不按卷名猜 |
 | `questions` | `gid` | `paperGid`(可多对多时改关联表)、`position`、`type`、`stem`、`material`、`optionsJson`、`answer`、`analysis`、`knowledge`、`difficulty`、`region`、`subject`、`source`、`year`、`score`、`keywords`、`optionLayout`、`responseJson`、`gradingJson`、`disabled`、`rev`、`updatedAt` | 题目 |
@@ -75,7 +79,7 @@
 | `lesson_inks` | (`accountId`,`sessionKey`,`questionGid`,`stepId`,`anchorType`) | `contentVersion`、`strokesJson`、`updatedAt` | 私有笔迹 |
 | `snapshots` | `snapshotId` | `accountId`、`deviceId`、`manifestJson`、`objectKey`、`bytes`、`sha256`、`encrypted`、`createdAt`、`expiresAt` | 备份快照 |
 | `imports` | `importId` | `accountId`、`objectKey`、`status`、`candidatesJson`、`issuesJson`、`createdAt` | 导入解析任务 |
-| `idempotency_keys` | (`accountId`,`key`) | `requestHash`、`responseJson`、`createdAt` | 幂等去重 |
+| `idempotency_keys` | (`accountId`,`key`) | `responseJson`、`createdAt` | [批次响应重放](../src/QBank.Server.Core/Data/Entities/IdempotencyKey.cs) |
 | `audit_logs` | `id` | `accountId`、`deviceId`、`action`、`entity`、`gid`、`result`、`createdAt` | 审计（不记作答正文） |
 
 索引建议：`changes(accountId, seq)`、`questions(paperGid, position)`、`records(accountId, submittedAt desc)`、`lesson_scripts(questionGid)`，检索另建全文索引（先 `LIKE`/前缀，规模上来再 FTS）。
@@ -122,11 +126,13 @@
 
 | 端点 | 方法 | 请求 | 响应 |
 |---|---|---|---|
-| `/v1/auth/login` | POST | `{identifier, password}` 或 `{provider, code}` | `{accountId, accessToken, refreshToken, expiresAt}` |
-| `/v1/auth/refresh` | POST | `{refreshToken}` | 同上 |
-| `/v1/devices` | POST | `{deviceName, platform, appVersion}` | `{deviceId, deviceToken}` |
-| `/v1/devices` | GET | — | `{devices:[{deviceId,deviceName,lastSeenAt,revokedAt}]}` |
-| `/v1/devices/{deviceId}` | DELETE | — | 吊销令牌 |
+| `/v1/auth/login` | POST | `{identifier, password}` | `{accountId, identifier, accessToken, expiresAt}` |
+| `/v1/me` | GET | Bearer 令牌 | `{accountId, identifier}` |
+| `/v1/devices` | POST | `{deviceName, platform, appVersion}` | 201，含 `deviceId`、`deviceToken`、`expiresAt` 和设备信息 |
+| `/v1/devices` | GET | Bearer 令牌 | `devices` 数组，含设备信息、创建时间、最后活动时间和吊销时间 |
+| `/v1/devices/{deviceId}` | DELETE | Bearer 令牌 | 吊销指定设备 |
+
+[登录端点](../src/QBank.Client/Endpoints/Auth/AuthEndpoints.cs) 在凭据错误时返回 `401 INVALID_CREDENTIALS`。当前没有刷新令牌接口。设备令牌管理见 [DeviceEndpoints.cs](../src/QBank.Client/Endpoints/Auth/DeviceEndpoints.cs)。
 
 ## 4 题库内容读写
 
@@ -197,12 +203,12 @@
 ```
 
 - `entity` ∈ `library | set | paper | question | lesson_script | favorite | note | record | record_answer | record_item | draft_answer | review_event | review_preference | record_tombstone | lesson_state | lesson_ink`。
-- 拉取后按 `entity + gid` 逐条取详情（或在 `?expand=1` 时内联 `payload`），端上按 `rev` 幂等应用。
-- 首次同步 `cursor=0`；游标失效返回 `410`（`CURSOR_EXPIRED`），端上走全量对账。
+- 拉取后按 `entity + gid` 逐条取详情（或在 `?expand=true` 时内联 `payload`），端上按 `rev` 幂等应用。
+- 首次从 `cursor=0` 开始。`limit` 默认 200，范围 1 到 500。返回行数等于页大小时 `hasMore` 为真，最后一次请求可能返回空页。
 
 ### 6.2 幂等上行
 
-`POST /v1/sync/push`（带 `Idempotency-Key`）
+`POST /v1/sync/push` 的请求体必须包含 `items` 数组。提供 `Idempotency-Key` 时，同账号重用已缓存的键会直接返回上次响应。新批次使用新键，即使只改了一项。
 
 ```json
 {
@@ -234,14 +240,14 @@
 - `draft_answer` 的 gid 为 `recordGid:questionGid`，不同题独立合并；同一题 `baseRev` 不匹配时默认 `conflict` 并回传服务端值，显式 `resolution: use_cloud|use_local` 才清冲突。相同时间戳也不能静默覆盖。
 - `review_event` 的 gid 必须等于 `eventId`，以 `(accountId, dedupeKey)` 幂等；`accountSeq` 由服务端按账号递增分配，重复上行返回原 `accountSeq` 且 `seq=0`。
 - `review_preference` 按 key 乐观锁；`record_tombstone` 与删除的 `record` 同一批次上行，服务端删记录/答案/会话题集/草稿并自动补 `withdraw:<record>:<question>` 复习事件，增量拉取会推送该事件。
-- 删除后到达的 `draft_answer` 返回 `410 GONE`，不能复活已删除会话。
+- 记录删除或草稿已因交卷关闭时，[SyncPush](../src/QBank.Server.Core/Domain/SyncPush.cs) 将迟到的 `draft_answer` 标为 `rejected`，单项错误为 `GONE`。
 - `favorite` / `note` 冲突按 `updatedAt` 取较新，响应 `status: "merged"` 并回传胜出值。
 - `lesson_state` / `lesson_ink` 按 `sessionKey` 唯一，冲突取较新。
 - 批次内单项失败不影响其他项；端上对 `conflict` / `rejected` 入待处理队列。
 
 ### 6.3 同步状态
 
-`GET /v1/sync/status` → `{ "latestSeq": 1026, "deviceCursor": 1020, "pendingConflicts": 2, "lastPushAt": ..., "lastPullAt": ... }`，供设置页展示。
+`GET /v1/sync/status?cursor=1020` 返回账号最近的变更序号 `latestSeq`、请求带入的 `deviceCursor` 和最近变更时间 `lastPushAt`。当前实现固定返回 `pendingConflicts: 0` 和 `lastPullAt: null`。判断是否有冲突应查看逐项推送结果及本地队列。
 
 ## 7 检索与查重
 
@@ -273,7 +279,8 @@
 
 ## 8 导入解析服务
 
-`POST /v1/imports`（multipart 上传或 `{objectKey}`）→ `{importId, status:"parsing"}`
+`POST /v1/imports` 接受 multipart 文件（字段名优先使用 `file`）或 JSON `{fileName, text}`。解析后返回 `importId`、`status`、`fileName`、`error`、`candidateCount` 和 `issueCount`。`ready` 表示可检查候选，`failed` 时先查看 `error`。
+
 `GET /v1/imports/{importId}` → 候选与异常：
 
 ```json
@@ -292,28 +299,44 @@
 
 异常码（对齐端上与 Web 预览）：`MISSING_STEM`、`MISSING_OPTIONS`、`MISSING_ANSWER`、`ANSWER_OUT_OF_RANGE`、`SINGLE_WITH_MULTI_ANSWER`、`MULTI_WITH_SINGLE_ANSWER`、`JUDGE_UNMAPPABLE`、`ANSWER_MARK_IN_STEM`、`OPTIONS_STUCK`、`BLANK_COUNT_MISMATCH`。
 
-选定候选后仍可由 Web/端上组装成试卷，走第 4 节写接口；Server 管理端另提供原子确认入库：
+### 确认入库
 
-- `POST /v1/imports/{importId}/commit`：`{targetPaperGid?, targetSetGid?, title?, duplicateStrategy:"ask|skip|new|overwrite", decisions?, baseRev?}`。新建或追加试卷；`ask` 遇到重复题干返回 `needs_choice`，`overwrite` 必须带 `duplicateOf/baseRev` 且 rev 匹配；整批事务，结构错误不建卷，重复确认已完成 import 幂等返回。
-- `GET /v1/imports/{importId}/duplicates?paperGid=`：返回同账号目标卷/题库中的疑似重复题及 rev。
+向 `POST /v1/imports/{importId}/commit` 提交目标和题目。下面的请求使用第一组候选题新建试卷。
+
+```json
+{
+  "target": { "paperName": "模拟练习" },
+  "duplicateStrategy": "ask"
+}
+```
+
+- 追加到已有试卷使用 `target.paperGid`。指定新卷归属时可传 `target.setGid` 或 `target.libraryGid`。
+- [ImportCommitService.cs](../src/QBank.Server.Core/Domain/ImportCommitService.cs) 优先读取 `questions`，其次读取 `items`。二者都没提供时才使用首组候选。单次最多 20000 题。
+- 顶层非零 `baseRev` 对应导入任务的 `updatedAt`。覆盖题目时，单题的 `duplicateOf` 和 `baseRev` 分别指向目标题和题目版本。
+- 重复策略支持 `ask`、`skip`、`new`、`overwrite`。需要逐题选择时返回 HTTP 400 和 `DUPLICATE_CHOICE_REQUIRED`，检查 `error.details.results` 中的 `needs_choice`。版本冲突返回 HTTP 409。已确认的任务再次提交时重放原结果。
+
+### 重复题与完整性检查
+
+- `GET /v1/imports/{importId}/duplicates?paperGid=`：按 `paperGid` 限定目标试卷，返回题干匹配的候选与修订号。
 - `GET /v1/papers/{paperGid}/completeness`：逐题 `contentComplete/answerReady/autoGradable/analysisMissing/rubricMissing/scoreValid/issues[]` 和汇总。缺答案、缺解析、主观题缺评分要点是可保存 warning；非法选项、答案、分值、response/grading 是 error。`PUT /v1/questions/{gid}` 保存完整题时拒绝 error，局部规格保存同样校验对应字段；旧客户端缺省字段仍兼容。
 
 ## 9 备份快照
 
-| 端点 | 方法 | 说明 |
+[BackupEndpoints.cs](../src/QBank.Server/Endpoints/Support/BackupEndpoints.cs) 按账号管理两类备份。调用前先确认使用哪种格式，两类列表的字段名也不同。
+
+| 路径 | 方法 | 行为 |
 |---|---|---|
-| `/v1/backups` | POST | 申请上传：`{bytes, sha256, encrypted, manifest}` → 返回 `{snapshotId, uploadUrl, expiresAt}`（预签名） |
-| `/v1/backups/{snapshotId}` | PUT | 直传对象存储（预签名 URL，不带业务头） |
-| `/v1/backups/{snapshotId}/commit` | POST | 校验 `sha256` 与 `manifest` 后置为可用 |
-| `/v1/backups` | GET | 列表：`{snapshots:[{snapshotId,createdAt,bytes,device,versionName,counts,encrypted,expiresAt}]}` |
-| `/v1/backups/{snapshotId}/download` | GET | 预签名下载 |
-| `/v1/backups/{snapshotId}` | DELETE | 删除（保留策略之外的手动删除） |
+| `/v1/backups` | POST | 提交含 `library.sets` 的 JSON 备份，返回 `id`、`bytes`、`sha256`、`createdAt`。 |
+| `/v1/backups` | GET | 返回 `backups` 元数据列表。 |
+| `/v1/backups/{id}` | GET | 读取指定 JSON 快照。 |
+| `/v1/backups/{id}/restore` | POST | 在服务端恢复指定快照，返回恢复时间和内容计数。 |
+| `/v1/backups/files` | POST | 请求体直接传 ZIP 字节。空包返回 `400 EMPTY_BACKUP`，超过 50 MiB 返回 413。成功返回 201，包含 `id` 与 `snapshotId`。 |
+| `/v1/backups/files` | GET | 返回 `snapshots` 文件列表。 |
+| `/v1/backups/files/{id}` | GET / DELETE | 下载 ZIP 或删除当前账号的指定文件。删除成功返回 204。 |
 
-- `manifest` 复用 `BackupArchive.Manifest` 字段；服务端只存元数据与对象，不解析内容（加密模式下也不校验内部结构，仅校验 `sha256`）。
-- 保留策略由账号配额决定（默认最近 10 份 + 每日 1 份保留 30 天），超出返回 `QUOTA_EXCEEDED`。
-- 恢复在端上完成：下载 → 校验 → 走现有 `BackupManager` 恢复流程；恢复前自动生成一份本地备份。
+手机文件恢复见 [Android 备份与恢复](10-备份与恢复.md)。迁移整套服务使用 [CLI 全量备份](server-backup.md)。
 
-## 10 记录只读（Web）
+## 10 记录查询、作答包与批改
 
 `GET /v1/records?paperGid=&setId=&status=&limit=&offset=` → 列表（`gid`、`clientSessionId`、`paperName`、`sessionMode`、`sourceType`、`preset`、`paperKindSnapshot`、`status`、`score`、`fullScore`、`correctRate`、`submittedAt`、`pendingReviewCount`）
 `GET /v1/records/{recordGid}` → 详情（含 `results[]`、`reviewStatus`、`selfEarned`、`rubricScoresJson`、`answerState`）
@@ -415,23 +438,17 @@ Android 报告页「导出」支持 JSON/CSV（`RecordExport`）：两类文件�
 
 ## 13 审计与限流
 
-- `GET /v1/audit?cursor=&limit=`：`{items:[{id,action,entity,gid,result,deviceId,createdAt}]}`，只记元数据，不记作答正文与密钥。
-- 限流：读 600/min、写 120/min、同步 push 60/min、检索 60/min、上传按带宽；超限返回 `RATE_LIMITED` + `retryAfterSec`。
-- 配额：存储（快照 + 图片）、AI 调用次数按账号；超限 `QUOTA_EXCEEDED`。
+[审计查询](../src/QBank.Server/Endpoints/Support/AuditEndpoints.cs) 使用 `GET /v1/audit`，按账号过滤，可传 `entity` 和 `action`。`cursor` 为上一页末行 ID，`limit` 默认 100，取值 1 到 500。响应包含 `items`、`nextCursor` 和 `hasMore`。
+
+[限流器](../src/QBank.Server.Core/Http/RateLimits.cs) 按进程内固定分钟窗口计数。读请求每分钟 600 次，写请求 120 次，同步推送和检索各 60 次。触发限流时检查 HTTP 429 与 `error.details.retryAfterSec`。
 
 ## 14 版本与兼容
 
-- 载荷带 `schemaVersion`（当前 1）；服务端只增字段、不删不改语义；端上忽略未知字段。
-- 枚举扩展（题型、卷型、`taskKind`、`GradingMode`、步骤类型）必须三端同步发布：Server 校验 → MCP schema → Web 表单 → Android 模型，未同步前新值返回 `VALIDATION_FAILED`。
-- 端上旧版本可继续访问 `/v1` 至少 90 天；破坏性变更走 `/v2`。
+请求中的版本字段用途各异。题目更新核对实体 `rev`，工作集使用 `cursor`，导入确认使用任务 `updatedAt`。新增枚举时，检查 [共享契约](../tools/contracts/)、服务端、前端和 Android 消费逻辑。旧手机 MCP 工程的校验规则与当前服务端分开维护。
 
 ## 15 契约测试
 
-- **单一 schema 源**：Server 与 MCP 共用同一份 zod；Android 以同名 fixture 单测对齐（含 `contentVersion` 指纹算法）。
-- **契约用例集**：多空、数值+单位、配对、排序、主观+量表、讲解脚本（含失效 `optionKey`、私有字段、超限）各一组，三端结论必须一致。
-- **同步用例**：冲突（`baseRev` 过期）、幂等重放、游标失效、软删传播、记录不可变、评分修订追加。
-- **快照用例**：上传校验失败、`sha256` 不匹配、加密模式、保留策略清理、恢复回滚。
-- CI 增加 Server 契约测试与 `tools/qbank-mcp`、`tools/webeditor` 测试 job。
+服务端用例位于 [QBank.Server.ContractTests](../tests/QBank.Server.ContractTests/)。修改导入时查 `ImportCommitTests` 和 `ImportFormatE2ETests`，修改评分时查 `GradingHttpTests` 和 `ManualGradingTests`。前端、共享契约与旧 MCP 工程分别运行各自的测试，命令见 [构建与测试](06-构建与测试.md#自动化测试)。
 
 ## 16 局域网自动发现（UDP 广播 + mDNS）
 

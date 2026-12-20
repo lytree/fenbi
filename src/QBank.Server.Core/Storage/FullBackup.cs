@@ -37,6 +37,7 @@ public static class FullBackup
             e.FullName.Split('/').Any(p => p is "" or "." or ".." || p.EndsWith('.') || p.EndsWith(' ')))))
             throw new InvalidDataException("备份文件列表异常");
 
+        // 在目标目录旁解包，校验全部通过后再改名，避免调用方读到只恢复了一部分的文件。
         var work = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(target)!, $".restore-{Guid.NewGuid():N}"));
         try
         {
@@ -67,6 +68,7 @@ public static class FullBackup
                 if (process.ExitCode != 0) throw new IOException($"pg_restore 失败，退出码 {process.ExitCode}");
                 options.UseNpgsql(connection);
             }
+            // PostgreSQL 此时已完成独立事务。后续媒体校验失败只能清理临时目录，无法回滚数据库。
             var media = Directory.CreateDirectory(Path.Combine(work.FullName, "media"));
             await using (var db = new QBankDbContext(options.Options))
             {

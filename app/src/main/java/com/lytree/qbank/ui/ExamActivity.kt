@@ -2796,6 +2796,7 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun onSubmissionFailed(e: Throwable, submitStartedAt: Long) {
+        // 事务异步结束时页面可能已退出。先解除提交锁，只有存活的页面才恢复交互和计时。
         submitting = false
         if (isFinishing || isDestroyed) return
         submitted = false

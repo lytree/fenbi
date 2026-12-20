@@ -165,6 +165,7 @@ export async function markContentUpdates(
   versions?: ContentVersionsResponse,
 ): Promise<OfflinePackage[]> {
   const rows = await listPackagesByScope(owner, 'paper')
+  // 304 的空数组表示没有新版本清单，不能据此清除上一次检查留下的更新提示。
   if (!versions || versions.notModified) return rows
   const changed: OfflinePackage[] = []
   for (const pkg of rows) {

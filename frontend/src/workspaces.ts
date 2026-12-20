@@ -18,6 +18,7 @@ export type Snapshot = {
 type Delta = Snapshot & { since: number; removed: string[] }
 
 export function merge(previous: Snapshot | null, delta: Delta): Snapshot {
+  // since 为 0 表示完整快照。增量只能应用到请求时的版本，否则可能漏掉两次刷新之间的删除。
   if (!delta.since || !previous) return delta
   if (previous.cursor !== delta.since) throw new Error('缓存版本不一致，请重新加载')
   const items = new Map(previous.items.map(i => [i.id, i]))
@@ -39,6 +40,7 @@ export function useWorkspaces() {
     try {
       const delta = await request<Delta>(session, '/v1/recite/v2/changes?after=' + (cached?.cursor ?? 0))
       warning.value = ''
+      // 游标相同时服务端只返回 cursor。并发刷新较晚到达的旧响应也不能覆盖当前工作集。
       if (delta.spaces && (!data.value || delta.cursor >= data.value.cursor)) {
         const next = merge(cached ?? null, delta)
         data.value = next

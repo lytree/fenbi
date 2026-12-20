@@ -43,6 +43,7 @@ public static class WorkspaceEndpoints
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         var cursor = await Cursor(db, a);
         if (cursor == after) return Results.Ok(new { cursor });
+        // 客户端游标超前可能源于恢复旧备份。此时返回全量内容，避免把服务端的回退误判为没有变化。
         var since = after is > 0 && after < cursor ? after.Value : 0;
         var spaces = await db.Database.SqlQuery<Space>($"""
             SELECT id AS "Id",kind AS "Kind",name AS "Name",icon AS "Icon",color AS "Color"

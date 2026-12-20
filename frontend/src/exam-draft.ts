@@ -93,6 +93,7 @@ export async function saveDraft(draft: ExamDraft): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
     tx.objectStore(STORE).put(draft)
+    // put 请求成功后事务仍可能中止，等提交完成才能向答题页报告保存成功。
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('草稿保存失败'))
     tx.onabort = () => reject(tx.error ?? new Error('草稿保存失败（可能空间不足）'))
@@ -118,6 +119,7 @@ export async function deleteDraft(sessionId: string): Promise<void> {
     const store = tx.objectStore(STORE)
     const req = store.get(sessionId)
     req.onsuccess = () => {
+      // 保留删除时间，让 loadDraft 即使拿到旧会话指针也不会恢复已删除的作答。
       if (req.result) store.put({ ...req.result, deletedAt: Date.now() })
     }
     tx.oncomplete = () => resolve()

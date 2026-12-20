@@ -95,6 +95,7 @@ public static class ImportEndpoints
                         request.HttpContext.TraceIdentifier, Path.GetFileName(fileName));
             }
 
+            // 解析失败也保留任务，方便按 importId 查询原因。201 表示任务已创建，能否提交取决于 status。
             db.Imports.Add(row);
             Audit.Write(db, account.Id, row.DeviceId, "imports.parse", "import", row.ImportId,
                 row.Status, now);
