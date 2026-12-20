@@ -46,6 +46,7 @@ export async function prepareRecordResume(
   const saved = new Map(detail.answers.filter(a => a.stem || a.material).map(a => [a.gid, a]))
   let questions = draft?.questions ?? []
   if (!questions.length && gids.length) {
+    // 历史快照优先，只有缺失的题才读当前题库，避免改题后续做时整卷被替换。
     const missing = gids.filter(gid => !saved.has(gid))
     const live = new Map<string, Question>()
     if (missing.length) {
@@ -56,6 +57,7 @@ export async function prepareRecordResume(
         live.set(q.serverGid || `local:${q.id}`, q)
       }
     }
+    // 请求结果可能跨卷且顺序不同，按会话题序组装并尽量沿用草稿里的控件标识。
     questions = gids.flatMap((gid, index) => {
       const answer = saved.get(gid)
       const q = answer ? answerToQuestion(answer, index) : live.get(gid)

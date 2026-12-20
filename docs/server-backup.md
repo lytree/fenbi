@@ -1,6 +1,10 @@
 # QBank.Server 数据库与全量备份
 
-以下 PowerShell 命令从仓库根目录运行。已发布的程序可将 `dotnet run --project src/QBank.Cli --` 换成 `.\QBank.Cli.exe`。桌面管理端也调用这两个 CLI 命令，无需启动 HTTP 服务。CLI 不读取服务端 appsettings.json，请通过参数或环境变量指定相同的数据源。
+## 明确备份范围
+
+整套服务迁移需要同时保留数据库和媒体。只恢复手机上的本地记录，请使用 [Android 备份](10-备份与恢复.md)。中心服务全量备份由 [CLI](../src/QBank.Cli/Program.cs) 调用 [FullBackup](../src/QBank.Server.Core/Storage/FullBackup.cs)，桌面管理端通过 [BackupTool](../src/QBank.Admin/Services/BackupTool.cs) 调用 CLI。
+
+以下 PowerShell 命令从仓库根目录执行。发布包可将 `dotnet run --project src/QBank.Cli --` 换成 `.\QBank.Cli.exe`。CLI 不读取服务端 `appsettings.json`，请显式核对数据源与媒体目录。恢复时用 `--destination` 指定新目录，验证题量和图片后再切换服务。
 
 ## 选择数据库
 
@@ -44,6 +48,8 @@ dotnet run --project src/QBank.Cli -- backup $zip
 ```powershell
 dotnet run --project src/QBank.Cli -- restore $zip --destination 'G:\QBank-Restored'
 ```
+
+[FullBackup.cs](../src/QBank.Server.Core/Storage/FullBackup.cs) 先在目标目录旁解包，核对数据库摘要、媒体数量、文件长度和摘要，全部通过才交付目标目录。PostgreSQL 的 `pg_restore` 在媒体校验前已经结束。如果媒体校验失败，目标目录可能不存在，但目标数据库可能已有数据。重新演练前请确认连接到独立空库。
 
 退出码为 0 后再切换服务端数据目录和数据库配置。旧版服务端导出参数 `--Backup:Output` 仍可使用。
 

@@ -5814,7 +5814,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         )
     }
 
-    /** 撤销到空白时保留最后一次保存的笔迹。 */
+    /** 撤销到空白时标记删除。读取只认 deleted_at = 0，统计可见笔迹时也要使用相同条件。 */
     fun deleteInk(recordId: Long, kind: String, targetId: Long) {
         if (recordId <= 0L) return
         writableDatabase.softDelete(

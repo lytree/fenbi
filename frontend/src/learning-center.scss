@@ -47,32 +47,47 @@
 
 .training-list {
   display: grid;
+  gap: 20px;
+  max-width: 960px;
+}
+
+.training-list section {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   background: var(--bg-container);
+}
+
+.training-list h2 {
+  margin: 0;
+  padding: 13px 20px;
+  font-size: 14px;
+  color: var(--primary);
+  background: var(--primary-bg);
 }
 
 .training-list button {
   display: flex;
+  width: 100%;
+  min-height: 72px;
+  height: auto;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-5);
+  gap: 16px;
+  padding: 14px 20px;
   border: 0;
   border-radius: 0;
   text-align: left;
-  color: var(--ink-deep);
+  color: var(--text);
   background: transparent;
   cursor: pointer;
 }
 
 .training-list button + button { border-top: 1px solid var(--border); }
-.training-list button:hover,
-.training-list button:focus-visible { background: var(--primary-bg); }
+.training-list button:hover, .training-list button:focus-visible { background: var(--bg-sunken); }
 .training-list strong { font-size: 16px; }
-.training-list small { display: block; margin-top: 6px; color: var(--text-secondary); font-size: 13px; }
-.training-list [aria-hidden] { color: var(--text-tertiary); font-size: 24px; }
-
+.training-list small { display: block; margin-top: 5px; color: var(--text-secondary); font-size: 13px; }
+.training-list [aria-hidden] { flex: none; color: var(--primary); font-size: 14px; }
 .ls-tabs,
 .lrc-subtabs {
   display: flex;
@@ -765,8 +780,8 @@
 .lc-key:hover { background: var(--bg-fill); border-color: var(--primary-border); }
 .lc-key:active { transform: translateY(1px); }
 .lc-key-fn { font-size: 14px; color: var(--text-secondary); }
-.lc-key-primary { background: var(--ink-deep); border-color: var(--ink-deep); color: var(--on-ink-deep); font-size: 16px; }
-.lc-key-primary:hover { background: var(--ink-deep-hover); border-color: var(--ink-deep-hover); }
+.lc-key-primary { background: var(--primary-solid); border-color: var(--primary-solid); color: var(--on-primary); font-size: 16px; }
+.lc-key-primary:hover { background: var(--primary-solid-hover); border-color: var(--primary-solid-hover); }
 
 /* 弹层 */
 

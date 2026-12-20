@@ -35,7 +35,7 @@ object ReviewScheduler {
 
     /**
      * 应用一条结果。[outcome] 只接受 correct/partial/wrong/skipped；
-     * blank/pending 应在调用前过滤，本方法遇到未知值返回 null。
+     * [outcomeOf] 对未答和待评返回 null。重放时若遇到未知结果码，保留原状态，避免丢失已有排期。
      */
     fun apply(
         state: State,

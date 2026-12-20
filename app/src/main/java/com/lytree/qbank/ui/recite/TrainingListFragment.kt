@@ -17,6 +17,7 @@ class TrainingListFragment : Fragment(R.layout.fragment_training_list) {
         fun FbSettingRow.entry(section: ReciteSection, title: Int, summary: Int) {
             setTitle(getString(title))
             setSummary(getString(summary))
+            showOpenLabel()
             setOnClickListener {
                 parentFragmentManager.beginTransaction()
                     .replace(R.id.container, ReciteHubFragment.newInstance(section))

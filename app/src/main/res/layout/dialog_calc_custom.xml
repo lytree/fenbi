@@ -48,6 +48,8 @@
 
                 <TextView
                     style="@style/FbGroupTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:text="@string/calc_custom_first" />
 
                 <LinearLayout
@@ -59,6 +61,8 @@
 
                 <TextView
                     style="@style/FbGroupTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_12"
                     android:text="@string/calc_custom_ops" />
 
@@ -71,6 +75,8 @@
 
                 <TextView
                     style="@style/FbGroupTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_12"
                     android:text="@string/calc_custom_second" />
 
@@ -182,6 +188,8 @@
 
                 <TextView
                     style="@style/FbGroupTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:text="@string/calc_custom_base" />
 
                 <LinearLayout
@@ -258,6 +266,8 @@
 
                 <TextView
                     style="@style/FbGroupTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_12"
                     android:text="@string/calc_custom_power_label" />
 
@@ -279,6 +289,8 @@
             <TextView
                 android:id="@+id/tvHistoryLabel"
                 style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_space_12"
                 android:text="@string/calc_custom_history"
                 android:visibility="gone" />

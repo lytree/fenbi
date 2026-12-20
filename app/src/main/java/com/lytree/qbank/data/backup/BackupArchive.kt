@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
  * qbank-backup-20261029-2230.zip
  * ├── manifest.json     # 谁备的、什么时候、库版本、条数、体积、校验值
  * ├── qbank.db          # 试卷 + 作答 + 笔迹 + 设置（整库）
- * ├── prefs.json        # shared_prefs 全量（笔色、浏览模式等）
+ * ├── prefs.json        # 可迁移的偏好设置，不含备份历史和 AI 批改设置
  * └── pkg/…             # filesDir/qbank_pkg 下的材料配图
  * ```
  *
@@ -441,6 +441,7 @@ object BackupArchive {
         }
     }
 
+    // 清单统计物理行数，包含软删除行，因此恢复预览的计数可能大于列表中可见的条数。
     private fun tableCounts(db: QBankDb): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
         listOf(

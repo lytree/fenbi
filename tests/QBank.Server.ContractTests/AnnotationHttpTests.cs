@@ -81,6 +81,29 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task WorkspaceSnapshotAndIncrementalEdit()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        await ReciteMigration.ImportAsync(db, "a1");
+        const string path = "/v1/recite/v2/";
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.SendAsync(Request(HttpMethod.Post, "/v1/recite/reset",
+            body: new { subject = "common" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot", _otherToken))).StatusCode);
+        var snapshot = await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot"));
+        snapshot.EnsureSuccessStatusCode();
+        var item = (await snapshot.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")[0];
+        var edit = new { action = "item", cursor = 1, title = "修订", id = item.GetProperty("id"),
+            workspaceId = item.GetProperty("workspaceId"), directoryId = item.GetProperty("directoryId"),
+            body = item.GetProperty("body"), tags = item.GetProperty("tags") };
+        (await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body: edit))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body: edit))).StatusCode);
+        var delta = await _client.SendAsync(Request(HttpMethod.Get, path + "changes?after=1"));
+        var changed = Assert.Single((await delta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+        Assert.Equal("修订", changed.GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task Only_owner_can_delete_a_backup_file()
     {
         const string path = "/v1/backups/files";

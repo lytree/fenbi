@@ -1,8 +1,13 @@
 # 17 · Markdown 解析与两端一致性评估
 
-> 背景：Web 端（Web 编辑器）输入时要支持 markdown，两端（Web 预览 / App）的解析展示要补齐、对齐。
-> 本文盘点现状、列出缺口，给出选型结论与优先级，作为后续改造的依据。
->
+## 复现跨端显示差异
+
+保留原文中的空行、转义和表格分隔符。把同一段内容分别放进题干和材料，比较 Web 预览、Android 答题页和导出结果。先确认解析得到的段落和图片一致，再检查换行和宽度。
+
+Web 解析入口见 [markdown.ts](../frontend/src/markdown.ts)，Android 行内样式见 [InlineMarkdown.kt](../app/src/main/java/com/lytree/qbank/ui/InlineMarkdown.kt)。只有公式或打印异常时，转到 [公式与整卷渲染](25-公式与整卷渲染.md)。
+
+## 历次评估
+
 > **决策更新（2026-11-22）**：`:::chart` / `:::figure` / 裸表格从未实际使用，已整体下线（0.5.1）——
 > 缺口 2、4 与对应建议作废；两端解析面收窄为「段落 / Markdown 表格 / 图片」，后续补齐项见第 4 节。
 >
@@ -29,7 +34,7 @@
 | 行内 | 图片 + `**粗体**` + `` `代码` ``（`ui/InlineMarkdown.kt`，材料段落 / 题干 / 表格单元格 / 背诵正文共用）；`# 标题`、`- 列表`、`> 引用` 仍当普通段落 |
 | 渲染 | 原生控件：TextView / FitTableLayout（列宽自适应 + 窄屏缩字号）/ ChartView 自绘 / AdaptiveImageView（原图 ×2 上限、点图看大图）；夜间配色、字号缩放全套跟随 |
 
-### Web 端：`tools/webeditor/src/markdown.ts`（编辑器源码在 `tools/webeditor/`）
+### Web 端：`frontend/src/markdown.ts`（编辑器源码在 `frontend/`）
 
 | 层面 | 现状 |
 |---|---|

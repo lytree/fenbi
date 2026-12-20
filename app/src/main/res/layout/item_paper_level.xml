@@ -14,9 +14,9 @@
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="@dimen/fb_space_12"
-    android:paddingTop="@dimen/fb_space_12"
+    android:minHeight="48dp"
     android:paddingEnd="@dimen/fb_space_12"
-    android:paddingBottom="@dimen/fb_space_12">
+    android:paddingVertical="4dp">
 
     <TextView
         android:id="@+id/title"
@@ -24,7 +24,7 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:ellipsize="end"
-        android:maxLines="2"
+        android:maxLines="1"
         android:textColor="@color/fb_text_title"
         android:textSize="@dimen/fb_text_item_title"
         tools:text="资料分析" />

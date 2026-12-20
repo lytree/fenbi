@@ -20,12 +20,14 @@ internal fun Activity.openNoteEditor(questionId: Long, saved: String, onSave: (S
     val key = questionId.toString()
     val initial = prefs.getString(key, saved) ?: saved
     val b = DialogNoteEditorBinding.inflate(layoutInflater)
-    val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+    val lightBars = resources.getBoolean(R.bool.light_system_bars)
+    val dialog = Dialog(this, if (lightBars) android.R.style.Theme_Material_Light_NoActionBar
+        else android.R.style.Theme_Material_NoActionBar)
     dialog.setContentView(b.root)
     dialog.setCancelable(false)
     dialog.window?.let { window ->
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.applySystemBarIcons(true)
+        window.applySystemBarIcons(lightBars)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     ViewCompat.setOnApplyWindowInsetsListener(b.root) { view, insets ->

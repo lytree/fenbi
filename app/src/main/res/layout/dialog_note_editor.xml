@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@android:color/white">
+    android:background="@color/fb_page_bg">
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -33,7 +33,7 @@
             android:backgroundTint="@color/practice_blue"
             android:gravity="center"
             android:text="保存"
-            android:textColor="@android:color/white" />
+            android:textColor="@color/fb_text_on_primary" />
     </FrameLayout>
 
     <EditText
@@ -42,7 +42,8 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:padding="18dp"
-        android:background="@null"
+        android:layout_marginHorizontal="@dimen/fb_page_pad"
+        android:background="@drawable/bg_fb_card_line"
         android:gravity="top|start"
         android:hint="@string/note_hint"
         android:importantForAutofill="no"

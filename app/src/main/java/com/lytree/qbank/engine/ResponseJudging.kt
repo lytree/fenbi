@@ -14,7 +14,7 @@ internal object BlankAnswerCodec {
         val blanks = if (blankSeparator != null) {
             raw.split(blankSeparator)
         } else {
-            // 旧格式一行/分号代表每空；单个 | 在旧导入中也可能被当作空分隔符。
+            // 旧数据按换行或分号分空。把单个 | 留给下一层，否则备选答案会被误算成额外的空。
             raw.split(Regex("\\R|；|;"))
         }
         return blanks.map { blank ->

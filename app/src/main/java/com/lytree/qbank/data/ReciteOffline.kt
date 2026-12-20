@@ -5,10 +5,48 @@ import android.util.AtomicFile
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.model.Word
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.util.UUID
 
 object ReciteOffline {
+    @Synchronized
+    fun workspaces(context: Context, session: CloudSync.Session): JSONObject? {
+        val target = AtomicFile(file(context, "workspaces-v2", session))
+        val previous = runCatching { JSONObject(target.readFully().decodeToString()) }.getOrNull()
+        val cursor = previous?.optLong("cursor") ?: 0L
+        val next = try {
+            CloudSync.fetchWorkspaces(session, cursor) ?: return null
+        } catch (_: Exception) {
+            return previous
+        }
+        if (!next.has("spaces")) return previous
+        if (next.getLong("since") != 0L) {
+            if (next.getLong("since") != cursor || previous == null) return previous
+            val items = linkedMapOf<String, JSONObject>()
+            for (source in listOf(previous, next)) {
+                val rows = source.getJSONArray("items")
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    items[row.getString("id")] = row
+                }
+            }
+            val removed = next.getJSONArray("removed")
+            for (i in 0 until removed.length()) items.remove(removed.getString(i))
+            next.put("items", JSONArray(items.values))
+        }
+        for (key in listOf("items", "spaces", "tags", "folders", "links")) next.getJSONArray(key)
+        val out = target.startWrite()
+        try {
+            out.write(next.toString().toByteArray())
+            target.finishWrite(out)
+        } catch (e: Exception) {
+            target.failWrite(out)
+            throw e
+        }
+        return next
+    }
+
     fun file(context: Context, kind: String, session: CloudSync.Session): File {
         val key = UUID.nameUUIDFromBytes("${session.baseUrl}\n${session.identifier}".toByteArray())
         return File(context.noBackupFilesDir, "$kind-$key.json")

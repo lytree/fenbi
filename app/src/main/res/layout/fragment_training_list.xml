@@ -14,10 +14,18 @@
 
         <LinearLayout
             style="@style/FbPageColumn"
-            android:paddingTop="@dimen/fb_space_8"
+            android:paddingTop="@dimen/fb_space_16"
             android:paddingBottom="@dimen/fb_space_32">
 
-            <LinearLayout style="@style/FbCard">
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="@string/training_reading" />
+
+            <LinearLayout style="@style/FbCard"
+                android:paddingVertical="2dp">
                 <com.lytree.qbank.ui.FbSettingRow
                     android:id="@+id/politics"
                     android:layout_width="match_parent"
@@ -46,7 +54,16 @@
 
             </LinearLayout>
 
-            <LinearLayout style="@style/FbCard" android:layout_marginTop="12dp">
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_20"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="@string/training_calculation" />
+
+            <LinearLayout style="@style/FbCard"
+                android:paddingVertical="2dp">
                 <com.lytree.qbank.ui.FbSettingRow
                     android:id="@+id/calc"
                     android:layout_width="match_parent"

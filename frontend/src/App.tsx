@@ -1,5 +1,7 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TopBar from './components/TopBar'
+import WorkspacePage from './components/WorkspacePage'
+import { useWorkspaces } from './workspaces'
 import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
 import SheetBar from './components/SheetBar'
@@ -44,6 +46,10 @@ import { hasUnsavedLessonDrafts } from './lesson-draft'
 export default defineComponent({
   name: 'App',
   setup() {
+    const workspaces = useWorkspaces()
+    watch(() => state.mode, mode => {
+      if (mode === 'recite') void workspaces.refresh()
+    }, { immediate: true })
     /** 低于这个宽度默认收起预览，把地方让给编辑区；手动开合后按手动来 */
     const NARROW_PREVIEW = 1023
     const tableMode = ref(false)
@@ -204,6 +210,7 @@ export default defineComponent({
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault()
         if (state.mode === 'recite') {
+          if (workspaces.data.value) return
           if (recite.subject === 'library') void saveLibrary()
           else if (recite.subject === 'mindmap') void saveMindMap()
           else void saveRecite()
@@ -264,6 +271,8 @@ export default defineComponent({
 
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
+      if (state.mode === 'recite' && workspaces.data.value)
+        return <WorkspacePage store={workspaces} onLeave={() => void switchMode('paper')} />
       const overview = bankOverview()
       const home = showHome.value && state.mode === 'paper'
       const sidebarOpen = state.mode === 'paper' && !home && setsOpen.value

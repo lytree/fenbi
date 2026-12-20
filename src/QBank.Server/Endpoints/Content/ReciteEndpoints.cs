@@ -19,6 +19,7 @@ public static class ReciteEndpoints
 
     public static IEndpointRouteBuilder MapReciteEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapWorkspaces();
         app.MapGet("/v1/recite/offline", async (HttpRequest request, QBankDbContext db) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
@@ -102,6 +103,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var body = await ReadObject(request);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON 对象");
@@ -142,6 +145,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var body = await ReadObject(request);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON 对象");
@@ -184,6 +189,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var body = await ReadObject(request);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON 对象");
@@ -218,6 +225,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var removed = await RemoveAsync(db, account.Id, ReciteContent.SubjectLibrary);
             var catalog = ReciteContent.Default(ReciteContent.SubjectLibrary);
@@ -249,6 +258,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var body = await ReadObject(request);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON 对象");
@@ -281,6 +292,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var removed = await RemoveAsync(db, account.Id, ReciteContent.SubjectMindMap);
             var catalog = ReciteContent.Default(ReciteContent.SubjectMindMap);
@@ -382,6 +395,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
             var body = await ReadObject(request);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON 对象");
             var old = ReciteContent.Str(body, "old").Trim();
@@ -410,6 +425,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var body = await ReadObject(request);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON 对象");
@@ -466,6 +483,8 @@ public static class ReciteEndpoints
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
+            if (await WorkspaceEndpoints.Enabled(db, account.Id))
+                return Api.Error(409, "UPGRADE_REQUIRED", "背诵内容已迁入工作集，请升级客户端");
 
             var raw = request.Query["id"].ToString();
             if (!int.TryParse(raw, out var id) || id <= 0)

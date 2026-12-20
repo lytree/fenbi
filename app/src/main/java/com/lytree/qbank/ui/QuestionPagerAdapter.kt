@@ -95,6 +95,7 @@ class QuestionPagerAdapter(
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
     private val practiceLayout: Boolean = false,
     private val paperTextConfig: PaperTextConfig = PaperTextConfig(),
+    private val bindSummary: ((SummaryHolder) -> Unit)? = null,
     private val currentQuestionIndex: () -> Int = { -1 }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var multiQuestionActions = false
@@ -104,6 +105,7 @@ class QuestionPagerAdapter(
         const val TYPE_MODULE = 1
         /** 多题材料组页：上材料 / 中手柄 / 下悬浮题目（item_group_pager_page.xml） */
         const val TYPE_GROUP = 2
+        const val TYPE_SUMMARY = 3
 
         /** 材料组上下占比（手柄距页顶）：偏好键与上下限，比例存 exam_prefs */
         const val PREFS = "exam_prefs"
@@ -191,7 +193,7 @@ class QuestionPagerAdapter(
         pageOfQuestionIndex.getOrNull(questionIndex)?.takeIf { it >= 0 } ?: 0
 
     /** 页码 → 该页第一题的题号。说明页返回该大类的第一题，调用方拿它当作"当前题"的落点即可 */
-    fun questionOfPage(page: Int): Int = pages.getOrNull(page)?.start ?: 0
+    fun questionOfPage(page: Int): Int = pages.getOrNull(page)?.start ?: if (isSummary(page)) questions.lastIndex else 0
 
     /** 页码 → 该页覆盖的题号区间；越界返回 null */
     fun questionsOfPage(page: Int): IntRange? =
@@ -230,9 +232,12 @@ class QuestionPagerAdapter(
     /** 多题材料组页：上材料 / 中手柄 / 下悬浮题目 */
     class GroupVH(val page: ItemGroupPagerPageBinding) : RecyclerView.ViewHolder(page.root)
 
-    override fun getItemCount() = pages.size
+    fun isSummary(position: Int) = bindSummary != null && !readOnly && position == pages.size
+
+    override fun getItemCount() = pages.size + if (isSummary(pages.size)) 1 else 0
 
     override fun getItemViewType(position: Int): Int = when {
+        isSummary(position) -> TYPE_SUMMARY
         pages[position].isModuleIntro -> TYPE_MODULE
         // 平板材料页与多题材料组页共用一套版式（上材料 / 下题目 + 中缝手柄）
         pages[position].isGroup || isSplitPage(pages[position]) -> TYPE_GROUP
@@ -243,6 +248,7 @@ class QuestionPagerAdapter(
         val inflater = LayoutInflater.from(parent.context)
         // 宽度交给 activity_exam.xml 的约束（铺满可用宽度），这里不参与列宽计算
         return when (viewType) {
+            TYPE_SUMMARY -> SummaryHolder(parent)
             TYPE_MODULE -> ModuleVH(ItemModulePageBinding.inflate(inflater, parent, false))
             TYPE_GROUP -> {
                 val b = ItemGroupPagerPageBinding.inflate(inflater, parent, false)
@@ -255,6 +261,10 @@ class QuestionPagerAdapter(
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        if (holder is SummaryHolder) {
+            bindSummary?.invoke(holder)
+            return
+        }
         val page = pages[position]
         when {
             page.isModuleIntro -> bindModuleIntro(holder as ModuleVH, page)
@@ -268,7 +278,7 @@ class QuestionPagerAdapter(
         val ctx = holder.page.root.context
         holder.page.pageScroll.setBackgroundColor(
             ContextCompat.getColor(
-                ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg
+                ctx, if (night) R.color.fb_night_sheet_bg else if (practiceLayout) R.color.fb_page_bg else R.color.fb_sheet_bg
             )
         )
         structure.sectionAt(page.start)?.let { section ->
@@ -297,7 +307,7 @@ class QuestionPagerAdapter(
         holder.page.pageScroll.setBackgroundColor(
             ContextCompat.getColor(
                 container.context,
-                if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg
+                if (night) R.color.fb_night_sheet_bg else if (practiceLayout) R.color.fb_page_bg else R.color.fb_sheet_bg
             )
         )
 
@@ -394,7 +404,7 @@ class QuestionPagerAdapter(
 
         // 卷面底色 / 手柄 grip / 悬浮面板（夜间跟换；版式不动）
         b.root.setBackgroundColor(
-            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else if (practiceLayout) R.color.fb_page_bg else R.color.fb_sheet_bg)
         )
         b.groupHandleBar.setBackgroundResource(
             if (night) R.drawable.bg_fb_drag_bar_night else R.drawable.bg_fb_drag_bar

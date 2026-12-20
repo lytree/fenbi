@@ -17,6 +17,8 @@ import {
   type ReciteFilter, type ReciteProgressData, type ReciteProgressRow,
 } from '../recite-model'
 import ReciteDrill from './ReciteDrill'
+import WorkspacePage from './WorkspacePage'
+import { useWorkspaces } from '../workspaces'
 import MindMapGraph from './MindMapGraph'
 
 type PoliticsView = 'outline' | 'mindmap'
@@ -68,6 +70,7 @@ export default defineComponent({
     onRetrySync: { type: Function as PropType<() => void>, default: undefined },
   },
   setup(props) {
+    const workspaces = useWorkspaces()
     const domain = ref<ReciteDomain>(props.initialDomain)
     const politicsView = ref<PoliticsView>('outline')
     const search = ref('')
@@ -412,6 +415,8 @@ export default defineComponent({
     }
 
     onMounted(async () => {
+      await workspaces.refresh()
+      if (workspaces.data.value) return
       progress.value = loadReciteProgress()
       const [, bundle] = await Promise.all([loadSubjects(), api.reciteOffline()?.catch(() => null)])
       if (bundle && Array.isArray(bundle.library?.items) && Array.isArray(bundle.mindmap?.sections)
@@ -559,6 +564,7 @@ export default defineComponent({
     )
 
     return () => {
+      if (workspaces.data.value) return <WorkspacePage store={workspaces} learning />
       const style = { '--recite-size': size.value + 'px' }
       if (focusKey.value) return (
         <div key="drill" class="learning-recite" style={style}>

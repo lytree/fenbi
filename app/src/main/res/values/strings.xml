@@ -6,8 +6,11 @@
     <string name="recite_tab_common">常识背诵</string>
     <string name="recite_tab_words">词库</string>
     <string name="recite_tab_calc">计算练习</string>
+    <string name="training_reading">背诵学习</string>
+    <string name="training_calculation">基础计算</string>
+    <string name="training_open">打开</string>
     <string name="tab_recite">专项训练</string>
-    <string name="training_politics_desc">按分组学习导图、列表和问答卡片</string>
+    <string name="training_politics_desc">工作集目录、收藏与续读</string>
     <string name="training_library_desc">按主题遮答背诵，筛选未掌握条目</string>
     <string name="training_common_desc">按分类背诵常识卡片</string>
     <string name="training_words_desc">查词释义，积累近义词和成语</string>

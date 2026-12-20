@@ -32,12 +32,14 @@ public static class ImportCommitService
         long now,
         CancellationToken cancellationToken = default)
     {
+        // 提交后响应可能丢失。先重放已确认的结果，避免重试时再次追加题目或误报任务版本冲突。
         if (import.Status == "confirmed" && import.ConfirmedAt > 0)
             return (DeserializeResults(import.ResultJson), null);
         if (import.Status != "ready")
             return (null, "当前导入任务不是可确认状态，请重新上传");
 
         var options = ReadOptions(root);
+        // 外层 baseRev 对应导入预览的更新时间，覆盖单题时还要单独核对题目修订号。
         if (options.BaseRev != 0 && options.BaseRev != import.UpdatedAt)
             return (null, "IMPORT_REVISION_CONFLICT");
 

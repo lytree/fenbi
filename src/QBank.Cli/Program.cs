@@ -57,6 +57,20 @@ internal static class Program
         }
 
         var command = args[0].ToLowerInvariant();
+        if (command == "migrate-recite")
+        {
+            if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))
+            {
+                PrintUsage();
+                return 1;
+            }
+            try { return MigrateReciteAsync(args[1]).GetAwaiter().GetResult(); }
+            catch (Exception ex)
+            {
+                Fail($"背诵迁移未完成 ({ex.GetType().Name})，请核对数据源、账号及内置资产", 1);
+                return 1;
+            }
+        }
         if (command is not ("import" or "--cli-import" or "backup" or "restore"))
         {
             Console.Error.WriteLine($"未知命令：{args[0]}");
@@ -87,6 +101,21 @@ internal static class Program
             Fail($"{ex.GetType().Name}: {ex.Message}", 1);
             return 1;
         }
+    }
+
+    private static async Task<int> MigrateReciteAsync(string accountId)
+    {
+        var options = new DbContextOptionsBuilder<QBankDbContext>();
+        var path = Environment.GetEnvironmentVariable("Db__Path") ?? Environment.GetEnvironmentVariable("QBANK_DB");
+        var provider = Environment.GetEnvironmentVariable("Db__Provider")?.ToLowerInvariant();
+        if ((provider is null or "sqlite") && !File.Exists(path))
+            throw new InvalidOperationException("缺少数据库路径");
+        DatabaseSetup.Configure(options, provider, Environment.GetEnvironmentVariable("Db__ConnectionString"), path ?? "");
+        await using var db = new QBankDbContext(options.Options);
+        if (!await db.Accounts.AnyAsync(a => a.Id == accountId)) throw new InvalidOperationException("无此账号");
+        var imported = await ReciteMigration.ImportAsync(db, accountId);
+        Console.WriteLine(ResultPrefix + JsonSerializer.Serialize(new { imported }));
+        return 0;
     }
 
     private static async Task<int> RunBackupAsync(string command, string file, string[] args)
@@ -228,6 +257,7 @@ internal static class Program
               QBank.Cli import <文件> [选项]
               QBank.Cli backup <系统备份包.zip> [--db <路径>] [--media <目录>]
               QBank.Cli restore <可信系统备份包.zip> --destination <新目录>
+              QBank.Cli migrate-recite <账号ID>    迁移指定账号并停用该账号旧版背诵写入
 
             系统备份包含账号和令牌，未加密。PostgreSQL 恢复需要独立空库。
             备份与恢复环境变量：Db__Provider / Db__ConnectionString / Db__Path / Files__Path

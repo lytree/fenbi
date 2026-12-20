@@ -12,8 +12,8 @@ data class ExamSelectionOptions(
 
 object ExamSelection {
     /**
-     * 在固化题集前筛选题目。随机只打乱题目顺序，材料组内部顺序由 [ExamOrder] 保持。
-     * 这里不能按材料拆分，否则同一材料的小题可能被截断到不同场次。
+     * 先去掉已答题，再由 [ExamOrder] 对剩余题目分组随机，避免已答题占用抽题名额。
+     * 数量上限按小题计算，最后一组材料可能只保留前几题。
      */
     fun select(
         source: List<Question>,

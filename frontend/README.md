@@ -1,11 +1,11 @@
-# Web 题库编辑器（前端）
+# Web 编辑器与学习端
 
 Web 客户端前端源码：**Vue 3 + TSX，禁模板**（仓库里没有 `.vue` 文件，
 所有组件都是 `defineComponent` + 渲染函数/JSX）。
 
-默认产物在 `frontend/dist`，由 `src/QBank.Web` 本地服务或桌面端托管；
-也可用 `WEB_OUT_DIR=../src/QBank.Server/wwwroot/editor` 构建后交给中心服务端 `/web/` 托管。
-`api.ts` 保留了对旧手机局域网接口（`/api/*`）的兼容分支，仅本地直连调试时使用（手机端局域网服务已下线）。
+[编辑器](src/main.tsx) 和 [学习端](src/client-main.tsx) 共用一份 [Vite 构建配置](vite.config.ts)。默认输出到 `frontend/dist/`，中心服务使用 `src/QBank.Server/wwwroot/editor/`。运行与部署命令见 [项目首页](../README.md#从源码启动)。
+
+[api.ts](src/api.ts) 根据已保存的服务端会话选择请求分支。旧 `/api` 分支仍在代码中，当前 Android 不再托管它。调试时先检查会话和请求地址。作答草稿、补传和批改冲突见 [评分与同步](../docs/30-评分与同步.md)。
 
 编译器用 [**vue-jsx**](https://vuejsx.dev/)（Rust / Oxc，Vite 插件 `vue-jsx/vite`），
 不是官方的 Babel 版 `@vitejs/plugin-vue-jsx`：同样的 TSX，构建快一个量级，
@@ -81,8 +81,8 @@ Query 只带 `view / setId / sheet / recordId`，切页与换卷会 `replaceStat
 ## 常用命令
 
 ```bash
-pnpm install       # 首次；锁文件是 pnpm-lock.yaml
-pnpm dev           # 本地起飞 dev server：默认走 /api（局域网直连），顶栏登录服务器后走 /v1
+pnpm install --frozen-lockfile  # 首次；锁文件是 pnpm-lock.yaml
+pnpm dev           # 启动 Vite 开发服务，调试业务请求时另行连接服务端
 pnpm test          # 冒烟 + 材料模式 + 预览同步 + 整页查看 + 题型渲染 + 卷面分章/答题卡 + 笔记
 pnpm build         # 产物写进 dist/
 WEB_OUT_DIR=../src/QBank.Server/wwwroot/editor pnpm build   # 或直接写进中心服务端静态目录

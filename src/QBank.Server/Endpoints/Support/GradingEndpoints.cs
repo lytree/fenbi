@@ -174,6 +174,7 @@ public static class GradingEndpoints
                 account.Id, now, request.HttpContext.RequestAborted);
             if (error == "REV_CONFLICT")
             {
+                // 返回当前修订供批改人对照草稿，自动重试会覆盖另一端刚确认的成绩。
                 var latest = await db.RecordAnswers.AsNoTracking().FirstOrDefaultAsync(a =>
                     a.RecordGid == recordGid && a.QuestionGid == questionGid);
                 return Results.Json(new

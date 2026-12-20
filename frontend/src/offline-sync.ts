@@ -143,6 +143,7 @@ export async function flushOutbox(
             }],
           }),
         })
+        // 每次只推送一条。HTTP 成功后仍要看该条的处理结果，冲突项需要保留在本地。
         const row = response.results?.[0]
         if (row?.status === 'applied' || row?.status === 'merged') {
           item.status = 'synced'

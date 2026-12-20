@@ -6,7 +6,7 @@
   --awb-line: var(--border);
   --awb-panel: var(--bg-container);
   --awb-bg: var(--bg-layout);
-  --awb-accent: var(--primary);
+  --awb-accent: var(--primary-solid);
   position: fixed;
   inset: 0;
   z-index: 80;
@@ -40,7 +40,7 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.awb-root .primary { color: var(--bg-container); background: var(--awb-accent); border-color: var(--awb-accent); }
+.awb-root .primary { color: var(--on-primary); background: var(--awb-accent); border-color: var(--awb-accent); }
 .awb-root .ghost:hover,
 .awb-root .ghost.on { border-color: var(--primary-border); background: var(--primary-bg); color: var(--primary-active); }
 .awb-root .primary:hover { filter: brightness(1.06); }

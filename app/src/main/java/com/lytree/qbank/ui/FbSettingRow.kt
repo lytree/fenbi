@@ -40,6 +40,16 @@ class FbSettingRow @JvmOverloads constructor(
         tvSummary = findViewById(R.id.tvSettingSummary)
     }
 
+    fun showOpenLabel() {
+        findViewById<android.view.View>(R.id.ivSettingArrow).visibility = GONE
+        addView(TextView(context).apply {
+            setText(R.string.training_open)
+            setTextColor(context.getColor(R.color.fb_primary))
+            textSize = 14f
+            setPadding(dp(12), 0, 0, 0)
+        })
+    }
+
     fun setTitle(text: CharSequence) {
         tvTitle.text = text
     }

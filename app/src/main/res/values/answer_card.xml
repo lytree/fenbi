@@ -13,4 +13,5 @@
     <string name="card_favorite">收藏</string>
     <string name="card_stat">%1$s\n%2$d</string>
     <string name="card_progress">答题卡  %1$d/%2$d</string>
+    <string name="card_partial">部分作答</string>
 </resources>

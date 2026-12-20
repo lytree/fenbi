@@ -92,6 +92,7 @@ export default defineComponent({
         ? String(Number(marks.value.reduce((n, x) => n + Number(x), 0).toFixed(8))) : ''
     }
 
+    // 切题回填也会同步触发监听。冲突期间保留草稿原版本，避免下一次输入掩盖服务端变更。
     watch([score, comment], () => {
       const item = current.value
       if (item && !resetting) drafts.set(keyOf(item), { score: score.value, comment: comment.value, rev: conflict.value ? drafts.get(keyOf(item))!.rev : baseRev.value })
@@ -118,6 +119,7 @@ export default defineComponent({
       history.value = []
       if (item?.recordGid) {
         void serverGradingRecord(session.value!, item.recordGid).then((detail) => {
+          // 快速切题时，上一题迟到的响应不能替换当前题的评分历史。
           if (seq !== selection) return
           history.value = detail.revisions.filter((r) => r.questionGid === item.questionGid).slice(0, 20)
           aiConfigured.value = detail.aiConfigured

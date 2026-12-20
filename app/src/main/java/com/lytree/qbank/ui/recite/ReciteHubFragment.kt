@@ -31,6 +31,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     private var outlineActive = false
     private var drillActive = false
     private lateinit var backCallback: OnBackPressedCallback
+    private var workspaces: WorkspaceStudyView? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -61,6 +62,25 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         val context = requireContext().applicationContext
         val session = CloudSync.load(context) ?: return
         viewLifecycleOwner.lifecycleScope.launch {
+            if (section != ReciteSection.CALC) {
+                val data = withContext(Dispatchers.IO) {
+                    runCatching { ReciteOffline.workspaces(context, session) }.getOrNull()
+                }
+                if (CloudSync.load(context) != session) return@launch
+                if (data != null) {
+                    val key = ReciteOffline.file(context, "study-v2", session).nameWithoutExtension
+                    val study = WorkspaceStudyView(requireContext(), data, key)
+                    workspaces = study
+                    childFragmentManager.fragments.forEach { it.view?.visibility = View.GONE }
+                    binding.reciteContent.addView(study)
+                    binding.titleBar.clearActions()
+                    binding.titleBar.setTitle("背诵学习")
+                    binding.titleBar.showBack(true)
+                    binding.titleBar.onBack = { navigateBack() }
+                    backCallback.isEnabled = true
+                    return@launch
+                }
+            }
             val ok = withContext(Dispatchers.IO) {
                 runCatching { ReciteOffline.refresh(context, session) }.isSuccess
             }
@@ -175,6 +195,10 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     }
 
     private fun navigateBack() {
+        if (workspaces != null) {
+            if (workspaces?.back() != true) parentFragmentManager.popBackStack()
+            return
+        }
         when {
             drillActive -> closeDrill()
             outlineActive -> selectSection(ReciteSection.POLITICS)
@@ -193,6 +217,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     override fun refresh() = Unit
 
     override fun onDestroyView() {
+        workspaces = null
         super.onDestroyView()
         _binding = null
     }

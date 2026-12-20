@@ -15,19 +15,13 @@ import com.lytree.qbank.R
 import com.lytree.qbank.databinding.ActivityAnswerCardBinding
 import com.lytree.qbank.databinding.ItemCardNumBinding
 
-/**
- * 答题卡（底部弹层）。对齐参考应用真机抓取（1080x1920 @280dpi）：
- * · 显示完整题集，解析时保留原卷题号
- * · 按模块分组，圆形题号网格（40dp）
- * · 格子状态：已答=雾紫实心 / 未答=浅灰实心 / 当前题=雾紫实心+淡紫环；夜间换晴岚紫与深底；
- *   标记=右上橙点，收藏=下方黄点（对齐真机 answer_card_item_unsure / _collect 角标）
- * · 解析模式只允许跳题或返回
- */
+/** 答题卡弹层与末页共享题号状态，解析模式保留原卷题号。 */
 class AnswerCardActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_COUNT = "count"
         const val EXTRA_ANSWERED = "answered"
+        const val EXTRA_PARTIAL = "partial"
         const val EXTRA_MARKED = "marked"
         const val EXTRA_FAVORITE = "favorite"
         const val EXTRA_GROUPS = "groups"
@@ -60,13 +54,13 @@ class AnswerCardActivity : AppCompatActivity() {
 
         val count = intent.getIntExtra(EXTRA_COUNT, 0)
         val answered = intent.getIntArrayExtra(EXTRA_ANSWERED)?.toSet() ?: emptySet()
+        val partial = intent.getIntArrayExtra(EXTRA_PARTIAL)?.toSet().orEmpty()
         val marked = intent.getIntArrayExtra(EXTRA_MARKED)?.toSet() ?: emptySet()
         val favorite = intent.getIntArrayExtra(EXTRA_FAVORITE)?.toSet() ?: emptySet()
         val groups = intent.getStringArrayListExtra(EXTRA_GROUPS) ?: arrayListOf()
         val current = intent.getIntExtra(EXTRA_CURRENT, -1)
         val night = intent.getBooleanExtra(EXTRA_NIGHT, false)
         applyNightMode(night)
-        adapter.night = night
 
         binding.btnClose.setOnClickListener { dismiss() }
         // 点遮罩关闭（弹层本身吞掉点击，避免误触）
@@ -77,26 +71,8 @@ class AnswerCardActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = dismiss()
         })
 
-        // 真机每行 10 个；按实际屏宽自适应，保证格子触摸区至少 48dp。
-        // 平板（sw600dp）格子本身放大到 52dp，列数上限也放宽——否则一格 52dp、一行只排 10 列，
-        // 800dp 宽的屏上右边会空出一大块。
-        val density = resources.displayMetrics.density
-        val cellDp = maxOf(
-            if (ScreenAdapt.isTablet(resources.configuration)) 48f else 60f,
-            (resources.getDimension(R.dimen.fb_card_num_size)
-                + resources.getDimension(R.dimen.fb_card_num_pad) * 2) / density
-        )
-        val usableDp = resources.configuration.screenWidthDp - 20 // 列表左右各 10dp padding
-        val columns = (usableDp / cellDp).toInt().coerceIn(5, 14)
-
-        val lm = GridLayoutManager(this, columns)
-        lm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-            override fun getSpanSize(position: Int): Int =
-                if (adapter.isGroup(position)) columns else 1
-        }
-        binding.list.layoutManager = lm
-        binding.list.adapter = adapter
-
+        val lm = binding.configureCardGrid(adapter, night)
+        binding.cardStats.text = cardStats(count, answered.size, marked.size, partial.size)
         adapter.onClick = { pos ->
             setResult(RESULT_OK, Intent().putExtra(EXTRA_JUMP, pos))
             dismiss()
@@ -108,6 +84,7 @@ class AnswerCardActivity : AppCompatActivity() {
         val all = (0 until count).toList()
         val states = all.map { i ->
             when {
+                i in partial -> R.string.card_partial
                 i in pending -> R.string.card_pending
                 i in wrong -> R.string.card_wrong
                 i !in answered -> R.string.card_blank
@@ -203,8 +180,46 @@ class AnswerCardActivity : AppCompatActivity() {
     }
 }
 
+internal fun cardStats(total: Int, answered: Int, marked: Int, partial: Int): String =
+    "已答 ${answered - partial} / $total    ·    未答 ${total - answered}    ·    标记 $marked 项" +
+        if (partial > 0) "    ·    部分作答 $partial" else ""
+
+class SummaryHolder(parent: ViewGroup) : RecyclerView.ViewHolder(
+    LayoutInflater.from(parent.context).inflate(R.layout.activity_answer_card, parent, false)
+) {
+    val card = ActivityAnswerCardBinding.bind(itemView)
+    val grid = CardAdapter(summary = true)
+    var gridWidthDp = 0
+
+    init {
+        card.header.visibility = View.GONE
+        card.root.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        val params = card.sheet.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        params.matchConstraintPercentHeight = 1f
+        card.sheet.layoutParams = params
+        card.list.itemAnimator = null
+    }
+}
+
+internal fun ActivityAnswerCardBinding.configureCardGrid(adapter: CardAdapter, night: Boolean): GridLayoutManager {
+    val ctx = root.context
+    adapter.night = night
+    cardStats.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_text_secondary))
+    list.setBackgroundColor(ctx.getColor(if (night) R.color.fb_night_bg else R.color.fb_page_bg))
+    val resources = root.resources
+    val cell = if (adapter.summary) (resources.getDimension(R.dimen.fb_card_num_size) / resources.displayMetrics.density).toInt() + 10 else 66
+    val columns = ((resources.configuration.screenWidthDp - 20) / cell).coerceAtLeast(4)
+    val manager = GridLayoutManager(ctx, columns)
+    manager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+        override fun getSpanSize(position: Int) = if (adapter.isGroup(position)) columns else 1
+    }
+    list.layoutManager = manager
+    list.adapter = adapter
+    return manager
+}
+
 /** 答题卡适配器。按分组标题把题号切成若干「标题 + 网格」的段。 */
-class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+class CardAdapter(val summary: Boolean = false) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private sealed class Row {
         data class Group(val label: String) : Row()
@@ -238,7 +253,7 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         var lastGroup: String? = null
         for (i in positions) {
             val g = groups.getOrNull(i) ?: "未分类"
-            if (g != lastGroup) {
+            if (!summary && g != lastGroup) {
                 out.add(Row.Group(g))
                 lastGroup = g
             }
@@ -270,7 +285,11 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             val tv = inflater.inflate(R.layout.item_card_group, parent, false) as android.widget.TextView
             GroupVH(tv)
         } else {
-            NumVH(ItemCardNumBinding.inflate(inflater, parent, false))
+            val b = ItemCardNumBinding.inflate(inflater, parent, false)
+            if (summary) {
+                b.tvNum.layoutParams = b.tvNum.layoutParams.apply { width = height }
+            }
+            NumVH(b)
         }
     }
 
@@ -305,22 +324,34 @@ class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 val fill = when (row.state) {
                     R.string.card_wrong -> R.color.fb_danger
                     R.string.card_correct -> R.color.fb_success
-                    R.string.card_pending -> R.color.fb_warning
-                    R.string.card_done -> if (night) R.color.fb_night_primary else R.color.practice_blue
-                    else -> if (night) R.color.fb_night_card_num_blank_bg else R.color.fb_card_num_blank_bg
+                    R.string.card_pending, R.string.card_partial -> R.color.fb_warning
+                    R.string.card_done -> when {
+                        summary && night -> R.color.fb_night_primary
+                        summary -> R.color.fb_primary_solid
+                        night -> R.color.fb_night_primary_bg
+                        else -> R.color.fb_primary_bg
+                    }
+                    else -> if (night) R.color.fb_night_card_num_blank_bg else R.color.fb_card_bg
                 }
                 b.tvNum.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
+                    if (summary) shape = GradientDrawable.OVAL else cornerRadius = 8 * ctx.resources.displayMetrics.density
                     setColor(ctx.getColor(fill))
-                    if (isCurrent) setStroke((2 * ctx.resources.displayMetrics.density).toInt(), ctx.getColor(R.color.practice_current))
+                    val outline = if (isCurrent) {
+                        if (night) R.color.fb_night_primary else R.color.fb_primary
+                    } else if (night) R.color.fb_night_border_strong else R.color.fb_primary_ring
+                    if (!summary || !answered) {
+                        val width = (if (isCurrent) 2 else 1) * ctx.resources.displayMetrics.density
+                        setStroke(width.toInt(), ctx.getColor(outline))
+                    }
                 }
                 val textColor = when {
                     row.state == R.string.card_blank -> if (night) R.color.fb_night_card_num_blank_text else R.color.fb_card_num_blank_text
-                    answered && night -> R.color.fb_night_text_on_primary
+                    answered && summary -> if (night) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary
+                    answered -> if (night) R.color.fb_night_primary else R.color.fb_primary
                     else -> R.color.fb_text_on_primary
                 }
                 b.tvNum.setTextColor(ctx.getColor(textColor))
-                b.vMark.backgroundTintList = android.content.res.ColorStateList.valueOf(ctx.getColor(R.color.practice_current))
+                b.vMark.imageTintList = android.content.res.ColorStateList.valueOf(ctx.getColor(R.color.practice_current))
                 b.vFav.backgroundTintList = android.content.res.ColorStateList.valueOf(ctx.getColor(R.color.practice_favorite))
                 b.vMark.visibility = if (row.marked) View.VISIBLE else View.GONE
                 b.vFav.visibility = if (row.favorite) View.VISIBLE else View.GONE

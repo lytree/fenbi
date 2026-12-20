@@ -576,6 +576,7 @@ export const learningApi = {
   ): Promise<LearningSubmitResult> {
     const owner = offlineOwner()
     const recordGid = input.recordGid || `web-${input.clientSessionId.replace(/[^A-Za-z0-9_-]/g, '-')}`
+    // 离线队列重放时已有本地记录。再次入队会让同一次交卷产生新的待上传项。
     const canPersist = opts.persistLocal !== false && hasIndexedDb()
     let persisted = false
     if (canPersist) {
