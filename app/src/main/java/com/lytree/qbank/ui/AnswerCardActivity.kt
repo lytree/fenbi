@@ -286,9 +286,6 @@ class CardAdapter(val summary: Boolean = false) : RecyclerView.Adapter<RecyclerV
             GroupVH(tv)
         } else {
             val b = ItemCardNumBinding.inflate(inflater, parent, false)
-            if (summary) {
-                b.tvNum.layoutParams = b.tvNum.layoutParams.apply { width = height }
-            }
             NumVH(b)
         }
     }
@@ -334,7 +331,7 @@ class CardAdapter(val summary: Boolean = false) : RecyclerView.Adapter<RecyclerV
                     else -> if (night) R.color.fb_night_card_num_blank_bg else R.color.fb_card_bg
                 }
                 b.tvNum.background = GradientDrawable().apply {
-                    if (summary) shape = GradientDrawable.OVAL else cornerRadius = 8 * ctx.resources.displayMetrics.density
+                    shape = GradientDrawable.OVAL
                     setColor(ctx.getColor(fill))
                     val outline = if (isCurrent) {
                         if (night) R.color.fb_night_primary else R.color.fb_primary

@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -316,6 +317,8 @@ class QuestionPagerAdapter(
             val inflater = LayoutInflater.from(container.context)
             for (qi in page.start until page.end) {
                 val card = ItemQuestionPageBinding.inflate(inflater, container, false)
+                // 保留 wrap_content，让长题自然滚动，短题分配视口剩余高度。
+                (card.root.layoutParams as LinearLayout.LayoutParams).weight = 1f
                 card.root.tag = CardHolder(qi, card)
                 container.addView(card.root)
             }
@@ -486,6 +489,7 @@ class QuestionPagerAdapter(
             val inflater = LayoutInflater.from(ctx)
             for (qi in page.start until page.end) {
                 val card = ItemQuestionPageBinding.inflate(inflater, container, false)
+                (card.root.layoutParams as LinearLayout.LayoutParams).weight = 1f
                 card.root.tag = CardHolder(qi, card)
                 container.addView(card.root)
             }
