@@ -4,38 +4,48 @@ import android.content.Context
 import android.util.AtomicFile
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.model.Word
-import org.json.JSONObject
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
 object ReciteOffline {
+    fun copyFile(context: Context, session: CloudSync.Session, space: String) =
+        AtomicFile(file(context, "workspace-" + UUID.nameUUIDFromBytes(space.toByteArray()), session))
+
     @Synchronized
-    fun workspaces(context: Context, session: CloudSync.Session): JSONObject? {
-        val target = AtomicFile(file(context, "workspaces-v2", session))
-        val previous = runCatching { JSONObject(target.readFully().decodeToString()) }.getOrNull()
-        val cursor = previous?.optLong("cursor") ?: 0L
-        val next = try {
-            CloudSync.fetchWorkspaces(session, cursor) ?: return null
-        } catch (_: Exception) {
-            return previous
+    fun local(context: Context, session: CloudSync.Session, space: String): JSONObject? =
+        runCatching { JSONObject(copyFile(context, session, space).readFully().decodeToString()) }.getOrNull()
+            ?: if (space.isEmpty()) migrateCache(context, session) else null
+
+    // 旧版只存一份全量快照。按工作集拆分后，目录不再持有正文。
+    private fun migrateCache(context: Context, session: CloudSync.Session): JSONObject? = runCatching {
+        val legacy = AtomicFile(file(context, "workspaces-v2", session))
+        val doc = JSONObject(legacy.readFully().decodeToString())
+        fun rows(key: String) = doc.getJSONArray(key).let { a -> List(a.length()) { a.getJSONObject(it) } }
+        val groups = listOf("folders", "tags", "items").associateWith { key ->
+            rows(key).groupBy { it.getString("workspaceId") }
         }
-        if (!next.has("spaces")) return previous
-        if (next.getLong("since") != 0L) {
-            if (next.getLong("since") != cursor || previous == null) return previous
-            val items = linkedMapOf<String, JSONObject>()
-            for (source in listOf(previous, next)) {
-                val rows = source.getJSONArray("items")
-                for (i in 0 until rows.length()) {
-                    val row = rows.getJSONObject(i)
-                    items[row.getString("id")] = row
-                }
-            }
-            val removed = next.getJSONArray("removed")
-            for (i in 0 until removed.length()) items.remove(removed.getString(i))
-            next.put("items", JSONArray(items.values))
+        val links = rows("links")
+        for (w in rows("spaces")) {
+            val id = w.getString("id")
+            if (copyFile(context, session, id).baseFile.exists()) continue
+            val copy = JSONObject().put("spaces", JSONArray().put(w))
+            groups.forEach { (key, entries) -> copy.put(key, JSONArray(entries[id].orEmpty())) }
+            val ids = groups.getValue("items")[id].orEmpty().map { it.getString("id") }.toSet()
+            copy.put("links", JSONArray(links.filter { it.optString("firstId") in ids && it.optString("secondId") in ids }))
+            saveCopy(context, session, id, copy)
         }
-        for (key in listOf("items", "spaces", "tags", "folders", "links")) next.getJSONArray(key)
+        val catalog = JSONObject().put("spaces", doc.getJSONArray("spaces")).put("items",
+            JSONArray(rows("items").map { JSONObject(it, arrayOf("id", "workspaceId")) }))
+        saveCopy(context, session, "", catalog)
+        legacy.delete()
+        catalog
+    }.getOrNull()
+
+    @Synchronized
+    fun saveCopy(context: Context, session: CloudSync.Session, space: String, next: JSONObject) {
+        val target = copyFile(context, session, space)
         val out = target.startWrite()
         try {
             out.write(next.toString().toByteArray())
@@ -44,7 +54,6 @@ object ReciteOffline {
             target.failWrite(out)
             throw e
         }
-        return next
     }
 
     fun file(context: Context, kind: String, session: CloudSync.Session): File {

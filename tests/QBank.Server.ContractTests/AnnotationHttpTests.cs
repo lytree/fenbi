@@ -93,6 +93,17 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
         var snapshot = await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot"));
         snapshot.EnsureSuccessStatusCode();
         var item = (await snapshot.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items")[0];
+        var workspace = item.GetProperty("workspaceId").GetString()!;
+        using var catalog = await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot?catalog=1"));
+        var index = await catalog.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.All(index.GetProperty("items").EnumerateArray(), entry => Assert.False(entry.TryGetProperty("body", out _)));
+        using var download = await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot?workspaceId=" + Uri.EscapeDataString(workspace)));
+        var copy = await download.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Single(copy.GetProperty("spaces").EnumerateArray());
+        Assert.NotEmpty(copy.GetProperty("items").EnumerateArray());
+        foreach (var key in new[] { "folders", "tags", "items" })
+            Assert.All(copy.GetProperty(key).EnumerateArray(), row => Assert.Equal(workspace, row.GetProperty("workspaceId").GetString()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot?workspaceId=missing"))).StatusCode);
         var edit = new { action = "item", cursor = 1, title = "修订", id = item.GetProperty("id"),
             workspaceId = item.GetProperty("workspaceId"), directoryId = item.GetProperty("directoryId"),
             body = item.GetProperty("body"), tags = item.GetProperty("tags") };

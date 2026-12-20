@@ -11,9 +11,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.data.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteHubBinding
@@ -58,43 +55,25 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
 
-        applyCurrentPage()
         val context = requireContext().applicationContext
-        val session = CloudSync.load(context) ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
-            if (section != ReciteSection.CALC) {
-                val data = withContext(Dispatchers.IO) {
-                    runCatching { ReciteOffline.workspaces(context, session) }.getOrNull()
-                }
-                if (CloudSync.load(context) != session) return@launch
-                if (data != null) {
-                    val key = ReciteOffline.file(context, "study-v2", session).nameWithoutExtension
-                    val study = WorkspaceStudyView(requireContext(), data, key)
-                    workspaces = study
-                    childFragmentManager.fragments.forEach { it.view?.visibility = View.GONE }
-                    binding.reciteContent.addView(study)
-                    binding.titleBar.clearActions()
-                    binding.titleBar.setTitle("背诵学习")
-                    binding.titleBar.showBack(true)
-                    binding.titleBar.onBack = { navigateBack() }
-                    backCallback.isEnabled = true
-                    return@launch
-                }
-            }
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { ReciteOffline.refresh(context, session) }.isSuccess
-            }
-            if (CloudSync.load(context) != session) return@launch
-            if (ok && !drillActive && !outlineActive && section == ReciteSection.POLITICS) applyCurrentPage()
-            childFragmentManager.fragments.forEach { page ->
-                when (page) {
-                    is ReciteOutlineFragment -> if (ok) page.reloadOffline()
-                    is MindMapFragment -> page.reloadOffline(ok)
-                    is WordListFragment -> if (ok) page.reloadOffline()
-                    is ReciteFragment -> if (ok) page.reloadOffline()
-                }
-            }
+        val session = CloudSync.load(context)
+        if (section == ReciteSection.CALC || session == null) {
+            applyCurrentPage()
+            return
         }
+        val study = WorkspaceStudyView(requireContext(), session, binding.titleBar, viewLifecycleOwner.lifecycleScope)
+        workspaces = study
+        childFragmentManager.fragments.forEach { it.view?.visibility = View.GONE }
+        binding.reciteContent.addView(study)
+        binding.titleBar.showBack(true)
+        binding.titleBar.onBack = { navigateBack() }
+        backCallback.isEnabled = true
+        study.load("")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        workspaces?.checkAccount()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -185,6 +164,15 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         binding.titleBar.showBack(true)
         binding.titleBar.onBack = { navigateBack() }
         (page as? RecitePage)?.bindTitleBar(binding.titleBar)
+        if (section != ReciteSection.CALC && !drillActive && CloudSync.load(requireContext()) == null) {
+            binding.titleBar.addTextAction("本机目录") {
+                val choices = listOf(ReciteSection.POLITICS, ReciteSection.LIBRARY, ReciteSection.COMMON, ReciteSection.WORDS)
+                val names = arrayOf(R.string.recite_tab_politics, R.string.title_recite_politics,
+                    R.string.recite_tab_common, R.string.recite_tab_words).map { getString(it) }
+                android.app.AlertDialog.Builder(requireContext()).setTitle("本机目录")
+                    .setItems(names.toTypedArray()) { _, index -> selectSection(choices[index]) }.show()
+            }
+        }
         if (page is MindMapFragment && ReciteOffline.cached(requireContext(), "library") != null) {
             binding.titleBar.addTextAction(getString(R.string.title_recite_politics)) {
                 outlineActive = true

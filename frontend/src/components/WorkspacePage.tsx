@@ -21,6 +21,104 @@ function toggle(list: string[], id: string) {
   return list.includes(id) ? list.filter(v => v !== id) : [...list, id]
 }
 
+const Structure = defineComponent({
+  props: {
+    item: { type: Object as PropType<Entry>, required: true },
+    editing: Boolean,
+  },
+  emits: ['change'],
+  setup(p, { emit }) {
+    const graph = ref(false), mounted = ref(false), path = ref('0')
+    const folded = ref<string[]>([])
+    const roots = computed(() => p.item.body.nodes ?? [])
+    const entries = computed(() => {
+      const result = new Map<string, MindMapNode>()
+      function walk(list: MindMapNode[], prefix: string) {
+        list.forEach((n, i) => {
+          result.set(prefix + i, n)
+          walk(n.children ?? [], prefix + i + '.')
+        })
+      }
+      walk(roots.value, '')
+      return result
+    })
+    function select(key: string) {
+      path.value = key
+      folded.value = folded.value.filter(k => !key.startsWith(k + '.'))
+    }
+    function outline(list: MindMapNode[], prefix = ''): import('vue-jsx').JSX.Element {
+      return <div class="ws-branch">{list.map((node, i) => {
+        const key = prefix + i
+        const closed = folded.value.includes(key)
+        return <div key={key}>
+          {!!node.children?.length && <button aria-expanded={!closed} onClick={() => folded.value = toggle(folded.value, key)}>{closed ? '▸' : '▾'}</button>}
+          <button class={{active: key === path.value}} onClick={() => select(key)}>{key === path.value && '✓ '}{node.text || '未命名节点'}</button>
+          {!closed && node.children && outline(node.children, key + '.')}
+        </div>
+      })}</div>
+    }
+    return () => {
+      const nodes = roots.value
+      const available = nodes.length > 1 || !!nodes[0]?.children?.length
+      const mapped = graph.value && available
+      const selected = entries.value.get(path.value)
+      const parentKey = path.value.split('.').slice(0, -1).join('.')
+      const parent = entries.value.get(parentKey)
+      const siblings = parent?.children ?? nodes
+      const index = selected ? siblings.indexOf(selected) : -1
+      function move(delta: number) {
+        if (!selected || !siblings[index + delta]) return
+        siblings.splice(index, 1)
+        siblings.splice(index + delta, 0, selected)
+        select((parentKey ? parentKey + '.' : '') + (index + delta))
+        emit('change')
+      }
+      return <div class="ws-structure">
+        {available && <div>
+          <button class={{active: !mapped}} onClick={() => graph.value = false}>大纲</button>
+          <button class={{active: mapped}} onClick={() => { mounted.value = graph.value = true }}>导图</button>
+        </div>}
+        <div class="ws-views">
+          <div class={{concealed: mapped}}>{outline(nodes)}</div>
+          {mounted.value && available && <div class={{concealed: !mapped}}>
+            <MindMapGraph focusPath={path.value} mode={theme.mode} topic={{id:p.item.id, name:p.item.title, nodes, label:'', pairs:[]}}
+              onPick={indices => select(indices.join('.'))}/>
+          </div>}
+        </div>
+        {selected && <strong>当前节点 · {selected.text}</strong>}
+        {!p.editing && selected?.body && <p>{selected.body}</p>}
+        {p.editing && <>
+          {selected && <>
+            <label>节点标题<input value={selected.text} onInput={e => { selected.text = (e.target as HTMLInputElement).value; emit('change') }}/></label>
+            <label>节点正文<textarea value={selected.body ?? ''} onInput={e => { selected.body = (e.target as HTMLTextAreaElement).value; emit('change') }}/></label>
+            <button disabled={index <= 0} onClick={() => move(-1)}>上移</button>
+            <button disabled={index >= siblings.length - 1} onClick={() => move(1)}>下移</button>
+            <small>父级 · {parent?.text || p.item.title}</small>
+            <button onClick={() => {
+              const children = selected.children ??= []
+              children.push({text:''})
+              select(path.value + '.' + (children.length - 1))
+              emit('change')
+            }}>＋子节点</button>
+            <button onClick={() => {
+              if (!confirm('移除此节点及其子节点？')) return
+              siblings.splice(siblings.indexOf(selected), 1)
+              select(parentKey || '0')
+              emit('change')
+            }}>移除</button>
+          </>}
+          <button onClick={() => {
+            const list = p.item.body.nodes ??= []
+            list.push({text:''})
+            select(String(list.length - 1))
+            emit('change')
+          }}>＋节点</button>
+        </>}
+      </div>
+    }
+  },
+})
+
 const Study = defineComponent({
   props: { item: { type: Object as PropType<Entry>, required: true }, kind: { type: String as PropType<Kind>, required: true } },
   setup(p) {
@@ -38,7 +136,7 @@ const Study = defineComponent({
       return <article class="ws-study">
         {title !== text || p.kind === 'words' ? <h2>{title}</h2> : null}
         {p.kind === 'words' && <p>{String(body.pinyin ?? '')}</p>}
-        {body.nodes && p.kind !== 'qa' && <MindMapGraph mode={theme.mode} topic={{ id: p.item.id, name: title, nodes: body.nodes, label: '', pairs: [] }} />}
+        {!!body.nodes?.length && p.kind !== 'qa' && <Structure item={p.item}/>}
         {p.kind === 'pairs' ? <>
           <p>{feedback.value || '先选左项，再选对应的右项'}</p>
           <div class="ws-pairs">{pairs.map((pair, i) => <div key={i}>
@@ -56,7 +154,8 @@ const Study = defineComponent({
           {(p.kind === 'cards' || p.kind === 'outline') && <p>{parts.map((part, i) => <span>{part}{i < parts.length - 1 &&
             <strong>{i < blanks.value || reveal.value ? body.answers?.[i] : ' ____ '}</strong>}</span>)}</p>}
           {!reveal.value && blanks.value < parts.length - 1 && <button onClick={() => blanks.value++}>揭示下一空</button>}
-          <button onClick={() => reveal.value = !reveal.value}>{reveal.value ? '收起' : '查看答案与说明'}</button>
+          {Object.keys(fields[p.kind]).some(k => k !== 'text' && k !== 'answers' && body[k]) &&
+            <button onClick={() => reveal.value = !reveal.value}>{reveal.value ? '收起' : '查看答案与说明'}</button>}
         </>}
         {(reveal.value || p.kind === 'pairs') && Object.entries(fields[p.kind]).map(([key, label]) =>
           key !== 'text' && key !== 'answers' && body[key] ? <p><b>{label}</b>　{String(body[key])}</p> : null)}
@@ -69,6 +168,7 @@ export default defineComponent({
   props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean },
   emits: ['leave'],
   setup(props, { emit }) {
+    const drawer = ref(false)
     const store = props.store
     const data = computed(() => store.data.value!)
     const spaceId = ref(props.learning ? '' : data.value.spaces[0]?.id)
@@ -107,6 +207,7 @@ export default defineComponent({
     function open(row: Entry) {
       if (!canLeave()) return
       if (spaceId.value !== row.workspaceId) reset(row.workspaceId)
+      drawer.value = false
       selected.value = row.id
       if (props.learning) { state.value.last = row.id; remember(); return }
       draft.value = JSON.parse(JSON.stringify(row))
@@ -151,20 +252,13 @@ export default defineComponent({
       window.removeEventListener('online', sync)
       document.removeEventListener('visibilitychange', sync)
     })
-    function nodes(list: MindMapNode[]): import('vue-jsx').JSX.Element {
-      return <div class="ws-nodes">{list.map((n, index) => <div>
-        <input value={n.text} placeholder="节点" onInput={e => { n.text = (e.target as HTMLInputElement).value; dirty.value = true }} />
-        <button onClick={() => { (n.children ??= []).push({ text: '' }); dirty.value = true }}>＋子节点</button>
-        <button onClick={() => { if (confirm('移除此节点及其子节点？')) { list.splice(index, 1); dirty.value = true } }}>移除</button>
-        {n.children && nodes(n.children)}
-      </div>)}<button onClick={() => { list.push({ text: '' }); dirty.value = true }}>＋节点</button></div>
-    }
     function editor(row: Entry, type: Kind) {
       const body = row.body
       return <section class="ws-edit">
         <div class="ws-line"><button onClick={() => preview.value = !preview.value}>{preview.value ? '返回编辑' : '学习预览'}</button>
           <button class="accent" disabled={busy.value || !row.title.trim() || !row.directoryId} onClick={submit}>保存</button></div>
-        {preview.value ? <Study item={row} kind={type}/> : <>
+        {preview.value && <Study item={row} kind={type}/>}
+        <div hidden={preview.value}>
           <label>标题<input value={row.title} onInput={e => { row.title = (e.target as HTMLInputElement).value; dirty.value = true }} /></label>
           <label>所在目录<select value={row.directoryId} onChange={e => { row.directoryId = (e.target as HTMLSelectElement).value; dirty.value = true }}>
             {folders.value.map(f => <option value={f.id}>{f.name}</option>)}</select></label>
@@ -173,7 +267,7 @@ export default defineComponent({
             <textarea rows={key === 'text' || key === 'answer' ? 5 : 2} value={key === 'answers' ? body.answers?.join('\n') : String(body[key] ?? '')}
               onInput={e => { const v = (e.target as HTMLTextAreaElement).value; body[key] = key === 'answers' ? (v ? v.split('\n') : []) : v; dirty.value = true }} />
           </label>)}
-          {body.nodes && nodes(body.nodes)}
+          {(type === 'outline' || type === 'map') && <Structure key={row.id} item={row} editing onChange={() => dirty.value = true}/>}
           {body.pairs && <>{body.pairs.map((pair,i) => <div class="ws-line">
             {(['left','right'] as const).map(k => <input value={pair[k]} placeholder={k === 'left' ? '左项' : '右项'} onInput={e => { pair[k] = (e.target as HTMLInputElement).value; dirty.value = true }} />)}
             <button onClick={() => { body.pairs!.splice(i,1); dirty.value = true }}>移除</button>
@@ -181,7 +275,7 @@ export default defineComponent({
           <label>关联内容<input placeholder="搜索其他条目" value={linkQuery.value} onInput={e => linkQuery.value = (e.target as HTMLInputElement).value}/></label>
           {data.value.items.filter(i => i.id !== row.id && (links.value.includes(i.id) || linkQuery.value && i.title.includes(linkQuery.value))).slice(0,30).map(i =>
             <button class={{active: links.value.includes(i.id)}} onClick={() => { links.value = toggle(links.value, i.id); dirty.value = true }}>{data.value.spaces.find(w => w.id === i.workspaceId)?.name} · {i.title}</button>)}
-        </>}
+        </div>
       </section>
     }
     function dashboard() {
@@ -219,15 +313,15 @@ export default defineComponent({
       </section>
     }
     return () => <div class={['workspace-page', props.learning && 'ws-learn']}>
-      <header>{props.learning ? <button onClick={() => reset('')}>我的工作集</button> : <button onClick={() => canLeave() && emit('leave')}>← 题库编辑</button>}
+      <header>{!props.learning && <button class="ws-toggle" aria-expanded={drawer.value} onClick={() => drawer.value = !drawer.value}>{drawer.value ? '收起目录' : '目录'}</button>}{props.learning ? <button onClick={() => reset('')}>我的工作集</button> : <button onClick={() => canLeave() && emit('leave')}>← 题库编辑</button>}
         <b>{space.value?.name || '背诵'}</b><span role="status">{error.value || store.warning.value || (dirty.value ? '尚未保存' : '')}</span></header>
       {props.learning && !space.value ? dashboard() : props.learning && current.value ? drill(current.value) :
-        <div class="ws-columns">
+        <div class={['ws-columns', { 'ws-drawer': drawer.value || !draft.value }]}>
           {!props.learning && <nav><h3>工作集</h3>{data.value.spaces.map(w =>
             <button class={{active: spaceId.value === w.id}} onClick={() => canLeave() && reset(w.id)}><small style={{color:w.color}}>{w.icon} {kinds[w.kind]}</small>{w.name}</button>)}
             <button onClick={() => creating.value = !creating.value}>＋ 新建工作集</button>
             {creating.value && <form onSubmit={e => { e.preventDefault(); if (canLeave()) void save({ action:'space', title:name.value, kind:kind.value, icon:icon.value, color:color.value }, id => { reset(id); creating.value = false; name.value = '' }) }}>
-              <select v-model={kind.value}>{Object.entries(kinds).map(([k,n]) => <option value={k}>{n}</option>)}</select>
+              <select v-model={kind.value}>{Object.entries(kinds).filter(([k]) => k !== 'map').map(([k,n]) => <option value={k}>{n}</option>)}</select>
               <input required placeholder="名称" v-model={name.value}/><input placeholder="图标" v-model={icon.value}/><input type="color" v-model={color.value}/><button class="accent">创建</button>
             </form>}
           </nav>}
@@ -240,7 +334,7 @@ export default defineComponent({
             {!props.learning && <button onClick={() => create('tag')}>＋ 标签</button>}
           </nav>
           <nav><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
-            {!props.learning && <button class="accent" disabled={!folders.value.length} onClick={() => open({ id:'', title:'', workspaceId:spaceId.value, directoryId:directory.value || folders.value[0].id, tags:[...tagIds.value], body:space.value?.kind === 'map' ? {nodes:[]} : space.value?.kind === 'pairs' ? {pairs:[]} : {} })}>{folders.value.length ? '＋ 新建条目' : '请先创建目录'}</button>}
+            {!props.learning && <button class="accent" disabled={!folders.value.length} onClick={() => open({ id:'', title:'', workspaceId:spaceId.value, directoryId:directory.value || folders.value[0].id, tags:[...tagIds.value], body:(space.value?.kind === 'map' || space.value?.kind === 'outline') ? {nodes:[]} : space.value?.kind === 'pairs' ? {pairs:[]} : {} })}>{folders.value.length ? (space.value?.kind === 'outline' || space.value?.kind === 'map' ? '＋ 新建结构笔记' : '＋ 新建条目') : '请先创建目录'}</button>}
             {items.value.map(i => <button key={i.id} class={{active:selected.value === i.id}} onClick={() => open(i)}>{i.title}</button>)}
           </nav>
           {!props.learning && (draft.value && space.value ? editor(draft.value,space.value.kind) : <section class="ws-empty">选择条目开始编辑</section>)}

@@ -1,6 +1,7 @@
 package com.lytree.qbank
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import androidx.recyclerview.widget.GridLayoutManager
 import org.robolectric.annotation.Config
@@ -20,6 +21,24 @@ import org.robolectric.Shadows.shadowOf
 class AnswerCardActivityTest {
     private fun open(intent: Intent) =
         Robolectric.buildActivity(AnswerCardActivity::class.java, intent).setup().get()
+
+    @Test
+    fun questionNumbersAreCircularInBothCardModes() {
+        val list = open(Intent().putExtra(AnswerCardActivity.EXTRA_COUNT, 2)).findViewById<RecyclerView>(R.id.list)
+        for (summary in listOf(false, true)) {
+            val adapter = CardAdapter(summary)
+            adapter.submit(listOf(0, 1), listOf(R.string.card_blank, R.string.card_done),
+                null, emptySet(), emptySet(), emptyList(), 0)
+            for (i in 0 until adapter.itemCount) {
+                if (adapter.isGroup(i)) continue
+                val holder = adapter.createViewHolder(list, adapter.getItemViewType(i)) as CardAdapter.NumVH
+                adapter.bindViewHolder(holder, i)
+                val number = holder.binding.tvNum
+                assertEquals(number.layoutParams.height, number.layoutParams.width)
+                assertEquals(GradientDrawable.OVAL, (number.background as GradientDrawable).shape)
+            }
+        }
+    }
 
     @Test
     fun wrongSubsetDisplaysOriginalNumbersAndReturnsLocalIndex() {

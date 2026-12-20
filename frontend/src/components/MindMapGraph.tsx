@@ -2,7 +2,7 @@ import { defineComponent, onBeforeUnmount, onMounted, ref, watch, type PropType 
 import type { Markmap } from '@markmap/view'
 import type { MindMapTopic } from '../types'
 import type { GraphMode } from '../mindmap/render'
-import { pathOfGraphNode, topicSignature, topicToGraph } from '../mindmap/tree'
+import { graphNodeId, pathOfGraphNode, topicSignature, topicToGraph } from '../mindmap/tree'
 
 type RenderModule = typeof import('../mindmap/render')
 let renderModule: Promise<RenderModule> | null = null
@@ -28,6 +28,7 @@ export type GraphHandle = {
 export default defineComponent({
   name: 'MindMapGraph',
   props: {
+    focusPath: String,
     topic: { type: Object as PropType<MindMapTopic>, required: true },
     mode: { type: String as PropType<GraphMode>, default: 'light' },
   },
@@ -42,9 +43,16 @@ export default defineComponent({
     let disposed = false
 
     /** 换主题 / 改内容后都要重排一次；等浏览器量完尺寸再 fit，否则拿到的是 0 */
+    function focusSelected() {
+      if (props.focusPath) mm?.focusNode(graphNodeId(props.topic.id, props.focusPath.split('.').map(Number)))
+    }
+    watch(() => props.focusPath, focusSelected)
     const refit = () => {
       cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(() => mm?.fit())
+      raf = requestAnimationFrame(() => {
+        mm?.fit()
+        focusSelected()
+      })
     }
 
     const draw = async () => {

@@ -153,6 +153,12 @@ class MindMapGraphView @JvmOverloads constructor(
     private var fontLevel = 0
 
     /** 长按一个节点：把整句交给宿主（弹窗看全文）；为空时只震一下，不做事 */
+    var pickedPath: String? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+    var onPickPath: ((String) -> Unit)? = null
     var onNodeLongPress: ((String) -> Unit)? = null
 
     /**
@@ -205,7 +211,7 @@ class MindMapGraphView @JvmOverloads constructor(
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 // 用 TapUp 而不是 TapConfirmed：确认要等双击超时，点一下折叠要慢半拍
-                nodeAt(e.x, e.y)?.let { toggle(it) }
+                nodeAt(e.x, e.y)?.let { onPickPath?.invoke(it.path) ?: toggle(it) }
                 return true
             }
 
@@ -648,8 +654,8 @@ class MindMapGraphView @JvmOverloads constructor(
         }
         fillPaint.color = bg
         canvas.drawRoundRect(node.rect, cornerRadius, cornerRadius, fillPaint)
-        if (node.depth == 1) {
-            strokePaint.color = cBranchLine
+        if (node.depth == 1 || pickedPath == node.path) {
+            strokePaint.color = if (pickedPath == node.path) context.getColor(com.lytree.qbank.R.color.fb_primary) else cBranchLine
             canvas.drawRoundRect(node.rect, cornerRadius, cornerRadius, strokePaint)
         }
 
@@ -830,6 +836,14 @@ class MindMapGraphView @JvmOverloads constructor(
             translateY = anchorY - moved.rect.top * scale
             clampTranslation()
         }
+        invalidate()
+    }
+
+    fun centerPicked() {
+        val node = pickedPath?.let { findLayoutByPath(it) } ?: return
+        translateX = width / 2f - node.rect.centerX() * scale
+        translateY = height / 2f - node.rect.centerY() * scale
+        clampTranslation()
         invalidate()
     }
 

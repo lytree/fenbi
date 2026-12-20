@@ -15,8 +15,8 @@
     android:layout_height="match_parent"
     android:background="@color/fb_sheet_bg"
     android:clipToPadding="false"
-    android:fillViewport="false"
-    android:paddingBottom="@dimen/fb_space_24"
+    android:fillViewport="true"
+    android:paddingBottom="12dp"
     android:scrollbars="none">
 
     <LinearLayout

@@ -528,10 +528,15 @@ object CloudSync {
 
     private fun url(raw: String): String = java.net.URLEncoder.encode(raw, "UTF-8")
 
-    internal fun fetchWorkspaces(session: Session, cursor: Long): JSONObject? {
-        val conn = open("${session.baseUrl}/v1/recite/v2/changes?after=$cursor", "GET", session.token)
+    internal fun fetchWorkspaces(session: Session, space: String): JSONObject? {
+        val query = if (space.isEmpty()) "catalog=1" else "workspaceId=" + android.net.Uri.encode(space)
+        val conn = open("${session.baseUrl}/v1/recite/v2/snapshot?$query", "GET", session.token)
         return try {
-            if (conn.responseCode == HttpURLConnection.HTTP_NOT_FOUND) null else JSONObject(readText(conn))
+            when (conn.responseCode) {
+                401, 403 -> throw SecurityException("请重新登录或检查工作集权限")
+                404 -> null
+                else -> JSONObject(readText(conn))
+            }
         } finally {
             conn.disconnect()
         }
