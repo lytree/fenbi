@@ -45,6 +45,7 @@ it('编辑预览不写进度，学习端独立记录继续位置', async () => {
 
 it('结构笔记在大纲和导图之间保留同一份草稿和选中节点', async () => {
   const store = useWorkspaces()
+  store.drafts = async () => []
   const data = fixture()
   data.spaces[0].kind = 'map'
   data.items[0].body = { nodes: [{ text: '根', children: [{text:'子项'}] }] }
