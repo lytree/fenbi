@@ -48,6 +48,9 @@ internal class WorkspaceStudyView(
     private var current = ""
     private var page = 0
     private var listY = 0
+    private var needsRefresh = false
+    private var archived = false
+    private var normalY = 0
     private var homeY = 0
     private var generation = 0
     private var catalogOffline = false
@@ -106,7 +109,7 @@ internal class WorkspaceStudyView(
         if (denied || !checkAccount()) return
         val ticket = ++generation
         if (space.isEmpty()) homeY = scroll.scrollY
-        if (space != id) {
+        if (!download && space != id) {
             space = id
             page = 0
             listY = 0
@@ -125,6 +128,17 @@ internal class WorkspaceStudyView(
             fun display(doc: JSONObject, local: Boolean) {
                 offline = local
                 if (id.isEmpty()) {
+                    if (!local) {
+                        needsRefresh = false
+                        val visible = doc.rows("spaces").map { it.id }.toSet()
+                        val edit = prefs.edit()
+                        for (previous in catalog.rows("spaces")) {
+                            if (previous.id !in visible && saved(previous.id))
+                                edit.putString("orphan:" + previous.id, previous.getString("name"))
+                        }
+                        for (id in visible) edit.remove("orphan:$id")
+                        edit.apply()
+                    }
                     catalogOffline = local
                     catalog = doc
                     home()
@@ -168,15 +182,18 @@ internal class WorkspaceStudyView(
                     label("无访问权限，请重新登录")
                     bar.clearActions()
                 }
-                current.isNotEmpty() -> if (download) toast(if (result.isSuccess) "下载完成" else "下载失败")
+                download -> {
+                    if (result.isSuccess) prefs.edit().remove("access-blocked:$id").apply()
+                    toast(if (result.isSuccess) "下载完成" else "下载失败，已保留原副本")
+                    home()
+                }
+                current.isNotEmpty() -> Unit
                 result.isSuccess -> {
                     prefs.edit().remove("access-blocked:$id").apply()
                     if (id.isEmpty()) homeY = scroll.scrollY
                     if (id.isNotEmpty() && data.has("items")) listY = scroll.scrollY
                     display(result.getOrThrow(), false)
-                    if (download) toast("下载完成")
                 }
-                download -> toast("下载失败，已保留原副本")
                 cache != null -> {
                     if (id.isEmpty()) homeY = scroll.scrollY else listY = scroll.scrollY
                     display(cache, true)
@@ -243,6 +260,7 @@ internal class WorkspaceStudyView(
     private fun clear() {
         column.removeAllViews()
         nav.removeAllViews()
+        if (indexOfChild(nav) > 1) removeViewAt(1)
         scroll.scrollTo(0, 0)
         bar.clearActions()
         bar.setTitle(title())
@@ -255,32 +273,115 @@ internal class WorkspaceStudyView(
     private fun home() {
         clear()
         current = ""
+        bar.addTextAction(if (archived) "总目录" else "归档列表") {
+            if (!archived) normalY = scroll.scrollY
+            archived = !archived
+            homeY = if (archived) 0 else normalY
+            home()
+        }
         bar.addTextAction("•••") { manage() }.contentDescription = "离线管理"
         if (loading) label("正在刷新目录…")
         if (catalogOffline) label("本机目录 · 下拉重试")
         val rows = catalog.rows("items").groupBy { it.getString("workspaceId") }
-        if (!offline && catalog.rows("spaces").isEmpty()) label("当前账号暂无工作集")
-        for (w in catalog.rows("spaces")) {
+        val spaces = catalog.rows("spaces").filter { it.optBoolean("archived", prefs.getBoolean("archive:" + it.id, false)) == archived }
+        if (!loading && spaces.isEmpty()) label(if (archived) "暂无已归档工作集" else "当前账号暂无工作集")
+        for (w in spaces) {
             val list = rows[w.id].orEmpty()
             val status = if (saved(w.id)) "已下载" else "尚未下载"
             button(w.getString("name") + "\n已读 ${list.count { read(it.id) }} / ${list.size}  ·  $status") {
-                load(w.id)
+                if (!loading) load(w.id)
+            }
+            val card = column.getChildAt(column.childCount - 1)
+            fun menu() {
+                val actions = mutableListOf<CharSequence>(if (saved(w.id)) "更新离线副本" else "下载供离线",
+                    if (archived) "取消归档" else "归档（隐藏）")
+                if (w.optBoolean("canDelete")) {
+                    val text = android.text.SpannableString("删除工作集")
+                    text.setSpan(android.text.style.ForegroundColorSpan(context.getColor(R.color.fb_danger_text)),
+                        0, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    actions.add(text)
+                }
+                AlertDialog.Builder(context).setTitle(w.getString("name")).setItems(actions.toTypedArray()) { _, index ->
+                    if (loading || !checkAccount()) return@setItems
+                    homeY = scroll.scrollY
+                    when (index) {
+                        0 -> load(w.id, true)
+                        1 -> changeSpace(w, if (archived) "restore" else "archive")
+                        2 -> confirmRemoval(w)
+                    }
+                }.show().track()
+            }
+            card.setOnLongClickListener { menu(); true }
+            card.setOnContextClickListener { menu(); true }
+            card.setOnKeyListener { _, key, event ->
+                val match = key == android.view.KeyEvent.KEYCODE_MENU ||
+                    key == android.view.KeyEvent.KEYCODE_F10 && event.isShiftPressed
+                if (match && event.action == android.view.KeyEvent.ACTION_UP) menu()
+                match
             }
         }
         restore(homeY)
     }
 
+    private fun confirmRemoval(w: JSONObject) {
+        if (!w.optBoolean("canDelete")) return
+        val dialog = AlertDialog.Builder(context).setTitle("删除「${w.getString("name")}」？")
+            .setMessage("永久删除当前账号下该工作集的目录、条目、自定义题、标签、关联和云端草稿。同步后各设备不再显示该集。学习记录与已下载文件不会远程擦除，其他工作集和题库保留。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("确认删除") { _, _ -> changeSpace(w, "deleteSpace") }
+            .show().track()
+        dialog.getButton(-2).requestFocus()
+        dialog.getButton(-1).setTextColor(context.getColor(R.color.fb_danger_text))
+    }
+
+    private fun changeSpace(w: JSONObject, action: String) {
+        if (loading || !checkAccount()) return
+        if (needsRefresh || catalogOffline || !catalog.has("cursor")) {
+            toast("请先联网刷新目录，核对工作集状态后再操作")
+            load("")
+            return
+        }
+        val ticket = ++generation
+        val cursor = catalog.getLong("cursor")
+        loading = true
+        jobs.launch {
+            val result = withContext(io) {
+                runCatching { CloudSync.changeWorkspace(session, w.id, cursor, action) }
+            }
+            if (ticket != generation || !checkAccount()) return@launch
+            loading = false
+            needsRefresh = true
+            if (result.isFailure) {
+                toast("未确认操作结果，正在刷新目录，请核对后再操作")
+            } else {
+                toast(when (action) {
+                    "deleteSpace" -> "工作集已删除"
+                    "restore" -> "已取消归档"
+                    else -> "已归档，可在归档列表查看"
+                })
+            }
+            load("")
+        }
+    }
+
     private fun manage() {
-        val list = catalog.rows("spaces").filter { saved(it.id) }
+        val list = catalog.rows("spaces").filter { saved(it.id) }.toMutableList()
+        for ((key, name) in prefs.all) {
+            if (!key.startsWith("orphan:")) continue
+            val id = key.removePrefix("orphan:")
+            if (saved(id) && list.none { it.id == id })
+                list.add(JSONObject().put("id", id).put("name", "$name · 已不在目录"))
+        }
         if (list.isEmpty()) return toast("暂无本机下载")
         AlertDialog.Builder(context).setTitle("离线管理")
             .setItems(list.map { it.getString("name") + " · " + size(it.id) }.toTypedArray()) { _, i -> removeCopy(list[i].id) }.show().track()
     }
 
     private fun removeCopy(id: String) {
-        AlertDialog.Builder(context).setMessage("移除本机副本将释放 ${size(id)}，之后需联网阅读。服务器内容和学习记录都会保留。")
+        AlertDialog.Builder(context).setMessage("移除本机副本将释放 ${size(id)}，不会更改服务器内容或学习记录。若工作集已删除，将无法重新下载。")
             .setNegativeButton("取消", null).setPositiveButton("移除") { _, _ ->
                 ReciteOffline.copyFile(context, session, id).delete()
+                prefs.edit().remove("orphan:$id").apply()
                 if (space.isEmpty()) home() else back()
             }.show().track()
     }
@@ -296,6 +397,14 @@ internal class WorkspaceStudyView(
                 f.tags.all { tag -> row.getJSONArray("tags").let { a -> (0 until a.length()).any { a.getString(it) == tag } } } &&
                 (f.query.isBlank() || (row.optString("title") + row.optString("body")).contains(f.query, true))
         }
+    }
+
+    private fun metadata(row: JSONObject): String {
+        val folder = data.rows("folders").find { it.id == row.optString("directoryId") }?.optString("name").orEmpty()
+        val ids = row.getJSONArray("tags").let { a -> List(a.length()) { a.getString(it) }.toSet() }
+        val names = data.rows("tags").filter { it.id in ids }.joinToString("、") { it.getString("name") }
+        return listOfNotNull(folder.takeIf { it.isNotBlank() }?.let { "分类：$it" },
+            names.takeIf { it.isNotBlank() }?.let { "标签：$it" }).joinToString(" · ")
     }
 
     private fun showList() {
@@ -314,7 +423,7 @@ internal class WorkspaceStudyView(
         if (page > 0) button("上一页") { page -= 30; listY = 0; showList() }
         scope.drop(page).take(30).forEach { row ->
             val info = listOf(if (read(row.id)) "已读" else "未读") + marks.filterKeys { marked(it, row.id) }.values
-            button(row.getString("title") + "\n" + info.joinToString(" · ")) { listY = scroll.scrollY; study(row) }
+            button(listOf(row.getString("title"), metadata(row), info.joinToString(" · ")).filter { it.isNotBlank() }.joinToString("\n")) { listY = scroll.scrollY; study(row) }
         }
         if (scope.size > page + 30) button("下一页") { page += 30; listY = 0; showList() }
         restore(listY)
@@ -328,7 +437,14 @@ internal class WorkspaceStudyView(
         fun heading(name: String) = TextView(context).apply { text = name; textSize = 16f; minimumHeight = dp(32) }
         root.addView(heading("筛选条目"))
         val count = heading("")
-        fun update() { count.text = "匹配 ${matches(f).size} 条" }
+        fun update() {
+            count.text = "匹配 ${matches(f).size} 条"
+            if (filters[space] != f) {
+                filters[space] = f.copy(tags = f.tags.toMutableSet(), flags = f.flags.toMutableSet())
+                page = 0
+                listY = 0
+            }
+        }
         val input = EditText(context).apply {
             hint = "搜索标题或正文"
             setText(f.query)
@@ -359,18 +475,11 @@ internal class WorkspaceStudyView(
         root.addView(ScrollView(context).apply { addView(groups) }, LayoutParams(-1, 0, 1f))
         update()
         root.addView(count)
-        fun applyFilters(value: Filters) {
-            filters[space] = value
-            page = 0
-            listY = 0
-            dialog.dismiss()
-            showList()
-        }
+
         val line = LinearLayout(context)
         root.addView(line)
-        button("清除筛选", parent = line) { applyFilters(Filters()) }
-        button("完成", true, parent = line) { applyFilters(f) }
-        root.addView(heading("当前工作集操作"))
+        button("清除筛选", parent = line) { filters.remove(space); page = 0; listY = 0; dialog.dismiss(); showList() }
+        button("完成", true, parent = line) { dialog.dismiss(); showList() }
         val actions = LinearLayout(context)
         root.addView(actions)
         button("学习记录", parent = actions) {
@@ -378,23 +487,20 @@ internal class WorkspaceStudyView(
             val records = data.rows("items").filter { read(it.id) }.sortedByDescending { prefs.getLong("read:" + it.id, 0) }
             val builder = AlertDialog.Builder(context).setTitle("学习记录")
             if (records.isEmpty()) builder.setMessage("此工作集暂无学习记录")
-            else builder.setItems(records.map { it.getString("title") }.toTypedArray()) { _, i ->
+            else builder.setItems(records.map { row ->
+                val qs = row.getJSONObject("body").rows("customQuestions")
+                val completed = qs.count { prefs.contains("custom:$space:${row.id}:${it.id}") }
+                val status = marks.filterKeys { marked(it, row.id) }.values.toMutableList()
+                if (qs.isNotEmpty()) status.add("已核对 $completed / ${qs.size} 题")
+                (listOf(row.getString("title")) + status).joinToString(" · ")
+            }.toTypedArray()) { _, i ->
                 listY = scroll.scrollY
                 scope = records
                 study(records[i])
             }
             builder.show().track()
         }
-        button(if (loading) "下载状态" else if (saved(space)) "管理本机副本" else "下载离线", parent = actions) {
-            dialog.dismiss()
-            when {
-                loading -> AlertDialog.Builder(context).setTitle("下载详情")
-                    .setMessage("正在获取「${title()}」的目录、条目和练习，完成后可离线阅读。")
-                    .setPositiveButton("知道了", null).show().track()
-                saved(space) -> removeCopy(space)
-                else -> load(space, true)
-            }
-        }
+        dialog.setOnDismissListener { if (!denied && current.isEmpty() && space.isNotEmpty()) showList() }
         dialog.setContentView(root)
         root.layoutParams.height = (resources.displayMetrics.heightPixels * .8).toInt()
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -419,6 +525,7 @@ internal class WorkspaceStudyView(
         }.contentDescription = "学习标记"
         if (!body.optString("text").contains("____") || row.getString("title") != body.optString("text"))
             label(row.getString("title"), true)
+        metadata(row).takeIf { it.isNotBlank() }?.let { label(it) }
         fun section(key: String, name: String) {
             val value = body.optString(key, "").trim()
             if (value.isNotEmpty()) { label(name, true); label(value) }
@@ -460,6 +567,14 @@ internal class WorkspaceStudyView(
         }
         if (kind != "qa") section("note", "说明")
         section("source", "出处")
+        val questions = body.rows("customQuestions")
+        if (questions.isNotEmpty()) {
+            label("关联题目（${questions.size}）", true)
+            questions.forEachIndexed { i, q ->
+                button("${i + 1}　" + q.optString("stem")) { practice(questions, i) }
+            }
+        }
+        if (row.optInt("customQuestionCount") > questions.size) label("题目未完整下载，请联网更新离线副本")
         if (scope.size > 1) {
             fun move(delta: Int) {
                 button(if (delta < 0) "‹ 上一条" else "下一条 ›", active = delta > 0, parent = nav) { study(scope[pos + delta]) }
@@ -469,7 +584,9 @@ internal class WorkspaceStudyView(
                 }
             }
             move(-1)
-            button("${pos + 1} / ${scope.size}\n目录", parent = nav) {
+            val large = resources.configuration.fontScale >= 1.3f
+            val directory = if (large) LinearLayout(context).also { addView(it, indexOfChild(nav), LayoutParams(-1, -2)) } else nav
+            button("${pos + 1} / ${scope.size}" + (if (large) " · 目录" else "\n目录"), parent = directory) {
                 val names = scope.map { (if (it.id == current) "✓ 当前 · " else "") + it.getString("title") }
                 AlertDialog.Builder(context).setSingleChoiceItems(names.toTypedArray(), pos) { d, i ->
                     d.dismiss()
@@ -511,30 +628,93 @@ internal class WorkspaceStudyView(
         }
     }
 
+    private data class Round(val order: List<Int>, val choices: List<Int>, var index: Int = 0)
+    private val rounds = mutableMapOf<String, Round>()
+
     private fun pairs(rows: List<JSONObject>) {
         if (rows.isEmpty()) return label("暂无配对内容")
         val prompt = TextView(context).apply { textSize = 20f }
         column.addView(prompt, rowParams())
         val start = column.childCount
+        val key = "$space:$current:$rows"
         fun round() {
             column.removeViews(start, column.childCount - start)
-            val order = rows.shuffled()
-            var i = 0
-            fun show() { prompt.text = "本轮 ${i + 1} / ${order.size}\n" + order[i].getString("left") }
-            show()
-            order.shuffled().forEach { pair ->
-                button(pair.getString("right")) {
-                    if (pair.getString("right") != order[i].getString("right")) toast("再试一次")
-                    else if (++i < order.size) show()
-                    else {
-                        prompt.text = "本轮完成"
-                        column.removeViews(start, column.childCount - start)
-                        button("再练一轮") { round() }
-                    }
+            val state = rounds.getOrPut(key) { Round(rows.indices.shuffled(), rows.indices.shuffled()) }
+            if (state.index == rows.size) {
+                prompt.text = "本轮完成"
+                button("再练一轮") { rounds.remove(key); round() }
+                return
+            }
+            val target = rows[state.order[state.index]]
+            prompt.text = "本轮 ${state.index + 1} / ${rows.size}\n" + target.getString("left")
+            state.choices.forEach { index ->
+                val value = rows[index].getString("right")
+                button(value) {
+                    if (value != target.getString("right")) toast("再试一次")
+                    else { state.index++; round() }
                 }
             }
         }
         round()
+    }
+
+    private fun practice(list: List<JSONObject>, index: Int) {
+        val q = list[index]
+        val options = q.optJSONArray("options")
+        val answer = q.optString("answer")
+        if (q.optString("id").isBlank() || options == null || options.length() < 2 || answer.isBlank() ||
+            q.optString("stem").isBlank() || answer.any { it - 'A' !in 0 until options.length() }) {
+            toast("题目不完整，请联网更新离线副本")
+            return
+        }
+        val key = "custom:$space:$current:" + q.id
+        val multi = q.optString("type") == "multiple"
+        val picks = prefs.getString(key, "").orEmpty().filter { it - 'A' in 0 until options.length() }.toList().toMutableSet()
+        if (!multi && picks.size > 1) picks.clear()
+        val content = vertical().apply { setPadding(dp(16), dp(12), dp(16), dp(16)) }
+        fun paragraph(value: String) = TextView(context).apply {
+            text = value
+            textSize = 17f
+            setTextColor(context.getColor(R.color.fb_text_title))
+            content.addView(this, rowParams())
+        }
+        paragraph(q.getString("stem"))
+        val choices = mutableListOf<android.widget.CheckBox>()
+        repeat(options.length()) { i ->
+            val letter = 'A' + i
+            val choice = android.widget.CheckBox(context).apply {
+                text = "$letter　${options.getString(i)}"
+                minimumHeight = dp(48)
+                isChecked = letter in picks
+                setOnClickListener {
+                    if (!multi) {
+                        picks.clear()
+                        choices.forEach { it.isChecked = it === this }
+                    }
+                    if (isChecked) picks.add(letter) else picks.remove(letter)
+                }
+            }
+            choices.add(choice)
+            content.addView(choice, rowParams())
+        }
+        val feedback = paragraph("").apply { visibility = GONE }
+        val panel = ScrollView(context).apply { addView(content) }
+        val type = when (q.optString("type")) { "judge" -> "判断"; "multiple" -> "多选"; else -> "单选" }
+        val builder = AlertDialog.Builder(context).setTitle("第 ${index + 1} / ${list.size} 题 · $type")
+            .setView(panel).setPositiveButton("核对答案", null).setNegativeButton("返回正文", null)
+        if (index < list.lastIndex) builder.setNeutralButton("下一题") { _, _ -> practice(list, index + 1) }
+        val dialog = builder.show().track()
+        dialog.getButton(-1).setOnClickListener {
+            if (picks.isEmpty()) return@setOnClickListener toast("请先选择")
+            val value = picks.sorted().joinToString("")
+            prefs.edit().putString(key, value).apply()
+            choices.forEach { it.isEnabled = false }
+            it.visibility = GONE
+            val result = if (value == answer) "答对了" else "答错了"
+            feedback.text = "$result · 答案 $answer\n" + q.optString("explanation")
+            feedback.visibility = VISIBLE
+            feedback.doOnLayout { panel.smoothScrollTo(0, feedback.top) }
+        }
     }
 
     private fun question(q: JSONObject) {
@@ -670,6 +850,7 @@ internal class WorkspaceStudyView(
                 space = ""
                 home()
             }
+            archived -> { archived = false; homeY = normalY; home() }
             else -> return false
         }
         return true

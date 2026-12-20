@@ -104,14 +104,44 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
         foreach (var key in new[] { "folders", "tags", "items" })
             Assert.All(copy.GetProperty(key).EnumerateArray(), row => Assert.Equal(workspace, row.GetProperty("workspaceId").GetString()));
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot?workspaceId=missing"))).StatusCode);
+        var content = System.Text.Json.Nodes.JsonNode.Parse(item.GetProperty("body").GetRawText())!.AsObject();
+        var first = new { id = "first", type = "single", stem = "单选", options = new[] { "甲", "乙" }, answer = "B", explanation = "" };
+        var second = first with { id = "second", type = "multiple", stem = "多选", answer = "AB" };
+        content["customQuestions"] = JsonSerializer.SerializeToNode(new[] { first, first });
         var edit = new { action = "item", cursor = 1, title = "修订", id = item.GetProperty("id"),
             workspaceId = item.GetProperty("workspaceId"), directoryId = item.GetProperty("directoryId"),
-            body = item.GetProperty("body"), tags = item.GetProperty("tags") };
+            body = content, tags = item.GetProperty("tags") };
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body: edit))).StatusCode);
+        content["customQuestions"] = JsonSerializer.SerializeToNode(new[] { second, first });
         (await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body: edit))).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body: edit))).StatusCode);
         var delta = await _client.SendAsync(Request(HttpMethod.Get, path + "changes?after=1"));
         var changed = Assert.Single((await delta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
         Assert.Equal("修订", changed.GetProperty("title").GetString());
+        Assert.Equal(2, changed.GetProperty("customQuestionCount").GetInt32());
+        Assert.Equal("second", changed.GetProperty("body").GetProperty("customQuestions")[0].GetProperty("id").GetString());
+
+        async Task<HttpStatusCode> Save(object change) =>
+            (await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body: change))).StatusCode;
+        async Task<JsonElement> Get(string suffix) =>
+            await (await _client.SendAsync(Request(HttpMethod.Get, path + suffix))).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        var draft = new { action = "draft", cursor = 2, workspaceId = workspace, id = "draft-new",
+            body = new { fresh = true, links = Array.Empty<string>(), row = new { id = "draft-new", workspaceId = workspace,
+                title = "未发布", directoryId = item.GetProperty("directoryId"), tags = Array.Empty<string>(), body = content } } };
+        Assert.Equal(HttpStatusCode.OK, await Save(draft));
+        Assert.Single((await Get("drafts")).EnumerateArray());
+        Assert.DoesNotContain("未发布", (await Get("snapshot")).ToString());
+        Assert.Equal(HttpStatusCode.Conflict, await Save(draft with { cursor = 3 }));
+        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "archive", workspaceId = workspace, cursor = 3 }));
+        var spaces = (await Get("snapshot?catalog=1")).GetProperty("spaces");
+        Assert.True(spaces.EnumerateArray().Single(w => w.GetProperty("id").GetString() == workspace).GetProperty("archived").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "restore", workspaceId = workspace, cursor = 4 }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(new { action = "deleteSpace", workspaceId = workspace, cursor = 5 }));
+        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "deleteSpace", workspaceId = workspace, cursor = 5, confirmDelete = true }));
+        Assert.Empty((await Get("drafts")).EnumerateArray());
+        var reset = await Get("changes?after=5");
+        Assert.Equal(0, reset.GetProperty("since").GetInt64());
+        Assert.DoesNotContain(reset.GetProperty("spaces").EnumerateArray(), w => w.GetProperty("id").GetString() == workspace);
     }
 
     [Fact]

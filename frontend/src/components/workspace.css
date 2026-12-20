@@ -48,7 +48,6 @@
 .ws-pairs > div { margin:8px 0 }
 .ws-pairs button { background:var(--bg-sunken); border:1px solid var(--line); text-align:center }
 .ws-pairs button.active { border-color:var(--primary); background:var(--primary-bg) }
-.ws-edit > .ws-line:first-child { position:sticky; top:-20px; background:var(--bg-container); padding-block:10px; z-index:1; border-bottom:1px solid var(--line) }
 .workspace-page header span:not(:empty) { border-radius:var(--radius-sm); padding:8px 12px; background:var(--warning-bg) }
 .ws-structure { text-align:left; margin-block:16px }
 .ws-views { position:relative; margin-block:12px }
@@ -68,4 +67,33 @@
   .workspace-page:not(.ws-learn) .ws-columns:not(.ws-drawer) nav { display:none }
   .workspace-page:not(.ws-learn) .ws-drawer nav { max-height:none }
   .workspace-page:not(.ws-learn) .ws-drawer .ws-edit { display:none }
+}
+.workspace-page dialog { width:min(480px,92vw); max-height:86dvh; margin:auto; padding:24px; color:var(--ink); background:var(--bg-container); border:1px solid var(--line); border-radius:var(--radius-xl); overflow:auto; overflow-wrap:anywhere }
+.workspace-page dialog::backdrop { background:rgb(0 0 0 / 48%) }
+.workspace-page dialog input[type=checkbox] { display:inline-block; width:auto; margin-right:12px; accent-color:var(--accent) }
+.workspace-page dialog .ws-line input,.ws-question>button:first-child { flex:1; min-width:100px }
+.workspace-page .ws-danger,.workspace-page [role=alert] { color:var(--error-text) }
+.workspace-page .ws-danger { border:1px solid currentColor }
+.workspace-page nav button.active { box-shadow:inset 3px 0 var(--accent) }
+.ws-edit footer,.ws-questions { margin-top:22px; padding-top:16px; border-top:1px solid var(--line) }
+.ws-question,.workspace-page button.ws-choice { border:1px solid var(--line); border-radius:var(--radius-lg); margin:10px 0; padding:8px }
+.workspace-page button.ws-choice { width:100%; display:block; min-height:48px }
+.ws-edit h2 { overflow-wrap:anywhere; margin:12px 0 }
+.ws-edit>.ws-line:first-child { position:sticky; top:-16px; z-index:1; background:var(--bg-container); padding:10px 0; justify-content:flex-end; border-bottom:1px solid var(--line) }
+.workspace-page :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.ws-edit { container-type:inline-size }
+.ws-properties { margin:16px 0; padding:16px; background:var(--bg-layout); border:1px solid var(--line); border-radius:var(--radius-lg) }
+.ws-edit .ws-questions,.ws-edit footer { clear:both }
+.ws-edit .ws-questions>.ws-line:first-child { justify-content:space-between }
+.ws-edit>.ws-line button:not(.accent),.ws-properties button:not(.active) { border:1px solid var(--line) }
+.ws-edit .ws-line h2 { flex:1; min-width:10ch; font-size:22px }
+.workspace-page .ws-edit small,.workspace-page nav small { color:var(--text-meta); line-height:1.65; overflow-wrap:anywhere }
+.ws-edit .ws-structure { overflow:auto }
+@container (min-width:660px) {
+  .ws-properties { float:right; width:30%; margin-left:20px }
+  .ws-edit>div:not(.ws-line)>label { overflow:hidden }
+}
+@container (max-width:380px) {
+  .ws-edit>.ws-line:first-child { gap:4px; justify-content:space-between }
+  .ws-edit>.ws-line:first-child button { padding:8px 5px }
 }

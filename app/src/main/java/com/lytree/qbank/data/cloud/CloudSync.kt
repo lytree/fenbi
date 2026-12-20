@@ -528,6 +528,22 @@ object CloudSync {
 
     private fun url(raw: String): String = java.net.URLEncoder.encode(raw, "UTF-8")
 
+    internal fun changeWorkspace(session: Session, id: String, cursor: Long, action: String) {
+        require(action in setOf("archive", "restore", "deleteSpace"))
+        val payload = JSONObject().put("action", action).put("workspaceId", id)
+            .put("cursor", cursor).put("confirmDelete", action == "deleteSpace")
+        val conn = open("${session.baseUrl}/v1/recite/v2/edit", "POST", session.token)
+        try {
+            conn.doOutput = true
+            conn.setRequestProperty("content-type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val response = JSONObject(readText(conn))
+            check(response.getString("id") == id && response.getLong("cursor") > cursor)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     internal fun fetchWorkspaces(session: Session, space: String): JSONObject? {
         val query = if (space.isEmpty()) "catalog=1" else "workspaceId=" + android.net.Uri.encode(space)
         val conn = open("${session.baseUrl}/v1/recite/v2/snapshot?$query", "GET", session.token)

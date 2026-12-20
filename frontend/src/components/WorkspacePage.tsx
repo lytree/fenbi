@@ -1,5 +1,6 @@
-import { computed, defineComponent, onBeforeUnmount, ref, type PropType } from 'vue'
-import { kinds, type Entry, type Kind, type useWorkspaces } from '../workspaces'
+import Questions from './WorkspaceQuestions'
+import { nextTick, computed, defineComponent, onBeforeUnmount, ref, type PropType } from 'vue'
+import { kinds, type Entry, type WorkspaceDraft, type Kind, type useWorkspaces } from '../workspaces'
 import type { MindMapNode } from '../types'
 import MindMapGraph from './MindMapGraph'
 import { theme } from '../theme'
@@ -120,7 +121,7 @@ const Structure = defineComponent({
 })
 
 const Study = defineComponent({
-  props: { item: { type: Object as PropType<Entry>, required: true }, kind: { type: String as PropType<Kind>, required: true } },
+  props: { metadata: Object, item: { type: Object as PropType<Entry>, required: true }, kind: { type: String as PropType<Kind>, required: true } },
   setup(p) {
     const reveal = ref(false), blanks = ref(0), picked = ref(-1), solved = ref<number[]>([]), feedback = ref('')
     const order = (p.item.body.pairs ?? []).map((_, i) => i)
@@ -135,6 +136,7 @@ const Study = defineComponent({
       const parts = text.split('____')
       return <article class="ws-study">
         {title !== text || p.kind === 'words' ? <h2>{title}</h2> : null}
+        {p.metadata}
         {p.kind === 'words' && <p>{String(body.pinyin ?? '')}</p>}
         {!!body.nodes?.length && p.kind !== 'qa' && <Structure item={p.item}/>}
         {p.kind === 'pairs' ? <>
@@ -187,10 +189,164 @@ export default defineComponent({
     const filter = ref<'favorites' | 'review' | ''>('')
     const folders = computed(() => data.value.folders.filter(f => f.workspaceId === spaceId.value))
     const tags = computed(() => data.value.tags.filter(t => t.workspaceId === spaceId.value))
+    const storageKey = store.progressKey + ':drafts'
+    const drafts = ref<Record<string,WorkspaceDraft>>({})
+    if (!props.learning) try { drafts.value = JSON.parse(localStorage.getItem(storageKey) || '{}') }
+    catch { error.value = '本机草稿读取失败' }
+    const rows = computed(() => [
+      ...data.value.items.map(i => drafts.value[i.id]?.row ?? i),
+      ...Object.values(drafts.value).filter(d => d.fresh).map(d => d.row),
+    ])
+    const published = (id: string) => data.value.items.find(i => i.id === id)
+    function writeDrafts(next: Record<string,WorkspaceDraft>) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next))
+        drafts.value = next
+        return true
+      } catch { error.value = '本机草稿写入失败'; return false }
+    }
+    const conflicts = ref(new Set<string>())
+    let syncing = false
+    let draftGeneration = 0
+    async function fetchDrafts() {
+      if (props.learning || syncing || busy.value || dirty.value) return
+      syncing = true
+      const generation = draftGeneration
+      try {
+        const remote = await store.drafts()
+        if (generation !== draftGeneration || busy.value || dirty.value) return
+        conflicts.value.clear()
+        const next: Record<string, WorkspaceDraft> = Object.fromEntries(remote.map(d => [d.row.id,d]))
+        for (const [id,d] of Object.entries(drafts.value)) {
+          if (d.version && !d.pending) continue
+          const cloud = next[id]
+          if (cloud && JSON.stringify(cloud.row) === JSON.stringify(d.row) &&
+              JSON.stringify(cloud.links) === JSON.stringify(d.links)) continue
+          if (cloud?.version !== d.version) conflicts.value.add(id)
+          next[id] = d
+        }
+        if (draft.value && drafts.value[draft.value.id]?.version !== next[draft.value.id]?.version) {
+          const id = draft.value.id
+          const fresh = next[id]?.row ?? published(id)
+          if (fresh) {
+            draft.value = JSON.parse(JSON.stringify(fresh))
+            links.value = [...(next[id]?.links ?? linked(store,id))]
+          } else {
+            draft.value = undefined
+            selected.value = ''
+          }
+        }
+        writeDrafts(next)
+      } catch { error.value = '云端草稿暂不可用，保留本机草稿' }
+      finally { syncing = false }
+    }
+    if (!props.learning) void fetchDrafts()
+    async function preserveCopy(row: Entry) {
+      const copyId = 'draft-' + crypto.getRandomValues(new Uint32Array(4)).join('-')
+      const copy: WorkspaceDraft = {row:{...row,id:copyId,title:row.title + '（本机副本）'},links:[...links.value],fresh:true,pending:true}
+      const next = {...drafts.value,[copyId]:JSON.parse(JSON.stringify(copy))}
+      delete next[row.id]
+      if (!writeDrafts(next)) return
+      conflicts.value.delete(row.id)
+      dirty.value = false
+      open(copy.row)
+      await fetchDrafts()
+      error.value = '修改已另存为本机草稿。可在原条目查看云端版本。'
+    }
+    async function keep(row: Entry) {
+      const id = row.id || 'draft-' + crypto.getRandomValues(new Uint32Array(4)).join('-')
+      draftGeneration++
+      const previous = drafts.value[id]
+      const snapshot: WorkspaceDraft = JSON.parse(JSON.stringify({ row: {...row,id}, links: links.value,
+        fresh: previous?.fresh ?? !row.id, base: previous?.base ?? JSON.stringify(published(id)) }))
+      const local = {...snapshot, version:previous?.version, pending:true}
+      if (!writeDrafts({...drafts.value,[id]:local})) return
+      selected.value = row.id = id
+      dirty.value = false
+      busy.value = true
+      error.value = '草稿已保存到本机，正在同步'
+      try {
+        const result = await store.commit({action:'draft', id, workspaceId:row.workspaceId,
+          draftVersion:previous?.version, body:snapshot})
+        if (writeDrafts({...drafts.value,[id]:{...snapshot,version:result.cursor}})) error.value = '草稿已同步'
+      } catch (e) {
+        error.value = '已保存本机草稿，未确认同步。' + String(e)
+        busy.value = false
+        await fetchDrafts()
+      } finally { busy.value = false }
+    }
+    function forget(id: string) {
+      const next = {...drafts.value}
+      delete next[id]
+      return writeDrafts(next)
+    }
+    const renaming = ref(''), titleInput = ref(''), titleError = ref('')
+    function rename(place: string) {
+      renaming.value = place
+      titleInput.value = draft.value!.title
+      titleError.value = ''
+      void nextTick(() => document.querySelector<HTMLInputElement>('.ws-rename input')?.select())
+    }
+    function titleForm(row: Entry) {
+      return <form class="ws-rename" onSubmit={e => {
+        e.preventDefault()
+        if (!titleInput.value.trim()) { titleError.value = '名称不能为空'; return }
+        row.title = titleInput.value.trim()
+        dirty.value = true
+        renaming.value = ''
+      }}>
+        <input aria-label="条目名称" v-model={titleInput.value} onKeydown={e => { if (e.key === 'Escape') renaming.value = '' }}/>
+        <span role="alert">{titleError.value}</span><button>确认</button>
+        <button type="button" onClick={() => renaming.value = ''}>取消</button>
+      </form>
+    }
+    const tagDialog = ref<HTMLDialogElement>(), deleteDialog = ref<HTMLDialogElement>()
+    const pending = ref<string[]>([]), search = ref('')
+    const uncertain = ref('')
+    async function remove(row: Entry) {
+      const id = row.id
+      const position = items.value.findIndex(i => i.id === id)
+      const neighbor = items.value[position+1] ?? items.value[position-1]
+      function finish() {
+        if (drafts.value[id] && !forget(id)) return
+        dirty.value = false
+        draft.value = undefined
+        selected.value = ''
+        if (neighbor) open(neighbor)
+      }
+      deleteDialog.value?.close()
+      const local = drafts.value[id]
+      if (conflicts.value.has(id)) { error.value = '请先处理草稿冲突'; return }
+      if (local?.fresh && local.version) {
+        await save({action:'discard', workspaceId:row.workspaceId,id,draftVersion:local.version},finish)
+        return
+      }
+      if (!id || local?.fresh) return finish()
+      if (!published(id)?.canDelete && uncertain.value !== id) return
+      if (uncertain.value === id) {
+        await store.refresh()
+        if (store.warning.value) return
+        uncertain.value = ''
+        if (!published(id)) return finish()
+        error.value = '条目仍存在，请重新确认删除'
+        return
+      }
+      await save({action:'delete',workspaceId:row.workspaceId,id,draftVersion:local?.version}, () => {
+        if (!published(id)) finish()
+        else uncertain.value = id
+      })
+      if (published(id)) uncertain.value = id
+    }
+    function meta(row: Entry) {
+      const folder = folders.value.find(f => f.id === row.directoryId)?.name
+      const names = tags.value.filter(t => row.tags.includes(t.id)).map(t => t.name)
+      const value = [folder && '分类：'+folder, names.length ? '标签：'+names.join('、') : ''].filter(Boolean).join(' · ')
+      return value ? <small>{value}</small> : null
+    }
     const items = computed(() => {
       const ids = new Set([directory.value])
       if (directory.value) for (const f of folders.value) if (f.parentId && ids.has(f.parentId)) ids.add(f.id)
-      return data.value.items.filter(i => i.workspaceId === spaceId.value &&
+      return rows.value.filter(i => i.workspaceId === spaceId.value &&
         (!directory.value || ids.has(i.directoryId)) && tagIds.value.every(t => i.tags.includes(t)) &&
         (!filter.value || state.value[filter.value].includes(i.id)) &&
         (!query.value || (i.title + JSON.stringify(i.body)).includes(query.value.trim())))
@@ -201,23 +357,28 @@ export default defineComponent({
       spaceId.value = id
       selected.value = directory.value = query.value = filter.value = ''
       tagIds.value = []
+      renaming.value = ''
       draft.value = undefined
       dirty.value = preview.value = false
     }
     function open(row: Entry) {
+      if (row.id && draft.value?.id === row.id) { drawer.value = false; return }
       if (!canLeave()) return
+      renaming.value = ''
+      error.value = ''
       if (spaceId.value !== row.workspaceId) reset(row.workspaceId)
       drawer.value = false
       selected.value = row.id
       if (props.learning) { state.value.last = row.id; remember(); return }
       draft.value = JSON.parse(JSON.stringify(row))
-      links.value = linked(store, row.id)
+      links.value = [...(drafts.value[row.id]?.links ?? linked(store, row.id))]
       linkQuery.value = ''
       dirty.value = !row.id
       preview.value = false
     }
     async function save(payload: object, done: (id: string) => void) {
       if (busy.value) return
+      draftGeneration++
       busy.value = true
       error.value = ''
       try {
@@ -233,18 +394,33 @@ export default defineComponent({
     }
     function submit() {
       const row = draft.value!
+      row.title = row.title.trim()
       const body = row.body
       if (space.value?.kind === 'words') body.text = row.title
       if (space.value?.kind === 'qa') body.prompt = row.title
       if (space.value?.kind === 'map') body.name = row.title
-      void save({ ...row, id: row.id || undefined, action: 'item', links: links.value }, id => {
+      const local = drafts.value[row.id]
+      if (local && !local.fresh && local.base !== JSON.stringify(published(row.id))) {
+        error.value = '已发布内容已变化，请核对本机草稿'
+        return
+      }
+      void save({ ...row, id: local?.fresh ? undefined : row.id || undefined, action: 'item', draftId:local ? row.id : undefined, draftVersion:local?.version, links: links.value }, id => {
         const saved = data.value.items.find(i => i.id === id)
-        if (saved) { dirty.value = false; open(saved) }
+        if (saved) {
+          if (local) forget(row.id)
+          dirty.value = false
+          draft.value = undefined
+          open(saved)
+        } else error.value = '发布已提交，请刷新核对'
       })
     }
     function prevent(e: BeforeUnloadEvent) { if (dirty.value) e.preventDefault() }
     window.addEventListener('beforeunload', prevent)
-    function sync() { if (props.learning && !document.hidden) void store.refresh() }
+    function sync() {
+      if (document.hidden) return
+      if (props.learning) void store.refresh()
+      else if (!dirty.value && !busy.value) void store.refresh().then(fetchDrafts)
+    }
     window.addEventListener('online', sync)
     document.addEventListener('visibilitychange', sync)
     onBeforeUnmount(() => {
@@ -254,15 +430,35 @@ export default defineComponent({
     })
     function editor(row: Entry, type: Kind) {
       const body = row.body
+      const saved = drafts.value[row.id]
+      const conflict = conflicts.value.has(row.id) || (saved && !saved.fresh && saved.base !== JSON.stringify(published(row.id)))
       return <section class="ws-edit">
         <div class="ws-line"><button onClick={() => preview.value = !preview.value}>{preview.value ? '返回编辑' : '学习预览'}</button>
-          <button class="accent" disabled={busy.value || !row.title.trim() || !row.directoryId} onClick={submit}>保存</button></div>
-        {preview.value && <Study item={row} kind={type}/>}
-        <div hidden={preview.value}>
-          <label>标题<input value={row.title} onInput={e => { row.title = (e.target as HTMLInputElement).value; dirty.value = true }} /></label>
-          <label>所在目录<select value={row.directoryId} onChange={e => { row.directoryId = (e.target as HTMLSelectElement).value; dirty.value = true }}>
+          <button disabled={busy.value || !!renaming.value || !row.title.trim()} onClick={() => keep(row)}>保存草稿</button>
+          <button class="accent" disabled={busy.value || !!conflict || !!renaming.value || !row.title.trim() || !row.directoryId} onClick={submit}>发布</button></div>
+        {conflict && <p role="alert">云端版本已变化。另存本机副本可保留当前修改，再查看云端版本。
+          <button disabled={busy.value} onClick={() => preserveCopy(row)}>另存本机副本</button></p>}
+        {preview.value && <><Study item={row} kind={type} metadata={meta(row) ?? undefined}/><Questions item={row}/></>}
+        <div hidden={preview.value} inert={busy.value}>
+          {!row.id ? <label>标题<input v-model={row.title} onInput={() => dirty.value = true}/></label> :
+            renaming.value === 'detail' ? titleForm(row) : <div class="ws-line"><h2 onDblclick={() => rename('detail')}>{row.title}</h2>
+              <button onClick={() => rename('detail')}>重命名</button></div>}
+          {meta(row)}
+          <div class="ws-properties"><strong>条目属性</strong>
+          <label>分类 · 所在目录<select value={row.directoryId} onChange={e => { row.directoryId = (e.target as HTMLSelectElement).value; dirty.value = true }}>
             {folders.value.map(f => <option value={f.id}>{f.name}</option>)}</select></label>
-          {tags.value.map(t => <button class={{ active: row.tags.includes(t.id) }} onClick={() => { row.tags = toggle(row.tags, t.id); dirty.value = true }}># {t.name}</button>)}
+          {tags.value.filter(t => row.tags.includes(t.id)).map(t => <button class="active" onClick={() => {
+            row.tags = toggle(row.tags,t.id); dirty.value = true
+          }}>{t.name} ×</button>)}
+          <button onClick={() => { pending.value = [...row.tags]; search.value = ''; tagDialog.value?.showModal() }}>＋ 添加标签</button>
+          <dialog ref={tagDialog} aria-label="添加标签">
+            <h3>添加标签</h3><input placeholder="搜索标签" v-model={search.value}/>
+            {tags.value.filter(t => t.name.includes(search.value.trim())).map(t => <label key={t.id}>
+              <input type="checkbox" checked={pending.value.includes(t.id)} onChange={() => pending.value = toggle(pending.value,t.id)}/>{t.name}</label>)}
+            <button onClick={() => tagDialog.value?.close()}>取消</button>
+            <button class="accent" onClick={() => { row.tags = [...pending.value]; dirty.value = true; tagDialog.value?.close() }}>应用标签</button>
+          </dialog>
+          </div>
           {Object.entries(fields[type]).map(([key,label]) => <label>{label}
             <textarea rows={key === 'text' || key === 'answer' ? 5 : 2} value={key === 'answers' ? body.answers?.join('\n') : String(body[key] ?? '')}
               onInput={e => { const v = (e.target as HTMLTextAreaElement).value; body[key] = key === 'answers' ? (v ? v.split('\n') : []) : v; dirty.value = true }} />
@@ -272,21 +468,84 @@ export default defineComponent({
             {(['left','right'] as const).map(k => <input value={pair[k]} placeholder={k === 'left' ? '左项' : '右项'} onInput={e => { pair[k] = (e.target as HTMLInputElement).value; dirty.value = true }} />)}
             <button onClick={() => { body.pairs!.splice(i,1); dirty.value = true }}>移除</button>
           </div>)}<button onClick={() => { body.pairs!.push({ left:'', right:'' }); dirty.value = true }}>＋配对</button></>}
+          <Questions key={row.id} item={row} editing onChange={() => dirty.value = true}/>
           <label>关联内容<input placeholder="搜索其他条目" value={linkQuery.value} onInput={e => linkQuery.value = (e.target as HTMLInputElement).value}/></label>
           {data.value.items.filter(i => i.id !== row.id && (links.value.includes(i.id) || linkQuery.value && i.title.includes(linkQuery.value))).slice(0,30).map(i =>
             <button class={{active: links.value.includes(i.id)}} onClick={() => { links.value = toggle(links.value, i.id); dirty.value = true }}>{data.value.spaces.find(w => w.id === i.workspaceId)?.name} · {i.title}</button>)}
+          {(!row.id || drafts.value[row.id]?.fresh || published(row.id)?.canDelete) && <footer><button class="ws-danger" disabled={busy.value} onClick={() => deleteDialog.value?.showModal()}>删除条目</button></footer>}
+          <dialog ref={deleteDialog} aria-label="删除条目">
+            <h3>删除「{published(row.id)?.title ?? row.title}」？</h3>
+            <p>{!row.id || drafts.value[row.id]?.fresh ? '删除未发布草稿及其已同步版本。' : '已发布条目及其草稿将被删除，学习端同步后不可见。'}
+              自定义题和条目关联一并移除，其他条目、全局标签和题库保留。{dirty.value && '未保存修改将丢失。'}</p>
+            <button autofocus onClick={() => deleteDialog.value?.close()}>取消</button>
+            <button class="ws-danger" onClick={() => void remove(row)}>{row.id && uncertain.value === row.id ? '查询删除结果' : '确认删除'}</button>
+          </dialog>
         </div>
       </section>
     }
+    const archiveView = ref(false), menuId = ref('')
+    const menu = ref<HTMLDialogElement>()
+    const deletion = ref<HTMLDialogElement>()
+    const target = computed(() => data.value.spaces.find(w => w.id === menuId.value))
+    const pendingCheck = ref(false)
+    function manage(e: Event, id: string) {
+      e.preventDefault()
+      menuId.value = id
+      menu.value?.showModal()
+    }
+    async function changeSpace(action: 'archive'|'restore'|'deleteSpace') {
+      const id = menuId.value
+      if (busy.value || !target.value || (action === 'deleteSpace' && !target.value.canDelete)) return
+      menu.value?.close()
+      deletion.value?.close()
+      busy.value = true
+      try {
+        if (pendingCheck.value) {
+          await store.refresh()
+          if (!store.warning.value) pendingCheck.value = false
+          error.value = pendingCheck.value ? '请联网核对上次操作' : '已刷新目录，请核对后重新操作'
+          return
+        }
+        await store.edit({action,workspaceId:id,confirmDelete:action === 'deleteSpace'})
+        const found = data.value.spaces.find(w => w.id === id)
+        if (action === 'deleteSpace' ? !!found : found?.archived !== (action === 'archive')) throw new Error('目录尚未更新')
+        error.value = action === 'deleteSpace' ? '工作集已删除' : action === 'restore' ? '已取消归档' : '已归档，可在归档列表查看'
+        void nextTick(() => document.querySelector<HTMLElement>('.ws-home h2')?.focus())
+      } catch (e) {
+        pendingCheck.value = true
+        error.value = '未确认操作结果，请联网刷新目录。' + String(e)
+      } finally { busy.value = false }
+    }
     function dashboard() {
-      const last = data.value.items.find(i => i.id === state.value.last)
+      const spaces = data.value.spaces.filter(w => !!w.archived === archiveView.value)
       return <section class="ws-home"><h1>背诵学习</h1>
-        {last && <button class="accent" onClick={() => open(last)}>继续学习　{last.title}</button>}
-        <h2>我的工作集</h2><div class="ws-grid">{data.value.spaces.map(w => {
+        <div class="ws-line"><h2 tabindex="-1">{archiveView.value ? '归档列表' : '我的工作集'}</h2>
+          <button onClick={() => archiveView.value = !archiveView.value}>{archiveView.value ? '返回总目录' : '归档列表'}</button></div>
+        {!spaces.length && <p>{archiveView.value ? '暂无已归档工作集' : '暂无工作集'}</p>}
+        <dialog ref={menu} aria-label="工作集操作">
+          <h3>{data.value.spaces.find(w => w.id === menuId.value)?.name}</h3>
+          <button onClick={async () => {
+            menu.value?.close()
+            try { await store.download(menuId.value); error.value = '已下载供离线学习' }
+            catch (e) { error.value = String(e) }
+          }}>下载供离线</button>
+          <button onClick={() => changeSpace(archiveView.value ? 'restore' : 'archive')}>{archiveView.value ? '取消归档' : '归档（隐藏）'}</button>
+          {target.value?.canDelete && <button class="ws-danger" onClick={() => { menu.value?.close(); deletion.value?.showModal() }}>删除工作集</button>}
+          <button onClick={() => menu.value?.close()}>取消</button>
+        </dialog>
+        <dialog ref={deletion} aria-label="确认删除工作集">
+          <h3>删除「{target.value?.name}」？</h3>
+          <p>将永久删除当前账号下该工作集的目录、条目、自定义题、标签、关联和云端草稿。同步后各设备不再显示该集。本机记录和其他设备离线文件不会被远程擦除。其他工作集与题库保留。</p>
+          <button autofocus onClick={() => deletion.value?.close()}>取消</button>
+          <button class="ws-danger" disabled={busy.value} onClick={() => changeSpace('deleteSpace')}>确认删除</button>
+        </dialog>
+        <div class="ws-grid">{spaces.map(w => {
           const list = data.value.items.filter(i => i.workspaceId === w.id)
           const count = list.filter(i => state.value.mastered.includes(i.id)).length
-          return <article style={{ borderTopColor: w.color || 'var(--primary)' }}>
-            <button onClick={() => reset(w.id)}><small>{kinds[w.kind]}</small><h3>{w.icon} {w.name}</h3>
+          return <article key={w.id} onContextmenu={e => manage(e,w.id)}
+            onKeydown={e => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) manage(e,w.id) }}
+            style={{ borderTopColor: w.color || 'var(--primary)' }}>
+            <button aria-haspopup="dialog" aria-description="工作集操作，按 Shift+F10" onClick={() => reset(w.id)}><small>{kinds[w.kind]}</small><h3>{w.icon} {w.name}</h3>
             <progress value={count} max={list.length || 1}/>　{count} / {list.length}</button>
             {(['favorites','review'] as const).map(k => <button onClick={() => { reset(w.id); filter.value = k }}>{k === 'favorites' ? '收藏' : '复习'} {list.filter(i => state.value[k].includes(i.id)).length}</button>)}
           </article>
@@ -300,7 +559,8 @@ export default defineComponent({
           <button onClick={() => selected.value = ''}>← {space.value?.name}</button>
           {pos >= 0 && <span>{pos + 1} / {items.value.length}</span>}
         </div>
-        <Study key={row.id} item={row} kind={space.value!.kind}/>
+        <Study key={row.id} item={row} kind={space.value!.kind} metadata={meta(row) ?? undefined}/>
+        <Questions key={row.id + "-practice"} item={row} progress={store.progressKey}/>
         <div class="ws-line">
           <button disabled={pos <= 0} onClick={() => open(items.value[pos-1])}>上一条</button>
           {(['favorites','review','mastered'] as const).map((k,i) => <button class={{ active: state.value[k].includes(row.id) }} onClick={() => {
@@ -335,7 +595,13 @@ export default defineComponent({
           </nav>
           <nav><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
             {!props.learning && <button class="accent" disabled={!folders.value.length} onClick={() => open({ id:'', title:'', workspaceId:spaceId.value, directoryId:directory.value || folders.value[0].id, tags:[...tagIds.value], body:(space.value?.kind === 'map' || space.value?.kind === 'outline') ? {nodes:[]} : space.value?.kind === 'pairs' ? {pairs:[]} : {} })}>{folders.value.length ? (space.value?.kind === 'outline' || space.value?.kind === 'map' ? '＋ 新建结构笔记' : '＋ 新建条目') : '请先创建目录'}</button>}
-            {items.value.map(i => <button key={i.id} class={{active:selected.value === i.id}} onClick={() => open(i)}>{i.title}</button>)}
+          {items.value.map(i => {
+            const row = draft.value?.id === i.id ? draft.value : i
+            return renaming.value === 'list' && row === draft.value ? titleForm(row) :
+              <button key={i.id} class={{active:selected.value === i.id}} onClick={() => open(i)}
+                onDblclick={() => { if (!props.learning && draft.value?.id === i.id) rename('list') }}>
+                {row.title}{drafts.value[i.id] && ' · 草稿'}{meta(row)}</button>
+          })}
           </nav>
           {!props.learning && (draft.value && space.value ? editor(draft.value,space.value.kind) : <section class="ws-empty">选择条目开始编辑</section>)}
         </div>}
