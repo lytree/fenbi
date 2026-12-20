@@ -10,9 +10,9 @@
 
   版式规则（粉笔口径）：
   · 页面左右 16dp、卡间距 12dp、卡内 16dp、区块间距 24dp
-  · 卡片白底 8dp 圆角、无阴影（靠页面底色分层）；首页「我的试卷」的列表卡例外：
+  · 卡片白底 12dp 圆角、无阴影；
     页面底与白卡只差一档，导入分组卡 / 试卷卡统一加 1dp 描边（fb_border）把轮廓画出来
-  · 主按钮 46dp 高 / 23dp 胶囊；次按钮同尺寸浅蓝底
+  · 主按钮 46dp 高 / 10dp 圆角；次按钮同尺寸浅蓝底
   · 标签 3dp 小圆角、11sp；胶囊 chip 30dp 高 / 15dp 圆角
   · 顶栏 44dp 白底 + 0.5dp 底分割线；底栏白底 + 0.5dp 顶分割线 + 上下 10dp
 -->
@@ -39,12 +39,12 @@
         <item name="android:paddingEnd">@dimen/fb_page_pad</item>
     </style>
 
-    <!-- 卡片：白底 8dp 圆角 + 16dp 内边距，内部竖向排列 -->
+    <!-- 卡片：白底 12dp 圆角 + 16dp 内边距，内部竖向排列 -->
     <style name="FbCard">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:orientation">vertical</item>
-        <item name="android:background">@drawable/bg_fb_card</item>
+        <item name="android:background">@drawable/bg_fb_card_line</item>
         <item name="android:padding">@dimen/fb_card_pad</item>
     </style>
 
@@ -349,7 +349,7 @@
          5. 按钮
          ============================================================ -->
 
-    <!-- 主按钮：46dp 高 / 23dp 胶囊 / 烟霞紫实心 + 深紫字 -->
+    <!-- 主按钮：46dp 高 / 10dp 圆角 / 烟霞紫实心 + 深紫字 -->
     <style name="FbPrimaryButton" parent="Widget.MaterialComponents.Button">
         <item name="android:layout_height">@dimen/fb_btn_h</item>
         <item name="android:textSize">@dimen/fb_btn_text_size</item>

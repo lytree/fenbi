@@ -709,7 +709,6 @@ class ExamActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = { q -> onAnswered(q) },
-            bindExamEnd = ::bindExamEnd,
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
@@ -718,7 +717,7 @@ class ExamActivity : AppCompatActivity() {
             answerStateProvider = { q -> answerStates[q.id] }
         )
         binding.questionList.layoutManager = LinearLayoutManager(this)
-        binding.questionList.adapter = adapter
+        binding.questionList.adapter = androidx.recyclerview.widget.ConcatAdapter(adapter, summaryFooter)
         binding.questionList.itemAnimator = null
         binding.questionList.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
@@ -729,7 +728,7 @@ class ExamActivity : AppCompatActivity() {
                 if (!useList || inkMode || splitMode) return
                 (rv.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
                     ?.let {
-                        if (it >= 0 && it != currentPos) {
+                        if (it in questions.indices && it != currentPos) {
                             currentPos = it
                             // 遮盖层一直挂在那（只是退出写画后不画），滚动换题时要跟着换绑笔迹
                             syncInkQuestion()
@@ -745,6 +744,7 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun setupPager() {
         pagerAdapter = QuestionPagerAdapter(
+            bindSummary = ::bindSummary,
             currentQuestionIndex = { currentPos },
             questions = questions,
             structure = structure,
@@ -764,7 +764,6 @@ class ExamActivity : AppCompatActivity() {
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = { q -> onAnswered(q) },
-            bindExamEnd = ::bindExamEnd,
             onTextAnswerChanged = { q -> onTextAnswered(q) },
             onStructuredAnswerChanged = { q, payload, summary -> onStructuredAnswered(q, payload, summary) },
             onFullScreenWrite = { q, text -> launchFullScreenWriting(q, text) },
@@ -783,6 +782,15 @@ class ExamActivity : AppCompatActivity() {
                 // 页码表里夹着「模块说明页」，所以要换回题号——否则说明页会被当成一道题。
                 if (useList || splitMode || inkMode) return
                 // 材料组页一页多题：页内正在看的那道题不该被翻页回调重置成组首题
+                if (pagerAdapter.isSummary(position)) {
+                    currentPos = questions.lastIndex
+                    // 相邻页可能在最后一题作答前已被预加载。
+                    binding.pager.post {
+                        if (pagerAdapter.isSummary(position)) pagerAdapter.notifyItemChanged(position)
+                    }
+                    syncInkQuestion()
+                    return
+                }
                 val range = pagerAdapter.questionsOfPage(position)
                 if (range == null || currentPos !in range) {
                     currentPos = pagerAdapter.questionOfPage(position)
@@ -1343,7 +1351,7 @@ class ExamActivity : AppCompatActivity() {
     private fun listFirstVisible(): Int =
         (binding.questionList.layoutManager as? LinearLayoutManager)
             ?.findFirstVisibleItemPosition()
-            ?.takeIf { it >= 0 } ?: currentPos
+            ?.takeIf { it in questions.indices } ?: currentPos
 
     /**
      * Android 15 起强制 edge-to-edge，顶栏会被状态栏压住。
@@ -1520,7 +1528,7 @@ class ExamActivity : AppCompatActivity() {
                 for (i in 0 until rv.childCount) {
                     val child = rv.getChildAt(i)
                     val pos = rv.getChildAdapterPosition(child)
-                    if (pos < 0) continue
+                    if (pos !in questions.indices) continue
                     addQuestion(child, questions.getOrNull(pos)?.id ?: 0L)
                     addMaterialInCard(child, pos)
                 }
@@ -1604,10 +1612,12 @@ class ExamActivity : AppCompatActivity() {
         if (!::inkToolbar.isInitialized) return   // onCreate 期间滚动回调可能先到
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
         val onModuleIntro = !splitMode && !useList && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
-        binding.tvExamProgress.text = getString(R.string.question_index, currentPos + 1, questions.size)
+        val summary = !splitMode && !useList && pagerAdapter.isSummary(binding.pager.currentItem)
+        binding.tvExamProgress.text = if (summary) getString(R.string.action_answer_card)
+            else getString(R.string.question_index, currentPos + 1, questions.size)
         // 顶栏标记跟随当前题。
         refreshTopActions()
-        val inkQ = if (onModuleIntro) null else currentQuestion()
+        val inkQ = if (onModuleIntro || summary) null else currentQuestion()
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
         // 每题用时：换题就把表拨到当前题（说明页 / 无题时不计时），上一题的秒数同时落库
         if (::questionTimer.isInitialized) questionTimer.switchTo(inkQ?.id)
@@ -1652,6 +1662,7 @@ class ExamActivity : AppCompatActivity() {
         val singleQuestionPage = singleMode && !pagerAdapter.isModuleIntroPage(page) &&
             (pagerAdapter.questionsOfPage(page)?.count() ?: 2) <= 1
         binding.renderPracticeHeader(multiBrowse, singleQuestionPage, splitMode, reciteMode)
+        if (!useList && !splitMode && pagerAdapter.isSummary(page)) binding.btnSubmitTop.visibility = View.GONE
         if (!singleQuestionPage) return
         val q = currentQuestion() ?: return
         val iconColor = ContextCompat.getColor(this, if (nightMode) R.color.fb_night_icon else R.color.fb_icon)
@@ -2240,6 +2251,7 @@ class ExamActivity : AppCompatActivity() {
         ScreenAdapt.applyOrientation(this)
         if (::adapter.isInitialized) {
             adapter.notifyDataSetChanged()
+            summaryFooter.notifyDataSetChanged()
             pagerAdapter.notifyDataSetChanged()
         }
         // 分屏右栏：这组题的每一张卡都按新宽度重排（大图 / 表格才不会留白或溢出）
@@ -2272,6 +2284,7 @@ class ExamActivity : AppCompatActivity() {
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx < 0) return
         adapter.notifyItemChanged(idx)
+        refreshSummaryFooter()
         pagerAdapter.notifyItemChanged(pagerAdapter.pageOfQuestion(idx))
         // 单题浏览时同一个状态还挂在顶栏那两个按钮上
         refreshTopActions()
@@ -2292,6 +2305,7 @@ class ExamActivity : AppCompatActivity() {
         adapter.showInk = !reciteMode
         pagerAdapter.showInk = !reciteMode
         adapter.notifyDataSetChanged()
+        summaryFooter.notifyDataSetChanged()
         pagerAdapter.notifyDataSetChanged()
         refreshAnswerEntry()
         // 顶栏两个按钮的显隐 / 状态与题卡口径一起刷新（夜间颜色也在这里换）
@@ -2422,7 +2436,7 @@ class ExamActivity : AppCompatActivity() {
     private fun applyNightMode() {
         val night = nightMode
 
-        val pageBg = color(if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+        val pageBg = color(if (night) R.color.fb_night_sheet_bg else R.color.fb_page_bg)
         val barBg = color(if (night) R.color.fb_night_bar else R.color.fb_bar_bg)
         val titleColor = color(if (night) R.color.fb_night_text else R.color.fb_text_title)
         val bodyColor = color(if (night) R.color.fb_night_text_body else R.color.fb_text_secondary)
@@ -2519,6 +2533,43 @@ class ExamActivity : AppCompatActivity() {
 
     // ---------------- 答题卡 ----------------
 
+    private val summaryFooter = object : androidx.recyclerview.widget.RecyclerView.Adapter<SummaryHolder>() {
+        override fun getItemCount() = if (reciteMode) 0 else 1
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) = SummaryHolder(parent)
+        override fun onBindViewHolder(holder: SummaryHolder, position: Int) = bindSummary(holder)
+    }
+
+    private fun bindSummary(holder: SummaryHolder) {
+        val card = holder.card
+        if (card.list.adapter == null || holder.gridWidthDp != resources.configuration.screenWidthDp) {
+            card.configureCardGrid(holder.grid, nightMode)
+            holder.gridWidthDp = resources.configuration.screenWidthDp
+        }
+        holder.grid.night = nightMode
+        val bg = getColor(if (nightMode) R.color.fb_night_bg else R.color.fb_card_bg)
+        card.sheet.setBackgroundColor(bg)
+        card.list.setBackgroundColor(bg)
+        card.cardStats.setTextColor(getColor(if (nightMode) R.color.fb_night_text_body else R.color.fb_text_secondary))
+        val states = questions.map {
+            when {
+                isFullyAnswered(it) -> R.string.card_done
+                hasVisibleAnswer(it) -> R.string.card_partial
+                else -> R.string.card_blank
+            }
+        }
+        val pins = questions.indices.filter { questions[it].id in marked }.toSet()
+        val stars = questions.indices.filter { questions[it].id in favorites }.toSet()
+        val partial = states.count { it == R.string.card_partial }
+        card.cardStats.text = cardStats(questions.size, states.count { it != R.string.card_blank }, pins.size, partial)
+        holder.grid.submit(questions.indices.toList(), states, null, pins, stars, emptyList(), -1)
+        holder.grid.onClick = { jumpTo(it) }
+        card.btnSubmit.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            getColor(if (nightMode) R.color.fb_night_primary else R.color.fb_primary_solid)
+        )
+        card.btnSubmit.setTextColor(getColor(if (nightMode) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary))
+        card.btnSubmit.setOnClickListener { if (!submitting && !submitted) confirmSubmit() }
+    }
+
     private val endCards = java.util.WeakHashMap<android.widget.TextView, Unit>()
 
     private fun bindExamEnd(card: ItemQuestionPageBinding, position: Int) {
@@ -2534,7 +2585,12 @@ class ExamActivity : AppCompatActivity() {
         refreshExamEnd()
     }
 
+    private fun refreshSummaryFooter() {
+        if (::adapter.isInitialized && !reciteMode) summaryFooter.notifyItemChanged(0)
+    }
+
     private fun refreshExamEnd() {
+        refreshSummaryFooter()
         if (endCards.isEmpty()) return
         val answered = questions.count { hasVisibleAnswer(it) }
         val partial = answered - questions.count { isFullyAnswered(it) }
@@ -2552,6 +2608,7 @@ class ExamActivity : AppCompatActivity() {
             putExtra(AnswerCardActivity.EXTRA_READ_ONLY, reciteMode)
             putExtra(AnswerCardActivity.EXTRA_COUNT, questions.size)
             putExtra(AnswerCardActivity.EXTRA_ANSWERED, answeredPos.toIntArray())
+            putExtra(AnswerCardActivity.EXTRA_PARTIAL, answeredPos.filterNot { isFullyAnswered(questions[it]) }.toIntArray())
             putExtra(AnswerCardActivity.EXTRA_MARKED, markedPos.toIntArray())
             putExtra(AnswerCardActivity.EXTRA_FAVORITE, favoritePos.toIntArray())
             putExtra(AnswerCardActivity.EXTRA_GROUPS, groupLabels())

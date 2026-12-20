@@ -91,6 +91,8 @@
 
         <CheckBox
             android:id="@+id/cbAllowHttp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             style="@style/FbCheckBox"
             android:layout_marginTop="@dimen/fb_space_8"
             android:text="允许 HTTP 明文地址（仅限可信内网）" />

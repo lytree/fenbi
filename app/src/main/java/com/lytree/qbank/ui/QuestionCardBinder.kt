@@ -199,12 +199,12 @@ object QuestionCardBinder {
         // ---- 卷面底色 ----
         val landscapeCard = practiceList && ctx.resources.configuration.orientation ==
             android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        if (practiceList) {
+        if (practice) {
             // 旋转时 Activity 不重建，复用的题卡也要清除横屏留白。
             val lp = b.root.layoutParams as android.view.ViewGroup.MarginLayoutParams
             val metrics = ctx.resources.displayMetrics
-            val side = if (landscapeCard) (metrics.widthPixels * 88f / 1920f).toInt() else 0
-            val gap = if (landscapeCard) (15 * metrics.density).toInt() else 0
+            val side = if (landscapeCard) (metrics.widthPixels * 88f / 1920f).toInt() else (12 * density).toInt()
+            val gap = (12 * density).toInt()
             lp.setMargins(side, gap, side, 0)
             b.root.layoutParams = lp
         }
@@ -215,9 +215,10 @@ object QuestionCardBinder {
                 val tint = ctx.getColor(if (verdict) R.color.review_right_header else R.color.review_wrong_header)
                 colors = intArrayOf(tint, *IntArray(7) { android.graphics.Color.WHITE })
             }
-        } else if (landscapeCard) {
+        } else if (practice) {
             b.root.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 12 * ctx.resources.displayMetrics.density
+                cornerRadius = 12 * density
+                setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_border_strong else R.color.fb_border))
                 setColor(ctx.getColor(if (night) R.color.practice_night_card else R.color.fb_sheet_bg))
             }
         } else {
@@ -1303,13 +1304,14 @@ object QuestionCardBinder {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
             if (practice) {
                 val density = ctx.resources.displayMetrics.density
-                val size = (38 * density * (fontScale / 1.15f).coerceAtLeast(1f)).toInt()
+                val size = (30 * density * (fontScale / 1.15f).coerceAtLeast(1f)).toInt()
                 item.tvKey.layoutParams = item.tvKey.layoutParams.apply {
                     width = size
                     height = size
                 }
                 val pad = (8 * density).toInt()
-                item.root.setPadding(0, pad, item.root.paddingRight, pad)
+                item.root.setPadding(pad, pad, item.root.paddingRight, pad)
+                (item.root.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin = pad
                 item.root.minimumHeight = ((if (compact) 48 else 60) * density).toInt()
             }
             if (compact) {
@@ -1696,7 +1698,20 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
-        // 官方 D01、D02 选中前后正文不变，只有字母圆切换状态。
+        val density = ctx.resources.displayMetrics.density
+        item.root.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 9 * density
+            val fill = when {
+                selected && night -> R.color.fb_night_primary_bg
+                selected -> R.color.fb_primary_bg
+                night -> R.color.fb_night_card_num_blank_bg
+                else -> R.color.fb_fill
+            }
+            setColor(ctx.getColor(fill))
+            if (selected && reveal == Reveal.NONE) {
+                setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_primary else R.color.fb_primary))
+            }
+        }
         val flags = item.tvText.paintFlags
         item.tvText.paintFlags = if (crossed) flags or Paint.STRIKE_THRU_TEXT_FLAG
             else flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
@@ -1750,7 +1765,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标：未选灰描边 / 已选蓝色实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
+    /** 圆形徽标：未选灰描边 / 已选紫色实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
@@ -1780,9 +1795,9 @@ object QuestionCardBinder {
             selected -> {
                 item.tvKey.background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(ctx.getColor(R.color.practice_blue))
+                    setColor(ctx.getColor(if (night) R.color.fb_night_primary else R.color.fb_primary_solid))
                 }
-                item.tvKey.setTextColor(android.graphics.Color.WHITE)
+                item.tvKey.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary))
             }
             else -> {
                 item.tvKey.setBackgroundResource(

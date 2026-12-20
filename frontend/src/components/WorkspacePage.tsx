@@ -2,6 +2,7 @@ import { computed, defineComponent, onBeforeUnmount, ref, type PropType } from '
 import { kinds, type Entry, type Kind, type useWorkspaces } from '../workspaces'
 import type { MindMapNode } from '../types'
 import MindMapGraph from './MindMapGraph'
+import { theme } from '../theme'
 import './workspace.css'
 
 const fields: Record<Kind, Record<string, string>> = {
@@ -37,7 +38,7 @@ const Study = defineComponent({
       return <article class="ws-study">
         {title !== text || p.kind === 'words' ? <h2>{title}</h2> : null}
         {p.kind === 'words' && <p>{String(body.pinyin ?? '')}</p>}
-        {body.nodes && p.kind !== 'qa' && <MindMapGraph topic={{ id: p.item.id, name: title, nodes: body.nodes, label: '', pairs: [] }} />}
+        {body.nodes && p.kind !== 'qa' && <MindMapGraph mode={theme.mode} topic={{ id: p.item.id, name: title, nodes: body.nodes, label: '', pairs: [] }} />}
         {p.kind === 'pairs' ? <>
           <p>{feedback.value || '先选左项，再选对应的右项'}</p>
           <div class="ws-pairs">{pairs.map((pair, i) => <div key={i}>
@@ -201,7 +202,10 @@ export default defineComponent({
       const pos = items.value.findIndex(i => i.id === row.id)
       const related = linked(store,row.id)
       return <section class="ws-home">
-        <button onClick={() => selected.value = ''}>← {space.value?.name}</button>
+        <div class="ws-line">
+          <button onClick={() => selected.value = ''}>← {space.value?.name}</button>
+          {pos >= 0 && <span>{pos + 1} / {items.value.length}</span>}
+        </div>
         <Study key={row.id} item={row} kind={space.value!.kind}/>
         <div class="ws-line">
           <button disabled={pos <= 0} onClick={() => open(items.value[pos-1])}>上一条</button>
@@ -214,7 +218,7 @@ export default defineComponent({
         {data.value.items.filter(i => related.includes(i.id)).map(i => <button onClick={() => open(i)}>关联 · {i.title} ↗</button>)}
       </section>
     }
-    return () => <div class={['ws', props.learning && 'ws-learn']}>
+    return () => <div class={['workspace-page', props.learning && 'ws-learn']}>
       <header>{props.learning ? <button onClick={() => reset('')}>我的工作集</button> : <button onClick={() => canLeave() && emit('leave')}>← 题库编辑</button>}
         <b>{space.value?.name || '背诵'}</b><span role="status">{error.value || store.warning.value || (dirty.value ? '尚未保存' : '')}</span></header>
       {props.learning && !space.value ? dashboard() : props.learning && current.value ? drill(current.value) :

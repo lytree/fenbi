@@ -43,7 +43,7 @@
     <!-- 弹窗按钮（42dp 高） -->
     <dimen name="fb_radius_dialog_btn">21dp</dimen>
     <!-- 兼容旧名 -->
-    <dimen name="fb_card_radius">8dp</dimen>
+    <dimen name="fb_card_radius">12dp</dimen>
     <dimen name="fb_dialog_radius">12dp</dimen>
     <dimen name="fb_sheet_radius">12dp</dimen>
 
@@ -84,7 +84,7 @@
 
     <!-- 按钮：46dp 高 / 23dp 胶囊 -->
     <dimen name="fb_btn_h">46dp</dimen>
-    <dimen name="fb_btn_radius">23dp</dimen>
+    <dimen name="fb_btn_radius">10dp</dimen>
     <dimen name="fb_btn_text_size">15sp</dimen>
     <!-- 列表底部悬浮按钮占位：按钮高 + 底部边距 12dp + 与最后一项的间隙 8dp -->
     <dimen name="fb_list_pad_bar">66dp</dimen>

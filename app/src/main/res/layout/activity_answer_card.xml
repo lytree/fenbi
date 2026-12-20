@@ -1,11 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  答题卡（底部弹层）。对齐粉笔口径：
-  · 白色弹层，顶部 12dp 圆角，约占屏高 55%
-  · 标题下方按状态统计并筛选
-  · 按模块分组的圆形题号网格（40dp），已答=雾紫实心，未答=浅灰实心，当前题=雾紫实心+淡紫环
-  · 底部快速跳题与交卷
--->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -19,7 +12,7 @@
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHeight_percent="0.78"
+        app:layout_constraintHeight_percent="0.90"
         app:layout_constraintStart_toStartOf="parent">
 
         <!-- 标题行 -->
@@ -52,7 +45,14 @@
                 android:src="@drawable/ic_fb_close" />
         </RelativeLayout>
 
-        <!-- 题号网格 -->
+        <TextView
+            android:id="@+id/cardStats"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
+            android:textColor="@color/fb_text_secondary"
+            android:textSize="14sp" />
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/list"
             android:layout_width="match_parent"
@@ -73,7 +73,7 @@
             android:layout_marginTop="@dimen/fb_space_8"
             android:layout_marginBottom="@dimen/fb_space_20"
             android:background="@drawable/bg_fb_submit_wide"
-            android:backgroundTint="@color/practice_blue"
+            android:backgroundTint="@color/fb_primary_solid"
             android:gravity="center"
             android:text="@string/action_submit"
             android:textColor="@color/fb_text_on_primary"

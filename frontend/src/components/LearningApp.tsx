@@ -23,6 +23,7 @@ import LearningExam from './LearningExam'
 import LearningReport from './LearningReport'
 import OfflineSyncBadge from './OfflineSyncBadge'
 import FullView from './FullView'
+import ClientModalHost from './ClientModalHost'
 import ServerLogin from './ServerLogin'
 import { startOutboxAutoSync } from '../offline-sync'
 import { offlineCapabilities, registerOfflineShell } from '../offline-sw'
@@ -262,6 +263,7 @@ export default defineComponent({
               />
             ) : null}
           </main>
+          <ClientModalHost />
           {learningRoute.view === 'exam' || exam.open ? (
             <LearningExam onExit={() => {
               exam.open = false
