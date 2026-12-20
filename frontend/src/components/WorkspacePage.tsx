@@ -1,5 +1,5 @@
 import Questions from './WorkspaceQuestions'
-import { nextTick, computed, defineComponent, onBeforeUnmount, ref, type PropType } from 'vue'
+import { nextTick, watch, computed, defineComponent, onBeforeUnmount, ref, type PropType } from 'vue'
 import { kinds, type Entry, type WorkspaceDraft, type Kind, type useWorkspaces } from '../workspaces'
 import type { MindMapNode } from '../types'
 import MindMapGraph from './MindMapGraph'
@@ -26,10 +26,11 @@ const Structure = defineComponent({
   props: {
     item: { type: Object as PropType<Entry>, required: true },
     editing: Boolean,
+    startMapped: Boolean,
   },
   emits: ['change'],
   setup(p, { emit }) {
-    const graph = ref(false), mounted = ref(false), path = ref('0')
+    const graph = ref(p.startMapped), mounted = ref(p.startMapped), path = ref('0')
     const folded = ref<string[]>([])
     const roots = computed(() => p.item.body.nodes ?? [])
     const entries = computed(() => {
@@ -75,7 +76,7 @@ const Structure = defineComponent({
         emit('change')
       }
       return <div class="ws-structure">
-        {available && <div>
+        {available && <div class="ws-view-switch">
           <button class={{active: !mapped}} onClick={() => graph.value = false}>大纲</button>
           <button class={{active: mapped}} onClick={() => { mounted.value = graph.value = true }}>导图</button>
         </div>}
@@ -120,6 +121,94 @@ const Structure = defineComponent({
   },
 })
 
+const AndroidStudy = defineComponent({
+  props: { item: { type: Object as PropType<Entry>, required: true }, kind: { type: String as PropType<Kind>, required: true }, metadata: Object },
+  setup(p) {
+    const shown = ref(0), reveal = ref(false), wrong = ref(-1)
+    const example = ref<HTMLDialogElement>(), question = ref(0), pick = ref(''), checked = ref(false)
+    function shuffle() {
+      const ids = (p.item.body.pairs ?? []).map((_, i) => i)
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[ids[i], ids[j]] = [ids[j], ids[i]]
+      }
+      return ids
+    }
+    const prompts = ref(shuffle()), choices = ref(shuffle())
+    return () => {
+      const { title, body } = p.item
+      const value = (key: string) => String(body[key] ?? '').trim()
+      const section = (key: string, heading: string) => value(key) && (
+        key === 'source' ? <div class="ws-citation"><span>{heading}</span>{value(key)}</div> :
+          <section class={['ws-reading-section', 'ws-reading-' + key]}>
+            <h4>{heading}</h4><p>{value(key)}</p>
+          </section>
+      )
+      const text = value('text'), parts = text.split('____'), answers = body.answers ?? []
+      const pairs = body.pairs ?? [], target = pairs[prompts.value[shown.value]]
+      const examples: { title?: string, stem?: string, options?: string[], answer?: string, explanation?: string }[] =
+        Array.isArray(body.questions) ? body.questions.filter(q => q && typeof q === 'object') : []
+      const q = examples[question.value], stem = q?.stem || q?.title
+      const valid = stem && Array.isArray(q.options) && q.options.length && q.options.every(o => String(o).trim())
+      const answer = String(q?.answer ?? '').trim().toUpperCase()
+      const letter = (i: number) => String.fromCharCode(65+i)
+      const gradable = valid && q.options?.some((_,i) => letter(i) === answer)
+      return <article class={['ws-android-body', 'ws-preview-' + p.kind]}>
+        <div class="ws-reading-head">
+          {p.kind !== 'words' && <div class="ws-kind">{p.kind === 'map' ? '思维导图' : kinds[p.kind]}</div>}
+          {(parts.length === 1 || title !== text) && <h2>{title}</h2>}
+          {p.kind === 'words' && value('pinyin') && <div class="ws-pronunciation">{value('pinyin')}</div>}
+          {p.metadata}
+        </div>
+        {p.kind === 'words' ? <>
+          {section('meaning','释义')}{section('example','例句')}{section('comparison','辨析')}
+          {examples.map((e,i) => <button onClick={() => {
+            question.value = i
+            checked.value = false
+            pick.value = ''
+            example.value?.showModal()
+          }}>题目实例 {i+1} · {e.title || '打开题目'}</button>)}
+          {q && <dialog ref={example}>
+            <h3>{valid && !gradable ? '暂无有效答案 · ' : ''}{stem}</h3>
+            {valid ? q.options?.map((o,i) => <button class={['ws-choice', pick.value === letter(i) && 'active']}
+              disabled={checked.value} onClick={() => pick.value = letter(i)}>{letter(i)}　{o}</button>) : <p>题面不完整</p>}
+            {checked.value ? <p>{pick.value === answer ? '答对了' : '答错了'} · 正确选项 {answer}<br/>{q.explanation}</p> :
+              !!gradable && <button class="accent" disabled={!pick.value} onClick={() => checked.value = true}>核对答案</button>}
+            <button onClick={() => example.value?.close()}>返回词条</button>
+          </dialog>}
+        </> : p.kind === 'qa' ? value('answer') ? <>
+          <button class="accent" aria-expanded={reveal.value} onClick={() => reveal.value = !reveal.value}>{reveal.value ? '收起答案' : '查看答案'}</button>
+          {reveal.value && <>{section('answer','参考答案')}{section('note','解析')}{section('scoring','评分要点')}</>}
+        </> : <p>此条目暂无答案</p> : p.kind === 'pairs' ? !pairs.length ? <p>暂无配对内容</p> : target ? <>
+          <div class="ws-match-prompt"><span>本轮 {shown.value+1} / {pairs.length}</span><strong>{target.left}</strong></div>
+          {choices.value.map((i,n) => <button key={i} class={['ws-match', wrong.value === i && 'miss']} onClick={() => {
+            wrong.value = pairs[i].right !== target.right ? i : -1
+            if (wrong.value < 0) shown.value++
+          }}><span>{n+1}</span>{pairs[i].right}{wrong.value === i && <em role="status">再试一次</em>}</button>)}
+        </> : <><p class="ws-match-prompt">本轮完成 · {pairs.length} 组全部配对成功</p><button class="accent" onClick={() => {
+          prompts.value = shuffle()
+          choices.value = shuffle()
+          shown.value = 0
+        }}>再练一轮</button></> : <>
+          {parts.length === 1 ? text && text !== title && <p class="ws-reading-text">{text}</p> :
+            answers.length !== parts.length-1 || answers.some(a => !a.trim()) ? <><p>{text}</p><p role="alert">空位与答案不匹配</p></> : <>
+              <div class="ws-recall-count">已揭示 {shown.value} / {answers.length}<progress max={answers.length} value={shown.value}/></div>
+              <p class="ws-blanks">{parts.map((part,i) => <span>{part}{i < answers.length && (i < shown.value ?
+                <strong>【{answers[i]}】</strong> : <span class="ws-gap">〔空{i+1}〕</span>)}</span>)}</p>
+              <button class="accent" onClick={() => shown.value = shown.value < answers.length ? shown.value+1 : 0}>
+                {shown.value < answers.length ? '揭示第 '+(shown.value+1)+' 空' : '重新背诵'}</button>
+            </>}
+          {!!body.nodes?.length && <Structure item={p.item} startMapped={p.kind === 'map'}/>}
+          {section('highlight','重点')}
+        </>}
+        {p.kind !== 'qa' && section('note','说明')}
+        {section('source','出处')}
+        <Questions key={JSON.stringify(body.customQuestions)} item={p.item}/>
+        {(p.item.customQuestionCount ?? 0) > (body.customQuestions?.length ?? 0) && <p>题目未完整下载，请联网更新离线副本</p>}
+      </article>
+    }
+  },
+})
 const Study = defineComponent({
   props: { metadata: Object, item: { type: Object as PropType<Entry>, required: true }, kind: { type: String as PropType<Kind>, required: true } },
   setup(p) {
@@ -168,8 +257,11 @@ const Study = defineComponent({
 
 export default defineComponent({
   props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean },
-  emits: ['leave'],
-  setup(props, { emit }) {
+  setup(props, { expose }) {
+    const list = ref<HTMLElement>()
+    const collapsed = ref(false)
+    const hidePreview = ref(false)
+    expose({ canLeave, collapsed, hidePreview, title: computed(() => space.value?.name), focusEditor: () => list.value?.scrollTo?.(0, 0) })
     const drawer = ref(false)
     const store = props.store
     const data = computed(() => store.data.value!)
@@ -362,7 +454,7 @@ export default defineComponent({
       dirty.value = preview.value = false
     }
     function open(row: Entry) {
-      if (row.id && draft.value?.id === row.id) { drawer.value = false; return }
+      if (row.id && draft.value?.id === row.id) { drawer.value = false; list.value?.scrollTo?.(0, 0); return }
       if (!canLeave()) return
       renaming.value = ''
       error.value = ''
@@ -370,12 +462,19 @@ export default defineComponent({
       drawer.value = false
       selected.value = row.id
       if (props.learning) { state.value.last = row.id; remember(); return }
+      void nextTick(() => list.value?.scrollTo?.(0, 0))
       draft.value = JSON.parse(JSON.stringify(row))
       links.value = [...(drafts.value[row.id]?.links ?? linked(store, row.id))]
       linkQuery.value = ''
       dirty.value = !row.id
       preview.value = false
     }
+    if (!props.learning) watch(() => items.value[0], first => {
+      if (dirty.value || busy.value || renaming.value) return
+      if (draft.value && items.value.some(i => i.id === draft.value?.id)) return
+      if (first) open(first)
+      else draft.value = undefined
+    }, { immediate: true })
     async function save(payload: object, done: (id: string) => void) {
       if (busy.value) return
       draftGeneration++
@@ -428,17 +527,61 @@ export default defineComponent({
       window.removeEventListener('online', sync)
       document.removeEventListener('visibilitychange', sync)
     })
+    const catalogOpen = ref(false), browsing = ref(''), catalog = ref<HTMLDialogElement>(), marks = ref<HTMLDialogElement>()
+    const marked = ref<Record<string,string[]>>({})
+    watch([draft, items], () => browsing.value = '')
+    function androidPreview(row: Entry, type: Kind) {
+      const scope = items.value
+      const active = scope.find(i => i.id === browsing.value) ?? row
+      const pos = scope.findIndex(i => i.id === active.id)
+      const move = (id: string) => {
+        browsing.value = id === row.id ? '' : id
+        catalog.value?.close()
+      }
+      return <div class="ws-android">
+        <div class="ws-android-bar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+          </svg>
+          <b>{space.value?.name}</b>
+          {pos >= 0 && <span>{pos+1} / {scope.length}</span>}
+          <button aria-label="学习标记" onClick={() => marks.value?.showModal()}>•••</button></div>
+        {pos >= 0 && <div class="ws-reading-progress"><div style={{width: (pos+1)*100/scope.length+'%'}}/></div>}
+        <dialog ref={marks} aria-label="学习标记">
+          {['收藏','待复习','已掌握'].map(name => <label><input type="checkbox"
+            checked={marked.value[active.id]?.includes(name)}
+            onChange={() => marked.value[active.id] = toggle(marked.value[active.id] ?? [], name)}/>{name}</label>)}
+          <button onClick={() => marks.value?.close()}>确定</button>
+        </dialog>
+        <div class="ws-android-scroll" key={active.id}>
+          <AndroidStudy key={JSON.stringify([active.body.pairs, active.body.text, active.body.answers])}
+            item={active} kind={type} metadata={<div class="ws-reading-tags">
+              {folders.value.filter(f => f.id === active.directoryId).map(f => <span class="ws-category">{f.name}</span>)}
+              {tags.value.filter(t => active.tags.includes(t.id)).map(t => <span>{t.name}</span>)}
+            </div>}/>
+        </div>
+        {pos >= 0 && scope.length > 1 && <div class="ws-android-nav">
+          <button disabled={!pos} onClick={() => move(scope[pos-1].id)}>‹ 上一条</button>
+          <button onClick={() => { catalogOpen.value = true; catalog.value?.showModal() }}>目录　{pos+1}/{scope.length}</button>
+          <button class="active" disabled={pos === scope.length-1} onClick={() => move(scope[pos+1].id)}>下一条 ›</button>
+        </div>}
+        <dialog ref={catalog} onClose={() => catalogOpen.value = false} aria-label="目录">
+          {catalogOpen.value && scope.map((i,n) => <button class={['ws-choice', n === pos && 'active']} onClick={() => move(i.id)}>
+            {n === pos && '✓ 当前 · '}{i.id === row.id ? row.title : i.title}</button>)}
+        </dialog>
+      </div>
+    }
     function editor(row: Entry, type: Kind) {
       const body = row.body
       const saved = drafts.value[row.id]
       const conflict = conflicts.value.has(row.id) || (saved && !saved.fresh && saved.base !== JSON.stringify(published(row.id)))
       return <section class="ws-edit">
-        <div class="ws-line"><button onClick={() => preview.value = !preview.value}>{preview.value ? '返回编辑' : '学习预览'}</button>
+        <div class="ws-line"><button class="ws-inline-preview" onClick={() => preview.value = !preview.value}>{preview.value ? '返回编辑' : '学习预览'}</button>
           <button disabled={busy.value || !!renaming.value || !row.title.trim()} onClick={() => keep(row)}>保存草稿</button>
           <button class="accent" disabled={busy.value || !!conflict || !!renaming.value || !row.title.trim() || !row.directoryId} onClick={submit}>发布</button></div>
         {conflict && <p role="alert">云端版本已变化。另存本机副本可保留当前修改，再查看云端版本。
           <button disabled={busy.value} onClick={() => preserveCopy(row)}>另存本机副本</button></p>}
-        {preview.value && <><Study item={row} kind={type} metadata={meta(row) ?? undefined}/><Questions item={row}/></>}
+        {preview.value && androidPreview(row,type)}
         <div hidden={preview.value} inert={busy.value}>
           {!row.id ? <label>标题<input v-model={row.title} onInput={() => dirty.value = true}/></label> :
             renaming.value === 'detail' ? titleForm(row) : <div class="ws-line"><h2 onDblclick={() => rename('detail')}>{row.title}</h2>
@@ -573,13 +716,15 @@ export default defineComponent({
       </section>
     }
     return () => <div class={['workspace-page', props.learning && 'ws-learn']}>
-      <header>{!props.learning && <button class="ws-toggle" aria-expanded={drawer.value} onClick={() => drawer.value = !drawer.value}>{drawer.value ? '收起目录' : '目录'}</button>}{props.learning ? <button onClick={() => reset('')}>我的工作集</button> : <button onClick={() => canLeave() && emit('leave')}>← 题库编辑</button>}
-        <b>{space.value?.name || '背诵'}</b><span role="status">{error.value || store.warning.value || (dirty.value ? '尚未保存' : '')}</span></header>
+      <header class={{ "ws-status": !props.learning }}>
+        {props.learning ? <button onClick={() => reset('')}>我的工作集</button> :
+          <button class="ws-toggle" aria-expanded={drawer.value} onClick={() => drawer.value = !drawer.value}>{drawer.value ? '收起目录' : '目录'}</button>}
+        {props.learning && <b>{space.value?.name || '背诵'}</b>}<span role="status">{error.value || store.warning.value || (dirty.value ? '尚未保存' : '')}</span></header>
       {props.learning && !space.value ? dashboard() : props.learning && current.value ? drill(current.value) :
-        <div class={['ws-columns', { 'ws-drawer': drawer.value || !draft.value }]}>
-          {!props.learning && <nav><h3>工作集</h3>{data.value.spaces.map(w =>
+        <div class={['ws-columns', { 'ws-drawer': drawer.value || !draft.value, 'ws-fold': collapsed.value, 'ws-wide': hidePreview.value }]}>
+          {!props.learning && <nav><div class="ws-line"><h3>工作集</h3><button class="accent" onClick={() => creating.value = !creating.value}>＋ 新建工作集</button></div>{data.value.spaces.map(w =>
             <button class={{active: spaceId.value === w.id}} onClick={() => canLeave() && reset(w.id)}><small style={{color:w.color}}>{w.icon} {kinds[w.kind]}</small>{w.name}</button>)}
-            <button onClick={() => creating.value = !creating.value}>＋ 新建工作集</button>
+
             {creating.value && <form onSubmit={e => { e.preventDefault(); if (canLeave()) void save({ action:'space', title:name.value, kind:kind.value, icon:icon.value, color:color.value }, id => { reset(id); creating.value = false; name.value = '' }) }}>
               <select v-model={kind.value}>{Object.entries(kinds).filter(([k]) => k !== 'map').map(([k,n]) => <option value={k}>{n}</option>)}</select>
               <input required placeholder="名称" v-model={name.value}/><input placeholder="图标" v-model={icon.value}/><input type="color" v-model={color.value}/><button class="accent">创建</button>
@@ -593,17 +738,24 @@ export default defineComponent({
             <h3>标签</h3>{tags.value.map(t => <button class={{active:tagIds.value.includes(t.id)}} onClick={() => tagIds.value = toggle(tagIds.value,t.id)}># {t.name}</button>)}
             {!props.learning && <button onClick={() => create('tag')}>＋ 标签</button>}
           </nav>
-          <nav><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
+          <nav class="ws-list" ref={list}><div class="ws-tools"><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
             {!props.learning && <button class="accent" disabled={!folders.value.length} onClick={() => open({ id:'', title:'', workspaceId:spaceId.value, directoryId:directory.value || folders.value[0].id, tags:[...tagIds.value], body:(space.value?.kind === 'map' || space.value?.kind === 'outline') ? {nodes:[]} : space.value?.kind === 'pairs' ? {pairs:[]} : {} })}>{folders.value.length ? (space.value?.kind === 'outline' || space.value?.kind === 'map' ? '＋ 新建结构笔记' : '＋ 新建条目') : '请先创建目录'}</button>}
-          {items.value.map(i => {
+          </div>
+          {!props.learning && draft.value && space.value && editor(draft.value, space.value.kind)}
+          {!items.value.length && <p class="ws-empty">暂无匹配条目</p>}
+          {items.value.map((i, index) => {
+
             const row = draft.value?.id === i.id ? draft.value : i
             return renaming.value === 'list' && row === draft.value ? titleForm(row) :
               <button key={i.id} class={{active:selected.value === i.id}} onClick={() => open(i)}
                 onDblclick={() => { if (!props.learning && draft.value?.id === i.id) rename('list') }}>
-                {row.title}{drafts.value[i.id] && ' · 草稿'}{meta(row)}</button>
+                {!props.learning && <span class="ws-number">{index + 1}</span>}{row.title}{drafts.value[i.id] && ' · 草稿'}{meta(row)}</button>
           })}
           </nav>
-          {!props.learning && (draft.value && space.value ? editor(draft.value,space.value.kind) : <section class="ws-empty">选择条目开始编辑</section>)}
+          {!props.learning && !hidePreview.value && <aside class="ws-live">
+            <div class="ws-tabs"><b>学习预览</b><button title="收起预览" onClick={() => hidePreview.value = true}>⟩</button></div>
+            {draft.value && space.value ? androidPreview(draft.value,space.value.kind) : <p class="ws-empty">暂无可预览的条目</p>}
+          </aside>}
         </div>}
     </div>
   },

@@ -14,7 +14,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 import android.app.AlertDialog
-import android.view.MotionEvent
+import android.widget.FrameLayout
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import android.widget.EditText
 import android.widget.Toast
 import androidx.core.view.doOnLayout
@@ -41,7 +42,15 @@ internal class WorkspaceStudyView(
         ReciteOffline.file(context, "study-v2", session).nameWithoutExtension, Context.MODE_PRIVATE)
     private val column = vertical()
     private val scroll = ScrollView(context)
-    private val nav = LinearLayout(context)
+    private val refresh = SwipeRefreshLayout(context)
+    private val nav = actionRow()
+
+    private fun actionRow() = object : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = minOf(MeasureSpec.getSize(widthMeasureSpec), dp(400))
+            super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
+        }
+    }
     private var catalog = JSONObject()
     private var data = JSONObject()
     private var space = ""
@@ -62,6 +71,10 @@ internal class WorkspaceStudyView(
         return this
     }
     private var loading = false
+        set(value) {
+            field = value
+            refresh.isRefreshing = value
+        }
     private var scope = emptyList<JSONObject>()
     private val marks = mapOf("favorite" to "收藏", "review" to "待复习", "mastered" to "已掌握")
     private data class Filters(var query: String = "", var folder: String = "", var read: String = "",
@@ -86,14 +99,14 @@ internal class WorkspaceStudyView(
         orientation = VERTICAL
         column.setPadding(dp(16), dp(12), dp(16), dp(16))
         scroll.addView(column)
-        addView(scroll, LayoutParams(-1, 0, 1f))
-        addView(nav, LayoutParams(-1, -2))
-        var start = 0f
-        scroll.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_DOWN) start = if (scroll.scrollY == 0) event.y else Float.MAX_VALUE
-            if (space.isEmpty() && !loading && event.action == MotionEvent.ACTION_UP && event.y - start > dp(80)) load("")
-            false
+        refresh.addView(scroll)
+        refresh.setColorSchemeResources(R.color.fb_primary)
+        refresh.setOnRefreshListener {
+            if (!loading && current.isEmpty() && !denied) load(space)
+            else refresh.isRefreshing = loading
         }
+        addView(refresh, LayoutParams(-1, 0, 1f))
+        addView(nav, LayoutParams(-1, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
     }
 
     fun checkAccount(): Boolean {
@@ -115,10 +128,11 @@ internal class WorkspaceStudyView(
             listY = 0
             data = JSONObject()
         }
+        val keepList = !download && id.isNotEmpty() && data.has("items")
         loading = true
         if (id.isEmpty() && catalog.has("spaces")) home()
-        else if (!download) { clear(); label("正在加载…") }
-        else toast("正在下载当前工作集")
+        else if (download) toast("正在下载当前工作集")
+        else if (!keepList) { clear(); label("正在加载…") }
         jobs.launch {
             val cache = withContext(io) {
                 if (prefs.getBoolean("access-blocked:$id", false)) null
@@ -147,7 +161,7 @@ internal class WorkspaceStudyView(
                     showList()
                 }
             }
-            if (cache != null && !download && !(id.isEmpty() && catalog.has("spaces"))) display(cache, true)
+            if (cache != null && !download && !keepList && !(id.isEmpty() && catalog.has("spaces"))) display(cache, true)
             val result = withContext(io) {
                 runCatching {
                     val doc = fetch(id) ?: error("服务端未启用工作集")
@@ -177,6 +191,7 @@ internal class WorkspaceStudyView(
                     activeDialog?.dismiss()
                     prefs.edit().putBoolean("access-blocked:$id", true).apply()
                     denied = true
+                    refresh.isEnabled = false
                     data = JSONObject()
                     catalog = JSONObject()
                     label("无访问权限，请重新登录")
@@ -194,6 +209,7 @@ internal class WorkspaceStudyView(
                     if (id.isNotEmpty() && data.has("items")) listY = scroll.scrollY
                     display(result.getOrThrow(), false)
                 }
+                keepList -> toast("刷新失败，已保留当前列表")
                 cache != null -> {
                     if (id.isEmpty()) homeY = scroll.scrollY else listY = scroll.scrollY
                     display(cache, true)
@@ -232,14 +248,19 @@ internal class WorkspaceStudyView(
         primary: Boolean = false,
         active: Boolean = false,
         parent: LinearLayout = column,
+        isRead: Boolean? = null,
+        enabled: Boolean = true,
+        weight: Float = 1f,
         action: () -> Unit
     ) {
-        parent.addView(Button(context).apply {
+        val item = Button(context).apply {
             text = value
             isAllCaps = false
             layoutParams = if (parent === column) rowParams() else LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-            ).apply { marginEnd = dp(4) }
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight
+            ).apply { marginStart = dp(4); marginEnd = dp(4) }
+            isEnabled = enabled
+            alpha = if (enabled) 1f else .38f
             minimumHeight = dp(48)
             stateListAnimator = null
             gravity = if (primary || parent !== column) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
@@ -251,16 +272,39 @@ internal class WorkspaceStudyView(
                 else -> R.color.fb_text_title
             }))
             textSize = 15f
-            val side = dp(if (parent === column) 14 else 4)
-            setPadding(side, dp(12), side, dp(12))
+            if (parent === column) {
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+            } else {
+                textSize = 13f
+                minWidth = 0
+                background = android.graphics.drawable.InsetDrawable(background, 0, dp(6), 0, dp(6))
+                setPadding(dp(3), dp(7), dp(3), dp(7))
+            }
             setOnClickListener { action() }
-        })
+        }
+        if (isRead == null) {
+            parent.addView(item)
+            return
+        }
+        val status = TextView(context).apply {
+            text = if (isRead) "已读" else "未读"
+            textSize = 13f
+            setTextColor(context.getColor(if (isRead) R.color.fb_text_secondary else R.color.fb_primary))
+        }
+        item.elevation = 0f
+        val statusWidth = kotlin.math.ceil(status.paint.measureText(status.text.toString())).toInt()
+        item.setPaddingRelative(dp(14), dp(8), dp(26) + statusWidth, dp(8))
+        parent.addView(FrameLayout(context).apply {
+            addView(item, FrameLayout.LayoutParams(-1, -2))
+            addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                marginEnd = dp(14)
+            })
+        }, rowParams())
     }
 
     private fun clear() {
         column.removeAllViews()
         nav.removeAllViews()
-        if (indexOfChild(nav) > 1) removeViewAt(1)
         scroll.scrollTo(0, 0)
         bar.clearActions()
         bar.setTitle(title())
@@ -271,6 +315,7 @@ internal class WorkspaceStudyView(
     }
 
     private fun home() {
+        refresh.isEnabled = true
         clear()
         current = ""
         bar.addTextAction(if (archived) "总目录" else "归档列表") {
@@ -278,9 +323,7 @@ internal class WorkspaceStudyView(
             archived = !archived
             homeY = if (archived) 0 else normalY
             home()
-        }
-        bar.addTextAction("•••") { manage() }.contentDescription = "离线管理"
-        if (loading) label("正在刷新目录…")
+        }.setOnLongClickListener { manage(); true }
         if (catalogOffline) label("本机目录 · 下拉重试")
         val rows = catalog.rows("items").groupBy { it.getString("workspaceId") }
         val spaces = catalog.rows("spaces").filter { it.optBoolean("archived", prefs.getBoolean("archive:" + it.id, false)) == archived }
@@ -408,6 +451,7 @@ internal class WorkspaceStudyView(
     }
 
     private fun showList() {
+        refresh.isEnabled = true
         current = ""
         clear()
         bar.addTextAction("•••") { sheet() }.contentDescription = "筛选条目"
@@ -420,12 +464,28 @@ internal class WorkspaceStudyView(
             else label("本集暂无条目")
         }
         if (page >= scope.size) page = 0
-        if (page > 0) button("上一页") { page -= 30; listY = 0; showList() }
         scope.drop(page).take(30).forEach { row ->
-            val info = listOf(if (read(row.id)) "已读" else "未读") + marks.filterKeys { marked(it, row.id) }.values
-            button(listOf(row.getString("title"), metadata(row), info.joinToString(" · ")).filter { it.isNotBlank() }.joinToString("\n")) { listY = scroll.scrollY; study(row) }
+            val meaning = row.optJSONObject("body")?.optString("meaning", "").orEmpty().trim()
+            val flags = marks.filterKeys { marked(it, row.id) }.values.joinToString(" · ")
+            val text = listOf(row.getString("title"), metadata(row), meaning, flags)
+                .filter { it.isNotBlank() }.joinToString("\n")
+            button(text, isRead = read(row.id)) { listY = scroll.scrollY; study(row) }
         }
-        if (scope.size > page + 30) button("下一页") { page += 30; listY = 0; showList() }
+        if (scope.size > 30) {
+            fun turn(delta: Int) {
+                page += delta
+                listY = 0
+                showList()
+            }
+            button("‹ 上一页", parent = nav, enabled = page > 0) { turn(-30) }
+            nav.addView(TextView(context).apply {
+                text = "${page / 30 + 1} / ${(scope.size + 29) / 30}"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(context.getColor(R.color.fb_text_secondary))
+            }, LayoutParams(0, -1, 1f))
+            button("下一页 ›", parent = nav, active = true, enabled = page + 30 < scope.size) { turn(30) }
+        }
         restore(listY)
     }
 
@@ -458,6 +518,8 @@ internal class WorkspaceStudyView(
             groups.addView(chips)
             options.forEach { (key, value) ->
                 chips.addView(Chip(context).apply {
+                    textSize = 12f
+                    chipMinHeight = dp(28).toFloat()
                     text = value
                     isCheckable = true
                     isChecked = checked(key)
@@ -476,13 +538,10 @@ internal class WorkspaceStudyView(
         update()
         root.addView(count)
 
-        val line = LinearLayout(context)
-        root.addView(line)
+        val line = actionRow()
+        root.addView(line, LayoutParams(-1, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         button("清除筛选", parent = line) { filters.remove(space); page = 0; listY = 0; dialog.dismiss(); showList() }
-        button("完成", true, parent = line) { dialog.dismiss(); showList() }
-        val actions = LinearLayout(context)
-        root.addView(actions)
-        button("学习记录", parent = actions) {
+        button("学习记录", parent = line) {
             dialog.dismiss()
             val records = data.rows("items").filter { read(it.id) }.sortedByDescending { prefs.getLong("read:" + it.id, 0) }
             val builder = AlertDialog.Builder(context).setTitle("学习记录")
@@ -500,6 +559,7 @@ internal class WorkspaceStudyView(
             }
             builder.show().track()
         }
+        button("完成", true, parent = line) { dialog.dismiss(); showList() }
         dialog.setOnDismissListener { if (!denied && current.isEmpty() && space.isNotEmpty()) showList() }
         dialog.setContentView(root)
         root.layoutParams.height = (resources.displayMetrics.heightPixels * .8).toInt()
@@ -508,6 +568,7 @@ internal class WorkspaceStudyView(
     }
 
     private fun study(row: JSONObject) {
+        refresh.isEnabled = false
         if (current.isNotEmpty()) savePosition()
         clear()
         current = row.id
@@ -577,16 +638,11 @@ internal class WorkspaceStudyView(
         if (row.optInt("customQuestionCount") > questions.size) label("题目未完整下载，请联网更新离线副本")
         if (scope.size > 1) {
             fun move(delta: Int) {
-                button(if (delta < 0) "‹ 上一条" else "下一条 ›", active = delta > 0, parent = nav) { study(scope[pos + delta]) }
-                nav.getChildAt(nav.childCount - 1).apply {
-                    isEnabled = pos + delta in scope.indices
-                    alpha = if (isEnabled) 1f else .4f
-                }
+                button(if (delta < 0) "‹ 上一条" else "下一条 ›", active = delta > 0,
+                    parent = nav, enabled = pos + delta in scope.indices) { study(scope[pos + delta]) }
             }
             move(-1)
-            val large = resources.configuration.fontScale >= 1.3f
-            val directory = if (large) LinearLayout(context).also { addView(it, indexOfChild(nav), LayoutParams(-1, -2)) } else nav
-            button("${pos + 1} / ${scope.size}" + (if (large) " · 目录" else "\n目录"), parent = directory) {
+            button("目录  ${pos + 1}/${scope.size}", parent = nav, weight = 1.5f) {
                 val names = scope.map { (if (it.id == current) "✓ 当前 · " else "") + it.getString("title") }
                 AlertDialog.Builder(context).setSingleChoiceItems(names.toTypedArray(), pos) { d, i ->
                     d.dismiss()

@@ -126,7 +126,7 @@ it('发布后重载期间的新输入不会被服务端响应覆盖', async () =
   expect(state.paper!.name).toBe('刚才输入的组名')
 })
 
-async function openServerFixture() {
+async function openServerFixture(multiple = false) {
   server.saveServerSession({ baseUrl: 'https://example.test', identifier: 'a', token: crypto.randomUUID(), expiresAt: 0 })
   const set = { gid: 'set', libraryGid: 'lib', title: '模拟', rev: 1 } as server.ServerSet
   const remote = { gid: 'sheet', name: '卷一', rev: 2, published: true, allowDownload: false, questions: [
@@ -134,8 +134,13 @@ async function openServerFixture() {
   ] } as unknown as server.ServerPaper
   vi.spyOn(server, 'serverLibraries').mockResolvedValue([{ gid: 'lib' } as server.ServerLibrary])
   vi.spyOn(server, 'serverSets').mockResolvedValue([set])
-  vi.spyOn(server, 'serverPapers').mockResolvedValue([remote])
-  vi.spyOn(server, 'serverPaper').mockResolvedValue(remote)
+  const papers = [remote]
+  if (multiple) {
+    remote.questions.push({ ...remote.questions[0], gid: 'q2' })
+    papers.push({ ...remote, gid: 'sheet2', name: '卷二', questions: [{ ...remote.questions[0], gid: 'q3' }] })
+  }
+  vi.spyOn(server, 'serverPapers').mockResolvedValue(papers)
+  vi.spyOn(server, 'serverPaper').mockImplementation(async (_, gid) => papers.find(p => p.gid === gid)!)
   const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ results: [
     { index: 0, status: 'applied' }, { index: 1, status: 'applied' }, { index: 2, status: 'applied' },
   ] }))
@@ -144,10 +149,29 @@ async function openServerFixture() {
   return { send, opened, remote }
 }
 
+it('未修改时不推送，改一道题只推送所属试卷及卷内全部题目', async () => {
+  const { send, opened, remote } = await openServerFixture(true)
+  remote.sortOrder = 3
+  remote.questions[0].position = 5
+  const sheets = JSON.parse(JSON.stringify(opened.sheets))
+  await publishServer('模拟', true, sheets, 0, opened.publishBase)
+  expect(send).not.toHaveBeenCalled()
+  sheets[0].questions[0].answer = 'B'
+  await publishServer('模拟', true, sheets, 0, opened.publishBase)
+  const { items } = JSON.parse(String(send.mock.calls[0][1]?.body))
+  expect(items).toEqual([
+    expect.objectContaining({ gid: 'sheet', baseRev: 2 }),
+    expect.objectContaining({ gid: 'q1', baseRev: 1 }),
+    expect.objectContaining({ gid: 'q2', baseRev: 1 }),
+  ])
+  expect(items[1].payload.answer).toBe('B')
+  expect(items[1].payload.position).toBe(5)
+})
+
 it('版本未变时按原标识发布，改组名也不会新建一组', async () => {
   const { send, opened } = await openServerFixture()
   expect(opened.publishBase?.papers[0].publication).toBe('locked')
-  const sheets = [{ name: '卷一', serverGid: 'sheet', questions: [{ ...question('甲'), serverGid: 'q1' }] }]
+  const sheets = [{ name: '改名卷', serverGid: 'sheet', questions: [{ ...question('甲'), serverGid: 'q1' }] }]
   await publishServer('新组名', true, sheets, 0, opened.publishBase)
   expect(send).toHaveBeenCalledTimes(1)
   const { items } = JSON.parse(String(send.mock.calls[0][1]?.body))

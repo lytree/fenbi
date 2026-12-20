@@ -561,14 +561,16 @@ export async function publishServer(
 
   const items: PushItem[] = []
   const setGid = existingSet?.gid ?? uuid()
-  let setRev = existingSet?.rev ?? 0
+  const setRev = existingSet?.rev ?? 0
   // 已存在的组保持原父级；新建的组按编辑器里的「新建子套卷」挂到父级下。
   const parentGid = existingSet?.parentGid ?? wantedParentGid
-  items.push({
+  const archived = existingSet?.archived ?? false
+  const updateSet = !existingSet || existingSet.title !== title
+  if (updateSet) items.push({
     entity: 'set',
     gid: setGid,
     baseRev: setRev,
-    payload: { libraryGid: library.gid, parentGid, title, source: existingSet?.source ?? '', archived: false },
+    payload: { libraryGid: library.gid, parentGid, title, source: existingSet?.source ?? '', archived },
   })
 
   const existingPapers = existingSet ? await serverPapers(s, setGid) : []
@@ -582,6 +584,7 @@ export async function publishServer(
     checked.set(original.gid, remote)
   }
   const keptPaperGids = new Set<string>()
+  const samePaperOrder = sheets.every((sheet, i) => sheet.serverGid && sheet.serverGid === existingPapers[i]?.gid)
   let questionCount = 0
   let disabledQuestions = 0
 
@@ -593,32 +596,31 @@ export async function publishServer(
     keptPaperGids.add(paperGid)
     const detail = existing ? checked.get(paperGid) ?? await serverPaper(s, paperGid) : null
     const paperBaseRev = detail?.rev ?? 0
-    const knownQuestions = new Map((detail?.questions ?? []).map((q) => [q.gid, q]))
+    const knownQuestions = new Map((detail?.questions ?? []).map((q, index) => [q.gid, { q, index }]))
 
-    items.push({
-      entity: 'paper',
-      gid: paperGid,
-      baseRev: paperBaseRev,
-      payload: {
+    function paperPayload(sheet: WireSheet | NonNullable<typeof detail>, sortOrder: number) {
+      return {
         setGid,
         sortOrder,
         name: sheet.name,
         durationMin: (sheet as any).durationMin ?? 0,
         totalScore: (sheet as any).totalScore ?? 0,
         profile: typeof sheet.profile === 'string' ? sheet.profile : 'GENERAL',
-        configJson: sheet.configJson ?? sheet.config ?? {},
+        configJson: sheet.configJson ?? ('config' in sheet ? sheet.config : null) ?? {},
         sourceKind: typeof sheet.sourceKind === 'string' ? sheet.sourceKind : 'other',
         examYear: typeof sheet.examYear === 'string' ? sheet.examYear : '',
         examRegion: typeof sheet.examRegion === 'string' ? sheet.examRegion : '',
-      },
-    })
+      }
+    }
+    const oldOrder = existing?.sortOrder ?? detail?.sortOrder ?? (existing ? existingPapers.indexOf(existing) : sortOrder)
+    const paper = paperPayload(sheet, samePaperOrder ? oldOrder : sortOrder)
+    let paperChanged = !detail || !!detail.disabled || JSON.stringify(paper) !== JSON.stringify(
+      paperPayload(detail, oldOrder),
+    )
+    const questionItems: PushItem[] = []
 
-    const seen = new Set<string>()
-    sheet.questions.forEach((q, index) => {
-      const gid = (q.serverGid as string | undefined) ?? uuid()
-      seen.add(gid)
-      const known = knownQuestions.get(gid)
-      const payload = {
+    function questionPayload(q: WireQuestion | Question, index: number) {
+      return {
         paperGid,
         position: index,
         type: q.type,
@@ -639,9 +641,22 @@ export async function publishServer(
         gradingJson: (q as any).gradingSpec ?? (q as any).gradingJson ?? null,
         disabled: q.disabled === true,
       }
+    }
+    const seen = new Set<string>()
+    // 停用题可能留下序号空缺，卷面顺序没变时保留原序号。
+    const sameQuestionOrder = sheet.questions.every((q, i) => q.serverGid && q.serverGid === detail?.questions[i]?.gid)
+    sheet.questions.forEach((q, index) => {
+      const gid = (q.serverGid as string | undefined) ?? uuid()
+      seen.add(gid)
+      const entry = knownQuestions.get(gid)
+      const known = entry?.q
+      const payload = questionPayload(q, sameQuestionOrder ? known?.position ?? index : index)
       if (q.disabled !== true) questionCount += 1
       else disabledQuestions += 1
-      items.push({
+      if (!paperChanged && (!entry || JSON.stringify(payload) !== JSON.stringify(
+        questionPayload(mapQuestion(entry.q), entry.q.position ?? entry.index),
+      ))) paperChanged = true
+      questionItems.push({
         entity: 'question',
         gid,
         baseRev: known?.rev ?? 0,
@@ -652,9 +667,15 @@ export async function publishServer(
 
     // 卷面上已经去掉的题：软删，保留历史记录
     for (const old of detail?.questions ?? []) {
-      if (seen.has(old.gid)) continue
-      items.push({ entity: 'question', gid: old.gid, baseRev: old.rev, op: 'disable', payload: {} })
+      if (seen.has(old.gid) || old.disabled) continue
+      paperChanged = true
+      questionItems.push({ entity: 'question', gid: old.gid, baseRev: old.rev, op: 'disable', payload: {} })
       disabledQuestions += 1
+    }
+    // 同步协议分别处理卷和题，按整卷决定是否加入本次发布。
+    if (paperChanged) {
+      items.push({ entity: 'paper', gid: paperGid, baseRev: paperBaseRev, payload: paper })
+      for (const item of questionItems) items.push(item)
     }
   }
 
@@ -670,18 +691,17 @@ export async function publishServer(
     })
   }
 
-  await push(s, items)
+  if (items.length) await push(s, items)
 
   // 发布后刷新内存里的 gid / rev 表，下次打开稳定命中
-  setRev += 1
   setMeta.set(idOfGid(setGid), {
     gid: setGid,
     libraryGid: library.gid,
     parentGid,
-    rev: setRev,
+    rev: updateSet ? setRev + 1 : setRev,
     title,
     source: existingSet?.source ?? '',
-    archived: false,
+    archived,
   })
   setGidById.set(idOfGid(setGid), setGid)
   await loadServerSets()

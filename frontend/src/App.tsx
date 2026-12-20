@@ -47,6 +47,7 @@ export default defineComponent({
   name: 'App',
   setup() {
     const workspaces = useWorkspaces()
+    const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, hidePreview: boolean, focusEditor: () => void }>()
     watch(() => state.mode, mode => {
       if (mode === 'recite') void workspaces.refresh()
     }, { immediate: true })
@@ -272,7 +273,18 @@ export default defineComponent({
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       if (state.mode === 'recite' && workspaces.data.value)
-        return <WorkspacePage store={workspaces} onLeave={() => void switchMode('paper')} />
+        return <div class="app-root">
+          <TopBar workspaceTitle={workspacePage.value?.title} canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? false} />
+          <aside class="rail ws-rail"><div class="rail-scroll">
+            <button class={["rail-item", !workspacePage.value?.collapsed && "on"]} onClick={() => { if (workspacePage.value) workspacePage.value.collapsed = !workspacePage.value.collapsed }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h7l2 3h9v12H3z"/></svg>目录</button>
+            <button class="rail-item on" onClick={() => workspacePage.value?.focusEditor()}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16 17 3l4 4-13 13-5 1z"/></svg>编辑</button>
+            <button class={["rail-item", !workspacePage.value?.hidePreview && "on"]} onClick={() => { if (workspacePage.value) workspacePage.value.hidePreview = !workspacePage.value.hidePreview }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>预览</button>
+          </div></aside>
+          <WorkspacePage ref={workspacePage} store={workspaces} />
+        </div>
       const overview = bankOverview()
       const home = showHome.value && state.mode === 'paper'
       const sidebarOpen = state.mode === 'paper' && !home && setsOpen.value

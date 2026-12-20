@@ -28,7 +28,8 @@ const ThemeIcon = () => {
 /** 顶栏：模式切换（题库 / 背诵）+ 标题 + 动作 */
 export default defineComponent({
   name: 'TopBar',
-  setup() {
+  props: { workspaceTitle: String, canLeaveWorkspace: Function as import('vue').PropType<() => boolean> },
+  setup(props) {
     const parentPath = computed(() => {
       const paper = state.paper
       if (!paper) return ''
@@ -74,6 +75,7 @@ export default defineComponent({
       return (
         <header class="topbar">
           <button type="button" class="brand" title="返回主页" onClick={() => {
+            if (props.canLeaveWorkspace && !props.canLeaveWorkspace()) return
             showHome.value = true
             if (state.mode !== 'paper') void switchMode('paper')
           }}>
@@ -87,19 +89,22 @@ export default defineComponent({
           <div class={['mode-seg', 'seg']} title="切换：题库编辑 / 背诵词库编辑">
             <button
               class={['seg-btn', !reciteMode && 'on']}
-              onClick={() => void switchMode('paper')}
+              onClick={() => {
+                if (!props.canLeaveWorkspace || props.canLeaveWorkspace()) void switchMode('paper')
+              }}
             >
               题库
             </button>
             <button
               class={['seg-btn', reciteMode && 'on']}
-              onClick={() => void switchMode('recite')}
+              onClick={() => { if (!props.canLeaveWorkspace) void switchMode('recite') }}
             >
               背诵
             </button>
           </div>
 
-          {reciteMode
+          {props.workspaceTitle && <div class="set-title"><b>{props.workspaceTitle}</b></div>}
+          {props.canLeaveWorkspace ? null : reciteMode
             ? (
               <div class="title-wrap">
                 {recite.subject === 'mindmap'
@@ -200,7 +205,7 @@ export default defineComponent({
             >
               <ThemeIcon />
             </button>
-            {reciteMode
+            {props.canLeaveWorkspace ? null : reciteMode
               ? (
                 <>
                   {!isWords && catalog
