@@ -1,7 +1,12 @@
 import { mount } from '@vue/test-utils'
-import { expect, it } from 'vitest'
-import { merge, useWorkspaces, type Snapshot } from '../workspaces'
-import WorkspacePage from '../components/WorkspacePage'
+import { afterEach, expect, it, vi } from 'vitest'
+import { merge, useWorkspaces, type Snapshot, type WorkspaceActions } from '../workspaces'
+import WorkspacePage, { standalonePreview } from '../components/WorkspacePage'
+
+afterEach(() => {
+  vi.useRealTimers()
+  localStorage.removeItem(useWorkspaces().progressKey + ':drafts')
+})
 
 // jsdom 尚未实现原生 dialog 的打开和关闭。
 if (!HTMLDialogElement.prototype.showModal) {
@@ -17,6 +22,42 @@ function fixture(): Snapshot {
   }
 }
 
+it('单层工作集与分类独立显示，旧子目录平铺，切换工作集重置分类和标签', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.folders.unshift(
+    { id:'leaf', workspaceId:'w', parentId:'child', name:'叶' },
+    { id:'child', workspaceId:'w', parentId:'f', name:'子' },
+  )
+  data.items[0].directoryId = 'leaf'
+  data.tags.push({ id:'tag', workspaceId:'w', name:'高频' })
+  data.spaces.push({ ...data.spaces[0], id:'other', name:'其他' })
+  store.data.value = data
+  const page = mount(WorkspacePage, { props: { store } })
+  const folders = page.findAll('.ws-categories .sb-item')
+  expect(folders.map(b => b.get('span').text())).toEqual(['全部分类', '叶', '子', '成语'])
+  expect(page.get('.ws-tree').text()).not.toContain('成语')
+  await folders[3].trigger('click')
+  expect(page.get('.ws-list').text()).not.toContain('成语甲')
+  await folders[1].trigger('click')
+  expect(page.get('.ws-list').text()).toContain('成语甲')
+  const spaces = page.findAll('.ws-space')
+  await spaces[0].trigger('click')
+  expect(page.get('.ws-categories .active span').text()).toBe('叶')
+  await folders[0].trigger('click')
+  expect(page.get('.ws-list').text()).toContain('成语甲')
+  await page.get('.ws-tag-trigger').trigger('click')
+  await page.get('.ws-tag-options button').trigger('click')
+  expect(page.get('.ws-list').text()).not.toContain('成语甲')
+  await page.get('.ws-tag-library .accent').trigger('click')
+  await folders[1].trigger('click')
+  await spaces[1].trigger('click')
+  expect(page.get('.ws-categories .active span').text()).toBe('全部分类')
+  expect(page.get('.ws-tag-trigger').text()).toBe('标签库')
+  expect(page.get('.ws-list').text()).not.toContain('成语甲')
+  page.unmount()
+})
+
 it('按版本合并变更并移除删除项', () => {
   const before = fixture()
   const after = merge(before, { ...fixture(), items: [], cursor: 2, since: 1, removed: ['i'] })
@@ -29,7 +70,7 @@ it('编辑预览不写进度，学习端独立记录继续位置', async () => {
   store.data.value = fixture()
   localStorage.removeItem(store.progressKey)
   const editor = mount(WorkspacePage, { props: { store } })
-  await editor.get('.ws-list > button:last-child').trigger('click')
+  await editor.get('.ws-list .qhead').trigger('click')
   expect(editor.find('.ws-edit').exists()).toBe(true)
   expect(editor.get('.ws-live .ws-android-body').text()).toContain('释义解释甲')
   expect(editor.text()).toContain('解释甲')
@@ -51,7 +92,7 @@ it('结构笔记在大纲和导图之间保留同一份草稿和选中节点', a
   data.items[0].body = { nodes: [{ text: '根', children: [{text:'子项'}] }] }
   store.data.value = data
   const editor = mount(WorkspacePage, { props: { store }, global: { stubs: { MindMapGraph: true } } })
-  await editor.get('.ws-list > button:last-child').trigger('click')
+  await editor.get('.ws-list .qhead').trigger('click')
   await editor.get('.ws-branch .ws-branch button').trigger('click')
   await editor.get('.ws-structure input').setValue('草稿')
   await editor.get('.ws-structure > div:first-child button:last-child').trigger('click')
@@ -94,23 +135,70 @@ it('自定义题按稳定 ID 保存，调序后核对前隐藏解析', async () 
   localStorage.removeItem(key)
 })
 
-it('改名和添加自定义题仅写本机草稿', async () => {
+it('2445 条只挂载视口附近卡片，远距离滚动保留编辑器，搜索回到顶部', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.items = Array.from({length:2445}, (_, i) => ({...data.items[0], id:'word-'+i, title:'词条'+(i+1)}))
+  store.data.value = data
+  const page = mount(WorkspacePage, { props:{store} })
+  const list = page.get<HTMLElement>('.ws-list')
+  expect(list.findAll('.qcard').length).toBeLessThan(40)
+  list.element.scrollTop = 669 * 84
+  await list.trigger('scroll')
+  const card = list.get('[data-entry="word-669"]')
+  expect(card.get('.qno').text()).toBe('670')
+  await card.get('.qhead').trigger('click')
+  await card.get('[aria-label="条目名称"]').setValue('正在编辑')
+  list.element.scrollTop = 2435 * 84
+  await list.trigger('scroll')
+  expect(list.text()).toContain('词条2445')
+  expect(list.findAll('.qcard').length).toBeLessThan(40)
+  expect(list.get('.ws-edit').element).toBe(card.get('.ws-edit').element)
+  await list.get('.ws-tools input').setValue('词条1234')
+  expect(list.element.scrollTop).toBe(0)
+  expect(list.text()).toContain('词条1234')
+  expect(list.get<HTMLInputElement>('[aria-label="条目名称"]').element.value).toBe('正在编辑')
+  page.unmount()
+})
+
+it('点击条目原地展开，收起再打开保留修改并同步预览', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.items.push({ ...data.items[0], id:'second', title:'成语乙' })
+  store.data.value = data
+  const page = mount(WorkspacePage, { props: { store } })
+  const cards = page.findAll('.ws-list .qcard')
+  expect(page.find('.ws-edit').exists()).toBe(false)
+  const head = cards[1].get('.qhead')
+  await head.trigger('click')
+  expect(cards[0].find('.qbody').exists()).toBe(false)
+  await cards[1].get('[aria-label="条目名称"]').setValue('新标题')
+  expect(page.get('.ws-live').text()).toContain('新标题')
+  await head.trigger('click')
+  expect(page.find('.ws-edit').exists()).toBe(false)
+  expect(head.text()).toContain('未保存')
+  await head.trigger('click')
+  expect(cards[1].get<HTMLInputElement>('[aria-label="条目名称"]').element.value).toBe('新标题')
+  expect(data.items[1].title).toBe('成语乙')
+  page.unmount()
+})
+
+it('改名和添加自定义题自动写入本机草稿', async () => {
+  vi.useFakeTimers()
   const store = useWorkspaces()
   store.data.value = fixture()
   const key = store.progressKey + ':drafts'
   localStorage.removeItem(key)
   const page = mount(WorkspacePage, { props: { store }, attachTo: document.body })
-  await page.get('.ws-list > button:last-child').trigger('click')
-  await page.get('.ws-edit h2').trigger('dblclick')
-  await page.get('.ws-rename input').setValue('  新名称  ')
-  await page.get('.ws-rename').trigger('submit')
+  await page.get('.ws-list .qhead').trigger('click')
+  await page.get('[aria-label="条目名称"]').setValue('  新名称  ')
   await page.get('.ws-questions .accent').trigger('click')
   const dialog = page.get('.ws-questions dialog')
   await dialog.get('textarea').setValue('选择正确选项')
   for (const input of dialog.findAll('input')) await input.setValue(input.attributes('aria-label'))
   await dialog.get('.ws-line button').trigger('click')
   await dialog.get('.accent').trigger('click')
-  await page.findAll('.ws-edit button').find(b => b.text() === '保存草稿')!.trigger('click')
+  await vi.advanceTimersByTimeAsync(700)
   const saved = JSON.parse(localStorage.getItem(key)!).i.row
   expect(saved.title).toBe('新名称')
   expect(saved.body.customQuestions[0].answer).toBe('A')
@@ -120,6 +208,64 @@ it('改名和添加自定义题仅写本机草稿', async () => {
   localStorage.removeItem(key)
 })
 
+it('新条目发布先同步草稿版本，发布成功后清理本机副本', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  store.data.value = data
+  store.drafts = async () => []
+  store.commit = vi.fn(async () => ({id:'draft', cursor:12}))
+  store.edit = vi.fn(async () => {
+    store.data.value = {...data, items:[...data.items, {...data.items[0], id:'new', title:'新条目'}]}
+    return 'new'
+  })
+  const page = mount(WorkspacePage, {props:{store}})
+  const vm = page.vm as unknown as {actions: WorkspaceActions}
+  await page.get('.ws-tools .accent').trigger('click')
+  await page.get('[aria-label="条目名称"]').setValue('新条目')
+  expect(vm.actions.count).toBe(1)
+  await vm.actions.publish()
+  expect(store.commit).toHaveBeenCalledWith(expect.objectContaining({action:'draft', id:expect.stringMatching(/^draft-/)}))
+  expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'item', id:undefined, draftVersion:12, title:'新条目'}))
+  expect(vm.actions.count).toBe(0)
+  expect(page.get('[data-entry="new"]').text()).toContain('新条目')
+  page.unmount()
+})
+
+it('工作集跨分类检查，发布中断仅重试未提交的草稿', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.folders.push({id:'g', workspaceId:'w', name:'其他'})
+  data.items.push({...data.items[0], id:'j', directoryId:'g', title:'成语乙'})
+  store.data.value = data
+  store.drafts = async () => []
+  const edit = vi.fn(async (request: object) => {
+    const row = request as Snapshot['items'][number]
+    if (row.id === 'j' && edit.mock.calls.length === 2) throw new Error('中断')
+    store.data.value = {...data, items:data.items.map(i => i.id === row.id ? row : i)}
+    return row.id
+  })
+  store.edit = edit
+  const page = mount(WorkspacePage, {props:{store}})
+  const vm = page.vm as unknown as {actions: WorkspaceActions}
+  await page.get('[data-entry="i"] button').trigger('click')
+  await page.get('[aria-label="条目名称"]').setValue('修改甲')
+  await page.get('[data-entry="j"] button').trigger('click')
+  await page.get('[aria-label="条目名称"]').setValue('')
+  await page.findAll('.ws-categories .sb-item')[1].trigger('click')
+  await vm.actions.publish()
+  expect(edit).not.toHaveBeenCalled()
+  expect(page.text()).toContain('请填写标题')
+  await page.get('[aria-label="条目名称"]').setValue('修改乙')
+  await page.findAll('.ws-categories .sb-item')[1].trigger('click')
+  await vm.actions.publish()
+  expect(vm.actions.count).toBe(1)
+  expect(edit.mock.calls[0][0]).toMatchObject({action:'item',id:'i',body:{text:'修改甲'}})
+  await vm.actions.publish()
+  expect(edit.mock.calls.map(([c]) => (c as {id:string}).id)).toEqual(['i','j','j'])
+  expect(vm.actions.count).toBe(0)
+  page.unmount()
+})
+
 it('标签跨搜索勾选，取消不更新草稿，无删除权限时隐藏操作', async () => {
   const store = useWorkspaces()
   const data = fixture()
@@ -127,7 +273,7 @@ it('标签跨搜索勾选，取消不更新草稿，无删除权限时隐藏操�
   data.items[0].tags = ['甲']
   store.data.value = data
   const page = mount(WorkspacePage, { props: { store }, attachTo:document.body })
-  await page.get('.ws-list > button:last-child').trigger('click')
+  await page.get('.ws-list .qhead').trigger('click')
   expect(page.find('footer .ws-danger').exists()).toBe(false)
   const add = page.findAll('.ws-edit button').find(b => b.text().includes('添加标签'))!
   const dialog = page.get('.ws-edit dialog')
@@ -135,12 +281,100 @@ it('标签跨搜索勾选，取消不更新草稿，无删除权限时隐藏操�
   await dialog.get('[placeholder="搜索标签"]').setValue('乙')
   await dialog.get('input[type=checkbox]').setValue(true)
   await dialog.get('button').trigger('click')
-  expect(page.get('.ws-list > button:last-child').text()).not.toContain('标签：甲、乙')
+  expect(page.get('.ws-list .qhead').text()).not.toContain('标签：甲、乙')
   await add.trigger('click')
   await dialog.findAll('input[type=checkbox]')[1].setValue(true)
   await dialog.get('.accent').trigger('click')
-  expect(page.get('.ws-list > button:last-child').text()).toContain('标签：甲、乙')
+  expect(page.get('.ws-list .qhead').text()).toContain('标签：甲、乙')
   expect(data.items[0].tags).toEqual(['甲'])
+  page.unmount()
+})
+
+it('添加标签菜单可新建并勾选，应用后只更新条目草稿', async () => {
+  const store = useWorkspaces()
+  store.data.value = fixture()
+  store.edit = vi.fn(async () => {
+    store.data.value = {...store.data.value!, tags:[{id:'t', name:'重点', workspaceId:'w'}]}
+    return 't'
+  })
+  const page = mount(WorkspacePage, { props:{store}, attachTo:document.body })
+  await page.get('.ws-list .qhead').trigger('click')
+  await page.findAll('.ws-edit button').find(b => b.text().includes('添加标签'))!.trigger('click')
+  const dialog = page.get('dialog[aria-label="添加标签"]')
+  await dialog.get('input').setValue(' 重点 ')
+  await dialog.get('button').trigger('click')
+  expect(store.edit).toHaveBeenCalledWith({action:'tag', workspaceId:'w', title:'重点'})
+  expect((dialog.get('input[type=checkbox]').element as HTMLInputElement).checked).toBe(true)
+  await dialog.get('.accent').trigger('click')
+  expect(page.get('.ws-list .qhead').text()).toContain('标签：重点')
+  expect(store.data.value.items[0].tags).toEqual([])
+  page.unmount()
+})
+
+it('词库翻页后新窗口从当前词条开始，列表可返回编辑中的草稿', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.items.push({...data.items[0], id:'j', title:'成语乙'})
+  store.data.value = data
+  const page = mount(WorkspacePage, {props:{store}, attachTo:document.body})
+  const replace = vi.fn()
+  const popup = vi.spyOn(window,'open').mockReturnValue({sessionStorage, location:{replace}} as unknown as Window)
+  try {
+    await page.get('.ws-list .qhead').trigger('click')
+    await page.get('[aria-label="条目名称"]').setValue('未发布甲')
+    await page.get('.ws-android-nav button:last-child').trigger('click')
+    expect(page.get('.ws-live h2').text()).toBe('成语乙')
+    await page.get('[title="在新页面查看"]').trigger('click')
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining('?view=recite-preview'))
+    const full = mount(standalonePreview(store.progressKey), {attachTo:document.body})
+    expect(full.get('h2').text()).toBe('成语乙')
+    expect(full.get('.ws-android-nav button:last-child').attributes('disabled')).toBeDefined()
+    await full.get('.ws-android-nav button:nth-child(2)').trigger('click')
+    await full.get('[aria-label="词条列表"] .ws-choice').trigger('click')
+    expect(full.get('h2').text()).toBe('未发布甲')
+    expect(page.get('.ws-live h2').text()).toBe('成语乙')
+    full.unmount()
+  } finally {
+    popup.mockRestore()
+    page.unmount()
+    sessionStorage.removeItem('recite:preview')
+  }
+})
+
+it('批量粘贴整批校验，确认后仅追加本机草稿', async () => {
+  const store = useWorkspaces()
+  store.data.value = fixture()
+  const page = mount(WorkspacePage, {props:{store}, attachTo:document.body})
+  await page.findAll('.ws-tools button').find(b => b.text() === '批量粘贴')!.trigger('click')
+  const dialog = page.get('dialog.ws-import')
+  const preview = dialog.findAll('button').find(b => b.text() === '预览导入')!
+  await dialog.get('textarea').setValue('标题\t释义\n词甲\t一\n\t二')
+  await preview.trigger('click')
+  expect(dialog.get('.accent').attributes('disabled')).toBeDefined()
+  await dialog.get('textarea').setValue('标题\t释义\n词甲\t一\n词乙\t二')
+  await preview.trigger('click')
+  await dialog.get('.accent').trigger('click')
+  expect(page.get('.ws-list').text()).toContain('词乙')
+  expect(store.data.value.items).toHaveLength(1)
+  const drafts = JSON.parse(localStorage.getItem(store.progressKey + ':drafts')!)
+  expect(Object.values(drafts)).toHaveLength(2)
+  expect(Object.values(drafts)[0]).toMatchObject({fresh:true,pending:true,row:{title:'词甲'}})
+  page.unmount()
+})
+
+it('学习预览支持全屏、收起和从右侧重新展开', async () => {
+  const store = useWorkspaces()
+  store.data.value = fixture()
+  const page = mount(WorkspacePage, { props:{store} })
+  await page.get('[title="全屏预览"]').trigger('click')
+  expect(page.get('.ws-live').classes()).toContain('ws-full')
+  await page.get('[title="收起预览"]').trigger('click')
+  await page.setProps({hidePreview:true})
+  expect(page.find('.ws-live').exists()).toBe(false)
+  await page.get('.preview-fab').trigger('click')
+  expect(page.emitted('togglePreview')).toEqual([[true],[false]])
+  await page.setProps({hidePreview:false})
+  expect(page.get('.ws-live').classes()).not.toContain('ws-full')
   page.unmount()
 })
 
@@ -152,12 +386,13 @@ it('安卓预览翻页不切换编辑条目，填空按顺序揭示', async () =
   data.items.push({ ...data.items[0], id:'j', title:'第二条', body:{text:'正文乙'} })
   store.data.value = data
   const page = mount(WorkspacePage, { props:{store} })
+  await page.get('.qhead').trigger('click')
   expect(page.get('.ws-live').text()).toContain('甲〔空1〕乙〔空2〕')
   await page.get('.ws-android-body > button').trigger('click')
   expect(page.get('.ws-live').text()).toContain('甲【一】乙〔空2〕')
   await page.get('.ws-android-nav button:last-child').trigger('click')
   expect(page.get('.ws-live').text()).toContain('正文乙')
-  expect(page.get('.ws-edit h2').text()).toBe('成语甲')
+  expect(page.get('.qcard.open .stem-preview').text()).toBe('成语甲')
   page.unmount()
 })
 
@@ -187,7 +422,7 @@ it('配对预览标记错误选项并支持再练一轮', async () => {
   const correct = () => page.get('.ws-match-prompt strong').text() === '甲' ? '一' : '二'
   await page.findAll('.ws-match').find(b => !b.text().includes(correct()))!.trigger('click')
   expect(page.get('.ws-match.miss').text()).toContain('再试一次')
-  for (let i = 0; i < 2; i++) await page.findAll('.ws-match').find(b => b.text().includes(correct()))!.trigger('click')
+  for (let i = 0; i < 2; i++) await page.findAll('.ws-match').find(b => b.text().replace('再试一次', '').includes(correct()))!.trigger('click')
   expect(page.get('.ws-match-prompt').text()).toContain('本轮完成')
   await page.get('.ws-android-body > button').trigger('click')
   expect(page.get('.ws-match-prompt').text()).toContain('1 / 2')

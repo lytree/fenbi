@@ -16,6 +16,39 @@ export type Entry = {
   body: { customQuestions?: CustomQuestion[]; nodes?: MindMapNode[]; pairs?: MindMapPair[]; answers?: string[]; [key: string]: unknown }
 }
 export type WorkspaceDraft = { row: Entry; links: string[]; fresh: boolean; base?: string; version?: number; pending?: boolean }
+export type WorkspaceActions = {
+  count: number; busy: boolean; dirty: boolean; savedAt: number; pending: boolean
+  check: () => void; publish: () => Promise<void>; syncDrafts: () => Promise<void>; download: () => void
+}
+
+/** 与 WorkspaceEndpoints.ValidBody 保持一致，提交第一条前先检查所有待发布内容。 */
+export function workspaceIssue(kind: Kind, row: Entry) {
+  const body = row.body
+  if (!row.title.trim()) return '请填写标题'
+  const validTree = (nodes: MindMapNode[]): boolean =>
+    nodes.every(n => !!n.text.trim() && validTree(n.children ?? []))
+  if (body.nodes && !validTree(body.nodes)) return '请补全空白节点'
+  if (body.pairs?.some(p => !p.left.trim() || !p.right.trim())) return '请补全配对两侧'
+  if (body.answers?.some(a => !a.trim())) return '填空答案不能为空'
+  if (kind === 'pairs' && !body.pairs?.length) return '请添加配对'
+  if (kind === 'map' && !body.nodes?.length) return '请添加节点'
+  if (kind === 'qa' && !String(body.answer ?? '').trim()) return '请填写答案'
+  if (kind === 'cards' || kind === 'outline') {
+    const text = String(body.text ?? '').trim()
+    if (!text && !(kind === 'outline' && body.nodes?.length)) return '请填写正文'
+    if (text && text.split('____').length - 1 !== (body.answers?.length ?? 0)) return '挖空数量与答案数量不一致'
+  }
+  const ids = new Set<string>()
+  for (const q of body.customQuestions ?? []) {
+    const count = q.options.length
+    if (!q.id || ids.has(q.id) || !q.stem.trim() || count < 2 || count > 8 || q.options.some(o => !o.trim()) ||
+        (q.type === 'judge' && count !== 2) || (q.type === 'multiple' ? q.answer.length < 2 : q.answer.length !== 1) ||
+        [...q.answer].some((c,i) => c < 'A' || c.charCodeAt(0) >= 65 + count || (i > 0 && c <= q.answer[i-1])))
+      return '请检查自定义题的题干、选项和答案'
+    ids.add(q.id)
+  }
+  return ''
+}
 export type Folder = { id: string; workspaceId: string; name: string; parentId?: string }
 export type Snapshot = {
   cursor: number; spaces: Space[]; folders: Folder[]; tags: Folder[]; items: Entry[]

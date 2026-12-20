@@ -1,6 +1,10 @@
 import { createApp } from 'vue'
 import App from './App'
 import FullView from './components/FullView'
+import { standalonePreview } from './components/WorkspacePage'
+import { useWorkspaces } from './workspaces'
+import { initTheme } from './theme'
+import { initScale } from './scale'
 import ServerLogin from './components/ServerLogin'
 import { FULL_PANE_LABEL, readFullQuery } from './fullview'
 import { loadServerSession } from './server-api'
@@ -28,6 +32,11 @@ const versionView = params.get('view') === 'version'
 if ((hostedOnServer || versionView) && !signedIn) {
   document.title = '登录 · 题库编辑器'
   createApp(ServerLogin).mount('#app')
+} else if (params.get('view') === 'recite-preview') {
+  initTheme()
+  initScale()
+  document.title = '学习预览 · 背诵'
+  createApp(standalonePreview(useWorkspaces().progressKey)).mount('#app')
 } else if (versionView) {
   document.title = '历史版本 · 题库'
   void import('./components/VersionView').then(({ default: VersionView }) => {

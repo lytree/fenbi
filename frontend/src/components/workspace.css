@@ -64,12 +64,12 @@
 .ws-toggle { display:none }
 @media(max-width:800px) {
   .ws-toggle { display:inline-block }
-  .workspace-page:not(.ws-learn) .ws-columns:not(.ws-drawer) nav { display:none }
-  .workspace-page:not(.ws-learn) .ws-drawer nav { max-height:none }
-  .workspace-page:not(.ws-learn) .ws-drawer .ws-edit { display:none }
 }
 .workspace-page dialog { width:min(480px,92vw); max-height:86dvh; margin:auto; padding:24px; color:var(--ink); background:var(--bg-container); border:1px solid var(--line); border-radius:var(--radius-xl); overflow:auto; overflow-wrap:anywhere }
 .workspace-page dialog::backdrop { background:rgb(0 0 0 / 48%) }
+.workspace-page dialog.ws-import { width:min(680px,92vw) }
+.ws-import [role=alert] { color:var(--warning-text); margin:12px 0 }
+.ws-import .ws-tag-options .ws-line { padding:6px 0; border-bottom:1px solid var(--border) }
 .workspace-page dialog input[type=checkbox] { display:inline-block; width:auto; margin-right:12px; accent-color:var(--accent) }
 .workspace-page dialog .ws-line input,.ws-question>button:first-child { flex:1; min-width:100px }
 .workspace-page .ws-danger,.workspace-page [role=alert] { color:var(--error-text) }
@@ -78,21 +78,15 @@
 .ws-edit footer,.ws-questions { margin-top:22px; padding-top:16px; border-top:1px solid var(--line) }
 .ws-question,.workspace-page button.ws-choice { border:1px solid var(--line); border-radius:var(--radius-lg); margin:10px 0; padding:8px }
 .workspace-page button.ws-choice { width:100%; display:block; min-height:48px }
-.ws-edit h2 { overflow-wrap:anywhere; margin:12px 0 }
 .ws-edit>.ws-line:first-child { position:sticky; top:-16px; z-index:1; background:var(--bg-container); padding:10px 0; justify-content:flex-end; border-bottom:1px solid var(--line) }
 .workspace-page :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
 .ws-edit { container-type:inline-size }
-.ws-properties { margin:16px 0; padding:16px; background:var(--bg-layout); border:1px solid var(--line); border-radius:var(--radius-lg) }
-.ws-edit .ws-questions,.ws-edit footer { clear:both }
+.ws-properties { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0 }
+.ws-properties select.field { width:auto; max-width:100%; margin:0 }
 .ws-edit .ws-questions>.ws-line:first-child { justify-content:space-between }
 .ws-edit>.ws-line button:not(.accent),.ws-properties button:not(.active) { border:1px solid var(--line) }
-.ws-edit .ws-line h2 { flex:1; min-width:10ch; font-size:22px }
 .workspace-page .ws-edit small,.workspace-page nav small { color:var(--text-meta); line-height:1.65; overflow-wrap:anywhere }
 .ws-edit .ws-structure { overflow:auto }
-@container (min-width:660px) {
-  .ws-properties { float:right; width:30%; margin-left:20px }
-  .ws-edit>div:not(.ws-line)>label { overflow:hidden }
-}
 @container (max-width:380px) {
   .ws-edit>.ws-line:first-child { gap:4px; justify-content:space-between }
   .ws-edit>.ws-line:first-child button { padding:8px 5px }
@@ -109,56 +103,78 @@
 .app-root .ws-status { display:none }
 .app-root .ws-status:has([role=status]:not(:empty)) { display:flex; padding:0; border:0; background:none }
 .app-root .ws-columns {
-  --side: clamp(164px, 13vw, 260px) clamp(158px, 12vw, 248px);
-  --live: minmax(300px, 32%);
+  --side: var(--sets-width);
+  --live: var(--preview-column, min(calc(100vw - 360px), var(--preview-w, clamp(360px, 25vw, 440px))));
   display:grid;
   gap:16px;
   grid-template-columns:var(--side) minmax(0,1fr) var(--live);
 }
 .app-root .ws-columns.ws-fold { --side: ; }
 .app-root .ws-columns.ws-wide { --live: ; }
-.app-root .ws-fold > nav:not(.ws-list), .app-root .ws-inline-preview { display:none }
-.app-root .ws-columns > nav, .ws-live, .ws-tools, .app-root .ws-edit, .app-root .ws-list > button {
+.app-root .ws-fold > nav:not(.ws-list), .ws-columns > .drawer-mask { display:none }
+.app-root .ws-columns > nav, .ws-live, .ws-tools {
   min-width:0; background:var(--bg-container); border:1px solid var(--border); border-radius:var(--radius-lg);
 }
 .app-root .ws-columns > nav { padding:10px }
-.app-root .ws-columns > .ws-list { padding:0 2px 80px; background:transparent; border:0 }
+.ws-tree .ws-space { display:flex; align-items:center; gap:10px; width:100%; margin:4px 0; font-weight:600 }
+.ws-space small { margin:3px 0 0; font-weight:400 }
+.ws-center { container:editor / inline-size; min-width:0; min-height:0; overflow:hidden }
+.ws-center .editor-body { height:100% }
+.app-root .ws-center .ws-list { flex:1; min-height:0; max-height:none; position:relative; padding:0 2px 80px; background:transparent; border:0 }
+.ws-center .ws-categories button.sb-item { grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; cursor:pointer }
+.ws-categories .sb-item span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.ws-categories .sb-item small { margin:0; font-variant-numeric:tabular-nums }
+.ws-tag-options { max-height:48dvh; overflow:auto; margin:12px 0 }
+.ws-tag-trigger { white-space:nowrap }
 .app-root .ws-columns nav h3 { font-size:13px; font-weight:500; color:var(--text-secondary); margin:8px }
 .app-root .ws-columns nav:not(.ws-list) > h3 { padding-bottom:10px; border-bottom:1px solid var(--border-secondary) }
 .app-root .workspace-page button { padding:7px 10px; border-radius:var(--radius-sm) }
 .app-root .ws-tools, .ws-tabs { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 14px; position:sticky; top:0; z-index:3; background:var(--bg-container) }
 .app-root .ws-tools input { flex:1; min-width:100px; margin:0; padding:7px 10px; background:var(--bg-sunken) }
 .app-root .ws-tools h3 { color:var(--primary); font-weight:600 }
-.app-root .ws-edit { padding:0 16px 16px; overflow:visible; margin:4px 0 10px; box-shadow:inset 3px 0 var(--primary) }
+.app-root .ws-list .qcard { scroll-margin-top:84px }
+.app-root .ws-list .qhead { width:100%; padding:14px 18px; background:transparent; color:inherit }
+.app-root .ws-list .qsub small { margin:0 }
+.app-root .ws-tools { margin-bottom:12px }
+.app-root .ws-edit { padding:4px 16px 16px; min-width:0; overflow:visible; border-right:0; background:transparent }
+.ws-edit textarea.field { min-height:54px; resize:vertical }
 .app-root .ws-edit > .ws-line:first-child { position:static }
-.app-root .ws-list > button { padding:14px; margin:8px 0; border-radius:var(--radius-lg) }
-.ws-number { display:inline-block; min-width:32px; margin-right:10px; text-align:center; color:var(--primary); background:var(--primary-bg); border-radius:var(--radius-sm) }
-.app-root .ws-list > button small { margin:5px 0 0 42px }
-.ws-live { overflow:auto; background:var(--bg-layout) }
-.ws-tabs { justify-content:space-between; padding:6px 14px; border-bottom:1px solid var(--border) }
-.ws-tabs b { color:var(--primary); border-bottom:2px solid currentColor; padding:8px 0 }
+.ws-live { position:relative; min-height:0; background:var(--bg-layout) }
+.ws-tabs { padding:6px 14px; border-bottom:1px solid var(--border) }
+.ws-tabs b { margin-right:auto; color:var(--primary); border-bottom:2px solid currentColor; padding:8px 0 }
+.app-root .workspace-page .preview-fab { padding:0; height:42px; background:var(--bg-container); border:1px solid var(--primary-border); color:var(--primary) }
 
 
 .app-root .ws-empty { padding:24px; text-align:center }
-@media (max-width:1180px) {
-  .app-root .ws-columns { --side:145px 155px; gap:8px }
-  .app-root .ws-columns, .app-root .ws-columns.ws-wide { --live: ; }
-  .ws-live, .ws-rail .rail-item:last-child { display:none }
-  .app-root .ws-inline-preview { display:block }
+@media (max-width:1279px) {
+  .app-root .ws-columns { --side: ; }
+}
+@media (min-width:901px) and (max-width:1279px) {
+  .app-root .ws-columns > .drawer-mask { display:block; background:var(--bg-mask) }
+  .app-root .ws-columns > .ws-tree { position:fixed; inset:var(--header-h) auto 0 0; width:280px; z-index:56 }
+}
+@media (max-width:1023px) {
+  .app-root .ws-columns { --live: ; }
+  .ws-live { position:fixed; inset:var(--header-h) 0 0 auto; width:min(94vw,560px); z-index:45; box-shadow:var(--shadow-secondary) }
+  .ws-live .pane-split { display:none }
 }
 @media (max-width:900px) {
   .app-root:has(> .ws-rail) { padding:0 }
   .app-root .ws-rail { display:none }
+  .app-root .workspace-page .ws-columns.ws-drawer > nav.ws-tree { display:block }
   .app-root > .workspace-page { padding:8px; gap:6px }
   .app-root .workspace-page .ws-columns { display:block }
   .app-root .workspace-page .ws-columns > nav { max-height:none; margin-bottom:8px }
-  .app-root .workspace-page .ws-columns:not(.ws-drawer) > nav.ws-list { display:block; height:100% }
+  .ws-center { height:100% }
+  .ws-drawer .ws-center { display:none }
   .app-root .ws-status { display:flex; padding:0; border:0; background:none }
   .app-root .ws-toggle { display:block }
-  .app-root .ws-columns:not(.ws-drawer) > nav:not(.ws-list), .app-root .ws-drawer .ws-edit { display:none }
+  .app-root .ws-columns:not(.ws-drawer) > nav:not(.ws-list) { display:none }
   .app-root .ws-drawer > nav:not(.ws-list) { display:block }
 }
-.ws-live { display:flex; flex-direction:column; overflow:hidden }
+.ws-live { display:flex; flex-direction:column }
+.ws-live.ws-full { position:fixed; inset:0; width:100%; z-index:90; border-radius:0 }
+.ws-full .pane-split { display:none }
 .ws-android { display:flex; flex-direction:column; align-self:center; width:100%; flex:1; min-height:0; background:var(--bg-layout); color:var(--text); overflow-wrap:anywhere }
 .ws-edit .ws-android { height:72vh; margin:auto }
 .ws-android-bar { display:flex; align-items:center; gap:10px; padding:0 12px 0 20px; min-height:48px; background:var(--bg-container); color:var(--primary) }
@@ -200,11 +216,12 @@
 .ws-android .ws-questions { border:0; margin:0; padding:0 }
 .ws-android .ws-question button { width:100% }
 .ws-android .ws-question small { display:none }
-.ws-android-nav { width:100%; align-self:center; display:grid; grid-template-columns:1fr 1.5fr 1fr; gap:8px; padding:10px 14px }
+.ws-android-nav { flex:none; width:100%; align-self:center; display:grid; grid-template-columns:1fr 1.5fr 1fr; gap:8px; padding:10px 14px }
+.app-root > .workspace-page.ws-standalone { padding:0; height:100dvh }
+.ws-standalone .ws-android-nav, .ws-standalone .ws-android-bar { width:min(100%,760px); margin-inline:auto }
 .app-root .ws-android-nav button { font-size:13px; text-align:center; padding:4px; margin:0 }
 .app-root .ws-android-nav button.active { background:var(--primary-bg); color:var(--primary) }
 .app-root .ws-android-nav button:disabled { opacity:.38 }
-@media(max-width:1180px){ .ws-live { display:none } }
 
 .ws-kind { margin-bottom:8px; color:var(--primary); font-size:13px; font-weight:650; letter-spacing:.08em }
 .ws-kind::before { content:""; display:inline-block; width:18px; height:2px; margin-right:8px; vertical-align:middle; background:currentColor }

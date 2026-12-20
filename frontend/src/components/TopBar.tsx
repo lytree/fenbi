@@ -7,6 +7,7 @@ import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { formatTime } from '../util'
 import { showHome } from '../home-view'
+import type { WorkspaceActions } from '../workspaces'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {
@@ -28,7 +29,10 @@ const ThemeIcon = () => {
 /** 顶栏：模式切换（题库 / 背诵）+ 标题 + 动作 */
 export default defineComponent({
   name: 'TopBar',
-  props: { workspaceTitle: String, canLeaveWorkspace: Function as import('vue').PropType<() => boolean> },
+  props: {
+    workspaceTitle: String, canLeaveWorkspace: Function as import('vue').PropType<() => boolean>,
+    workspaceActions: Object as import('vue').PropType<WorkspaceActions>,
+  },
   setup(props) {
     const parentPath = computed(() => {
       const paper = state.paper
@@ -69,6 +73,7 @@ export default defineComponent({
 
       const isWords = recite.subject === 'words'
       const catalog = recite.catalog
+      const workspace = props.workspaceActions
       // 服务器托管（/web）时题库与背诵都走服务端存储
       const serverHosted = typeof window !== 'undefined' && window.location.pathname.startsWith('/web')
 
@@ -103,7 +108,13 @@ export default defineComponent({
             </button>
           </div>
 
-          {props.workspaceTitle && <div class="set-title"><b>{props.workspaceTitle}</b></div>}
+          {props.workspaceTitle && <div class="title-wrap">
+            <div class="set-title"><div class="stem-preview" title={props.workspaceTitle}>{props.workspaceTitle}</div></div>
+            {!!workspace?.count && <span class="dirty">未发布 {workspace.count}</span>}
+            {!!workspace?.count && <button class="ghost sm" onClick={workspace.download}>下载草稿</button>}
+            {!!workspace?.count && !!workspace.savedAt && !workspace.dirty &&
+              <span class="draft-saved" title="草稿已保存到本机浏览器">已自动保存 {formatTime(workspace.savedAt)}</span>}
+          </div>}
           {props.canLeaveWorkspace ? null : reciteMode
             ? (
               <div class="title-wrap">
@@ -205,7 +216,17 @@ export default defineComponent({
             >
               <ThemeIcon />
             </button>
-            {props.canLeaveWorkspace ? null : reciteMode
+            {workspace ? <>
+              <button class="ghost" disabled={workspace.busy || !workspace.pending} title="将当前工作集的本机草稿同步到云端"
+                onClick={() => void workspace.syncDrafts()}>同步草稿</button>
+              <button class="ghost" disabled={workspace.busy || !props.workspaceTitle}
+                onClick={() => workspace.check()}>检查全部分类</button>
+              <button class="primary" disabled={workspace.busy || !workspace.count}
+                title="检查并发布当前工作集所有分类的草稿，包括筛选外的条目"
+                onClick={() => void workspace.publish()}>
+                {workspace.busy ? '处理中…' : '发布到背诵库'}<kbd>Ctrl S</kbd>
+              </button>
+            </> : props.canLeaveWorkspace ? null : reciteMode
               ? (
                 <>
                   {!isWords && catalog

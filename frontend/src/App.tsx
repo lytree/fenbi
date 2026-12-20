@@ -1,7 +1,7 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TopBar from './components/TopBar'
 import WorkspacePage from './components/WorkspacePage'
-import { useWorkspaces } from './workspaces'
+import { useWorkspaces, type WorkspaceActions } from './workspaces'
 import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
 import SheetBar from './components/SheetBar'
@@ -47,7 +47,7 @@ export default defineComponent({
   name: 'App',
   setup() {
     const workspaces = useWorkspaces()
-    const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, hidePreview: boolean, focusEditor: () => void }>()
+    const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, focusEditor: () => void, actions: WorkspaceActions }>()
     watch(() => state.mode, mode => {
       if (mode === 'recite') void workspaces.refresh()
     }, { immediate: true })
@@ -79,6 +79,7 @@ export default defineComponent({
       if (desktop !== (window.innerWidth >= 1280)) {
         desktop = window.innerWidth >= 1280
         setsOpen.value = !showHome.value && desktop
+        if (workspacePage.value) workspacePage.value.collapsed = !desktop
       }
       const narrow = window.innerWidth <= NARROW_PREVIEW
       previewHidden.value = previewManual ?? narrow
@@ -211,7 +212,10 @@ export default defineComponent({
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault()
         if (state.mode === 'recite') {
-          if (workspaces.data.value) return
+          if (workspaces.data.value) {
+            if (!document.querySelector('dialog[open]')) void workspacePage.value?.actions.publish()
+            return
+          }
           if (recite.subject === 'library') void saveLibrary()
           else if (recite.subject === 'mindmap') void saveMindMap()
           else void saveRecite()
@@ -274,16 +278,19 @@ export default defineComponent({
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       if (state.mode === 'recite' && workspaces.data.value)
         return <div class="app-root">
-          <TopBar workspaceTitle={workspacePage.value?.title} canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? false} />
+          <TopBar workspaceTitle={workspacePage.value?.title} workspaceActions={workspacePage.value?.actions}
+            canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? false} />
           <aside class="rail ws-rail"><div class="rail-scroll">
             <button class={["rail-item", !workspacePage.value?.collapsed && "on"]} onClick={() => { if (workspacePage.value) workspacePage.value.collapsed = !workspacePage.value.collapsed }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h7l2 3h9v12H3z"/></svg>目录</button>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h7l2 3h9v12H3z"/></svg>工作集</button>
             <button class="rail-item on" onClick={() => workspacePage.value?.focusEditor()}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16 17 3l4 4-13 13-5 1z"/></svg>编辑</button>
-            <button class={["rail-item", !workspacePage.value?.hidePreview && "on"]} onClick={() => { if (workspacePage.value) workspacePage.value.hidePreview = !workspacePage.value.hidePreview }}>
+            <button class={["rail-item", !previewHidden.value && "on"]} onClick={() => setPreviewHidden(!previewHidden.value)}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>预览</button>
           </div></aside>
-          <WorkspacePage ref={workspacePage} store={workspaces} />
+          <WorkspacePage ref={workspacePage} store={workspaces} hidePreview={previewHidden.value}
+            onSplitDown={onSplitDown} onTogglePreview={setPreviewHidden}
+            style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }} />
         </div>
       const overview = bankOverview()
       const home = showHome.value && state.mode === 'paper'
