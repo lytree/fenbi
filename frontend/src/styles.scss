@@ -9906,10 +9906,18 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 @media (min-width: 1280px) {
+  .layout:not(.pane-wide):not(.recite-layout), .app-root > .workspace-page {
+    --sets-width: clamp(200px,15vw,260px);
+    /* 按套卷展开时的可用空间限制拖拽宽度，避免切换列表时预览重新换行。 */
+    --preview-column: min(var(--preview-w,32vw), calc(100vw - var(--sets-width) - 360px));
+  }
+  .layout:not(.pane-wide):not(.recite-layout) {
+    &:not(.no-preview) { grid-template-columns: minmax(0,1fr) var(--preview-column); }
+  }
   .layout.sets-open:not(.pane-wide):not(.recite-layout) {
-    grid-template-columns: clamp(200px,15vw,260px) minmax(0,1fr) min(38vw,var(--preview-w,32vw));
+    grid-template-columns: var(--sets-width) minmax(0,1fr) var(--preview-column);
     gap: clamp(8px,1vw,18px);
-    &.no-preview { grid-template-columns: clamp(200px,15vw,260px) minmax(0,1fr); }
+    &.no-preview { grid-template-columns: var(--sets-width) minmax(0,1fr); }
     > .sidebar { position: static; width: 100%; min-width: 0; z-index: auto; box-shadow: none; }
     > .drawer-mask { display: none; }
     .editor { max-width: none; min-width: 0; }

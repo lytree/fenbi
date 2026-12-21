@@ -9,7 +9,7 @@
 .workspace-page button:disabled { opacity:.5; cursor:default }
 .workspace-page button:hover,.workspace-page button.active { background:var(--primary-bg); color:var(--primary) }
 .workspace-page button.accent { background:var(--accent); color:var(--on-primary) }
-.workspace-page nav button,.ws-grid article>button:first-child { width:100%; display:block; margin:3px 0 }
+.workspace-page nav > button,.ws-grid article>button:first-child { width:100%; display:block; margin:3px 0 }
 .workspace-page small { display:block; color:var(--text-secondary); margin-bottom:3px }
 .workspace-page input,.workspace-page textarea,.workspace-page select { display:block; width:100%; background:var(--bg-container); border:1px solid var(--border); padding:9px; border-radius:8px; color:var(--ink); margin:6px 0; line-height:1.6; font:inherit }
 .workspace-page textarea { resize:vertical }
@@ -48,7 +48,6 @@
 .ws-pairs > div { margin:8px 0 }
 .ws-pairs button { background:var(--bg-sunken); border:1px solid var(--line); text-align:center }
 .ws-pairs button.active { border-color:var(--primary); background:var(--primary-bg) }
-.ws-edit > .ws-line:first-child { position:sticky; top:-20px; background:var(--bg-container); padding-block:10px; z-index:1; border-bottom:1px solid var(--line) }
 .workspace-page header span:not(:empty) { border-radius:var(--radius-sm); padding:8px 12px; background:var(--warning-bg) }
 .ws-structure { text-align:left; margin-block:16px }
 .ws-views { position:relative; margin-block:12px }
@@ -65,7 +64,197 @@
 .ws-toggle { display:none }
 @media(max-width:800px) {
   .ws-toggle { display:inline-block }
-  .workspace-page:not(.ws-learn) .ws-columns:not(.ws-drawer) nav { display:none }
-  .workspace-page:not(.ws-learn) .ws-drawer nav { max-height:none }
-  .workspace-page:not(.ws-learn) .ws-drawer .ws-edit { display:none }
 }
+.workspace-page dialog { width:min(480px,92vw); max-height:86dvh; margin:auto; padding:24px; color:var(--ink); background:var(--bg-container); border:1px solid var(--line); border-radius:var(--radius-xl); overflow:auto; overflow-wrap:anywhere }
+.workspace-page dialog::backdrop { background:rgb(0 0 0 / 48%) }
+.workspace-page dialog.ws-import { width:min(680px,92vw) }
+.ws-import [role=alert] { color:var(--warning-text); margin:12px 0 }
+.ws-import .ws-tag-options .ws-line { padding:6px 0; border-bottom:1px solid var(--border) }
+.workspace-page dialog input[type=checkbox] { display:inline-block; width:auto; margin-right:12px; accent-color:var(--accent) }
+.workspace-page dialog .ws-line input,.ws-question>button:first-child { flex:1; min-width:100px }
+.workspace-page .ws-danger,.workspace-page [role=alert] { color:var(--error-text) }
+.workspace-page .ws-danger { border:1px solid currentColor }
+.workspace-page nav button.active { box-shadow:inset 3px 0 var(--accent) }
+.ws-edit footer,.ws-questions { margin-top:22px; padding-top:16px; border-top:1px solid var(--line) }
+.ws-question,.workspace-page button.ws-choice { border:1px solid var(--line); border-radius:var(--radius-lg); margin:10px 0; padding:8px }
+.workspace-page button.ws-choice { width:100%; display:block; min-height:48px }
+.ws-edit>.ws-line:first-child { position:sticky; top:-16px; z-index:1; background:var(--bg-container); padding:10px 0; justify-content:flex-end; border-bottom:1px solid var(--line) }
+.workspace-page :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.ws-edit { container-type:inline-size }
+.ws-properties { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0 }
+.ws-properties select.field { width:auto; max-width:100%; margin:0 }
+.ws-edit .ws-questions>.ws-line:first-child { justify-content:space-between }
+.ws-edit>.ws-line button:not(.accent),.ws-properties button:not(.active) { border:1px solid var(--line) }
+.workspace-page .ws-edit small,.workspace-page nav small { color:var(--text-meta); line-height:1.65; overflow-wrap:anywhere }
+.ws-edit .ws-structure { overflow:auto }
+@container (max-width:380px) {
+  .ws-edit>.ws-line:first-child { gap:4px; justify-content:space-between }
+  .ws-edit>.ws-line:first-child button { padding:8px 5px }
+}
+
+.app-root > .workspace-page {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  padding: 14px 18px 18px;
+  gap: 14px;
+  background: transparent;
+}
+.app-root .ws-status { display:none }
+.app-root .ws-status:has([role=status]:not(:empty)) { display:flex; padding:0; border:0; background:none }
+.app-root .ws-columns {
+  --side: var(--sets-width);
+  --live: var(--preview-column, min(calc(100vw - 360px), var(--preview-w, clamp(360px, 25vw, 440px))));
+  display:grid;
+  gap:16px;
+  grid-template-columns:var(--side) minmax(0,1fr) var(--live);
+}
+.app-root .ws-columns.ws-fold { --side: ; }
+.app-root .ws-columns.ws-wide { --live: ; }
+.app-root .ws-fold > nav:not(.ws-list), .ws-columns > .drawer-mask { display:none }
+.app-root .ws-columns > nav, .ws-live, .ws-tools {
+  min-width:0; background:var(--bg-container); border:1px solid var(--border); border-radius:var(--radius-lg);
+}
+.app-root .ws-columns > nav { padding:10px }
+.ws-tree .ws-space { display:flex; align-items:center; gap:10px; width:100%; margin:4px 0; font-weight:600 }
+.ws-space small { margin:3px 0 0; font-weight:400 }
+.ws-center { container:editor / inline-size; min-width:0; min-height:0; overflow:hidden }
+.ws-center .editor-body { height:100% }
+.app-root .ws-center .ws-list { flex:1; min-height:0; max-height:none; position:relative; padding:0 2px 80px; background:transparent; border:0 }
+.ws-center .ws-categories button.sb-item { grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; cursor:pointer }
+.ws-categories .sb-item span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.ws-categories .sb-item small { margin:0; font-variant-numeric:tabular-nums }
+.ws-tag-options { max-height:48dvh; overflow:auto; margin:12px 0 }
+.ws-tag-trigger { white-space:nowrap }
+.app-root .ws-columns nav h3 { font-size:13px; font-weight:500; color:var(--text-secondary); margin:8px }
+.app-root .ws-columns nav:not(.ws-list) > h3 { padding-bottom:10px; border-bottom:1px solid var(--border-secondary) }
+.app-root .workspace-page button { padding:7px 10px; border-radius:var(--radius-sm) }
+.app-root .ws-tools, .ws-tabs { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 14px; position:sticky; top:0; z-index:3; background:var(--bg-container) }
+.app-root .ws-tools input { flex:1; min-width:100px; margin:0; padding:7px 10px; background:var(--bg-sunken) }
+.app-root .ws-tools h3 { color:var(--primary); font-weight:600 }
+.app-root .ws-list .qcard { scroll-margin-top:84px }
+.app-root .ws-list .ws-row-actions { justify-content:flex-end; padding:8px 16px 0; font-size:13px }
+.app-root .ws-row-actions label { margin-right:auto; cursor:pointer }
+.app-root .ws-row-actions input { margin-right:8px; accent-color:var(--primary) }
+.app-root .ws-list .qhead { width:100%; padding:14px 18px; background:transparent; color:inherit }
+.app-root .ws-list .qsub small { margin:0 }
+.app-root .ws-tools { margin-bottom:12px }
+.app-root .ws-edit { padding:4px 16px 16px; min-width:0; overflow:visible; border-right:0; background:transparent }
+.ws-edit textarea.field { min-height:54px; resize:vertical }
+.app-root .ws-edit > .ws-line:first-child { position:static }
+.ws-live { position:relative; min-height:0; background:var(--bg-layout) }
+.ws-tabs { padding:6px 14px; border-bottom:1px solid var(--border) }
+.ws-tabs b { margin-right:auto; color:var(--primary); border-bottom:2px solid currentColor; padding:8px 0 }
+.app-root .workspace-page .preview-fab { padding:0; height:42px; background:var(--bg-container); border:1px solid var(--primary-border); color:var(--primary) }
+
+
+.app-root .ws-empty { padding:24px; text-align:center }
+@media (max-width:1279px) {
+  .app-root .ws-columns { --side: ; }
+}
+@media (min-width:901px) and (max-width:1279px) {
+  .app-root .ws-columns > .drawer-mask { display:block; background:var(--bg-mask) }
+  .app-root .ws-columns > .ws-tree { position:fixed; inset:var(--header-h) auto 0 0; width:280px; z-index:56 }
+}
+@media (max-width:1023px) {
+  .app-root .ws-columns { --live: ; }
+  .ws-live { position:fixed; inset:var(--header-h) 0 0 auto; width:min(94vw,560px); z-index:45; box-shadow:var(--shadow-secondary) }
+  .ws-live .pane-split { display:none }
+}
+@media (max-width:900px) {
+  .app-root:has(> .ws-rail) { padding:0 }
+  .app-root .ws-rail { display:none }
+  .app-root .workspace-page .ws-columns.ws-drawer > nav.ws-tree { display:block }
+  .app-root > .workspace-page { padding:8px; gap:6px }
+  .app-root .workspace-page .ws-columns { display:block }
+  .app-root .workspace-page .ws-columns > nav { max-height:none; margin-bottom:8px }
+  .ws-center { height:100% }
+  .ws-drawer .ws-center { display:none }
+  .app-root .ws-status { display:flex; padding:0; border:0; background:none }
+  .app-root .ws-toggle { display:block }
+  .app-root .ws-columns:not(.ws-drawer) > nav:not(.ws-list) { display:none }
+  .app-root .ws-drawer > nav:not(.ws-list) { display:block }
+}
+.ws-live { display:flex; flex-direction:column }
+.ws-live.ws-full { position:fixed; inset:0; width:100%; z-index:90; border-radius:0 }
+.ws-full .pane-split { display:none }
+.ws-android { display:flex; flex-direction:column; align-self:center; width:100%; flex:1; min-height:0; background:var(--bg-layout); color:var(--text); overflow-wrap:anywhere }
+.ws-edit .ws-android { height:72vh; margin:auto }
+.ws-android-bar { display:flex; align-items:center; gap:10px; padding:0 12px 0 20px; min-height:48px; background:var(--bg-container); color:var(--primary) }
+.ws-android-bar b { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--text); font-size:15px }
+.ws-android-bar span { font-size:13px; font-variant-numeric:tabular-nums; color:var(--text-secondary) }
+.ws-reading-progress { height:3px; flex:none; background:var(--primary-bg) }
+.ws-reading-progress div { height:100%; min-width:3px; background:var(--primary-solid) }
+.ws-android-scroll { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; container-type:inline-size }
+.ws-android-body {
+  margin:clamp(8px,3cqi,20px) auto; width:min(94%,720px); padding:clamp(16px,5cqi,36px);
+  text-align:left; white-space:pre-wrap; font-size:16px; line-height:1.8;
+  background:var(--bg-container); border:1px solid var(--border-secondary); border-radius:var(--radius-lg); box-shadow:var(--shadow)
+}
+.app-root .workspace-page .ws-reading-head h2 { margin:0; font-size:clamp(24px,6cqi,36px); font-weight:700; line-height:1.35; letter-spacing:.035em }
+.ws-pronunciation { margin-top:4px; color:var(--primary); font-size:16px; letter-spacing:.06em }
+.ws-reading-tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:14px }
+.ws-reading-tags:empty, .ws-reading-head:has(> .ws-reading-tags:only-child:empty) { display:none }
+.ws-reading-tags span { padding:3px 10px; border-radius:16px; background:var(--bg-sunken); color:var(--text-secondary); font-size:13px; line-height:1.5 }
+.ws-reading-tags .ws-category { color:var(--primary); background:var(--primary-bg); font-weight:600 }
+.ws-reading-head { padding-bottom:20px; margin-bottom:20px; border-bottom:1px solid var(--border-secondary) }
+.ws-reading-section + .ws-reading-section { margin-top:22px }
+.ws-reading-section h4 { display:flex; align-items:center; gap:8px; margin:0 0 6px; font-size:15px; color:var(--primary); font-weight:650 }
+.ws-reading-section h4::before { content:""; width:3px; height:1em; border-radius:2px; background:var(--primary-solid) }
+.ws-reading-section p { margin:0; line-height:1.85 }
+.ws-reading-meaning p { font-size:17px }
+.ws-reading-example { background:var(--bg-sunken); border-radius:var(--radius-lg); padding:12px 16px }
+.ws-reading-section + button { margin-top:16px }
+.ws-citation { display:flex; gap:12px; margin-top:24px; padding-top:14px; border-top:1px solid var(--border-secondary); font-size:13px; color:var(--text-secondary) }
+.ws-citation span { flex:none; font-weight:600 }
+.ws-android-nav { background:var(--bg-container); border-top:1px solid var(--border-secondary) }
+.app-root .ws-android .ws-questions h3 { margin:12px 0 8px; font-size:17px }
+.app-root .workspace-page .ws-android-body > .ws-blanks { padding:0; font-size:18px; line-height:1.8 }
+
+.app-root .ws-android-body > button, .app-root .ws-android-nav button, .ws-android .ws-question {
+  display:block; width:100%; min-height:48px; margin:0 0 8px; padding:8px 14px; font-size:15px;
+  border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--bg-container)
+}
+.app-root .ws-android-body > button.accent { background:var(--primary-solid); color:var(--on-primary); text-align:center; border-radius:24px }
+.ws-android .ws-questions { border:0; margin:0; padding:0 }
+.ws-android .ws-question button { width:100% }
+.ws-android .ws-question small { display:none }
+.ws-android-nav { flex:none; width:100%; align-self:center; display:grid; grid-template-columns:1fr 1.5fr 1fr; gap:8px; padding:10px 14px }
+.app-root > .workspace-page.ws-standalone { padding:0; height:100dvh }
+.ws-standalone .ws-android-nav, .ws-standalone .ws-android-bar { width:min(100%,760px); margin-inline:auto }
+.app-root .ws-android-nav button { font-size:13px; text-align:center; padding:4px; margin:0 }
+.app-root .ws-android-nav button.active { background:var(--primary-bg); color:var(--primary) }
+.app-root .ws-android-nav button:disabled { opacity:.38 }
+
+.ws-kind { margin-bottom:8px; color:var(--primary); font-size:13px; font-weight:650; letter-spacing:.08em }
+.ws-kind::before { content:""; display:inline-block; width:18px; height:2px; margin-right:8px; vertical-align:middle; background:currentColor }
+.app-root .workspace-page .ws-android-body .ws-reading-head h2 { font-weight:700 }
+.app-root .workspace-page .ws-android-body:not(.ws-preview-words) .ws-reading-head h2 { font-size:clamp(21px,4.6cqi,27px); line-height:1.5 }
+.ws-reading-text, .ws-reading-answer, .ws-reading-highlight, .ws-reading-scoring, .ws-match-prompt {
+  margin:16px 0; padding:16px 18px; border-radius:var(--radius-lg); background:var(--bg-sunken)
+}
+.ws-reading-text { font-size:17px; line-height:1.95 }
+.ws-reading-answer, .ws-reading-highlight { background:var(--primary-bg) }
+.ws-reading-scoring { border-left:3px solid var(--primary-solid) }
+.ws-recall-count { display:flex; align-items:center; gap:14px; color:var(--text-secondary); font-size:13px }
+.ws-recall-count progress { flex:1; height:7px }
+.app-root .workspace-page .ws-android-body > .ws-blanks { margin:16px 0 22px; line-height:2.25 }
+.ws-gap { background:var(--primary-bg); color:var(--primary); padding:4px; border-bottom:2px solid var(--primary); border-radius:5px; white-space:nowrap; font-size:15px }
+.ws-blanks strong { color:var(--primary) }
+.ws-match-prompt { text-align:center; background:var(--primary-bg); color:var(--primary) }
+.ws-match-prompt span { font-size:13px }
+.ws-match-prompt strong { display:block; font-size:21px; line-height:1.5; color:var(--text) }
+.app-root .workspace-page .ws-android-body > .ws-match { display:flex; align-items:center; gap:12px; padding:12px; border-radius:var(--radius-lg) }
+.ws-match span { flex:none; display:grid; place-items:center; min-width:28px; height:28px; border-radius:50%; background:var(--bg-sunken); color:var(--primary); font-size:13px }
+.app-root .workspace-page .ws-android-body > .ws-match.miss { border-color:var(--error-text) }
+.ws-match em { margin-left:auto; flex:none; font-size:13px; font-style:normal; color:var(--error-text) }
+.ws-android-body .ws-view-switch { display:flex; padding:4px; background:var(--bg-sunken); border-radius:var(--radius-lg) }
+.ws-android-body .ws-view-switch button { flex:1 }
+.app-root .ws-android-body .ws-view-switch button.active { background:var(--bg-container); box-shadow:var(--shadow); font-weight:600 }
+.ws-android-body .ws-views { border:1px solid var(--border); padding:10px; border-radius:var(--radius-lg) }
+.ws-android-body .ws-branch > div { padding:4px 0; border:0 }
+.ws-android-body .ws-branch .ws-branch { border-color:var(--primary-bg); margin-left:10px }
+.ws-android-body .ws-structure > strong { display:block; color:var(--primary); font-size:15px; padding:12px 16px; background:var(--primary-bg); border-radius:var(--radius-lg) }
+.ws-android-body .ws-structure > p { margin:12px 16px; line-height:1.85 }
+.ws-android-body .ws-questions .ws-question { padding:0; background:var(--bg-sunken) }
+.app-root .ws-android-body .ws-question button { padding:14px; line-height:1.7 }

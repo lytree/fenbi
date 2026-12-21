@@ -228,18 +228,8 @@ describe('局域网题库编辑器', () => {
       expect(wrapper.findAll('.rail .rl').map(item => item.text())).not.toContain('背诵')
       await wrapper.findAll('.mode-seg button')[1].trigger('click')
       await flushPromises()
-      expect(wrapper.get('.recite-nav').text()).toContain('背诵集')
-      expect(wrapper.get('.recite-nav').text()).not.toContain('目录')
-      expect(wrapper.get('.recite-nav').text()).toContain('词库')
-      await wrapper.get('.recite-nav [title="背诵集"]').trigger('click')
-      expect(wrapper.get('.recite-nav [aria-current="page"]').text()).toBe('背诵集')
-      expect(wrapper.get('.recite-editor').text()).toContain('＋ 列表')
-      expect(wrapper.get('.recite-editor').text()).toContain('＋ 导图')
-      expect(wrapper.get('.rail .rail-item.on').text()).toBe('背诵集')
-      expect(wrapper.get('.sheetbar .sheet-add').text()).toContain('分组')
-      await wrapper.get('.recite-nav [data-tool-tab="server"]').trigger('click')
-      expect(wrapper.find('.tool-dialog[data-tool="server"]').exists()).toBe(true)
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      expect(wrapper.find('.recite-nav').exists()).toBe(false)
+      expect(wrapper.get('[role="status"]').text()).toContain('工作集')
       expect(wrapper.get('.mode-seg .on').text()).toBe('背诵')
     } finally {
       state.mode = 'paper'
@@ -670,12 +660,26 @@ describe('局域网题库编辑器', () => {
     wrapper.unmount()
   })
 
-  it('「禁用」不是删除：题留在列表里置灰，发布时带着 disabled 回传', async () => {
+  it('题目全选后可以批量隐藏和恢复', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    const click = (text: string) => wrapper.findAll('button').find(b => b.text() === text)!.trigger('click')
+    try {
+      await click('全选当前筛选')
+      await click('批量隐藏')
+      expect(wrapper.findAll('.qcard.disabled')).toHaveLength(3)
+      await click('全选当前筛选')
+      await click('批量显示')
+      expect(wrapper.findAll('.qcard.disabled')).toHaveLength(0)
+    } finally { wrapper.unmount() }
+  })
+
+  it('「隐藏」不是删除：题留在列表里置灰，发布时带着 disabled 回传', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
 
     const first = wrapper.findAll('.qcard')[0]
-    const disableBtn = first.findAll('button').find((b) => b.text() === '禁用')
+    const disableBtn = first.findAll('button').find((b) => b.text() === '隐藏')
     expect(disableBtn).toBeTruthy()
     await disableBtn!.trigger('click')
     await flushPromises()
@@ -683,7 +687,7 @@ describe('局域网题库编辑器', () => {
     // 卡片没消失，只是标成禁用
     expect(wrapper.findAll('.qcard')).toHaveLength(3)
     expect(wrapper.findAll('.qcard')[0].classes()).toContain('disabled')
-    expect(wrapper.findAll('.qcard')[0].text()).toContain('已禁用')
+    expect(wrapper.findAll('.qcard')[0].text()).toContain('已隐藏')
 
     const publishBtn = wrapper.findAll('button').find((b) => b.text().includes('发布到题库'))
     await publishBtn!.trigger('click')

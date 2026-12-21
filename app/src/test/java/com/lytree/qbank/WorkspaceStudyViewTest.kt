@@ -45,6 +45,76 @@ class WorkspaceStudyViewTest {
     }
 
     @Test
+    fun customPracticeKeepsAnswersSeparateAndRestoresSelection() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_QBank)
+        val session = CloudSync.Session("https://example.invalid", "local", java.util.UUID.randomUUID().toString(), 0)
+        CloudSync.save(activity, session)
+        val view = WorkspaceStudyView(activity, session, FbTitleBar(activity), CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined) {
+            JSONObject("""{"spaces":[{"id":"w","name":"知识卡","kind":"cards"}],
+                "tags":[{"id":"t","name":"标签甲"}],"links":[],"folders":[{"id":"f","name":"分类甲"}],"items":[
+                {"id":"a","title":"甲","directoryId":"f","workspaceId":"w","tags":["t"],"body":{"text":"说明","customQuestions":[
+                {"id":"one","type":"single","stem":"题一","options":["甲","乙"],"answer":"B","explanation":"解析一"},
+                {"id":"two","type":"multiple","stem":"题二","options":["甲","乙"],"answer":"AB","explanation":"解析二"}]}}]}""")
+        }
+        activity.setContentView(view)
+        view.load("")
+        view.click("知识卡")
+        view.click("甲")
+        assertTrue(view.texts().any { it.text == "分类：分类甲 · 标签：标签甲" })
+        fun dialog() = ShadowDialog.getLatestDialog().window!!.decorView as ViewGroup
+        view.click("1　题一")
+        assertFalse(dialog().texts().any { it.text.contains("解析一") })
+        dialog().click("B　乙")
+        dialog().click("核对答案")
+        assertTrue(dialog().texts().any { it.text.contains("解析一") && it.text.contains("答对了") })
+        dialog().click("下一题")
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(dialog().texts().any { it.text == "题二" })
+        assertFalse(dialog().descendants.filterIsInstance<android.widget.CheckBox>().any { it.isChecked })
+        dialog().click("返回正文")
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        view.click("1　题一")
+        assertTrue(dialog().descendants.filterIsInstance<android.widget.CheckBox>().last().isChecked)
+        CloudSync.clear(activity)
+    }
+
+    @Test
+    fun wordListShowsMeaningAndUpdatesReadStatus() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_QBank)
+        val session = CloudSync.Session("https://example.invalid", "local", java.util.UUID.randomUUID().toString(), 0)
+        CloudSync.save(activity, session)
+        val view = WorkspaceStudyView(activity, session, FbTitleBar(activity), CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined) {
+            JSONObject("""{"spaces":[{"id":"w","name":"词汇","kind":"words"}],
+                "tags":[],"links":[],"folders":[],"items":[
+                {"id":"a","title":"温故","workspaceId":"w","tags":[],"body":{"meaning":"复习旧知"}}]}""").apply {
+                val items = getJSONArray("items")
+                for (i in 2..31) items.put(JSONObject(items.getString(0)).put("id", "w$i").put("title", "词条$i"))
+            }
+        }
+        activity.setContentView(view)
+        val refresh = view.descendants.filterIsInstance<androidx.swiperefreshlayout.widget.SwipeRefreshLayout>().single()
+        view.load("")
+        view.click("词汇")
+        assertFalse(view.texts().first { it.text.contains("上一页") }.isEnabled)
+        view.click("下一页")
+        assertTrue(view.texts().any { it.text == "2 / 2" })
+        assertFalse(view.texts().first { it.text.contains("下一页") }.isEnabled)
+        view.click("‹ 上一页")
+        assertTrue(view.texts().any { it.text == "温故\n复习旧知" })
+        assertTrue(view.texts().any { it.text == "未读" })
+        view.click("温故")
+        assertTrue(view.texts().any { it.text == "目录  1/31" })
+        assertFalse(refresh.isEnabled)
+        view.back()
+        assertTrue(refresh.isEnabled)
+        assertFalse(refresh.isRefreshing)
+        assertTrue(view.texts().any { it.text == "已读" })
+        CloudSync.clear(activity)
+    }
+
+    @Test
     fun filterAndResumeBlanksWithoutChangingMastery() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         activity.setTheme(R.style.Theme_QBank)
