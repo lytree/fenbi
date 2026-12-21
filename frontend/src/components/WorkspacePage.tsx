@@ -1,3 +1,4 @@
+import { nativeEditing, useActionMenu, type Action } from './action-menu'
 import Questions from './WorkspaceQuestions'
 import WorkspaceEntryList from './WorkspaceEntryList'
 import WorkspaceImport from './WorkspaceImport'
@@ -862,18 +863,42 @@ export default defineComponent({
       if (!remote.length) return finish()
       await save({action, workspaceId:spaceId.value, ids:remote, confirmDelete:deleting, draftVersions}, finish)
     }
+    function entryMenu(e: MouseEvent, item?: Entry) {
+      const options: Action[] = []
+      if (item) {
+        options.push({label:'编辑条目', run:() => {
+          if (draft.value?.id === item.id) expanded.value = true
+          else open(item)
+        }})
+        if (canManage(item)) options.push({
+          label:item.hidden ? '显示' : '隐藏', disabled:busy.value || !!drafts.value[item.id],
+          run:() => changeItems(item.hidden ? 'show' : 'hide', [item.id]),
+        })
+      }
+      options.push({label:'批量粘贴', disabled:busy.value || !folders.value.length, run:() => importing.value = 'paste'},
+        {label:'导入文件', disabled:busy.value || !folders.value.length, run:() => importing.value = 'file'})
+      if (manageable.value.length) options.push({label:'全选筛选结果', disabled:busy.value,
+        run:() => checked.value = new Set(manageable.value.map(i => i.id))})
+      const ids = [...checked.value]
+      if (ids.length) options.push(
+        {label:'批量显示', disabled:busy.value || selectedDraft.value, run:() => changeItems('show',ids)},
+        {label:'批量隐藏', disabled:busy.value || selectedDraft.value, run:() => changeItems('hide',ids)},
+        {label:`批量删除（${ids.length}）`, danger:true, disabled:busy.value, run:() => changeItems('deleteItems',ids)})
+      if (item && canManage(item) && !ids.includes(item.id)) options.push({label:'删除条目', danger:true, disabled:busy.value,
+        run:() => changeItems('deleteItems',[item.id])})
+      context.open(e, options)
+    }
     function entryCard(item: Entry, index: number) {
       const active = draft.value?.id === item.id
       const row = active ? draft.value! : item
       const editing = active && expanded.value
-      return <article key={row.id} class={['qcard', editing && 'open']}>
+      return <article key={row.id} onContextmenu={e => entryMenu(e,item)} class={['qcard', editing && 'open']}>
         {index >= 0 && canManage(item) && <div class="ws-line ws-row-actions">
           <label><input style="display:inline;width:auto" type="checkbox" aria-label={'选择条目 ' + item.title}
             checked={checked.value.has(item.id)} disabled={busy.value}
             onChange={() => checked.value.has(item.id) ? checked.value.delete(item.id) : checked.value.add(item.id)}/>
             {drafts.value[item.id]?.fresh ? '未发布' : item.hidden ? '已隐藏' : '显示中'}</label>
-          <button disabled={busy.value || !!drafts.value[item.id]} title="草稿发布后可切换显示状态" onClick={() => changeItems(item.hidden ? 'show' : 'hide', [item.id])}>{item.hidden ? '显示' : '隐藏'}</button>
-          <button class="ws-danger" disabled={busy.value} onClick={() => changeItems('deleteItems', [item.id])}>删除</button>
+          <button aria-label={'条目操作 ' + item.title} onClick={e => entryMenu(e,item)}>⋯</button>
         </div>}
         <button class="qhead" aria-expanded={editing} onClick={() => {
           if (!active) open(item)
@@ -921,6 +946,7 @@ export default defineComponent({
         await store.edit({action,workspaceId:id,confirmDelete:action === 'deleteSpace'})
         const found = data.value.spaces.find(w => w.id === id)
         if (action === 'deleteSpace' ? !!found : found?.archived !== (action === 'archive')) throw new Error('目录尚未更新')
+        if (!props.learning && action === 'deleteSpace' && spaceId.value === id) reset(data.value.spaces[0]?.id ?? '')
         error.value = action === 'deleteSpace' ? '工作集已删除' : action === 'restore' ? '已取消归档' : '已归档，可在归档列表查看'
         void nextTick(() => document.querySelector<HTMLElement>('.ws-home h2')?.focus())
       } catch (e) {
@@ -944,12 +970,6 @@ export default defineComponent({
           <button onClick={() => changeSpace(archiveView.value ? 'restore' : 'archive')}>{archiveView.value ? '取消归档' : '归档（隐藏）'}</button>
           {target.value?.canDelete && <button class="ws-danger" onClick={() => { menu.value?.close(); deletion.value?.showModal() }}>删除工作集</button>}
           <button onClick={() => menu.value?.close()}>取消</button>
-        </dialog>
-        <dialog ref={deletion} aria-label="确认删除工作集">
-          <h3>删除「{target.value?.name}」？</h3>
-          <p>将永久删除当前账号下该工作集的目录、条目、自定义题、标签、关联和云端草稿。同步后各设备不再显示该集。本机记录和其他设备离线文件不会被远程擦除。其他工作集与题库保留。</p>
-          <button autofocus onClick={() => deletion.value?.close()}>取消</button>
-          <button class="ws-danger" disabled={busy.value} onClick={() => changeSpace('deleteSpace')}>确认删除</button>
         </dialog>
         <div class="ws-grid">{spaces.map(w => {
           const list = data.value.items.filter(i => i.workspaceId === w.id)
@@ -984,18 +1004,87 @@ export default defineComponent({
         {data.value.items.filter(i => related.includes(i.id)).map(i => <button onClick={() => open(i)}>关联 · {i.title} ↗</button>)}
       </section>
     }
+    const context = useActionMenu()
+    const removing = ref<Folder>()
+    const destination = ref('')
+    const folderDialog = ref<HTMLDialogElement>()
+    const affected = computed(() => data.value.items.filter(i => i.workspaceId === spaceId.value && i.directoryId === removing.value?.id))
+    const alternatives = computed(() => folders.value.filter(f => f.id !== removing.value?.id))
+    function spaceMenu(e: MouseEvent, w: Space) {
+      const options: Action[] = [
+        {label:'新建工作集', run:() => creating.value = true},
+        {label:w.archived ? '取消归档' : '归档（隐藏）', disabled:busy.value, run:() => {
+          menuId.value = w.id
+          void changeSpace(w.archived ? 'restore' : 'archive')
+        }},
+      ]
+      if (w.canDelete) options.push({label:'删除工作集', danger:true, disabled:busy.value, run:() => {
+        if (!canLeave()) return
+        if (Object.values(drafts.value).some(d => d.row.workspaceId === w.id)) {
+          error.value = '该工作集有本机草稿，请先发布或丢弃草稿'
+          return
+        }
+        menuId.value = w.id
+        deletion.value?.showModal()
+      }})
+      context.open(e, options)
+    }
+    function folderMenu(e: MouseEvent, id: string) {
+      const folder = folders.value.find(f => f.id === id)
+      const options: Action[] = [{label:'新建分类', disabled:busy.value, run:() => create('folder')}]
+      if (folder) options.push({label:'删除分类', danger:true, disabled:busy.value, run:() => {
+        if (!canLeave()) return
+        removing.value = folder
+        destination.value = alternatives.value[0]?.id ?? ''
+        folderDialog.value?.showModal()
+      }})
+      context.open(e, options)
+    }
+    async function deleteFolder() {
+      const folder = removing.value
+      if (!folder || !canLeave() || folder.workspaceId !== spaceId.value) return
+      const ids = new Set(affected.value.map(i => i.id))
+      folderDialog.value?.close()
+      if (Object.values(drafts.value).some(d => d.row.workspaceId === folder.workspaceId &&
+          (d.row.directoryId === folder.id || ids.has(d.row.id)))) {
+        error.value = '分类中有草稿，请先发布或丢弃草稿'
+        return
+      }
+      const to = ids.size ? destination.value : undefined
+      await save({action:'deleteFolder', id:folder.id, workspaceId:folder.workspaceId, directoryId:to, confirmDelete:true}, () => {
+        if (store.warning.value || folders.value.some(f => f.id === folder.id)) return
+        if (directory.value === folder.id) directory.value = to || ''
+        if (draft.value && ids.has(draft.value.id)) {
+          const moved = published(draft.value.id)
+          if (moved) open(moved, expanded.value)
+        }
+        error.value = ids.size ? `分类已删除，已转移 ${ids.size} 个条目` : '分类已删除'
+      })
+    }
     function categoryBar() {
       const category = (id: string, name: string, count: number) =>
         <button key={id} class={['sb-item', directory.value === id && 'active']} aria-pressed={directory.value === id}
-          onClick={() => directory.value = id}>
+          onContextmenu={e => folderMenu(e,id)} title="右键管理分类" onClick={() => directory.value = id}>
           <span title={name}>{name}</span><small>{count}</small>
         </button>
-      return <aside class="sheetbar ws-categories" aria-label="分类">
+      return <aside class="sheetbar ws-categories" aria-label="分类" onContextmenu={e => folderMenu(e,'')}>
+        <dialog ref={folderDialog} aria-label="删除分类" onContextmenu={e => { e.stopPropagation(); if (!nativeEditing(e)) e.preventDefault() }}>
+          <h3>删除分类「{removing.value?.name}」？</h3>
+          <p>仅删除分类，子分类将上移一级。</p>
+          {!!affected.value.length && (alternatives.value.length
+            ? <label>将全部 {affected.value.length} 个条目（含隐藏条目）转移至
+                <select value={destination.value} onChange={e => destination.value = (e.target as HTMLSelectElement).value}>{alternatives.value.map(f => <option value={f.id}>{f.name}</option>)}</select></label>
+            : <p>该分类还有条目，请先新建一个接收分类。</p>)}
+          <div class="ws-line"><button autofocus onClick={() => folderDialog.value?.close()}>取消</button>
+            <button class="ws-danger" disabled={busy.value || (!!affected.value.length && !destination.value)}
+              onClick={deleteFolder}>确认删除</button></div>
+        </dialog>
         <div class="sb-head"><span class="sb-title">分类</span><span class="sb-count">{folders.value.length} 个</span></div>
         <div class="sb-list">
           {category('', '全部分类', totals.value.get(spaceId.value) ?? 0)}
           {folders.value.map(f => category(f.id, f.name, categoryCounts.value.get(f.id) ?? 0))}
         </div>
+        {directory.value && <button class="sheet-add" aria-label="当前分类操作" onClick={e => folderMenu(e,directory.value)}>更多 ⋯</button>}
         <button class="sheet-add" disabled={!space.value || busy.value} onClick={() => create('folder')}>＋ 新建分类</button>
       </aside>
     }
@@ -1031,10 +1120,8 @@ export default defineComponent({
       return true
     }
     function entryList() {
-      return <nav class="ws-list" ref={list}><div class="ws-tools"><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
-        {!props.learning && <>{(['paste','file'] as const).map(mode =>
-          <button disabled={busy.value || !folders.value.length} onClick={() => importing.value = mode}>
-            {mode === 'paste' ? '批量粘贴' : '导入文件'}</button>)}</>}
+      return <nav class="ws-list" ref={list} onContextmenu={e => { if (!props.learning) entryMenu(e) }}><div class="ws-tools"><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
+        {!props.learning && <button aria-label="条目列表操作" onClick={e => entryMenu(e)}>更多 ⋯</button>}
         {!props.learning && <button class={['ws-tag-trigger', tagIds.value.length && 'active']} disabled={!space.value}
           onClick={() => { tagQuery.value = ''; showTags.value = true; tagLibrary.value?.showModal() }}>
           标签库{tagIds.value.length ? ' · ' + tagIds.value.length : ''}
@@ -1048,9 +1135,7 @@ export default defineComponent({
           {!!checked.value.size && <>
             <button onClick={() => checked.value.clear()}>取消选择 · {checked.value.size}</button>
             {selectedDraft.value && <small>草稿发布后可切换显示状态</small>}
-            <button disabled={busy.value || selectedDraft.value} onClick={() => changeItems('show', [...checked.value])}>批量显示</button>
-            <button disabled={busy.value || selectedDraft.value} onClick={() => changeItems('hide', [...checked.value])}>批量隐藏</button>
-            <button class="ws-danger" disabled={busy.value} onClick={() => changeItems('deleteItems', [...checked.value])}>批量删除</button>
+            <button onClick={e => entryMenu(e)}>批量操作 ⋯</button>
           </>}
         </div>}
       </div>
@@ -1073,7 +1158,15 @@ export default defineComponent({
         <h3>标签</h3>{tags.value.map(t => <button key={t.id} class={{active:tagIds.value.includes(t.id)}} onClick={() => tagIds.value = toggle(tagIds.value,t.id)}># {t.name}</button>)}
       </>
     }
-    return () => <div class={['workspace-page', props.learning && 'ws-learn']}>
+    return () => <div class={['workspace-page', props.learning && 'ws-learn']}
+      onContextmenu={e => { if (!props.learning && !nativeEditing(e)) e.preventDefault() }}>
+      {context.render()}
+        <dialog ref={deletion} aria-label="确认删除工作集">
+          <h3>删除「{target.value?.name}」？</h3>
+          <p>将永久删除当前账号下该工作集的目录、条目、自定义题、标签、关联和云端草稿。同步后各设备不再显示该集。本机记录和其他设备离线文件不会被远程擦除。其他工作集与题库保留。</p>
+          <button autofocus onClick={() => deletion.value?.close()}>取消</button>
+          <button class="ws-danger" disabled={busy.value} onClick={() => changeSpace('deleteSpace')}>确认删除</button>
+        </dialog>
       <header class={{ "ws-status": !props.learning }}>
         {props.learning ? <button onClick={() => reset('')}>我的工作集</button> :
           <button class="ws-toggle" aria-expanded={drawer.value} onClick={() => drawer.value = !drawer.value}>{drawer.value ? '收起工作集' : '工作集'}</button>}
@@ -1090,7 +1183,8 @@ export default defineComponent({
               <input required placeholder="名称" v-model={name.value}/><input placeholder="图标" v-model={icon.value}/><input type="color" v-model={color.value}/><button class="accent">创建</button>
             </form>}
             {data.value.spaces.map(w =>
-              <button key={w.id} class={['ws-space', spaceId.value === w.id && 'active']} aria-pressed={spaceId.value === w.id}
+              <div key={w.id} class="ws-space-row" onContextmenu={e => spaceMenu(e,w)}>
+              <button class={['ws-space', spaceId.value === w.id && 'active']} aria-pressed={spaceId.value === w.id}
                 onClick={() => {
                   if (spaceId.value !== w.id) {
                     if (!canLeave()) return
@@ -1098,8 +1192,10 @@ export default defineComponent({
                   }
                   closeDrawer()
                 }}>
-                <span>{w.name}<small>{w.icon} {kinds[w.kind]} · {totals.value.get(w.id) ?? 0} 条</small></span>
-              </button>)}
+                <span>{w.name}{w.archived && '（已归档）'}<small>{w.icon} {kinds[w.kind]} · {totals.value.get(w.id) ?? 0} 条</small></span>
+              </button>
+              <button aria-label={w.name + ' 工作集操作'} onClick={e => spaceMenu(e,w)}>⋯</button>
+              </div>)}
           </nav>}
           {props.learning ? entryList() : <section class="ws-center">
             <div class="editor-body">{categoryBar()}{entryList()}</div>

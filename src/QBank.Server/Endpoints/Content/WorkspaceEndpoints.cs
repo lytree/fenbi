@@ -232,7 +232,7 @@ public static class WorkspaceEndpoints
             await tx.CommitAsync();
             return Results.Ok(new { id = space, cursor = next - 1 });
         }
-        if (edit.Action is not ("delete" or "archive" or "restore" or "deleteSpace" or "draft" or "discard") && string.IsNullOrWhiteSpace(name)) return Invalid();
+        if (edit.Action is not ("deleteFolder" or "delete" or "archive" or "restore" or "deleteSpace" or "draft" or "discard") && string.IsNullOrWhiteSpace(name)) return Invalid();
         if (edit.Action == "space")
         {
             if (edit.Id != null || edit.Kind is not ("words" or "cards" or "outline" or "map" or "pairs" or "qa")) return Invalid();
@@ -298,6 +298,37 @@ public static class WorkspaceEndpoints
                     await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_tags WHERE account_id={a} AND workspace_id={space}");
                     await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_directories WHERE account_id={a} AND workspace_id={space}");
                     await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_workspaces WHERE account_id={a} AND id={space}");
+                    break;
+                case "deleteFolder" when edit.ConfirmDelete && edit.Id != null && id != folder:
+                    var source = await db.Database.SqlQuery<Folder>($"""
+                        SELECT id AS "Id",workspace_id AS "WorkspaceId",parent_id AS "ParentId",name AS "Name"
+                        FROM recite_directories WHERE account_id={a} AND workspace_id={space} AND id={id}
+                        """).SingleOrDefaultAsync();
+                    if (source == null) return Invalid();
+                    await db.Database.ExecuteSqlRawAsync(DraftSchema);
+                    var drafts = await db.Database.SqlQuery<DraftRow>($"""
+                        SELECT d.payload AS "Payload",d.version AS "Version" FROM recite_drafts d
+                        WHERE d.account_id={a} AND d.workspace_id={space}
+                        """).ToListAsync();
+                    if (drafts.Any(d => JsonNode.Parse(d.Payload)?["row"]?["directoryId"]?.ToString() == id) ||
+                        await db.Database.SqlQuery<int>($"""
+                            SELECT 1 AS "Value" FROM recite_items i JOIN recite_drafts d
+                            ON d.account_id=i.account_id AND d.workspace_id=i.workspace_id AND d.id=i.id
+                            WHERE i.account_id={a} AND i.workspace_id={space} AND i.directory_id={id}
+                            """).AnyAsync())
+                        return Api.Error(409, "FOLDER_DRAFT", "分类中有未发布的草稿，请先发布或丢弃草稿");
+                    if (folder == null && await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM recite_items WHERE account_id={a} AND workspace_id={space} AND directory_id={id}").AnyAsync())
+                        return Api.Error(400, "FOLDER_REQUIRED", "请选择接收条目的分类");
+                    if (folder != null)
+                        await db.Database.ExecuteSqlInterpolatedAsync($"""
+                            UPDATE recite_items SET directory_id={folder},rev={next}
+                            WHERE account_id={a} AND workspace_id={space} AND directory_id={id}
+                            """);
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        UPDATE recite_directories SET parent_id={source.ParentId}
+                        WHERE account_id={a} AND workspace_id={space} AND parent_id={id}
+                        """);
+                    await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_directories WHERE account_id={a} AND workspace_id={space} AND id={id}");
                     break;
                 case "folder" when edit.Id == null:
                     await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO recite_directories VALUES({a},{id},{space},{folder},{name},2147483647)");

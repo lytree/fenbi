@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { merge, useWorkspaces, type Snapshot, type WorkspaceActions } from '../workspaces'
 import WorkspacePage, { standalonePreview } from '../components/WorkspacePage'
@@ -12,6 +12,12 @@ afterEach(() => {
 if (!HTMLDialogElement.prototype.showModal) {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
+}
+
+async function chooseAction(label: string) {
+  const menu = document.querySelectorAll<HTMLButtonElement>('.action-menu button')
+  Array.from(menu).find(b => b.textContent === label)!.click()
+  await flushPromises()
 }
 
 function fixture(): Snapshot {
@@ -65,6 +71,26 @@ it('按版本合并变更并移除删除项', () => {
   expect(before.items).toHaveLength(1)
 })
 
+it('分类右键删除需确认并指定转移目标，搜索框保留原生菜单', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.folders.push({id:'g',workspaceId:'w',name:'备选'})
+  store.data.value = data
+  store.edit = vi.fn(async () => 'f')
+  const page = mount(WorkspacePage, {props:{store}})
+  const input = new MouseEvent('contextmenu', {bubbles:true,cancelable:true})
+  page.get('.ws-tools input').element.dispatchEvent(input)
+  expect(input.defaultPrevented).toBe(false)
+  await page.findAll('.ws-categories .sb-item')[1].trigger('contextmenu')
+  await chooseAction('删除分类')
+  expect(store.edit).not.toHaveBeenCalled()
+  const dialog = page.get('dialog[aria-label="删除分类"]')
+  expect(dialog.text()).toContain('备选')
+  await dialog.get('.ws-danger').trigger('click')
+  expect(store.edit).toHaveBeenCalledWith({action:'deleteFolder',id:'f',workspaceId:'w',directoryId:'g',confirmDelete:true})
+  page.unmount()
+})
+
 it('只对筛选结果批量隐藏，学习端跳过隐藏条目', async () => {
   const store = useWorkspaces()
   const data = fixture()
@@ -78,7 +104,8 @@ it('只对筛选结果批量隐藏，学习端跳过隐藏条目', async () => {
   const editor = mount(WorkspacePage, { props:{store} })
   await editor.get('.ws-tools input').setValue('成语甲')
   await editor.findAll('button').find(b => b.text().startsWith('全选筛选结果'))!.trigger('click')
-  await editor.findAll('button').find(b => b.text() === '批量隐藏')!.trigger('click')
+  await editor.get('.ws-list .qhead').trigger('contextmenu')
+  await chooseAction('批量隐藏')
   expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'hide', ids:['i']}))
   editor.unmount()
   const learn = mount(WorkspacePage, { props:{store, learning:true} })
@@ -368,7 +395,8 @@ it('批量粘贴整批校验，确认后仅追加本机草稿', async () => {
   const store = useWorkspaces()
   store.data.value = fixture()
   const page = mount(WorkspacePage, {props:{store}, attachTo:document.body})
-  await page.findAll('.ws-tools button').find(b => b.text() === '批量粘贴')!.trigger('click')
+  await page.get('[aria-label="条目列表操作"]').trigger('click')
+  await chooseAction('批量粘贴')
   const dialog = page.get('dialog.ws-import')
   const preview = dialog.findAll('button').find(b => b.text() === '预览导入')!
   await dialog.get('textarea').setValue('标题\t释义\n词甲\t一\n\t二')

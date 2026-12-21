@@ -148,10 +148,26 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
                 i => i.GetProperty("id").GetString() == itemId);
         Assert.Equal(HttpStatusCode.OK, await Save(visibility with { action = "show", cursor = 6 }));
         Assert.False(Assert.Single((await Get("changes?after=6")).GetProperty("items").EnumerateArray()).GetProperty("hidden").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, await Save(new { action = "deleteFolder", workspaceId = workspace,
+            id = item.GetProperty("directoryId"), cursor = 7, confirmDelete = true }));
         Assert.Equal(HttpStatusCode.OK, await Save(new { action = "deleteItems", workspaceId = workspace, cursor = 7, ids = new[] { itemId, "draft-new" },
             draftVersions = new Dictionary<string,long> { ["draft-new"] = 3 }, confirmDelete = true }));
         Assert.Contains((await Get("changes?after=7")).GetProperty("removed").EnumerateArray(), i => i.GetString() == itemId);
-        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "deleteSpace", workspaceId = workspace, cursor = 9, confirmDelete = true }));
+        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "folder", workspaceId = workspace, cursor = 9, title = "待移除分类" }));
+        var folderId = (await Get("changes?after=9")).GetProperty("folders").EnumerateArray()
+            .Single(f => f.GetProperty("name").GetString() == "待移除分类").GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.OK, await Save(new { edit.action, cursor = 10, edit.title, edit.workspaceId,
+            directoryId = folderId, edit.body, edit.tags }));
+        var removal = new { action = "deleteFolder", workspaceId = workspace, cursor = 11, id = folderId,
+            directoryId = item.GetProperty("directoryId").GetString(), confirmDelete = true };
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(removal with { confirmDelete = false }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(removal with { directoryId = null }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(removal with { directoryId = folderId }));
+        Assert.Equal(HttpStatusCode.OK, await Save(removal));
+        var moved = await Get("changes?after=11");
+        Assert.DoesNotContain(moved.GetProperty("folders").EnumerateArray(), f => f.GetProperty("id").GetString() == folderId);
+        Assert.Equal(removal.directoryId, Assert.Single(moved.GetProperty("items").EnumerateArray()).GetProperty("directoryId").GetString());
+        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "deleteSpace", workspaceId = workspace, cursor = 12, confirmDelete = true }));
         Assert.Empty((await Get("drafts")).EnumerateArray());
         var reset = await Get("changes?after=5");
         Assert.Equal(0, reset.GetProperty("since").GetInt64());

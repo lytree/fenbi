@@ -9093,6 +9093,12 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 
+.sheet-menu.action-menu {
+  width: min(190px, 100vw - 8px);
+  button:last-child { color: inherit; }
+  button.danger { color: var(--danger); }
+}
+@media (hover: none) { .qcard .qacts { opacity: 1; } }
 .sheet-menu.has-publication { width: min(198px, 100vw - 8px); }
 .sheet-menu.set-choices {
   width: min(280px, 100vw - 8px);

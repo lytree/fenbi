@@ -1,3 +1,4 @@
+import { useActionMenu, nativeEditing, suppressContext, type Action } from './components/action-menu'
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TopBar from './components/TopBar'
 import WorkspacePage from './components/WorkspacePage'
@@ -26,7 +27,7 @@ import {
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   mindmap, openSet, openTool, publish, recite, resetFilters,
-  selectMany, toggleSelected, isSelected, setQuestionVisibility, disableSelected, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
+  moveQuestion, duplicateQuestion, disableQuestion, selectMany, toggleSelected, isSelected, setQuestionVisibility, disableSelected, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes, updateQuestion,
 } from './store'
 import { isFullPane, openFullPage } from './fullview'
@@ -41,6 +42,40 @@ export default defineComponent({
   name: 'App',
   setup() {
     const workspaces = useWorkspaces()
+    const context = useActionMenu()
+    function questionMenu(e: MouseEvent) {
+      if (nativeEditing(e) || e.defaultPrevented) return
+      const target = e.target as Element
+      const row = target.closest<HTMLElement>('[data-uid]')
+      if (!row && !target.closest('.qlist,[data-batch-menu]')) { e.preventDefault(); return }
+      const qs = currentQuestions()
+      const index = qs.findIndex(q => q._uid === Number(row?.dataset.uid))
+      const q = qs[index]
+      const items: Action[] = []
+      if (q) items.push(
+        {label:'上移', disabled:index === 0, run:() => moveQuestion(q._uid,-1)},
+        {label:'下移', disabled:index === qs.length-1, run:() => moveQuestion(q._uid,1)},
+        {label:'复制本题', run:() => duplicateQuestion(q._uid)},
+        {label:'在下方插入一题', run:() => addQuestion(index)},
+        {label:q.disabled ? '显示' : '隐藏', run:() => setQuestionVisibility([q._uid], !!q.disabled)})
+      const selection = new Set(state.selected)
+      const visible = visibleIndexes().map(i => qs[i]._uid)
+      if (visible.length) items.push({label:'全选当前筛选', run:() => selectMany(visible)})
+      const ids = visible.filter(id => selection.has(id))
+      if (ids.length) items.push(
+        {label:'批量显示', run:() => setQuestionVisibility(ids,true)},
+        {label:'批量隐藏', run:() => setQuestionVisibility(ids,false)},
+        {label:`批量删除（${ids.length}）`, danger:true, run:() => {
+          if (!confirm(`删除选中的 ${ids.length} 题？新题会移除，已发布题会停用并保留记录。`)) return
+          selectMany(ids)
+          disableSelected()
+        }})
+      if (q && !ids.includes(q._uid) && (!q.disabled || !q.id)) items.push({label:'删除本题', danger:true, run:() => {
+        if (confirm(q.id ? '停用本题并保留作答记录？' : '永久删除这道未发布的新题？')) disableQuestion(q._uid)
+      }})
+      if (items.length) context.open(e,items)
+      else e.preventDefault()
+    }
     const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, focusEditor: () => void, actions: WorkspaceActions }>()
     watch(() => state.mode, mode => {
       if (mode === 'recite') void workspaces.refresh()
@@ -269,11 +304,11 @@ export default defineComponent({
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       if (state.mode === 'recite' && !workspaces.data.value)
-        return <div class="app-root"><TopBar canLeaveWorkspace={() => true}/>
+        return <div class="app-root" onContextmenu={suppressContext}><TopBar canLeaveWorkspace={() => true}/>
           <section class="editor"><p role="status">{workspaces.warning.value || '正在连接新版工作集，请确认账号已完成迁移。'}</p>
             <button onClick={() => workspaces.refresh()}>重新加载</button></section></div>
       if (state.mode === 'recite')
-        return <div class="app-root">
+        return <div class="app-root" onContextmenu={suppressContext}>
           <TopBar workspaceTitle={workspacePage.value?.title} workspaceActions={workspacePage.value?.actions}
             canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? false} />
           <aside class="rail ws-rail"><div class="rail-scroll">
@@ -296,7 +331,7 @@ export default defineComponent({
       const sidebarOpen = state.mode === 'paper' && !home && setsOpen.value
       const diffCounts = difficultyCounts()
       return (
-      <div class="app-root">
+      <div class="app-root" onContextmenu={suppressContext}>
         <TopBar />
         <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={sidebarOpen} />
 
@@ -324,9 +359,10 @@ export default defineComponent({
             }} />}
 
           {showHome.value ? <section class="editor home-editor"><EditorStats /></section> : (
-              <section class="editor" onContextmenu={(e) => {
-                if (!(e.target as Element).closest('input, textarea, [contenteditable="true"]')) e.preventDefault()
+              <section class="editor" onContextmenu={questionMenu} onClick={e => {
+                if ((e.target as Element).closest('[data-question-menu],[data-batch-menu]')) questionMenu(e)
               }}>
+                {context.render()}
                 <div class="editor-body">
                   <SheetBar />
 
@@ -553,13 +589,7 @@ export default defineComponent({
                       <button class="ghost sm" disabled={!visibleIds.length} onClick={() => selectMany(visibleIds)}>全选当前筛选</button>
                       {!!chosen.length && <>
                         <button class="ghost sm" onClick={() => selectMany([])}>取消选择 · {chosen.length}</button>
-                        <button class="ghost sm" onClick={() => setQuestionVisibility(chosen, true)}>批量显示</button>
-                        <button class="ghost sm" onClick={() => setQuestionVisibility(chosen, false)}>批量隐藏</button>
-                        <button class="danger" onClick={() => {
-                          if (!confirm(`删除选中的 ${chosen.length} 题？新题会移除，已发布题会停用并保留记录。`)) return
-                          selectMany(chosen)
-                          disableSelected()
-                        }}>批量删除</button>
+                        <button class="ghost sm" data-batch-menu>批量操作 ⋯</button>
                         <small>发布后同步</small>
                       </>}
                     </div>}
@@ -575,9 +605,9 @@ export default defineComponent({
                               <tbody>{visibleIndexes().map(i => {
                                 const q = currentQuestions()[i]
                                 const select = () => { state.focused = q._uid }
-                                return <tr key={q._uid} class={{ active: state.focused === q._uid }}
+                                return <tr key={q._uid} data-uid={q._uid} class={{ active: state.focused === q._uid }}
                                   onFocusin={select} onClick={select}>
-                                  <td><input type="checkbox" aria-label={`选择第${i+1}题`} checked={isSelected(q._uid)} onChange={() => toggleSelected(q._uid)}/>{i+1}{q.disabled && ' 已隐藏'}</td><td>{TYPE_SHORT[q.type]}</td>
+                                  <td><input type="checkbox" aria-label={`选择第${i+1}题`} checked={isSelected(q._uid)} onChange={() => toggleSelected(q._uid)}/>{i+1}{q.disabled && ' 已隐藏'}<button data-question-menu aria-label={`第${i+1}题操作`}>⋯</button></td><td>{TYPE_SHORT[q.type]}</td>
                                   {(['stem','answer','analysis'] as const).map(field =>
                                     <td key={field}><textarea rows={2} value={q[field]}
                                       aria-label={`第${i+1}题${field === 'stem' ? '题干' : field === 'answer' ? '答案' : '解析'}`}

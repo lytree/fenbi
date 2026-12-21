@@ -3,9 +3,9 @@ import type { PropType } from 'vue'
 import type { Group, Question } from '../types'
 import {
   CHOICE, DIFFICULTY_LEVELS, TYPE_LABEL, TYPE_SHORT, addOption, addQuestion, adoptPreviousMaterial,
-  isSelected, toggleSelected, setQuestionVisibility, ansSet, ansValues, currentQuestions, disableQuestion, duplicateQuestion, enableQuestion,
+  isSelected, toggleSelected, ansSet, ansValues, currentQuestions,
   isExpanded, localIssues, markDirty, state,
-  moveQuestion, removeOption, setQuestionType, toggleAnswer,
+  removeOption, setQuestionType, toggleAnswer,
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../store'
 import { askText } from '../store'
@@ -141,22 +141,7 @@ export default defineComponent({
                 ? <span class="badge w" title={issues[0].message}>{issues.length}</span>
                 : null}
             </div>
-            <div class="qacts">
-              <button title="上移" onClick={() => moveQuestion(q._uid, -1)}>↑</button>
-              <button title="下移" onClick={() => moveQuestion(q._uid, 1)}>↓</button>
-              <button title="复制本题" onClick={() => duplicateQuestion(q._uid)}>复制</button>
-              {q.disabled
-                ? <button title="重新启用（发布后回到卷面）" onClick={() => enableQuestion(q._uid)}>显示</button>
-                : (
-                  <button
-                    class="danger"
-                    title="发布后在学习端隐藏，保留作答记录"
-                    onClick={() => setQuestionVisibility([q._uid], false)}
-                  >
-                    隐藏
-                  </button>
-                )}
-            </div>
+            <div class="qacts"><button data-question-menu aria-label={`第${props.index+1}题操作`}>⋯</button></div>
           </div>
 
           {open
@@ -362,18 +347,7 @@ export default defineComponent({
 
                 <div class="qfoot">
                   <button class="ghost sm" onClick={() => addQuestion(props.index)}>在下方插入一题</button>
-                  <button class="ghost sm" onClick={() => duplicateQuestion(q._uid)}>复制本题</button>
-                  {q.disabled
-                    ? <button class="ghost sm" onClick={() => enableQuestion(q._uid)}>启用本题</button>
-                    : (
-                      <button
-                        class="ghost sm danger-text"
-                        title="禁用本题：题与作答记录都留在手机里，随时能启用回来"
-                        onClick={() => disableQuestion(q._uid)}
-                      >
-                        禁用本题
-                      </button>
-                    )}
+                  <button class="ghost sm" data-question-menu>更多操作 ⋯</button>
                 </div>
               </div>
             )

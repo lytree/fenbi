@@ -116,7 +116,9 @@
   min-width:0; background:var(--bg-container); border:1px solid var(--border); border-radius:var(--radius-lg);
 }
 .app-root .ws-columns > nav { padding:10px }
-.ws-tree .ws-space { display:flex; align-items:center; gap:10px; width:100%; margin:4px 0; font-weight:600 }
+.ws-space-row { display:flex; align-items:center; gap:4px }
+.ws-space-row > button:last-child { flex:none; padding:6px }
+.ws-tree .ws-space { min-width:0; display:flex; align-items:center; gap:10px; width:100%; margin:4px 0; font-weight:600 }
 .ws-space small { margin:3px 0 0; font-weight:400 }
 .ws-center { container:editor / inline-size; min-width:0; min-height:0; overflow:hidden }
 .ws-center .editor-body { height:100% }

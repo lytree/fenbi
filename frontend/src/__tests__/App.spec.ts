@@ -663,7 +663,13 @@ describe('局域网题库编辑器', () => {
   it('题目全选后可以批量隐藏和恢复', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
-    const click = (text: string) => wrapper.findAll('button').find(b => b.text() === text)!.trigger('click')
+    const click = async (text: string) => {
+      if (text.startsWith('批量')) {
+        await wrapper.get('[data-batch-menu]').trigger('click')
+        ;[...document.querySelectorAll<HTMLButtonElement>('.action-menu button')].find(b => b.textContent === text)!.click()
+        await flushPromises()
+      } else await wrapper.findAll('button').find(b => b.text() === text)!.trigger('click')
+    }
     try {
       await click('全选当前筛选')
       await click('批量隐藏')
@@ -679,9 +685,13 @@ describe('局域网题库编辑器', () => {
     await flushPromises()
 
     const first = wrapper.findAll('.qcard')[0]
-    const disableBtn = first.findAll('button').find((b) => b.text() === '隐藏')
+    const rightClick = new MouseEvent('contextmenu', {bubbles:true, cancelable:true})
+    first.element.dispatchEvent(rightClick)
+    expect(rightClick.defaultPrevented).toBe(true)
+    await flushPromises()
+    const disableBtn = [...document.querySelectorAll<HTMLButtonElement>('.action-menu button')].find(b => b.textContent === '隐藏')
     expect(disableBtn).toBeTruthy()
-    await disableBtn!.trigger('click')
+    disableBtn!.click()
     await flushPromises()
 
     // 卡片没消失，只是标成禁用
