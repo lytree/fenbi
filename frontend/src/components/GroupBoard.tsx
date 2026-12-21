@@ -223,7 +223,7 @@ export default defineComponent({
                     onDragleave={() => { if (hover.value === `g-${g.start}`) hover.value = '' }}
                     onDrop={(e: DragEvent) => dropOnGroup(e, g)}
                   >
-                    <header class="bg-head">
+                    <header class="bg-head" data-material-start={g.start}>
                       <span
                         class="bg-grip"
                         title="拖动整组调整顺序"
@@ -252,7 +252,7 @@ export default defineComponent({
                       </button>
                     </header>
 
-                    <div class="bg-material" innerHTML={renderMaterial(material)} />
+                    <div class="bg-material" data-material-start={g.start} innerHTML={renderMaterial(material)} />
 
                     <div class="btiles">
                       {members.map((i) => tile(all[i], i))}

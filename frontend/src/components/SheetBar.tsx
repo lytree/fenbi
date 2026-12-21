@@ -5,6 +5,8 @@ import {
 } from '../store'
 import { PAPER_PROFILES, type Publication } from '../types'
 import { clientEnd } from '../platform'
+import { hasUnsavedLessonDrafts } from '../lesson-draft'
+import { loadServerSession } from '../server-api'
 import PaperConfig from './PaperConfig'
 
 /**
@@ -32,6 +34,7 @@ export default defineComponent({
     const closeMenu = () => { menu.value = null }
     const openMenu = async (e: MouseEvent, index: number) => {
       e.preventDefault()
+      if (ui.busy) return closeMenu()
       menu.value = { index, x: e.clientX, y: e.clientY, choosingSet: false }
       await positionMenu()
     }
@@ -49,7 +52,7 @@ export default defineComponent({
       menu.value.choosingSet = show
       void positionMenu()
     }
-    const setChoices = (index: number) => {
+    const setTargets = () => {
       const targets: { id: number, path: string }[] = []
       const walk = (nodes: ReturnType<typeof setTree>, parent = '') => {
         for (const { set, children } of nodes) {
@@ -61,6 +64,10 @@ export default defineComponent({
         }
       }
       walk(setTree(state.sets))
+      return targets
+    }
+    const setChoices = (index: number) => {
+      const targets = setTargets()
       return <>
         <button type="button" onClick={() => showSetChoices(false)}>‹ 返回</button>
         <hr />
@@ -265,10 +272,11 @@ export default defineComponent({
       const i = menu.value?.index ?? -1
       const menuGid = sheets[i]?.serverGid
       const current = menuGid && permissions.get(menuGid)
-      const useSelection = batch.value && menuGid && selected.value.has(menuGid)
+      const online = !!current && !!loadServerSession()
+      const useSelection = online && batch.value && menuGid && selected.value.has(menuGid)
       const last = sheets.length - 1
-      const action = (label: string, run: () => void, disabled = false) => (
-        <button type="button" disabled={disabled} onClick={() => { closeMenu(); run() }}>{label}</button>
+      const action = (label: string, run: () => void, disabled = false, danger = false) => !disabled && (
+        <button type="button" class={{danger}} onClick={() => { closeMenu(); run() }}>{label}</button>
       )
       return (
         <aside class="sheetbar">
@@ -401,31 +409,30 @@ export default defineComponent({
             })}
           </div>
 
-          {menu.value && sheets[i] && (
+          {menu.value && !ui.busy && sheets[i] && (
             <Teleport to="body">
               <div ref={menuEl} class={['sheet-menu', current && 'has-publication', menu.value.choosingSet && 'set-choices']} role="group" aria-label={sheets[i].name}
                 style={{ left: menu.value.x + 'px', top: menu.value.y + 'px' }}
                 onContextmenu={(e) => e.preventDefault()}>
                 {menu.value.choosingSet ? setChoices(i) : <>
-                  {action('向上移动', () => moveSheet(i, i - 1), i === 0)}
-                  {action('向下移动', () => moveSheet(i, i + 1), i === last)}
-                  {action('移到顶部', () => moveSheet(i, 0), i === 0)}
-                  {action('移到底部', () => moveSheet(i, last), i === last)}
-                  <hr />
-                  {action('新建工作表', create)}
-                  {action('重命名', () => rename(i))}
-                  {action('卷配置', () => { configIndex.value = i })}
-                  {base && menuGid && permissions.has(menuGid) && (
-                    <button type="button" disabled={ui.busy} onClick={() => showSetChoices(true)}>切换关联套卷</button>
-                  )}
-                  {menuGid && current && (!batch.value || useSelection) && (
+                  {!useSelection && <>
+                    {action('重命名', () => rename(i))}
+                    {action('卷配置', () => { configIndex.value = i })}
+                    {online && !state.dirty && !hasUnsavedLessonDrafts() && setTargets().length > 0 &&
+                      <button type="button" onClick={() => showSetChoices(true)}>切换关联套卷</button>}
+                    {action('向上移动', () => moveSheet(i, i - 1), i === 0)}
+                    {action('向下移动', () => moveSheet(i, i + 1), i === last)}
+                    {action('移到顶部', () => moveSheet(i, 0), i <= 1)}
+                    {action('移到底部', () => moveSheet(i, last), i >= last - 1)}
+                  </>}
+                  {menuGid && online && (!batch.value || useSelection) && (
                     <>
-                      <hr />
+                      {!useSelection && <hr />}
                       <div class="sheet-menu-label">{useSelection ? `修改已选 ${checked.length} 张的发布状态` : '发布状态'}</div>
                       {(Object.keys(publicationLabels) as Publication[]).map(target => {
                         const active = useSelection ? checked.every(gid => permissions.get(gid) === target) : current === target
-                        return (
-                          <button key={target} type="button" aria-pressed={active} disabled={ui.busy || active}
+                        return !active && (
+                          <button key={target} type="button" aria-pressed={false}
                             title="仅修改服务端已保存的试卷，不提交题目修改"
                             onClick={() => {
                               closeMenu()
@@ -433,10 +440,9 @@ export default defineComponent({
                             }}>{publicationLabels[target]}</button>
                         )
                       })}
-                      <hr />
                     </>
                   )}
-                  {action('停用工作表', () => drop(i), !removable)}
+                  {!useSelection && removable && <><hr />{action('停用工作表', () => drop(i), false, true)}</>}
                 </>}
               </div>
             </Teleport>

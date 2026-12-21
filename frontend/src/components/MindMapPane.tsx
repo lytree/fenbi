@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { defineComponent, ref, watch } from 'vue'
 import type { MindMapNode, MindMapTopic } from '../types'
 import {
@@ -40,6 +41,7 @@ function grow(el: HTMLTextAreaElement) {
 export default defineComponent({
   name: 'MindMapPane',
   setup() {
+    const menu = useActionMenu()
     const query = ref('')
     watch(() => mindmap.collection, () => { query.value = '' })
     const kw = () => query.value.trim().toLowerCase()
@@ -107,12 +109,21 @@ export default defineComponent({
       node: MindMapNode,
       path: number[],
       depth: number,
+      siblings: number,
     ): any[] => {
       const kids = node.children ?? []
       const open = mindMapIsOpen(topic.id, path, depth)
       const index = path[path.length - 1]
       const rows: any[] = [
-        <div key={path.join('.')} class={['mm-row', `d${Math.min(depth, 4)}`]} data-path={path.join('.')}>
+        <div key={path.join('.')} class={['mm-row', `d${Math.min(depth, 4)}`]} data-path={path.join('.')}
+          onContextmenu={e => menu.open(e, [
+            {label:open ? '收起分支' : '展开分支', disabled:!kids.length, run:() => toggleMindMapNode(topic.id, path, depth)},
+            {label:'添加子节点', run:() => addChild(topic, path)},
+            {label:'添加同级节点', run:() => addSibling(topic, path)},
+            {label:'上移', disabled:index === 0, run:() => moveMindMapNode(topic.id, path, -1)},
+            {label:'下移', disabled:index === siblings - 1, run:() => moveMindMapNode(topic.id, path, 1)},
+            {label:'删除节点', danger:true, run:() => removeNode(topic, node, path)},
+          ])}>
           <button
             class={['mm-twist', !kids.length && 'leaf']}
             title={kids.length ? (open ? '收起这一支' : '展开这一支') : '没有子节点'}
@@ -152,7 +163,7 @@ export default defineComponent({
         </div>,
       ]
       if (kids.length && open) {
-        kids.forEach((kid, i) => rows.push(...renderNode(topic, kid, [...path, i], depth + 1)))
+        kids.forEach((kid, i) => rows.push(...renderNode(topic, kid, [...path, i], depth + 1, kids.length)))
       }
       return rows
     }
@@ -194,6 +205,7 @@ export default defineComponent({
 
       return (
         <div class="editor-body">
+          {menu.render()}
           <aside class="sheetbar recite-groups" aria-label="背诵分组">
             <div class="sb-head">
               <span class="sb-title">分组</span>
@@ -313,7 +325,11 @@ export default defineComponent({
                     const total = topic.nodes.reduce((n, x) => n + 1 + mindMapCount(x.children ?? []), 0)
                     const hits = hitsOf(topic, k)
                     return (
-                      <div key={topic.id} class={['rcard', 'mm-card', open && 'open']} data-topic={topic.id}>
+                      <div key={topic.id} class={['rcard', 'mm-card', open && 'open']} data-topic={topic.id} onContextmenu={e => menu.open(e, [
+                        {label:open ? '收起' : '展开主题', run:() => toggleMindMapTopic(topic.id)},
+                        {label:'新增中心主题', run:() => addRoot(topic)},
+                        {label:'删除主题', danger:true, run:() => removeMindMapTopic(section.id, topic.id)},
+                      ])}>
                         <div class="qhead" onClick={() => toggleMindMapTopic(topic.id)}>
                           <div class="rgrow">
                             <div class="mm-title">
@@ -374,7 +390,7 @@ export default defineComponent({
                                       <button class="ghost sm" onClick={() => addRoot(topic)}>＋ 中心主题</button>
                                     </div>
                                   )
-                                  : topic.nodes.map((node, i) => renderNode(topic, node, [i], 0))}
+                                  : topic.nodes.map((node, i) => renderNode(topic, node, [i], 0, topic.nodes.length))}
                               </div>
 
                               {topic.nodes.length > 0

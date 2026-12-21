@@ -64,7 +64,8 @@ describe('工作表发布权限', () => {
     expect(row.find('select.sb-publication').exists()).toBe(false)
     expect(row.get('.sb-status').text()).toBe('已发布 · 禁止下载')
     await row.trigger('contextmenu')
-    expect(option('已发布 · 禁止下载').disabled).toBe(true)
+    expect(option('已发布 · 禁止下载')).toBeUndefined()
+    expect(option('切换关联套卷')).toBeUndefined()
     option('已发布 · 允许下载').click()
     await flushPromises()
     expect(document.querySelector('.sheet-menu')).toBeNull()
@@ -91,6 +92,7 @@ describe('工作表发布权限', () => {
     await rows[0].trigger('contextmenu')
     expect(document.querySelector('.sheet-menu-label')?.textContent).toContain('已选 2 张')
     const options = document.querySelectorAll<HTMLButtonElement>('.sheet-menu button[aria-pressed]')
+    expect(document.querySelector('.sheet-menu')?.textContent).not.toContain('停用工作表')
     options[2].click()
     expect(save).not.toHaveBeenCalled()
     expect(ui.modal?.kind).toBe('confirm')
@@ -142,7 +144,8 @@ describe('工作表竖排列表', () => {
       closeModal('新卷名')
       await flushPromises()
       expect(state.paper!.sheets[1].name).toBe('新卷名')
-      await choose('新建工作表')
+      expect(document.querySelector('.sheet-menu')).toBeNull()
+      await wrapper.get('.sheet-add').trigger('click')
       closeModal('D')
       await flushPromises()
       expect(state.paper!.sheets[3].name).toBe('D')
@@ -162,7 +165,7 @@ describe('工作表竖排列表', () => {
     }
   })
 
-  it('右键移动指定卷，保留当前卷并禁用越界操作', async () => {
+  it('右键移动指定卷，保留当前卷并隐藏越界操作', async () => {
     const wrapper = mount(SheetBar, { attachTo: document.body })
     const button = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.sheet-menu button'))
       .find(b => b.textContent === label)!
@@ -174,12 +177,13 @@ describe('工作表竖排列表', () => {
     expect(state.dirty).toBe(true)
     expect(document.querySelector('.sheet-menu')).toBeNull()
     await wrapper.find('.sb-item').trigger('contextmenu')
-    expect(button('向上移动').disabled).toBe(true)
+    expect(button('向上移动')).toBeUndefined()
+    expect(button('新建工作表')).toBeUndefined()
     button('移到底部').click()
     await flushPromises()
     expect(state.paper!.sheets.map(s => s.name)).toEqual(['A', 'C', 'B'])
     await wrapper.findAll('.sb-item')[2].trigger('contextmenu')
-    expect(button('向下移动').disabled).toBe(true)
+    expect(button('向下移动')).toBeUndefined()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
     expect(document.querySelector('.sheet-menu')).toBeNull()

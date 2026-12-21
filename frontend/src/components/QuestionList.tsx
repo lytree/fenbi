@@ -142,7 +142,7 @@ export default defineComponent({
           nodes.push(
             <div
               class={['group-head', hoverGroup.value === g.start && 'drop-on']}
-              key={`group-${g.start}`}
+              key={`group-${g.start}`} data-material-start={g.start}
               onDragover={(e: DragEvent) => onGroupDragover(e, g)}
               onDragleave={(e: DragEvent) => onGroupDragleave(e, g)}
               onDrop={(e: DragEvent) => onGroupDrop(e, g)}

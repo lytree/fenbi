@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { defineComponent } from 'vue'
 import { openSearchHit, runSearch, searchUi, state } from '../store'
 
@@ -18,11 +19,13 @@ function highlight(stem: string, keyword: string) {
 export default defineComponent({
   name: 'SearchResults',
   setup() {
+    const menu = useActionMenu()
     return () => {
       const result = searchUi.result
       const keyword = state.query.trim()
       return (
         <div class="search-results" data-search-results>
+          {menu.render()}
           <div class="sr-head">
             <b>{searchUi.scope === 'all' ? '全库检索' : '本组检索'}</b>
             <span class="mini-hint">题干 / 材料 / 解析 / 选项 / 知识点</span>
@@ -99,7 +102,9 @@ export default defineComponent({
                 {result.hits.map((hit) => {
                   const [before, match, after] = highlight(hit.stem, keyword)
                   return (
-                    <article class="sr-hit" key={hit.uid}>
+                    <article class="sr-hit" key={hit.uid} onContextmenu={e => menu.open(e, [
+                      {label:'打开题目', run:() => openSearchHit(hit)},
+                    ])}>
                       <div class="sr-hit-main">
                         <div class="sr-hit-meta">
                           <span class="sr-type">{hit.type}</span>

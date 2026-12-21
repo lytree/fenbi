@@ -134,12 +134,16 @@
 .app-root .ws-tools, .ws-tabs { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 14px; position:sticky; top:0; z-index:3; background:var(--bg-container) }
 .app-root .ws-tools input { flex:1; min-width:100px; margin:0; padding:7px 10px; background:var(--bg-sunken) }
 .app-root .ws-tools h3 { color:var(--primary); font-weight:600 }
-.app-root .ws-list .qcard { scroll-margin-top:84px }
-.app-root .ws-list .ws-row-actions { justify-content:flex-end; padding:8px 16px 0; font-size:13px }
-.app-root .ws-row-actions label { margin-right:auto; cursor:pointer }
-.app-root .ws-row-actions input { margin-right:8px; accent-color:var(--primary) }
-.app-root .ws-list .qhead { width:100%; padding:14px 18px; background:transparent; color:inherit }
-.app-root .ws-list .qsub small { margin:0 }
+.app-root .ws-list .qcard { scroll-margin-top:84px; margin-bottom:5px }
+.app-root .ws-entry-head { display:flex; align-items:center; padding:0 6px }
+.app-root .ws-row-actions { display:contents }
+.app-root .ws-row-actions label { display:flex; padding:8px 6px; margin:0; cursor:pointer }
+.app-root .ws-row-actions input { margin:0; accent-color:var(--primary) }
+.app-root .ws-row-actions button { order:1; padding:4px 8px; min-height:28px }
+.app-root .ws-list .qhead { flex:1; min-width:0; flex-wrap:nowrap; align-items:center; gap:8px; padding:7px 6px; background:transparent; color:inherit }
+.app-root .ws-list .qsub { margin-top:1px; gap:6px; flex-wrap:nowrap }
+.app-root .ws-list .qsub:empty { display:none }
+.app-root .ws-list .qsub small { margin:0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .app-root .ws-tools { margin-bottom:12px }
 .app-root .ws-edit { padding:4px 16px 16px; min-width:0; overflow:visible; border-right:0; background:transparent }
 .ws-edit textarea.field { min-height:54px; resize:vertical }

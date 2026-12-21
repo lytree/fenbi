@@ -9087,7 +9087,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     background: transparent;
     color: inherit;
     cursor: pointer;
-    &:last-child { color: var(--danger); }
+    &.danger { color: var(--danger); }
     &:enabled:hover, &:focus-visible { background: var(--bg-fill); }
     &:disabled { opacity: .4; cursor: default; }
   }
@@ -9113,10 +9113,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     &::after { content: '✓'; float: right; }
   }
 }
-.sheet-menu.set-publish-menu {
-  width: min(184px, 100vw - 8px);
-  button:last-child { color: var(--primary); }
-}
+
 .sheetbar .sb-batch { font-size: 12px; white-space: nowrap; }
 .sheetbar .sb-batch-tools {
   display: grid;

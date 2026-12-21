@@ -76,7 +76,7 @@ export default defineComponent({
         members.forEach((x) => done.add(x))
 
         nodes.push(
-          <section class="mat-block" key={`mat-${g.start}`}>
+          <section class="mat-block" data-material-start={g.start} key={`mat-${g.start}`}>
             <div class="mb-head">
               <span class="mb-no">材料 {materialNo}</span>
               <span class="mb-meta">

@@ -1,4 +1,6 @@
-import { computed, defineComponent, nextTick, ref, watchEffect, Teleport } from 'vue'
+import { computed, defineComponent, ref } from 'vue'
+import { useActionMenu, type Action } from './action-menu'
+import { loadServerSession } from '../server-api'
 import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
@@ -21,36 +23,21 @@ export default defineComponent({
     const hoverPos = ref<'before' | 'after' | 'inside'>('before')
     /** 收起的套卷 id：只影响这次编辑的显示 */
     const collapsedSets = ref<Set<number>>(new Set())
-    const menu = ref<{ set: PaperSetInfo; x: number; y: number } | null>(null)
-    const menuEl = ref<HTMLElement | null>(null)
-    const closeMenu = () => { menu.value = null }
-    const openMenu = async (event: MouseEvent, set: PaperSetInfo) => {
-      if (!set.editable || !set.serverGid) return
-      event.preventDefault()
-      if (ui.busy) { toast('正在处理其他操作，请稍后再试'); return }
-      menu.value = { set, x: event.clientX, y: event.clientY }
-      await nextTick()
-      const el = menuEl.value
-      if (!el || !menu.value) return
-      menu.value.x = Math.max(4, Math.min(event.clientX, window.innerWidth - el.offsetWidth - 4))
-      menu.value.y = Math.max(4, Math.min(event.clientY, window.innerHeight - el.offsetHeight - 4))
-      el.querySelector('button')?.focus({ preventScroll: true })
+    const menu = useActionMenu()
+    function openMenu(event: MouseEvent, set: PaperSetInfo) {
+      const actions: Action[] = []
+      if (set.editable && !ui.busy) {
+        if (set.archived) actions.push({label:'恢复套卷', run:() => restore(set)})
+        else {
+          if (set.serverGid && loadServerSession()) actions.push({label:'批量发布全部试卷', run:() => publishSetTree(set)})
+          actions.push(
+            {label:'新建子套卷', run:() => create(set)},
+            {label:'归档', run:() => archive(set)},
+            {label:'删除套卷', danger:true, run:() => requestDeleteSet(set.id, set.title)})
+        }
+      }
+      menu.open(event, actions)
     }
-    watchEffect(cleanup => {
-      if (!menu.value) return
-      const controller = new AbortController()
-      const options = { signal: controller.signal, capture: true }
-      document.addEventListener('pointerdown', e => {
-        if (!menuEl.value?.contains(e.target as Node)) closeMenu()
-      }, options)
-      document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { e.stopPropagation(); closeMenu() }
-      }, options)
-      document.addEventListener('scroll', closeMenu, options)
-      window.addEventListener('resize', closeMenu, options)
-      window.addEventListener('blur', closeMenu, { signal: controller.signal })
-      cleanup(() => controller.abort())
-    })
 
     /** 层级展开后的可见行：树按 DFS 摊平，depth 决定缩进 */
     const setRows = computed(() => {
@@ -206,19 +193,7 @@ export default defineComponent({
 
       return (
         <aside class="sidebar">
-          {menu.value && (
-            <Teleport to="body">
-              <div ref={menuEl} class="sheet-menu set-publish-menu" role="menu" aria-label={menu.value.set.title}
-                style={{ left: `${menu.value.x}px`, top: `${menu.value.y}px` }}
-                onContextmenu={e => e.preventDefault()}>
-                <button type="button" role="menuitem" onClick={() => {
-                  const target = menu.value?.set
-                  closeMenu()
-                  if (target) void publishSetTree(target)
-                }}>批量发布全部试卷</button>
-              </div>
-            </Teleport>
-          )}
+          {menu.render()}
           <div class="side-head">
             <button class="primary sm" onClick={() => { void create() }}>＋ 新建一组</button>
             <button class="ghost sm" onClick={refresh}>刷新列表</button>

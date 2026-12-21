@@ -38,7 +38,9 @@ async function choosePublish() {
   const wrapper = mount(Sidebar, { attachTo: document.body })
   await wrapper.get('.side-item').trigger('contextmenu')
   await flushPromises()
-  document.querySelector<HTMLButtonElement>('.set-publish-menu button')!.click()
+  const actions = [...document.querySelectorAll<HTMLButtonElement>('.action-menu button')]
+  expect(actions.map(b => b.textContent)).toEqual(['批量发布全部试卷','新建子套卷','归档','删除套卷'])
+  actions[0].click()
   await flushPromises()
   expect(ui.modal?.message).toContain('共 4 份')
   expect(ui.modal?.message).toContain('1 份位于归档套卷')

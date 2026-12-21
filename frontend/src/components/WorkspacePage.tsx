@@ -830,9 +830,9 @@ export default defineComponent({
       </section>
     }
     const checked = ref(new Set<string>())
-    const canManage = (i: Entry) => i.canDelete || drafts.value[i.id]?.fresh
+    const canManage = (i: Entry) => !conflicts.value.has(i.id) && (i.canDelete || drafts.value[i.id]?.fresh)
     const manageable = computed(() => items.value.filter(canManage))
-    const selectedDraft = computed(() => [...checked.value].some(id => drafts.value[id]))
+    const selectedDraft = computed(() => [...checked.value].some(id => drafts.value[id] || (dirty.value && draft.value?.id === id)))
     watch([spaceId, visibility, directory, query, tagIds, filter], () => checked.value.clear())
     async function changeItems(action: 'hide' | 'show' | 'deleteItems', ids: string[]) {
       if (!ids.length || !canLeave()) return
@@ -866,57 +866,66 @@ export default defineComponent({
     function entryMenu(e: MouseEvent, item?: Entry) {
       const options: Action[] = []
       if (item) {
-        options.push({label:'编辑条目', run:() => {
+        if (!busy.value && !(expanded.value && draft.value?.id === item.id)) options.push({label:'编辑条目', run:() => {
           if (draft.value?.id === item.id) expanded.value = true
           else open(item)
         }})
-        if (canManage(item)) options.push({
-          label:item.hidden ? '显示' : '隐藏', disabled:busy.value || !!drafts.value[item.id],
+        if (!busy.value && canManage(item) && !drafts.value[item.id] && !(dirty.value && draft.value?.id === item.id)) options.push({
+          label:item.hidden ? '显示' : '隐藏',
           run:() => changeItems(item.hidden ? 'show' : 'hide', [item.id]),
         })
+        if (!busy.value && canManage(item)) options.push({label:'删除条目', danger:true,
+          run:() => changeItems('deleteItems',[item.id])})
+        return context.open(e, options)
       }
-      options.push({label:'批量粘贴', disabled:busy.value || !folders.value.length, run:() => importing.value = 'paste'},
-        {label:'导入文件', disabled:busy.value || !folders.value.length, run:() => importing.value = 'file'})
-      if (manageable.value.length) options.push({label:'全选筛选结果', disabled:busy.value,
-        run:() => checked.value = new Set(manageable.value.map(i => i.id))})
-      const ids = [...checked.value]
-      if (ids.length) options.push(
-        {label:'批量显示', disabled:busy.value || selectedDraft.value, run:() => changeItems('show',ids)},
-        {label:'批量隐藏', disabled:busy.value || selectedDraft.value, run:() => changeItems('hide',ids)},
-        {label:`批量删除（${ids.length}）`, danger:true, disabled:busy.value, run:() => changeItems('deleteItems',ids)})
-      if (item && canManage(item) && !ids.includes(item.id)) options.push({label:'删除条目', danger:true, disabled:busy.value,
-        run:() => changeItems('deleteItems',[item.id])})
+      if (folders.value.length && !busy.value) options.push(
+        {label:'批量粘贴', run:() => importing.value = 'paste'},
+        {label:'导入文件', run:() => importing.value = 'file'})
       context.open(e, options)
+    }
+    function batchMenu(e: MouseEvent) {
+      const rows = manageable.value.filter(item => checked.value.has(item.id))
+      const ids = rows.map(item => item.id)
+      const blocked = busy.value || !ids.length || ids.length !== checked.value.size
+      context.open(e, [
+        {label:'批量显示', disabled:blocked || selectedDraft.value || !rows.some(i => i.hidden), run:() => changeItems('show',ids)},
+        {label:'批量隐藏', disabled:blocked || selectedDraft.value || !rows.some(i => !i.hidden), run:() => changeItems('hide',ids)},
+        {label:`批量删除（${ids.length}）`, danger:true, disabled:blocked, run:() => changeItems('deleteItems',ids)},
+      ])
     }
     function entryCard(item: Entry, index: number) {
       const active = draft.value?.id === item.id
       const row = active ? draft.value! : item
       const editing = active && expanded.value
       return <article key={row.id} onContextmenu={e => entryMenu(e,item)} class={['qcard', editing && 'open']}>
-        {index >= 0 && canManage(item) && <div class="ws-line ws-row-actions">
-          <label><input style="display:inline;width:auto" type="checkbox" aria-label={'选择条目 ' + item.title}
-            checked={checked.value.has(item.id)} disabled={busy.value}
-            onChange={() => checked.value.has(item.id) ? checked.value.delete(item.id) : checked.value.add(item.id)}/>
-            {drafts.value[item.id]?.fresh ? '未发布' : item.hidden ? '已隐藏' : '显示中'}</label>
-          <button aria-label={'条目操作 ' + item.title} onClick={e => entryMenu(e,item)}>⋯</button>
-        </div>}
-        <button class="qhead" aria-expanded={editing} onClick={() => {
-          if (!active) open(item)
-          else {
-            drawer.value = false
-            expanded.value = !expanded.value
-          }
-        }}>
-          <span class="qno">{index < 0 ? '＋' : index + 1}</span>
-          <span class="qtype lv1">{space.value && kinds[space.value.kind]}</span>
-          <span class="qsum">
-            <span class="stem-preview">{row.title || '（标题还没写）'}</span>
-            <span class="qsub">{meta(row)}
-              {active && dirty.value ? <span class="chip">未保存</span> : drafts.value[row.id] && <span class="chip">草稿</span>}
+        <div class="ws-entry-head">
+          {index >= 0 && canManage(item) && <div class="ws-row-actions">
+            <label><input style="display:inline;width:auto" type="checkbox" aria-label={'选择条目 ' + item.title}
+              checked={checked.value.has(item.id)} disabled={busy.value}
+              onChange={() => checked.value.has(item.id) ? checked.value.delete(item.id) : checked.value.add(item.id)}/>
+            </label>
+            <button disabled={busy.value} aria-label={'条目操作 ' + item.title} onClick={e => entryMenu(e,item)}>⋯</button>
+          </div>}
+          <button class="qhead" aria-expanded={editing} onClick={() => {
+            if (!active) open(item)
+            else {
+              drawer.value = false
+              expanded.value = !expanded.value
+            }
+          }}>
+            <span class="qno">{index < 0 ? '＋' : index + 1}</span>
+            <span class="qtype lv1">{space.value && kinds[space.value.kind]}</span>
+            <span class="qsum">
+              <span class="stem-preview">{row.title || '（标题还没写）'}</span>
+              <span class="qsub">
+                {drafts.value[item.id]?.fresh ? '未发布' : item.hidden && '已隐藏'}
+                {meta(row)}
+                {active && dirty.value ? <span class="chip">未保存</span> : drafts.value[row.id] && <span class="chip">草稿</span>}
+              </span>
             </span>
-          </span>
-          <span aria-hidden="true">{editing ? '▴' : '▾'}</span>
-        </button>
+            <span aria-hidden="true">{editing ? '▴' : '▾'}</span>
+          </button>
+        </div>
         {editing && space.value && editor(row, space.value.kind)}
       </article>
     }
@@ -983,6 +992,16 @@ export default defineComponent({
           </article>
         })}</div></section>
     }
+    function studyMenu(e: MouseEvent, row: Entry) {
+      const keys = ['favorites','review','mastered'] as const
+      context.open(e, keys.map((key, i) => ({
+        label:state.value[key].includes(row.id) ? ['取消收藏','移出复习','取消掌握'][i] : ['收藏','加入复习','标记已掌握'][i],
+        run:() => {
+          state.value[key] = toggle(state.value[key], row.id)
+          remember()
+        },
+      })))
+    }
     function drill(row: Entry) {
       const pos = items.value.findIndex(i => i.id === row.id)
       const related = linked(store,row.id)
@@ -991,7 +1010,7 @@ export default defineComponent({
           <button onClick={() => selected.value = ''}>← {space.value?.name}</button>
           {pos >= 0 && <span>{pos + 1} / {items.value.length}</span>}
         </div>
-        <Study key={row.id} item={row} kind={space.value!.kind} metadata={meta(row) ?? undefined}/>
+        <div onContextmenu={e => studyMenu(e,row)}><Study key={row.id} item={row} kind={space.value!.kind} metadata={meta(row) ?? undefined}/></div>
         <Questions key={row.id + "-practice"} item={row} progress={store.progressKey}/>
         <div class="ws-line">
           <button disabled={pos <= 0} onClick={() => open(items.value[pos-1])}>上一条</button>
@@ -1012,13 +1031,14 @@ export default defineComponent({
     const alternatives = computed(() => folders.value.filter(f => f.id !== removing.value?.id))
     function spaceMenu(e: MouseEvent, w: Space) {
       const options: Action[] = [
-        {label:'新建工作集', run:() => creating.value = true},
         {label:w.archived ? '取消归档' : '归档（隐藏）', disabled:busy.value, run:() => {
           menuId.value = w.id
           void changeSpace(w.archived ? 'restore' : 'archive')
         }},
       ]
-      if (w.canDelete) options.push({label:'删除工作集', danger:true, disabled:busy.value, run:() => {
+      const hasDraft = Object.values(drafts.value).some(d => d.row.workspaceId === w.id) ||
+        (dirty.value && draft.value?.workspaceId === w.id)
+      if (w.canDelete && !hasDraft) options.push({label:'删除工作集', danger:true, disabled:busy.value, run:() => {
         if (!canLeave()) return
         if (Object.values(drafts.value).some(d => d.row.workspaceId === w.id)) {
           error.value = '该工作集有本机草稿，请先发布或丢弃草稿'
@@ -1029,10 +1049,18 @@ export default defineComponent({
       }})
       context.open(e, options)
     }
+    function canRemoveFolder(id: string) {
+      if (!id || busy.value || !folders.value.some(f => f.id === id)) return false
+      const members = new Set(data.value.items.filter(i => i.workspaceId === spaceId.value && i.directoryId === id).map(i => i.id))
+      if (members.size && folders.value.length < 2) return false
+      const belongs = (row: Entry) => row.workspaceId === spaceId.value && (row.directoryId === id || members.has(row.id))
+      return !(dirty.value && draft.value && belongs(draft.value)) && !Object.values(drafts.value).some(d => belongs(d.row))
+    }
     function folderMenu(e: MouseEvent, id: string) {
       const folder = folders.value.find(f => f.id === id)
-      const options: Action[] = [{label:'新建分类', disabled:busy.value, run:() => create('folder')}]
-      if (folder) options.push({label:'删除分类', danger:true, disabled:busy.value, run:() => {
+      const options: Action[] = []
+      if (e.target === e.currentTarget && !id && space.value && !busy.value) options.push({label:'新建分类', run:() => create('folder')})
+      if (folder && canRemoveFolder(id)) options.push({label:'删除分类', danger:true, run:() => {
         if (!canLeave()) return
         removing.value = folder
         destination.value = alternatives.value[0]?.id ?? ''
@@ -1064,7 +1092,7 @@ export default defineComponent({
     function categoryBar() {
       const category = (id: string, name: string, count: number) =>
         <button key={id} class={['sb-item', directory.value === id && 'active']} aria-pressed={directory.value === id}
-          onContextmenu={e => folderMenu(e,id)} title="右键管理分类" onClick={() => directory.value = id}>
+          onContextmenu={e => id ? folderMenu(e,id) : e.stopPropagation()} title={id ? '右键管理分类' : undefined} onClick={() => directory.value = id}>
           <span title={name}>{name}</span><small>{count}</small>
         </button>
       return <aside class="sheetbar ws-categories" aria-label="分类" onContextmenu={e => folderMenu(e,'')}>
@@ -1084,7 +1112,7 @@ export default defineComponent({
           {category('', '全部分类', totals.value.get(spaceId.value) ?? 0)}
           {folders.value.map(f => category(f.id, f.name, categoryCounts.value.get(f.id) ?? 0))}
         </div>
-        {directory.value && <button class="sheet-add" aria-label="当前分类操作" onClick={e => folderMenu(e,directory.value)}>更多 ⋯</button>}
+        {canRemoveFolder(directory.value) && <button class="sheet-add" aria-label="当前分类操作" onClick={e => folderMenu(e,directory.value)}>更多 ⋯</button>}
         <button class="sheet-add" disabled={!space.value || busy.value} onClick={() => create('folder')}>＋ 新建分类</button>
       </aside>
     }
@@ -1120,8 +1148,8 @@ export default defineComponent({
       return true
     }
     function entryList() {
-      return <nav class="ws-list" ref={list} onContextmenu={e => { if (!props.learning) entryMenu(e) }}><div class="ws-tools"><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
-        {!props.learning && <button aria-label="条目列表操作" onClick={e => entryMenu(e)}>更多 ⋯</button>}
+      return <nav class="ws-list" ref={list} onContextmenu={e => { if (!props.learning && e.target === e.currentTarget) entryMenu(e) }}><div class="ws-tools"><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
+        {!props.learning && <button disabled={busy.value || !folders.value.length} aria-label="条目列表操作" onClick={e => entryMenu(e)}>更多 ⋯</button>}
         {!props.learning && <button class={['ws-tag-trigger', tagIds.value.length && 'active']} disabled={!space.value}
           onClick={() => { tagQuery.value = ''; showTags.value = true; tagLibrary.value?.showModal() }}>
           标签库{tagIds.value.length ? ' · ' + tagIds.value.length : ''}
@@ -1135,14 +1163,14 @@ export default defineComponent({
           {!!checked.value.size && <>
             <button onClick={() => checked.value.clear()}>取消选择 · {checked.value.size}</button>
             {selectedDraft.value && <small>草稿发布后可切换显示状态</small>}
-            <button onClick={e => entryMenu(e)}>批量操作 ⋯</button>
+            <button disabled={busy.value} onClick={batchMenu} onContextmenu={batchMenu}>批量操作 ⋯</button>
           </>}
         </div>}
       </div>
       {!props.learning && draft.value && !items.value.some(i => i.id === draft.value?.id) && entryCard(draft.value, -1)}
       {!items.value.length && !dirty.value && <p class="ws-empty">暂无匹配条目</p>}
       {props.learning
-        ? items.value.map(i => <button key={i.id} class={{active:selected.value === i.id}} onClick={() => open(i)}>{i.title}{meta(i)}</button>)
+        ? items.value.map(i => <button key={i.id} class={{active:selected.value === i.id}} onContextmenu={e => studyMenu(e,i)} onClick={() => open(i)}>{i.title}{meta(i)}</button>)
         : <WorkspaceEntryList items={items.value} viewport={list.value} pinned={expanded.value ? draft.value?.id : undefined}>
             {({item, index}: {item: Entry; index: number}) => entryCard(item, index)}
           </WorkspaceEntryList>}

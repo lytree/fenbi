@@ -336,22 +336,25 @@ internal class WorkspaceStudyView(
             }
             val card = column.getChildAt(column.childCount - 1)
             fun menu() {
-                val actions = mutableListOf<CharSequence>(if (saved(w.id)) "更新离线副本" else "下载供离线",
-                    if (archived) "取消归档" else "归档（隐藏）")
-                if (w.optBoolean("canDelete")) {
+                if (loading || !checkAccount()) return
+                val actions = mutableListOf<Pair<CharSequence, () -> Unit>>()
+                val local = saved(w.id)
+                val canChange = !needsRefresh && !catalogOffline && catalog.has("cursor")
+                actions.add((if (local) "更新离线副本" else "下载供离线") to { load(w.id, true) })
+                if (local) actions.add("移除本机副本" to { removeCopy(w.id) })
+                if (canChange) actions.add((if (archived) "取消归档" else "归档") to {
+                    changeSpace(w, if (archived) "restore" else "archive")
+                })
+                if (canChange && w.optBoolean("canDelete")) {
                     val text = android.text.SpannableString("删除工作集")
                     text.setSpan(android.text.style.ForegroundColorSpan(context.getColor(R.color.fb_danger_text)),
                         0, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    actions.add(text)
+                    actions.add(text to { confirmRemoval(w) })
                 }
-                AlertDialog.Builder(context).setTitle(w.getString("name")).setItems(actions.toTypedArray()) { _, index ->
+                AlertDialog.Builder(context).setTitle(w.getString("name")).setItems(actions.map { it.first }.toTypedArray()) { _, index ->
                     if (loading || !checkAccount()) return@setItems
                     homeY = scroll.scrollY
-                    when (index) {
-                        0 -> load(w.id, true)
-                        1 -> changeSpace(w, if (archived) "restore" else "archive")
-                        2 -> confirmRemoval(w)
-                    }
+                    actions[index].second()
                 }.show().track()
             }
             card.setOnLongClickListener { menu(); true }

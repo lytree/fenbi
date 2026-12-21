@@ -121,7 +121,11 @@ describe('LearningRecite 背诵学习视图', () => {
     await first.findAll('button').find((b) => b.text() === '收藏')!.trigger('click')
     expect(loadReciteProgress().items['words:1'].favorite).toBe(true)
 
-    await first.get('.lrc-card-main').trigger('click')
+    await first.trigger('contextmenu')
+    const actions = [...document.querySelectorAll<HTMLButtonElement>('.action-menu button')]
+    expect(actions.map(b => b.textContent)).toEqual(['背诵', '取消收藏', '取消已背'])
+    actions[0].click()
+    await flushPromises()
     expect(wrapper.get('.lrc-focus').text()).toContain('一蹴而就')
     await wrapper.findAll('.lrc-focus button').find((b) => b.text() === '显示答案')!.trigger('click')
     expect(wrapper.get('.lrc-focus').text()).toContain('一次就完成')

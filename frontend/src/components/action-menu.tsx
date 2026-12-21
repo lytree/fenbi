@@ -24,8 +24,12 @@ export function useActionMenu() {
       document.addEventListener(event, outside, true)
       cleanup(() => document.removeEventListener(event, outside, true))
     }
+    window.addEventListener('blur', close)
     window.addEventListener('resize', close)
-    cleanup(() => window.removeEventListener('resize', close))
+    cleanup(() => {
+      window.removeEventListener('blur', close)
+      window.removeEventListener('resize', close)
+    })
   })
   function open(e: MouseEvent, items: Action[]) {
     if (nativeEditing(e) || e.defaultPrevented) return
@@ -36,7 +40,8 @@ export function useActionMenu() {
     const pointer = e.type === 'contextmenu' && (e.clientX || e.clientY)
     const x = pointer ? e.clientX : rect.left
     const y = pointer ? e.clientY : rect.bottom
-    actions.value = items
+    actions.value = items.filter(item => !item.disabled)
+    if (!actions.value.length) return
     void nextTick(() => {
       const el = panel.value
       if (!el) return
@@ -59,7 +64,7 @@ export function useActionMenu() {
   }
   const render = () => actions.value.length > 0 && <Teleport to="body">
     <div class="sheet-menu action-menu" ref={panel} role="menu" onKeydown={key} onContextmenu={e => e.preventDefault()}>
-      {actions.value.map(item => <button role="menuitem" disabled={item.disabled} class={{danger:item.danger}}
+      {actions.value.map(item => <button role="menuitem" class={{danger:item.danger}}
         onClick={() => { close(); item.run() }}>{item.label}</button>)}
     </div>
   </Teleport>

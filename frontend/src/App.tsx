@@ -23,7 +23,7 @@ import LessonPlayer from './components/LessonPlayer'
 import AnnotationWorkbench from './AnnotationWorkbench'
 import { readAnnotationQuery } from './annotation-route'
 import {
-  DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, closeModal, closeTool,
+  DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, addQuestionToGroup, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   mindmap, openSet, openTool, publish, recite, resetFilters,
@@ -47,8 +47,19 @@ export default defineComponent({
       if (nativeEditing(e) || e.defaultPrevented) return
       const target = e.target as Element
       const row = target.closest<HTMLElement>('[data-uid]')
-      if (!row && !target.closest('.qlist,[data-batch-menu]')) { e.preventDefault(); return }
+      if (ui.busy || searchUi.scope !== 'paper') return
+      const group = target.closest<HTMLElement>('[data-material-start]')
+      if (!row && !group && !target.closest('[data-batch-menu]')) return
       const qs = currentQuestions()
+      if (group && !row) {
+        const g = state.groups.find(g => g.start === Number(group.dataset.materialStart))
+        if (!g) return
+        const ids = visibleIndexes().filter(i => i >= g.start && i <= g.end).map(i => qs[i]._uid)
+        return context.open(e, [
+          {label:'添加小题', run:() => addQuestionToGroup(g.start)},
+          {label:'选择组内可见题目', disabled:!ids.length || (ids.length === state.selected.length && ids.every(isSelected)), run:() => selectMany(ids)},
+        ])
+      }
       const index = qs.findIndex(q => q._uid === Number(row?.dataset.uid))
       const q = qs[index]
       const items: Action[] = []
@@ -58,23 +69,25 @@ export default defineComponent({
         {label:'复制本题', run:() => duplicateQuestion(q._uid)},
         {label:'在下方插入一题', run:() => addQuestion(index)},
         {label:q.disabled ? '显示' : '隐藏', run:() => setQuestionVisibility([q._uid], !!q.disabled)})
-      const selection = new Set(state.selected)
-      const visible = visibleIndexes().map(i => qs[i]._uid)
-      if (visible.length) items.push({label:'全选当前筛选', run:() => selectMany(visible)})
-      const ids = visible.filter(id => selection.has(id))
-      if (ids.length) items.push(
-        {label:'批量显示', run:() => setQuestionVisibility(ids,true)},
-        {label:'批量隐藏', run:() => setQuestionVisibility(ids,false)},
+      if (q) {
+        if (!q.id) items.push({label:'删除本题', danger:true, run:() => {
+          if (confirm('永久删除这道未发布的新题？')) disableQuestion(q._uid)
+        }})
+        return context.open(e, items)
+      }
+      if (row) return
+      const selected = new Set(state.selected)
+      const chosen = visibleIndexes().map(i => qs[i]).filter(q => selected.has(q._uid))
+      const ids = chosen.map(q => q._uid)
+      if (chosen.some(q => q.disabled)) items.push({label:'批量显示', run:() => setQuestionVisibility(ids,true)})
+      if (chosen.some(q => !q.disabled)) items.push({label:'批量隐藏', run:() => setQuestionVisibility(ids,false)})
+      if (chosen.some(q => !q.id)) items.push(
         {label:`批量删除（${ids.length}）`, danger:true, run:() => {
           if (!confirm(`删除选中的 ${ids.length} 题？新题会移除，已发布题会停用并保留记录。`)) return
           selectMany(ids)
           disableSelected()
         }})
-      if (q && !ids.includes(q._uid) && (!q.disabled || !q.id)) items.push({label:'删除本题', danger:true, run:() => {
-        if (confirm(q.id ? '停用本题并保留作答记录？' : '永久删除这道未发布的新题？')) disableQuestion(q._uid)
-      }})
-      if (items.length) context.open(e,items)
-      else e.preventDefault()
+      context.open(e, items)
     }
     const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, focusEditor: () => void, actions: WorkspaceActions }>()
     watch(() => state.mode, mode => {

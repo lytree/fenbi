@@ -691,6 +691,9 @@ describe('局域网题库编辑器', () => {
     await flushPromises()
     const disableBtn = [...document.querySelectorAll<HTMLButtonElement>('.action-menu button')].find(b => b.textContent === '隐藏')
     expect(disableBtn).toBeTruthy()
+    const menu = document.querySelector('.action-menu')!
+    expect(menu.textContent).not.toMatch(/全选|批量|上移/)
+    expect(menu.querySelector(':disabled')).toBeNull()
     disableBtn!.click()
     await flushPromises()
 

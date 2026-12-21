@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { computed, defineComponent, nextTick, onMounted, shallowRef, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type {
@@ -70,6 +71,14 @@ export default defineComponent({
     onRetrySync: { type: Function as PropType<() => void>, default: undefined },
   },
   setup(props) {
+    const menu = useActionMenu()
+    function rowMenu(e: MouseEvent, row: ReciteRow) {
+      menu.open(e, [
+        {label:'背诵', run:() => openFocus(row)},
+        {label:favoriteOf(row.key) ? '取消收藏' : '收藏', run:() => toggleFavorite(row)},
+        {label:readOf(row.key) ? '取消已背' : '标记已背', run:() => toggleRead(row)},
+      ])
+    }
     const workspaces = useWorkspaces()
     const domain = ref<ReciteDomain>(props.initialDomain)
     const politicsView = ref<PoliticsView>('outline')
@@ -444,7 +453,7 @@ export default defineComponent({
     )
 
     const ListCard = ({ row }: { row: ReciteRow }) => (
-      <article data-recitation={row.key} class={['lrc-card', readOf(row.key) && 'is-read']}>
+      <article onContextmenu={e => rowMenu(e,row)} data-recitation={row.key} class={['lrc-card', readOf(row.key) && 'is-read']}>
         <button class="lrc-card-main" onClick={() => openFocus(row)}
           aria-label={`${readOf(row.key) ? '已背' : '未背'}，${row.title}`}>
           <span class="lrc-card-title">{row.title}</span>
@@ -500,7 +509,7 @@ export default defineComponent({
                   <div key={r.key}>
                     {r.item?.source && r.item.source !== g.rows[i - 1]?.item?.source &&
                       <h3>{r.item.context?.name || r.item.source}</h3>}
-                    <article data-recitation={r.key} class={['lrc-card', readOf(r.key) && 'is-read']}>
+                    <article onContextmenu={e => rowMenu(e,r)} data-recitation={r.key} class={['lrc-card', readOf(r.key) && 'is-read']}>
                       <button class="lrc-card-main" style={{ paddingLeft: Math.min(6, r.item?.context?.depth || 0) + 'em' }}
                         onClick={() => blind.value && r.answers.length ? toggleReveal(r.key) : openFocus(r)}
                         innerHTML={renderRecite(r.text, r.answers, !blind.value || revealedOf(r.key))} />
@@ -585,6 +594,7 @@ export default defineComponent({
       const nodes = topic ? outlineNodes(topic.nodes) : []
       return (
         <div key="catalog" class="learning-recite" style={style}>
+          {menu.render()}
           <header class="lrc-head">
             <div>
               <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button>
@@ -667,7 +677,7 @@ export default defineComponent({
                   {visibleGroups.value.map(s => <option key={s.id} value={s.id}>{s.name} · {s.mode === 'cards' ? '问答' : s.mode === 'list' ? '列表' : '导图'}</option>)}
                 </select>
                 {filteredRows.value.length ? filteredRows.value.map((topicRow) => (
-                  <div class={['lrc-topic', selectedTopic.value?.id === topicRow.topic?.id && 'on']} key={topicRow.key}>
+                  <div onContextmenu={e => rowMenu(e,topicRow)} class={['lrc-topic', selectedTopic.value?.id === topicRow.topic?.id && 'on']} key={topicRow.key}>
                     <button class="lrc-topic-main" onClick={() => openFocus(topicRow)}>
                       <b>{topicRow.title}</b><small>{topicRow.subtitle}</small>
                     </button>

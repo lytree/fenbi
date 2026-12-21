@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
 import { renderRecite, renderRich } from '../markdown'
 import type { ReciteRow } from './LearningRecite'
@@ -11,6 +12,7 @@ export default defineComponent({
   },
   emits: ['visit', 'mark', 'favorite', 'close'],
   setup(props, { emit }) {
+    const menu = useActionMenu()
     // 会话冻结筛选结果，标记已背或取消收藏不会让下一条跳过。
     const scope = shallowRef(props.rows)
     const index = ref(scope.value.findIndex(r => r.key === props.anchor))
@@ -25,6 +27,7 @@ export default defineComponent({
 
     function go(i: number) {
       if (i < 0 || i > scope.value.length) return
+      menu.close()
       index.value = i
       shown.value = peek.value = false
       if (row.value) emit('visit', row.value)
@@ -102,6 +105,7 @@ export default defineComponent({
       const hasAnswer = !!(r.word || r.answers.length || r.card?.note)
       return (
         <section key={r.key} class="lrc-focus" aria-label="聚焦背诵">
+          {menu.render()}
           <header class="lrc-focus-head">
             <div>
               <span class="lrc-kicker">第 {index.value + 1} / {scope.value.length} 条</span>
@@ -113,7 +117,15 @@ export default defineComponent({
           <progress max={scope.value.length} value={index.value + 1} aria-label="本轮进度" />
           <div class="lrc-focus-body" role="button" tabindex={0}
             onPointerdown={down} onPointermove={move} onPointerup={up} onPointercancel={cancel}
-            onContextmenu={e => e.preventDefault()}
+            onContextmenu={e => {
+              if (start || peek.value) return e.preventDefault()
+              menu.open(e, [
+                {label:visible ? '隐藏答案' : '显示答案', disabled:!hasAnswer || always.value, run:() => { shown.value = !shown.value }},
+                {label:props.favorite(r.key) ? '取消收藏' : '收藏', run:() => emit('favorite', r)},
+                {label:'还不熟', run:() => mark(false)},
+                {label:'背会了', run:() => mark(true)},
+              ])
+            }}
             onClick={e => { if (!always.value && (!suppressClick || !e.detail)) shown.value = !shown.value }}
             onKeydown={e => {
               if (e.key === 'Enter' || e.key === ' ') {
