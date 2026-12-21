@@ -65,6 +65,29 @@ it('按版本合并变更并移除删除项', () => {
   expect(before.items).toHaveLength(1)
 })
 
+it('只对筛选结果批量隐藏，学习端跳过隐藏条目', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.items[0].canDelete = true
+  data.items.push({...data.items[0], id:'j', title:'成语乙'})
+  store.data.value = data
+  store.edit = vi.fn(async () => {
+    store.data.value = {...data, items:[{...data.items[0], hidden:true}, data.items[1]]}
+    return 'w'
+  })
+  const editor = mount(WorkspacePage, { props:{store} })
+  await editor.get('.ws-tools input').setValue('成语甲')
+  await editor.findAll('button').find(b => b.text().startsWith('全选筛选结果'))!.trigger('click')
+  await editor.findAll('button').find(b => b.text() === '批量隐藏')!.trigger('click')
+  expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'hide', ids:['i']}))
+  editor.unmount()
+  const learn = mount(WorkspacePage, { props:{store, learning:true} })
+  await learn.get('.ws-grid button').trigger('click')
+  expect(learn.text()).toContain('成语乙')
+  expect(learn.text()).not.toContain('成语甲')
+  learn.unmount()
+})
+
 it('编辑预览不写进度，学习端独立记录继续位置', async () => {
   const store = useWorkspaces()
   store.data.value = fixture()

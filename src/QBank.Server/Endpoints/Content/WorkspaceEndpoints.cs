@@ -13,7 +13,8 @@ public static class WorkspaceEndpoints
     public sealed record Assignment(string ItemId, string TagId);
     public sealed record Relation(string FirstId, string SecondId);
     public sealed record Edit(long Cursor, string Action, string? Id, string? WorkspaceId, string? DirectoryId,
-        string? Title, string? Kind, string? Icon, string? Color, JsonObject? Body, string[]? Tags, string[]? Links, string? DraftId = null, long? DraftVersion = null, bool ConfirmDelete = false);
+        string? Title, string? Kind, string? Icon, string? Color, JsonObject? Body, string[]? Tags, string[]? Links, string? DraftId = null, long? DraftVersion = null, bool ConfirmDelete = false, string[]? Ids = null,
+        Dictionary<string, long>? DraftVersions = null);
 
     public static void MapWorkspaces(this IEndpointRouteBuilder app)
     {
@@ -80,13 +81,18 @@ public static class WorkspaceEndpoints
                     AND c.entity_id=w.id AND c.operation IN ('archive','restore') ORDER BY seq DESC LIMIT 1),'')='archive' AS "Archived"
             FROM recite_workspaces w WHERE account_id={a} ORDER BY position,id
             """).ToListAsync();
+        var hidden = (await db.Database.SqlQuery<string>($"""
+            SELECT entity_id FROM recite_changes WHERE account_id={a} AND operation IN ('hide','show')
+            GROUP BY entity_id HAVING MAX(CASE WHEN operation='hide' THEN seq ELSE 0 END)
+                > MAX(CASE WHEN operation='show' THEN seq ELSE 0 END)
+            """).ToListAsync()).ToHashSet();
         var scope = request.Query["workspaceId"].ToString();
         if (request.Query["catalog"] == "1")
         {
             var entries = await db.Database.SqlQuery<CatalogEntry>($"""
                 SELECT id AS "Id",workspace_id AS "WorkspaceId" FROM recite_items WHERE account_id={a}
                 """).ToListAsync();
-            return Results.Ok(new { cursor, spaces, items = entries });
+            return Results.Ok(new { cursor, spaces, items = entries.Where(i => !hidden.Contains(i.Id)) });
         }
         if (scope.Length > 0 && !spaces.Any(w => w.Id == scope)) return Results.StatusCode(403);
         var folders = await db.Database.SqlQuery<Folder>($"""
@@ -112,11 +118,11 @@ public static class WorkspaceEndpoints
         var removed = await db.Database.SqlQuery<string>($"""
             SELECT entity_id FROM recite_changes WHERE account_id={a} AND seq>{since} AND operation='delete'
             """).ToListAsync();
-        var items = rows.Select(i =>
+        var items = rows.Where(i => scope.Length == 0 || !hidden.Contains(i.Id)).Select(i =>
         {
             var body = JsonNode.Parse(i.Body);
             // Read and Save both restrict these entries to the authenticated owner.
-            return new { i.Id, i.Title, i.WorkspaceId, i.DirectoryId, i.Rev, canDelete = true,
+            return new { i.Id, i.Title, i.WorkspaceId, i.DirectoryId, i.Rev, hidden = hidden.Contains(i.Id), canDelete = true,
                 customQuestionCount = (body?["customQuestions"] as JsonArray)?.Count ?? 0,
                 body, tags = assignments[i.Id] };
         }).ToArray();
@@ -193,6 +199,39 @@ public static class WorkspaceEndpoints
         var space = edit.WorkspaceId;
         var folder = edit.DirectoryId;
         IResult Invalid() => Api.Error(400, "INVALID", "类型、目录或条目内容无效");
+        if (edit.Action is "hide" or "show" or "deleteItems")
+        {
+            var deleting = edit.Action == "deleteItems";
+            if (edit.Ids is not { Length: > 0 } ids || (deleting && !edit.ConfirmDelete)) return Invalid();
+            if (deleting) await db.Database.ExecuteSqlRawAsync(DraftSchema);
+            foreach (var itemId in ids.Distinct())
+            {
+                if (deleting)
+                {
+                    var expected = edit.DraftVersions?.GetValueOrDefault(itemId) ?? 0;
+                    var version = await db.Database.SqlQuery<long>($"SELECT version AS \"Value\" FROM recite_drafts WHERE account_id={a} AND workspace_id={space} AND id={itemId}").SingleOrDefaultAsync();
+                    if (version != expected) return Api.Error(409, "STALE_DRAFT", "草稿已更新，请刷新后核对");
+                    if (version > 0)
+                        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_drafts WHERE account_id={a} AND workspace_id={space} AND id={itemId}");
+                    if (itemId.StartsWith("draft-", StringComparison.Ordinal))
+                    {
+                        if (version == 0) return Invalid();
+                        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO recite_changes VALUES({a},{next},'discard',{itemId})");
+                        next++;
+                        continue;
+                    }
+                }
+                var changed = deleting
+                    ? await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_items WHERE account_id={a} AND workspace_id={space} AND id={itemId}")
+                    : await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE recite_items SET rev={next} WHERE account_id={a} AND workspace_id={space} AND id={itemId}");
+                if (changed != 1) return Invalid();
+                var operation = deleting ? "delete" : edit.Action;
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO recite_changes VALUES({a},{next},{operation},{itemId})");
+                next++;
+            }
+            await tx.CommitAsync();
+            return Results.Ok(new { id = space, cursor = next - 1 });
+        }
         if (edit.Action is not ("delete" or "archive" or "restore" or "deleteSpace" or "draft" or "discard") && string.IsNullOrWhiteSpace(name)) return Invalid();
         if (edit.Action == "space")
         {

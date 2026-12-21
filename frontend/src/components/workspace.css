@@ -133,6 +133,9 @@
 .app-root .ws-tools input { flex:1; min-width:100px; margin:0; padding:7px 10px; background:var(--bg-sunken) }
 .app-root .ws-tools h3 { color:var(--primary); font-weight:600 }
 .app-root .ws-list .qcard { scroll-margin-top:84px }
+.app-root .ws-list .ws-row-actions { justify-content:flex-end; padding:8px 16px 0; font-size:13px }
+.app-root .ws-row-actions label { margin-right:auto; cursor:pointer }
+.app-root .ws-row-actions input { margin-right:8px; accent-color:var(--primary) }
 .app-root .ws-list .qhead { width:100%; padding:14px 18px; background:transparent; color:inherit }
 .app-root .ws-list .qsub small { margin:0 }
 .app-root .ws-tools { margin-bottom:12px }

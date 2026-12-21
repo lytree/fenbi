@@ -54,7 +54,7 @@ frontend/
                           # PreviewPane / PaperDock / AnswerPane / RecordsPane / FullView / IssuePane /
                           # VersionPane / ResourcePane / SearchResults / DedupePane / ImportReview /
                           # ServerLogin / ServerPane / ToolDialog / ModalHost / Toast /
-                          # RecitePane / LibraryPane / WordsPane / MindMapPane / RecitePreview
+                          # WorkspacePage / WorkspaceEntryList / WorkspaceImport
     __tests__/            # vitest + jsdom：App.spec（编辑器主链路）/ fullview.spec（整页查看）等
 ```
 
@@ -73,10 +73,11 @@ Query 只带 `view / setId / sheet / recordId`，切页与换卷会 `replaceStat
 **底部那条答题卡（`PaperDock`）三页都有**：卷面预览写 `0/N` + 缺答案提示，解析页写 `N 题`，
 记录页按对错给格子上色；收起时是一整条按钮（撑满整行），展开时题号板朝上长、标签留在最底下。
 
-「背诵」模式下 `RecitePane`（政治 / 常识：分类筛选 + 卡片列表 + 逐卡编辑，整份保存走手机确认）
-与 `WordsPane`（词条词库：搜索筛选 + 逐条编辑，直接写库）替换题库编辑区，右栏预览不渲染。
-**服务端托管（`/web`）时不提供该模式**：顶栏只保留题库编辑（背诵 / 词库 / 导图已从 App 移除），
-这套界面仅旧局域网直连模式可用。数据面见 `docs/12` 的「背诵词库编辑」一节。
+「背诵」使用新版工作集（`WorkspacePage`）。账号需先完成工作集迁移。旧管理入口已移除，历史数据和迁移接口保留。
+
+题库和背诵支持按显示状态筛选，可多选或全选当前筛选结果。题库的显示状态在发布后同步。删除已发布题会停用该题并保留作答记录，删除未发布新题会将其移除。
+
+背诵条目可在发布草稿后切换显示状态。隐藏和恢复直接写入服务端，学习端同步后生效。删除条目会一并删除其草稿、自定义题和关联，无法撤销。
 
 ## 常用命令
 

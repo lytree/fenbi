@@ -15,12 +15,6 @@ import PreviewPane from './components/PreviewPane'
 import TrialPane from './components/TrialPane'
 import RecordsPane from './components/RecordsPane'
 import ToolDialog from './components/ToolDialog'
-import RecitePane from './components/RecitePane'
-import LibraryPane from './components/LibraryPane'
-import WordsPane from './components/WordsPane'
-import ReciteDirectory from './components/ReciteDirectory'
-import MindMapPane from './components/MindMapPane'
-import RecitePreview from './components/RecitePreview'
 import ModalHost from './components/ModalHost'
 import Toast from './components/Toast'
 import SearchResults from './components/SearchResults'
@@ -31,8 +25,8 @@ import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
-  mindmap, openSet, openTool, publish, recite, resetFilters, saveLibrary,
-  saveMindMap, saveRecite, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
+  mindmap, openSet, openTool, publish, recite, resetFilters,
+  selectMany, toggleSelected, isSelected, setQuestionVisibility, disableSelected, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes, updateQuestion,
 } from './store'
 import { isFullPane, openFullPage } from './fullview'
@@ -216,9 +210,7 @@ export default defineComponent({
             if (!document.querySelector('dialog[open]')) void workspacePage.value?.actions.publish()
             return
           }
-          if (recite.subject === 'library') void saveLibrary()
-          else if (recite.subject === 'mindmap') void saveMindMap()
-          else void saveRecite()
+          return
         }
         else publish()
         return
@@ -276,7 +268,11 @@ export default defineComponent({
 
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
-      if (state.mode === 'recite' && workspaces.data.value)
+      if (state.mode === 'recite' && !workspaces.data.value)
+        return <div class="app-root"><TopBar canLeaveWorkspace={() => true}/>
+          <section class="editor"><p role="status">{workspaces.warning.value || '正在连接新版工作集，请确认账号已完成迁移。'}</p>
+            <button onClick={() => workspaces.refresh()}>重新加载</button></section></div>
+      if (state.mode === 'recite')
         return <div class="app-root">
           <TopBar workspaceTitle={workspacePage.value?.title} workspaceActions={workspacePage.value?.actions}
             canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? false} />
@@ -292,6 +288,9 @@ export default defineComponent({
             onSplitDown={onSplitDown} onTogglePreview={setPreviewHidden}
             style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }} />
         </div>
+      const visibleIds = visibleIndexes().map(i => currentQuestions()[i]._uid)
+      const selection = new Set(state.selected)
+      const chosen = visibleIds.filter(id => selection.has(id))
       const overview = bankOverview()
       const home = showHome.value && state.mode === 'paper'
       const sidebarOpen = state.mode === 'paper' && !home && setsOpen.value
@@ -305,7 +304,6 @@ export default defineComponent({
           class={[
             'layout',
             home && 'home-layout',
-            state.mode === 'recite' && 'recite-layout',
             !showHome.value && paneWide() && 'pane-wide',
             previewHidden.value && !paneWide() && 'no-preview',
             sidebarOpen && 'sets-open',
@@ -325,17 +323,7 @@ export default defineComponent({
               closeSets()
             }} />}
 
-          {state.mode === 'recite'
-            ? (
-              <section class="editor recite-editor">
-                {recite.subject === 'words'
-                  ? <ReciteDirectory words><WordsPane /></ReciteDirectory>
-                  : recite.subject === 'library'
-                  ? <LibraryPane />
-                  : recite.subject === 'mindmap' ? <MindMapPane /> : <ReciteDirectory><RecitePane /></ReciteDirectory>}
-              </section>
-            )
-            : showHome.value ? <section class="editor home-editor"><EditorStats /></section> : (
+          {showHome.value ? <section class="editor home-editor"><EditorStats /></section> : (
               <section class="editor" onContextmenu={(e) => {
                 if (!(e.target as Element).closest('input, textarea, [contenteditable="true"]')) e.preventDefault()
               }}>
@@ -558,6 +546,23 @@ export default defineComponent({
                       </div>
                     </div>
 
+                    {searchUi.scope === 'paper' && state.paper && <div class="ws-line">
+                      <select aria-label="题目显示状态" v-model={state.visibilityFilter}>
+                        <option value="all">全部状态</option><option value="shown">显示中</option><option value="hidden">已隐藏</option>
+                      </select>
+                      <button class="ghost sm" disabled={!visibleIds.length} onClick={() => selectMany(visibleIds)}>全选当前筛选</button>
+                      {!!chosen.length && <>
+                        <button class="ghost sm" onClick={() => selectMany([])}>取消选择 · {chosen.length}</button>
+                        <button class="ghost sm" onClick={() => setQuestionVisibility(chosen, true)}>批量显示</button>
+                        <button class="ghost sm" onClick={() => setQuestionVisibility(chosen, false)}>批量隐藏</button>
+                        <button class="danger" onClick={() => {
+                          if (!confirm(`删除选中的 ${chosen.length} 题？新题会移除，已发布题会停用并保留记录。`)) return
+                          selectMany(chosen)
+                          disableSelected()
+                        }}>批量删除</button>
+                        <small>发布后同步</small>
+                      </>}
+                    </div>}
                     <div class="qlist">
                       {searchUi.scope !== 'paper'
                         ? <SearchResults />
@@ -572,7 +577,7 @@ export default defineComponent({
                                 const select = () => { state.focused = q._uid }
                                 return <tr key={q._uid} class={{ active: state.focused === q._uid }}
                                   onFocusin={select} onClick={select}>
-                                  <td>{i+1}</td><td>{TYPE_SHORT[q.type]}</td>
+                                  <td><input type="checkbox" aria-label={`选择第${i+1}题`} checked={isSelected(q._uid)} onChange={() => toggleSelected(q._uid)}/>{i+1}{q.disabled && ' 已隐藏'}</td><td>{TYPE_SHORT[q.type]}</td>
                                   {(['stem','answer','analysis'] as const).map(field =>
                                     <td key={field}><textarea rows={2} value={q[field]}
                                       aria-label={`第${i+1}题${field === 'stem' ? '题干' : field === 'answer' ? '答案' : '解析'}`}
@@ -601,21 +606,7 @@ export default defineComponent({
               </section>
             )}
 
-          {state.mode === 'recite' && !previewHidden.value
-            ? (
-              // 背诵模式也有右栏：按 App 的样子预览当前这张卡 / 词条 / 导图主题
-              <aside class="preview recite-preview">
-                <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>
-                <div class="ptabs-wrap">
-                  <div class="ptabs">
-                    <button class="ptab active">背诵预览</button>
-                  </div>
-                  <button class="icon-btn" title="收起预览" onClick={() => setPreviewHidden(true)}>⟩</button>
-                </div>
-                <RecitePreview />
-              </aside>
-            )
-            : null}
+
 
           {state.mode === 'paper' && !showHome.value && (!previewHidden.value || paneWide())
             ? (
@@ -671,7 +662,7 @@ export default defineComponent({
             )
             : null}
 
-          {((state.mode === 'paper' && !showHome.value) || state.mode === 'recite') && previewHidden.value && !paneWide()
+          {(state.mode === 'paper' && !showHome.value) && previewHidden.value && !paneWide()
             ? <button class="preview-fab" title="展开预览" onClick={() => setPreviewHidden(false)}>⟨</button>
             : null}
         </main>

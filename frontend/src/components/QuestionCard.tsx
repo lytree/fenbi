@@ -3,7 +3,7 @@ import type { PropType } from 'vue'
 import type { Group, Question } from '../types'
 import {
   CHOICE, DIFFICULTY_LEVELS, TYPE_LABEL, TYPE_SHORT, addOption, addQuestion, adoptPreviousMaterial,
-  ansSet, ansValues, currentQuestions, disableQuestion, duplicateQuestion, enableQuestion,
+  isSelected, toggleSelected, setQuestionVisibility, ansSet, ansValues, currentQuestions, disableQuestion, duplicateQuestion, enableQuestion,
   isExpanded, localIssues, markDirty, state,
   moveQuestion, removeOption, setQuestionType, toggleAnswer,
   toggleExpand, ungroupMaterial, updateQuestion,
@@ -104,6 +104,8 @@ export default defineComponent({
                 >⠿</span>
               )
               : null}
+            <input type="checkbox" aria-label={`选择第${props.index+1}题`} checked={isSelected(q._uid)}
+              onClick={e => e.stopPropagation()} onChange={() => toggleSelected(q._uid)}/>
             <span class="qno">{props.index + 1}</span>
             {hasTypeTree
               ? (
@@ -130,7 +132,7 @@ export default defineComponent({
                 {sourceYear ? <span class="chip" title="来源 / 年份">{sourceYear}</span> : null}
                 {group ? <span class="chip">材料组</span> : null}
                 {hasImage ? <span class="chip">有图</span> : null}
-                {q.disabled ? <span class="chip off">已禁用</span> : null}
+                {q.disabled ? <span class="chip off">已隐藏</span> : <span class="chip">显示中</span>}
               </div>
             </div>
             <div class="badges">
@@ -144,14 +146,14 @@ export default defineComponent({
               <button title="下移" onClick={() => moveQuestion(q._uid, 1)}>↓</button>
               <button title="复制本题" onClick={() => duplicateQuestion(q._uid)}>复制</button>
               {q.disabled
-                ? <button title="重新启用（发布后回到卷面）" onClick={() => enableQuestion(q._uid)}>启用</button>
+                ? <button title="重新启用（发布后回到卷面）" onClick={() => enableQuestion(q._uid)}>显示</button>
                 : (
                   <button
                     class="danger"
-                    title="禁用本题：题和作答记录都留在手机里，随时能启用回来"
-                    onClick={() => disableQuestion(q._uid)}
+                    title="发布后在学习端隐藏，保留作答记录"
+                    onClick={() => setQuestionVisibility([q._uid], false)}
                   >
-                    禁用
+                    隐藏
                   </button>
                 )}
             </div>

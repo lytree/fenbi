@@ -137,7 +137,21 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
         Assert.True(spaces.EnumerateArray().Single(w => w.GetProperty("id").GetString() == workspace).GetProperty("archived").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, await Save(new { action = "restore", workspaceId = workspace, cursor = 4 }));
         Assert.Equal(HttpStatusCode.BadRequest, await Save(new { action = "deleteSpace", workspaceId = workspace, cursor = 5 }));
-        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "deleteSpace", workspaceId = workspace, cursor = 5, confirmDelete = true }));
+        var itemId = item.GetProperty("id").GetString()!;
+        var visibility = new { action = "hide", workspaceId = workspace, cursor = 5, ids = new[] { itemId } };
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(visibility with { ids = [itemId, "missing"] }));
+        Assert.Equal(HttpStatusCode.OK, await Save(visibility));
+        var hidden = Assert.Single((await Get("changes?after=5")).GetProperty("items").EnumerateArray());
+        Assert.True(hidden.GetProperty("hidden").GetBoolean());
+        foreach (var query in new[] { "catalog=1", "workspaceId=" + Uri.EscapeDataString(workspace) })
+            Assert.DoesNotContain((await Get("snapshot?" + query)).GetProperty("items").EnumerateArray(),
+                i => i.GetProperty("id").GetString() == itemId);
+        Assert.Equal(HttpStatusCode.OK, await Save(visibility with { action = "show", cursor = 6 }));
+        Assert.False(Assert.Single((await Get("changes?after=6")).GetProperty("items").EnumerateArray()).GetProperty("hidden").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "deleteItems", workspaceId = workspace, cursor = 7, ids = new[] { itemId, "draft-new" },
+            draftVersions = new Dictionary<string,long> { ["draft-new"] = 3 }, confirmDelete = true }));
+        Assert.Contains((await Get("changes?after=7")).GetProperty("removed").EnumerateArray(), i => i.GetString() == itemId);
+        Assert.Equal(HttpStatusCode.OK, await Save(new { action = "deleteSpace", workspaceId = workspace, cursor = 9, confirmDelete = true }));
         Assert.Empty((await Get("drafts")).EnumerateArray());
         var reset = await Get("changes?after=5");
         Assert.Equal(0, reset.GetProperty("since").GetInt64());

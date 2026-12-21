@@ -431,7 +431,7 @@ export async function publish(opts: { replace?: boolean } = {}): Promise<boolean
   }
   const snapshot = JSON.stringify(serialize())
   const sheets: WireSheet[] = JSON.parse(snapshot)
-  if (!sheets.length || sheets.every((s) => s.questions.filter(isEnabled).length === 0)) {
+  if (!sheets.length || sheets.every((s) => !s.questions.some(isEnabled)) && !(serverMode() && paper.publishBase && sheets.some(s => s.questions.length))) {
     toast('还一道可用的题都没有，先加题（或启用已禁用的题）', 'err')
     return false
   }
@@ -707,6 +707,22 @@ export function ungroupSelected() {
   if (!uids.length) return
   moveQuestionsTo(uids, { kind: 'pool' })
   clearSelection()
+}
+
+export function setQuestionVisibility(ids: number[], visible: boolean) {
+  const selected = new Set(ids)
+  let changed = false
+  for (const q of currentQuestions()) {
+    if (!selected.has(q._uid) || isEnabled(q) === visible) continue
+    q.disabled = !visible
+    q._issues = null
+    changed = true
+  }
+  clearSelection()
+  if (changed) {
+    markDirty()
+    refreshGroups()
+  }
 }
 
 /** 批量「删除」选中的题 = 批量禁用；还没发布过的新题直接移除 */
@@ -1347,7 +1363,7 @@ export function level2Options(): { value: string; label: string; count: number }
 export function filtersActive(): boolean {
   return state.filter !== 'all' || state.typeFilter !== 'all' ||
     state.subjectFilter !== 'all' || state.subTopicFilter !== 'all' ||
-    state.difficultyFilter !== 'all'
+    state.visibilityFilter !== 'all' || state.difficultyFilter !== 'all'
 }
 
 /** 筛选结果按依赖缓存：列表每次渲染都要这份索引，直接算等于每帧扫全卷 */
@@ -1361,6 +1377,7 @@ const visibleCache = computed(() => {
   const difficulty = state.difficultyFilter
   const out: number[] = []
   qs.forEach((q, i) => {
+    if (state.visibilityFilter !== 'all' && isEnabled(q) !== (state.visibilityFilter === 'shown')) return
     if (type !== 'all' && q.type !== type) return
     if (subject !== 'all') {
       const s = typeName(q.subject)
@@ -1955,12 +1972,6 @@ export async function switchMode(mode: 'paper' | 'recite'): Promise<void> {
     if (!ok) return
   }
   state.mode = mode
-  if (mode === 'recite') {
-    await Promise.all([
-      !recite.subjects.length && loadReciteSubjects(),
-      !recite.subject && openReciteSubject('mindmap'),
-    ])
-  }
 }
 
 /* ---------------- 列表与打开 ---------------- */

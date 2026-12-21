@@ -355,7 +355,10 @@ export default defineComponent({
     }
     const drawer = ref(false)
     const store = props.store
-    const data = computed(() => store.data.value!)
+    const data = computed(() => {
+      const snapshot = store.data.value!
+      return props.learning ? {...snapshot, items:snapshot.items.filter(i => !i.hidden)} : snapshot
+    })
     const spaceId = ref(props.learning ? '' : data.value.spaces[0]?.id)
     const space = computed(() => data.value.spaces.find(w => w.id === spaceId.value))
     const directory = ref(''), query = ref(''), tagIds = ref<string[]>([]), selected = ref('')
@@ -588,16 +591,18 @@ export default defineComponent({
       for (const f of folders.value) visit(f, 0)
       return result
     })
+    const visibility = ref('all')
     const items = computed(() => {
       const ids = new Set([directory.value])
       if (props.learning && directory.value) for (const { folder: f } of folderRows.value) if (f.parentId && ids.has(f.parentId)) ids.add(f.id)
       return rows.value.filter(i => i.workspaceId === spaceId.value &&
+        (visibility.value === 'all' || !!i.hidden === (visibility.value === 'hidden')) &&
         (!directory.value || ids.has(i.directoryId)) && tagIds.value.every(t => i.tags.includes(t)) &&
         (!filter.value || state.value[filter.value].includes(i.id)) &&
         (!query.value || (i.title + JSON.stringify(i.body)).includes(query.value.trim())))
     })
     const current = computed(() => data.value.items.find(i => i.id === selected.value))
-    watch([spaceId, directory, query, tagIds], () => {
+    watch([spaceId, visibility, directory, query, tagIds], () => {
       if (!props.learning && list.value) list.value.scrollTop = 0
     })
     function canLeave() { return !busy.value && flushLocal() }
@@ -606,6 +611,7 @@ export default defineComponent({
       newEntry.value = ''
       savedAt.value = 0
       spaceId.value = id
+      visibility.value = 'all'
       selected.value = directory.value = query.value = filter.value = ''
       tagIds.value = []
       expanded.value = false
@@ -657,7 +663,11 @@ export default defineComponent({
       })
     }
     function hasConflict(d: WorkspaceDraft) {
-      return conflicts.value.has(d.row.id) || (!d.fresh && d.base !== JSON.stringify(published(d.row.id)))
+      if (conflicts.value.has(d.row.id)) return true
+      const current = published(d.row.id)
+      if (d.fresh || d.base === JSON.stringify(current)) return false
+      // 升级前保存的草稿没有显示状态字段。
+      return !current || current.hidden !== false || d.base !== JSON.stringify({...current, hidden:undefined})
     }
     function check() {
       if (busy.value || !space.value || !flushLocal()) return false
@@ -818,11 +828,53 @@ export default defineComponent({
         </div>
       </section>
     }
+    const checked = ref(new Set<string>())
+    const canManage = (i: Entry) => i.canDelete || drafts.value[i.id]?.fresh
+    const manageable = computed(() => items.value.filter(canManage))
+    const selectedDraft = computed(() => [...checked.value].some(id => drafts.value[id]))
+    watch([spaceId, visibility, directory, query, tagIds, filter], () => checked.value.clear())
+    async function changeItems(action: 'hide' | 'show' | 'deleteItems', ids: string[]) {
+      if (!ids.length || !canLeave()) return
+      const deleting = action === 'deleteItems'
+      if (ids.some(id => conflicts.value.has(id) || (!deleting && drafts.value[id]) ||
+          (!drafts.value[id]?.fresh && !published(id)?.canDelete))) {
+        error.value = '请先处理选中条目的草稿或冲突'
+        return
+      }
+      if (deleting && !confirm(`永久删除选中的 ${ids.length} 个条目及其草稿、自定义题、关联？此操作无法撤销。`)) return
+      const remote = ids.filter(id => !drafts.value[id]?.fresh || drafts.value[id].version)
+      const draftVersions = Object.fromEntries(remote.map(id => [id, drafts.value[id]?.version ?? 0]))
+      function finish() {
+        checked.value.clear()
+        if (deleting) {
+          const next = {...drafts.value}
+          for (const id of ids) delete next[id]
+          if (!writeDrafts(next)) return
+        }
+        if (remote.length && store.warning.value) return
+        if (draft.value && ids.includes(draft.value.id)) {
+          const updated = published(draft.value.id)
+          if (updated && items.value.some(i => i.id === updated.id)) open(updated, expanded.value)
+          else { draft.value = undefined; selected.value = ''; expanded.value = false }
+        }
+        error.value = (deleting ? '已删除' : action === 'hide' ? '已隐藏' : '已显示') + ' ' + ids.length + ' 个条目'
+      }
+      if (!remote.length) return finish()
+      await save({action, workspaceId:spaceId.value, ids:remote, confirmDelete:deleting, draftVersions}, finish)
+    }
     function entryCard(item: Entry, index: number) {
       const active = draft.value?.id === item.id
       const row = active ? draft.value! : item
       const editing = active && expanded.value
       return <article key={row.id} class={['qcard', editing && 'open']}>
+        {index >= 0 && canManage(item) && <div class="ws-line ws-row-actions">
+          <label><input style="display:inline;width:auto" type="checkbox" aria-label={'选择条目 ' + item.title}
+            checked={checked.value.has(item.id)} disabled={busy.value}
+            onChange={() => checked.value.has(item.id) ? checked.value.delete(item.id) : checked.value.add(item.id)}/>
+            {drafts.value[item.id]?.fresh ? '未发布' : item.hidden ? '已隐藏' : '显示中'}</label>
+          <button disabled={busy.value || !!drafts.value[item.id]} title="草稿发布后可切换显示状态" onClick={() => changeItems(item.hidden ? 'show' : 'hide', [item.id])}>{item.hidden ? '显示' : '隐藏'}</button>
+          <button class="ws-danger" disabled={busy.value} onClick={() => changeItems('deleteItems', [item.id])}>删除</button>
+        </div>}
         <button class="qhead" aria-expanded={editing} onClick={() => {
           if (!active) open(item)
           else {
@@ -988,6 +1040,19 @@ export default defineComponent({
           标签库{tagIds.value.length ? ' · ' + tagIds.value.length : ''}
         </button>}
         {!props.learning && <button class="accent" disabled={!folders.value.length} onClick={() => open({ id:'', title:'', workspaceId:spaceId.value, directoryId:directory.value || folders.value[0].id, tags:[...tagIds.value], body:(space.value?.kind === 'map' || space.value?.kind === 'outline') ? {nodes:[]} : space.value?.kind === 'pairs' ? {pairs:[]} : {} })}>{folders.value.length ? (space.value?.kind === 'outline' || space.value?.kind === 'map' ? '＋ 新建结构笔记' : '＋ 新建条目') : '请先创建分类'}</button>}
+        {!props.learning && <select aria-label="条目显示状态" style="width:auto;margin:0" v-model={visibility.value}>
+          <option value="all">全部状态</option><option value="shown">显示中</option><option value="hidden">已隐藏</option>
+        </select>}
+        {!props.learning && manageable.value.length > 0 && <div class="ws-line" style="flex-basis:100%">
+          <button disabled={busy.value} onClick={() => checked.value = new Set(manageable.value.map(i => i.id))}>全选筛选结果</button>
+          {!!checked.value.size && <>
+            <button onClick={() => checked.value.clear()}>取消选择 · {checked.value.size}</button>
+            {selectedDraft.value && <small>草稿发布后可切换显示状态</small>}
+            <button disabled={busy.value || selectedDraft.value} onClick={() => changeItems('show', [...checked.value])}>批量显示</button>
+            <button disabled={busy.value || selectedDraft.value} onClick={() => changeItems('hide', [...checked.value])}>批量隐藏</button>
+            <button class="ws-danger" disabled={busy.value} onClick={() => changeItems('deleteItems', [...checked.value])}>批量删除</button>
+          </>}
+        </div>}
       </div>
       {!props.learning && draft.value && !items.value.some(i => i.id === draft.value?.id) && entryCard(draft.value, -1)}
       {!items.value.length && !dirty.value && <p class="ws-empty">暂无匹配条目</p>}

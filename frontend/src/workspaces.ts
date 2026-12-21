@@ -11,7 +11,7 @@ export type CustomQuestion = {
   options: string[]; answer: string; explanation: string
 }
 export type Entry = {
-  canDelete?: boolean; customQuestionCount?: number
+  hidden?: boolean; canDelete?: boolean; customQuestionCount?: number
   id: string; workspaceId: string; directoryId: string; title: string; tags: string[]
   body: { customQuestions?: CustomQuestion[]; nodes?: MindMapNode[]; pairs?: MindMapPair[]; answers?: string[]; [key: string]: unknown }
 }

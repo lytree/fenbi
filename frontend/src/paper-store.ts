@@ -86,6 +86,7 @@ export const state = reactive({
   typeFilter: 'all' as TypeFilter,
   subjectFilter: 'all' as SubjectFilter,
   subTopicFilter: 'all' as SubjectFilter,
+  visibilityFilter: 'all' as 'all' | 'shown' | 'hidden',
   difficultyFilter: 'all' as DifficultyFilter,
   pane: 'answer' as 'answer' | 'preview' | 'trial' | 'records' | 'review',
   versions: [] as import('./types').VersionInfo[],
@@ -218,6 +219,7 @@ export function resetFilters() {
   state.typeFilter = 'all'
   state.subjectFilter = 'all'
   state.subTopicFilter = 'all'
+  state.visibilityFilter = 'all'
   state.difficultyFilter = 'all'
 }
 
