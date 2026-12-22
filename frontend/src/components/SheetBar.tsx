@@ -20,7 +20,9 @@ import PaperConfig from './PaperConfig'
  */
 export default defineComponent({
   name: 'SheetBar',
-  setup() {
+  props:{compact:Boolean},
+  setup(props) {
+    const compactOpen=ref(false), sheetQuery=ref('')
     const batch = ref(false)
     const selected = ref(new Set<string>())
     const resetBatch = () => { batch.value = false; selected.value.clear() }
@@ -279,8 +281,8 @@ export default defineComponent({
         <button type="button" class={{danger}} onClick={() => { closeMenu(); run() }}>{label}</button>
       )
       return (
-        <aside class="sheetbar">
-          <div class="sb-head">
+        <aside class={["sheetbar",props.compact&&"v2-sheet-picker"]}>
+          {props.compact&&<button class="v2-sheet-trigger" aria-expanded={compactOpen.value} onClick={()=>{compactOpen.value=!compactOpen.value;sheetQuery.value=""}}><b>{sheets[state.sheet]?.name}</b><small>{sheets[state.sheet]?.questions.length??0} 题 · 选择</small></button>}<div class={props.compact?"v2-sheet-popup":"sb-body-wrap"} style={props.compact&&!compactOpen.value?{display:"none"}:undefined}>{props.compact&&<div class="v2-line"><input placeholder="搜索工作表" aria-label="搜索工作表" v-model={sheetQuery.value}/><button onClick={()=>compactOpen.value=false}>关闭</button></div>}<div class="sb-head">
             <span class="sb-title">工作表</span>
             <span class="sb-count">{batch.value ? `${checked.length}/${available.length}` : `${sheets.length} 张`}</span>
             {available.length > 0 && (
@@ -321,7 +323,7 @@ export default defineComponent({
             onScroll={measure}
             onDragend={endDrag}
           >
-            {sheets.map((s, i) => {
+            {sheets.map((s, i) => { if(props.compact&&sheetQuery.value&&!s.name.includes(sheetQuery.value))return null;
               const gid = s.serverGid
               const status = gid && permissions.get(gid)
               const off = s.questions.filter((q) => q.disabled).length
@@ -336,7 +338,7 @@ export default defineComponent({
                   ]}
                   title={`${s.name}（双击改名；右键更多操作；拖左侧把手调整卷序）`}
                   onContextmenu={(e) => openMenu(e, i)}
-                  onClick={() => switchSheet(i)}
+                  onClick={() => {switchSheet(i);if(props.compact&&!batch.value)compactOpen.value=false}}
                   onDblclick={() => rename(i)}
                   onDragstart={(e: DragEvent) => onItemDragstart(e, i)}
                   onDragover={(e: DragEvent) => onItemDragover(e, i)}
@@ -460,7 +462,7 @@ export default defineComponent({
               </Teleport>
             )
             : null}
-        </aside>
+        </div></aside>
       )
     }
   },

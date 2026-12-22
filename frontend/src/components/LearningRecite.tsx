@@ -65,6 +65,7 @@ export default defineComponent({
   name: 'LearningRecite',
   props: {
     initialDomain: { type: String as PropType<ReciteDomain>, default: 'politics' },
+    directoryOnly:Boolean,
     initialItem: { type: String, default: '' },
     offlineLabel: { type: String, default: '' },
     pendingSync: { type: Number, default: 0 },
@@ -80,6 +81,8 @@ export default defineComponent({
       ])
     }
     const workspaces = useWorkspaces()
+    const directoryLoading=ref(true)
+    async function refreshDirectory(){directoryLoading.value=true;try{await workspaces.refresh()}finally{directoryLoading.value=false}}
     const domain = ref<ReciteDomain>(props.initialDomain)
     const politicsView = ref<PoliticsView>('outline')
     const search = ref('')
@@ -424,8 +427,8 @@ export default defineComponent({
     }
 
     onMounted(async () => {
-      await workspaces.refresh()
-      if (workspaces.data.value) return
+      await refreshDirectory()
+      if (workspaces.data.value || props.directoryOnly) return
       progress.value = loadReciteProgress()
       const [, bundle] = await Promise.all([loadSubjects(), api.reciteOffline()?.catch(() => null)])
       if (bundle && Array.isArray(bundle.library?.items) && Array.isArray(bundle.mindmap?.sections)
@@ -573,7 +576,8 @@ export default defineComponent({
     )
 
     return () => {
-      if (workspaces.data.value) return <WorkspacePage store={workspaces} learning />
+      if (workspaces.data.value) return <section class="learning-recite lrc-workspace-route"><div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><button class="ghost sm" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>{directoryLoading.value?"刷新中…":"刷新工作集"}</button></div><WorkspacePage store={workspaces} learning /></section>
+      if(props.directoryOnly)return <section class="learning-recite lrc-directory-state"><header class="lrc-head"><div><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><h1>背诵学习</h1></div></header><div class="learning-empty small" role="status"><h2>{directoryLoading.value?"正在加载工作集":"暂时没有可用的服务器工作集"}</h2><p>{workspaces.warning.value||"联网同步服务器目录后即可学习；已有缓存的工作集可离线使用。"}</p><button class="primary" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>重新加载</button></div></section>
       const style = { '--recite-size': size.value + 'px' }
       if (focusKey.value) return (
         <div key="drill" class="learning-recite" style={style}>

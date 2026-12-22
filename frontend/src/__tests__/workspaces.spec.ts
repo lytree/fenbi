@@ -515,3 +515,32 @@ it('导图预览默认展示图形并可切回大纲', async () => {
   expect(preview.get('.ws-branch').text()).toContain('子节点')
   page.unmount()
 })
+
+it('V2 工作集目录与双栏词条编辑保留多分类及本机草稿', async () => {
+ const store=useWorkspaces();const data=fixture()
+ data.folders.push({id:'topic',workspaceId:'w',name:'文化传承'})
+ data.items[0].body.additionalDirectoryIds=['topic']
+ store.data.value=data;store.drafts=async()=>[]
+ const page=mount(WorkspacePage,{props:{store,editorV2:true,hidePreview:true},attachTo:document.body})
+ await flushPromises()
+ try {
+   expect(page.get('.wb-catalog-table').text()).toContain('高频词')
+   expect(page.find('.wb-page-head').exists()).toBe(false)
+   expect(page.get('.wb-list-tools .wb-list-actions').text()).toContain('新建工作集')
+   await page.get('.wb-catalog-table .wb-open').trigger('click')
+   expect(page.get('.v2-ws-list').text()).toContain('成语甲')
+   expect(page.get('.wb-workbar .wb-publish-actions').text()).toContain('发布当前工作集')
+   expect(page.find('.v2-footer').exists()).toBe(false)
+   await page.get('.v2-cat-trigger').trigger('click')
+   await page.findAll('.ws-categories .sb-item')[2].trigger('click')
+   expect(page.get('.v2-ws-list').text()).toContain('成语甲')
+   await page.get('.ws-list .qhead').trigger('click')
+   expect(page.get('.v2-ws-editor').text()).toContain('成语甲')
+   await page.findAll('button').find(b=>b.text()==='修改名称')!.trigger('click')
+   await page.get('[aria-label="条目名称"]').setValue('成语修改')
+   await page.get('[aria-label="条目名称"]').trigger('blur')
+   expect(page.get('.v2-ws-editor').text()).toContain('成语修改')
+   expect(data.items[0].title).toBe('成语甲')
+   expect(page.find('.ws-live').exists()).toBe(false)
+ } finally {page.unmount()}
+})

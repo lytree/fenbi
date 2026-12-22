@@ -16,15 +16,17 @@ export const learningRoute = reactive<{
   tab: LearningTab
   studyTab: StudyTab
   reciteDomain: ReciteDomain
+  reciteDirectory: boolean
   reciteItem: string
   recordGid: string
   numericRecordId: number
   position: number
 }>({
-  view: 'library',
+  view: 'study',
   tab: 'papers',
   studyTab: 'overview',
   reciteDomain: 'politics',
+  reciteDirectory: false,
   reciteItem: '',
   recordGid: '',
   numericRecordId: 0,
@@ -49,6 +51,7 @@ export function readLearningRoute(search = window.location.search): void {
   learningRoute.reciteDomain = ['words', 'politics', 'common'].includes(subject ?? '')
     ? subject as ReciteDomain
     : 'politics'
+  learningRoute.reciteDirectory = view === 'recite' && subject === 'directory'
   learningRoute.reciteItem = params.get('item') ?? ''
   learningRoute.recordGid = params.get('record') ?? params.get('gid') ?? ''
   learningRoute.numericRecordId = paramNumber(params.get('recordId'))
@@ -66,6 +69,8 @@ export function readLearningRoute(search = window.location.search): void {
     learningRoute.view = 'recite'
   } else if (view === 'calc') {
     learningRoute.view = 'calc'
+  } else if (!view && !tab) {
+    learningRoute.view = 'study'
   } else {
     learningRoute.view = 'library'
   }
@@ -88,11 +93,12 @@ export function writeLearningRoute(replace = false): void {
     params.set('view', 'training')
   } else if (learningRoute.view === 'recite') {
     params.set('view', 'recite')
-    params.set('subject', learningRoute.reciteDomain)
+    params.set('subject', learningRoute.reciteDirectory?'directory':learningRoute.reciteDomain)
     if (learningRoute.reciteItem) params.set('item', learningRoute.reciteItem)
   } else if (learningRoute.view === 'calc') {
     params.set('view', 'calc')
-  } else if (learningRoute.tab !== 'papers') {
+  } else if (learningRoute.view === 'library') {
+    // The bare URL is the study overview; practice is always explicit on refresh.
     params.set('tab', learningRoute.tab)
   }
   const search = params.toString()
@@ -141,6 +147,7 @@ export function openLearningRecite(
 ): void {
   learningRoute.view = 'recite'
   learningRoute.reciteDomain = domain
+  learningRoute.reciteDirectory = false
   learningRoute.reciteItem = item
   learningRoute.recordGid = ''
   learningRoute.numericRecordId = 0
@@ -152,5 +159,15 @@ export function openLearningCalc(replace = false): void {
   learningRoute.view = 'calc'
   learningRoute.recordGid = ''
   learningRoute.numericRecordId = 0
+  writeLearningRoute(replace)
+}
+
+/** New single server-driven recitation directory; old subject deep links remain compatible. */
+export function openLearningReciteDirectory(replace=false):void {
+  learningRoute.view='recite'
+  learningRoute.reciteDirectory=true
+  learningRoute.reciteItem=''
+  learningRoute.recordGid=''
+  learningRoute.numericRecordId=0
   writeLearningRoute(replace)
 }

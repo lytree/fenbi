@@ -272,17 +272,32 @@ describe('LearningRecite 背诵学习视图', () => {
     wrapper.unmount()
   })
 
-  it('专项训练首页只展示入口，各项打开独立页面', async () => {
-    const wrapper = mount(TrainingList)
-    const rows = wrapper.findAll('.training-list button')
-    expect(rows.map(row => row.get('strong').text())).toEqual(['政治理论与背诵集', '常识判断', '言语词库', '计算练习'])
+  it('专项训练仅显示服务器背诵目录和基础计算，旧域深链继续支持',async()=>{
+    const wrapper=mount(TrainingList)
+    expect(wrapper.findAll('.training-v2-card h2').map(x=>x.text())).toEqual(['背诵学习','计算练习'])
     expect(apiMocks.reciteCatalog).not.toHaveBeenCalled()
-    for (const [index, subject] of ['politics', 'common', 'words'].entries()) {
-      await rows[index].trigger('click')
-      expect(window.location.search).toContain('subject=' + subject)
-    }
-    await rows[3].trigger('click')
+    await wrapper.findAll('.training-v2-action button')[0].trigger('click')
+    expect(window.location.search).toContain('subject=directory')
+    readLearningRoute()
+    expect(learningRoute.reciteDirectory).toBe(true)
+    const directory=mount(LearningRecite,{props:{directoryOnly:true}})
+    await flushPromises()
+    expect(directory.text()).toContain('背诵学习')
+    expect(apiMocks.reciteSubjects).not.toHaveBeenCalled()
+    expect(apiMocks.reciteCatalog).not.toHaveBeenCalled()
+    directory.unmount()
+    await wrapper.findAll('.training-v2-action button')[1].trigger('click')
     expect(window.location.search).toContain('view=calc')
+    wrapper.unmount()
+  })
+
+  it('统一背诵入口显示服务器缓存工作集名称，不加载旧的固定科目',async()=>{
+    cacheMocks.loadCatalog.mockResolvedValue({items:[{cursor:1,spaces:[{id:'server-w',name:'服务端自定义工作集',kind:'words',icon:'',color:'',archived:false}],folders:[],tags:[],links:[],items:[]}]})
+    const wrapper=mount(LearningRecite,{props:{directoryOnly:true}})
+    await flushPromises()
+    expect(wrapper.text()).toContain('服务端自定义工作集')
+    expect(wrapper.text()).not.toContain('政治理论与背诵集')
+    expect(apiMocks.reciteSubjects).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

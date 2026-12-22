@@ -1,3 +1,6 @@
+import { EditorActions } from './EditorV2Header'
+import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, WorkbenchRow, type CatalogRow } from './WorkbenchParts'
+import WorkbenchSplitter from './WorkbenchSplitter'
 import { nativeEditing, useActionMenu, type Action } from './action-menu'
 import Questions from './WorkspaceQuestions'
 import WorkspaceEntryList from './WorkspaceEntryList'
@@ -335,10 +338,12 @@ export function standalonePreview(owner:string) {
 }
 
 export default defineComponent({
-  props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean, hidePreview: Boolean },
+  props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean, hidePreview: Boolean, editorV2:Boolean },
   emits: { splitDown: (_event: PointerEvent) => true, togglePreview: (_hidden: boolean) => true },
   setup(props, { expose, emit }) {
     const list = ref<HTMLElement>()
+    const renaming=ref(false)
+    const categoryOpen=ref(false), categoryQuery=ref(''), propertiesOpen=ref(false), mobileList=ref(false), categoryManagement=ref(false), categoryDialog=ref<HTMLDialogElement>()
     const collapsed = ref(window.innerWidth < 1280)
     const fullPreview = ref(false)
     watch(() => props.hidePreview, () => fullPreview.value = false)
@@ -360,7 +365,7 @@ export default defineComponent({
       const snapshot = store.data.value!
       return props.learning ? {...snapshot, items:snapshot.items.filter(i => !i.hidden)} : snapshot
     })
-    const spaceId = ref(props.learning ? '' : data.value.spaces[0]?.id)
+    const spaceId = ref(props.learning||props.editorV2?'':data.value.spaces[0]?.id)
     const space = computed(() => data.value.spaces.find(w => w.id === spaceId.value))
     const directory = ref(''), query = ref(''), tagIds = ref<string[]>([]), selected = ref('')
     const draft = ref<Entry>(), links = ref<string[]>([]), linkQuery = ref('')
@@ -450,7 +455,7 @@ export default defineComponent({
       pending: dirty.value || changes.value.some(d => d.pending),
       check, publish: publishWorkspace, syncDrafts, download: downloadDrafts,
     }))
-    expose({ canLeave, collapsed, title: computed(() => space.value?.name), focusEditor, actions })
+    expose({ canLeave, collapsed, title: computed(() => space.value?.name), focusEditor, actions, home:()=>{if(canLeave()) reset('')} })
     let timer: number | undefined
     function downloadDrafts() {
       const drafts = changes.value.filter(d => !dirty.value || d.row.id !== draft.value?.id)
@@ -552,12 +557,13 @@ export default defineComponent({
       })
       if (published(id)) uncertain.value = id
     }
-    function meta(row: Entry) {
+    function metaText(row: Entry) {
       const folder = folders.value.filter(f => entryDirectoryIds(row).includes(f.id)).map(f => f.name).join('、')
       const names = tags.value.filter(t => row.tags.includes(t.id)).map(t => t.name)
       const value = [folder && '分类：'+folder, names.length ? '标签：'+names.join('、') : ''].filter(Boolean).join(' · ')
-      return value ? <small>{value}</small> : null
+      return value
     }
+    function meta(row:Entry){const value=metaText(row);return value?<small>{value}</small>:null}
     const tagLibrary = ref<HTMLDialogElement>()
     const tagQuery = ref('')
     const showTags = ref(false)
@@ -626,6 +632,7 @@ export default defineComponent({
       if (spaceId.value !== row.workspaceId) reset(row.workspaceId)
       drawer.value = false
       selected.value = row.id
+      mobileList.value=false;propertiesOpen.value=false;renaming.value=!row.title
       if (props.learning) { state.value.last = row.id; remember(); return }
       newEntry.value = row.id ? '' : 'draft-' + crypto.getRandomValues(new Uint32Array(4)).join('-')
       if (!row.id) {
@@ -767,6 +774,7 @@ export default defineComponent({
         error.value = '独立预览打开失败，请缩小筛选范围或检查浏览器存储空间'
       }
     }
+    function startRename(){renaming.value=true;void nextTick(()=>{const input=editBody.value?.querySelector<HTMLInputElement>('[aria-label="条目名称"]');input?.focus();input?.select()})}
     function editor(row: Entry, type: Kind) {
       const body = row.body
       const saved = drafts.value[row.id]
@@ -775,7 +783,7 @@ export default defineComponent({
         {conflict && <p role="alert">云端版本已变化。另存本机副本可保留当前修改，再查看云端版本。
           <button disabled={busy.value} onClick={() => preserveCopy(row)}>另存本机副本</button></p>}
         <div inert={busy.value}>
-          <div class="ws-properties">
+          {props.editorV2&&<><div class="v2-ws-title"><>{renaming.value?<input class="field v2-rename-input" aria-label="条目名称" value={row.title} onInput={e=>{row.title=(e.target as HTMLInputElement).value;dirty.value=true}} onBlur={()=>renaming.value=false} onKeydown={e=>{if(e.key==="Enter")(e.currentTarget as HTMLElement).blur()}}/>:<h2 onDblclick={()=>startRename()}>{row.title||"未命名条目"}</h2>}</><button onClick={()=>propertiesOpen.value=!propertiesOpen.value}>属性</button><button onClick={startRename}>修改名称</button></div><div class="v2-ws-meta">{meta(row)}</div></>}<div class="ws-properties" style={!props.editorV2||propertiesOpen.value?undefined:{display:'none'}}>
           <select class="field small" aria-label="所在分类" value={row.directoryId} onChange={e => {
               row.directoryId = (e.target as HTMLSelectElement).value
               if (body.additionalDirectoryIds) body.additionalDirectoryIds = body.additionalDirectoryIds.filter(id => id !== row.directoryId)
@@ -817,15 +825,15 @@ export default defineComponent({
             <button class="accent" onClick={() => { row.tags = [...pending.value]; dirty.value = true; tagDialog.value?.close() }}>应用标签</button>
           </dialog>
           </div>
-          <label>标题<input class="field" aria-label="条目名称" v-model={row.title} onInput={() => dirty.value = true}/></label>
+          {!props.editorV2&&<label>标题<input class="field" aria-label="条目名称" v-model={row.title} onInput={() => dirty.value = true}/></label>}
           {Object.entries(fields[type]).map(([key,label]) => <label key={key}>{label}
-            <textarea class="field" rows={2} value={key === 'answers' ? body.answers?.join('\n') : String(body[key] ?? '')}
+            {props.editorV2&&type==='words'&&('pinyin'===key||'pronunciation'===key)?<input class="field" value={String(body[key]??'')} onInput={e=>{body[key]=(e.target as HTMLInputElement).value;dirty.value=true}}/>:<textarea class="field" rows={2} value={key === 'answers' ? body.answers?.join('\n') : String(body[key] ?? '')}
               onInput={e => {
                 const el = e.target as HTMLTextAreaElement
                 body[key] = key === 'answers' ? (el.value ? el.value.split('\n') : []) : el.value
                 dirty.value = true
                 grow(el)
-              }} />
+              }} />}
           </label>)}
           {(type === 'outline' || type === 'map') && <Structure key={row.id} item={row} editing onChange={() => dirty.value = true}/>}
           {body.pairs && <>{body.pairs.map((pair,i) => <div class="ws-line">
@@ -915,6 +923,7 @@ export default defineComponent({
       const active = draft.value?.id === item.id
       const row = active ? draft.value! : item
       const editing = active && expanded.value
+      if(props.editorV2&&!props.learning)return <WorkbenchRow key={row.id} class={['qcard','v2-entry-row',editing&&'open']} number={index<0?'＋':index+1} title={row.title||'（标题还没写）'} meta={[metaText(row),drafts.value[item.id]?.fresh?'未发布':item.hidden?'已隐藏':'',active&&dirty.value?'未保存':drafts.value[row.id]?'草稿':''].filter(Boolean).join(' · ')} active={active} selectable={index>=0&&canManage(item)} checked={checked.value.has(item.id)} disabled={busy.value} selectLabel={'选择条目 '+row.title} menuLabel={'条目操作 '+row.title} onToggle={()=>checked.value.has(item.id)?checked.value.delete(item.id):checked.value.add(item.id)} onSelect={()=>{if(!active)open(item);else{drawer.value=false;expanded.value=true;mobileList.value=false}}} onMenu={e=>entryMenu(e,item)}/>
       return <article key={row.id} onContextmenu={e => entryMenu(e,item)} class={['qcard', editing && 'open']}>
         <div class="ws-entry-head">
           {index >= 0 && canManage(item) && <div class="ws-row-actions">
@@ -928,7 +937,8 @@ export default defineComponent({
             if (!active) open(item)
             else {
               drawer.value = false
-              expanded.value = !expanded.value
+              expanded.value = props.editorV2 ? true : !expanded.value
+              if(props.editorV2)mobileList.value=false
             }
           }}>
             <span class="qno">{index < 0 ? '＋' : index + 1}</span>
@@ -944,10 +954,10 @@ export default defineComponent({
             <span aria-hidden="true">{editing ? '▴' : '▾'}</span>
           </button>
         </div>
-        {editing && space.value && editor(row, space.value.kind)}
+        {!props.editorV2 && editing && space.value && editor(row, space.value.kind)}
       </article>
     }
-    const archiveView = ref(false), menuId = ref('')
+    const archiveView = ref(false), menuId = ref(''), catalogQuery=ref('')
     const menu = ref<HTMLDialogElement>()
     const deletion = ref<HTMLDialogElement>()
     const target = computed(() => data.value.spaces.find(w => w.id === menuId.value))
@@ -1051,6 +1061,7 @@ export default defineComponent({
     const alternatives = computed(() => folders.value.filter(f => f.id !== removing.value?.id))
     function spaceMenu(e: MouseEvent, w: Space) {
       const options: Action[] = [
+        {label:'下载供离线',disabled:busy.value,run:async()=>{try{await store.download(w.id);error.value='已下载供离线学习'}catch(e){error.value=String(e)}}},
         {label:w.archived ? '取消归档' : '归档（隐藏）', disabled:busy.value, run:() => {
           menuId.value = w.id
           void changeSpace(w.archived ? 'restore' : 'archive')
@@ -1113,10 +1124,10 @@ export default defineComponent({
     function categoryBar() {
       const category = (id: string, name: string, count: number) =>
         <button key={id} class={['sb-item', directory.value === id && 'active']} aria-pressed={directory.value === id}
-          onContextmenu={e => id ? folderMenu(e,id) : e.stopPropagation()} title={id ? '右键管理分类' : undefined} onClick={() => directory.value = id}>
+          onContextmenu={e => id ? folderMenu(e,id) : e.stopPropagation()} title={id ? '右键管理分类' : undefined} onClick={() => {directory.value = id;categoryOpen.value=false;categoryDialog.value?.close()}}>
           <span title={name}>{name}</span><small>{count}</small>
         </button>
-      return <aside class="sheetbar ws-categories" aria-label="分类" onContextmenu={e => folderMenu(e,'')}>
+      return <aside class="sheetbar ws-categories v2-categories" aria-label="分类" onContextmenu={e => folderMenu(e,'')}>
         <dialog ref={folderDialog} aria-label="删除分类" onContextmenu={e => { e.stopPropagation(); if (!nativeEditing(e)) e.preventDefault() }}>
           <h3>删除分类「{removing.value?.name}」？</h3>
           <p>仅删除分类，不会删除词条。附加分类关联将移除，子分类将上移一级。</p>
@@ -1128,10 +1139,10 @@ export default defineComponent({
             <button class="ws-danger" disabled={busy.value || (!!affected.value.length && !destination.value)}
               onClick={deleteFolder}>确认删除</button></div>
         </dialog>
-        <div class="sb-head"><span class="sb-title">分类</span><span class="sb-count">{folders.value.length} 个</span></div>
+        {props.editorV2&&<div class="v2-line"><input placeholder="搜索分类" v-model={categoryQuery.value}/><button onClick={()=>categoryDialog.value?.close()}>关闭</button></div>}<div class="sb-head"><span class="sb-title">分类</span><span class="sb-count">{folders.value.length} 个</span></div>
         <div class="sb-list">
           {category('', '全部分类', totals.value.get(spaceId.value) ?? 0)}
-          {folders.value.map(f => category(f.id, f.name, categoryCounts.value.get(f.id) ?? 0))}
+          {folders.value.filter(f=>!categoryQuery.value||f.name.includes(categoryQuery.value)).map(f => category(f.id, f.name, categoryCounts.value.get(f.id) ?? 0))}
         </div>
         {canRemoveFolder(directory.value) && <button class="sheet-add" aria-label="当前分类操作" onClick={e => folderMenu(e,directory.value)}>更多 ⋯</button>}
         <button class="sheet-add" disabled={!space.value || busy.value} onClick={() => create('folder')}>＋ 新建分类</button>
@@ -1168,8 +1179,7 @@ export default defineComponent({
       error.value = '已追加 ' + added.length + ' 条本机草稿，尚未发布'
       return true
     }
-    function entryList() {
-      return <nav class="ws-list" ref={list} onContextmenu={e => { if (!props.learning && e.target === e.currentTarget) entryMenu(e) }}><div class="ws-tools"><h3>条目 · {items.value.length}</h3><input placeholder="搜索当前工作集" v-model={query.value}/>
+    function entryControls(){return <div class="ws-tools">{!props.editorV2&&<h3>条目 · {items.value.length}</h3>}{props.editorV2&&<button class="v2-cat-trigger" onClick={()=>{categoryQuery.value='';categoryDialog.value?.showModal()}}>分类：{folders.value.find(f=>f.id===directory.value)?.name||'全部分类'} ▾</button>}<input placeholder="搜索当前工作集" v-model={query.value}/>
         {!props.learning && <button disabled={busy.value || !folders.value.length} aria-label="条目列表操作" onClick={e => entryMenu(e)}>更多 ⋯</button>}
         {!props.learning && <button class={['ws-tag-trigger', tagIds.value.length && 'active']} disabled={!space.value}
           onClick={() => { tagQuery.value = ''; showTags.value = true; tagLibrary.value?.showModal() }}>
@@ -1188,14 +1198,19 @@ export default defineComponent({
           </>}
         </div>}
       </div>
+    }
+    function entryList() {
+      const entries=()=> <>
       {!props.learning && draft.value && !items.value.some(i => i.id === draft.value?.id) && entryCard(draft.value, -1)}
       {!items.value.length && !dirty.value && <p class="ws-empty">暂无匹配条目</p>}
       {props.learning
         ? items.value.map(i => <button key={i.id} class={{active:selected.value === i.id}} onContextmenu={e => studyMenu(e,i)} onClick={() => open(i)}>{i.title}{meta(i)}</button>)
-        : <WorkspaceEntryList items={items.value} viewport={list.value} pinned={expanded.value ? draft.value?.id : undefined}>
+        : <WorkspaceEntryList items={items.value} viewport={list.value} pinned={props.editorV2?undefined:expanded.value?draft.value?.id:undefined}>
             {({item, index}: {item: Entry; index: number}) => entryCard(item, index)}
           </WorkspaceEntryList>}
-      </nav>
+      </>
+      if(props.editorV2&&!props.learning)return <WorkbenchPanel class="v2-ws-directory" title="条目目录" meta={items.value.length+' 条'} bodyClass="ws-list v2-ws-list" bodyRef={el=>{list.value=el??undefined}} v-slots={{default:entries}}/>
+      return <nav class="ws-list v2-ws-list" ref={list} onContextmenu={e=>{if(!props.learning&&e.target===e.currentTarget)entryMenu(e)}}>{entryControls()}{entries()}</nav>
     }
     function directoryMenu() {
       return <>
@@ -1207,7 +1222,8 @@ export default defineComponent({
         <h3>标签</h3>{tags.value.map(t => <button key={t.id} class={{active:tagIds.value.includes(t.id)}} onClick={() => tagIds.value = toggle(tagIds.value,t.id)}># {t.name}</button>)}
       </>
     }
-    return () => <div class={['workspace-page', props.learning && 'ws-learn']}
+    return () => {
+      if(!props.editorV2||props.learning) return<div class={['workspace-page', props.learning && 'ws-learn']}
       onContextmenu={e => { if (!props.learning && !nativeEditing(e)) e.preventDefault() }}>
       {context.render()}
         <dialog ref={deletion} aria-label="确认删除工作集">
@@ -1265,5 +1281,46 @@ export default defineComponent({
           </aside>}
         </div>}
     </div>
+     return <div class={['workspace-page', props.learning ? 'ws-learn' : 'v2-ws-page']}
+      onContextmenu={e => { if (!props.learning && !nativeEditing(e)) e.preventDefault() }}>
+      {context.render()}
+        <dialog ref={deletion} aria-label="确认删除工作集">
+          <h3>删除「{target.value?.name}」？</h3>
+          <p>将永久删除当前账号下该工作集的目录、条目、自定义题、标签、关联和云端草稿。同步后各设备不再显示该集。本机记录和其他设备离线文件不会被远程擦除。其他工作集与题库保留。</p>
+          <button autofocus onClick={() => deletion.value?.close()}>取消</button>
+          <button class="ws-danger" disabled={busy.value} onClick={() => changeSpace('deleteSpace')}>确认删除</button>
+        </dialog>
+      {space.value&&<WorkbenchContext title={space.value.name} back="返回工作集" onBack={()=>{if(canLeave())reset('')}} status={error.value||store.warning.value} v-slots={{
+        scope:()=> <span class="wb-context-kind">{kinds[space.value!.kind]} · {totals.value.get(spaceId.value)??0} 条</span>,
+        actions:()=> <><button disabled={!draft.value} onClick={()=>emit('togglePreview',!props.hidePreview)}>学习预览</button><details class="v2-menu"><summary>工作集操作</summary><div class="v2-popup"><button disabled={!actions.value.count} onClick={downloadDrafts}>下载草稿</button><button disabled={busy.value||!folders.value.length} onClick={()=>{importing.value='file'}}>导入文件</button><button disabled={busy.value||!folders.value.length} onClick={()=>{importing.value='paste'}}>批量粘贴</button></div></details></>
+      }}/>}
+      {!space.value?<WorkbenchCatalog title="背诵工作集" description="管理工作集及分类，打开后进入条目编辑。" nameLabel="工作集" rows={data.value.spaces.filter(w=>!!w.archived===archiveView.value&&w.name.includes(catalogQuery.value.trim())).map<CatalogRow>(w=>({
+        id:w.id,name:w.name,type:kinds[w.kind],count:(totals.value.get(w.id)??0)+' 条 · '+data.value.folders.filter(f=>f.workspaceId===w.id).length+' 个分类',
+        status:w.archived?'已归档':'可编辑',archived:w.archived,action:'编辑',disabled:!!w.archived,open:()=>{if(canLeave()){reset(w.id);collapsed.value=true}},menu:e=>spaceMenu(e,w)
+      }))} query={catalogQuery.value} queryLabel="搜索工作集" onQuery={v=>catalogQuery.value=v} filter={archiveView.value?'archived':'all'} filters={[{value:'all',label:'全部工作集'},{value:'archived',label:'归档列表'}]} onFilter={v=>archiveView.value=v==='archived'} v-slots={{
+        actions:()=> <button class="primary" onClick={()=>creating.value=!creating.value}>＋ 新建工作集</button>,
+        compose:()=> <>{(error.value||store.warning.value)&&<p class="wb-notice" role="status">{error.value||store.warning.value}</p>}{creating.value&&<form class="wb-create-form v2-line" onSubmit={e=>{e.preventDefault();if(canLeave())void save({action:'space',title:name.value,kind:kind.value,icon:icon.value,color:color.value},id=>{reset(id);creating.value=false;name.value=''})}}><select v-model={kind.value}>{Object.entries(kinds).filter(([k])=>k!=='map').map(([k,n])=><option value={k}>{n}</option>)}</select><input required placeholder="名称" v-model={name.value}/><input placeholder="图标" v-model={icon.value}/><input type="color" v-model={color.value}/><button class="primary">创建</button><button type="button" onClick={()=>creating.value=false}>取消</button></form>}</>
+      }}/>:
+        <div class={['ws-columns', { 'ws-drawer': drawer.value, 'ws-fold': collapsed.value, 'ws-wide': props.hidePreview }]}>
+          <section class="ws-center"><div class="toolbar wb-workbar v2-ws-workbar"><div class="tb-row"><div class="seg"><button class="seg-btn on">条目 {items.value.length}</button><button class="seg-btn" onClick={()=>{categoryQuery.value="";categoryDialog.value?.showModal()}}>分类 {folders.value.length}</button></div>{entryControls()}<EditorActions mode="recite" workspaceTitle={space.value?.name} workspace={actions.value}/></div></div>
+            <div class={['v2-ws-edit-grid',mobileList.value&&'v2-ws-mobile-list']}><button class="v2-ws-list-toggle" onClick={()=>mobileList.value=!mobileList.value}>{mobileList.value?'返回正文':'条目目录'}</button>{entryList()}<WorkbenchSplitter storageKey="workspace-directory" label="调整条目目录宽度"/><WorkbenchPanel class="v2-ws-editor" title="条目正文" bodyClass="v2-ws-form" v-slots={{actions:()=>draft.value&&<><button disabled={items.value.findIndex(i=>i.id===draft.value?.id)<=0} onClick={()=>{const i=items.value.findIndex(i=>i.id===draft.value?.id);if(i>0)open(items.value[i-1])}}>上一条</button><button disabled={items.value.findIndex(i=>i.id===draft.value?.id)<0||items.value.findIndex(i=>i.id===draft.value?.id)>=items.value.length-1} onClick={()=>{const i=items.value.findIndex(i=>i.id===draft.value?.id);if(i>=0&&i<items.value.length-1)open(items.value[i+1])}}>下一条</button></>,default:()=>draft.value&&space.value?editor(draft.value,space.value.kind):<p class="wb-empty">请选择或新建条目</p>}}/><dialog ref={categoryDialog} aria-label="分类管理">{categoryBar()}</dialog></div>
+            {tagFilter()}
+            {importing.value && space.value && <WorkspaceImport paste={importing.value === 'paste'}
+              target={{space:space.value, folders:folders.value, tags:tags.value, directory:directory.value, tagIds:tagIds.value}}
+              append={appendEntries} onClose={() => importing.value = undefined}/>}
+          </section>
+
+          {!props.learning && !props.hidePreview && <aside class={['ws-live', fullPreview.value && 'ws-full']}>
+
+            <div class="ws-tabs"><b>学习预览</b>
+              <button class="icon-btn pane-full" title="在新页面查看" disabled={!draft.value} onClick={openPreviewPage}>↗</button>
+              <button class="icon-btn" title={fullPreview.value ? '退出全屏' : '全屏预览'} onClick={() => fullPreview.value = !fullPreview.value}>{fullPreview.value ? '⤡' : '⤢'}</button>
+              <button class="icon-btn pane-collapse" title="收起预览" onClick={() => emit('togglePreview', true)}>⟩</button></div>
+            {draft.value && space.value ? <WorkspacePreview ref={preview} space={space.value} rows={previewRows.value}
+              folders={folders.value} tags={tags.value} initial={draft.value.id}/> : <p class="ws-empty">暂无可预览的条目</p>}
+          </aside>}
+        </div>}
+    </div>
+    }
   },
 })

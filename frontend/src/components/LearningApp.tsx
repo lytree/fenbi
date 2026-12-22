@@ -2,6 +2,7 @@ import {
   computed, defineComponent, onBeforeUnmount, onMounted, ref,
 } from 'vue'
 import { loadSets, openClientSet, state } from '../paper-store'
+import {setTree} from '../suite-tree'
 import { serverMode } from '../api'
 import type { Question } from '../types'
 import type { SessionOverrides, SessionPreset } from '../session'
@@ -69,9 +70,14 @@ export default defineComponent({
       ready.value = false
       loadError.value = ''
       try {
-        await loadSets()
-        if (state.sets.length && !state.paper) await openClientSet(state.sets[0].id)
         readLearningRoute()
+        await loadSets()
+        if (state.sets.length && !state.paper) {
+          const visible = setTree(state.sets)
+          const firstPlayable=(nodes:typeof visible):number|undefined=>{for(const n of nodes){if(n.set.paperCount>0)return n.set.id;const child=firstPlayable(n.children);if(child!==undefined)return child}}
+          const first=firstPlayable(visible)??visible[0]?.set.id
+          if(first!==undefined)await openClientSet(first)
+        }
         if (learningRoute.view === 'report' && !learningRoute.recordGid && learningRoute.numericRecordId) {
           resolvingRecord.value = true
           learningRoute.recordGid = await learningApi.resolveRecordGid(learningRoute.numericRecordId)
@@ -180,19 +186,19 @@ export default defineComponent({
           <button class="primary" onClick={() => void prepare()}>重新连接</button></div>
       }
       return (
-        <div class="learning-app">
+        <div class="learning-app learning-home-v2" data-view={learningRoute.view}>
           <header class="la-topbar">
-            <button class="la-brand" onClick={() => openLearningLibrary('papers')} aria-label="返回学习首页">
+            <button class="la-brand" onClick={() => openLearningStudy('overview')} aria-label="返回学习首页">
               <span class="la-brand-mark" aria-hidden="true">Q</span>
               <span><b>题库学习</b><small>{serverMode() ? '中心 Server · 我的学习记录' : '本机学习空间'}</small></span>
             </button>
             <nav aria-label="主导航">
-              <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''}
-                onClick={() => openLearningLibrary('papers')}>练习</button>
               <button class={(learningRoute.view === 'study' && learningRoute.studyTab !== 'records')
                 || (learningRoute.view === 'library' && ['wrong', 'favorites', 'mastered'].includes(learningRoute.tab))
                 ? 'on' : ''}
                 onClick={() => openLearningStudy('overview')}>学习中心</button>
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''}
+                onClick={() => openLearningLibrary('papers')}>练习</button>
               <button class={learningRoute.view === 'training' || learningRoute.view === 'recite' || learningRoute.view === 'calc' ? 'on' : ''}
                 onClick={() => openTrainingList()}>专项训练</button>
               <button class={learningRoute.view === 'report'
@@ -242,7 +248,8 @@ export default defineComponent({
             ) : null}
             {learningRoute.view === 'training' ? <TrainingList /> : null}
             {learningRoute.view === 'recite' ? (
-              <LearningRecite
+              <LearningRecite key={learningRoute.reciteDirectory?"workspace-directory":"legacy-recitation"}
+                directoryOnly={learningRoute.reciteDirectory}
                 initialDomain={learningRoute.reciteDomain}
                 initialItem={learningRoute.reciteItem}
               />

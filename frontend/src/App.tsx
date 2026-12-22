@@ -1,15 +1,13 @@
 import { useActionMenu, nativeEditing, suppressContext, type Action } from './components/action-menu'
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import TopBar from './components/TopBar'
+import { EditorHeader, PaperContext, EditorActions, PaperLibrary, reviewPaperPublish, reviewWorkspacePublish } from './components/EditorV2Header'
+import FocusedQuestionEditor from './components/FocusedQuestionEditor'
+import TaskCenter from './components/TaskCenter'
 import WorkspacePage from './components/WorkspacePage'
 import { useWorkspaces, type WorkspaceActions } from './workspaces'
-import Rail from './components/Rail'
 import Sidebar from './components/Sidebar'
-import SheetBar from './components/SheetBar'
-import EditorStats from './components/EditorStats'
 import { showHome } from './home-view'
 import QuestionList from './components/QuestionList'
-import MaterialList from './components/MaterialList'
 import GroupBoard from './components/GroupBoard'
 import AnswerPane from './components/AnswerPane'
 import PreviewPane from './components/PreviewPane'
@@ -89,17 +87,24 @@ export default defineComponent({
         }})
       context.open(e, items)
     }
-    const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, focusEditor: () => void, actions: WorkspaceActions }>()
+    const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, focusEditor: () => void, home: () => void, actions: WorkspaceActions }>()
     watch(() => state.mode, mode => {
       if (mode === 'recite') void workspaces.refresh()
     }, { immediate: true })
     /** 低于这个宽度默认收起预览，把地方让给编辑区；手动开合后按手动来 */
     const NARROW_PREVIEW = 1023
     const tableMode = ref(false)
+    const filterDialog=ref<HTMLDialogElement>()
+    const taskActive=ref(false)
+    const statsActive=ref(false)
+    const openStats=()=>{flushDraft();taskActive.value=false;statsActive.value=true;showHome.value=true;setPreviewHidden(true)}
+    watch(showHome,v=>{if(!v)statsActive.value=false})
+    const taskCenter=ref<{select:(id:"import"|"grading"|"records")=>void}>()
+    const continuousMode = ref(false)
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
-    const previewHidden = ref(typeof window !== 'undefined' && window.innerWidth <= NARROW_PREVIEW)
-    let previewManual: boolean | null = null
+    const previewHidden = ref(true)
+    let previewManual: boolean | null = true
 
     let desktop = window.innerWidth >= 1280
     const setsOpen = ref(!showHome.value && window.innerWidth >= 1280)
@@ -251,16 +256,17 @@ export default defineComponent({
 
     const onKeydown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
+      if (taskActive.value && mod && ['s','n'].includes(e.key.toLowerCase())) { e.preventDefault(); return }
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault()
         if (state.mode === 'recite') {
           if (workspaces.data.value) {
-            if (!document.querySelector('dialog[open]')) void workspacePage.value?.actions.publish()
+            if (!document.querySelector('dialog[open]')&&!ui.modal) {void reviewWorkspacePublish(workspacePage.value?.actions,workspacePage.value?.title)}
             return
           }
           return
         }
-        else publish()
+        else if(!ui.modal) void reviewPaperPublish()
         return
       }
       if (mod && e.shiftKey && e.key.toLowerCase() === 'n') {
@@ -317,41 +323,37 @@ export default defineComponent({
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       if (state.mode === 'recite' && !workspaces.data.value)
-        return <div class="app-root" onContextmenu={suppressContext}><TopBar canLeaveWorkspace={() => true}/>
-          <section class="editor"><p role="status">{workspaces.warning.value || '正在连接新版工作集，请确认账号已完成迁移。'}</p>
-            <button onClick={() => workspaces.refresh()}>重新加载</button></section></div>
+        return <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"recite"} onContextmenu={suppressContext}><EditorHeader statsActive={false} onStats={openStats} taskActive={taskActive.value} onTask={v=>taskActive.value=v}/><TaskCenter key="tasks" ref={taskCenter} active={taskActive.value}/>
+          <section class="editor"><p role="status">{workspaces.warning.value || '正在连接工作集，请确认账号已完成迁移。'}</p>
+            <button onClick={() => workspaces.refresh()}>重新加载</button></section><ToolDialog/></div>
       if (state.mode === 'recite')
-        return <div class="app-root" onContextmenu={suppressContext}>
-          <TopBar workspaceTitle={workspacePage.value?.title} workspaceActions={workspacePage.value?.actions}
-            canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? false} />
-          <aside class="rail ws-rail"><div class="rail-scroll">
-            <button class={["rail-item", !workspacePage.value?.collapsed && "on"]} onClick={() => { if (workspacePage.value) workspacePage.value.collapsed = !workspacePage.value.collapsed }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h7l2 3h9v12H3z"/></svg>工作集</button>
-            <button class="rail-item on" onClick={() => workspacePage.value?.focusEditor()}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16 17 3l4 4-13 13-5 1z"/></svg>编辑</button>
-            <button class={["rail-item", !previewHidden.value && "on"]} onClick={() => setPreviewHidden(!previewHidden.value)}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>预览</button>
-          </div></aside>
-          <WorkspacePage ref={workspacePage} store={workspaces} hidePreview={previewHidden.value}
+        return <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"recite"} onContextmenu={suppressContext}>
+          <EditorHeader statsActive={false} onStats={openStats} taskActive={taskActive.value} onTask={v=>taskActive.value=v} workspaceTitle={workspacePage.value?.title} canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? true}
+             onWorkspaceHome={()=>workspacePage.value?.home()} onRecords={()=>onRailPane('records')}/>
+          <TaskCenter key="tasks" ref={taskCenter} active={taskActive.value}/>
+          <WorkspacePage editorV2 ref={workspacePage} store={workspaces} hidePreview={previewHidden.value}
             onSplitDown={onSplitDown} onTogglePreview={setPreviewHidden}
-            style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }} />
+            style={previewW.value === null ? undefined : { '--preview-w': String(previewW.value)+'px' }} />
+
+          <ModalHost/><ToolDialog/><Toast/><LessonPlayer/>
         </div>
       const visibleIds = visibleIndexes().map(i => currentQuestions()[i]._uid)
       const selection = new Set(state.selected)
       const chosen = visibleIds.filter(id => selection.has(id))
       const overview = bankOverview()
       const home = showHome.value && state.mode === 'paper'
-      const sidebarOpen = state.mode === 'paper' && !home && setsOpen.value
+      const sidebarOpen = false
       const diffCounts = difficultyCounts()
       return (
-      <div class="app-root" onContextmenu={suppressContext}>
-        <TopBar />
-        <Rail pickPane={onRailPane} toggleSets={toggleSets} setsOpen={sidebarOpen} />
+      <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"paper"} onContextmenu={suppressContext}>
+        <EditorHeader statsActive={statsActive.value&&showHome.value&&!taskActive.value} onStats={openStats} taskActive={taskActive.value} onTask={v=>{taskActive.value=v;if(v)flushDraft()}} onPaperHome={()=>{statsActive.value=false;showHome.value=true;setsOpen.value=false;setPreviewHidden(true)}} onRecords={()=>onRailPane("records")}/>
+        <TaskCenter key="tasks" ref={taskCenter} active={taskActive.value}/>
+        {!home&&<PaperContext onBack={()=>{flushDraft();statsActive.value=false;showHome.value=true;setsOpen.value=false;setPreviewHidden(true)}} onPreview={()=>{state.pane="preview";setPreviewHidden(false)}}/>}
 
         <main
           class={[
-            'layout',
-            home && 'home-layout',
+            'layout v2-layout',
+            home && 'wb-catalog-layout',
             !showHome.value && paneWide() && 'pane-wide',
             previewHidden.value && !paneWide() && 'no-preview',
             sidebarOpen && 'sets-open',
@@ -365,34 +367,30 @@ export default defineComponent({
             ? <button class="drawer-mask" aria-label="关闭套卷列表" onClick={closeSets}></button>
             : null}
 
-          {!home && state.mode === 'paper' &&
-            <Sidebar afterPick={() => {
-              if (state.mode === 'paper') showHome.value = false
-              closeSets()
-            }} />}
 
-          {showHome.value ? <section class="editor home-editor"><EditorStats /></section> : (
+
+          {showHome.value ? <section class="editor home-editor"><PaperLibrary statsActive={statsActive.value} onBackStats={()=>statsActive.value=false} onTasks={()=>{taskActive.value=true;taskCenter.value?.select("import");flushDraft()}}/></section> : (
               <section class="editor" onContextmenu={questionMenu} onClick={e => {
                 if ((e.target as Element).closest('[data-question-menu],[data-batch-menu]')) questionMenu(e)
               }}>
                 {context.render()}
                 <div class="editor-body">
-                  <SheetBar />
+
 
                   <div class="editor-main">
-                    <div class="toolbar">
+                    <div class="toolbar wb-workbar">
                       {/* 上行：视图切换 + 搜索 + 动作；下行：四档筛选。分两行，窄窗口才不会挤成乱码 */}
                       <div class="tb-row">
                         <div class="seg" title="编辑视图：按题平铺 / 按材料成块">
                           <button
-                            class={['seg-btn', state.view === 'list' && !tableMode.value && 'on']}
+                            class={['seg-btn', state.view === 'list' && !tableMode.value && !continuousMode.value && 'on']}
                             data-view="list"
-                            onClick={() => { tableMode.value = false; state.view = 'list' }}
+                            onClick={() => { tableMode.value = false; continuousMode.value = false; state.view = 'list' }}
                           >
                             题目 {currentQuestions().length}
                           </button>
                           <button class={['seg-btn', state.view === 'list' && tableMode.value && 'on']}
-                            data-view="table" onClick={() => { state.view = 'list'; tableMode.value = true }}>表格</button>
+                            data-view="table" onClick={() => { state.view = 'list'; tableMode.value = true; continuousMode.value=false }}>表格</button>
                           <button
                             class={['seg-btn', state.view === 'material' && 'on']}
                             data-view="material"
@@ -427,36 +425,28 @@ export default defineComponent({
                           <option value="set">本组</option>
                           <option value="all">全库</option>
                         </select>
-                        <div class="toolbar-actions">
-                          <button class="ghost sm" disabled={!state.paper} onClick={openPasteDialog}>批量粘贴</button>
-                          <button
-                            class="ghost sm"
-                            disabled={!state.paper}
-                            title="导入 Excel（.xlsx）：题目表追加成题；只有题号/答案/解析的文件按答案后补匹配当前卷"
-                            onClick={() => (document.getElementById('file-import') as HTMLInputElement | null)?.click()}
-                          >
-                            导入文件
-                          </button>
-                          <button
-                            class="ghost sm"
-                            disabled={!state.paper}
-                            title="题干查重：只提示疑似重复，不自动合并"
-                            onClick={() => openTool('dedupe')}
-                          >
-                            查重
-                          </button>
-                          <button
-                            class="ghost sm"
-                            title="服务器连接与整库迁移"
-                            onClick={() => openTool('server')}
-                          >
-                            服务器
-                          </button>
-                          <button class="primary sm" disabled={!state.paper} onClick={() => addQuestion()}>＋ 新题</button>
-                        </div>
+                        <button class="ghost sm wb-filter-trigger" onClick={()=>filterDialog.value?.showModal()}>筛选条件{filtersActive()?" · 已启用":""}</button>
+                        <button class="ghost sm" aria-label="题目工具" onClick={e=>context.open(e,[
+                          {label:continuousMode.value?"单题编辑":"连续编辑",run:()=>{state.view="list";tableMode.value=false;continuousMode.value=!continuousMode.value}},
+                          {label:"批量粘贴",disabled:!state.paper,run:openPasteDialog},
+                          {label:"导入文件",disabled:!state.paper,run:()=>{(document.getElementById("file-import") as HTMLInputElement|null)?.click()}},
+                          {label:"查重",disabled:!state.paper,run:()=>openTool("dedupe")}
+                        ])}>更多 ⋯</button>
+                        <button class="primary sm" disabled={!state.paper} onClick={()=>addQuestion()}>＋ 新题</button>
+                    {searchUi.scope === 'paper' && state.paper && <div class="ws-line wb-inline-batch">
+                      <select aria-label="题目显示状态" v-model={state.visibilityFilter}>
+                        <option value="all">全部状态</option><option value="shown">显示中</option><option value="hidden">已隐藏</option>
+                      </select>
+                      <button class="ghost sm" disabled={!visibleIds.length} onClick={() => selectMany(visibleIds)}>全选当前筛选</button>
+                      {!!chosen.length && <>
+                        <button class="ghost sm" onClick={() => selectMany([])}>取消选择 · {chosen.length}</button>
+                        <button class="ghost sm" data-batch-menu>批量操作 ⋯</button>
+                        <small>发布后同步</small>
+                      </>}
+                    </div>}
+                        <EditorActions mode="paper"/>
                       </div>
-
-                      <div class="tb-row tb-filters">
+                      <dialog ref={filterDialog} class="wb-filter-dialog v2-link-dialog" aria-label="筛选题目"><h2>筛选题目</h2><div class="tb-row tb-filters">
                         <span class="tb-label">筛选</span>
                         <select
                           class="select"
@@ -593,24 +583,15 @@ export default defineComponent({
                           </button>
                         </div>
                       </div>
-                    </div>
 
-                    {searchUi.scope === 'paper' && state.paper && <div class="ws-line">
-                      <select aria-label="题目显示状态" v-model={state.visibilityFilter}>
-                        <option value="all">全部状态</option><option value="shown">显示中</option><option value="hidden">已隐藏</option>
-                      </select>
-                      <button class="ghost sm" disabled={!visibleIds.length} onClick={() => selectMany(visibleIds)}>全选当前筛选</button>
-                      {!!chosen.length && <>
-                        <button class="ghost sm" onClick={() => selectMany([])}>取消选择 · {chosen.length}</button>
-                        <button class="ghost sm" data-batch-menu>批量操作 ⋯</button>
-                        <small>发布后同步</small>
-                      </>}
-                    </div>}
+                        <div class="v2-line"><div class="v2-spacer"/><button class="primary" onClick={()=>filterDialog.value?.close()}>完成</button></div>
+                      </dialog>
+                    </div>
                     <div class="qlist">
                       {searchUi.scope !== 'paper'
                         ? <SearchResults />
                         : state.view === 'material'
-                          ? <MaterialList />
+                          ? <FocusedQuestionEditor key="material-workbench" materials/>
                           : state.view === 'board'
                             ? <GroupBoard />
                             : tableMode.value ? <table class="question-grid">
@@ -628,7 +609,7 @@ export default defineComponent({
                                       onInput={ev => updateQuestion(q,field,(ev.target as HTMLTextAreaElement).value)} /></td>)}
                                 </tr>
                               })}</tbody>
-                            </table> : <QuestionList />}
+                            </table> : continuousMode.value ? <QuestionList /> : <FocusedQuestionEditor key="question-workbench"/>}
                     </div>
                   </div>
                 </div>
@@ -692,9 +673,7 @@ export default defineComponent({
                     )
                     : null}
                   {/* 宽幅工作区没有「收起来」这回事：点左侧「编辑」回三栏即可 */}
-                  {paneWide()
-                    ? null
-                    : <button class="icon-btn pane-collapse" title="收起预览" onClick={() => setPreviewHidden(true)}>⟩</button>}
+                  <button class="icon-btn pane-collapse" title="关闭预览" onClick={() => {state.pane="answer";setPreviewHidden(true)}}>×</button>
                 </div>
                 {state.pane === 'answer'
                   ? <AnswerPane />
@@ -706,9 +685,10 @@ export default defineComponent({
             : null}
 
           {(state.mode === 'paper' && !showHome.value) && previewHidden.value && !paneWide()
-            ? <button class="preview-fab" title="展开预览" onClick={() => setPreviewHidden(false)}>⟨</button>
+            ? <span/>
             : null}
         </main>
+
 
         <ModalHost />
         <ToolDialog />

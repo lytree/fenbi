@@ -1,8 +1,9 @@
 import {
-  computed, defineComponent, onMounted, onUnmounted, ref, watch,
+  computed, defineComponent, h, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
 import { reviewTasksEnabled } from '../platform'
+import { paperCatalogTree } from '../paper-catalog-tree'
 import type { Question, Sheet } from '../types'
 import { askConfirm, openClientSet, loadQuestionSheetsForGids, state, toast } from '../paper-store'
 import {
@@ -87,18 +88,19 @@ export default defineComponent({
 
     const sheets = computed(() => state.paper?.sheets ?? [])
     const availableQuestions = computed(() => sheets.value.flatMap(s => s.questions.filter(q => !q.disabled)))
-    const switching = ref(false)
-    const changeSet = async (event: Event) => {
-      const select = event.target as HTMLSelectElement
-      switching.value = true
-      try {
-        await openClientSet(Number(select.value))
-      } catch (error) {
-        select.value = String(state.paper?.id ?? '')
-        toast(error instanceof Error ? error.message : '题库切换失败', 'err')
-      } finally {
-        switching.value = false
-      }
+    const switching=ref(false),groupQuery=ref(''),groupCollapsed=ref(new Set<number>()),paperSearch=ref('')
+    const groupDialog=ref<HTMLDialogElement>()
+    const groupRows=computed(()=>paperCatalogTree(state.sets,false,groupQuery.value,groupCollapsed.value,true))
+    const practiceSheets=computed(()=>sheets.value.map((sheet,index)=>({sheet,index})).filter(({sheet})=>sheet.name.toLocaleLowerCase().includes(paperSearch.value.trim().toLocaleLowerCase())))
+    function toggleGroup(id:number){const next=new Set(groupCollapsed.value);next.has(id)?next.delete(id):next.add(id);groupCollapsed.value=next}
+    function openGroups(){groupQuery.value='';groupDialog.value?.showModal()}
+    async function changeSet(id:number){
+      if(switching.value)return
+      if(state.paper?.id===id){groupDialog.value?.close();return}
+      switching.value=true
+      try{if(await openClientSet(id)){paperSearch.value='';offlineMsg.value='';groupDialog.value?.close()}}
+      catch(error){toast(error instanceof Error?error.message:'题库切换失败','err')}
+      finally{switching.value=false}
     }
 
     /* ------------------------------------------------------------ 离线试卷下载 */
@@ -517,7 +519,8 @@ export default defineComponent({
     )
 
     return () => (
-      <div class="learning-library">
+      <div class="learning-library ll-redesign">
+        {tab.value==='papers'&&<header class="ll-page-head"><div><h1>练习</h1><p>按套卷组织试卷，选择练习或模拟考试。</p></div></header>}
         <nav class="ll-tabs" aria-label="学习栏目">
           {([
             ['papers', '试卷练习'], ['records', '成绩报告'], ['wrong', '错题本'],
@@ -530,22 +533,27 @@ export default defineComponent({
 
         {tab.value === 'papers' ? (
           <section class="ll-papers">
-            <header class="ll-section-head">
-              <div><h1>{state.paper?.name || '题库'}</h1><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
+            <header class="ll-section-head ll-group-summary">
+              <div class="ll-group-current"><span class="ll-kicker">当前套卷</span><h2>{state.paper?.name||'请选择套卷'}</h2><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
               <div class="ll-section-actions">
-                {serverMode() ? <button class="ghost" onClick={() => void downloadGroup()}>下载本组</button> : null}
-                {state.sets.length > 1 ? (
-                  <select class="select" aria-label="选择题库组" value={state.paper?.id}
-                    disabled={switching.value} onChange={changeSet}>
-                    {state.sets.map(set => <option key={set.id} value={set.id}>{set.title}</option>)}
-                  </select>
-                ) : null}
+                {serverMode()?<button class="ghost" disabled={!sheets.value.length} onClick={()=>void downloadGroup()}>下载本组</button>:null}
+                <button class="ll-group-trigger" aria-label="选择题库组" disabled={!state.sets.length||switching.value} onClick={openGroups}>{switching.value?'切换中…':'选择套卷'} ▾</button>
               </div>
             </header>
+            <dialog ref={groupDialog} class="ll-group-dialog" aria-label="选择题库组">
+              <header><div><h2>选择套卷</h2><p>按原有父子目录选择，不会改变试卷所属关系。</p></div><button class="ghost sm" onClick={()=>groupDialog.value?.close()}>关闭</button></header>
+              <div class="ll-group-search"><input type="search" aria-label="搜索套卷名称" placeholder="搜索套卷名称" v-model={groupQuery.value}/><button class="ghost sm" disabled={!!groupQuery.value.trim()} onClick={()=>groupCollapsed.value=new Set()}>全部展开</button></div>
+              <div class="ll-group-tree">{groupRows.value.rows.map(n=>h('div',{key:n.set.id,class:['ll-group-row',state.paper?.id===n.set.id&&'on'],style:{'--group-level':String(Math.min(n.level,10))}},[
+                n.hasChildren?h('button',{class:'ll-group-toggle',disabled:!!groupQuery.value.trim(),'aria-expanded':n.expanded,'aria-label':(n.expanded?'收起 ':'展开 ')+n.set.title,onClick:()=>toggleGroup(n.set.id)},n.expanded?'▾':'▸'):h('span',{class:'ll-group-indent','aria-hidden':'true'}),
+                h('button',{class:'ll-group-pick','aria-current':state.paper?.id===n.set.id?'true':undefined,disabled:switching.value||(!n.set.paperCount&&n.hasChildren),onClick:()=>void changeSet(n.set.id)},[h('b',n.set.title),h('small',(n.set.paperCount??0)+' 份试卷 · '+(n.set.questionCount??0)+' 题')])
+              ]))}{!groupRows.value.rows.length&&<p class="ll-no-results">暂无匹配套卷</p>}</div>
+            </dialog>
+            <div class="ll-paper-tools"><b>试卷列表 <small>{practiceSheets.value.length} / {sheets.value.length}</small></b><input type="search" aria-label="搜索当前套卷试卷" placeholder="搜索本组试卷名称" v-model={paperSearch.value}/></div>
             {offlineMsg.value ? <div class="ll-offline-note" role="status">{offlineMsg.value}</div> : null}
             {!sheets.value.length ? <div class="learning-empty">这个题库组还没有试卷，请在题库管理中导入或发布。</div> : null}
+            {sheets.value.length&&!practiceSheets.value.length?<div class="learning-empty small">未找到符合搜索条件的试卷。</div>:null}
             <div class="ll-paper-grid">
-              {sheets.value.map((sheet, i) => {
+              {practiceSheets.value.map(({sheet,index:i}) => {
                 const count = sheet.questions.filter((q) => !q.disabled).length
                 return (
                   <article class="ll-paper-card" key={`${sheet.id}-${i}`}>

@@ -94,3 +94,14 @@ describe('学习端路由', () => {
     expect(window.location.search).toBe('?view=study')
   })
 })
+
+it('学习中心为默认首页，练习链接刷新时仍停留在练习',()=>{
+ reset()
+ readLearningRoute('')
+ expect(learningRoute.view).toBe('study')
+ openLearningLibrary('papers')
+ expect(window.location.search).toBe('?tab=papers')
+ readLearningRoute(window.location.search)
+ expect(learningRoute.view).toBe('library')
+ expect(learningRoute.tab).toBe('papers')
+})

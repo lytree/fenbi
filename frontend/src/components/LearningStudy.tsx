@@ -294,7 +294,7 @@ export default defineComponent({
       const s = stats.value
       const last = lastExam.value
       return (
-        <div class="learning-study">
+        <div class="learning-study ls-redesign">
           <header class="ls-head">
             <div>
               <h1>学习中心</h1>
@@ -327,6 +327,7 @@ export default defineComponent({
 
           {tab.value === 'overview' ? (
             <section class="ls-overview" aria-label="今日概览">
+              <div class="ls-section-label"><h2>今日学习</h2><span>{s.todayAnswered?"继续保持学习节奏":"开启今天的练习"}</span></div>
               <div class="ls-stat-grid">
                 <StatCard label="今日已练" value={String(s.todayAnswered)} hint="题" accent />
                 <StatCard label="今日正确率" value={formatPercent(s.todayAccuracy)}
@@ -347,11 +348,10 @@ export default defineComponent({
                   </button>
                 </article>
               ) : (
-                <div class="learning-empty small">
-                  <p>还没有“上次练习”。从练习页开始一份试卷后会出现在这里。</p>
-                </div>
+                <article class="ls-continue ls-start"><div><span class="ls-kicker">开始练习</span><h2>准备好今天的学习了吗？</h2><p>选择一份试卷开始；之后可以从这里恢复上次练习。</p></div><button class="primary" onClick={()=>openLearningLibrary("papers")}>前往练习</button></article>
               )}
 
+              <div class="ls-section-label ls-quick-label"><h2>学习入口</h2><span>随时回看个人学习记录</span></div>
               <div class="ls-quick-grid">
                 {reviewTasksEnabled && <QuickCard label="待复习" value={s.due} hint="到期题目" onClick={() => switchTab('review')} />}
                 <QuickCard label="错题" value={s.wrong} hint="未掌握" onClick={() => props.onOpenLibrary('wrong')} />

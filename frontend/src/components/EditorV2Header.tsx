@@ -1,0 +1,138 @@
+
+import { computed, defineComponent, h, ref } from 'vue'
+import { paperCatalogTree } from '../paper-catalog-tree'
+import { state, askConfirm, openSet, openTool, currentSheet, markDirty, publish, ui, issueCounts, flushDraft, downloadDraft, publicationProgress, switchMode, toast } from '../store'
+import { showHome } from '../home-view'
+import { theme, toggleTheme } from '../theme'
+import { scalePercent, zoomIn, zoomOut, resetScale } from '../scale'
+import { annotationHref } from '../annotation-route'
+import type { PaperSetInfo } from '../types'
+import type { WorkspaceActions } from '../workspaces'
+import type { PropType } from 'vue'
+import SheetBar from './SheetBar'
+import EditorStats from './EditorStats'
+import Sidebar from './Sidebar'
+import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, type CatalogRow } from './WorkbenchParts'
+
+export const EditorHeader = defineComponent({
+ props: { workspaceTitle:String, canLeaveWorkspace:Function as PropType<()=>boolean>, onRecords:Function as PropType<()=>void>, onPaperHome:Function as PropType<()=>void>, onWorkspaceHome:Function as PropType<()=>void>, taskActive:Boolean, onTask:Function as PropType<(active:boolean)=>void>, statsActive:Boolean, onStats:Function as PropType<()=>void> },
+ setup(p) {
+   function to(mode:'paper'|'recite') {
+     if(p.canLeaveWorkspace && !p.canLeaveWorkspace())return
+     if(p.taskActive && state.mode===mode){p.onTask?.(false);return}
+     p.onTask?.(false)
+     if(mode==='paper'){showHome.value=true;p.onPaperHome?.()}
+     if(mode==='recite'&&state.mode==='recite')p.onWorkspaceHome?.()
+     if(state.mode!==mode)void switchMode(mode)
+   }
+   async function stats(){
+     if(p.canLeaveWorkspace&&!p.canLeaveWorkspace())return
+     if(state.mode!=="paper"){await switchMode("paper");if(String(state.mode)!=="paper")return}
+     p.onTask?.(false);p.onStats?.()
+   }
+   function tasks(){if(p.canLeaveWorkspace&&!p.canLeaveWorkspace())return;p.onTask?.(true)}
+   return () => <header class="v2-top">
+     <button class={["v2-brand",p.statsActive&&"active"]} onClick={()=>void stats()} title="试卷统计" aria-label="查看试卷统计" aria-current={p.statsActive?"page":undefined}><span>粉</span><b>Fenbi</b></button>
+     <nav aria-label="内容模式" class="v2-modes">
+       <button class={{active:state.mode==='paper'&&!p.taskActive&&!p.statsActive}} onClick={()=>to('paper')}>题库</button>
+       <button class={{active:state.mode==='recite'&&!p.taskActive}} onClick={()=>to('recite')}>背诵工作集</button>
+       <button class={{active:p.taskActive}} aria-current={p.taskActive?"page":undefined} onClick={tasks}>任务中心</button>
+     </nav>
+     <div class="v2-spacer"/>
+     <div class="scale-seg"><button title="缩小界面" onClick={zoomOut}>A−</button><button title="恢复 100%" onClick={resetScale}>{scalePercent()}</button><button title="放大界面" onClick={zoomIn}>A+</button></div>
+     <button title="切换主题" onClick={toggleTheme}>{theme.mode==='dark'?'☀':'☾'}</button>
+     <button onClick={()=>openTool('server')}>设置</button>
+
+   </header>
+ }
+})
+export const PaperContext = defineComponent({
+ props:{onBack:{type:Function as PropType<()=>void>,required:true},onPreview:{type:Function as PropType<()=>void>,required:true}},
+ setup(p) {
+   return ()=> <WorkbenchContext back="返回题库" onBack={p.onBack} v-slots={{
+     title:()=> <input class="v2-object-title" aria-label="当前套卷名称" value={state.paper?.name??''} disabled={!state.paper} onInput={e=>{if(state.paper){state.paper.name=(e.target as HTMLInputElement).value;markDirty()}}}/>,
+     scope:()=> <SheetBar compact/>,
+     actions:()=> <><button onClick={p.onPreview} disabled={!state.paper}>学习预览</button><details class="v2-menu"><summary>套卷操作</summary><div class="v2-popup">
+       {([['issue','检查'],['completeness','完整度'],['resource','资源'],['version','历史版本'],['dedupe','查重']] as const).map(([k,n])=><button disabled={!state.paper} onClick={e=>{(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');openTool(k)}}>{n}</button>)}
+       <a href={annotationHref({paperGid:currentSheet()?.serverGid})}>试卷批注</a><button disabled={!state.dirty} onClick={downloadDraft}>下载草稿</button>
+     </div></details></>
+   }}/>
+
+ }
+})
+export async function reviewPaperPublish() {
+ const paper=state.paper
+ if(!paper||ui.busy)return
+ const counts=issueCounts()
+ if(counts.errors){openTool('issue');return}
+ const ok=await askConfirm('确认发布当前套卷', '套卷：'+paper.name+'\n工作表：'+paper.sheets.length+' 张，检查提醒：'+counts.warns+' 条。发布后同步学习端；草稿提交失败会保留。','确认发布')
+ if(ok&&state.paper===paper)await publish()
+}
+export async function reviewWorkspacePublish(actions:WorkspaceActions|undefined,title:string|undefined) {
+ if(!actions||!title||!actions.count||actions.busy)return
+ if(await askConfirm('确认发布当前工作集','工作集：'+title+'\n共 '+actions.count+' 条待发布草稿（包含筛选外的条目）。发布后同步学习端。','确认发布'))await actions.publish()
+}
+export const EditorActions=defineComponent({
+ props:{workspaceTitle:String,workspace:Object as PropType<WorkspaceActions>,mode:{type:String as PropType<"paper"|"recite">,default:"paper"}},
+ setup(p) {
+   return ()=> <div class="wb-publish-actions" aria-label="检查及发布">
+      <div class="v2-footer-state" role="status"><b>{p.mode==='recite'?(p.workspace?.dirty?'尚未保存':p.workspace?.count?'本机草稿':'无待发布草稿'):ui.draftFailed?'本机保存失败':state.dirty?'本机草稿':'无待发布修改'}</b><small>发布后才同步学习端</small></div>
+      {p.mode==='paper'?<>
+        {ui.draftFailed&&<button onClick={flushDraft}>重试保存</button>}
+        <button disabled={!state.paper} onClick={()=>{openTool('issue');const c=issueCounts();toast(c.errors?'检查发现错误':'检查完成',c.errors?'err':'ok')}}>检查全部卷</button>
+        <button class="primary" disabled={!state.paper||ui.busy} onClick={()=>void reviewPaperPublish()}>{publicationProgress.total?'处理权限 '+publicationProgress.done+'/'+publicationProgress.total:ui.busy?'发布中…':'发布当前套卷'}</button>
+      </>:<>
+        <button disabled={!p.workspace?.pending||p.workspace.busy} onClick={()=>void p.workspace?.syncDrafts()}>同步草稿</button>
+        <button disabled={!p.workspaceTitle||p.workspace?.busy} onClick={()=>p.workspace?.check()}>检查全部分类</button>
+        <button class="primary" disabled={!p.workspace?.count||p.workspace.busy} onClick={()=>void reviewWorkspacePublish(p.workspace,p.workspaceTitle)}>发布当前工作集</button>
+      </>}
+   </div>
+ }
+})
+
+export const PaperLibrary=defineComponent({
+ props:{onTasks:Function as PropType<()=>void>,statsActive:Boolean,onBackStats:Function as PropType<()=>void>},
+ setup(p){
+  const query=ref(''),filter=ref('all'),manage=ref(false)
+  const tree=ref<{openMenu:(e:MouseEvent,s:PaperSetInfo)=>void,create:()=>void,refresh:()=>void}>()
+  const collapsed=ref(new Set<number>())
+  const catalog=computed(()=>paperCatalogTree(state.sets,filter.value==='archived',query.value,collapsed.value))
+  function toggle(id:number){const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}
+  function all(expand:boolean){const next=new Set(collapsed.value);for(const id of catalog.value.branches){expand?next.delete(id):next.add(id)}collapsed.value=next}
+  const rows=()=>catalog.value.rows.map<CatalogRow>(({set:s, level, hasChildren, expanded, inheritedArchive})=>({
+   id:String(s.id),name:s.title,type:hasChildren&&!s.paperCount?'套卷目录':'套卷',
+   count:s.paperCount+' 张工作表 · '+s.questionCount+' 题',status:s.archived?'已归档':inheritedArchive?'随父归档':s.editable?'可编辑':'未归组',archived:s.archived||inheritedArchive,action:'编辑',
+   tree:{level,expanded:hasChildren?expanded:undefined,toggle:hasChildren&&!query.value.trim()?()=>toggle(s.id):undefined},
+   disabled:!!s.archived||inheritedArchive||!s.editable,open:async()=>{if(state.paper?.id===s.id||await openSet(s.id))showHome.value=false},
+   menu:inheritedArchive&&!s.archived?undefined:e=>tree.value?.openMenu(e,s)
+  }))
+  // Keep slot identities explicit: the catalogue rows may be pruned and restored during search.
+  return ()=>h('div',{class:'wb-library-route v2-paper-library'},p.statsActive?[
+    h(WorkbenchContext,{title:'试卷统计',back:'返回题库',onBack:p.onBackStats}),
+    h(WorkbenchPanel,{title:'试卷概览'},{default:()=>h(EditorStats)})
+  ]:[
+    h(WorkbenchCatalog,{
+      title:'题库',nameLabel:'套卷',description:'按父子套卷组织工作表，打开后进入题目编辑。',
+      rows:rows(),total:catalog.value.total,treeMode:true,query:query.value,queryLabel:'搜索套卷',
+      onQuery:(v:string)=>query.value=v,filter:filter.value,filters:[{value:'all',label:'全部套卷'},{value:'archived',label:'归档列表'}],
+      onFilter:(v:string)=>filter.value=v
+    },{
+      filters:()=>[
+        h('button',{class:'wb-tree-command',disabled:!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(true)},'全部展开'),
+        h('button',{class:'wb-tree-command',disabled:!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(false)},'全部收起')
+      ],
+      actions:()=>[
+        h('button',{onClick:()=>p.onTasks?.()},'导入试卷'),
+        h('button',{onClick:()=>manage.value=true},'管理套卷'),
+        h('button',{class:'primary',onClick:()=>tree.value?.create()},'＋ 新建套卷')
+      ],
+      extra:()=>h('div',{class:'wb-manage-mask',hidden:!manage.value,onClick:(e:MouseEvent)=>{if(e.target===e.currentTarget)manage.value=false}},[
+        h('aside',{class:'wb-manage-panel'},[
+          h('header',{class:'wb-panel-head'},[h('b','套卷管理'),h('div',{class:'v2-spacer'}),h('button',{onClick:()=>manage.value=false},'关闭')]),
+          h(Sidebar,{ref:tree,afterPick:()=>{manage.value=false;showHome.value=false}})
+        ])
+      ])
+    })
+  ])
+ }
+})

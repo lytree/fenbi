@@ -11,6 +11,8 @@ import { loadServerSession } from './server-api'
 import { installFormulaRuntime } from './formula-runtime'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
+import './editor-v2.scss'
+import './workbench-unified.scss'
 
 
 /**

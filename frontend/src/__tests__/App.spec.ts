@@ -1,7 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import App from '../App'
-import { state, ui } from '../store'
+import LegacyEditorApp from './fixtures/LegacyEditorApp'
+import { state, ui, resetFilters, setSearchScope } from '../store'
 import { showHome } from '../home-view'
 
 /**
@@ -173,6 +174,7 @@ function json(body: unknown, status = 200) {
   })
 }
 
+if (!HTMLDialogElement.prototype.showModal) { HTMLDialogElement.prototype.showModal=function(){this.open=true}; HTMLDialogElement.prototype.close=function(){this.open=false} }
 beforeEach(() => {
   showHome.value = false
   history.replaceState(null, '', '?view=editor')
@@ -195,7 +197,7 @@ describe('局域网题库编辑器', () => {
   it('主页展示统计，点击标题返回主页', async () => {
     showHome.value = true
     history.replaceState(null, '', location.pathname)
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     try {
       expect(wrapper.find('[data-tool="paperStats"]').exists()).toBe(false)
@@ -220,7 +222,7 @@ describe('局域网题库编辑器', () => {
     }
   })
   it('仅顶部切换题库与背诵，背诵模式不保留空工具栏', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     try {
       expect(wrapper.findAll('.mode-seg button').map(button => button.text())).toEqual(['题库', '背诵'])
@@ -238,7 +240,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('编辑器试答切宽屏保留选择，返回后不污染正式作答', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     const tab = (name: string) => wrapper.findAll('.ptab').find(b => b.text() === name)!
     await tab('试答').trigger('click')
@@ -254,7 +256,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('卷面预览显示当前草稿，不显示禁用题，切回解析保留编辑内容', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     const questions = state.paper!.sheets[0].questions
     questions[0].stem = '草稿专用题干'
@@ -270,7 +272,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('打开第一组，渲染题目列表与答案解析', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     expect(wrapper.text()).toContain('2024国考')
@@ -289,7 +291,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('缺答案徽标不会误用整页空态样式覆盖题目操作区', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     const question = state.paper!.sheets[0].questions[0]
     question.answer = ''
@@ -307,7 +309,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('资料带的题：点「收起」只收材料正文，小题留在原处', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const mat = wrapper.find('.pv-mat')
@@ -320,7 +322,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('切到材料模式：同一材料的小题收进一个材料块，独立题单独列出', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -338,7 +340,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料模式下「＋ 加小题」：新题自动共用材料，发布时逐题写入', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -365,7 +367,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料模式下改材料正文，组内每道小题一起更新', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -386,7 +388,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料模式下清空材料正文时输入框不会当场消失，可以接着重写', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -411,7 +413,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料正文留空并失焦后，这一组解散、小题回到独立题', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -427,7 +429,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料删空后不失焦直接发布，发布后按最新内容重算分组', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -448,7 +450,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料模式下连续输入不会被旧值回写', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -472,7 +474,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料模式下改材料，右侧答案解析同步更新', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -492,7 +494,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料块的排版预览随材料编辑实时更新', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -513,7 +515,7 @@ describe('局域网题库编辑器', () => {
     const scrolled: Element[] = []
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
 
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -531,7 +533,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料模式下可以切回题目列表，材料组头仍然只在组首出现一次', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -548,7 +550,7 @@ describe('局域网题库编辑器', () => {
     const scrolled: Element[] = []
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
 
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     scrolled.length = 0
@@ -565,7 +567,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('按一级 / 二级题型、作答形式筛选，选项里带各分类的题数', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     // 工具栏：检索范围 + 状态 / 作答形式 / 一级 / 二级 / 难度五个筛选项
@@ -622,7 +624,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('工作表竖排成列表，不提供「全部」这种合并项', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const items = wrapper.findAll('.sb-item')
@@ -635,7 +637,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('加一道题后发布，JSON 里带上新题', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const addBtn = wrapper.findAll('button').find((b) => b.text().includes('＋ 新题'))
@@ -661,7 +663,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('题目全选后可以批量隐藏和恢复', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     const click = async (text: string) => {
       if (text.startsWith('批量')) {
@@ -681,7 +683,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('「隐藏」不是删除：题留在列表里置灰，发布时带着 disabled 回传', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const first = wrapper.findAll('.qcard')[0]
@@ -714,7 +716,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('版本面板列出历史版本，标注是发布前还是回滚前的存档', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const tab = wrapper.findAll('button').find((b) => b.text().includes('版本'))
@@ -729,7 +731,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('资源页签：按组编号列出图片，标出未引用与缺失，可删图', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     // 第 1 题引用一张已有的图、一张手机里没有的图
@@ -762,7 +764,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('资源页签：可以把老的散图整理进本组目录', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-tool-tab="resource"]').trigger('click')
@@ -784,7 +786,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('删除不再发到手机等确认，确认后直接执行', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const del = wrapper.findAll('.side-item .ops button').find((b) => b.text() === '删除')
@@ -807,7 +809,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('题干为空时发布会被拦下（本地校验给出错误）', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const addBtn = wrapper.findAll('button').find((b) => b.text().includes('＋ 新题'))
@@ -822,7 +824,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('分组板：材料组、未分组池与统计一览', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="board"]').trigger('click')
@@ -838,7 +840,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('分组板：勾选题目后批量并入材料组，材料逐题写入', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="board"]').trigger('click')
@@ -867,7 +869,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('分组板：拖题进材料块即并入，拖回未分组池即移出', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="board"]').trigger('click')
@@ -895,7 +897,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('分组板：点题目选中后右侧预览显示同一题详情', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="board"]').trigger('click')
@@ -916,7 +918,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('拖动预览左侧的分隔条可以调整预览宽度，且有上下限', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     const split = wrapper.find('.pane-split')
@@ -941,7 +943,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('题目列表：拖动把手可以把题插到别的题前 / 后', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     // 前面的用例可能把编辑区停在分组板，先切回题目列表
     await wrapper.find('[data-view="list"]').trigger('click')
@@ -965,7 +967,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('题目列表：把题拖到材料组头上即并入该材料', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
     await wrapper.find('[data-view="list"]').trigger('click')
     await flushPromises()
@@ -991,7 +993,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('材料模式不显示排序把手（拖动会和选字冲突）', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.find('[data-view="material"]').trigger('click')
@@ -1004,7 +1006,7 @@ describe('局域网题库编辑器', () => {
 
   it('窄窗口默认收起预览，可手动展开', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 900 })
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     expect(wrapper.find('.layout').classes()).toContain('no-preview')
@@ -1027,7 +1029,7 @@ describe('局域网题库编辑器', () => {
       return null
     }) as unknown as typeof window.open)
 
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     // 右栏只剩答案解析 / 记录两页，两页都有整页版
@@ -1057,7 +1059,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('「记录」页与答案解析同一套版式：页头、卡片、选项、解析块都复用', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     // 记录 / 复习只在左侧导航轨切，右栏页签不再重复入口
@@ -1093,7 +1095,7 @@ describe('局域网题库编辑器', () => {
   })
 
   it('解析页的笔记笔：点开弹框写笔记，按题目 id 直写 notes 表', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
+    const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.findAll('button').find((b) => b.text() === '答案解析')!.trigger('click')
@@ -1119,4 +1121,162 @@ describe('局域网题库编辑器', () => {
     expect(wrapper.find('.note-row').text()).toContain('这题的坑在第二空')
     wrapper.unmount()
   })
+})
+
+describe('V2 编辑工作台', () => {
+  it('默认双栏、材料题组和共享正文，预览按需打开', async () => {
+    state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');
+    const wrapper=mount(App,{attachTo:document.body})
+    await flushPromises()
+    try {
+      expect(wrapper.find('.v2-top').exists()).toBe(true)
+      expect(wrapper.find('.rail').exists()).toBe(false)
+      expect(wrapper.find('.preview').exists()).toBe(false)
+      expect(wrapper.findAll('.v2-question-row')).toHaveLength(3)
+      expect(wrapper.findAll('.v2-group-row')).toHaveLength(1)
+      await wrapper.findAll('.v2-q-select')[1].trigger('click')
+      expect(wrapper.get('.v2-main-panel header').text()).toContain('第 2 题')
+      expect(wrapper.get('.v2-material-banner').text()).toContain('2 道共享题')
+      await wrapper.findAll('button').find(b=>b.text().trim()==='阅读材料')!.trigger('click')
+      expect(wrapper.get('.v2-reading').text()).toContain('5280.0亿元')
+      await wrapper.findAll('.v2-group-nav button')[1].trigger('click')
+      expect(wrapper.get('.v2-main-panel header').text()).toContain('第 3 题')
+      expect(wrapper.find('.v2-reading').exists()).toBe(true)
+      await wrapper.get('[data-view="material"]').trigger('click')
+      expect(wrapper.get('.v2-main-panel').text()).toContain('关联题目')
+      await wrapper.get('[aria-label="共享材料正文"]').setValue('新共享材料')
+      expect(state.paper!.sheets[0].questions.slice(1).map(q=>q.material)).toEqual(['新共享材料','新共享材料'])
+      await wrapper.get('[data-view="list"]').trigger('click')
+      await wrapper.findAll('button').find(b=>b.text()==='学习预览')!.trigger('click')
+      expect(wrapper.find('.preview').exists()).toBe(true)
+      await wrapper.get('[title="关闭预览"]').trigger('click')
+      expect(wrapper.find('.preview').exists()).toBe(false)
+      expect(published).toBeNull()
+    } finally {wrapper.unmount()}
+  })
+})
+
+it('V2 材料关联变更保持题序，取消不改原题，发布前明确范围', async()=>{
+ state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper')
+ const wrapper=mount(App,{attachTo:document.body});await flushPromises()
+ try{
+   await wrapper.findAll('.v2-q-select')[1].trigger('click')
+   const ids=state.paper!.sheets[0].questions.map(q=>q.id)
+   await wrapper.findAll('button').find(b=>b.text()==='关联设置')!.trigger('click')
+   let dlg=wrapper.get('[aria-label="管理材料关联"]')
+   await dlg.findAll('input[type=checkbox]')[0].setValue(true)
+   await dlg.findAll('button').find(b=>b.text()==='取消')!.trigger('click')
+   expect(state.paper!.sheets[0].questions[0].material).toBe('')
+   await wrapper.findAll('button').find(b=>b.text()==='关联设置')!.trigger('click')
+   dlg=wrapper.get('[aria-label="管理材料关联"]')
+   await dlg.findAll('input[type=checkbox]')[0].setValue(true)
+   await dlg.findAll('button').find(b=>b.text()==='应用关联')!.trigger('click')
+   const rows=state.paper!.sheets[0].questions
+   expect(rows.map(q=>q.id)).toEqual(ids)
+   expect(new Set(rows.map(q=>q.material)).size).toBe(1)
+   expect(wrapper.find('.v2-footer').exists()).toBe(false)
+   await wrapper.findAll('.wb-workbar .wb-publish-actions button').find(b=>b.text()==='发布当前套卷')!.trigger('click')
+   expect(ui.modal?.kind).toBe('confirm')
+   expect(published).toBeNull()
+ }finally{wrapper.unmount();ui.modal=null}
+})
+
+it('V2 题库入口可搜索套卷，工作表只在选择器打开时展示', async()=>{
+  state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');showHome.value=true
+  const wrapper=mount(App,{attachTo:document.body});await flushPromises()
+  try{
+    expect(wrapper.get('.wb-catalog-layout .wb-table-scroll').text()).toContain('2024国考')
+    await wrapper.get('[aria-label="搜索套卷"]').setValue('不存在')
+    expect(wrapper.findAll('.wb-catalog-layout .wb-table-scroll tbody tr')).toHaveLength(0)
+    await wrapper.get('[aria-label="搜索套卷"]').setValue('国考')
+    await wrapper.get('.wb-catalog-layout .wb-table-scroll tbody button').trigger('click')
+    expect(wrapper.find('.v2-context').exists()).toBe(true)
+    await wrapper.get('.v2-sheet-trigger').trigger('click')
+    expect(wrapper.get('.v2-sheet-popup').text()).toContain('行测')
+    await wrapper.get('[aria-label="搜索工作表"]').setValue('不存在')
+    expect(wrapper.findAll('.v2-sheet-popup .sb-item')).toHaveLength(0)
+    expect(published).toBeNull()
+  }finally{wrapper.unmount()}
+})
+
+it('统一工作台：任务中心独立打开，题目编辑焦点与草稿留在原模块',async()=>{
+ state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');showHome.value=false
+ const app=mount(App,{attachTo:document.body});await flushPromises()
+ try{
+   await app.findAll('.v2-q-select')[1].trigger('click')
+   const uid=state.focused
+   const paper=state.paper
+   await app.findAll('.v2-modes button').find(b=>b.text()==='任务中心')!.trigger('click')
+   expect(app.get('.wb-shell').attributes('data-module')).toBe('tasks')
+   expect(app.get('.wb-task-page').attributes('hidden')).toBeUndefined()
+   expect(app.get('.wb-task-page .wb-catalog-table').text()).toContain('导入试卷')
+   await app.get('.wb-task-page .wb-catalog-table .wb-open').trigger('click')
+   expect(app.get('.wb-task-page .wb-context').text()).toContain('导入试卷')
+   expect(app.find('[data-import-pane]').exists()).toBe(true)
+   await app.get('.v2-modes button').trigger('click')
+   expect(app.get('.wb-shell').attributes('data-module')).toBe('paper')
+   expect(state.paper).toBe(paper)
+   expect(state.focused).toBe(uid)
+   expect(app.get('.wb-task-page').attributes('hidden')).toBeDefined()
+   await app.findAll('.v2-modes button').find(b=>b.text()==='任务中心')!.trigger('click')
+   expect(app.get('.wb-task-page .wb-context').text()).toContain('导入试卷')
+ }finally{app.unmount()}
+})
+
+it('统一工作台筛选使用独立面板，关闭后保持当前筛选',async()=>{
+ state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');showHome.value=false
+ const app=mount(App,{attachTo:document.body});await flushPromises()
+ try{
+   await app.get('.wb-filter-trigger').trigger('click')
+   const dialog=app.get('[aria-label="筛选题目"]')
+   expect(dialog.attributes('open')).toBeDefined()
+   await dialog.get('[title="按状态筛"]').setValue('group')
+   await dialog.findAll('button').find(b=>b.text()==='完成')!.trigger('click')
+   expect(dialog.attributes('open')).toBeUndefined()
+   expect(app.findAll('.v2-question-row')).toHaveLength(2)
+   expect(state.filter).toBe('group')
+ }finally{resetFilters();app.unmount()}
+})
+
+it('题库首页树形表格：折叠与搜索保留父子层级及编辑权限',async()=>{
+ state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');showHome.value=true
+ const app=mount(App,{attachTo:document.body});await flushPromises()
+ const original=state.sets
+ try{
+   const base=state.sets[0]!
+   state.sets=[{...base,id:91,parentId:90,title:'数量关系'},{...base,id:90,parentId:0,title:'五合一'},{...base,id:92,parentId:91,title:'历年题目'},{...base,id:99,parentId:0,title:'独立套卷'}]
+   await flushPromises()
+   const rows=()=>app.findAll('.wb-catalog-layout tbody tr')
+   expect(rows().map(r=>[r.attributes('data-id'),r.attributes('data-tree-level')])).toEqual([['90','0'],['91','1'],['92','2'],['99','0']])
+   await app.get('[aria-label="收起 五合一"]').trigger('click')
+   expect(rows().map(r=>r.attributes('data-id'))).toEqual(['90','99'])
+   await app.get('[aria-label="搜索套卷"]').setValue('历年题目')
+   expect(rows().map(r=>r.attributes('data-id'))).toEqual(['90','91','92'])
+   await app.get('[aria-label="搜索套卷"]').setValue('')
+   expect(rows().map(r=>r.attributes('data-id'))).toEqual(['90','99'])
+   await app.findAll('button').find(b=>b.text()==='全部展开')!.trigger('click')
+   expect(rows()).toHaveLength(4)
+   expect(published).toBeNull()
+ }finally{state.sets=original;app.unmount()}
+})
+
+it('三模块目录共用紧凑工具栏，Fenbi 标志进入统计并可返回',async()=>{
+ state.mode='paper';state.view='list';state.pane='answer';resetFilters();setSearchScope('paper');showHome.value=true
+ const app=mount(App,{attachTo:document.body});await flushPromises()
+ try{
+   const home=app.get('.wb-catalog-layout')
+   expect(home.find('.wb-page-head').exists()).toBe(false)
+   expect(home.get('.wb-list-tools .wb-list-actions').text()).toContain('管理套卷')
+   expect(home.get('.wb-list-tools .wb-list-actions').text()).not.toContain('试卷统计')
+   await app.get('[aria-label="查看试卷统计"]').trigger('click')
+   await flushPromises()
+   expect(app.get('.editor-stats').text()).toContain('试卷情况统计')
+   expect(app.get('.v2-brand').attributes('aria-current')).toBe('page')
+   await app.findAll('.v2-modes button').find(b=>b.text()==='题库')!.trigger('click')
+   expect(app.find('.editor-stats').exists()).toBe(false)
+   expect(app.get('.wb-catalog-layout .wb-list-tools').text()).toContain('管理套卷')
+   await app.findAll('.v2-modes button').find(b=>b.text()==='任务中心')!.trigger('click')
+   expect(app.get('.wb-task-catalog').find('.wb-page-head').exists()).toBe(false)
+   expect(app.get('.wb-task-catalog .wb-list-tools').text()).toContain('全部任务')
+ }finally{app.unmount()}
 })

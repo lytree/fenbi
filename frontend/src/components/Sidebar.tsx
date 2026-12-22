@@ -16,7 +16,7 @@ export default defineComponent({
     /** 选中一组 / 一块背诵内容后，通知外层把抽屉收起来 */
     afterPick: { type: Function as PropType<() => void>, default: null },
   },
-  setup(props) {
+  setup(props,{expose}) {
     /** 拖动中的套卷 id：jsdom 里没有 dataTransfer，靠它兜底 */
     const dragId = ref<number | null>(null)
     const hoverId = ref<number | null>(null)
@@ -39,6 +39,7 @@ export default defineComponent({
       menu.open(event, actions)
     }
 
+    expose({openMenu,create:()=>create(),refresh:()=>refresh()})
     /** 层级展开后的可见行：树按 DFS 摊平，depth 决定缩进 */
     const setRows = computed(() => {
       const out: { set: PaperSetInfo; depth: number; hasChildren: boolean }[] = []
@@ -149,8 +150,7 @@ export default defineComponent({
       }
       if (state.paper && state.paper.id === id) { props.afterPick?.(); return }
       try {
-        await openSet(id)
-        props.afterPick?.()
+        if(await openSet(id))props.afterPick?.()
       } catch (e) {
         toast(e instanceof Error ? e.message : '打开失败', 'err')
       }

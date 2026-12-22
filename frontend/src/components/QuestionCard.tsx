@@ -29,9 +29,11 @@ export default defineComponent({
     group: { type: Object as PropType<Group | null>, default: null },
     /** 题目列表里才给拖拽把手：其它视图（材料模式）拖动会和编辑操作打架 */
     sortable: { type: Boolean, default: false },
+    focused:Boolean, onUnlink:Function as PropType<()=>void>,
   },
   setup(props) {
     const root = ref<HTMLElement | null>(null)
+    const attributes=ref(false)
 
     const growThis = () => {
       growAll(root.value)
@@ -64,7 +66,7 @@ export default defineComponent({
 
     return () => {
       const q = props.question
-      const open = isExpanded(q._uid)
+      const open = props.focused || isExpanded(q._uid)
       const issues = localIssues(q)
       const hasError = issues.some((i) => i.level === 'error')
       const hasWarn = !hasError && issues.length > 0
@@ -90,11 +92,11 @@ export default defineComponent({
       return (
         <article
           ref={root}
-          class={['qcard', open && 'open', hasError && 'bad', hasWarn && 'warn', q.disabled && 'disabled']}
+          class={['qcard', props.focused&&'v2-focused-card', open && 'open', hasError && 'bad', hasWarn && 'warn', q.disabled && 'disabled']}
           data-uid={q._uid}
           onFocusin={() => { state.focused = q._uid }}
         >
-          <div class="qhead" onClick={onHeadClick}>
+          {!props.focused&&<div class="qhead" onClick={onHeadClick}>
             {props.sortable
               ? (
                 <span
@@ -144,10 +146,10 @@ export default defineComponent({
             <div class="qacts"><button data-question-menu aria-label={`第${props.index+1}题操作`}>⋯</button></div>
           </div>
 
-          {open
+          }{open
             ? (
               <div class="qbody">
-                <div class="row">
+                {props.focused&&<div class="v2-line"><button onClick={()=>attributes.value=!attributes.value}>属性 {attributes.value?"▴":"▾"}</button><small>{lv1||"未分类"} · {lv2||"未标二级题型"}</small></div>}<div class={["row",props.focused&&"v2-prop-row"]} style={props.focused&&!attributes.value?{display:"none"}:undefined}>
                   <label>作答</label>
                   <select
                     class="field small" style="max-width:110px" aria-label="作答类型"
@@ -185,13 +187,13 @@ export default defineComponent({
                   </datalist>
                 </div>
 
-                {group
+                {(!props.focused||!group)&& (group
                   ? (
                     <div class="mgroup">
                       <span class="t">材料组</span>
                       <span>与第 {group.start + 1}–{group.end + 1} 题共用，材料在上面那段里改</span>
                       <span class="grow"></span>
-                      <button onClick={() => ungroupMaterial(q)}>移出材料组</button>
+                      <button onClick={() => props.onUnlink ? props.onUnlink() : ungroupMaterial(q)}>移出材料组</button>
                     </div>
                   )
                   : (
@@ -204,7 +206,7 @@ export default defineComponent({
                         ? <button onClick={() => adoptPreviousMaterial(q)}>沿用上一题材料</button>
                         : null}
                     </div>
-                  )}
+                  ))}
 
                 <div class="row" style="align-items:flex-start">
                   <label style="padding-top:6px">题干</label>
