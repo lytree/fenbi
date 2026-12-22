@@ -51,6 +51,23 @@ public class RecordBackupHttpTests
         var first = await Upload("android");
         Assert.NotEqual(first, await Upload("web"));
         Assert.Equal(2, (await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("versions").GetArrayLength());
+        var empty = new { schemaVersion = 1, source = "web", beforeRestore = true, records = Array.Empty<object>() };
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync(path, empty)).StatusCode);
+        var versions = (await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("versions");
+        Assert.Contains(versions.EnumerateArray(), row => row.GetProperty("manifest").GetProperty("beforeRestore").GetBoolean());
+        foreach (var source in new[] { "android", "web" })
+        {
+            var row = new { gid = "r", answers = new[] { new { questionGid = "q", userAnswer = "B" } } };
+            var portable = new { schemaVersion = 2, source, records = new[] { row } };
+            var result = await client.PostAsJsonAsync(path, portable);
+            Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+            var id = (await result.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+            var content = await client.GetFromJsonAsync<JsonElement>(path + "/" + id);
+            Assert.Equal(2, content.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal("B", content.GetProperty("records")[0].GetProperty("answers")[0].GetProperty("userAnswer").GetString());
+            var duplicate = new { schemaVersion = 2, source, records = new[] { row, row } };
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, duplicate)).StatusCode);
+        }
         var url = path + "/" + first;
         Assert.Equal("android", (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("source").GetString());
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/v1/backups/" + first + "/restore", null)).StatusCode);

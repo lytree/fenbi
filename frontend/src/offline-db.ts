@@ -651,6 +651,52 @@ export async function getLocalRecord(owner: string | OfflineOwner, gid: string):
   return (await get<OfflineRecord>('records', recordId(owner, gid))) ?? null
 }
 
+export async function replaceLocalRecords(
+  owner: OfflineOwner, target: OfflineRecord[], previous: OfflineRecord[], hidden: RecordTombstone[],
+  remoteGids: string[],
+) {
+  const key = ownerKey(owner)
+  const db = await openOfflineDb()
+  const tx = db.transaction(['records', 'outbox', 'tombstones'], 'readwrite')
+  const done = transactionDone(tx)
+  const records = tx.objectStore('records')
+  const tombstones = tx.objectStore('tombstones')
+  const outbox = tx.objectStore('outbox')
+  const [current, deleted, queue] = await Promise.all([
+    requestResult<OfflineRecord[]>(records.index('owner').getAll(key)),
+    requestResult<RecordTombstone[]>(tombstones.index('owner').getAll(key)),
+    requestResult<OutboxItem[]>(outbox.index('owner').getAll(key)),
+  ])
+  const archived = new Map(previous.map(row => [row.gid, row]))
+  const removed = new Set(deleted.map(row => row.gid))
+  const visible = current.filter(row => !removed.has(row.gid))
+  const changes = queue.filter(row => row.kind === 'record_submit' || row.kind === 'tombstone')
+  if (changes.some(row => row.status === 'syncing') || JSON.stringify(hidden) !== JSON.stringify(deleted)
+    || visible.length !== archived.size || visible.some(row => JSON.stringify(row) !== JSON.stringify(archived.get(row.gid)))) {
+    await done
+    throw new Error('备份期间记录发生变化或正在同步，请稍后重新恢复')
+  }
+  const restored = new Set(target.map(row => row.gid))
+  const now = Date.now()
+  for (const row of changes) outbox.delete(row.id)
+  for (const row of current) records.delete(row.id)
+  for (const row of deleted) if (restored.has(row.gid)) tombstones.delete(row.id)
+  // Hide newer remote records in this browser without queuing server deletions.
+  for (const gid of remoteGids) {
+    if (!restored.has(gid) && !removed.has(gid)) tombstones.put({
+      id: `${key}::tombstone:${gid}`, owner: key, gid, deletedAt: now, clientSessionId: '', rev: 0,
+    })
+  }
+  for (const row of target) records.put({
+    ...row, id: recordId(key, row.gid), owner: key, recordGid: row.gid,
+    syncState: 'local-only', restored: true, localCreatedAt: now, localUpdatedAt: now,
+    clientSessionId: String(row.clientSessionId || ''), paperGid: String(row.paperGid || ''),
+    status: String(row.status || 'done'), rev: Number(row.rev || 0), updatedAt: Number(row.updatedAt || now),
+  })
+  await done
+  window.dispatchEvent(new Event('qbank:records-changed'))
+}
+
 export async function listLocalRecords(owner: string | OfflineOwner): Promise<OfflineRecord[]> {
   const key = typeof owner === 'string' ? owner : ownerKey(owner)
   const deleted = new Set((await listTombstones(key)).map(t => t.gid))

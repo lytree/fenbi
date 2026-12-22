@@ -170,7 +170,7 @@ class SyncEngine(
             .put("deviceId", deviceId)
     }
 
-    private fun recordPayload(localId: Long): JSONObject? {
+    internal fun recordPayload(localId: Long): JSONObject? {
         val record = db.recordById(localId) ?: return null
         val paperGid = if (record.paperId > 0) db.gidOf("paper", record.paperId).orEmpty() else ""
         val marked = JSONArray()
@@ -288,7 +288,7 @@ class SyncEngine(
         payload = payload,
     )
 
-    private fun applyRemote(change: CloudSync.Change): Boolean {
+    internal fun applyRemote(change: CloudSync.Change): Boolean {
         if (change.op == "delete" && (change.entity == "paper" || change.entity == "set")) {
             return db.applyRemoteContentDeletion(change.entity, change.gid)
         }

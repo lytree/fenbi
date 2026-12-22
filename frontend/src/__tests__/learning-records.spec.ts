@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { learningApi, normalizeLearningRecordSummary } from '../learning-api'
+import { learningApi, normalizeLearningRecordSummary, restoreRecordBackup, uploadRecordBackup } from '../learning-api'
 import { prepareRecordResume } from '../record-resume'
 import { deleteDraft, loadDraft, saveDraft } from '../exam-draft'
 import {
@@ -37,6 +37,85 @@ beforeEach(async () => {
 afterEach(async () => {
   await closeOfflineDatabase().catch(() => {})
   vi.unstubAllGlobals()
+})
+
+describe('历史版本恢复', () => {
+  const version = { id: 'study-old', createdAt: 1, manifest: { source: 'web', count: 1 } }
+  const old = { ...summary('old'), score: 0, answers: [{ questionGid: 'q', userAnswer: 'B' }] }
+  const current = { ...summary('current'), answers: [] }
+  it('安卓旧表备份和 V2 均能恢复为 Web 成绩并再次导出', async () => {
+    const legacy = {
+      schemaVersion: 1, source: 'android', dbVersion: 30,
+      records: [{ id: 8, gid: 'ar', marked: '21', score: 2.5, full_score: 3 }],
+      session_items: [{ record_id: 8, question_id: 21, question_gid: 'aq', position: 0 }],
+      session_questions: [{ record_id: 8, id: 21, stem: '历史题面', options: '[{"k":"A","t":"甲"}]' }],
+      record_answers: [{ record_id: 8, question_id: 21, user_answer: 'A', earned: 2.5, full: 3, correct: 1 }],
+      record_inks: [{ record_id: 8, target_id: 21, kind: 'question', strokes: 'ink' }],
+      record_question_times: [], draft_answers: [],
+    }
+    let source: unknown = legacy
+    const uploads: typeof legacy[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/record-backups/study-old')) return json(source)
+      if (url.includes('/records?')) return json({ total: 0, records: [] })
+      if (url.endsWith('/record-backups')) {
+        const data = JSON.parse(String(init.body))
+        uploads.push(data)
+        return json({ id: 'study-new', count: data.records.length }, 201)
+      }
+      throw new Error(url)
+    }))
+    for (const v of [1, 2]) {
+      await restoreRecordBackup({ ...version, manifest: { source: 'android', count: 1 } })
+      const record = await learningApi.record('ar')
+      expect(record.answers[0]).toMatchObject({ gid: 'aq', stem: '历史题面', userAnswer: 'A', earned: 2.5 })
+      expect(record.answers[0].options[0].text).toBe('甲')
+      await uploadRecordBackup()
+      const uploaded = uploads[uploads.length - 1]
+      expect(uploaded).toMatchObject({ schemaVersion: 2, source: 'web', records: [{
+        gid: 'ar', markedJson: ['aq'], inks: [{ questionGid: 'aq', strokes: 'ink' }],
+      }] })
+      source = { ...uploaded, source: 'android' }
+    }
+  })
+  it('同一 gid 恢复旧分数后，列表和详情均以选中版本为准', async () => {
+    const latest = { ...old, score: 1 }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/record-backups/study-old')) return json({ schemaVersion: 1, source: 'web', records: [old] })
+      if (url.endsWith('/record-backups')) return json({ id: 'study-safety', count: 1 }, 201)
+      if (url.includes('/records?')) return json({ total: 1, records: [latest] })
+      return json(latest)
+    }))
+    await restoreRecordBackup(version)
+    expect((await learningApi.records())[0].score).toBe(0)
+    expect((await learningApi.record(old.gid)).score).toBe(0)
+  })
+  it('自动备份失败保留现状，成功后可从安全版本撤销恢复', async () => {
+    let fail = true
+    const backups: { records: typeof current[]; beforeRestore: boolean }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/record-backups/study-old')) return json({ schemaVersion: 1, source: 'web', records: [old] })
+      if (url.endsWith('/record-backups/study-safety')) return json(backups[0])
+      if (url.endsWith('/record-backups')) {
+        if (fail) return json({}, 503)
+        const data = JSON.parse(String(init.body))
+        backups.push(data)
+        return json({ id: 'study-safety', count: data.records.length }, 201)
+      }
+      if (url.includes('/records?')) return json({ total: 1, records: [current] })
+      if (url.endsWith('/records/current')) return json(current)
+      throw new Error(url)
+    }))
+    await expect(restoreRecordBackup(version)).rejects.toThrow()
+    expect((await learningApi.records()).map(r => r.gid)).toEqual(['current'])
+    fail = false
+    await restoreRecordBackup(version)
+    expect(backups[0]).toMatchObject({ beforeRestore: true, records: [current] })
+    expect((await learningApi.records()).map(r => r.gid)).toEqual(['old'])
+    expect((await learningApi.record('old')).answers[0].userAnswer).toBe('B')
+    await restoreRecordBackup({ ...version, id: 'study-safety' })
+    expect((await learningApi.records()).map(r => r.gid)).toEqual(['current'])
+  })
 })
 
 describe('learningApi.records 分页与墓碑', () => {

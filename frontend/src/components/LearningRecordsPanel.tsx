@@ -58,10 +58,14 @@ export default defineComponent({
     const actionNote = ref('')
     const backupBusy = ref(false)
     const versions = ref<RecordBackupVersion[] | null>(null)
-    async function backup(action: 'upload' | 'list' | 'download', id = '') {
+    async function backup(action: 'upload' | 'list' | 'download' | 'restore', version?: RecordBackupVersion) {
       if (backupBusy.value) return
+      if (action === 'restore' && version && !window.confirm(
+        `恢复 ${new Date(version.createdAt).toLocaleString()} 的 ${version.manifest.count} 条学习记录？\n将先自动备份，再替换本浏览器当前账号的记录并停止原记录的待同步操作。其他设备不受影响。`,
+      )) return
       backupBusy.value = true
-      actionNote.value = action === 'upload' ? '正在备份当前账号全部学习记录…' : '正在读取备份…'
+      actionNote.value = action === 'restore' ? '正在自动备份当前记录并恢复所选版本…'
+        : action === 'upload' ? '正在备份当前账号全部学习记录…' : '正在读取备份…'
       try {
         const api = await import('../learning-api')
         if (action === 'upload') {
@@ -71,8 +75,12 @@ export default defineComponent({
         } else if (action === 'list') {
           versions.value = (await api.recordBackupVersions()).versions
           actionNote.value = versions.value.length ? '' : '暂无学习记录备份'
-        } else {
-          await api.downloadRecordBackup(id)
+        } else if (action === 'restore' && version) {
+          const saved = await api.restoreRecordBackup(version)
+          versions.value = null
+          actionNote.value = `已恢复 ${saved.restoredCount} 条，恢复前自动备份版本 ${saved.id.slice(-8)}`
+        } else if (version) {
+          await api.downloadRecordBackup(version.id)
           actionNote.value = ''
         }
       } catch (error) {
@@ -234,7 +242,10 @@ export default defineComponent({
           }}>{versions.value ? '收起版本' : '备份版本'}</button>
           {versions.value?.map(v => <div key={v.id}>
             {new Date(v.createdAt).toLocaleString()} · {v.manifest.source} · {v.manifest.count} 条 · {v.id.slice(-8)}
-            <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('download', v.id)}>下载 JSON</button>
+            {v.manifest.beforeRestore ? ' · 恢复前自动备份' : ''}
+            <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('download', v)}>下载 JSON</button>
+            <button class="ghost sm" disabled={backupBusy.value}
+              onClick={() => backup('restore', v)}>恢复此版本</button>
           </div>)}
         </div> : null}
         <div class="ls-filters">

@@ -11,10 +11,11 @@ import type {
 import { parseRubric } from './learning-model'
 import {
   cacheRemoteRecord, currentOfflineOwner, deleteLocalRecord, getLocalRecord, listLocalRecords,
-  listTombstones, markOutboxSynced, saveSubmittedRecord, setRecordSyncState,
+  listTombstones, markOutboxSynced, replaceLocalRecords, saveSubmittedRecord, setRecordSyncState,
 } from './offline-db'
 import type { OfflineOwner, OfflineRecord, OutboxSeed } from './offline-db'
 import { withdrawRecord } from './review'
+import { portableRecord, readRecordBackup } from './record-backup'
 
 export type LearningRecordList = LearningRecordSummary[] & {
   /** 服务端还有页未取到；当前数组是可用的部分结果。 */
@@ -59,6 +60,7 @@ export interface LearningRecordSummary {
   /** 本地成绩的同步状态；服务端列表项为空。 */
   syncState?: string
   localOnly?: boolean
+  restored?: boolean
 }
 
 type Raw = Record<string, unknown>
@@ -248,8 +250,8 @@ function localRecordSummary(record: OfflineRecord): LearningRecordSummary {
     ...record,
     gid: record.gid,
     paperGid: record.paperGid,
-    total: answers.length,
-    answered,
+    total: Math.max(answers.length, num(record.total)),
+    answered: Math.max(answered, num(record.answered)),
     correct,
     partial,
     pendingReviewCount: pendingReview,
@@ -257,6 +259,7 @@ function localRecordSummary(record: OfflineRecord): LearningRecordSummary {
   })
   summary.syncState = record.syncState
   summary.localOnly = record.syncState !== 'synced'
+  if (record.restored === true) summary.restored = true
   return summary
 }
 
@@ -345,6 +348,7 @@ function mergeLocalSummaries(
   const merged = new Map<string, LearningRecordSummary>()
   for (const row of pending) merged.set(row.gid, row)
   for (const row of remote) merged.set(row.gid, row)
+  for (const row of local) if (row.restored) merged.set(row.gid, row)
   return [...merged.values()].sort((a, b) =>
     (b.submittedAt || b.startedAt || b.updatedAt) - (a.submittedAt || a.startedAt || a.updatedAt))
 }
@@ -352,33 +356,53 @@ function mergeLocalSummaries(
 export interface RecordBackupVersion {
   id: string
   createdAt: number
-  manifest: { source: string; count: number }
+  manifest: { source: string; count: number; beforeRestore?: boolean }
 }
 
 const backupPath = '/v1/record-backups'
 
-export async function uploadRecordBackup() {
-  const s = session()
-  const owner = offlineOwner()
+async function captureRecords(s: ServerSession, owner: OfflineOwner, beforeRestore: boolean) {
   const local = hasIndexedDb() ? await listLocalRecords(owner) : []
-  const deleted = new Set(hasIndexedDb() ? (await listTombstones(owner)).map(t => t.gid) : [])
+  const hidden = hasIndexedDb() ? await listTombstones(owner) : []
+  const deleted = new Set(hidden.map(t => t.gid))
   const page = await remoteRecordSummaries(s)
   if (page.incomplete) throw new Error('记录未加载完整，请稍后重试')
-  const records = new Map<string, unknown>(local.map(row => [row.gid, row]))
+  const records = new Map<string, OfflineRecord>(local.map(row => [row.gid, row]))
   const pending = new Set(local.filter(row => row.syncState !== 'synced').map(row => row.gid))
   const missing = page.rows.filter(row => !deleted.has(row.gid) && !pending.has(row.gid))
   for (let i = 0; i < missing.length; i += 4) {
     await Promise.all(missing.slice(i, i + 4).map(async row => {
-      const detail = await request<unknown>(s, `/v1/records/${encodeURIComponent(row.gid)}`)
+      const detail = await request<OfflineRecord>(s, `/v1/records/${encodeURIComponent(row.gid)}`)
+      if (detail?.gid !== row.gid || !Array.isArray(detail.answers)) throw new Error('读取作答详情失败，备份已停止')
       records.set(row.gid, detail)
     }))
   }
-  if (!records.size) throw new Error('暂无可备份的学习记录')
-  const body = JSON.stringify({ schemaVersion: 1, source: 'web', records: [...records.values()] })
+  if (!beforeRestore && !records.size) throw new Error('暂无可备份的学习记录')
+  const body = JSON.stringify({ schemaVersion: 2, source: 'web', beforeRestore, records: [...records.values()].map(portableRecord) })
   if (new Blob([body]).size >= 25 * 1024 * 1024) throw new Error('学习记录备份需小于 25 MB')
-  return request<{ id: string; count: number }>(s, backupPath, {
+  const saved = await request<{ id: string; count: number }>(s, backupPath, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
   })
+  if (!saved?.id || saved.count !== records.size) throw new Error('服务器未确认备份，操作已停止')
+  return { saved, local, hidden, remoteGids: page.rows.map(row => row.gid) }
+}
+
+export async function uploadRecordBackup() {
+  return (await captureRecords(session(), offlineOwner(), false)).saved
+}
+
+export async function restoreRecordBackup(version: RecordBackupVersion) {
+  if (!hasIndexedDb()) throw new Error('浏览器本地存储不可用，无法恢复')
+  const s = session()
+  const owner = offlineOwner()
+  const data = await request<Raw>(
+    s, `${backupPath}/${encodeURIComponent(version.id)}`,
+  )
+  const records = readRecordBackup(data, version.id, version.manifest.count)
+  const safety = await captureRecords(s, owner, true)
+  if (session().token !== s.token) throw new Error('登录会话已变更，恢复已停止')
+  await replaceLocalRecords(owner, records, safety.local, safety.hidden, safety.remoteGids)
+  return { ...safety.saved, restoredCount: records.length }
 }
 
 export function recordBackupVersions() {
@@ -535,12 +559,11 @@ export const learningApi = {
     const owner = offlineOwner()
     if ((await deletedGids(owner)).has(gid)) throw new Error('这条记录已删除')
     if (serverMode()) {
+      const local = hasIndexedDb() ? await getLocalRecord(owner, gid).catch(() => null) : null
+      if (local?.restored === true) return normalizeStoredRecord(local)
       try {
         return await remoteRecord(session(), gid)
       } catch (error) {
-        const local = hasIndexedDb()
-          ? await getLocalRecord(owner, gid).catch(() => null)
-          : null
         if (local) return normalizeStoredRecord(local)
         throw error
       }

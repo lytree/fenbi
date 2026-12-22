@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.addCallback
 import androidx.lifecycle.lifecycleScope
+import com.lytree.qbank.data.backup.RecordBackup
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.cloud.SyncEngine
 import com.lytree.qbank.data.db.QBankDb
@@ -95,7 +96,7 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                     val result = withContext(Dispatchers.IO) {
                         val file = java.io.File.createTempFile("records-", ".json", cache)
                         try {
-                            com.lytree.qbank.data.backup.RecordBackup.write(db, file)
+                            RecordBackup.write(db, file)
                             CloudSync.uploadRecords(session, file)
                         } finally {
                             file.delete()
@@ -119,12 +120,53 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                     val row = rows.getJSONObject(i)
                     val meta = row.getJSONObject("manifest")
                     val time = format.format(java.util.Date(row.getLong("createdAt")))
-                    "$time · ${meta.getString("source")} · ${meta.getInt("count")} 条\n版本 ${row.getString("id").takeLast(8)}"
+                    val kind = if (meta.optBoolean("beforeRestore")) "恢复前自动备份" else "手动备份"
+                    "$time · ${meta.getString("source")} · ${meta.getInt("count")} 条\n$kind · ${row.getString("id").takeLast(8)} · 点击恢复"
                 }
-                android.app.AlertDialog.Builder(requireContext()).setTitle("学习记录备份 · 可在 Web 端下载")
-                    .setItems(labels, null).setNegativeButton("关闭", null).show()
+                android.app.AlertDialog.Builder(requireContext()).setTitle("选择要恢复的学习记录版本")
+                    .setItems(labels) { _, index ->
+                        val row = rows.getJSONObject(index)
+                        confirmRecordRestore(session, row)
+                    }.setNegativeButton("关闭", null).show()
             }
         }
+    }
+
+    private fun confirmRecordRestore(session: CloudSync.Session, row: org.json.JSONObject) {
+        val context = requireContext().applicationContext
+        val id = row.getString("id")
+        val count = row.getJSONObject("manifest").getInt("count")
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("恢复版本 ${id.takeLast(8)}（$count 条）")
+            .setMessage("先将本机当前记录自动备份到 ${session.identifier}，成功后替换本机全部学习记录及笔迹，并停止原记录的待同步操作。其他设备不受影响。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("备份并恢复") { _, _ ->
+                runTask("正在下载并校验备份…") { report ->
+                    val version = withContext(Dispatchers.IO) {
+                        check(CloudSync.load(context) == session) { "登录会话已变更，请重新选择版本" }
+                        val target = java.io.File.createTempFile("restore-", ".json", context.cacheDir)
+                        try {
+                            CloudSync.downloadRecords(session, id, target)
+                            check(RecordBackup.checksum(target) == row.getString("sha256")) { "备份校验失败" }
+                            withContext(Dispatchers.Main) { report(0.4f, "正在自动备份当前记录…") }
+                            val safety = java.io.File.createTempFile("safety-", ".json", context.cacheDir)
+                            try {
+                                RecordBackup.write(db, safety, beforeRestore = true)
+                                val saved = CloudSync.uploadRecords(session, safety).getString("id")
+                                check(saved.isNotBlank() && CloudSync.load(context) == session) { "未确认自动备份或账号已变更" }
+                                withContext(Dispatchers.Main) { report(0.8f, "正在恢复学习记录…") }
+                                RecordBackup.restore(db, target, count, safety)
+                                saved
+                            } finally {
+                                safety.delete()
+                            }
+                        } finally {
+                            target.delete()
+                        }
+                    }
+                    toast("已恢复 $count 条，恢复前自动备份版本 ${version.takeLast(8)}")
+                }
+            }.show()
     }
 
     // ---------------------------------------------------------------- 题库
