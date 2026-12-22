@@ -571,6 +571,22 @@ object CloudSync {
             .put("mindmap", fetch("mindmap")).put("words", fetch("words"))
     }
 
+    fun recordVersions(session: Session): JSONArray =
+        getJson("${session.baseUrl}/v1/record-backups", session.token).getJSONArray("versions")
+
+    fun uploadRecords(session: Session, file: File): JSONObject {
+        val conn = open("${session.baseUrl}/v1/record-backups", "POST", session.token)
+        try {
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(file.length())
+            conn.setRequestProperty("Content-Type", "application/json")
+            file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it) } }
+            return JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun getJson(url: String, token: String): JSONObject {
         val conn = open(url, "GET", token)
         try {

@@ -57,7 +57,7 @@ public static class BackupEndpoints
             if (account is null) return Api.Unauthorized();
             // 只取元数据列：快照体可能到 25MB，列清单时不能把 payload_json 一起读进内存。
             var rows = await db.Snapshots.AsNoTracking()
-                .Where(s => s.AccountId == account.Id)
+                .Where(s => s.AccountId == account.Id && !s.Id.StartsWith("study-"))
                 .OrderByDescending(s => s.CreatedAt)
                 .Select(s => new { s.Id, s.ManifestJson, s.Bytes, s.Sha256, s.CreatedAt })
                 .ToListAsync();
@@ -77,7 +77,7 @@ public static class BackupEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var snapshot = await db.Snapshots.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Id == id && s.AccountId == account.Id);
+                .FirstOrDefaultAsync(s => s.Id == id && s.AccountId == account.Id && !s.Id.StartsWith("study-"));
             if (snapshot is null) return Api.Error(404, "NOT_FOUND", "找不到这份快照");
             return Results.Json(new
             {
@@ -95,7 +95,7 @@ public static class BackupEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var payloadRaw = await db.Snapshots.AsNoTracking()
-                .Where(s => s.Id == id && s.AccountId == account.Id)
+                .Where(s => s.Id == id && s.AccountId == account.Id && !s.Id.StartsWith("study-"))
                 .Select(s => s.PayloadJson)
                 .FirstOrDefaultAsync();
             if (payloadRaw is null) return Api.Error(404, "NOT_FOUND", "找不到这份快照");

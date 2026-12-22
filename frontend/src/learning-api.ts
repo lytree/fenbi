@@ -349,6 +349,55 @@ function mergeLocalSummaries(
     (b.submittedAt || b.startedAt || b.updatedAt) - (a.submittedAt || a.startedAt || a.updatedAt))
 }
 
+export interface RecordBackupVersion {
+  id: string
+  createdAt: number
+  manifest: { source: string; count: number }
+}
+
+const backupPath = '/v1/record-backups'
+
+export async function uploadRecordBackup() {
+  const s = session()
+  const owner = offlineOwner()
+  const local = hasIndexedDb() ? await listLocalRecords(owner) : []
+  const deleted = new Set(hasIndexedDb() ? (await listTombstones(owner)).map(t => t.gid) : [])
+  const page = await remoteRecordSummaries(s)
+  if (page.incomplete) throw new Error('记录未加载完整，请稍后重试')
+  const records = new Map<string, unknown>(local.map(row => [row.gid, row]))
+  const pending = new Set(local.filter(row => row.syncState !== 'synced').map(row => row.gid))
+  const missing = page.rows.filter(row => !deleted.has(row.gid) && !pending.has(row.gid))
+  for (let i = 0; i < missing.length; i += 4) {
+    await Promise.all(missing.slice(i, i + 4).map(async row => {
+      const detail = await request<unknown>(s, `/v1/records/${encodeURIComponent(row.gid)}`)
+      records.set(row.gid, detail)
+    }))
+  }
+  if (!records.size) throw new Error('暂无可备份的学习记录')
+  const body = JSON.stringify({ schemaVersion: 1, source: 'web', records: [...records.values()] })
+  if (new Blob([body]).size >= 25 * 1024 * 1024) throw new Error('学习记录备份需小于 25 MB')
+  return request<{ id: string; count: number }>(s, backupPath, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+  })
+}
+
+export function recordBackupVersions() {
+  return request<{ versions: RecordBackupVersion[] }>(session(), backupPath)
+}
+
+export async function downloadRecordBackup(id: string) {
+  const s = session()
+  const response = await fetch(`${s.baseUrl}${backupPath}/${encodeURIComponent(id)}`, {
+    headers: { authorization: `Bearer ${s.token}` },
+  })
+  if (!response.ok) throw new Error('备份下载失败，请刷新版本列表')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(await response.blob())
+  a.download = id + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
 export const learningApi = {
   serverMode,
 

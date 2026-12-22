@@ -20,6 +20,7 @@ public static class ClientEndpointCatalog
 
         app.MapAiEndpoints();
         app.MapRecordEndpoints();
+        app.MapRecordBackupEndpoints();
         app.MapReviewEndpoints();
         app.MapSyncEndpoints();
         app.MapFileReadEndpoints();

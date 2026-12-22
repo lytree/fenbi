@@ -51,6 +51,8 @@ class SettingsSyncFragment : SettingsTaskFragment() {
 
         binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
         binding.btnSyncRecords.setOnClickListener { syncRecords() }
+        binding.btnBackupRecords.setOnClickListener { backupRecords() }
+        binding.btnRecordVersions.setOnClickListener { showRecordVersions() }
         binding.swWifiOnlyImages.setChecked(
             MediaPrefs.wifiOnlyImages(requireContext()),
             animate = false,
@@ -77,6 +79,52 @@ class SettingsSyncFragment : SettingsTaskFragment() {
         val session = CloudSync.load(requireContext())
         binding.btnSyncLibrary.isEnabled = session != null && !busy
         binding.btnSyncRecords.isEnabled = session != null && !busy
+        binding.btnBackupRecords.isEnabled = session != null && !busy
+        binding.btnRecordVersions.isEnabled = session != null && !busy
+    }
+
+    private fun backupRecords() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        val cache = requireContext().cacheDir
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("新建学习记录备份")
+            .setMessage("将本机全部作答记录、答案、题目快照及笔迹上传到 ${session.baseUrl} 当前账号。保留历史版本。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("上传") { _, _ ->
+                runTask("正在备份学习记录…") {
+                    val result = withContext(Dispatchers.IO) {
+                        val file = java.io.File.createTempFile("records-", ".json", cache)
+                        try {
+                            com.lytree.qbank.data.backup.RecordBackup.write(db, file)
+                            CloudSync.uploadRecords(session, file)
+                        } finally {
+                            file.delete()
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        toast("已备份 ${result.getInt("count")} 条，版本 ${result.getString("id").takeLast(8)}")
+                    }
+                }
+            }.show()
+    }
+
+    private fun showRecordVersions() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在读取备份版本…") {
+            val rows = withContext(Dispatchers.IO) { CloudSync.recordVersions(session) }
+            withContext(Dispatchers.Main) {
+                if (rows.length() == 0) return@withContext toast("暂无学习记录备份")
+                val format = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+                val labels = Array(rows.length()) { i ->
+                    val row = rows.getJSONObject(i)
+                    val meta = row.getJSONObject("manifest")
+                    val time = format.format(java.util.Date(row.getLong("createdAt")))
+                    "$time · ${meta.getString("source")} · ${meta.getInt("count")} 条\n版本 ${row.getString("id").takeLast(8)}"
+                }
+                android.app.AlertDialog.Builder(requireContext()).setTitle("学习记录备份 · 可在 Web 端下载")
+                    .setItems(labels, null).setNegativeButton("关闭", null).show()
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 题库

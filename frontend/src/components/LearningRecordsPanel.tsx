@@ -6,6 +6,8 @@ import type {
   DeleteLearningRecordOptions, DeleteLearningRecordResult, LearningRecordSummary,
 } from '../learning-api'
 import { formatDuration } from '../learning-model'
+import { loadServerSession } from '../server-api'
+import type { RecordBackupVersion } from '../learning-api'
 import {
   filterRecordSummaries, paginate, recordPaperNames,
 } from '../learning-stats'
@@ -54,6 +56,31 @@ export default defineComponent({
     const exportingGid = ref('')
     const actingGid = ref('')
     const actionNote = ref('')
+    const backupBusy = ref(false)
+    const versions = ref<RecordBackupVersion[] | null>(null)
+    async function backup(action: 'upload' | 'list' | 'download', id = '') {
+      if (backupBusy.value) return
+      backupBusy.value = true
+      actionNote.value = action === 'upload' ? '正在备份当前账号全部学习记录…' : '正在读取备份…'
+      try {
+        const api = await import('../learning-api')
+        if (action === 'upload') {
+          const saved = await api.uploadRecordBackup()
+          versions.value = null
+          actionNote.value = `已备份 ${saved.count} 条，版本 ${saved.id.slice(-8)}`
+        } else if (action === 'list') {
+          versions.value = (await api.recordBackupVersions()).versions
+          actionNote.value = versions.value.length ? '' : '暂无学习记录备份'
+        } else {
+          await api.downloadRecordBackup(id)
+          actionNote.value = ''
+        }
+      } catch (error) {
+        actionNote.value = error instanceof Error ? error.message : '备份操作失败'
+      } finally {
+        backupBusy.value = false
+      }
+    }
     const confirmDelete = ref<LearningRecordSummary | null>(null)
     const confirmHeading = ref<HTMLElement | null>(null)
     const unsyncedWarning = ref(false)
@@ -199,6 +226,17 @@ export default defineComponent({
 
     return () => (
       <section class="ls-records ls-records-shared" aria-label="成绩记录">
+        {loadServerSession() ? <div>
+          <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('upload')}>备份全部学习记录到服务器</button>
+          <button class="ghost sm" disabled={backupBusy.value} onClick={() => {
+            if (versions.value) versions.value = null
+            else void backup('list')
+          }}>{versions.value ? '收起版本' : '备份版本'}</button>
+          {versions.value?.map(v => <div key={v.id}>
+            {new Date(v.createdAt).toLocaleString()} · {v.manifest.source} · {v.manifest.count} 条 · {v.id.slice(-8)}
+            <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('download', v.id)}>下载 JSON</button>
+          </div>)}
+        </div> : null}
         <div class="ls-filters">
           <input type="search" value={search.value} placeholder="搜索成绩或试卷" aria-label="搜索成绩记录"
             onInput={(e) => { search.value = (e.target as HTMLInputElement).value }} />
