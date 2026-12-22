@@ -432,12 +432,20 @@ internal class WorkspaceStudyView(
             }.show().track()
     }
 
+    private fun directoryIds(row: JSONObject): Set<String> = buildSet {
+        add(row.optString("directoryId"))
+        val extra = row.optJSONObject("body")?.optJSONArray("additionalDirectoryIds")
+        if (extra != null) for (index in 0 until extra.length()) {
+            (extra.opt(index) as? String)?.takeIf { it.isNotEmpty() }?.let { add(it) }
+        }
+    }
+
     private fun matches(f: Filters): List<JSONObject> {
         val dirs = mutableSetOf(f.folder)
         val folders = data.rows("folders")
         if (f.folder.isNotEmpty()) while (dirs.addAll(folders.filter { it.optString("parentId") in dirs }.map { it.id })) Unit
         return data.rows("items").filter { row ->
-            (f.folder.isBlank() || row.optString("directoryId") in dirs) &&
+            (f.folder.isBlank() || directoryIds(row).any { it in dirs }) &&
                 (f.read.isEmpty() || read(row.id) == (f.read == "已读")) &&
                 f.flags.all { marked(it, row.id) } &&
                 f.tags.all { tag -> row.getJSONArray("tags").let { a -> (0 until a.length()).any { a.getString(it) == tag } } } &&
@@ -446,7 +454,8 @@ internal class WorkspaceStudyView(
     }
 
     private fun metadata(row: JSONObject): String {
-        val folder = data.rows("folders").find { it.id == row.optString("directoryId") }?.optString("name").orEmpty()
+        val directories = directoryIds(row)
+        val folder = data.rows("folders").filter { it.id in directories }.joinToString("、") { it.optString("name") }
         val ids = row.getJSONArray("tags").let { a -> List(a.length()) { a.getString(it) }.toSet() }
         val names = data.rows("tags").filter { it.id in ids }.joinToString("、") { it.getString("name") }
         return listOfNotNull(folder.takeIf { it.isNotBlank() }?.let { "分类：$it" },

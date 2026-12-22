@@ -139,6 +139,11 @@ public static class WorkspaceEndpoints
         return Results.Ok(new { cursor, since, spaces, folders, tags, links, items, removed });
     }
 
+    private static IEnumerable<string> AdditionalDirectories(JsonNode? body) =>
+        body is JsonObject obj && obj["additionalDirectoryIds"] is JsonArray ids
+            ? ids.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null).OfType<string>()
+            : [];
+
     private static bool ValidBody(string kind, JsonObject body)
     {
         static bool Present(JsonNode? value) => value is JsonValue v &&
@@ -310,7 +315,21 @@ public static class WorkspaceEndpoints
                         SELECT d.payload AS "Payload",d.version AS "Version" FROM recite_drafts d
                         WHERE d.account_id={a} AND d.workspace_id={space}
                         """).ToListAsync();
-                    if (drafts.Any(d => JsonNode.Parse(d.Payload)?["row"]?["directoryId"]?.ToString() == id) ||
+                    var wordRows = kind == "words" ? await db.Database.SqlQuery<DataRow>($"""
+                        SELECT id AS "Id",workspace_id AS "WorkspaceId",directory_id AS "DirectoryId",
+                        title AS "Title",body_json AS "Body",rev AS "Rev"
+                        FROM recite_items WHERE account_id={a} AND workspace_id={space}
+                        """).ToListAsync() : [];
+                    var related = wordRows.Select(row => (Row: row, Body: JsonNode.Parse(row.Body) as JsonObject))
+                        .Where(x => AdditionalDirectories(x.Body).Contains(id) ||
+                            (x.Row.DirectoryId == id && folder != null && AdditionalDirectories(x.Body).Contains(folder)))
+                        .ToList();
+                    if (drafts.Any(d =>
+                    {
+                        var row = JsonNode.Parse(d.Payload)?["row"];
+                        return row?["directoryId"]?.ToString() == id || AdditionalDirectories(row?["body"]).Contains(id) ||
+                            related.Any(x => x.Row.Id == row?["id"]?.ToString());
+                    }) ||
                         await db.Database.SqlQuery<int>($"""
                             SELECT 1 AS "Value" FROM recite_items i JOIN recite_drafts d
                             ON d.account_id=i.account_id AND d.workspace_id=i.workspace_id AND d.id=i.id
@@ -324,6 +343,17 @@ public static class WorkspaceEndpoints
                             UPDATE recite_items SET directory_id={folder},rev={next}
                             WHERE account_id={a} AND workspace_id={space} AND directory_id={id}
                             """);
+                    foreach (var (word, body) in related)
+                    {
+                        var primary = word.DirectoryId == id ? folder : word.DirectoryId;
+                        var remaining = AdditionalDirectories(body).Where(v => v != id && v != primary);
+                        body!["additionalDirectoryIds"] = new JsonArray(remaining.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray());
+                        var updated = body.ToJsonString();
+                        await db.Database.ExecuteSqlInterpolatedAsync($"""
+                            UPDATE recite_items SET body_json={updated},rev={next}
+                            WHERE account_id={a} AND workspace_id={space} AND id={word.Id}
+                            """);
+                    }
                     await db.Database.ExecuteSqlInterpolatedAsync($"""
                         UPDATE recite_directories SET parent_id={source.ParentId}
                         WHERE account_id={a} AND workspace_id={space} AND parent_id={id}
@@ -342,6 +372,16 @@ public static class WorkspaceEndpoints
                 case "item" when edit.Body != null && folder != null:
                     if (!ValidBody(kind, edit.Body))
                         return Api.Error(400, "INVALID_BODY", "请检查自定义题、正文、挖空答案数量、导图节点或配对两侧是否完整");
+                    if (edit.Body.ContainsKey("additionalDirectoryIds"))
+                    {
+                        if (kind != "words" || edit.Body["additionalDirectoryIds"] is not JsonArray categories) return Invalid();
+                        var extra = AdditionalDirectories(edit.Body).ToHashSet(StringComparer.Ordinal);
+                        if (extra.Count != categories.Count || extra.Remove(folder)) return Invalid();
+                        var all = await db.Database.SqlQuery<string>($"""
+                            SELECT id AS "Value" FROM recite_directories WHERE account_id={a} AND workspace_id={space}
+                            """).ToListAsync();
+                        if (!extra.IsSubsetOf(all)) return Invalid();
+                    }
                     var json = edit.Body.ToJsonString();
                     if (edit.Id == null)
                         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO recite_items VALUES({a},{id},{space},{folder},{name},{json},2147483647,{next})");

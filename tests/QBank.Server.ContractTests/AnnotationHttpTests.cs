@@ -81,6 +81,53 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task WordCanAppearInMultipleCategoriesWithoutCreatingAnotherItem()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        await ReciteMigration.ImportAsync(db, "a1");
+        const string path = "/v1/recite/v2/";
+        async Task<JsonElement> Read(string endpoint)
+        {
+            using var response = await _client.SendAsync(Request(HttpMethod.Get, path + endpoint));
+            return await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        }
+        async Task<JsonElement> Save(object body)
+        {
+            using var response = await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body: body));
+            return await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var snapshot = await Read("snapshot");
+        long cursor = snapshot.GetProperty("cursor").GetInt64();
+        var created = await Save(new { action = "space", cursor, title = "测试词库", kind = "words" });
+        var workspaceId = created.GetProperty("id").GetString()!;
+        cursor = created.GetProperty("cursor").GetInt64();
+        var primary = (await Read("snapshot?workspaceId=" + workspaceId)).GetProperty("folders")[0].GetProperty("id").GetString()!;
+        var folder = await Save(new { action = "folder", cursor, workspaceId, title = "文化传承" });
+        var extra = folder.GetProperty("id").GetString()!;
+        cursor = folder.GetProperty("cursor").GetInt64();
+        var draft = new { action = "item", cursor, workspaceId, directoryId = primary, title = "源远流长",
+            body = new { text = "源远流长", meaning = "历史悠久", additionalDirectoryIds = new[] { extra } } };
+        using var rejected = await _client.SendAsync(Request(HttpMethod.Post, path + "edit", body:
+            draft with { body = draft.body with { additionalDirectoryIds = new[] { "unavailable" } } }));
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        var saved = await Save(draft);
+        using var downloaded = await _client.SendAsync(Request(HttpMethod.Get, path + "snapshot?workspaceId=" + workspaceId));
+        var entry = Assert.Single((await downloaded.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+        Assert.Equal(saved.GetProperty("id").GetString(), entry.GetProperty("id").GetString());
+        Assert.Equal(primary, entry.GetProperty("directoryId").GetString());
+        Assert.Equal(extra, entry.GetProperty("body").GetProperty("additionalDirectoryIds")[0].GetString());
+
+        cursor = saved.GetProperty("cursor").GetInt64();
+        await Save(new { action = "deleteFolder", cursor, id = extra, workspaceId, confirmDelete = true });
+        var delta = await Read("changes?after=" + cursor);
+        var changed = Assert.Single(delta.GetProperty("items").EnumerateArray());
+        Assert.Equal(entry.GetProperty("id").GetString(), changed.GetProperty("id").GetString());
+        Assert.Equal(primary, changed.GetProperty("directoryId").GetString());
+        Assert.Empty(changed.GetProperty("body").GetProperty("additionalDirectoryIds").EnumerateArray());
+    }
+
+    [Fact]
     public async Task WorkspaceSnapshotAndIncrementalEdit()
     {
         using var scope = _host.Services.CreateScope();

@@ -14,6 +14,22 @@ if (!HTMLDialogElement.prototype.showModal) {
   HTMLDialogElement.prototype.close = function () { this.open = false }
 }
 
+it('词条在多个分类可见，但全部分类只计一次', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.folders.push({ id: 'topic', workspaceId: 'w', name: '文化传承' })
+  data.items[0].body.additionalDirectoryIds = ['topic', 'topic', 'f']
+  store.data.value = data
+  const page = mount(WorkspacePage, { props: { store } })
+  const folders = page.findAll('.ws-categories .sb-item')
+  expect(folders.map(b => b.get('small').text())).toEqual(['1', '1', '1'])
+  for (const folder of folders) {
+    await folder.trigger('click')
+    expect(page.get('.ws-list').text()).toContain('成语甲')
+  }
+  page.unmount()
+})
+
 async function chooseAction(label: string) {
   const menu = document.querySelectorAll<HTMLButtonElement>('.action-menu button')
   Array.from(menu).find(b => b.textContent === label)!.click()
@@ -265,6 +281,7 @@ it('新条目发布先同步草稿版本，发布成功后清理本机副本', a
   const store = useWorkspaces()
   const data = fixture()
   store.data.value = data
+  data.folders.push({id:'topic', workspaceId:'w', name:'文化传承'})
   store.drafts = async () => []
   store.commit = vi.fn(async () => ({id:'draft', cursor:12}))
   store.edit = vi.fn(async () => {
@@ -275,10 +292,11 @@ it('新条目发布先同步草稿版本，发布成功后清理本机副本', a
   const vm = page.vm as unknown as {actions: WorkspaceActions}
   await page.get('.ws-tools .accent').trigger('click')
   await page.get('[aria-label="条目名称"]').setValue('新条目')
+  await page.get('[aria-label="附加分类"] input').setValue(true)
   expect(vm.actions.count).toBe(1)
   await vm.actions.publish()
   expect(store.commit).toHaveBeenCalledWith(expect.objectContaining({action:'draft', id:expect.stringMatching(/^draft-/)}))
-  expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'item', id:undefined, draftVersion:12, title:'新条目'}))
+  expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'item', id:undefined, draftVersion:12, title:'新条目', body:expect.objectContaining({additionalDirectoryIds:['topic']})}))
   expect(vm.actions.count).toBe(0)
   expect(page.get('[data-entry="new"]').text()).toContain('新条目')
   page.unmount()

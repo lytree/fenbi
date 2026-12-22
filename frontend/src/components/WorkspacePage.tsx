@@ -5,7 +5,7 @@ import WorkspaceImport from './WorkspaceImport'
 import { fields } from '../workspace-import'
 import { grow, growAll } from '../util'
 import { nextTick, watch, computed, defineComponent, onBeforeUnmount, ref, type PropType } from 'vue'
-import { kinds, workspaceIssue, type Entry, type Folder, type Space, type WorkspaceActions, type WorkspaceDraft, type Kind, type useWorkspaces } from '../workspaces'
+import { kinds, workspaceIssue, entryDirectoryIds, type Entry, type Folder, type Space, type WorkspaceActions, type WorkspaceDraft, type Kind, type useWorkspaces } from '../workspaces'
 import type { MindMapNode } from '../types'
 import MindMapGraph from './MindMapGraph'
 import { theme } from '../theme'
@@ -300,7 +300,7 @@ export const WorkspacePreview = defineComponent({
         <div class="ws-android-scroll" key={active.id}>
           <AndroidStudy key={JSON.stringify([active.body.pairs, active.body.text, active.body.answers])}
             item={active} kind={type} metadata={<div class="ws-reading-tags">
-              {props.folders.filter(f => f.id === active.directoryId).map(f => <span class="ws-category">{f.name}</span>)}
+              {props.folders.filter(f => entryDirectoryIds(active).includes(f.id)).map(f => <span class="ws-category">{f.name}</span>)}
               {props.tags.filter(t => active.tags.includes(t.id)).map(t => <span>{t.name}</span>)}
             </div>}/>
         </div>
@@ -553,7 +553,7 @@ export default defineComponent({
       if (published(id)) uncertain.value = id
     }
     function meta(row: Entry) {
-      const folder = folders.value.find(f => f.id === row.directoryId)?.name
+      const folder = folders.value.filter(f => entryDirectoryIds(row).includes(f.id)).map(f => f.name).join('、')
       const names = tags.value.filter(t => row.tags.includes(t.id)).map(t => t.name)
       const value = [folder && '分类：'+folder, names.length ? '标签：'+names.join('、') : ''].filter(Boolean).join(' · ')
       return value ? <small>{value}</small> : null
@@ -564,7 +564,7 @@ export default defineComponent({
     const categoryCounts = computed(() => {
       const counts = new Map<string, number>()
       for (const row of rows.value) {
-        if (row.workspaceId === spaceId.value) counts.set(row.directoryId, (counts.get(row.directoryId) ?? 0) + 1)
+        if (row.workspaceId === spaceId.value) for (const id of entryDirectoryIds(row)) counts.set(id, (counts.get(id) ?? 0) + 1)
       }
       return counts
     })
@@ -598,7 +598,7 @@ export default defineComponent({
       if (props.learning && directory.value) for (const { folder: f } of folderRows.value) if (f.parentId && ids.has(f.parentId)) ids.add(f.id)
       return rows.value.filter(i => i.workspaceId === spaceId.value &&
         (visibility.value === 'all' || !!i.hidden === (visibility.value === 'hidden')) &&
-        (!directory.value || ids.has(i.directoryId)) && tagIds.value.every(t => i.tags.includes(t)) &&
+        (!directory.value || entryDirectoryIds(i).some(id => ids.has(id))) && tagIds.value.every(t => i.tags.includes(t)) &&
         (!filter.value || state.value[filter.value].includes(i.id)) &&
         (!query.value || (i.title + JSON.stringify(i.body)).includes(query.value.trim())))
     })
@@ -679,7 +679,7 @@ export default defineComponent({
         const issue = hasConflict(d) ? '云端版本已变化，请核对草稿' :
           d.row.tags.some(id => !tagSet.has(id)) ? '请检查已失效的标签' :
           d.links.some(id => !itemIds.has(id) || id === d.row.id) ? '请检查已失效的关联条目' :
-          !categories.has(d.row.directoryId) ? '请选择分类' : workspaceIssue(space.value.kind, d.row)
+          entryDirectoryIds(d.row).some(id => !categories.has(id)) ? '请选择有效分类' : workspaceIssue(space.value.kind, d.row)
         if (issue) {
           directory.value = query.value = ''
           tagIds.value = []
@@ -776,8 +776,26 @@ export default defineComponent({
           <button disabled={busy.value} onClick={() => preserveCopy(row)}>另存本机副本</button></p>}
         <div inert={busy.value}>
           <div class="ws-properties">
-          <select class="field small" aria-label="所在分类" value={row.directoryId} onChange={e => { row.directoryId = (e.target as HTMLSelectElement).value; dirty.value = true }}>
+          <select class="field small" aria-label="所在分类" value={row.directoryId} onChange={e => {
+              row.directoryId = (e.target as HTMLSelectElement).value
+              if (body.additionalDirectoryIds) body.additionalDirectoryIds = body.additionalDirectoryIds.filter(id => id !== row.directoryId)
+              dirty.value = true
+            }}>
             {folders.value.map(f => <option value={f.id}>{f.name}</option>)}</select>
+          {type === 'words' && <details class="ws-extra-categories">
+            <summary>附加分类（{entryDirectoryIds(row).length - 1}）</summary>
+            <div class="ws-tag-options" role="group" aria-label="附加分类">
+              {folders.value.filter(f => f.id !== row.directoryId).map(f => <label key={f.id}>
+                <input type="checkbox" checked={entryDirectoryIds(row).includes(f.id)} onChange={e => {
+                  const selected = new Set(body.additionalDirectoryIds ?? [])
+                  if ((e.target as HTMLInputElement).checked) selected.add(f.id)
+                  else selected.delete(f.id)
+                  body.additionalDirectoryIds = [...selected]
+                  dirty.value = true
+                }}/>{f.name}
+              </label>)}
+            </div>
+          </details>}
           {tags.value.filter(t => row.tags.includes(t.id)).map(t => <button class="active" onClick={() => {
             row.tags = toggle(row.tags,t.id); dirty.value = true
           }}>{t.name} ×</button>)}
@@ -1028,6 +1046,8 @@ export default defineComponent({
     const destination = ref('')
     const folderDialog = ref<HTMLDialogElement>()
     const affected = computed(() => data.value.items.filter(i => i.workspaceId === spaceId.value && i.directoryId === removing.value?.id))
+    const affectedMemberships = computed(() => data.value.items.filter(i => i.workspaceId === spaceId.value &&
+      entryDirectoryIds(i).includes(removing.value?.id ?? '')))
     const alternatives = computed(() => folders.value.filter(f => f.id !== removing.value?.id))
     function spaceMenu(e: MouseEvent, w: Space) {
       const options: Action[] = [
@@ -1053,7 +1073,7 @@ export default defineComponent({
       if (!id || busy.value || !folders.value.some(f => f.id === id)) return false
       const members = new Set(data.value.items.filter(i => i.workspaceId === spaceId.value && i.directoryId === id).map(i => i.id))
       if (members.size && folders.value.length < 2) return false
-      const belongs = (row: Entry) => row.workspaceId === spaceId.value && (row.directoryId === id || members.has(row.id))
+      const belongs = (row: Entry) => row.workspaceId === spaceId.value && (entryDirectoryIds(row).includes(id) || data.value.items.some(i => i.id === row.id && entryDirectoryIds(i).includes(id)))
       return !(dirty.value && draft.value && belongs(draft.value)) && !Object.values(drafts.value).some(d => belongs(d.row))
     }
     function folderMenu(e: MouseEvent, id: string) {
@@ -1071,14 +1091,15 @@ export default defineComponent({
     async function deleteFolder() {
       const folder = removing.value
       if (!folder || !canLeave() || folder.workspaceId !== spaceId.value) return
-      const ids = new Set(affected.value.map(i => i.id))
+      const ids = new Set(affectedMemberships.value.map(i => i.id))
+      const movedCount = affected.value.length
       folderDialog.value?.close()
       if (Object.values(drafts.value).some(d => d.row.workspaceId === folder.workspaceId &&
-          (d.row.directoryId === folder.id || ids.has(d.row.id)))) {
+          (entryDirectoryIds(d.row).includes(folder.id) || ids.has(d.row.id)))) {
         error.value = '分类中有草稿，请先发布或丢弃草稿'
         return
       }
-      const to = ids.size ? destination.value : undefined
+      const to = movedCount ? destination.value : undefined
       await save({action:'deleteFolder', id:folder.id, workspaceId:folder.workspaceId, directoryId:to, confirmDelete:true}, () => {
         if (store.warning.value || folders.value.some(f => f.id === folder.id)) return
         if (directory.value === folder.id) directory.value = to || ''
@@ -1086,7 +1107,7 @@ export default defineComponent({
           const moved = published(draft.value.id)
           if (moved) open(moved, expanded.value)
         }
-        error.value = ids.size ? `分类已删除，已转移 ${ids.size} 个条目` : '分类已删除'
+        error.value = movedCount ? `分类已删除，已转移 ${movedCount} 个条目` : '分类已删除'
       })
     }
     function categoryBar() {
@@ -1098,7 +1119,7 @@ export default defineComponent({
       return <aside class="sheetbar ws-categories" aria-label="分类" onContextmenu={e => folderMenu(e,'')}>
         <dialog ref={folderDialog} aria-label="删除分类" onContextmenu={e => { e.stopPropagation(); if (!nativeEditing(e)) e.preventDefault() }}>
           <h3>删除分类「{removing.value?.name}」？</h3>
-          <p>仅删除分类，子分类将上移一级。</p>
+          <p>仅删除分类，不会删除词条。附加分类关联将移除，子分类将上移一级。</p>
           {!!affected.value.length && (alternatives.value.length
             ? <label>将全部 {affected.value.length} 个条目（含隐藏条目）转移至
                 <select value={destination.value} onChange={e => destination.value = (e.target as HTMLSelectElement).value}>{alternatives.value.map(f => <option value={f.id}>{f.name}</option>)}</select></label>
