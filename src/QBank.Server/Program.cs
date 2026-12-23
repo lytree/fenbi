@@ -19,6 +19,7 @@ builder.Services.AddDbContextPool<QBankDbContext>(
     poolSize: 8);
 builder.Services.AddSingleton(_ => new MediaStore(mediaPath));
 builder.Services.AddHttpClient("grading-ai");
+builder.Services.AddHostedService<AiGradingWorker>();
 // 题库导入 / 媒体上传不限制 multipart 体积（请求体上限在下面一并放开）。
 builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = long.MaxValue);
 // 局域网自动发现：UDP 48787 应答探测包 + mDNS 广告 _qbank._tcp.local，

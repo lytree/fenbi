@@ -150,6 +150,8 @@ public static class GradingEndpoints
                 body.Value.TryGetProperty("includeMaterial", out var include) && include.ValueKind == JsonValueKind.True);
             if (error == "REV_CONFLICT")
                 return Api.Error(409, "REVISION_CONFLICT", "题目已更新，请刷新后重试");
+            if (error == "AI_RUBRIC_REQUIRED")
+                return Api.Error(400,"AI_RUBRIC_REQUIRED","请先配置完整评分细则，或直接人工评分");
             if (error == "AI_NOT_CONFIGURED")
                 return Api.Error(503, "AI_NOT_CONFIGURED", "尚未配置 Server AI，请直接人工评分");
             if (error == "AI_UNAVAILABLE")
@@ -192,6 +194,7 @@ public static class GradingEndpoints
             return Results.Json(new { answer = RecordStore.ToDto(answer!) }, JsonSerializerOptions.Web);
         });
 
+        app.MapAiGradingJobs();
         return app;
     }
 }

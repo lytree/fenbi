@@ -27,6 +27,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<PaperVersion> PaperVersions => Set<PaperVersion>();
     public DbSet<RecordRow> Records => Set<RecordRow>();
     public DbSet<RecordAnswerRow> RecordAnswers => Set<RecordAnswerRow>();
+    public DbSet<AiGradingJobItem> AiGradingJobItems => Set<AiGradingJobItem>();
     public DbSet<RecordItemRow> RecordItems => Set<RecordItemRow>();
     public DbSet<DraftAnswerRow> DraftAnswers => Set<DraftAnswerRow>();
     public DbSet<ReviewEventRow> ReviewEvents => Set<ReviewEventRow>();
@@ -93,6 +94,8 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.SubmittedAt });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.ClientSessionId });
         model.Entity<RecordAnswerRow>().HasKey(a => new { a.RecordGid, a.QuestionGid });
+        model.Entity<AiGradingJobItem>().HasIndex(a => new { a.AccountId, a.JobId });
+        model.Entity<AiGradingJobItem>().HasIndex(a => new { a.State, a.CreatedAt });
         model.Entity<RecordItemRow>().HasKey(i => new { i.RecordGid, i.QuestionGid });
         model.Entity<RecordItemRow>().HasIndex(i => new { i.RecordGid, i.Position });
         model.Entity<DraftAnswerRow>().HasKey(d => new { d.RecordGid, d.QuestionGid });

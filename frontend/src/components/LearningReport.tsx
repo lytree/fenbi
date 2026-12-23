@@ -2,6 +2,7 @@ import {
   computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue'
 import AiExplainDialog from './AiExplainDialog'
+import LearningGrading from './LearningGrading'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../types'
 import { answerToQuestion } from '../learning-model'
@@ -343,6 +344,7 @@ export default defineComponent({
               ))}</ul>
             </div>
           ) : null}
+          {(a.pendingReview || a.aiSuggestion || a.reviewStatus === 'confirmed') && record.value && <LearningGrading key={record.value.gid+':'+a.gid} answer={a} recordGid={record.value.gid} onRefresh={async()=>{const pos=position.value;await refresh();position.value=pos}} onRetry={()=>props.onPractice([answerToQuestion(a)],'主观题订正重练',false)}/>}
           {a.comment ? (
             <blockquote class="lr-comment"><b>教师评语</b><p>{a.comment}</p></blockquote>
           ) : null}

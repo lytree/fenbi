@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using QBank.Server.Grading;
 
 namespace QBank.Server.Endpoints.Support;
 
@@ -32,21 +33,11 @@ public static class AiEndpoints
             var timeoutSec = Math.Clamp(Api.Int(body.Value, "timeoutSec", 60), 5, 180);
             var strictRequest = body.Value.TryGetProperty("request", out var requestNode) &&
                                 requestNode.ValueKind == JsonValueKind.Object;
-            var question = strictRequest
-                ? null
-                : await ResolveQuestionAsync(db, account.Id, body.Value, questionGid);
-            if (!strictRequest && question is null)
-            {
-                return Api.Error(400, "BAD_REQUEST", "缺少 questionGid 或 question 题面快照");
-            }
-            var system = strictRequest ? GradeSystemPrompt :
-                "你是一名严谨的考试主观题初评助手。只输出一个 JSON 对象，不要输出 markdown 代码块。" +
-                "字段：score（数字，建议得分）、dimensions（数组，每项 {name,score,max}，可空）、" +
-                "coveredPoints（字符串数组，覆盖到的评分要点，可空）、reason（字符串，简短说明）。" +
-                "你的结果只是建议，不是最终分。";
-            var includeMaterial = !body.Value.TryGetProperty("includeMaterial", out var im) ||
-                                  im.ValueKind != JsonValueKind.False;
-            var user = strictRequest ? requestNode.GetRawText() : BuildPrompt(question!, text, includeMaterial);
+            if (!strictRequest || Api.Int(requestNode,"requestVersion") != 2 || Api.Int(requestNode,"evidenceVersion") != 2
+                || !requestNode.TryGetProperty("rubric",out var rubric) || rubric.ValueKind!=JsonValueKind.Array || rubric.GetArrayLength()==0)
+                return Api.Error(400,"AI_RUBRIC_REQUIRED","批改仅支持 V2 完整量表，请更新客户端或人工评分");
+            var system = GradeSystemPrompt + EvidencePrompt;
+            var user = requestNode.GetRawText();
             var started = Api.Now();
             try
             {
@@ -55,22 +46,8 @@ public static class AiEndpoints
                     {
                         new { role = "system", content = system },
                         new { role = "user", content = user },
-                    }, 0.2, 1_600, timeoutSec, started);
-                var suggestion = ParseSuggestion(content);
-                return Results.Json(new
-                {
-                    // strict 模式供 Android 严格解析；旧客户端仍可读取 suggestion。
-                    content,
-                    suggestion = new
-                    {
-                        score = suggestion.Score,
-                        dimensions = suggestion.Dimensions,
-                        coveredPoints = suggestion.CoveredPoints,
-                        reason = suggestion.Reason,
-                    },
-                    model = gateway.Model,
-                    requestId = request.HttpContext.TraceIdentifier,
-                });
+                    }, 0.2, 6000, timeoutSec, started);
+                return Results.Json(new { content, model = gateway.Model, requestId = request.HttpContext.TraceIdentifier });
             }
             catch (AiUpstreamException e)
             {
@@ -161,6 +138,40 @@ public static class AiEndpoints
             }
         });
 
+        app.MapPost("/v1/records/{recordGid}/questions/{questionGid}/ai-suggestion", async (
+            HttpRequest request, QBankDbContext db, IConfiguration config, string recordGid, string questionGid) =>
+        {
+            var account = await Api.Auth(request, db, Api.Now());
+            if(account is null) return Api.Unauthorized();
+            var body = await Api.ReadJson(request,64*1024);
+            if(body is null || Api.Int(body.Value,"baseRev")<=0) return Api.Error(400,"BAD_REQUEST","缺少评分版本");
+            var gateway=LoadGateway(config);
+            using var http=new HttpClient { Timeout=TimeSpan.FromSeconds(120) };
+            var grader=new OpenAiCompatibleGrader(http,gateway?.BaseUrl,gateway?.Model,gateway?.ApiKey);
+            var (answer,error)=await GradingService.SuggestAiAsync(db,account.Id,recordGid,questionGid,
+                Api.Int(body.Value,"baseRev"),grader,account.Id,Api.Now(),request.HttpContext.RequestAborted,
+                body.Value.TryGetProperty("includeMaterial",out var include)&&include.ValueKind==JsonValueKind.True);
+            if(error=="REV_CONFLICT")return Api.Error(409,"REVISION_CONFLICT","成绩已更新，请刷新");
+            if(error=="AI_RUBRIC_REQUIRED")return Api.Error(400,"AI_RUBRIC_REQUIRED","请先配置完整评分细则，或直接人工评分");
+            if(error=="AI_NOT_CONFIGURED")return NotConfigured();
+            if(error!=null)return Api.Error(400,"AI_SUGGESTION_FAILED","AI 初评未完成，请检查评分依据或人工评分");
+            return Results.Json(new {answer=RecordStore.ToDto(answer!)},JsonSerializerOptions.Web);
+        });
+        app.MapPost("/v1/records/{recordGid}/questions/{questionGid}/self-grade", async (
+            HttpRequest request,QBankDbContext db,string recordGid,string questionGid) =>
+        {
+            var account=await Api.Auth(request,db,Api.Now());
+            if(account is null)return Api.Unauthorized();
+            var body=await Api.ReadJson(request,1024*1024);
+            if(body is null||Api.Int(body.Value,"baseRev")<=0)return Api.Error(400,"BAD_REQUEST","缺少评分版本");
+            var (answer,error)=await GradingService.ConfirmManualAsync(db,account.Id,recordGid,questionGid,
+                Api.Number(body.Value,"score",double.NaN),Api.Text(body.Value,"comment"),
+                Api.JsonText(body.Value,"rubricScoresJson","rubricScores"),Api.Int(body.Value,"baseRev"),account.Id,Api.Now(),request.HttpContext.RequestAborted);
+            if(error=="REV_CONFLICT")return Api.Error(409,"REVISION_CONFLICT","成绩已更新，请刷新");
+            if(error!=null)return Api.Error(400,"GRADE_INVALID",error);
+            return Results.Json(new {answer=RecordStore.ToDto(answer!)},JsonSerializerOptions.Web);
+        });
+
         return app;
     }
 
@@ -171,7 +182,7 @@ public static class AiEndpoints
 只能依据给定参考答案、评分要点和 rubric 评分，不得虚构题目或其他作答。评分必须位于 0 到 fullScore；有 rubric 时，每个维度只能使用给定 id，分数不得超过该维度 maxScore，且 suggestedScore 必须等于维度分数合计。
 只输出一个 JSON 对象，不要 Markdown、代码块、解释性前后缀或额外字段，结构如下：
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "suggestedScore": 数字,
   "dimensionScores": {"维度id": 数字},
   "covered": ["已覆盖要点"],
@@ -181,6 +192,12 @@ public static class AiEndpoints
   "model": "实际使用的模型名"
 }
 没有 rubric 时 dimensionScores 必须为空对象。covered/missing 必须是字符串数组；uncertainty 只能是 low、medium、high。
+""";
+
+    private const string EvidencePrompt = """
+若请求 evidenceVersion=2，改用 schemaVersion=2，增加 evidence 数组，每个 rubric id 恰好一次。
+每项 {"id":"维度id","score":数字,"quote":"原作答中的连续逐字证据（零分可为空）","reason":"命中或缺失原因与订正建议"}。
+正分必须有原文证据，维度得分与 evidence 一致，禁止捏造、改写、超分。
 """;
 
     private const string ExplainSystemPrompt = """
@@ -332,25 +349,6 @@ public static class AiEndpoints
         await db.SaveChangesAsync();
     }
 
-    private static string BuildPrompt(Question question, string text, bool includeMaterial)
-    {
-        var parts = new List<string>
-        {
-            $"[题型] {question.Type}",
-            $"[题干]\n{question.Stem}",
-        };
-        if (includeMaterial && !string.IsNullOrWhiteSpace(question.Material))
-        {
-            parts.Add($"[材料]\n{question.Material}");
-        }
-        if (!string.IsNullOrWhiteSpace(question.Answer)) parts.Add($"[参考答案]\n{question.Answer}");
-        if (!string.IsNullOrWhiteSpace(question.Analysis)) parts.Add($"[解析]\n{question.Analysis}");
-        if (!string.IsNullOrWhiteSpace(question.Keywords)) parts.Add($"[评分要点]\n{question.Keywords}");
-        var answer = text.Length > 20_000 ? text[..20_000] : text;
-        parts.Add($"[学生作答]\n{answer}");
-        return string.Join("\n\n", parts);
-    }
-
     private static string BuildUpstreamUrl(string baseUrl)
     {
         var trimmed = baseUrl.TrimEnd('/');
@@ -384,53 +382,4 @@ public static class AiEndpoints
         return "";
     }
 
-    private sealed record Suggestion(
-        double? Score, List<object> Dimensions, List<string> CoveredPoints, string Reason);
-
-    private static Suggestion ParseSuggestion(string content)
-    {
-        var text = content.Trim();
-        var start = text.IndexOf('{');
-        var end = text.LastIndexOf('}');
-        if (start >= 0 && end > start)
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(text[start..(end + 1)]);
-                var root = document.RootElement;
-                double? score = root.TryGetProperty("score", out var scoreElement) &&
-                                scoreElement.ValueKind == JsonValueKind.Number
-                    ? scoreElement.GetDouble()
-                    : null;
-                var dimensions = new List<object>();
-                if (root.TryGetProperty("dimensions", out var dims) && dims.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var dim in dims.EnumerateArray())
-                    {
-                        dimensions.Add(dim.ValueKind == JsonValueKind.Object
-                            ? JsonSerializer.Deserialize<object>(dim.GetRawText()) ?? new { }
-                            : dim.GetRawText());
-                    }
-                }
-                var points = new List<string>();
-                if (root.TryGetProperty("coveredPoints", out var covered) &&
-                    covered.ValueKind == JsonValueKind.Array)
-                {
-                    points.AddRange(covered.EnumerateArray()
-                        .Where(v => v.ValueKind == JsonValueKind.String)
-                        .Select(v => v.GetString() ?? ""));
-                }
-                var reason = root.TryGetProperty("reason", out var reasonElement) &&
-                             reasonElement.ValueKind == JsonValueKind.String
-                    ? reasonElement.GetString() ?? ""
-                    : "";
-                return new Suggestion(score, dimensions, points, reason);
-            }
-            catch (JsonException)
-            {
-                // 落到下面按纯文本处理
-            }
-        }
-        return new Suggestion(null, [], [], text);
-    }
 }

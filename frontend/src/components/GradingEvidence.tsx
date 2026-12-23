@@ -13,7 +13,7 @@ export default defineComponent({
       {evidence.length ? <ol class="ge-points">{evidence.map(point => <li key={point.id}>
         <div class="ge-point-title"><b>{point.text}</b><span class={['ge-chip', 'ge-'+point.status]}>{({covered:'命中',partial:'部分命中',missing:'未命中'} as Record<string,string>)[point.status] ?? '待核'} · {point.score}/{point.maxScore}</span></div>
         {point.quote && <blockquote>{point.quote}{p.answer && !p.answer.includes(point.quote) && <small>（当前答案中未找到原文，请核对）</small>}</blockquote>}
-        <p>{point.reason}</p></li>)}</ol> : <div class="ge-legacy"><small>未配置逐点量表或为旧版建议，不能验证逐点证据。</small>
+        <p>{point.reason}</p></li>)}</ol> : <div class="ge-legacy"><small>暂无有效逐点证据，请重新初评或人工评分。</small>
         {!!s.covered?.length && <p>已覆盖：{s.covered.join('、')}</p>}{!!s.missing?.length && <p>待完善：{s.missing.join('、')}</p>}</div>}
       <h4>综合反馈与订正建议</h4><p>{s.reason || '暂无补充'}</p>
     </section>

@@ -805,6 +805,21 @@ export async function serverSuggestGrade(
   })
 }
 
+export async function learnerSuggestGrade(session:ServerSession,recordGid:string,questionGid:string,baseRev:number,includeMaterial:boolean):Promise<{answer:Record<string,unknown>}> {
+  return request(session,`/v1/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/ai-suggestion`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseRev,includeMaterial})})
+}
+export async function learnerConfirmGrade(session:ServerSession,recordGid:string,questionGid:string,payload:{score:number;comment:string;baseRev:number;rubricScoresJson?:string}):Promise<{answer:Record<string,unknown>}> {
+  return request(session,`/v1/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/self-grade`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
+}
+export interface AiJobItem { id:string; recordGid:string; questionGid:string; state:string; attempts:number; errorCode:string; createdAt:number; updatedAt:number }
+export interface AiJob { jobId:string; created:number; items:AiJobItem[] }
+export async function serverCreateAiJob(session:ServerSession,items:{recordGid:string;questionGid:string;baseRev:number}[],includeMaterial=false):Promise<{jobId:string;total:number;skipped:number}> {
+  return request(session,'/v2/grading/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({items,includeMaterial})})
+}
+export async function serverAiJobs(session:ServerSession):Promise<AiJob[]> { return request(session,'/v2/grading/jobs') }
+export async function serverAiJobAction(session:ServerSession,jobId:string,action:'cancel'|'retry'):Promise<Record<string,number>> {
+  return request(session,'/v2/grading/jobs/'+encodeURIComponent(jobId)+'/'+action,{method:'POST'})
+}
 /* ---------------------------------------------------------------- 媒体文件 */
 
 /** 题目只存媒体路径，避免把编辑器所在机器的地址带到其他设备。 */

@@ -1,12 +1,13 @@
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import {
   loadServerSession, serverConfirmGrade, serverGradingQueue, serverGradingRecord,
-  serverSuggestGrade, serverPreviewAttempt, serverConfirmAttempt,
+  serverSuggestGrade, serverPreviewAttempt, serverConfirmAttempt, serverCreateAiJob,
   type GradingQueueItem, type ServerSession,
 } from '../server-api'
 import { renderStem } from '../markdown'
 import { beginEditorJob, updateEditorJob } from '../editor-jobs'
 import GradingEvidence from './GradingEvidence'
+import GradingJobsPanel from './GradingJobsPanel'
 import { gradeSuggestion } from '../grading-evidence'
 
 type Filter = 'pending' | 'confirmed' | 'pending_key' | 'all'
@@ -55,7 +56,7 @@ export default defineComponent({
     const aiConfigured = ref(false)
     const includeMaterial = ref(false)
     const batchRunning = ref(false)
-    const batchCancelled = ref(false)
+    const jobsRefresh = ref(0)
     const packageFile = ref<File | null>(null)
     const importingPackage = ref(false)
     const packagePreview = ref('')
@@ -190,24 +191,15 @@ export default defineComponent({
 
     const runBatch = async () => {
       if (batchRunning.value || suggesting.value || saving.value || !session.value) return
-      const scope = items.value.filter(x => x.pendingReview && !x.aiSuggestionJson && String(x.userAnswer || '').trim())
+      const scope = items.value.filter(x => x.pendingReview && !gradeSuggestion(x.aiSuggestionJson) && String(x.userAnswer || '').trim())
       if (!scope.length || !window.confirm(`对当前页 ${scope.length} 道无建议的待评题发送 AI 初评请求？仅保存建议，不确认成绩。`)) return
-      const activeSession = session.value
-      const include = includeMaterial.value
-      const job = beginEditorJob('grading','批量 AI 初评',`${scope.length} 道待评题`)
-      batchRunning.value = true; batchCancelled.value = false
-      let done = 0, failed = 0
+      batchRunning.value = true
       try {
-        for (const item of scope) {
-          if (batchCancelled.value) break
-          try { await serverSuggestGrade(activeSession,item.recordGid,item.questionGid,item.rev,include); done++ }
-          catch { failed++ }
-          updateEditorJob(job,'running',`已生成 ${done}，失败 ${failed}，剩余 ${scope.length-done-failed}`)
-        }
-        updateEditorJob(job,batchCancelled.value?'cancelled':failed?'failed':'success',`已生成 ${done}，失败 ${failed}，未处理 ${scope.length-done-failed}；成功建议已保存`)
-        await load()
-        notice.value = `批改建议：成功 ${done}，失败 ${failed}，未处理 ${scope.length-done-failed}。可再次批量重试未完成题。`
-      } finally { batchRunning.value = false }
+        const job = await serverCreateAiJob(session.value,scope.map(x=>({recordGid:x.recordGid,questionGid:x.questionGid,baseRev:x.rev})),includeMaterial.value)
+        jobsRefresh.value++
+        notice.value = `已加入服务器任务：${job.total} 道，跳过 ${job.skipped} 道。离开页面后继续运行。`
+      } catch(e) { error.value=e instanceof Error?e.message:'批量任务创建失败' }
+      finally { batchRunning.value = false }
     }
     const confirm = async (goNext: boolean) => {
       if (!current.value || !session.value || saving.value || suggesting.value || loading.value || conflict.value) return
@@ -329,6 +321,7 @@ export default defineComponent({
             <button class="btn" disabled={offset.value + items.value.length >= total.value || saving.value || loading.value} onClick={() => void load(offset.value + limit)}>下一页</button>
           </div>}
         </header>
+        {session.value && <GradingJobsPanel session={session.value} refreshKey={jobsRefresh.value} onChanged={()=>{if(!saving.value&&!suggesting.value&&!loading.value)void load()}}/>}
         <details class="grading-package-import">
           <summary>从文件导入作答包（JSON / ZIP）</summary>
           <div class="grading-package-row">
@@ -401,13 +394,13 @@ export default defineComponent({
                     </div>
                   )}
                   <div class="ge-actions"><label><input type="checkbox" checked={includeMaterial.value} onChange={e => { includeMaterial.value = (e.target as HTMLInputElement).checked }} />发送材料（可选）</label><small>发送题干、作答及评分依据到已配置的 AI。</small></div>
-                  <button type="button" class="btn" disabled={suggesting.value || !aiConfigured.value || !current.value.pendingReview || batchRunning.value}
+                  <button type="button" class="btn" disabled={suggesting.value || !aiConfigured.value || !current.value.pendingReview || batchRunning.value || !rubric.value.length}
                     title={aiConfigured.value ? '仅生成建议，不直接定分' : '管理员未配置 Server AI，可直接人工评分'}
                     onClick={() => void requestSuggestion()}>
                     {suggesting.value ? '正在请求 AI…' : '生成 AI 建议'}
                   </button>
                   <button type="button" class="btn" disabled={!aiConfigured.value || suggesting.value || saving.value || batchRunning.value} onClick={() => void runBatch()}>当前页批量初评</button>
-                  {batchRunning.value && <button class="btn" onClick={() => { batchCancelled.value = true }}>取消剩余任务</button>}
+                  {batchRunning.value && <span>正在提交任务…</span>}
                 </section>
               </div>
               {conflict.value && <div role="alert">评分版本已更新，当前显示本地草稿。服务器得分 {current.value.earned}，评语 {current.value.comment || '无'}

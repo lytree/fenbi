@@ -14,6 +14,21 @@ public static class AiRubricEvidence
     public const string Version = "grading-evidence-v2";
     private const double Epsilon = 1e-7;
 
+    public static bool IsCurrentSuggestion(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            using var doc=JsonDocument.Parse(json);
+            var root=doc.RootElement;
+            return root.ValueKind==JsonValueKind.Object && root.TryGetProperty("schemaVersion",out var v)
+                && v.ValueKind==JsonValueKind.Number && v.TryGetInt32(out var version) && version==2
+                && root.TryGetProperty("advisoryOnly",out var advisory) && advisory.ValueKind==JsonValueKind.True
+                && root.TryGetProperty("evidence",out var rows) && rows.ValueKind==JsonValueKind.Array && rows.GetArrayLength()>0;
+        }
+        catch(JsonException){return false;}
+    }
+
     public static string Fingerprint(AiGradingRequest request) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.GradingJson + "\n" + request.ResponseJson))).ToLowerInvariant();
 
@@ -76,15 +91,36 @@ public static class AiRubricEvidence
             var ordered = points.Select(p => evidence[p.Id]).ToArray();
             var total = Math.Round(ordered.Sum(p => p.Score), 8);
             if (total > request.FullScore + Epsilon) return null;
-            // 同一份原文可能支持不同维度（例如表达和内容）；提示人工核查重复计分。
-            var duplicateQuotes = ordered.Where(p => p.Score > 0).GroupBy(p => p.Quote).Any(g => g.Count() > 1);
+            // 同一条逐字证据不能重复计入多个评分点。
+            if (ordered.Where(p => p.Score > 0).GroupBy(p => p.Quote, StringComparer.Ordinal).Any(g => g.Count() > 1))
+                return null;
             var reasonText = Text(root, "reason");
             if (reasonText.Length == 0 || reasonText.Length > 4000) return null;
-            if (duplicateQuotes) { confidence = Math.Min(confidence, 0.5); reasonText += "；同一处证据用于多维度，请核对是否重复给分。"; }
+            var ruleNote = AnswerRuleNote(request);
+            if (ruleNote.Length > 0) { confidence = Math.Min(confidence, .7); reasonText += "\n" + ruleNote; }
             return new(total, confidence, reasonText, ordered.Where(p => p.Score > 0).Select(p => p.Text).ToArray(),
                 model, Version, "", ordered, Fingerprint(request));
         }
         catch (JsonException) { return null; }
+    }
+
+    private static string AnswerRuleNote(AiGradingRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.ResponseJson)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(request.ResponseJson);
+            var r=doc.RootElement;
+            if (r.ValueKind != JsonValueKind.Object) return "";
+            var exclude=Text(r,"charCount")=="excluding_punctuation";
+            var count=request.UserAnswer.EnumerateRunes().Count(c=>!Rune.IsWhiteSpace(c)&&(!exclude||!Rune.IsPunctuation(c)));
+            var min=Number(r,"minChars",out var minValue)?minValue:0;
+            var max=Number(r,"maxChars",out var maxValue)?maxValue:0;
+            if ((min>0&&count<min)||(max>0&&count>max))
+                return $"程序字数检查：{count} 字，要求 {min}–{(max>0?max.ToString():"不限")}；请按正式评分细则人工核对，不额外自动扣分。";
+            return "";
+        }
+        catch(JsonException){return "";}
     }
 
     private static string Text(JsonElement row, string key) =>

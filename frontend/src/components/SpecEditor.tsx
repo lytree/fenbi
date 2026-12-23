@@ -193,8 +193,7 @@ export default defineComponent({
       const names=labels[kind] ?? labels.general
       const share = Math.floor(total/names.length*100)/100 || total/names.length
       const values=names.map((label,i)=>({id:'point'+(i+1),text:label,maxScore:i===names.length-1?String(Number((total-share*(names.length-1)).toFixed(8))):String(share)}))
-      setRubric(values)
-      setQuestionSpec(q(), 'gradingSpec', patchGradingSpec(gradingRaw.value, {mode:'rubric'}))
+      setQuestionSpec(q(), 'gradingSpec', patchGradingSpec(gradingRaw.value, {mode:'rubric', rubric:values.map(v=>({...v,maxScore:Number(v.maxScore)}))}))
     }
     const addRubric = () => {
       const used = new Set(rubric.value.map((item) => item.id))

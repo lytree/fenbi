@@ -27,7 +27,7 @@ object AiBatchPlanner {
     fun plan(results: List<AnswerResult>, includeSharedMaterial: Boolean): Plan {
         val items = ArrayList<Item>()
         val skipped = ArrayList<Pair<Long, String>>()
-        results.filter { it.pendingReview && it.aiSuggestionJson.isNullOrBlank() }.forEach { result ->
+        results.filter { it.pendingReview && (it.aiSuggestionJson.isNullOrBlank() || runCatching { AiSuggestion.fromStoredJson(it.aiSuggestionJson!!) }.isFailure) }.forEach { result ->
             val q = result.question
             val request = try {
                 AiGradingRequest.fromQuestion(

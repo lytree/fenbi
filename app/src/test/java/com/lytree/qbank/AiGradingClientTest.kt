@@ -238,13 +238,15 @@ class AiGradingClientTest {
         userAnswer = "我的答案",
         fullScore = 20.0,
         referenceAnswer = "参考答案",
-        scoringPoints = listOf("要点")
+        scoringPoints = listOf("要点"),
+        rubric = listOf(com.lytree.qbank.data.model.RubricDimension("p1","要点",20.0))
     )
 
     private fun suggestionJson(): String = JSONObject().apply {
-        put("schemaVersion", 1)
+        put("schemaVersion", 2)
         put("suggestedScore", 12)
-        put("dimensionScores", JSONObject())
+        put("dimensionScores", JSONObject().put("p1",12))
+        put("evidence",org.json.JSONArray().put(JSONObject().put("id","p1").put("score",12).put("quote","我的答案").put("reason","部分命中")))
         put("covered", org.json.JSONArray().put("要点"))
         put("missing", org.json.JSONArray())
         put("reason", "基本覆盖")

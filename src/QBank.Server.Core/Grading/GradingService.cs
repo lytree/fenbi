@@ -379,19 +379,25 @@ public static class GradingService
         if (!hasSnapshot && !await ContentStore.HistoricalQuestions(db, accountId).AnyAsync(q => q.Gid == questionGid, ct))
             return (null, "AI_MISSING_SNAPSHOT");
         var data = await LoadQuestionDataAsync(db, recordGid, questionGid, ct);
-        var suggestion = await grader.SuggestAsync(new AiGradingRequest(
-            data.Type, data.Stem, data.Answer, data.Analysis, data.Keywords,
+        var aiRequest = new AiGradingRequest(data.Type, data.Stem, data.Answer, data.Analysis, data.Keywords,
             answer.UserAnswer, data.Score > 0 ? data.Score : answer.Full,
-            data.GradingJson, data.ResponseJson, includeMaterial ? data.Material : null), ct);
-        if (suggestion is null) return (null, "AI_UNAVAILABLE");
+            data.GradingJson, data.ResponseJson, includeMaterial ? data.Material : null);
+        if (AiRubricEvidence.Read(aiRequest) is not { Count: > 0 }) return (null, "AI_RUBRIC_REQUIRED");
+        var suggestion = await grader.SuggestAsync(aiRequest,ct);
+        if (suggestion?.Evidence is not { Count: > 0 }) return (null, "AI_UNAVAILABLE");
+        // 旧记录缺少历史快照时，模型请求期间当前题面可能改变。严禁把旧依据的建议写入新版本。
+        if (!hasSnapshot)
+        {
+            var latest = await LoadQuestionDataAsync(db, recordGid, questionGid, ct);
+            if (data != latest) return (null, "REV_CONFLICT");
+        }
         await db.Entry(answer).ReloadAsync(ct);
         if (db.Entry(answer).State == EntityState.Detached || answer.Rev != sourceRev
             || answer.UserAnswer != sourceAnswer || answer.PendingReview == 0 || answer.ReviewStatus == GradingReviewStatus.Confirmed)
             return (null, "REV_CONFLICT");
         var json = JsonSerializer.Serialize(new
         {
-            score = suggestion.Score,
-            schemaVersion = suggestion.Evidence is null ? 1 : 2,
+            schemaVersion = 2,
             suggestedScore = suggestion.Score,
             fullScore = data.Score > 0 ? data.Score : answer.Full,
             dimensionScores = suggestion.Evidence?.ToDictionary(x => x.Id, x => x.Score) ?? new Dictionary<string, double>(),
@@ -405,7 +411,6 @@ public static class GradingService
             rubricVersion = suggestion.RubricVersion,
             confidence = suggestion.Confidence,
             reason = suggestion.Reason,
-            rubricHits = suggestion.RubricHits,
             model = suggestion.Model,
             promptVersion = suggestion.PromptVersion,
             status = "suggested",

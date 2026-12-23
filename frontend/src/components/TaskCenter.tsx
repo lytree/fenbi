@@ -2,6 +2,8 @@ import { computed, defineComponent, ref } from 'vue'
 import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, type CatalogRow } from './WorkbenchParts'
 import ImportPane from './ImportPane'
 import GradingPane from './GradingPane'
+import GradingJobsPanel from './GradingJobsPanel'
+import {loadServerSession} from '../server-api'
 import RecordsPane from './RecordsPane'
 import { jobStatusText, visibleEditorJobs, type EditorJobStatus } from '../editor-jobs'
 type TaskKey='import'|'grading'|'records'
@@ -28,6 +30,7 @@ export default defineComponent({
    return ()=> <main class="wb-task-page" hidden={!p.active} aria-label="任务中心">
      <div hidden={!!selected.value} class="wb-task-catalog">
        <header class="wb-v3-task-head"><div><b>任务中心</b><small>当前会话实际操作；重开页面后以服务端批改、导入记录为准，不会自动重放提交。</small></div><div class="wb-head-actions">{TASKS.map(t=><button class={t.id==='import'?'primary':''} onClick={()=>select(t.id)} title={t.detail}>{t.name}</button>)}</div></header>
+       {loadServerSession() && <GradingJobsPanel session={loadServerSession()} active={p.active&&!selected.value}/>}
        <WorkbenchCatalog title="任务中心" description="跨内容任务在独立工作区处理；不退出原编辑会话。" rows={rows.value} total={rows.value.length} query={query.value} queryLabel="搜索作业名称 / 处理结果" onQuery={v=>query.value=v} filter={filter.value} onFilter={v=>filter.value=v} filters={filters.map(f=>({...f,label:f.label+' '+counts.value[f.value]}))} emptyText="当前会话尚无匹配作业。请从上方入口开始导入或批改，也可在内容工作台进行检查与发布。"/>
      </div>
      <div class="wb-task-detail" hidden={!selected.value}>
