@@ -9,7 +9,7 @@ import { reactive, ref } from 'vue'
 import type { Question } from './types'
 import { currentQuestions, currentSheet, openClientSet, state, toast } from './paper-store'
 import { clientApi as api, serverMode } from './client-api'
-import { responseSpecOf, specItems, specObject, splitAnswerBlanks } from './spec'
+import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis } from './spec'
 import { normKeys } from './qview'
 import {
   canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
@@ -647,19 +647,28 @@ function draftSnapshot(): ExamDraft {
   }
 }
 
+// FIFO writes prevent an older async snapshot from replacing a newer answer.
+let draftWriteTail: Promise<unknown> = Promise.resolve()
 /** 保存浏览器草稿；失败时不静默丢失，把原因放到 exam.draftError。 */
-export async function persistExamDraft(): Promise<void> {
-  if (!exam.open || exam.submitted || !exam.sessionId) return
-  if (!exam.settings.createsRecord) return
+export async function persistExamDraft(): Promise<boolean> {
+  if (!exam.open || exam.submitted || !exam.sessionId) return true
+  if (!exam.settings.createsRecord) return true
   try {
     countAnsweredForToday()
-    await saveDraft(draftSnapshot())
-    exam.draftError = ''
-    void pushDrafts()
+    const snapshot = draftSnapshot()
+    const write = draftWriteTail.catch(() => undefined).then(() => saveDraft(snapshot))
+    draftWriteTail = write
+    await write
+    if (exam.sessionId === snapshot.sessionId) {
+      exam.draftError = ''
+      void pushDrafts()
+    }
+    return true
   } catch (e) {
     exam.draftError = e instanceof Error
       ? `${e.message}。请先用「导出」保存当前作答，避免刷新丢失。`
       : '浏览器草稿保存失败，请先导出当前作答。'
+    return false
   }
 }
 
@@ -1006,7 +1015,7 @@ export function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = 
   })
 
   const answered = isAnswered(q, resp)
-  if (!q.answer.trim() && !(q.type === 'subjective' && q.keywords.trim())) {
+  if (!hasScoringBasis(q)) {
     return base({ pending: true })
   }
 
@@ -1021,7 +1030,7 @@ export function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = 
       const ok = actual.length > 0 && sameKeys(actual, expected)
       const subset = actual.length > 0 && actual.every((k) => expected.includes(k))
       const partial = !ok && subset && q.type === 'uncertain' && policy.uncertainPartial !== false
-      const multiPartial = !ok && subset && q.type === 'multi' && policy.multiPartial !== false
+      const multiPartial = !ok && subset && q.type === 'multi' && policy.multiPartial === true
       const earned = ok ? full : partial ? full * 0.5 : multiPartial ? (full * actual.length) / Math.max(expected.length, 1) : 0
       return base({ correct: ok, partial: partial || multiPartial, earned })
     }

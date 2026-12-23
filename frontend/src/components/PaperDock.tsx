@@ -1,3 +1,4 @@
+import { hasScoringBasis } from '../spec'
 import { defineComponent, nextTick, ref } from 'vue'
 import type { PropType } from 'vue'
 import { currentQuestions, focusQuestion, state } from '../paper-store'
@@ -66,7 +67,7 @@ export default defineComponent({
     /** 缺答案的题数：记录页按 'miss' 标，没有标就视为答案齐全 */
     const missingCount = (): number => {
       if (props.marks) return props.marks.filter((m) => m === 'miss').length
-      return currentQuestions().filter((q) => !q.answer.trim()).length
+      return currentQuestions().filter((q) => !hasScoringBasis(q)).length
     }
 
     const groups = (): DockGroup[] => {
@@ -81,7 +82,7 @@ export default defineComponent({
     /** 一格的类名：当前题高亮 > 调用方给的状态 > 缺答案 */
     const cellCls = (i: number): string[] => {
       const mark = props.marks?.[i] ?? ''
-      const miss = props.marks ? mark === 'miss' : !currentQuestions()[i]?.answer.trim()
+      const miss = props.marks ? mark === 'miss' : !hasScoringBasis(currentQuestions()[i])
       // 记录页没有「当前题」这回事（题目也不在 store 里），别给格子镀一圈当前态
       const follow = props.pick ? props.current === i : isFocused(i)
       return ['dock-cell', follow && 'on', mark, miss && 'miss'].filter(Boolean) as string[]

@@ -37,7 +37,7 @@ afterEach(() => { vi.restoreAllMocks() })
 
 it.each([
   ['single', 'A', '回答正确'], ['truefalse', '错误', '回答错误'],
-  ['multi', 'A,C', '部分正确'], ['uncertain', 'A,B', '部分正确'], ['single', '', '待补答案'],
+  ['multi', 'A,C', '回答错误'], ['uncertain', 'A,B', '部分正确'], ['single', '', '待补答案'],
 ] as const)('%s 试答按正式规则反馈 %s，且不改题目或考试状态', async (type, answer, verdict) => {
   currentQuestions().push(make(type, answer))
   const paper = JSON.stringify(state.paper)

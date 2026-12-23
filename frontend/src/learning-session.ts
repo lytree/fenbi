@@ -495,6 +495,6 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
 }
 
 /** 退出但保留草稿；返回会话 id 供界面提示。 */
-export async function leaveLearningExam(): Promise<void> {
-  if (!exam.submitted) await persistExamDraft()
+export async function leaveLearningExam(): Promise<boolean> {
+  return exam.submitted || await persistExamDraft()
 }

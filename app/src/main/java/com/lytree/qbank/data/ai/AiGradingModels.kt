@@ -409,6 +409,8 @@ data class AiSuggestion(
             if (dimensions.isNotEmpty() && abs(dimensions.values.sum() - score) > AI_SCORE_EPSILON)
                 throw AiInvalidResponse("保存的维度分合计无效")
             val evidence = parseStoredEvidence(json, dimensions)
+            if (abs(evidence.sumOf { it.maxScore } - fullScore) > AI_SCORE_EPSILON)
+                throw AiInvalidResponse("证据满分合计无效")
             val requestedAt = requireLong(json, "requestedAt")
             val respondedAt = requireLong(json, "respondedAt")
             if (requestedAt < 0L || respondedAt < 0L) throw AiInvalidResponse("AI 建议时间无效")
@@ -460,6 +462,7 @@ data class AiSuggestion(
             val array = json.optJSONArray("evidence") ?: throw AiInvalidResponse("缺少保存的证据")
             if (array.length() != scores.size || scores.isEmpty()) throw AiInvalidResponse("证据与量表不一致")
             val seen = HashSet<String>()
+            val quotes = HashSet<String>()
             return (0 until array.length()).map { i ->
                 val item = array.optJSONObject(i) ?: throw AiInvalidResponse("证据格式错误")
                 val id = requireString(item, "id", 160)
@@ -470,8 +473,9 @@ data class AiSuggestion(
                 val quote = requireString(item, "quote", 3000)
                 val start = item.optInt("start", -1)
                 val end = item.optInt("end", -1)
-                if ((score > 0 && (quote.isBlank() || start < 0)) ||
-                    (quote.isNotEmpty() && (start < 0 || end - start != quote.length))) throw AiInvalidResponse("证据位置无效")
+                if ((score > 0 && (quote.isBlank() || start < 0 || !quotes.add(quote))) ||
+                    (quote.isNotEmpty() && (start < 0 || end - start != quote.length)) ||
+                    (quote.isEmpty() && (start != -1 || end != -1))) throw AiInvalidResponse("证据位置无效")
                 AiPointEvidence(id, requireString(item,"text",4000), max, score,
                     if (score <= AI_SCORE_EPSILON) "missing" else if (score >= max - AI_SCORE_EPSILON) "covered" else "partial",
                     quote,start,end,requireString(item,"reason",2000))

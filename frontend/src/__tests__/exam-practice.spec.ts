@@ -106,7 +106,8 @@ describe('练习单题判题与答案可见性', () => {
     expect(canShowAnswer(multi)).toBe(false)
     expect(judgeChoiceImmediately(multi)).toBeNull()
     const result = confirmQuestion(multi)
-    expect(result?.partial).toBe(true)
+    expect(result?.partial).toBe(false)
+    expect(result?.earned).toBe(0)
     expect(canShowAnswer(multi)).toBe(true)
 
     const single = makeQuestion(3)

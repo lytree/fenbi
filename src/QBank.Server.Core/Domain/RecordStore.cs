@@ -1,4 +1,5 @@
 using System.Text.Json;
+using QBank.Server.Grading;
 using Microsoft.EntityFrameworkCore;
 
 namespace QBank.Server.Domain;
@@ -148,7 +149,10 @@ public static class RecordStore
         var rubric = Api.JsonText(payload, "rubricScoresJson", "rubricScores");
         if (rubric.Length > 0) row.RubricScoresJson = rubric;
         var ai = Api.JsonText(payload, "aiSuggestionJson", "aiSuggestion");
-        if (ai.Length > 0) row.AiSuggestionJson = ai;
+        if (ai.Length > 0 && AiRubricEvidence.IsCurrentSuggestion(ai, row.UserAnswer, row.Full))
+            row.AiSuggestionJson = ai;
+        else if (row.UserAnswer != savedUserAnswer)
+            row.AiSuggestionJson = null;
         var state = Api.JsonText(payload, "answerStateJson", "answerState");
         if (state.Length > 0) row.AnswerStateJson = state;
         if (!preserveServerScore)
@@ -211,7 +215,8 @@ public static class RecordStore
         reviewStatus = a.ReviewStatus,
         selfEarned = a.SelfEarned,
         rubricScoresJson = Api.ParseJson(a.RubricScoresJson ?? "", null),
-        aiSuggestionJson = Api.ParseJson(a.AiSuggestionJson ?? "", null),
+        aiSuggestionJson = AiRubricEvidence.IsCurrentSuggestion(a.AiSuggestionJson, a.UserAnswer, a.Full)
+            ? Api.ParseJson(a.AiSuggestionJson ?? "", null) : null,
         answerStateJson = Api.ParseJson(a.AnswerStateJson ?? "", null),
         gradingVersion = a.GradingVersion,
         gradingSource = a.GradingSource,

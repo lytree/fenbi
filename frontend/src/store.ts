@@ -6,6 +6,7 @@ import {
 } from './paper-store'
 import { api, serverMode } from './api'
 import { qtextDiagnostics } from './markdown'
+import { hasScoringBasis } from './spec'
 
 export { state, ui } from './paper-store'
 export {
@@ -154,7 +155,7 @@ export function localIssues(q: Question): QIssue[] {
     const empty = q.options.findIndex(o => !o.text.trim())
     out.push({ level: 'error', field: empty < 0 ? 'add-option' : `option-${empty}`, message: '选择题至少要 2 个有内容的选项' })
   }
-  if (!q.answer.trim()) {
+  if (!hasScoringBasis(q)) {
     out.push({ level: 'warn', field: 'answer', message: '还没填答案（App 里按「待补答案」处理）' })
   } else if (['single', 'multi', 'uncertain'].includes(q.type)) {
     const letters = ansSet(q)
@@ -1341,7 +1342,7 @@ export function bankOverview(): BankOverview {
     if (q.disabled) continue
     counts.all += 1
     counts[difficultyKey(q.difficulty)] += 1
-    if (!q.answer.trim()) missingAnswer += 1
+    if (!hasScoringBasis(q)) missingAnswer += 1
     if (!q.analysis.trim()) missingAnalysis += 1
     if (!q.knowledge.trim()) missingKnowledge += 1
   }
@@ -1438,7 +1439,7 @@ const visibleCache = computed(() => {
       if (q.disabled) return
       const hasIssue = localIssues(q).length > 0
       if (state.filter === 'issue' && !hasIssue) return
-      if (state.filter === 'noanswer' && q.answer.trim()) return
+      if (state.filter === 'noanswer' && hasScoringBasis(q)) return
       if (state.filter === 'noanalysis' && q.analysis.trim()) return
       if (state.filter === 'noknowledge' && q.knowledge.trim()) return
       if (state.filter === 'group' && !groupAt(groups, i)) return

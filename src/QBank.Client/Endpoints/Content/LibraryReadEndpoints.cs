@@ -145,6 +145,10 @@ public static class LibraryReadEndpoints
                         && q.Answer.Trim() == ""),
                 })
                 .ToListAsync();
+            var completeRubrics = (await ScoringBasisCounts.ValidBlankAnswers(db.Questions.AsNoTracking().Where(q =>
+                q.Disabled == 0 && query.Any(p => p.Gid == q.PaperGid))))
+                .GroupBy(x => x.PaperGid).ToDictionary(g => g.Key, g => g.Count());
+            papers = papers.Select(p => p with { missingAnswers = Math.Max(0, p.missingAnswers - completeRubrics.GetValueOrDefault(p.gid)) }).ToList();
             return Results.Json(new { papers });
         });
 

@@ -1,3 +1,4 @@
+import { hasScoringBasis } from '../spec'
 import {
   computed, defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch,
 } from 'vue'
@@ -33,7 +34,7 @@ export default defineComponent({
     const split = useSplitGroup(pane)
     const visible = computed(() => currentQuestions().filter(q => !q.disabled))
     const chapters = computed(() => chaptersOf(visible.value))
-    const marks = computed(() => visible.value.map(q => q.answer.trim() ? '' : 'miss'))
+    const marks = computed(() => visible.value.map(q => hasScoringBasis(q) ? '' : 'miss'))
     const content = computed(() => {
       const qs = visible.value
       if (!qs.length) return <div class="pv-empty">这份卷还没有启用的题目</div>

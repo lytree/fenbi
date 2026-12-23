@@ -1888,10 +1888,15 @@ class ExamActivity : AppCompatActivity() {
         }
         DbWrites.submit {
             if (!db.canWriteDraft(rid)) return@submit
+            val saveStarted = System.currentTimeMillis()
             val spent = db.getQuestionTimes(rid)[qid] ?: 0
             if (db.saveDraftAnswer(rid, qid, state?.toEnvelopeJson()?.toString() ?: "{}", value,
                     isMarked, spent, savedAt)) {
                 db.updateSessionPosition(rid, position)
+                // Keep save timing evidence for the immediate single-question write path.
+                Log.d("QBankDraft",
+                    "device=${android.os.Build.MODEL} api=${android.os.Build.VERSION.SDK_INT} " +
+                        "record=$rid questions=1 ms=${System.currentTimeMillis() - saveStarted}")
             }
         }
     }

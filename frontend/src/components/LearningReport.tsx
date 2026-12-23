@@ -6,6 +6,7 @@ import LearningGrading from './LearningGrading'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../types'
 import { answerToQuestion } from '../learning-model'
+import { referenceAnswerFallback } from '../spec'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
 import { theme, toggleTheme } from '../theme'
 import { answerText, normKeys, optionListHtml } from '../qview'
@@ -326,7 +327,7 @@ export default defineComponent({
             ? <><div class="lr-revealed-options" innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div><div class="lr-answer-grid"><div class="is-right"><span>正确答案</span><strong>{answerText(a.type,a.answer)||'待补答案'}</strong></div><div class="is-mine"><span>你的答案</span><strong>{answerText(a.type,a.userAnswer)||'未作答'}</strong></div></div></>
             : (
               <div class="lr-answer-grid">
-                <div class="is-right"><span>正确答案 / 参考答案</span><strong>{answerText(a.type, a.answer) || '待补答案'}</strong></div>
+                <div class="is-right"><span>正确答案 / 参考答案</span><strong>{answerText(a.type, a.answer) || referenceAnswerFallback(answerToQuestion(a))}</strong></div>
                 <div class="is-mine"><span>你的答案</span><strong>{structuredAnswer(a)}</strong></div>
               </div>
             )}

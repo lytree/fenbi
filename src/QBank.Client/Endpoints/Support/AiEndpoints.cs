@@ -147,7 +147,7 @@ public static class AiEndpoints
             if(body is null || Api.Int(body.Value,"baseRev")<=0) return Api.Error(400,"BAD_REQUEST","缺少评分版本");
             var gateway=LoadGateway(config);
             using var http=new HttpClient { Timeout=TimeSpan.FromSeconds(120) };
-            var grader=new OpenAiCompatibleGrader(http,gateway?.BaseUrl,gateway?.Model,gateway?.ApiKey);
+            var grader=AiGatewaySettings.CreateGrader(http,config);
             var (answer,error)=await GradingService.SuggestAiAsync(db,account.Id,recordGid,questionGid,
                 Api.Int(body.Value,"baseRev"),grader,account.Id,Api.Now(),request.HttpContext.RequestAborted,
                 body.Value.TryGetProperty("includeMaterial",out var include)&&include.ValueKind==JsonValueKind.True);
@@ -255,16 +255,7 @@ public static class AiEndpoints
         };
     }
 
-    private sealed record AiGateway(string BaseUrl, string ApiKey, string Model);
-
-    private static AiGateway? LoadGateway(IConfiguration config)
-    {
-        var baseUrl = (config["AI:BaseUrl"] ?? Environment.GetEnvironmentVariable("QBANK_AI_URL") ?? "").Trim();
-        var apiKey = (config["AI:ApiKey"] ?? Environment.GetEnvironmentVariable("QBANK_AI_KEY") ?? "").Trim();
-        var model = (config["AI:Model"] ?? Environment.GetEnvironmentVariable("QBANK_AI_MODEL") ?? "").Trim();
-        if (baseUrl.Length == 0 || apiKey.Length == 0) return null;
-        return new AiGateway(baseUrl, apiKey, model.Length == 0 ? "gpt-4o-mini" : model);
-    }
+    private static AiGatewaySettings? LoadGateway(IConfiguration config) => AiGatewaySettings.Load(config);
 
     private static IResult NotConfigured() =>
         Api.Error(503, "AI_NOT_CONFIGURED", "服务端未配置 AI（AI:BaseUrl / AI:ApiKey / AI:Model）");
@@ -277,7 +268,7 @@ public static class AiEndpoints
 
     /// <summary>统一上游 Chat Completions 调用、超时、审计与错误口径；密钥不进入响应和审计。</summary>
     private static async Task<string> CompleteAsync(
-        AiGateway gateway,
+        AiGatewaySettings gateway,
         HttpRequest request,
         QBankDbContext db,
         string accountId,

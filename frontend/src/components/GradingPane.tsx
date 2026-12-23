@@ -380,9 +380,9 @@ export default defineComponent({
                       })}
                     </ol>
                   )}
-                  <div class="grading-reference"><b>参考答案：</b><span innerHTML={renderStem(String(content.value?.answer || '（缺失）'))} /></div>
+                  <div class="grading-reference"><b>参考答案：</b><span innerHTML={renderStem(String(content.value?.answer || (rubric.value.length ? '（按评分量表评阅）' : content.value?.keywords ? '（按评分要点评阅）' : '（缺失）')))} /></div>
                   <div class="grading-reference"><b>解析：</b><span innerHTML={renderStem(String(content.value?.analysis || '（暂无）'))} /></div>
-                  <div class="grading-reference"><b>评分要点：</b>{content.value?.keywords || '（暂无）'}</div>
+                  <div class="grading-reference"><b>评分要点：</b>{content.value?.keywords || (rubric.value.length ? rubric.value.map(r => (r.text || r.label || r.name || r.id) + ' / ' + r.maxScore + ' 分').join('；') : '（暂无）')}</div>
                 </section>
                 <section>
                   <h4>考生答案</h4>

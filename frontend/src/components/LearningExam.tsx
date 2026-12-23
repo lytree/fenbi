@@ -11,6 +11,7 @@ import {
 import type { Question } from '../types'
 import { askConfirm, askText, toast, TYPE_LABEL } from '../paper-store'
 import { PRESET_LABEL } from '../session'
+import { referenceAnswerFallback } from '../spec'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
 import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml } from '../qview'
 import { api } from '../api'
@@ -75,6 +76,7 @@ export default defineComponent({
     const noteSaving = ref(false)
     let clock: number | undefined
     let draftTimer: number | undefined
+    let saveGeneration = 0
     let stopWatch: (() => void) | undefined
     let autoSubmitted = false
 
@@ -167,17 +169,21 @@ export default defineComponent({
 
     const scheduleSave = () => {
       if (!exam.open || exam.submitted) return
-      saveState.value = navigator.onLine ? 'saving' : 'offline'
+      saveGeneration++
+      saveState.value = 'saving'
       if (draftTimer) window.clearTimeout(draftTimer)
-      draftTimer = window.setTimeout(() => { void saveNow() }, 450)
+      draftTimer = window.setTimeout(() => { draftTimer = undefined; void saveNow() }, 450)
     }
 
     const saveNow = async () => {
+      if (draftTimer) { window.clearTimeout(draftTimer); draftTimer = undefined }
       if (!exam.open || exam.submitted) return
-      saveState.value = navigator.onLine ? 'saving' : 'offline'
-      await persistExamDraft()
-      lastSavedAt.value = Date.now()
-      saveState.value = exam.draftError ? 'error' : navigator.onLine ? 'saved' : 'offline'
+      const generation = ++saveGeneration
+      saveState.value = 'saving'
+      const saved = await persistExamDraft()
+      if (generation !== saveGeneration) return
+      if (saved) lastSavedAt.value = Date.now()
+      saveState.value = saved ? navigator.onLine ? 'saved' : 'offline' : 'error'
       persistExtras()
     }
 
@@ -291,7 +297,7 @@ export default defineComponent({
           }
         }
       }
-      scheduleSave()
+      void saveNow()
     }
 
     const setBlank = (q: Question, i: number, value: string) => {
@@ -302,7 +308,7 @@ export default defineComponent({
       scheduleSave()
     }
 
-    const clearPairs = (q: Question) => { responseOf(q).pairs={}; selectedLeft.value={...selectedLeft.value,[q._uid]:''};scheduleSave() }
+    const clearPairs = (q: Question) => { responseOf(q).pairs={}; selectedLeft.value={...selectedLeft.value,[q._uid]:''};void saveNow() }
     const togglePair = (q: Question, left: string) => {
       selectedLeft.value = {
         ...selectedLeft.value,
@@ -317,7 +323,7 @@ export default defineComponent({
       for (const [l, value] of Object.entries(r.pairs)) if (value === right) delete r.pairs[l]
       r.pairs[left] = right
       selectedLeft.value = { ...selectedLeft.value, [q._uid]: '' }
-      scheduleSave()
+      void saveNow()
     }
 
     const moveOrder = (q: Question, i: number, delta: number) => {
@@ -328,12 +334,12 @@ export default defineComponent({
       ;[next[i], next[target]] = [next[target], next[i]]
       r.order = next
       r.text = ''
-      scheduleSave()
+      void saveNow()
     }
 
     const doConfirm = (q: Question) => {
       confirmQuestion(q)
-      scheduleSave()
+      void saveNow()
     }
 
     const doSubmit = async (automatic = false) => {
@@ -357,7 +363,7 @@ export default defineComponent({
       if (!exam.submitted) {
         const ok = await askConfirm('退出并保存草稿？', '答案、标记、当前题和计时起点会保留；下次从同一试卷入口继续。', '保存并退出')
         if (!ok) return
-        await leaveLearningExam()
+        if (!await leaveLearningExam()) { saveState.value = 'error'; return }
       }
       persistExtras()
       props.onExit()
@@ -393,6 +399,13 @@ export default defineComponent({
 
     const onOnline = () => { if (!exam.submitted) scheduleSave() }
     const onVisibility = () => { if (document.visibilityState === 'hidden' && !exam.submitted) void saveNow() }
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (exam.open && !exam.submitted && exam.settings.createsRecord &&
+          (saveState.value === 'saving' || saveState.value === 'error' || !!draftTimer)) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
 
     onMounted(async () => {
       const extras = loadSessionExtras(exam.sessionId)
@@ -409,7 +422,8 @@ export default defineComponent({
       }, 1000)
       window.addEventListener('keydown', onKeydown)
       window.addEventListener('online', onOnline)
-      window.addEventListener('visibilitychange', onVisibility)
+      document.addEventListener('visibilitychange', onVisibility)
+      window.addEventListener('beforeunload', onBeforeUnload)
       const restored = await (await import('../learning-session')).restoreLearningDraft()
       if (restored) go(exam.position, false)
     })
@@ -421,7 +435,8 @@ export default defineComponent({
       cancelAnimationFrame(frame)
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('online', onOnline)
-      window.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('beforeunload', onBeforeUnload)
     })
 
     watch(() => exam.answers, scheduleSave, { deep: true })
@@ -475,7 +490,7 @@ export default defineComponent({
                   inputmode={numeric ? 'decimal' : undefined}
                   aria-label={count > 1 ? `第 ${i + 1} 空答案` : '填空答案'}
                   placeholder={numeric ? "输入数值（可带单位）" : "输入答案"}
-                  onInput={(e) => setBlank(q, i, (e.target as HTMLInputElement).value)}
+                  onInput={(e) => setBlank(q, i, (e.target as HTMLInputElement).value)} onBlur={() => void saveNow()}
                 />
               </label>
             ))}
@@ -487,7 +502,7 @@ export default defineComponent({
         if (!items.lefts.length || !items.rights.length) {
           return <textarea class="le-textarea" rows={5} value={r.text} disabled={locked}
             placeholder="每行输入一组：左项=右项"
-            onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} />
+            onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()} />
         }
         return (
           <div class="le-match">
@@ -529,8 +544,8 @@ export default defineComponent({
                 </div>
               )
             })}
-            <button class="ghost le-use-order" disabled={locked} onClick={()=>{r.order=shown.slice();r.text='';scheduleSave()}}>使用当前顺序</button>
-            <button class="ghost le-reset-order" disabled={locked} onClick={()=>{r.order=[];r.text='';scheduleSave()}}>恢复题面顺序（未答）</button>
+            <button class="ghost le-use-order" disabled={locked} onClick={()=>{r.order=shown.slice();r.text='';void saveNow()}}>使用当前顺序</button>
+            <button class="ghost le-reset-order" disabled={locked} onClick={()=>{r.order=[];r.text='';void saveNow()}}>恢复题面顺序（未答）</button>
           </div>
         )
       }
@@ -544,7 +559,7 @@ export default defineComponent({
             value={r.text}
             disabled={locked}
             placeholder="在这里作答。交卷后主观题进入待人工评分，不会按 0 分定案。"
-            onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }}
+            onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()}
           ></textarea>
           <span class="le-count" aria-live="polite">{r.text.trim().length} 字{limits?` · ${limits}`:""}</span>
         </div>
@@ -567,7 +582,7 @@ export default defineComponent({
             : (
               <div class="le-answer-grid">
                 <div><span>你的答案</span><strong>{q.type === 'match' ? Object.entries(r.pairs).map(([l,v])=>`${l} → ${v}`).join('；') || r.text || '未作答' : q.type === 'order' ? r.order.join('、') || r.text || '未作答' : q.type === 'fill' ? (isAnswered(q,r) ? r.blanks.map((b,i)=>`第 ${i+1} 空：${b||'未答'}`).join('；') || r.text : '未作答') : r.text || '未作答'}</strong></div>
-                <div><span>正确答案</span><strong>{answerText(q.type, q.answer) || '待补答案'}</strong></div>
+                <div><span>{q.type === 'subjective' ? '评分依据 / 参考答案' : '正确答案'}</span><strong>{answerText(q.type, q.answer) || referenceAnswerFallback(q)}</strong></div>
               </div>
             )}
           {q.analysis.trim() ? <details open class="le-analysis"><summary>解析</summary><div innerHTML={renderMaterial(q.analysis)}></div></details> : null}
@@ -650,7 +665,8 @@ export default defineComponent({
           {exam.draftError || learningSubmit.error ? (
             <div class="le-alert is-error" role="alert">
               <span>{learningSubmit.error || exam.draftError}</span>
-              {exam.submitted ? <button class="ghost sm" disabled={learningSubmit.busy} onClick={() => void doSubmit()}>重试提交</button> : null}
+              {exam.submitted ? <button class="ghost sm" disabled={learningSubmit.busy} onClick={() => void doSubmit()}>重试提交</button> :
+                <button class="ghost sm" onClick={() => void saveNow()}>重试保存</button>}
             </div>
           ) : null}
           {exam.submitted && !learningSubmit.error ? (

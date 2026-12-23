@@ -1,3 +1,4 @@
+import { hasScoringBasis, scoringBasisLabel } from '../spec'
 import { defineComponent, ref } from 'vue'
 import type { Group, Question } from '../types'
 import { api } from '../api'
@@ -132,7 +133,7 @@ export default defineComponent({
             <div class="bt-meta">
               {q.answer.trim()
                 ? <span class="ans">答案 {q.answer}</span>
-                : <span class="warn">待补答案</span>}
+                : <span class={hasScoringBasis(q) ? "ans" : "warn"}>{hasScoringBasis(q) ? scoringBasisLabel(q) : "待补答案"}</span>}
               {q.subject ? <span>{q.subject}</span> : null}
               {q.material ? <span class="chip">材料</span> : null}
               {img ? <span class="chip">图</span> : null}
@@ -166,7 +167,7 @@ export default defineComponent({
       const pool = indexes.filter((i) => !inGroup.has(i))
       const ungrouped = all.filter((_q, i) => !inGroup.has(i)).length
       const score = all.reduce((n, q) => n + (Number.parseFloat(String(q.score)) || 0), 0)
-      const missing = all.filter((q) => !q.answer.trim()).length
+      const missing = all.filter((q) => !hasScoringBasis(q)).length
       const selected = selectedUids()
 
       return (

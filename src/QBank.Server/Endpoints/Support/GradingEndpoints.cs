@@ -104,7 +104,7 @@ public static class GradingEndpoints
                 record = RecordStore.ToDto(record),
                 answers = answers.Select(a => RecordStore.ToDto(a)),
                 revisions = history.Select(RecordEvidence.ToDto),
-                aiConfigured = AiGradingSettings.IsConfigured(),
+                aiConfigured = AiGradingSettings.IsConfigured(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()),
             }, JsonSerializerOptions.Web);
         });
 
@@ -142,7 +142,7 @@ public static class GradingEndpoints
             var body = await Api.ReadJson(request, 64 * 1024);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
             var expectedRev = Api.Int(body.Value, "baseRev");
-            var grader = new OpenAiCompatibleGrader(httpFactory.CreateClient("grading-ai"));
+            var grader = AiGatewaySettings.CreateGrader(httpFactory.CreateClient("grading-ai"), request.HttpContext.RequestServices.GetRequiredService<IConfiguration>());
             var now = Api.Now();
             var (answer, error) = await GradingService.SuggestAiAsync(
                 db, account.Id, recordGid, questionGid, expectedRev, grader,

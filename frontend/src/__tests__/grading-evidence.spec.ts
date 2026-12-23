@@ -8,8 +8,8 @@ describe('AI grading evidence compatibility',()=>{
   })
   it('keeps only valid evidence and stable rubric ids',()=>{
     const p={id:'p1',text:'要点',maxScore:5,score:3,status:'partial',quote:'原文',start:0,end:2,reason:'缺少解释'}
-    expect(gradeSuggestion({schemaVersion:2,advisoryOnly:true,suggestedScore:3,evidence:[p]})?.evidence).toEqual([p])
-    expect(gradeSuggestion({schemaVersion:2,advisoryOnly:true,suggestedScore:3,evidence:[p,{...p,score:6}]})).toBeNull()
+    expect(gradeSuggestion({schemaVersion:2,advisoryOnly:true,suggestedScore:3,fullScore:5,evidence:[p]})?.evidence).toEqual([p])
+    expect(gradeSuggestion({schemaVersion:2,advisoryOnly:true,suggestedScore:3,fullScore:5,evidence:[p,{...p,score:6}]})).toBeNull()
     expect(rubricRows({rubric:[{id:'p1',text:'要点',maxScore:5}]})).toEqual([{id:'p1',text:'要点',maxScore:5}])
   })
 })

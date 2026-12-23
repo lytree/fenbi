@@ -51,7 +51,11 @@ public static class ContentV2Endpoints
                 questionCount = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0),
                 missingAnswers = db.Questions.Count(q => q.PaperGid == p.Gid && q.Disabled == 0 && q.Answer.Trim() == "") })
             .ToListAsync();
+        var completeRubrics = (await ScoringBasisCounts.ValidBlankAnswers(db.Questions.AsNoTracking().Where(q =>
+            q.Disabled == 0 && paperQuery.Any(p => p.Gid == q.PaperGid))))
+            .GroupBy(x => x.PaperGid).ToDictionary(g => g.Key, g => g.Count());
         await tx.CommitAsync();
+        papers = papers.Select(p => p with { missingAnswers = Math.Max(0, p.missingAnswers - completeRubrics.GetValueOrDefault(p.Gid)) }).ToList();
         var counts = papers.GroupBy(p => p.SetGid).ToDictionary(g => g.Key, g => (Count: g.Count(), Questions: g.Sum(p => p.questionCount)));
         return Results.Json(new { schemaVersion = 2, libraries, sets = sets.Select(s => new
         {

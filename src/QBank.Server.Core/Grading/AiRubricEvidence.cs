@@ -14,17 +14,45 @@ public static class AiRubricEvidence
     public const string Version = "grading-evidence-v2";
     private const double Epsilon = 1e-7;
 
-    public static bool IsCurrentSuggestion(string? json)
+    public static bool IsCurrentSuggestion(string? json, string? sourceAnswer = null, double? expectedFull = null)
     {
         if (string.IsNullOrWhiteSpace(json)) return false;
         try
         {
             using var doc=JsonDocument.Parse(json);
             var root=doc.RootElement;
-            return root.ValueKind==JsonValueKind.Object && root.TryGetProperty("schemaVersion",out var v)
-                && v.ValueKind==JsonValueKind.Number && v.TryGetInt32(out var version) && version==2
-                && root.TryGetProperty("advisoryOnly",out var advisory) && advisory.ValueKind==JsonValueKind.True
-                && root.TryGetProperty("evidence",out var rows) && rows.ValueKind==JsonValueKind.Array && rows.GetArrayLength()>0;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schemaVersion", out var v)
+                || v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var version) || version != 2
+                || !root.TryGetProperty("advisoryOnly", out var advisory) || advisory.ValueKind != JsonValueKind.True
+                || !Number(root, "suggestedScore", out var score) || !Number(root, "fullScore", out var full)
+                || full <= 0 || score < 0 || score > full + Epsilon
+                || (expectedFull.HasValue && Math.Abs(expectedFull.Value - full) > Epsilon)
+                || !root.TryGetProperty("evidence", out var rows) || rows.ValueKind != JsonValueKind.Array
+                || rows.GetArrayLength() is < 1 or > 80) return false;
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var quotes = new HashSet<string>(StringComparer.Ordinal);
+            double total = 0, maxima = 0;
+            var hasDimensions = root.TryGetProperty("dimensionScores", out var dimensions);
+            if (hasDimensions && (dimensions.ValueKind != JsonValueKind.Object || dimensions.EnumerateObject().Count() != rows.GetArrayLength())) return false;
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object) return false;
+                var id = Text(row, "id"); var text = Text(row, "text"); var quote = Text(row, "quote");
+                if (string.IsNullOrWhiteSpace(id) || !ids.Add(id) || string.IsNullOrWhiteSpace(text)
+                    || string.IsNullOrWhiteSpace(Text(row, "reason"))
+                    || !Number(row, "score", out var points) || !Number(row, "maxScore", out var max)
+                    || max <= 0 || points < 0 || points > max
+                    || !row.TryGetProperty("start", out var startValue) || startValue.ValueKind != JsonValueKind.Number || !startValue.TryGetInt32(out var start)
+                    || !row.TryGetProperty("end", out var endValue) || endValue.ValueKind != JsonValueKind.Number || !endValue.TryGetInt32(out var end)) return false;
+                var status = points <= Epsilon ? "missing" : points >= max - Epsilon ? "covered" : "partial";
+                if (Text(row, "status") != status
+                    || (quote.Length > 0 ? start < 0 || (long)end - start != quote.Length : start != -1 || end != -1)
+                    || (points > 0 && (string.IsNullOrWhiteSpace(quote) || !quotes.Add(quote)))
+                    || (sourceAnswer is not null && quote.Length > 0 && (end > sourceAnswer.Length || !sourceAnswer.AsSpan(start, end - start).SequenceEqual(quote.AsSpan())))
+                    || (hasDimensions && (!Number(dimensions, id, out var dimensionScore) || Math.Abs(dimensionScore - points) > Epsilon))) return false;
+                total += points; maxima += max;
+            }
+            return Math.Abs(total - score) <= Epsilon && Math.Abs(maxima - full) <= Epsilon;
         }
         catch(JsonException){return false;}
     }
@@ -32,13 +60,15 @@ public static class AiRubricEvidence
     public static string Fingerprint(AiGradingRequest request) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.GradingJson + "\n" + request.ResponseJson))).ToLowerInvariant();
 
-    public static IReadOnlyList<AiRubricPoint>? Read(AiGradingRequest request)
+    public static IReadOnlyList<AiRubricPoint>? Read(AiGradingRequest request) => Read(request.GradingJson, request.FullScore);
+
+    public static IReadOnlyList<AiRubricPoint>? Read(string? gradingJson, double fullScore)
     {
-        if (!double.IsFinite(request.FullScore) || request.FullScore <= 0) return null;
-        if (string.IsNullOrWhiteSpace(request.GradingJson)) return [];
+        if (!double.IsFinite(fullScore) || fullScore <= 0) return null;
+        if (string.IsNullOrWhiteSpace(gradingJson)) return [];
         try
         {
-            using var doc = JsonDocument.Parse(request.GradingJson);
+            using var doc = JsonDocument.Parse(gradingJson);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
             if (!doc.RootElement.TryGetProperty("rubric", out var rows)) return [];
             if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > 80) return null;
@@ -47,14 +77,14 @@ public static class AiRubricEvidence
             foreach (var row in rows.EnumerateArray())
             {
                 if (row.ValueKind != JsonValueKind.Object) return null;
-                var id = Text(row, "id");
-                var text = Text(row, "text");
-                if (text.Length == 0) text = Text(row, "label");
+                var id = Text(row, "id").Trim();
+                var text = Text(row, "text").Trim();
+                if (text.Length == 0) text = Text(row, "label").Trim();
                 if (id.Length == 0 || id.Length > 160 || !ids.Add(id) || text.Length == 0 || text.Length > 4000
                     || !Number(row, "maxScore", out var max) || max <= 0) return null;
                 points.Add(new(id, text, max));
             }
-            if (points.Count > 0 && Math.Abs(points.Sum(p => p.MaxScore) - request.FullScore) > Epsilon) return null;
+            if (points.Count > 0 && Math.Abs(points.Sum(p => p.MaxScore) - fullScore) > Epsilon) return null;
             return points;
         }
         catch (JsonException) { return null; }

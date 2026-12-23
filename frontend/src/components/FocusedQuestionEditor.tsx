@@ -10,6 +10,7 @@ import { plain, renderStem } from '../markdown'
 import { annotationHref } from '../annotation-route'
 import { uiScale } from '../scale'
 import { planMaterialLinks } from '../editor-material-links'
+import { scoringBasisLabel } from '../spec'
 
 export default defineComponent({
  props:{materials:Boolean},
@@ -52,7 +53,7 @@ export default defineComponent({
       markDirty();refreshGroups()
    }
    function groupRow(g:Group) {const first=qs.value[g.start];const id=first._uid;return <div class="v2-group-row" key={'g'+id} data-material-start={g.start}><button aria-label="展开或收起材料题组" aria-expanded={!collapsed.value.has(id)} onClick={()=>{const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}}>{collapsed.value.has(id)?'▸':'▾'}</button><button class="v2-group-name" onClick={()=>{choose(g.start);materialFocus.value=id;reading.value=true}}><b>材料 {state.groups.indexOf(g)+1} · {plain(first.material,18)}</b><small>第 {g.start+1}–{g.end+1} 题 · {g.end-g.start+1} 道</small></button><button aria-label="材料组操作" onClick={()=>beginLinks(g)}>⋯</button></div>}
-   function row(i:number,child:boolean){const q=qs.value[i];return <WorkbenchRow class="v2-question-row" key={q._uid} uid={q._uid} question child={child} active={i===index.value} selectable checked={isSelected(q._uid)} number={i+1} title={plain(q.stem,100)||'（待编写题干）'} meta={TYPE_SHORT[q.type]+' · '+(q.answer?'有答案':'缺答案')+(q.disabled?' · 已隐藏':'')} selectLabel={'选择第'+(i+1)+'题'} menuLabel={'第'+(i+1)+'题操作'} onSelect={()=>choose(i)} onToggle={()=>toggleSelected(q._uid)}/> }
+   function row(i:number,child:boolean){const q=qs.value[i];return <WorkbenchRow class="v2-question-row" key={q._uid} uid={q._uid} question child={child} active={i===index.value} selectable checked={isSelected(q._uid)} number={i+1} title={plain(q.stem,100)||'（待编写题干）'} meta={TYPE_SHORT[q.type]+' · '+scoringBasisLabel(q)+(q.disabled?' · 已隐藏':'')} selectLabel={'选择第'+(i+1)+'题'} menuLabel={'第'+(i+1)+'题操作'} onSelect={()=>choose(i)} onToggle={()=>toggleSelected(q._uid)}/> }
    function directory() {
       let prev=-1
       const nodes=p.materials?state.groups.map((g,i)=>h('button',{key:qs.value[g.start]._uid,class:['v2-material-row',selectedMaterial.value?.start===g.start&&'active'],onClick:()=>{materialFocus.value=qs.value[g.start]._uid;directoryOpen.value=false;void nextTick(()=>{if(panel.value)panel.value.scrollTop=0})}},[h('b',`材料 ${i+1} · ${plain(qs.value[g.start].material,36)}`),h('small',`第 ${g.start+1}–${g.end+1} 题 · ${g.end-g.start+1} 道`)])):indexes.value.map(i=>{const g=groupAt(state.groups,i),header=g&&g.start!==prev;if(g)prev=g.start;else prev=-1;return h('div',{key:qs.value[i]._uid},[header?groupRow(g!):null,(!g||!collapsed.value.has(qs.value[g.start]._uid))?row(i,!!g):null] as unknown as VNodeArrayChildren)})

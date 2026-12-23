@@ -15,6 +15,7 @@ import QTextField from './QTextField'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
 import LessonEditor from './LessonEditor'
 import SpecEditor from './SpecEditor'
+import { hasScoringBasis, scoringBasisLabel } from '../spec'
 
 /**
  * 一道题的卡片。折叠时只有一行摘要（几百道题也不卡），展开才长出输入框。
@@ -134,7 +135,7 @@ export default defineComponent({
               <div class="qsub">
                 {q.answer.trim()
                   ? <span class="ans">答案 {q.answer}</span>
-                  : <span class="ans empty">待补答案</span>}
+                  : <span class={["ans", hasScoringBasis(q) ? "" : "empty"]}>{hasScoringBasis(q) ? scoringBasisLabel(q) : "待补答案"}</span>}
                 {optCount ? <span>{optCount} 选项</span> : null}
                 {hasTypeTree ? <span class="chip">{TYPE_SHORT[q.type]}</span> : null}
                 {diff ? <span class={['chip', 'diff', `d${diff.value}`]}>{diff.label}</span> : null}

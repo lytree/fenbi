@@ -13,6 +13,7 @@ import PaperDock from './PaperDock'
 import { openLesson, openLessonDeck } from '../lesson-player'
 import { questionToLessonTarget } from '../lesson-deck'
 import { clientEnd } from '../platform'
+import { hasScoringBasis, referenceAnswerFallback } from '../spec'
 
 const LESSON_ACT = '<button class="pv-act" data-act="lesson" title="打开单题讲解" aria-label="讲解">▶</button>'
 
@@ -92,7 +93,7 @@ export default defineComponent({
       if (isBlank(q.type)) {
         cells.push({
           k: '参考答案',
-          v: ans ? renderStem(ans) : '<span class="pv-pending">待补</span>',
+          v: ans ? renderStem(ans) : hasScoringBasis(q) ? esc(referenceAnswerFallback(q)) : '<span class="pv-pending">待补</span>',
           cls: 'g',
           long: true,
         })
@@ -138,7 +139,7 @@ export default defineComponent({
     const content = () => {
       const qs = currentQuestions()
       if (!qs.length) return <div class="pv-empty">这份卷还没有题目</div>
-      const missing = qs.filter((q) => !q.answer).length
+      const missing = qs.filter((q) => !hasScoringBasis(q)).length
       const header = '<div class="pv-head"><span class="pv-head-t">答案解析</span>' +
         `<span class="pv-head-n">${qs.length} 题${
           missing ? ` · ${missing} 题待补答案` : ' · 答案齐全'
