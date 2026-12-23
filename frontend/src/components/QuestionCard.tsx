@@ -8,7 +8,7 @@ import {
   removeOption, setQuestionType, toggleAnswer,
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../store'
-import { askText } from '../store'
+import { askText, askConfirm } from '../store'
 import { grow, growAll } from '../util'
 import { plain } from '../markdown'
 import QTextField from './QTextField'
@@ -52,6 +52,16 @@ export default defineComponent({
       grow(el as HTMLTextAreaElement)
     }
 
+    async function changeType(e:Event) {
+      const select=e.target as HTMLSelectElement
+      const q=props.question, prev=q.type, next=select.value as Question['type']
+      if(prev===next)return
+      select.value=prev
+      const destroys=next==='truefalse'&&(q.options.some(o=>o.text.trim())||q.answer.trim())
+      if(destroys&&!await askConfirm('切换为判断题？','现有选项将转换为正确 / 错误。A、B 答案对应转换；其他答案需重新核对。请先导出草稿以保留原选项。','确认转换'))return
+      setQuestionType(q,next)
+      select.value=q.type
+    }
     const addMaterial = async () => {
       const text = await askText({
         title: '给这题加材料',
@@ -153,7 +163,7 @@ export default defineComponent({
                   <label>作答</label>
                   <select
                     class="field small" style="max-width:110px" aria-label="作答类型"
-                    onChange={(e) => setQuestionType(q, (e.target as HTMLSelectElement).value as Question['type'])}
+                    onChange={e=>void changeType(e)}
                   >
                     {typeOptions}
                   </select>
@@ -224,7 +234,7 @@ export default defineComponent({
                   </div>
                 </div>
 
-                <div class="opts-head">
+                {CHOICE.includes(q.type)?<><div class="opts-head">
                   <span class="lbl">选项</span>
                   <button
                     class={['opt-layout', q.optionLayout === '2x2' && 'on']}
@@ -264,7 +274,7 @@ export default defineComponent({
                 </div>
                 {q.options.length < 8
                   ? <button class="opt-add" data-field="add-option" onClick={() => addOption(q)}>＋ 加一个选项</button>
-                  : null}
+                  : null}</>:q.options.some(o=>o.text.trim())?<details class="more wb-retained-options"><summary>原选项已保留（当前题型不使用选择项）</summary>{q.options.filter(o=>o.text.trim()).map(o=><p key={o.key}>{o.key}. {o.text}</p>)}</details>:null}
 
                 <div class="ansrow">
                   <span class="lbl">答案</span>

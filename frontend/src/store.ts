@@ -35,7 +35,7 @@ import { parsePasted } from './paste'
 // Excel 解析器（含 xlsx 大依赖）仅在真正导入时动态加载，避免常驻编辑器启动内存。
 import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './importx'
 import { typeName } from './xingce'
-import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts } from './lesson-draft'
+import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts, lessonDraftState, getLessonDraft } from './lesson-draft'
 import {
   gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError,
   type SpecObject,
@@ -355,32 +355,75 @@ export async function setSetArchived(id: number, archived: boolean): Promise<boo
   return true
 }
 
+let openSetGeneration = 0
+
 export async function openSet(id: number, opts: { force?: boolean; canApply?: () => boolean } = {}): Promise<boolean> {
-  if (!opts.force && (state.dirty || hasUnsavedLessonDrafts())) {
-    const ok = await askConfirm(
-      '这一组还有没保存的内容',
-      hasUnsavedLessonDrafts() && !state.dirty
-        ? '有题目的人工讲解脚本还没保存。切换试卷会丢掉这些讲解改动，确定吗？'
-        : '切换会丢掉刚才的题目或讲解改动，确定吗？',
-      '丢掉改动',
-    )
+  const generation = ++openSetGeneration
+  const previous = state.paper
+  const owner = draftPrefix()
+  // 普通题目草稿按账号+套卷持久化，不再用切换代替丢弃。
+  // 人工讲解草稿仍以临时题号缓存，必须保存或明确放弃；不得误带入另一组。
+  const lessonSignature = () => JSON.stringify([...lessonDraftState.dirtyUids].map(uid => [uid, getLessonDraft(uid)]))
+  const beforeLessons = lessonSignature()
+  if (hasUnsavedLessonDrafts()) {
+    const ok = await askConfirm('人工讲解尚未保存',
+      '题目修改会保留为本机草稿。未保存的人工讲解脚本不能跨组恢复，是否放弃这些讲解修改？', '仅放弃讲解修改')
     if (!ok) return false
   }
-  // 讲解草稿按临时题目 uid 保存；换卷后 uid 会重建，不能跨组复用。
+  const canApply = () => {
+    if (generation !== openSetGeneration || previous !== state.paper || owner !== draftPrefix() ||
+        lessonSignature() !== beforeLessons || (opts.canApply && !opts.canApply())) return false
+    if (state.dirty) {
+      if (state.paper?.draftOwner && state.paper.draftOwner !== owner) {
+        toast('账号已变化，请切回原账号后处理草稿', 'err')
+        return false
+      }
+      flushDraft()
+      if (ui.draftFailed) {
+        toast('本机草稿保存失败，请下载草稿或释放空间后再切换', 'err')
+        return false
+      }
+    }
+    return true
+  }
+  if (!canApply()) return false
   const { loadPaperIntoState } = await import('./paper-store')
-  const previous = state.paper
-  if (!await loadPaperIntoState(id, { canApply: opts.canApply })) return false
-  if (state.paper) state.paper.draftOwner = draftPrefix()
+  if (!await loadPaperIntoState(id, { canApply })) return false
+  if (state.paper) state.paper.draftOwner = owner
   clearAllLessonDrafts()
-  clearDraft(previous)
+  window.clearTimeout(draftTimer)
+  ui.draftSavedAt = 0
+  ui.draftFailed = false
+  // force 表示发布/版本操作后重读服务端，不悄悄覆盖新版本；旧草稿仍可按组恢复。
+  const current = state.paper
+  if (!opts.force && current) {
+    const saved = readDraft(current)
+    if (saved) {
+      applyDraft(saved, current.id)
+      toast('已继续本机未发布草稿，发布时仍检查服务端版本', 'ok')
+    }
+  }
   void loadVersions()
   return true
 }
 
-export function newPaper(name: string, parentId = 0) {
-  // 新卷使用新的临时 uid；旧卷讲解草稿不能带过来。
+export function newPaper(name: string, parentId = 0): boolean {
+  if (state.dirty) {
+    if (state.paper?.draftOwner && state.paper.draftOwner !== draftPrefix()) {
+      toast('账号已变化，请切回原账号后处理草稿', 'err')
+      return false
+    }
+    flushDraft()
+    if (ui.draftFailed) {
+      toast('本机草稿保存失败，请先下载草稿或释放空间', 'err')
+      return false
+    }
+  }
+  ++openSetGeneration
   clearAllLessonDrafts()
-  clearDraft()
+  window.clearTimeout(draftTimer)
+  ui.draftSavedAt = 0
+  ui.draftFailed = false
   state.paper = { id: 0, name, parentId, draftOwner: draftPrefix(), sheets: [{ name: '试卷', questions: [] }] }
   state.sheet = 0
   state.expanded = []
@@ -391,7 +434,9 @@ export function newPaper(name: string, parentId = 0) {
   resetFilters()
   scheduleDraftSave()
   refreshGroups()
+  return true
 }
+
 
 export function serialize(): WireSheet[] {
   return (state.paper?.sheets ?? []).map((s) => ({
@@ -2460,15 +2505,18 @@ export function clearDraft(paper = state.paper) {
   }
 }
 
-function readDraft(): (Draft & { key: string }) | null {
+function readDraft(paper?: EditorPaper): (Draft & { key: string }) | null {
   try {
     const prefix = draftPrefix()
     const keys = Object.keys(localStorage).filter(key => key.startsWith(prefix))
-    if (!keys.length) keys.push(LEGACY_DRAFT_KEY)
+    if (!keys.length && !paper) keys.push(LEGACY_DRAFT_KEY)
     let latest: (Draft & { key: string }) | null = null
     for (const key of keys) {
       try {
         const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+        if (paper && (d?.source === 'local' || (paper.publishBase?.gid
+            ? d?.publishBase?.gid !== paper.publishBase.gid
+            : d?.setId !== paper.id || Boolean(d?.publishBase?.gid)))) continue
         if (!d?.deletedAt && typeof d?.name === 'string' && Array.isArray(d.sheets) && (!latest || d.savedAt > latest.savedAt)) {
           latest = { ...d, key }
         }
@@ -2481,6 +2529,47 @@ function readDraft(): (Draft & { key: string }) | null {
 }
 
 /** 草稿是否存在（给「本地草稿」入口用，不弹任何东西） */
+
+export interface EditorDraftSummary { key: string; name: string; setId: number; sheetCount: number; questionCount: number; savedAt: number }
+export function listEditorDrafts(): EditorDraftSummary[] {
+  try {
+    const prefix = draftPrefix()
+    const result: EditorDraftSummary[] = []
+    for (const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix))) {
+      try {
+        const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+        if (!d || d.deletedAt || d.source === 'local' || typeof d.name !== 'string' || !Array.isArray(d.sheets)) continue
+        result.push({key,name:d.name,setId:d.setId,sheetCount:d.sheets.length,
+          questionCount:d.sheets.reduce((n,s)=>n+(s.questions?.length??0),0),savedAt:d.savedAt})
+      } catch { /* 其他草稿照常显示 */ }
+    }
+    return result.sort((a,b)=>b.savedAt-a.savedAt)
+  } catch { return [] }
+}
+export async function restoreEditorDraft(key: string): Promise<boolean> {
+  const owner = draftPrefix()
+  if (!key.startsWith(owner)) return false
+  const current = state.paper
+  if (hasUnsavedLessonDrafts() && !await askConfirm('人工讲解尚未保存',
+    '题目草稿会保留；是否仅放弃未保存的人工讲解？','仅放弃讲解修改')) return false
+  if (owner !== draftPrefix() || current !== state.paper || (current?.draftOwner && current.draftOwner !== owner)) return false
+  if (state.dirty) {
+    flushDraft()
+    if (ui.draftFailed) { toast('本机草稿保存失败，请先下载草稿','err'); return false }
+  }
+  try {
+    const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+    if (!d || d.deletedAt || d.source === 'local' || !Array.isArray(d.sheets) || typeof d.name !== 'string') return false
+    ++openSetGeneration
+    clearAllLessonDrafts()
+    window.clearTimeout(draftTimer)
+    ui.draftFailed = false
+    applyDraft({...d,key})
+    void loadVersions()
+    return true
+  } catch { toast('草稿暂时无法读取，原件未删除','err'); return false }
+}
+
 export function hasDraft(): boolean {
   return readDraft() !== null
 }
@@ -2504,19 +2593,20 @@ export async function maybeRestoreDraft(): Promise<boolean> {
     d.key === LEGACY_DRAFT_KEY ? '旧版草稿未记录账号，确认是你的草稿？' : '接着上次改？',
     (d.key === LEGACY_DRAFT_KEY
       ? `本机有一份 ${when} 的旧版草稿。确认归属后会迁移到当前账号，取消将保留原件。`
-      : `本地存着一份 ${when} 的未发布改动：「${d.name}」共 ${d.sheets.length} 卷。取消将删除这份草稿。`),
+      : `本地存着一份 ${when} 的未发布改动：「${d.name}」共 ${d.sheets.length} 卷。取消将保留草稿，之后可打开原组继续。`),
     '接着改',
   )
-  if (!ok) {
-    if (d.key === LEGACY_DRAFT_KEY) return false
-    try { hideDraft(d.key) } catch { /* 忽略 */ }
-    return false
-  }
+  if (!ok) return false
+  applyDraft(d)
+  return true
+}
+
+function applyDraft(d: Draft & { key: string }, currentSetId?: number): void {
   state.paper = {
-    id: d.setId ?? 0,
+    id: currentSetId ?? d.setId ?? 0,
     parentId: d.parentId,
     publishBase: d.publishBase,
-    draftId: d.draftId,
+    draftId: d.draftId ?? (d.key.startsWith(draftPrefix()) ? d.key.slice(draftPrefix().length) : undefined),
     draftOwner: draftPrefix(),
     name: d.name,
     sheets: d.sheets.map((s) => ({
@@ -2540,6 +2630,7 @@ export async function maybeRestoreDraft(): Promise<boolean> {
   state.focused = null
   state.dirty = true
   clearSelection()
+  resetFilters()
   ui.draftSavedAt = d.savedAt ?? 0
   if (d.key === LEGACY_DRAFT_KEY) {
     saveDraftNow()
@@ -2548,7 +2639,6 @@ export async function maybeRestoreDraft(): Promise<boolean> {
     }
   }
   refreshGroups()
-  return true
 }
 
 /* ------------------------------------------------------------------ 思维导图（整份读、整份写） */

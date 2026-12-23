@@ -544,3 +544,28 @@ it('V2 工作集目录与双栏词条编辑保留多分类及本机草稿', asyn
    expect(page.find('.ws-live').exists()).toBe(false)
  } finally {page.unmount()}
 })
+
+it('学习端筛选弹窗保留分类和标签，返回原目录和条目',async()=>{
+  const store=useWorkspaces()
+  const data=fixture()
+  data.folders.push({id:'g',workspaceId:'w',name:'实词'})
+  data.tags.push({id:'tag',workspaceId:'w',name:'重点'})
+  data.items[0].tags=['tag']
+  data.items.push({...data.items[0],id:'j',title:'实词乙',directoryId:'g',tags:[]})
+  store.data.value=data
+  const page=mount(WorkspacePage,{props:{store,learning:true}})
+  await page.get('.ws-grid button').trigger('click')
+  await page.get('.ws-learn-tools button').trigger('click')
+  await page.get('input[aria-label="搜索分类"]').setValue('成语')
+  const filter=page.get('.ws-learn-filter')
+  expect(filter.text()).not.toContain('实词')
+  await filter.findAll('.ws-learn-filter-items button').find(b=>b.text().includes('成语'))!.trigger('click')
+  await filter.get('.ws-learn-filter-tags button').trigger('click')
+  await filter.get('button.accent').trigger('click')
+  expect(page.findAll('nav.ws-list [data-entry-id]').map(r=>r.attributes('data-entry-id'))).toEqual(['i'])
+  await page.get('[data-entry-id="i"]').trigger('click')
+  await page.findAll('.ws-home button').find(b=>b.text().startsWith('←'))!.trigger('click')
+  expect(page.findAll('nav.ws-list [data-entry-id]').map(r=>r.attributes('data-entry-id'))).toEqual(['i'])
+  expect(page.get('[data-entry-id="i"]').classes()).toContain('active')
+  page.unmount()
+})

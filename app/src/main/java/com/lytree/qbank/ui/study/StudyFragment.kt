@@ -27,6 +27,7 @@ import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.Refreshable
+import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.record.RecordAdapter
 import com.lytree.qbank.ui.record.RecordLauncher
 import com.lytree.qbank.ui.review.ReviewSettingsFragment
@@ -55,9 +56,12 @@ class StudyFragment : Fragment(), Refreshable {
     private val binding get() = _binding!!
     private lateinit var db: QBankDb
 
-    private enum class Section { REVIEW, RECORDS, PENDING }
+    enum class Mode { HOME, REVIEW, SCORES }
+    private val legacyMode: Mode get() = Mode.valueOf(arguments?.getString("mode") ?: Mode.HOME.name)
+    val mode: Mode get() = Mode.HOME
+    private enum class Section { OVERVIEW, REVIEW, RECORDS, PENDING }
 
-    private var section = Section.RECORDS
+    private var section = Section.OVERVIEW
     private val reviewTasksEnabled by lazy { resources.getBoolean(R.bool.review_tasks_enabled) }
     private var reviewMode = "due"
     /** 只按试卷筛选；时间范围固定为「今天」，过往记录去「学习记录」页看 */
@@ -93,6 +97,7 @@ class StudyFragment : Fragment(), Refreshable {
     )
 
     private var recordFilterAction: TextView? = null
+    private var reviewSettingsAction: TextView? = null
 
     private data class PendingPackage(val json: String)
     private var pendingPackage: PendingPackage? = null
@@ -130,16 +135,17 @@ class StudyFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle("学习中心")
-        // 右上角：过往每天的学习记录进独立页；今天的记录就在本页，不再给时间筛选。
+        binding.sectionSeg.visibility = View.VISIBLE
         binding.titleBar.addTextAction("学习记录") { openHistory() }
-        if (reviewTasksEnabled) {
-            binding.titleBar.addTextAction("复习偏好") { openSettings() }
-        } else {
-            // 快捷栏中的待评数量和入口也在分栏上，整行收起避免重复。
-            binding.quickDivider.visibility = View.GONE
-            binding.quickActions.visibility = View.GONE
-            binding.segReview.visibility = View.GONE
-        }
+        reviewSettingsAction = binding.titleBar.addTextAction("复习偏好") { openSettings() }
+        reviewMode = savedInstanceState?.getString("review_mode") ?: arguments?.getString("review_mode") ?: "due"
+        section = savedInstanceState?.getString("study_section")?.let { runCatching { Section.valueOf(it) }.getOrNull() }
+            ?: when {
+                arguments?.getBoolean("review_requested") == true || legacyMode == Mode.REVIEW -> Section.REVIEW
+                (savedInstanceState?.getBoolean("pending") ?: arguments?.getBoolean("pending") ?: false) -> Section.PENDING
+                arguments?.getBoolean("scores") == true || legacyMode == Mode.SCORES -> Section.RECORDS
+                else -> Section.OVERVIEW
+            }
 
         reviewTabs["due"] = binding.tabDue
         reviewTabs["weak"] = binding.tabWeak
@@ -148,6 +154,7 @@ class StudyFragment : Fragment(), Refreshable {
         reviewTabs["suspended"] = binding.tabSuspended
         reviewTabs.forEach { (key, tab) -> tab.setOnClickListener { switchReviewMode(key) } }
 
+        binding.segOverview.setOnClickListener { switchSection(Section.OVERVIEW) }
         binding.segReview.setOnClickListener { switchSection(Section.REVIEW) }
         binding.segRecords.setOnClickListener { switchSection(Section.RECORDS) }
         binding.segPending.setOnClickListener { switchSection(Section.PENDING) }
@@ -156,7 +163,7 @@ class StudyFragment : Fragment(), Refreshable {
         binding.quickDue.setOnClickListener { openQuickReview("due") }
         binding.quickWrong.setOnClickListener { openQuickReview("weak") }
         binding.quickFavorite.setOnClickListener { openQuickReview("favorite") }
-        binding.quickPending.setOnClickListener { switchSection(Section.PENDING) }
+        binding.quickPending.setOnClickListener { (activity as? MainActivity)?.openScores(true) }
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         reviewAdapter.onOpen = { question -> startQuestions(listOf(question), "单题复习") }
@@ -197,9 +204,11 @@ class StudyFragment : Fragment(), Refreshable {
                 updateStartButton(data.second)
                 showEmpty(data.first.isEmpty(), reviewEmptyText(target))
             } else {
-                val pending = section == Section.PENDING
+                val sectionAtStart = section
+                val filterAtStart = recordFilter
+                val pending = sectionAtStart == Section.PENDING
                 // 练习记录只看今天：0 点之后开始的场次；待评是全量任务队列，不受日期限制。
-                val filter = todayFilter(recordFilter)
+                val filter = scopedFilter(recordFilter)
                 val want = recordsLoaded.coerceAtLeast(RecordAdapter.PAGE_SIZE)
                 val page = withContext(Dispatchers.IO) {
                     if (pending) {
@@ -216,7 +225,7 @@ class StudyFragment : Fragment(), Refreshable {
                         )
                     }
                 }
-                if (_binding == null || section != this@StudyFragment.section) return@launch
+                if (_binding == null || section != sectionAtStart || recordFilter != filterAtStart) return@launch
                 recordsTotal = page.first
                 recordsLoaded = page.second.size
                 loadingMore = false
@@ -224,7 +233,7 @@ class StudyFragment : Fragment(), Refreshable {
                 showEmpty(
                     page.second.isEmpty(),
                     if (pending) "没有等待评分的记录。主观题确认答案后会出现在这里。"
-                    else "今天还没有练习记录。过往每天的学习记录在右上角「学习记录」。",
+                    else if (sectionAtStart == Section.OVERVIEW) "今天还没有练习记录。历史成绩在「成绩」。" else "没有符合当前筛选的练习记录。",
                 )
                 // 一页没填满屏幕（平板 / 大屏）：先续取一页，否则尾部停着「上滑加载更多」却滑不动
                 binding.list.post {
@@ -236,14 +245,23 @@ class StudyFragment : Fragment(), Refreshable {
 
     // ---------------------------------------------------------------- 分栏切换
 
+    fun showScores(pending: Boolean = false) = switchSection(if (pending) Section.PENDING else Section.RECORDS)
+
+    fun showReview(mode: String = "due") {
+        reviewMode = mode
+        switchSection(Section.REVIEW)
+    }
+
     private fun switchSection(next: Section) {
         if (section != next) recordsLoaded = 0
         loadingMore = false
         section = next
         val review = next == Section.REVIEW
+        binding.overviewBox.visibility = if (next == Section.OVERVIEW) View.VISIBLE else View.GONE
         styleSegments()
         styleReviewTabs()
         recordFilterAction?.visibility = if (next == Section.RECORDS) View.VISIBLE else View.GONE
+        reviewSettingsAction?.visibility = if (review) View.VISIBLE else View.GONE
         recordFilterAction?.text = if (recordFilter.active) "筛选 · 已选" else "筛选"
         binding.reviewTabsWrap.visibility = if (review) View.VISIBLE else View.GONE
         // 复习卡自己没有外边距（靠列表内边距），记录卡自带左右外边距；
@@ -270,7 +288,9 @@ class StudyFragment : Fragment(), Refreshable {
             )
             tab.setTextColor(if (active) activeColor else normalColor)
             tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            tab.isSelected = active
         }
+        apply(binding.segOverview, section == Section.OVERVIEW)
         apply(binding.segReview, section == Section.REVIEW)
         apply(binding.segRecords, section == Section.RECORDS)
         apply(binding.segPending, section == Section.PENDING)
@@ -295,13 +315,13 @@ class StudyFragment : Fragment(), Refreshable {
             )
             tab.setTextColor(if (active) activeColor else normalColor)
             tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            tab.isSelected = active
             tab.contentDescription = "${reviewModes[key]}，${tab.text}"
         }
     }
 
     private fun openQuickReview(mode: String) {
-        reviewMode = mode
-        if (section == Section.REVIEW) switchReviewMode(mode) else switchSection(Section.REVIEW)
+        (activity as? MainActivity)?.openReview(mode)
     }
 
     // ---------------------------------------------------------------- 复习任务
@@ -503,7 +523,7 @@ class StudyFragment : Fragment(), Refreshable {
             FbDialog.list(
                 requireContext(),
                 title = "按试卷筛选",
-                message = if (recordFilter.active) "当前：$recordFilterLabel" else "今天开始的全部练习记录。",
+                message = if (recordFilter.active) "当前：$recordFilterLabel" else "全部练习记录。",
                 items = names,
                 onPick = { paperIndex ->
                     recordFilter = StudyRecordFilter(
@@ -606,7 +626,7 @@ class StudyFragment : Fragment(), Refreshable {
                 if (sectionAtStart == Section.PENDING) {
                     db.studyPendingGradingRecords(RecordAdapter.PAGE_SIZE, offset)
                 } else {
-                    db.studyRecords(todayFilter(filterAtStart), RecordAdapter.PAGE_SIZE, offset)
+                    db.studyRecords(scopedFilter(filterAtStart, sectionAtStart), RecordAdapter.PAGE_SIZE, offset)
                 }
             }
             loadingMore = false
@@ -666,12 +686,13 @@ class StudyFragment : Fragment(), Refreshable {
     }
 
     /** 今天的 0 点（本地时区）：练习记录只看今天开始的场次 */
-    private fun todayFilter(filter: StudyRecordFilter): StudyRecordFilter {
+    private fun scopedFilter(filter: StudyRecordFilter, scope: Section = section): StudyRecordFilter {
+        if (scope != Section.OVERVIEW) return filter
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
         val since = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val until = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        return filter.copy(since = since, until = until)
+        return StudyRecordFilter(since = since, until = until)
     }
 
     private fun toast(text: CharSequence) {
@@ -679,7 +700,23 @@ class StudyFragment : Fragment(), Refreshable {
         Toast.makeText(requireContext(), text, Toast.LENGTH_SHORT).show()
     }
 
-    private companion object {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("study_section", section.name)
+        outState.putBoolean("pending", section == Section.PENDING)
+        outState.putString("review_mode", reviewMode)
+    }
+
+    companion object {
+        fun newInstance(mode: Mode, reviewMode: String = "due", pending: Boolean = false, scores: Boolean = false, reviewRequested: Boolean = false) = StudyFragment().apply {
+            arguments = Bundle().apply {
+                putString("mode", mode.name)
+                putString("review_mode", reviewMode)
+                putBoolean("pending", pending)
+                putBoolean("scores", scores)
+                putBoolean("review_requested", reviewRequested)
+            }
+        }
         /** 还剩几条进入视野时就去取下一页（含尾部状态行所占的一行） */
         const val PREFETCH = 3
 

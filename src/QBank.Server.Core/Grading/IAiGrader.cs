@@ -7,7 +7,10 @@ public sealed record AiGradingRequest(
     string Analysis,
     string Rubric,
     string UserAnswer,
-    double FullScore);
+    double FullScore,
+    string GradingJson = "",
+    string ResponseJson = "",
+    string? Material = null);
 
 public sealed record AiGradingSuggestion(
     double Score,
@@ -16,7 +19,9 @@ public sealed record AiGradingSuggestion(
     IReadOnlyList<string> RubricHits,
     string Model,
     string PromptVersion,
-    string RawJson);
+    string RawJson,
+    IReadOnlyList<AiPointEvidence>? Evidence = null,
+    string? RubricVersion = null);
 
 public interface IAiGrader
 {

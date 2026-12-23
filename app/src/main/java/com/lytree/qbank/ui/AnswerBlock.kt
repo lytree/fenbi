@@ -3,6 +3,10 @@ package com.lytree.qbank.ui
 import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
 import com.lytree.qbank.R
@@ -50,10 +54,19 @@ object AnswerBlock {
         savedResult: AnswerResult? = null,
         /** 旧记录没有题干快照时，提示当前解析可能已不是交卷时版本。 */
         snapshotCompatible: Boolean = true,
+        fontScale: Float = 1f,
     ) {
         val judged = Judge.judge(q, userAnswer, policy)
         val r = savedResult ?: judged
-        AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer)
+        AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer, fontScale)
+        val ctx = b.root.context
+        val density = ctx.resources.displayMetrics.density
+        val inset = (14 * density).toInt()
+        b.root.setPadding(inset, inset, inset, inset)
+        b.root.background = GradientDrawable().apply {
+            cornerRadius = 12 * density
+            setStroke(density.toInt().coerceAtLeast(1), ctx.getColor(if (night) R.color.fb_night_divider else R.color.fb_divider))
+        }
         bindStats(b, stats, night)
         val analysis = buildString {
             append(analysisText(b.root.resources, q, r))
@@ -72,7 +85,7 @@ object AnswerBlock {
                 append("本题为旧记录，未保存交卷时题干快照；当前题目或答案可能已更新，请结合原作答核对。")
             }
         }
-        AnalysisCard.bind(b.analysis, analysis, night)
+        AnalysisCard.bind(b.analysis, analysis, night, fontScale)
         b.root.visibility = View.VISIBLE
     }
 
@@ -115,7 +128,8 @@ object AnswerSummary {
         r: AnswerResult,
         night: Boolean = false,
         displayCorrectAnswer: String? = null,
-        displayUserAnswer: String? = null
+        displayUserAnswer: String? = null,
+        fontScale: Float = 1f,
     ) {
         val ctx = b.root.context
         // 标签色与「未作答 / 待补答案」的答案色共用一个色号：下面分色时只能传**资源 id**，
@@ -143,13 +157,32 @@ object AnswerSummary {
                 ctx,
                 when {
                     userAnswer.isBlank() -> metaRes
-                    r.pending -> metaRes
+                    r.pending || r.pendingReview -> metaRes
                     r.correct -> if (night) R.color.fb_night_success else R.color.fb_success
                     r.partial -> if (night) R.color.fb_night_warning else R.color.fb_warning
                     else -> if (night) R.color.fb_night_danger else R.color.fb_danger
                 }
             )
         )
+
+        // 复杂答案、窄窗及高字号均纵向展开；不会挤成两个不可读的半列。
+        val correctText = b.tvCorrectValue.text.toString()
+        val mineText = b.tvMineValue.text.toString()
+        b.mineGroup.visibility = if (q.type.hasOptions && r.correct && !r.pending && !r.pendingReview && userAnswer.isNotBlank()) View.GONE else View.VISIBLE
+        val stacked = AnswerDisplayPolicy.stackAnswers(q.type.hasOptions, correctText, mineText, fontScale)
+        b.answerColumns.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        listOf(b.correctGroup, b.mineGroup).forEach { group ->
+            group.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            group.gravity = android.view.Gravity.CENTER_VERTICAL
+            group.layoutParams = LinearLayout.LayoutParams(
+                if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else 0, ViewGroup.LayoutParams.WRAP_CONTENT,
+                if (stacked) 0f else 1f
+            ).apply { if (stacked && group === b.mineGroup) topMargin = (10 * ctx.resources.displayMetrics.density).toInt() }
+        }
+        listOf(b.tvCorrectValue, b.tvMineValue).forEach { value ->
+            value.setTextSize(TypedValue.COMPLEX_UNIT_PX, ctx.resources.getDimension(R.dimen.fb_answer_value_size) * fontScale)
+            value.layoutParams = LinearLayout.LayoutParams(if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
 
         // 待评 / 已确认 / 部分得分都要明确；0 分确认与尚未评分不能混为一谈。
         val status = when {
@@ -180,15 +213,17 @@ object AnswerSummary {
  */
 object AnalysisCard {
 
-    fun bind(b: ViewFbAnalysisCardBinding, text: String, night: Boolean = false) {
+    fun bind(b: ViewFbAnalysisCardBinding, text: String, night: Boolean = false, fontScale: Float = 1f) {
         if (text.isBlank()) {
             hide(b)
             return
         }
         val ctx = b.root.context
-        b.root.setBackgroundResource(
-            if (night) R.drawable.bg_fb_note_night else R.drawable.bg_fb_card_line
-        )
+        // 外层已有描边，正文与统计同在一张卡里。
+        b.root.background = null
+        b.root.setPadding(0, b.root.paddingTop, 0, b.root.paddingBottom)
+        b.tvAnalysis.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
+        b.tvAnalysis.setLineSpacing(8f * ctx.resources.displayMetrics.density * fontScale, 1f)
         b.tvAnalysisTitle.setTextColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_text else R.color.fb_text_title
@@ -216,10 +251,10 @@ object AnalysisCard {
             b.tvAnalysis.visibility = View.GONE
             b.analysisRichContainer.visibility = View.VISIBLE
             if (hasBlock) {
-                MaterialRenderer.render(ctx, b.analysisRichContainer, text, night, 1f, 15f)
+                MaterialRenderer.render(ctx, b.analysisRichContainer, text, night, fontScale, 15f)
             } else {
                 b.analysisRichContainer.addView(
-                    MathRenderer.buildParagraph(ctx, text, night, 15f, 8f)
+                    MathRenderer.buildParagraph(ctx, text, night, 15f * fontScale, 8f * fontScale)
                 )
             }
         } else {
@@ -229,8 +264,8 @@ object AnalysisCard {
         }
         applyExpanded(b, expanded = true)
         b.btnAnalysisHeader.setOnClickListener {
-            applyExpanded(b, expanded = b.analysisRichContainer.visibility == View.VISIBLE ||
-                b.tvAnalysis.visibility == View.VISIBLE)
+            applyExpanded(b, expanded = b.analysisRichContainer.visibility != View.VISIBLE &&
+                b.tvAnalysis.visibility != View.VISIBLE)
         }
         b.root.visibility = View.VISIBLE
     }

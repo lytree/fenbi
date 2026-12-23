@@ -5,7 +5,7 @@ import { clientApi } from '../client-api'
 import { loadPaperIntoState } from '../paper-store'
 import IssuePane from '../components/IssuePane'
 import PreviewPane from '../components/PreviewPane'
-import { blankQuestion, collectIssues, duplicateQuestion, flushDraft, hasDraft, publish, state, ui } from '../store'
+import { blankQuestion, collectIssues, duplicateQuestion, flushDraft, hasDraft, openSet, newPaper, listEditorDrafts, restoreEditorDraft, publish, state, ui } from '../store'
 import * as server from '../server-api'
 import { loadServerPaper, loadServerSets, publishServer } from '../server-edit'
 
@@ -133,6 +133,7 @@ async function openServerFixture(multiple = false) {
     { gid: 'q1', rev: 1, answer: 'A', options: [] },
   ] } as unknown as server.ServerPaper
   vi.spyOn(server, 'serverLibraries').mockResolvedValue([{ gid: 'lib' } as server.ServerLibrary])
+  vi.spyOn(server, 'serverCatalogSnapshot').mockResolvedValue(null)
   vi.spyOn(server, 'serverSets').mockResolvedValue([set])
   const papers = [remote]
   if (multiple) {
@@ -190,4 +191,50 @@ it.each(['修改原题', '新增题目', '整卷移除后远端新增'])('%s 时
   const sheets = scenario.startsWith('整卷') ? [] : [{ name: '卷一', serverGid: 'sheet', questions: [] }]
   await expect(publishServer('模拟', true, sheets, 0, opened.publishBase)).rejects.toThrow('发布已停止')
   expect(send).not.toHaveBeenCalled()
+})
+
+it('普通切组保存原草稿并恢复目标，保留原发布并发版本', async () => {
+  server.saveServerSession({baseUrl:'https://example.test',identifier:'draft-switch',token:'test',expiresAt:0})
+  const initial = state.paper!
+  initial.publishBase = {gid:'a', rev:1, libraryGid:'lib', papers:[]}
+  initial.sheets[0].questions[0].stem = '未发布原稿'
+  vi.spyOn(clientApi, 'paper').mockImplementation(async (id) => ({
+    id, title: id===1?'服务端新版':'另一组',
+    publishBase:{gid:id===1?'a':'b',rev:9,libraryGid:'lib',papers:[]},
+    sheets:[{name:'服务器卷',questions:[question('服务器原文')]}],
+    questionCount:1,missingAnswers:0,
+  }))
+  expect(await openSet(2)).toBe(true)
+  expect(state.dirty).toBe(false)
+  expect(await openSet(1)).toBe(true)
+  expect(state.paper!.sheets[0].questions[0].stem).toBe('未发布原稿')
+  expect(state.paper!.publishBase?.rev).toBe(1)
+  expect(state.dirty).toBe(true)
+})
+
+it('草稿写入失败时拒绝切组和新建，不误清原题', async () => {
+  const old = state.paper
+  const call = vi.spyOn(clientApi,'paper')
+  vi.spyOn(Storage.prototype,'setItem').mockImplementation(() => {throw Error('quota')})
+  expect(await openSet(2)).toBe(false)
+  expect(call).not.toHaveBeenCalled()
+  expect(newPaper('新建')).toBe(false)
+  expect(state.paper).toBe(old)
+  expect(state.dirty).toBe(true)
+})
+it('本机草稿列表可恢复非最新的新建套卷且不会丢失另一份', async () => {
+  server.saveServerSession({baseUrl:'https://example.test',identifier:'draft-list',token:'test',expiresAt:0})
+  expect(newPaper('新建甲')).toBe(true)
+  state.paper!.sheets[0].questions.push(question('甲原稿'))
+  flushDraft()
+  expect(newPaper('新建乙')).toBe(true)
+  flushDraft()
+  const drafts=listEditorDrafts()
+  const target=drafts.find(x=>x.name==='新建甲')!
+  expect(drafts.some(x=>x.name==='新建乙')).toBe(true)
+  expect(await restoreEditorDraft(target.key)).toBe(true)
+  expect(state.paper!.sheets[0].questions[0].stem).toBe('甲原稿')
+  expect(listEditorDrafts().some(x=>x.name==='新建乙')).toBe(true)
+  server.saveServerSession({baseUrl:'https://example.test',identifier:'other',token:'test',expiresAt:0})
+  expect(await restoreEditorDraft(target.key)).toBe(false)
 })

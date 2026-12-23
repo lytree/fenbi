@@ -359,7 +359,7 @@ public static class GradingService
     /// <summary>只保存 AI 建议与独立历史；不改变 earned/correct/reviewStatus。失败返回 false。</summary>
     public static async Task<(RecordAnswerRow? Answer, string? Error)> SuggestAiAsync(
         QBankDbContext db, string accountId, string recordGid, string questionGid,
-        int expectedRev, IAiGrader grader, string actorAccountId, long now, CancellationToken ct = default)
+        int expectedRev, IAiGrader grader, string actorAccountId, long now, CancellationToken ct = default, bool includeMaterial = false)
     {
         var record = await db.Records.FirstOrDefaultAsync(r => r.AccountId == accountId && r.Gid == recordGid, ct);
         if (record is null) return (null, "找不到记录");
@@ -371,15 +371,38 @@ public static class GradingService
             return (answer, null);
         if (!grader.IsConfigured) return (null, "AI_NOT_CONFIGURED");
         if (string.IsNullOrWhiteSpace(answer.UserAnswer)) return (null, "AI_EMPTY_ANSWER");
+        if (record.Status != "done" || answer.PendingReview == 0) return (null, "AI_NOT_PENDING");
+        var sourceRev = answer.Rev;
+        var sourceAnswer = answer.UserAnswer;
 
+        var hasSnapshot = await db.RecordQuestionSnapshots.AnyAsync(s => s.RecordGid == recordGid && s.QuestionGid == questionGid, ct);
+        if (!hasSnapshot && !await ContentStore.HistoricalQuestions(db, accountId).AnyAsync(q => q.Gid == questionGid, ct))
+            return (null, "AI_MISSING_SNAPSHOT");
         var data = await LoadQuestionDataAsync(db, recordGid, questionGid, ct);
         var suggestion = await grader.SuggestAsync(new AiGradingRequest(
             data.Type, data.Stem, data.Answer, data.Analysis, data.Keywords,
-            answer.UserAnswer, data.Score > 0 ? data.Score : answer.Full), ct);
+            answer.UserAnswer, data.Score > 0 ? data.Score : answer.Full,
+            data.GradingJson, data.ResponseJson, includeMaterial ? data.Material : null), ct);
         if (suggestion is null) return (null, "AI_UNAVAILABLE");
+        await db.Entry(answer).ReloadAsync(ct);
+        if (db.Entry(answer).State == EntityState.Detached || answer.Rev != sourceRev
+            || answer.UserAnswer != sourceAnswer || answer.PendingReview == 0 || answer.ReviewStatus == GradingReviewStatus.Confirmed)
+            return (null, "REV_CONFLICT");
         var json = JsonSerializer.Serialize(new
         {
             score = suggestion.Score,
+            schemaVersion = suggestion.Evidence is null ? 1 : 2,
+            suggestedScore = suggestion.Score,
+            fullScore = data.Score > 0 ? data.Score : answer.Full,
+            dimensionScores = suggestion.Evidence?.ToDictionary(x => x.Id, x => x.Score) ?? new Dictionary<string, double>(),
+            covered = suggestion.RubricHits,
+            missing = suggestion.Evidence?.Where(x => x.Status != "covered").Select(x => x.Text).ToArray() ?? [],
+            uncertainty = suggestion.Confidence >= .8 ? "low" : suggestion.Confidence >= .5 ? "medium" : "high",
+            requestedAt = now,
+            respondedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            advisoryOnly = true,
+            evidence = suggestion.Evidence,
+            rubricVersion = suggestion.RubricVersion,
             confidence = suggestion.Confidence,
             reason = suggestion.Reason,
             rubricHits = suggestion.RubricHits,
@@ -393,12 +416,13 @@ public static class GradingService
         answer.Rev += 1;
         answer.UpdatedAt = now;
         RecordEvidence.AppendRevision(db, accountId, recordGid, questionGid, answer.Rev, "ai_suggestion",
-            before, new { suggestion.Score, suggestion.Confidence, suggestion.Reason, suggestion.RubricHits },
+            before, new { suggestion.Score, suggestion.Confidence, suggestion.Reason, suggestion.RubricHits, suggestion.Evidence, suggestion.RubricVersion },
             actorAccountId, now, model: $"{suggestion.Model} / {suggestion.PromptVersion}",
             gradingVersion: ServerGradingEngine.GraderVersion, reason: "ai_suggestion_only");
         SyncPush.RecordRevision(db, accountId, "record_answer", $"{recordGid}:{questionGid}", answer.Rev,
             RecordStore.ToDto(answer), "server-ai", now);
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); return (null, "REV_CONFLICT"); }
         return (answer, null);
     }
 
@@ -460,10 +484,10 @@ public static class GradingService
 
     private sealed record QuestionData(
         string Type, string Answer, double Score, string ResponseJson, string GradingJson, string Keywords,
-        string Stem = "", string Analysis = "")
+        string Stem = "", string Analysis = "", string Material = "")
     {
         public static QuestionData FromQuestion(Question q) => new(
-            q.Type, q.Answer, q.Score, q.ResponseJson, q.GradingJson, q.Keywords, q.Stem, q.Analysis);
+            q.Type, q.Answer, q.Score, q.ResponseJson, q.GradingJson, q.Keywords, q.Stem, q.Analysis, q.Material);
 
         public static QuestionData Missing(string gid) => new("unknown", "", 0, "", "", "");
 
@@ -476,7 +500,7 @@ public static class GradingService
                 return new QuestionData(
                     Api.Text(root, "type"), Api.Text(root, "answer"), Api.Number(root, "score"),
                     Api.JsonText(root, "responseJson"), Api.JsonText(root, "gradingJson"),
-                    Api.Text(root, "keywords"), Api.Text(root, "stem"), Api.Text(root, "analysis"));
+                    Api.Text(root, "keywords"), Api.Text(root, "stem"), Api.Text(root, "analysis"), Api.Text(root, "material"));
             }
             catch (JsonException)
             {

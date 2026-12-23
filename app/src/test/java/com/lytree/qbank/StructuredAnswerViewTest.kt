@@ -96,6 +96,26 @@ class StructuredAnswerViewTest {
     }
 
     @Test
+    fun default_order_candidates_are_not_answers_until_explicit_selection() {
+        val q = Question(id = 35, type = QuestionType.ORDER, stem = "排序", answer = "a,b",
+            responseJson = ResponseSpec(kind = "order", fragments = listOf(ResponseItem("a", "A"), ResponseItem("b", "B"))).toJson().toString())
+        val view = StructuredAnswerView(context)
+        var commits = 0
+        var summary = ""
+        view.onCommit = { _, s -> commits++; summary = s }
+        view.bind(q, null, "", false)
+        assertEquals(0, commits)
+        val unanswered = com.lytree.qbank.engine.Judge.judge(q, summary)
+        assertEquals(0.0, unanswered.earned, 0.0)
+        assertEquals(0, com.lytree.qbank.engine.Judge.summarize(listOf(unanswered)).answered)
+        clickText(view, "＋ A")
+        clickText(view, "＋ B")
+        assertEquals(2, commits)
+        assertEquals("a,b", summary)
+        assertTrue(com.lytree.qbank.engine.Judge.judge(q, summary).correct)
+    }
+
+    @Test
     fun read_only_has_no_edit_actions() {
         val q = Question(
             id = 34, type = QuestionType.ORDER, stem = "只读", answer = "a,b",

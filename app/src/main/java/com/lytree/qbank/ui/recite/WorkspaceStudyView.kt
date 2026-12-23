@@ -340,6 +340,22 @@ internal class WorkspaceStudyView(
                 val actions = mutableListOf<Pair<CharSequence, () -> Unit>>()
                 val local = saved(w.id)
                 val canChange = !needsRefresh && !catalogOffline && catalog.has("cursor")
+                actions.add("学习记录" to {
+                    val records = list.filter { read(it.id) }.sortedByDescending { prefs.getLong("read:" + it.id, 0) }
+                    val details = records.take(100).mapNotNull { row ->
+                        row.optString("title").takeIf { it.isNotBlank() }?.let { title ->
+                            val stamp = prefs.getLong("read:" + row.id, 0)
+                            title + " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(stamp))
+                        }
+                    }
+                    val message = "已读 " + records.size + " / " + list.size + " 条"
+                    val dialog = AlertDialog.Builder(context).setTitle(w.getString("name") + " · 学习记录")
+                        .setPositiveButton("关闭", null)
+                        .setNeutralButton("查看条目") { _, _ -> load(w.id) }
+                    if (details.isNotEmpty()) dialog.setItems((listOf(message) + details).toTypedArray()) { _, _ -> load(w.id) }
+                    else dialog.setMessage(message + "\n条目详情与关联题目进度请在工作集内查看。")
+                    dialog.show().track()
+                })
                 actions.add((if (local) "更新离线副本" else "下载供离线") to { load(w.id, true) })
                 if (local) actions.add("移除本机副本" to { removeCopy(w.id) })
                 if (canChange) actions.add((if (archived) "取消归档" else "归档") to {
@@ -357,6 +373,22 @@ internal class WorkspaceStudyView(
                     actions[index].second()
                 }.show().track()
             }
+            column.removeView(card)
+            val cardRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(card, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                addView(Button(context).apply {
+                    text = "⋯"
+                    isAllCaps = false
+                    contentDescription = w.getString("name") + " 操作"
+                    minimumWidth = dp(48)
+                    minimumHeight = dp(48)
+                    setPadding(0, 0, 0, 0)
+                    setOnClickListener { menu() }
+                }, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
+            }
+            column.addView(cardRow, rowParams())
             card.setOnLongClickListener { menu(); true }
             card.setOnContextClickListener { menu(); true }
             card.setOnKeyListener { _, key, event ->

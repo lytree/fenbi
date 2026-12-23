@@ -13,6 +13,7 @@ import 'katex/dist/katex.min.css'
 import './styles.scss'
 import './editor-v2.scss'
 import './workbench-unified.scss'
+import './editor-v3.scss'
 
 
 /**

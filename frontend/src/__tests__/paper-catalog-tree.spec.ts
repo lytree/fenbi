@@ -23,3 +23,14 @@ describe('套卷目录树',()=>{
   expect(r.rows.map(n=>[n.set.id,n.level,n.inheritedArchive])).toEqual([[30,0,false],[31,1,true],[41,0,false],[42,1,true]])
  })
 })
+
+it('完整路径匹配并递归计算直属和后代数量，不混入归档分支',()=>{
+ const parent=set(1,'甲'),child=set(2,'乙',1),archived=set(3,'丙',1,true)
+ parent.paperCount=1;parent.questionCount=2
+ child.paperCount=2;child.questionCount=8
+ archived.paperCount=6;archived.questionCount=20
+ const r=paperCatalogTree([parent,child,archived],false,'甲 / 乙',new Set())
+ expect(r.rows.map(n=>n.set.id)).toEqual([1,2])
+ expect(r.rows[0]).toMatchObject({recursivePaperCount:3,recursiveQuestionCount:10})
+ expect(r.rows[1].path).toBe('甲 / 乙')
+})

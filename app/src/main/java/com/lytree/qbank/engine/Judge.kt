@@ -50,7 +50,7 @@ object Judge {
         state: AnswerState? = null
     ): AnswerResult {
         val full = q.score.coerceAtLeast(0.0)
-        val ua = userAnswer.trim()
+        val ua = if (q.type == QuestionType.FILL) fillAnswerSummary(q, userAnswer, state) else userAnswer.trim()
         val base = AnswerResult(q, ua, 0.0, full, false, false, answerState = state)
 
         if (!hasStandard(q)) {
@@ -67,6 +67,20 @@ object Judge {
             QuestionType.MATCH -> judgeMatch(q, ua, full, policy, state)
             QuestionType.ORDER -> judgeOrder(q, ua, full, policy, state)
         }
+    }
+
+    /** Keep positional blanks, but never count a separators-only response as answered. */
+    internal fun fillAnswerSummary(q: Question, raw: String, state: AnswerState?): String {
+        val structured = ResponsePayloads.blanks(state)
+        if (structured != null) {
+            if (structured.none { it.isNotBlank() }) return ""
+            return raw.trim().ifBlank { structured.joinToString("||") }
+        }
+        val response = ResponseSpec.fromJson(q.responseJson)
+        val count = response?.expectedCount?.takeIf { it > 0 } ?: BlankAnswerCodec.splitStandard(q.answer).size
+        val trimmed = raw.trim()
+        if (count > 1 && trimmed.split('|', '；', ';', '\n').all { it.isBlank() }) return ""
+        return trimmed
     }
 
     private fun judgeChoice(

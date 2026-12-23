@@ -1,7 +1,8 @@
 
 import { computed, defineComponent, h, ref } from 'vue'
 import { paperCatalogTree } from '../paper-catalog-tree'
-import { state, askConfirm, openSet, openTool, currentSheet, markDirty, publish, ui, issueCounts, flushDraft, downloadDraft, publicationProgress, switchMode, toast } from '../store'
+import { beginEditorJob, updateEditorJob } from '../editor-jobs'
+import { state, askConfirm, openSet, openTool, currentSheet, markDirty, publish, ui, issueCounts, flushDraft, downloadDraft, publicationProgress, switchMode, toast, listEditorDrafts, restoreEditorDraft, type EditorDraftSummary } from '../store'
 import { showHome } from '../home-view'
 import { theme, toggleTheme } from '../theme'
 import { scalePercent, zoomIn, zoomOut, resetScale } from '../scale'
@@ -66,7 +67,7 @@ export async function reviewPaperPublish() {
  const counts=issueCounts()
  if(counts.errors){openTool('issue');return}
  const ok=await askConfirm('确认发布当前套卷', '套卷：'+paper.name+'\n工作表：'+paper.sheets.length+' 张，检查提醒：'+counts.warns+' 条。发布后同步学习端；草稿提交失败会保留。','确认发布')
- if(ok&&state.paper===paper)await publish()
+ if(ok&&state.paper===paper){const job=beginEditorJob('publish','发布当前套卷',paper.name);try{const done=await publish();updateEditorJob(job,done?'success':'failed',done?'服务器已返回发布结果；后续草稿仍按原规则保留':'发布未确认，请返回编辑器核对草稿及错误')}catch(e){updateEditorJob(job,'failed',String(e));throw e}}
 }
 export async function reviewWorkspacePublish(actions:WorkspaceActions|undefined,title:string|undefined) {
  if(!actions||!title||!actions.count||actions.busy)return
@@ -79,11 +80,11 @@ export const EditorActions=defineComponent({
       <div class="v2-footer-state" role="status"><b>{p.mode==='recite'?(p.workspace?.dirty?'尚未保存':p.workspace?.count?'本机草稿':'无待发布草稿'):ui.draftFailed?'本机保存失败':state.dirty?'本机草稿':'无待发布修改'}</b><small>发布后才同步学习端</small></div>
       {p.mode==='paper'?<>
         {ui.draftFailed&&<button onClick={flushDraft}>重试保存</button>}
-        <button disabled={!state.paper} onClick={()=>{openTool('issue');const c=issueCounts();toast(c.errors?'检查发现错误':'检查完成',c.errors?'err':'ok')}}>检查全部卷</button>
+        <button disabled={!state.paper} onClick={()=>{const job=beginEditorJob('check','检查全部工作表',state.paper?.name||'当前套卷');openTool('issue');const c=issueCounts();updateEditorJob(job,c.errors?'failed':'success',c.errors+' 项错误，'+c.warns+' 项提醒');toast(c.errors?'检查发现错误':'检查完成',c.errors?'err':'ok')}}>检查全部卷</button>
         <button class="primary" disabled={!state.paper||ui.busy} onClick={()=>void reviewPaperPublish()}>{publicationProgress.total?'处理权限 '+publicationProgress.done+'/'+publicationProgress.total:ui.busy?'发布中…':'发布当前套卷'}</button>
       </>:<>
         <button disabled={!p.workspace?.pending||p.workspace.busy} onClick={()=>void p.workspace?.syncDrafts()}>同步草稿</button>
-        <button disabled={!p.workspaceTitle||p.workspace?.busy} onClick={()=>p.workspace?.check()}>检查全部分类</button>
+        <button disabled={!p.workspaceTitle||p.workspace?.busy} onClick={()=>p.workspace?.check()}>检查待发布内容</button>
         <button class="primary" disabled={!p.workspace?.count||p.workspace.busy} onClick={()=>void reviewWorkspacePublish(p.workspace,p.workspaceTitle)}>发布当前工作集</button>
       </>}
    </div>
@@ -93,15 +94,15 @@ export const EditorActions=defineComponent({
 export const PaperLibrary=defineComponent({
  props:{onTasks:Function as PropType<()=>void>,statsActive:Boolean,onBackStats:Function as PropType<()=>void>},
  setup(p){
-  const query=ref(''),filter=ref('all'),manage=ref(false)
+  const query=ref(''),filter=ref('all'),manage=ref(false),draftRows=ref<EditorDraftSummary[]>([])
   const tree=ref<{openMenu:(e:MouseEvent,s:PaperSetInfo)=>void,create:()=>void,refresh:()=>void}>()
   const collapsed=ref(new Set<number>())
   const catalog=computed(()=>paperCatalogTree(state.sets,filter.value==='archived',query.value,collapsed.value))
   function toggle(id:number){const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}
   function all(expand:boolean){const next=new Set(collapsed.value);for(const id of catalog.value.branches){expand?next.delete(id):next.add(id)}collapsed.value=next}
-  const rows=()=>catalog.value.rows.map<CatalogRow>(({set:s, level, hasChildren, expanded, inheritedArchive})=>({
-   id:String(s.id),name:s.title,type:hasChildren&&!s.paperCount?'套卷目录':'套卷',
-   count:s.paperCount+' 张工作表 · '+s.questionCount+' 题',status:s.archived?'已归档':inheritedArchive?'随父归档':s.editable?'可编辑':'未归组',archived:s.archived||inheritedArchive,action:'编辑',
+  const rows=()=>filter.value==='drafts'?draftRows.value.filter(d=>d.name.toLowerCase().includes(query.value.trim().toLowerCase())).map<CatalogRow>(d=>({id:d.key,name:d.name,description:'保存于 '+new Date(d.savedAt).toLocaleString(),type:d.setId?'套卷草稿':'新建未发布',count:d.sheetCount+' 卷 · '+d.questionCount+' 题',status:'未发布',action:'继续编辑',open:async()=>{if(await restoreEditorDraft(d.key))showHome.value=false}})):catalog.value.rows.map<CatalogRow>(({set:s, level, hasChildren, expanded, inheritedArchive,path,recursivePaperCount,recursiveQuestionCount})=>({
+   id:String(s.id),name:s.title,description:level?path:undefined,type:hasChildren&&!s.paperCount?'套卷目录':'套卷',
+   count:'直属 '+s.paperCount+' 卷 · '+s.questionCount+' 题'+(recursivePaperCount!==s.paperCount||recursiveQuestionCount!==s.questionCount?'；含子级 '+recursivePaperCount+' 卷 · '+recursiveQuestionCount+' 题':''),status:s.archived?'已归档':inheritedArchive?'随父归档':s.editable?'可编辑':'未归组',archived:s.archived||inheritedArchive,action:'编辑',
    tree:{level,expanded:hasChildren?expanded:undefined,toggle:hasChildren&&!query.value.trim()?()=>toggle(s.id):undefined},
    disabled:!!s.archived||inheritedArchive||!s.editable,open:async()=>{if(state.paper?.id===s.id||await openSet(s.id))showHome.value=false},
    menu:inheritedArchive&&!s.archived?undefined:e=>tree.value?.openMenu(e,s)
@@ -113,13 +114,13 @@ export const PaperLibrary=defineComponent({
   ]:[
     h(WorkbenchCatalog,{
       title:'题库',nameLabel:'套卷',description:'按父子套卷组织工作表，打开后进入题目编辑。',
-      rows:rows(),total:catalog.value.total,treeMode:true,query:query.value,queryLabel:'搜索套卷',
-      onQuery:(v:string)=>query.value=v,filter:filter.value,filters:[{value:'all',label:'全部套卷'},{value:'archived',label:'归档列表'}],
-      onFilter:(v:string)=>filter.value=v
+      rows:rows(),total:filter.value==='drafts'?draftRows.value.length:catalog.value.total,treeMode:filter.value!=='drafts',query:query.value,queryLabel:'搜索套卷',
+      onQuery:(v:string)=>query.value=v,filter:filter.value,filters:[{value:'all',label:'全部套卷'},{value:'archived',label:'归档列表'},{value:'drafts',label:'本机草稿'}],
+      onFilter:(v:string)=>{if(v==='drafts'){flushDraft();draftRows.value=listEditorDrafts()}filter.value=v}
     },{
       filters:()=>[
-        h('button',{class:'wb-tree-command',disabled:!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(true)},'全部展开'),
-        h('button',{class:'wb-tree-command',disabled:!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(false)},'全部收起')
+        h('button',{class:'wb-tree-command',disabled:filter.value==='drafts'||!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(true)},'全部展开'),
+        h('button',{class:'wb-tree-command',disabled:filter.value==='drafts'||!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(false)},'全部收起')
       ],
       actions:()=>[
         h('button',{onClick:()=>p.onTasks?.()},'导入试卷'),

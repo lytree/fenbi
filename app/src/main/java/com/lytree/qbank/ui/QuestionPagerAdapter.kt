@@ -472,14 +472,14 @@ class QuestionPagerAdapter(
         // （旋转 / 多窗口）时才重排——重排会把上区滚动位置顶回顶部，作答后的重绑不该动它。
         // 首绑时 width 还是 0，不算宽度变化，否则排版后的第一次重绑就会误重排。
         val material = questions[page.start].material
-        val identity = "${material.hashCode()}:$night"
+        val identity = "${material.hashCode()}:$night:$fontScale"
         val w = b.materialContent.width
         val old = b.materialContent.tag as? String
         val oldIdentity = old?.substringBeforeLast(':')
         val oldW = old?.substringAfterLast(':')?.toIntOrNull() ?: -1
         if (oldIdentity != identity || (w > 0 && oldW > 0 && oldW != w)) {
             b.materialContent.tag = "$identity:$w"
-            MaterialRenderer.render(ctx, b.materialContent, material, night)
+            MaterialRenderer.render(ctx, b.materialContent, material, night, fontScale)
         }
 
         // 悬浮面板里的题目卡：复用判定与普通页同款（作答重绑不丢面板内滚动位置）
@@ -536,7 +536,7 @@ class QuestionPagerAdapter(
     /** 把上下占比落到 guideline 上（比例 = 手柄中心距页顶；guidePercent 是公开字段，不是属性） */
     private fun applyGroupRatio(b: ItemGroupPagerPageBinding, pct: Float) {
         val lp = b.groupGuideline.layoutParams as? ConstraintLayout.LayoutParams ?: return
-        lp.guidePercent = pct.coerceIn(RATIO_MIN, RATIO_MAX)
+        lp.guidePercent = 1f - pct.coerceIn(RATIO_MIN, RATIO_MAX)
         b.groupGuideline.layoutParams = lp
     }
 
@@ -552,12 +552,12 @@ class QuestionPagerAdapter(
                 MotionEvent.ACTION_MOVE -> {
                     b.root.getLocationOnScreen(rootLoc)
                     val pct = (ev.rawY - rootLoc[1]) / b.root.height.coerceAtLeast(1)
-                    applyGroupRatio(b, pct)
+                    applyGroupRatio(b, 1f - pct)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val pct = (b.groupGuideline.layoutParams as ConstraintLayout.LayoutParams).guidePercent
-                    groupRatioPrefs(v.context).edit().putFloat(KEY_GROUP_RATIO, pct).apply()
+                    groupRatioPrefs(v.context).edit().putFloat(KEY_GROUP_RATIO, 1f - pct).apply()
                     v.performClick()
                     true
                 }

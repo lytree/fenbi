@@ -5,7 +5,7 @@ import type { PropType } from 'vue'
 import {
   activeExamQuestions, autoNext, canShowAnswer, confirmQuestion, currentExamElapsedSec, exam,
   expectedBlankCount, isAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
-  matchItems, needsQuestionConfirmation, orderItems, persistExamDraft, responseOf, responseSpec,
+  matchItems, needsQuestionConfirmation, orderItems, displayOrder, fillAnswerText, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../exam'
 import type { Question } from '../types'
@@ -19,6 +19,7 @@ import {
   questionGidOf, reviewUi, setFavorite,
 } from '../review'
 import { formatDuration } from '../learning-model'
+import { theme, toggleTheme } from '../theme'
 import {
   leaveLearningExam, loadSessionExtras, saveSessionExtras, submitLearningExam,
   learningSubmit,
@@ -37,6 +38,10 @@ export default defineComponent({
   setup(props) {
     const now = ref(Date.now())
     const dockOpen = ref(false)
+    const readingMode = ref<'single'|'multi'>('multi')
+    const fontSize = ref(15)
+    const settingsOpen = ref(false)
+    try { readingMode.value = localStorage.getItem('qbank.learning.exam.reading') === 'single' ? 'single' : 'multi'; const size = Number(localStorage.getItem('qbank.learning.exam.font')); if ([14,15,19].includes(size)) fontSize.value = size } catch { /* private storage */ }
     const materialOpen = ref(false)
     const zoomSrc = ref('')
     const dockModule = ref('all')
@@ -78,6 +83,25 @@ export default defineComponent({
     const question = computed(() => questions()[index.value] ?? null)
     const chapters = computed(() => chaptersOf(questions()))
     const response = computed(() => question.value ? responseOf(question.value) : null)
+    const shownQuestions = computed(() => {
+      const list = questions().map((q,i)=>({q,i}))
+      if (readingMode.value === 'single') return list.filter(row=>row.i===index.value)
+      if (materialMode.value !== 'split' || !question.value?.material.trim()) return list
+      const material = question.value.material.trim()
+      let start=index.value, end=index.value
+      while (start>0 && list[start-1]?.q.material.trim()===material) start--
+      while (end<list.length-1 && list[end+1]?.q.material.trim()===material) end++
+      return list.slice(start,end+1)
+    })
+    function setReadingMode(mode:'single'|'multi') {
+      readingMode.value=mode
+      try { localStorage.setItem('qbank.learning.exam.reading',mode) } catch { /* private storage */ }
+      void nextTick(()=>heading(index.value)?.scrollIntoView?.({block:'start'}))
+    }
+    function setFontSize(size:number) {
+      fontSize.value=size
+      try { localStorage.setItem('qbank.learning.exam.font',String(size)) } catch { /* private storage */ }
+    }
 
     const modules = computed(() => {
       const values = new Set<string>()
@@ -249,7 +273,7 @@ export default defineComponent({
     }
 
     const pickOption = (q: Question, key: string) => {
-      if (exam.submitted || (exam.confirmed[q._uid] && isAutoJudgedChoice(q))) return
+      if (exam.submitted || exam.confirmed[q._uid]) return
       const r = responseOf(q)
       if (q.type === 'multi' || q.type === 'uncertain') {
         const keys = new Set(r.text.split(',').filter(Boolean))
@@ -274,10 +298,11 @@ export default defineComponent({
       const r = responseOf(q)
       while (r.blanks.length < expectedBlankCount(q)) r.blanks.push('')
       r.blanks[i] = value
-      r.text = r.blanks.join('||')
+      r.text = fillAnswerText(r.blanks)
       scheduleSave()
     }
 
+    const clearPairs = (q: Question) => { responseOf(q).pairs={}; selectedLeft.value={...selectedLeft.value,[q._uid]:''};scheduleSave() }
     const togglePair = (q: Question, left: string) => {
       selectedLeft.value = {
         ...selectedLeft.value,
@@ -298,10 +323,11 @@ export default defineComponent({
     const moveOrder = (q: Question, i: number, delta: number) => {
       const r = responseOf(q)
       const target = i + delta
-      if (target < 0 || target >= r.order.length) return
-      const next = r.order.slice()
+      const next = displayOrder(q,r)
+      if (target < 0 || target >= next.length) return
       ;[next[i], next[target]] = [next[target], next[i]]
       r.order = next
+      r.text = ''
       scheduleSave()
     }
 
@@ -339,6 +365,7 @@ export default defineComponent({
 
     const onKeydown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (settingsOpen.value) { settingsOpen.value=false; return }
         if (zoomSrc.value) { e.preventDefault(); e.stopPropagation(); closeZoom(); return }
         if (dockOpen.value || materialOpen.value) { e.preventDefault(); closeOverlays(); return }
       }
@@ -406,7 +433,7 @@ export default defineComponent({
 
     const AnswerInput = ({ q }: { q: Question }) => {
       const r = responseOf(q)
-      const locked = exam.submitted || (exam.confirmed[q._uid] && isAutoJudgedChoice(q))
+      const locked = exam.submitted || !!exam.confirmed[q._uid]
       if (['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)) {
         const selected = new Set(r.text.split(',').filter(Boolean))
         const multi = q.type === 'multi' || q.type === 'uncertain'
@@ -444,10 +471,10 @@ export default defineComponent({
                 <input
                   class="le-input"
                   value={r.blanks[i] ?? ''}
-                  disabled={exam.submitted}
+                  disabled={locked}
                   inputmode={numeric ? 'decimal' : undefined}
                   aria-label={count > 1 ? `第 ${i + 1} 空答案` : '填空答案'}
-                  placeholder="输入答案"
+                  placeholder={numeric ? "输入数值（可带单位）" : "输入答案"}
                   onInput={(e) => setBlank(q, i, (e.target as HTMLInputElement).value)}
                 />
               </label>
@@ -458,7 +485,7 @@ export default defineComponent({
       if (q.type === 'match') {
         const items = matchItems(q)
         if (!items.lefts.length || !items.rights.length) {
-          return <textarea class="le-textarea" rows={5} value={r.text} disabled={exam.submitted}
+          return <textarea class="le-textarea" rows={5} value={r.text} disabled={locked}
             placeholder="每行输入一组：左项=右项"
             onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} />
         }
@@ -467,7 +494,7 @@ export default defineComponent({
             <div class="le-match-col">
               {items.lefts.map((left) => (
                 <button type="button" class={[selectedLeft.value[q._uid] === left.id && 'on', r.pairs[left.id] && 'paired']}
-                  disabled={exam.submitted} onClick={() => togglePair(q, left.id)}>
+                  disabled={locked} onClick={() => togglePair(q, left.id)}>
                   <span innerHTML={renderInline(left.text)}></span>
                   <small>{r.pairs[left.id] ? `已配 ${r.pairs[left.id]}` : '选择右项'}</small>
                 </button>
@@ -475,44 +502,51 @@ export default defineComponent({
             </div>
             <div class="le-match-col">
               {items.rights.map((right) => (
-                <button type="button" disabled={exam.submitted} onClick={() => pairRight(q, right.id)}>
+                <button type="button" disabled={locked} onClick={() => pairRight(q, right.id)}>
                   <span innerHTML={renderInline(right.text)}></span>
                 </button>
               ))}
             </div>
+            <button class="ghost le-clear-pairs" disabled={locked || !Object.keys(r.pairs).length} onClick={()=>clearPairs(q)}>清除配对</button>
           </div>
         )
       }
       if (q.type === 'order') {
+        if (!orderItems(q).length) return <textarea class="le-textarea" rows={5} value={r.text} disabled={locked} placeholder="按顺序填写片段编号（以逗号分隔）" onInput={e=>{r.text=(e.target as HTMLTextAreaElement).value;scheduleSave()}} />
+        const shown=displayOrder(q,r)
         return (
           <div class="le-order">
-            {r.order.map((id, i) => {
+            {shown.map((id, i) => {
               const item = orderItems(q).find((x) => x.id === id)
               return (
                 <div class="le-order-row" key={id}>
                   <b>{i + 1}</b>
                   <span innerHTML={renderInline(item?.text ?? id)}></span>
                   <span class="le-order-ops">
-                    <button aria-label={`上移第 ${i + 1} 项`} disabled={exam.submitted || i === 0} onClick={() => moveOrder(q, i, -1)}>↑</button>
-                    <button aria-label={`下移第 ${i + 1} 项`} disabled={exam.submitted || i === r.order.length - 1} onClick={() => moveOrder(q, i, 1)}>↓</button>
+                    <button aria-label={`上移第 ${i + 1} 项`} disabled={locked || i === 0} onClick={() => moveOrder(q, i, -1)}>↑</button>
+                    <button aria-label={`下移第 ${i + 1} 项`} disabled={locked || i === shown.length - 1} onClick={() => moveOrder(q, i, 1)}>↓</button>
                   </span>
                 </div>
               )
             })}
+            <button class="ghost le-use-order" disabled={locked} onClick={()=>{r.order=shown.slice();r.text='';scheduleSave()}}>使用当前顺序</button>
+            <button class="ghost le-reset-order" disabled={locked} onClick={()=>{r.order=[];r.text='';scheduleSave()}}>恢复题面顺序（未答）</button>
           </div>
         )
       }
+      const spec=responseSpec(q)
+      const limits=[Number(spec.minChars)>0?`至少 ${spec.minChars} 字`:"",Number(spec.maxChars)>0?`最多 ${spec.maxChars} 字`:"",Number(spec.recommendedChars)>0?`建议 ${spec.recommendedChars} 字`:""].filter(Boolean).join(" · ")
       return (
         <div class="le-subjective">
           <textarea
             class="le-textarea"
             rows={9}
             value={r.text}
-            disabled={exam.submitted}
+            disabled={locked}
             placeholder="在这里作答。交卷后主观题进入待人工评分，不会按 0 分定案。"
             onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }}
           ></textarea>
-          <span class="le-count" aria-live="polite">{r.text.trim().length} 字</span>
+          <span class="le-count" aria-live="polite">{r.text.trim().length} 字{limits?` · ${limits}`:""}</span>
         </div>
       )
     }
@@ -524,19 +558,19 @@ export default defineComponent({
       const userKeys = normKeys(q.type, r.text)
       return (
         <section class="le-solution" aria-label="答案与解析">
-          <div class={['le-result', result?.pendingReview ? 'is-pending' : result?.correct ? 'is-correct' : result?.partial ? 'is-partial' : 'is-wrong']}>
-            <b>{result?.pendingReview ? '待人工评分' : result?.correct ? '回答正确' : result?.partial ? '部分正确' : '回答错误'}</b>
+          <div class={['le-result', result?.pendingReview || result?.pending ? 'is-pending' : result?.correct ? 'is-correct' : result?.partial ? 'is-partial' : !result || !isAnswered(q,r) ? 'is-neutral' : 'is-wrong']}>
+            <b>{result?.pendingReview ? '待人工评分' : result?.pending ? '待补答案' : !result ? '参考答案' : !isAnswered(q,r) ? '未作答' : result.correct ? '回答正确' : result.partial ? '部分正确' : '回答错误'}</b>
             {result ? <span>得分 {result.earned} / {result.full}</span> : null}
           </div>
           {['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)
-            ? <div innerHTML={optionListHtml(q, { keys, userKeys })}></div>
+            ? <><div class="le-revealed-options" innerHTML={optionListHtml(q, { keys, userKeys })}></div><div class="le-answer-grid"><div><span>正确答案</span><strong>{answerText(q.type,q.answer)||'待补答案'}</strong></div><div><span>你的答案</span><strong>{answerText(q.type,r.text)||'未作答'}</strong></div></div></>
             : (
               <div class="le-answer-grid">
-                <div><span>你的答案</span><strong>{r.text || '未作答'}</strong></div>
+                <div><span>你的答案</span><strong>{q.type === 'match' ? Object.entries(r.pairs).map(([l,v])=>`${l} → ${v}`).join('；') || r.text || '未作答' : q.type === 'order' ? r.order.join('、') || r.text || '未作答' : q.type === 'fill' ? (isAnswered(q,r) ? r.blanks.map((b,i)=>`第 ${i+1} 空：${b||'未答'}`).join('；') || r.text : '未作答') : r.text || '未作答'}</strong></div>
                 <div><span>正确答案</span><strong>{answerText(q.type, q.answer) || '待补答案'}</strong></div>
               </div>
             )}
-          {q.analysis.trim() ? <div class="le-analysis"><h4>解析</h4><div innerHTML={renderMaterial(q.analysis)}></div></div> : null}
+          {q.analysis.trim() ? <details open class="le-analysis"><summary>解析</summary><div innerHTML={renderMaterial(q.analysis)}></div></details> : null}
           {q.knowledge.trim() ? <div class="le-knowledge">知识点：{q.knowledge}</div> : null}
         </section>
       )
@@ -575,7 +609,7 @@ export default defineComponent({
             ? '离线，答案已暂存本机'
             : lastSavedAt.value ? '草稿已保存到本机' : '答案自动保存'
       return (
-        <div class="learning-exam paper-theme" role="dialog" aria-modal="true" aria-label={exam.title}>
+        <div class={['learning-exam paper-theme', `reading-${readingMode.value}`]} style={{'--le-reading-size':`${fontSize.value}px`} as Record<string,string>} role="dialog" aria-modal="true" aria-label={exam.title}>
           <header class="le-header">
             <div class="le-head-left">
               <button class="le-exit" onClick={() => void exit()} aria-label="退出并保存草稿">
@@ -594,11 +628,18 @@ export default defineComponent({
               <span class={['le-save', `is-${saveState.value}`]} title={exam.draftError || saveText}>
                 <i aria-hidden="true"></i>{saveText}
               </span>
+              <button class="ghost le-top-card" onClick={()=>openOverlay('dock')} aria-label="打开答题卡">▦ <span>答题卡</span></button>
+              <div class="le-settings-wrap">
+                <button class="ghost le-settings-btn" aria-expanded={settingsOpen.value} aria-label="显示设置" onClick={()=>{settingsOpen.value=!settingsOpen.value}}>⋯</button>
+                {settingsOpen.value ? <div class="le-settings" role="group" aria-label="答题设置">
+                <div><b>阅读字号</b><span>{[14,15,19].map(size=><button class={fontSize.value===size?'on':''} onClick={()=>setFontSize(size)}>{size===14?'小':size===15?'中':'大'}</button>)}</span></div>
+                <div><b>浏览方式</b><span><button class={readingMode.value==='single'?'on':''} onClick={()=>setReadingMode('single')}>单题</button><button class={readingMode.value==='multi'?'on':''} onClick={()=>setReadingMode('multi')}>多题</button></span></div>
+                <div><b>显示模式</b><button onClick={toggleTheme}>{theme.mode==='dark'?'白天':'夜间'}</button></div>
               <label class="le-auto-next" title="答对后自动进入下一题">
                 <input type="checkbox" checked={autoNext.value}
                   onChange={(e) => setAutoNext((e.target as HTMLInputElement).checked)} />
                 <span>自动下一题</span>
-              </label>
+              </label></div> : null}</div>
               <button class="primary le-submit" disabled={learningSubmit.busy}
                 onClick={() => void doSubmit()}>
                 {learningSubmit.busy ? '提交中…' : exam.submitted ? '重新提交' : '交卷'}
@@ -621,14 +662,14 @@ export default defineComponent({
           <div class={['le-body', q.material.trim() && 'has-material', `material-${materialMode.value}`]}
             style={{ '--le-material-width': `${materialWidth.value}%` } as Record<string, string>}>
             <main class="le-question-column" ref={column} onScroll={trackScroll}>
-              {questions().map((q, i) => {
+              {shownQuestions.value.map(({q, i}) => {
                 const chapter = chapters.value.find(ch => ch.start === i)
                 const activate = () => { if (index.value !== i) markExamPosition(i) }
                 return <section class="le-block" key={q._uid} data-position={i}
                   onPointerdown={activate} onFocusin={activate}>
                   {chapter && chapter.name !== '未分章' &&
                     <div class="le-chapter" innerHTML={chapterHtml(chapter.name, chapter.end - chapter.start + 1)} />}
-                  {q.material.trim() && materialMode.value === 'stack' ? <Material q={q} /> : null}
+                  {q.material.trim() && (materialMode.value === 'stack' || readingMode.value === 'single') && (readingMode.value === 'single' || i===0 || questions()[i-1]?.material.trim()!==q.material.trim()) ? <div class="le-inline-material"><Material q={q} /></div> : null}
                   <article class="le-question">
                 <div class="le-question-head">
                   <h2 tabindex={-1}>
@@ -658,8 +699,8 @@ export default defineComponent({
                     </button> : null}
                   </div>
                 </div>
-                <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'}></div>
-                <AnswerInput q={q} />
+                <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
+                {!((exam.submitted || canShowAnswer(q)) && ['single','multi','uncertain','truefalse'].includes(q.type)) ? <AnswerInput q={q} /> : null}
                 {q.note ? <div class="le-note"><b>我的笔记</b><p>{q.note}</p></div> : null}
                 {!exam.submitted && needsQuestionConfirmation(q)
                   ? <div class="le-confirm">
@@ -771,7 +812,10 @@ export default defineComponent({
                     const isPending = exam.results.some((r) => r.question._uid === item._uid && r.pendingReview)
                       || (item.type === 'subjective' && exam.confirmed[item._uid])
                     const isMark = isMarked(item)
-                    return (
+                    const chapter=chapters.value.find(ch=>ch.start<=actual && ch.end>=actual)
+                    const previous=filteredIndices.value[filteredIndices.value.indexOf(actual)-1]
+                    return (<>
+                      {chapter && chapter.name!=='未分章' && (previous===undefined || previous<chapter.start) ? <h4 class="le-dock-chapter">{chapter.name}</h4>:null}
                       <button
                         key={item._uid}
                         class={['le-cell', answered ? 'is-answered' : 'is-blank',
@@ -782,7 +826,7 @@ export default defineComponent({
                       >
                         <span>{actual + 1}</span>
                         {isMark ? <small>标</small> : isPending ? <small>待</small> : null}
-                      </button>
+                      </button></>
                     )
                   })}
                 </div>

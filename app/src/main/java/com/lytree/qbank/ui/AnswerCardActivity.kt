@@ -207,11 +207,22 @@ internal fun ActivityAnswerCardBinding.configureCardGrid(adapter: CardAdapter, n
     cardStats.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_text_secondary))
     list.setBackgroundColor(ctx.getColor(if (night) R.color.fb_night_bg else R.color.fb_page_bg))
     val resources = root.resources
-    val cell = if (adapter.summary) (resources.getDimension(R.dimen.fb_card_num_size) / resources.displayMetrics.density).toInt() + 10 else 66
-    val columns = ((resources.configuration.screenWidthDp - 20) / cell).coerceAtLeast(4)
-    val manager = GridLayoutManager(ctx, columns)
+    val density = resources.displayMetrics.density
+    val cell = if (adapter.summary) (resources.getDimension(R.dimen.fb_card_num_size) / density).toInt() + 10 else 60
+    fun columns(contentDp: Int) = (contentDp / cell).coerceAtLeast(1)
+    val manager = GridLayoutManager(ctx, columns(resources.configuration.screenWidthDp - 20))
     manager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-        override fun getSpanSize(position: Int) = if (adapter.isGroup(position)) columns else 1
+        override fun getSpanSize(position: Int) = if (adapter.isGroup(position)) manager.spanCount else 1
+    }
+    list.addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
+        val content = ((right - left - view.paddingLeft - view.paddingRight) / density).toInt()
+        val next = columns(content)
+        if (manager.spanCount != next) manager.spanCount = next
+    }
+    if (!adapter.summary) {
+        list.setHasFixedSize(true)
+        list.itemAnimator = null
+        list.recycledViewPool.setMaxRecycledViews(1, 64)
     }
     list.layoutManager = manager
     list.adapter = adapter

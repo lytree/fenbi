@@ -87,7 +87,7 @@ export default defineComponent({
         }})
       context.open(e, items)
     }
-    const workspacePage = ref<{ canLeave: () => boolean, title?: string, collapsed: boolean, focusEditor: () => void, home: () => void, actions: WorkspaceActions }>()
+    const workspacePage = ref<{ canLeave: () => boolean, title?: string, saveLocal: () => boolean, collapsed: boolean, focusEditor: () => void, home: () => void, actions: WorkspaceActions }>()
     watch(() => state.mode, mode => {
       if (mode === 'recite') void workspaces.refresh()
     }, { immediate: true })
@@ -104,6 +104,7 @@ export default defineComponent({
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
     const previewHidden = ref(true)
+    const previewSize=ref('auto')
     let previewManual: boolean | null = true
 
     let desktop = window.innerWidth >= 1280
@@ -261,12 +262,12 @@ export default defineComponent({
         e.preventDefault()
         if (state.mode === 'recite') {
           if (workspaces.data.value) {
-            if (!document.querySelector('dialog[open]')&&!ui.modal) {void reviewWorkspacePublish(workspacePage.value?.actions,workspacePage.value?.title)}
+            if (!document.querySelector('dialog[open]')&&!ui.modal) {const saved=workspacePage.value?.saveLocal();if(saved)toast('本机草稿已保存，发布需另行确认','ok')}
             return
           }
           return
         }
-        else if(!ui.modal) void reviewPaperPublish()
+        else if(!ui.modal) {flushDraft();if(!ui.draftFailed)toast('本机草稿已保存，发布需另行确认','ok')}
         return
       }
       if (mod && e.shiftKey && e.key.toLowerCase() === 'n') {
@@ -323,14 +324,14 @@ export default defineComponent({
     return () => {
       if (readAnnotationQuery()) return <AnnotationWorkbench />
       if (state.mode === 'recite' && !workspaces.data.value)
-        return <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"recite"} onContextmenu={suppressContext}><EditorHeader statsActive={false} onStats={openStats} taskActive={taskActive.value} onTask={v=>taskActive.value=v}/><TaskCenter key="tasks" ref={taskCenter} active={taskActive.value}/>
+        return <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"recite"} onContextmenu={suppressContext}><EditorHeader statsActive={false} onStats={openStats} taskActive={taskActive.value} onTask={v=>taskActive.value=v}/><TaskCenter key="tasks" ref={taskCenter} active={taskActive.value} onReturnEditor={()=>taskActive.value=false}/>
           <section class="editor"><p role="status">{workspaces.warning.value || '正在连接工作集，请确认账号已完成迁移。'}</p>
             <button onClick={() => workspaces.refresh()}>重新加载</button></section><ToolDialog/></div>
       if (state.mode === 'recite')
         return <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"recite"} onContextmenu={suppressContext}>
           <EditorHeader statsActive={false} onStats={openStats} taskActive={taskActive.value} onTask={v=>taskActive.value=v} workspaceTitle={workspacePage.value?.title} canLeaveWorkspace={() => workspacePage.value?.canLeave() ?? true}
              onWorkspaceHome={()=>workspacePage.value?.home()} onRecords={()=>onRailPane('records')}/>
-          <TaskCenter key="tasks" ref={taskCenter} active={taskActive.value}/>
+          <TaskCenter key="tasks" ref={taskCenter} active={taskActive.value} onReturnEditor={()=>taskActive.value=false}/>
           <WorkspacePage editorV2 ref={workspacePage} store={workspaces} hidePreview={previewHidden.value}
             onSplitDown={onSplitDown} onTogglePreview={setPreviewHidden}
             style={previewW.value === null ? undefined : { '--preview-w': String(previewW.value)+'px' }} />
@@ -347,7 +348,7 @@ export default defineComponent({
       return (
       <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"paper"} onContextmenu={suppressContext}>
         <EditorHeader statsActive={statsActive.value&&showHome.value&&!taskActive.value} onStats={openStats} taskActive={taskActive.value} onTask={v=>{taskActive.value=v;if(v)flushDraft()}} onPaperHome={()=>{statsActive.value=false;showHome.value=true;setsOpen.value=false;setPreviewHidden(true)}} onRecords={()=>onRailPane("records")}/>
-        <TaskCenter key="tasks" ref={taskCenter} active={taskActive.value}/>
+        <TaskCenter key="tasks" ref={taskCenter} active={taskActive.value} onReturnEditor={()=>taskActive.value=false}/>
         {!home&&<PaperContext onBack={()=>{flushDraft();statsActive.value=false;showHome.value=true;setsOpen.value=false;setPreviewHidden(true)}} onPreview={()=>{state.pane="preview";setPreviewHidden(false)}}/>}
 
         <main
@@ -634,7 +635,7 @@ export default defineComponent({
 
           {state.mode === 'paper' && !showHome.value && (!previewHidden.value || paneWide())
             ? (
-              <aside class={['preview', paneWide() && 'workspace']}>
+              <aside class={['preview', paneWide() && 'workspace', previewSize.value!=='auto'&&!paneWide()&&'wb-preview-size']} style={previewSize.value!=='auto'&&!paneWide()?{'--wb-preview-target':previewSize.value+'px'}:undefined}>
                 {paneWide() || (state.pane === 'trial' && wideTrial.value)
                   ? null
                   : <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>}
@@ -656,6 +657,7 @@ export default defineComponent({
                       试答
                     </button>
                   </div>
+                  {!paneWide()&&<div class="wb-preview-controls"><span>{state.dirty?'本机草稿':'当前卷面'}</span><select aria-label="预览容器宽度" value={previewSize.value} onChange={e=>previewSize.value=(e.target as HTMLSelectElement).value}>{['auto','320','390','768','1024','1440'].map(n=><option value={n}>{n==='auto'?'自动宽度':n+' px'}</option>)}</select></div>}
                   {/* 窄栏里整卷过一遍太憋屈：这三页都能整页铺开看（新标签页，只读） */}
                   {isFullPane(state.pane)
                     ? (
@@ -668,7 +670,7 @@ export default defineComponent({
                           sheetId: currentSheet()?.id ?? 0,
                         })}
                       >
-                        ⤢
+                        正式版 ↗
                       </button>
                     )
                     : null}

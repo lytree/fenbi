@@ -146,7 +146,8 @@ public static class GradingEndpoints
             var now = Api.Now();
             var (answer, error) = await GradingService.SuggestAiAsync(
                 db, account.Id, recordGid, questionGid, expectedRev, grader,
-                account.Id, now, request.HttpContext.RequestAborted);
+                account.Id, now, request.HttpContext.RequestAborted,
+                body.Value.TryGetProperty("includeMaterial", out var include) && include.ValueKind == JsonValueKind.True);
             if (error == "REV_CONFLICT")
                 return Api.Error(409, "REVISION_CONFLICT", "题目已更新，请刷新后重试");
             if (error == "AI_NOT_CONFIGURED")

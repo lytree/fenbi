@@ -9,6 +9,7 @@ import type {
   ImportDuplicateMatch, ImportDuplicateStrategy, ImportIssueDto,
 } from '../server-api'
 import QTextField from './QTextField'
+import { beginEditorJob, updateEditorJob } from '../editor-jobs'
 
 export const IMPORT_ACCEPT = '.xlsx,.docx,.csv,.tsv,.txt'
 export const IMPORT_TYPE_OPTIONS: [string, string][] = [
@@ -384,7 +385,8 @@ type ImportPhase = 'upload' | 'edit' | 'success'
 
 export default defineComponent({
   name: 'ImportPane',
-  setup() {
+  emits:['opened'],
+  setup(_, {emit}) {
     const session = ref<ServerSession | null>(loadServerSession())
     const fileInput = ref<HTMLInputElement | null>(null)
     const phase = ref<ImportPhase>('upload')
@@ -423,6 +425,7 @@ export default defineComponent({
     const committedGid = ref('')
     const committedName = ref('')
     const opening = ref(false)
+    let job = ''
 
     const selectedCount = computed(() => questions.value.filter((q) => q.selected).length)
     const issueCount = computed(() => questions.value.filter((q) => q.issues.length).length)
@@ -504,6 +507,8 @@ export default defineComponent({
       notice.value = '正在上传并解析，大文件可能需要一些时间…'
       revisionConflict.value = false
       result.value = null
+      if(job && phase.value==='edit') updateEditorJob(job,'cancelled','已切换文件；旧批次未提交')
+      job=beginEditorJob('import','解析导入文件',file.name)
       try {
         const created = await serverUploadImport(s, file)
         importId.value = created.importId
@@ -511,6 +516,7 @@ export default defineComponent({
         fileName.value = created.fileName || file.name
         if (created.status === 'failed') {
           error.value = created.error || '文件解析失败，请检查格式后重试'
+          updateEditorJob(job,'failed',error.value)
           notice.value = ''
           return
         }
@@ -519,6 +525,7 @@ export default defineComponent({
         importIssues.value = detail.issues ?? []
         if (detail.status === 'failed' || !candidates.value.length) {
           error.value = detail.error || '没有解析到可导入的题目，请检查文件内容'
+          updateEditorJob(job,'failed',error.value)
           notice.value = ''
           return
         }
@@ -526,9 +533,11 @@ export default defineComponent({
         selectCandidate(0)
         phase.value = 'edit'
         newPaperName.value = fileName.value.replace(/\.[^.]+$/, '')
+        updateEditorJob(job,'pending','解析完成，请校对 '+questions.value.length+' 道题并确认目标卷')
         if (targetMode.value === 'existing' && paperGid.value) await refreshDuplicates()
       } catch (e) {
         fail(e)
+        updateEditorJob(job,'failed',error.value)
       } finally {
         busy.value = false
         notice.value = ''
@@ -711,6 +720,8 @@ export default defineComponent({
       busy.value = true
       error.value = ''
       notice.value = '正在原子提交，请勿关闭窗口或重复点击…'
+      if (job) updateEditorJob(job,'running','向 '+submittedName+' 提交选中题目')
+      else job=beginEditorJob('import','提交导入批次',submittedName)
       try {
         const payload = {
           target: targetMode.value === 'new'
@@ -724,9 +735,11 @@ export default defineComponent({
         committedGid.value = response.targetPaperGid || (submittedExisting ? submittedGid : '')
         committedName.value = submittedName
         phase.value = 'success'
+        updateEditorJob(job,'success','服务端已确认：新增 '+result.value.created+'、更新 '+result.value.updated+'、跳过 '+result.value.skipped)
         notice.value = ''
       } catch (e) {
         fail(e)
+        updateEditorJob(job,'failed',error.value+'；请在导入工作区核对，避免重复提交')
         notice.value = ''
         if (e instanceof ServerRequestError) {
           const results = e.details?.results
@@ -760,6 +773,8 @@ export default defineComponent({
 
     const reset = () => {
       if (busy.value) return
+      if (job && phase.value==='edit') updateEditorJob(job,'cancelled','已退出校对，未继续提交')
+      job=''
       phase.value = 'upload'
       importId.value = ''
       candidates.value = []
@@ -781,7 +796,7 @@ export default defineComponent({
       error.value = ''
       try {
         const { idOfGid } = await import('../server-api')
-        const { loadSets, openSet, state, closeTool } = await import('../store')
+        const { loadSets, openSet, state, closeTool, switchMode } = await import('../store')
         await loadSets()
         const numericPaperId = idOfGid(committedGid.value)
         const targetSet = state.sets.find((set) => set.papers.some((paper) => paper.id === numericPaperId))
@@ -791,7 +806,11 @@ export default defineComponent({
         const index = state.paper?.sheets.findIndex((sheet) => sheet.serverGid === committedGid.value) ?? -1
         if (index < 0) throw new Error('试卷已入库，但当前题组中没有找到它；请刷新题库后手动打开')
         state.sheet = index
+        await switchMode('paper')
+        if(state.mode!=='paper')return
+        const {showHome}=await import('../home-view');showHome.value=false
         closeTool()
+        emit('opened')
       } catch (e) {
         fail(e)
       } finally {

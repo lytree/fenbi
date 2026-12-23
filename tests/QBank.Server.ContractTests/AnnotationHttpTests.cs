@@ -118,6 +118,20 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
         Assert.Equal(primary, entry.GetProperty("directoryId").GetString());
         Assert.Equal(extra, entry.GetProperty("body").GetProperty("additionalDirectoryIds")[0].GetString());
 
+        // 新目录 API 保留同一条目 ID，附加分类查询可见，另一账号不可见。
+        var v2Path = $"/v2/workspaces/{workspaceId}/entries?folder={extra}&limit=1";
+        using var v2 = await _client.SendAsync(Request(HttpMethod.Get, v2Path));
+        var v2Page = await v2.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, v2Page.GetProperty("total").GetInt32());
+        var v2Item = Assert.Single(v2Page.GetProperty("items").EnumerateArray());
+        Assert.Equal(saved.GetProperty("id").GetString(), v2Item.GetProperty("id").GetString());
+        Assert.Equal(new[] { primary, extra }, v2Item.GetProperty("directoryIds").EnumerateArray().Select(e => e.GetString()!));
+        using var v2Search = await _client.SendAsync(Request(HttpMethod.Get, $"/v2/workspaces/{workspaceId}/entries?q=源远"));
+        Assert.Single((await v2Search.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+        using var badCursor = await _client.SendAsync(Request(HttpMethod.Get, $"/v2/workspaces/{workspaceId}/entries?offset=1"));
+        Assert.Equal(HttpStatusCode.BadRequest, badCursor.StatusCode);
+        using var foreign = await _client.SendAsync(Request(HttpMethod.Get, v2Path, token: _otherToken));
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
         cursor = saved.GetProperty("cursor").GetInt64();
         await Save(new { action = "deleteFolder", cursor, id = extra, workspaceId, confirmDelete = true });
         var delta = await Read("changes?after=" + cursor);
@@ -125,6 +139,10 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
         Assert.Equal(entry.GetProperty("id").GetString(), changed.GetProperty("id").GetString());
         Assert.Equal(primary, changed.GetProperty("directoryId").GetString());
         Assert.Empty(changed.GetProperty("body").GetProperty("additionalDirectoryIds").EnumerateArray());
+
+        using var stale = await _client.SendAsync(Request(HttpMethod.Get, $"/v2/workspaces/{workspaceId}/entries?revision={v2Page.GetProperty("revision").GetInt64()}"));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
     }
 
     [Fact]

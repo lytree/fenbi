@@ -173,6 +173,29 @@ export default defineComponent({
       setRubric(next)
     }
 
+    const templateRubric = () => {
+      if (rubric.value.length) return
+      const total = Number(q().score)
+      if (!Number.isFinite(total) || total <= 0) return
+      const kind = text(response.value.taskKind) || 'general'
+      const labels: Record<string,string[]> = {
+        summary:['要点1（填写具体事实与得分条件）','要点2','要点3','要点4','要点5'],
+        analysis:['核心观点','材料依据','逻辑分析','结论表达'],
+        countermeasure:['问题定位','对应措施','可行性','表达与条理'],
+        application:['文种与格式','内容要点','针对性与可行性','语言表达'],
+        essay:['立意与观点','论证与材料','结构与逻辑','语言与规范'],
+        translation:['原意完整','关键语义','语言准确'],
+        appreciation:['理解与观点','文本证据','表达分析'],
+        calculation:['思路与公式','计算过程','结果及单位'],
+        proof:['条件与依据','推导完整','结论'],
+        general:['关键要点','推理或步骤','表达与结论'],
+      }
+      const names=labels[kind] ?? labels.general
+      const share = Math.floor(total/names.length*100)/100 || total/names.length
+      const values=names.map((label,i)=>({id:'point'+(i+1),text:label,maxScore:i===names.length-1?String(Number((total-share*(names.length-1)).toFixed(8))):String(share)}))
+      setRubric(values)
+      setQuestionSpec(q(), 'gradingSpec', patchGradingSpec(gradingRaw.value, {mode:'rubric'}))
+    }
     const addRubric = () => {
       const used = new Set(rubric.value.map((item) => item.id))
       let n = rubric.value.length + 1
@@ -525,9 +548,11 @@ export default defineComponent({
 
             <div class="spec-block">
               <div class="spec-block-head">
-                <span>rubric 评分维度</span>
+                <span>评分细则 · 逐点证据</span>
+                {!rubric.value.length && <button type="button" class="ghost sm" onClick={templateRubric}>按题型生成空白量表</button>}
                 <button type="button" class="ghost sm" onClick={addRubric}>＋ 添加维度</button>
               </div>
+              {rubric.value.length > 0 && <div class="ge-rubric-summary">细则满分合计 {Object.values(rubricScores.value).reduce((n,v)=>n+Number(v||0),0)} / {q().score} · 填写实际评分条件后再发布。已交卷的题目使用原快照。</div>}
               {rubric.value.length
                 ? (
                   <div class="spec-list">

@@ -94,7 +94,7 @@ app.MapGet("/healthz", (IFormulaRenderer formula, IPaperLayoutRenderer paper) =>
 app.Use(async (ctx, next) =>
 {
     var path = ctx.Request.Path;
-    if (!path.StartsWithSegments("/v1") && !path.StartsWithSegments("/mcp"))
+    if (!path.StartsWithSegments("/v1") && !path.StartsWithSegments("/v2") && !path.StartsWithSegments("/mcp"))
     {
         await next();
         return;

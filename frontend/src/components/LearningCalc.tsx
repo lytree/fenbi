@@ -23,7 +23,8 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
  */
 export default defineComponent({
   name: 'LearningCalc',
-  setup() {
+  props:{embeddedNavigation:Boolean},
+  setup(props) {
     const screen = ref<'setup' | 'practice'>('setup')
     const kindId = ref<CalculationKindId | null>(null)
     const sessionSize = ref<SessionSize>('fast')
@@ -534,7 +535,7 @@ export default defineComponent({
       <div class="lc">
         <header class="lc-head">
           <div>
-            {screen.value === 'setup' ? <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button> : null}
+            {screen.value === 'setup' && !props.embeddedNavigation ? <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button> : null}
             <h1>计算练习</h1>
             <p>17 个预设题型 + 自定义，整组作答后统一判题；纯本地练习，不上传作答数据。</p>
           </div>

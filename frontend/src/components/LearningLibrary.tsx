@@ -41,6 +41,7 @@ export default defineComponent({
   name: 'LearningLibrary',
   props: {
     initialTab: { type: String as PropType<LibraryTab>, default: 'papers' },
+    embeddedNavigation: Boolean,
     onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
@@ -521,7 +522,7 @@ export default defineComponent({
     return () => (
       <div class="learning-library ll-redesign">
         {tab.value==='papers'&&<header class="ll-page-head"><div><h1>练习</h1><p>按套卷组织试卷，选择练习或模拟考试。</p></div></header>}
-        <nav class="ll-tabs" aria-label="学习栏目">
+        {!props.embeddedNavigation ? <nav class="ll-tabs" aria-label="学习栏目">
           {([
             ['papers', '试卷练习'], ['records', '成绩报告'], ['wrong', '错题本'],
             ['favorites', '收藏夹'], ['mastered', '已掌握'],
@@ -529,7 +530,7 @@ export default defineComponent({
             <button class={tab.value === key ? 'on' : ''} aria-current={tab.value === key ? 'page' : undefined}
               onClick={() => switchTab(key)}>{label}</button>
           ))}
-        </nav>
+        </nav> : null}
 
         {tab.value === 'papers' ? (
           <section class="ll-papers">

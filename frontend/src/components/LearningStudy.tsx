@@ -27,6 +27,7 @@ export default defineComponent({
   name: 'LearningStudy',
   props: {
     initialTab: { type: String as PropType<StudyTab>, default: 'overview' },
+    embeddedNavigation: Boolean,
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
         preset?: SessionPreset
@@ -297,7 +298,7 @@ export default defineComponent({
         <div class="learning-study ls-redesign">
           <header class="ls-head">
             <div>
-              <h1>学习中心</h1>
+              <h1>{props.embeddedNavigation && tab.value==='records' ? '成绩' : props.embeddedNavigation && tab.value==='review' ? '复习中心' : '学习中心'}</h1>
               <p aria-live="polite">
                 累计 {s.doneSessions} 场 · {s.answeredTotal} 题
                 {s.pendingRecords ? ` · ${s.pendingRecords} 份待评` : ''}
@@ -315,12 +316,12 @@ export default defineComponent({
             </div>
           </header>
 
-          <nav class="ls-tabs" role="tablist" aria-label="学习中心栏目">
+          {!props.embeddedNavigation ? <nav class="ls-tabs" role="tablist" aria-label="学习中心栏目">
             {tabs.map(([key, label]) => (
               <button key={key} role="tab" aria-selected={tab.value === key}
                 class={tab.value === key ? 'on' : ''} onClick={() => switchTab(key)}>{label}</button>
             ))}
-          </nav>
+          </nav> : null}
 
           {reviewSyncError.value ? <div class="la-connection-warning" role="status">{reviewSyncError.value}</div> : null}
           {actionNote.value ? <div class="ls-note" role="status">{actionNote.value}</div> : null}

@@ -1,5 +1,5 @@
 
-import { defineComponent, h, type PropType } from 'vue'
+import { defineComponent, h, onBeforeUnmount, type PropType } from 'vue'
 
 /** Common typed UI contract for all workbench modules. Existing backend endpoints stay unchanged. */
 export interface CatalogRow {
@@ -9,6 +9,7 @@ export interface CatalogRow {
  type: string
  count: string
  status: string
+ state?: string
  archived?: boolean
  tree?: {level:number;expanded?:boolean;toggle?:()=>void}
  action: string
@@ -39,6 +40,11 @@ export const WorkbenchCatalog = defineComponent({
   emptyText:{type:String,default:'暂无匹配内容'}, nameLabel:{type:String,default:'名称'}, total:Number, treeMode:Boolean,
  },
  setup(p,{slots}) {
+  let press:{timer:number;x:number;y:number;row:HTMLElement}|undefined,suppressUntil=0
+  function stopPress(){if(press)window.clearTimeout(press.timer);press=undefined}
+  onBeforeUnmount(stopPress)
+  function startPress(e:PointerEvent,r:CatalogRow){if(e.pointerType!=='touch' || !r.menu || (e.target as Element).closest('button,input,a'))return;stopPress();const row=e.currentTarget as HTMLElement;press={x:e.clientX,y:e.clientY,row,timer:window.setTimeout(()=>{suppressUntil=Date.now()+850;row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY}));press=undefined},550)}}
+  function movePress(e:PointerEvent){if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>9)stopPress()}
   const cell=(label:string,children:any)=>h('td',{'data-label':label},children)
   const label=(r:CatalogRow)=>[h('b',r.name),r.description?h('small',r.description):null]
   function name(r:CatalogRow){
@@ -46,8 +52,8 @@ export const WorkbenchCatalog = defineComponent({
     const toggle=r.tree?.expanded!==undefined?h('button',{type:'button',class:'wb-tree-toggle','aria-label':(r.tree.expanded?'收起 ':'展开 ')+r.name,'aria-expanded':r.tree.expanded,disabled:!r.tree.toggle,onClick:(e:MouseEvent)=>{e.stopPropagation();r.tree?.toggle?.()}},r.tree.expanded?'▾':'▸'):h('span',{class:'wb-tree-spacer','aria-hidden':'true'})
     return h('div',{class:'wb-tree-name',style:{'--wb-tree-depth':String(Math.min(r.tree?.level??0,10))}},[toggle,h('div',{class:'wb-tree-label'},label(r))])
   }
-  const row=(r:CatalogRow)=>h('tr',{key:r.id,'data-id':r.id,'data-tree-level':r.tree?.level,onContextmenu:r.menu,class:{archived:r.archived}},[
-    cell(p.nameLabel,name(r)),cell('类型',r.type),cell('内容 / 范围',r.count),cell('状态',h('span',{class:['wb-status',r.archived&&'muted']},r.status)),
+  const row=(r:CatalogRow)=>h('tr',{key:r.id,'data-id':r.id,'data-tree-level':r.tree?.level,onContextmenu:r.menu,onPointerdown:(e:PointerEvent)=>startPress(e,r),onPointermove:movePress,onPointerup:stopPress,onPointercancel:stopPress,onPointerleave:stopPress,class:{archived:r.archived, 'wb-openable':!r.disabled},onClick:(e:MouseEvent)=>{if(Date.now()<suppressUntil){e.preventDefault();return}if(!r.disabled&&!((e.target as Element).closest('button,a,input,select,textarea')))void r.open()}},[
+    cell(p.nameLabel,name(r)),cell('类型',r.type),cell('内容 / 范围',r.count),cell('状态',h('span',{class:['wb-status',r.archived&&'muted',r.state&&'wb-status-'+r.state]},r.status)),
     cell('操作',h('div',{class:'wb-row-actions'},[h('button',{class:'wb-open primary',disabled:r.disabled,onClick:()=>void r.open()},r.action),r.menu?h('button',{'aria-label':r.name+' 更多操作',onClick:r.menu},'⋯'):null]))
   ])
   // Standard keyed VNodes, rather than optimized fragments: pruning a tree can remove and restore nonadjacent rows.

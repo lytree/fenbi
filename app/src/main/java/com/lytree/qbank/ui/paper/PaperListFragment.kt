@@ -97,7 +97,7 @@ class PaperListFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.studyFilter.setOnCheckedChangeListener { _, _ -> render() }
-        binding.titleBar.setTitle(getString(R.string.page_papers))
+        binding.titleBar.setTitle("练习")
         archiveAction = binding.titleBar.addTextAction(getString(R.string.action_archive)) {
             if (selecting) exitSelection() else showArchivedSets()
         }

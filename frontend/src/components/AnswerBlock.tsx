@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { expectedBlankCount, matchItems, orderItems, responseSpec, type ExamResponse } from '../exam'
+import { expectedBlankCount, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../exam'
 import { renderInline } from '../markdown'
 import { toast } from '../paper-store'
 import type { Question } from '../types'
@@ -30,9 +30,10 @@ export function useAnswerBlock(
   }
 
   const setBlank = (q: Question, i: number, value: string) => {
+    if (locked(q)) return
     const r = responseOf(q)
     r.blanks[i] = value
-    r.text = r.blanks.join('||')
+    r.text = fillAnswerText(r.blanks)
   }
 
   const togglePair = (q: Question, left: string) => {
@@ -60,16 +61,19 @@ export function useAnswerBlock(
 
   const moveOrder = (q: Question, i: number, delta: number) => {
     const r = responseOf(q)
+    if(locked(q))return
     const to = i + delta
-    if (to < 0 || to >= r.order.length) return
-    const next = r.order.slice()
+    const next = displayOrder(q,r)
+    if (to < 0 || to >= next.length) return
     const [item] = next.splice(i, 1)
     next.splice(to, 0, item)
     r.order = next
+    r.text = ''
   }
 
   const resetOrder = (q: Question) => {
-    responseOf(q).order = orderItems(q).map((x) => x.id)
+    if(locked(q))return
+    const r=responseOf(q);r.order=[];r.text=''
   }
 
   const isTF = (q: Question) => q.type === 'truefalse'
@@ -245,18 +249,19 @@ export function useAnswerBlock(
       )
     }
     const labels = new Map(items.map((x) => [x.id, x.text]))
-    if (!r.order.length) r.order = items.map((x) => x.id)
+    const shown=displayOrder(q,r)
     return (
       <div class="exam-order">
-        {r.order.map((id, i) => (
+        {shown.map((id, i) => (
           <div class="exam-order-row" key={id}>
             <span class="n">{i + 1}</span>
             <span class="t">{labels.get(id) || id}</span>
-            <button class="ghost sm" disabled={i === 0} onClick={() => moveOrder(q, i, -1)}>↑</button>
-            <button class="ghost sm" disabled={i === r.order.length - 1} onClick={() => moveOrder(q, i, 1)}>↓</button>
+            <button class="ghost sm" disabled={locked(q) || i === 0} onClick={() => moveOrder(q, i, -1)}>↑</button>
+            <button class="ghost sm" disabled={locked(q) || i === shown.length - 1} onClick={() => moveOrder(q, i, 1)}>↓</button>
           </div>
         ))}
-        <button class="link-btn" onClick={() => resetOrder(q)}>恢复题面顺序</button>
+        <button class="link-btn" disabled={locked(q)} onClick={()=>{r.order=shown.slice();r.text=''}}>使用当前顺序</button>
+        <button class="link-btn" disabled={locked(q)} onClick={() => resetOrder(q)}>恢复题面顺序（未答）</button>
       </div>
     )
   }

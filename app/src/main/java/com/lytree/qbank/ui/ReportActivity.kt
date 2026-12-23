@@ -175,7 +175,8 @@ class ReportActivity : AppCompatActivity() {
         binding = ActivityReportBinding.inflate(layoutInflater)
         setContentView(binding.root)
         db = QBankDb.get(this)
-        binding.titleBar.setTitle("成绩报告")
+        binding.titleBar.setTitle("练习报告")
+        binding.titleBar.fitTitleBetweenActions()
 
         recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
         // 题干 / 答案 / 判定一次读完再装配报告；每题用时留给解析页自己读
@@ -350,8 +351,17 @@ class ReportActivity : AppCompatActivity() {
         binding.tvStatTotal.text = metric("一共", "${record.results.size}", R.color.fb_text_title)
         binding.tvStatRight.text = metric("答对", "${record.correctCount}", R.color.fb_success)
         // 答错只统计「答了但没对」，未作答不算答错；待补答案的题本来就不判分
-        val wrong = (record.answeredCount - record.correctCount - record.partialCount).coerceAtLeast(0)
+        val wrong = reportWrongIndices(record).size
         binding.tvStatWrong.text = metric("答错", "$wrong", R.color.fb_danger)
+        binding.tvStatBlank.text = metric("未答", (record.totalCount - record.answeredCount).coerceAtLeast(0).toString(), R.color.fb_text_meta)
+        binding.scoreArc.bind(record)
+        binding.tvReportMeta.text = buildString {
+            append("练习类型：").append(record.displayTitle)
+            if (record.submittedAt > 0L) {
+                append("\n交卷时间：").append(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.submittedAt)))
+            }
+            if (record.partialCount > 0) append("\n部分得分：").append(record.partialCount).append(" 题（含于答错）")
+        }
         binding.tvStatTime.text =
             metric("总用时", RecordAdapter.fmtDuration(record.durationSec), R.color.fb_primary)
         setupKnowledge(record, pending)
@@ -363,10 +373,7 @@ class ReportActivity : AppCompatActivity() {
         // 错题解析：只在本次「答了但没全对」的题里翻，口径与上面「答错」统计、错题重练一致；
         // 未作答与待补答案不算错题，想看得去点对应的题号
         binding.btnStepAnalysis.setOnClickListener {
-            val wrongIdx = record.results.indices.filter { i ->
-                val r = record.results[i]
-                !r.pending && !r.pendingReview && r.userAnswer.isNotBlank() && !r.correct
-            }
+            val wrongIdx = reportWrongIndices(record)
             if (wrongIdx.isEmpty()) {
                 Toast.makeText(this, R.string.report_retry_empty, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener

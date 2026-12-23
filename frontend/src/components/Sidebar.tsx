@@ -110,8 +110,8 @@ export default defineComponent({
     }
 
     const create = async (parent?: PaperSetInfo) => {
-      if (state.dirty || hasUnsavedLessonDrafts()) {
-        const ok = await askConfirm('当前这组还有没保存的内容', '新建会丢掉刚才的题目或讲解改动，确定吗？', '丢掉改动')
+      if (hasUnsavedLessonDrafts()) {
+        const ok = await askConfirm('人工讲解尚未保存', '新建会保留题目草稿，但未保存的人工讲解不能跨组恢复。', '仅放弃讲解修改')
         if (!ok) return
       }
       const name = await askText({
@@ -123,20 +123,16 @@ export default defineComponent({
         rows: 1,
       })
       if (!name || !name.trim()) return
-      newPaper(name.trim(), parent?.id ?? 0)
+      if (!newPaper(name.trim(), parent?.id ?? 0)) return
       props.afterPick?.()
       toast('点「＋ 新题」开始，加完发布到题库', 'ok')
     }
 
     const refresh = async () => {
-      if (state.dirty || hasUnsavedLessonDrafts()) {
-        const ok = await askConfirm('当前还有没保存的内容', '刷新会丢掉这些题目或讲解改动，确定吗？', '丢掉改动')
-        if (!ok) return
-      }
       try {
         const keepId = state.paper && state.paper.id > 0 ? state.paper.id : 0
         await loadSets()
-        if (keepId) await openSet(keepId, { force: true })
+        if (keepId && !await openSet(keepId)) return
         toast('列表已刷新', 'ok')
       } catch (e) {
         toast(e instanceof Error ? e.message : '刷新失败', 'err')

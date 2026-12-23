@@ -280,8 +280,10 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             (progress[it.id to ""]?.answeredCount ?: 0).coerceIn(0, it.questionCount.coerceAtLeast(0))
         }
         holder.binding.subtitle.text = buildList {
-            if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份")
-            if (count > 0) add(if (ready < online.size) "本地 $answered/$count 题" else "$answered/$count 题")
+            if (set.children.isNotEmpty()) add(set.children.size.toString() + " 个子套卷")
+            if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份试卷")
+            if (count > 0) add(if (ready < online.size) "本地 $count 题" else "$count 题")
+            if (answered > 0) add("已练 $answered/$count")
         }.joinToString(" · ")
         holder.binding.missing.text = "缺 $missing"
         holder.binding.missing.contentDescription = "缺 $missing 个答案"

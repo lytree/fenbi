@@ -9,6 +9,52 @@
         android:layout_height="wrap_content" />
 
     <LinearLayout
+        android:id="@+id/sectionSeg"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/fb_seg_h"
+        android:layout_marginStart="@dimen/fb_page_pad"
+        android:layout_marginTop="@dimen/fb_space_8"
+        android:layout_marginEnd="@dimen/fb_page_pad"
+        android:background="@drawable/bg_fb_seg_track"
+        android:orientation="horizontal"
+        android:padding="2dp">
+
+        <TextView
+            android:id="@+id/segOverview"
+            style="@style/FbSegItem"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="概览"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segReview"
+            style="@style/FbSegItem"
+            android:layout_marginStart="2dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="复习"
+            android:textAllCaps="false" />
+        <TextView
+            android:id="@+id/segRecords"
+            style="@style/FbSegItem"
+            android:layout_marginStart="2dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="成绩"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segPending"
+            style="@style/FbSegItem"
+            android:layout_marginStart="2dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="待评"
+            android:textAllCaps="false" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/overviewBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -252,44 +298,6 @@
                     android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/sectionSeg"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/fb_seg_h"
-        android:layout_marginStart="@dimen/fb_page_pad"
-        android:layout_marginTop="@dimen/fb_space_8"
-        android:layout_marginEnd="@dimen/fb_page_pad"
-        android:background="@drawable/bg_fb_seg_track"
-        android:orientation="horizontal"
-        android:padding="2dp">
-
-        <TextView
-            android:id="@+id/segReview"
-            style="@style/FbSegItem"
-            android:clickable="true"
-            android:focusable="true"
-            android:text="复习任务"
-            android:textAllCaps="false" />
-
-        <TextView
-            android:id="@+id/segRecords"
-            style="@style/FbSegItem"
-            android:layout_marginStart="2dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:text="练习记录"
-            android:textAllCaps="false" />
-
-        <TextView
-            android:id="@+id/segPending"
-            style="@style/FbSegItem"
-            android:layout_marginStart="2dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:text="待评"
-            android:textAllCaps="false" />
     </LinearLayout>
 
     <HorizontalScrollView

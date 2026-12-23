@@ -6,6 +6,7 @@ import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../types'
 import { answerToQuestion } from '../learning-model'
 import { renderInline, renderMaterial, renderStem } from '../markdown'
+import { theme, toggleTheme } from '../theme'
 import { answerText, normKeys, optionListHtml } from '../qview'
 import { askText, toast, TYPE_LABEL } from '../paper-store'
 import { api } from '../api'
@@ -46,6 +47,18 @@ export default defineComponent({
     const position = ref(Math.max(0, props.initialPosition))
     const onlyFilteredNavigation = ref(false)
     const listOpen = ref(false)
+    const displayMode=ref<'single'|'multi'>('multi')
+    const splitMaterial=ref(false)
+    const readingSize=ref(15)
+    const settingsOpen=ref(false)
+    const imageZoom=ref('')
+    const zoomClose=ref<HTMLElement|null>(null)
+    let zoomReturn:HTMLElement|null=null
+    const closeImage=()=>{imageZoom.value='';void nextTick(()=>zoomReturn?.focus())}
+    const openImage=(e:MouseEvent)=>{const img=(e.target as HTMLElement).closest('img');if(img?.src){zoomReturn=document.activeElement instanceof HTMLElement?document.activeElement:null;imageZoom.value=img.src;void nextTick(()=>zoomClose.value?.focus())}}
+    try { displayMode.value=localStorage.getItem('qbank.learning.report.reading')==='single'?'single':'multi'; const n=Number(localStorage.getItem('qbank.learning.report.font')); if([14,15,19].includes(n)) readingSize.value=n } catch { /* private storage */ }
+    function setDisplay(mode:'single'|'multi') {displayMode.value=mode;try{localStorage.setItem('qbank.learning.report.reading',mode)}catch{ /* private storage */ };void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}
+    function changeSize(n:number){readingSize.value=n;try{localStorage.setItem('qbank.learning.report.font',String(n))}catch{ /* private storage */ }}
     const syncing = ref(false)
     const lastSynced = ref(0)
     const noteSaving = ref(false)
@@ -61,6 +74,18 @@ export default defineComponent({
     const current = computed(() => {
       if (!record.value?.answers.length) return null
       return record.value.answers[Math.min(position.value, record.value.answers.length - 1)] ?? null
+    })
+    const visibleAnswers = computed(() => {
+      if (displayMode.value==='single') return current.value && filtered.value.some(a=>a.position===current.value?.position) ? [current.value] : []
+      if (!splitMaterial.value || !current.value?.material.trim()) return filtered.value
+      const material=current.value.material.trim()
+      const answers=record.value?.answers??[]
+      const at=answers.findIndex(a=>a.position===current.value?.position)
+      let start=at,end=at
+      while(start>0&&answers[start-1]?.material.trim()===material)start--
+      while(end<answers.length-1&&answers[end+1]?.material.trim()===material)end++
+      const allowed=new Set(answers.slice(start,end+1).map(a=>a.position))
+      return filtered.value.filter(a=>allowed.has(a.position))
     })
     const currentIndex = computed(() => record.value?.answers.findIndex((a) => a.gid === current.value?.gid) ?? -1)
     const filteredPosition = computed(() => filtered.value.findIndex((a) => a.position === current.value?.position))
@@ -270,7 +295,7 @@ export default defineComponent({
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return
       if (e.key === 'ArrowLeft' && e.altKey) { e.preventDefault(); step(-1) }
       if (e.key === 'ArrowRight' && e.altKey) { e.preventDefault(); step(1) }
-      if (e.key === 'Escape' && listOpen.value) { listOpen.value = false }
+      if (e.key === 'Escape') { if(imageZoom.value) closeImage(); else if(settingsOpen.value) settingsOpen.value=false; else if (showQuestionGrid.value) showQuestionGrid.value=false; else if (listOpen.value) listOpen.value = false }
     }
 
     onMounted(() => {
@@ -294,14 +319,14 @@ export default defineComponent({
       const userKeys = normKeys(a.type, a.userAnswer)
       const choice = ['single', 'multi', 'uncertain', 'truefalse'].includes(a.type)
       return (
-        <section class="lr-comparison" aria-label="答案对比">
-          <h3>答案对比与评分</h3>
+        <section class="lr-comparison" aria-label="答案对比" onClick={openImage}>
+          <h3 class="lr-comparison-title">答案对比与评分</h3>
           {choice
-            ? <div innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div>
+            ? <><div class="lr-revealed-options" innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div><div class="lr-answer-grid"><div class="is-right"><span>正确答案</span><strong>{answerText(a.type,a.answer)||'待补答案'}</strong></div><div class="is-mine"><span>你的答案</span><strong>{answerText(a.type,a.userAnswer)||'未作答'}</strong></div></div></>
             : (
               <div class="lr-answer-grid">
-                <div class="is-mine"><span>你的答案</span><strong>{a.userAnswer || '未作答'}</strong></div>
                 <div class="is-right"><span>正确答案 / 参考答案</span><strong>{answerText(a.type, a.answer) || '待补答案'}</strong></div>
+                <div class="is-mine"><span>你的答案</span><strong>{structuredAnswer(a)}</strong></div>
               </div>
             )}
           <div class="lr-score-line">
@@ -321,7 +346,7 @@ export default defineComponent({
           {a.comment ? (
             <blockquote class="lr-comment"><b>教师评语</b><p>{a.comment}</p></blockquote>
           ) : null}
-          {a.analysis ? <div class="lr-analysis"><h4>解析</h4><div innerHTML={renderMaterial(a.analysis)}></div></div> : null}
+          {a.analysis ? <details open class="lr-analysis"><summary>解析</summary><div innerHTML={renderMaterial(a.analysis)}></div></details> : null}
           {a.knowledge ? <div class="lr-knowledge">知识点：{a.knowledge}</div> : null}
         </section>
       )
@@ -342,12 +367,19 @@ export default defineComponent({
         ? r.gradingSource === 'human' ? '最终成绩已由教师确认' : '最终成绩已确认'
         : s.pendingReview > 0 ? 'provisional · 成绩暂未最终确定' : 'provisional · 题目版本待核对'
       return (
-        <div class="learning-report">
+        <div class={['learning-report',`report-${displayMode.value}`]} style={{'--le-reading-size':`${readingSize.value}px`} as Record<string,string>}>
           <header class="lr-topbar">
             <button class="ghost" onClick={props.onBack}>‹ 返回记录</button>
             <div><h1>{r.name || r.paperName || '成绩报告'}</h1><span>{r.paperName} · {new Date(r.submittedAt || r.startedAt).toLocaleString()}</span></div>
             <div class="lr-report-actions">
+              <button class="ghost sm" onClick={()=>{splitMaterial.value=!splitMaterial.value;void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}} aria-pressed={splitMaterial.value}>{splitMaterial.value?'退出分屏':'分屏'}</button>
               <button class="ghost sm" onClick={exportPackage}>导出作答包</button>
+              <div class="le-settings-wrap"><button class="ghost sm" aria-expanded={settingsOpen.value} onClick={()=>{settingsOpen.value=!settingsOpen.value}}>设置</button>
+              {settingsOpen.value?<div class="le-settings" role="group" aria-label="解析设置">
+                <div><b>字号</b><span>{[14,15,19].map(n=><button class={readingSize.value===n?'on':''} onClick={()=>changeSize(n)}>{n===14?'小':n===15?'中':'大'}</button>)}</span></div>
+                <div><b>浏览</b><span><button class={displayMode.value==='single'?'on':''} onClick={()=>setDisplay('single')}>单题</button><button class={displayMode.value==='multi'?'on':''} onClick={()=>setDisplay('multi')}>多题</button></span></div>
+                <div><b>显示模式</b><button onClick={toggleTheme}>{theme.mode==='dark'?'白天':'夜间'}</button></div>
+              </div>:null}</div>
               <button class="ghost sm" disabled={syncing.value} onClick={() => void refresh()}>{syncing.value ? '同步中…' : '刷新成绩'}</button>
             </div>
           </header>
@@ -417,12 +449,13 @@ export default defineComponent({
             </div>
             <div ref={questionGrid} id="lr-question-grid" class="lr-question-grid" aria-label="报告题号"
               tabindex={-1} hidden={!showQuestionGrid.value || !filtered.value.length}>
-              {r.answers.map((a) => (
+              {r.answers.map((a,i) => (<>
+                {visiblePositions.value.has(a.position) && a.subject && !r.answers.slice(0,i).some(prev=>prev.subject===a.subject&&visiblePositions.value.has(prev.position))?<b class="lr-dock-chapter">{a.subject}</b>:null}
                 <button key={a.position} hidden={!visiblePositions.value.has(a.position)}
                   class={[`is-${statusOf(a)}`, c?.position === a.position && 'is-current']}
                   aria-label={`第 ${a.no} 题，${ANSWER_STATUS_TEXT[statusOf(a)]}`}
                   aria-current={c?.position === a.position ? 'step' : undefined}
-                  onClick={() => reviewAt(a.position)}>{a.no}</button>
+                  onClick={() => reviewAt(a.position)}>{a.no}</button></>
               ))}
             </div>
 
@@ -430,7 +463,10 @@ export default defineComponent({
               <p>当前筛选下没有题目。</p>
               <button class="primary sm" onClick={() => setFilter('all')}>查看全部题目</button>
             </div>
-            {filtered.value.map(c => (
+            <div class={['lr-content-grid',splitMaterial.value&&current.value?.material.trim()?'lr-has-split':'']}>
+            {splitMaterial.value && current.value?.material.trim() ? <aside class="lr-split-material" onClick={openImage}><header><b>材料</b><button class="ghost sm" onClick={()=>{splitMaterial.value=false}}>退出分屏</button></header><div innerHTML={renderMaterial(current.value.material)}></div></aside>:null}
+            <div class="lr-content-column">
+            {visibleAnswers.value.map((c,idx) => (
               <article key={c.position} class={['lr-question', 'lr-' + statusOf(c)]}
                 aria-current={c.position === position.value ? 'step' : undefined}>
                 <header>
@@ -456,9 +492,9 @@ export default defineComponent({
                 ) : c.snapshotFingerprint ? (
                   <div class="lr-snapshot-ok">已使用交卷时题目快照 · {c.snapshotFingerprint.slice(0, 12)}</div>
                 ) : null}
-                {c.material ? <details class="lr-material" open><summary>材料</summary>
+                {c.material && (!splitMaterial.value || !current.value?.material.trim()) && (idx===0 || visibleAnswers.value[idx-1]?.material.trim()!==c.material.trim()) ? <details class="lr-material" open onClick={openImage}><summary>材料</summary>
                   <div innerHTML={renderMaterial(c.material)}></div></details> : null}
-                <div class="lr-stem" innerHTML={renderStem(c.stem) || '（题干缺失）'}></div>
+                <div class="lr-stem" innerHTML={renderStem(c.stem) || '（题干缺失）'} onClick={openImage}></div>
                 <Comparison a={c} />
                 {c.note ? <div class="lr-note"><b>我的笔记</b><p>{c.note}</p></div> : null}
                 <nav class="lr-pager" aria-label="复盘题目操作">
@@ -472,7 +508,7 @@ export default defineComponent({
                   </div>
                 </nav>
               </article>
-            ))}
+            ))}</div></div>
             <nav class="lr-bottom-nav" aria-label="常驻复盘导航">
               <button class="ghost" onClick={() => step(-1)}>‹ 上一题</button>
               <button class="lr-bottom-position" onClick={() => void toggleQuestionGrid()} aria-expanded={showQuestionGrid.value}
@@ -482,6 +518,7 @@ export default defineComponent({
               </button>
               <button class="primary" onClick={() => step(1)}>下一题 ›</button>
             </nav>
+            {imageZoom.value ? <div class="le-zoom" role="dialog" aria-modal="true" aria-label="图片放大" onClick={e=>{if(e.target===e.currentTarget)closeImage()}}><button ref={zoomClose} class="icon-btn" aria-label="关闭图片放大" onClick={closeImage}>×</button><img src={imageZoom.value} alt="原图" /></div>:null}
             {explain.value && <AiExplainDialog question={explain.value} onClose={() => { explain.value = null }} />}
           </section>
         </div>
@@ -490,6 +527,22 @@ export default defineComponent({
   },
 })
 
+/** 结构化答案优先使用冻结的作答状态；不重新判分，不从当前题目推断历史答案。 */
+function structuredAnswer(a:LearningAnswer):string {
+  let state=a.answerState
+  if(typeof state==='string'){try{state=JSON.parse(state)}catch{/* old summary */}}
+  if(state && typeof state==='object'){
+    const r=state as {text?:unknown;blanks?:unknown;pairs?:unknown;order?:unknown}
+    if(a.type==='fill' && Array.isArray(r.blanks) && r.blanks.some(x=>String(x??'').trim())) return r.blanks.map((x,i)=>`第 ${i+1} 空：${String(x??'').trim()||'未答'}`).join('\n')
+    if(a.type==='match' && r.pairs && typeof r.pairs==='object'){
+      const pairs=Array.isArray(r.pairs)?r.pairs.map(x=>[x?.leftId??'',x?.rightId??'']):Object.entries(r.pairs)
+      if(pairs.length)return pairs.map(([l,v])=>`${l} → ${v}`).join('\n')
+    }
+    if(a.type==='order' && Array.isArray(r.order) && r.order.length)return r.order.join(' → ')
+    if(typeof r.text==='string' && r.text.trim())return r.text
+  }
+  return a.userAnswer||'未作答'
+}
 function roundScore(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
 }

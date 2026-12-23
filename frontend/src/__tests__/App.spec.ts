@@ -2,8 +2,10 @@ import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import App from '../App'
 import LegacyEditorApp from './fixtures/LegacyEditorApp'
-import { state, ui, resetFilters, setSearchScope } from '../store'
+import { state, ui, resetFilters, setSearchScope, stopDraftAutoSave } from '../store'
 import { showHome } from '../home-view'
+import { clearAllLessonDrafts } from '../lesson-draft'
+import { visibleEditorJobs } from '../editor-jobs'
 
 /**
  * 冒烟测试：不连手机也能验证「打开一组 → 加题 → 发布」这条主链路。
@@ -175,7 +177,18 @@ function json(body: unknown, status = 200) {
 }
 
 if (!HTMLDialogElement.prototype.showModal) { HTMLDialogElement.prototype.showModal=function(){this.open=true}; HTMLDialogElement.prototype.close=function(){this.open=false} }
+// The fixtures share Vue's module-level store, including drafts. Start every independent
+// case with a fresh browser storage and state; in-case navigation must still preserve drafts.
+const initialState = JSON.stringify(state)
+const initialUi = JSON.stringify(ui)
 beforeEach(() => {
+  stopDraftAutoSave()
+  localStorage.clear()
+  Object.assign(state, JSON.parse(initialState))
+  Object.assign(ui, JSON.parse(initialUi))
+  clearAllLessonDrafts()
+  resetFilters()
+  setSearchScope('paper')
   showHome.value = false
   history.replaceState(null, '', '?view=editor')
   Element.prototype.scrollIntoView = () => {}
@@ -1209,8 +1222,12 @@ it('统一工作台：任务中心独立打开，题目编辑焦点与草稿留�
    await app.findAll('.v2-modes button').find(b=>b.text()==='任务中心')!.trigger('click')
    expect(app.get('.wb-shell').attributes('data-module')).toBe('tasks')
    expect(app.get('.wb-task-page').attributes('hidden')).toBeUndefined()
-   expect(app.get('.wb-task-page .wb-catalog-table').text()).toContain('导入试卷')
-   await app.get('.wb-task-page .wb-catalog-table .wb-open').trigger('click')
+   expect(app.findAll('.wb-task-page .wb-catalog-table tbody tr')).toHaveLength(visibleEditorJobs().length)
+   await app.get('[aria-label="搜索作业名称 / 处理结果"]').setValue('不存在的任务编号')
+   expect(app.get('.wb-task-page .wb-empty').text()).toContain('当前会话尚无匹配作业')
+   const shortcuts=app.findAll('.wb-v3-task-head button')
+   expect(shortcuts.map(b=>b.text())).toEqual(['导入试卷','批改工作台','作答记录'])
+   await shortcuts[0].trigger('click')
    expect(app.get('.wb-task-page .wb-context').text()).toContain('导入试卷')
    expect(app.find('[data-import-pane]').exists()).toBe(true)
    await app.get('.v2-modes button').trigger('click')
@@ -1277,6 +1294,6 @@ it('三模块目录共用紧凑工具栏，Fenbi 标志进入统计并可返回'
    expect(app.get('.wb-catalog-layout .wb-list-tools').text()).toContain('管理套卷')
    await app.findAll('.v2-modes button').find(b=>b.text()==='任务中心')!.trigger('click')
    expect(app.get('.wb-task-catalog').find('.wb-page-head').exists()).toBe(false)
-   expect(app.get('.wb-task-catalog .wb-list-tools').text()).toContain('全部任务')
+   expect(app.get('.wb-task-catalog .wb-list-tools').text()).toContain('全部作业')
  }finally{app.unmount()}
 })

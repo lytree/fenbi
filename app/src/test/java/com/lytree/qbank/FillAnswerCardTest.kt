@@ -92,6 +92,27 @@ class FillAnswerCardTest {
     }
 
     @Test
+    fun clearing_all_blanks_is_unanswered_and_keeps_partial_positions() {
+        val q = Question(
+            id = 71, type = QuestionType.FILL, stem = "两空", answer = "甲||乙",
+            responseJson = ResponseSpec(kind = "blanks", expectedCount = 2).toJson().toString()
+        )
+        val answers = mutableMapOf<Long, String>()
+        val fields = edits(bind(q, answers))
+        fields[1].setText("乙")
+        assertEquals("||乙", answers[q.id])
+        fields[1].setText("")
+        assertEquals("", answers[q.id])
+        val judged = com.lytree.qbank.engine.Judge.judge(q, "||", state = AnswerState.blanks(q.id, listOf("", "")))
+        val legacy = com.lytree.qbank.engine.Judge.judge(q.copy(responseJson = ResponseSpec(kind = "blanks").toJson().toString()), "||")
+        val summary = com.lytree.qbank.engine.Judge.summarize(listOf(judged, legacy))
+        assertEquals(0, summary.answered)
+        assertEquals(2, summary.blank)
+        assertEquals(0, summary.wrong)
+        assertEquals(0.0, summary.score, 0.0)
+    }
+
+    @Test
     fun number_field_has_unit_and_invalid_format_is_editable() {
         val response = ResponseSpec(
             kind = "number",
@@ -118,6 +139,8 @@ class FillAnswerCardTest {
         }
         collect(binding.optionsBox)
         assertTrue(statuses.any { it.contains("数值格式") })
+        fields[0].setText("")
+        assertEquals("", answers[q.id])
     }
 
     @Test

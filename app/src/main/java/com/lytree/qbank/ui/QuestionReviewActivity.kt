@@ -105,34 +105,25 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 当前正看着的题在 [questions] 里的下标（多题取首个可见项，单题取当前页首题） */
     private var currentPos = 0
 
-    private val cardLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val index = result.data?.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1) ?: -1
-        if (result.resultCode == RESULT_OK && index in questions.indices) jumpFromCard(index)
-    }
+    private var inlineAnswerCard: InlineAnswerCard? = null
 
     private fun openReviewCard() {
         val record = record ?: return
-        val results = record.results
-        val items = numbers.map { results[it] }
-        val groups = questions.mapIndexed { i, q ->
-            paper.sectionAt(i)?.name ?: q.knowledge.ifBlank { "未分类" }
+        if (inlineAnswerCard?.isShowing == true) return
+        val items = numbers.map { record.results[it] }
+        val groups = questions.mapIndexed { i, q -> paper.sectionAt(i)?.name ?: q.knowledge.ifBlank { "未分类" } }
+        val states = items.map { r ->
+            when {
+                r.pending || r.pendingReview -> R.string.card_pending
+                r.userAnswer.isBlank() -> R.string.card_blank
+                !r.correct -> R.string.card_wrong
+                else -> R.string.card_correct
+            }
         }
-        // 跳转用当前列表下标，显示题号才映射回原卷。
-        cardLauncher.launch(Intent(this, AnswerCardActivity::class.java).apply {
-            putExtra(AnswerCardActivity.EXTRA_COUNT, items.size)
-            putExtra(AnswerCardActivity.EXTRA_NUMBERS, numbers.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_CURRENT, currentPos)
-            putExtra(AnswerCardActivity.EXTRA_NIGHT, night)
-            putStringArrayListExtra(AnswerCardActivity.EXTRA_GROUPS, ArrayList(groups))
-            putExtra(AnswerCardActivity.EXTRA_ANSWERED, items.indices.filter { items[it].userAnswer.isNotBlank() }.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_PENDING, items.indices.filter { items[it].pending || items[it].pendingReview }.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_WRONG, items.indices.filter { i ->
-                val r = items[i]
-                !r.pending && !r.pendingReview && r.userAnswer.isNotBlank() && !r.correct
-            }.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_MARKED, questions.indices.filter { questions[it].id in record.marked }.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_FAVORITE, questions.indices.filter { questions[it].id in favorites }.toIntArray())
-        })
+        val card = inlineAnswerCard ?: InlineAnswerCard(this).also { inlineAnswerCard = it }
+        card.show(states, questions.indices.filter { questions[it].id in record.marked }.toSet(),
+            questions.indices.filter { questions[it].id in favorites }.toSet(), groups, currentPos, night,
+            numbers = numbers.toIntArray(), answeredCount = items.count { it.userAnswer.isNotBlank() }, onJump = ::jumpFromCard)
     }
 
     private fun jumpFromCard(index: Int) {

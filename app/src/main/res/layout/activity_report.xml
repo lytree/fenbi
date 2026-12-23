@@ -39,6 +39,22 @@
                 android:visibility="gone"
                 tools:visibility="visible" />
 
+            <LinearLayout
+                style="@style/FbCard"
+                android:layout_marginBottom="@dimen/fb_card_gap_v">
+                <com.lytree.qbank.ui.ReportScoreArc
+                    android:id="@+id/scoreArc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+                <TextView
+                    android:id="@+id/tvReportMeta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="5dp"
+                    android:textColor="@color/fb_text_meta"
+                    android:textSize="@dimen/fb_text_body_sm" />
+            </LinearLayout>
+
             <!-- ===== 卡1「考试情况」：浅紫渐变 + 四宫格 + 知识点行 ===== -->
             <LinearLayout
                 android:id="@+id/cardExam"
@@ -97,6 +113,12 @@
 
                     <TextView
                         android:id="@+id/tvStatWrong"
+                        style="@style/FbStatCell" />
+
+                    <View style="@style/FbStatDivider" />
+
+                    <TextView
+                        android:id="@+id/tvStatBlank"
                         style="@style/FbStatCell" />
 
                     <View style="@style/FbStatDivider" />

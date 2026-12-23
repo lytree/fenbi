@@ -9,7 +9,7 @@
  */
 import {
   idOfGid, loadServerSession, request, serverDedupe, serverDeleteSet, serverLibraries, serverPaper, serverPapers,
-  serverRecord, serverRecords, serverReorderSets, serverSearch, serverSets,
+  serverRecord, serverRecords, serverReorderSets, serverSearch, serverSets, serverCatalogSnapshot,
 } from './server-api'
 import type { ServerPaperSummary, ServerQuestion, ServerSession } from './server-api'
 import type { LessonScript } from './lesson'
@@ -108,12 +108,13 @@ function mapPaperSummary(p: ServerPaperSummary, setId: number): SetPaperInfo {
 export async function loadServerSets(): Promise<SetsResponse> {
   const s = session()
   // 一次拿全账号的组：按库逐个拼会把跨库的整体次序打乱（每库的 sort_order 都从 0 起）
-  const sets = await serverSets(s)
+  const catalog = await serverCatalogSnapshot(s)
+  const sets = catalog?.sets ?? await serverSets(s)
   const out: PaperSetInfo[] = []
   let questionTotal = 0
   let paperTotal = 0
   for (const set of sets) {
-    const papers = await serverPapers(s, set.gid)
+    const papers = catalog ? catalog.papers.filter(p => p.setGid === set.gid) : await serverPapers(s, set.gid)
     const id = idOfGid(set.gid)
     papers.forEach((p) => {
       paperGidById.set(idOfGid(p.gid), p.gid)

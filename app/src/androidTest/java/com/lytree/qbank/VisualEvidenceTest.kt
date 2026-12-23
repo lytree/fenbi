@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,6 +18,9 @@ import com.lytree.qbank.ui.ExamActivity
 import com.lytree.qbank.ui.LessonPlayerActivity
 import org.junit.After
 import org.junit.Assume
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -69,6 +73,34 @@ class VisualEvidenceTest {
         ) as ExamActivity
         waitUntil(12_000) { (field(activity, "recordId") as? Long)?.let { it > 0 } == true }
         Thread.sleep(1200)
+        instrumentation.runOnMainSync {
+            val options = activity.findViewById<View>(R.id.optionsBox)
+            val margins = options.layoutParams as ViewGroup.MarginLayoutParams
+            val resources = activity.resources
+            assertEquals(resources.getDimensionPixelSize(R.dimen.fb_tree_option_pad_start), margins.marginStart)
+            assertEquals(resources.getDimensionPixelSize(R.dimen.fb_content_padding_h), margins.marginEnd)
+            assertEquals(resources.getDimensionPixelSize(R.dimen.fb_space_12), margins.bottomMargin)
+            val parent = options.parent as View
+            assertTrue(options.left >= margins.leftMargin)
+            assertTrue(parent.width - options.right >= margins.rightMargin)
+            val group = activity.findViewById<View>(R.id.groupRoot)
+            if (group?.isShown == true) {
+                val question = group.findViewById<View>(R.id.questionPane)
+                val divider = group.findViewById<View>(R.id.groupHandle)
+                val material = group.findViewById<View>(R.id.materialHeader)
+                assertTrue(question.bottom <= divider.top)
+                assertTrue(divider.bottom <= material.top)
+            }
+            val favorite = activity.findViewById<View>(R.id.btnFavoriteTop)
+            if (favorite.isShown) {
+                val previous = favorite.isSelected
+                assertFalse(activity.findViewById<View>(R.id.btnFavorite).isShown)
+                favorite.performClick()
+                assertEquals(!previous, favorite.isSelected)
+                favorite.performClick()
+                assertEquals(previous, favorite.isSelected)
+            }
+        }
         screenshot("$screen-${profile.lowercase()}-exam")
 
         instrumentation.runOnMainSync {
