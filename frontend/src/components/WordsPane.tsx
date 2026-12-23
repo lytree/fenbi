@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { defineComponent, ref } from 'vue'
 import type { WordItem } from '../types'
 import { renderRich } from '../markdown'
@@ -121,6 +122,7 @@ function pageWindow(page: number, count: number): (number | '…')[] {
 export default defineComponent({
   name: 'WordsPane',
   setup() {
+    const menu = useActionMenu()
     const queryInput = ref(recite.wordQuery)
     let queryTimer: number | undefined
     const onQueryInput = (e: Event) => {
@@ -180,12 +182,17 @@ export default defineComponent({
           </div>
 
           <div key={page} class="qlist rlist word-list">
+            {menu.render()}
             {shown.length === 0
               ? <div class="empty-inline">{recite.loading ? '读取中…' : '没有命中的词条'}</div>
               : shown.map((w) => {
                 const open = recite.wordExpanded.includes(w.id)
                 return (
-                  <div key={w.id || `new-${w.text}`} class={['rcard word', open && 'open']}>
+                  <div key={w.id || `new-${w.text}`} class={['rcard word', open && 'open']} onContextmenu={e => menu.open(e, [
+                    {label:open ? '收起' : '编辑词条', run:() => toggleWord(w.id)},
+                    {label:'保存词条', disabled:!open || !w.text.trim(), run:() => saveWordItem(w)},
+                    {label:'删除词条', danger:true, run:() => deleteWordItem(w)},
+                  ])}>
                     <div class="qhead" onClick={() => toggleWord(w.id)}>
                       <div class="rgrow">
                         <div class="wline">

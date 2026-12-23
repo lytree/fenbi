@@ -43,8 +43,7 @@ public static class ServerGradingEngine
             return Review(baseResult, pendingReview: true);
         }
 
-        var hasStandard = !string.IsNullOrWhiteSpace(input.Answer)
-            || (type == "subjective" && !string.IsNullOrWhiteSpace(input.Keywords));
+        var hasStandard = HasScoringBasis(type, input.Answer, input.Keywords, input.GradingJson, full);
         if (!hasStandard)
         {
             return baseResult with
@@ -77,6 +76,10 @@ public static class ServerGradingEngine
             _ => Review(baseResult, pendingReview: true),
         };
     }
+
+    public static bool HasScoringBasis(string? type, string? answer, string? keywords, string? gradingJson, double fullScore) =>
+        !string.IsNullOrWhiteSpace(answer) || (NormalizeQuestionType(type) == "subjective" &&
+            (!string.IsNullOrWhiteSpace(keywords) || AiRubricEvidence.Read(gradingJson, fullScore) is { Count: > 0 }));
 
     public static IReadOnlyList<GradingResult> GradeMany(
         IEnumerable<GradingInput> inputs, GradingPolicy? policy = null) =>

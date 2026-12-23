@@ -751,8 +751,10 @@
     <style name="PracticeAiButton" parent="FbCaption">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">40dp</item>
-        <item name="android:layout_marginHorizontal">6dp</item>
-        <item name="android:layout_marginVertical">8dp</item>
+        <item name="android:layout_marginStart">6dp</item>
+        <item name="android:layout_marginEnd">6dp</item>
+        <item name="android:layout_marginTop">8dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
         <item name="android:gravity">center</item>
         <item name="android:textColor">@color/practice_blue</item>
         <item name="android:background">@drawable/bg_practice_ai</item>

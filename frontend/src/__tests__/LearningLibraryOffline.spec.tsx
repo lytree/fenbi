@@ -26,7 +26,7 @@ vi.mock('../learning-api', () => ({
 }))
 vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
 vi.mock('../paper-store', () => ({
-  state: { sets: [{ id: 1, title: '甲' }, { id: 2, title: '乙' }], paper: { id: 1, name: '测试卷', sheets: mocks.sheets } },
+  state: { sets: [{ id: 1, title: '甲',paperCount:2,questionCount:1 }, { id: 2, title: '乙',parentId:1,paperCount:1,questionCount:1 }], paper: { id: 1, name: '测试卷', sheets: mocks.sheets } },
   openClientSet: mocks.openClientSet,
   loadQuestionSheetsForGids: mocks.loadQuestionSheetsForGids,
   toast: mocks.toast,
@@ -45,6 +45,7 @@ vi.mock('../offline-content', () => ({
 
 import LearningLibrary from '../components/LearningLibrary'
 
+if(!HTMLDialogElement.prototype.showModal){HTMLDialogElement.prototype.showModal=function(){this.open=true};HTMLDialogElement.prototype.close=function(){this.open=false}}
 const mountLibrary = () => mount(LearningLibrary, {
   props: { initialTab: 'papers', onOpenRecord: vi.fn(), onStart: vi.fn() },
 })
@@ -59,7 +60,15 @@ describe('LearningLibrary 离线试卷下载', () => {
   })
   it('可以切换题库组', async () => {
     const wrapper = mountLibrary()
-    await wrapper.get('select[aria-label="选择题库组"]').setValue('2')
+    mocks.openClientSet.mockResolvedValue(true)
+    await wrapper.get('button[aria-label="选择题库组"]').trigger('click')
+    const dialog=wrapper.get('dialog[aria-label="选择题库组"]')
+    expect(dialog.attributes('open')).toBeDefined()
+    await dialog.get('[aria-label="收起 甲"]').trigger('click')
+    expect(dialog.findAll('.ll-group-pick')).toHaveLength(1)
+    await dialog.get('[aria-label="搜索套卷名称"]').setValue('乙')
+    expect(dialog.findAll('.ll-group-pick')).toHaveLength(2)
+    await dialog.findAll('.ll-group-pick')[1].trigger('click')
     expect(mocks.openClientSet).toHaveBeenCalledWith(2)
     wrapper.unmount()
   })

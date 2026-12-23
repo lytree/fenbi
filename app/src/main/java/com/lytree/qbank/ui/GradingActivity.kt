@@ -180,12 +180,19 @@ class GradingActivity : AppCompatActivity() {
                 "medium" -> "中"
                 else -> "高"
             }
+            val pointEvidence = if (ai.evidence.isEmpty()) "没有有效评分证据，请重新初评。"
+                else ai.evidence.joinToString("\n\n") { point ->
+                    val status = when (point.status) { "covered" -> "命中"; "partial" -> "部分命中"; else -> "未命中" }
+                    val quote = if (point.quote.isBlank()) "无原文证据" else "原文：${point.quote}" +
+                        if (!r.userAnswer.contains(point.quote)) "（当前作答中未找到，请核对）" else ""
+                    "${point.text} · $status ${GradingDraft.fmt(point.score)}/${GradingDraft.fmt(point.maxScore)}\n$quote\n${point.reason}"
+                }
             b.tvAiSuggestion.text = "AI 初评建议：${GradingDraft.fmt(ai.suggestedScore)}/${GradingDraft.fmt(ai.fullScore)}" +
                 "（不确定度：$uncertainty）\n理由：${ai.reason}\n已覆盖：$covered\n缺失：$missing\n" +
-                "仅供参考，未计入最终分，也不会自动确认。"
+                "逐点评价：\n$pointEvidence\n\n仅供参考，未计入最终分，也不会自动确认。"
         }
         b.btnApplyAi.visibility = if (applyingAi != null) View.VISIBLE else View.GONE
-        b.btnAiRequest.isEnabled = aiJob?.isActive != true
+        b.btnAiRequest.isEnabled = aiJob?.isActive != true && r.pendingReview
         b.btnAiRequest.text = if (aiJob?.isActive == true) "AI 请求中…" else "重新请求 AI 初评"
         b.tvFullScore.text = "/ ${GradingDraft.fmt(r.full)} 分"
         b.editScore.setText(d.scoreText)
@@ -249,6 +256,7 @@ class GradingActivity : AppCompatActivity() {
 
     private fun requestAi() {
         val r = current()
+        if (!r.pendingReview) return
         val q = r.question
         val grading = GradingSpec.fromJson(q.gradingJson)
         val response = ResponseSpec.fromJson(q.responseJson)
@@ -299,13 +307,15 @@ class GradingActivity : AppCompatActivity() {
                 if (!ready() || isFinishing || current().question.id != questionId) return@launch
                 val json = suggestion.toJsonString()
                 withContext(Dispatchers.IO) {
-                    QBankDb.get(this@GradingActivity).saveAiSuggestion(
-                        recordId, questionId, json, suggestion.respondedAt
+                    val saved = QBankDb.get(this@GradingActivity).saveAiSuggestion(
+                        recordId, questionId, json, suggestion.respondedAt, r.answerRev
                     )
+                    if (!saved) throw IllegalStateException("作答已确认或版本已改变，请重新进入评分")
                 }
                 if (ready() && current().question.id == questionId) {
-                    val updated = current().copy(aiSuggestionJson = json)
+                    val updated = current().copy(aiSuggestionJson = json, answerRev = r.answerRev + 1)
                     results = results.map { if (it.question.id == questionId) updated else it }
+                    allResults = allResults.map { if (it.question.id == questionId) updated else it }
                     render()
                     Toast.makeText(this@GradingActivity, "AI 建议已填入参考区，请人工核对", Toast.LENGTH_SHORT).show()
                 }
@@ -382,11 +392,11 @@ class GradingActivity : AppCompatActivity() {
                         val json = suggestion.toJsonString()
                         withContext(Dispatchers.IO) {
                             val saved = QBankDb.get(this@GradingActivity).saveAiSuggestion(
-                                recordId, item.result.question.id, json, suggestion.respondedAt
+                                recordId, item.result.question.id, json, suggestion.respondedAt, item.result.answerRev
                             )
                             if (!saved) throw IllegalStateException("记录或题目已不存在")
                         }
-                        val updated = item.result.copy(aiSuggestionJson = json)
+                        val updated = item.result.copy(aiSuggestionJson = json, answerRev = item.result.answerRev + 1)
                         allResults = allResults.map {
                             if (it.question.id == updated.question.id) updated else it
                         }

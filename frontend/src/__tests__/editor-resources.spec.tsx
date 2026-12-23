@@ -26,6 +26,7 @@ it('移动后打开目标组，按原卷标识定位，即使两张工作表重�
   const sets = ['from', 'to'].map(gid => ({ gid, libraryGid: 'lib', title: gid, rev: 1 } as server.ServerSet))
   let moved = false
   const sheet = (gid: string) => ({ gid, name: '试卷', questions: [], rev: 3 } as unknown as server.ServerPaper)
+  vi.spyOn(server, 'serverCatalogSnapshot').mockResolvedValue(null)
   vi.spyOn(server, 'serverSets').mockResolvedValue(sets)
   vi.spyOn(server, 'serverPapers').mockImplementation(async (_, gid) =>
     gid === 'from' ? (moved ? [] : [sheet('p1')]) : moved ? [sheet('p2'), sheet('p1')] : [sheet('p2')])

@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { computed, defineComponent, nextTick, onMounted, shallowRef, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type {
@@ -64,13 +65,25 @@ export default defineComponent({
   name: 'LearningRecite',
   props: {
     initialDomain: { type: String as PropType<ReciteDomain>, default: 'politics' },
+    directoryOnly:Boolean,
+      embeddedNavigation:Boolean,
     initialItem: { type: String, default: '' },
     offlineLabel: { type: String, default: '' },
     pendingSync: { type: Number, default: 0 },
     onRetrySync: { type: Function as PropType<() => void>, default: undefined },
   },
   setup(props) {
+    const menu = useActionMenu()
+    function rowMenu(e: MouseEvent, row: ReciteRow) {
+      menu.open(e, [
+        {label:'背诵', run:() => openFocus(row)},
+        {label:favoriteOf(row.key) ? '取消收藏' : '收藏', run:() => toggleFavorite(row)},
+        {label:readOf(row.key) ? '取消已背' : '标记已背', run:() => toggleRead(row)},
+      ])
+    }
     const workspaces = useWorkspaces()
+    const directoryLoading=ref(true)
+    async function refreshDirectory(){directoryLoading.value=true;try{await workspaces.refresh()}finally{directoryLoading.value=false}}
     const domain = ref<ReciteDomain>(props.initialDomain)
     const politicsView = ref<PoliticsView>('outline')
     const search = ref('')
@@ -415,8 +428,8 @@ export default defineComponent({
     }
 
     onMounted(async () => {
-      await workspaces.refresh()
-      if (workspaces.data.value) return
+      await refreshDirectory()
+      if (workspaces.data.value || props.directoryOnly) return
       progress.value = loadReciteProgress()
       const [, bundle] = await Promise.all([loadSubjects(), api.reciteOffline()?.catch(() => null)])
       if (bundle && Array.isArray(bundle.library?.items) && Array.isArray(bundle.mindmap?.sections)
@@ -444,7 +457,7 @@ export default defineComponent({
     )
 
     const ListCard = ({ row }: { row: ReciteRow }) => (
-      <article data-recitation={row.key} class={['lrc-card', readOf(row.key) && 'is-read']}>
+      <article onContextmenu={e => rowMenu(e,row)} data-recitation={row.key} class={['lrc-card', readOf(row.key) && 'is-read']}>
         <button class="lrc-card-main" onClick={() => openFocus(row)}
           aria-label={`${readOf(row.key) ? '已背' : '未背'}，${row.title}`}>
           <span class="lrc-card-title">{row.title}</span>
@@ -500,7 +513,7 @@ export default defineComponent({
                   <div key={r.key}>
                     {r.item?.source && r.item.source !== g.rows[i - 1]?.item?.source &&
                       <h3>{r.item.context?.name || r.item.source}</h3>}
-                    <article data-recitation={r.key} class={['lrc-card', readOf(r.key) && 'is-read']}>
+                    <article onContextmenu={e => rowMenu(e,r)} data-recitation={r.key} class={['lrc-card', readOf(r.key) && 'is-read']}>
                       <button class="lrc-card-main" style={{ paddingLeft: Math.min(6, r.item?.context?.depth || 0) + 'em' }}
                         onClick={() => blind.value && r.answers.length ? toggleReveal(r.key) : openFocus(r)}
                         innerHTML={renderRecite(r.text, r.answers, !blind.value || revealedOf(r.key))} />
@@ -564,7 +577,8 @@ export default defineComponent({
     )
 
     return () => {
-      if (workspaces.data.value) return <WorkspacePage store={workspaces} learning />
+      if (workspaces.data.value) return <section class="learning-recite lrc-workspace-route">{!props.embeddedNavigation ? <div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><button class="ghost sm" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>{directoryLoading.value?"刷新中…":"刷新工作集"}</button></div> : null}<WorkspacePage store={workspaces} learning retainView={props.embeddedNavigation} /></section>
+      if(props.directoryOnly)return <section class="learning-recite lrc-directory-state"><header class="lrc-head"><div><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><h1>背诵学习</h1></div></header><div class="learning-empty small" role="status"><h2>{directoryLoading.value?"正在加载工作集":"暂时没有可用的服务器工作集"}</h2><p>{workspaces.warning.value||"联网同步服务器目录后即可学习；已有缓存的工作集可离线使用。"}</p><button class="primary" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>重新加载</button></div></section>
       const style = { '--recite-size': size.value + 'px' }
       if (focusKey.value) return (
         <div key="drill" class="learning-recite" style={style}>
@@ -585,6 +599,7 @@ export default defineComponent({
       const nodes = topic ? outlineNodes(topic.nodes) : []
       return (
         <div key="catalog" class="learning-recite" style={style}>
+          {menu.render()}
           <header class="lrc-head">
             <div>
               <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button>
@@ -667,7 +682,7 @@ export default defineComponent({
                   {visibleGroups.value.map(s => <option key={s.id} value={s.id}>{s.name} · {s.mode === 'cards' ? '问答' : s.mode === 'list' ? '列表' : '导图'}</option>)}
                 </select>
                 {filteredRows.value.length ? filteredRows.value.map((topicRow) => (
-                  <div class={['lrc-topic', selectedTopic.value?.id === topicRow.topic?.id && 'on']} key={topicRow.key}>
+                  <div onContextmenu={e => rowMenu(e,topicRow)} class={['lrc-topic', selectedTopic.value?.id === topicRow.topic?.id && 'on']} key={topicRow.key}>
                     <button class="lrc-topic-main" onClick={() => openFocus(topicRow)}>
                       <b>{topicRow.title}</b><small>{topicRow.subtitle}</small>
                     </button>

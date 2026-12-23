@@ -19,6 +19,7 @@ internal fun ActivityExamBinding.renderPracticeHeader(
     examInfo.isVisible = !inlineTitle && !split
     btnSubmitTop.isVisible = multi && !recite
     btnMarkTop.isVisible = oneQuestion && !recite
+    btnFavoriteTop.isVisible = oneQuestion && !recite
     btnExamInk.isVisible = oneQuestion
 }
 

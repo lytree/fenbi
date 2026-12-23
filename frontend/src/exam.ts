@@ -9,7 +9,7 @@ import { reactive, ref } from 'vue'
 import type { Question } from './types'
 import { currentQuestions, currentSheet, openClientSet, state, toast } from './paper-store'
 import { clientApi as api, serverMode } from './client-api'
-import { responseSpecOf, specItems, specObject, splitAnswerBlanks } from './spec'
+import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis } from './spec'
 import { normKeys } from './qview'
 import {
   canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
@@ -200,7 +200,6 @@ export function orderItems(q: Question): { id: string; text: string }[] {
 export function newResponse(q: Question, initialBlanks = Infinity): ExamResponse {
   const fresh = emptyResponse()
   if (q.type === 'fill') fresh.blanks = Array(Math.min(expectedBlankCount(q), initialBlanks)).fill('')
-  if (q.type === 'order') fresh.order = orderItems(q).map((x) => x.id)
   return fresh
 }
 
@@ -209,10 +208,15 @@ export function responseOf(q: Question): ExamResponse {
   const hit = exam.answers[uid]
   if (hit) {
     if (q.type === 'fill') {
+      // 旧草稿只有 text 时还原分空；纯分隔符不算答案。
+      if (!hit.blanks.some(x=>x.trim()) && hit.text.trim()) {
+        const fallback=fillResponseBlanks(hit)
+        if (fallback.some(x=>x.trim())) hit.blanks=fallback
+        else hit.text=''
+      }
       const missing = expectedBlankCount(q) - hit.blanks.length
       if (missing > 0) hit.blanks = hit.blanks.concat(Array(missing).fill(''))
     }
-    if (!hit.order.length && q.type === 'order') hit.order = orderItems(q).map((x) => x.id)
     return hit
   }
   const fresh = newResponse(q)
@@ -220,10 +224,24 @@ export function responseOf(q: Question): ExamResponse {
   return fresh
 }
 
+/** 页面默认排序仅供展示，未主动移动/确认前不写入 response.order。 */
+export function displayOrder(q:Question, resp:ExamResponse):string[] {
+  const actual=resp.order.length ? resp.order : parseOrderIds(resp.text)
+  return actual.length ? actual.slice() : orderItems(q).map(x=>x.id)
+}
+
+/** 文本兼容旧记录，但空格分隔符本身不是作答。 */
+export function fillResponseBlanks(resp:ExamResponse):string[] {
+  if(resp.blanks.some(x=>x.trim()) || !resp.text.trim()) return resp.blanks.slice()
+  return resp.text.includes('||') ? resp.text.split('||').map(x=>x.trim()) : [resp.text.trim()]
+}
+export function fillAnswerText(blanks:string[]):string {
+  return blanks.some(x=>x.trim()) ? blanks.map(x=>x.trim()).join('||') : ''
+}
 export function isAnswered(q: Question, resp: ExamResponse): boolean {
-  if (q.type === 'fill') return resp.blanks.some((x) => x.trim()) || resp.text.trim().length > 0
-  if (q.type === 'match') return Object.keys(resp.pairs).length > 0
-  if (q.type === 'order') return resp.order.some((x) => x.trim())
+  if (q.type === 'fill') return fillResponseBlanks(resp).some(x=>x.trim())
+  if (q.type === 'match') return userAnswerText(q,resp).length>0
+  if (q.type === 'order') return (resp.order.length ? resp.order : parseOrderIds(resp.text)).some(x=>x.trim())
   return resp.text.trim().length > 0
 }
 
@@ -629,19 +647,28 @@ function draftSnapshot(): ExamDraft {
   }
 }
 
+// FIFO writes prevent an older async snapshot from replacing a newer answer.
+let draftWriteTail: Promise<unknown> = Promise.resolve()
 /** 保存浏览器草稿；失败时不静默丢失，把原因放到 exam.draftError。 */
-export async function persistExamDraft(): Promise<void> {
-  if (!exam.open || exam.submitted || !exam.sessionId) return
-  if (!exam.settings.createsRecord) return
+export async function persistExamDraft(): Promise<boolean> {
+  if (!exam.open || exam.submitted || !exam.sessionId) return true
+  if (!exam.settings.createsRecord) return true
   try {
     countAnsweredForToday()
-    await saveDraft(draftSnapshot())
-    exam.draftError = ''
-    void pushDrafts()
+    const snapshot = draftSnapshot()
+    const write = draftWriteTail.catch(() => undefined).then(() => saveDraft(snapshot))
+    draftWriteTail = write
+    await write
+    if (exam.sessionId === snapshot.sessionId) {
+      exam.draftError = ''
+      void pushDrafts()
+    }
+    return true
   } catch (e) {
     exam.draftError = e instanceof Error
       ? `${e.message}。请先用「导出」保存当前作答，避免刷新丢失。`
       : '浏览器草稿保存失败，请先导出当前作答。'
+    return false
   }
 }
 
@@ -988,9 +1015,11 @@ export function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = 
   })
 
   const answered = isAnswered(q, resp)
-  if (!q.answer.trim() && !(q.type === 'subjective' && q.keywords.trim())) {
+  if (!hasScoringBasis(q)) {
     return base({ pending: true })
   }
+
+  if (!answered) return base()
 
   switch (q.type) {
     case 'single':
@@ -1001,7 +1030,7 @@ export function judgeOne(q: Question, resp: ExamResponse, policy: JudgePolicy = 
       const ok = actual.length > 0 && sameKeys(actual, expected)
       const subset = actual.length > 0 && actual.every((k) => expected.includes(k))
       const partial = !ok && subset && q.type === 'uncertain' && policy.uncertainPartial !== false
-      const multiPartial = !ok && subset && q.type === 'multi' && policy.multiPartial !== false
+      const multiPartial = !ok && subset && q.type === 'multi' && policy.multiPartial === true
       const earned = ok ? full : partial ? full * 0.5 : multiPartial ? (full * actual.length) / Math.max(expected.length, 1) : 0
       return base({ correct: ok, partial: partial || multiPartial, earned })
     }
@@ -1032,10 +1061,7 @@ function judgeFill(q: Question, resp: ExamResponse, base: (patch?: Partial<ExamR
   const numberSpec = declaredNumber && Object.keys(declaredNumber).length
     ? declaredNumber
     : spec.kind === 'number' ? spec : null
-  let mine = resp.blanks
-  if (!mine.length && resp.text.trim()) {
-    mine = resp.text.includes('||') ? resp.text.split('||').map((x) => x.trim()) : [resp.text.trim()]
-  }
+  const mine = fillResponseBlanks(resp)
   const hits = standard.map((accepted, i) => {
     const raw = (mine[i] ?? '').trim()
     if (!raw) return false
@@ -1105,11 +1131,17 @@ export function judgeExam(): { results: ExamResult[]; summary: ExamSummary } {
 
 /* ------------------------------------------------------------------ 交卷 */
 
-const userAnswerText = (q: Question, resp: ExamResponse): string => {
-  if (q.type === 'fill') return resp.blanks.map((x) => x.trim()).join('||')
-  if (q.type === 'match') return Object.entries(resp.pairs).map(([l, r]) => `${l}=${r}`).join('；')
-  if (q.type === 'order') return resp.order.join(',')
+export const userAnswerText = (q: Question, resp: ExamResponse): string => {
+  if (q.type === 'fill') return fillAnswerText(fillResponseBlanks(resp))
+  if (q.type === 'match') return Object.entries(Object.keys(resp.pairs).length ? resp.pairs : expectedPairs(resp.text)).filter(([l,r])=>l.trim()&&r.trim()).map(([l,r])=>`${l}=${r}`).join('；')
+  if (q.type === 'order') return (resp.order.length ? resp.order : parseOrderIds(resp.text)).map(x=>x.trim()).filter(Boolean).join(',')
   return resp.text.trim()
+}
+
+/** 只用于本次新提交；冻结的历史记录不作回写。 */
+export function normalizedSubmissionResponse(q:Question,resp:ExamResponse):ExamResponse {
+  if(q.type==='fill') {const blanks=fillResponseBlanks(resp);return {...resp,blanks,text:fillAnswerText(blanks)}}
+  return resp
 }
 
 /** 交卷：先本地判分出报告，再尝试把记录上行到服务端。 */

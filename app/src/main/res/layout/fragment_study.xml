@@ -9,15 +9,64 @@
         android:layout_height="wrap_content" />
 
     <LinearLayout
+        android:id="@+id/sectionSeg"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/fb_seg_h"
+        android:layout_marginStart="@dimen/fb_page_pad"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="@dimen/fb_page_pad"
+        android:background="@drawable/bg_fb_seg_track"
+        android:orientation="horizontal"
+        android:padding="2dp">
+
+        <TextView
+            android:id="@+id/segOverview"
+            style="@style/FbSegItem"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="概览"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segReview"
+            style="@style/FbSegItem"
+            android:layout_marginStart="2dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="复习"
+            android:textAllCaps="false" />
+        <TextView
+            android:id="@+id/segRecords"
+            style="@style/FbSegItem"
+            android:layout_marginStart="2dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="成绩"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/segPending"
+            style="@style/FbSegItem"
+            android:layout_marginStart="2dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="待评"
+            android:textAllCaps="false" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/overviewBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/fb_page_pad"
-        android:layout_marginTop="@dimen/fb_space_8"
+        android:layout_marginTop="4dp"
         android:layout_marginEnd="@dimen/fb_page_pad"
         android:background="@drawable/bg_fb_card"
         android:orientation="vertical"
-        android:padding="@dimen/fb_card_pad">
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="6dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -41,10 +90,18 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <LinearLayout
+        <com.lytree.qbank.ui.study.StudyOverviewMetricsLayout
+            android:id="@+id/overviewMetrics"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/fb_space_8"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/mainMetrics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <LinearLayout
@@ -67,7 +124,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="1dp"
+                    android:includeFontPadding="false"
                     android:text="今日已练"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
@@ -93,7 +151,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="1dp"
+                    android:includeFontPadding="false"
                     android:text="今日正确率"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
@@ -119,7 +178,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="1dp"
+                    android:includeFontPadding="false"
                     android:text="连续学习"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
@@ -130,20 +190,21 @@
             android:id="@+id/quickDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginTop="@dimen/fb_space_12"
+            android:layout_marginTop="4dp"
             android:background="@color/fb_divider" />
 
         <LinearLayout
             android:id="@+id/quickActions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/fb_space_4"
+            android:layout_marginTop="0dp"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/quickDue"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
@@ -155,6 +216,7 @@
                     android:id="@+id/quickDueValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="0"
                     android:textColor="@color/fb_text_title"
                     android:textSize="16sp"
@@ -163,6 +225,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="待复习"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
@@ -171,7 +234,8 @@
             <LinearLayout
                 android:id="@+id/quickWrong"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
@@ -183,6 +247,7 @@
                     android:id="@+id/quickWrongValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="0"
                     android:textColor="@color/fb_danger_text"
                     android:textSize="16sp"
@@ -191,6 +256,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="错题"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
@@ -199,7 +265,8 @@
             <LinearLayout
                 android:id="@+id/quickFavorite"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
@@ -211,6 +278,7 @@
                     android:id="@+id/quickFavoriteValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="0"
                     android:textColor="@color/fb_warning_text"
                     android:textSize="16sp"
@@ -219,6 +287,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="收藏"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
@@ -227,7 +296,8 @@
             <LinearLayout
                 android:id="@+id/quickPending"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
@@ -239,6 +309,7 @@
                     android:id="@+id/quickPendingValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="0"
                     android:textColor="@color/fb_primary"
                     android:textSize="16sp"
@@ -247,49 +318,13 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
                     android:text="待评"
                     android:textColor="@color/fb_text_meta"
                     android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/sectionSeg"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/fb_seg_h"
-        android:layout_marginStart="@dimen/fb_page_pad"
-        android:layout_marginTop="@dimen/fb_space_8"
-        android:layout_marginEnd="@dimen/fb_page_pad"
-        android:background="@drawable/bg_fb_seg_track"
-        android:orientation="horizontal"
-        android:padding="2dp">
-
-        <TextView
-            android:id="@+id/segReview"
-            style="@style/FbSegItem"
-            android:clickable="true"
-            android:focusable="true"
-            android:text="复习任务"
-            android:textAllCaps="false" />
-
-        <TextView
-            android:id="@+id/segRecords"
-            style="@style/FbSegItem"
-            android:layout_marginStart="2dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:text="练习记录"
-            android:textAllCaps="false" />
-
-        <TextView
-            android:id="@+id/segPending"
-            style="@style/FbSegItem"
-            android:layout_marginStart="2dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:text="待评"
-            android:textAllCaps="false" />
+        </com.lytree.qbank.ui.study.StudyOverviewMetricsLayout>
     </LinearLayout>
 
     <HorizontalScrollView

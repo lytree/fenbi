@@ -430,3 +430,41 @@ export function gradingSpecIssues(value: unknown): SpecIssue[] {
   }
   return out
 }
+
+/** A complete positive rubric is a scoring basis even without a model answer. */
+export function hasCompleteRubric(q: Pick<Question, 'gradingSpec' | 'gradingJson' | 'score'>): boolean {
+  const rows = specObject(gradingSpecOf(q))?.rubric
+  const full = Number(q.score)
+  if (!Array.isArray(rows) || rows.length === 0 || rows.length > 80 ||
+      typeof full !== 'number' || !Number.isFinite(full) || full <= 0) return false
+  const ids = new Set<string>()
+  let sum = 0
+  for (const raw of rows) {
+    if (!isPlainObject(raw)) return false
+    const r = raw
+    const id = typeof r.id === 'string' ? r.id.trim() : ''
+    const text = (typeof r.text === 'string' && r.text.trim()) || (typeof r.label === 'string' && r.label.trim()) || ''
+    const max = r.maxScore
+    if (!id || id.length > 160 || ids.has(id) || !text || text.length > 4000 ||
+        typeof max !== 'number' || !Number.isFinite(max) || max <= 0) return false
+    ids.add(id); sum += max
+  }
+  return Math.abs(sum - full) <= 1e-7
+}
+export function hasScoringBasis(q: Question | undefined): boolean {
+  if (!q) return false
+  return !!q.answer.trim() || (q.type === 'subjective' && (!!q.keywords.trim() || hasCompleteRubric(q)))
+}
+
+/** Reference-less subjective items can still be scored from their rubric or keywords. */
+export function scoringBasisLabel(q: Question): string {
+  if (q.answer.trim()) return '有答案'
+  if (q.type === 'subjective' && hasCompleteRubric(q)) return '评分量表'
+  if (q.type === 'subjective' && q.keywords.trim()) return '评分要点'
+  return '缺答案'
+}
+
+export function referenceAnswerFallback(q: Question): string {
+  const basis = scoringBasisLabel(q)
+  return basis === '评分量表' ? '按评分量表评阅' : basis === '评分要点' ? '按评分要点评阅' : '待补答案'
+}

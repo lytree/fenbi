@@ -12,6 +12,7 @@ public static class ClientEndpointCatalog
         app.MapDeviceEndpoints();
 
         app.MapLibraryReadEndpoints();
+        app.MapContentV2Endpoints();
         app.MapContentVersionEndpoints();
         app.MapPaperReadEndpoints();
         app.MapQuestionReadEndpoints();
@@ -20,6 +21,7 @@ public static class ClientEndpointCatalog
 
         app.MapAiEndpoints();
         app.MapRecordEndpoints();
+        app.MapRecordBackupEndpoints();
         app.MapReviewEndpoints();
         app.MapSyncEndpoints();
         app.MapFileReadEndpoints();

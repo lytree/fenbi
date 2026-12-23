@@ -13,7 +13,12 @@ export type CustomQuestion = {
 export type Entry = {
   hidden?: boolean; canDelete?: boolean; customQuestionCount?: number
   id: string; workspaceId: string; directoryId: string; title: string; tags: string[]
-  body: { customQuestions?: CustomQuestion[]; nodes?: MindMapNode[]; pairs?: MindMapPair[]; answers?: string[]; [key: string]: unknown }
+  body: { additionalDirectoryIds?: string[]; customQuestions?: CustomQuestion[]; nodes?: MindMapNode[]; pairs?: MindMapPair[]; answers?: string[]; [key: string]: unknown }
+}
+/** A word appears once per matching category; its item ID and progress stay shared. */
+export function entryDirectoryIds(row: Entry): string[] {
+  const extra = row.body.additionalDirectoryIds
+  return [...new Set([row.directoryId, ...(Array.isArray(extra) ? extra.filter(id => typeof id === 'string' && !!id) : [])])]
 }
 export type WorkspaceDraft = { row: Entry; links: string[]; fresh: boolean; base?: string; version?: number; pending?: boolean }
 export type WorkspaceActions = {

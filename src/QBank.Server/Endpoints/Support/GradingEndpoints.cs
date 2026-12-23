@@ -104,7 +104,7 @@ public static class GradingEndpoints
                 record = RecordStore.ToDto(record),
                 answers = answers.Select(a => RecordStore.ToDto(a)),
                 revisions = history.Select(RecordEvidence.ToDto),
-                aiConfigured = AiGradingSettings.IsConfigured(),
+                aiConfigured = AiGradingSettings.IsConfigured(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()),
             }, JsonSerializerOptions.Web);
         });
 
@@ -142,13 +142,16 @@ public static class GradingEndpoints
             var body = await Api.ReadJson(request, 64 * 1024);
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
             var expectedRev = Api.Int(body.Value, "baseRev");
-            var grader = new OpenAiCompatibleGrader(httpFactory.CreateClient("grading-ai"));
+            var grader = AiGatewaySettings.CreateGrader(httpFactory.CreateClient("grading-ai"), request.HttpContext.RequestServices.GetRequiredService<IConfiguration>());
             var now = Api.Now();
             var (answer, error) = await GradingService.SuggestAiAsync(
                 db, account.Id, recordGid, questionGid, expectedRev, grader,
-                account.Id, now, request.HttpContext.RequestAborted);
+                account.Id, now, request.HttpContext.RequestAborted,
+                body.Value.TryGetProperty("includeMaterial", out var include) && include.ValueKind == JsonValueKind.True);
             if (error == "REV_CONFLICT")
                 return Api.Error(409, "REVISION_CONFLICT", "题目已更新，请刷新后重试");
+            if (error == "AI_RUBRIC_REQUIRED")
+                return Api.Error(400,"AI_RUBRIC_REQUIRED","请先配置完整评分细则，或直接人工评分");
             if (error == "AI_NOT_CONFIGURED")
                 return Api.Error(503, "AI_NOT_CONFIGURED", "尚未配置 Server AI，请直接人工评分");
             if (error == "AI_UNAVAILABLE")
@@ -191,6 +194,7 @@ public static class GradingEndpoints
             return Results.Json(new { answer = RecordStore.ToDto(answer!) }, JsonSerializerOptions.Web);
         });
 
+        app.MapAiGradingJobs();
         return app;
     }
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   canShowAnswer, closeExam, confirmQuestion, exam, judgeChoiceImmediately, needsQuestionConfirmation,
-  responseOf, selectSheetQuestions, startConfiguredExam, startExam,
+  responseOf, selectSheetQuestions, startConfiguredExam, startExam, displayOrder, isAnswered, judgeOne, userAnswerText, normalizedSubmissionResponse, newResponse, fillAnswerText,
 } from '../exam'
 import { blankQuestion, state } from '../store'
 import type { Question } from '../types'
@@ -106,7 +106,8 @@ describe('练习单题判题与答案可见性', () => {
     expect(canShowAnswer(multi)).toBe(false)
     expect(judgeChoiceImmediately(multi)).toBeNull()
     const result = confirmQuestion(multi)
-    expect(result?.partial).toBe(true)
+    expect(result?.partial).toBe(false)
+    expect(result?.earned).toBe(0)
     expect(canShowAnswer(multi)).toBe(true)
 
     const single = makeQuestion(3)
@@ -132,5 +133,39 @@ describe('练习单题判题与答案可见性', () => {
     expect(exam.confirmed[q._uid]).toBeUndefined()
     expect(needsQuestionConfirmation(q)).toBe(false)
     expect(canShowAnswer(q)).toBe(false)
+  })
+})
+
+describe('结构化答案未答语义',()=>{
+  it('排序开考只展示，不预写也不得分；显式提交原顺序才得分',()=>{
+    const q=blankQuestion('order');q._uid=1;q.answer='a,b';q.score=4
+    q.responseJson={fragments:[{id:'a',text:'甲'},{id:'b',text:'乙'}]}
+    startExam([q],'排序空白',{preset:'paper_exam'})
+    const r=responseOf(q)
+    expect(displayOrder(q,r)).toEqual(['a','b'])
+    expect(r.order).toEqual([])
+    expect(isAnswered(q,r)).toBe(false)
+    expect(judgeOne(q,r).earned).toBe(0)
+    expect(userAnswerText(q,r)).toBe('')
+    r.order=displayOrder(q,r)
+    expect(isAnswered(q,r)).toBe(true)
+    expect(judgeOne(q,r).earned).toBe(4)
+    expect(userAnswerText(q,r)).toBe('a,b')
+  })
+  it('多空仅分隔符和空字符串不计已答；保留部分分空并兼容历史 text',()=>{
+    const q=blankQuestion('fill');q._uid=1;q.answer='甲||乙';q.score=2
+    const r=newResponse(q)
+    r.text='||'
+    expect(isAnswered(q,r)).toBe(false)
+    expect(judgeOne(q,r).earned).toBe(0)
+    expect(userAnswerText(q,r)).toBe('')
+    expect(normalizedSubmissionResponse(q,r)).toEqual({...r,text:''})
+    r.blanks=['','乙'];r.text=fillAnswerText(r.blanks)
+    expect(isAnswered(q,r)).toBe(true)
+    expect(userAnswerText(q,r)).toBe('||乙')
+    expect(judgeOne(q,r).earned).toBe(1)
+    r.blanks=[];r.text='甲||乙'
+    expect(judgeOne(q,r).earned).toBe(2)
+    expect(userAnswerText(q,r)).toBe('甲||乙')
   })
 })

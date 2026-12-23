@@ -1,16 +1,19 @@
 import {
-  computed, defineComponent, nextTick, onMounted, onUnmounted, ref, watch,
+  computed, defineComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
 import type {
   DeleteLearningRecordOptions, DeleteLearningRecordResult, LearningRecordSummary,
 } from '../learning-api'
 import { formatDuration } from '../learning-model'
+import { loadServerSession } from '../server-api'
+import type { RecordBackupVersion } from '../learning-api'
 import {
   filterRecordSummaries, paginate, recordPaperNames,
 } from '../learning-stats'
 
 const PAGE_SIZE = 10
+const recordViews=new Map<string,{search:string;paper:string;time:'all'|'7d'|'30d';page:number;scroll:number}>()
 
 /**
  * 学习中心与试卷库共用的成绩浏览器。
@@ -24,6 +27,7 @@ export default defineComponent({
     error: { type: String, default: '' },
     incomplete: { type: Boolean, default: false },
     pendingOnly: { type: Boolean, default: false },
+    retainView:Boolean,
     onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onResumeRecord: {
       type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
@@ -48,12 +52,49 @@ export default defineComponent({
   setup(props) {
     const page = ref(1)
     const search = ref('')
+    const filterOpen=ref(false)
     const paperFilter = ref('all')
     const timeFilter = ref<'all' | '7d' | '30d'>('all')
+    const owner=()=>{const s=loadServerSession();return s?JSON.stringify([s.baseUrl,s.identifier]):'local'}
+    onMounted(async()=>{if(!props.retainView)return;const saved=recordViews.get(owner());if(!saved)return;search.value=saved.search;paperFilter.value=saved.paper;timeFilter.value=saved.time;await nextTick();page.value=saved.page;await nextTick();if(saved.scroll>0)window.scrollTo(0,saved.scroll)})
+    onBeforeUnmount(()=>{if(props.retainView)recordViews.set(owner(),{search:search.value,paper:paperFilter.value,time:timeFilter.value,page:page.value,scroll:window.scrollY})})
     const deleting = ref(false)
     const exportingGid = ref('')
     const actingGid = ref('')
     const actionNote = ref('')
+    const backupBusy = ref(false)
+    const versions = ref<RecordBackupVersion[] | null>(null)
+    async function backup(action: 'upload' | 'list' | 'download' | 'restore', version?: RecordBackupVersion) {
+      if (backupBusy.value) return
+      if (action === 'restore' && version && !window.confirm(
+        `恢复 ${new Date(version.createdAt).toLocaleString()} 的 ${version.manifest.count} 条学习记录？\n将先自动备份，再替换本浏览器当前账号的记录并停止原记录的待同步操作。其他设备不受影响。`,
+      )) return
+      backupBusy.value = true
+      actionNote.value = action === 'restore' ? '正在自动备份当前记录并恢复所选版本…'
+        : action === 'upload' ? '正在备份当前账号全部学习记录…' : '正在读取备份…'
+      try {
+        const api = await import('../learning-api')
+        if (action === 'upload') {
+          const saved = await api.uploadRecordBackup()
+          versions.value = null
+          actionNote.value = `已备份 ${saved.count} 条，版本 ${saved.id.slice(-8)}`
+        } else if (action === 'list') {
+          versions.value = (await api.recordBackupVersions()).versions
+          actionNote.value = versions.value.length ? '' : '暂无学习记录备份'
+        } else if (action === 'restore' && version) {
+          const saved = await api.restoreRecordBackup(version)
+          versions.value = null
+          actionNote.value = `已恢复 ${saved.restoredCount} 条，恢复前自动备份版本 ${saved.id.slice(-8)}`
+        } else if (version) {
+          await api.downloadRecordBackup(version.id)
+          actionNote.value = ''
+        }
+      } catch (error) {
+        actionNote.value = error instanceof Error ? error.message : '备份操作失败'
+      } finally {
+        backupBusy.value = false
+      }
+    }
     const confirmDelete = ref<LearningRecordSummary | null>(null)
     const confirmHeading = ref<HTMLElement | null>(null)
     const unsyncedWarning = ref(false)
@@ -199,10 +240,24 @@ export default defineComponent({
 
     return () => (
       <section class="ls-records ls-records-shared" aria-label="成绩记录">
-        <div class="ls-filters">
+        {loadServerSession() ? <div>
+          <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('upload')}>备份全部学习记录到服务器</button>
+          <button class="ghost sm" disabled={backupBusy.value} onClick={() => {
+            if (versions.value) versions.value = null
+            else void backup('list')
+          }}>{versions.value ? '收起版本' : '备份版本'}</button>
+          {versions.value?.map(v => <div key={v.id}>
+            {new Date(v.createdAt).toLocaleString()} · {v.manifest.source} · {v.manifest.count} 条 · {v.id.slice(-8)}
+            {v.manifest.beforeRestore ? ' · 恢复前自动备份' : ''}
+            <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('download', v)}>下载 JSON</button>
+            <button class="ghost sm" disabled={backupBusy.value}
+              onClick={() => backup('restore', v)}>恢复此版本</button>
+          </div>)}
+        </div> : null}
+        <div class={["ls-filters v4-learning-filter",filterOpen.value&&"v4-filter-open"]}>
           <input type="search" value={search.value} placeholder="搜索成绩或试卷" aria-label="搜索成绩记录"
             onInput={(e) => { search.value = (e.target as HTMLInputElement).value }} />
-          <select value={paperFilter.value} aria-label="按试卷筛选成绩"
+          <button class="ghost v4-filter-toggle" aria-expanded={filterOpen.value} onClick={()=>filterOpen.value=!filterOpen.value}>筛选 {filterOpen.value?"▴":"▾"}</button><button class="ghost v4-filter-clear" onClick={clearFilters}>清除</button><div class="v4-filter-fields"><select value={paperFilter.value} aria-label="按试卷筛选成绩"
             onChange={(e) => { paperFilter.value = (e.target as HTMLSelectElement).value }}>
             <option value="all">全部试卷</option>
             {paperNames.value.map((name) => <option value={name}>{name}</option>)}
@@ -217,7 +272,7 @@ export default defineComponent({
             <input type="checkbox" checked={props.pendingOnly}
               onChange={(e) => props.onPendingOnlyChange?.((e.target as HTMLInputElement).checked)} />
             只看待评
-          </label>
+          </label></div>
         </div>
 
         {props.incomplete ? (

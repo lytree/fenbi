@@ -1,26 +1,18 @@
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import {
   loadServerSession, serverConfirmGrade, serverGradingQueue, serverGradingRecord,
-  serverSuggestGrade, serverPreviewAttempt, serverConfirmAttempt,
+  serverSuggestGrade, serverPreviewAttempt, serverConfirmAttempt, serverCreateAiJob,
   type GradingQueueItem, type ServerSession,
 } from '../server-api'
 import { renderStem } from '../markdown'
+import { beginEditorJob, updateEditorJob } from '../editor-jobs'
+import GradingEvidence from './GradingEvidence'
+import GradingJobsPanel from './GradingJobsPanel'
+import { gradeSuggestion } from '../grading-evidence'
 
 type Filter = 'pending' | 'confirmed' | 'pending_key' | 'all'
 
-interface Suggestion {
-  score?: number
-  confidence?: number
-  reason?: string
-  rubricHits?: string[]
-  model?: string
-  status?: string
-}
-
-function suggestionOf(raw: unknown): Suggestion | null {
-  if (!raw || typeof raw !== 'object') return null
-  return raw as Suggestion
-}
+const suggestionOf = gradeSuggestion
 
 function answerText(raw: unknown): string {
   if (typeof raw === 'string') return raw
@@ -62,6 +54,9 @@ export default defineComponent({
     const baseRev = ref(0)
     const history = ref<Record<string, unknown>[]>([])
     const aiConfigured = ref(false)
+    const includeMaterial = ref(false)
+    const batchRunning = ref(false)
+    const jobsRefresh = ref(0)
     const packageFile = ref<File | null>(null)
     const importingPackage = ref(false)
     const packagePreview = ref('')
@@ -79,7 +74,7 @@ export default defineComponent({
       try {
         const spec = typeof raw === 'string' ? JSON.parse(raw) : raw
         if (!Array.isArray(spec?.rubric)) return []
-        const rows = spec.rubric as { id: string; label?: string; name?: string; maxScore: number }[]
+        const rows = spec.rubric as { id: string; label?: string; name?: string; text?: string; maxScore: number }[]
         return rows.every(r => r?.id && Number.isFinite(r.maxScore) && r.maxScore > 0) ? rows : []
       } catch { return [] }
     })
@@ -159,7 +154,16 @@ export default defineComponent({
 
     const applySuggestion = () => {
       const s = suggestion.value
-      if (typeof s?.score === 'number' && Number.isFinite(s.score)) score.value = String(s.score)
+      if (typeof s?.score === 'number' && Number.isFinite(s.score)) {
+        const values = rubric.value.map(r => s.dimensionScores?.[r.id])
+        if (values.length && values.every(x => typeof x === 'number' && Number.isFinite(x))) {
+          marks.value = values.map(String)
+          parts.set(keyOf(current.value!), marks.value)
+        } else if (marks.value.length) {
+          marks.value = []; parts.delete(keyOf(current.value!))
+        }
+        score.value = String(s.score)
+      }
       if (s?.reason && !comment.value.trim()) comment.value = `AI 建议：${s.reason}`
       notice.value = '已填入建议分；请核对后点击“确认成绩”，AI 不会直接定分。'
     }
@@ -171,7 +175,7 @@ export default defineComponent({
       error.value = ''
       try {
         const res = await serverSuggestGrade(session.value, current.value.recordGid,
-          current.value.questionGid, baseRev.value)
+          current.value.questionGid, baseRev.value, includeMaterial.value)
         const updated = res.answer as unknown as GradingQueueItem
         if (target !== current.value) { await load(); return }
         const draft = drafts.get(keyOf(target))
@@ -185,13 +189,25 @@ export default defineComponent({
       } finally { suggesting.value = false }
     }
 
+    const runBatch = async () => {
+      if (batchRunning.value || suggesting.value || saving.value || !session.value) return
+      const scope = items.value.filter(x => x.pendingReview && !gradeSuggestion(x.aiSuggestionJson) && String(x.userAnswer || '').trim())
+      if (!scope.length || !window.confirm(`对当前页 ${scope.length} 道无建议的待评题发送 AI 初评请求？仅保存建议，不确认成绩。`)) return
+      batchRunning.value = true
+      try {
+        const job = await serverCreateAiJob(session.value,scope.map(x=>({recordGid:x.recordGid,questionGid:x.questionGid,baseRev:x.rev})),includeMaterial.value)
+        jobsRefresh.value++
+        notice.value = `已加入服务器任务：${job.total} 道，跳过 ${job.skipped} 道。离开页面后继续运行。`
+      } catch(e) { error.value=e instanceof Error?e.message:'批量任务创建失败' }
+      finally { batchRunning.value = false }
+    }
     const confirm = async (goNext: boolean) => {
       if (!current.value || !session.value || saving.value || suggesting.value || loading.value || conflict.value) return
       if (!score.value.trim()) { error.value = '请输入得分，零分请明确填写 0'; return }
       const target = current.value
       const numeric = Number(score.value)
       const rows = marks.value.length ? rubric.value.map((r, i) => ({
-        id: r.id, label: r.label || r.name || r.id, full: r.maxScore, score: Number(marks.value[i]),
+        id: r.id, label: r.text || r.label || r.name || r.id, full: r.maxScore, score: Number(marks.value[i]),
       })) : []
       if (marks.value.length && (!rows.length || rows.some((r, i) => !marks.value[i]?.trim() || !Number.isFinite(r.score) || r.score < 0 || r.score > r.full)
           || Math.abs(rows.reduce((sum, r) => sum + r.score, 0) - numeric) > 1e-8)) {
@@ -205,11 +221,13 @@ export default defineComponent({
       saving.value = true
       error.value = ''
       notice.value = ''
+      const job = beginEditorJob('grading','确认成绩',target.paperGid || '当前答卷')
       try {
         await serverConfirmGrade(session.value, current.value.recordGid, current.value.questionGid, {
           ...(rows.length ? { rubricScoresJson: JSON.stringify(rows) } : {}),
           score: numeric, comment: comment.value, baseRev: baseRev.value,
         })
+        updateEditorJob(job,'success','服务器已确认，评分修订已保存')
         parts.delete(keyOf(target))
         drafts.delete(keyOf(target))
         if (target !== current.value) { await load(); return }
@@ -230,6 +248,7 @@ export default defineComponent({
         if (goNext && filter.value !== 'pending' && !wasLast && index.value + 1 < items.value.length) index.value++
       } catch (e) {
         error.value = e instanceof Error ? e.message : '保存失败'
+        updateEditorJob(job,'failed',error.value+'；请核对服务端评分后再试')
         if (e instanceof Error && 'status' in e && (e as { status?: number }).status === 409) await load()
       } finally { saving.value = false }
     }
@@ -302,6 +321,7 @@ export default defineComponent({
             <button class="btn" disabled={offset.value + items.value.length >= total.value || saving.value || loading.value} onClick={() => void load(offset.value + limit)}>下一页</button>
           </div>}
         </header>
+        {session.value && <GradingJobsPanel session={session.value} refreshKey={jobsRefresh.value} onChanged={()=>{if(!saving.value&&!suggesting.value&&!loading.value)void load()}}/>}
         <details class="grading-package-import">
           <summary>从文件导入作答包（JSON / ZIP）</summary>
           <div class="grading-package-row">
@@ -360,27 +380,27 @@ export default defineComponent({
                       })}
                     </ol>
                   )}
-                  <div class="grading-reference"><b>参考答案：</b><span innerHTML={renderStem(String(content.value?.answer || '（缺失）'))} /></div>
+                  <div class="grading-reference"><b>参考答案：</b><span innerHTML={renderStem(String(content.value?.answer || (rubric.value.length ? '（按评分量表评阅）' : content.value?.keywords ? '（按评分要点评阅）' : '（缺失）')))} /></div>
                   <div class="grading-reference"><b>解析：</b><span innerHTML={renderStem(String(content.value?.analysis || '（暂无）'))} /></div>
-                  <div class="grading-reference"><b>评分要点：</b>{content.value?.keywords || '（暂无）'}</div>
+                  <div class="grading-reference"><b>评分要点：</b>{content.value?.keywords || (rubric.value.length ? rubric.value.map(r => (r.text || r.label || r.name || r.id) + ' / ' + r.maxScore + ' 分').join('；') : '（暂无）')}</div>
                 </section>
                 <section>
                   <h4>考生答案</h4>
                   <pre class="grading-user-answer">{answerText(current.value.answerStateJson ?? current.value.userAnswer)}</pre>
                   {suggestion.value && (
                     <div class="grading-ai">
-                      <div class="grading-ai-head"><b>AI 建议</b><span>置信度 {Math.round((suggestion.value.confidence ?? 0) * 100)}%</span></div>
-                      <strong>{suggestion.value.score ?? '—'} / {full.value}</strong>
-                      <p>{suggestion.value.reason || '未提供理由'}</p>
-                      {!!suggestion.value.rubricHits?.length && <ul>{suggestion.value.rubricHits.map((hit) => <li key={hit}>{hit}</li>)}</ul>}
-                      <button type="button" class="btn" disabled={saving.value} onClick={applySuggestion}>采用到分数输入框</button>
+                      <GradingEvidence suggestion={suggestion.value} answer={current.value.userAnswer || ''} full={full.value} />
+                      <button type="button" class="btn" disabled={saving.value} onClick={applySuggestion}>采用到评分草稿</button>
                     </div>
                   )}
-                  <button type="button" class="btn" disabled={suggesting.value || !aiConfigured.value}
+                  <div class="ge-actions"><label><input type="checkbox" checked={includeMaterial.value} onChange={e => { includeMaterial.value = (e.target as HTMLInputElement).checked }} />发送材料（可选）</label><small>发送题干、作答及评分依据到已配置的 AI。</small></div>
+                  <button type="button" class="btn" disabled={suggesting.value || !aiConfigured.value || !current.value.pendingReview || batchRunning.value || !rubric.value.length}
                     title={aiConfigured.value ? '仅生成建议，不直接定分' : '管理员未配置 Server AI，可直接人工评分'}
                     onClick={() => void requestSuggestion()}>
                     {suggesting.value ? '正在请求 AI…' : '生成 AI 建议'}
                   </button>
+                  <button type="button" class="btn" disabled={!aiConfigured.value || suggesting.value || saving.value || batchRunning.value} onClick={() => void runBatch()}>当前页批量初评</button>
+                  {batchRunning.value && <span>正在提交任务…</span>}
                 </section>
               </div>
               {conflict.value && <div role="alert">评分版本已更新，当前显示本地草稿。服务器得分 {current.value.earned}，评语 {current.value.comment || '无'}
@@ -389,7 +409,7 @@ export default defineComponent({
               </div>}
               {rubric.value.length > 0 && <fieldset disabled={saving.value} class="grade-parts">
                 <legend>分项评分 · 填写后自动合计</legend>
-                {rubric.value.map((r, i) => <label key={r.id}>{r.label || r.name || r.id}
+                {rubric.value.map((r, i) => <label key={r.id}>{r.text || r.label || r.name || r.id}
                   <input type="number" min="0" max={r.maxScore} step="any" value={marks.value[i] ?? ''}
                     onInput={e => updateMark(i, (e.target as HTMLInputElement).value)} /> / {r.maxScore}
                 </label>)}

@@ -147,4 +147,70 @@ describe('LearningExam 常驻导航与答题卡', () => {
     await nextTick()
     expect(exam.position).toBe(1)
   })
+
+  it('粉笔式单题/多题设置不改变当前作答和题号，关闭设置继续答题', async () => {
+    const w=await mountExam()
+    await w.findAll('.le-block')[1].trigger('pointerdown')
+    responseOf(exam.questions[1]).text='A'
+    await w.get('[aria-label="显示设置"]').trigger('click')
+    await w.findAll('.le-settings button').find(b=>b.text()==='单题')!.trigger('click')
+    expect(w.findAll('.le-block')).toHaveLength(1)
+    expect(w.get('.le-block').attributes('data-position')).toBe('1')
+    expect(responseOf(exam.questions[1]).text).toBe('A')
+    await w.findAll('.le-settings button').find(b=>b.text()==='多题')!.trigger('click')
+    expect(w.findAll('.le-block')).toHaveLength(3)
+    await w.findAll('.le-settings button').find(b=>b.text()==='大')!.trigger('click')
+    expect(w.get('.learning-exam').attributes('style')).toContain('19px')
+    expect(exam.position).toBe(1)
+  })
+
+  it('材料并读仅展示当前连续材料组，试卷跳题仍保留原题号', async () => {
+    exam.position=2
+    const w=await mountExam()
+    await w.get('.le-block[data-position="2"] .le-material-toggle').trigger('click')
+    expect(w.findAll('.le-block')).toHaveLength(1)
+    expect(w.get('.le-material-column').text()).toContain('共享材料')
+    await w.get('.le-footer-prev').trigger('click')
+    expect(exam.position).toBe(1)
+    expect(w.findAll('.le-block')).toHaveLength(3)
+  })
+
+
+  it('排序初始只展示片段未作答，主动调整/使用才提交，复位恢复未答', async () => {
+    closeExam(false)
+    const order=blankQuestion('order')
+    order._uid=1;order.id=1;order.answer='a,b';order.score=4
+    order.responseJson={fragments:[{id:'a',text:'甲'},{id:'b',text:'乙'}]}
+    startExam([order],'排序测试',{preset:'paper_exam'})
+    const w=await mountExam()
+    expect(w.findAll('.le-order-row')).toHaveLength(2)
+    expect(responseOf(order).order).toEqual([])
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 0 题')
+    await w.get('.le-use-order').trigger('click')
+    expect(responseOf(order).order).toEqual(['a','b'])
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
+    await w.get('.le-reset-order').trigger('click')
+    expect(responseOf(order).order).toEqual([])
+    await w.get('[aria-label="下移第 1 项"]').trigger('click')
+    expect(responseOf(order).order).toEqual(['b','a'])
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
+  })
+
+  it('多空填空清空所有输入后重新成为未答，保留空格索引', async () => {
+    closeExam(false)
+    const fill=blankQuestion('fill')
+    fill._uid=1;fill.id=1;fill.answer='甲||乙'
+    fill.responseJson={expectedCount:2}
+    startExam([fill],'填空测试',{preset:'paper_exam'})
+    const w=await mountExam()
+    expect(w.findAll('.le-input')).toHaveLength(2)
+    await w.findAll('.le-input')[1].setValue('乙')
+    expect(responseOf(fill).text).toBe('||乙')
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 1 题')
+    await w.findAll('.le-input')[1].setValue('')
+    expect(responseOf(fill).blanks).toEqual(['',''])
+    expect(responseOf(fill).text).toBe('')
+    expect(w.get('.le-dock-open').attributes('aria-label')).toContain('已答 0 题')
+  })
+
 })

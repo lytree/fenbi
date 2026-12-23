@@ -9,6 +9,7 @@ import { initTheme } from './theme'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
 import './learning.scss'
+import './learning-redesign.scss'
 
 installFormulaRuntime()
 initTheme()

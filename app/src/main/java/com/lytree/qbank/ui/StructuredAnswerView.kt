@@ -27,7 +27,8 @@ class StructuredAnswerView(
     context: Context,
     private val night: Boolean = (context.resources.configuration.uiMode and
         android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-        android.content.res.Configuration.UI_MODE_NIGHT_YES
+        android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    private val fontScale: Float = 1f,
 ) : LinearLayout(context) {
 
     var onCommit: ((payload: Any, summary: String) -> Unit)? = null
@@ -79,7 +80,7 @@ class StructuredAnswerView(
         val editor = StructuredAnswerEditor(StructuredAnswerEditor.Type.MATCH, initial)
         var selectedLeft: String? = null
 
-        val hint = label("先点左侧一项，再点右侧答案；再点同一配对可取消。", 13f, metaColor)
+        val hint = label(if (readOnly) "本次配对结果" else "先点左侧一项，再点右侧答案；再点同一配对可取消。", 13f, metaColor)
         addView(hint)
         val leftRows = LinkedHashMap<String, TextView>()
         val rightButtons = LinkedHashMap<String, TextView>()
@@ -94,8 +95,8 @@ class StructuredAnswerView(
                 val rightId = editor.pairs()[id]
                 view.text = rightId?.let { rid ->
                     val rightText = rights.firstOrNull { it.id == rid }?.text ?: rid
-                    "已配：$rightText（点此取消）"
-                } ?: "点此选择，再点右侧答案"
+                    if (readOnly) "已配：$rightText" else "已配：$rightText（点此取消）"
+                } ?: if (readOnly) "未配对" else "点此选择，再点右侧答案"
                 view.isSelected = id == selectedLeft
                 view.contentDescription = "${view.tag ?: id} 的配对选择，${view.text}"
                 styleChoice(view, selected = id == selectedLeft, matched = rightId != null)
@@ -196,7 +197,7 @@ class StructuredAnswerView(
         val editor = StructuredAnswerEditor(StructuredAnswerEditor.Type.ORDER, initialOrder = initial)
         val selected = initial.toMutableSet()
 
-        addView(label("点待选片段加入序列；已选项可用上移/下移调整，无需拖拽。", 13f, metaColor))
+        addView(label(if (readOnly) "本次排序结果" else "点待选片段加入序列；已选项可用上移/下移调整，无需拖拽。", 13f, metaColor))
         val selectedBox = LinearLayout(context).apply { orientation = VERTICAL }
         val availableBox = LinearLayout(context).apply { orientation = VERTICAL }
 
@@ -322,7 +323,7 @@ class StructuredAnswerView(
 
     private fun touchText(text: String, size: Float, color: Int): TextView = TextView(context).apply {
         this.text = text
-        textSize = size
+        textSize = size * fontScale
         setTextColor(color)
         background = GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
@@ -344,7 +345,7 @@ class StructuredAnswerView(
 
     private fun label(text: String, size: Float, color: Int): TextView = TextView(context).apply {
         this.text = text
-        textSize = size
+        textSize = size * fontScale
         setTextColor(color)
         setLineSpacing(0f, 1.25f)
     }

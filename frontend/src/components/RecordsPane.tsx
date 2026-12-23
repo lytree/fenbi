@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import { clientApi as api } from '../client-api'
@@ -74,6 +75,7 @@ export default defineComponent({
     onRecordChange: { type: Function as PropType<(id: number) => void>, default: null },
   },
   setup(props) {
+    const menu = useActionMenu()
     const records = ref<RecordInfo[]>([])
     const todayAnswerTick = ref(0)
     const total = ref(0)
@@ -646,6 +648,7 @@ export default defineComponent({
     /* ---------------- 列表视图 ---------------- */
     const listView = () => (
       <div class="ppane rec-list">
+        {menu.render()}
         {head(
           <>
             <span class="pv-head-n">
@@ -698,7 +701,10 @@ export default defineComponent({
           : null}
 
         {records.value.map((r) => (
-          <div class="rec-card" key={r.id} onClick={() => void openDetail(r.id)}>
+          <div class="rec-card" key={r.id} onContextmenu={e => menu.open(e, [
+            {label:'查看详情', run:() => openDetail(r.id)},
+            {label:'新页面查看', disabled:props.standalone, run:() => openInPage(r.id)},
+          ])} onClick={() => void openDetail(r.id)}>
             <div class="rec-card-head">
               <span class="rec-card-name">{r.name || r.paperName}</span>
               <span class={['rec-chip', r.status]}>{statusLabel(r.status)}</span>

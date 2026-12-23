@@ -77,6 +77,20 @@
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/fb_space_8"
                     android:text="同步作答记录到服务器" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBackupRecords"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="备份本机学习记录到服务器" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRecordVersions"
+                    style="@style/FbGhostButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="查看与恢复学习记录备份" />
             </LinearLayout>
 
             <TextView

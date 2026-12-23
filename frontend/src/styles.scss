@@ -9087,12 +9087,18 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     background: transparent;
     color: inherit;
     cursor: pointer;
-    &:last-child { color: var(--danger); }
+    &.danger { color: var(--danger); }
     &:enabled:hover, &:focus-visible { background: var(--bg-fill); }
     &:disabled { opacity: .4; cursor: default; }
   }
 }
 
+.sheet-menu.action-menu {
+  width: min(190px, 100vw - 8px);
+  button:last-child { color: inherit; }
+  button.danger { color: var(--danger); }
+}
+@media (hover: none) { .qcard .qacts { opacity: 1; } }
 .sheet-menu.has-publication { width: min(198px, 100vw - 8px); }
 .sheet-menu.set-choices {
   width: min(280px, 100vw - 8px);
@@ -9107,10 +9113,7 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     &::after { content: '✓'; float: right; }
   }
 }
-.sheet-menu.set-publish-menu {
-  width: min(184px, 100vw - 8px);
-  button:last-child { color: var(--primary); }
-}
+
 .sheetbar .sb-batch { font-size: 12px; white-space: nowrap; }
 .sheetbar .sb-batch-tools {
   display: grid;

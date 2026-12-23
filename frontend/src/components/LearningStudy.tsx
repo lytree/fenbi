@@ -27,6 +27,7 @@ export default defineComponent({
   name: 'LearningStudy',
   props: {
     initialTab: { type: String as PropType<StudyTab>, default: 'overview' },
+    embeddedNavigation: Boolean,
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
         preset?: SessionPreset
@@ -294,10 +295,10 @@ export default defineComponent({
       const s = stats.value
       const last = lastExam.value
       return (
-        <div class="learning-study">
+        <div class="learning-study ls-redesign">
           <header class="ls-head">
             <div>
-              <h1>学习中心</h1>
+              <h1>{props.embeddedNavigation && tab.value==='records' ? '成绩' : props.embeddedNavigation && tab.value==='review' ? '复习中心' : '学习中心'}</h1>
               <p aria-live="polite">
                 累计 {s.doneSessions} 场 · {s.answeredTotal} 题
                 {s.pendingRecords ? ` · ${s.pendingRecords} 份待评` : ''}
@@ -315,21 +316,22 @@ export default defineComponent({
             </div>
           </header>
 
-          <nav class="ls-tabs" role="tablist" aria-label="学习中心栏目">
+          {!props.embeddedNavigation ? <nav class="ls-tabs" role="tablist" aria-label="学习中心栏目">
             {tabs.map(([key, label]) => (
               <button key={key} role="tab" aria-selected={tab.value === key}
                 class={tab.value === key ? 'on' : ''} onClick={() => switchTab(key)}>{label}</button>
             ))}
-          </nav>
+          </nav> : null}
 
           {reviewSyncError.value ? <div class="la-connection-warning" role="status">{reviewSyncError.value}</div> : null}
           {actionNote.value ? <div class="ls-note" role="status">{actionNote.value}</div> : null}
 
           {tab.value === 'overview' ? (
             <section class="ls-overview" aria-label="今日概览">
+              <div class="ls-section-label"><h2>今日学习</h2><span>{s.todayAnswered?"继续保持学习节奏":"开启今天的练习"}</span></div>
               <div class="ls-stat-grid">
                 <StatCard label="今日已练" value={String(s.todayAnswered)} hint="题" accent />
-                <StatCard label="今日正确率" value={formatPercent(s.todayAccuracy)}
+                <StatCard label="今日正确率" value={s.todayGraded?formatPercent(s.todayAccuracy):"—"}
                   hint={s.todayGraded ? `${s.todayCorrect} / ${s.todayGraded} 道已判分` : '暂无已判分题'} />
                 <StatCard label="连续学习" value={`${s.streakDays} 天`} hint="今天或昨天有记录才算连着" />
               </div>
@@ -337,7 +339,7 @@ export default defineComponent({
               {last?.gids.length ? (
                 <article class="ls-continue">
                   <div>
-                    <span class="ls-kicker">继续上次</span>
+                    <span class="ls-kicker">最近练习</span>
                     <h2>{last.name || '上次练习'}</h2>
                     <p>{last.gids.length} 道题 · 优先恢复本机答案、位置和有效用时；草稿不匹配时按原题开始</p>
                   </div>
@@ -347,11 +349,10 @@ export default defineComponent({
                   </button>
                 </article>
               ) : (
-                <div class="learning-empty small">
-                  <p>还没有“上次练习”。从练习页开始一份试卷后会出现在这里。</p>
-                </div>
+                <article class="ls-continue ls-start"><div><span class="ls-kicker">开始练习</span><h2>准备好今天的学习了吗？</h2><p>选择一份试卷开始；之后可以从这里恢复上次练习。</p></div><button class="primary" onClick={()=>openLearningLibrary("papers")}>前往练习</button></article>
               )}
 
+              <div class="ls-section-label ls-quick-label"><h2>学习入口</h2><span>随时回看个人学习记录</span></div>
               <div class="ls-quick-grid">
                 {reviewTasksEnabled && <QuickCard label="待复习" value={s.due} hint="到期题目" onClick={() => switchTab('review')} />}
                 <QuickCard label="错题" value={s.wrong} hint="未掌握" onClick={() => props.onOpenLibrary('wrong')} />
@@ -364,7 +365,7 @@ export default defineComponent({
           ) : null}
 
           {tab.value === 'records' ? (
-            <LearningRecordsPanel
+            <LearningRecordsPanel retainView={props.embeddedNavigation}
               records={records.value}
               loading={loading.value}
               error={error.value}

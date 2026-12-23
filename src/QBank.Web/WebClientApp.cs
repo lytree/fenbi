@@ -39,6 +39,8 @@ public static class WebClientApp
         builder.Services.AddDbContext<QBankDbContext>(options =>
             options.UseSqlite(connectionString).AddInterceptors(new SqlitePragmaInterceptor()));
         builder.Services.AddSingleton(new MediaStore(mediaPath));
+        builder.Services.AddHttpClient("grading-ai");
+        builder.Services.AddHostedService<AiGradingWorker>();
         builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(dbPath));
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
         var app = builder.Build();
@@ -49,11 +51,7 @@ public static class WebClientApp
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             Directory.CreateDirectory(mediaPath);
             var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
-            db.Database.EnsureCreated();
-            db.EnsureExtraSchema();
-            db.EnsureRecordSessionColumns();
-            db.EnsurePaperMetadataColumns();
-            db.Database.ExecuteSqlRaw("PRAGMA journal_mode = WAL;");
+            DatabaseSetup.Initialize(db);
             var bootstrap = Accounts.EnsureBootstrapAdminAsync(db, builder.Configuration, Api.Now())
                 .GetAwaiter().GetResult();
             if (bootstrap is { } created)
@@ -103,7 +101,7 @@ public static class WebClientApp
         app.Use(async (ctx, next) =>
         {
             var path = ctx.Request.Path;
-            if (!path.StartsWithSegments("/v1") && !path.StartsWithSegments("/mcp"))
+            if (!path.StartsWithSegments("/v1") && !path.StartsWithSegments("/v2") && !path.StartsWithSegments("/mcp"))
             {
                 await next();
                 return;

@@ -29,6 +29,18 @@ class JudgeTest {
     )
 
     @Test
+    fun rubric_only_subjective_enters_review() {
+        val question = q(QuestionType.SUBJECTIVE, "").copy(
+            gradingJson = """{"mode":"rubric","rubric":[{"id":"p1","text":"要点","maxScore":10}]}"""
+        )
+        assertTrue(Judge.hasStandard(question))
+        val result = Judge.judge(question, "作答")
+        assertFalse(result.pending)
+        assertTrue(result.pendingReview)
+        assertFalse(Judge.hasStandard(question.copy(gradingJson = question.gradingJson.replace("10", "9"))))
+    }
+
+    @Test
     fun correct_rate_denominator_excludes_blank_pending_and_pending_review() {
         val base = Judge.judge(q(QuestionType.SINGLE, "B"), "B")
         val results = listOf(

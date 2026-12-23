@@ -56,6 +56,13 @@ class SettingsFragment : Fragment(), Refreshable {
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) { back() }
         }
 
+        binding.rowServer.setTitle("账号与服务器")
+        binding.rowSync.setTitle("题库与同步")
+        binding.rowData.setTitle("数据与备份")
+        binding.rowPractice.setTitle("刷题与考试")
+        binding.rowReview.setTitle("复习偏好")
+        binding.rowAi.setTitle("AI 设置")
+        binding.rowAbout.setTitle("关于")
         binding.rowServer.setOnClickListener { open(SettingsServerFragment()) }
         binding.rowSync.setOnClickListener { open(SettingsSyncFragment()) }
         binding.rowData.setOnClickListener { open(SettingsDataFragment()) }

@@ -116,4 +116,24 @@ describe('LearningReport 连续复盘导航', () => {
     expect(w.findAll('.lr-question')).toHaveLength(3)
     expect(w.findAll('#lr-question-grid button')).toHaveLength(3)
   })
+
+  it('设置切换解析单题/多题保持原题号，材料并读仅显示连续组', async () => {
+    localStorage.removeItem('qbank.learning.report.reading')
+    const w=await mountReport()
+    record.answers[0].material='材料甲'
+    record.answers[1].material='材料甲'
+    record.answers[2].material='材料乙'
+    await w.get('.lr-bottom-nav > button:last-child').trigger('click')
+    await w.findAll('.lr-report-actions button').find(b=>b.text()==='分屏')!.trigger('click')
+    expect(w.get('.lr-split-material').text()).toContain('材料甲')
+    expect(w.findAll('.lr-question')).toHaveLength(2)
+    await w.findAll('.lr-report-actions button').find(b=>b.text()==='设置')!.trigger('click')
+    await w.findAll('.le-settings button').find(b=>b.text()==='单题')!.trigger('click')
+    expect(w.findAll('.lr-question')).toHaveLength(1)
+    expect(w.get('.lr-question h3').text()).toContain('2.')
+    await w.findAll('.le-settings button').find(b=>b.text()==='多题')!.trigger('click')
+    expect(w.findAll('.lr-question')).toHaveLength(2)
+    localStorage.removeItem('qbank.learning.report.reading')
+  })
+
 })

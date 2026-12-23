@@ -2,6 +2,7 @@ import {
   computed, defineComponent, onBeforeUnmount, onMounted, ref,
 } from 'vue'
 import { loadSets, openClientSet, state } from '../paper-store'
+import {setTree} from '../suite-tree'
 import { serverMode } from '../api'
 import type { Question } from '../types'
 import type { SessionOverrides, SessionPreset } from '../session'
@@ -9,8 +10,8 @@ import { exam } from '../exam'
 import { readFullQuery } from '../fullview'
 import { learningApi, type LearningRecordSummary } from '../learning-api'
 import {
-  learningRoute, openLearningLibrary, openTrainingList, openLearningReport,
-  openLearningStudy, readLearningRoute, writeLearningRoute,
+  learningRoute, openLearningLibrary, openLearningReport,
+  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openLearningCalc,
 } from '../learning-shell'
 import { startLearningExam } from '../learning-session'
 import { prepareRecordResume } from '../record-resume'
@@ -30,6 +31,7 @@ import { offlineCapabilities, registerOfflineShell } from '../offline-sw'
 import { loadServerSession } from '../server-api'
 import { clearServerSession } from '../server-api'
 import { initTheme, theme, toggleTheme } from '../theme'
+import { reviewTasksEnabled } from '../platform'
 import '../learning-center.scss'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
@@ -69,9 +71,14 @@ export default defineComponent({
       ready.value = false
       loadError.value = ''
       try {
-        await loadSets()
-        if (state.sets.length && !state.paper) await openClientSet(state.sets[0].id)
         readLearningRoute()
+        await loadSets()
+        if (state.sets.length && !state.paper) {
+          const visible = setTree(state.sets)
+          const firstPlayable=(nodes:typeof visible):number|undefined=>{for(const n of nodes){if(n.set.paperCount>0)return n.set.id;const child=firstPlayable(n.children);if(child!==undefined)return child}}
+          const first=firstPlayable(visible)??visible[0]?.set.id
+          if(first!==undefined)await openClientSet(first)
+        }
         if (learningRoute.view === 'report' && !learningRoute.recordGid && learningRoute.numericRecordId) {
           resolvingRecord.value = true
           learningRoute.recordGid = await learningApi.resolveRecordGid(learningRoute.numericRecordId)
@@ -163,6 +170,14 @@ export default defineComponent({
       return () => <ServerLogin productName="题库学习端" />
     }
 
+    const mainSection = computed(() => {
+      if (learningRoute.view === 'report' || learningRoute.view === 'study' && learningRoute.studyTab === 'records' || learningRoute.view === 'library' && learningRoute.tab === 'records') return 'records'
+      if (learningRoute.view === 'study' && learningRoute.studyTab === 'review' || learningRoute.view === 'library' && ['wrong','favorites','mastered'].includes(learningRoute.tab)) return 'review'
+      if (['library','training','recite','calc','exam'].includes(learningRoute.view)) return 'practice'
+      return 'study'
+    })
+    const isPractice = computed(() => mainSection.value === 'practice' && learningRoute.view !== 'exam')
+    const isReview = computed(() => mainSection.value === 'review')
     return () => {
       if (classicQuery.value) {
         return <FullView query={classicQuery.value} client onReturnToLibrary={() => {
@@ -180,25 +195,17 @@ export default defineComponent({
           <button class="primary" onClick={() => void prepare()}>重新连接</button></div>
       }
       return (
-        <div class="learning-app">
+        <div class="learning-app learning-home-v2" data-view={learningRoute.view}>
           <header class="la-topbar">
-            <button class="la-brand" onClick={() => openLearningLibrary('papers')} aria-label="返回学习首页">
+            <button class="la-brand" onClick={() => openLearningStudy('overview')} aria-label="返回学习首页">
               <span class="la-brand-mark" aria-hidden="true">Q</span>
               <span><b>题库学习</b><small>{serverMode() ? '中心 Server · 我的学习记录' : '本机学习空间'}</small></span>
             </button>
             <nav aria-label="主导航">
-              <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''}
-                onClick={() => openLearningLibrary('papers')}>练习</button>
-              <button class={(learningRoute.view === 'study' && learningRoute.studyTab !== 'records')
-                || (learningRoute.view === 'library' && ['wrong', 'favorites', 'mastered'].includes(learningRoute.tab))
-                ? 'on' : ''}
-                onClick={() => openLearningStudy('overview')}>学习中心</button>
-              <button class={learningRoute.view === 'training' || learningRoute.view === 'recite' || learningRoute.view === 'calc' ? 'on' : ''}
-                onClick={() => openTrainingList()}>专项训练</button>
-              <button class={learningRoute.view === 'report'
-                || (learningRoute.view === 'library' && learningRoute.tab === 'records')
-                || (learningRoute.view === 'study' && learningRoute.studyTab === 'records') ? 'on' : ''}
-                onClick={() => openLearningStudy('records')}>成绩</button>
+              <button class={mainSection.value === 'study' ? 'on' : ''} aria-current={mainSection.value === 'study'?'page':undefined} onClick={() => openLearningStudy('overview')}>学习中心</button>
+              <button class={mainSection.value === 'practice' ? 'on' : ''} aria-current={mainSection.value === 'practice'?'page':undefined} onClick={() => openLearningLibrary('papers')}>练习</button>
+              <button class={mainSection.value === 'review' ? 'on' : ''} aria-current={mainSection.value === 'review'?'page':undefined} onClick={() => openLearningLibrary('wrong')}>复习</button>
+              <button class={mainSection.value === 'records' ? 'on' : ''} aria-current={mainSection.value === 'records'?'page':undefined} onClick={() => openLearningStudy('records')}>成绩</button>
             </nav>
             <div class="la-user">
               <OfflineSyncBadge />
@@ -220,9 +227,21 @@ export default defineComponent({
           {loadError.value ? <div class="la-connection-warning" role="status">题库内容暂未刷新：{loadError.value}。仍可查看已加载记录或稍后重试。</div> : null}
           {offlineNote.value ? <div class="la-connection-warning" role="status">{offlineNote.value}</div> : null}
           <main class="la-main">
+            {isPractice.value ? <nav class="la-context-nav" aria-label="练习栏目">
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''} onClick={()=>openLearningLibrary('papers')}>试卷练习</button>
+              <button class={learningRoute.view === 'recite' ? 'on' : ''} onClick={()=>openLearningReciteDirectory()}>背诵学习</button>
+              <button class={learningRoute.view === 'calc' ? 'on' : ''} onClick={()=>openLearningCalc()}>计算练习</button>
+            </nav> : null}
+            {isReview.value ? <nav class="la-context-nav" aria-label="复习栏目">
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'wrong' ? 'on' : ''} onClick={()=>openLearningLibrary('wrong')}>错题</button>
+              {reviewTasksEnabled ? <button class={learningRoute.view === 'study' && learningRoute.studyTab === 'review' ? 'on' : ''} onClick={()=>openLearningStudy('review')}>到期复习</button> : null}
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'favorites' ? 'on' : ''} onClick={()=>openLearningLibrary('favorites')}>收藏</button>
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'mastered' ? 'on' : ''} onClick={()=>openLearningLibrary('mastered')}>已掌握</button>
+            </nav> : null}
             {learningRoute.view === 'library' ? (
               <LearningLibrary
                 initialTab={learningRoute.tab}
+                embeddedNavigation
                 onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
                 onStart={start}
                 onResumeRecord={(record) => resumeRecord(record, 'resume')}
@@ -233,6 +252,7 @@ export default defineComponent({
             {learningRoute.view === 'study' ? (
               <LearningStudy
                 initialTab={learningRoute.studyTab}
+                embeddedNavigation
                 onStart={start}
                 onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
                 onOpenLibrary={(tab) => openLearningLibrary(tab)}
@@ -242,13 +262,15 @@ export default defineComponent({
             ) : null}
             {learningRoute.view === 'training' ? <TrainingList /> : null}
             {learningRoute.view === 'recite' ? (
-              <LearningRecite
+              <LearningRecite key={learningRoute.reciteDirectory?"workspace-directory":"legacy-recitation"}
+                directoryOnly={learningRoute.reciteDirectory}
+                embeddedNavigation
                 initialDomain={learningRoute.reciteDomain}
                 initialItem={learningRoute.reciteItem}
               />
             ) : null}
             {learningRoute.view === 'calc' ? (
-              <LearningCalc />
+              <LearningCalc embeddedNavigation />
             ) : null}
             {learningRoute.view === 'report' ? (
               <LearningReport

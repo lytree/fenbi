@@ -144,6 +144,23 @@ public sealed class GradingHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Persistent_job_visibility_cancel_and_retry_are_account_scoped()
+    {
+        using(var scope=_host.Services.CreateScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            db.AiGradingJobItems.Add(new AiGradingJobItem{Id="jitem",JobId="job1",AccountId="a1",RecordGid="r1",QuestionGid="q1",BaseRev=2,State="queued",CreatedAt=1});
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await _client.SendAsync(Request(HttpMethod.Get,"/v2/grading/jobs/job1",OtherToken))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await _client.SendAsync(Request(HttpMethod.Post,"/v2/grading/jobs/job1/cancel",OtherToken))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await _client.SendAsync(Request(HttpMethod.Get,"/v2/grading/jobs/job1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await _client.SendAsync(Request(HttpMethod.Post,"/v2/grading/jobs/job1/cancel"))).StatusCode);
+        using var doc=JsonDocument.Parse(await (await _client.SendAsync(Request(HttpMethod.Get,"/v2/grading/jobs/job1"))).Content.ReadAsStringAsync());
+        Assert.Equal("cancelled",doc.RootElement.GetProperty("items")[0].GetProperty("state").GetString());
+    }
+
+    [Fact]
     public void Management_routes_are_not_exposed_as_client_aliases()
     {
         Assert.True(RouteRoles.IsEditorOnly("/v1/grading/queue"));

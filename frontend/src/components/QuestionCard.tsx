@@ -3,18 +3,19 @@ import type { PropType } from 'vue'
 import type { Group, Question } from '../types'
 import {
   CHOICE, DIFFICULTY_LEVELS, TYPE_LABEL, TYPE_SHORT, addOption, addQuestion, adoptPreviousMaterial,
-  isSelected, toggleSelected, setQuestionVisibility, ansSet, ansValues, currentQuestions, disableQuestion, duplicateQuestion, enableQuestion,
+  isSelected, toggleSelected, ansSet, ansValues, currentQuestions,
   isExpanded, localIssues, markDirty, state,
-  moveQuestion, removeOption, setQuestionType, toggleAnswer,
+  removeOption, setQuestionType, toggleAnswer,
   toggleExpand, ungroupMaterial, updateQuestion,
 } from '../store'
-import { askText } from '../store'
+import { askText, askConfirm } from '../store'
 import { grow, growAll } from '../util'
 import { plain } from '../markdown'
 import QTextField from './QTextField'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
 import LessonEditor from './LessonEditor'
 import SpecEditor from './SpecEditor'
+import { hasScoringBasis, scoringBasisLabel } from '../spec'
 
 /**
  * 一道题的卡片。折叠时只有一行摘要（几百道题也不卡），展开才长出输入框。
@@ -29,9 +30,12 @@ export default defineComponent({
     group: { type: Object as PropType<Group | null>, default: null },
     /** 题目列表里才给拖拽把手：其它视图（材料模式）拖动会和编辑操作打架 */
     sortable: { type: Boolean, default: false },
+    focused:Boolean, onUnlink:Function as PropType<()=>void>,
   },
   setup(props) {
     const root = ref<HTMLElement | null>(null)
+    const attributes=ref(false)
+    const activeOption=ref<string|null>(null)
 
     const growThis = () => {
       growAll(root.value)
@@ -50,6 +54,16 @@ export default defineComponent({
       grow(el as HTMLTextAreaElement)
     }
 
+    async function changeType(e:Event) {
+      const select=e.target as HTMLSelectElement
+      const q=props.question, prev=q.type, next=select.value as Question['type']
+      if(prev===next)return
+      select.value=prev
+      const destroys=next==='truefalse'&&(q.options.some(o=>o.text.trim())||q.answer.trim())
+      if(destroys&&!await askConfirm('切换为判断题？','现有选项将转换为正确 / 错误。A、B 答案对应转换；其他答案需重新核对。请先导出草稿以保留原选项。','确认转换'))return
+      setQuestionType(q,next)
+      select.value=q.type
+    }
     const addMaterial = async () => {
       const text = await askText({
         title: '给这题加材料',
@@ -64,7 +78,7 @@ export default defineComponent({
 
     return () => {
       const q = props.question
-      const open = isExpanded(q._uid)
+      const open = props.focused || isExpanded(q._uid)
       const issues = localIssues(q)
       const hasError = issues.some((i) => i.level === 'error')
       const hasWarn = !hasError && issues.length > 0
@@ -90,11 +104,11 @@ export default defineComponent({
       return (
         <article
           ref={root}
-          class={['qcard', open && 'open', hasError && 'bad', hasWarn && 'warn', q.disabled && 'disabled']}
+          class={['qcard', props.focused&&'v2-focused-card', open && 'open', hasError && 'bad', hasWarn && 'warn', q.disabled && 'disabled']}
           data-uid={q._uid}
           onFocusin={() => { state.focused = q._uid }}
         >
-          <div class="qhead" onClick={onHeadClick}>
+          {!props.focused&&<div class="qhead" onClick={onHeadClick}>
             {props.sortable
               ? (
                 <span
@@ -122,7 +136,7 @@ export default defineComponent({
               <div class="qsub">
                 {q.answer.trim()
                   ? <span class="ans">答案 {q.answer}</span>
-                  : <span class="ans empty">待补答案</span>}
+                  : <span class={["ans", hasScoringBasis(q) ? "" : "empty"]}>{hasScoringBasis(q) ? scoringBasisLabel(q) : "待补答案"}</span>}
                 {optCount ? <span>{optCount} 选项</span> : null}
                 {hasTypeTree ? <span class="chip">{TYPE_SHORT[q.type]}</span> : null}
                 {diff ? <span class={['chip', 'diff', `d${diff.value}`]}>{diff.label}</span> : null}
@@ -141,32 +155,17 @@ export default defineComponent({
                 ? <span class="badge w" title={issues[0].message}>{issues.length}</span>
                 : null}
             </div>
-            <div class="qacts">
-              <button title="上移" onClick={() => moveQuestion(q._uid, -1)}>↑</button>
-              <button title="下移" onClick={() => moveQuestion(q._uid, 1)}>↓</button>
-              <button title="复制本题" onClick={() => duplicateQuestion(q._uid)}>复制</button>
-              {q.disabled
-                ? <button title="重新启用（发布后回到卷面）" onClick={() => enableQuestion(q._uid)}>显示</button>
-                : (
-                  <button
-                    class="danger"
-                    title="发布后在学习端隐藏，保留作答记录"
-                    onClick={() => setQuestionVisibility([q._uid], false)}
-                  >
-                    隐藏
-                  </button>
-                )}
-            </div>
+            <div class="qacts"><button data-question-menu aria-label={`第${props.index+1}题操作`}>⋯</button></div>
           </div>
 
-          {open
+          }{open
             ? (
               <div class="qbody">
-                <div class="row">
+                {props.focused&&<div class="v2-line v4-question-meta"><button onClick={()=>attributes.value=!attributes.value}>属性 {attributes.value?"▴":"▾"}</button><small>{lv1||"未分类"} · {lv2||"未标二级题型"}</small>{!group&&<><button onClick={addMaterial}>＋ 加材料</button>{props.index>0&&(currentQuestions()[props.index-1]?.material||"").trim()&&<button onClick={()=>adoptPreviousMaterial(q)}>沿用上一题材料</button>}</>}</div>}<div class={["row",props.focused&&"v2-prop-row"]} style={props.focused&&!attributes.value?{display:"none"}:undefined}>
                   <label>作答</label>
                   <select
                     class="field small" style="max-width:110px" aria-label="作答类型"
-                    onChange={(e) => setQuestionType(q, (e.target as HTMLSelectElement).value as Question['type'])}
+                    onChange={e=>void changeType(e)}
                   >
                     {typeOptions}
                   </select>
@@ -200,13 +199,13 @@ export default defineComponent({
                   </datalist>
                 </div>
 
-                {group
+                {!props.focused&& (group
                   ? (
                     <div class="mgroup">
                       <span class="t">材料组</span>
                       <span>与第 {group.start + 1}–{group.end + 1} 题共用，材料在上面那段里改</span>
                       <span class="grow"></span>
-                      <button onClick={() => ungroupMaterial(q)}>移出材料组</button>
+                      <button onClick={() => props.onUnlink ? props.onUnlink() : ungroupMaterial(q)}>移出材料组</button>
                     </div>
                   )
                   : (
@@ -219,13 +218,14 @@ export default defineComponent({
                         ? <button onClick={() => adoptPreviousMaterial(q)}>沿用上一题材料</button>
                         : null}
                     </div>
-                  )}
+                  ))}
 
                 <div class="row" style="align-items:flex-start">
                   <label style="padding-top:6px">题干</label>
                   <div style="flex:1;min-width:0">
                     <QTextField
                       modelValue={q.stem}
+                       responsiveToolbar={props.focused}
                       profile="block"
                       ariaLabel="题干"
                       dataField="stem"
@@ -237,7 +237,7 @@ export default defineComponent({
                   </div>
                 </div>
 
-                <div class="opts-head">
+                {CHOICE.includes(q.type)?<><div class="opts-head">
                   <span class="lbl">选项</span>
                   <button
                     class={['opt-layout', q.optionLayout === '2x2' && 'on']}
@@ -247,9 +247,9 @@ export default defineComponent({
                     {q.optionLayout === '2x2' ? '两列 2×2' : '单列 1×4'}
                   </button>
                 </div>
-                <div class="opts">
+                <div class={["opts",props.focused&&"v4-options"]}>
                   {q.options.map((o, index) => (
-                    <div class="opt">
+                    <div class={["opt",props.focused&&activeOption.value===o.key&&"v4-option-active"]} key={o.key}>
                       <button
                         class={['opt-key', answers.includes(o.key) && 'on']}
                         title="点一下设为正确答案"
@@ -261,6 +261,7 @@ export default defineComponent({
                         modelValue={o.text}
                         profile="inline"
                         compact
+                        showToolbar={!props.focused||activeOption.value===o.key}
                         rows={1}
                         ariaLabel={`选项 ${o.key}`}
                         dataField={`option-${index}`}
@@ -268,6 +269,7 @@ export default defineComponent({
                         onUpdate:modelValue={(value: string) => { o.text = value; markDirty() }}
                       />
                       <div class="opt-tools">
+                        {props.focused&&<button type="button" class="v4-option-edit" aria-label={"选项 "+o.key+" 富文本工具"} aria-expanded={activeOption.value===o.key} title="展开或收起图片、公式、分屏和预览工具" onClick={()=>activeOption.value=activeOption.value===o.key?null:o.key}>{activeOption.value===o.key?"收起":"⋯"}</button>}
                         {q.options.length > 2
                           ? <button title="删除该选项" onClick={() => removeOption(q, o.key)}>✕</button>
                           : null}
@@ -277,7 +279,7 @@ export default defineComponent({
                 </div>
                 {q.options.length < 8
                   ? <button class="opt-add" data-field="add-option" onClick={() => addOption(q)}>＋ 加一个选项</button>
-                  : null}
+                  : null}</>:q.options.some(o=>o.text.trim())?<details class="more wb-retained-options"><summary>原选项已保留（当前题型不使用选择项）</summary>{q.options.filter(o=>o.text.trim()).map(o=><p key={o.key}>{o.key}. {o.text}</p>)}</details>:null}
 
                 <div class="ansrow">
                   <span class="lbl">答案</span>
@@ -336,6 +338,7 @@ export default defineComponent({
                   <div style="flex:1;min-width:0">
                     <QTextField
                       modelValue={q.analysis}
+                       responsiveToolbar={props.focused}
                       profile="block"
                       ariaLabel="解析"
                       dataField="analysis"
@@ -362,18 +365,7 @@ export default defineComponent({
 
                 <div class="qfoot">
                   <button class="ghost sm" onClick={() => addQuestion(props.index)}>在下方插入一题</button>
-                  <button class="ghost sm" onClick={() => duplicateQuestion(q._uid)}>复制本题</button>
-                  {q.disabled
-                    ? <button class="ghost sm" onClick={() => enableQuestion(q._uid)}>启用本题</button>
-                    : (
-                      <button
-                        class="ghost sm danger-text"
-                        title="禁用本题：题与作答记录都留在手机里，随时能启用回来"
-                        onClick={() => disableQuestion(q._uid)}
-                      >
-                        禁用本题
-                      </button>
-                    )}
+                  <button class="ghost sm" data-question-menu>更多操作 ⋯</button>
                 </div>
               </div>
             )

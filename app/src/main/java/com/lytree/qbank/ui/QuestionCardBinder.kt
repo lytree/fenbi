@@ -193,7 +193,7 @@ object QuestionCardBinder {
         val revealNow = revealAnswers
         val review = readOnly && revealNow && notes != null
         val verdict = savedResult?.takeIf {
-            review && q.type.objective && !it.pending && !it.pendingReview && it.userAnswer.isNotBlank()
+            review && q.type.objective && !it.pending && !it.pendingReview && !it.partial && it.userAnswer.isNotBlank()
         }?.correct
 
         // ---- 卷面底色 ----
@@ -203,8 +203,8 @@ object QuestionCardBinder {
             // 旋转时 Activity 不重建，复用的题卡也要清除横屏留白。
             val lp = b.root.layoutParams as android.view.ViewGroup.MarginLayoutParams
             val metrics = ctx.resources.displayMetrics
-            val side = if (landscapeCard) (metrics.widthPixels * 88f / 1920f).toInt() else (12 * density).toInt()
-            val gap = (12 * density).toInt()
+            val side = if (landscapeCard) (metrics.widthPixels * 88f / 1920f).toInt() else 0
+            val gap = if (landscapeCard) (12 * density).toInt() else 0
             lp.setMargins(side, gap, side, 0)
             b.root.layoutParams = lp
         }
@@ -215,7 +215,7 @@ object QuestionCardBinder {
                 val tint = ctx.getColor(if (verdict) R.color.review_right_header else R.color.review_wrong_header)
                 colors = intArrayOf(tint, *IntArray(7) { android.graphics.Color.WHITE })
             }
-        } else if (practice) {
+        } else if (landscapeCard) {
             b.root.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 12 * density
                 setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_border_strong else R.color.fb_border))
@@ -257,7 +257,7 @@ object QuestionCardBinder {
                 icon.setPadding(inset, inset, inset, inset)
             }
             b.btnMark.rotation = 35f
-            b.tvStem.setPadding(0, b.tvStem.paddingTop, b.tvStem.paddingRight, b.tvStem.paddingBottom)
+            b.tvStem.setPaddingRelative(res.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start), b.tvStem.paddingTop, b.tvStem.paddingEnd, b.tvStem.paddingBottom)
             val stemParams = b.tvStem.layoutParams as LinearLayout.LayoutParams
             stemParams.topMargin = ((if (single) 2 else 10) * density).toInt()
             b.tvStem.layoutParams = stemParams
@@ -342,7 +342,7 @@ object QuestionCardBinder {
         // 复习页只读：选项不能改答案；笔 / 标记 / 收藏各自还有承接方，由调用方开关
         b.btnMark.visibility = if (if (review) isMarked else showMarkFavorite && showQuestionMark) View.VISIBLE else View.GONE
         b.btnMark.isClickable = !review
-        b.btnFavorite.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
+        b.btnFavorite.visibility = if (showMarkFavorite && (!practice || showQuestionMark || review)) View.VISIBLE else View.GONE
         b.btnScratch.visibility = if ((review || showQuestionPen) && showInk) View.VISIBLE else View.GONE
 
         // ---- 题干（字号随「更多」面板缩放；基准 16sp / 额外行距 7dp）----
@@ -410,7 +410,7 @@ object QuestionCardBinder {
                 // 收起时不留正文（连渲染都不做：长材料里的图表、配图很吃内存）
                 b.materialContent.removeAllViews()
             } else {
-                MaterialRenderer.render(ctx, b.materialContent, q.material, night)
+                MaterialRenderer.render(ctx, b.materialContent, q.material, night, fontScale)
             }
         } else {
             b.materialBox.visibility = View.GONE
@@ -429,7 +429,7 @@ object QuestionCardBinder {
         } else if (q.type == QuestionType.FILL) {
             buildFillAnswerInputs(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly)
         } else if (q.type == QuestionType.MATCH || q.type == QuestionType.ORDER) {
-            val structured = StructuredAnswerView(ctx, night).apply {
+            val structured = StructuredAnswerView(ctx, night, fontScale).apply {
                 onCommit = { payload, summary ->
                     answers[q.id] = summary
                     if (cb.onStructuredAnswerChanged != null) {
@@ -456,23 +456,10 @@ object QuestionCardBinder {
                 displayUserAnswer = structuredUserDisplay(q, rawAnswer, answerState),
                 savedResult = savedResult,
                 snapshotCompatible = snapshotCompatible,
+                fontScale = fontScale,
             )
-            bindSolutionMeta(b, q, night, showSource = !review)
-            if (review) {
-                val block = b.answerBlock
-                block.summary.mineGroup.visibility = if (verdict == true) View.GONE else View.VISIBLE
-                block.summary.mineGroup.gravity = Gravity.CENTER_VERTICAL
-                val inset = (14 * density).toInt()
-                block.root.setPadding(inset, inset, inset, inset)
-                block.root.background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 10 * density
-                    setStroke(density.toInt().coerceAtLeast(1), ctx.getColor(if (night) R.color.fb_night_divider else R.color.fb_divider))
-                }
-                if (!night) {
-                    b.answerBlock.summary.tvCorrectValue.setTextColor(ctx.getColor(R.color.review_right))
-                    if (verdict == false) b.answerBlock.summary.tvMineValue.setTextColor(ctx.getColor(R.color.review_wrong))
-                }
-            }
+            bindSolutionMeta(b, q, night, showSource = true)
+            // 已有完整解析、即时判分与分屏统一使用 AnswerBlock；背景与间距在该处重绑时重置。
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）
             if (notes != null) {
                 bindNoteCard(b, q, notes[q.id].orEmpty(), cb, night)
@@ -559,12 +546,11 @@ object QuestionCardBinder {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .take(4)
         b.knowledgeRow.visibility = if (points.isEmpty()) View.GONE else View.VISIBLE
         if (points.isNotEmpty()) {
             b.chipsBox.removeAllViews()
             val density = ctx.resources.displayMetrics.density
-            points.forEachIndexed { i, point ->
+            points.forEach { point ->
                 val chip = TextView(ctx).apply {
                     text = point
                     setBackgroundResource(
@@ -579,12 +565,7 @@ object QuestionCardBinder {
                     )
                 }
                 b.chipsBox.addView(chip)
-                if (i < points.lastIndex) {
-                    b.chipsBox.addView(
-                        View(ctx),
-                        LinearLayout.LayoutParams((6 * density).toInt(), 1)
-                    )
-                }
+
             }
         }
 
@@ -770,22 +751,21 @@ object QuestionCardBinder {
         val inputs = ArrayList<android.widget.EditText>()
         val unitInputs = ArrayList<android.widget.EditText?>()
         val fixedUnit = response?.number?.unit?.takeIf { it.isNotBlank() }.orEmpty()
-        val answerMaxWidth = (900 * density).toInt()
+        // Match the actual pane; first-layout and split pane widths are not available at bind time.
 
         fun centeredWidthParams(): LinearLayout.LayoutParams {
-            val parentWidth = b.optionsBox.width.takeIf { it > 0 } ?: answerMaxWidth
-            val width = minOf(parentWidth, answerMaxWidth)
-            return LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            return LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
         }
 
         fun commit() {
-            answers[q.id] = inputs.indices.joinToString("||") { i ->
+            val parts = inputs.indices.map { i ->
                 val numberText = inputs[i].text?.toString().orEmpty().trim()
                 val unitText = unitInputs.getOrNull(i)?.text?.toString().orEmpty().trim()
-                if (numberText.isEmpty() && unitText.isEmpty()) "" else "$numberText $unitText".trim()
+                if (numberText.isEmpty()) "" else "$numberText $unitText".trim()
             }
+            answers[q.id] = if (parts.all { it.isBlank() }) "" else parts.joinToString("||")
             (cb.onTextAnswerChanged ?: cb.onAnswerChanged)(q)
         }
 
@@ -1304,7 +1284,7 @@ object QuestionCardBinder {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
             if (practice) {
                 val density = ctx.resources.displayMetrics.density
-                val size = (30 * density * (fontScale / 1.15f).coerceAtLeast(1f)).toInt()
+                val size = (34 * density * fontScale.coerceAtLeast(1f)).toInt()
                 item.tvKey.layoutParams = item.tvKey.layoutParams.apply {
                     width = size
                     height = size
@@ -1345,7 +1325,7 @@ object QuestionCardBinder {
 
             bindOptionBody(
                 item, opt.text, night, fontScale,
-                onImageLongPress = { toggleCrossOnImage() }
+                onImageLongPress = if (readOnly) null else { { toggleCrossOnImage() } }
             )
             refresh()
 
@@ -1367,7 +1347,7 @@ object QuestionCardBinder {
 
         // 文字选项默认单列（对齐参考应用手机端：即便「2个 / 3个」这种超短选项也是竖排一列）；
         // 网页编辑器给这一题设了「两列」时，2~4 个选项两两一行（2×2），短选项一眼看全。
-        if (!practice && q.twoColumnOptions && q.options.size in 2..4) {
+        if (q.twoColumnOptions && q.options.size in 2..4 && !q.options.any { it.text.length > 80 } && (b.optionsBox.width.takeIf { it > 0 }?.div(ctx.resources.displayMetrics.density) ?: ctx.resources.configuration.screenWidthDp.toFloat()) >= 440f) {
             val gap = (10 * ctx.resources.displayMetrics.density).toInt()
             var start = 0
             while (start < q.options.size) {

@@ -22,6 +22,80 @@ public static class WorkspaceEndpoints
         app.MapGet("/v1/recite/v2/changes", Read);
         app.MapGet("/v1/recite/v2/drafts", Drafts);
         app.MapPost("/v1/recite/v2/edit", Save);
+        app.MapGet("/v2/workspaces/{id}/entries", ReadEntries);
+        app.MapGet("/v2/client/workspaces/{id}/entries", ReadEntries);
+        app.MapGet("/v2/editor/workspaces/{id}/entries", ReadEntries);
+    }
+
+
+    // V2 列表只读投影。保留 v1/recite/v2 全量快照与同步写入契约。
+    // revision + offset 避免内容在翻页时变化导致跳项；分类由主分类和已有附加分类共同决定。
+    private static async Task<IResult> ReadEntries(HttpRequest request, QBankDbContext db, string id,
+        string? folder, string? q, int? offset, int? limit, long? revision)
+    {
+        var user = await Api.Auth(request, db, Api.Now());
+        if (user is null) return Api.Unauthorized();
+        if (!await Enabled(db, user.Id)) return Api.Error(404, "NOT_FOUND", "工作集不存在");
+        var account = user.Id;
+        var skip = offset ?? 0;
+        var take = limit ?? 50;
+        if (skip < 0 || take is < 1 or > 200 || (skip > 0 && revision is null) || (q?.Length ?? 0) > 200)
+            return Api.Error(400, "VALIDATION_FAILED", "分页 offset/limit/revision 或搜索词不合法");
+        request.HttpContext.Response.Headers.CacheControl = "private, no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var workspace = await db.Database.SqlQuery<Space>($"""
+            SELECT id AS "Id",kind AS "Kind",name AS "Name",icon AS "Icon",color AS "Color", TRUE AS "CanDelete",
+                COALESCE((SELECT operation FROM recite_changes c WHERE c.account_id=w.account_id
+                    AND c.entity_id=w.id AND c.operation IN ('archive','restore') ORDER BY seq DESC LIMIT 1),'')='archive' AS "Archived"
+            FROM recite_workspaces w WHERE account_id={account} AND id={id}
+            """).SingleOrDefaultAsync();
+        if (workspace is null) return Api.Error(404, "NOT_FOUND", "工作集不存在");
+        var current = await Cursor(db, account);
+        if (revision is not null && revision != current)
+            return Api.Error(409, "STALE", "工作集已更新，请从第一页重新读取", new { revision = current });
+        var folders = await db.Database.SqlQuery<Folder>($"""
+            SELECT id AS "Id", workspace_id AS "WorkspaceId", parent_id AS "ParentId", name AS "Name"
+            FROM recite_directories WHERE account_id={account} AND workspace_id={id} ORDER BY position,id
+            """).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(folder) && !folders.Any(x => x.Id == folder))
+            return Api.Error(404, "NOT_FOUND", "分类不存在");
+        var rows = await db.Database.SqlQuery<DataRow>($"""
+            SELECT id AS "Id",workspace_id AS "WorkspaceId",directory_id AS "DirectoryId",
+                title AS "Title",body_json AS "Body",rev AS "Rev"
+            FROM recite_items WHERE account_id={account} AND workspace_id={id} ORDER BY position,id
+            """).ToListAsync();
+        var hidden = (await db.Database.SqlQuery<string>($"""
+            SELECT entity_id FROM recite_changes WHERE account_id={account} AND operation IN ('hide','show')
+            GROUP BY entity_id HAVING MAX(CASE WHEN operation='hide' THEN seq ELSE 0 END)
+                > MAX(CASE WHEN operation='show' THEN seq ELSE 0 END)
+            """).ToListAsync()).ToHashSet(StringComparer.Ordinal);
+        var tags = (await db.Database.SqlQuery<Assignment>($"""
+            SELECT item_id AS "ItemId",tag_id AS "TagId" FROM recite_item_tags
+            WHERE account_id={account} AND item_id IN (SELECT id FROM recite_items WHERE account_id={account} AND workspace_id={id})
+            """).ToListAsync()).ToLookup(t => t.ItemId, t => t.TagId);
+        var editor = request.Path.StartsWithSegments("/v2/editor");
+        var query = q?.Trim() ?? "";
+        var knownFolders = folders.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+        var results = rows.Where(row => editor || !hidden.Contains(row.Id)).Select(row =>
+        {
+            var body = JsonNode.Parse(row.Body);
+            return new
+            {
+                row.Id, row.WorkspaceId, row.DirectoryId, row.Title, row.Rev, body,
+                directoryIds = new[] { row.DirectoryId }.Concat(AdditionalDirectories(body))
+                    .Where(knownFolders.Contains).Distinct(StringComparer.Ordinal).ToArray(),
+                tags = tags[row.Id].ToArray(), hidden = hidden.Contains(row.Id),
+                customQuestionCount = (body?["customQuestions"] as JsonArray)?.Count ?? 0
+            };
+        }).Where(row => (string.IsNullOrWhiteSpace(folder) || row.directoryIds.Contains(folder, StringComparer.Ordinal)) &&
+            (query.Length == 0 || row.Title.Contains(query,StringComparison.OrdinalIgnoreCase) ||
+                (row.body?.ToString() ?? "").Contains(query,StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var page = results.Skip(skip).Take(take).ToArray();
+        await tx.CommitAsync();
+        return Results.Ok(new { schemaVersion = 2, workspace, revision = current, total = results.Count,
+            offset = skip, nextOffset = (int?)((long)skip + page.Length < results.Count ? skip + page.Length : null),
+            folders, items = page });
     }
 
     private const string DraftSchema = """
@@ -139,6 +213,11 @@ public static class WorkspaceEndpoints
         return Results.Ok(new { cursor, since, spaces, folders, tags, links, items, removed });
     }
 
+    private static IEnumerable<string> AdditionalDirectories(JsonNode? body) =>
+        body is JsonObject obj && obj["additionalDirectoryIds"] is JsonArray ids
+            ? ids.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null).OfType<string>()
+            : [];
+
     private static bool ValidBody(string kind, JsonObject body)
     {
         static bool Present(JsonNode? value) => value is JsonValue v &&
@@ -232,7 +311,7 @@ public static class WorkspaceEndpoints
             await tx.CommitAsync();
             return Results.Ok(new { id = space, cursor = next - 1 });
         }
-        if (edit.Action is not ("delete" or "archive" or "restore" or "deleteSpace" or "draft" or "discard") && string.IsNullOrWhiteSpace(name)) return Invalid();
+        if (edit.Action is not ("deleteFolder" or "delete" or "archive" or "restore" or "deleteSpace" or "draft" or "discard") && string.IsNullOrWhiteSpace(name)) return Invalid();
         if (edit.Action == "space")
         {
             if (edit.Id != null || edit.Kind is not ("words" or "cards" or "outline" or "map" or "pairs" or "qa")) return Invalid();
@@ -299,6 +378,62 @@ public static class WorkspaceEndpoints
                     await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_directories WHERE account_id={a} AND workspace_id={space}");
                     await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_workspaces WHERE account_id={a} AND id={space}");
                     break;
+                case "deleteFolder" when edit.ConfirmDelete && edit.Id != null && id != folder:
+                    var source = await db.Database.SqlQuery<Folder>($"""
+                        SELECT id AS "Id",workspace_id AS "WorkspaceId",parent_id AS "ParentId",name AS "Name"
+                        FROM recite_directories WHERE account_id={a} AND workspace_id={space} AND id={id}
+                        """).SingleOrDefaultAsync();
+                    if (source == null) return Invalid();
+                    await db.Database.ExecuteSqlRawAsync(DraftSchema);
+                    var drafts = await db.Database.SqlQuery<DraftRow>($"""
+                        SELECT d.payload AS "Payload",d.version AS "Version" FROM recite_drafts d
+                        WHERE d.account_id={a} AND d.workspace_id={space}
+                        """).ToListAsync();
+                    var wordRows = kind == "words" ? await db.Database.SqlQuery<DataRow>($"""
+                        SELECT id AS "Id",workspace_id AS "WorkspaceId",directory_id AS "DirectoryId",
+                        title AS "Title",body_json AS "Body",rev AS "Rev"
+                        FROM recite_items WHERE account_id={a} AND workspace_id={space}
+                        """).ToListAsync() : [];
+                    var related = wordRows.Select(row => (Row: row, Body: JsonNode.Parse(row.Body) as JsonObject))
+                        .Where(x => AdditionalDirectories(x.Body).Contains(id) ||
+                            (x.Row.DirectoryId == id && folder != null && AdditionalDirectories(x.Body).Contains(folder)))
+                        .ToList();
+                    if (drafts.Any(d =>
+                    {
+                        var row = JsonNode.Parse(d.Payload)?["row"];
+                        return row?["directoryId"]?.ToString() == id || AdditionalDirectories(row?["body"]).Contains(id) ||
+                            related.Any(x => x.Row.Id == row?["id"]?.ToString());
+                    }) ||
+                        await db.Database.SqlQuery<int>($"""
+                            SELECT 1 AS "Value" FROM recite_items i JOIN recite_drafts d
+                            ON d.account_id=i.account_id AND d.workspace_id=i.workspace_id AND d.id=i.id
+                            WHERE i.account_id={a} AND i.workspace_id={space} AND i.directory_id={id}
+                            """).AnyAsync())
+                        return Api.Error(409, "FOLDER_DRAFT", "分类中有未发布的草稿，请先发布或丢弃草稿");
+                    if (folder == null && await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM recite_items WHERE account_id={a} AND workspace_id={space} AND directory_id={id}").AnyAsync())
+                        return Api.Error(400, "FOLDER_REQUIRED", "请选择接收条目的分类");
+                    if (folder != null)
+                        await db.Database.ExecuteSqlInterpolatedAsync($"""
+                            UPDATE recite_items SET directory_id={folder},rev={next}
+                            WHERE account_id={a} AND workspace_id={space} AND directory_id={id}
+                            """);
+                    foreach (var (word, body) in related)
+                    {
+                        var primary = word.DirectoryId == id ? folder : word.DirectoryId;
+                        var remaining = AdditionalDirectories(body).Where(v => v != id && v != primary);
+                        body!["additionalDirectoryIds"] = new JsonArray(remaining.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray());
+                        var updated = body.ToJsonString();
+                        await db.Database.ExecuteSqlInterpolatedAsync($"""
+                            UPDATE recite_items SET body_json={updated},rev={next}
+                            WHERE account_id={a} AND workspace_id={space} AND id={word.Id}
+                            """);
+                    }
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        UPDATE recite_directories SET parent_id={source.ParentId}
+                        WHERE account_id={a} AND workspace_id={space} AND parent_id={id}
+                        """);
+                    await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM recite_directories WHERE account_id={a} AND workspace_id={space} AND id={id}");
+                    break;
                 case "folder" when edit.Id == null:
                     await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO recite_directories VALUES({a},{id},{space},{folder},{name},2147483647)");
                     break;
@@ -311,6 +446,16 @@ public static class WorkspaceEndpoints
                 case "item" when edit.Body != null && folder != null:
                     if (!ValidBody(kind, edit.Body))
                         return Api.Error(400, "INVALID_BODY", "请检查自定义题、正文、挖空答案数量、导图节点或配对两侧是否完整");
+                    if (edit.Body.ContainsKey("additionalDirectoryIds"))
+                    {
+                        if (kind != "words" || edit.Body["additionalDirectoryIds"] is not JsonArray categories) return Invalid();
+                        var extra = AdditionalDirectories(edit.Body).ToHashSet(StringComparer.Ordinal);
+                        if (extra.Count != categories.Count || extra.Remove(folder)) return Invalid();
+                        var all = await db.Database.SqlQuery<string>($"""
+                            SELECT id AS "Value" FROM recite_directories WHERE account_id={a} AND workspace_id={space}
+                            """).ToListAsync();
+                        if (!extra.IsSubsetOf(all)) return Invalid();
+                    }
                     var json = edit.Body.ToJsonString();
                     if (edit.Id == null)
                         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO recite_items VALUES({a},{id},{space},{folder},{name},{json},2147483647,{next})");

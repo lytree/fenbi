@@ -341,11 +341,12 @@ class QBankDbV17Test {
                 "UPDATE questions SET grading_json = ? WHERE id = ?",
                 arrayOf(badRubric, question.id)
             )
-            assertThrows("维度上限 12+7 不等于题目满分 20", IllegalArgumentException::class.java) {
-                db.confirmSubjectiveScore(
-                    recordId, question.id, null,
-                    mapOf("content" to 12.0, "language" to 7.0)
-                )
+            // 题库量表修改不应改写已交卷题目的历史评分依据。
+            val frozen = db.confirmSubjectiveScore(recordId, question.id, null,
+                mapOf("content" to 12.0, "language" to 8.0))!!.results.single()
+            assertEquals("历史量表仍为 12+8", 20.0, frozen.selfEarned!!, 0.0001)
+            assertThrows("超过历史维度上限", IllegalArgumentException::class.java) {
+                db.confirmSubjectiveScore(recordId, question.id, null, mapOf("content" to 12.0, "language" to 9.0))
             }
             db.writableDatabase.execSQL(
                 "UPDATE questions SET grading_json = ? WHERE id = ?",

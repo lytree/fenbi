@@ -560,6 +560,17 @@ export async function serverLibraries(session: ServerSession): Promise<ServerLib
  * 组列表。服务端已经按 sort_order 排好（没排过的按更新时间倒序），
  * 不传 libraryGid 就一次拿全账号的组——跨题库的整体次序才走得通。
  */
+/** V2 目录同时读取组和卷，旧服务端不存在接口时仍用 V1。鉴权/网络故障不隐瞒。 */
+export async function serverCatalogSnapshot(session: ServerSession): Promise<{sets:ServerSet[];papers:ServerPaperSummary[]} | null> {
+  const prefix = clientEnd.value ? '/v2/client' : '/v2/editor'
+  try {
+    const result = await request<{schemaVersion:number;sets:ServerSet[];papers:ServerPaperSummary[]}>(session, prefix + '/catalog')
+    return result && result.schemaVersion === 2 && Array.isArray(result.sets) && Array.isArray(result.papers) ? result : null
+  } catch (error) {
+    if (error instanceof ServerRequestError && (error.status === 404 || error.status === 405)) return null
+    throw error
+  }
+}
 export async function serverSets(session: ServerSession, libraryGid?: string): Promise<ServerSet[]> {
   const path = libraryGid
     ? `${contentPrefix()}/sets?libraryGid=${encodeURIComponent(libraryGid)}`
@@ -785,14 +796,30 @@ export async function serverSuggestGrade(
   recordGid: string,
   questionGid: string,
   baseRev: number,
+  includeMaterial = false,
 ): Promise<{ answer: Record<string, unknown> }> {
   return request(session, `/v1/grading/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/suggest`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ baseRev }),
+    body: JSON.stringify({ baseRev, includeMaterial }),
   })
 }
 
+export async function learnerSuggestGrade(session:ServerSession,recordGid:string,questionGid:string,baseRev:number,includeMaterial:boolean):Promise<{answer:Record<string,unknown>}> {
+  return request(session,`/v1/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/ai-suggestion`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseRev,includeMaterial})})
+}
+export async function learnerConfirmGrade(session:ServerSession,recordGid:string,questionGid:string,payload:{score:number;comment:string;baseRev:number;rubricScoresJson?:string}):Promise<{answer:Record<string,unknown>}> {
+  return request(session,`/v1/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/self-grade`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
+}
+export interface AiJobItem { id:string; recordGid:string; questionGid:string; state:string; attempts:number; errorCode:string; createdAt:number; updatedAt:number }
+export interface AiJob { jobId:string; created:number; items:AiJobItem[] }
+export async function serverCreateAiJob(session:ServerSession,items:{recordGid:string;questionGid:string;baseRev:number}[],includeMaterial=false):Promise<{jobId:string;total:number;skipped:number}> {
+  return request(session,'/v2/grading/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({items,includeMaterial})})
+}
+export async function serverAiJobs(session:ServerSession):Promise<AiJob[]> { return request(session,'/v2/grading/jobs') }
+export async function serverAiJobAction(session:ServerSession,jobId:string,action:'cancel'|'retry'):Promise<Record<string,number>> {
+  return request(session,'/v2/grading/jobs/'+encodeURIComponent(jobId)+'/'+action,{method:'POST'})
+}
 /* ---------------------------------------------------------------- 媒体文件 */
 
 /** 题目只存媒体路径，避免把编辑器所在机器的地址带到其他设备。 */

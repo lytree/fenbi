@@ -1,8 +1,9 @@
 import {
-  computed, defineComponent, onMounted, onUnmounted, ref, watch,
+  computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
 import { reviewTasksEnabled } from '../platform'
+import { paperCatalogTree } from '../paper-catalog-tree'
 import type { Question, Sheet } from '../types'
 import { askConfirm, openClientSet, loadQuestionSheetsForGids, state, toast } from '../paper-store'
 import {
@@ -23,6 +24,7 @@ import { serverMode } from '../api'
 import LearningRecordsPanel from './LearningRecordsPanel'
 
 type LibraryTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
+const libraryViews=new Map<string,{search:string;paperFilter:string;typeFilter:string;mastery:string;time:string;pending:boolean;paperSearch:string;paperStatus:string;scroll:number;setId:number|undefined}>()
 
 interface PendingQuestionRow {
   gid: string
@@ -40,6 +42,7 @@ export default defineComponent({
   name: 'LearningLibrary',
   props: {
     initialTab: { type: String as PropType<LibraryTab>, default: 'papers' },
+    embeddedNavigation: Boolean,
     onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
@@ -77,6 +80,11 @@ export default defineComponent({
     const masteryFilter = ref('open')
     const timeFilter = ref('all')
     const pendingOnly = ref(false)
+    const filterOpen=ref(false), paperView=ref<"list"|"card">("list"), paperStatus=ref("all")
+    try{if(localStorage.getItem("fenbi.paper.view")==="card")paperView.value="card"}catch{}
+    const setPaperView=(value:"list"|"card")=>{paperView.value=value;try{localStorage.setItem("fenbi.paper.view",value)}catch{}}
+    const typeName:Record<string,string>={single:"单选",multi:"多选",uncertain:"不定项",truefalse:"判断",fill:"填空",subjective:"主观",match:"配对",order:"排序"}
+    const clearReviewFilters=()=>{search.value="";paperFilter.value=typeFilter.value=timeFilter.value="all";masteryFilter.value="open";pendingOnly.value=false}
     const reviewVersion = ref(0)
     const startingGids = ref(false)
     const reviewSyncing = ref(false)
@@ -87,18 +95,20 @@ export default defineComponent({
 
     const sheets = computed(() => state.paper?.sheets ?? [])
     const availableQuestions = computed(() => sheets.value.flatMap(s => s.questions.filter(q => !q.disabled)))
-    const switching = ref(false)
-    const changeSet = async (event: Event) => {
-      const select = event.target as HTMLSelectElement
-      switching.value = true
-      try {
-        await openClientSet(Number(select.value))
-      } catch (error) {
-        select.value = String(state.paper?.id ?? '')
-        toast(error instanceof Error ? error.message : '题库切换失败', 'err')
-      } finally {
-        switching.value = false
-      }
+    const switching=ref(false),groupQuery=ref(''),groupCollapsed=ref(new Set<number>()),paperSearch=ref('')
+    const groupDialog=ref<HTMLDialogElement>()
+    const groupRows=computed(()=>paperCatalogTree(state.sets,false,groupQuery.value,groupCollapsed.value,true))
+    const paperRecord=(sheet:Sheet)=>sheet.serverGid?records.value.filter(r=>r.paperGid===sheet.serverGid&&(r.status==="ongoing"||r.status==="done")).sort((a,b)=>(a.status==="ongoing"?0:1)-(b.status==="ongoing"?0:1)||b.updatedAt-a.updatedAt)[0]:undefined
+    const practiceSheets=computed(()=>sheets.value.map((sheet,index)=>({sheet,index})).filter(({sheet})=>sheet.name.toLocaleLowerCase().includes(paperSearch.value.trim().toLocaleLowerCase())&&(paperStatus.value==="all"||paperStatus.value==="local"&&installedOf(sheet)?.status==="downloaded"||paperStatus.value===paperRecord(sheet)?.status)))
+    function toggleGroup(id:number){const next=new Set(groupCollapsed.value);next.has(id)?next.delete(id):next.add(id);groupCollapsed.value=next}
+    function openGroups(){groupQuery.value='';groupDialog.value?.showModal()}
+    async function changeSet(id:number){
+      if(switching.value)return
+      if(state.paper?.id===id){groupDialog.value?.close();return}
+      switching.value=true
+      try{if(await openClientSet(id)){paperSearch.value='';offlineMsg.value='';groupDialog.value?.close()}}
+      catch(error){toast(error instanceof Error?error.message:'题库切换失败','err')}
+      finally{switching.value=false}
     }
 
     /* ------------------------------------------------------------ 离线试卷下载 */
@@ -326,7 +336,7 @@ export default defineComponent({
     }
 
     const refreshReview = async () => {
-      if (tab.value === 'papers') return
+      if (tab.value === 'papers') {await loadRecords();return}
       const requestSeq = ++reviewRequestSeq
       reviewSyncing.value = true
       reviewSyncError.value = ''
@@ -356,8 +366,22 @@ export default defineComponent({
       }
     }
 
+    const memoryKey=(t:LibraryTab)=>JSON.stringify([currentOfflineOwner(),t])
+    function rememberView(){
+      if(!props.embeddedNavigation)return
+      libraryViews.set(memoryKey(tab.value),{search:search.value,paperFilter:paperFilter.value,typeFilter:typeFilter.value,mastery:masteryFilter.value,time:timeFilter.value,pending:pendingOnly.value,paperSearch:paperSearch.value,paperStatus:paperStatus.value,scroll:window.scrollY,setId:state.paper?.id})
+    }
+    function restoreView(){
+      if(!props.embeddedNavigation)return
+      const saved=libraryViews.get(memoryKey(tab.value));if(!saved)return
+      search.value=saved.search;paperFilter.value=saved.paperFilter;typeFilter.value=saved.typeFilter;masteryFilter.value=saved.mastery;timeFilter.value=saved.time;pendingOnly.value=saved.pending
+      if(saved.setId===state.paper?.id){paperSearch.value=saved.paperSearch;paperStatus.value=saved.paperStatus}
+      if(saved.scroll>0)void nextTick(()=>window.scrollTo(0,saved.scroll))
+    }
+    onBeforeUnmount(rememberView)
     const switchTab = (next: LibraryTab) => {
       if (next === tab.value) return
+      rememberView()
       tab.value = next
       if (next !== props.initialTab) props.onTabChange?.(next)
       search.value = ''
@@ -367,6 +391,7 @@ export default defineComponent({
       timeFilter.value = 'all'
       pendingOnly.value = false
       pendingQuestions.value = []
+      restoreView()
       refreshReviewUi()
       void refreshReview()
     }
@@ -447,6 +472,7 @@ export default defineComponent({
     const onRecordsChanged = () => { void refreshReview() }
 
     onMounted(() => {
+      restoreView()
       refreshReviewUi()
       void refreshReview()
       void loadInstalled()
@@ -478,10 +504,12 @@ export default defineComponent({
     )
 
     const FilterBar = ({ showMastery = false }: { showMastery?: boolean }) => (
-      <div class="ll-filters">
+      <div class={["ll-filters v4-learning-filter",filterOpen.value&&"v4-filter-open"]}>
         <input type="search" value={search.value} placeholder="搜索题干、知识点或试卷" aria-label="搜索题目或记录"
           onInput={(e) => { search.value = (e.target as HTMLInputElement).value }} />
-        <select value={paperFilter.value} aria-label="按试卷筛选"
+        <button class="ghost v4-filter-toggle" aria-expanded={filterOpen.value} onClick={()=>filterOpen.value=!filterOpen.value}>筛选 {filterOpen.value?"▴":"▾"}</button>
+        <button class="ghost v4-filter-clear" onClick={clearReviewFilters}>清除</button>
+        <div class="v4-filter-fields"><select value={paperFilter.value} aria-label="按试卷筛选"
           onChange={(e) => { paperFilter.value = (e.target as HTMLSelectElement).value }}>
           <option value="all">全部试卷</option>
           {(showingPending.value ? pendingPaperNames.value : paperNames.value)
@@ -492,7 +520,7 @@ export default defineComponent({
             onChange={(e) => { typeFilter.value = (e.target as HTMLSelectElement).value }}>
             <option value="all">全部题型</option>
             {['single', 'multi', 'uncertain', 'truefalse', 'fill', 'subjective', 'match', 'order'].map((type) => (
-              <option value={type}>{type}</option>
+              <option value={type}>{typeName[type]||type}</option>
             ))}
           </select>
         ) : null}
@@ -512,13 +540,14 @@ export default defineComponent({
           <option value="30d">近 30 天</option>
         </select>
         <label class="ll-pending"><input type="checkbox" checked={pendingOnly.value}
-          onChange={(e) => { pendingOnly.value = (e.target as HTMLInputElement).checked }} />只看待评</label>
+          onChange={(e) => { pendingOnly.value = (e.target as HTMLInputElement).checked }} />只看待评</label></div>
       </div>
     )
 
     return () => (
-      <div class="learning-library">
-        <nav class="ll-tabs" aria-label="学习栏目">
+      <div class="learning-library ll-redesign">
+        {tab.value==='papers'&&<header class="ll-page-head"><div><h1>练习</h1><p>按套卷组织试卷，选择练习或模拟考试。</p></div></header>}
+        {!props.embeddedNavigation ? <nav class="ll-tabs" aria-label="学习栏目">
           {([
             ['papers', '试卷练习'], ['records', '成绩报告'], ['wrong', '错题本'],
             ['favorites', '收藏夹'], ['mastered', '已掌握'],
@@ -526,33 +555,40 @@ export default defineComponent({
             <button class={tab.value === key ? 'on' : ''} aria-current={tab.value === key ? 'page' : undefined}
               onClick={() => switchTab(key)}>{label}</button>
           ))}
-        </nav>
+        </nav> : null}
 
         {tab.value === 'papers' ? (
           <section class="ll-papers">
-            <header class="ll-section-head">
-              <div><h1>{state.paper?.name || '题库'}</h1><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
+            <header class="ll-section-head ll-group-summary">
+              <div class="ll-group-current"><span class="ll-kicker">当前套卷</span><h2>{state.paper?.name||'请选择套卷'}</h2><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
               <div class="ll-section-actions">
-                {serverMode() ? <button class="ghost" onClick={() => void downloadGroup()}>下载本组</button> : null}
-                {state.sets.length > 1 ? (
-                  <select class="select" aria-label="选择题库组" value={state.paper?.id}
-                    disabled={switching.value} onChange={changeSet}>
-                    {state.sets.map(set => <option key={set.id} value={set.id}>{set.title}</option>)}
-                  </select>
-                ) : null}
+                {serverMode()?<button class="ghost" disabled={!sheets.value.length} onClick={()=>void downloadGroup()}>下载本组</button>:null}
+                <button class="ll-group-trigger" aria-label="选择题库组" disabled={!state.sets.length||switching.value} onClick={openGroups}>{switching.value?'切换中…':'选择套卷'} ▾</button>
               </div>
             </header>
+            <dialog ref={groupDialog} class="ll-group-dialog" aria-label="选择题库组">
+              <header><div><h2>选择套卷</h2><p>按原有父子目录选择，不会改变试卷所属关系。</p></div><button class="ghost sm" onClick={()=>groupDialog.value?.close()}>关闭</button></header>
+              <div class="ll-group-search"><input type="search" aria-label="搜索套卷名称" placeholder="搜索套卷名称" v-model={groupQuery.value}/><button class="ghost sm" disabled={!!groupQuery.value.trim()} onClick={()=>groupCollapsed.value=new Set()}>全部展开</button></div>
+              <div class="ll-group-tree">{groupRows.value.rows.map(n=>h('div',{key:n.set.id,class:['ll-group-row',state.paper?.id===n.set.id&&'on'],style:{'--group-level':String(Math.min(n.level,10))}},[
+                n.hasChildren?h('button',{class:'ll-group-toggle',disabled:!!groupQuery.value.trim(),'aria-expanded':n.expanded,'aria-label':(n.expanded?'收起 ':'展开 ')+n.set.title,onClick:()=>toggleGroup(n.set.id)},n.expanded?'▾':'▸'):h('span',{class:'ll-group-indent','aria-hidden':'true'}),
+                h('button',{class:'ll-group-pick','aria-current':state.paper?.id===n.set.id?'true':undefined,disabled:switching.value||(!n.set.paperCount&&n.hasChildren),onClick:()=>void changeSet(n.set.id)},[h('b',n.set.title),h('small',(n.set.paperCount??0)+' 份试卷 · '+(n.set.questionCount??0)+' 题')])
+              ]))}{!groupRows.value.rows.length&&<p class="ll-no-results">暂无匹配套卷</p>}</div>
+            </dialog>
+            <div class="ll-paper-tools"><b>试卷列表 <small>{practiceSheets.value.length} / {sheets.value.length}</small></b><input type="search" aria-label="搜索当前套卷试卷" placeholder="搜索本组试卷名称" v-model={paperSearch.value}/><select aria-label="按练习状态筛选" v-model={paperStatus.value}><option value="all">全部状态</option><option value="ongoing">进行中</option><option value="done">已完成</option><option value="local">已离线</option></select><button class="ghost" aria-pressed={paperView.value==="card"} onClick={()=>setPaperView(paperView.value==="card"?"list":"card")}>{paperView.value==="card"?"切换列表":"切换卡片"}</button></div>
             {offlineMsg.value ? <div class="ll-offline-note" role="status">{offlineMsg.value}</div> : null}
             {!sheets.value.length ? <div class="learning-empty">这个题库组还没有试卷，请在题库管理中导入或发布。</div> : null}
-            <div class="ll-paper-grid">
-              {sheets.value.map((sheet, i) => {
+            {sheets.value.length&&!practiceSheets.value.length?<div class="learning-empty small">未找到符合搜索条件的试卷。</div>:null}
+            <div class={["ll-paper-grid",paperView.value==="list"&&"v4-paper-list"]}>
+              {practiceSheets.value.map(({sheet,index:i}) => {
                 const count = sheet.questions.filter((q) => !q.disabled).length
+                const record=paperRecord(sheet)
+                const ongoing=record?.status==="ongoing"
                 return (
                   <article class="ll-paper-card" key={`${sheet.id}-${i}`}>
                     <div><span class="ll-kicker">试卷 {i + 1}</span><h2>{sheet.name}</h2>
-                      <p>{count} 题{sheet.durationMin ? ` · 建议 ${sheet.durationMin} 分钟` : ''}{sheet.totalScore ? ` · ${sheet.totalScore} 分` : ''}</p></div>
+                      <p>{count} 题{sheet.durationMin ? ` · 建议 ${sheet.durationMin} 分钟` : ''}{sheet.totalScore ? ` · ${sheet.totalScore} 分` : ''}{record?" · "+(ongoing?"进行中 "+record.answered+"/"+record.total:"已完成"):""}</p></div>
                     <div class="ll-paper-actions">
-                      <button class="primary" disabled={!count} onClick={() => startPaper(i, 'paper_practice')}>开始练习</button>
+                      <button class="primary" disabled={!count} onClick={() => ongoing&&record&&props.onResumeRecord?void props.onResumeRecord(record):startPaper(i, 'paper_practice')}>{ongoing&&props.onResumeRecord?"继续作答":"开始练习"}</button>
                       <button class="ghost" disabled={!count} onClick={() => startPaper(i, 'paper_exam')}>模拟考试</button>
                       {serverMode() && sheet.serverGid ? (() => {
                         const task = offlineTaskOf(sheet)
@@ -602,7 +638,7 @@ export default defineComponent({
           <section>
             <header class="ll-section-head"><div><h1>成绩报告</h1><p>待评成绩可在“只看待评”中查看；教师修订后重新打开即可同步。</p></div>
               <button class="ghost" disabled={loading.value || reviewSyncing.value} onClick={() => void refreshReview()}>{loading.value || reviewSyncing.value ? '同步中…' : '刷新'}</button></header>
-            <LearningRecordsPanel
+            <LearningRecordsPanel retainView={props.embeddedNavigation}
               records={records.value}
               loading={loading.value}
               error={error.value}

@@ -6,7 +6,7 @@ name: CI
 #   Server：编译 + 发布包（带上 Web 构建产物）
 #   Desktop：Windows / Linux / macOS 自包含发布 + 产物校验（复用 Web 构建产物与对应 RID 渲染工具）
 #   Admin：桌面管理端（Avalonia）编译，仅做编译期校验，不产出发布包
-#   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V0.X / V1.X / V2.X 发布分支只编译，不跑测试）
+#   Android：assembleDebug + 单测 + Lint + 模拟器仪器测试（V1.X 与主开发分支均执行完整 Android 回归；V0.X / V2.X 只编译）
 # tag 推送不在这里处理（branches 过滤不匹配 tag），完整的编译 + 测试 + 发布见 release.yml
 on:
   push:
@@ -557,16 +557,16 @@ jobs:
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: 单元测试
-        if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
+        if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
       # 静态检查：error 让构建失败；warning 由 app/lint-baseline.xml 冻结，只报新引入的
       - name: 静态检查（Lint）
-        if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
+        if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
         run: ./gradlew --no-daemon --stacktrace lintDebug
 
       - name: 上传单元测试报告
-        if: always() && !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name)
+        if: always() && !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name)
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-report-${{ github.sha }}
@@ -575,7 +575,7 @@ jobs:
           retention-days: 7
 
       - name: 上传 Lint 报告
-        if: always() && !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name)
+        if: always() && !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name)
         uses: actions/upload-artifact@v4
         with:
           name: lint-report-${{ github.sha }}
@@ -595,7 +595,7 @@ jobs:
   instrumented:
     name: connectedDebugAndroidTest（模拟器）
     needs: web
-    if: ${{ !contains(fromJSON('["V0.X","V1.X","V2.X"]'), github.ref_name) }}
+    if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

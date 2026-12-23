@@ -116,7 +116,9 @@
   min-width:0; background:var(--bg-container); border:1px solid var(--border); border-radius:var(--radius-lg);
 }
 .app-root .ws-columns > nav { padding:10px }
-.ws-tree .ws-space { display:flex; align-items:center; gap:10px; width:100%; margin:4px 0; font-weight:600 }
+.ws-space-row { display:flex; align-items:center; gap:4px }
+.ws-space-row > button:last-child { flex:none; padding:6px }
+.ws-tree .ws-space { min-width:0; display:flex; align-items:center; gap:10px; width:100%; margin:4px 0; font-weight:600 }
 .ws-space small { margin:3px 0 0; font-weight:400 }
 .ws-center { container:editor / inline-size; min-width:0; min-height:0; overflow:hidden }
 .ws-center .editor-body { height:100% }
@@ -132,12 +134,16 @@
 .app-root .ws-tools, .ws-tabs { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 14px; position:sticky; top:0; z-index:3; background:var(--bg-container) }
 .app-root .ws-tools input { flex:1; min-width:100px; margin:0; padding:7px 10px; background:var(--bg-sunken) }
 .app-root .ws-tools h3 { color:var(--primary); font-weight:600 }
-.app-root .ws-list .qcard { scroll-margin-top:84px }
-.app-root .ws-list .ws-row-actions { justify-content:flex-end; padding:8px 16px 0; font-size:13px }
-.app-root .ws-row-actions label { margin-right:auto; cursor:pointer }
-.app-root .ws-row-actions input { margin-right:8px; accent-color:var(--primary) }
-.app-root .ws-list .qhead { width:100%; padding:14px 18px; background:transparent; color:inherit }
-.app-root .ws-list .qsub small { margin:0 }
+.app-root .ws-list .qcard { scroll-margin-top:84px; margin-bottom:5px }
+.app-root .ws-entry-head { display:flex; align-items:center; padding:0 6px }
+.app-root .ws-row-actions { display:contents }
+.app-root .ws-row-actions label { display:flex; padding:8px 6px; margin:0; cursor:pointer }
+.app-root .ws-row-actions input { margin:0; accent-color:var(--primary) }
+.app-root .ws-row-actions button { order:1; padding:4px 8px; min-height:28px }
+.app-root .ws-list .qhead { flex:1; min-width:0; flex-wrap:nowrap; align-items:center; gap:8px; padding:7px 6px; background:transparent; color:inherit }
+.app-root .ws-list .qsub { margin-top:1px; gap:6px; flex-wrap:nowrap }
+.app-root .ws-list .qsub:empty { display:none }
+.app-root .ws-list .qsub small { margin:0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .app-root .ws-tools { margin-bottom:12px }
 .app-root .ws-edit { padding:4px 16px 16px; min-width:0; overflow:visible; border-right:0; background:transparent }
 .ws-edit textarea.field { min-height:54px; resize:vertical }
@@ -258,3 +264,77 @@
 .ws-android-body .ws-structure > p { margin:12px 16px; line-height:1.85 }
 .ws-android-body .ws-questions .ws-question { padding:0; background:var(--bg-sunken) }
 .app-root .ws-android-body .ws-question button { padding:14px; line-height:1.7 }
+
+/* Learning directory: one outer scroll on narrow screens, searchable native modal filters. */
+.workspace-page.ws-learn{min-width:0;height:auto;max-height:none;overflow:visible}
+.workspace-page.ws-learn .ws-columns{display:grid;grid-template-columns:minmax(140px,24%) minmax(0,1fr);height:auto;min-height:0;max-height:none;padding:8px;gap:10px;align-items:start;overflow:visible}
+.workspace-page.ws-learn .ws-columns>.ws-learn-directory,.workspace-page.ws-learn .ws-columns>.ws-list{display:flex;flex-direction:column;min-width:0;height:auto;max-height:none;margin:0;overflow:visible;padding:8px}
+.workspace-page.ws-learn .ws-learn-directory{max-height:70vh!important;overflow:auto!important}
+.workspace-page.ws-learn .ws-list>button{text-align:left;overflow-wrap:anywhere;white-space:normal;min-height:44px}
+.workspace-page.ws-learn .ws-learn-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;position:static;overflow:visible;max-height:none;margin:0 0 8px;padding:8px}
+.workspace-page.ws-learn .ws-learn-tools input{flex:1 1 140px;min-width:0;width:auto;margin:0}
+.workspace-page.ws-learn .ws-learn-tools button,.workspace-page.ws-learn .ws-learn-filter button,.workspace-page.ws-learn .ws-learn-actions button{min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.workspace-page.ws-learn .ws-learn-filter{width:min(540px,95vw);max-height:90dvh;overflow:auto}
+.workspace-page.ws-learn .ws-learn-filter-items{display:flex;flex-direction:column}
+.workspace-page.ws-learn .ws-learn-filter-items button{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;width:100%}
+.workspace-page.ws-learn .ws-learn-filter-tags{display:flex;gap:5px;flex-wrap:wrap}
+.workspace-page.ws-learn .ws-learn-filter button.active{background:var(--primary-bg);color:var(--primary);border:1px solid var(--primary)}
+.workspace-page.ws-learn .ws-learn-actions{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:800px){
+  .workspace-page.ws-learn .ws-columns{display:block;min-width:0}
+  .workspace-page.ws-learn .ws-columns>.ws-learn-directory{display:none!important}
+  .workspace-page.ws-learn .ws-home{padding:8px;min-width:0}
+  .workspace-page.ws-learn .ws-grid article button{min-height:44px}
+  .workspace-page.ws-learn .ws-study{padding:18px 10px}
+  .workspace-page.ws-learn .ws-line{flex-wrap:wrap;min-width:0}
+}
+
+.workspace-page.ws-learn .ws-learn-list-area{min-width:0;min-height:0;overflow:visible}
+.workspace-page.ws-learn .ws-learn-list-area>.ws-list{display:flex;flex-direction:column;gap:4px;min-height:0;height:auto;max-height:none;overflow:visible;margin:0;padding:8px}
+
+.workspace-page.ws-learn .ws-learn-entry-grid{grid-template-columns:minmax(140px,24%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.workspace-page.ws-learn .ws-learn-entry-grid>.ws-learn-directory{grid-column:1;grid-row:1/3}
+.workspace-page.ws-learn .ws-learn-entry-grid>.ws-learn-tools{grid-column:2;grid-row:1;margin:0}
+.workspace-page.ws-learn .ws-learn-entry-grid>.ws-list{grid-column:2;grid-row:2}
+@media(max-width:800px){.workspace-page.ws-learn .ws-learn-entry-grid{display:block}.workspace-page.ws-learn .ws-learn-entry-grid>.ws-learn-tools{margin-bottom:8px}}
+
+/* V4 compact, paged workspace learning. One record per entry; all filters search the full collection. */
+.ws-learn .v4-learn-directory{min-height:0}
+.ws-learn .v4-learn-directory>.ws-learn-directory{overflow:auto;max-height:65dvh}
+.ws-learn .v4-learn-directory>.ws-learn-directory button{display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:normal;text-align:start}
+.ws-learn .v4-learn-directory>.ws-learn-directory button small{color:var(--text-secondary);margin-inline-start:auto}
+.ws-learn .v4-learn-directory .v4-learn-list-wrap{grid-column:2;min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--border-secondary);border-radius:8px;background:var(--bg-container)}
+.ws-learn .v4-learn-list-wrap .ws-list{max-height:65dvh;overflow:auto;min-height:100px;display:block!important;border:0}
+.ws-learn .v4-learn-row{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border-secondary);padding:4px 7px}
+.ws-learn .v4-learn-row.active{background:var(--primary-bg);border-left:2px solid var(--primary)}
+.ws-learn .v4-learn-row>.v4-learn-main{flex:1 1 0;min-width:0;text-align:left;display:block;padding:7px;border:0;white-space:normal;overflow-wrap:anywhere;background:transparent}
+.ws-learn .v4-learn-main p{margin:4px 0 0;color:var(--text-secondary)}
+.ws-learn .v4-learn-marks{font-size:12px;color:var(--text-secondary);text-align:right;max-width:25%;overflow-wrap:anywhere}
+.ws-learn .v4-learn-row>.v4-learn-menu{flex:none!important;width:auto!important;min-width:36px;min-height:36px;text-align:center;border:1px solid var(--border-secondary);border-radius:6px}
+.ws-learn .v4-learn-pager{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;padding:8px;border-top:1px solid var(--border-secondary)}
+.ws-learn .v4-learn-pager input{width:56px;text-align:center;min-height:34px;margin:0}
+.ws-learn .v4-learn-filter{padding:0;max-height:85dvh;overflow:hidden}
+.ws-learn .v4-learn-filter[open]{display:flex;flex-direction:column}
+.ws-learn .v4-filter-head,.ws-learn .v4-filter-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 14px;flex:none;background:var(--bg-container);border-bottom:1px solid var(--border-secondary)}
+.ws-learn .v4-filter-footer{border-bottom:0;border-top:1px solid var(--border-secondary)}
+.ws-learn .v4-filter-body{min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.ws-learn .v4-filter-row{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.ws-learn .v4-filter-row button{max-width:75%}
+.ws-learn .v4-filter-selected{display:flex;gap:5px;flex-wrap:wrap}
+.ws-learn .v4-learn-filter button{min-height:44px}
+.wb-shell .v4-word-editor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.wb-shell .v4-word-editor>*{grid-column:1/-1;min-width:0}
+.wb-shell .v4-word-editor>.v4-field-pinyin,.wb-shell .v4-word-editor>.v4-field-source{grid-column:auto}
+.wb-shell .v4-word-editor>.v4-field-pinyin{order:1}
+.wb-shell .v4-word-editor>.v4-field-source{order:1}
+.wb-shell .v4-word-editor>.v4-field-meaning,.wb-shell .v4-word-editor>.v4-field-example{order:2}
+.wb-shell .v4-word-editor>.v4-field-comparison,.wb-shell .v4-word-editor>.v4-field-note{order:3}
+.wb-shell .v4-word-editor>:is(section,footer,dialog,button,label:not(.v4-word-field)){order:4}
+.wb-shell .v4-word-editor textarea{min-height:40px}
+.ws-learn .ws-grid article{border-top-width:1px;padding-block:8px}
+.ws-learn .ws-grid article>button:first-child{padding-block:5px}
+@media(max-width:800px){.ws-learn .v4-learn-directory .v4-learn-list-wrap{grid-column:auto}.ws-learn .v4-learn-list-wrap .ws-list{max-height:62dvh}.ws-learn .v4-learn-row>.v4-learn-menu{min-width:44px;min-height:44px}.ws-learn .v4-learn-pager button{min-height:44px}}
+@container(max-width:650px){.wb-shell .v4-word-editor{grid-template-columns:minmax(0,1fr)}.wb-shell .v4-word-editor>.v4-field-pinyin,.wb-shell .v4-word-editor>.v4-field-source{grid-column:1/-1}}
+
+@media(min-width:801px){.ws-learn .v4-learn-list-wrap .ws-list,.ws-learn .v4-learn-directory>.ws-learn-directory{max-height:max(180px,calc(100dvh - 385px))}}
+@media(max-width:800px){.ws-learn .v4-learn-list-wrap .ws-list{max-height:max(150px,calc(100dvh - 415px))}}

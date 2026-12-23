@@ -10,6 +10,7 @@ import com.lytree.qbank.data.model.AnswerResult
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityExamBinding
 import com.lytree.qbank.databinding.ItemOptionBinding
+import com.lytree.qbank.databinding.ItemGroupPagerPageBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
 import com.lytree.qbank.engine.Policy
 import com.lytree.qbank.ui.QuestionCardBinder
@@ -36,7 +37,7 @@ class PracticeLayoutTest {
         assertEquals(listOf(b.btnSubmitTop, b.btnCard, b.btnMore), visible(b.topActions))
         assertEquals(View.GONE, b.examInfo.visibility)
         b.renderPracticeHeader(false, true, false, false)
-        assertEquals(listOf(b.btnMarkTop, b.btnExamInk, b.btnCard, b.btnMore), visible(b.topActions))
+        assertEquals(listOf(b.btnMarkTop, b.btnFavoriteTop, b.btnExamInk, b.btnCard, b.btnMore), visible(b.topActions))
         assertEquals(View.VISIBLE, b.examInfo.visibility)
         b.renderPracticeHeader(false, false, false, false)
         assertEquals(listOf(b.btnCard, b.btnMore), visible(b.topActions))
@@ -99,9 +100,26 @@ class PracticeLayoutTest {
         assertFalse(single.root.background is GradientDrawable)
         assertEquals(View.GONE, single.btnMark.visibility)
         assertEquals(View.GONE, single.btnScratch.visibility)
-        assertEquals(View.VISIBLE, single.btnFavorite.visibility)
+        assertEquals(View.GONE, single.btnFavorite.visibility)
+        assertEquals(View.VISIBLE, list.btnFavorite.visibility)
     }
 
+    @Test @Config(qualifiers = "sw600dp-land")
+    fun materialBelowQuestionAndOptionsHaveInsets() {
+        val group = ItemGroupPagerPageBinding.inflate(inflater)
+        val width = 1200
+        val height = 800
+        group.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        group.root.layout(0, 0, width, height)
+        assertTrue(group.questionPane.bottom <= group.groupHandle.top)
+        assertTrue(group.groupHandle.bottom <= group.materialHeader.top)
+        assertTrue(group.materialHeader.bottom <= group.materialScroll.top)
+        val card = card(false)
+        val margins = card.optionsBox.layoutParams as android.view.ViewGroup.MarginLayoutParams
+        assertEquals(context.resources.getDimensionPixelSize(R.dimen.fb_tree_option_pad_start), margins.marginStart)
+        assertEquals(context.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h), margins.marginEnd)
+        assertEquals(context.resources.getDimensionPixelSize(R.dimen.fb_space_12), margins.bottomMargin)
+    }
     @Test @Config(qualifiers = "port")
     fun portraitSelectionResetsPreviousRow() {
         val header = ActivityExamBinding.inflate(inflater)

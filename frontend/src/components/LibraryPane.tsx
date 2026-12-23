@@ -1,3 +1,4 @@
+import { useActionMenu } from './action-menu'
 import { computed, defineComponent, onUnmounted, ref } from 'vue'
 import type { LibraryItem } from '../types'
 import type { LibraryGroup } from '../store'
@@ -30,6 +31,7 @@ function grow(el: HTMLTextAreaElement) {
 export default defineComponent({
   name: 'LibraryPane',
   setup() {
+    const menu = useActionMenu()
     if (!library.catalog && !library.loading) void loadLibrary()
 
     const query = ref(library.query)
@@ -94,7 +96,10 @@ export default defineComponent({
       const blanks = libraryBlankCount(item.text)
       const tag = libraryMainTag(item)
       return (
-        <div class={['lib-item', open && 'open', issue && 'bad']} key={item.id}>
+        <div class={['lib-item', open && 'open', issue && 'bad']} key={item.id} onContextmenu={e => menu.open(e, [
+          {label:open ? '收起' : '编辑条目', run:() => toggleLibraryItem(item.id)},
+          {label:'删除条目', danger:true, disabled:ui.busy, run:() => confirmRemove(item)},
+        ])}>
           <div class="lib-sum" role="button" tabindex={0} aria-expanded={open}
             onKeydown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -222,12 +227,15 @@ export default defineComponent({
       const issues = libraryIssueCount()
       return (
         <div class="lib-pane">
+          {menu.render()}
           <nav class="lib-topics" aria-label="政治理论主题">
             <div class="lib-topic-title">主题目录
               <button class="ghost sm" disabled={!cat || ui.busy} onClick={() => editTopic()}>＋ 新增</button>
             </div>
             {topics.value.map(topic => (
-              <div class="lib-topic-row" key={topic.id}>
+              <div class="lib-topic-row" key={topic.id} onContextmenu={e => menu.open(e, [
+                {label:'重命名主题', disabled:topic.id === 'all' || ui.busy, run:() => editTopic(topic.id)},
+              ])}>
                 <button class="lib-topic" aria-pressed={library.tag === topic.id}
                   onClick={() => { library.tag = topic.id }}>
                   <span>{topic.name}</span><small>{topic.count}</small>

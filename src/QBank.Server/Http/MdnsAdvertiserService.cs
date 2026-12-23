@@ -61,16 +61,18 @@ public sealed class MdnsAdvertiserService : BackgroundService
         if (primary.Port == 0) primary = endpoints[0];
 
         var instance = SanitizeInstanceName(_config["Discovery:Name"] ?? Environment.MachineName);
-        var profile = new ServiceProfile(instance, ServiceType, (ushort)primary.Port);
-        profile.AddProperty("app", "qbank");
-        profile.AddProperty("proto", "1");
-        profile.AddProperty("version", DiscoveryEndpoints.Version);
-        profile.AddProperty("tls", primary.Tls ? "1" : "0");
-
-        var mdns = new MulticastService();
-        var discovery = new ServiceDiscovery(mdns);
+        ServiceProfile profile;
+        MulticastService? mdns = null;
+        ServiceDiscovery? discovery = null;
         try
         {
+            profile = new ServiceProfile(instance, ServiceType, (ushort)primary.Port);
+            profile.AddProperty("app", "qbank");
+            profile.AddProperty("proto", "1");
+            profile.AddProperty("version", DiscoveryEndpoints.Version);
+            profile.AddProperty("tls", primary.Tls ? "1" : "0");
+            mdns = new MulticastService();
+            discovery = new ServiceDiscovery(mdns);
             mdns.Start();
             discovery.Advertise(profile);
         }
@@ -78,8 +80,8 @@ public sealed class MdnsAdvertiserService : BackgroundService
         {
             // 5353 被占用、无网卡、权限不足都只会让 mDNS 少一条路，UDP 广播与手填地址照常。
             _logger.LogWarning("[qbank] mDNS 广告启动失败，已跳过：{Message}", ex.Message);
-            try { discovery.Dispose(); } catch { /* 启动失败路径不抛 */ }
-            try { mdns.Dispose(); } catch { /* 启动失败路径不抛 */ }
+            try { discovery?.Dispose(); } catch { /* 启动失败路径不抛 */ }
+            try { mdns?.Dispose(); } catch { /* 启动失败路径不抛 */ }
             return;
         }
 

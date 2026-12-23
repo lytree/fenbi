@@ -7,7 +7,7 @@
  */
 import { reactive } from 'vue'
 import {
-  currentExamElapsedSec, exam, expectedBlankCount, judgeExam, orderItems,
+  currentExamElapsedSec, exam, expectedBlankCount, judgeExam, isAnswered, userAnswerText, normalizedSubmissionResponse,
   persistExamDraft, scoreOf,
 } from './exam'
 import type { ExamResponse } from './exam'
@@ -205,7 +205,6 @@ export function startLearningExam(questions: Question[], title: string, options:
   questions.forEach((q, index) => {
     const response = emptyResponse()
     if (q.type === 'fill') response.blanks = Array(expectedBlankCount(q)).fill('')
-    if (q.type === 'order') response.order = orderItems(q).map((x) => x.id)
     exam.answers[q._uid] = response
     ;(q as Question & { _examLabel?: string })._examLabel = `第 ${index + 1} 题`
   })
@@ -292,12 +291,6 @@ export async function restoreLearningDraft(): Promise<boolean> {
   }
 }
 
-function userAnswerText(q: Question, response: ExamResponse): string {
-  if (q.type === 'fill') return response.blanks.map((x) => x.trim()).join('||')
-  if (q.type === 'match') return Object.entries(response.pairs).map(([l, r]) => `${l}=${r}`).join('；')
-  if (q.type === 'order') return response.order.join(',')
-  return response.text.trim()
-}
 
 function contentFingerprint(): string {
   if (sessionContentFingerprint) return sessionContentFingerprint
@@ -393,7 +386,7 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
     },
     position: index,
     userAnswer: userAnswerText(result.question, result.response),
-    answerStateJson: JSON.stringify(result.response),
+    answerStateJson: JSON.stringify(normalizedSubmissionResponse(result.question,result.response)),
     earned: result.earned,
     selfEarned: result.earned,
     full: result.full,
@@ -412,7 +405,7 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
       const questionGid = questionGidOf(result.question)
       const answered = result.response
         ? exam.answers[result.question._uid] !== undefined
-          && userAnswerText(result.question, result.response).length > 0
+          && isAnswered(result.question, result.response)
         : false
       if (!questionGid || result.pending || result.pendingReview || !answered) continue
       const outcome = result.correct ? 'correct' : result.partial ? 'partial' : 'wrong'
@@ -474,7 +467,7 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
           partial: r.partial,
           pending: r.pending,
           pendingReview: r.pendingReview,
-          answered: r.response ? exam.answers[r.question._uid] !== undefined && userAnswerText(r.question, r.response).length > 0 : false,
+          answered: r.response ? exam.answers[r.question._uid] !== undefined && isAnswered(r.question, r.response) : false,
           stem: r.question.stem,
           type: r.question.type,
           knowledge: r.question.knowledge,
@@ -502,6 +495,6 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
 }
 
 /** 退出但保留草稿；返回会话 id 供界面提示。 */
-export async function leaveLearningExam(): Promise<void> {
-  if (!exam.submitted) await persistExamDraft()
+export async function leaveLearningExam(): Promise<boolean> {
+  return exam.submitted || await persistExamDraft()
 }

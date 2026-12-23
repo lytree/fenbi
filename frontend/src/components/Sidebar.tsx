@@ -1,4 +1,6 @@
-import { computed, defineComponent, nextTick, ref, watchEffect, Teleport } from 'vue'
+import { computed, defineComponent, ref } from 'vue'
+import { useActionMenu, type Action } from './action-menu'
+import { loadServerSession } from '../server-api'
 import type { PropType } from 'vue'
 import type { PaperSetInfo } from '../types'
 import {
@@ -14,44 +16,30 @@ export default defineComponent({
     /** 选中一组 / 一块背诵内容后，通知外层把抽屉收起来 */
     afterPick: { type: Function as PropType<() => void>, default: null },
   },
-  setup(props) {
+  setup(props,{expose}) {
     /** 拖动中的套卷 id：jsdom 里没有 dataTransfer，靠它兜底 */
     const dragId = ref<number | null>(null)
     const hoverId = ref<number | null>(null)
     const hoverPos = ref<'before' | 'after' | 'inside'>('before')
     /** 收起的套卷 id：只影响这次编辑的显示 */
     const collapsedSets = ref<Set<number>>(new Set())
-    const menu = ref<{ set: PaperSetInfo; x: number; y: number } | null>(null)
-    const menuEl = ref<HTMLElement | null>(null)
-    const closeMenu = () => { menu.value = null }
-    const openMenu = async (event: MouseEvent, set: PaperSetInfo) => {
-      if (!set.editable || !set.serverGid) return
-      event.preventDefault()
-      if (ui.busy) { toast('正在处理其他操作，请稍后再试'); return }
-      menu.value = { set, x: event.clientX, y: event.clientY }
-      await nextTick()
-      const el = menuEl.value
-      if (!el || !menu.value) return
-      menu.value.x = Math.max(4, Math.min(event.clientX, window.innerWidth - el.offsetWidth - 4))
-      menu.value.y = Math.max(4, Math.min(event.clientY, window.innerHeight - el.offsetHeight - 4))
-      el.querySelector('button')?.focus({ preventScroll: true })
+    const menu = useActionMenu()
+    function openMenu(event: MouseEvent, set: PaperSetInfo) {
+      const actions: Action[] = []
+      if (set.editable && !ui.busy) {
+        if (set.archived) actions.push({label:'恢复套卷', run:() => restore(set)})
+        else {
+          if (set.serverGid && loadServerSession()) actions.push({label:'批量发布全部试卷', run:() => publishSetTree(set)})
+          actions.push(
+            {label:'新建子套卷', run:() => create(set)},
+            {label:'归档', run:() => archive(set)},
+            {label:'删除套卷', danger:true, run:() => requestDeleteSet(set.id, set.title)})
+        }
+      }
+      menu.open(event, actions)
     }
-    watchEffect(cleanup => {
-      if (!menu.value) return
-      const controller = new AbortController()
-      const options = { signal: controller.signal, capture: true }
-      document.addEventListener('pointerdown', e => {
-        if (!menuEl.value?.contains(e.target as Node)) closeMenu()
-      }, options)
-      document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { e.stopPropagation(); closeMenu() }
-      }, options)
-      document.addEventListener('scroll', closeMenu, options)
-      window.addEventListener('resize', closeMenu, options)
-      window.addEventListener('blur', closeMenu, { signal: controller.signal })
-      cleanup(() => controller.abort())
-    })
 
+    expose({openMenu,create:()=>create(),refresh:()=>refresh()})
     /** 层级展开后的可见行：树按 DFS 摊平，depth 决定缩进 */
     const setRows = computed(() => {
       const out: { set: PaperSetInfo; depth: number; hasChildren: boolean }[] = []
@@ -122,8 +110,8 @@ export default defineComponent({
     }
 
     const create = async (parent?: PaperSetInfo) => {
-      if (state.dirty || hasUnsavedLessonDrafts()) {
-        const ok = await askConfirm('当前这组还有没保存的内容', '新建会丢掉刚才的题目或讲解改动，确定吗？', '丢掉改动')
+      if (hasUnsavedLessonDrafts()) {
+        const ok = await askConfirm('人工讲解尚未保存', '新建会保留题目草稿，但未保存的人工讲解不能跨组恢复。', '仅放弃讲解修改')
         if (!ok) return
       }
       const name = await askText({
@@ -135,20 +123,16 @@ export default defineComponent({
         rows: 1,
       })
       if (!name || !name.trim()) return
-      newPaper(name.trim(), parent?.id ?? 0)
+      if (!newPaper(name.trim(), parent?.id ?? 0)) return
       props.afterPick?.()
       toast('点「＋ 新题」开始，加完发布到题库', 'ok')
     }
 
     const refresh = async () => {
-      if (state.dirty || hasUnsavedLessonDrafts()) {
-        const ok = await askConfirm('当前还有没保存的内容', '刷新会丢掉这些题目或讲解改动，确定吗？', '丢掉改动')
-        if (!ok) return
-      }
       try {
         const keepId = state.paper && state.paper.id > 0 ? state.paper.id : 0
         await loadSets()
-        if (keepId) await openSet(keepId, { force: true })
+        if (keepId && !await openSet(keepId)) return
         toast('列表已刷新', 'ok')
       } catch (e) {
         toast(e instanceof Error ? e.message : '刷新失败', 'err')
@@ -162,8 +146,7 @@ export default defineComponent({
       }
       if (state.paper && state.paper.id === id) { props.afterPick?.(); return }
       try {
-        await openSet(id)
-        props.afterPick?.()
+        if(await openSet(id))props.afterPick?.()
       } catch (e) {
         toast(e instanceof Error ? e.message : '打开失败', 'err')
       }
@@ -206,19 +189,7 @@ export default defineComponent({
 
       return (
         <aside class="sidebar">
-          {menu.value && (
-            <Teleport to="body">
-              <div ref={menuEl} class="sheet-menu set-publish-menu" role="menu" aria-label={menu.value.set.title}
-                style={{ left: `${menu.value.x}px`, top: `${menu.value.y}px` }}
-                onContextmenu={e => e.preventDefault()}>
-                <button type="button" role="menuitem" onClick={() => {
-                  const target = menu.value?.set
-                  closeMenu()
-                  if (target) void publishSetTree(target)
-                }}>批量发布全部试卷</button>
-              </div>
-            </Teleport>
-          )}
+          {menu.render()}
           <div class="side-head">
             <button class="primary sm" onClick={() => { void create() }}>＋ 新建一组</button>
             <button class="ghost sm" onClick={refresh}>刷新列表</button>

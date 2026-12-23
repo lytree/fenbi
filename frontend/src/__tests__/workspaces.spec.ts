@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { merge, useWorkspaces, type Snapshot, type WorkspaceActions } from '../workspaces'
 import WorkspacePage, { standalonePreview } from '../components/WorkspacePage'
@@ -12,6 +12,28 @@ afterEach(() => {
 if (!HTMLDialogElement.prototype.showModal) {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
+}
+
+it('词条在多个分类可见，但全部分类只计一次', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.folders.push({ id: 'topic', workspaceId: 'w', name: '文化传承' })
+  data.items[0].body.additionalDirectoryIds = ['topic', 'topic', 'f']
+  store.data.value = data
+  const page = mount(WorkspacePage, { props: { store } })
+  const folders = page.findAll('.ws-categories .sb-item')
+  expect(folders.map(b => b.get('small').text())).toEqual(['1', '1', '1'])
+  for (const folder of folders) {
+    await folder.trigger('click')
+    expect(page.get('.ws-list').text()).toContain('成语甲')
+  }
+  page.unmount()
+})
+
+async function chooseAction(label: string) {
+  const menu = document.querySelectorAll<HTMLButtonElement>('.action-menu button')
+  Array.from(menu).find(b => b.textContent === label)!.click()
+  await flushPromises()
 }
 
 function fixture(): Snapshot {
@@ -65,6 +87,26 @@ it('按版本合并变更并移除删除项', () => {
   expect(before.items).toHaveLength(1)
 })
 
+it('分类右键删除需确认并指定转移目标，搜索框保留原生菜单', async () => {
+  const store = useWorkspaces()
+  const data = fixture()
+  data.folders.push({id:'g',workspaceId:'w',name:'备选'})
+  store.data.value = data
+  store.edit = vi.fn(async () => 'f')
+  const page = mount(WorkspacePage, {props:{store}})
+  const input = new MouseEvent('contextmenu', {bubbles:true,cancelable:true})
+  page.get('.ws-tools input').element.dispatchEvent(input)
+  expect(input.defaultPrevented).toBe(false)
+  await page.findAll('.ws-categories .sb-item')[1].trigger('contextmenu')
+  await chooseAction('删除分类')
+  expect(store.edit).not.toHaveBeenCalled()
+  const dialog = page.get('dialog[aria-label="删除分类"]')
+  expect(dialog.text()).toContain('备选')
+  await dialog.get('.ws-danger').trigger('click')
+  expect(store.edit).toHaveBeenCalledWith({action:'deleteFolder',id:'f',workspaceId:'w',directoryId:'g',confirmDelete:true})
+  page.unmount()
+})
+
 it('只对筛选结果批量隐藏，学习端跳过隐藏条目', async () => {
   const store = useWorkspaces()
   const data = fixture()
@@ -78,7 +120,11 @@ it('只对筛选结果批量隐藏，学习端跳过隐藏条目', async () => {
   const editor = mount(WorkspacePage, { props:{store} })
   await editor.get('.ws-tools input').setValue('成语甲')
   await editor.findAll('button').find(b => b.text().startsWith('全选筛选结果'))!.trigger('click')
-  await editor.findAll('button').find(b => b.text() === '批量隐藏')!.trigger('click')
+  await editor.get('.ws-list .qhead').trigger('contextmenu')
+  expect(Array.from(document.querySelectorAll('.action-menu button'), b => b.textContent))
+    .toEqual(['编辑条目', '隐藏', '删除条目'])
+  await editor.findAll('button').find(b => b.text().startsWith('批量操作'))!.trigger('click')
+  await chooseAction('批量隐藏')
   expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'hide', ids:['i']}))
   editor.unmount()
   const learn = mount(WorkspacePage, { props:{store, learning:true} })
@@ -101,7 +147,7 @@ it('编辑预览不写进度，学习端独立记录继续位置', async () => {
   editor.unmount()
   const learn = mount(WorkspacePage, { props: { store, learning: true } })
   await learn.get('.ws-grid button').trigger('click')
-  await learn.get('nav:last-of-type button').trigger('click')
+  await learn.get('[data-entry-id]').trigger('click')
   expect(learn.text()).not.toContain('解释甲')
   expect(JSON.parse(localStorage.getItem(store.progressKey)!).last).toBe('i')
   learn.unmount()
@@ -139,7 +185,7 @@ it('自定义题按稳定 ID 保存，调序后核对前隐藏解析', async () 
   localStorage.removeItem(key)
   const page = mount(WorkspacePage, { props: { store, learning:true }, attachTo: document.body })
   await page.get('.ws-grid button').trigger('click')
-  await page.get('nav:last-of-type button').trigger('click')
+  await page.get('[data-entry-id]').trigger('click')
   await page.findAll('.ws-question button')[1].trigger('click')
   expect(page.text()).not.toContain('解析乙')
   await page.findAll('.ws-choice')[1].trigger('click')
@@ -150,7 +196,7 @@ it('自定义题按稳定 ID 保存，调序后核对前隐藏解析', async () 
   store.data.value = {...data, items:[{...data.items[0],body:{customQuestions:[...questions].reverse()}}]}
   const again = mount(WorkspacePage, { props: { store, learning:true }, attachTo: document.body })
   await again.get('.ws-grid button').trigger('click')
-  await again.get('nav:last-of-type button').trigger('click')
+  await again.get('[data-entry-id]').trigger('click')
   await again.get('.ws-question button').trigger('click')
   expect(again.get('.ws-choice.active').text()).toContain('二')
   expect(again.text()).not.toContain('解析乙')
@@ -235,6 +281,7 @@ it('新条目发布先同步草稿版本，发布成功后清理本机副本', a
   const store = useWorkspaces()
   const data = fixture()
   store.data.value = data
+  data.folders.push({id:'topic', workspaceId:'w', name:'文化传承'})
   store.drafts = async () => []
   store.commit = vi.fn(async () => ({id:'draft', cursor:12}))
   store.edit = vi.fn(async () => {
@@ -245,10 +292,11 @@ it('新条目发布先同步草稿版本，发布成功后清理本机副本', a
   const vm = page.vm as unknown as {actions: WorkspaceActions}
   await page.get('.ws-tools .accent').trigger('click')
   await page.get('[aria-label="条目名称"]').setValue('新条目')
+  await page.get('[aria-label="附加分类"] input').setValue(true)
   expect(vm.actions.count).toBe(1)
   await vm.actions.publish()
   expect(store.commit).toHaveBeenCalledWith(expect.objectContaining({action:'draft', id:expect.stringMatching(/^draft-/)}))
-  expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'item', id:undefined, draftVersion:12, title:'新条目'}))
+  expect(store.edit).toHaveBeenCalledWith(expect.objectContaining({action:'item', id:undefined, draftVersion:12, title:'新条目', body:expect.objectContaining({additionalDirectoryIds:['topic']})}))
   expect(vm.actions.count).toBe(0)
   expect(page.get('[data-entry="new"]').text()).toContain('新条目')
   page.unmount()
@@ -368,7 +416,8 @@ it('批量粘贴整批校验，确认后仅追加本机草稿', async () => {
   const store = useWorkspaces()
   store.data.value = fixture()
   const page = mount(WorkspacePage, {props:{store}, attachTo:document.body})
-  await page.findAll('.ws-tools button').find(b => b.text() === '批量粘贴')!.trigger('click')
+  await page.get('[aria-label="条目列表操作"]').trigger('click')
+  await chooseAction('批量粘贴')
   const dialog = page.get('dialog.ws-import')
   const preview = dialog.findAll('button').find(b => b.text() === '预览导入')!
   await dialog.get('textarea').setValue('标题\t释义\n词甲\t一\n\t二')
@@ -464,5 +513,89 @@ it('导图预览默认展示图形并可切回大纲', async () => {
   await preview.get('.ws-view-switch button').trigger('click')
   expect(preview.get('.ws-view-switch .active').text()).toBe('大纲')
   expect(preview.get('.ws-branch').text()).toContain('子节点')
+  page.unmount()
+})
+
+it('V2 工作集目录与双栏词条编辑保留多分类及本机草稿', async () => {
+ const store=useWorkspaces();const data=fixture()
+ data.folders.push({id:'topic',workspaceId:'w',name:'文化传承'})
+ data.items[0].body.additionalDirectoryIds=['topic']
+ store.data.value=data;store.drafts=async()=>[]
+ const page=mount(WorkspacePage,{props:{store,editorV2:true,hidePreview:true},attachTo:document.body})
+ await flushPromises()
+ try {
+   expect(page.get('.wb-catalog-table').text()).toContain('高频词')
+   expect(page.find('.wb-page-head').exists()).toBe(false)
+   expect(page.get('.wb-list-tools .wb-list-actions').text()).toContain('新建工作集')
+   await page.get('.wb-catalog-table .wb-open').trigger('click')
+   expect(page.get('.v2-ws-list').text()).toContain('成语甲')
+   expect(page.get('.wb-workbar .wb-publish-actions').text()).toContain('发布当前工作集')
+   expect(page.find('.v2-footer').exists()).toBe(false)
+   await page.get('.v2-cat-trigger').trigger('click')
+   await page.findAll('.ws-categories .sb-item')[2].trigger('click')
+   expect(page.get('.v2-ws-list').text()).toContain('成语甲')
+   await page.get('.ws-list .qhead').trigger('click')
+   expect(page.get('.v2-ws-editor').text()).toContain('成语甲')
+   await page.findAll('button').find(b=>b.text()==='修改名称')!.trigger('click')
+   await page.get('[aria-label="条目名称"]').setValue('成语修改')
+   await page.get('[aria-label="条目名称"]').trigger('blur')
+   expect(page.get('.v2-ws-editor').text()).toContain('成语修改')
+   expect(data.items[0].title).toBe('成语甲')
+   expect(page.find('.ws-live').exists()).toBe(false)
+ } finally {page.unmount()}
+})
+
+it('学习端筛选弹窗保留分类和标签，返回原目录和条目',async()=>{
+  const store=useWorkspaces()
+  const data=fixture()
+  data.folders.push({id:'g',workspaceId:'w',name:'实词'})
+  data.tags.push({id:'tag',workspaceId:'w',name:'重点'})
+  data.items[0].tags=['tag']
+  data.items.push({...data.items[0],id:'j',title:'实词乙',directoryId:'g',tags:[]})
+  store.data.value=data
+  const page=mount(WorkspacePage,{props:{store,learning:true}})
+  await page.get('.ws-grid button').trigger('click')
+  await page.get('.ws-learn-tools button').trigger('click')
+  const filter=page.get('.ws-learn-filter')
+  await filter.findAll('.v4-filter-row button').find(b=>b.text().includes('全部分类'))!.trigger('click')
+  await page.get('input[aria-label="搜索分类"]').setValue('成语')
+  expect(filter.text()).not.toContain('实词')
+  await filter.findAll('.ws-learn-filter-items button').find(b=>b.text().includes('成语'))!.trigger('click')
+  await filter.findAll('.v4-filter-row button').find(b=>b.text().includes('全部标签'))!.trigger('click')
+  await filter.get('.ws-learn-filter-tags button').trigger('click')
+  await filter.get('button.accent').trigger('click')
+  expect(page.findAll('nav.ws-list [data-entry-id]')).toHaveLength(2)
+  await filter.get('button.accent').trigger('click')
+  expect(page.findAll('nav.ws-list [data-entry-id]').map(r=>r.attributes('data-entry-id'))).toEqual(['i'])
+  await page.get('[data-entry-id="i"]').trigger('click')
+  await page.findAll('.ws-home button').find(b=>b.text().startsWith('←'))!.trigger('click')
+  expect(page.findAll('nav.ws-list [data-entry-id]').map(r=>r.attributes('data-entry-id'))).toEqual(['i'])
+  expect(page.get('[data-entry-id="i"]').classes()).toContain('active')
+  page.unmount()
+})
+
+it('V4 学习端2445条只呈现60行，跳转末页及搜索全库，筛选取消不提交',async()=>{
+  const store=useWorkspaces()
+  const data=fixture()
+  data.folders.push({id:'last',workspaceId:'w',name:'第108组'})
+  data.items=Array.from({length:2445},(_,i)=>({...data.items[0],id:'large-'+i,title:'合成词条'+String(i+1).padStart(4,'0'),directoryId:i===2444?'last':'f',body:{meaning:'释义'+i}}))
+  store.data.value=data
+  const page=mount(WorkspacePage,{props:{store,learning:true}})
+  await page.get('.ws-grid button').trigger('click')
+  expect(page.findAll('[data-entry-id]')).toHaveLength(60)
+  await page.get('[aria-label="跳转到页"]').setValue('41')
+  expect(page.findAll('[data-entry-id]')).toHaveLength(45)
+  expect(page.text()).toContain('合成词条2445')
+  await page.get('[aria-label="搜索当前工作集"]').setValue('合成词条2445')
+  expect(page.findAll('[data-entry-id]')).toHaveLength(1)
+  await page.get('[aria-label="搜索当前工作集"]').setValue('')
+  expect(page.findAll('[data-entry-id]')).toHaveLength(60)
+  await page.get('.ws-learn-tools button').trigger('click')
+  const filter=page.get('.ws-learn-filter')
+  await filter.findAll('.v4-filter-row button').find(b=>b.text().includes('全部分类'))!.trigger('click')
+  await page.get('[aria-label="搜索分类"]').setValue('108')
+  await filter.findAll('.ws-learn-filter-items button').find(b=>b.text().includes('第108组'))!.trigger('click')
+  await filter.get('.v4-filter-head button').trigger('click')
+  expect(page.findAll('[data-entry-id]')).toHaveLength(60)
   page.unmount()
 })

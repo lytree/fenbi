@@ -571,6 +571,33 @@ object CloudSync {
             .put("mindmap", fetch("mindmap")).put("words", fetch("words"))
     }
 
+    fun recordVersions(session: Session): JSONArray =
+        getJson("${session.baseUrl}/v1/record-backups", session.token).getJSONArray("versions")
+
+    fun downloadRecords(session: Session, id: String, target: File) {
+        require(id.matches(Regex("study-[0-9a-f]{32}"))) { "备份编号无效" }
+        val conn = open("${session.baseUrl}/v1/record-backups/$id", "GET", session.token)
+        try {
+            if (conn.responseCode != 200) throw CloudSyncException("下载备份失败，请刷新版本列表")
+            conn.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun uploadRecords(session: Session, file: File): JSONObject {
+        val conn = open("${session.baseUrl}/v1/record-backups", "POST", session.token)
+        try {
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(file.length())
+            conn.setRequestProperty("Content-Type", "application/json")
+            file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it) } }
+            return JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun getJson(url: String, token: String): JSONObject {
         val conn = open(url, "GET", token)
         try {

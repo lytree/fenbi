@@ -181,6 +181,11 @@
                     android:textStyle="bold"
                     tools:text="106." />
 
+                <com.lytree.qbank.ui.WrappingRow
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="@dimen/fb_space_4">
                 <TextView
                     android:id="@+id/tvType"
                     style="@style/FbTag"
@@ -196,10 +201,7 @@
                     android:visibility="gone"
                     tools:visibility="visible" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
+                </com.lytree.qbank.ui.WrappingRow>
 
                 <!-- 标记（图钉）/ 笔（手写标注，长按写笔记）/ 收藏（星） -->
                 <ImageView
@@ -271,6 +273,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_space_12"
+                android:layout_marginStart="@dimen/fb_tree_option_pad_start"
+                android:layout_marginEnd="@dimen/fb_content_padding_h"
+                android:layout_marginBottom="@dimen/fb_space_12"
                 android:orientation="vertical" />
 
             <!-- ===== 笔记（旧节点已并入解析态的笔记卡 noteCard，见 answerBlock 之后） ===== -->
@@ -315,13 +320,12 @@
                         android:textSize="@dimen/fb_text_item_sub"
                         android:textStyle="bold" />
 
-                    <LinearLayout
+                    <com.lytree.qbank.ui.WrappingRow
                         android:id="@+id/chipsBox"
-                        android:layout_width="match_parent"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/fb_space_12"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal" />
+                        android:layout_weight="1"
+                        android:layout_marginStart="@dimen/fb_space_12" />
                 </LinearLayout>
 
                 <!-- 来源：浅灰块一行（来源 · 年份 · 地区），有数据才出现 -->

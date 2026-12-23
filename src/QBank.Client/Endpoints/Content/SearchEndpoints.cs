@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using QBank.Server.Grading;
 
 namespace QBank.Server.Endpoints.Content;
 
@@ -56,6 +57,11 @@ public static class SearchEndpoints
                     EF.Functions.Like(x.Keywords, like, "\\"));
             }
 
+            if (missing == "answer")
+            {
+                var valid = (await ScoringBasisCounts.ValidBlankAnswers(scoped)).Select(x => x.Gid).ToArray();
+                if (valid.Length > 0) scoped = scoped.Where(x => !valid.Contains(x.Gid));
+            }
             var total = await scoped.CountAsync();
             var rows = await (from x in scoped
                               join p in db.Papers on x.PaperGid equals p.Gid
@@ -71,7 +77,7 @@ public static class SearchEndpoints
             var items = rows.Select(hit =>
             {
                 var question = hit.Question;
-                var missingAnswer = question.Answer.Trim().Length == 0;
+                var missingAnswer = !ServerGradingEngine.HasScoringBasis(question.Type, question.Answer, question.Keywords, question.GradingJson, question.Score);
                 var missingAnalysis = question.Analysis.Trim().Length == 0;
                 var missingKnowledge = question.Knowledge.Trim().Length == 0;
                 return new

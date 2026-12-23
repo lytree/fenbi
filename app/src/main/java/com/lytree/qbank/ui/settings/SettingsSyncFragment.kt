@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.addCallback
 import androidx.lifecycle.lifecycleScope
+import com.lytree.qbank.data.backup.RecordBackup
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.cloud.SyncEngine
 import com.lytree.qbank.data.db.QBankDb
@@ -51,6 +52,8 @@ class SettingsSyncFragment : SettingsTaskFragment() {
 
         binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
         binding.btnSyncRecords.setOnClickListener { syncRecords() }
+        binding.btnBackupRecords.setOnClickListener { backupRecords() }
+        binding.btnRecordVersions.setOnClickListener { showRecordVersions() }
         binding.swWifiOnlyImages.setChecked(
             MediaPrefs.wifiOnlyImages(requireContext()),
             animate = false,
@@ -77,6 +80,93 @@ class SettingsSyncFragment : SettingsTaskFragment() {
         val session = CloudSync.load(requireContext())
         binding.btnSyncLibrary.isEnabled = session != null && !busy
         binding.btnSyncRecords.isEnabled = session != null && !busy
+        binding.btnBackupRecords.isEnabled = session != null && !busy
+        binding.btnRecordVersions.isEnabled = session != null && !busy
+    }
+
+    private fun backupRecords() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        val cache = requireContext().cacheDir
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("新建学习记录备份")
+            .setMessage("将本机全部作答记录、答案、题目快照及笔迹上传到 ${session.baseUrl} 当前账号。保留历史版本。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("上传") { _, _ ->
+                runTask("正在备份学习记录…") {
+                    val result = withContext(Dispatchers.IO) {
+                        val file = java.io.File.createTempFile("records-", ".json", cache)
+                        try {
+                            RecordBackup.write(db, file)
+                            CloudSync.uploadRecords(session, file)
+                        } finally {
+                            file.delete()
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        toast("已备份 ${result.getInt("count")} 条，版本 ${result.getString("id").takeLast(8)}")
+                    }
+                }
+            }.show()
+    }
+
+    private fun showRecordVersions() {
+        val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
+        runTask("正在读取备份版本…") {
+            val rows = withContext(Dispatchers.IO) { CloudSync.recordVersions(session) }
+            withContext(Dispatchers.Main) {
+                if (rows.length() == 0) return@withContext toast("暂无学习记录备份")
+                val format = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+                val labels = Array(rows.length()) { i ->
+                    val row = rows.getJSONObject(i)
+                    val meta = row.getJSONObject("manifest")
+                    val time = format.format(java.util.Date(row.getLong("createdAt")))
+                    val kind = if (meta.optBoolean("beforeRestore")) "恢复前自动备份" else "手动备份"
+                    "$time · ${meta.getString("source")} · ${meta.getInt("count")} 条\n$kind · ${row.getString("id").takeLast(8)} · 点击恢复"
+                }
+                android.app.AlertDialog.Builder(requireContext()).setTitle("选择要恢复的学习记录版本")
+                    .setItems(labels) { _, index ->
+                        val row = rows.getJSONObject(index)
+                        confirmRecordRestore(session, row)
+                    }.setNegativeButton("关闭", null).show()
+            }
+        }
+    }
+
+    private fun confirmRecordRestore(session: CloudSync.Session, row: org.json.JSONObject) {
+        val context = requireContext().applicationContext
+        val id = row.getString("id")
+        val count = row.getJSONObject("manifest").getInt("count")
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("恢复版本 ${id.takeLast(8)}（$count 条）")
+            .setMessage("先将本机当前记录自动备份到 ${session.identifier}，成功后替换本机全部学习记录及笔迹，并停止原记录的待同步操作。其他设备不受影响。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("备份并恢复") { _, _ ->
+                runTask("正在下载并校验备份…") { report ->
+                    val version = withContext(Dispatchers.IO) {
+                        check(CloudSync.load(context) == session) { "登录会话已变更，请重新选择版本" }
+                        val target = java.io.File.createTempFile("restore-", ".json", context.cacheDir)
+                        try {
+                            CloudSync.downloadRecords(session, id, target)
+                            check(RecordBackup.checksum(target) == row.getString("sha256")) { "备份校验失败" }
+                            withContext(Dispatchers.Main) { report(0.4f, "正在自动备份当前记录…") }
+                            val safety = java.io.File.createTempFile("safety-", ".json", context.cacheDir)
+                            try {
+                                RecordBackup.write(db, safety, beforeRestore = true)
+                                val saved = CloudSync.uploadRecords(session, safety).getString("id")
+                                check(saved.isNotBlank() && CloudSync.load(context) == session) { "未确认自动备份或账号已变更" }
+                                withContext(Dispatchers.Main) { report(0.8f, "正在恢复学习记录…") }
+                                RecordBackup.restore(db, target, count, safety)
+                                saved
+                            } finally {
+                                safety.delete()
+                            }
+                        } finally {
+                            target.delete()
+                        }
+                    }
+                    toast("已恢复 $count 条，恢复前自动备份版本 ${version.takeLast(8)}")
+                }
+            }.show()
     }
 
     // ---------------------------------------------------------------- 题库

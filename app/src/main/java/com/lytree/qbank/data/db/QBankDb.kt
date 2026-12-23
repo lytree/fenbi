@@ -3756,17 +3756,20 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     /** 保存 AI 建议原文；绝不修改 earned/self_earned/review_status。 */
-    fun saveAiSuggestion(recordId: Long, questionId: Long, suggestionJson: String, updatedAt: Long): Boolean {
+    fun saveAiSuggestion(recordId: Long, questionId: Long, suggestionJson: String, updatedAt: Long, expectedRev: Int? = null): Boolean {
         require(suggestionJson.isNotBlank()) { "AI 建议不能为空" }
         val values = ContentValues().apply {
             put("ai_suggestion_json", suggestionJson)
             put("ai_updated_at", updatedAt)
             put("updated_at", System.currentTimeMillis())
+            if (expectedRev != null) put("answer_rev", expectedRev + 1)
         }
         val updated = writableDatabase.update(
             "record_answers", values,
-            "record_id = ? AND question_id = ?",
-            arrayOf(recordId.toString(), questionId.toString())
+            if (expectedRev == null) "record_id = ? AND question_id = ?" else
+                "record_id = ? AND question_id = ? AND IFNULL(answer_rev,1) = ? AND pending_review = 1 AND IFNULL(review_status,'') != 'confirmed'",
+            if (expectedRev == null) arrayOf(recordId.toString(), questionId.toString()) else
+                arrayOf(recordId.toString(), questionId.toString(), expectedRev.toString())
         ) == 1
         if (updated) appendChange("record_answer", recordId, "upsert", refId = questionId)
         return updated
@@ -3782,7 +3785,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         score: Double?,
         rubricScores: Map<String, Double>? = null
     ): ExamRecord? {
-        val record = getRecord(recordId, useSnapshot = false) ?: return null
+        val record = getRecord(recordId, useSnapshot = true) ?: return null
         val target = record.results.firstOrNull { it.question.id == questionId }
             ?: throw IllegalArgumentException("记录中没有题目 $questionId")
         require(target.question.type == QuestionType.SUBJECTIVE) { "只有主观题可以人工评分" }

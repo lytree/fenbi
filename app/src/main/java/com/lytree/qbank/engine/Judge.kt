@@ -9,6 +9,8 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.data.model.ReviewStatus
+import org.json.JSONObject
+import kotlin.math.abs
 
 /**
  * 判题计分规则。不同机构口径不同，这里把差异点全部收敛到 [Policy]，
@@ -41,7 +43,28 @@ data class Policy(
 object Judge {
 
     fun hasStandard(q: Question): Boolean =
-        q.answer.isNotBlank() || (q.type == QuestionType.SUBJECTIVE && q.keywords.isNotBlank())
+        q.answer.isNotBlank() || (q.type == QuestionType.SUBJECTIVE &&
+            (q.keywords.isNotBlank() || hasCompleteRubric(q)))
+
+    private fun hasCompleteRubric(q: Question): Boolean = runCatching {
+        if (!q.score.isFinite() || q.score <= 0.0) return false
+        val rows = JSONObject(q.gradingJson).optJSONArray("rubric") ?: return false
+        if (rows.length() !in 1..80) return false
+        val ids = mutableSetOf<String>()
+        var total = 0.0
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: return false
+            val id = (row.opt("id") as? String)?.trim().orEmpty()
+            val text = (row.opt("text") as? String)?.trim().orEmpty().ifBlank {
+                (row.opt("label") as? String)?.trim().orEmpty()
+            }
+            val max = (row.opt("maxScore") as? Number)?.toDouble() ?: return false
+            if (id.isBlank() || id.length > 160 || !ids.add(id) || text.isBlank() ||
+                text.length > 4000 || !max.isFinite() || max <= 0.0) return false
+            total += max
+        }
+        abs(total - q.score) <= 1e-7
+    }.getOrDefault(false)
 
     fun judge(
         q: Question,
@@ -50,7 +73,7 @@ object Judge {
         state: AnswerState? = null
     ): AnswerResult {
         val full = q.score.coerceAtLeast(0.0)
-        val ua = userAnswer.trim()
+        val ua = if (q.type == QuestionType.FILL) fillAnswerSummary(q, userAnswer, state) else userAnswer.trim()
         val base = AnswerResult(q, ua, 0.0, full, false, false, answerState = state)
 
         if (!hasStandard(q)) {
@@ -67,6 +90,20 @@ object Judge {
             QuestionType.MATCH -> judgeMatch(q, ua, full, policy, state)
             QuestionType.ORDER -> judgeOrder(q, ua, full, policy, state)
         }
+    }
+
+    /** Keep positional blanks, but never count a separators-only response as answered. */
+    internal fun fillAnswerSummary(q: Question, raw: String, state: AnswerState?): String {
+        val structured = ResponsePayloads.blanks(state)
+        if (structured != null) {
+            if (structured.none { it.isNotBlank() }) return ""
+            return raw.trim().ifBlank { structured.joinToString("||") }
+        }
+        val response = ResponseSpec.fromJson(q.responseJson)
+        val count = response?.expectedCount?.takeIf { it > 0 } ?: BlankAnswerCodec.splitStandard(q.answer).size
+        val trimmed = raw.trim()
+        if (count > 1 && trimmed.split('|', '；', ';', '\n').all { it.isBlank() }) return ""
+        return trimmed
     }
 
     private fun judgeChoice(
