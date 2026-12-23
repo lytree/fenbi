@@ -536,7 +536,7 @@ class QuestionPagerAdapter(
     /** 把上下占比落到 guideline 上（比例 = 手柄中心距页顶；guidePercent 是公开字段，不是属性） */
     private fun applyGroupRatio(b: ItemGroupPagerPageBinding, pct: Float) {
         val lp = b.groupGuideline.layoutParams as? ConstraintLayout.LayoutParams ?: return
-        lp.guidePercent = 1f - pct.coerceIn(RATIO_MIN, RATIO_MAX)
+        lp.guidePercent = pct.coerceIn(RATIO_MIN, RATIO_MAX)
         b.groupGuideline.layoutParams = lp
     }
 
@@ -552,12 +552,12 @@ class QuestionPagerAdapter(
                 MotionEvent.ACTION_MOVE -> {
                     b.root.getLocationOnScreen(rootLoc)
                     val pct = (ev.rawY - rootLoc[1]) / b.root.height.coerceAtLeast(1)
-                    applyGroupRatio(b, 1f - pct)
+                    applyGroupRatio(b, pct)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val pct = (b.groupGuideline.layoutParams as ConstraintLayout.LayoutParams).guidePercent
-                    groupRatioPrefs(v.context).edit().putFloat(KEY_GROUP_RATIO, 1f - pct).apply()
+                    groupRatioPrefs(v.context).edit().putFloat(KEY_GROUP_RATIO, pct).apply()
                     v.performClick()
                     true
                 }
