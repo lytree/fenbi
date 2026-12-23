@@ -434,14 +434,14 @@ export default defineComponent({
             <h2>题型</h2>
             <span>17 个预设 + 自定义标准 / 幂运算</span>
           </div>
-          <div class="lc-kind-grid">
-            {CALCULATION_KINDS.map((item) => (
+          {(["加减法","乘法","除法","自定义"] as const).map(group=><div class="v4-calc-group" key={group}><h3>{group}</h3><div class="lc-kind-grid">
+            {CALCULATION_KINDS.filter(item=>group==="自定义"?!!item.custom:group==="除法"?item.id.endsWith("-div"):group==="乘法"?!item.custom&&!item.id.endsWith("-div")&&(item.id.includes("-by-")||item.id==="multiply-estimate"):!item.custom&&!item.id.includes("-by-")&&item.id!=="multiply-estimate").map((item) => (
               <button
-                class={['lc-kind', kindId.value === item.id && 'on']}
+                class={['lc-kind', kindId.value === item.id && 'on']} aria-pressed={kindId.value===item.id}
                 onClick={() => pickKind(item)}
               >{item.title}</button>
             ))}
-          </div>
+          </div></div>)}
           {kind.value?.custom && customTitle.value ? <p class="lc-preview">{customTitle.value}</p> : null}
         </section>
 
@@ -546,7 +546,7 @@ export default defineComponent({
 
         {notice.value ? <div class={['lc-note', noticeError.value && 'is-error']} role="status">{notice.value}</div> : null}
 
-        <main class="lc-main">
+        <main class={["lc-main",screen.value==="setup"&&"v4-calc-setup"]}>
           {screen.value === 'setup' ? setupView() : practiceView()}
         </main>
 

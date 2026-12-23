@@ -1,5 +1,5 @@
 import {
-  computed, defineComponent, nextTick, onMounted, onUnmounted, ref, watch,
+  computed, defineComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
 import type {
@@ -13,6 +13,7 @@ import {
 } from '../learning-stats'
 
 const PAGE_SIZE = 10
+const recordViews=new Map<string,{search:string;paper:string;time:'all'|'7d'|'30d';page:number;scroll:number}>()
 
 /**
  * 学习中心与试卷库共用的成绩浏览器。
@@ -26,6 +27,7 @@ export default defineComponent({
     error: { type: String, default: '' },
     incomplete: { type: Boolean, default: false },
     pendingOnly: { type: Boolean, default: false },
+    retainView:Boolean,
     onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onResumeRecord: {
       type: Function as PropType<(record: LearningRecordSummary) => void | Promise<void>>,
@@ -50,8 +52,12 @@ export default defineComponent({
   setup(props) {
     const page = ref(1)
     const search = ref('')
+    const filterOpen=ref(false)
     const paperFilter = ref('all')
     const timeFilter = ref<'all' | '7d' | '30d'>('all')
+    const owner=()=>{const s=loadServerSession();return s?JSON.stringify([s.baseUrl,s.identifier]):'local'}
+    onMounted(async()=>{if(!props.retainView)return;const saved=recordViews.get(owner());if(!saved)return;search.value=saved.search;paperFilter.value=saved.paper;timeFilter.value=saved.time;await nextTick();page.value=saved.page;await nextTick();if(saved.scroll>0)window.scrollTo(0,saved.scroll)})
+    onBeforeUnmount(()=>{if(props.retainView)recordViews.set(owner(),{search:search.value,paper:paperFilter.value,time:timeFilter.value,page:page.value,scroll:window.scrollY})})
     const deleting = ref(false)
     const exportingGid = ref('')
     const actingGid = ref('')
@@ -248,10 +254,10 @@ export default defineComponent({
               onClick={() => backup('restore', v)}>恢复此版本</button>
           </div>)}
         </div> : null}
-        <div class="ls-filters">
+        <div class={["ls-filters v4-learning-filter",filterOpen.value&&"v4-filter-open"]}>
           <input type="search" value={search.value} placeholder="搜索成绩或试卷" aria-label="搜索成绩记录"
             onInput={(e) => { search.value = (e.target as HTMLInputElement).value }} />
-          <select value={paperFilter.value} aria-label="按试卷筛选成绩"
+          <button class="ghost v4-filter-toggle" aria-expanded={filterOpen.value} onClick={()=>filterOpen.value=!filterOpen.value}>筛选 {filterOpen.value?"▴":"▾"}</button><button class="ghost v4-filter-clear" onClick={clearFilters}>清除</button><div class="v4-filter-fields"><select value={paperFilter.value} aria-label="按试卷筛选成绩"
             onChange={(e) => { paperFilter.value = (e.target as HTMLSelectElement).value }}>
             <option value="all">全部试卷</option>
             {paperNames.value.map((name) => <option value={name}>{name}</option>)}
@@ -266,7 +272,7 @@ export default defineComponent({
             <input type="checkbox" checked={props.pendingOnly}
               onChange={(e) => props.onPendingOnlyChange?.((e.target as HTMLInputElement).checked)} />
             只看待评
-          </label>
+          </label></div>
         </div>
 
         {props.incomplete ? (

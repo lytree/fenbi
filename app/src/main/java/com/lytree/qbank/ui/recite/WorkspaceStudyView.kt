@@ -22,8 +22,6 @@ import androidx.core.view.doOnLayout
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import com.lytree.qbank.data.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.ui.FbTitleBar
@@ -92,7 +90,7 @@ internal class WorkspaceStudyView(
     private fun saved(id: String) = ReciteOffline.copyFile(context, session, id).baseFile.exists()
     private fun marked(k: String, id: String) = prefs.getBoolean("$k:$id", false)
     private fun read(id: String) = prefs.contains("read:$id")
-    private fun title() = catalog.rows("spaces").find { it.id == space }?.getString("name") ?: "背诵学习"
+    private fun title() = catalog.rows("spaces").find { it.id == space }?.getString("name") ?: data.rows("spaces").firstOrNull { it.id == space }?.getString("name") ?: "背诵学习"
     private fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
     init {
@@ -118,6 +116,25 @@ internal class WorkspaceStudyView(
         return false
     }
 
+    /** Same-account, transient navigation state. Never reopen a detail or mark anything read. */
+    fun saveUiState() = android.os.Bundle().apply {
+        putString("owner", session.baseUrl + "|" + session.identifier)
+        putString("space",space); putInt("page",page); putInt("listY",if(current.isEmpty()) scroll.scrollY else listY)
+        putBoolean("archived",archived)
+        val f=filter
+        putString("query",f.query);putString("folder",f.folder);putString("read",f.read)
+        putStringArrayList("tags",ArrayList(f.tags));putStringArrayList("flags",ArrayList(f.flags))
+    }
+    fun restoreUiState(saved:android.os.Bundle?) {
+        if(saved==null||saved.getString("owner")!=session.baseUrl+"|"+session.identifier){load("");return}
+        space=saved.getString("space").orEmpty()
+        page=saved.getInt("page").coerceAtLeast(0);listY=saved.getInt("listY").coerceAtLeast(0)
+        homeY=if(space.isEmpty())listY else 0
+        archived=saved.getBoolean("archived")
+        filters[space]=Filters(saved.getString("query").orEmpty(),saved.getString("folder").orEmpty(),saved.getString("read").orEmpty(),
+            saved.getStringArrayList("tags").orEmpty().toMutableSet(),saved.getStringArrayList("flags").orEmpty().toMutableSet())
+        load(space)
+    }
     fun load(id: String, download: Boolean = false) {
         if (denied || !checkAccount()) return
         val ticket = ++generation
@@ -331,7 +348,8 @@ internal class WorkspaceStudyView(
         for (w in spaces) {
             val list = rows[w.id].orEmpty()
             val status = if (saved(w.id)) "已下载" else "尚未下载"
-            button(w.getString("name") + "\n已读 ${list.count { read(it.id) }} / ${list.size}  ·  $status") {
+            val summary = if (list.isEmpty()) "暂无条目" else "已读 ${list.count { read(it.id) }} / ${list.size}"
+            button(w.getString("name") + "\n$summary  ·  $status") {
                 if (!loading) load(w.id)
             }
             val card = column.getChildAt(column.childCount - 1)
@@ -385,6 +403,8 @@ internal class WorkspaceStudyView(
                     minimumWidth = dp(48)
                     minimumHeight = dp(48)
                     setPadding(0, 0, 0, 0)
+                    setBackgroundResource(R.drawable.bg_fb_card_line_ripple)
+                    setTextColor(context.getColor(R.color.fb_primary))
                     setOnClickListener { menu() }
                 }, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
             }
@@ -522,12 +542,21 @@ internal class WorkspaceStudyView(
                 showList()
             }
             button("‹ 上一页", parent = nav, enabled = page > 0) { turn(-30) }
-            nav.addView(TextView(context).apply {
-                text = "${page / 30 + 1} / ${(scope.size + 29) / 30}"
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setTextColor(context.getColor(R.color.fb_text_secondary))
-            }, LayoutParams(0, -1, 1f))
+            button("${page / 30 + 1} / ${(scope.size + 29) / 30} ▾", parent = nav) {
+                val count = (scope.size + 29) / 30
+                val field = EditText(context).apply {
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    hint = "页码 1–$count"
+                    setText((page / 30 + 1).toString()); selectAll()
+                }
+                AlertDialog.Builder(context).setTitle("跳转页码").setView(field)
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("跳转") { _, _ ->
+                        val n = field.text.toString().toIntOrNull()
+                        if (n != null && n in 1..count) { page = (n-1)*30; listY=0; showList() }
+                        else toast("请输入 1–$count 的页码")
+                    }.show().track()
+            }
             button("下一页 ›", parent = nav, active = true, enabled = page + 30 < scope.size) { turn(30) }
         }
         restore(listY)
@@ -541,43 +570,75 @@ internal class WorkspaceStudyView(
         fun heading(name: String) = TextView(context).apply { text = name; textSize = 16f; minimumHeight = dp(32) }
         root.addView(heading("筛选条目"))
         val count = heading("")
-        fun update() {
-            count.text = "匹配 ${matches(f).size} 条"
-            if (filters[space] != f) {
-                filters[space] = f.copy(tags = f.tags.toMutableSet(), flags = f.flags.toMutableSet())
-                page = 0
-                listY = 0
-            }
-        }
+        fun update() { count.text = "匹配 ${matches(f).size} 条" }
         val input = EditText(context).apply {
             hint = "搜索标题或正文"
             setText(f.query)
+            setSingleLine(true)
             doAfterTextChanged { f.query = it.toString().trim(); update() }
         }
         groups.addView(input)
-        fun group(name: String, options: Map<String, String>, one: Boolean, checked: (String) -> Boolean, change: (String) -> Unit) {
+        fun selector(name: String, options: Map<String, String>, single: Boolean, selected: () -> Set<String>, changed: (Set<String>) -> Unit) {
             if (options.isEmpty()) return
             groups.addView(heading(name))
-            val chips = ChipGroup(context).apply { isSingleSelection = one; isSelectionRequired = one }
-            groups.addView(chips)
-            options.forEach { (key, value) ->
-                chips.addView(Chip(context).apply {
-                    textSize = 12f
-                    chipMinHeight = dp(28).toFloat()
-                    text = value
-                    isCheckable = true
-                    isChecked = checked(key)
-                    setOnClickListener { change(key); update() }
-                })
+            val trigger = Button(context).apply {
+                isAllCaps = false
+                minimumHeight = dp(48)
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(12), 0)
+                setBackgroundResource(R.drawable.bg_fb_card_line_ripple)
+                setTextColor(context.getColor(R.color.fb_text_title))
+            }
+            fun refreshTrigger() {
+                val names = selected().mapNotNull(options::get)
+                trigger.text = (if (names.isEmpty()) "全部" else if (names.size == 1) names[0] else "已选 ${names.size} 项") + "  ▾"
+                trigger.contentDescription = name + "：" + trigger.text
+            }
+            refreshTrigger()
+            groups.addView(trigger, rowParams())
+            trigger.setOnClickListener {
+                val picked = selected().toMutableSet()
+                val content = vertical().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
+                val search = EditText(context).apply { hint = "搜索" + name; setSingleLine(true) }
+                val choices = android.widget.ListView(context).apply {
+                    choiceMode = if (single) android.widget.ListView.CHOICE_MODE_SINGLE else android.widget.ListView.CHOICE_MODE_MULTIPLE
+                    dividerHeight = 0
+                }
+                var visible = options.entries.toList()
+                fun populate(query: String) {
+                    visible = options.entries.filter { it.value.contains(query.trim(), ignoreCase = true) }
+                    choices.adapter = android.widget.ArrayAdapter(context,
+                        if (single) android.R.layout.simple_list_item_single_choice else android.R.layout.simple_list_item_multiple_choice,
+                        visible.map { it.value })
+                    choices.clearChoices()
+                    visible.forEachIndexed { index, item -> choices.setItemChecked(index, item.key in picked) }
+                }
+                choices.setOnItemClickListener { _, _, position, _ ->
+                    val id = visible.getOrNull(position)?.key ?: return@setOnItemClickListener
+                    if (single) { picked.clear(); picked.add(id) }
+                    else if (!picked.add(id)) picked.remove(id)
+                }
+                content.addView(search, LayoutParams(-1, -2))
+                content.addView(choices, LayoutParams(-1, minOf(dp(290), (resources.displayMetrics.heightPixels * .42).toInt())))
+                search.doAfterTextChanged { populate(it.toString()) }
+                populate("")
+                AlertDialog.Builder(context).setTitle("选择" + name).setView(content)
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确定") { _, _ ->
+                        if (CloudSync.load(context) == session) {
+                            changed(picked.toSet()); refreshTrigger(); update()
+                        }
+                    }.show()
             }
         }
-        fun MutableSet<String>.toggle(key: String) { if (!add(key)) remove(key) }
         val folders = data.rows("folders")
-        if (folders.isNotEmpty()) group("子目录", mapOf("" to "全部") + folders.associate { it.id to it.getString("name") },
-            true, { it == f.folder }) { f.folder = it }
-        group("标签", data.rows("tags").associate { it.id to it.getString("name") }, false, { it in f.tags }) { f.tags.toggle(it) }
-        group("阅读进度", mapOf("" to "全部", "已读" to "已读", "未读" to "未读"), true, { it == f.read }) { f.read = it }
-        group("学习标记", marks, false, { it in f.flags }) { f.flags.toggle(it) }
+        selector("分类", mapOf("" to "全部分类") + folders.associate { it.id to it.getString("name") },
+            true, { setOf(f.folder) }) { f.folder = it.firstOrNull().orEmpty() }
+        selector("标签", data.rows("tags").associate { it.id to it.getString("name") },
+            false, { f.tags.toSet() }) { f.tags.clear(); f.tags.addAll(it) }
+        selector("阅读进度", mapOf("" to "全部", "已读" to "已读", "未读" to "未读"),
+            true, { setOf(f.read) }) { f.read = it.firstOrNull().orEmpty() }
+        selector("学习标记", marks, false, { f.flags.toSet() }) { f.flags.clear(); f.flags.addAll(it) }
         root.addView(ScrollView(context).apply { addView(groups) }, LayoutParams(-1, 0, 1f))
         update()
         root.addView(count)
@@ -603,7 +664,10 @@ internal class WorkspaceStudyView(
             }
             builder.show().track()
         }
-        button("完成", true, parent = line) { dialog.dismiss(); showList() }
+        button("完成", true, parent = line) {
+            if (filter != f) { filters[space] = f.copy(tags=f.tags.toMutableSet(), flags=f.flags.toMutableSet()); page=0; listY=0 }
+            dialog.dismiss(); showList()
+        }
         dialog.setOnDismissListener { if (!denied && current.isEmpty() && space.isNotEmpty()) showList() }
         dialog.setContentView(root)
         root.layoutParams.height = (resources.displayMetrics.heightPixels * .8).toInt()

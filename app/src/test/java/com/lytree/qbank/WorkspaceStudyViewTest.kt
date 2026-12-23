@@ -99,7 +99,7 @@ class WorkspaceStudyViewTest {
         view.click("词汇")
         assertFalse(view.texts().first { it.text.contains("上一页") }.isEnabled)
         view.click("下一页")
-        assertTrue(view.texts().any { it.text == "2 / 2" })
+        assertTrue(view.texts().any { it.text.startsWith("2 / 2") })
         assertFalse(view.texts().first { it.text.contains("下一页") }.isEnabled)
         view.click("‹ 上一页")
         assertTrue(view.texts().any { it.text == "温故\n复习旧知" })
@@ -133,7 +133,14 @@ class WorkspaceStudyViewTest {
         fun choose(name: String) {
             bar.click("•••")
             val dialog = ShadowDialog.getLatestDialog().window!!.decorView as ViewGroup
-            dialog.click(name)
+            dialog.click("全部分类".takeIf { dialog.texts().any { t->t.text.startsWith(it) } } ?: "主要分类")
+            val picker = ShadowDialog.getLatestDialog() as android.app.AlertDialog
+            val pickerRoot = picker.window!!.decorView as ViewGroup
+            pickerRoot.descendants.filterIsInstance<EditText>().first().setText(name)
+            val results=pickerRoot.descendants.filterIsInstance<android.widget.ListView>().first()
+            assertTrue(results.adapter.count==1)
+            results.performItemClick(null,0,results.adapter.getItemId(0))
+            picker.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
             dialog.click("完成")
         }
         choose("主要分类")

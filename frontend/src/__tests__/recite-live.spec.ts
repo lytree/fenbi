@@ -23,7 +23,7 @@ it.skipIf(!process.env.RECITE_TEST_PASSWORD)('编辑保存后，独立学习会�
   expect(learner.data.value!.items[0].id).toBe(first.id)
   const study = mount(WorkspacePage, { props: { store: learner, learning: true } })
   await study.get('.ws-grid button').trigger('click')
-  await study.get('nav:last-of-type button').trigger('click')
+  await study.get('[data-entry-id]').trigger('click')
   await study.get('.ws-study button').trigger('click')
   expect(study.text()).toContain(marker)
   console.info(marker)

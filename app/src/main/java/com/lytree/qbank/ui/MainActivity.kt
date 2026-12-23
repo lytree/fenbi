@@ -9,6 +9,8 @@ import com.lytree.qbank.databinding.ActivityMainBinding
 import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.ui.paper.PaperListFragment
 import com.lytree.qbank.ui.recite.TrainingListFragment
+import com.lytree.qbank.ui.recite.ReciteHubFragment
+import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.ui.study.StudyFragment
 import com.lytree.qbank.ui.settings.SettingsFragment
 
@@ -20,6 +22,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private var activeTab = R.id.nav_records
     private var syncing = false
+    private val rootStates = mutableMapOf<Int, Fragment.SavedState>()
+    private var reciteState: Fragment.SavedState? = null
+    private var reciteArgs: Bundle? = null
+    private var stateOwner: Pair<String,String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,9 +62,19 @@ class MainActivity : AppCompatActivity() {
     private fun navigate(tabId: Int, reviewMode: String? = null, pending: Boolean = false, scores: Boolean = false) {
         val fm = supportFragmentManager
         if (fm.isStateSaved) return
+        val prior=activeTab
+        val owner=CloudSync.load(this)?.let { it.baseUrl to it.identifier }
+        if (owner!=stateOwner) {rootStates.clear();reciteState=null;reciteArgs=null;stateOwner=owner}
+        fm.executePendingTransactions()
+        val previous=fm.findFragmentById(R.id.container)
+        if(prior!=tabId && previous!=null && previous.isAdded){
+            if(previous is StudyFragment||previous is PaperListFragment) fm.saveFragmentInstanceState(previous)?.let{rootStates[prior]=it}
+            if(previous is ReciteHubFragment && previous.hasWorkspaceStudy()){
+                reciteState=fm.saveFragmentInstanceState(previous);reciteArgs=previous.arguments?.let{Bundle(it)}
+            }
+        } else if(prior==tabId && previous is ReciteHubFragment){reciteState=null;reciteArgs=null}
         activeTab = tabId
         syncSelection()
-        fm.executePendingTransactions()
         if (fm.backStackEntryCount > 0) {
             fm.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
         }
@@ -82,7 +98,13 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_settings -> SettingsFragment.newRootTab()
             else -> PaperListFragment()
         }
-        fm.beginTransaction().replace(R.id.container, root).commit()
+        if(reviewMode==null&&!scores)rootStates.remove(tabId)?.let{root.setInitialSavedState(it)}
+        if(tabId==R.id.nav_recite && reciteState!=null && reciteArgs!=null){
+            val child=ReciteHubFragment().apply { arguments=reciteArgs;setInitialSavedState(reciteState) }
+            reciteState=null;reciteArgs=null
+            fm.beginTransaction().replace(R.id.container,root).commitNow()
+            fm.beginTransaction().replace(R.id.container,child).addToBackStack(null).commit()
+        } else fm.beginTransaction().replace(R.id.container, root).commit()
     }
 
     override fun onResume() {

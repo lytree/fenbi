@@ -8,7 +8,7 @@ import WorkspaceEntryList from './WorkspaceEntryList'
 import WorkspaceImport from './WorkspaceImport'
 import { fields } from '../workspace-import'
 import { grow, growAll } from '../util'
-import { nextTick, watch, computed, defineComponent, h, onBeforeUnmount, ref, type PropType } from 'vue'
+import { nextTick, watch, computed, defineComponent, h, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import { kinds, workspaceIssue, entryDirectoryIds, type Entry, type Folder, type Space, type WorkspaceActions, type WorkspaceDraft, type Kind, type useWorkspaces } from '../workspaces'
 import type { MindMapNode } from '../types'
 import MindMapGraph from './MindMapGraph'
@@ -17,6 +17,7 @@ import './workspace.css'
 
 type State = { favorites: string[]; mastered: string[]; review: string[]; last: string }
 type Store = ReturnType<typeof useWorkspaces>
+const studyViews=new Map<string,{space:string;directory:string;query:string;tags:string[];filter:'favorites'|'review'|'mastered'|'';page:number;listY:number;pageY:number;anchor:string;meaning:boolean}>()
 function linked(store: Store, id: string) {
   return store.data.value!.links.flatMap(l => l.firstId === id ? [l.secondId] : l.secondId === id ? [l.firstId] : [])
 }
@@ -339,12 +340,13 @@ export function standalonePreview(owner:string) {
 }
 
 export default defineComponent({
-  props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean, hidePreview: Boolean, editorV2:Boolean },
+  props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean, retainView:Boolean, hidePreview: Boolean, editorV2:Boolean },
   emits: { splitDown: (_event: PointerEvent) => true, togglePreview: (_hidden: boolean) => true },
   setup(props, { expose, emit }) {
     const list = ref<HTMLElement>()
     const renaming=ref(false)
     const learnRoot=ref<HTMLElement>(), studyFilters=ref<HTMLDialogElement>(), learnCategoryQuery=ref(''), learnTagQuery=ref(''), refreshing=ref(false)
+    const learnPage=ref(0),learnDirectorySearch=ref(''),learnShowMeaning=ref(false)
     let listScroll=0, pageScroll=0, listAnchor=''
     function scrollParent(): HTMLElement|null {
       let node:HTMLElement|null=learnRoot.value??null
@@ -624,16 +626,36 @@ export default defineComponent({
       return result
     })
     const visibility = ref('all')
-    const items = computed(() => {
-      const ids = new Set([directory.value])
-      if (props.learning && directory.value) for (const { folder: f } of folderRows.value) if (f.parentId && ids.has(f.parentId)) ids.add(f.id)
+    function matchingEntries(dir:string,selectedTags:string[],stateFilter:typeof filter.value){
+      const ids = new Set([dir])
+      if (props.learning && dir) for (const { folder: f } of folderRows.value) if (f.parentId && ids.has(f.parentId)) ids.add(f.id)
       return rows.value.filter(i => i.workspaceId === spaceId.value &&
         (visibility.value === 'all' || !!i.hidden === (visibility.value === 'hidden')) &&
-        (!directory.value || entryDirectoryIds(i).some(id => ids.has(id))) && tagIds.value.every(t => i.tags.includes(t)) &&
-        (!filter.value || state.value[filter.value].includes(i.id)) &&
+        (!dir || entryDirectoryIds(i).some(id => ids.has(id))) && selectedTags.every(t => i.tags.includes(t)) &&
+        (!stateFilter || state.value[stateFilter].includes(i.id)) &&
         (!query.value || (i.title + JSON.stringify(i.body)).includes(query.value.trim())))
-    })
+    }
+    const items = computed(()=>matchingEntries(directory.value,tagIds.value,filter.value))
+    watch([spaceId,visibility,directory,query,tagIds,filter],()=>{if(props.learning){learnPage.value=0;listAnchor='';if(list.value)list.value.scrollTop=0}})
+    watch(learnPage,()=>{if(list.value)list.value.scrollTop=0})
     const current = computed(() => data.value.items.find(i => i.id === selected.value))
+    if(props.learning&&props.retainView){
+      onMounted(async()=>{
+        const saved=studyViews.get(store.progressKey)
+        if(!saved||!data.value.spaces.some(w=>w.id===saved.space))return
+        spaceId.value=saved.space;directory.value=saved.directory;query.value=saved.query;tagIds.value=[...saved.tags];filter.value=saved.filter;learnShowMeaning.value=saved.meaning
+        await nextTick()
+        learnPage.value=saved.page;listAnchor=saved.anchor;listScroll=saved.listY;pageScroll=saved.pageY
+        await nextTick()
+        if(list.value)list.value.scrollTop=listScroll
+        const parent=scrollParent();if(parent)parent.scrollTop=pageScroll
+      })
+      onBeforeUnmount(()=>{
+        if(!spaceId.value){studyViews.delete(store.progressKey);return}
+        if(!selected.value)rememberList()
+        studyViews.set(store.progressKey,{space:spaceId.value,directory:directory.value,query:query.value,tags:[...tagIds.value],filter:filter.value,page:learnPage.value,listY:listScroll,pageY:pageScroll,anchor:listAnchor,meaning:learnShowMeaning.value})
+      })
+    }
     watch([spaceId, visibility, directory, query, tagIds], () => {
       if (!props.learning && list.value) list.value.scrollTop = 0
     })
@@ -643,7 +665,7 @@ export default defineComponent({
       newEntry.value = ''
       savedAt.value = 0
       spaceId.value = id
-      if(props.learning){listScroll=0;pageScroll=0;listAnchor='';learnCategoryQuery.value='';learnTagQuery.value=''}
+      if(props.learning){listScroll=0;pageScroll=0;listAnchor='';learnPage.value=0;learnDirectorySearch.value='';learnCategoryQuery.value='';learnTagQuery.value=''}
       visibility.value = 'all'
       selected.value = directory.value = query.value = filter.value = ''
       tagIds.value = []
@@ -815,7 +837,7 @@ export default defineComponent({
       return <section class="qbody ws-edit" ref={editBody}>
         {conflict && <p role="alert">云端版本已变化。另存本机副本可保留当前修改，再查看云端版本。
           <button disabled={busy.value} onClick={() => preserveCopy(row)}>另存本机副本</button></p>}
-        <div inert={busy.value}>
+        <div class={props.editorV2&&type==="words"?"v4-word-editor":undefined} inert={busy.value}>
           {props.editorV2&&<><div class="v2-ws-title"><>{renaming.value?<input class="field v2-rename-input" aria-label="条目名称" value={row.title} onInput={e=>{row.title=(e.target as HTMLInputElement).value;dirty.value=true}} onBlur={()=>renaming.value=false} onKeydown={e=>{if(e.key==="Enter")(e.currentTarget as HTMLElement).blur()}}/>:<h2 onDblclick={()=>startRename()}>{row.title||"未命名条目"}</h2>}</><button onClick={()=>propertiesOpen.value=!propertiesOpen.value}>属性</button><button onClick={startRename}>修改名称</button></div><div class="v2-ws-meta">{meta(row)}</div></>}<div class="ws-properties" style={!props.editorV2||propertiesOpen.value?undefined:{display:'none'}}>
           <select class="field small" aria-label="所在分类" value={row.directoryId} onChange={e => {
               row.directoryId = (e.target as HTMLSelectElement).value
@@ -859,7 +881,7 @@ export default defineComponent({
           </dialog>
           </div>
           {!props.editorV2&&<label>标题<input class="field" aria-label="条目名称" v-model={row.title} onInput={() => dirty.value = true}/></label>}
-          {Object.entries(fields[type]).map(([key,label]) => <label key={key}>{label}
+          {Object.entries(fields[type]).map(([key,label]) => <label key={key} class={["v4-word-field", "v4-field-"+key]}>{label}
             {props.editorV2&&type==='words'&&('pinyin'===key||'pronunciation'===key)?<input class="field" value={String(body[key]??'')} onInput={e=>{body[key]=(e.target as HTMLInputElement).value;dirty.value=true}}/>:<textarea class="field" rows={2} value={key === 'answers' ? body.answers?.join('\n') : String(body[key] ?? '')}
               onInput={e => {
                 const el = e.target as HTMLTextAreaElement
@@ -1048,7 +1070,7 @@ export default defineComponent({
             onKeydown={e => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) manage(e,w.id) }}
             style={{ borderTopColor: w.color || 'var(--primary)' }}>
             <button aria-haspopup="dialog" aria-description="工作集操作，按 Shift+F10" onClick={() => reset(w.id)}><small>{kinds[w.kind]}</small><h3>{w.icon} {w.name}</h3>
-            <progress value={count} max={list.length || 1}/>　{count} / {list.length}</button>
+            {list.length?<><progress value={count} max={list.length}/>　{count} / {list.length}</>:<span class="ws-empty">暂无条目</span>}</button>
             {(['favorites','review'] as const).map(k => <button onClick={() => { reset(w.id); filter.value = k }}>{k === 'favorites' ? '收藏' : '复习'} {list.filter(i => state.value[k].includes(i.id)).length}</button>)}<button aria-label={w.name+' 更多操作'} onClick={e=>manage(e,w.id)}>⋯</button>
           </article>
         })}</div></section>
@@ -1212,7 +1234,7 @@ export default defineComponent({
       error.value = '已追加 ' + added.length + ' 条本机草稿，尚未发布'
       return true
     }
-    function entryControls(){if(props.learning)return h('div',{class:'ws-tools ws-learn-tools'},[h('span',items.value.length+' 条'),h('input',{placeholder:'搜索当前工作集','aria-label':'搜索当前工作集',value:query.value,onInput:(e:Event)=>query.value=(e.target as HTMLInputElement).value}),h('button',{onClick:()=>{learnCategoryQuery.value='';learnTagQuery.value='';studyFilters.value?.showModal()}},'筛选 ⋯ '+(directory.value||tagIds.value.length||filter.value?' · 已设置':''))]);return <div class="ws-tools">{!props.editorV2&&<h3>条目 · {items.value.length}</h3>}{props.editorV2&&<button class="v2-cat-trigger" onClick={()=>{categoryQuery.value='';categoryDialog.value?.showModal()}}>分类：{folders.value.find(f=>f.id===directory.value)?.name||'全部分类'} ▾</button>}<input placeholder="搜索当前工作集" v-model={query.value}/>
+    function entryControls(){if(props.learning)return h('div',{class:'ws-tools ws-learn-tools'},[h('span',items.value.length+' 条'),h('input',{placeholder:'搜索当前工作集','aria-label':'搜索当前工作集',value:query.value,onInput:(e:Event)=>query.value=(e.target as HTMLInputElement).value}),h('button',{onClick:openLearnFilters},'筛选 ⋯ '+(directory.value||tagIds.value.length||filter.value?' · 已设置':''))]);return <div class="ws-tools">{!props.editorV2&&<h3>条目 · {items.value.length}</h3>}{props.editorV2&&<button class="v2-cat-trigger" onClick={()=>{categoryQuery.value='';categoryDialog.value?.showModal()}}>分类：{folders.value.find(f=>f.id===directory.value)?.name||'全部分类'} ▾</button>}<input placeholder="搜索当前工作集" v-model={query.value}/>
         {!props.learning && <button disabled={busy.value || !folders.value.length} aria-label="条目列表操作" onClick={e => entryMenu(e)}>更多 ⋯</button>}
         {!props.learning && <button class={['ws-tag-trigger', tagIds.value.length && 'active']} disabled={!space.value}
           onClick={() => { tagQuery.value = ''; showTags.value = true; tagLibrary.value?.showModal() }}>
@@ -1245,33 +1267,60 @@ export default defineComponent({
       if(props.editorV2&&!props.learning)return <WorkbenchPanel class="v2-ws-directory" title="条目目录" meta={items.value.length+' 条'} bodyClass="ws-list v2-ws-list" bodyRef={el=>{list.value=el??undefined}} v-slots={{default:entries}}/>
       return <nav class="ws-list v2-ws-list" ref={list} onContextmenu={e=>{if(!props.learning&&e.target===e.currentTarget)entryMenu(e)}}>{entryControls()}{entries()}</nav>
     }
+    type LearnFilter = {directory:string; tags:string[]; state:typeof filter.value; meaning:boolean}
+    const learnDraft=ref<LearnFilter>({directory:'',tags:[],state:'',meaning:false})
+    const learnFilterPanel=ref<'category'|'tags'|''>('')
+    function openLearnFilters(){
+      learnDraft.value={directory:directory.value,tags:[...tagIds.value],state:filter.value,meaning:learnShowMeaning.value}
+      learnCategoryQuery.value=learnTagQuery.value='';learnFilterPanel.value=''
+      studyFilters.value?.showModal()
+    }
+    function applyLearnFilters(){
+      directory.value=learnDraft.value.directory;tagIds.value=[...learnDraft.value.tags];filter.value=learnDraft.value.state;learnShowMeaning.value=learnDraft.value.meaning
+      studyFilters.value?.close()
+    }
     function learnFilters(){
+      const d=learnDraft.value
       const categoryOptions=folderRows.value.filter(({folder:f})=>f.name.includes(learnCategoryQuery.value.trim()))
+      const tagOptions=tags.value.filter(t=>t.name.includes(learnTagQuery.value.trim()))
       const option=(value:string,label:string)=>h('option',{value},label)
       const input=(label:string,model:{value:string})=>h('input',{'aria-label':label,placeholder:label,value:model.value,onInput:(e:Event)=>model.value=(e.target as HTMLInputElement).value})
-      const button=(name:string,fn:()=>void,active?:boolean,cls?:string)=>h('button',{class:[cls,active&&'active'],...(active===undefined?{}:{'aria-pressed':active}),onClick:fn},name)
-      return h('dialog',{class:'ws-learn-filter',ref:(el:any)=>studyFilters.value=el as HTMLDialogElement,'aria-label':'工作集条目筛选'},[
-        h('div',{class:'ws-line'},[h('h3','筛选条目'),button('完成',()=>studyFilters.value?.close())]),
-        h('label',['学习状态',h('select',{value:filter.value,onChange:(e:Event)=>filter.value=(e.target as HTMLSelectElement).value as typeof filter.value},[option('','全部状态'),option('favorites','收藏'),option('review','待复习'),option('mastered','已掌握')])]),
-        h('h3','分类'),input('搜索分类',learnCategoryQuery),
-        h('div',{class:'ws-learn-filter-items'},[button('全部分类',()=>directory.value='',!directory.value),...categoryOptions.map(({folder:f,depth})=>h('button',{key:f.id,class:{active:directory.value===f.id},'aria-pressed':directory.value===f.id,style:{paddingInlineStart:10+Math.min(depth,3)*12+'px'},onClick:()=>directory.value=f.id},[f.name,h('small',String(categoryCounts.value.get(f.id)??0))]))]),
-        h('h3','标签 · '+tagIds.value.length+' 已选'),input('搜索标签',learnTagQuery),
-        h('div',{class:'ws-learn-filter-tags'},tags.value.filter(t=>t.name.includes(learnTagQuery.value.trim())).map(t=>h('button',{key:t.id,class:{active:tagIds.value.includes(t.id)},'aria-pressed':tagIds.value.includes(t.id),onClick:()=>tagIds.value=toggle(tagIds.value,t.id)},t.name))),
-        h('div',{class:'ws-line'},[button('清除筛选',()=>{directory.value='';tagIds.value=[];filter.value='';learnCategoryQuery.value=learnTagQuery.value=''}),button('查看 '+items.value.length+' 条',()=>studyFilters.value?.close(),undefined,'accent')])
+      const button=(name:string,fn:()=>void,active?:boolean,cls?:string)=>h('button',{type:'button',class:[cls,active&&'active'],...(active===undefined?{}:{'aria-pressed':active}),onClick:fn},name)
+      const name=folders.value.find(f=>f.id===d.directory)?.name||'全部分类'
+      return h('dialog',{class:'ws-learn-filter v4-learn-filter',ref:(el:any)=>studyFilters.value=el as HTMLDialogElement,'aria-label':'工作集条目筛选'},[
+        h('header',{class:'v4-filter-head'},[h('h3',learnFilterPanel.value==='category'?'选择分类':learnFilterPanel.value==='tags'?'选择标签':'筛选条目'),button(learnFilterPanel.value?'返回':'取消',()=>{if(learnFilterPanel.value)learnFilterPanel.value='';else studyFilters.value?.close()})]),
+        h('div',{class:'v4-filter-body'},[
+          learnFilterPanel.value==='category'?[input('搜索分类',learnCategoryQuery),h('div',{class:'ws-learn-filter-items'},[button('全部分类',()=>{d.directory='';learnFilterPanel.value=''},!d.directory),...categoryOptions.slice(0,60).map(({folder:f,depth})=>h('button',{key:f.id,class:{active:d.directory===f.id},'aria-pressed':d.directory===f.id,style:{paddingInlineStart:10+Math.min(depth,3)*12+'px'},onClick:()=>{d.directory=f.id;learnFilterPanel.value=''}},[f.name,h('small',String(categoryCounts.value.get(f.id)??0))])),categoryOptions.length>60?h('small','继续输入关键词定位其余分类'):null])]:
+          learnFilterPanel.value==='tags'?[input('搜索标签',learnTagQuery),h('div',{class:'ws-learn-filter-tags'},tagOptions.slice(0,60).map(t=>button(t.name,()=>d.tags=toggle(d.tags,t.id),d.tags.includes(t.id)))),tagOptions.length>60?h('small','继续输入关键词定位其余标签'):null]:
+          [h('label',['学习状态',h('select',{value:d.state,onChange:(e:Event)=>d.state=(e.target as HTMLSelectElement).value as typeof filter.value},[option('','全部状态'),option('favorites','收藏'),option('review','待复习'),option('mastered','已掌握')])]),h('div',{class:'v4-filter-row'},[h('b','分类'),button(name+' ▾',()=>learnFilterPanel.value='category')]),h('div',{class:'v4-filter-row'},[h('b','标签'),button((d.tags.length?d.tags.length+' 已选':'全部标签')+' ▾',()=>learnFilterPanel.value='tags')]),h('div',{class:'v4-filter-selected'},d.tags.map(id=>button((tags.value.find(t=>t.id===id)?.name||id)+' ×',()=>d.tags=d.tags.filter(t=>t!==id)))),space.value?.kind==='words'?h('div',{class:'v4-filter-row'},[h('b','列表摘要'),button(d.meaning?'标题 + 释义':'仅标题',()=>d.meaning=!d.meaning)]):null]
+        ]),
+        h('footer',{class:'v4-filter-footer'},[h('span',{role:'status'},'匹配 '+matchingEntries(d.directory,d.tags,d.state).length+' 条'),button('清除筛选',()=>{learnDraft.value={directory:'',tags:[],state:'',meaning:d.meaning};learnFilterPanel.value='';learnCategoryQuery.value=learnTagQuery.value=''}),button(learnFilterPanel.value?'确定选择':'应用筛选',()=>{if(learnFilterPanel.value)learnFilterPanel.value='';else applyLearnFilters()},undefined,'accent')])
+      ])
+    }
+    function learnItem(i:Entry){
+      const label=metaText(i)
+      const marks=[state.value.favorites.includes(i.id)?'收藏':'',state.value.review.includes(i.id)?'待复习':'',state.value.mastered.includes(i.id)?'已掌握':''].filter(Boolean)
+      return h('div',{key:i.id,class:['v4-learn-row',listAnchor===i.id&&'active'],onContextmenu:(e:MouseEvent)=>studyMenu(e,i)},[
+        h('button',{'data-entry-id':i.id,onClick:()=>open(i),class:['v4-learn-main',listAnchor===i.id&&'active']},[h('b',i.title),label?h('small',label):null,learnShowMeaning.value&&space.value?.kind==='words'&&i.body.meaning?h('p',String(i.body.meaning)):null]),
+        h('span',{class:'v4-learn-marks'},marks.join(' · ')||'未标记'),
+        h('button',{class:'v4-learn-menu','aria-label':i.title+' 更多操作',onClick:(e:MouseEvent)=>studyMenu(e,i)},'⋯')
       ])
     }
     function learningDirectory(){
-      return h('div',{class:'ws-columns ws-learn-entry-grid'},[
+      const choice=folderRows.value.filter(({folder:f})=>f.name.includes(learnDirectorySearch.value.trim()))
+      const pageCount=Math.max(1,Math.ceil(items.value.length/60))
+      const page=Math.min(learnPage.value,pageCount-1)
+      return h('div',{class:'ws-columns ws-learn-entry-grid v4-learn-directory'},[
         h('nav',{class:'ws-learn-directory','aria-label':'分类与标签'},[
-          h('h3','目录'),h('button',{class:{active:!directory.value},onClick:()=>{directory.value='';filter.value=''}},'全部内容'),
-          ...folderRows.value.map(({folder:f,depth})=>h('button',{key:f.id,class:{active:directory.value===f.id},style:{paddingLeft:10+Math.min(depth,4)*12+'px'},onClick:()=>directory.value=f.id},(depth?'└ ':'')+f.name)),
-          h('h3','标签'),...tags.value.map(t=>h('button',{key:t.id,class:{active:tagIds.value.includes(t.id)},onClick:()=>tagIds.value=toggle(tagIds.value,t.id)},'# '+t.name))
+          h('h3','分类'),h('input',{'aria-label':'快速搜索分类',placeholder:'搜索分类名称',value:learnDirectorySearch.value,onInput:(e:Event)=>learnDirectorySearch.value=(e.target as HTMLInputElement).value}),h('button',{class:{active:!directory.value},onClick:()=>{directory.value='';filter.value=''}},'全部内容'),
+          ...choice.slice(0,40).map(({folder:f,depth})=>h('button',{key:f.id,class:{active:directory.value===f.id},style:{paddingLeft:10+Math.min(depth,4)*12+'px'},onClick:()=>directory.value=f.id},[(depth?'└ ':'')+f.name,h('small',String(categoryCounts.value.get(f.id)??0))])),
+          choice.length>40?h('button',{onClick:()=>{openLearnFilters();learnFilterPanel.value='category'}},'查看全部分类 ›'):null,h('button',{onClick:()=>{openLearnFilters();learnFilterPanel.value='tags'}},'选择标签 ›')
         ]),
         entryControls() as any,
-        h('nav',{class:'ws-list v2-ws-list',ref:(el:any)=>list.value=el instanceof HTMLElement?el:undefined},items.value.length?items.value.map(i=>{
-          const label=metaText(i)
-          return h('button',{key:i.id,'data-entry-id':i.id,class:{active:listAnchor===i.id},onContextmenu:(e:MouseEvent)=>studyMenu(e,i),onClick:()=>open(i)},[i.title,label?h('small',label):null])
-        }):[h('p',{class:'ws-empty'},'暂无匹配条目')])
+        h('div',{class:'v4-learn-list-wrap'},[
+          h('nav',{class:'ws-list v2-ws-list',ref:(el:any)=>list.value=el instanceof HTMLElement?el:undefined},items.value.length?items.value.slice(page*60,(page+1)*60).map(learnItem):[h('p',{class:'ws-empty'},'暂无匹配条目'),h('button',{onClick:()=>{directory.value=query.value=filter.value='';tagIds.value=[]}},'清除筛选')]),
+          h('footer',{class:'v4-learn-pager','aria-label':'条目分页'},[h('button',{disabled:page===0,onClick:()=>learnPage.value=page-1},'‹ 上一页'),h('label',['第 ',h('input',{type:'number',min:1,max:pageCount,'aria-label':'跳转到页',value:page+1,onChange:(e:Event)=>{const n=Number((e.target as HTMLInputElement).value);if(Number.isFinite(n))learnPage.value=Math.max(0,Math.min(pageCount-1,Math.floor(n)-1))}}),' / '+pageCount+' 页']),h('button',{disabled:page+1>=pageCount,onClick:()=>learnPage.value=page+1},'下一页 ›')])
+        ])
       ])
     }
     function learningPage(){

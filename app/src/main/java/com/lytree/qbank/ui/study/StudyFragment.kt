@@ -138,6 +138,7 @@ class StudyFragment : Fragment(), Refreshable {
         binding.sectionSeg.visibility = View.VISIBLE
         binding.titleBar.addTextAction("学习记录") { openHistory() }
         reviewSettingsAction = binding.titleBar.addTextAction("复习偏好") { openSettings() }
+        savedInstanceState?.let { recordFilter=StudyRecordFilter(it.getLong("v4_paper"),it.getLong("v4_since"),it.getLong("v4_until"));recordFilterLabel=it.getString("v4_filter_label")?:"全部试卷" }
         reviewMode = savedInstanceState?.getString("review_mode") ?: arguments?.getString("review_mode") ?: "due"
         section = savedInstanceState?.getString("study_section")?.let { runCatching { Section.valueOf(it) }.getOrNull() }
             ?: when {
@@ -655,7 +656,7 @@ class StudyFragment : Fragment(), Refreshable {
             0.0
         }
         binding.ovToday.text = overview.todayAnswered.toString()
-        binding.ovAccuracy.text = "${(todayRate * 100).toInt()}%"
+        binding.ovAccuracy.text = if (overview.todayGraded > 0) "${(todayRate * 100).toInt()}%" else "—"
         binding.ovStreak.text = "${overview.streakDays} 天"
         binding.ovSummary.text = "累计 ${overview.doneSessions} 场 · ${overview.answeredTotal} 题"
         binding.quickDueValue.text = header.dueCount.toString()
@@ -705,6 +706,7 @@ class StudyFragment : Fragment(), Refreshable {
         outState.putString("study_section", section.name)
         outState.putBoolean("pending", section == Section.PENDING)
         outState.putString("review_mode", reviewMode)
+        outState.putLong("v4_paper",recordFilter.paperId);outState.putLong("v4_since",recordFilter.since);outState.putLong("v4_until",recordFilter.until);outState.putString("v4_filter_label",recordFilterLabel)
     }
 
     companion object {

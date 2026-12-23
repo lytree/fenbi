@@ -41,6 +41,7 @@ export default defineComponent({
     legacyPreviewToggle: { type: Boolean, default: false },
     compact: { type: Boolean, default: false },
     showToolbar: { type: Boolean, default: true },
+    responsiveToolbar:Boolean,
     showDiagnostics: { type: Boolean, default: true },
     paraClass: { type: String, default: '' },
     extraTools: { type: Function as PropType<(api: QTextFieldHandle) => any[]>, default: undefined },
@@ -49,6 +50,7 @@ export default defineComponent({
   setup(props, { emit, expose }) {
     const area = ref<HTMLTextAreaElement | null>(null)
     const mode = ref<EditMode>('edit')
+    const responsiveOpen=ref(false)
     const uploading = ref(false)
     const snapshot = ref<Snapshot | null>(null)
     const previewValue = ref(props.modelValue)
@@ -246,9 +248,10 @@ export default defineComponent({
     }
 
     return () => (
-      <div class={['qtext-field', props.compact && 'compact', props.disabled && 'disabled']}
+      <div class={['qtext-field', props.compact && 'compact', props.disabled && 'disabled',props.responsiveToolbar&&'v4-responsive-qtext',responsiveOpen.value&&'v4-qtext-open']}
         data-qfield={props.dataField} tabindex={mode.value === 'preview' ? -1 : undefined}
         onFocus={() => { if (mode.value === 'preview') handle.focus() }}>
+        {props.responsiveToolbar&&props.showToolbar&&<button type="button" class="v4-qtext-toggle" aria-label={props.ariaLabel+" 富文本工具"} aria-expanded={responsiveOpen.value} onClick={()=>responsiveOpen.value=!responsiveOpen.value}>{responsiveOpen.value?"收起富文本工具":"富文本工具 ⋯"}</button>}
         {props.showToolbar
           ? (
             <div class="qtext-tools" aria-label="题目文本工具">

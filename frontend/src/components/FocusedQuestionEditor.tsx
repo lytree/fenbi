@@ -17,7 +17,8 @@ export default defineComponent({
  setup(p) {
    const collapsed = ref(new Set<number>())
    const materialFocus = ref<number|null>(null)
-   const reading=ref(false), directoryOpen=ref(window.innerWidth/uiScale.level>=1000), linkDialog=ref<HTMLDialogElement>(), linkSet=ref(new Set<number>()), linkQuery=ref(''), linkStart=ref<number|null>(null)
+   const wideDirectory=()=>window.innerWidth/uiScale.level>=1000
+   const reading=ref(false), directoryOpen=ref(wideDirectory()), linkDialog=ref<HTMLDialogElement>(), linkSet=ref(new Set<number>()), linkQuery=ref(''), linkStart=ref<number|null>(null)
    const qs=computed(()=>currentQuestions())
    const indexes=computed(()=>visibleIndexes())
    const index=computed(()=> {const i=qs.value.findIndex(q=>q._uid===state.focused);return i>=0?i:indexes.value[0]??-1})
@@ -30,8 +31,8 @@ export default defineComponent({
    const readRef=ref<HTMLElement>()
    // Keep the chosen question independent of multi-selection and preserve group reading position.
    const choose=(i:number)=>{const q=qs.value[i];if(!q)return;state.focused=q._uid;materialFocus.value=groupAt(state.groups,i)?qs.value[groupAt(state.groups,i)!.start]._uid:null;if(!groupAt(state.groups,i))reading.value=false;if(window.innerWidth/uiScale.level<1000)directoryOpen.value=false;void nextTick(()=>{if(panel.value)panel.value.scrollTop=0})}
-   watch(()=>currentSheet(),()=>{collapsed.value=new Set();materialFocus.value=null;reading.value=false;scrollPositions.clear();directoryOpen.value=true})
-   watch(()=>p.materials,()=>{reading.value=false;directoryOpen.value=true})
+   watch(()=>currentSheet(),()=>{collapsed.value=new Set();materialFocus.value=null;reading.value=false;scrollPositions.clear();directoryOpen.value=wideDirectory()})
+   watch(()=>p.materials,()=>{reading.value=false;directoryOpen.value=wideDirectory()})
    function beginLinks(g:Group) { linkStart.value=qs.value[g.start]._uid;linkSet.value=new Set(qs.value.slice(g.start,g.end+1).map(q=>q._uid));linkQuery.value='';linkDialog.value?.showModal() }
    const linkGroup=computed(()=>state.groups.find(g=>qs.value[g.start]?._uid===linkStart.value))
    const linkPlan=computed(()=>planMaterialLinks(qs.value,linkGroup.value,linkSet.value))
@@ -64,12 +65,12 @@ export default defineComponent({
    function editPane(g:Group){const first=qs.value[g.start];return <WorkbenchPanel class="v2-main-panel" title="编辑材料" meta={g.end-g.start+1+" 道关联题"} bodyClass="v2-form-scroll" v-slots={{actions:()=> <><button onClick={()=>beginLinks(g)}>管理关联</button><button class="primary" onClick={()=>{const q=addQuestionToGroup(g.start);if(q){choose(qs.value.findIndex(x=>x._uid===q._uid));state.view='list'}}}>＋ 新建子题</button></>,default:()=> <><p class="v2-material-banner">修改后，组内所有子题共享同一材料。当前版本材料组要求题号连续。</p><QTextField key={first._uid} profile="block" rows={10} modelValue={first.material} ariaLabel="共享材料正文" onUpdate:modelValue={(text:string)=>{for(let i=g.start;i<=g.end;i++){qs.value[i].material=text;qs.value[i]._issues=null}markDirty()}} onBlur={()=>refreshGroups()}/><h3>关联题目</h3>{qs.value.slice(g.start,g.end+1).map((q,j)=><div class="v2-line v2-link-row"><b>第 {g.start+j+1} 题</b><span class="v2-ellipsis">{plain(q.stem,100)}</span><button onClick={()=>{choose(g.start+j);state.view='list'}}>打开题目</button><button onClick={()=>void unlink(g.start+j)}>解除关联</button></div>)}</>}}/>}
    return ()=>{
       const q=qs.value[index.value],g=material.value
-      return h('div',{class:['v2-focus',reading.value&&!p.materials?'v2-reading-mode':'',!directoryOpen.value&&'v2-dir-closed']},[
+      return h('div',{class:['v2-focus',reading.value&&!p.materials?'v2-reading-mode':'',!directoryOpen.value&&'v2-dir-closed',q&&!p.materials&&!reading.value&&"v4-question-focus"]},[
         h('button',{class:'v2-show-dir',onClick:()=>{directoryOpen.value=!directoryOpen.value;reading.value=false}},directoryOpen.value?'收起目录':'题目 / 材料目录'),
         !reading.value?directory():null,
         reading.value&&g&&!p.materials?readPane(g):null,
         (!reading.value||g&&!p.materials)?h(WorkbenchSplitter,{key:reading.value?'reading':'directory',storageKey:reading.value?'material-reading':'paper-directory',label:reading.value?'调整材料宽度':'调整题目目录宽度'}):null,
-        p.materials?(g?editPane(g):<section class="v2-main-panel v2-empty">暂无材料。请在题目中添加材料。</section>):q?<WorkbenchPanel class="v2-main-panel" title={"第 "+(index.value+1)+" 题 · "+TYPE_SHORT[q.type]} bodyClass="v2-form-scroll" bodyRef={el=>panel.value=el??undefined} v-slots={{actions:()=> <><button disabled={indexes.value.indexOf(index.value)<=0} onClick={()=>choose(indexes.value[indexes.value.indexOf(index.value)-1])}>上一题</button><button disabled={indexes.value.indexOf(index.value)>=indexes.value.length-1} onClick={()=>choose(indexes.value[indexes.value.indexOf(index.value)+1])}>下一题</button><a class="v2-action" href={annotationHref({paperGid:currentSheet()?.serverGid,questionGid:q.serverGid})}>讲解与批注</a><button data-question-menu data-uid={q._uid}>更多 ⋯</button></>,default:()=> <>{group.value&&groupActions(group.value)}<QuestionCard key={q._uid} question={q} index={index.value} group={group.value} focused onUnlink={()=>void unlink(index.value)}/></>}}/>:<section class="v2-main-panel v2-empty">暂无匹配题目</section>,
+        p.materials?(g?editPane(g):<section class="v2-main-panel v2-empty">暂无材料。请在题目中添加材料。</section>):q?<WorkbenchPanel class="v2-main-panel" title={"第 "+(index.value+1)+" 题 · "+TYPE_SHORT[q.type]} bodyClass="v2-form-scroll" bodyRef={el=>panel.value=el??undefined} v-slots={{actions:()=> <><button class="v4-inline-directory" aria-expanded={directoryOpen.value} onClick={()=>{directoryOpen.value=!directoryOpen.value;reading.value=false}}>目录</button><button disabled={indexes.value.indexOf(index.value)<=0} onClick={()=>choose(indexes.value[indexes.value.indexOf(index.value)-1])}>上一题</button><button disabled={indexes.value.indexOf(index.value)>=indexes.value.length-1} onClick={()=>choose(indexes.value[indexes.value.indexOf(index.value)+1])}>下一题</button><a class="v2-action" href={annotationHref({paperGid:currentSheet()?.serverGid,questionGid:q.serverGid})}>讲解与批注</a><button data-question-menu data-uid={q._uid}>更多 ⋯</button></>,default:()=> <>{group.value&&groupActions(group.value)}<QuestionCard key={q._uid} question={q} index={index.value} group={group.value} focused onUnlink={()=>void unlink(index.value)}/></>}}/>:<section class="v2-main-panel v2-empty">暂无匹配题目</section>,
         h('dialog',{ref:linkDialog,'aria-label':'管理材料关联',class:'v2-link-dialog'},[
           h('h2','管理材料关联'),h('p','当前存储格式按连续题号识别材料组；不自动改变题序。已属于其他材料的题目不允许直接覆盖。'),
           h('input',{'aria-label':'搜索题号或题干',placeholder:'搜索题号 / 题干',value:linkQuery.value,onInput:(e:Event)=>linkQuery.value=(e.target as HTMLInputElement).value}),

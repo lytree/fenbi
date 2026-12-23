@@ -35,6 +35,7 @@ export default defineComponent({
   setup(props) {
     const root = ref<HTMLElement | null>(null)
     const attributes=ref(false)
+    const activeOption=ref<string|null>(null)
 
     const growThis = () => {
       growAll(root.value)
@@ -160,7 +161,7 @@ export default defineComponent({
           }{open
             ? (
               <div class="qbody">
-                {props.focused&&<div class="v2-line"><button onClick={()=>attributes.value=!attributes.value}>属性 {attributes.value?"▴":"▾"}</button><small>{lv1||"未分类"} · {lv2||"未标二级题型"}</small></div>}<div class={["row",props.focused&&"v2-prop-row"]} style={props.focused&&!attributes.value?{display:"none"}:undefined}>
+                {props.focused&&<div class="v2-line v4-question-meta"><button onClick={()=>attributes.value=!attributes.value}>属性 {attributes.value?"▴":"▾"}</button><small>{lv1||"未分类"} · {lv2||"未标二级题型"}</small>{!group&&<><button onClick={addMaterial}>＋ 加材料</button>{props.index>0&&(currentQuestions()[props.index-1]?.material||"").trim()&&<button onClick={()=>adoptPreviousMaterial(q)}>沿用上一题材料</button>}</>}</div>}<div class={["row",props.focused&&"v2-prop-row"]} style={props.focused&&!attributes.value?{display:"none"}:undefined}>
                   <label>作答</label>
                   <select
                     class="field small" style="max-width:110px" aria-label="作答类型"
@@ -198,7 +199,7 @@ export default defineComponent({
                   </datalist>
                 </div>
 
-                {(!props.focused||!group)&& (group
+                {!props.focused&& (group
                   ? (
                     <div class="mgroup">
                       <span class="t">材料组</span>
@@ -224,6 +225,7 @@ export default defineComponent({
                   <div style="flex:1;min-width:0">
                     <QTextField
                       modelValue={q.stem}
+                       responsiveToolbar={props.focused}
                       profile="block"
                       ariaLabel="题干"
                       dataField="stem"
@@ -245,9 +247,9 @@ export default defineComponent({
                     {q.optionLayout === '2x2' ? '两列 2×2' : '单列 1×4'}
                   </button>
                 </div>
-                <div class="opts">
+                <div class={["opts",props.focused&&"v4-options"]}>
                   {q.options.map((o, index) => (
-                    <div class="opt">
+                    <div class={["opt",props.focused&&activeOption.value===o.key&&"v4-option-active"]} key={o.key}>
                       <button
                         class={['opt-key', answers.includes(o.key) && 'on']}
                         title="点一下设为正确答案"
@@ -259,6 +261,7 @@ export default defineComponent({
                         modelValue={o.text}
                         profile="inline"
                         compact
+                        showToolbar={!props.focused||activeOption.value===o.key}
                         rows={1}
                         ariaLabel={`选项 ${o.key}`}
                         dataField={`option-${index}`}
@@ -266,6 +269,7 @@ export default defineComponent({
                         onUpdate:modelValue={(value: string) => { o.text = value; markDirty() }}
                       />
                       <div class="opt-tools">
+                        {props.focused&&<button type="button" class="v4-option-edit" aria-label={"选项 "+o.key+" 富文本工具"} aria-expanded={activeOption.value===o.key} title="展开或收起图片、公式、分屏和预览工具" onClick={()=>activeOption.value=activeOption.value===o.key?null:o.key}>{activeOption.value===o.key?"收起":"⋯"}</button>}
                         {q.options.length > 2
                           ? <button title="删除该选项" onClick={() => removeOption(q, o.key)}>✕</button>
                           : null}
@@ -334,6 +338,7 @@ export default defineComponent({
                   <div style="flex:1;min-width:0">
                     <QTextField
                       modelValue={q.analysis}
+                       responsiveToolbar={props.focused}
                       profile="block"
                       ariaLabel="解析"
                       dataField="analysis"

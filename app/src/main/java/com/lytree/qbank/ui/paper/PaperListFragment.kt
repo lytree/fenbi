@@ -65,6 +65,7 @@ class PaperListFragment : Fragment(), Refreshable {
     private val structures = HashMap<Long, PaperStructure>()
 
     private var local = true
+    private var restoredList: android.os.Parcelable? = null
     private var fullSets: Map<Long, PaperSet> = emptyMap()
     private var catalogGids: Set<String>? = null
     private var localRoots: List<PaperSet> = emptyList()
@@ -95,6 +96,10 @@ class PaperListFragment : Fragment(), Refreshable {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         db = QBankDb.get(requireContext())
+        local = savedInstanceState?.getBoolean("v4_local",true) ?: true
+        @Suppress("DEPRECATION")
+        restoredList=savedInstanceState?.getParcelable("v4_list")
+        savedInstanceState?.getInt("v4_filter",R.id.filterAll)?.let { binding.studyFilter.check(it) }
         binding.titleBar.usePageTitleStyle()
         binding.studyFilter.setOnCheckedChangeListener { _, _ -> render() }
         binding.titleBar.setTitle("练习")
@@ -919,6 +924,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 loadedStructures.forEach { (id, structure) -> structures[id] = structure }
             }
             render()
+            if(roots.isNotEmpty())restoredList?.let{binding.list.layoutManager?.onRestoreInstanceState(it);restoredList=null}
         }
     }
 
@@ -1031,6 +1037,12 @@ class PaperListFragment : Fragment(), Refreshable {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadCollapsed()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("v4_local",local)
+        _binding?.let { b -> outState.putInt("v4_filter",b.studyFilter.checkedRadioButtonId); outState.putParcelable("v4_list",b.list.layoutManager?.onSaveInstanceState()) }
     }
 
     override fun onDestroyView() {

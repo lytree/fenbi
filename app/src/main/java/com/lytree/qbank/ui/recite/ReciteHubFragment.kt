@@ -68,7 +68,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         binding.titleBar.showBack(true)
         binding.titleBar.onBack = { navigateBack() }
         backCallback.isEnabled = true
-        study.load("")
+        study.restoreUiState(savedInstanceState?.getBundle("workspace_ui"))
     }
 
     override fun onResume() {
@@ -81,6 +81,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         outState.putString(KEY_SECTION, section.name)
         outState.putBoolean(KEY_OUTLINE, outlineActive)
         outState.putBoolean(KEY_DRILL, drillActive)
+        workspaces?.let { outState.putBundle("workspace_ui",it.saveUiState()) }
     }
 
     // ---------------------------------------------------------------- 段位 / 页面切换
@@ -202,6 +203,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         ReciteSection.POLITICS -> TAG_MINDMAP
     }
 
+    fun hasWorkspaceStudy():Boolean=workspaces!=null
     override fun refresh() = Unit
 
     override fun onDestroyView() {

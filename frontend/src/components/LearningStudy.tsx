@@ -331,7 +331,7 @@ export default defineComponent({
               <div class="ls-section-label"><h2>今日学习</h2><span>{s.todayAnswered?"继续保持学习节奏":"开启今天的练习"}</span></div>
               <div class="ls-stat-grid">
                 <StatCard label="今日已练" value={String(s.todayAnswered)} hint="题" accent />
-                <StatCard label="今日正确率" value={formatPercent(s.todayAccuracy)}
+                <StatCard label="今日正确率" value={s.todayGraded?formatPercent(s.todayAccuracy):"—"}
                   hint={s.todayGraded ? `${s.todayCorrect} / ${s.todayGraded} 道已判分` : '暂无已判分题'} />
                 <StatCard label="连续学习" value={`${s.streakDays} 天`} hint="今天或昨天有记录才算连着" />
               </div>
@@ -339,7 +339,7 @@ export default defineComponent({
               {last?.gids.length ? (
                 <article class="ls-continue">
                   <div>
-                    <span class="ls-kicker">继续上次</span>
+                    <span class="ls-kicker">最近练习</span>
                     <h2>{last.name || '上次练习'}</h2>
                     <p>{last.gids.length} 道题 · 优先恢复本机答案、位置和有效用时；草稿不匹配时按原题开始</p>
                   </div>
@@ -365,7 +365,7 @@ export default defineComponent({
           ) : null}
 
           {tab.value === 'records' ? (
-            <LearningRecordsPanel
+            <LearningRecordsPanel retainView={props.embeddedNavigation}
               records={records.value}
               loading={loading.value}
               error={error.value}

@@ -18,8 +18,11 @@ import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, type CatalogRow } f
 export const EditorHeader = defineComponent({
  props: { workspaceTitle:String, canLeaveWorkspace:Function as PropType<()=>boolean>, onRecords:Function as PropType<()=>void>, onPaperHome:Function as PropType<()=>void>, onWorkspaceHome:Function as PropType<()=>void>, taskActive:Boolean, onTask:Function as PropType<(active:boolean)=>void>, statsActive:Boolean, onStats:Function as PropType<()=>void> },
  setup(p) {
+   const compactMenu=ref(false)
+   const editing=()=>!p.taskActive&&!p.statsActive&&(state.mode==='paper'&&!showHome.value||state.mode==='recite'&&!!p.workspaceTitle)
    function to(mode:'paper'|'recite') {
      if(p.canLeaveWorkspace && !p.canLeaveWorkspace())return
+     compactMenu.value=false
      if(p.taskActive && state.mode===mode){p.onTask?.(false);return}
      p.onTask?.(false)
      if(mode==='paper'){showHome.value=true;p.onPaperHome?.()}
@@ -31,18 +34,19 @@ export const EditorHeader = defineComponent({
      if(state.mode!=="paper"){await switchMode("paper");if(String(state.mode)!=="paper")return}
      p.onTask?.(false);p.onStats?.()
    }
-   function tasks(){if(p.canLeaveWorkspace&&!p.canLeaveWorkspace())return;p.onTask?.(true)}
-   return () => <header class="v2-top">
+   function tasks(){if(p.canLeaveWorkspace&&!p.canLeaveWorkspace())return;compactMenu.value=false;p.onTask?.(true)}
+   return () => <header class={["v2-top",editing()&&"v4-compact-head",compactMenu.value&&"v4-head-open"]}>
      <button class={["v2-brand",p.statsActive&&"active"]} onClick={()=>void stats()} title="试卷统计" aria-label="查看试卷统计" aria-current={p.statsActive?"page":undefined}><span>粉</span><b>Fenbi</b></button>
+     {editing()&&<><span class="v4-current-mode">{state.mode==="paper"?"题库编辑":"背诵编辑"}</span><button type="button" class="v4-head-menu" aria-expanded={compactMenu.value} onClick={()=>compactMenu.value=!compactMenu.value}>{compactMenu.value?"收起菜单":"菜单 ⋯"}</button></>}
      <nav aria-label="内容模式" class="v2-modes">
        <button class={{active:state.mode==='paper'&&!p.taskActive&&!p.statsActive}} onClick={()=>to('paper')}>题库</button>
        <button class={{active:state.mode==='recite'&&!p.taskActive}} onClick={()=>to('recite')}>背诵工作集</button>
        <button class={{active:p.taskActive}} aria-current={p.taskActive?"page":undefined} onClick={tasks}>任务中心</button>
      </nav>
      <div class="v2-spacer"/>
-     <div class="scale-seg"><button title="缩小界面" onClick={zoomOut}>A−</button><button title="恢复 100%" onClick={resetScale}>{scalePercent()}</button><button title="放大界面" onClick={zoomIn}>A+</button></div>
-     <button title="切换主题" onClick={toggleTheme}>{theme.mode==='dark'?'☀':'☾'}</button>
-     <button onClick={()=>openTool('server')}>设置</button>
+     <div class="scale-seg v4-head-secondary"><button title="缩小界面" onClick={zoomOut}>A−</button><button title="恢复 100%" onClick={resetScale}>{scalePercent()}</button><button title="放大界面" onClick={zoomIn}>A+</button></div>
+     <button class="v4-head-secondary" title="切换主题" onClick={toggleTheme}>{theme.mode==='dark'?'☀':'☾'}</button>
+     <button class="v4-head-secondary" onClick={()=>openTool('server')}>设置</button>
 
    </header>
  }

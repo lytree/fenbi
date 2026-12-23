@@ -95,6 +95,7 @@ export default defineComponent({
     const NARROW_PREVIEW = 1023
     const tableMode = ref(false)
     const filterDialog=ref<HTMLDialogElement>()
+    const mobileEditorTools=ref(false)
     const taskActive=ref(false)
     const statsActive=ref(false)
     const openStats=()=>{flushDraft();taskActive.value=false;statsActive.value=true;showHome.value=true;setPreviewHidden(true)}
@@ -379,10 +380,10 @@ export default defineComponent({
 
 
                   <div class="editor-main">
-                    <div class="toolbar wb-workbar">
+                    <div class={["toolbar wb-workbar",mobileEditorTools.value&&"v4-tools-expanded"]}>
                       {/* 上行：视图切换 + 搜索 + 动作；下行：四档筛选。分两行，窄窗口才不会挤成乱码 */}
                       <div class="tb-row">
-                        <div class="seg" title="编辑视图：按题平铺 / 按材料成块">
+                        <div class="seg v4-secondary-tools" title="编辑视图：按题平铺 / 按材料成块">
                           <button
                             class={['seg-btn', state.view === 'list' && !tableMode.value && !continuousMode.value && 'on']}
                             data-view="list"
@@ -416,7 +417,7 @@ export default defineComponent({
                           onInput={onQueryInput}
                         />
                         <select
-                          class="select search-scope"
+                          class="select search-scope v4-secondary-tools"
                           title="检索范围：本卷只做本地过滤；本组 / 全库走服务端检索"
                           value={searchUi.scope}
                           disabled={!state.paper}
@@ -426,15 +427,16 @@ export default defineComponent({
                           <option value="set">本组</option>
                           <option value="all">全库</option>
                         </select>
+                        <button type="button" class="ghost sm v4-tools-toggle" aria-expanded={mobileEditorTools.value} onClick={()=>mobileEditorTools.value=!mobileEditorTools.value}>{mobileEditorTools.value?"收起工具":"工具 ⋯"}</button>
                         <button class="ghost sm wb-filter-trigger" onClick={()=>filterDialog.value?.showModal()}>筛选条件{filtersActive()?" · 已启用":""}</button>
-                        <button class="ghost sm" aria-label="题目工具" onClick={e=>context.open(e,[
+                        <button class="ghost sm v4-secondary-tools" aria-label="题目工具" onClick={e=>context.open(e,[
                           {label:continuousMode.value?"单题编辑":"连续编辑",run:()=>{state.view="list";tableMode.value=false;continuousMode.value=!continuousMode.value}},
                           {label:"批量粘贴",disabled:!state.paper,run:openPasteDialog},
                           {label:"导入文件",disabled:!state.paper,run:()=>{(document.getElementById("file-import") as HTMLInputElement|null)?.click()}},
                           {label:"查重",disabled:!state.paper,run:()=>openTool("dedupe")}
                         ])}>更多 ⋯</button>
-                        <button class="primary sm" disabled={!state.paper} onClick={()=>addQuestion()}>＋ 新题</button>
-                    {searchUi.scope === 'paper' && state.paper && <div class="ws-line wb-inline-batch">
+                        <button class="primary sm v4-secondary-tools" disabled={!state.paper} onClick={()=>addQuestion()}>＋ 新题</button>
+                    {searchUi.scope === 'paper' && state.paper && <div class={["ws-line wb-inline-batch",!chosen.length&&"v4-secondary-tools"]}>
                       <select aria-label="题目显示状态" v-model={state.visibilityFilter}>
                         <option value="all">全部状态</option><option value="shown">显示中</option><option value="hidden">已隐藏</option>
                       </select>

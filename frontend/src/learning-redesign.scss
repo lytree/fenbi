@@ -269,3 +269,51 @@
 }
 .learning-exam .le-stem,.learning-report .lr-stem { line-height:1.95; }
 .learning-exam .le-option-text img,.learning-exam .le-revealed-options img,.learning-report .lr-revealed-options img { max-width:100%;height:auto; }
+
+/* Audit v4: compact learning directories, not exam or explanation views. */
+.learning-home-v2 .ls-stat-grid{gap:7px}
+.learning-home-v2 .ls-stat{min-height:72px;padding:9px 13px;gap:3px}
+.learning-home-v2 .ls-stat b{font-size:24px}
+.learning-home-v2 .ls-continue{min-height:80px;padding:12px;gap:8px}
+.learning-home-v2 .ls-quick{min-height:66px!important;padding:9px 12px;gap:3px}
+.learning-home-v2 .ls-quick b{font-size:20px}
+.learning-home-v2 .ls-overview{gap:8px}
+.learning-home-v2 .ll-group-summary{padding:10px 13px;margin-bottom:9px}
+.learning-home-v2 .ll-group-current h2{font-size:16px}
+.learning-home-v2 .ll-paper-tools :is(select,button){border:1px solid var(--border-secondary);border-radius:7px;min-height:36px;background:var(--bg-container);color:var(--text);padding:6px 9px}
+.learning-home-v2 .ll-paper-grid.v4-paper-list{grid-template-columns:minmax(0,1fr);gap:5px}
+.learning-home-v2 .v4-paper-list .ll-paper-card{flex-direction:row;align-items:center;min-height:56px;padding:9px 12px;gap:9px;flex-wrap:wrap}
+.learning-home-v2 .v4-paper-list .ll-paper-card>div:first-child{flex:1 1 170px;min-width:0}
+.learning-home-v2 .v4-paper-list .ll-paper-card .ll-kicker{display:none}
+.learning-home-v2 .v4-paper-list .ll-paper-card h2{margin:0;font-size:15px}
+.learning-home-v2 .v4-paper-list .ll-paper-actions{width:auto;flex:0 1 auto;border:0;padding:0}
+.learning-home-v2 .v4-learning-filter{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.learning-home-v2 .v4-learning-filter .v4-filter-fields{display:flex;align-items:center;flex-wrap:wrap;gap:7px;flex:1 1 420px;min-width:0}
+.learning-home-v2 .v4-learning-filter :is(select,input[type=search],button){min-height:38px;max-width:100%;padding:6px 9px;border:1px solid var(--border-secondary);border-radius:7px;background:var(--bg-container);color:var(--text);font:inherit}
+.learning-home-v2 .v4-learning-filter label{min-height:38px;display:inline-flex;align-items:center;gap:6px}
+.learning-home-v2 .v4-learning-filter .v4-filter-toggle{display:none}
+.learning-home-v2 .v4-calc-setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,260px);align-items:start;gap:10px}
+.learning-home-v2 .v4-calc-setup>.lc-card:nth-child(1){grid-column:2;grid-row:1}
+.learning-home-v2 .v4-calc-setup>.lc-card:nth-child(2){grid-column:1;grid-row:1/3}
+.learning-home-v2 .v4-calc-setup>.lc-card:nth-child(3){grid-column:2;grid-row:2}
+.learning-home-v2 .v4-calc-setup>.lc-hint{grid-column:1/-1}
+.learning-home-v2 .v4-calc-setup .v4-calc-group{margin:8px 0}
+.learning-home-v2 .v4-calc-setup .v4-calc-group h3{font-size:13px;margin:0 0 5px;color:var(--text-secondary)}
+.learning-home-v2 .v4-calc-setup .lc-kind-grid{gap:5px}
+.learning-home-v2 .v4-calc-setup .lc-kind{min-height:36px}
+@media(max-width:760px){
+ .learning-home-v2 .v4-learning-filter .v4-filter-toggle{display:inline-flex}
+ .learning-home-v2 .v4-learning-filter:not(.v4-filter-open) .v4-filter-fields{display:none}
+ .learning-home-v2 .v4-learning-filter .v4-filter-fields{flex-basis:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .learning-home-v2 .v4-learning-filter :is(select,input[type=search],button,label){min-height:44px;min-width:0}
+ .learning-home-v2 .v4-learning-filter input[type=search]{flex:1 1 120px}
+ .learning-home-v2 .ls-stat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .learning-home-v2 .ls-stat-grid>.ls-stat:last-child{grid-column:auto}
+ .learning-home-v2 .ls-stat{min-height:72px;padding:7px 8px}
+ .learning-home-v2 .ls-stat b{font-size:20px}
+ .learning-home-v2 .ls-quick{min-height:58px!important}
+ .learning-home-v2 .v4-paper-list .ll-paper-actions{width:100%;flex-basis:100%}
+ .learning-home-v2 .v4-calc-setup{grid-template-columns:minmax(0,1fr)}
+ .learning-home-v2 .v4-calc-setup>.lc-card{grid-column:auto!important;grid-row:auto!important}
+ .learning-home-v2 .v4-calc-setup>.lc-card:nth-child(3){position:sticky;bottom:62px;z-index:5;box-shadow:var(--shadow)}
+}
