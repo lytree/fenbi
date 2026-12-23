@@ -12,6 +12,7 @@ import {
 import type { OfflineOwner, OutboxItem } from './offline-db'
 import { learningApi } from './learning-api'
 import { loadServerSession, request } from './server-api'
+import { learningClientHeaders } from './learning-client'
 
 export interface OutboxSummary {
   pending: number
@@ -130,6 +131,7 @@ export async function flushOutbox(
           method: 'POST',
           headers: {
             'content-type': 'application/json',
+            ...learningClientHeaders(session),
             'Idempotency-Key': item.idempotencyKey || `web-outbox:${item.id}`,
           },
           body: JSON.stringify({

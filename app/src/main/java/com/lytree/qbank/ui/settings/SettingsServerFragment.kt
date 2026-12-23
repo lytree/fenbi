@@ -7,6 +7,8 @@ import android.view.ViewGroup
 import androidx.activity.addCallback
 import com.lytree.qbank.R
 import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.cloud.LearningClientIdentity
+import com.lytree.qbank.data.cloud.RecordSyncCoordinator
 import com.lytree.qbank.data.cloud.ServerDiscovery
 import com.lytree.qbank.databinding.FragmentSettingsServerBinding
 import com.lytree.qbank.ui.FbDialog
@@ -46,6 +48,7 @@ class SettingsServerFragment : SettingsTaskFragment() {
 
         binding.btnLogin.setOnClickListener { login() }
         binding.btnLogout.setOnClickListener { logout() }
+        binding.btnRenameLearningClient.setOnClickListener { renameLearningClient() }
         binding.btnDiscover.setOnClickListener { discoverAndFill(manual = true) }
 
         renderSession()
@@ -147,6 +150,33 @@ class SettingsServerFragment : SettingsTaskFragment() {
         toast("已退出登录，本地数据不受影响")
     }
 
+    private fun renameLearningClient() {
+        val context = requireContext().applicationContext
+        val session = CloudSync.load(context) ?: return toast("请先登录")
+        val identity = LearningClientIdentity.current(context, session)
+        val field = android.widget.EditText(requireContext()).apply {
+            setSingleLine(true)
+            setText(identity.name)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(64))
+            selectAll()
+        }
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("学习端名称（当前账号内唯一）")
+            .setView(field)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ ->
+                val name = field.text.toString().trim()
+                if (name.isBlank()) toast("名称不能为空")
+                else runTask("正在校验名称…") {
+                    val saved = RecordSyncCoordinator.rename(context, session, name)
+                    check(CloudSync.load(context) == session) { "登录已变更" }
+                    check(saved.isNotBlank())
+                    RecordSyncCoordinator.request(context)
+                    withContext(Dispatchers.Main) { renderSession(); toast("学习端名称已保存") }
+                }
+            }.show()
+    }
+
     private fun renderSession() {
         if (_binding == null) return
         val session = CloudSync.load(requireContext())
@@ -155,6 +185,9 @@ class SettingsServerFragment : SettingsTaskFragment() {
         } else {
             "未登录。登录后可以下载题库、同步作答记录与上传备份。"
         }
+        binding.tvLearningClient.text = if (session == null) "学习端名称：未登录"
+            else "学习端名称：${LearningClientIdentity.current(requireContext(), session).name}"
+        binding.btnRenameLearningClient.isEnabled = session != null && !busy
         binding.btnLogin.isEnabled = !busy
         binding.btnDiscover.isEnabled = !busy
         binding.btnLogout.visibility = if (session != null) View.VISIBLE else View.GONE

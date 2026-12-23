@@ -9,6 +9,7 @@ public sealed class RecordRow
 {
     [Key, Column("gid")] public string Gid { get; set; } = "";
     [Column("account_id")] public string AccountId { get; set; } = "";
+    [Column("source_device_id")] public string SourceDeviceId { get; set; } = "";
     [Column("paper_gid")] public string PaperGid { get; set; } = "";
     [Column("paper_name")] public string PaperName { get; set; } = "";
     [Column("name")] public string Name { get; set; } = "";

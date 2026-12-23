@@ -126,6 +126,7 @@ object CloudSync {
             .putString(KEY_TOKEN, session.token)
             .putLong(KEY_EXPIRES, session.expiresAt)
             .apply()
+        RecordSyncCoordinator.request(context)
     }
 
     fun clear(context: Context) {
@@ -585,11 +586,24 @@ object CloudSync {
         }
     }
 
-    fun uploadRecords(session: Session, file: File): JSONObject {
+    suspend fun registerLearningClient(session: Session, id: String, name: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val conn = open("${session.baseUrl}/v1/learning-clients/$id", "PUT", session.token)
+            try {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(JSONObject().put("name", name).put("platform", "android")
+                    .toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode == 404) throw CloudSyncException("Server does not support client names", "HTTP_404")
+                JSONObject(readText(conn))
+            } finally { conn.disconnect() }
+        }
+    fun uploadRecords(session: Session, file: File, clientId: String = ""): JSONObject {
         val conn = open("${session.baseUrl}/v1/record-backups", "POST", session.token)
         try {
             conn.doOutput = true
             conn.setFixedLengthStreamingMode(file.length())
+            if (clientId.isNotBlank()) conn.setRequestProperty("x-qbank-device", clientId)
             conn.setRequestProperty("Content-Type", "application/json")
             file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it) } }
             return JSONObject(readText(conn))

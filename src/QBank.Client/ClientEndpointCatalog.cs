@@ -10,6 +10,7 @@ public static class ClientEndpointCatalog
     {
         app.MapAuthEndpoints();
         app.MapDeviceEndpoints();
+        app.MapLearningClientEndpoints();
 
         app.MapLibraryReadEndpoints();
         app.MapContentV2Endpoints();

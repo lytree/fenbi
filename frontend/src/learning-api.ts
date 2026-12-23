@@ -16,6 +16,7 @@ import {
 import type { OfflineOwner, OfflineRecord, OutboxSeed } from './offline-db'
 import { withdrawRecord } from './review'
 import { portableRecord, readRecordBackup } from './record-backup'
+import { learningClientHeaders } from './learning-client'
 
 export type LearningRecordList = LearningRecordSummary[] & {
   /** 服务端还有页未取到；当前数组是可用的部分结果。 */
@@ -356,7 +357,7 @@ function mergeLocalSummaries(
 export interface RecordBackupVersion {
   id: string
   createdAt: number
-  manifest: { source: string; count: number; beforeRestore?: boolean }
+  manifest: { source: string; count: number; beforeRestore?: boolean; clientId?: string; clientName?: string; migrationFrom?: string; targetClientId?: string; targetClientName?: string }
 }
 
 const backupPath = '/v1/record-backups'
@@ -381,7 +382,7 @@ async function captureRecords(s: ServerSession, owner: OfflineOwner, beforeResto
   const body = JSON.stringify({ schemaVersion: 2, source: 'web', beforeRestore, records: [...records.values()].map(portableRecord) })
   if (new Blob([body]).size >= 25 * 1024 * 1024) throw new Error('学习记录备份需小于 25 MB')
   const saved = await request<{ id: string; count: number }>(s, backupPath, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...learningClientHeaders(s) }, body,
   })
   if (!saved?.id || saved.count !== records.size) throw new Error('服务器未确认备份，操作已停止')
   return { saved, local, hidden, remoteGids: page.rows.map(row => row.gid) }
@@ -727,6 +728,7 @@ export const learningApi = {
             'content-type': 'application/json',
             accept: 'application/json',
             authorization: `Bearer ${s.token}`,
+            ...learningClientHeaders(s),
             'Idempotency-Key': input.idempotencyKey || `web-submit:${recordGid}:${baseRev}`,
           },
           body: JSON.stringify({ items }),

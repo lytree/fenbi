@@ -36,6 +36,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
     public DbSet<ImportRow> Imports => Set<ImportRow>();
     public DbSet<DeviceRow> Devices => Set<DeviceRow>();
+    public DbSet<LearningClientRow> LearningClients => Set<LearningClientRow>();
     public DbSet<ReciteDocRow> ReciteDocs => Set<ReciteDocRow>();
     public DbSet<RecordQuestionSnapshotRow> RecordQuestionSnapshots => Set<RecordQuestionSnapshotRow>();
     public DbSet<GradingRevisionRow> GradingRevisions => Set<GradingRevisionRow>();
@@ -106,6 +107,9 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<AuditLogRow>().HasIndex(a => new { a.AccountId, a.Id });
         model.Entity<ImportRow>().HasIndex(i => new { i.AccountId, i.CreatedAt });
         model.Entity<DeviceRow>().HasIndex(d => new { d.AccountId, d.CreatedAt });
+        model.Entity<LearningClientRow>().HasKey(d => new { d.AccountId, d.ClientId });
+        model.Entity<LearningClientRow>().HasIndex(d => new { d.AccountId, d.NameKey }).IsUnique()
+            .HasDatabaseName("ux_learning_client_name");
         model.Entity<ReciteDocRow>().HasKey(d => new { d.AccountId, d.Subject });
         model.Entity<RecordQuestionSnapshotRow>().HasKey(s => new { s.RecordGid, s.QuestionGid });
         model.Entity<RecordQuestionSnapshotRow>().HasIndex(s => new { s.RecordGid, s.Position });
@@ -441,6 +445,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
 
             var columns = new (string Name, string Ddl)[]
             {
+                ("source_device_id", "TEXT NOT NULL DEFAULT ''"),
                 ("client_session_id", "TEXT NOT NULL DEFAULT ''"),
                 ("session_mode", "TEXT NOT NULL DEFAULT ''"),
                 ("source_type", "TEXT NOT NULL DEFAULT ''"),

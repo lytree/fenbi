@@ -43,7 +43,19 @@ public static class DatabaseSetup
             CREATE INDEX IF NOT EXISTS idx_ai_jobs_state ON ai_grading_job_items(state, created_at);
             CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_job_active ON ai_grading_job_items(account_id,record_gid,question_gid) WHERE state IN ('queued','running');
             """);
-        if (!db.Database.IsSqlite()) return;
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS learning_clients(
+                account_id TEXT NOT NULL, client_id TEXT NOT NULL, name TEXT NOT NULL,
+                name_key TEXT NOT NULL, platform TEXT NOT NULL, created_at BIGINT NOT NULL,
+                last_seen_at BIGINT NOT NULL, PRIMARY KEY(account_id, client_id)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_learning_client_name ON learning_clients(account_id, name_key);
+            """);
+        if (!db.Database.IsSqlite())
+        {
+            db.Database.ExecuteSqlRaw("ALTER TABLE records ADD COLUMN IF NOT EXISTS source_device_id TEXT NOT NULL DEFAULT ''");
+            return;
+        }
         db.EnsureExtraSchema();
         db.EnsureRecordSessionColumns();
         db.EnsurePaperMetadataColumns();

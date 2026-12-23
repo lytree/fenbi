@@ -173,4 +173,54 @@ class SyncPayloadTest {
         assertEquals("false", helper.reviewPreference("includePartialWrong"))
         assertEquals(1, changeCount("review_preference"))
     }
+
+    @Test
+    fun recordHeaderPrecedesChildrenAndRejectedItemRemainsPending() = kotlinx.coroutines.runBlocking {
+        val rid = newSession()
+        val session = com.lytree.qbank.data.cloud.CloudSync.Session("http://test", "account", "token", 0)
+        val batches = mutableListOf<List<String>>()
+        var reject = true
+        val engine = com.lytree.qbank.data.cloud.SyncEngine(helper, pushTransport = { _, items, _, _ ->
+            val entities = (0 until items.length()).map { items.getJSONObject(it).getString("entity") }
+            batches += entities
+            entities.mapIndexed { index, entity ->
+                com.lytree.qbank.data.cloud.CloudSync.PushOutcome(index,
+                    if (entity == "record_item" && reject) "rejected" else "applied", rev = 1,
+                    error = if (entity == "record_item" && reject) org.json.JSONObject().put("message", "test rejection") else null)
+            }
+        })
+        val first = engine.sync(session, pushOnly = true)
+        assertEquals(listOf("record"), batches.first())
+        assertEquals(2, batches[1].count { it == "record_item" })
+        assertTrue(first.errors.isNotEmpty())
+        assertEquals(2, helper.pendingChanges(200, listOf("record_item")).size)
+        assertEquals(1, helper.syncRevOf("record", helper.gidOf("record", rid)!!))
+        reject = false
+        val second = engine.sync(session, pushOnly = true)
+        assertTrue(second.errors.isEmpty())
+        assertTrue(helper.pendingChanges(200, listOf("record","record_item")).isEmpty())
+    }
+
+    @Test
+    fun legacyRejectedChildrenAreRequeuedWithoutDuplicatingRecord() {
+        val rid = newSession()
+        val gid = helper.gidOf("record", rid)!!
+        helper.setSyncRev("record", gid, 1)
+        helper.markChangesPushed(helper.pendingChanges(200, listOf("record","record_item")).map { it.id })
+        helper.prepareRecordSyncQueue()
+        assertEquals(2, helper.pendingChanges(200, listOf("record_item")).size)
+        assertTrue(helper.pendingChanges(200, listOf("record")).isEmpty())
+        helper.prepareRecordSyncQueue()
+        assertEquals(2, helper.pendingChanges(200, listOf("record_item")).size)
+    }
+
+    @Test
+    fun legacyCompletedRecordWithoutOutboxIsQueued() {
+        val rid = newSession()
+        db.execSQL("UPDATE records SET submitted_at = 1234, status = 'done' WHERE id = ?", arrayOf(rid))
+        db.execSQL("DELETE FROM change_log WHERE local_id = ?", arrayOf(rid))
+        helper.prepareRecordSyncQueue()
+        assertEquals(1, helper.pendingChanges(200, listOf("record")).size)
+        assertEquals(2, helper.pendingChanges(200, listOf("record_item")).size)
+    }
 }

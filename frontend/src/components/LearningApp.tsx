@@ -29,6 +29,7 @@ import ServerLogin from './ServerLogin'
 import { startOutboxAutoSync } from '../offline-sync'
 import { offlineCapabilities, registerOfflineShell } from '../offline-sw'
 import { loadServerSession } from '../server-api'
+import { registerLearningClient } from '../learning-client'
 import { clearServerSession } from '../server-api'
 import { initTheme, theme, toggleTheme } from '../theme'
 import { reviewTasksEnabled } from '../platform'
@@ -68,6 +69,8 @@ export default defineComponent({
 
     const prepare = async () => {
       if (!hasSession()) return
+      const namedSession = loadServerSession()
+      if (namedSession) void registerLearningClient(namedSession).catch(() => {})
       ready.value = false
       loadError.value = ''
       try {

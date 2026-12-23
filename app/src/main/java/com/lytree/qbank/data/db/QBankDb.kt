@@ -131,6 +131,7 @@ data class QuestionSearchHit(
  * 本地试卷存储。用原生 SQLiteOpenHelper，不引入 Room，避免注解处理器带来的构建复杂度。
  */
 class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+    private val syncContext = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) {
         createPaperTables(db)
@@ -1281,7 +1282,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             put("updated_at", System.currentTimeMillis())
             put("pushed", 0)
         }
-        return db.insert("change_log", null, values)
+        val changeId = db.insert("change_log", null, values)
+        if (changeId > 0) com.lytree.qbank.data.cloud.RecordSyncCoordinator.changed(syncContext, entity)
+        return changeId
     }
 
     private fun appendChange(
@@ -1306,6 +1309,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             put("updated_at", System.currentTimeMillis())
             put("pushed", 0)
         })
+        com.lytree.qbank.data.cloud.RecordSyncCoordinator.changed(syncContext, entity)
     }
 
     /** 服务端上行成功后记下 rev，下一次改动用它当 baseRev。 */
@@ -1344,6 +1348,74 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         return out
     }
 
+    /**
+     * Repair legacy outbox ordering and previously rejected child rows.
+     * Only rows with an existing matching record and prior local change are eligible.
+     */
+    fun pendingRecordSyncCount(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM change_log WHERE pushed = 0 AND entity IN ('record','record_item','record_answer','draft_answer','review_event','review_preference','record_tombstone')",
+        null
+    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    fun prepareRecordSyncQueue() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (syncState("recordSyncRepairV2") != "1") {
+                db.execSQL("""
+                    UPDATE change_log SET pushed = 0
+                    WHERE pushed = 1 AND entity IN ('record_item','record_answer')
+                      AND EXISTS (SELECT 1 FROM active_records r
+                        JOIN questions q ON q.id = change_log.ref_id
+                        WHERE r.id = change_log.local_id AND r.gid <> ''
+                          AND (change_log.gid = q.gid OR change_log.gid = r.gid || ':' || q.gid)
+                          AND EXISTS (SELECT 1 FROM change_log h WHERE h.entity = 'record'
+                            AND h.local_id = r.id AND h.gid = r.gid)
+                          AND NOT EXISTS (SELECT 1 FROM sync_state v
+                            WHERE v.key = 'rev:' || change_log.entity || ':' || r.gid || ':' || q.gid
+                              AND CAST(v.value AS INTEGER) > 0))
+                """.trimIndent())
+                val legacy = db.rawQuery("""
+                    SELECT r.id FROM active_records r
+                    WHERE r.submitted_at > 0 AND IFNULL(r.server_rev,0) = 0
+                      AND NOT EXISTS (SELECT 1 FROM change_log h WHERE h.entity = 'record'
+                        AND h.local_id = r.id AND h.gid = r.gid)
+                      AND NOT EXISTS (SELECT 1 FROM sync_state v WHERE v.key = 'rev:record:' || r.gid
+                        AND CAST(v.value AS INTEGER) > 0)
+                """.trimIndent(), null).use { c ->
+                    buildList { while (c.moveToNext()) add(c.getLong(0)) }
+                }
+                legacy.forEach { id ->
+                    val gid = ensureGid(db, "record", id, "")
+                    appendChange(db, "record", id, gid, "upsert", 0)
+                    listSessionItems(id).forEach { item ->
+                        val qGid = ensureGid(db, "question", item.questionId, "")
+                        appendChange(db, "record_item", id, "$gid:$qGid", "upsert", 0, item.questionId)
+                    }
+                    db.rawQuery("SELECT question_id FROM record_answers WHERE record_id = ?", arrayOf(id.toString()))
+                        .use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+                        .forEach { qid ->
+                            val qGid = ensureGid(db, "question", qid, "")
+                            appendChange(db, "record_answer", id, qGid, "upsert", 0, qid)
+                        }
+                }
+                setSyncState("recordSyncRepairV2", "1")
+            }
+            val records = db.rawQuery("""
+                SELECT DISTINCT r.id, r.gid FROM active_records r
+                JOIN change_log c ON c.local_id = r.id AND c.pushed = 0
+                WHERE c.entity IN ('record_item','record_answer','draft_answer') AND r.gid <> ''
+                  AND NOT EXISTS (SELECT 1 FROM change_log h WHERE h.entity = 'record'
+                    AND h.local_id = r.id AND h.gid = r.gid AND h.pushed = 0)
+                  AND NOT EXISTS (SELECT 1 FROM sync_state v WHERE v.key = 'rev:record:' || r.gid
+                    AND CAST(v.value AS INTEGER) > 0)
+            """.trimIndent(), null).use { c ->
+                buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) }
+            }
+            records.forEach { (id, gid) -> appendChange(db, "record", id, gid, "upsert", 0) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     /** 上行成功后标记这些变更已推送。 */
     fun markChangesPushed(ids: Collection<Long>) {
         if (ids.isEmpty()) return
@@ -4168,6 +4240,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 put("last_saved_at", startedAt)
             }
             val id = db.insertOrThrow("records", null, cv)
+            appendChange(db, "record", id, ensureGid(db, "record", id, ""), "upsert", 0)
             if (items.isNotEmpty()) {
                 insertSessionItems(db, id, items, startedAt)
                 originalQuestions.forEach { q -> setInitialSnapshot(db, id, q.id, q) }
@@ -4834,6 +4907,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 put("last_saved_at", startedAt)
             }
             val rid = db.insertOrThrow("records", null, cv)
+            appendChange(db, "record", rid, ensureGid(db, "record", rid, ""), "upsert", 0)
             insertSessionItems(db, rid, items, startedAt)
             db.execSQL(
                 "UPDATE records SET content_fingerprint = ? WHERE id = ?",

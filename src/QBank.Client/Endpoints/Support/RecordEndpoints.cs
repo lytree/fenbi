@@ -10,7 +10,7 @@ public static class RecordEndpoints
     public static IEndpointRouteBuilder MapRecordEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/v1/records", async (HttpRequest request, QBankDbContext db,
-            string? paperGid, string? setId, string? status, int? limit, int? offset) =>
+            string? paperGid, string? setId, string? status, string? deviceId, int? limit, int? offset) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
@@ -18,6 +18,7 @@ public static class RecordEndpoints
             var take = Math.Clamp(limit ?? 100, 1, 500);
 
             var query = db.Records.AsNoTracking().Where(r => r.AccountId == account.Id);
+            if (deviceId is { Length: > 0 }) query = query.Where(r => r.SourceDeviceId == deviceId);
             if (paperGid is { Length: > 0 }) query = query.Where(r => r.PaperGid == paperGid);
             if (setId is { Length: > 0 })
             {
@@ -65,6 +66,7 @@ public static class RecordEndpoints
                 return new
                 {
                     gid = r.Gid,
+                    sourceDeviceId = r.SourceDeviceId,
                     clientSessionId = r.ClientSessionId,
                     paperGid = r.PaperGid,
                     paperName = r.PaperName,
@@ -208,6 +210,7 @@ public static class RecordEndpoints
             return Results.Json(new
             {
                 gid = record.Gid,
+                sourceDeviceId = record.SourceDeviceId,
                 clientSessionId = record.ClientSessionId,
                 submissionId = record.SubmissionId,
                 paperGid = record.PaperGid,

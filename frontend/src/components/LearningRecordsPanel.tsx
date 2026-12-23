@@ -7,6 +7,7 @@ import type {
 } from '../learning-api'
 import { formatDuration } from '../learning-model'
 import { loadServerSession } from '../server-api'
+import { learningClient, registerLearningClient } from '../learning-client'
 import type { RecordBackupVersion } from '../learning-api'
 import {
   filterRecordSummaries, paginate, recordPaperNames,
@@ -63,6 +64,24 @@ export default defineComponent({
     const actingGid = ref('')
     const actionNote = ref('')
     const backupBusy = ref(false)
+    const clientName = ref('')
+    const nameEditing = ref(false)
+    const renameBusy = ref(false)
+    const openName = () => {
+      const s = loadServerSession(); if (!s) return
+      clientName.value = learningClient(s).name
+      nameEditing.value = !nameEditing.value
+    }
+    async function saveName() {
+      const s = loadServerSession(); if (!s || renameBusy.value || !clientName.value.trim()) return
+      renameBusy.value = true
+      try {
+        const saved = await registerLearningClient(s, clientName.value.trim())
+        clientName.value = saved.name; nameEditing.value = false
+        actionNote.value = '学习端名称已保存：' + saved.name
+      } catch (e) { actionNote.value = e instanceof Error ? e.message : '名称登记失败' }
+      finally { renameBusy.value = false }
+    }
     const versions = ref<RecordBackupVersion[] | null>(null)
     async function backup(action: 'upload' | 'list' | 'download' | 'restore', version?: RecordBackupVersion) {
       if (backupBusy.value) return
@@ -74,12 +93,16 @@ export default defineComponent({
         : action === 'upload' ? '正在备份当前账号全部学习记录…' : '正在读取备份…'
       try {
         const api = await import('../learning-api')
+        const s = loadServerSession()
+        if (s && (action === 'upload' || action === 'restore')) await registerLearningClient(s)
         if (action === 'upload') {
           const saved = await api.uploadRecordBackup()
           versions.value = null
           actionNote.value = `已备份 ${saved.count} 条，版本 ${saved.id.slice(-8)}`
         } else if (action === 'list') {
-          versions.value = (await api.recordBackupVersions()).versions
+          const all = (await api.recordBackupVersions()).versions
+          const id = s ? learningClient(s).id : ''
+          versions.value = all.filter(v => !v.manifest.targetClientId || v.manifest.targetClientId === id)
           actionNote.value = versions.value.length ? '' : '暂无学习记录备份'
         } else if (action === 'restore' && version) {
           const saved = await api.restoreRecordBackup(version)
@@ -241,14 +264,20 @@ export default defineComponent({
     return () => (
       <section class="ls-records ls-records-shared" aria-label="成绩记录">
         {loadServerSession() ? <div>
+          <button class="ghost sm" onClick={openName}>学习端名称</button>
+          {nameEditing.value ? <div>
+            <input aria-label="学习端名称（账号内唯一）" maxlength={64} value={clientName.value}
+              onInput={e=>clientName.value=(e.target as HTMLInputElement).value}/>
+            <button class="ghost sm" disabled={renameBusy.value || !clientName.value.trim()} onClick={()=>void saveName()}>保存名称</button>
+          </div> : null}
           <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('upload')}>备份全部学习记录到服务器</button>
           <button class="ghost sm" disabled={backupBusy.value} onClick={() => {
             if (versions.value) versions.value = null
             else void backup('list')
           }}>{versions.value ? '收起版本' : '备份版本'}</button>
           {versions.value?.map(v => <div key={v.id}>
-            {new Date(v.createdAt).toLocaleString()} · {v.manifest.source} · {v.manifest.count} 条 · {v.id.slice(-8)}
-            {v.manifest.beforeRestore ? ' · 恢复前自动备份' : ''}
+            {new Date(v.createdAt).toLocaleString()} · {v.manifest.clientName || v.manifest.source} · {v.manifest.count} 条 · {v.id.slice(-8)}
+            {v.manifest.migrationFrom ? ' · 定向迁移，等待恢复' : v.manifest.beforeRestore ? ' · 恢复前自动备份' : ''}
             <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('download', v)}>下载 JSON</button>
             <button class="ghost sm" disabled={backupBusy.value}
               onClick={() => backup('restore', v)}>恢复此版本</button>

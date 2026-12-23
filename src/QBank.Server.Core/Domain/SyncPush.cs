@@ -679,7 +679,9 @@ public static class SyncPush
                 if (existing is null)
                 {
                     if (baseRev != 0) return PushConflict(index, 0);
-                    var record = new RecordRow { Gid = gid, AccountId = account.Id, Rev = 1 };
+                    var registeredDevice = await db.LearningClients.AnyAsync(c => c.AccountId == account.Id && c.ClientId == deviceId)
+                        ? deviceId : "";
+                    var record = new RecordRow { Gid = gid, AccountId = account.Id, Rev = 1, SourceDeviceId = registeredDevice };
                     RecordStore.ApplyRecord(record, payload, now);
                     db.Records.Add(record);
                     var change = Accounts.RecordChange(db, account.Id, "record", gid, "upsert", 1, now);
@@ -693,6 +695,8 @@ public static class SyncPush
                 {
                     return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 }
+                if (existing.SourceDeviceId.Length == 0 && await db.LearningClients.AnyAsync(c => c.AccountId == account.Id && c.ClientId == deviceId))
+                    existing.SourceDeviceId = deviceId;
                 RecordStore.ApplyRecord(existing, payload, now);
                 existing.Rev += 1;
                 if (existing.Status == SessionContract.RecordStatusDone)

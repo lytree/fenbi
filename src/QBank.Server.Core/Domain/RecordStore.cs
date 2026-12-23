@@ -229,6 +229,7 @@ public static class RecordStore
     public static object ToDto(RecordRow r) => new
     {
         gid = r.Gid,
+        sourceDeviceId = r.SourceDeviceId,
         clientSessionId = r.ClientSessionId,
         paperGid = r.PaperGid,
         paperName = r.PaperName,

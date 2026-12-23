@@ -17,6 +17,7 @@ import type { LessonTarget } from '../lesson-deck'
 import { clientEnd, reviewTasksEnabled } from '../platform'
 import { startWrongRetry } from '../exam'
 import { downloadAttemptPackage } from '../attempt-package'
+import LearningClientManager from './LearningClientManager'
 
 /**
  * 右栏「记录」页：全库的作答记录，按记录逐条成组展示。
@@ -667,6 +668,7 @@ export default defineComponent({
           </>,
         )}
 
+        {!clientEnd.value ? <LearningClientManager /> : null}
         {clientEnd.value ? (
           <section class="rec-overview" aria-label="学习概览（仅统计已加载的最近记录）">
             <div class="rec-overview-title">今日学习 <small>按最近 {records.value.length} 条已完成记录统计</small></div>
