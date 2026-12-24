@@ -81,6 +81,65 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task DesktopLectureTicketIsAccountBoundSingleUseAndNotCredential()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var paper = await db.Papers.SingleAsync(p => p.Gid == "p1");
+        paper.Published = true;
+        db.Questions.Add(new Question { Gid = "q1", PaperGid = "p1", Stem = "题干" });
+        await db.SaveChangesAsync();
+        const string root = "/v1/editor/lecture-launches";
+        using var noAuth = await _client.PostAsJsonAsync(root, new { paperGid = "p1" });
+        Assert.Equal(HttpStatusCode.Unauthorized, noAuth.StatusCode);
+        using var foreign = await _client.SendAsync(Request(HttpMethod.Post, root, _otherToken, new { paperGid = "p1" }));
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var created = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1", questionGid = "q1", lessonStep = 2 }));
+        var payload = await created.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        var ticket = payload.GetProperty("ticket").GetString()!;
+        Assert.Equal(43, ticket.Length);
+        Assert.False(payload.TryGetProperty("accessToken", out _));
+        Assert.InRange(payload.GetProperty("expiresAt").GetInt64() - Api.Now(), 1, 90_000);
+        using var wrongAccount = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", _otherToken, new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, wrongAccount.StatusCode);
+        using var redeemed = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        var result = await redeemed.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("p1", result.GetProperty("paperGid").GetString());
+        Assert.Equal("q1", result.GetProperty("questionGid").GetString());
+        Assert.Equal(2, result.GetProperty("lessonStep").GetInt32());
+        Assert.False(result.TryGetProperty("accessToken", out _));
+        using var replay = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, replay.StatusCode);
+    }
+
+    [Fact]
+    public async Task DesktopLectureTicketRejectsUnpublishedWrongQuestionAndRevalidatesAfterIssue()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        const string root = "/v1/editor/lecture-launches";
+        var paper = await db.Papers.SingleAsync(p => p.Gid == "p1");
+        paper.Published = false;
+        await db.SaveChangesAsync();
+        using var draft = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1" }));
+        Assert.Equal(HttpStatusCode.NotFound, draft.StatusCode);
+        paper.Published = true;
+        db.Papers.Add(new Paper { Gid = "p2", SetGid = "s1", Name = "另一卷", Published = true });
+        db.Questions.Add(new Question { Gid = "q2", PaperGid = "p2", Stem = "另一卷题" });
+        await db.SaveChangesAsync();
+        using var mismatch = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1", questionGid = "q2" }));
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+        using var issued = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1" }));
+        var ticket = (await issued.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ticket").GetString()!;
+        paper.Published = false;
+        await db.SaveChangesAsync();
+        using var invalidated = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, invalidated.StatusCode);
+        using var malformed = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket = "file:///C:/" }));
+        Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+    }
+
+    [Fact]
     public async Task WordCanAppearInMultipleCategoriesWithoutCreatingAnotherItem()
     {
         using var scope = _host.Services.CreateScope();

@@ -463,3 +463,56 @@
 .awb-main.dock-right .awb-pen-settings { left: auto; right: 60px; }
 @media (min-width: 1100px) and (min-height: 560px) { .awb-pen-settings { display: grid; } }
 @media print { .awb-pen-settings { display: none !important; } }
+
+/* Explicit native launch: temporary panel, no claim of successful OS activation. */
+.v4-desktop-lecture { position: relative; display: inline-flex; flex: none; }
+.v4-desktop-lecture-popup { position: absolute; z-index: 50; top: calc(100% + 6px); right: 0; display: grid; gap: 10px; width: min(300px,calc(100vw - 28px)); padding: 12px; background: var(--bg-container); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-secondary); white-space: normal; }
+.v4-desktop-lecture-popup header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.v4-desktop-lecture-popup p { font-size: 12px; line-height: 1.65; color: var(--text-secondary); margin: 0; }
+.v4-desktop-lecture-popup a { text-decoration: none; text-align: center; }
+
+/* Independent teaching stage: no editor chrome, centered question, three bottom groups.
+   Optional rail layout stays available from the menu, but is not the default. */
+.awb-stage-root { background: #18171c; }
+.awb-stage-root .awb-topbar:not(:has(.awb-save[data-status="error"],.awb-save[data-status="conflict"])) { display: none; }
+.awb-stage-root .awb-body { position: relative; }
+.awb-stage-root .awb-viewport { background: #18171c; padding: 18px 16px; }
+.awb-stage-root .awb-catalog { position: absolute; z-index: 22; top: 12px; left: 12px; bottom: 84px; width: min(300px,calc(100% - 24px)); border: 1px solid var(--awb-line); border-radius: 12px; box-shadow: var(--shadow-secondary); overflow: hidden; }
+.awb-stage-root .awb-page { border-radius: 4px; }
+.awb-stage-root .awb-stage-footer { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; justify-content: stretch; gap: 12px; background: #18171c; border: none; padding: 8px 12px 10px; max-height: 28vh; }
+.awb-stage-group { background: var(--awb-panel); border: 1px solid var(--awb-line); border-radius: 10px; padding: 5px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; box-shadow: var(--shadow); }
+.awb-stage-tools { justify-self: center; }
+.awb-stage-management,.awb-stage-pages { flex-wrap: wrap; }
+.awb-stage-pages > button { font-variant-numeric: tabular-nums; }
+.awb-stage-root .awb-tools { margin: 0 auto 4px; max-width: calc(100% - 24px); background: var(--awb-panel); border: 1px solid var(--awb-line); border-radius: 10px; }
+.awb-stage-root .awb-whiteboard-trigger { position: static; box-shadow: none; min-height: 30px; }
+.awb-stage-root .awb-stage-menu { position: absolute; grid-row: 2; z-index: 25; bottom: 8px; left: 12px; width: min(320px,calc(100% - 24px)); padding: 12px; display: grid; gap: 10px; color: var(--awb-ink); background: var(--awb-panel); border: 1px solid var(--awb-line); border-radius: 12px; box-shadow: var(--shadow-secondary); }
+.awb-stage-menu header,.awb-stage-status { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.awb-stage-menu header b { min-width: 0; word-break: break-word; }
+.awb-stage-status { font-size: 12px; color: var(--awb-muted); }
+.awb-stage-status[data-status="error"],.awb-stage-status[data-status="conflict"] { color: var(--error); }
+.awb-stage-menu .awb-dock-setting { display: flex; }
+.awb-stage-root .awb-teaching-dock.is-stage { top: auto; bottom: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); align-items: center; }
+.awb-stage-root .awb-teaching-dock.is-stage[hidden] { display:none!important; }
+.awb-stage-root .awb-pen-settings { top: auto; bottom: 8px; left: 60px; }
+.awb-stage-root .awb-pen-settings:has(.awb-quick-colors) { display: grid; }
+@media (max-width: 1100px) {
+  .awb-stage-root .awb-stage-footer { grid-template-columns: auto minmax(0,1fr); }
+  .awb-stage-root .awb-stage-pages { grid-column: 1 / -1; justify-self: center; }
+}
+@media (max-width: 600px) {
+  .awb-stage-root .awb-stage-footer { display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:4px; max-height:36vh; }
+  .awb-stage-root .awb-stage-group { border-radius:7px; gap:3px; padding:3px; }
+  .awb-stage-root .awb-stage-management { justify-content:flex-start; }
+  .awb-stage-root .awb-viewport { padding:10px; }
+  .awb-stage-root .awb-pen-settings {left:8px;right:8px;width:auto;}
+}
+@media print { .awb-stage-root .awb-stage-menu {display:none!important} }
+
+.awb-stage-icon { width: 19px; height: 19px; flex: none; }
+.awb-stage-group > .ghost:has(.awb-stage-icon),.awb-stage-group > .primary:has(.awb-stage-icon) { flex-direction: column; gap: 3px; padding: 5px 6px; min-width: 42px; min-height: 44px; line-height: 1.2; font-size: 10px; }
+.awb-stage-group > .ghost:has(.awb-stage-icon):focus-visible,.awb-stage-group > .primary:has(.awb-stage-icon):focus-visible { outline: 2px solid var(--awb-accent); outline-offset: 2px; }
+@media (max-width:600px) {
+ .awb-stage-group > .ghost:has(.awb-stage-icon),.awb-stage-group > .primary:has(.awb-stage-icon) { flex-direction: row; min-height: 31px; gap: 3px; }
+ .awb-stage-icon {width:13px;height:13px;}
+}

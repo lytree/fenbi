@@ -482,6 +482,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  lecture-desktop:
+    name: 原生独立讲题 Windows 回归
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: 原生 WPF 讲题测试
+        run: dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tests.csproj -c Release
+      - name: 发布独立讲题项目
+        run: dotnet publish src/QBank.Lecture.Desktop/QBank.Lecture.Desktop.csproj -c Release -r win-x64 --self-contained false -o out/lecture-desktop
+      - name: 上传讲题工具
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-lecture-windows-${{ github.sha }}
+          path: out/lecture-desktop
+          if-no-files-found: error
+          retention-days: 14
+
   admin:
     name: 桌面管理端 + 服务端同目录构建（Windows）
     runs-on: windows-latest

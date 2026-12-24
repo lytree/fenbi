@@ -1,0 +1,49 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createLectureLaunchUri, normalizeLectureOrigin, prepareDesktopLecture } from '../features/annotation/lecture-launch'
+import DesktopLectureButton from '../components/editor/DesktopLectureButton'
+import { loadAnnotationPaper } from '../features/annotation/annotation-api'
+const api = vi.hoisted(()=>({session:vi.fn(),request:vi.fn()}))
+vi.mock('../shared/api/server-api',()=>({loadServerSession:api.session,request:api.request,ServerRequestError:Error}))
+const ticket='a'.repeat(43)
+describe('桌面讲题安全启动',()=>{
+  beforeEach(()=>{
+    vi.clearAllMocks()
+    api.session.mockReturnValue({baseUrl:'http://127.0.0.1:8787',identifier:'teacher',token:'sensitive-test-token'})
+    api.request.mockResolvedValue({ticket,expiresAt:Date.now()+90_000})
+    vi.stubGlobal('crypto',{subtle:{digest:vi.fn(async()=>new Uint8Array(32).buffer)}})
+  })
+  afterEach(()=>vi.unstubAllGlobals())
+  it('仅支持 HTTPS 或回环 HTTP 的可信中心地址，不携带登录信息',async()=>{
+    expect(normalizeLectureOrigin('HTTPS://example.com/')).toBe('https://example.com')
+    expect(()=>normalizeLectureOrigin('http://192.168.1.5:8787')).toThrow()
+    expect(()=>normalizeLectureOrigin('https://name:secret@example.com/')).toThrow()
+    expect(()=>createLectureLaunchUri('x'.repeat(43),'file:///c:/')).toThrow()
+    const result=await prepareDesktopLecture({paperGid:'p1',questionGid:'q1'})
+    expect(result.uri).toBe('qbank-lecture://launch?v=1&profile='+ 'A'.repeat(43)+'&ticket='+ticket)
+    expect(result.uri).not.toContain('sensitive-test-token')
+    const [session,path,init]=api.request.mock.calls[0]
+    expect(session.token).toBe('sensitive-test-token')
+    expect(path).toBe('/v1/editor/lecture-launches')
+    expect(JSON.parse(init.body)).toEqual({paperGid:'p1',questionGid:'q1',lessonStep:-1})
+  })
+  it('讲题读取编辑端试卷权限，不误用学习端下载限制',async()=>{
+    api.request.mockResolvedValueOnce({gid:'p1',name:'关闭下载的已发布卷',questions:[]})
+    await loadAnnotationPaper('p1')
+    expect(api.request.mock.calls[0][1]).toBe('/v1/editor/papers/p1?includeDisabled=true')
+  })
+  it('明确点击系统链接方可激活；失败始终保留网页讲解，切卷清除旧票据',async()=>{
+    const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1'}})
+    await w.get('button').trigger('click');await flushPromises()
+    expect(w.get('a[href^="qbank-lecture:"]').attributes('href')).toContain(ticket)
+    expect(w.get('a[href^="/web/"]').attributes('href')).toContain('questionGid=q1')
+    await w.setProps({paperGid:'p2',questionGid:'q2'})
+    expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
+    api.request.mockRejectedValueOnce(new Error('桌面接口未部署'))
+    await w.get('button').trigger('click');await flushPromises()
+    expect(w.text()).toContain('桌面接口未部署')
+    expect(w.get('a[href^="/web/"]').attributes('href')).toContain('questionGid=q2')
+    expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
+    w.unmount()
+  })
+})

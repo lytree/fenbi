@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 type Mode = 'none' | 'spotlight' | 'laser' | 'curtain' | 'magnifier'
 const labels: Record<Mode, string> = { none: '关闭辅助', spotlight: '聚光灯', laser: '激光笔', curtain: '遮幕', magnifier: '放大镜' }
@@ -6,9 +6,12 @@ const labels: Record<Mode, string> = { none: '关闭辅助', spotlight: '聚光�
 /** 授课辅助均为临时显示状态，不写入题库、试卷白板或批注。 */
 export default defineComponent({
   name: 'TeachingAids',
-  emits: ['zoom-in', 'zoom-out', 'fit'],
-  setup(_, { emit }) {
+  props: { embedded: Boolean, menuTrigger: { type: Number, default: 0 } },
+  emits: ['zoom-in', 'zoom-out', 'fit', 'menu-change'],
+  setup(props, { emit }) {
     const menu = ref(false)
+    watch(() => props.menuTrigger, () => { if (props.embedded) menu.value = !menu.value })
+    watch(menu, value => emit('menu-change', value))
     const mode = ref<Mode>('none')
     const x = ref(50), y = ref(50)
     const size = ref(140)
@@ -150,9 +153,9 @@ export default defineComponent({
         {mode.value === 'magnifier' && pointerVisible.value && <div ref={lens} class="awb-aid-magnifier" aria-hidden="true" />}
         {mode.value === 'curtain' && <div class="awb-aid-curtain" style={{ top: reveal.value + '%' }}><span>遮幕</span></div>}
       </div>}
-      <div class="awb-teaching-dock" aria-label="授课辅助">
-        <button type="button" class={['ghost sm', menu.value && 'on']} aria-expanded={menu.value}
-          onClick={() => { menu.value = !menu.value }}>授课工具 ⋯</button>
+      <div class={['awb-teaching-dock', props.embedded && 'is-stage']} aria-label="授课辅助" hidden={props.embedded && !menu.value && mode.value === 'none' && !timerVisible.value}>
+        {!props.embedded && <button type="button" class={['ghost sm', menu.value && 'on']} aria-expanded={menu.value}
+          onClick={() => { menu.value = !menu.value }}>授课工具 ⋯</button>}
         {mode.value !== 'none' && <div class="awb-aid-controls" role="group" aria-label="当前授课工具">
           <b>{labels[mode.value]}</b>
           {(mode.value === 'spotlight' || mode.value === 'magnifier') && <label>范围<input type="range" min="60" max="300" step="10"

@@ -6,13 +6,13 @@ export const LECTURE_DOCKS: Record<LectureDock, string> = {
   bottom: '仅底栏', left: '左侧', right: '右侧', both: '双侧',
 }
 const keys = Object.keys(LECTURE_DOCKS) as LectureDock[]
-const storageKey = 'fenbi.lecture.dock.v1'
+const storageKey = 'fenbi.lecture.dock.v2'
 export function readLectureDock(): LectureDock {
   try {
     const value = localStorage.getItem(storageKey) as LectureDock
     if (keys.includes(value)) return value
   } catch { /* layout preference is optional */ }
-  return 'both'
+  return 'bottom'
 }
 export function saveLectureDock(value: LectureDock) {
   if (!keys.includes(value)) return

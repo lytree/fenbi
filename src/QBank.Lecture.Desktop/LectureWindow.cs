@@ -1,0 +1,458 @@
+using System.ComponentModel;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace QBank.Lecture;
+
+public sealed class LectureWindow:Window
+{
+    private static readonly SolidColorBrush Dark=new(Color.FromRgb(25,25,28)), Panel=new(Color.FromRgb(42,42,49)), Accent=new(Color.FromRgb(118,100,160));
+    private readonly Grid stage=new(){Background=Brushes.Black};
+    private readonly Grid toolbar=new(){Background=Dark,Margin=new Thickness(0,0,0,5)};
+    private readonly TextBlock status=new(){Foreground=Brushes.LightGray,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6),TextWrapping=TextWrapping.Wrap,MaxWidth=130};
+    private readonly Button nextButton,prevButton,pageButton;
+    private readonly ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Top,Margin=new Thickness(16,8,16,8)};
+    private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(800)};
+    private readonly string appFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture");
+    private CenterClient? center;
+    private NativeQuestionRenderer? renderer;
+    private AnnotationRepository? repository;
+    private Paper? paper;
+    private AnnotationContext? context;
+    private Question[] questions=[];
+    private int index,boardIndex=1;
+    private string view="question";
+    private Grid? questionGrid;
+    private InkSurface? questionInk,boardInk;
+    private Border? boardBorder;
+    private Viewbox? boardViewbox;
+    private InkTool tool=InkTool.Browse;
+    private string color="#7C3AED";
+    private double width=3;
+    private LaunchTicket? pending;
+    private bool busy,closing,allowClose,flushing,full=true;
+    private bool localError;
+    private TextBox? loginOrigin;
+    private TextBlock? loginNotice;
+    private Button? activeToolButton;
+    private bool boardOpen=>boardBorder!=null;
+    private InkSurface? Active=>boardInk??questionInk;
+
+    public LectureWindow(LaunchTicket? ticket=null)
+    {
+        pending=ticket;
+        Title="Fenbi 独立讲题";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.CanResize;
+        WindowState=WindowState.Maximized;Background=Brushes.Black;MinWidth=640;MinHeight=480;
+        Width=1280;Height=800;FontFamily=new FontFamily("Microsoft YaHei UI");
+        var root=new Grid();root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        root.Children.Add(stage);Grid.SetRow(toolbar,1);root.Children.Add(toolbar);Content=root;
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        var left=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center};
+        var middle=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        var right=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
+        toolbar.Children.Add(left);Grid.SetColumn(middle,1);toolbar.Children.Add(middle);Grid.SetColumn(right,2);toolbar.Children.Add(right);
+        left.Children.Add(MenuButton("☰","讲题菜单",()=>
+        [
+            ("选择试卷",()=>_ = Safe(PickPaper)),("切换服务器/账号",()=>_ = Safe(SignOut)),
+            ("适应 / 窗口模式",ToggleFull),("最小化",()=>WindowState=WindowState.Minimized),("复制当前题文字",CopyQuestion),
+            ("同步当前批注",()=>_ = Safe(Flush)),("导出当前批注 JSON",Export),("冲突：采用服务器",()=>_ = Safe(ResolveServer)),
+            ("冲突：保留本机",()=>_ = Safe(ResolveLocal)),("退出",Close)
+        ]));
+        left.Children.Add(status);
+        var browse=IconButton("↖","浏览题面",()=>SetTool(InkTool.Browse));middle.Children.Add(browse);activeToolButton=browse;browse.Background=Accent;
+        middle.Children.Add(IconButton("✎","画笔",()=>SetTool(InkTool.Pen)));
+        middle.Children.Add(IconButton("▰","荧光笔",()=>SetTool(InkTool.Highlighter)));
+        middle.Children.Add(IconButton("⌫","橡皮",()=>SetTool(InkTool.Eraser)));
+        middle.Children.Add(MenuButton("●","颜色",()=>new[]{("#7C3AED","紫"),("#DB2777","粉"),("#DC2626","红"),("#2563EB","蓝"),("#059669","绿"),("#111827","黑")}.Select(c=>(c.Item2,(Action)(()=>{color=c.Item1;ApplyToolProperties();}))).ToArray()));
+        middle.Children.Add(MenuButton("≋","粗细",()=>new[]{2d,3d,6d,10d,16d}.Select(n=>($"{n:g} px",(Action)(()=>{width=n;ApplyToolProperties();}))).ToArray()));
+        middle.Children.Add(IconButton("↶","撤销",()=>EditState(p=>p.Undo())));
+        middle.Children.Add(IconButton("↷","重做",()=>EditState(p=>p.Redo())));
+        middle.Children.Add(IconButton("▤","展开或收起试卷白板",()=>_ = Safe(ToggleBoard)));
+        middle.Children.Add(MenuButton("⋯","其他标记工具",()=>
+        [
+            ("文字",()=>SetTool(InkTool.Text)),("直线",()=>SetTool(InkTool.Line)),("箭头",()=>SetTool(InkTool.Arrow)),("矩形",()=>SetTool(InkTool.Rectangle)),("椭圆",()=>SetTool(InkTool.Ellipse)),("清空当前批注",ClearCurrent)
+        ]));
+        prevButton=IconButton("‹","上一题",()=>_ = Safe(()=>ShowQuestion(index-1,"question")));
+        pageButton=IconButton("0/0","题页总览",()=>_ = Safe(Overview));
+        nextButton=IconButton("›","下一题",()=>_ = Safe(()=>ShowQuestion(index+1,"question")));
+        right.Children.Add(prevButton);right.Children.Add(pageButton);right.Children.Add(nextButton);
+        right.Children.Add(MenuButton("▣","材料、答案、解析",()=>
+        [
+            ("题干与选项",()=>_ = Safe(()=>ShowQuestion(index,"question"))),
+            ("材料",()=>_ = Safe(()=>ShowQuestion(index,"material"))),
+            ("参考答案",()=>_ = Safe(()=>ShowQuestion(index,"answer"))),
+            ("解析",()=>_ = Safe(()=>ShowQuestion(index,"analysis")))
+        ]));
+        foreach(var button in left.Children.OfType<Button>().Concat(middle.Children.OfType<Button>()).Concat(right.Children.OfType<Button>()))
+            if(button!=pageButton) AddCaption(button);
+        stage.SizeChanged+=(_,_)=>Fit();
+        timer.Tick+=async(_,_)=>{timer.Stop();await Flush();};
+        Closing+=OnClosing;PreviewKeyDown+=OnKeys;
+        ShowLogin();UpdateStatus();
+    }
+    private static Button IconButton(string glyph,string label,Action action)
+    {
+        var b=new Button{Content=glyph,ToolTip=label,Foreground=Brushes.White,Background=Panel,
+            BorderThickness=new Thickness(0),Padding=new Thickness(8,4,8,4),MinHeight=42,MinWidth=42,Margin=new Thickness(2),FontSize=18};
+        AutomationProperties.SetName(b,label);b.Click+=(_,_)=>action();return b;
+    }
+    private static void AddCaption(Button button)
+    {
+        string name=AutomationProperties.GetName(button);
+        string shortName=name switch
+        {
+            "\u5c55\u5f00\u6216\u6536\u8d77\u8bd5\u5377\u767d\u677f"=>"\u767d\u677f",
+            "\u5176\u4ed6\u6807\u8bb0\u5de5\u5177"=>"\u5de5\u5177",
+            "\u6750\u6599\u3001\u7b54\u6848\u3001\u89e3\u6790"=>"\u5185\u5bb9",
+            "\u8bb2\u9898\u83dc\u5355"=>"\u83dc\u5355",
+            "\u6d4f\u89c8\u9898\u9762"=>"\u6d4f\u89c8",
+            _=>name.Length<=3?name:name[..2]
+        };
+        var content=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        content.Children.Add(new TextBlock{Text=button.Content?.ToString(),FontSize=16,HorizontalAlignment=HorizontalAlignment.Center});
+        content.Children.Add(new TextBlock{Text=shortName,FontSize=11,HorizontalAlignment=HorizontalAlignment.Center});
+        button.Content=content;button.Padding=new Thickness(4,2,4,2);button.MinWidth=44;button.MinHeight=48;
+    }
+    private static Button MenuButton(string glyph,string label,Func<(string,Action)[]> actions)
+    {
+        Button? b=null;b=IconButton(glyph,label,()=>{
+            var menu=new ContextMenu();
+            foreach(var (text,act) in actions()){var item=new MenuItem{Header=text};item.Click+=(_,_)=>act();menu.Items.Add(item);}
+            b!.ContextMenu=menu;menu.PlacementTarget=b;menu.IsOpen=true;
+        });return b;
+    }
+    private async Task Safe(Func<Task> task)
+    {try{await task();}catch(Exception e){status.Text=e is ServerException se?$"中心请求失败（{se.Status}）；检查登录和网络":e is InvalidDataException?e.Message:"操作未完成："+e.GetType().Name;}}
+    private void SetBusy(bool on)
+    {busy=on;toolbar.IsEnabled=!on;stage.IsEnabled=!on;}
+    private void UpdateStatus()
+    {
+        prevButton.IsEnabled=paper is not null&&index>0; nextButton.IsEnabled=paper is not null&&index+1<questions.Length;
+        pageButton.Content=paper is null?"0/0":$"{index+1}/{questions.Length}";
+        status.Text=localError?"本机待同步保存失败，请勿关闭":Active?.State.Status??(center is null?"尚未登录":paper is null?"请选择已发布试卷":"已读取");
+        status.ToolTip=paper is null?status.Text:paper.Name+" · "+status.Text;
+    }
+    private UIElementBox Overlay(string title)
+    {
+        stage.Children.Clear();questionGrid=null;questionInk=null;CloseBoard();
+        var card=new StackPanel{Width=420,Margin=new Thickness(30),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        var heading=new TextBlock{Text=title,FontSize=26,Foreground=Brushes.White,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,18)};
+        card.Children.Add(heading);stage.Children.Add(card);return new UIElementBox(card);
+    }
+    private record UIElementBox(StackPanel Panel);
+    private static TextBlock Label(string caption)=>new(){Text=caption,Foreground=Brushes.White,Margin=new Thickness(0,8,0,3),TextWrapping=TextWrapping.Wrap};
+    private void ShowLogin()
+    {
+        paper=null;questions=[];index=0;var form=Overlay("Fenbi · 独立讲题").Panel;
+        var defaultOrigin="http://127.0.0.1:8787";
+        var saved=Path.Combine(appFolder,"trusted-origin.txt");
+        try{if(File.Exists(saved))defaultOrigin=LaunchTicket.NormalizeOrigin(File.ReadAllText(saved)).GetLeftPart(UriPartial.Authority);}catch{/* user can enter origin */}
+        form.Children.Add(Label("可信中心服务器（远程需 HTTPS）"));
+        var origin=new TextBox{Text=defaultOrigin,FontSize=16,Padding=new Thickness(8)};loginOrigin=origin;form.Children.Add(origin);
+        form.Children.Add(Label("中心管理账号"));
+        var user=new TextBox{FontSize=16,Padding=new Thickness(8)};form.Children.Add(user);
+        form.Children.Add(Label("密码（不记录、不保存在 URI）"));
+        var pass=new PasswordBox{FontSize=16,Padding=new Thickness(8)};form.Children.Add(pass);
+        var notice=Label(pending is null?"使用自己的中心账号登录后选择已发布试卷。":"收到网页讲题请求。请使用对应中心和账号登录；票据逾期后请从网页重新点击。");loginNotice=notice;form.Children.Add(notice);
+        var login=IconButton("登录","登录中心服务器",()=>_ = Safe(async()=>{
+            if(busy)return;
+            CenterClient? candidate=null;
+            try
+            {
+                var uri=LaunchTicket.NormalizeOrigin(origin.Text);
+                if(pending is not null&&LaunchTicket.ProfileFor(uri)!=pending.Profile)
+                {notice.Text="当前地址与启动票据的可信配置不匹配，请手动确认实际中心地址。";return;}
+                SetBusy(true);candidate=new CenterClient(uri);await candidate.LoginAsync(user.Text,pass.Password);pass.Clear();
+                var draftRoot=Path.Combine(appFolder,"drafts");
+                AttachAuthenticatedSession(candidate,new DraftStore(draftRoot,candidate.Origin,candidate.Session!.AccountId));candidate=null;
+                Directory.CreateDirectory(appFolder);File.WriteAllText(saved,center!.Origin.GetLeftPart(UriPartial.Authority));
+                SetBusy(false);
+                if(pending is not null){var t=pending;pending=null;try{await Redeem(t);return;}catch{await PickPaper();status.Text="票据已失效或账号不匹配；请选择试卷或网页重试。";return;}}
+                await PickPaper();
+            }
+            catch(Exception ex){notice.Text=ex is ServerException se?$"登录失败（{se.Status}）":"登录失败，请检查服务器地址、证书与连接。";}
+            finally{candidate?.Dispose();pass.Clear();SetBusy(false);UpdateStatus();}
+        }));login.Margin=new Thickness(0,15,0,2);form.Children.Add(login);
+        form.Children.Add(IconButton("取消定位","取消网页定位，手动登录",()=>{pending=null;notice.Text="网页定位已取消，请手动登录并选择试卷。";}));
+        form.Children.Add(IconButton("关闭","退出讲题工具",Close));
+    }
+    internal void AttachAuthenticatedSession(CenterClient client,DraftStore drafts)
+    {
+        if(client.Session is null)throw new InvalidOperationException("中心账号尚未认证");
+        center?.Dispose();center=client;renderer=new NativeQuestionRenderer(client);repository=new AnnotationRepository(client,drafts);
+    }
+    internal string? CurrentQuestionGid=>paper is null?null:questions[index].Gid;
+    internal int? CurrentBoardPage=>boardOpen?boardIndex:null;
+    internal Scope? ActiveScope=>Active?.State.Scope;
+    internal InkSurface? ActiveSurface=>Active;
+    public async void ActivateFromProtocol(LaunchTicket? ticket)
+    {
+        if(WindowState==WindowState.Minimized)WindowState=WindowState.Maximized;Activate();
+        if(ticket is null)return;
+        pending=ticket;
+        if(center is not null&&LaunchTicket.ProfileFor(center.Origin)==ticket.Profile&&!busy)
+        {
+            pending=null;await Safe(async()=>{try{await Redeem(ticket);}catch{status.Text="票据失效或当前账号不匹配；请在网页重试。";}});
+        }
+        else if(center is null){if(loginNotice is not null)loginNotice.Text="收到讲题请求。请确认可信中心地址与账号，登录后兑换短期票据。";}
+        else status.Text="启动票据来自另一可信中心；请手动切换对应中心和账号。";
+    }
+    private async Task Redeem(LaunchTicket ticket)
+    {
+        if(center is null)throw new InvalidOperationException("未登录");
+        if(ticket.Profile!=LaunchTicket.ProfileFor(center.Origin))throw new InvalidOperationException("来源不匹配");
+        var target=await center.Redeem(ticket);
+        await OpenPaper(target.PaperGid,target.QuestionGid??"");
+        if(target.LessonStep>=0)status.Text="已定位题目；原生 MVP 暂按题页讲解，讲稿步骤未播放";
+    }
+    private async Task PickPaper()
+    {
+        if(center is null){ShowLogin();return;}if(busy)return;
+        ProtectActive();SetBusy(true);
+        try
+        {
+            var data=await center.Papers();
+            paper=null;questions=[];index=0;
+            var form=Overlay("请选择试卷").Panel;form.Width=560;
+            var search=new TextBox{FontSize=16,Padding=new Thickness(8),Margin=new Thickness(0,0,0,8)};
+            var list=new ListBox{DisplayMemberPath="Name",Height=360,FontSize=17};var options=data.Papers.Where(p=>p.Published&&!p.Disabled).ToArray();
+            list.ItemsSource=options;search.TextChanged+=(_,_)=>list.ItemsSource=options.Where(p=>p.Name.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).ToArray();
+            form.Children.Add(Label("以上均为中心账号可读取的已发布试卷"));form.Children.Add(search);form.Children.Add(list);
+            Action open=()=>{if(list.SelectedItem is PaperSummary p)_=Safe(()=>OpenPaper(p.Gid));};
+            list.MouseDoubleClick+=(_,_)=>open();form.Children.Add(IconButton("进入","打开选中的整卷",open));
+            form.Children.Add(IconButton("切换账号","切换可信中心或账号",()=>_ = Safe(SignOut)));
+        }
+        finally{SetBusy(false);UpdateStatus();}
+    }
+    internal async Task OpenPaper(string gid,string question="")
+    {
+        if(center is null||busy)return;ProtectActive();SetBusy(true);
+        // Do not destroy the existing session until the new paper has passed authorization and content checks.
+        var prior=paper;var priorContext=context;var priorQuestions=questions;var priorIndex=index;var priorView=view;
+        try
+        {
+            var ctx=await center.Context(gid,question);
+            if(ctx.PaperGid!=gid||(!string.IsNullOrEmpty(question)&&ctx.QuestionPaperGid!=gid))throw new InvalidDataException("卷题定位与服务端授权不一致");
+            var loaded=await center.Paper(gid);
+            if(loaded.Gid!=gid||!loaded.Published)throw new InvalidDataException("当前试卷未发布");
+            var enabled=loaded.Questions.Where(q=>!q.Disabled&&q.PaperGid==gid).OrderBy(q=>q.Position).ToArray();
+            if(enabled.Length==0)throw new InvalidDataException("试卷没有可讲解题目");
+            var pos=string.IsNullOrEmpty(question)?0:Array.FindIndex(enabled,q=>q.Gid==question);if(pos<0)throw new InvalidDataException("定位题已禁用或不存在");
+            paper=loaded;context=ctx;questions=enabled;
+            await PresentQuestion(pos,"question");
+        }
+        catch{paper=prior;context=priorContext;questions=priorQuestions;index=priorIndex;view=priorView;throw;}
+        finally{SetBusy(false);UpdateStatus();}
+    }
+    internal async Task ShowQuestion(int i,string mode)
+    {
+        if(busy||paper is null||i<0||i>=questions.Length)return;
+        ProtectActive();SetBusy(true);
+        try{await PresentQuestion(i,mode);}finally{SetBusy(false);UpdateStatus();}
+    }
+    private async Task PresentQuestion(int i,string mode)
+    {
+        if(renderer is null||repository is null||paper is null||context is null)return;
+        var q=questions[i];var native=await renderer.Build(q,mode,i+1);
+        string fingerprint=context.Fingerprints.TryGetValue(q.Gid,out var f)&&!string.IsNullOrEmpty(f)
+            ?f:Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(q,Contract.Json)));
+        var scope=Scope.Native(paper.Gid,q.Gid,mode,fingerprint,native.Geometry);
+        var state=await repository.Open(scope,native.Height);
+        bool retainBoard=boardInk?.State.Scope.PaperGid==paper.Gid && boardBorder is not null;
+        if(!retainBoard){CloseBoard();boardIndex=1;}
+        var grid=new Grid{Width=Contract.Width,Height=native.Height,Background=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center};
+        grid.Children.Add(native.Content);
+        questionGrid=grid;questionInk=Surface(state,false);grid.Children.Add(questionInk);
+        scroll.Content=grid;stage.Children.Clear();stage.Children.Add(scroll);
+        if(retainBoard)stage.Children.Add(boardBorder!);
+        index=i;view=mode;scroll.ScrollToTop();SetTool(tool);Fit();UpdateStatus();
+    }
+    private InkSurface Surface(PageState state,bool board)
+    {
+        var ink=new InkSurface(state,board);ink.Edited+=()=>Persist(state);
+        ink.TextRequested=_=>InputText();ink.InkColor=color;ink.InkWidth=width;ink.SetTool(tool);return ink;
+    }
+    private string? InputText()
+    {
+        var w=new Window{Owner=this,Title="文字批注",Width=420,Height=200,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
+        var p=new DockPanel{Margin=new Thickness(10)};var box=new TextBox{TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,MaxLength=Contract.MaxNoteChars};
+        var ok=new Button{Content="保存文字",Height=38,Margin=new Thickness(0,5,0,0),IsDefault=true};ok.Click+=(_,_)=>w.DialogResult=true;
+        DockPanel.SetDock(ok,Dock.Bottom);p.Children.Add(ok);p.Children.Add(box);w.Content=p;box.Focus();return w.ShowDialog()==true?box.Text:null;
+    }
+    private async Task Overview()
+    {
+        if(paper is null||busy)return;
+        var dlg=new Window{Owner=this,Title="本卷题页总览",Width=640,Height=480,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
+        var p=new DockPanel{Margin=new Thickness(12)};
+        var search=new TextBox{FontSize=16,Padding=new Thickness(5)};DockPanel.SetDock(search,Dock.Top);p.Children.Add(search);
+        var rows=questions.Select((q,i)=>new{Index=i,Label=$"{i+1:00}  {q.Stem}"}).ToArray();
+        var lb=new ListBox{DisplayMemberPath="Label",ItemsSource=rows,SelectedIndex=index,FontSize=14};p.Children.Add(lb);search.TextChanged+=(_,_)=>lb.ItemsSource=rows.Where(r=>r.Label.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).ToArray();
+        lb.MouseDoubleClick+=(_,_)=>{if(lb.SelectedItem!=null)dlg.DialogResult=true;};lb.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter&&lb.SelectedItem!=null){e.Handled=true;dlg.DialogResult=true;}};
+        dlg.Content=p;if(dlg.ShowDialog()==true&&lb.SelectedItem is not null){int target=rows.First(r=>ReferenceEquals(r,lb.SelectedItem)).Index;await ShowQuestion(target,"question");}
+    }
+    private async Task ToggleBoard()
+    {
+        if(paper is null||busy)return;
+        if(boardOpen){ProtectActive();CloseBoard();SetTool(tool);return;}
+        await ShowBoard(boardIndex);
+    }
+    internal async Task ShowBoard(int n)
+    {
+        if(repository is null||paper is null||busy||n<1||n>Contract.BoardPages)return;
+        ProtectActive();SetBusy(true);
+        try
+        {
+            var state=await repository.Open(Scope.Board(paper.Gid,n),Contract.BoardHeight,true);
+            CloseBoard();boardIndex=n;
+            var panel=new DockPanel{Background=Dark,LastChildFill=true};
+            var header=new WrapPanel{Background=Panel,HorizontalAlignment=HorizontalAlignment.Center};
+            DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);
+            header.Children.Add(IconButton("‹","上一张白板",()=>_ = Safe(()=>ShowBoard(boardIndex-1))));
+            header.Children.Add(new TextBlock{Text=$"白板 {n}/12",Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8)});
+            header.Children.Add(IconButton("›","下一张白板",()=>_ = Safe(()=>ShowBoard(boardIndex+1))));
+            header.Children.Add(MenuButton("▦","白板背景",()=>new[]{("white","白纸"),("grid","网格"),("lines","横线"),("dots","点阵")}.Select(x=>(x.Item2,(Action)(()=>EditState(s=>{s.BeforeEdit();s.Doc.BoardBackground=x.Item1;s.Change();return true;})))).ToArray()));
+            header.Children.Add(IconButton("↑","收起白板",()=>_ = Safe(ToggleBoard)));
+            foreach(var button in header.Children.OfType<Button>())AddCaption(button);
+            boardInk=Surface(state,true);boardViewbox=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,Child=boardInk,Margin=new Thickness(8)};
+            panel.Children.Add(boardViewbox);
+            boardBorder=new Border{BorderBrush=Accent,BorderThickness=new Thickness(1),Background=Dark,Child=panel,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(12,4,12,4)};
+            stage.Children.Add(boardBorder);if(tool==InkTool.Browse)tool=InkTool.Pen;SetTool(tool);Fit();
+        }
+        finally{SetBusy(false);UpdateStatus();}
+    }
+    private void CloseBoard()
+    {
+        if(boardInk is not null)boardInk.Finish();
+        if(boardBorder is not null)stage.Children.Remove(boardBorder);
+        boardBorder=null;boardInk=null;boardViewbox=null;ApplyToolProperties();
+    }
+    private void Fit()
+    {
+        if(questionGrid is not null)
+        {
+            double scale=Math.Clamp((stage.ActualWidth-65)/Contract.Width,.28,1.55);
+            questionGrid.LayoutTransform=new ScaleTransform(scale,scale);
+        }
+        if(boardBorder is not null)
+        {
+            boardBorder.Width=Math.Max(220,Math.Min(1050,stage.ActualWidth-24));
+            boardBorder.Height=Math.Clamp(stage.ActualHeight*.68,170,620);
+        }
+    }
+    private void SetTool(InkTool value)
+    {
+        tool=value;ApplyToolProperties();
+        // highlight the matching persistent tool button, including accessible labels
+        var map=new Dictionary<InkTool,string>{{InkTool.Browse,"浏览题面"},{InkTool.Pen,"画笔"},{InkTool.Highlighter,"荧光笔"},{InkTool.Eraser,"橡皮"}};
+        if(activeToolButton is not null)activeToolButton.Background=Panel;activeToolButton=null;
+        if(map.TryGetValue(value,out string? label))
+        {
+            var match=toolbar.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>()).FirstOrDefault(b=>AutomationProperties.GetName(b)==label);
+            if(match is not null){match.Background=Accent;activeToolButton=match;}
+        }
+    }
+    private void ApplyToolProperties()
+    {
+        if(questionInk is not null){questionInk.InkColor=color;questionInk.InkWidth=width;questionInk.SetTool(boardOpen?InkTool.Browse:tool);}
+        if(boardInk is not null){boardInk.InkColor=color;boardInk.InkWidth=width;boardInk.SetTool(tool);}
+    }
+    private void Persist(PageState state)
+    {
+        try{repository?.Persist(state);localError=false;timer.Stop();timer.Start();}
+        catch{localError=true;}
+        UpdateStatus();
+    }
+    private void ProtectActive()
+    {
+        Active?.Finish();
+        if(repository is null)return;
+        foreach(var p in repository.Pages.Where(p=>p.Dirty))repository.Persist(p);
+        localError=false;
+    }
+    private async Task Flush()
+    {
+        if(repository is null||flushing)return;flushing=true;
+        try{await repository.Flush();}
+        finally{flushing=false;UpdateStatus();}
+    }
+    private void EditState(Func<PageState,bool> edit)
+    {
+        var a=Active;if(a is null||a.State.Conflict)return;a.Finish();
+        if(edit(a.State)){a.Refresh();Persist(a.State);}
+    }
+    private void ClearCurrent()
+    {
+        if(Active is null||Active.State.Conflict)return;
+        if(MessageBox.Show(this,boardOpen?"只清空当前试卷白板，可撤销。":"只清空当前题页批注，可撤销。","清空批注",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
+        EditState(p=>{p.Clear();return true;});
+    }
+    private async Task ResolveServer()
+    {
+        if(repository is null||Active is not InkSurface ink||!ink.State.Conflict)return;
+        if(MessageBox.Show(this,"确认丢弃本机冲突稿并采用服务器版本？","版本冲突",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        ink.SetState(await repository.UseServer(ink.State.Scope));ApplyToolProperties();UpdateStatus();
+    }
+    private async Task ResolveLocal()
+    {
+        if(repository is null||Active is not InkSurface ink||!ink.State.Conflict)return;
+        if(MessageBox.Show(this,"确认使用本机冲突稿更新服务器这一页？","版本冲突",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        ink.SetState(await repository.KeepLocal(ink.State.Scope));ApplyToolProperties();UpdateStatus();
+    }
+    private void CopyQuestion()
+    {
+        if(paper is null)return;var q=questions[index];Clipboard.SetText(q.Stem+"\n"+string.Join("\n",q.Choices().Select(x=>x.Key+". "+x.Text)));
+    }
+    private void Export()
+    {
+        if(Active is not InkSurface ink)return;
+        var dlg=new Microsoft.Win32.SaveFileDialog{Filter="注释 JSON|*.json",FileName="lecture-annotation.json"};
+        if(dlg.ShowDialog(this)==true)File.WriteAllText(dlg.FileName,JsonSerializer.Serialize(new{scope=ink.State.Scope,payload=ink.State.Doc},Contract.Json));
+    }
+    private void ToggleFull()
+    {full=!full;WindowState=full?WindowState.Maximized:WindowState.Normal;}
+    private async Task SignOut()
+    {
+        if(busy)return;ProtectActive();await Flush();repository=null;renderer=null;center?.Dispose();center=null;
+        CloseBoard();ShowLogin();UpdateStatus();
+    }
+    private void OnKeys(object sender,KeyEventArgs e)
+    {
+        if(e.OriginalSource is TextBox or PasswordBox)return;
+        if(e.Key==Key.Escape){if(boardOpen)_=Safe(ToggleBoard);else if(full)ToggleFull();else Close();e.Handled=true;return;}
+        if((Keyboard.Modifiers&ModifierKeys.Control)!=0)
+        {
+            if(e.Key==Key.Z)EditState(p=>p.Undo());else if(e.Key==Key.Y)EditState(p=>p.Redo());
+            else if(e.Key==Key.B)_=Safe(ToggleBoard);else if(e.Key==Key.P)SetTool(InkTool.Pen);
+            else if(e.Key==Key.M)SetTool(InkTool.Browse);else if(e.Key==Key.R)SetTool(InkTool.Eraser);
+            else return;e.Handled=true;return;
+        }
+        if(e.Key is Key.Left or Key.PageUp){_ = Safe(()=>ShowQuestion(index-1,"question"));e.Handled=true;}
+        else if(e.Key is Key.Right or Key.PageDown){_ = Safe(()=>ShowQuestion(index+1,"question"));e.Handled=true;}
+    }
+    private async void OnClosing(object? sender,CancelEventArgs e)
+    {
+        if(allowClose)return;
+        if(busy||closing){e.Cancel=true;return;}
+        try{ProtectActive();}catch{e.Cancel=true;status.Text="本机保存失败，请修复后再退出。";return;}
+        if(repository is null)return;
+        e.Cancel=true;closing=true;timer.Stop();SetBusy(true);
+        try
+        {
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try{await repository.Flush(timeout.Token);}catch{/* Already protected on disk */}
+            if(repository.Pages.Any(p=>p.Dirty&&!p.Durable)){status.Text="草稿未可靠落盘，无法退出";SetBusy(false);closing=false;return;}
+            allowClose=true;Close();
+        }
+        catch{SetBusy(false);closing=false;}
+    }
+}

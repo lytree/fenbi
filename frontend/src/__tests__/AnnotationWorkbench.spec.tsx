@@ -109,6 +109,10 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     api.paper.mockResolvedValue({gid:'p1', name:'卷', questions})
     const wrapper = mount(AnnotationWorkbench, {attachTo: document.body})
     await flushPromises()
+    expect(wrapper.findAll('.awb-quick-rail')).toHaveLength(0)
+    expect(wrapper.get('.awb-stage-footer').findAll('.awb-stage-group')).toHaveLength(3)
+    await wrapper.get('.awb-stage-management button').trigger('click')
+    await wrapper.get('select[aria-label="快捷栏布局"]').setValue('both')
     expect(wrapper.findAll('.awb-quick-rail')).toHaveLength(2)
     const left = wrapper.get('.rail-left')
     const right = wrapper.get('.rail-right')
@@ -128,7 +132,7 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     expect(wrapper.get('.awb-page canvas').classes()).toContain('tool-browse')
     await wrapper.get('select[aria-label="快捷栏布局"]').setValue('right')
     expect(wrapper.findAll('.awb-quick-rail')).toHaveLength(1)
-    expect(localStorage.getItem('fenbi.lecture.dock.v1')).toBe('right')
+    expect(localStorage.getItem('fenbi.lecture.dock.v2')).toBe('right')
     await wrapper.get('.rail-right button[aria-label="题页总览"]').trigger('click')
     expect(wrapper.findAll('.awb-overview-card')).toHaveLength(30)
     await wrapper.get('input[aria-label="搜索题号或题干"]').setValue('65')
@@ -367,7 +371,7 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
   it('课堂辅助工具只影响显示，聚光灯、遮幕、激光及计时不写批注', async () => {
     const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
     await flushPromises()
-    const open = () => wrapper.get('.awb-teaching-dock > button').trigger('click')
+    const open = () => wrapper.get('.awb-more-button').trigger('click')
     const pick = async (name: string) => { await open(); await wrapper.findAll('.awb-teaching-menu button').find(b => b.text().includes(name))!.trigger('click') }
     await pick('聚光灯')
     expect(wrapper.find('.awb-aid-spotlight').exists()).toBe(true)

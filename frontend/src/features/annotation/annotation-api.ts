@@ -101,7 +101,7 @@ export interface AnnotationRecordDetail {
 }
 
 export async function loadAnnotationPaper(paperGid: string): Promise<AnnotationPaper> {
-  return request(session(), `/v1/papers/${encodeURIComponent(paperGid)}?includeDisabled=true`)
+  return request(session(), `/v1/editor/papers/${encodeURIComponent(paperGid)}?includeDisabled=true`)
 }
 
 export async function loadAnnotationRecord(recordGid: string): Promise<AnnotationRecordDetail> {

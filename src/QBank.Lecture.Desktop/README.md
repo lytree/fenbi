@@ -1,0 +1,25 @@
+# Fenbi 独立桌面讲题（Windows 原生 MVP）
+
+纯 WPF，依赖 QBank.Rendering qtext-v1 解析器，不引入浏览器内核，也不启动独立题库服务。
+
+```powershell
+dotnet build src/QBank.Lecture.Desktop/QBank.Lecture.Desktop.csproj
+dotnet run --project src/QBank.Lecture.Desktop/QBank.Lecture.Desktop.csproj
+dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tests.csproj
+```
+
+程序默认显示中心登录，默认 origin 为 http://127.0.0.1:8787，远程须 HTTPS。手动输入自己的管理账号；不会读取已有 Web/PG 凭据。登录后选择已发布试卷。独立 Windows 用户会话、墨迹按卷题和布局版本保存；白板 1–12 页与 Web 契约共用。中心断网时只尝试恢复已访问过、已有本机待同步稿的页面；题库内容离线下载不属于本期功能。退出前保护正在编辑的草稿，下次打开对应页重试同步。DPAPI 当前用户加密待同步稿，无明文令牌。
+
+协议须用户显式执行如下指令，**不是运行应用自动注册**（不覆盖其他应用关联）：
+
+```powershell
+& .\src\QBank.Lecture.Desktop\Install-Protocol.ps1 -Executable '绝对路径\QBank.Lecture.exe' -WhatIf
+& .\src\QBank.Lecture.Desktop\Install-Protocol.ps1 -Executable '绝对路径\QBank.Lecture.exe'
+& .\src\QBank.Lecture.Desktop\Uninstall-Protocol.ps1 -Executable '绝对路径\QBank.Lecture.exe'
+```
+
+网页启动票据 URL 仅含 v、profile 和 ticket；兑换使用桌面独立登录会话，不包含令牌或服务器地址。在中心新接口未部署、票据超时、协议未注册时，仍能手动打开程序/选择试卷，网页讲解继续可用。
+
+当前范围：卷内题页、共用材料、答案解析、Markdown 常用结构与中心图像；公式安全几何子集矢量呈现，其他 SVG 结构未支持时原文标识；原生笔/荧光、橡皮、文字、形状、撤销重做、白板背景、页切换和冲突处理。历史作答快照、讲稿步骤播放器、复杂公式全部矢量兼容、多显示器专用管理、完整离线内容、压感硬件实机验收后续实施。不同排版几何不共享题面墨迹，避免错位；试卷白板共用。
+
+测试使用伪造 HTTP Handler 和临时 DPAPI 草稿，不接触正式服务库。安装脚本未自动运行。

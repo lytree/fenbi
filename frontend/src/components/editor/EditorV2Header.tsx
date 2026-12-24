@@ -7,6 +7,7 @@ import { showHome } from '../../shared/ui/home-view'
 import { theme, toggleTheme } from '../../shared/ui/theme'
 import { scalePercent, zoomIn, zoomOut, resetScale } from '../../shared/ui/scale'
 import { annotationHref } from '../../features/annotation/annotation-route'
+import DesktopLectureButton from './DesktopLectureButton'
 import type { PaperSetInfo } from '../../types'
 import type { WorkspaceActions } from '../../features/workspace/workspaces'
 import type { PropType } from 'vue'
@@ -58,7 +59,7 @@ export const PaperContext = defineComponent({
    return ()=> <WorkbenchContext back="返回题库" onBack={p.onBack} v-slots={{
      title:()=> <input class="v2-object-title" aria-label="当前套卷名称" value={state.paper?.name??''} disabled={!state.paper} onInput={e=>{if(state.paper){state.paper.name=(e.target as HTMLInputElement).value;markDirty()}}}/>,
      scope:()=> <SheetBar compact/>,
-     actions:()=> <><button onClick={p.onPreview} disabled={!state.paper}>学习预览</button>{currentSheet()?.serverGid ? <a class="v2-action v4-lecture-link" href={annotationHref({paperGid:currentSheet()!.serverGid})} target="_blank" rel="noopener noreferrer" title="打开当前已发布试卷的讲题与批注工作台">讲当前卷 <span aria-hidden="true">↗</span></a> : <button disabled title="请先发布当前试卷">讲当前卷</button>}<details class="v2-menu"><summary>套卷操作</summary><div class="v2-popup">
+     actions:()=> <><button onClick={p.onPreview} disabled={!state.paper}>学习预览</button>{currentSheet()?.serverGid ? <a class="v2-action v4-lecture-link" href={annotationHref({paperGid:currentSheet()!.serverGid})} target="_blank" rel="noopener noreferrer" title="打开当前已发布试卷的讲题与批注工作台">讲当前卷 <span aria-hidden="true">↗</span></a> : <button disabled title="请先发布当前试卷">讲当前卷</button>}{currentSheet()?.serverGid&&<DesktopLectureButton paperGid={currentSheet()!.serverGid!}/>}<details class="v2-menu"><summary>套卷操作</summary><div class="v2-popup">
        {([['issue','检查'],['completeness','完整度'],['resource','资源'],['version','历史版本'],['dedupe','查重']] as const).map(([k,n])=><button disabled={!state.paper} onClick={e=>{(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');openTool(k)}}>{n}</button>)}
        {currentSheet()?.serverGid ? <a href={annotationHref({paperGid:currentSheet()!.serverGid})}>试卷批注</a> : <button disabled title="请先发布当前试卷">试卷批注</button>}<button disabled={!state.dirty} onClick={downloadDraft}>下载草稿</button>
      </div></details></>
