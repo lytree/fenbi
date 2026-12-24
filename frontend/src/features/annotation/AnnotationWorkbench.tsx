@@ -137,6 +137,9 @@ export default defineComponent({
     const penSettingsOpen = ref(false)
     const dock = ref<LectureDock>(readLectureDock())
     const focusMode = ref(true)
+    const blackout = ref(false)
+    const blackoutRestore = ref<HTMLButtonElement | null>(null)
+    let beforeBlackout: HTMLElement | null = null
     const whiteboardOpen = ref(false)
     const boardPage = ref(1)
     const boardRegionOpen=ref(false)
@@ -851,7 +854,45 @@ export default defineComponent({
       }
     }
 
+    const toggleBlackout = async () => {
+      if (blackout.value) {
+        blackout.value = false
+        await nextTick()
+        if (beforeBlackout?.isConnected && !beforeBlackout.closest('[inert]')) beforeBlackout.focus()
+        else root.value?.querySelector<HTMLButtonElement>('.awb-blackout-trigger')?.focus()
+        beforeBlackout = null
+        return
+      }
+      if (!currentQuestion.value || loading.value || loadError.value) return
+      beforeBlackout = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      touchStart = null
+      boardRegionOpen.value = false
+      cancelQuestionCapture()
+      menuOpen.value = false
+      blackout.value = true
+      await nextTick()
+      blackoutRestore.value?.focus()
+    }
+
     const onKeydown = (event: KeyboardEvent) => {
+      // Pause is display-only, not a change to the selected question, timer, or ink.
+      const plainKey = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      if (blackout.value) {
+        if (plainKey && (event.key === 'F8' || event.key === 'Escape')) {
+          event.preventDefault()
+          if (!event.repeat) void toggleBlackout()
+        } else if (event.key !== 'Tab' && event.key !== 'Enter' && event.key !== ' ') {
+          event.preventDefault()
+        }
+        return
+      }
+      if (plainKey && event.key === 'F8' && !event.defaultPrevented) {
+        const target = event.target instanceof HTMLElement ? event.target : null
+        if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+        event.preventDefault()
+        if (!event.repeat) void toggleBlackout()
+        return
+      }
       if(boardRegionOpen.value||questionRegion.value){if(event.key==='Escape'){event.preventDefault();boardRegionOpen.value=false;questionRegion.value=null}return}
       if (event.defaultPrevented || event.altKey) return
       if (pagesOpen.value) { if (event.key === 'Escape') { event.preventDefault(); pagesOpen.value = false }; return }
@@ -898,7 +939,7 @@ export default defineComponent({
 
     const onTouchStart = (event: TouchEvent) => {
       touchStart = null
-      if (tool.value !== 'browse' || boardRegionOpen.value || questionRegion.value || questionExportBusy.value || event.touches.length !== 1) return
+      if (blackout.value || tool.value !== 'browse' || boardRegionOpen.value || questionRegion.value || questionExportBusy.value || event.touches.length !== 1) return
       const target = event.target as HTMLElement | null
       if (target?.closest('button, a, input, textarea, select, .awb-text-note, summary, .awb-whiteboard, .awb-teaching-overlay, .awb-teaching-dock')) return
       touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY, id: event.touches[0].identifier }
@@ -1087,6 +1128,7 @@ export default defineComponent({
                         <AnnotationCanvas
                           key={scopeKey(state.scope)}
                           doc={state.doc}
+                          suspended={blackout.value}
                           tool={!interactive || state.status === 'conflict' || (state.status === 'error' && !state.dirty) ? 'browse' : surfaceTool}
                           color={color.value}
                           width={strokeWidth.value}
@@ -1188,7 +1230,7 @@ export default defineComponent({
           onTouchstart={onTouchStart}
           onTouchend={onTouchEnd}
         >
-          <header class="awb-topbar">
+          <header class="awb-topbar" inert={blackout.value ? true : undefined}>
             <a class="awb-back" href="/web/" title="返回题库编辑器">← 题库</a>
             <div class="awb-title">
               <b>{paperName.value || '私有讲解'}</b>
@@ -1204,7 +1246,7 @@ export default defineComponent({
             <button type="button" class="primary sm" onClick={saveActiveNow}>保存</button>
           </header>
 
-          <div class="awb-body">
+          <div class="awb-body" inert={blackout.value ? true : undefined}>
             {catalogOpen.value
               ? (
                 <aside class="awb-catalog" aria-label="讲解目录">
@@ -1272,7 +1314,7 @@ export default defineComponent({
                 onPrev={prev} onNext={next} onUndo={undo} onRedo={redo}
                 onPages={() => { pagesOpen.value = !pagesOpen.value; penSettingsOpen.value = false }} onBoard={toggleWhiteboard}
                 onPen-settings={() => { penSettingsOpen.value = !penSettingsOpen.value }} />
-              <TeachingAids embedded selectionOpen={boardRegionOpen.value||!!questionRegion.value} exportBusy={questionExportBusy.value} onCapture={beginCapture} onExport={exportCurrent} menuTrigger={aidsRequest.value} resetKey={[context.value?.paperGid,q.gid,view.value,stepIndex.value,whiteboardOpen.value,boardPage.value,tool.value,boardRegionOpen.value,!!questionRegion.value,questionExportBusy.value].join("|")} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
+              <TeachingAids embedded suspended={blackout.value} selectionOpen={boardRegionOpen.value||!!questionRegion.value} exportBusy={questionExportBusy.value} onCapture={beginCapture} onExport={exportCurrent} menuTrigger={aidsRequest.value} resetKey={[context.value?.paperGid,q.gid,view.value,stepIndex.value,whiteboardOpen.value,boardPage.value,tool.value,boardRegionOpen.value,!!questionRegion.value,questionExportBusy.value].join("|")} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
               {tool.value !== 'browse' && <div class="awb-tools" role="toolbar" aria-label="批注工具">
                 <div class="awb-tool-group">
                   {(Object.keys(TOOL_LABELS) as AnnotationTool[]).filter(item => item !== 'browse').map(item => (
@@ -1461,10 +1503,12 @@ export default defineComponent({
                 </select></label>
                 {!record.value&&context.value?.paperGid&&<DesktopLectureButton paperGid={context.value.paperGid} questionGid={q.gid} lessonStep={sequence.value==='lesson'&&step?stepIndex.value:-1}/>}
                   <button class="ghost sm" type="button" onClick={()=>{menuOpen.value=false;void toggleFullscreen()}}>全屏 / 退出全屏</button>
+                  <button class="ghost sm" type="button" onClick={()=>void toggleBlackout()}>黑屏 / 恢复（F8）</button>
               </section>}
               <footer class="awb-footer awb-stage-footer" aria-label="讲题操作栏">
                 <div class="awb-stage-group awb-stage-management" aria-label="左侧管理">
                   <button type="button" class={['ghost sm',menuOpen.value&&'on']} aria-expanded={menuOpen.value} onClick={()=>{menuOpen.value=!menuOpen.value}}><LectureStageIcon name="menu"/>菜单</button>
+                  <button type="button" class="ghost sm awb-blackout-trigger" title="黑屏 / 恢复（F8）" onClick={()=>void toggleBlackout()}><LectureStageIcon name="blackout"/>黑屏</button>
                   <a class="ghost sm awb-exit" href="/web/" title="返回题库编辑器"><LectureStageIcon name="exit"/>退出</a>
                 </div>
                 <div class="awb-stage-group awb-stage-tools" aria-label="中央授课工具">
@@ -1509,7 +1553,12 @@ export default defineComponent({
               <progress class="awb-progress" aria-label="讲解进度" max={totalQuestions.value} value={qIndex.value + 1} />
             </main>
           </div>
-          {globalMessage.value
+          {blackout.value && <section class="awb-blackout" role="dialog" aria-modal="true" aria-label="授课黑屏">
+            <button ref={blackoutRestore} class="awb-blackout-restore" type="button" onClick={()=>void toggleBlackout()}>
+              恢复授课 <span>F8 / Esc</span>
+            </button>
+          </section>}
+          {!blackout.value && globalMessage.value
             ? <div class="awb-toast" role="status" onClick={() => { globalMessage.value = '' }}>{globalMessage.value}</div>
             : null}
         </div>

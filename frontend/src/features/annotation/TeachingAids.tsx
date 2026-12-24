@@ -6,7 +6,7 @@ const labels: Record<Mode, string> = { none: '关闭辅助', spotlight: '聚光�
 /** 授课辅助均为临时显示状态，不写入题库、试卷白板或批注。 */
 export default defineComponent({
   name: 'TeachingAids',
-  props: { embedded: Boolean, menuTrigger: { type: Number, default: 0 }, resetKey: { type: String, default: "" }, selectionOpen: Boolean, exportBusy: Boolean },
+  props: { embedded: Boolean, suspended: Boolean, menuTrigger: { type: Number, default: 0 }, resetKey: { type: String, default: "" }, selectionOpen: Boolean, exportBusy: Boolean },
   emits: ['zoom-in', 'zoom-out', 'fit', 'menu-change', 'capture', 'export'],
   setup(props, { emit }) {
     const menu = ref(false)
@@ -153,7 +153,7 @@ export default defineComponent({
       menu.value = false
     }
     function pointerDown(event: PointerEvent) {
-      if (activePointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return
+      if (props.suspended || activePointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return
       activePointer = event.pointerId ?? 1; gesture++
       try { (event.currentTarget as HTMLElement).setPointerCapture?.(activePointer) } catch { /* synthetic or lost pointer */ }
       move(event)
@@ -166,6 +166,7 @@ export default defineComponent({
       if (mode.value === 'laser' && event.pointerType !== 'mouse') pointerVisible.value = false
     }
     function move(event: PointerEvent) {
+      if (props.suspended) return
       const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return
       x.value = Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100))
@@ -183,7 +184,7 @@ export default defineComponent({
       }
     }
     function key(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || props.selectionOpen) return
+      if (props.suspended || event.key !== 'Escape' || props.selectionOpen) return
       if (mode.value !== 'none') {
         closeMode()
         event.preventDefault(); event.stopImmediatePropagation()

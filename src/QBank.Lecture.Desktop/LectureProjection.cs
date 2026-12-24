@@ -26,6 +26,7 @@ internal static class LectureDisplays
     [DllImport("user32.dll")]private static extern bool EnumDisplayMonitors(IntPtr dc,IntPtr clip,EnumMonitor callback,IntPtr data);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
     [DllImport("user32.dll")]private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+    [DllImport("user32.dll")]private static extern bool GetWindowRect(IntPtr hwnd,out NativeRect rect);
     [DllImport("user32.dll",SetLastError=true)]private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
     private static LectureDisplay? Read(IntPtr monitor)
     {
@@ -52,11 +53,25 @@ internal static class LectureDisplays
         => string.IsNullOrWhiteSpace(current)?[]:displays.Where(d=>!string.Equals(d.Device,current,StringComparison.OrdinalIgnoreCase)).ToArray();
     public static bool Place(Window window,LectureDisplay target)
     {
-        if(List().FirstOrDefault(d=>d.Device==target.Device) is not { } live)return false;
+        if(List().FirstOrDefault(d=>string.Equals(d.Device,target.Device,StringComparison.OrdinalIgnoreCase)) is not { } live)return false;
         var handle=new WindowInteropHelper(window).Handle;
+        if(handle==IntPtr.Zero)return false;
         var r=live.Bounds;
-        return handle!=IntPtr.Zero&&SetWindowPos(handle,IntPtr.Zero,(int)r.Left,(int)r.Top,(int)r.Width,(int)r.Height,0x0010|0x0004)
-            &&string.Equals(Current(window),live.Device,StringComparison.OrdinalIgnoreCase);
+        // A DPI transition can resize the HWND during the first move. Keep output empty
+        // until its native rectangle is confirmed on the selected display.
+        for(int attempt=0;attempt<2;attempt++)
+        {
+            if(!SetWindowPos(handle,IntPtr.Zero,(int)r.Left,(int)r.Top,(int)r.Width,(int)r.Height,0x0010|0x0004))return false;
+            if(Matches(window,live))return true;
+        }
+        return false;
+    }
+    internal static bool Matches(Window window,LectureDisplay target)
+    {
+        var handle=new WindowInteropHelper(window).Handle;
+        if(handle==IntPtr.Zero||!GetWindowRect(handle,out var actual)||actual.Right<=actual.Left||actual.Bottom<=actual.Top)return false;
+        return new Rect(actual.Left,actual.Top,actual.Right-actual.Left,actual.Bottom-actual.Top)==target.Bounds
+            &&string.Equals(Current(window),target.Device,StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -132,14 +147,17 @@ internal sealed class LectureProjectionWindow : Window
         SourceInitialized+=(_,_)=>{
             if(Target is not null){hwndSource=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);hwndSource?.AddHook(DisplayMessage);}
         };
-        LocationChanged+=(_,_)=>{
-            if(placed&&Target is not null&&!string.Equals(LectureDisplays.Current(this),Target.Device,StringComparison.OrdinalIgnoreCase))InvalidateDisplay();
-        };
+        LocationChanged+=(_,_)=>ValidatePlacement();
+        SizeChanged+=(_,_)=>ValidatePlacement();
         Closed+=(_,_)=>{Surface.Present(null);hwndSource?.RemoveHook(DisplayMessage);hwndSource=null;};
+    }
+    private void ValidatePlacement()
+    {
+        if(placed&&Target is not null&&!LectureDisplays.Matches(this,Target))InvalidateDisplay();
     }
     private IntPtr DisplayMessage(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam,ref bool handled)
     {
-        if(msg==0x007E&&placed)InvalidateDisplay(); // WM_DISPLAYCHANGE: do not reroute audience output.
+        if(placed&&(msg==0x007E||msg==0x02E0)){InvalidateDisplay();} // WM_DISPLAYCHANGE / WM_DPICHANGED: do not reroute output.
         return IntPtr.Zero;
     }
     internal void InvalidateDisplay()
@@ -151,7 +169,7 @@ internal sealed class LectureProjectionWindow : Window
     }
     public bool Open(Window owner)
     {
-        if(Target is not null&&(LectureDisplays.Other(owner).All(x=>x.Device!=Target.Device)))return false;
+        if(Target is not null&&(LectureDisplays.Other(owner).All(x=>!string.Equals(x.Device,Target.Device,StringComparison.OrdinalIgnoreCase)||x.Bounds!=Target.Bounds)))return false;
         if(Preview)Owner=owner; // Fullscreen projection stays black rather than minimizing with the teacher window.
         Show();
         if(Target is not null&&!LectureDisplays.Place(this,Target)){Close();return false;}

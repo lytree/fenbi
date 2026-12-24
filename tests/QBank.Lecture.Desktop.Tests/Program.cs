@@ -174,7 +174,7 @@ internal static class Program
             var target=available[0];
             var hidden=new LectureProjectionWindow(target);
             _=new System.Windows.Interop.WindowInteropHelper(hidden).EnsureHandle();
-            try{Assert(LectureDisplays.Place(hidden,target)&&LectureDisplays.Current(hidden)==target.Device&&!hidden.IsVisible,"actual secondary Windows HWND placement, not shown");}
+            try{Assert(LectureDisplays.Place(hidden,target)&&LectureDisplays.Current(hidden)==target.Device&&LectureDisplays.Matches(hidden,target)&&!hidden.IsVisible,"actual secondary Windows HWND placement, not shown");Assert(!LectureDisplays.Matches(hidden,target with {Bounds=new Rect(target.Bounds.Left,target.Bounds.Top,target.Bounds.Width-1,target.Bounds.Height)}),"wrong-size native window fails closed");}
             finally{hidden.InvalidateDisplay();Assert(hidden.DisplayClosing&&hidden.Surface.Frame is null,"display change invalidates projection before closing");hidden.Close();}
         }
         else Console.WriteLine("SKIP physical second display placement (single active monitor)");
@@ -196,6 +196,15 @@ internal static class Program
         pixel=Sample(surface,150,100);Assert(pixel[1]>100&&pixel[0]<30&&pixel[2]<30,"live visual updates reach audience without a new frame or screenshot");
         surface.Present(null);pixel=Sample(surface,150,100);Assert(surface.Frame is null&&pixel[0]<5&&pixel[1]<5&&pixel[2]<5,"blackout removes source and renders pure black");
         visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
+        var beforePause=window.ActiveScope;
+        var beforePauseDoc=JsonSerializer.Serialize(window.ActiveSurface!.State.Doc,Contract.Json);
+        window.ToggleClassroomBlank();visual.UpdateLayout();
+        Assert(window.ClassroomBlank&&window.BuildProjectionFrame() is null,"single-screen blackout blocks projection too");
+        var paused=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);paused.Render(visual);
+        var centerPixel=new byte[4];paused.CopyPixels(new Int32Rect(720,450,1,1),centerPixel,4,0);
+        Assert(centerPixel[0]<5&&centerPixel[1]<5&&centerPixel[2]<5,"local classroom blackout covers the question and ink");
+        window.ToggleClassroomBlank();
+        Assert(!window.ClassroomBlank&&window.ActiveScope==beforePause&&JsonSerializer.Serialize(window.ActiveSurface!.State.Doc,Contract.Json)==beforePauseDoc,"restoring preserves whiteboard and annotation document");
         var frame=window.BuildProjectionFrame();
         Assert(frame is not null&&frame.Source is InkSurface,"current shared whiteboard is audience source");
         var state=window.ActiveSurface!.State;state.BeforeEdit();state.Doc.Strokes.Add(new InkStroke{Id="projection-proof",Color="#DC2626",Width=18,Points=[[.2,.3],[.7,.6]]});state.Change();window.ActiveSurface.InvalidateVisual();visual.UpdateLayout();var generation=state.Generation;var before=JsonSerializer.Serialize(state.Doc,Contract.Json);

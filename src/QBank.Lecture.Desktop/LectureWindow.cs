@@ -22,6 +22,10 @@ public sealed class LectureWindow:Window
     private LectureProjectionWindow? projection;
     private readonly DispatcherTimer projectionTick=new(){Interval=TimeSpan.FromMilliseconds(100)};
     private bool projectionBlank;
+    private bool classroomBlank;
+    private readonly Grid blackoutLayer=new(){Background=Brushes.Black,Visibility=Visibility.Collapsed};
+    private readonly Button blackoutRestore,blackoutButton;
+    private IInputElement? focusBeforeBlackout;
     private readonly TextBlock projectionStatus=new(){Foreground=new SolidColorBrush(Color.FromRgb(23,100,79)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4),FontSize=11,Visibility=Visibility.Collapsed};
     private long lastDisplayCheck;
     private Rect? lastDisplayBounds;
@@ -77,7 +81,11 @@ public sealed class LectureWindow:Window
         WindowState=WindowState.Maximized;Background=Brushes.Black;MinWidth=640;MinHeight=480;
         Width=1280;Height=800;FontFamily=new FontFamily("Microsoft YaHei UI");
         var root=new Grid();root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-        root.Children.Add(stage);Grid.SetRow(toolbar,1);root.Children.Add(toolbar);Content=root;
+        root.Children.Add(stage);Grid.SetRow(toolbar,1);root.Children.Add(toolbar);
+        blackoutRestore=IconButton("恢复授课 · F8 / Esc","恢复授课",ToggleClassroomBlank);
+        blackoutRestore.MinHeight=48;blackoutRestore.FontSize=14;blackoutRestore.HorizontalAlignment=HorizontalAlignment.Center;
+        blackoutRestore.VerticalAlignment=VerticalAlignment.Bottom;blackoutRestore.Margin=new Thickness(24);
+        blackoutLayer.Children.Add(blackoutRestore);Grid.SetRowSpan(blackoutLayer,2);root.Children.Add(blackoutLayer);Content=root;
         stage.Children.Add(contentStage);
         aidLayer=new TeachingAidLayer(contentStage);
         aidLayer.RegionReady+=SaveSelectedRegion;
@@ -113,11 +121,11 @@ public sealed class LectureWindow:Window
         left.Children.Add(MenuButton("☰","讲题菜单",()=>
         [
             ("选择试卷",()=>_ = Safe(PickPaper)),("历史作答快照",()=>_ = Safe(PickHistory)),("切换服务器/账号",()=>_ = Safe(SignOut)),
-            ("副屏演示 / 选择显示器",ChooseProjection),("副屏黑屏 / 恢复（F8）",ToggleProjectionBlank),("结束副屏演示",CloseProjection),("适应 / 窗口模式",ToggleFull),("最小化",()=>WindowState=WindowState.Minimized),("复制当前题文字",CopyQuestion),
+            ("副屏演示 / 选择显示器",ChooseProjection),("黑屏 / 恢复（F8）",ToggleClassroomBlank),("结束副屏演示",CloseProjection),("适应 / 窗口模式",ToggleFull),("最小化",()=>WindowState=WindowState.Minimized),("复制当前题文字",CopyQuestion),
             ("同步当前批注",()=>_ = Safe(Flush)),("导出当前批注 JSON",Export),("冲突：采用服务器",()=>_ = Safe(ResolveServer)),
             ("冲突：保留本机",()=>_ = Safe(ResolveLocal))
         ]));
-        left.Children.Add(IconButton("⇥","退出",Close));left.Children.Add(status);left.Children.Add(projectionStatus);
+        blackoutButton=IconButton("▣","黑屏",ToggleClassroomBlank);left.Children.Add(blackoutButton);left.Children.Add(IconButton("⇥","退出",Close));left.Children.Add(status);left.Children.Add(projectionStatus);
         var browse=IconButton("↖","浏览题面",()=>SetTool(InkTool.Browse));middle.Children.Add(browse);activeToolButton=browse;
         middle.Children.Add(IconButton("✎","画笔",()=>SetTool(InkTool.Pen)));
         middle.Children.Add(IconButton("▰","荧光笔",()=>SetTool(InkTool.Highlighter)));
@@ -218,7 +226,7 @@ public sealed class LectureWindow:Window
     private async Task Safe(Func<Task> task)
     {try{await task();}catch(Exception e){status.Text=e is ServerException se?$"中心请求失败（{se.Status}）；检查登录和网络":e is InvalidDataException?e.Message:"操作未完成："+e.GetType().Name;}}
     private void SetBusy(bool on)
-    {busy=on;toolbar.IsEnabled=!on;stage.IsEnabled=!on;RefreshProjection();}
+    {busy=on;toolbar.IsEnabled=!on&&!classroomBlank;stage.IsEnabled=!on&&!classroomBlank;RefreshProjection();}
     private void UpdateStatus()
     {
         prevButton.IsEnabled=paper is not null&&(index>0||(lessonActive&&stepIndex>0));
@@ -753,7 +761,7 @@ public sealed class LectureWindow:Window
     internal ProjectionFrame? BuildProjectionFrame()
     {
         // Never mirror the teacher window, menu, login, selector, or any other application.
-        if(projectionBlank||paper is null||busy||closing||WindowState==WindowState.Minimized||ActiveExportContent is not { } source)return null;
+        if(projectionBlank||classroomBlank||paper is null||busy||closing||WindowState==WindowState.Minimized||ActiveExportContent is not { } source)return null;
         try
         {
             var bounds=CaptureBounds();
@@ -797,20 +805,48 @@ public sealed class LectureWindow:Window
         projectionBlank=false;lastDisplayCheck=0;lastDisplayBounds=target?.Bounds;
         var window=new LectureProjectionWindow(target);
         window.Closed+=(_,_)=>{
-            if(ReferenceEquals(projection,window)){projection=null;projectionTick.Stop();projectionBlank=false;lastDisplayBounds=null;projectionStatus.Visibility=Visibility.Collapsed;status.Text="副屏演示已结束";}
+            if(ReferenceEquals(projection,window)){projection=null;projectionTick.Stop();projectionBlank=false;lastDisplayBounds=null;projectionStatus.Visibility=Visibility.Collapsed;UpdateBlackoutButton();status.Text=window.DisplayClosing?"显示器环境已变化，请重新选择副屏":"副屏演示已结束";}
         };
         try
         {
             if(!window.Open(this)){status.Text="所选副屏不可用，请重新选择";return false;}
             projection=window;RefreshProjection();if(projection is null)return false;
-            projectionTick.Start();projectionStatus.Text=target is null?"副屏预览":"副屏演示";projectionStatus.Visibility=Visibility.Visible;status.Text=target is null?"副屏窗口预览":"副屏演示已开启";return true;
+            projectionTick.Start();projectionStatus.Text=target is null?"副屏预览":"副屏演示";projectionStatus.ToolTip=target?.ToString()??"窗口预览；不投射整个桌面";projectionStatus.Visibility=Visibility.Visible;UpdateBlackoutButton();status.Text=target is null?"副屏窗口预览":"副屏演示已开启";return true;
         }
         catch{try{window.Close();}catch{}projection=null;status.Text="副屏演示启动失败";return false;}
+    }
+    internal bool ClassroomBlank=>classroomBlank;
+    internal void ToggleClassroomBlank()
+    {
+        if(!classroomBlank&&projection is not null){ToggleProjectionBlank();return;}
+        if(!classroomBlank&&(paper is null||busy||closing))return;
+        if(!classroomBlank)
+        {
+            Active?.Finish();focusBeforeBlackout=Keyboard.FocusedElement;
+            classroomBlank=true;stage.IsEnabled=false;toolbar.IsEnabled=false;
+            blackoutLayer.Visibility=Visibility.Visible;blackoutRestore.Focus();
+        }
+        else
+        {
+            classroomBlank=false;blackoutLayer.Visibility=Visibility.Collapsed;
+            stage.IsEnabled=!busy;toolbar.IsEnabled=!busy;
+            if(focusBeforeBlackout is UIElement previous&&previous.IsVisible&&previous.IsEnabled)previous.Focus();
+            else Focus();
+            focusBeforeBlackout=null;
+        }
+        UpdateBlackoutButton();RefreshProjection();
+    }
+    private void UpdateBlackoutButton()
+    {
+        string name=projectionBlank?"恢复副屏":projection is null?"黑屏":"副屏黑屏";
+        blackoutButton.ToolTip=name+"（F8）";AutomationProperties.SetName(blackoutButton,name);
+        if(blackoutButton.Content is StackPanel stack&&stack.Children.Count>1&&stack.Children[1] is TextBlock caption)caption.Text=name;
+        PaintStageButton(blackoutButton,projectionBlank);
     }
     internal void ToggleProjectionBlank()
     {
         if(projection is null){status.Text="尚未开启副屏演示";return;}
-        projectionBlank=!projectionBlank;RefreshProjection();if(projection is null)return;projectionStatus.Text=projectionBlank?"副屏黑屏":projection.Preview?"副屏预览":"副屏演示";status.Text=projectionBlank?"副屏已黑屏（F8 恢复）":"副屏已恢复";
+        projectionBlank=!projectionBlank;RefreshProjection();if(projection is null)return;UpdateBlackoutButton();projectionStatus.Text=projectionBlank?"副屏黑屏":projection.Preview?"副屏预览":"副屏演示";status.Text=projectionBlank?"副屏已黑屏（F8 恢复）":"副屏已恢复";
     }
     internal LectureProjectionWindow? Projection=>projection;
     internal void RefreshProjection()
@@ -821,6 +857,8 @@ public sealed class LectureWindow:Window
             if(active.DisplayClosing){CloseProjection();status.Text="显示器环境已变化，请重新选择副屏";return;}
             if(active.Target is { } target)
             {
+                if(!LectureDisplays.Matches(active,target)||string.Equals(LectureDisplays.Current(this),target.Device,StringComparison.OrdinalIgnoreCase))
+                {CloseProjection();status.Text="副屏位置已变化，演示已结束，请重新选择";return;}
                 var now=System.Diagnostics.Stopwatch.GetTimestamp();
                 if(lastDisplayCheck==0||System.Diagnostics.Stopwatch.GetElapsedTime(lastDisplayCheck,now).TotalMilliseconds>=1000)
                 {
@@ -840,7 +878,7 @@ public sealed class LectureWindow:Window
     internal void CloseProjection()
     {
         projectionTick.Stop();projectionStatus.Visibility=Visibility.Collapsed;
-        var old=projection;projection=null;projectionBlank=false;lastDisplayBounds=null;
+        var old=projection;projection=null;projectionBlank=false;lastDisplayBounds=null;UpdateBlackoutButton();
         if(old is null)return;
         old.Surface.Present(null);old.Close();status.Text="副屏演示已结束";
     }
@@ -853,8 +891,16 @@ public sealed class LectureWindow:Window
     }
     private void OnKeys(object sender,KeyEventArgs e)
     {
+        bool plain=Keyboard.Modifiers==ModifierKeys.None;
+        if(classroomBlank)
+        {
+            if(plain&&(e.Key==Key.F8||e.Key==Key.Escape)){if(!e.IsRepeat)ToggleClassroomBlank();e.Handled=true;return;}
+            // The only interactive element while paused is the restore button.
+            if(e.Key is not (Key.Enter or Key.Space or Key.Tab))e.Handled=true;
+            return;
+        }
         if(e.OriginalSource is TextBox or PasswordBox)return;
-        if(e.Key==Key.F8&&projection is not null){ToggleProjectionBlank();e.Handled=true;return;}
+        if(plain&&e.Key==Key.F8){if(!e.IsRepeat)ToggleClassroomBlank();e.Handled=true;return;}
         if(e.Key==Key.Escape){if(aidLayer.Mode!=TeachingAidMode.None)SetTool(tool);else if(countdownPanel.Visibility==Visibility.Visible)SetTimerVisible(false);else if(boardOpen)_=Safe(ToggleBoard);else if(full)ToggleFull();else Close();e.Handled=true;return;}
         if((Keyboard.Modifiers&ModifierKeys.Control)!=0)
         {

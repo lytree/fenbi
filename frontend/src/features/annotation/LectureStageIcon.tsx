@@ -1,7 +1,8 @@
 /** Small original vector icons for the three-group teaching bar. No third-party assets. */
-export type StageIconName = 'menu'|'exit'|'browse'|'pen'|'highlight'|'erase'|'undo'|'board'|'more'|'prev'|'next'|'pages'|'catalog'
+export type StageIconName = 'menu'|'exit'|'browse'|'pen'|'highlight'|'erase'|'undo'|'board'|'more'|'prev'|'next'|'pages'|'catalog'|'blackout'
 export default function LectureStageIcon(p: {name:StageIconName}) {
   const paths: Record<StageIconName,string> = {
+    blackout:'M3 4h18v14H3zM4 20 20 4',
     menu:'M4 6h16M4 12h16M4 18h16',
     exit:'M10 4H5v16h5M10 12h10m-4-4 4 4-4 4',
     browse:'m5 3 14 9-7 1-3 7L5 3Z',

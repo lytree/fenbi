@@ -94,6 +94,31 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     vi.useRealTimers()
   })
 
+  it('课堂黑屏 F8 隐藏完整舞台，阻止翻页并恢复原页面和白板', async () => {
+    api.paper.mockResolvedValue({gid:'p1',name:'卷',questions:[question,{...question,gid:'q2',position:1,stem:'下一题 SENSITIVE'}]})
+    const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+    await wrapper.get('.awb-whiteboard-trigger').trigger('click');await flushPromises()
+    const before=window.location.search
+    const key=(key:string, repeat=false)=>window.dispatchEvent(new KeyboardEvent('keydown',{key,repeat,cancelable:true}))
+    key('F8');await flushPromises()
+    expect(wrapper.get('.awb-blackout').attributes('aria-modal')).toBe('true')
+    expect(wrapper.get('.awb-body').element.hasAttribute('inert')).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('.awb-blackout-restore').element)
+    key('F8',true);key('ArrowRight');key('PageDown');await flushPromises()
+    expect(wrapper.find('.awb-blackout').exists()).toBe(true)
+    expect(window.location.search).toBe(before)
+    key('Escape');await flushPromises()
+    expect(wrapper.find('.awb-blackout').exists()).toBe(false)
+    expect(wrapper.get('.awb-body').element.hasAttribute('inert')).toBe(false)
+    expect(wrapper.find('.awb-whiteboard-surface').exists()).toBe(true)
+    expect(window.location.search).toBe(before)
+    await wrapper.get('.awb-blackout-trigger').trigger('click');await flushPromises()
+    await wrapper.get('.awb-blackout-restore').trigger('click');await flushPromises()
+    expect(wrapper.find('.awb-blackout').exists()).toBe(false)
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('逐步播放只显示当前选项，尊重材料与答案揭示开关',async()=>{
     const fp='a'.repeat(64)
     api.context.mockResolvedValue({paperGid:'p1',paperName:'卷',fingerprints:{q1:fp}})
@@ -295,6 +320,27 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     expect(saved.strokes[1].points[1]).toEqual([0.2, 200 / 720])
     wrapper.unmount()
   })
+  it('黑屏结束当前持笔手势，黑屏期间捕获指针不再添加墨迹', async () => {
+    const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+    await wrapper.get('.awb-mark').trigger('click')
+    const canvas=wrapper.get('canvas').element
+    vi.spyOn(canvas,'getBoundingClientRect').mockReturnValue({left:0,top:0,width:1000,height:720} as DOMRect)
+    const pointer=(type:string,x:number,y:number)=>canvas.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,cancelable:true,pointerId:7,button:0,clientX:x,clientY:y,
+    }))
+    pointer('pointerdown',100,100);pointer('pointermove',160,140)
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'F8',cancelable:true}));await flushPromises()
+    pointer('pointermove',800,600);pointer('pointerup',800,600)
+    pointer('pointerdown',900,650);pointer('pointerup',900,650)
+    await vi.advanceTimersByTimeAsync(900);await flushPromises()
+    const saved=api.save.mock.calls.at(-1)![1] as { strokes:{points:number[][]}[] }
+    expect(saved.strokes).toHaveLength(1)
+    expect(saved.strokes[0].points.at(-1)).toEqual([.16,140/720])
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'F8',cancelable:true}));await flushPromises()
+    expect(wrapper.get('canvas').classes()).toContain('tool-pen')
+    wrapper.unmount()
+  })
+
   it('试卷白板独立保存，跨题切换保留同一白板，重开两份题页与白板互不影响', async () => {
     const question2 = { ...question, gid: 'q2', position: 1, stem: '另一题' }
     api.paper.mockResolvedValue({ gid: 'p1', name: '卷', questions: [question, question2] })
@@ -467,9 +513,17 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     await wrapper.findAll('.awb-aid-timer button').find(b => b.text()==='开始')!.trigger('click')
     await vi.advanceTimersByTimeAsync(1000)
     expect(wrapper.get('.awb-aid-timer output').text()).toBe('00:59')
+    window.dispatchEvent(new KeyboardEvent('keydown', {key:'F8',cancelable:true}))
+    await flushPromises()
+    expect(wrapper.find('.awb-blackout').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(2000)
+    window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',cancelable:true}))
+    await flushPromises()
+    expect(wrapper.find('.awb-blackout').exists()).toBe(false)
+    expect(wrapper.get('.awb-aid-timer output').text()).toBe('00:57')
     await wrapper.findAll('.awb-aid-timer button').find(b => b.text()==='暂停')!.trigger('click')
     await vi.advanceTimersByTimeAsync(2000)
-    expect(wrapper.get('.awb-aid-timer output').text()).toBe('00:59')
+    expect(wrapper.get('.awb-aid-timer output').text()).toBe('00:57')
     expect(api.save).not.toHaveBeenCalled()
     wrapper.unmount()
   })

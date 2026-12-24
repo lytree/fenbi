@@ -11,6 +11,7 @@ export default defineComponent({
   name: 'AnnotationCanvas',
   props: {
     doc: { type: Object as PropType<AnnotationDoc>, required: true },
+    suspended: Boolean,
     tool: { type: String as PropType<AnnotationTool>, required: true },
     color: { type: String, required: true },
     width: { type: Number, required: true },
@@ -39,7 +40,7 @@ export default defineComponent({
     })
     const duplicate = () => {
       const stroke = selected.value
-      if (!stroke || props.doc.strokes.length >= ANNOTATION_LIMITS.strokes ||
+      if (props.suspended || !stroke || props.doc.strokes.length >= ANNOTATION_LIMITS.strokes ||
           props.doc.strokes.reduce((n, s) => n + s.points.length, 0) + stroke.points.length > ANNOTATION_LIMITS.totalPoints) return
       emit('before-edit')
       const id = createId('ink')
@@ -50,7 +51,7 @@ export default defineComponent({
       emit('change', true)
     }
     const remove = () => {
-      if (!selected.value) return
+      if (props.suspended || !selected.value) return
       emit('before-edit')
       props.doc.strokes = props.doc.strokes.filter(s => s.id !== selectedId.value)
       selectedId.value = ''
@@ -120,7 +121,7 @@ export default defineComponent({
     }
 
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0 || activePointer !== null) return
+      if (props.suspended || event.button !== 0 || activePointer !== null) return
       if (props.tool === 'text') {
         event.preventDefault()
         emit('text', pointFromEvent(event))
@@ -169,7 +170,7 @@ export default defineComponent({
     }
 
     const onPointerMove = (event: PointerEvent) => {
-      if (!drawing || event.pointerId !== activePointer) return
+      if (props.suspended || !drawing || event.pointerId !== activePointer) return
       event.preventDefault()
       event.stopPropagation()
       const point = pointFromEvent(event)
@@ -207,15 +208,19 @@ export default defineComponent({
     const finish = (event: PointerEvent) => {
       if (drawing && event.type === 'pointerup' && drawingTool !== 'eraser') onPointerMove(event)
       if (event.pointerId !== activePointer) return
+      finishCapturedPointer()
+    }
+    const finishCapturedPointer = () => {
+      const pointer = activePointer
+      if (pointer === null) return
       if (drawing && (drawingTool !== 'select' || dragChanged)) emit('change', true)
       drawing = false
       currentStrokeId = ''
       activePointer = null
-      if ((event.currentTarget as HTMLElement).hasPointerCapture?.(event.pointerId)) {
-        ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
-      }
+      if (canvas.value?.hasPointerCapture?.(pointer)) canvas.value.releasePointerCapture(pointer)
     }
 
+    watch(() => props.suspended, value => { if (value) finishCapturedPointer() })
     watch(() => props.doc, redraw, { deep: true })
     watch(() => props.tool, tool => { if (tool !== 'select') selectedId.value = '' })
     watch(() => [props.pageHeight, props.zoom, props.tool], () => requestAnimationFrame(redraw))
@@ -239,6 +244,7 @@ export default defineComponent({
         onPointermove={onPointerMove}
         onPointerup={finish}
         onPointercancel={finish}
+        {...{ onLostpointercapture: finish }}
       />
       {selected.value && bounds.value && <>
         <span class="awb-stroke-selection" style={bounds.value} aria-hidden="true" />
