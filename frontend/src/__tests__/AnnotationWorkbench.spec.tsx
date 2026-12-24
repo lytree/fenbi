@@ -142,6 +142,64 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     wrapper.unmount()
   })
 
+  it('整题翻页回到题干，首末题按钮禁用且不会提前显示下一题答案', async () => {
+    api.paper.mockResolvedValue({gid:'p1',name:'卷',questions:[question,{...question,gid:'q2',position:1,stem:'第二题题干',type:'subjective',answer:'NEXT-ANSWER-SECRET'}]})
+    const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+    const prev=wrapper.get('.awb-stage-pages button[title="上一页"]')
+    const next=wrapper.get('.awb-stage-pages button[title="下一页"]')
+    expect(prev.attributes('disabled')).toBeDefined()
+    expect(prev.attributes('aria-label')).toBe('上一题')
+    await wrapper.findAll('.awb-view-tabs button')[1].trigger('click')
+    await next.trigger('click');await flushPromises()
+    expect(wrapper.get('.awb-page').text()).toContain('第二题题干')
+    expect(wrapper.get('.awb-page').text()).not.toContain('NEXT-ANSWER-SECRET')
+    expect(next.attributes('disabled')).toBeDefined()
+    await prev.trigger('click');await flushPromises()
+    expect(wrapper.get('.awb-q-no').text()).toBe('1')
+    expect(api.save).not.toHaveBeenCalled();wrapper.unmount()
+  })
+
+  it('反向跨题等待真实可见讲稿末步，不请求临时步骤批注，不显示被隐藏的答案', async () => {
+    const fp='b'.repeat(64)
+    api.context.mockResolvedValue({paperGid:'p1',paperName:'卷',fingerprints:{q1:fp,q2:fp}})
+    api.paper.mockResolvedValue({gid:'p1',name:'卷',questions:[{...question,type:'subjective',answer:'HIDDEN-ANSWER',stem:'FULL-STEM'},{...question,gid:'q2',position:1}]})
+    let resolveFirst:(v:unknown)=>void=()=>{}
+    api.script.mockImplementation((gid:string)=>gid==='q1'?new Promise(resolve=>{resolveFirst=resolve}):Promise.resolve({script:null}))
+    window.history.replaceState(null,'','/web/?annotation=1&paperGid=p1&questionGid=q2&step=0')
+    const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+    expect(wrapper.get('.awb-stage-pages button[title="上一页"]').attributes('aria-label')).toBe('上一步')
+    await wrapper.get('.awb-stage-pages button[title="上一页"]').trigger('click');await flushPromises()
+    expect(wrapper.get('.awb-page').text()).toContain('正在读取讲稿步骤')
+    expect(wrapper.get('.awb-page').text()).not.toContain('FULL-STEM')
+    expect(wrapper.get('.awb-stage-pages button[title="下一页"]').attributes('disabled')).toBeDefined()
+    expect(api.load.mock.calls.some(([scope])=>scope.questionGid==='q1')).toBe(false)
+    resolveFirst({currentContentVersion:fp,script:{version:1,contentVersion:fp,steps:[
+      {stepId:'first',type:'FREE',title:'第一步',text:'自定义第一步'},
+      {stepId:'last',type:'FREE',title:'实际末步',text:'自定义末步'},
+      {stepId:'hidden',type:'ANSWER',title:'隐藏',text:'HIDDEN-ANSWER',showAnswer:true,hidden:true},
+    ]}})
+    await flushPromises()
+    expect(wrapper.get('.awb-step-body').text()).toContain('实际末步')
+    expect(wrapper.get('.awb-page').text()).not.toContain('HIDDEN-ANSWER')
+    expect(api.load.mock.calls.filter(([scope])=>scope.questionGid==='q1').map(([scope])=>scope.pageKey)).toEqual(['q1:last'])
+    expect(readAnnotationQuery()?.lessonStep).toBe(1)
+    expect(api.save).not.toHaveBeenCalled();wrapper.unmount()
+  })
+
+  it('全隐藏讲稿明确回到整题，绝不把隐藏步骤当作展示步骤', async () => {
+    const fp='c'.repeat(64)
+    api.context.mockResolvedValue({paperGid:'p1',paperName:'卷',fingerprints:{q1:fp}})
+    api.script.mockResolvedValue({currentContentVersion:fp,script:{version:1,contentVersion:fp,steps:[{stepId:'hidden',type:'FREE',text:'DO-NOT-SHOW',hidden:true}]}})
+    window.history.replaceState(null,'','/web/?annotation=1&paperGid=p1&questionGid=q1&step=0')
+    const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+    expect(wrapper.get('.awb-page').text()).not.toContain('DO-NOT-SHOW')
+    expect(wrapper.get('.awb-page').text()).toContain('题干')
+    expect(readAnnotationQuery()?.lessonStep).toBe(-1)
+    expect(wrapper.get('.awb-toast').text()).toContain('没有可见讲稿步骤')
+    expect(api.load.mock.calls.map(([scope])=>scope.pageKey)).toEqual(['q1:page-question'])
+    expect(api.save).not.toHaveBeenCalled();wrapper.unmount()
+  })
+
   it('历史快照验证后才显示题面，默认步骤不请求当前试卷讲稿，记录白板独立', async () => {
     const originalCrypto=globalThis.crypto
     const fp='a'.repeat(64)

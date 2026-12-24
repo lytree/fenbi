@@ -520,13 +520,59 @@ public sealed class LectureWindow:Window
     private async Task Overview()
     {
         if(paper is null||busy)return;
-        var dlg=new Window{Owner=this,Title="本卷题页总览",Width=640,Height=480,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
-        var p=new DockPanel{Margin=new Thickness(12)};
-        var search=new TextBox{FontSize=16,Padding=new Thickness(5)};DockPanel.SetDock(search,Dock.Top);p.Children.Add(search);
-        var rows=questions.Select((q,i)=>new{Index=i,Label=$"{i+1:00}  {q.Stem}"}).ToArray();
-        var lb=new ListBox{DisplayMemberPath="Label",ItemsSource=rows,SelectedIndex=index,FontSize=14};p.Children.Add(lb);search.TextChanged+=(_,_)=>lb.ItemsSource=rows.Where(r=>r.Label.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).ToArray();
-        lb.MouseDoubleClick+=(_,_)=>{if(lb.SelectedItem!=null)dlg.DialogResult=true;};lb.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter&&lb.SelectedItem!=null){e.Handled=true;dlg.DialogResult=true;}};
-        dlg.Content=p;if(dlg.ShowDialog()==true&&lb.SelectedItem is not null){int target=rows.First(r=>ReferenceEquals(r,lb.SelectedItem)).Index;if(lessonActive)await ShowLesson(target,0);else await ShowQuestion(target,"question");}
+        int target=-1;
+        var dlg=CreateOverviewDialog(i=>target=i);
+        if(dlg.ShowDialog()==true&&target>=0){if(lessonActive)await ShowLesson(target,0);else await ShowQuestion(target,"question");}
+    }
+    internal Window CreateOverviewDialog(Action<int> select)
+    {
+        var dlg=new Window{Title="题页总览",Width=Math.Min(760,Math.Max(380,ActualWidth>0?ActualWidth:Width)),Height=Math.Min(530,Math.Max(340,ActualHeight>0?ActualHeight:Height)),MinWidth=360,MinHeight=300,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,Background=StageCard};
+        if(IsLoaded)dlg.Owner=this;
+        var p=new DockPanel{Margin=new Thickness(16),Background=StageCard};
+        var header=new DockPanel{Margin=new Thickness(0,0,0,10)};
+        var cancel=new Button{Content="关闭",IsCancel=true,MinWidth=70,MinHeight=36};DockPanel.SetDock(cancel,Dock.Right);header.Children.Add(cancel);
+        header.Children.Add(new TextBlock{Text=$"题页总览 · 第 {index+1} / {questions.Length} 题",FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=StageInk,VerticalAlignment=VerticalAlignment.Center});
+        DockPanel.SetDock(header,Dock.Top);p.Children.Add(header);
+        var prompt=new TextBlock{Text="搜索题号或题干",Foreground=StageMuted,Margin=new Thickness(0,0,0,4)};DockPanel.SetDock(prompt,Dock.Top);p.Children.Add(prompt);
+        var search=new TextBox{FontSize=16,Padding=new Thickness(6),Margin=new Thickness(0,0,0,10)};AutomationProperties.SetName(search,"搜索题号或题干");DockPanel.SetDock(search,Dock.Top);p.Children.Add(search);
+        var footer=new DockPanel{Margin=new Thickness(0,9,0,0)};
+        var controls=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+        var prev=new Button{Content="上一组",MinHeight=34,Padding=new Thickness(8,4,8,4)};
+        var counter=new TextBlock{Margin=new Thickness(10,0,10,0),VerticalAlignment=VerticalAlignment.Center};
+        var next=new Button{Content="下一组",MinHeight=34,Padding=new Thickness(8,4,8,4)};
+        controls.Children.Add(prev);controls.Children.Add(counter);controls.Children.Add(next);
+        DockPanel.SetDock(controls,Dock.Right);footer.Children.Add(controls);
+        var count=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Foreground=StageMuted};footer.Children.Add(count);
+        DockPanel.SetDock(footer,Dock.Bottom);p.Children.Add(footer);
+        var cards=new System.Windows.Controls.Primitives.UniformGrid{Columns=dlg.Width<570?1:2,VerticalAlignment=VerticalAlignment.Top};
+        var scroller=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};p.Children.Add(scroller);
+        var summaries=questions.Select(q=>LectureCatalog.Summary(q.Stem)).ToArray();
+        int page=index/LectureCatalog.PageSize;
+        int[] filtered=[];
+        void Choose(int i){select(i);dlg.DialogResult=true;}
+        void Refresh(bool filter)
+        {
+            if(filter){filtered=LectureCatalog.Filter(summaries,search.Text);page=0;}
+            int pages=Math.Max(1,(filtered.Length+LectureCatalog.PageSize-1)/LectureCatalog.PageSize);
+            page=Math.Clamp(page,0,pages-1);cards.Children.Clear();
+            foreach(var i in filtered.Skip(page*LectureCatalog.PageSize).Take(LectureCatalog.PageSize))
+            {
+                int captured=i;
+                var row=new StackPanel{Orientation=Orientation.Horizontal};
+                row.Children.Add(new TextBlock{Text=(i+1).ToString(),FontWeight=FontWeights.SemiBold,MinWidth=34,VerticalAlignment=VerticalAlignment.Center});
+                row.Children.Add(new TextBlock{Text=summaries[i],TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.Wrap,MaxHeight=39,Width=190,VerticalAlignment=VerticalAlignment.Center});
+                var card=new Button{Content=row,MinHeight=54,Margin=new Thickness(3),Padding=new Thickness(7),HorizontalContentAlignment=HorizontalAlignment.Left,Background=i==index?Accent:StageCard,Foreground=i==index?Brushes.White:StageInk,BorderBrush=i==index?Accent:StageLine,ToolTip=$"第 {i+1} 题 · {summaries[i]}"};
+                AutomationProperties.SetName(card,$"第 {i+1} 题 {summaries[i]}");card.Click+=(_,_)=>Choose(captured);cards.Children.Add(card);
+            }
+            count.Text=filtered.Length==0?"未找到相关题目":$"{filtered.Length} 道题";counter.Text=$"{page+1} / {pages}";
+            prev.IsEnabled=page>0;next.IsEnabled=page+1<pages;scroller.ScrollToTop();
+        }
+        filtered=LectureCatalog.Filter(summaries,"");Refresh(false);
+        search.TextChanged+=(_,_)=>Refresh(true);prev.Click+=(_,_)=>{page--;Refresh(false);};next.Click+=(_,_)=>{page++;Refresh(false);};
+        search.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter&&filtered.Length==1){e.Handled=true;Choose(filtered[0]);}};
+        dlg.SizeChanged+=(_,_)=>cards.Columns=dlg.ActualWidth<570?1:2;
+        dlg.Loaded+=(_,_)=>search.Focus();dlg.Content=p;
+        return dlg;
     }
     internal async Task ToggleBoard()
     {
@@ -911,8 +957,14 @@ public sealed class LectureWindow:Window
             else return;e.Handled=true;return;
         }
         if(e.Key==Key.Delete&&tool==InkTool.Select&&aidLayer.Mode==TeachingAidMode.None){Active?.DeleteSelection();e.Handled=true;return;}
+        if(!plain)return;
         if(e.Key is Key.Left or Key.PageUp){_ = Safe(()=>Navigate(-1));e.Handled=true;}
-        else if(e.Key is Key.Right or Key.PageDown){_ = Safe(()=>Navigate(1));e.Handled=true;}
+        else if(e.Key is Key.Right or Key.PageDown || e.Key==Key.Space&&e.OriginalSource is not Button){_ = Safe(()=>Navigate(1));e.Handled=true;}
+        else if(e.Key is Key.Home or Key.End && paper is not null)
+        {
+            int target=e.Key==Key.Home?0:questions.Length-1;
+            _=Safe(()=>lessonActive?ShowLesson(target,0):ShowQuestion(target,"question"));e.Handled=true;
+        }
     }
     private async void OnClosing(object? sender,CancelEventArgs e)
     {

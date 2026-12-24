@@ -166,23 +166,23 @@ export default defineComponent({
 
     const pages = reactive(new Map<string, PageState>())
     const activePage = ref<PageState | null>(null)
-    const scripts = new Map<string, ScriptState>()
-    const activeScript = ref<ScriptState | null>(null)
-    const questionPositions = new Map<string, number>()
+    const scripts = reactive(new Map<string, ScriptState>())
+    const lastLessonStep = Number.MAX_SAFE_INTEGER
     let viewportObserver: ResizeObserver | null = null
     let surfaceObserver: ResizeObserver | null = null
     let touchStart: { x: number; y: number; id: number } | null = null
 
     const currentQuestion = computed(() => questions.value[qIndex.value] ?? null)
+    const activeScript = computed(() => scripts.get(currentQuestion.value?.gid ?? '') ?? null)
+    const lessonPending = computed(() => sequence.value === 'lesson' && (!activeScript.value || activeScript.value.status === 'loading'))
     const currentSteps = computed<LessonStep[]>(() => {
-      const q = currentQuestion.value
-      if (!q || q.historyVerified===false) return []
-      const state = activeScript.value
-      if (state?.status === 'ready') return state.steps
-      return defaultLessonSteps(q)
+      if (!currentQuestion.value || currentQuestion.value.historyVerified===false || lessonPending.value) return []
+      return activeScript.value?.steps ?? []
     })
     const currentStep = computed(() => sequence.value === 'lesson' ? currentSteps.value[stepIndex.value] ?? null : null)
     const totalQuestions = computed(() => questions.value.length)
+    const canPrevPage = computed(() => !lessonPending.value && (qIndex.value > 0 || (sequence.value === 'lesson' && stepIndex.value > 0)))
+    const canNextPage = computed(() => !lessonPending.value && (qIndex.value < totalQuestions.value - 1 || (sequence.value === 'lesson' && stepIndex.value < currentSteps.value.length - 1)))
     const statusText = computed(() => {
       const state = activePage.value
       if (!state) return '尚未加载'
@@ -199,6 +199,7 @@ export default defineComponent({
     const canUndo = computed(() => !!activePage.value?.history.length)
     const canRedo = computed(() => !!activePage.value?.redo.length)
     const progressText = computed(() => {
+      if (lessonPending.value) return `第 ${qIndex.value+1}/${totalQuestions.value} 题 · 读取讲稿…`
       if (sequence.value === 'lesson') {
         return `第 ${qIndex.value + 1}/${totalQuestions.value} 题 · 步骤 ${Math.max(0, stepIndex.value + 1)}/${currentSteps.value.length || 1}`
       }
@@ -229,7 +230,7 @@ export default defineComponent({
 
     const questionScope = computed<AnnotationScope | null>(() => {
       const q = currentQuestion.value
-      if (!q || q.historyVerified===false) return null
+      if (!q || q.historyVerified===false || lessonPending.value || (sequence.value==='lesson'&&!currentStep.value)) return null
       return scopeFor(q, currentStep.value, stepIndex.value)
     })
 
@@ -569,6 +570,7 @@ export default defineComponent({
     }
     const beginCapture=()=>{
       if(questionExportBusy.value)return
+      if(lessonPending.value&&!whiteboardOpen.value){globalMessage.value='题面尚未加载完成';return}
       textEditor.value=null;menuOpen.value=false;penSettingsOpen.value=false;globalMessage.value=""
       if(whiteboardOpen.value){if(activePage.value?.loaded)boardRegionOpen.value=true;return}
       const page=pageSurface.value,box=viewport.value
@@ -593,7 +595,10 @@ export default defineComponent({
       }catch(error){if(timedOut)globalMessage.value='题面截图超时，请缩小截图范围或逐步讲稿导出';else if(!controller.signal.aborted)globalMessage.value=errorMessage(error)}
       finally{window.clearTimeout(timeout);if(questionExportController===controller){questionExportController=null;questionExportBusy.value=false}}
     }
-    const exportCurrent=()=>whiteboardOpen.value?void exportBoard():void exportQuestion()
+    const exportCurrent=()=>{
+      if(lessonPending.value&&!whiteboardOpen.value){globalMessage.value='题面尚未加载完成';return}
+      if(whiteboardOpen.value)void exportBoard();else void exportQuestion()
+    }
     const exportBoard = async (region?: BoardRegion) => {
       const state = activePage.value
       const canvas = root.value?.querySelector<HTMLCanvasElement>('.awb-whiteboard canvas')
@@ -657,58 +662,58 @@ export default defineComponent({
       void loadPage(scope)
     }
 
+    // Resolve against the actual visible steps, never against a guessed default length.
+    const settleLessonStep = (q: WorkbenchQuestion, state: ScriptState) => {
+      if (currentQuestion.value?.gid !== q.gid || sequence.value !== 'lesson' || state.status === 'loading') return
+      if (stepIndex.value === lastLessonStep) stepIndex.value = state.steps.length - 1
+      if (stepIndex.value < 0 || stepIndex.value >= state.steps.length) {
+        sequence.value = 'questions'
+        stepIndex.value = -1
+        view.value = 'question'
+        globalMessage.value = state.steps.length ? '请求的讲稿步骤不存在，已保留整题模式。' : '没有可见讲稿步骤，已保留整题模式。'
+      }
+    }
+
     const ensureScript = async (q: WorkbenchQuestion) => {
       const old = scripts.get(q.gid)
-      if (old?.status === 'ready' || old?.status === 'loading') {
-        activeScript.value = old
-        return
-      }
-      const state: ScriptState = { status: 'loading', steps: [] }
+      if (old) { settleLessonStep(q, old); return }
+      const state = reactive<ScriptState>({ status: 'loading', steps: [] })
       scripts.set(q.gid, state)
-      activeScript.value = state
       try {
         if (record.value) {
           state.steps = q.historyVerified===false?[]:defaultLessonSteps(q)
           state.status = 'ready'
-          if (currentQuestion.value?.gid === q.gid) activeScript.value = state
-          return
-        }
-        const result = await loadAnnotationScript(q.gid)
-        const fingerprint=context.value?.fingerprints?.[q.gid]
+        } else {
+          const result = await loadAnnotationScript(q.gid)
+          const fingerprint=context.value?.fingerprints?.[q.gid]
           if(result.script&&(!fingerprint||result.script.contentVersion!==fingerprint||result.currentContentVersion!==fingerprint||result.invalidOptionRefs?.length)){
             state.steps=defaultLessonSteps(q);state.status='error';state.message='保存的讲稿已失效，使用当前题目的默认步骤'
-          }else state.steps=result.script?visibleSteps(result.script):defaultLessonSteps(q)
-        if(state.status!=='error')state.status='ready'
+          }else {
+            state.steps=result.script?visibleSteps(result.script):defaultLessonSteps(q)
+            state.status='ready'
+          }
+        }
       } catch (error) {
         state.steps = defaultLessonSteps(q)
         state.status = 'error'
         state.message = errorMessage(error)
       }
-      if (currentQuestion.value?.gid === q.gid) activeScript.value = state
+      settleLessonStep(q, state)
     }
 
-    const selectQuestion = (index: number, step?: number) => {
+    const selectQuestion = (index: number, step = 0) => {
       if (index < 0 || index >= questions.value.length) return
-      const previous = currentQuestion.value
-      if (previous) questionPositions.set(previous.gid, stepIndex.value)
       qIndex.value = index
-      const q = questions.value[index]
-      stepIndex.value = sequence.value === 'lesson'
-        ? Math.min(Math.max(step ?? 0, 0), Math.max(0, currentStepsFor(q).length - 1))
-        : -1
+      // As on WPF, a new question opens its stem, not the preceding answer/analysis tab.
+      view.value = 'question'
+      stepIndex.value = sequence.value === 'lesson' ? step : -1
       textEditor.value = null
-      if (sequence.value === 'lesson') void ensureScript(q)
+      if (sequence.value === 'lesson') void ensureScript(questions.value[index])
       updateQuery()
     }
 
-    const currentStepsFor = (q: WorkbenchQuestion): LessonStep[] => {
-      const state = scripts.get(q.gid)
-      return state?.status === 'ready' ? state.steps : defaultLessonSteps(q)
-    }
-
     const next = () => {
-      if (!currentQuestion.value) return
-      if (sequence.value === 'lesson' && activeScript.value?.status === 'loading') return
+      if (!currentQuestion.value || !canNextPage.value) return
       if (sequence.value === 'lesson' && currentStep.value && stepIndex.value < currentSteps.value.length - 1) {
         stepIndex.value += 1
         textEditor.value = null
@@ -719,21 +724,18 @@ export default defineComponent({
     }
 
     const prev = () => {
-      if (!currentQuestion.value) return
-      if (sequence.value === 'lesson' && activeScript.value?.status === 'loading') return
+      if (!currentQuestion.value || !canPrevPage.value) return
       if (sequence.value === 'lesson' && stepIndex.value > 0) {
         stepIndex.value -= 1
         textEditor.value = null
         updateQuery()
         return
       }
-      if (qIndex.value > 0) {
-        const previous = questions.value[qIndex.value - 1]
-        selectQuestion(qIndex.value - 1, sequence.value === 'lesson' ? currentStepsFor(previous).length - 1 : -1)
-      }
+      if (qIndex.value > 0) selectQuestion(qIndex.value - 1, sequence.value === 'lesson' ? lastLessonStep : 0)
     }
 
     const jumpStep = (index: number) => {
+      if (lessonPending.value || index < 0 || index >= currentSteps.value.length) return
       stepIndex.value = index
       textEditor.value = null
       updateQuery()
@@ -743,9 +745,10 @@ export default defineComponent({
       sequence.value = mode
       if (mode === 'lesson') {
         view.value='question'
-        stepIndex.value = Math.max(0, questionPositions.get(currentQuestion.value?.gid ?? '') ?? 0)
+        stepIndex.value = 0
         if (currentQuestion.value) void ensureScript(currentQuestion.value)
       } else {
+        view.value = 'question'
         stepIndex.value = -1
       }
       textEditor.value = null
@@ -760,7 +763,7 @@ export default defineComponent({
 
     const updateQuery = () => {
       const q = currentQuestion.value
-      if (!q) return
+      if (!q || lessonPending.value) return
       updateAnnotationQuery({
         paperGid: context.value?.paperGid || q.paperGid,
         recordGid: record.value?.gid,
@@ -1042,7 +1045,7 @@ export default defineComponent({
 
     watch([whiteboardOpen,boardPage,qIndex,stepIndex,sequence,view,tool,context],()=>{boardRegionOpen.value=false;cancelQuestionCapture()})
     watch(zoom,cancelQuestionCapture)
-    watch([qIndex, stepIndex, sequence, view], () => {
+    watch([qIndex, stepIndex, sequence, view, lessonPending], () => {
       if (loading.value || !questions.value.length) return
       if (viewport.value) {
         viewport.value.scrollTop = 0
@@ -1050,13 +1053,6 @@ export default defineComponent({
       }
       updateQuery()
       ensureActivePage()
-      const q = currentQuestion.value
-      if (q && sequence.value === 'lesson') void ensureScript(q)
-    })
-
-    watch(currentQuestion, (q) => {
-      if (!q) return
-      if (sequence.value === 'lesson') void ensureScript(q)
     })
 
     watch(pageSurface, (element) => {
@@ -1190,8 +1186,8 @@ export default defineComponent({
       const state = activePage.value
       const qScope = questionScope.value
       const questionState = qScope ? pages.get(scopeKey(qScope)) : null
-      const pageState = whiteboardOpen.value ? questionState : state
-      const pageTool = whiteboardOpen.value||questionRegion.value||questionExportBusy.value||q.historyVerified===false ? 'browse' : tool.value
+      const pageState = qScope ? (whiteboardOpen.value ? questionState : state) : null
+      const pageTool = lessonPending.value||whiteboardOpen.value||questionRegion.value||questionExportBusy.value||q.historyVerified===false ? 'browse' : tool.value
       const steps = currentSteps.value
       const step = currentStep.value
       const options = normalizeOptions(q.options)
@@ -1306,8 +1302,8 @@ export default defineComponent({
 
             <main class={['awb-main', 'dock-' + dock.value]}>
               <LectureQuickTools dock={dock.value} tool={tool.value}
-                canPrev={qIndex.value > 0 || (sequence.value === 'lesson' && stepIndex.value > 0)}
-                canNext={qIndex.value < questions.value.length - 1 || (sequence.value === 'lesson' && stepIndex.value < currentSteps.value.length - 1)}
+                canPrev={canPrevPage.value}
+                canNext={canNextPage.value} lessonActive={sequence.value==='lesson'}
                 canUndo={canUndo.value} canRedo={canRedo.value} pagesOpen={pagesOpen.value}
                 hasWhiteboard={!!whiteboardScope.value} whiteboardOpen={whiteboardOpen.value} penSettingsOpen={penSettingsOpen.value}
                 onTool={(value: AnnotationTool) => { tool.value = value; textEditor.value = null }}
@@ -1399,11 +1395,11 @@ export default defineComponent({
                         {q.score ? <span>{q.score} 分</span> : null}
                         {q.historyVerified!==undefined&&<span>{q.historyVerified?(q.historyLegacy?"服务端冻结原文（旧格式）":"已校验历史快照"):"历史题面不可验证"}</span>}{step?.isKeyPoint ? <span class="awb-key">★ 重点</span> : null}
                       </div>
-                      {material && (step ? step.showMaterial : view.value === 'question')
+                      {!lessonPending.value && material && (step ? step.showMaterial : view.value === 'question')
                         ? <details class="awb-material" open><summary>材料</summary>
                           <div innerHTML={renderMaterial(material)} /></details>
                         : null}
-                      {sequence.value === 'lesson' && step
+                      {lessonPending.value ? <p class="awb-muted" role="status">正在读取讲稿步骤…</p> : sequence.value === 'lesson' && step
                         ? (
                           <div class="awb-step-body">
                             <h2>{step.title || step.type}</h2>
@@ -1416,7 +1412,7 @@ export default defineComponent({
                           <div class={['awb-body-html', view.value === 'answer' && 'is-answer']}
                             innerHTML={renderStem(body)} />
                         )}
-                      {view.value === 'question' && !step && options.length
+                      {!lessonPending.value && view.value === 'question' && !step && options.length
                         ? <div class="awb-options" innerHTML={optionListHtml({ ...q, options })} />
                         : null}
                       {q.historyVerified!==undefined&&(q.historyVerified===false||view.value!=='question'||step?.showAnswer)&&<aside class='awb-script-note'>历史作答：{q.historyAnswer} · {q.historyScore}</aside>}
@@ -1426,7 +1422,7 @@ export default defineComponent({
                         : null}
                     </div>
 
-                    {renderAnnotationLayers(pageState, pageHeight.value, pageTool, !whiteboardOpen.value&&!questionRegion.value&&!questionExportBusy.value, false)}
+                    {!lessonPending.value && renderAnnotationLayers(pageState, pageHeight.value, pageTool, !whiteboardOpen.value&&!questionRegion.value&&!questionExportBusy.value, false)}
 
                   </div>
                 </div>
@@ -1501,7 +1497,7 @@ export default defineComponent({
                   onChange={e=>{dock.value=(e.target as HTMLSelectElement).value as LectureDock;penSettingsOpen.value=false;saveLectureDock(dock.value)}}>
                   {Object.entries(LECTURE_DOCKS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
                 </select></label>
-                {!record.value&&context.value?.paperGid&&<DesktopLectureButton paperGid={context.value.paperGid} questionGid={q.gid} lessonStep={sequence.value==='lesson'&&step?stepIndex.value:-1}/>}
+                {!lessonPending.value&&!record.value&&context.value?.paperGid&&<DesktopLectureButton paperGid={context.value.paperGid} questionGid={q.gid} lessonStep={sequence.value==='lesson'&&step?stepIndex.value:-1}/>}
                   <button class="ghost sm" type="button" onClick={()=>{menuOpen.value=false;void toggleFullscreen()}}>全屏 / 退出全屏</button>
                   <button class="ghost sm" type="button" onClick={()=>void toggleBlackout()}>黑屏 / 恢复（F8）</button>
               </section>}
@@ -1539,11 +1535,11 @@ export default defineComponent({
                 </div>
                 <div class="awb-stage-group awb-stage-pages" aria-label="右侧翻页">
                   <button type="button" class="ghost sm" onClick={prev}
-                    disabled={qIndex.value === 0 && (!sequence.value || stepIndex.value <= 0)} title="上一页"><LectureStageIcon name="prev"/>上一页</button>
+                    disabled={!canPrevPage.value} title="上一页" aria-label={sequence.value==='lesson'?'上一步':'上一题'}><LectureStageIcon name="prev"/>{sequence.value==='lesson'?'上一步':'上一题'}</button>
                   <button type="button" class="ghost sm" title="题页总览" aria-expanded={pagesOpen.value}
                     onClick={()=>{pagesOpen.value=!pagesOpen.value;catalogOpen.value=false}}>{progressText.value}</button>
                   <button type="button" class="primary sm" onClick={next} title="下一页"
-                    disabled={qIndex.value >= questions.value.length - 1 && (sequence.value !== 'lesson' || stepIndex.value >= currentSteps.value.length - 1)}><LectureStageIcon name="next"/>下一页</button>
+                    disabled={!canNextPage.value} aria-label={sequence.value==='lesson'?'下一步':'下一题'}><LectureStageIcon name="next"/>{sequence.value==='lesson'?'下一步':'下一题'}</button>
                   <button type="button" class={['ghost sm',catalogOpen.value&&'on']} aria-expanded={catalogOpen.value}
                     onClick={()=>{catalogOpen.value=!catalogOpen.value;pagesOpen.value=false}}><LectureStageIcon name="catalog"/>目录</button>
                   <button type="button" class="ghost sm" aria-expanded={pagesOpen.value}

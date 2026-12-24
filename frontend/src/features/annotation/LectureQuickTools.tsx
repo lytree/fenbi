@@ -33,7 +33,7 @@ export const LectureQuickTools = defineComponent({
   props: {
     dock: { type: String as PropType<LectureDock>, required: true },
     tool: { type: String as PropType<AnnotationTool>, required: true },
-    canPrev: Boolean, canNext: Boolean, canUndo: Boolean, canRedo: Boolean,
+    canPrev: Boolean, canNext: Boolean, lessonActive: Boolean, canUndo: Boolean, canRedo: Boolean,
     pagesOpen: Boolean, whiteboardOpen: Boolean, hasWhiteboard: Boolean, penSettingsOpen: Boolean,
   },
   emits: ['tool', 'prev', 'next', 'undo', 'redo', 'pages', 'board', 'pen-settings'],
@@ -53,9 +53,9 @@ export const LectureQuickTools = defineComponent({
           {button('↷', '重做', () => emit('redo'), !props.canRedo)}
         </div>
         <div class="awb-quick-group">
-          {button('↑', '上一页', () => emit('prev'), !props.canPrev)}
+          {button('↑', props.lessonActive ? '上一步' : '上一题', () => emit('prev'), !props.canPrev)}
           {button('▦', '题页总览', () => emit('pages'), false, props.pagesOpen)}
-          {button('↓', '下一页', () => emit('next'), !props.canNext)}
+          {button('↓', props.lessonActive ? '下一步' : '下一题', () => emit('next'), !props.canNext)}
           {props.hasWhiteboard && button('▣', '试卷白板', () => emit('board'), false, props.whiteboardOpen)}
         </div>
       </aside>
@@ -75,6 +75,7 @@ export const LecturePageOverview = defineComponent({
   setup(props, { emit }) {
     const query = ref('')
     const search = ref<HTMLInputElement|null>(null)
+    const dialog = ref<HTMLElement|null>(null)
     let returnFocus: HTMLElement|null = null
     onMounted(() => {
       returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -90,8 +91,19 @@ export const LecturePageOverview = defineComponent({
     })
     const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
     const visible = computed(() => filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize))
+    const onKeys = (event: KeyboardEvent) => {
+      if(event.key==='Enter' && event.target===search.value && filtered.value.length===1){
+        event.preventDefault();event.stopPropagation();emit('choose',filtered.value[0].index)
+      }else if(event.key==='Tab'){
+        const items=Array.from(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')??[])
+        if(!items.length)return
+        const first=items[0],last=items[items.length-1]
+        if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
+        else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}
+      }
+    }
     return () => <div class="awb-page-overview-shade" onClick={() => emit('close')}>
-      <section class="awb-page-overview" role="dialog" aria-modal="true" aria-label="题页总览" onClick={e=>e.stopPropagation()}>
+      <section ref={dialog} onKeydown={onKeys} class="awb-page-overview" role="dialog" aria-modal="true" aria-label="题页总览" onClick={e=>e.stopPropagation()}>
         <header><div><b>题页总览</b><small>第 {props.current + 1} / {props.summaries.length} 题</small></div>
           <button class="ghost sm" type="button" onClick={() => emit('close')}>关闭</button></header>
         <label class="awb-overview-search">搜索题号或题干<input ref={search} aria-label="搜索题号或题干" placeholder="输入题号 / 关键词"
