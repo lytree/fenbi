@@ -1,7 +1,7 @@
 import android.content.Context
 import android.view.View
 import android.view.View.MeasureSpec
-import com.lytree.qbank.ui.FbDialogScrollView
+import com.lytree.qbank.ui.widget.FbDialogScrollView
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { initTheme, theme, toggleTheme } from '../theme'
+import { initTheme, theme, toggleTheme } from '../shared/ui/theme'
 
 describe('主题初始化', () => {
   afterEach(() => {

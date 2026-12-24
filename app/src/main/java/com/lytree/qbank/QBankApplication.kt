@@ -7,8 +7,8 @@ import com.lytree.qbank.data.recite.MindMapRepository
 import com.lytree.qbank.data.recite.ReciteLibraryRepository
 import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.data.formula.FormulaStore
-import com.lytree.qbank.ui.ImageLoader
-import com.lytree.qbank.ui.SvgPictureCache
+import com.lytree.qbank.ui.render.ImageLoader
+import com.lytree.qbank.ui.render.SvgPictureCache
 
 /**
  * 统一响应系统内存压力。

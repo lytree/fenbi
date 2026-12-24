@@ -1,6 +1,6 @@
 import com.lytree.qbank.data.importer.AnswerMatcher
 import com.lytree.qbank.data.model.Question
-import com.lytree.qbank.ui.answerImportOverwriteCounts
+import com.lytree.qbank.ui.exam.answerImportOverwriteCounts
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

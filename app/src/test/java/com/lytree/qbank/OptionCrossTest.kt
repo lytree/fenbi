@@ -1,6 +1,6 @@
 package com.lytree.qbank
 
-import com.lytree.qbank.ui.OptionCross
+import com.lytree.qbank.ui.exam.OptionCross
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

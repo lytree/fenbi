@@ -3,9 +3,9 @@ import {describe,it,expect,vi} from 'vitest'
 import { mount } from '@vue/test-utils'
 import { planMaterialLinks } from '../features/editor/editor-material-links'
 import { beginEditorJob,updateEditorJob,visibleEditorJobs } from '../features/editor/editor-jobs'
-import { WorkbenchCatalog } from '../components/WorkbenchParts'
+import { WorkbenchCatalog } from '../components/layout/WorkbenchParts'
 import { blankQuestion } from '../store'
-import { saveServerSession } from '../server-api'
+import { saveServerSession } from '../shared/api/server-api'
 
 describe('V3 材料关系',()=>{
  it('验证题序连续及其他材料，不改变题干或原关系',()=>{

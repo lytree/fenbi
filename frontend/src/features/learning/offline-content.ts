@@ -13,8 +13,8 @@ import {
   remoteVersionForUpdate, savePackage, stagePackage, updatePackage, OfflineDataError,
 } from './offline-db'
 import type { CachedMedia, OfflineOwner, OfflinePackage, OfflineScope } from './offline-db'
-import { idOfGid, loadServerSession, serverPaper } from '../../server-api'
-import type { ServerPaper } from '../../server-api'
+import { idOfGid, loadServerSession, serverPaper } from '../../shared/api/server-api'
+import type { ServerPaper } from '../../shared/api/server-api'
 import { mapServerQuestion } from '../editor/server-edit'
 import type { Sheet } from '../../types'
 

@@ -1,6 +1,6 @@
 package com.lytree.qbank.ui.recite
 
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbTitleBar
 
 /** 专项训练的二级页面。 */
 enum class ReciteSection { LIBRARY, POLITICS, COMMON, WORDS, CALC }

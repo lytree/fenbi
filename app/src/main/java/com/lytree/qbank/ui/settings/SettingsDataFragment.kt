@@ -16,7 +16,7 @@ import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.databinding.FragmentSettingsDataBinding
 import com.lytree.qbank.data.backup.BackupArchive
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date

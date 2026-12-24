@@ -29,8 +29,8 @@ import com.lytree.qbank.databinding.FragmentReciteOutlineBinding
 import com.lytree.qbank.databinding.ItemOutlineLineBinding
 import com.lytree.qbank.databinding.ItemOutlineSourceBinding
 import com.lytree.qbank.databinding.ItemOutlineTagBinding
-import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.widget.FbTitleBar
 import kotlinx.coroutines.launch
 
 /**

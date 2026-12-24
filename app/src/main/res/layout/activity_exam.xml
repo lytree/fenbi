@@ -353,7 +353,7 @@
 
     <!-- ===== 遮盖层（可写） =====
          写画模式打开时才铺遮盖纸、拦触摸、画笔迹；退出（确认）后笔迹不再显示在题目上 -->
-    <com.lytree.qbank.ui.InkOverlay
+    <com.lytree.qbank.ui.annotation.InkOverlay
         android:id="@+id/inkOverlay"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -478,7 +478,7 @@
                 android:text="自动展示下一题"
                 android:textColor="@color/fb_text_primary" />
 
-            <com.lytree.qbank.ui.FbSwitchView
+            <com.lytree.qbank.ui.widget.FbSwitchView
                 android:id="@+id/switchAutoNext"
                 style="@style/FbSwitch" />
         </LinearLayout>
@@ -517,7 +517,7 @@
                     android:text="@string/more_ink_mode"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchInkMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -539,7 +539,7 @@
                     android:text="@string/more_practice_mode"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchPracticeMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -561,7 +561,7 @@
                     android:text="紧凑模式"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchCompactMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -583,7 +583,7 @@
                     android:text="背题模式（只看答案）"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchReciteMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -605,7 +605,7 @@
                     android:text="随机题序：打乱大题/材料组，组内小题不变；续做保持本题序"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchRandomOrder"
                     style="@style/FbSwitch" />
             </LinearLayout>

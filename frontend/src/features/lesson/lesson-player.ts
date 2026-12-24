@@ -6,7 +6,7 @@
  */
 import { reactive } from 'vue'
 import type { LessonDeckOptions, LessonTarget } from './lesson-deck'
-import { clientEnd } from '../../platform'
+import { clientEnd } from '../../shared/core/platform'
 
 export type { LessonTarget } from './lesson-deck'
 

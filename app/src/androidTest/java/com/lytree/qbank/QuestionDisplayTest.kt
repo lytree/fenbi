@@ -14,9 +14,9 @@ import android.widget.LinearLayout
 import androidx.core.widget.NestedScrollView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.lytree.qbank.ui.ImageLoader
-import com.lytree.qbank.ui.InkOverlay
-import com.lytree.qbank.ui.MaterialRenderer
+import com.lytree.qbank.ui.render.ImageLoader
+import com.lytree.qbank.ui.annotation.InkOverlay
+import com.lytree.qbank.ui.render.MaterialRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue

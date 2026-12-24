@@ -11,7 +11,7 @@ const apiMocks = vi.hoisted(() => ({
   reciteCatalog: vi.fn(),
 }))
 
-vi.mock('../api', () => ({
+vi.mock('../shared/api/api', () => ({
   api: {
     reciteOffline: apiMocks.reciteOffline,
     reciteSubjects: apiMocks.reciteSubjects,
@@ -21,7 +21,7 @@ vi.mock('../api', () => ({
     reciteCatalog: apiMocks.reciteCatalog,
   },
 }))
-vi.mock('../components/MindMapGraph', () => ({
+vi.mock('../components/workspace/MindMapGraph', () => ({
   default: {
     name: 'MindMapGraph',
     props: ['topic', 'mode'],
@@ -36,7 +36,7 @@ const cacheMocks = vi.hoisted(() => ({
 }))
 vi.mock('../features/learning/offline-db', () => cacheMocks)
 
-import TrainingList from '../components/TrainingList'
+import TrainingList from '../components/exam/TrainingList'
 import { readLearningRoute, learningRoute } from '../features/learning/learning-shell'
 import LearningRecite from '../components/learning/LearningRecite'
 import { clearReciteProgress, loadReciteProgress } from '../features/workspace/recite-model'

@@ -11,16 +11,16 @@ import {
 import type { Question } from '../../types'
 import { askConfirm, askText, toast, TYPE_LABEL } from '../../features/editor/paper-store'
 import { PRESET_LABEL } from '../../features/exam/session'
-import { referenceAnswerFallback } from '../../spec'
-import { renderInline, renderMaterial, renderStem } from '../../markdown'
-import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml } from '../../qview'
-import { api } from '../../api'
+import { referenceAnswerFallback } from '../../shared/domain/spec'
+import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
+import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml } from '../../shared/render/qview'
+import { api } from '../../shared/api/api'
 import { learningApi } from '../../features/learning/learning-api'
 import {
   questionGidOf, reviewUi, setFavorite,
 } from '../../features/learning/review'
 import { formatDuration } from '../../features/learning/learning-model'
-import { theme, toggleTheme } from '../../theme'
+import { theme, toggleTheme } from '../../shared/ui/theme'
 import {
   leaveLearningExam, loadSessionExtras, saveSessionExtras, submitLearningExam,
   learningSubmit,

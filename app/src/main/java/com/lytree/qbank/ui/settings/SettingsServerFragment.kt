@@ -11,7 +11,7 @@ import com.lytree.qbank.data.cloud.LearningClientIdentity
 import com.lytree.qbank.data.cloud.RecordSyncCoordinator
 import com.lytree.qbank.data.cloud.ServerDiscovery
 import com.lytree.qbank.databinding.FragmentSettingsServerBinding
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

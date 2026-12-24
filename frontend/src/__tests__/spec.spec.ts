@@ -11,7 +11,7 @@ import {
   specObject,
   specSyntaxError,
   splitAnswerBlanks,
-} from '../spec'
+} from '../shared/domain/spec'
 
 const fill = { type: 'fill' as const, answer: '甲||乙' }
 

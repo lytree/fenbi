@@ -1,13 +1,13 @@
 import { computed, defineComponent, ref, watch } from 'vue'
-import { clientApi as api, serverMode } from '../../client-api'
+import { clientApi as api, serverMode } from '../../shared/api/client-api'
 import {
   defaultLessonSteps, lessonScriptText, visibleSteps,
   type LessonScript, type LessonStep,
 } from '../../features/lesson/lesson'
 import { lessonPlayer, closeLesson } from '../../features/lesson/lesson-player'
 import { lessonStepText, questionNumber } from '../../features/lesson/lesson-deck'
-import { renderMaterial, renderStem, plain } from '../../markdown'
-import { answerText, optionListHtml } from '../../qview'
+import { renderMaterial, renderStem, plain } from '../../shared/render/markdown'
+import { answerText, optionListHtml } from '../../shared/render/qview'
 import SlideFrame from './SlideFrame'
 import { annotationHref } from '../../features/annotation/annotation-route'
 import { currentSheet } from '../../features/editor/paper-store'

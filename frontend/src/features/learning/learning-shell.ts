@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { reviewTasksEnabled } from '../../platform'
+import { reviewTasksEnabled } from '../../shared/core/platform'
 
 export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'training' | 'recite' | 'calc'
 export type LearningTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'

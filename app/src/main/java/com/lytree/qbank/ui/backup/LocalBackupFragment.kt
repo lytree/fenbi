@@ -22,7 +22,7 @@ import com.lytree.qbank.data.backup.BackupArchive
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.databinding.FragmentLocalBackupBinding
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

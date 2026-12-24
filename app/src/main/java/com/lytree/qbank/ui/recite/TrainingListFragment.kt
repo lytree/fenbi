@@ -5,7 +5,7 @@ import android.view.View
 import androidx.fragment.app.Fragment
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.FragmentTrainingListBinding
-import com.lytree.qbank.ui.FbSettingRow
+import com.lytree.qbank.ui.widget.FbSettingRow
 
 class TrainingListFragment : Fragment(R.layout.fragment_training_list) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

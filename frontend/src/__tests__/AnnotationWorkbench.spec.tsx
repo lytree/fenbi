@@ -26,8 +26,8 @@ vi.mock('../features/annotation/annotation-api', () => ({
   isConflict: () => false,
 }))
 
-vi.mock('../server-api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../server-api')>()
+vi.mock('../shared/api/server-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../shared/api/server-api')>()
   return {
     ...actual,
     loadServerSession: () => ({ baseUrl: 'http://localhost', token: 't', identifier: 'teacher' }),

@@ -8,7 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.InkOverlay
+import com.lytree.qbank.ui.annotation.InkOverlay
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals

@@ -10,8 +10,8 @@ vi.mock('../features/learning/learning-session', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../features/learning/learning-session')>()
   return { ...actual, restoreLearningDraft: vi.fn(async () => false) }
 })
-vi.mock('../client-api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../client-api')>()
+vi.mock('../shared/api/client-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../shared/api/client-api')>()
   return { ...actual, clientApi: { ...actual.clientApi, getQuestionNote: vi.fn(async () => ({ note: '' })) } }
 })
 

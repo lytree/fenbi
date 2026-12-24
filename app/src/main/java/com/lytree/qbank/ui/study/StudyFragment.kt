@@ -25,7 +25,7 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.FragmentStudyBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.record.RecordAdapter

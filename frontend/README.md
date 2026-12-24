@@ -4,10 +4,11 @@
 
 ## 构建入口与源码结构
 
-`src/main.tsx`（/web/）默认编辑器；`src/client-main.tsx`（/client/）学习入口。两入口共同使用 server-api、theme、styles、types 等基础模块。
+`src/main.tsx`（/web/）默认编辑器；`src/client-main.tsx`（/client/）学习入口。两入口共同使用 shared/api/server-api、shared/ui/theme、styles、types 等基础模块。
 
 - [src/features/](src/features/README.md)：annotation、exam、learning、editor、lesson、workspace，按业务归档模型、API、状态、样式。
-- [src/components/](src/components/README.md)：通用/编辑组件，learning 与 lesson 子目录按页面区分。
+- [src/components/](src/components/README.md)：editor、exam、learning、grading、records、library、workspace、lesson、system、layout、common 聚合页面组件。
+- [src/shared/](src/shared/README.md)：API、公共渲染、主题与视图状态、领域规范及工具。
 - src/__tests/：集中回归；特性内 *.spec.ts(x) 仍由 Vitest 自动发现。
 - dist/：生成物，中心 Server 构建可写入 ../src/QBank.Server/wwwroot/editor/；不在生成文件中维护源码。
 

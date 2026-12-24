@@ -26,7 +26,7 @@ import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentListBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
 import com.lytree.qbank.ui.settings.SettingsFragment
@@ -466,7 +466,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 }
             }
             if (_binding == null || !isAdded) return@launch
-            com.lytree.qbank.ui.StartExamDialog.show(
+            com.lytree.qbank.ui.exam.StartExamDialog.show(
                 requireContext(), name, total,
             ) { result ->
                 val options = if (order == "random") result.options.copy(randomOrder = true) else result.options

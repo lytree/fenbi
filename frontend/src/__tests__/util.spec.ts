@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { firstImageSrc } from '../util'
+import { firstImageSrc } from '../shared/core/util'
 import type { Question } from '../types'
 
 const q = (patch: Partial<Question>): Question => ({

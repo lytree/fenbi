@@ -1,6 +1,6 @@
 import { shallowRef } from 'vue'
 import { currentOfflineOwner, loadCatalog, saveCatalog } from '../learning/offline-db'
-import { loadServerSession, request, ServerRequestError } from '../../server-api'
+import { loadServerSession, request, ServerRequestError } from '../../shared/api/server-api'
 import type { MindMapNode, MindMapPair } from '../../types'
 
 export const kinds = { words: '词库', cards: '知识卡片', outline: '结构笔记', map: '结构笔记', qa: '问答', pairs: '配对' }

@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import App from '../App'
 import LegacyEditorApp from './fixtures/LegacyEditorApp'
 import { state, ui, resetFilters, setSearchScope, stopDraftAutoSave } from '../store'
-import { showHome } from '../home-view'
+import { showHome } from '../shared/ui/home-view'
 import { clearAllLessonDrafts } from '../features/lesson/lesson-draft'
 import { visibleEditorJobs } from '../features/editor/editor-jobs'
 

@@ -25,8 +25,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.FragmentCalculationBinding
-import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.widget.FbTitleBar
 import com.lytree.qbank.ui.recite.RecitePage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

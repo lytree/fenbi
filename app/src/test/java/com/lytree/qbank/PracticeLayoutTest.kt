@@ -13,9 +13,9 @@ import com.lytree.qbank.databinding.ItemOptionBinding
 import com.lytree.qbank.databinding.ItemGroupPagerPageBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
 import com.lytree.qbank.engine.Policy
-import com.lytree.qbank.ui.QuestionCardBinder
-import com.lytree.qbank.ui.configurePracticeInk
-import com.lytree.qbank.ui.renderPracticeHeader
+import com.lytree.qbank.ui.exam.QuestionCardBinder
+import com.lytree.qbank.ui.exam.configurePracticeInk
+import com.lytree.qbank.ui.exam.renderPracticeHeader
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -139,7 +139,7 @@ class PracticeLayoutTest {
         } + Question(id = 4, stem = "Independent question")
         val prefs = context.getSharedPreferences("exam_prefs", 0)
         prefs.edit().putFloat("group_split_ratio", 0.35f).commit()
-        val adapter = com.lytree.qbank.ui.QuestionPagerAdapter(
+        val adapter = com.lytree.qbank.ui.exam.QuestionPagerAdapter(
             questions = questions, answers = mutableMapOf(), marked = mutableSetOf(),
             favorites = mutableSetOf(), policyProvider = { Policy.DEFAULT },
             fixedMaterial = !tablet, tabletSplit = tablet, readOnly = readOnly,
@@ -154,7 +154,7 @@ class PracticeLayoutTest {
         val positions = if (tablet) 0..2 else 0..0
         for (position in positions) {
             val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(position))
-                as com.lytree.qbank.ui.QuestionPagerAdapter.GroupVH
+                as com.lytree.qbank.ui.exam.QuestionPagerAdapter.GroupVH
             adapter.onBindViewHolder(holder, position)
             val b = holder.page
             val width = if (tablet) 1200 else 420
@@ -179,7 +179,7 @@ class PracticeLayoutTest {
             }
         }
         val independent = adapter.onCreateViewHolder(parent, adapter.getItemViewType(adapter.pageOfQuestion(3)))
-        assertTrue(independent is com.lytree.qbank.ui.QuestionPagerAdapter.QuestionVH)
+        assertTrue(independent is com.lytree.qbank.ui.exam.QuestionPagerAdapter.QuestionVH)
         prefs.edit().remove("group_split_ratio").commit()
     }
     @Test @Config(qualifiers = "port")

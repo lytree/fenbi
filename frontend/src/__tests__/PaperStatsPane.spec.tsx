@@ -1,14 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import PaperStatsPane from '../components/PaperStatsPane'
-import { serverPapers } from '../server-api'
+import PaperStatsPane from '../components/editor/PaperStatsPane'
+import { serverPapers } from '../shared/api/server-api'
 
-vi.mock('../server-api', () => ({
+vi.mock('../shared/api/server-api', () => ({
   loadServerSession: () => ({}),
   serverSets: async () => [{ gid: 'set', title: '省考', libraryGid: 'library' }],
   serverPapers: vi.fn(),
 }))
-vi.mock('../components/CompletenessPane', () => ({
+vi.mock('../components/editor/CompletenessPane', () => ({
   default: {
     props: ['paperGid', 'initialLibraryGid', 'initialSetGid'],
     template: '<div>检查 {{initialLibraryGid}} / {{initialSetGid}} / {{paperGid}}</div>',

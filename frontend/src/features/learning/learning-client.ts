@@ -1,4 +1,4 @@
-import { request, type ServerSession } from '../../server-api'
+import { request, type ServerSession } from '../../shared/api/server-api'
 
 export interface LearningClient {
   id: string

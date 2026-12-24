@@ -11,7 +11,7 @@ import {
 } from './offline-db'
 import type { OfflineOwner, OutboxItem } from './offline-db'
 import { learningApi } from './learning-api'
-import { loadServerSession, request } from '../../server-api'
+import { loadServerSession, request } from '../../shared/api/server-api'
 import { learningClientHeaders } from './learning-client'
 
 export interface OutboxSummary {

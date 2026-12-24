@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clientEnd } from '../platform'
-import { serverCatalogSnapshot } from '../server-api'
+import { clientEnd } from '../shared/core/platform'
+import { serverCatalogSnapshot } from '../shared/api/server-api'
 const session = {baseUrl:'https://example.test',identifier:'test',token:'test',expiresAt:0}
 afterEach(()=>{vi.restoreAllMocks();clientEnd.value=false})
 describe('V2目录兼容',()=>{

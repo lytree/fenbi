@@ -1,8 +1,8 @@
 import { computed, defineComponent, ref, type PropType } from 'vue'
 import type { LearningAnswer } from '../../features/learning/learning-model'
 import { gradeSuggestion, rubricRows } from '../../features/editor/grading-evidence'
-import { loadServerSession, learnerSuggestGrade, learnerConfirmGrade } from '../../server-api'
-import GradingEvidence from '../GradingEvidence'
+import { loadServerSession, learnerSuggestGrade, learnerConfirmGrade } from '../../shared/api/server-api'
+import GradingEvidence from '../grading/GradingEvidence'
 export default defineComponent({
   name:'LearningGrading',
   props:{ answer:{type:Object as PropType<LearningAnswer>,required:true}, recordGid:{type:String,required:true}, onRefresh:{type:Function as PropType<()=>Promise<void>>,required:true}, onRetry:{type:Function as PropType<()=>void>,required:true} },

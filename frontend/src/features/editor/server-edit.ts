@@ -10,8 +10,8 @@
 import {
   idOfGid, loadServerSession, request, serverDedupe, serverDeleteSet, serverLibraries, serverPaper, serverPapers,
   serverRecord, serverRecords, serverReorderSets, serverSearch, serverSets, serverCatalogSnapshot,
-} from '../../server-api'
-import type { ServerPaperSummary, ServerQuestion, ServerSession } from '../../server-api'
+} from '../../shared/api/server-api'
+import type { ServerPaperSummary, ServerQuestion, ServerSession } from '../../shared/api/server-api'
 import type { LessonScript } from '../lesson/lesson'
 import type {
   PaperProfile, PaperSetInfo, PublishBase, Question, QuestionType, SetPaperInfo, Sheet, VersionInfo, WireSheet, WireQuestion,
@@ -19,7 +19,7 @@ import type {
 import type {
   DedupeResponse, PaperResponse, PublishResponse, RecordDetail, RecordInfo, SearchParams, SearchResponse,
   SetsResponse,
-} from '../../api'
+} from '../../shared/api/api'
 
 const DIFFICULTY_TEXT = ['', '易', '中', '难']
 

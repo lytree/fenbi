@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import MindMapPane from '../components/MindMapPane'
-import RecitePreview from '../components/RecitePreview'
+import MindMapPane from '../components/workspace/MindMapPane'
+import RecitePreview from '../components/workspace/RecitePreview'
 import { mindmap, recite } from '../store'
 import type { MindMapCatalog, ReciteCatalog } from '../types'
 

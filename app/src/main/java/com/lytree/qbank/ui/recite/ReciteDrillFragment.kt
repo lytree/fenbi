@@ -23,7 +23,7 @@ import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.data.model.LibraryItem
 import com.lytree.qbank.data.model.ReciteLibrary
 import com.lytree.qbank.databinding.FragmentReciteDrillBinding
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbTitleBar
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 

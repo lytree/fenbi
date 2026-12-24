@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import Sidebar from '../components/Sidebar'
-import * as server from '../server-api'
+import Sidebar from '../components/layout/Sidebar'
+import * as server from '../shared/api/server-api'
 import { closeModal, state, ui } from '../store'
 
 beforeEach(() => {

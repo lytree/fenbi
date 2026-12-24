@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../features/learning/learning-api', () => ({
   learningApi: { records: mocks.records, record: mocks.record },
 }))
-vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
+vi.mock('../shared/api/api', () => ({ serverMode: mocks.serverMode }))
 vi.mock('../features/editor/paper-store', () => ({
   state: { sets: [], paper: { name: '测试卷', sheets: [] } },
   currentQuestions: () => [],

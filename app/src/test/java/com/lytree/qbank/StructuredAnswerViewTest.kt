@@ -7,7 +7,7 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.data.model.ResponseItem
 import com.lytree.qbank.data.model.ResponseSpec
-import com.lytree.qbank.ui.StructuredAnswerView
+import com.lytree.qbank.ui.exam.StructuredAnswerView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

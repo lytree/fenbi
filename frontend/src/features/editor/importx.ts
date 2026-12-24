@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx'
 import type { Question, QuestionType } from '../../types'
-import { nextUid } from '../../util'
+import { nextUid } from '../../shared/core/util'
 
 /**
  * Excel 导入解析层（网页端「导入文件」）。

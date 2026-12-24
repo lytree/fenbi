@@ -2,7 +2,7 @@ import {
   computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
 } from 'vue'
 import type { PropType } from 'vue'
-import { reviewTasksEnabled } from '../../platform'
+import { reviewTasksEnabled } from '../../shared/core/platform'
 import { paperCatalogTree } from '../../features/editor/paper-catalog-tree'
 import type { Question, Sheet } from '../../types'
 import { askConfirm, openClientSet, loadQuestionSheetsForGids, state, toast } from '../../features/editor/paper-store'
@@ -20,7 +20,7 @@ import {
   syncReviewFromServer,
 } from '../../features/learning/review'
 import { learningApi, type DeleteLearningRecordOptions, type LearningRecordSummary } from '../../features/learning/learning-api'
-import { serverMode } from '../../api'
+import { serverMode } from '../../shared/api/api'
 import LearningRecordsPanel from './LearningRecordsPanel'
 
 type LibraryTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'

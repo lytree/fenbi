@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   clearServerSession, loadServerSession, normalizeBaseUrl, saveServerSession,
-} from '../server-api'
+} from '../shared/api/server-api'
 
 describe('服务端只读客户端', () => {
   beforeEach(() => localStorage.clear())

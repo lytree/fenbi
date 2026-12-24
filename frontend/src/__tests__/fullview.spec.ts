@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import FullView from '../components/FullView'
-import { fullUrl, readFullQuery } from '../fullview'
+import FullView from '../components/layout/FullView'
+import { fullUrl, readFullQuery } from '../shared/ui/fullview'
 import { state } from '../store'
 
 /**

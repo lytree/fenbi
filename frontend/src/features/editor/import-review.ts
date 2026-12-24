@@ -5,7 +5,7 @@
  * error 会拦住导入，warn 只提示；用户可以在预览里逐题修，或勾选跳过。
  */
 import type { BackfillPlan, ParsedSheet } from './importx'
-import { answerBlankCount, responseSpecOf } from '../../spec'
+import { answerBlankCount, responseSpecOf } from '../../shared/domain/spec'
 import type { Question } from '../../types'
 
 export interface ImportIssue {

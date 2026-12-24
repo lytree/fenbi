@@ -20,7 +20,7 @@ import com.lytree.qbank.data.db.QuestionSearchQuery
 import com.lytree.qbank.databinding.ActivityQuestionSearchBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.StartExamDialog
+import com.lytree.qbank.ui.exam.StartExamDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch

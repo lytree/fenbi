@@ -12,8 +12,8 @@ package com.lytree.qbank.data.model
  *         └── 题目（全卷连续编号 1..N）
  * ```
  *
- * 这个结构在这里**一次算好**：单题浏览分页（[com.lytree.qbank.ui.QuestionPagerAdapter]）、
- * 多题浏览的材料去重与说明卡（[com.lytree.qbank.ui.QuestionListAdapter]）、答题卡分组、
+ * 这个结构在这里**一次算好**：单题浏览分页（[com.lytree.qbank.ui.exam.QuestionPagerAdapter]）、
+ * 多题浏览的材料去重与说明卡（[com.lytree.qbank.ui.exam.QuestionListAdapter]）、答题卡分组、
  * 弹出材料与左右分屏都从这里取数。以前每处各写一份「连续同 subject / 连续同 material」的判据，
  * 改一处漏三处。
  *

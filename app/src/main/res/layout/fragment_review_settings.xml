@@ -6,7 +6,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
@@ -97,7 +97,7 @@
                             android:text="关闭后只把答错的题算作薄弱题" />
                     </LinearLayout>
 
-                    <com.lytree.qbank.ui.FbSwitchView
+                    <com.lytree.qbank.ui.widget.FbSwitchView
                         android:id="@+id/swPartial"
                         style="@style/FbSwitch" />
                 </LinearLayout>

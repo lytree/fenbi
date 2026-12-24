@@ -9,7 +9,7 @@ import android.widget.TextView
 import androidx.core.content.FileProvider
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.cloud.PaperExportClient
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

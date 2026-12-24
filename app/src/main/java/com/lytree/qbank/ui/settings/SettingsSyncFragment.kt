@@ -17,7 +17,7 @@ import com.lytree.qbank.data.media.MediaPrefs
 import com.lytree.qbank.data.offline.DownloadTask
 import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentSettingsSyncBinding
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

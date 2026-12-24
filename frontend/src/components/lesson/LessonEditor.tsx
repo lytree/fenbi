@@ -1,8 +1,8 @@
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type { Question } from '../../types'
-import { api } from '../../api'
-import type { LessonSaveResult } from '../../api'
+import { api } from '../../shared/api/api'
+import type { LessonSaveResult } from '../../shared/api/api'
 import { askConfirm, state, toast, ui } from '../../store'
 import {
   LESSON_LIMITS, LESSON_PREVIEW_LAYOUTS, LESSON_SCRIPT_MODES, LESSON_STEP_TYPES,
@@ -14,7 +14,7 @@ import {
 import {
   cacheLessonDraft, clearLessonDraft, getLessonDraft,
 } from '../../features/lesson/lesson-draft'
-import QTextField from '../QTextField'
+import QTextField from '../common/QTextField'
 
 const TYPE_LABEL: Record<LessonStepType, string> = {
   STEM: '题干',

@@ -4,7 +4,7 @@ import LessonPlayer from '../components/lesson/LessonPlayer'
 import { closeLesson, lessonPlayer, openLessonDeck, openLesson } from '../features/lesson/lesson-player'
 import { defaultLessonSteps, type LessonScript } from '../features/lesson/lesson'
 import type { LessonTarget } from '../features/lesson/lesson-deck'
-import { clientEnd } from '../platform'
+import { clientEnd } from '../shared/core/platform'
 
 function target(id: number, stem: string): LessonTarget {
   return {

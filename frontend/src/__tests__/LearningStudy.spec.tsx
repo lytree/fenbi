@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import * as platform from '../platform'
+import * as platform from '../shared/core/platform'
 import type { Question, Sheet } from '../types'
 import type { LearningRecordSummary } from '../features/learning/learning-api'
 
@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../features/learning/learning-api', () => ({ learningApi: { records: mocks.records, record: mocks.record } }))
-vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
+vi.mock('../shared/api/api', () => ({ serverMode: mocks.serverMode }))
 vi.mock('../features/editor/paper-store', () => ({
   loadQuestionSheetsForGids: mocks.loadSheets,
   toast: vi.fn(),

@@ -2,8 +2,8 @@ package com.lytree.qbank
 
 import com.lytree.qbank.data.model.Option
 import com.lytree.qbank.data.model.Question
-import com.lytree.qbank.ui.MaterialRenderer
-import com.lytree.qbank.ui.QuestionCardBinder
+import com.lytree.qbank.ui.render.MaterialRenderer
+import com.lytree.qbank.ui.exam.QuestionCardBinder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
