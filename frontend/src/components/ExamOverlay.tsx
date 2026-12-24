@@ -6,20 +6,20 @@ import {
   needsBatchConfirmation, needsQuestionConfirmation, persistExamDraft,
   resolveDraftConflict, responseOf, restoreExamDraft, retryWrongFromResults, scoreOf,
   setAutoNext, slashQuestion, submitExam, toggleBatchMode,
-} from '../exam'
-import { askConfirm, toast, TYPE_LABEL } from '../paper-store'
-import { PRESET_LABEL } from '../session'
+} from '../features/exam/exam'
+import { askConfirm, toast, TYPE_LABEL } from '../features/editor/paper-store'
+import { PRESET_LABEL } from '../features/exam/session'
 import { renderMaterial, renderStem } from '../markdown'
 import { useAnswerBlock } from './AnswerBlock'
 import PaperDock from './PaperDock'
 import { answerText, chapterHtml, chaptersOf, gridHtml, isBlank, normKeys, optionListHtml } from '../qview'
 import type { Question } from '../types'
-import { openLesson, openLessonDeck } from '../lesson-player'
-import { questionToLessonTarget } from '../lesson-deck'
+import { openLesson, openLessonDeck } from '../features/lesson/lesson-player'
+import { questionToLessonTarget } from '../features/lesson/lesson-deck'
 import { clientEnd } from '../platform'
 import {
   appendManualAction, questionGidOf, reviewUi, setFavorite,
-} from '../review'
+} from '../features/learning/review'
 import AiExplainDialog from './AiExplainDialog'
 
 const fmtDuration = (sec: number): string => {

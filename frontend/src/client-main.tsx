@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import LearningApp from './components/LearningApp'
+import LearningApp from './components/learning/LearningApp'
 import ServerLogin from './components/ServerLogin'
 import { loadServerSession } from './server-api'
 import { ensureClientSession } from './local-session'
@@ -8,8 +8,8 @@ import { markClientEnd } from './platform'
 import { initTheme } from './theme'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
-import './learning.scss'
-import './learning-redesign.scss'
+import './features/learning/learning.scss'
+import './features/learning/learning-redesign.scss'
 
 installFormulaRuntime()
 initTheme()

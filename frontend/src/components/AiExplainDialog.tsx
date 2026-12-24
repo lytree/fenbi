@@ -3,7 +3,7 @@ import {
   explainQuestion, hasDirectKey, loadAiSettings, saveAiSettings,
   type AIChatMessage, type AiSource,
 } from '../ai'
-import { toast } from '../paper-store'
+import { toast } from '../features/editor/paper-store'
 import type { Question } from '../types'
 
 /** 单题 AI 讲解 / 追问；服务端与自定义直连共用一个入口。 */

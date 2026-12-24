@@ -5,7 +5,7 @@ import { TYPE_SHORT } from '../store'
 import {
   hasBlockingIssues, reviewBackfill, reviewQuestions, type BackfillReview, type ImportIssue,
   type QuestionReview,
-} from '../import-review'
+} from '../features/editor/import-review'
 import type { OptionItem, Question } from '../types'
 import QTextField from './QTextField'
 

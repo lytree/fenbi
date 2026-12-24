@@ -5,15 +5,15 @@ import {
   closeOfflineDatabase, currentOfflineOwner, deleteLocalRecord, deleteOfflineDatabase,
   deletePaperContent, getLocalRecord, getPackage, listLocalRecords, listOutbox,
   listTombstones, saveSubmittedRecord,
-} from '../offline-db'
+} from '../features/learning/offline-db'
 import {
   enqueueDownloads, fetchContentVersions, installedPackages, markContentUpdates,
   offlineDownloads, runDownloadQueue,
-} from '../offline-content'
-import type { OfflineContentProvider } from '../offline-content'
-import { flushOutbox, retryAllOutbox } from '../offline-sync'
-import { learningApi } from '../learning-api'
-import { offlineCapabilities } from '../offline-sw'
+} from '../features/learning/offline-content'
+import type { OfflineContentProvider } from '../features/learning/offline-content'
+import { flushOutbox, retryAllOutbox } from '../features/learning/offline-sync'
+import { learningApi } from '../features/learning/learning-api'
+import { offlineCapabilities } from '../features/learning/offline-sw'
 
 const SESSION_KEY = 'qbank-server-session'
 const owner = { baseUrl: 'http://server.test', account: 'student' }

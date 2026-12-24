@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerVectors, assertSession, normalizePaperKind, reviewDedupeKey } from '@fenbi/contracts'
-import { judgeResponseForContract, type ExamResponse, type JudgePolicy } from '../exam'
+import { judgeResponseForContract, type ExamResponse, type JudgePolicy } from '../features/exam/exam'
 import type { Question, QuestionType } from '../types'
 
 const emptyResponse = (): ExamResponse => ({ text: '', blanks: [], pairs: {}, order: [] })

@@ -1,4 +1,4 @@
-import { openLearningCalc, openLearningReciteDirectory } from '../learning-shell'
+import { openLearningCalc, openLearningReciteDirectory } from '../features/learning/learning-shell'
 
 // Retained only for old bookmarked recitation subject routes.
 export const trainingTitles = {

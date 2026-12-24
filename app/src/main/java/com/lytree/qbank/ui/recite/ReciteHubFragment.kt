@@ -9,7 +9,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import com.lytree.qbank.data.ReciteOffline
+import com.lytree.qbank.data.recite.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.ReciteSubject

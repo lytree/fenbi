@@ -4,7 +4,7 @@ import ExamSetupDialog from '../components/ExamSetupDialog'
 import ExamOverlay from '../components/ExamOverlay'
 import {
   autoNext, closeExam, closeExamSetup, exam, examSetup, openExamSetup, setAutoNext, startExam,
-} from '../exam'
+} from '../features/exam/exam'
 import { blankQuestion, state } from '../store'
 import type { Question } from '../types'
 

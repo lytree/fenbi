@@ -15,8 +15,8 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
-import com.lytree.qbank.data.BuiltinWords
-import com.lytree.qbank.data.ReciteOffline
+import com.lytree.qbank.data.recite.BuiltinWords
+import com.lytree.qbank.data.recite.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.model.WordTagCount
 import com.lytree.qbank.data.db.QBankDb

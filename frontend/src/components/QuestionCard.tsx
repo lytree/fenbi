@@ -13,7 +13,7 @@ import { grow, growAll } from '../util'
 import { plain } from '../markdown'
 import QTextField from './QTextField'
 import { LEVEL1_NAMES, LEVEL_NONE, level1Of, level2NamesOf, level2Of } from '../xingce'
-import LessonEditor from './LessonEditor'
+import LessonEditor from './lesson/LessonEditor'
 import SpecEditor from './SpecEditor'
 import { hasScoringBasis, scoringBasisLabel } from '../spec'
 

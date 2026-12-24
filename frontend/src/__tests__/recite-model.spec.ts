@@ -4,7 +4,7 @@ import {
   filterReciteRows, hashReciteText, lastReciteItem, libraryItemKey, loadReciteProgress,
   mindMapNodeKey, mindMapTopicKey, reciteCounts, reciteItemKey, saveReciteProgress,
   setReciteAction, wordKey,
-} from '../recite-model'
+} from '../features/workspace/recite-model'
 
 const WORD = { id: 12, text: '一蹴而就', pinyin: 'yī cù ér jiù' }
 

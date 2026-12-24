@@ -1,0 +1,307 @@
+import {
+  computed, defineComponent, onBeforeUnmount, onMounted, ref,
+} from 'vue'
+import { loadSets, openClientSet, state } from '../../features/editor/paper-store'
+import {setTree} from '../../suite-tree'
+import { serverMode } from '../../api'
+import type { Question } from '../../types'
+import type { SessionOverrides, SessionPreset } from '../../features/exam/session'
+import { exam } from '../../features/exam/exam'
+import { readFullQuery } from '../../fullview'
+import { learningApi, type LearningRecordSummary } from '../../features/learning/learning-api'
+import {
+  learningRoute, openLearningLibrary, openLearningReport,
+  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openLearningCalc,
+} from '../../features/learning/learning-shell'
+import { startLearningExam } from '../../features/learning/learning-session'
+import { prepareRecordResume } from '../../features/learning/record-resume'
+import LearningLibrary from './LearningLibrary'
+import LearningStudy from './LearningStudy'
+import TrainingList from '../TrainingList'
+import LearningRecite from './LearningRecite'
+import LearningCalc from './LearningCalc'
+import LearningExam from './LearningExam'
+import LearningReport from './LearningReport'
+import OfflineSyncBadge from './OfflineSyncBadge'
+import FullView from '../FullView'
+import ClientModalHost from '../ClientModalHost'
+import ServerLogin from '../ServerLogin'
+import { startOutboxAutoSync } from '../../features/learning/offline-sync'
+import { offlineCapabilities, registerOfflineShell } from '../../features/learning/offline-sw'
+import { loadServerSession } from '../../server-api'
+import { registerLearningClient } from '../../features/learning/learning-client'
+import { clearServerSession } from '../../server-api'
+import { initTheme, theme, toggleTheme } from '../../theme'
+import { reviewTasksEnabled } from '../../platform'
+import '../../features/learning/learning-center.scss'
+
+/** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
+const ThemeIcon = () => {
+  const dark = theme.mode === 'dark'
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true">
+      {dark
+        ? (
+          <>
+            <circle cx="8" cy="8" r="3.1" />
+            <path d="M8 1.4v1.3M8 13.3v1.3M1.4 8h1.3M13.3 8h1.3M3.3 3.3l.9.9M11.8 11.8l.9.9M12.7 3.3l-.9.9M4.2 11.8l-.9.9" />
+          </>
+        )
+        : <path d="M13.4 9.8A5.8 5.8 0 0 1 6.2 2.6a5.9 5.9 0 1 0 7.2 7.2Z" />}
+    </svg>
+  )
+}
+
+/**
+ * /client/ 共用学习壳。
+ * 学习工作台为默认入口，保留旧版解析、记录与复习链接，
+ * 以便桌面端既有深链和本地会话继续可用。
+ */
+export default defineComponent({
+  name: 'LearningApp',
+  setup() {
+    const ready = ref(false)
+    const loadError = ref('')
+    const classicQuery = ref(readClassicQuery())
+    const resolvingRecord = ref(false)
+
+    const hasSession = () => !!loadServerSession() || !serverMode()
+
+    const prepare = async () => {
+      if (!hasSession()) return
+      const namedSession = loadServerSession()
+      if (namedSession) void registerLearningClient(namedSession).catch(() => {})
+      ready.value = false
+      loadError.value = ''
+      try {
+        readLearningRoute()
+        await loadSets()
+        if (state.sets.length && !state.paper) {
+          const visible = setTree(state.sets)
+          const firstPlayable=(nodes:typeof visible):number|undefined=>{for(const n of nodes){if(n.set.paperCount>0)return n.set.id;const child=firstPlayable(n.children);if(child!==undefined)return child}}
+          const first=firstPlayable(visible)??visible[0]?.set.id
+          if(first!==undefined)await openClientSet(first)
+        }
+        if (learningRoute.view === 'report' && !learningRoute.recordGid && learningRoute.numericRecordId) {
+          resolvingRecord.value = true
+          learningRoute.recordGid = await learningApi.resolveRecordGid(learningRoute.numericRecordId)
+          writeLearningRoute(true)
+        }
+      } catch (e) {
+        loadError.value = e instanceof Error ? e.message : '题库加载失败'
+      } finally {
+        resolvingRecord.value = false
+        ready.value = true
+      }
+    }
+
+    const start = (questions: Question[], title: string, options: {
+      preset?: SessionPreset
+      overrides?: SessionOverrides
+      wrongOnly?: boolean
+      scope?: string
+      sourceKey?: string
+      paperGid?: string
+      paperName?: string
+      sheetKey?: string
+      sessionId?: string
+      resume?: boolean
+    } = {}) => {
+      startLearningExam(questions, title, {
+        preset: options.preset,
+        overrides: options.overrides,
+        wrongOnly: options.wrongOnly,
+        scope: options.scope,
+        sourceKey: options.sourceKey,
+        paperGid: options.paperGid || String(state.paper?.sheets[state.sheet]?.serverGid ?? ''),
+        paperName: options.paperName || (state.paper?.name ?? ''),
+        sheetKey: options.sheetKey || String(state.paper?.id ?? state.paper?.name ?? 'sheet'),
+        sessionId: options.sessionId,
+        resume: options.resume,
+      })
+      learningRoute.view = 'exam'
+      writeLearningRoute()
+    }
+
+    const resumeRecord = async (record: LearningRecordSummary, mode: 'resume' | 'practice') => {
+      const request = await prepareRecordResume(record, mode)
+      const { toast } = await import('../../features/editor/paper-store')
+      const collected = request
+      if (!collected.questions.length) {
+        toast('没有找到这份记录的题目；可能已删除、禁用或属于其他未同步题库', 'err')
+        return
+      }
+      start(collected.questions, `${request.title} · ${collected.questions.length} 题`, {
+        ...request.options,
+        wrongOnly: request.options.preset === 'wrong_redo',
+      })
+      if (mode === 'resume' && request.needsFreshPractice) {
+        toast('本机没有这场记录的答案草稿；现在按原题开始新练习，不会取得其他设备上的作答。', 'ok')
+      }
+    }
+
+    const onSubmitted = (gid: string) => {
+      const position = exam.results.findIndex((r) => r.question._uid === exam.questions[exam.position]?._uid)
+      exam.open = false
+      openLearningReport(gid, Math.max(0, position))
+    }
+
+    const onPopState = () => {
+      classicQuery.value = readClassicQuery()
+      if (classicQuery.value) return
+      if (!ready.value) void prepare()
+      else readLearningRoute()
+    }
+
+    const stopAutoSync = ref<(() => void) | null>(null)
+    const offlineNote = ref('')
+
+    onMounted(() => {
+      initTheme()
+      window.addEventListener('popstate', onPopState)
+      if (!classicQuery.value) void prepare()
+      stopAutoSync.value = startOutboxAutoSync()
+      offlineNote.value = offlineCapabilities().reason
+      void registerOfflineShell()
+    })
+    onBeforeUnmount(() => {
+      window.removeEventListener('popstate', onPopState)
+      stopAutoSync.value?.()
+    })
+
+    if (!hasSession()) {
+      return () => <ServerLogin productName="题库学习端" />
+    }
+
+    const mainSection = computed(() => {
+      if (learningRoute.view === 'report' || learningRoute.view === 'study' && learningRoute.studyTab === 'records' || learningRoute.view === 'library' && learningRoute.tab === 'records') return 'records'
+      if (learningRoute.view === 'study' && learningRoute.studyTab === 'review' || learningRoute.view === 'library' && ['wrong','favorites','mastered'].includes(learningRoute.tab)) return 'review'
+      if (['library','training','recite','calc','exam'].includes(learningRoute.view)) return 'practice'
+      return 'study'
+    })
+    const isPractice = computed(() => mainSection.value === 'practice' && learningRoute.view !== 'exam')
+    const isReview = computed(() => mainSection.value === 'review')
+    return () => {
+      if (classicQuery.value) {
+        return <FullView query={classicQuery.value} client onReturnToLibrary={() => {
+          classicQuery.value = null
+          openLearningLibrary('papers')
+          if (!ready.value) void prepare()
+        }} />
+      }
+      if (!ready.value || resolvingRecord.value) {
+        return <div class="learning-loading" role="status">正在准备学习记录与试卷…</div>
+      }
+      if (loadError.value && !state.paper
+        && (learningRoute.view === 'library' || learningRoute.view === 'exam')) {
+        return <div class="learning-empty" role="alert"><h2>题库暂时无法加载</h2><p>{loadError.value}</p>
+          <button class="primary" onClick={() => void prepare()}>重新连接</button></div>
+      }
+      return (
+        <div class="learning-app learning-home-v2" data-view={learningRoute.view}>
+          <header class="la-topbar">
+            <button class="la-brand" onClick={() => openLearningStudy('overview')} aria-label="返回学习首页">
+              <span class="la-brand-mark" aria-hidden="true">Q</span>
+              <span><b>题库学习</b><small>{serverMode() ? '中心 Server · 我的学习记录' : '本机学习空间'}</small></span>
+            </button>
+            <nav aria-label="主导航">
+              <button class={mainSection.value === 'study' ? 'on' : ''} aria-current={mainSection.value === 'study'?'page':undefined} onClick={() => openLearningStudy('overview')}>学习中心</button>
+              <button class={mainSection.value === 'practice' ? 'on' : ''} aria-current={mainSection.value === 'practice'?'page':undefined} onClick={() => openLearningLibrary('papers')}>练习</button>
+              <button class={mainSection.value === 'review' ? 'on' : ''} aria-current={mainSection.value === 'review'?'page':undefined} onClick={() => openLearningLibrary('wrong')}>复习</button>
+              <button class={mainSection.value === 'records' ? 'on' : ''} aria-current={mainSection.value === 'records'?'page':undefined} onClick={() => openLearningStudy('records')}>成绩</button>
+            </nav>
+            <div class="la-user">
+              <OfflineSyncBadge />
+              <span>{loadServerSession()?.identifier || '本地学习者'}</span>
+              <button
+                class="theme-btn"
+                title={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
+                aria-label={theme.mode === 'dark' ? '切到白天' : '切到夜间'}
+                onClick={toggleTheme}
+              >
+                <ThemeIcon />
+              </button>
+              {loadServerSession() ? <button class="ghost sm" onClick={() => {
+                clearServerSession()
+                window.location.reload()
+              }}>退出登录</button> : null}
+            </div>
+          </header>
+          {loadError.value ? <div class="la-connection-warning" role="status">题库内容暂未刷新：{loadError.value}。仍可查看已加载记录或稍后重试。</div> : null}
+          {offlineNote.value ? <div class="la-connection-warning" role="status">{offlineNote.value}</div> : null}
+          <main class="la-main">
+            {isPractice.value ? <nav class="la-context-nav" aria-label="练习栏目">
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''} onClick={()=>openLearningLibrary('papers')}>试卷练习</button>
+              <button class={learningRoute.view === 'recite' ? 'on' : ''} onClick={()=>openLearningReciteDirectory()}>背诵学习</button>
+              <button class={learningRoute.view === 'calc' ? 'on' : ''} onClick={()=>openLearningCalc()}>计算练习</button>
+            </nav> : null}
+            {isReview.value ? <nav class="la-context-nav" aria-label="复习栏目">
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'wrong' ? 'on' : ''} onClick={()=>openLearningLibrary('wrong')}>错题</button>
+              {reviewTasksEnabled ? <button class={learningRoute.view === 'study' && learningRoute.studyTab === 'review' ? 'on' : ''} onClick={()=>openLearningStudy('review')}>到期复习</button> : null}
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'favorites' ? 'on' : ''} onClick={()=>openLearningLibrary('favorites')}>收藏</button>
+              <button class={learningRoute.view === 'library' && learningRoute.tab === 'mastered' ? 'on' : ''} onClick={()=>openLearningLibrary('mastered')}>已掌握</button>
+            </nav> : null}
+            {learningRoute.view === 'library' ? (
+              <LearningLibrary
+                initialTab={learningRoute.tab}
+                embeddedNavigation
+                onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
+                onStart={start}
+                onResumeRecord={(record) => resumeRecord(record, 'resume')}
+                onPracticeRecord={(record) => resumeRecord(record, 'practice')}
+                onTabChange={openLearningLibrary}
+              />
+            ) : null}
+            {learningRoute.view === 'study' ? (
+              <LearningStudy
+                initialTab={learningRoute.studyTab}
+                embeddedNavigation
+                onStart={start}
+                onOpenRecord={(gid, position) => openLearningReport(gid, position ?? 0)}
+                onOpenLibrary={(tab) => openLearningLibrary(tab)}
+                onResumeRecord={(record) => resumeRecord(record, 'resume')}
+                onPracticeRecord={(record) => resumeRecord(record, 'practice')}
+              />
+            ) : null}
+            {learningRoute.view === 'training' ? <TrainingList /> : null}
+            {learningRoute.view === 'recite' ? (
+              <LearningRecite key={learningRoute.reciteDirectory?"workspace-directory":"legacy-recitation"}
+                directoryOnly={learningRoute.reciteDirectory}
+                embeddedNavigation
+                initialDomain={learningRoute.reciteDomain}
+                initialItem={learningRoute.reciteItem}
+              />
+            ) : null}
+            {learningRoute.view === 'calc' ? (
+              <LearningCalc embeddedNavigation />
+            ) : null}
+            {learningRoute.view === 'report' ? (
+              <LearningReport
+                initialGid={learningRoute.recordGid}
+                initialNumericId={learningRoute.numericRecordId}
+                initialPosition={learningRoute.position}
+                onBack={() => openLearningLibrary('records')}
+                onPractice={(questions, title, wrongOnly) => start(questions, title, {
+                  preset: wrongOnly ? 'wrong_redo' : 'paper_practice',
+                  wrongOnly,
+                })}
+              />
+            ) : null}
+          </main>
+          <ClientModalHost />
+          {learningRoute.view === 'exam' || exam.open ? (
+            <LearningExam onExit={() => {
+              exam.open = false
+              openLearningLibrary('papers')
+            }} onSubmitted={onSubmitted} />
+          ) : null}
+        </div>
+      )
+    }
+  },
+})
+
+function readClassicQuery() {
+  const view = new URLSearchParams(window.location.search).get('view')
+  return view === 'classic' ? readFullQuery(undefined, true) : null
+}

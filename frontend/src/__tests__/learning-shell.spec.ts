@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   learningRoute, openLearningCalc, openLearningLibrary, openLearningRecite, openLearningReport,
   openLearningStudy, readLearningRoute, writeLearningRoute,
-} from '../learning-shell'
+} from '../features/learning/learning-shell'
 
 function reset() {
   window.history.replaceState(null, '', '/client/')

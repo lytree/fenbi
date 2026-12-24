@@ -1,6 +1,6 @@
 import type { JSX } from 'vue-jsx'
 import { renderMaterial } from '../markdown'
-import { groupsOf } from '../paper-store'
+import { groupsOf } from '../features/editor/paper-store'
 import { materialHeadHtml } from '../qview'
 import { splitTabsHtml } from '../splitpane'
 import type { Question } from '../types'

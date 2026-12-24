@@ -1,9 +1,9 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 // watch 用于记录页/首页在复习面板已打开时再次指定「错题本 / 收藏夹」。
 import { clientApi as api, serverMode } from '../client-api'
-import { askConfirm, loadQuestionSheetsForGids, state, toast } from '../paper-store'
-import { startExam } from '../exam'
-import type { SessionPreset } from '../session'
+import { askConfirm, loadQuestionSheetsForGids, state, toast } from '../features/editor/paper-store'
+import { startExam } from '../features/exam/exam'
+import type { SessionPreset } from '../features/exam/session'
 import type { Question } from '../types'
 import { formatTime } from '../util'
 import {
@@ -11,7 +11,7 @@ import {
   loadReviewData, nextDueDays, projectReviewStates, queryReview, refreshReviewUi, reviewUi,
   setFavoriteByGid, setIncludePartialWrong, syncReviewFromRecords, syncReviewFromServer,
   type ReviewData, type ReviewState, type ReviewView,
-} from '../review'
+} from '../features/learning/review'
 
 /**
  * 右栏「复习」页：到期 / 薄弱 / 收藏 / 已掌握 / 不再复习。

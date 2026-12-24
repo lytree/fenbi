@@ -1,7 +1,7 @@
 import { useActionMenu } from './action-menu'
 import { computed, defineComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
 import { renderRecite, renderRich } from '../markdown'
-import type { ReciteRow } from './LearningRecite'
+import type { ReciteRow } from './learning/LearningRecite'
 
 export default defineComponent({
   name: 'ReciteDrill',

@@ -1,5 +1,5 @@
 import { defineComponent, onBeforeUnmount, ref, watch } from 'vue'
-import { currentSheet } from '../paper-store'
+import { currentSheet } from '../features/editor/paper-store'
 import { loadServerSession } from '../server-api'
 import {
   downloadPdf, fetchManifest, fetchPageUrl, pollExport, startExport,

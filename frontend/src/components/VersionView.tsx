@@ -1,6 +1,6 @@
 import { defineComponent, onMounted, ref } from 'vue'
 import { loadServerSession, request, type ServerQuestion } from '../server-api'
-import { mapServerQuestion } from '../server-edit'
+import { mapServerQuestion } from '../features/editor/server-edit'
 import { renderMaterial, renderStem } from '../markdown'
 import { answerText, normKeys, optionListHtml } from '../qview'
 import { TYPE_LABEL, versionReason } from '../store'

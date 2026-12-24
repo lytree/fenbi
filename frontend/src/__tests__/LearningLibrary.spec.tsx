@@ -8,23 +8,23 @@ const mocks = vi.hoisted(() => ({
   serverMode: vi.fn(() => true),
 }))
 
-vi.mock('../learning-api', () => ({
+vi.mock('../features/learning/learning-api', () => ({
   learningApi: { records: mocks.records, record: mocks.record },
 }))
 vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
-vi.mock('../paper-store', () => ({
+vi.mock('../features/editor/paper-store', () => ({
   state: { sets: [], paper: { name: '测试卷', sheets: [] } },
   currentQuestions: () => [],
   loadQuestionSheetsForGids: vi.fn(),
   toast: vi.fn(),
 }))
-vi.mock('../review', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../review')>()
+vi.mock('../features/learning/review', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/learning/review')>()
   return { ...actual, syncReviewFromServer: mocks.syncReviewFromServer }
 })
 
-import LearningLibrary from '../components/LearningLibrary'
-import { loadReviewData, saveReviewData } from '../review'
+import LearningLibrary from '../components/learning/LearningLibrary'
+import { loadReviewData, saveReviewData } from '../features/learning/review'
 
 const summary = {
   gid: 'rec-1', name: '模考', paperName: '测试卷', status: 'done', gradingStatus: 'pending_review',

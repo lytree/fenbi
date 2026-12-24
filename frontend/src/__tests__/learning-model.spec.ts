@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   answerStatus, filterReportAnswers, formatDuration, mergeLearningChanges,
   parseRubric, remainingExamSeconds, summarizeLearningRecord,
-} from '../learning-model'
-import type { LearningAnswer, LearningRecord } from '../learning-model'
-import { normalizeLearningAnswer, normalizeLearningRecord } from '../learning-api'
+} from '../features/learning/learning-model'
+import type { LearningAnswer, LearningRecord } from '../features/learning/learning-model'
+import { normalizeLearningAnswer, normalizeLearningRecord } from '../features/learning/learning-api'
 
 function answer(patch: Partial<LearningAnswer> = {}): LearningAnswer {
   return {

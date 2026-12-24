@@ -1,6 +1,6 @@
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch,
   withDirectives, type ObjectDirective, type PropType, type VNode } from 'vue'
-import type { Entry } from '../workspaces'
+import type { Entry } from '../features/workspace/workspaces'
 
 const estimate = 84
 const buffer = 6

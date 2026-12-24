@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   records: vi.fn(),
 }))
 
-vi.mock('../annotation-api', () => ({
+vi.mock('../features/annotation/annotation-api', () => ({
   loadAnnotationContext: api.context,
   loadAnnotationPaper: api.paper,
   loadAnnotationRecord: api.record,
@@ -38,7 +38,7 @@ vi.mock('../server-api', async (importOriginal) => {
   }
 })
 
-import AnnotationWorkbench from '../AnnotationWorkbench'
+import AnnotationWorkbench from '../features/annotation/AnnotationWorkbench'
 
 const question = {
   gid: 'q1', paperGid: 'p1', position: 0, type: 'single', stem: '题干', material: '',

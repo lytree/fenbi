@@ -1,7 +1,7 @@
 import { computed, defineComponent, ref } from 'vue'
 import { loadServerSession, request } from '../server-api'
-import { listLearningClients, migrateLearningBackup, type LearningClient } from '../learning-client'
-import type { RecordBackupVersion } from '../learning-api'
+import { listLearningClients, migrateLearningBackup, type LearningClient } from '../features/learning/learning-client'
+import type { RecordBackupVersion } from '../features/learning/learning-api'
 
 export default defineComponent({
   name: 'LearningClientManager',

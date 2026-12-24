@@ -1,5 +1,5 @@
 import { defineComponent, type PropType } from 'vue'
-import type { GradeSuggestion } from '../grading-evidence'
+import type { GradeSuggestion } from '../features/editor/grading-evidence'
 import './grading-evidence.css'
 export default defineComponent({
   name:'GradingEvidence',

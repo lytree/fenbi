@@ -7,7 +7,7 @@ import { theme, toggleTheme } from '../theme'
 import { resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
 import { formatTime } from '../util'
 import { showHome } from '../home-view'
-import type { WorkspaceActions } from '../workspaces'
+import type { WorkspaceActions } from '../features/workspace/workspaces'
 
 /** 明暗切换：白天显示月亮（切到夜间），夜里显示太阳 */
 const ThemeIcon = () => {

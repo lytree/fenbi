@@ -79,6 +79,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
+      - name: 检查项目目录和当前文档链接
+        run: node tools/check-project-layout.mjs
+
       - name: 安装依赖
         working-directory: frontend
         run: pnpm install --frozen-lockfile

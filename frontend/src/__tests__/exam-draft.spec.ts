@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   clearDraftPointer, draftPointerKey, loadDraft, newSessionId, readDraftPointer, saveDraft,
   writeDraftPointer,
-} from '../exam-draft'
+} from '../features/exam/exam-draft'
 
 describe('浏览器草稿（TR-6.2 / TR-6.3）', () => {
   it('session id 稳定带 web 前缀，指针按卷与 sheet 隔离', () => {

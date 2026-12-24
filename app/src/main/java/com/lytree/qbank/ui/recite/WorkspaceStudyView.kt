@@ -22,7 +22,7 @@ import androidx.core.view.doOnLayout
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.lytree.qbank.data.ReciteOffline
+import com.lytree.qbank.data.recite.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.ui.FbTitleBar
 import kotlinx.coroutines.CoroutineScope

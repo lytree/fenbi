@@ -7,9 +7,9 @@ import QTextField from './QTextField'
 import { currentQuestions, currentSheet, state, TYPE_SHORT, visibleIndexes, isSelected, toggleSelected, groupAt, addQuestionToGroup, updateQuestion, markDirty, refreshGroups, ungroupMaterial, askConfirm, askText } from '../store'
 import type { Group } from '../types'
 import { plain, renderStem } from '../markdown'
-import { annotationHref } from '../annotation-route'
+import { annotationHref } from '../features/annotation/annotation-route'
 import { uiScale } from '../scale'
-import { planMaterialLinks } from '../editor-material-links'
+import { planMaterialLinks } from '../features/editor/editor-material-links'
 import { scoringBasisLabel } from '../spec'
 
 export default defineComponent({

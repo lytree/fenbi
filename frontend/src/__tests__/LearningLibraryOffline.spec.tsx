@@ -21,17 +21,17 @@ const mocks = vi.hoisted(() => ({
   ],
 }))
 
-vi.mock('../learning-api', () => ({
+vi.mock('../features/learning/learning-api', () => ({
   learningApi: { records: vi.fn().mockResolvedValue([]), record: vi.fn() },
 }))
 vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
-vi.mock('../paper-store', () => ({
+vi.mock('../features/editor/paper-store', () => ({
   state: { sets: [{ id: 1, title: '甲',paperCount:2,questionCount:1 }, { id: 2, title: '乙',parentId:1,paperCount:1,questionCount:1 }], paper: { id: 1, name: '测试卷', sheets: mocks.sheets } },
   openClientSet: mocks.openClientSet,
   loadQuestionSheetsForGids: mocks.loadQuestionSheetsForGids,
   toast: mocks.toast,
 }))
-vi.mock('../offline-content', () => ({
+vi.mock('../features/learning/offline-content', () => ({
   offlineDownloads: reactive({ tasks: [], running: false }),
   enqueuePaperDownload: mocks.enqueuePaperDownload,
   enqueueGroupDownload: mocks.enqueueGroupDownload,
@@ -43,7 +43,7 @@ vi.mock('../offline-content', () => ({
   cancelDownload: mocks.cancelDownload,
 }))
 
-import LearningLibrary from '../components/LearningLibrary'
+import LearningLibrary from '../components/learning/LearningLibrary'
 
 if(!HTMLDialogElement.prototype.showModal){HTMLDialogElement.prototype.showModal=function(){this.open=true};HTMLDialogElement.prototype.close=function(){this.open=false}}
 const mountLibrary = () => mount(LearningLibrary, {

@@ -4,7 +4,7 @@ import ImportPane from './ImportPane'
 import GradingPane from './GradingPane'
 import { loadServerSession, serverAiJobs, serverAiJobAction, type AiJob } from '../server-api'
 import RecordsPane from './RecordsPane'
-import { jobStatusText, visibleEditorJobs, type EditorJobStatus } from '../editor-jobs'
+import { jobStatusText, visibleEditorJobs, type EditorJobStatus } from '../features/editor/editor-jobs'
 type TaskKey='import'|'grading'|'records'
 const TASKS: {id:TaskKey,name:string,detail:string,type:string,scope:string}[]=[
  {id:'import',name:'导入试卷',detail:'解析文件、校对题目、明确目标卷后提交',type:'内容处理',scope:'试卷 / 文件'},

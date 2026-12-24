@@ -2,12 +2,12 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../api'
 import { clientApi } from '../client-api'
-import { loadPaperIntoState } from '../paper-store'
+import { loadPaperIntoState } from '../features/editor/paper-store'
 import IssuePane from '../components/IssuePane'
 import PreviewPane from '../components/PreviewPane'
 import { blankQuestion, collectIssues, duplicateQuestion, flushDraft, hasDraft, openSet, newPaper, listEditorDrafts, restoreEditorDraft, publish, state, ui } from '../store'
 import * as server from '../server-api'
-import { loadServerPaper, loadServerSets, publishServer } from '../server-edit'
+import { loadServerPaper, loadServerSets, publishServer } from '../features/editor/server-edit'
 
 function question(stem: string) {
   const q = blankQuestion('truefalse')

@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
-import LearningCalc from '../components/LearningCalc'
-import { CALCULATION_KINDS } from '../calc'
+import LearningCalc from '../components/learning/LearningCalc'
+import { CALCULATION_KINDS } from '../features/exam/calc'
 
 function buttonWithText(wrapper: VueWrapper, text: string) {
   const target = wrapper.findAll('button').find((item) => item.text().trim() === text)

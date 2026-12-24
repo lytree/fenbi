@@ -7,7 +7,7 @@ import {
   askConfirm, askText, loadSets, newPaper,
   openSet, publishSetTree, reorderSets, requestDeleteSet, setSetArchived, setTree, state, toast, ui,
 } from '../store'
-import { hasUnsavedLessonDrafts } from '../lesson-draft'
+import { hasUnsavedLessonDrafts } from '../features/lesson/lesson-draft'
 
 /** 左侧：题库模式 = App 里的「导入组」列表 */
 export default defineComponent({

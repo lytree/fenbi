@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
-import { readEntries, type Target } from '../workspace-import'
-import type { Kind } from '../workspaces'
+import { readEntries, type Target } from '../features/workspace/workspace-import'
+import type { Kind } from '../features/workspace/workspaces'
 
 function target(kind:Kind): Target {
   return {

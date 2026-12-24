@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { BackfillPlan, ParsedSheet } from '../importx'
+import type { BackfillPlan, ParsedSheet } from '../features/editor/importx'
 import {
   hasBlockingIssues, reviewBackfill, reviewQuestion, reviewQuestions, stemBlankCount,
-} from '../import-review'
+} from '../features/editor/import-review'
 import type { Question } from '../types'
 
 let uid = 0
