@@ -1,6 +1,7 @@
 import { defineComponent, nextTick, ref, watch } from 'vue'
-import { closeModal, confirmImport, ui } from '../../store'
+import { closeModal, closeTool, confirmImport, ui } from '../../store'
 import ImportReview from '../editor/ImportReview'
+import QTextField, { type QTextFieldHandle } from '../common/QTextField'
 
 /**
  * 弹层宿主：改名、确认覆盖、发布报错、批量粘贴、导入预览都走这里。
@@ -13,6 +14,7 @@ export default defineComponent({
     const draft = ref('')
     const inputRef = ref<HTMLInputElement | null>(null)
     const areaRef = ref<HTMLTextAreaElement | null>(null)
+    const qtextRef = ref<QTextFieldHandle | null>(null)
 
     watch(
       () => ui.modal,
@@ -21,7 +23,9 @@ export default defineComponent({
         draft.value = m.value ?? ''
         await nextTick()
         const rows = m.rows ?? 1
-        if (m.kind === 'paste' || (m.kind === 'text' && rows > 3)) {
+        if (m.kind === 'text' && m.qtext) {
+          qtextRef.value?.focus()
+        } else if (m.kind === 'paste' || (m.kind === 'text' && rows > 3)) {
           areaRef.value?.focus()
         } else if (m.kind === 'text') {
           inputRef.value?.focus()
@@ -31,6 +35,15 @@ export default defineComponent({
       { immediate: true },
     )
 
+    // The resource picker is above the text dialog; closing it returns to
+    // the same editor and its saved selection, not to the underlying page.
+    watch(() => ui.tool, async (tool, previous) => {
+      if (!ui.modal?.qtext) return
+      await nextTick()
+      if (tool === 'resource') document.querySelector<HTMLInputElement>('.tool-dialog[data-tool="resource"] input[type="search"]')?.focus()
+      else if (previous === 'resource') qtextRef.value?.textarea()?.focus({ preventScroll: true })
+    })
+
     const ok = () => {
       const m = ui.modal
       if (!m) return
@@ -38,6 +51,7 @@ export default defineComponent({
       if (m.kind === 'errors') return closeModal()
       // 导入预览没有输入框，「确定」就是执行导入
       if (m.kind === 'import') return confirmImport()
+      if (m.qtext?.required && !draft.value.trim()) return
       closeModal(draft.value)
     }
 
@@ -50,7 +64,13 @@ export default defineComponent({
     const onKeydown = (e: KeyboardEvent) => {
       const m = ui.modal
       if (!m) return
-      if (e.key === 'Escape') { e.preventDefault(); cancel(); return }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        if (m.qtext && ui.tool === 'resource') closeTool()
+        else cancel()
+        return
+      }
       const target = e.target as HTMLElement | null
       // Buttons have native keyboard activation; don't also run the dialog shortcut.
       if (target?.closest('button')) return
@@ -68,7 +88,7 @@ export default defineComponent({
 
       return (
         <div class="modal-mask" onClick={(e) => { if (e.target === e.currentTarget) cancel() }}>
-          <div class={['modal', m.kind === 'import' && 'modal-wide']} onKeydown={onKeydown}>
+          <div class={['modal', m.kind === 'import' && 'modal-wide', m.qtext && 'modal-qtext']} role={m.qtext ? 'dialog' : undefined} aria-label={m.qtext ? m.title : undefined} aria-modal={m.qtext ? 'true' : undefined} onKeydown={onKeydown}>
             <h3>{m.title}</h3>
 
             {m.kind === 'confirm'
@@ -103,6 +123,10 @@ export default defineComponent({
                           onInput={(e) => { draft.value = (e.target as HTMLTextAreaElement).value }}
                         />
                       )
+                      : m.kind === 'text' && m.qtext
+                        ? <QTextField ref={qtextRef} modelValue={draft.value} profile={m.qtext.profile}
+                            rows={rows} maxHeight={400} ariaLabel={m.qtext.ariaLabel}
+                            onUpdate:modelValue={(value: string) => { draft.value = value }} />
                       : rows > 3
                         ? (
                           <textarea
@@ -142,7 +166,7 @@ export default defineComponent({
                 : (
                   <>
                     <button class="ghost" onClick={cancel}>取消</button>
-                    <button class="primary" onClick={ok}>{m.okText ?? '确定'}</button>
+                    <button class="primary" disabled={!!m.qtext?.required && !draft.value.trim()} onClick={ok}>{m.okText ?? '确定'}</button>
                   </>
                 )}
             </div>

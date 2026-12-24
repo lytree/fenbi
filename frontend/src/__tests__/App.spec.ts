@@ -2,7 +2,9 @@ import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import App from '../App'
 import LegacyEditorApp from './fixtures/LegacyEditorApp'
-import { state, ui, resetFilters, setSearchScope, stopDraftAutoSave } from '../store'
+import { state, ui, resetFilters, setSearchScope, stopDraftAutoSave, switchSheet } from '../store'
+import { editorNavigationOwner, readNavigation, writeNavigation, type PaperNavigation } from '../features/editor/editor-navigation'
+import { saveServerSession } from '../shared/api/server-api'
 import { showHome } from '../shared/ui/home-view'
 import { clearAllLessonDrafts } from '../features/lesson/lesson-draft'
 import { visibleEditorJobs } from '../features/editor/editor-jobs'
@@ -184,6 +186,7 @@ const initialUi = JSON.stringify(ui)
 beforeEach(() => {
   stopDraftAutoSave()
   localStorage.clear()
+  sessionStorage.clear()
   Object.assign(state, JSON.parse(initialState))
   Object.assign(ui, JSON.parse(initialUi))
   clearAllLessonDrafts()
@@ -1205,6 +1208,89 @@ it('V2 题库入口可搜索套卷，工作表只在选择器打开时展示', a
     expect(wrapper.findAll('.v2-sheet-popup .sb-item')).toHaveLength(0)
     expect(published).toBeNull()
   }finally{wrapper.unmount()}
+})
+
+it('刷新恢复套卷、稳定工作表和题目定位以及目录/工作表/题目筛选，始终读取新卷内容', async()=>{
+  const mock = vi.mocked(fetch)
+  let deleted = false, reordered = false
+  const fixtureSet={...SETS.sets[0],id:2,title:'第二周',paperCount:2,papers:[{id:21,name:'星期一',questionCount:1,missingAnswers:0},{id:22,name:'星期二',questionCount:2,missingAnswers:0}]}
+  const fixtureSheet={id:22,name:'星期二',questions:[QUESTION('保留题干',{id:202}),QUESTION('选中题干',{id:203})]}
+  const fixtureFirst={id:21,name:'星期一',questions:[QUESTION('其他工作表',{id:201})]}
+  mock.mockImplementation(async (input,init)=>{
+    const url=String(input);calls.push(url)
+    if(url.startsWith('/api/papers'))return json({sets:deleted?SETS.sets:[...SETS.sets,fixtureSet],questionTotal:6})
+    if(url.startsWith('/api/paper'))return json(url.includes('2')?{...PAPER,id:2,title:'第二周',sheets:reordered?[{...fixtureSheet,questions:[{...fixtureSheet.questions[1],stem:'选中题干（服务器新内容）'},fixtureSheet.questions[0]]},fixtureFirst]:[fixtureFirst,fixtureSheet]}:PAPER)
+    if(url.startsWith('/api/versions'))return json(VERSIONS)
+    return json({error:'unexpected '+url},404)
+  })
+  showHome.value=true
+  let app=mount(App,{attachTo:document.body});await flushPromises()
+  try{
+    await app.get('[aria-label="搜索套卷"]').setValue('第二周')
+    await app.get('.wb-catalog-layout tbody button').trigger('click');await flushPromises()
+    expect(state.paper?.id).toBe(2)
+    switchSheet(1)
+    state.focused=state.paper!.sheets[1].questions[1]._uid
+    state.visibilityFilter='shown';state.filter='noanalysis'
+    await app.get('input[placeholder="搜索题干 / 答案…"]').setValue('选中')
+    await app.get('.v2-sheet-trigger').trigger('click')
+    await app.get('[aria-label="搜索工作表"]').setValue('星期二')
+    await flushPromises()
+    window.dispatchEvent(new Event('pagehide'))
+    app.unmount()
+    // 模拟完整刷新重建共享状态：UID 和卷面顺序都重新生成。
+    Object.assign(state,JSON.parse(initialState));showHome.value=true;setSearchScope('paper');reordered=true
+    app=mount(App,{attachTo:document.body});await flushPromises()
+    expect(showHome.value).toBe(false)
+    expect(state.paper?.id).toBe(2)
+    expect(state.sheet).toBe(0)
+    expect(state.paper?.sheets[state.sheet].questions.find(q=>q._uid===state.focused)?.stem).toBe('选中题干（服务器新内容）')
+    expect(state.visibilityFilter).toBe('shown');expect(state.filter).toBe('noanalysis')
+    expect((app.get('input[placeholder="搜索题干 / 答案…"]').element as HTMLInputElement).value).toBe('选中')
+    await app.get('.v2-sheet-trigger').trigger('click')
+    expect((app.get('[aria-label="搜索工作表"]').element as HTMLInputElement).value).toBe('星期二')
+    expect(app.findAll('.v2-sheet-popup .sb-item')).toHaveLength(1)
+    showHome.value=true;await flushPromises()
+    expect((app.get('[aria-label="搜索套卷"]').element as HTMLInputElement).value).toBe('第二周')
+    showHome.value=false;await flushPromises()
+    window.dispatchEvent(new Event('pagehide'));app.unmount()
+    Object.assign(state,JSON.parse(initialState));showHome.value=true;deleted=true
+    calls=[]
+    app=mount(App,{attachTo:document.body});await flushPromises()
+    expect(showHome.value).toBe(true);expect(state.paper).toBeNull()
+    expect(calls.some(u=>u.startsWith('/api/paper?'))).toBe(false)
+    expect(published).toBeNull()
+  } finally{app.unmount()}
+})
+
+it('刷新时所选工作表已不存在，不暗选另一张工作表',async()=>{
+  const owner=editorNavigationOwner()
+  writeNavigation(owner,'paper',{
+    home:false,set:{id:1},sheet:{id:999},question:null,query:'',
+    filter:'all',typeFilter:'all',subjectFilter:'all',subTopicFilter:'all',visibilityFilter:'all',difficultyFilter:'all',
+    view:'list',scope:'paper',searchType:'all',searchMissing:'all',
+  })
+  const app=mount(App,{attachTo:document.body});await flushPromises()
+  try{
+    expect(showHome.value).toBe(true)
+    expect(state.paper).toBeNull()
+    expect(state.selected).toEqual([])
+    expect(ui.toastText).toContain('上次打开的工作表已不可用')
+    expect(published).toBeNull()
+  }finally{app.unmount()}
+})
+
+it('刷新导航按账号和服务器隔离；账号在会话内变化后不写入旧导航',()=>{
+  const owner=editorNavigationOwner()
+  writeNavigation(owner,'paper',{home:false,set:{id:2}})
+  expect(readNavigation<PaperNavigation>(owner,'paper')?.set?.id).toBe(2)
+  saveServerSession({baseUrl:'https://example.test',identifier:'other',token:'fake',expiresAt:0})
+  const next=editorNavigationOwner()
+  expect(readNavigation(next,'paper')).toBeNull()
+  expect(readNavigation(owner,'paper')).toBeNull()
+  writeNavigation(owner,'paper',{home:false,set:{id:99}})
+  localStorage.removeItem('qbank-server-session')
+  expect(readNavigation<PaperNavigation>(owner,'paper')?.set?.id).toBe(2)
 })
 
 it('统一工作台：任务中心独立打开，题目编辑焦点与草稿留在原模块',async()=>{

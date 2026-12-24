@@ -4648,6 +4648,14 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   }
 }
 
+/* Shared material uses the same qtext editor as the question stem,
+   with room for the code and rendered material side by side. */
+.modal.modal-qtext {
+  width: min(960px, 100%);
+  .qtext-input, .qtext-preview { min-height: min(30vh, 220px); }
+  .qtext-preview { max-height: 400px; }
+}
+
 /* 确认 / 报错的正文 */
 .confirm-text {
   font-size: 14px;

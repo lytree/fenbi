@@ -358,7 +358,7 @@ export async function setSetArchived(id: number, archived: boolean): Promise<boo
 
 let openSetGeneration = 0
 
-export async function openSet(id: number, opts: { force?: boolean; canApply?: () => boolean } = {}): Promise<boolean> {
+export async function openSet(id: number, opts: { force?: boolean; canApply?: () => boolean; onlineOnly?: boolean } = {}): Promise<boolean> {
   const generation = ++openSetGeneration
   const previous = state.paper
   const owner = draftPrefix()
@@ -389,7 +389,7 @@ export async function openSet(id: number, opts: { force?: boolean; canApply?: ()
   }
   if (!canApply()) return false
   const { loadPaperIntoState } = await import('./features/editor/paper-store')
-  if (!await loadPaperIntoState(id, { canApply })) return false
+  if (!await loadPaperIntoState(id, { canApply, onlineOnly: opts.onlineOnly })) return false
   if (state.paper) state.paper.draftOwner = owner
   clearAllLessonDrafts()
   window.clearTimeout(draftTimer)
@@ -2581,8 +2581,9 @@ export function hasDraft(): boolean {
  * 只在「上次退出时还有没发布的改动」时才有草稿；恢复出来的内容照旧按未发布处理，
  * 点「发布到题库」才算落库。草稿没有过期时间，隔几天回来一样能捡。
  */
-export async function maybeRestoreDraft(): Promise<boolean> {
-  const d = readDraft()
+export async function maybeRestoreDraft(paper?: EditorPaper): Promise<boolean> {
+  const owner = draftPrefix(), current = state.paper
+  const d = readDraft(paper)
   if (!d) return false
   // 本地试卷包模式已经删了：它留下的草稿没有落库对象，读到就丢掉
   if (d.source === 'local') return false
@@ -2597,8 +2598,8 @@ export async function maybeRestoreDraft(): Promise<boolean> {
       : `本地存着一份 ${when} 的未发布改动：「${d.name}」共 ${d.sheets.length} 卷。取消将保留草稿，之后可打开原组继续。`),
     '接着改',
   )
-  if (!ok) return false
-  applyDraft(d)
+  if (!ok || owner !== draftPrefix() || current !== state.paper) return false
+  applyDraft(d, paper?.id)
   return true
 }
 

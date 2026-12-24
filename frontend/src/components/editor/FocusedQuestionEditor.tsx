@@ -4,7 +4,7 @@ import WorkbenchSplitter from '../layout/WorkbenchSplitter'
 import { computed, defineComponent, h, nextTick, ref, watch, type VNodeArrayChildren } from 'vue'
 import QuestionCard from './QuestionCard'
 import QTextField from '../common/QTextField'
-import { currentQuestions, currentSheet, state, TYPE_SHORT, visibleIndexes, isSelected, toggleSelected, groupAt, addQuestionToGroup, updateQuestion, markDirty, refreshGroups, ungroupMaterial, askConfirm, askText } from '../../store'
+import { currentQuestions, currentSheet, state, TYPE_SHORT, visibleIndexes, isSelected, toggleSelected, groupAt, addQuestionToGroup, updateQuestion, markDirty, refreshGroups, ungroupMaterial, askConfirm, askText, toast } from '../../store'
 import type { Group } from '../../types'
 import { plain, renderStem } from '../../shared/render/markdown'
 import { annotationHref } from '../../features/annotation/annotation-route'
@@ -48,10 +48,27 @@ export default defineComponent({
    const canApply=computed(()=>linkPlan.value.ok)
    async function unlink(i:number) {const q=qs.value[i];if(!q||!(await askConfirm('解除材料关联？','第 '+(i+1)+' 题将成为独立题，题干、选项、答案、解析与题序均保留。','解除关联')))return;ungroupMaterial(q)}
    async function editMaterial(g:Group) {
-      const ids=qs.value.slice(g.start,g.end+1).map(q=>q._uid)
-      const value=await askText({title:'编辑共享材料（'+ids.length+' 题）',label:'所有组内子题同步更新，题干不变。',value:qs.value[g.start].material,rows:10,okText:'更新材料'})
-      if(value===null||!value.trim())return
-      for(const q of qs.value)if(ids.includes(q._uid)){q.material=value;q._issues=null}
+      const sheet=currentSheet()
+      if(!sheet)return
+      const originals=qs.value.slice(g.start,g.end+1).map(q=>({id:q._uid,material:q.material}))
+      const ids=originals.map(q=>q.id)
+      const source=originals[0].material
+      const value=await askText({
+        title:'编辑共享材料（'+ids.length+' 题）',
+        label:'所有组内子题同步更新，题干不变。支持文本、图片、表格、公式。',
+        value:source,rows:10,okText:'更新材料',
+        qtext:{profile:'block',ariaLabel:'共享材料正文',required:true},
+      })
+      if(value===null||!value.trim()||value===source)return
+      // A draft must never overwrite a different sheet or a group that changed
+      // while the material editor (or its resource picker) was open.
+      const first=qs.value.findIndex(q=>q._uid===ids[0])
+      const actual=groupAt(state.groups,first)
+      if(currentSheet()!==sheet||!actual||actual.start!==first||actual.end-actual.start+1!==ids.length||
+        qs.value.slice(actual.start,actual.end+1).some((q,i)=>q._uid!==ids[i]||q.material!==originals[i].material)){
+        toast('材料关联已变化，请重新打开编辑','err');return
+      }
+      for(const q of qs.value.slice(actual.start,actual.end+1)){q.material=value;q._issues=null}
       markDirty();refreshGroups()
    }
    function groupRow(g:Group) {const first=qs.value[g.start];const id=first._uid;return <div class="v2-group-row" key={'g'+id} data-material-start={g.start}><button aria-label="展开或收起材料题组" aria-expanded={!collapsed.value.has(id)} onClick={()=>{const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}}>{collapsed.value.has(id)?'▸':'▾'}</button><button class="v2-group-name" onClick={()=>{choose(g.start);materialFocus.value=id;reading.value=true}}><b>材料 {state.groups.indexOf(g)+1} · {plain(first.material,18)}</b><small>第 {g.start+1}–{g.end+1} 题 · {g.end-g.start+1} 道</small></button><button aria-label="材料组操作" onClick={()=>beginLinks(g)}>⋯</button></div>}

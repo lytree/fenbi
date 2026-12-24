@@ -1,5 +1,6 @@
+import { catalogNavigation, editorNavigationOwner, writeNavigation } from '../../features/editor/editor-navigation'
 
-import { computed, defineComponent, h, ref } from 'vue'
+import { computed, defineComponent, h, ref, watch } from 'vue'
 import { paperCatalogTree } from '../../features/editor/paper-catalog-tree'
 import { beginEditorJob, updateEditorJob } from '../../features/editor/editor-jobs'
 import { state, askConfirm, openSet, openTool, currentSheet, markDirty, publish, ui, issueCounts, flushDraft, downloadDraft, publicationProgress, switchMode, toast, listEditorDrafts, restoreEditorDraft, type EditorDraftSummary } from '../../store'
@@ -100,9 +101,11 @@ export const EditorActions=defineComponent({
 export const PaperLibrary=defineComponent({
  props:{onTasks:Function as PropType<()=>void>,statsActive:Boolean,onBackStats:Function as PropType<()=>void>},
  setup(p){
-  const query=ref(''),filter=ref('all'),manage=ref(false),draftRows=ref<EditorDraftSummary[]>([])
+  const owner=editorNavigationOwner(),initial=catalogNavigation(owner)
+  const query=ref(initial.query),filter=ref<string>(initial.filter),manage=ref(false),draftRows=ref<EditorDraftSummary[]>(initial.filter==='drafts'?listEditorDrafts():[])
   const tree=ref<{openMenu:(e:MouseEvent,s:PaperSetInfo)=>void,create:()=>void,refresh:()=>void}>()
-  const collapsed=ref(new Set<number>())
+  const collapsed=ref(new Set<number>(initial.collapsed))
+  watch([query,filter,collapsed],()=>writeNavigation(owner,'catalog',{query:query.value,filter:filter.value,collapsed:[...collapsed.value]}),{flush:'sync'})
   const catalog=computed(()=>paperCatalogTree(state.sets,filter.value==='archived',query.value,collapsed.value))
   function toggle(id:number){const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}
   function all(expand:boolean){const next=new Set(collapsed.value);for(const id of catalog.value.branches){expand?next.delete(id):next.add(id)}collapsed.value=next}

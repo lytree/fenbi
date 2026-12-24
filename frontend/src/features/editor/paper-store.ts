@@ -48,6 +48,12 @@ export const PROFILE_LABEL: Record<string, string> = {
 export const CHOICE: QuestionType[] = ['single', 'multi', 'uncertain', 'truefalse']
 export const LETTERS = 'ABCDEFGH'.split('')
 
+export interface QTextPromptOptions {
+  profile: 'block' | 'inline' | 'reference'
+  ariaLabel: string
+  required?: boolean
+}
+
 export interface ModalState {
   kind: 'text' | 'confirm' | 'errors' | 'paste' | 'import'
   title: string
@@ -56,6 +62,7 @@ export interface ModalState {
   value?: string
   rows?: number
   okText?: string
+  qtext?: QTextPromptOptions
   resolve: (v: any) => void
 }
 
@@ -127,6 +134,7 @@ export function askText(opts: {
   value?: string
   rows?: number
   okText?: string
+  qtext?: QTextPromptOptions
 }): Promise<string | null> {
   return new Promise((resolve) => {
     ui.modal = {
@@ -136,6 +144,7 @@ export function askText(opts: {
       value: opts.value ?? '',
       rows: opts.rows ?? 1,
       okText: opts.okText ?? '确定',
+      qtext: opts.qtext,
       resolve,
     }
   })
@@ -305,6 +314,7 @@ export async function loadSets() {
     state.questionTotal = r.questionTotal ?? 0
     // 目录只是轻量缓存，帮助断网时仍然能看到已下载题库组；不触发内容下载。
     void saveCatalog(currentOfflineOwner(), 'sets', state.sets).catch(() => {})
+    return true
   } catch (error) {
     const cached = await loadCatalog(currentOfflineOwner(), 'sets').catch(() => null)
     const sets = Array.isArray(cached?.items) ? cached.items as PaperSetInfo[] : []
@@ -315,6 +325,7 @@ export async function loadSets() {
     state.sets = sets
     state.questionTotal = sets.reduce((sum, set) => sum + (set.questionCount || 0), 0)
     void error
+    return false
   }
 }
 
@@ -322,11 +333,13 @@ export async function loadSets() {
 export async function loadPaperIntoState(id: number, opts: {
   focusFirst?: boolean
   canApply?: () => boolean
+  onlineOnly?: boolean
 } = {}): Promise<boolean> {
   let p: Awaited<ReturnType<typeof clientApi.paper>>
   try {
     p = await clientApi.paper(id)
   } catch (error) {
+    if (opts.onlineOnly) throw error
     // 在线优先；只有确实安装了该组的离线内容才降级，未下载时给出明确提示。
     const offline = await offlinePaperResponse(id).catch(() => null)
     if (!offline) {

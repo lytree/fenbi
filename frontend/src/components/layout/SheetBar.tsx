@@ -1,3 +1,4 @@
+import { editorNavigationOwner, paperIdentity, readNavigation, writeNavigation } from '../../features/editor/editor-navigation'
 import { Teleport, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
   addSheet, askConfirm, askText, enabledCount, moveSheet, PROFILE_LABEL, removeSheet, renameSheet,
@@ -23,6 +24,17 @@ export default defineComponent({
   props:{compact:Boolean},
   setup(props) {
     const compactOpen=ref(false), sheetQuery=ref('')
+    const navigationOwner=editorNavigationOwner()
+    const queryKey=()=>{const identity=paperIdentity(state.paper,state.sets);return identity?'sheets.'+JSON.stringify(identity):''}
+    let activeQueryKey=''
+    watch(queryKey,key=>{
+      activeQueryKey=key
+      const saved=key?readNavigation<string>(navigationOwner,key):null
+      sheetQuery.value=typeof saved==='string'?saved:''
+    },{immediate:true,flush:'sync'})
+    watch(sheetQuery,query=>{
+      if(props.compact&&activeQueryKey)writeNavigation(navigationOwner,activeQueryKey,query)
+    },{flush:'sync'})
     const batch = ref(false)
     const selected = ref(new Set<string>())
     const resetBatch = () => { batch.value = false; selected.value.clear() }
@@ -282,7 +294,7 @@ export default defineComponent({
       )
       return (
         <aside class={["sheetbar",props.compact&&"v2-sheet-picker"]}>
-          {props.compact&&<button class="v2-sheet-trigger" aria-expanded={compactOpen.value} onClick={()=>{compactOpen.value=!compactOpen.value;sheetQuery.value=""}}><b>{sheets[state.sheet]?.name}</b><small>{sheets[state.sheet]?.questions.length??0} 题 · 选择</small></button>}<div class={props.compact?"v2-sheet-popup":"sb-body-wrap"} style={props.compact&&!compactOpen.value?{display:"none"}:undefined}>{props.compact&&<div class="v2-line"><input placeholder="搜索工作表" aria-label="搜索工作表" v-model={sheetQuery.value}/><button onClick={()=>compactOpen.value=false}>关闭</button></div>}<div class="sb-head">
+          {props.compact&&<button class="v2-sheet-trigger" aria-expanded={compactOpen.value} onClick={()=>{compactOpen.value=!compactOpen.value}}><b>{sheets[state.sheet]?.name}</b><small>{sheets[state.sheet]?.questions.length??0} 题 · 选择</small></button>}<div class={props.compact?"v2-sheet-popup":"sb-body-wrap"} style={props.compact&&!compactOpen.value?{display:"none"}:undefined}>{props.compact&&<div class="v2-line"><input placeholder="搜索工作表" aria-label="搜索工作表" v-model={sheetQuery.value}/><button onClick={()=>compactOpen.value=false}>关闭</button></div>}<div class="sb-head">
             <span class="sb-title">工作表</span>
             <span class="sb-count">{batch.value ? `${checked.length}/${available.length}` : `${sheets.length} 张`}</span>
             {available.length > 0 && (
