@@ -14,6 +14,15 @@ describe('桌面讲题安全启动',()=>{
     vi.stubGlobal('crypto',{subtle:{digest:vi.fn(async()=>new Uint8Array(32).buffer)}})
   })
   afterEach(()=>vi.unstubAllGlobals())
+  it('Web 当前讲稿步骤传入一次性原生票据，并保留同一步骤的 Web 回退',async()=>{
+    const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1',lessonStep:2}})
+    await w.get('button').trigger('click');await flushPromises()
+    expect(JSON.parse(api.request.mock.calls[0][2].body)).toEqual({paperGid:'p1',questionGid:'q1',lessonStep:2})
+    expect(w.get('a[href^="/web/"]').attributes('href')).toContain('step=2')
+    await w.setProps({lessonStep:3})
+    expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
+    w.unmount()
+  })
   it('仅支持 HTTPS 或回环 HTTP 的可信中心地址，不携带登录信息',async()=>{
     expect(normalizeLectureOrigin('HTTPS://example.com/')).toBe('https://example.com')
     expect(()=>normalizeLectureOrigin('http://192.168.1.5:8787')).toThrow()

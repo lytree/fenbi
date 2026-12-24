@@ -19,6 +19,8 @@ public record Paper(string Gid, string Name, bool Published, Question[] Question
 public record Question(string Gid, string PaperGid, int Position, string Type, string Stem, string Material,
     JsonElement Options, string Answer, string Analysis, string Knowledge, bool Disabled)
 {
+    public string Keywords {get;init;}="";
+    public HistoryReview? History {get;init;}
     public IEnumerable<(string Key, string Text)> Choices()
     {
         if (Options.ValueKind != JsonValueKind.Array) yield break;
@@ -38,7 +40,13 @@ public record Question(string Gid, string PaperGid, int Position, string Type, s
     }
 }
 public record AnnotationContext(string PaperGid, string QuestionGid, string QuestionPaperGid,
-    Dictionary<string,string> Fingerprints);
+    Dictionary<string,string> Fingerprints)
+{
+    public string RecordGid {get;init;}="";
+    public string RecordContentFingerprint {get;init;}="";
+    public Dictionary<string,string> SnapshotFingerprints {get;init;}=new(StringComparer.Ordinal);
+    public Dictionary<string,string> ItemFingerprints {get;init;}=new(StringComparer.Ordinal);
+}
 public record Scope(string PaperGid, string RecordGid, string QuestionGid, string PageKey, int LessonStep, string ContentFingerprint)
 {
     public static Scope Board(string paper, int page)
@@ -51,6 +59,25 @@ public record Scope(string PaperGid, string RecordGid, string QuestionGid, strin
         if (view is not ("question" or "answer" or "analysis" or "material")) throw new ArgumentException("未知题面模式");
         if (fingerprint.Length > 100 || geometry.Length > 24) throw new ArgumentException("版本指纹超限");
         return new(paper, "", question, $"native:{view}:layout-v1", -1, fingerprint + ":" + geometry);
+    }
+    public static Scope HistoryBoard(string paper,string record,int page)
+    {
+        if(string.IsNullOrWhiteSpace(record)||page<1||page>Contract.BoardPages)throw new ArgumentException("历史白板范围无效");
+        return new(paper,record,"",page==1?"record-whiteboard:v1":"record-whiteboard:v1:"+page,-1,"record-whiteboard-v1");
+    }
+    public static Scope NativeHistory(string paper,string record,string question,string view,string fingerprint,string geometry)
+    {
+        if(string.IsNullOrWhiteSpace(record)||string.IsNullOrWhiteSpace(question))throw new ArgumentException("历史题面缺少记录或题目");
+        return Native(paper,question,view,fingerprint,geometry) with {RecordGid=record};
+    }
+    public static Scope NativeLesson(string paper,string record,string question,LessonStep step,string fingerprint,string geometry)
+    {
+        if(string.IsNullOrWhiteSpace(question)||!LessonPlayback.ValidStepId(step.StepId)||fingerprint.Length!=64||geometry.Length>24)
+            throw new ArgumentException("讲稿批注范围无效");
+        // A stable stepId is the primary identity. Index is display/navigation only.
+        // The step-content digest and measured layout prevent old ink appearing on changed material.
+        return new(paper,record,question,"native:lesson:layout-v1:"+step.StepId,-1,
+            fingerprint+":"+LessonPlayback.StepDigest(step)+":"+geometry);
     }
     public string Query() => string.Join("&", new[] {
         ("paperGid", PaperGid), ("recordGid", RecordGid), ("questionGid", QuestionGid),

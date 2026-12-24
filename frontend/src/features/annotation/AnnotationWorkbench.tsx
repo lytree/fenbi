@@ -2,8 +2,10 @@ import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reacti
 import AnnotationCanvas from './annotation-canvas'
 import TeachingAids from './TeachingAids'
 import LectureStageIcon from './LectureStageIcon'
+import DesktopLectureButton from '../../components/editor/DesktopLectureButton'
 import { LectureQuickTools, LecturePageOverview, LECTURE_DOCKS, readLectureDock, saveLectureDock, type LectureDock } from './LectureQuickTools'
 import { downloadWhiteboardPng } from './whiteboard-export'
+import { verifiedHistorySnapshot } from './history-snapshot'
 import {
   conflictDetails, errorMessage, isConflict, loadAnnotation, loadAnnotationContext,
   loadAnnotationPaper, loadAnnotationRecord, loadAnnotationScript, saveAnnotation,
@@ -11,7 +13,7 @@ import {
 } from './annotation-api'
 import {
   ANNOTATION_COLORS, ANNOTATION_LIMITS, cloneDoc, createId, docJson, emptyDoc,
-  fallbackFingerprint, parseAnnotationDoc, scopeKey, strokeNearPoint, paperWhiteboardScope, WHITEBOARD_HEIGHT, WHITEBOARD_PAGES, boardBackground, type BoardBackground,
+  fallbackFingerprint, parseAnnotationDoc, scopeKey, strokeNearPoint, paperWhiteboardScope, recordWhiteboardScope, WHITEBOARD_HEIGHT, WHITEBOARD_PAGES, boardBackground, type BoardBackground,
   type AnnotationDoc, type AnnotationPoint, type AnnotationScope, type AnnotationTextNote,
   type AnnotationTool,
 } from './annotation-model'
@@ -26,7 +28,7 @@ import './annotation-workbench.scss'
 
 type ViewMode = 'question' | 'answer' | 'analysis'
 type SaveStatus = 'loading' | 'ready' | 'unsaved' | 'saving' | 'saved' | 'error' | 'conflict'
-type WorkbenchQuestion = AnnotationQuestion & { keywords?: string; snapshotFingerprint?: string }
+type WorkbenchQuestion = AnnotationQuestion & { keywords?: string; snapshotFingerprint?: string; historyVerified?: boolean; historyLegacy?: boolean; historyAnswer?: string; historyScore?: string }
 
 interface PageState {
   scope: AnnotationScope
@@ -82,23 +84,24 @@ function normalizeOptions(options: WorkbenchQuestion['options']): { key: string;
   })
 }
 
-function questionFromRecord(answer: AnnotationRecordDetail['answers'][number]): WorkbenchQuestion {
+function questionFromRecord(answer: AnnotationRecordDetail['answers'][number], fingerprint: string|null): WorkbenchQuestion {
+  const verified=!!fingerprint
   return {
-    gid: answer.questionGid,
-    paperGid: '',
-    position: answer.position,
-    type: answer.type,
-    stem: answer.stem,
-    material: answer.material,
-    options: answer.options,
-    answer: answer.answer,
-    analysis: answer.analysis,
-    knowledge: answer.knowledge,
-    snapshotFingerprint: answer.snapshotFingerprint,
-    score: answer.full,
+    gid: answer.questionGid, paperGid: '', position: answer.position,
+    type: verified?answer.type:"",
+    stem: verified?answer.stem:"历史题面快照缺失或校验失败，本页不读取当前题库内容。",
+    material: verified?answer.material:"",
+    options: verified?answer.options:[],
+    answer: verified?answer.answer:"",
+    analysis: verified?answer.analysis:"",
+    knowledge: verified?answer.knowledge:"",
+    keywords: verified?answer.keywords:"",
+    snapshotFingerprint: fingerprint||undefined,
+    score: answer.full, historyVerified: verified, historyLegacy: verified&&fingerprint!==answer.snapshotFingerprint,
+    historyAnswer: answer.userAnswer || "未作答",
+    historyScore: answer.pendingReview || answer.reviewStatus==="pending" ? "待人工批改" : answer.pending ? "待确认" : (answer.earned??0)+" / "+(answer.full??0)+" 分",
   }
 }
-
 /**
  * Server 管理端独立讲解工作台。与 /client 学习入口完全分开：
  * 所有数据来自 /v1/editor 或既有管理读取 API，批注只保存在当前账号下。
@@ -164,7 +167,7 @@ export default defineComponent({
     const currentQuestion = computed(() => questions.value[qIndex.value] ?? null)
     const currentSteps = computed<LessonStep[]>(() => {
       const q = currentQuestion.value
-      if (!q) return []
+      if (!q || q.historyVerified===false) return []
       const state = activeScript.value
       if (state?.status === 'ready') return state.steps
       return defaultLessonSteps(q)
@@ -195,7 +198,7 @@ export default defineComponent({
 
     const fingerprintFor = (q: WorkbenchQuestion): string => {
       if (record.value) {
-        return context.value?.snapshotFingerprints[q.gid] ||
+        return q.snapshotFingerprint || context.value?.snapshotFingerprints[q.gid] ||
           context.value?.itemFingerprints[q.gid] ||
           q.snapshotFingerprint ||
           fallbackFingerprint({ ...q, recordGid: record.value.gid })
@@ -206,7 +209,7 @@ export default defineComponent({
     const scopeFor = (q: WorkbenchQuestion, step: LessonStep | null, index: number): AnnotationScope => {
       const stepPart = sequence.value === 'lesson' && step ? step.stepId : `page-${view.value}`
       return {
-        paperGid: context.value?.paperGid || q.paperGid || record.value?.paperGid || '',
+        paperGid: record.value?.paperGid || context.value?.paperGid || q.paperGid || '',
         recordGid: record.value?.gid || '',
         questionGid: q.gid,
         pageKey: `${q.gid}:${stepPart}`,
@@ -217,13 +220,13 @@ export default defineComponent({
 
     const questionScope = computed<AnnotationScope | null>(() => {
       const q = currentQuestion.value
-      if (!q) return null
+      if (!q || q.historyVerified===false) return null
       return scopeFor(q, currentStep.value, stepIndex.value)
     })
 
-    const whiteboardScope = computed(() => paperWhiteboardScope(context.value?.paperGid || '', boardPage.value))
+    const whiteboardScope = computed(() => record.value ? recordWhiteboardScope(record.value.paperGid || '',record.value.gid,boardPage.value) : paperWhiteboardScope(context.value?.paperGid || '', boardPage.value))
     const currentScope = computed(() => whiteboardOpen.value ? whiteboardScope.value : questionScope.value)
-    const isWhiteboardScope = (scope: AnnotationScope) => (scope.pageKey === 'paper-whiteboard:v1' || scope.pageKey.startsWith('paper-whiteboard:v1:')) && !scope.questionGid && !scope.recordGid
+    const isWhiteboardScope = (scope: AnnotationScope) => !scope.questionGid && (scope.recordGid ? /^record-whiteboard:v1(?::\d+)?$/.test(scope.pageKey) : /^paper-whiteboard:v1(?::\d+)?$/.test(scope.pageKey))
     const surfaceHeight = (scope: AnnotationScope) => isWhiteboardScope(scope) ? WHITEBOARD_HEIGHT : pageHeight.value
     const draftKey = (scope: AnnotationScope) => {
       // 保留旧题页草稿键；试卷白板额外绑定服务器地址，避免同名跨服务器账号串稿。
@@ -436,7 +439,7 @@ export default defineComponent({
 
     const ensureActivePage = () => {
       const scope = currentScope.value
-      if (!scope) return
+      if (!scope) { activePage.value=null; return }
       void loadPage(scope)
       // 白板展开时仍读取卷内题页，但题页只读，由白板独占画笔。
       const question = questionScope.value
@@ -624,9 +627,18 @@ export default defineComponent({
       scripts.set(q.gid, state)
       activeScript.value = state
       try {
+        if (record.value) {
+          state.steps = q.historyVerified===false?[]:defaultLessonSteps(q)
+          state.status = 'ready'
+          if (currentQuestion.value?.gid === q.gid) activeScript.value = state
+          return
+        }
         const result = await loadAnnotationScript(q.gid)
-        state.steps = result.script ? visibleSteps(result.script) : defaultLessonSteps(q)
-        state.status = 'ready'
+        const fingerprint=context.value?.fingerprints?.[q.gid]
+          if(result.script&&(!fingerprint||result.script.contentVersion!==fingerprint||result.currentContentVersion!==fingerprint||result.invalidOptionRefs?.length)){
+            state.steps=defaultLessonSteps(q);state.status='error';state.message='保存的讲稿已失效，使用当前题目的默认步骤'
+          }else state.steps=result.script?visibleSteps(result.script):defaultLessonSteps(q)
+        if(state.status!=='error')state.status='ready'
       } catch (error) {
         state.steps = defaultLessonSteps(q)
         state.status = 'error'
@@ -690,6 +702,7 @@ export default defineComponent({
     const setSequence = (mode: 'questions' | 'lesson') => {
       sequence.value = mode
       if (mode === 'lesson') {
+        view.value='question'
         stepIndex.value = Math.max(0, questionPositions.get(currentQuestion.value?.gid ?? '') ?? 0)
         if (currentQuestion.value) void ensureScript(currentQuestion.value)
       } else {
@@ -700,8 +713,9 @@ export default defineComponent({
     }
 
     const setView = (nextView: ViewMode) => {
+      sequence.value='questions';stepIndex.value=-1
       view.value = nextView
-      textEditor.value = null
+      textEditor.value = null;updateQuery()
     }
 
     const updateQuery = () => {
@@ -899,16 +913,25 @@ export default defineComponent({
         const ctx = await loadAnnotationContext({
           paperGid: route.paperGid,
           recordGid: route.recordGid,
-          questionGid: route.questionGid,
+          questionGid: route.recordGid?undefined:route.questionGid,
         })
         context.value = ctx
         if (route.recordGid) {
           const detail = await loadAnnotationRecord(route.recordGid)
-          record.value = detail
-          questions.value = [...detail.answers]
-            .sort((a, b) => a.position - b.position)
-            .map(questionFromRecord)
-          paperName.value = detail.paperName || ctx.paperName || '作答记录讲解'
+          if(detail.gid!==route.recordGid||ctx.recordGid!==detail.gid)throw new Error("历史记录定位与授权不一致")
+            if(ctx.paperGid&&detail.paperGid&&ctx.paperGid!==detail.paperGid)throw new Error("历史记录试卷范围不一致")
+            if(detail.status&&["draft","in_progress","active","ongoing","paused"].includes(detail.status))throw new Error("该记录尚未提交")
+            const ordered=[...detail.answers].sort((a,b)=>a.position-b.position)
+            if(new Set(ordered.map(a=>a.questionGid)).size!==ordered.length)throw new Error("历史记录题目清单重复")
+            const historyQuestions:WorkbenchQuestion[]=[]
+            for(let i=0;i<ordered.length;i+=32){
+              const chunk=ordered.slice(i,i+32)
+              const verified=await Promise.all(chunk.map(a=>verifiedHistorySnapshot(a,ctx.snapshotFingerprints?.[a.questionGid])))
+              historyQuestions.push(...chunk.map((a,j)=>questionFromRecord(a,verified[j])))
+            }
+            record.value=detail
+            questions.value=historyQuestions
+            paperName.value=detail.paperName||ctx.paperName||"历史记录讲解"
         } else {
           const paperGid = ctx.paperGid || route.paperGid
           if (!paperGid) throw new Error('无法确定试卷，请从试卷重新进入')
@@ -919,11 +942,13 @@ export default defineComponent({
         if (!questions.value.length) throw new Error('这份试卷或记录没有题目')
         const requested = route.questionGid
         const found = requested ? questions.value.findIndex(q => q.gid === requested) : 0
-        qIndex.value = found >= 0 ? found : 0
+        if (record.value && requested && found<0) throw new Error('历史记录不包含定位题目')
+          qIndex.value = found >= 0 ? found : 0
         stepIndex.value = route.lessonStep >= 0 ? route.lessonStep : -1
         if (route.lessonStep >= 0) {
           sequence.value = 'lesson'
           await ensureScript(questions.value[qIndex.value])
+            if(stepIndex.value>=currentSteps.value.length){sequence.value='questions';stepIndex.value=-1;globalMessage.value='请求的讲稿步骤不存在，已保留整题模式。'}
         }
         updateQuery()
         await nextTick()
@@ -1081,16 +1106,27 @@ export default defineComponent({
       const qScope = questionScope.value
       const questionState = qScope ? pages.get(scopeKey(qScope)) : null
       const pageState = whiteboardOpen.value ? questionState : state
-      const pageTool = whiteboardOpen.value ? 'browse' : tool.value
+      const pageTool = whiteboardOpen.value||q.historyVerified===false ? 'browse' : tool.value
       const steps = currentSteps.value
       const step = currentStep.value
       const options = normalizeOptions(q.options)
-      const body = view.value === 'answer'
+      const body = q.historyVerified===false?q.stem:view.value === 'answer'
         ? answerText(q.type, q.answer || '待补')
         : view.value === 'analysis'
           ? q.analysis || '暂无解析'
           : q.stem || '（题干为空）'
-      const material = q.material
+      let stepBody = ""
+        if(step){
+          const own=step.text||""
+          if(step.type==='ANSWER')stepBody=step.showAnswer?answerText(q.type,own||q.answer):"本步骤设置为隐藏答案"
+          else if(step.type==='STEM')stepBody=own||q.stem
+          else if(step.type==='OPTION'){
+            const selected=options.find(o=>o.key===step.optionKey)
+            stepBody=(selected?selected.key+". "+selected.text:"选项不可用")+(own&&own!==selected?.text?"\n\n"+own:"")
+          }else if(step.type==='ANALYSIS')stepBody=own||(step.showAnswer?q.analysis:"本步骤未提供解析内容")
+          else stepBody=own||"本步骤未填写内容"
+        }
+        const material = q.material
       const pageStyle = {
         width: '1000px',
         minHeight: `${Math.max(slideHeight, pageState?.doc.strokes.length || pageState?.doc.textNotes.length
@@ -1276,9 +1312,9 @@ export default defineComponent({
                         <span class="awb-q-no">{qIndex.value + 1}</span>
                         <span>{(TYPE_LABEL as Record<string, string>)[q.type] ?? q.type}</span>
                         {q.score ? <span>{q.score} 分</span> : null}
-                        {step?.isKeyPoint ? <span class="awb-key">★ 重点</span> : null}
+                        {q.historyVerified!==undefined&&<span>{q.historyVerified?(q.historyLegacy?"服务端冻结原文（旧格式）":"已校验历史快照"):"历史题面不可验证"}</span>}{step?.isKeyPoint ? <span class="awb-key">★ 重点</span> : null}
                       </div>
-                      {material && (view.value === 'question' || step?.showMaterial)
+                      {material && (step ? step.showMaterial : view.value === 'question')
                         ? <details class="awb-material" open><summary>材料</summary>
                           <div innerHTML={renderMaterial(material)} /></details>
                         : null}
@@ -1286,20 +1322,20 @@ export default defineComponent({
                         ? (
                           <div class="awb-step-body">
                             <h2>{step.title || step.type}</h2>
-                            <div innerHTML={renderStem(
-                              step.type === 'ANSWER' ? answerText(q.type, step.text || q.answer) : (step.text || body),
-                            )} />
-                            {step.script ? <aside class="awb-script-note">{step.script}</aside> : null}
+                            <div innerHTML={renderStem(stepBody)} />
+                              {step.showAnswer&&step.type!=='ANSWER'&&q.answer?<div class="awb-body-html is-answer"><b>参考答案</b><div innerHTML={renderStem(answerText(q.type,q.answer))}/></div>:null}
+                              {step.script ? <aside class="awb-script-note">{step.script}</aside> : null}
                           </div>
                         )
                         : (
                           <div class={['awb-body-html', view.value === 'answer' && 'is-answer']}
                             innerHTML={renderStem(body)} />
                         )}
-                      {view.value === 'question' && options.length
+                      {view.value === 'question' && !step && options.length
                         ? <div class="awb-options" innerHTML={optionListHtml({ ...q, options })} />
                         : null}
-                      {view.value === 'answer' && q.analysis
+                      {q.historyVerified!==undefined&&(q.historyVerified===false||view.value!=='question'||step?.showAnswer)&&<aside class='awb-script-note'>历史作答：{q.historyAnswer} · {q.historyScore}</aside>}
+                        {view.value === 'answer' && q.analysis
                         ? <details class="awb-analysis-preview"><summary>查看解析</summary>
                           <div innerHTML={renderStem(q.analysis)} /></details>
                         : null}
@@ -1314,7 +1350,7 @@ export default defineComponent({
               {whiteboardScope.value && whiteboardOpen.value && (
                 <section class="awb-whiteboard" aria-label="试卷白板" id="awb-paper-whiteboard">
                   <header class="awb-whiteboard-head">
-                    <div><b>试卷白板</b><small>本卷独立批注 · 不随题目切换</small></div>
+                    <div><b>{record.value?"历史记录白板":"试卷白板"}</b><small>{record.value?"本记录独立批注 · 跨题切换":"本卷独立批注 · 不随题目切换"}</small></div>
                     <button type="button" class="ghost sm" aria-label="白板中切换上一题" disabled={qIndex.value===0} onClick={()=>selectQuestion(qIndex.value-1)}>← 上一题</button>
                     <small>第 {qIndex.value+1} / {questions.value.length} 题</small>
                     <button type="button" class="ghost sm" aria-label="白板中切换下一题" disabled={qIndex.value>=questions.value.length-1} onClick={()=>selectQuestion(qIndex.value+1)}>下一题 →</button>
@@ -1376,7 +1412,8 @@ export default defineComponent({
                   onChange={e=>{dock.value=(e.target as HTMLSelectElement).value as LectureDock;penSettingsOpen.value=false;saveLectureDock(dock.value)}}>
                   {Object.entries(LECTURE_DOCKS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
                 </select></label>
-                <button class="ghost sm" type="button" onClick={()=>{menuOpen.value=false;void toggleFullscreen()}}>全屏 / 退出全屏</button>
+                {!record.value&&context.value?.paperGid&&<DesktopLectureButton paperGid={context.value.paperGid} questionGid={q.gid} lessonStep={sequence.value==='lesson'&&step?stepIndex.value:-1}/>}
+                  <button class="ghost sm" type="button" onClick={()=>{menuOpen.value=false;void toggleFullscreen()}}>全屏 / 退出全屏</button>
               </section>}
               <footer class="awb-footer awb-stage-footer" aria-label="讲题操作栏">
                 <div class="awb-stage-group awb-stage-management" aria-label="左侧管理">
@@ -1397,7 +1434,7 @@ export default defineComponent({
                     aria-expanded={whiteboardOpen.value} aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}><LectureStageIcon name="board"/>白板</button>}
                   <button type="button" class={['ghost sm awb-more-button',aidsMenuOpen.value&&'on']} aria-expanded={aidsMenuOpen.value}
                     onClick={()=>{aidsRequest.value++;menuOpen.value=false}}><LectureStageIcon name="more"/>更多</button>
-                  {material && (view.value === 'question' || step?.showMaterial) &&
+                  {material && (step ? step.showMaterial : view.value === 'question') &&
                     <div class="awb-tool-group awb-content-jump">
                       <button type="button" class="ghost sm" onClick={() => jumpToContent('.awb-material')}>材料</button>
                       <button type="button" class="ghost sm" onClick={() => jumpToContent('.awb-step-body, .awb-body-html')}>题目 ↓</button>

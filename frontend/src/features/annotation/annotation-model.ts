@@ -91,6 +91,11 @@ export const WHITEBOARD_HEIGHT = 480
 export const WHITEBOARD_PAGES = 12
 export type BoardBackground = 'white' | 'grid' | 'lines' | 'dots'
 export function boardBackground(doc?: AnnotationDoc | null): BoardBackground { const b = doc?.boardBackground; return b === 'grid' || b === 'lines' || b === 'dots' ? b : 'white' }
+export function recordWhiteboardScope(paperGid: string, recordGid: string, page = 1): AnnotationScope | null {
+  if (!recordGid || !Number.isInteger(page) || page < 1 || page > WHITEBOARD_PAGES) return null
+  return {paperGid, recordGid, questionGid: '', pageKey: page === 1 ? 'record-whiteboard:v1' : 'record-whiteboard:v1:' + page,
+    lessonStep: -1, contentFingerprint: 'record-whiteboard-v1'}
+}
 export function paperWhiteboardScope(paperGid: string, page = 1): AnnotationScope | null {
   if (!paperGid || !Number.isInteger(page) || page < 1 || page > WHITEBOARD_PAGES) return null
   return {

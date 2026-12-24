@@ -29,6 +29,14 @@ public sealed class CenterClient : IDisposable
     public Task<Paper> Paper(string paper,CancellationToken ct=default) => Send<Paper>(HttpMethod.Get,"/v1/editor/papers/"+Contract.Encode(paper)+"?includeDisabled=false",null,true,ct);
     public Task<AnnotationContext> Context(string paper,string question="",CancellationToken ct=default) =>
         Send<AnnotationContext>(HttpMethod.Get,"/v1/editor/annotation-context?paperGid="+Contract.Encode(paper)+(question.Length>0?"&questionGid="+Contract.Encode(question):""),null,true,ct);
+    public Task<LessonResponse> Lesson(string question,CancellationToken ct=default) =>
+        Send<LessonResponse>(HttpMethod.Get,"/v1/lessons/"+Contract.Encode(question),null,true,ct);
+    public Task<RecordList> Records(int offset=0,CancellationToken ct=default) =>
+        Send<RecordList>(HttpMethod.Get,"/v1/records?limit=100&offset="+Math.Max(0,offset),null,true,ct);
+    public Task<RecordDetail> Record(string record,CancellationToken ct=default) =>
+        Send<RecordDetail>(HttpMethod.Get,"/v1/records/"+Contract.Encode(record)+"?snapshotOnly=true",null,true,ct);
+    public Task<AnnotationContext> HistoryContext(string record,CancellationToken ct=default) =>
+        Send<AnnotationContext>(HttpMethod.Get,"/v1/editor/annotation-context?recordGid="+Contract.Encode(record),null,true,ct);
     public Task<LaunchTarget> Redeem(LaunchTicket ticket,CancellationToken ct=default)
     {
         if (ticket.Profile!=LaunchTicket.ProfileFor(Origin))throw new InvalidOperationException("启动票据不属于当前可信中心");

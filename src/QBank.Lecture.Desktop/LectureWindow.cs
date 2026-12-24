@@ -39,6 +39,11 @@ public sealed class LectureWindow:Window
     private AnnotationRepository? repository;
     private Paper? paper;
     private AnnotationContext? context;
+    private RecordDetail? historyRecord;
+    private LessonPlan lecturePlan=new([], "", false);
+    private int stepIndex=-1;
+    private bool lessonActive=>stepIndex>=0&&stepIndex<lecturePlan.Steps.Length;
+    private string SessionRecord=>historyRecord?.Gid??"";
     private Question[] questions=[];
     private int index,boardIndex=1;
     private string view="question";
@@ -97,7 +102,7 @@ public sealed class LectureWindow:Window
         toolbar.Children.Add(left);Grid.SetColumn(middle,1);toolbar.Children.Add(middle);Grid.SetColumn(right,2);toolbar.Children.Add(right);
         left.Children.Add(MenuButton("☰","讲题菜单",()=>
         [
-            ("选择试卷",()=>_ = Safe(PickPaper)),("切换服务器/账号",()=>_ = Safe(SignOut)),
+            ("选择试卷",()=>_ = Safe(PickPaper)),("历史作答快照",()=>_ = Safe(PickHistory)),("切换服务器/账号",()=>_ = Safe(SignOut)),
             ("适应 / 窗口模式",ToggleFull),("最小化",()=>WindowState=WindowState.Minimized),("复制当前题文字",CopyQuestion),
             ("同步当前批注",()=>_ = Safe(Flush)),("导出当前批注 JSON",Export),("冲突：采用服务器",()=>_ = Safe(ResolveServer)),
             ("冲突：保留本机",()=>_ = Safe(ResolveLocal)),("退出",Close)
@@ -121,13 +126,13 @@ public sealed class LectureWindow:Window
             ("导出当前题面/白板 PNG",ExportPng),
             ("选择笔迹 / 移动",()=>SetTool(InkTool.Select)),("复制选中笔迹",()=>Active?.CopySelection()),("删除选中笔迹",()=>Active?.DeleteSelection()),("文字",()=>SetTool(InkTool.Text)),("直线",()=>SetTool(InkTool.Line)),("箭头",()=>SetTool(InkTool.Arrow)),("矩形",()=>SetTool(InkTool.Rectangle)),("椭圆",()=>SetTool(InkTool.Ellipse)),("三角形",()=>SetTool(InkTool.Triangle)),("菱形",()=>SetTool(InkTool.Diamond)),("清空当前批注",ClearCurrent)
         ]);middle.Children.Add(aidMenuButton);
-        prevButton=IconButton("‹","上一题",()=>_ = Safe(()=>ShowQuestion(index-1,"question")));
+        prevButton=IconButton("‹","上一题",()=>_ = Safe(()=>Navigate(-1)));
         pageButton=IconButton("0/0","题页总览",()=>_ = Safe(Overview));
-        nextButton=IconButton("›","下一题",()=>_ = Safe(()=>ShowQuestion(index+1,"question")));
+        nextButton=IconButton("›","下一题",()=>_ = Safe(()=>Navigate(1)));
         right.Children.Add(prevButton);right.Children.Add(pageButton);right.Children.Add(nextButton);
         right.Children.Add(MenuButton("▣","材料、答案、解析",()=>
         [
-            ("题干与选项",()=>_ = Safe(()=>ShowQuestion(index,"question"))),
+            ("逐步讲稿",()=>_ = Safe(()=>ShowLesson(index,0))),("选择讲稿步骤",()=>_ = Safe(StepOverview)),("整题模式 / 题干与选项",()=>_ = Safe(()=>ShowQuestion(index,"question"))),
             ("材料",()=>_ = Safe(()=>ShowQuestion(index,"material"))),
             ("参考答案",()=>_ = Safe(()=>ShowQuestion(index,"answer"))),
             ("解析",()=>_ = Safe(()=>ShowQuestion(index,"analysis")))
@@ -176,12 +181,19 @@ public sealed class LectureWindow:Window
     {busy=on;toolbar.IsEnabled=!on;stage.IsEnabled=!on;}
     private void UpdateStatus()
     {
-        prevButton.IsEnabled=paper is not null&&index>0; nextButton.IsEnabled=paper is not null&&index+1<questions.Length;
-        pageButton.Content=paper is null?"0/0":$"{index+1}/{questions.Length}";
-        status.Text=localError?"本机待同步保存失败，请勿关闭":Active?.State.Status??(center is null?"尚未登录":paper is null?"请选择已发布试卷":"已读取");
-        status.ToolTip=paper is null?status.Text:paper.Name+" · "+status.Text;
-    }
-    private UIElementBox Overlay(string title)
+        prevButton.IsEnabled=paper is not null&&(index>0||(lessonActive&&stepIndex>0));
+        nextButton.IsEnabled=paper is not null&&(index+1<questions.Length||(lessonActive&&stepIndex+1<lecturePlan.Steps.Length));
+        AutomationProperties.SetName(prevButton,lessonActive?"上一步":"上一题");prevButton.ToolTip=lessonActive?"上一步（到首步后切换上一题）":"上一题";
+        AutomationProperties.SetName(nextButton,lessonActive?"下一步":"下一题");nextButton.ToolTip=lessonActive?"下一步（到末步后切换下一题）":"下一题";
+        if(prevButton.Content is StackPanel previous&&previous.Children.Count>1&&previous.Children[1] is TextBlock pl)pl.Text=lessonActive?"上一步":"上一题";
+        if(nextButton.Content is StackPanel following&&following.Children.Count>1&&following.Children[1] is TextBlock nl)nl.Text=lessonActive?"下一步":"下一题";
+        pageButton.Content=paper is null?"0/0":lessonActive?$"题 {index+1}/{questions.Length} · 步 {stepIndex+1}/{lecturePlan.Steps.Length}":$"{index+1}/{questions.Length}";
+        var state=localError?"本地保护失败，请勿关闭":Active?.State.Status??(center is null?"尚未登录":paper is null?"请选择发布试卷或历史记录":questions[index].History is {Verified:false}?"历史快照不可验证":"已读取");
+        status.Text=paper is null?state:(historyRecord is null?"":"历史 · ")+(lessonActive?(lecturePlan.Saved?"讲稿 · ":"默认步骤 · "):lecturePlan.Notice.Length>0?"讲稿不可用 · ":"")+state;
+        status.ToolTip=paper is null?status.Text:paper.Name+" · "+status.Text+(lecturePlan.Notice.Length>0?" · "+lecturePlan.Notice:"");
+        if(lessonActive)pageButton.ToolTip="试卷题号 · 讲稿步骤；"+lecturePlan.Notice;
+        else pageButton.ToolTip="逐题总览"+(lecturePlan.Notice.Length>0?" · "+lecturePlan.Notice:"");
+    }    private UIElementBox Overlay(string title)
     {
         CloseAid();SetTimerVisible(false);contentStage.Children.Clear();questionGrid=null;questionInk=null;CloseBoard();
         var card=new StackPanel{Width=420,Margin=new Thickness(30),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -192,7 +204,7 @@ public sealed class LectureWindow:Window
     private static TextBlock Label(string caption)=>new(){Text=caption,Foreground=Brushes.White,Margin=new Thickness(0,8,0,3),TextWrapping=TextWrapping.Wrap};
     private void ShowLogin()
     {
-        paper=null;questions=[];index=0;var form=Overlay("Fenbi · 独立讲题").Panel;
+        paper=null;historyRecord=null;questions=[];index=0;stepIndex=-1;lecturePlan=new([],"",false);var form=Overlay("Fenbi · 独立讲题").Panel;
         var defaultOrigin="http://127.0.0.1:8787";
         var saved=Path.Combine(appFolder,"trusted-origin.txt");
         try{if(File.Exists(saved))defaultOrigin=LaunchTicket.NormalizeOrigin(File.ReadAllText(saved)).GetLeftPart(UriPartial.Authority);}catch{/* user can enter origin */}
@@ -231,6 +243,11 @@ public sealed class LectureWindow:Window
         center?.Dispose();center=client;renderer=new NativeQuestionRenderer(client);repository=new AnnotationRepository(client,drafts);
     }
     internal string? CurrentQuestionGid=>paper is null?null:questions[index].Gid;
+    internal string CurrentRecordGid=>SessionRecord;
+    internal int CurrentStepIndex=>stepIndex;
+    internal int CurrentStepCount=>lecturePlan.Steps.Length;
+    internal LessonStep? CurrentLessonStep=>lessonActive?lecturePlan.Steps[stepIndex]:null;
+    internal string LessonNotice=>lecturePlan.Notice;
     internal int? CurrentBoardPage=>boardOpen?boardIndex:null;
     internal Scope? ActiveScope=>Active?.State.Scope;
     internal InkSurface? ActiveSurface=>Active;
@@ -251,8 +268,7 @@ public sealed class LectureWindow:Window
         if(center is null)throw new InvalidOperationException("未登录");
         if(ticket.Profile!=LaunchTicket.ProfileFor(center.Origin))throw new InvalidOperationException("来源不匹配");
         var target=await center.Redeem(ticket);
-        await OpenPaper(target.PaperGid,target.QuestionGid??"");
-        if(target.LessonStep>=0)status.Text="已定位题目；原生 MVP 暂按题页讲解，讲稿步骤未播放";
+        await OpenPaper(target.PaperGid,target.QuestionGid??"",target.LessonStep);
     }
     private async Task PickPaper()
     {
@@ -261,7 +277,7 @@ public sealed class LectureWindow:Window
         try
         {
             var data=await center.Papers();
-            paper=null;questions=[];index=0;
+            paper=null;historyRecord=null;questions=[];index=0;stepIndex=-1;lecturePlan=new([],"",false);
             var form=Overlay("请选择试卷").Panel;form.Width=560;
             var search=new TextBox{FontSize=16,Padding=new Thickness(8),Margin=new Thickness(0,0,0,8)};
             var list=new ListBox{DisplayMemberPath="Name",Height=360,FontSize=17};var options=data.Papers.Where(p=>p.Published&&!p.Disabled).ToArray();
@@ -269,28 +285,95 @@ public sealed class LectureWindow:Window
             form.Children.Add(Label("以上均为中心账号可读取的已发布试卷"));form.Children.Add(search);form.Children.Add(list);
             Action open=()=>{if(list.SelectedItem is PaperSummary p)_=Safe(()=>OpenPaper(p.Gid));};
             list.MouseDoubleClick+=(_,_)=>open();form.Children.Add(IconButton("进入","打开选中的整卷",open));
+            form.Children.Add(IconButton("历史作答","历史作答快照回看",()=>_ = Safe(PickHistory)));
             form.Children.Add(IconButton("切换账号","切换可信中心或账号",()=>_ = Safe(SignOut)));
         }
         finally{SetBusy(false);UpdateStatus();}
     }
-    internal async Task OpenPaper(string gid,string question="")
+    private async Task PickHistory()
+    {
+        if(center is null){ShowLogin();return;}if(busy)return;
+        ProtectActive();SetBusy(true);RecordSummary? chosen=null;
+        try
+        {
+            var dlg=new Window{Owner=this,Title="历史作答快照回看",Width=760,Height=520,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
+            var panel=new DockPanel{Margin=new Thickness(16)};
+            var hint=new TextBlock{Text="仅展示已提交的作答记录；不可验证的历史题面不会从当前题库补取。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)};
+            DockPanel.SetDock(hint,Dock.Top);panel.Children.Add(hint);
+            var filter=new TextBox{FontSize=16,Padding=new Thickness(6),Margin=new Thickness(0,0,0,8)};
+            AutomationProperties.SetName(filter,"搜索本页历史记录");DockPanel.SetDock(filter,Dock.Top);panel.Children.Add(filter);
+            var controls=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(controls,Dock.Bottom);panel.Children.Add(controls);
+            var list=new ListBox{DisplayMemberPath="Label",FontSize=15};panel.Children.Add(list);
+            var info=new TextBlock{Margin=new Thickness(8),VerticalAlignment=VerticalAlignment.Center};
+            int offset=0,total=0;bool loading=false,closed=false;RecordSummary[] rows=[];
+            var previous=new Button{Content="上一页",Padding=new Thickness(10),Margin=new Thickness(3)};
+            var next=new Button{Content="下一页",Padding=new Thickness(10),Margin=new Thickness(3)};
+            var open=new Button{Content="打开选中记录",Padding=new Thickness(10),Margin=new Thickness(3),IsDefault=true};
+            controls.Children.Add(previous);controls.Children.Add(info);controls.Children.Add(next);controls.Children.Add(open);
+            void Filter()=>list.ItemsSource=rows.Where(r=>r.Label.Contains(filter.Text,StringComparison.OrdinalIgnoreCase)).ToArray();
+            async Task Load(int wanted)
+            {
+                if(loading||closed||center is null)return;loading=true;previous.IsEnabled=next.IsEnabled=open.IsEnabled=false;
+                try
+                {
+                    var data=await center.Records(wanted);if(closed)return;
+                    offset=wanted;total=data.Total;rows=(data.Records??[]).Where(r=>r.Finalized).ToArray();Filter();
+                    info.Text=$"第 {offset/100+1} 页 · 本页已提交 {rows.Length} 条 · 共 {total} 条";
+                }
+                catch{if(!closed)info.Text="历史记录读取失败，请重试";}
+                finally{loading=false;if(!closed){previous.IsEnabled=offset>0;next.IsEnabled=offset+100<total;open.IsEnabled=rows.Length>0;}}
+            }
+            void OpenSelected(){if(!loading&&list.SelectedItem is RecordSummary r){chosen=r;dlg.DialogResult=true;}}
+            filter.TextChanged+=(_,_)=>Filter();
+            previous.Click+=async(_,_)=>await Load(Math.Max(0,offset-100));
+            next.Click+=async(_,_)=>await Load(offset+100);
+            open.Click+=(_,_)=>OpenSelected();list.MouseDoubleClick+=(_,_)=>OpenSelected();
+            dlg.Closed+=(_,_)=>closed=true;dlg.Content=panel;
+            await Load(0);dlg.ShowDialog();
+        }
+        finally{SetBusy(false);UpdateStatus();}
+        if(chosen is not null)await OpenRecord(chosen.Gid);
+    }
+    internal async Task OpenPaper(string gid,string question="",int lessonStep=-1)
     {
         if(center is null||busy)return;ProtectActive();SetBusy(true);
-        // Do not destroy the existing session until the new paper has passed authorization and content checks.
         var prior=paper;var priorContext=context;var priorQuestions=questions;var priorIndex=index;var priorView=view;
+        var priorRecord=historyRecord;var priorPlan=lecturePlan;var priorStep=stepIndex;
         try
         {
             var ctx=await center.Context(gid,question);
-            if(ctx.PaperGid!=gid||(!string.IsNullOrEmpty(question)&&ctx.QuestionPaperGid!=gid))throw new InvalidDataException("卷题定位与服务端授权不一致");
+            if(ctx.PaperGid!=gid||(!string.IsNullOrEmpty(question)&&ctx.QuestionPaperGid!=gid))throw new InvalidDataException("题卷定位与授权不一致");
             var loaded=await center.Paper(gid);
             if(loaded.Gid!=gid||!loaded.Published)throw new InvalidDataException("当前试卷未发布");
             var enabled=loaded.Questions.Where(q=>!q.Disabled&&q.PaperGid==gid).OrderBy(q=>q.Position).ToArray();
-            if(enabled.Length==0)throw new InvalidDataException("试卷没有可讲解题目");
+            if(enabled.Length==0)throw new InvalidDataException("试卷没有可讲题目");
             var pos=string.IsNullOrEmpty(question)?0:Array.FindIndex(enabled,q=>q.Gid==question);if(pos<0)throw new InvalidDataException("定位题已禁用或不存在");
-            paper=loaded;context=ctx;questions=enabled;
+            paper=loaded;context=ctx;questions=enabled;historyRecord=null;
+            await PresentQuestion(pos,"question",lessonStep>=0?lessonStep:null);
+        }
+        catch{paper=prior;context=priorContext;questions=priorQuestions;index=priorIndex;view=priorView;historyRecord=priorRecord;lecturePlan=priorPlan;stepIndex=priorStep;throw;}
+        finally{SetBusy(false);UpdateStatus();}
+    }
+    internal async Task OpenRecord(string gid,string question="")
+    {
+        if(center is null||busy)return;ProtectActive();SetBusy(true);
+        var prior=paper;var priorContext=context;var priorQuestions=questions;var priorIndex=index;var priorView=view;
+        var priorRecord=historyRecord;var priorPlan=lecturePlan;var priorStep=stepIndex;
+        try
+        {
+            // Record-only context avoids dependence on the current question or whether its paper remains published.
+            var ctx=await center.HistoryContext(gid);
+            var record=await center.Record(gid);
+            if(record.Gid!=gid||ctx.RecordGid!=gid)throw new InvalidDataException("历史记录定位与授权不一致");
+            var rows=HistoryPlayback.Questions(record,ctx);
+            int pos=string.IsNullOrEmpty(question)?0:Array.FindIndex(rows,q=>q.Gid==question);
+            if(pos<0)throw new InvalidDataException("历史记录不包含目标题目");
+            var name=string.IsNullOrWhiteSpace(record.PaperName)?record.Name:record.PaperName;
+            paper=new(record.PaperGid??"",name,true,rows);
+            historyRecord=record;context=ctx;questions=rows;
             await PresentQuestion(pos,"question");
         }
-        catch{paper=prior;context=priorContext;questions=priorQuestions;index=priorIndex;view=priorView;throw;}
+        catch{paper=prior;context=priorContext;questions=priorQuestions;index=priorIndex;view=priorView;historyRecord=priorRecord;lecturePlan=priorPlan;stepIndex=priorStep;throw;}
         finally{SetBusy(false);UpdateStatus();}
     }
     internal async Task ShowQuestion(int i,string mode)
@@ -299,22 +382,79 @@ public sealed class LectureWindow:Window
         ProtectActive();SetBusy(true);
         try{await PresentQuestion(i,mode);}finally{SetBusy(false);UpdateStatus();}
     }
-    private async Task PresentQuestion(int i,string mode)
+    internal async Task ShowLesson(int i,int step)
     {
-        if(renderer is null||repository is null||paper is null||context is null)return;
-        var q=questions[i];var native=await renderer.Build(q,mode,i+1);
-        string fingerprint=context.Fingerprints.TryGetValue(q.Gid,out var f)&&!string.IsNullOrEmpty(f)
-            ?f:Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(q,Contract.Json)));
-        var scope=Scope.Native(paper.Gid,q.Gid,mode,fingerprint,native.Geometry);
-        var state=await repository.Open(scope,native.Height);
-        bool retainBoard=boardInk?.State.Scope.PaperGid==paper.Gid && boardBorder is not null;
+        if(busy||paper is null||i<0||i>=questions.Length)return;
+        ProtectActive();SetBusy(true);
+        try{await PresentQuestion(i,"question",Math.Max(0,step));}finally{SetBusy(false);UpdateStatus();}
+    }
+    internal async Task Navigate(int direction)
+    {
+        if(busy||paper is null||direction is not (-1 or 1))return;
+        if(!lessonActive){await ShowQuestion(index+direction,"question");return;}
+        if(stepIndex+direction>=0&&stepIndex+direction<lecturePlan.Steps.Length){await ShowLesson(index,stepIndex+direction);return;}
+        if(index+direction>=0&&index+direction<questions.Length)
+            await ShowLesson(index+direction,direction<0?int.MaxValue:0);
+    }
+    private async Task StepOverview()
+    {
+        if(paper is null||busy)return;
+        if(!lessonActive)await ShowLesson(index,0);
+        if(!lessonActive)return;
+        var dlg=new Window{Owner=this,Title="本题讲稿步骤",Width=540,Height=460,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
+        var p=new DockPanel{Margin=new Thickness(12)};
+        var hint=new TextBlock{Text=lecturePlan.Notice,Margin=new Thickness(0,0,0,8),TextWrapping=TextWrapping.Wrap};DockPanel.SetDock(hint,Dock.Top);p.Children.Add(hint);
+        var items=lecturePlan.Steps.Select((s,i)=>new{Index=i,Label=$"{i+1:00}  {(s.IsKeyPoint?"★ ":"")}{(string.IsNullOrWhiteSpace(s.Title)?s.Type:s.Title)}"}).ToArray();
+        var lb=new ListBox{ItemsSource=items,DisplayMemberPath="Label",SelectedIndex=stepIndex,FontSize=16};
+        var open=new Button{Content="跳转步骤",IsDefault=true,Height=36,Margin=new Thickness(0,8,0,0)};DockPanel.SetDock(open,Dock.Bottom);p.Children.Add(open);p.Children.Add(lb);
+        open.Click+=(_,_)=>{if(lb.SelectedIndex>=0)dlg.DialogResult=true;};lb.MouseDoubleClick+=(_,_)=>{if(lb.SelectedIndex>=0)dlg.DialogResult=true;};
+        dlg.Content=p;if(dlg.ShowDialog()==true&&lb.SelectedIndex>=0)await ShowLesson(index,lb.SelectedIndex);
+    }
+    private async Task PresentQuestion(int i,string mode,int? requestedStep=null)
+    {
+        if(renderer is null||repository is null||paper is null||context is null||center is null)return;
+        var q=questions[i];
+        var fingerprint=q.History is {Verified:true} frozen?frozen.Fingerprint:
+            context.Fingerprints.TryGetValue(q.Gid,out var f)&&LessonPlayback.ValidFingerprint(f)?f:
+            Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(q,Contract.Json)));
+        var plan=new LessonPlan([],"",false);
+        int targetStep=-1;
+        if(requestedStep is not null)
+        {
+            if(i==index&&lessonActive&&lecturePlan.Steps.Length>0&&
+                questionInk?.State.Scope.RecordGid==SessionRecord&&questionInk?.State.Scope.QuestionGid==q.Gid&&
+                questionInk?.State.Scope.ContentFingerprint.StartsWith(fingerprint+":",StringComparison.Ordinal)==true)
+                plan=lecturePlan;
+            else
+            {
+                LessonResponse? response=null;
+                if(historyRecord is null){try{response=await center.Lesson(q.Gid);}catch(ServerException){}catch(System.Net.Http.HttpRequestException){}catch(TaskCanceledException){}catch(JsonException){}}
+                plan=LessonPlayback.Resolve(q,fingerprint,response);
+            }
+            if(plan.Steps.Length>0)
+            {
+                targetStep=requestedStep.Value==int.MaxValue?plan.Steps.Length-1:requestedStep.Value;
+                if(targetStep>=plan.Steps.Length||targetStep<0){targetStep=-1;plan=plan with {Notice=plan.Notice+" · 请求步骤不存在，已保留整题模式"};}
+            }
+        }
+        var step=targetStep>=0?plan.Steps[targetStep]:null;
+        var native=await renderer.Build(q,mode,i+1,step:step);
+        PageState? state=null;
+        if(q.History is not {Verified:false})
+        {
+            var scope=step is not null?Scope.NativeLesson(paper.Gid,SessionRecord,q.Gid,step,fingerprint,native.Geometry):
+                historyRecord is not null?Scope.NativeHistory(paper.Gid,SessionRecord,q.Gid,mode,fingerprint,native.Geometry):
+                Scope.Native(paper.Gid,q.Gid,mode,fingerprint,native.Geometry);
+            state=await repository.Open(scope,native.Height);
+        }
+        bool retainBoard=boardInk?.State.Scope.PaperGid==paper.Gid&&boardInk?.State.Scope.RecordGid==SessionRecord&&boardBorder is not null;
         if(!retainBoard){CloseBoard();boardIndex=1;}
         var grid=new Grid{Width=Contract.Width,Height=native.Height,Background=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center};
         grid.Children.Add(native.Content);
-        questionGrid=grid;questionInk=Surface(state,false);grid.Children.Add(questionInk);
+        questionGrid=grid;questionInk=state is null?null:Surface(state,false);if(questionInk is not null)grid.Children.Add(questionInk);
         scroll.Content=grid;contentStage.Children.Clear();contentStage.Children.Add(scroll);
         if(retainBoard)contentStage.Children.Add(boardBorder!);
-        index=i;view=mode;scroll.ScrollToTop();SetTool(tool);Fit();UpdateStatus();
+        index=i;view=mode;lecturePlan=plan;stepIndex=targetStep;scroll.ScrollToTop();SetTool(tool);Fit();UpdateStatus();
     }
     private InkSurface Surface(PageState state,bool board)
     {
@@ -337,7 +477,7 @@ public sealed class LectureWindow:Window
         var rows=questions.Select((q,i)=>new{Index=i,Label=$"{i+1:00}  {q.Stem}"}).ToArray();
         var lb=new ListBox{DisplayMemberPath="Label",ItemsSource=rows,SelectedIndex=index,FontSize=14};p.Children.Add(lb);search.TextChanged+=(_,_)=>lb.ItemsSource=rows.Where(r=>r.Label.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).ToArray();
         lb.MouseDoubleClick+=(_,_)=>{if(lb.SelectedItem!=null)dlg.DialogResult=true;};lb.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter&&lb.SelectedItem!=null){e.Handled=true;dlg.DialogResult=true;}};
-        dlg.Content=p;if(dlg.ShowDialog()==true&&lb.SelectedItem is not null){int target=rows.First(r=>ReferenceEquals(r,lb.SelectedItem)).Index;await ShowQuestion(target,"question");}
+        dlg.Content=p;if(dlg.ShowDialog()==true&&lb.SelectedItem is not null){int target=rows.First(r=>ReferenceEquals(r,lb.SelectedItem)).Index;if(lessonActive)await ShowLesson(target,0);else await ShowQuestion(target,"question");}
     }
     internal async Task ToggleBoard()
     {
@@ -351,13 +491,13 @@ public sealed class LectureWindow:Window
         ProtectActive();SetBusy(true);
         try
         {
-            var state=await repository.Open(Scope.Board(paper.Gid,n),Contract.BoardHeight,true);
+            var state=await repository.Open(historyRecord is null?Scope.Board(paper.Gid,n):Scope.HistoryBoard(paper.Gid,SessionRecord,n),Contract.BoardHeight,true);
             CloseBoard();boardIndex=n;
             var panel=new DockPanel{Background=Dark,LastChildFill=true};
             var header=new WrapPanel{Background=Panel,HorizontalAlignment=HorizontalAlignment.Center};
             DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);
             header.Children.Add(IconButton("‹","上一张白板",()=>_ = Safe(()=>ShowBoard(boardIndex-1))));
-            header.Children.Add(new TextBlock{Text=$"白板 {n}/12",Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8)});
+            header.Children.Add(new TextBlock{Text=$"{(historyRecord is null?"试卷":"历史独立")}白板 {n}/12",Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8)});
             header.Children.Add(IconButton("›","下一张白板",()=>_ = Safe(()=>ShowBoard(boardIndex+1))));
             header.Children.Add(MenuButton("▦","白板背景",()=>new[]{("white","白纸"),("grid","网格"),("lines","横线"),("dots","点阵")}.Select(x=>(x.Item2,(Action)(()=>EditState(s=>{s.BeforeEdit();s.Doc.BoardBackground=x.Item1;s.Change();return true;})))).ToArray()));
             header.Children.Add(IconButton("↑","收起白板",()=>_ = Safe(ToggleBoard)));
@@ -554,8 +694,8 @@ public sealed class LectureWindow:Window
             else return;e.Handled=true;return;
         }
         if(e.Key==Key.Delete&&tool==InkTool.Select&&aidLayer.Mode==TeachingAidMode.None){Active?.DeleteSelection();e.Handled=true;return;}
-        if(e.Key is Key.Left or Key.PageUp){_ = Safe(()=>ShowQuestion(index-1,"question"));e.Handled=true;}
-        else if(e.Key is Key.Right or Key.PageDown){_ = Safe(()=>ShowQuestion(index+1,"question"));e.Handled=true;}
+        if(e.Key is Key.Left or Key.PageUp){_ = Safe(()=>Navigate(-1));e.Handled=true;}
+        else if(e.Key is Key.Right or Key.PageDown){_ = Safe(()=>Navigate(1));e.Handled=true;}
     }
     private async void OnClosing(object? sender,CancelEventArgs e)
     {

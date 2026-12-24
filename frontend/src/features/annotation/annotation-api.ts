@@ -82,6 +82,8 @@ export interface AnnotationRecordDetail {
   paperGid: string
   paperName: string
   name: string
+  status?: string
+  submittedAt?: number
   answers: {
     questionGid: string
     position: number
@@ -92,11 +94,19 @@ export interface AnnotationRecordDetail {
     answer: string
     analysis: string
     knowledge: string
+    keywords?: string
     snapshotFingerprint?: string
     snapshotVersion?: number
+    snapshotAvailable?: boolean
+    snapshotContentDigest?: string
     full?: number
     earned?: number
     userAnswer?: string
+    responseJson?: unknown
+    gradingJson?: unknown
+    pendingReview?: boolean
+    pending?: boolean
+    reviewStatus?: string
   }[]
 }
 
@@ -105,12 +115,13 @@ export async function loadAnnotationPaper(paperGid: string): Promise<AnnotationP
 }
 
 export async function loadAnnotationRecord(recordGid: string): Promise<AnnotationRecordDetail> {
-  return request(session(), `/v1/records/${encodeURIComponent(recordGid)}`)
+  return request(session(), `/v1/records/${encodeURIComponent(recordGid)}?snapshotOnly=true`)
 }
 
 export async function loadAnnotationScript(questionGid: string): Promise<{
   script: LessonScript | null
   currentContentVersion?: string
+  invalidOptionRefs?: string[]
 }> {
   return request(session(), `/v1/lessons/${encodeURIComponent(questionGid)}`)
 }

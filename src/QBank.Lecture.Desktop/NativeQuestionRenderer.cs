@@ -17,19 +17,57 @@ public sealed class NativeQuestionRenderer(CenterClient center)
     private readonly Dictionary<string,ImageSource?> media=new();
     private readonly Dictionary<string,ImageSource?> formulas=new();
     private static readonly Regex ImageToken=new(@"!\[([^\]]*)\]\(([^)]+)\)",RegexOptions.CultureInvariant);
-    public async Task<NativePage> Build(Question q,string view,int number,CancellationToken ct=default)
+    public async Task<NativePage> Build(Question q,string view,int number,CancellationToken ct=default,LessonStep? step=null)
     {
         var sections=new List<(string Label,string Text,QTextParser.Profile Profile)>();
-        if(view=="question"||view=="material"){if(!string.IsNullOrWhiteSpace(q.Material))sections.Add(("材料",q.Material,QTextParser.Profile.Block));}
-        if(view=="question")
+        void Add(string label,string? text)=>sections.Add((label,text??"",QTextParser.Profile.Block));
+        if(q.History is {Verified:false})
         {
-            sections.Add(("题干",q.Stem,QTextParser.Profile.Block));
-            foreach(var o in q.Choices())sections.Add((o.Key+".",o.Text,QTextParser.Profile.Block));
+            Add("历史题面不可验证",q.Stem);
         }
-        if(view=="answer")sections.Add(("参考答案",q.Answer,QTextParser.Profile.Block));
-        if(view=="analysis")sections.Add(("解析",q.Analysis,QTextParser.Profile.Block));
-        if(view=="material"&&sections.Count==0)sections.Add(("材料","本题没有独立材料",QTextParser.Profile.Block));
-        var docs=sections.Select(s=>(s.Label,Doc:QTextParser.Parse(s.Text,s.Profile))).ToArray();
+        else if(step is not null)
+        {
+            if(step.ShowMaterial&&!string.IsNullOrWhiteSpace(q.Material))Add("材料",q.Material);
+            string title=string.IsNullOrWhiteSpace(step.Title)?step.Type:step.Title;
+            if(step.IsKeyPoint)title="重点 · "+title;
+            switch(step.Type)
+            {
+                case "STEM":
+                    Add(title,string.IsNullOrWhiteSpace(step.Text)?q.Stem:step.Text);break;
+                case "OPTION":
+                    var chosen=q.Choices().FirstOrDefault(x=>x.Key==step.OptionKey);
+                    Add(title,string.IsNullOrEmpty(chosen.Key)?"选项不可用":chosen.Text);
+                    if(!string.IsNullOrWhiteSpace(step.Text)&&step.Text!=chosen.Text)Add("讲解内容",step.Text);
+                    break;
+                case "ANSWER":
+                    Add(title,step.ShowAnswer?(string.IsNullOrWhiteSpace(step.Text)?q.Answer:step.Text):"本步骤设置为隐藏答案");
+                    break;
+                case "ANALYSIS":
+                    Add(title,string.IsNullOrWhiteSpace(step.Text)?(step.ShowAnswer?q.Analysis:"本步骤未提供解析内容"):step.Text);
+                    break;
+                default:
+                    Add(title,step.Text);break;
+            }
+            if(step.ShowAnswer&&step.Type!="ANSWER"&&!string.IsNullOrWhiteSpace(q.Answer))Add("参考答案",q.Answer);
+            if(!string.IsNullOrWhiteSpace(step.Script))Add("讲稿",step.Script);
+        }
+        else
+        {
+            if(view=="question"||view=="material"){if(!string.IsNullOrWhiteSpace(q.Material))Add("材料",q.Material);}
+            if(view=="question")
+            {
+                Add("题干",q.Stem);
+                foreach(var o in q.Choices())Add(o.Key+".",o.Text);
+            }
+            if(view=="answer")Add("参考答案",q.Answer);
+            if(view=="analysis")Add("解析",q.Analysis);
+            if(view=="material"&&sections.Count==0)Add("材料","本题没有独立材料");
+        }
+        if(q.History is { } review && (!review.Verified||view is "answer" or "analysis"||step?.ShowAnswer==true))
+        {
+            Add("历史作答",string.IsNullOrWhiteSpace(review.UserAnswer)?"未作答":review.UserAnswer);
+            Add("历史成绩",review.ScoreText);
+        }        var docs=sections.Select(s=>(s.Label,Doc:QTextParser.Parse(s.Text,s.Profile))).ToArray();
         var formulaSpans=sections.SelectMany(s=>LatexSegmenter.Extract(s.Text)).DistinctBy(s=>FormulaContract.Key(s.Tex,s.Display)).ToArray();
         var pending=formulaSpans.Where(f=>!formulas.ContainsKey(FormulaContract.Key(f.Tex,f.Display))).ToArray();
         foreach(var batch in pending.Chunk(32))
@@ -67,7 +105,8 @@ public sealed class NativeQuestionRenderer(CenterClient center)
         }
         var panel=new StackPanel{Width=Contract.Width,Background=Brushes.White};
         TextOptions.SetTextFormattingMode(panel,TextFormattingMode.Ideal);
-        panel.Children.Add(Heading($"第 {number} 题 · {QuestionType(q.Type)}",24));
+        panel.Children.Add(Heading($"第 {number} 题 · {(q.History is {Verified:false}?"历史快照不可验证":QuestionType(q.Type))}",24));
+        if(q.History is not null)panel.Children.Add(Heading(q.History.Verified?(q.History.ServerFrozenLegacy?"历史作答回看 · 服务端冻结原文（旧格式）":"历史作答回看 · 已校验冻结快照"):"历史作答回看 · 仅显示记录原有作答与分数",16));
         foreach(var d in docs)
         {
             if(Regex.IsMatch(d.Label,@"^[A-Za-z0-9]+\.$") && view=="question")panel.Children.Add(RenderChoice(d.Label,d.Doc.Blocks));

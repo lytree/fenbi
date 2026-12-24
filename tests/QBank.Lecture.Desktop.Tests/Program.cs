@@ -76,6 +76,21 @@ internal static class Program
         var multiRow=((StackPanel)multiPage.Content).Children.OfType<Grid>().Last();
         Assert(multiRow.Children[1] is StackPanel body&&body.Children.Count>=3&&multiPage.Geometry!=page.Geometry,"Multiblock choices retain table/image and geometry revision");
         Assert(fake.FormulaRequests>0&&fake.MediaRequests>0,"公式及图像使用中心授权资源接口");
+        var fp=new string('a',64);
+        var authored=new {version=1,questionId="q1",contentVersion=fp,steps=new[]{new LessonStep("shown","STEM"),new LessonStep("hidden","FREE",Hidden:true),new LessonStep("reveal","ANSWER",ShowAnswer:true)}};
+        var savedPlan=LessonPlayback.Resolve(Q("q1",0),fp,new(JsonSerializer.SerializeToElement(authored,Contract.Json),fp));
+        Assert(savedPlan.Saved&&savedPlan.Steps.Select(x=>x.StepId).SequenceEqual(new[]{"shown","reveal"}),"saved plan excludes hidden steps");
+        var stalePlan=LessonPlayback.Resolve(Q("q1",0),new string('b',64),new(JsonSerializer.SerializeToElement(authored,Contract.Json),fp));
+        Assert(!stalePlan.Saved&&stalePlan.Steps.Any(x=>x.StepId=="stem"),"stale authored fingerprint falls back to default steps");
+        var hiddenPlan=LessonPlayback.Resolve(Q("q1",0),fp,new(JsonSerializer.SerializeToElement(new{version=1,questionId="q1",contentVersion=fp,steps=new[]{new LessonStep("hidden","FREE",Hidden:true)}},Contract.Json),fp));
+        Assert(hiddenPlan.Saved&&hiddenPlan.Steps.Length==0,"all-hidden authored plan does not reintroduce default hidden content");
+        var secretQ=Q("q1",0) with {Answer="REFERENCE-ONLY"};
+        var unrevealed=await qr.Build(secretQ,"question",1,step:new LessonStep("answer","ANSWER",ShowAnswer:false));
+        var revealed=await qr.Build(secretQ,"question",1,step:new LessonStep("answer","ANSWER",ShowAnswer:true));
+        Assert(!VisualText(unrevealed.Content).Contains("REFERENCE-ONLY")&&VisualText(revealed.Content).Contains("REFERENCE-ONLY"),"explicit answer reveal protects actual answer");
+        var firstStep=Scope.NativeLesson("p1","","q1",new("step","FREE",Text:"first"),fp,"geometry");
+        var changedStep=Scope.NativeLesson("p1","","q1",new("step","FREE",Text:"changed"),fp,"geometry");
+        Assert(firstStep.PageKey==changedStep.PageKey&&firstStep.ContentFingerprint!=changedStep.ContentFingerprint,"changing lesson body creates a different ink fingerprint");
         var root=Path.Combine(Path.GetTempPath(),"qbank-lecture-test-"+Guid.NewGuid().ToString("N"));
         var drafts=new DraftStore(root,origin,"test-account");var other=new DraftStore(root,origin,"other-account");
         var scope=Scope.Board("p1",1);
@@ -256,6 +271,28 @@ internal static class Program
                 db.Questions.Add(new QBank.Server.Data.Entities.Question{Gid="real-q1",PaperGid="real-p1",Position=0,Stem="隔离试题：2+2=?",OptionsJson="""[{"key":"A","text":"4"},{"key":"B","text":"5"}]""",Answer="A",Analysis="2+2=4"});
                 await db.SaveChangesAsync();
             }
+            // Establish a frozen historical question, then change its live source.
+            using(var db=new QBankDbContext(options))
+            {
+                var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var q=await db.Questions.SingleAsync(q=>q.Gid=="real-q1");
+                q.Type="single";q.Stem="FROZEN-ORIGINAL 2+2=?";q.Keywords="历史知识点";q.Answer="A";q.Analysis="FROZEN-ANALYSIS";
+                db.Records.Add(new QBank.Server.Data.Entities.RecordRow{Gid="real-record",AccountId=client.Session!.AccountId,PaperGid="real-p1",PaperName="历史冻结原卷",Name="历史测验",Status="submitted",SubmittedAt=now,Score=1,FullScore=2});
+                db.RecordAnswers.Add(new QBank.Server.Data.Entities.RecordAnswerRow{RecordGid="real-record",QuestionGid="real-q1",Position=0,UserAnswer="A",Earned=1,Full=1,Correct=1});
+                await QBank.Server.Domain.RecordEvidence.FreezeQuestionAsync(db,"real-record",q,0,now);
+                q.Stem="LIVE-REVISED 3+3=?";q.Answer="B";q.Analysis="LIVE-ANALYSIS";
+                db.Questions.Add(new QBank.Server.Data.Entities.Question{Gid="real-q2",PaperGid="real-p1",Position=1,Type="single",Stem="LIVE-DO-NOT-SHOW",OptionsJson="[]",Answer="Z"});
+                db.RecordAnswers.Add(new QBank.Server.Data.Entities.RecordAnswerRow{RecordGid="real-record",QuestionGid="real-q2",Position=1,UserAnswer="RECORDED-RESPONSE",Earned=0,Full=1});
+                var legacy=new QBank.Server.Data.Entities.Question{Gid="real-q3",PaperGid="real-p1",Position=2,Type="single",Stem="LEGACY-FROZEN-QUESTION",OptionsJson="""[{"k":"A","t":"LEGACY-FROZEN-OPTION"},{"k":"B","t":"旧B"}]""",Answer="A"};
+                db.Questions.Add(legacy);
+                db.RecordAnswers.Add(new QBank.Server.Data.Entities.RecordAnswerRow{RecordGid="real-record",QuestionGid="real-q3",Position=2,UserAnswer="A",Earned=1,Full=1,Correct=1});
+                await QBank.Server.Domain.RecordEvidence.FreezeQuestionAsync(db,"real-record",legacy,2,now);
+                legacy.Stem="LIVE-LEGACY-NEVER";legacy.OptionsJson="""[{"key":"A","text":"LIVE-OPTION-NEVER"}]""";
+                db.Questions.Add(new QBank.Server.Data.Entities.Question{Gid="real-q4",PaperGid="real-p1",Position=3,Type="single",Stem="LIVE-CORRUPT-NEVER"});
+                db.RecordAnswers.Add(new QBank.Server.Data.Entities.RecordAnswerRow{RecordGid="real-record",QuestionGid="real-q4",Position=3,UserAnswer="B",Full=1});
+                db.RecordQuestionSnapshots.Add(new QBank.Server.Data.Entities.RecordQuestionSnapshotRow{RecordGid="real-record",QuestionGid="real-q4",Position=3,SchemaVersion=1,ContentJson="not-json",ContentFingerprint=new string('b',64)});
+                await db.SaveChangesAsync();
+            }
             await other.LoginAsync(otherId,pwd);
             using var web=new HttpClient{BaseAddress=origin};
             web.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",client.Session!.AccessToken);
@@ -293,7 +330,74 @@ internal static class Program
             visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
             bmp=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);bmp.Render(visual);png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));var boardShot=Path.Combine(root,"real-server-native-board.png");using(var file=File.Create(boardShot))png.Save(file);
             Console.WriteLine("EVIDENCE "+shot);Console.WriteLine("EVIDENCE "+boardShot);
+            // Saved lecture currently binds to the revised question, but never to the historical snapshot.
+            var script=new{version=1,questionId="real-q1",contentVersion=ctx.Fingerprints["real-q1"],updatedAt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                steps=new[]{
+                    new LessonStep("stem","STEM","题目",ShowMaterial:true),
+                    new LessonStep("hidden","FREE","隐藏步骤","HIDDEN-SENTINEL",Hidden:true),
+                    new LessonStep("option_a","OPTION","选项 A",OptionKey:"A"),
+                    new LessonStep("answer","ANSWER","正确答案",ShowAnswer:true,Script:"讲稿测试")
+                }};
+            using(var saved=await web.PutAsJsonAsync("/v1/lessons/real-q1",new{script}))saved.EnsureSuccessStatusCode();
+            using var lessonIssued=await web.PostAsJsonAsync("/v1/editor/lecture-launches",new{paperGid="real-p1",questionGid="real-q1",lessonStep=1});
+            lessonIssued.EnsureSuccessStatusCode();
+            var lessonJson=await lessonIssued.Content.ReadFromJsonAsync<JsonElement>();
+            var stepTicket=LaunchTicket.Parse("qbank-lecture://launch?v=1&profile="+LaunchTicket.ProfileFor(origin)+"&ticket="+lessonJson.GetProperty("ticket").GetString());
+            var stepTarget=await client.Redeem(stepTicket);
+            await ui.OpenPaper(stepTarget.PaperGid,stepTarget.QuestionGid,stepTarget.LessonStep);
+            Assert(ui.CurrentStepIndex==1&&ui.CurrentStepCount==3&&ui.CurrentLessonStep!.StepId=="option_a","actual server ticket enters requested visible authored step; hidden excluded");
+            await ui.ToggleBoard();
+            var optionScope=ui.ActiveScope!;
+            Assert(optionScope.PageKey.EndsWith(":option_a")&&optionScope.RecordGid==""&&optionScope.LessonStep==-1,"native step annotation identity stable by step id");
+            await ui.Navigate(1);
+            Assert(ui.CurrentLessonStep!.StepId=="answer"&&ui.ActiveScope!=optionScope,"lesson advance changes isolated annotation page");
+            SaveLectureShot("native-authored-lesson.png");
+            await ui.Navigate(-1);
+            Assert(ui.CurrentLessonStep!.StepId=="option_a"&&ui.ActiveScope==optionScope,"previous step restores same scope");
+            var goodRecord=await client.Record("real-record");
+            var historyContext=await client.HistoryContext("real-record");
+            var frozenRows=HistoryPlayback.Questions(goodRecord,historyContext);
+            Assert(frozenRows[0].History!.Verified&&frozenRows[0].Stem.Contains("FROZEN-ORIGINAL")&&frozenRows[0].Answer=="A","actual frozen question fingerprint verifies against server record detail");
+            Assert(!frozenRows[1].History!.Verified&&!frozenRows[1].Stem.Contains("LIVE-DO-NOT-SHOW")&&frozenRows[1].History!.UserAnswer=="RECORDED-RESPONSE","missing snapshot never shows live fallback");
+            Assert(goodRecord.Answers[1].Stem==""&&goodRecord.Answers[1].SnapshotAvailable==false,"strict endpoint eliminates live fallback at server boundary");
+            Assert(frozenRows[2].History!.Verified&&frozenRows[2].History!.ServerFrozenLegacy&&frozenRows[2].Stem=="LEGACY-FROZEN-QUESTION"&&frozenRows[2].Choices().First().Text=="LEGACY-FROZEN-OPTION","strict endpoint recovers old k/t snapshot with genuine frozen options");
+            Assert(frozenRows[2].History!.Fingerprint==goodRecord.Answers[2].SnapshotContentDigest&&frozenRows[2].History!.Fingerprint!=goodRecord.Answers[2].SnapshotFingerprint,"legacy annotation uses raw immutable snapshot digest");
+            Assert(!frozenRows[3].History!.Verified&&goodRecord.Answers[3].Stem==""&&goodRecord.Answers[3].SnapshotAvailable==false,"malformed frozen data cannot fall back to live question");
+            Assert((await client.Records()).Records.Any(x=>x.Gid=="real-record"&&x.Finalized),"actual record list discovers completed history");
+            await RejectAsync(()=>other.Record("real-record"),"foreign account cannot read record");
+            await RejectAsync(()=>other.HistoryContext("real-record"),"foreign account cannot read snapshot context");
+            await ui.OpenRecord("real-record","real-q1");
+            Assert(ui.CurrentRecordGid=="real-record"&&ui.ActiveScope!.RecordGid=="real-record"&&ui.CurrentBoardPage is null,"opening history never retains paper-owned whiteboard");
+            SaveLectureShot("native-history-question.png");
+            await ui.ShowQuestion(0,"answer");
+            SaveLectureShot("native-history-answer.png");
+
+            Assert(VisualText(ui.ActiveExportContent!).Contains("历史作答")&&VisualText(ui.ActiveExportContent!).Contains("1 / 1"),"historical review renders original response and score");
+
+            await ui.ShowLesson(0,0);
+            Assert(ui.LessonNotice.Contains("历史快照默认")&&ui.CurrentLessonStep!.StepId=="stem"&&ui.ActiveScope!.RecordGid=="real-record","historical lesson derives steps from verified snapshot, not revised saved script");
+            await ui.ShowBoard(12);
+            var historyScope=Scope.HistoryBoard("real-p1","real-record",12);
+            Assert(ui.ActiveScope==historyScope&&ui.ActiveSurface!.State.Doc.Strokes.Count==0,"historical board excludes stored current-paper ink");
+            var historyDoc=AnnotationDoc.Empty(480,true);historyDoc.Strokes.Add(new(){Points=[[.2,.3],[.4,.5]]});
+            await client.Write(historyScope,0,historyDoc);
+            Assert((await client.Read(historyScope)).Annotation!.Payload.Strokes.Count==1&&(await client.Read(board)).Annotation!.Payload.Strokes.Count==1,"actual history and paper board rows independent");
+            await RejectAsync(()=>other.Read(historyScope),"foreign account cannot read historical board");
+            await ui.ToggleBoard();
+            await ui.ShowQuestion(1,"question");
+            SaveLectureShot("native-history-unverified.png");
+            Assert(ui.CurrentQuestionGid=="real-q2"&&ui.ActiveSurface is null&&!VisualText(ui.ActiveExportContent!).Contains("LIVE-DO-NOT-SHOW")&&VisualText(ui.ActiveExportContent!).Contains("RECORDED-RESPONSE"),"unverifiable record shows actual response only, cannot annotate live fallback");
+
+            await ui.OpenPaper("real-p1","real-q1");
+            Assert(ui.CurrentRecordGid==""&&ui.ActiveScope!.RecordGid==""&&ui.CurrentBoardPage is null,"return to live paper restores live scope");
             ui.Close();
+            void SaveLectureShot(string name)
+            {
+                visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
+                var p=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);p.Render(visual);
+                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(p));
+                var path=Path.Combine(root,name);using var file=File.Create(path);encoder.Save(file);Console.WriteLine("EVIDENCE "+path);
+            }
             Console.WriteLine("ISOLATED HTTP PORT "+port+" (discovery disabled; temporary SQLite)");
         }
         finally
@@ -301,6 +405,12 @@ internal static class Program
             if(!process.HasExited){process.Kill(entireProcessTree:true);await process.WaitForExitAsync();}
             await output;await errors;
         }
+    }
+    private static string VisualText(DependencyObject root)
+    {
+        var text=root is TextBlock b?new System.Windows.Documents.TextRange(b.ContentStart,b.ContentEnd).Text:"";
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)text+=" "+VisualText(VisualTreeHelper.GetChild(root,i));
+        return text;
     }
     private sealed class FakeCenter:HttpMessageHandler
     {

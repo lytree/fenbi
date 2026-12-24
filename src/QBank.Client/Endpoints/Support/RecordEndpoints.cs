@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using QBank.Server.Domain;
 
@@ -116,7 +119,7 @@ public static class RecordEndpoints
             return Results.Json(stats);
         });
 
-        app.MapGet("/v1/records/{gid}", async (HttpRequest request, QBankDbContext db, string gid) =>
+        app.MapGet("/v1/records/{gid}", async (HttpRequest request, QBankDbContext db, string gid, bool? snapshotOnly) =>
         {
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
@@ -129,7 +132,10 @@ public static class RecordEndpoints
                 .OrderBy(a => a.Position)
                 .ToListAsync();
             var questionGids = answers.Select(a => a.QuestionGid).ToList();
-            var questions = await ContentStore.HistoricalQuestions(db, account.Id).AsNoTracking()
+            var strictSnapshot = snapshotOnly == true;
+            // Strict replay never resolves today''s question rows, including for missing/corrupt snapshots.
+            var questions = strictSnapshot ? new Dictionary<string,Question>(StringComparer.Ordinal) :
+                await ContentStore.HistoricalQuestions(db, account.Id).AsNoTracking()
                 .Where(q => questionGids.Contains(q.Gid))
                 .ToDictionaryAsync(q => q.Gid);
             var notes = await db.Notes.AsNoTracking()
@@ -156,9 +162,17 @@ public static class RecordEndpoints
                 JsonElement? snapshot = null;
                 if (snapshots.TryGetValue(a.QuestionGid, out var frozen))
                 {
-                    try { snapshot = JsonDocument.Parse(frozen.ContentJson).RootElement.Clone(); }
+                    try
+                    {
+                        using var document = JsonDocument.Parse(frozen.ContentJson);
+                        if(document.RootElement.ValueKind==JsonValueKind.Object)snapshot=document.RootElement.Clone();
+                    }
                     catch (JsonException) { snapshot = null; }
                 }
+                bool snapshotAvailable = strictSnapshot && frozen is {SchemaVersion:1} &&
+                    Regex.IsMatch(frozen.ContentFingerprint??"", "^[a-f0-9]{64}$") && IsUsableSnapshot(snapshot);
+                string snapshotContentDigest = snapshotAvailable
+                    ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(frozen!.ContentJson))) : "";
                 string SnapshotText(string name, string fallback = "") =>
                     snapshot is { } element && element.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.String
                         ? node.GetString() ?? fallback : fallback;
@@ -185,7 +199,9 @@ public static class RecordEndpoints
                         && scoreNode.ValueKind == JsonValueKind.Number ? scoreNode.GetDouble() : q?.Score ?? 0,
                     snapshotVersion = frozen?.SchemaVersion ?? 0,
                     snapshotFingerprint = frozen?.ContentFingerprint ?? "",
-                    note = note?.Text ?? "",
+                    snapshotAvailable,
+                    snapshotContentDigest,
+                    note = strictSnapshot ? "" : note?.Text ?? "",
                     userAnswer = a.UserAnswer,
                     correct = a.Correct != 0,
                     partial = a.Partial != 0,
@@ -250,5 +266,24 @@ public static class RecordEndpoints
         });
 
         return app;
+    }
+    private static bool IsUsableSnapshot(JsonElement? snapshot)
+    {
+        if(snapshot is not {ValueKind:JsonValueKind.Object} s||
+            !s.TryGetProperty("type",out var type)||type.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(type.GetString())||
+            !s.TryGetProperty("stem",out var stem)||stem.ValueKind!=JsonValueKind.String)
+            return false;
+        if(!s.TryGetProperty("options",out var options)||options.ValueKind!=JsonValueKind.Array)return false;
+        foreach(var option in options.EnumerateArray())
+        {
+            if(option.ValueKind==JsonValueKind.String)continue;
+            if(option.ValueKind!=JsonValueKind.Object)return false;
+            if(option.TryGetProperty("text",out var text)&&text.ValueKind==JsonValueKind.String)continue;
+            if(option.TryGetProperty("t",out var legacy)&&legacy.ValueKind==JsonValueKind.String)continue;
+            return false;
+        }
+        foreach(var field in new[]{"material","answer","analysis","knowledge","keywords"})
+            if(s.TryGetProperty(field,out var value)&&value.ValueKind!=JsonValueKind.String)return false;
+        return true;
     }
 }

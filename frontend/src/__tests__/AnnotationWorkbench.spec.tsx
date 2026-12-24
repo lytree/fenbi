@@ -40,7 +40,7 @@ vi.mock('../shared/api/server-api', async (importOriginal) => {
 
 import AnnotationWorkbench from '../features/annotation/AnnotationWorkbench'
 import { annotationHref, readAnnotationQuery } from '../features/annotation/annotation-route'
-import { ANNOTATION_COLORS, emptyDoc, paperWhiteboardScope, scopeKey, WHITEBOARD_HEIGHT } from '../features/annotation/annotation-model'
+import { ANNOTATION_COLORS, emptyDoc, paperWhiteboardScope, recordWhiteboardScope, scopeKey, WHITEBOARD_HEIGHT } from '../features/annotation/annotation-model'
 
 const question = {
   gid: 'q1', paperGid: 'p1', position: 0, type: 'single', stem: '题干', material: '',
@@ -94,6 +94,69 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     vi.useRealTimers()
   })
 
+  it('逐步播放只显示当前选项，尊重材料与答案揭示开关',async()=>{
+    const fp='a'.repeat(64)
+    api.context.mockResolvedValue({paperGid:'p1',paperName:'卷',fingerprints:{q1:fp}})
+    api.paper.mockResolvedValue({gid:'p1',name:'卷',questions:[{...question,type:'subjective',material:'MATERIAL-SENTINEL',answer:'REFERENCE-SENTINEL'}]})
+    api.script.mockResolvedValue({currentContentVersion:fp,script:{version:1,contentVersion:fp,steps:[
+      {stepId:'opt',type:'OPTION',title:'选项 B',text:'',optionKey:'B',showAnswer:false,showMaterial:false},
+      {stepId:'hidden-answer',type:'ANSWER',title:'隐藏答案',text:'REFERENCE-SENTINEL',showAnswer:false,showMaterial:false},
+      {stepId:'show-answer',type:'ANSWER',title:'揭示答案',text:'',showAnswer:true,showMaterial:true},
+    ]}})
+    window.history.replaceState(null,'','/web/?annotation=1&paperGid=p1&questionGid=q1&step=0')
+    const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+    expect(wrapper.find('.awb-options').exists()).toBe(false)
+    expect(wrapper.get('.awb-step-body').text()).toContain('B.')
+    expect(wrapper.get('.awb-page').text()).not.toContain('MATERIAL-SENTINEL')
+    await wrapper.get('.awb-stage-pages button[title="下一页"]').trigger('click')
+    expect(wrapper.get('.awb-page').text()).not.toContain('REFERENCE-SENTINEL')
+    await wrapper.get('.awb-stage-pages button[title="下一页"]').trigger('click')
+    expect(wrapper.get('.awb-page').text()).toContain('REFERENCE-SENTINEL')
+    expect(wrapper.get('.awb-page').text()).toContain('MATERIAL-SENTINEL')
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('历史快照验证后才显示题面，默认步骤不请求当前试卷讲稿，记录白板独立', async () => {
+    const originalCrypto=globalThis.crypto
+    const fp='a'.repeat(64)
+    const expected='type=SINGLE\nstem=FROZEN-QUESTION\nmaterial=\noption=A:old A\noption=B:old B\nanswer=A\nanalysis=OLD-EXPLANATION\nkeywords=\nresponse=\ngrading=\n'
+    const digest=vi.fn(async (_:string, bytes:Uint8Array)=>new Uint8Array(32).fill(new TextDecoder().decode(bytes)===expected?170:0).buffer)
+    vi.stubGlobal('crypto',{subtle:{digest},randomUUID:()=> 'synthetic-uuid'})
+    try{
+      const a={questionGid:'q1',position:0,type:'single',stem:'FROZEN-QUESTION',material:'',options:[{key:'A',text:'old A'},{key:'B',text:'old B'}],answer:'A',analysis:'OLD-EXPLANATION',knowledge:'',keywords:'',snapshotVersion:1,snapshotFingerprint:fp,userAnswer:'A',earned:1,full:1,responseJson:null,gradingJson:null}
+      const bad={...a,questionGid:'q2',position:1,stem:'LIVE-MUST-NOT-LEAK',userAnswer:'RECORDED-ONLY'}
+      const legacy={...a,questionGid:'q3',position:2,stem:'LEGACY-FROZEN',options:[{k:'A',t:'OLD-ALIAS-OPTION'}],snapshotAvailable:true,snapshotContentDigest:'b'.repeat(64)}
+      window.history.replaceState(null,'','/web/?annotation=1&recordGid=r-old&questionGid=q1&step=0')
+      api.context.mockResolvedValue({paperGid:'',paperName:'已删除的旧卷',recordGid:'r-old',fingerprints:{},snapshotFingerprints:{q1:fp,q2:fp,q3:fp},itemFingerprints:{}})
+      api.record.mockResolvedValue({gid:'r-old',paperGid:'p-old',paperName:'历史试卷',name:'历史记录',status:'submitted',submittedAt:1,answers:[a,bad,legacy]})
+      const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+      expect(wrapper.get('.awb-page').text()).toContain('FROZEN-QUESTION')
+      expect(wrapper.get('.awb-page').text()).toContain('已校验历史快照')
+      expect(api.script).not.toHaveBeenCalled()
+      expect(api.context).toHaveBeenCalledWith({paperGid:'',recordGid:'r-old',questionGid:undefined})
+      await wrapper.get('.awb-whiteboard-trigger').trigger('click');await flushPromises()
+      expect(wrapper.get('.awb-whiteboard-head').text()).toContain('历史记录白板')
+      expect(api.load).toHaveBeenCalledWith(recordWhiteboardScope('p-old','r-old',1))
+      expect(api.load).not.toHaveBeenCalledWith(paperWhiteboardScope('p-old',1))
+      wrapper.unmount()
+      api.load.mockClear()
+      window.history.replaceState(null,'','/web/?annotation=1&recordGid=r-old&questionGid=q2')
+      const unverified=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+      expect(unverified.get('.awb-page').text()).toContain('历史题面不可验证')
+      expect(unverified.get('.awb-page').text()).not.toContain('LIVE-MUST-NOT-LEAK')
+      expect(unverified.get('.awb-page').text()).toContain('RECORDED-ONLY')
+      expect(api.load).not.toHaveBeenCalled()
+      expect(api.save).not.toHaveBeenCalled()
+      unverified.unmount()
+      window.history.replaceState(null,'','/web/?annotation=1&recordGid=r-old&questionGid=q3')
+      const legacyView=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+      expect(legacyView.get('.awb-page').text()).toContain('服务端冻结原文（旧格式）')
+      expect(legacyView.get('.awb-page').text()).toContain('OLD-ALIAS-OPTION')
+      expect(api.load.mock.calls.some(([scope])=>scope.recordGid==='r-old'&&scope.questionGid==='q3'&&scope.contentFingerprint==='b'.repeat(64))).toBe(true)
+      legacyView.unmount()
+    }finally{vi.stubGlobal('crypto',originalCrypto)}
+  })
   it('取消独立选择页，旧裸入口回到题库，保留试卷、题目和历史记录直达', () => {
     expect(readAnnotationQuery('?annotation=1')).toBeNull()
     expect(readAnnotationQuery('?annotation=1&paperGid=')).toBeNull()
