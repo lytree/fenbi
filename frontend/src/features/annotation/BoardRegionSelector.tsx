@@ -12,14 +12,15 @@ export function pixelRegion(region: BoardRegion, width: number, height: number) 
   const r=regionFromPoints(region,{x:region.x+region.width,y:region.y+region.height})
   const x=Math.floor(r.x*width), y=Math.floor(r.y*height)
   const right=Math.min(width,Math.ceil((r.x+r.width)*width)), bottom=Math.min(height,Math.ceil((r.y+r.height)*height))
-  if(right<=x||bottom<=y)throw new Error('截图选区不在白板内')
+  if(right<=x||bottom<=y)throw new Error('截图选区不在内容区域内')
   return {x,y,width:right-x,height:bottom-y}
 }
 
 export default defineComponent({
   name:'BoardRegionSelector',
+  props:{surfaceName:{type:String,default:'白板'}},
   emits:{confirm:(_r:BoardRegion)=>true,cancel:()=>true},
-  setup(_, {emit}){
+  setup(props, {emit}){
     const host=ref<HTMLElement|null>(null)
     const region=ref<BoardRegion>({x:.25,y:.25,width:.5,height:.5})
     let start:Point|null=null, pointer:number|null=null
@@ -52,7 +53,7 @@ export default defineComponent({
     const lost=()=>{if(pointer!==null)cancel()}
     onMounted(()=>{host.value?.addEventListener('lostpointercapture',lost);host.value?.focus()})
     onBeforeUnmount(()=>{host.value?.removeEventListener('lostpointercapture',lost);release()})
-    return ()=> <div ref={host} class="awb-board-region" tabindex={0} role="group" aria-label="框选白板区域，拖动或方向键移动，Shift 方向键调整范围，回车保存，Esc 取消"
+    return ()=> <div ref={host} class="awb-board-region" tabindex={0} role="group" aria-label={`框选${props.surfaceName}区域，拖动或方向键移动，Shift 方向键调整范围，回车保存，Esc 取消`}
       onPointerdown={down} onPointermove={move} onPointerup={up} onPointercancel={cancel} onKeydown={key}>
       <div class="awb-board-region-box" style={{left:region.value.x*100+'%',top:region.value.y*100+'%',width:region.value.width*100+'%',height:region.value.height*100+'%'}}/>
       <div class="awb-board-region-actions" onPointerdown={e=>e.stopPropagation()} onPointerup={e=>e.stopPropagation()}>

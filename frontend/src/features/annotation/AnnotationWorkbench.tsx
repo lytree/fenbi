@@ -5,6 +5,7 @@ import LectureStageIcon from './LectureStageIcon'
 import DesktopLectureButton from '../../components/editor/DesktopLectureButton'
 import { LectureQuickTools, LecturePageOverview, LECTURE_DOCKS, readLectureDock, saveLectureDock, type LectureDock } from './LectureQuickTools'
 import BoardRegionSelector, { type BoardRegion } from './BoardRegionSelector'
+import { downloadQuestionPng, mapQuestionRegion, visibleQuestionArea, type QuestionCaptureArea } from './question-export'
 import { downloadWhiteboardPng } from './whiteboard-export'
 import { verifiedHistorySnapshot } from './history-snapshot'
 import {
@@ -139,6 +140,9 @@ export default defineComponent({
     const whiteboardOpen = ref(false)
     const boardPage = ref(1)
     const boardRegionOpen=ref(false)
+    const questionRegion=ref<QuestionCaptureArea|null>(null)
+    const questionExportBusy=ref(false)
+    let questionExportController:AbortController|null=null
     let previousTool: AnnotationTool = 'browse'
     const tool = ref<AnnotationTool>('browse')
     const toggleTools = () => {
@@ -556,6 +560,37 @@ export default defineComponent({
       markChanged(true)
     }
 
+    const cancelQuestionCapture = () => {
+      questionRegion.value=null
+      questionExportController?.abort()
+    }
+    const beginCapture=()=>{
+      if(questionExportBusy.value)return
+      textEditor.value=null;menuOpen.value=false;penSettingsOpen.value=false;globalMessage.value=""
+      if(whiteboardOpen.value){if(activePage.value?.loaded)boardRegionOpen.value=true;return}
+      const page=pageSurface.value,box=viewport.value
+      if(!page||!box||page.querySelector('.awb-page-loading')){globalMessage.value='题面尚未加载完成';return}
+      const area=visibleQuestionArea(page,box)
+      if(!area){globalMessage.value='没有可见的题面区域，请先调整缩放';return}
+      questionRegion.value=area
+    }
+    const exportQuestion=async(region?:BoardRegion)=>{
+      if(questionExportBusy.value)return
+      const page=pageSurface.value
+      if(!page||page.querySelector('.awb-page-loading')){globalMessage.value='题面尚未加载完成';return}
+      const controller=new AbortController()
+      questionExportController=controller;questionExportBusy.value=true;questionRegion.value=null;textEditor.value=null;menuOpen.value=false;globalMessage.value=""
+      const filename=(paperName.value||'试卷')+' - 第'+(qIndex.value+1)+'题'+(region?' - 选区':'')
+      let timedOut=false
+      const timeout=window.setTimeout(()=>{timedOut=true;controller.abort()},45_000)
+      try{
+        await nextTick()
+        if(!controller.signal.aborted)await downloadQuestionPng(page,filename,region,controller.signal)
+        if(!controller.signal.aborted)globalMessage.value='题面 PNG 已导出'
+      }catch(error){if(timedOut)globalMessage.value='题面截图超时，请缩小截图范围或逐步讲稿导出';else if(!controller.signal.aborted)globalMessage.value=errorMessage(error)}
+      finally{window.clearTimeout(timeout);if(questionExportController===controller){questionExportController=null;questionExportBusy.value=false}}
+    }
+    const exportCurrent=()=>whiteboardOpen.value?void exportBoard():void exportQuestion()
     const exportBoard = async (region?: BoardRegion) => {
       const state = activePage.value
       const canvas = root.value?.querySelector<HTMLCanvasElement>('.awb-whiteboard canvas')
@@ -817,7 +852,7 @@ export default defineComponent({
     }
 
     const onKeydown = (event: KeyboardEvent) => {
-      if(boardRegionOpen.value){if(event.key==='Escape'){event.preventDefault();boardRegionOpen.value=false}return}
+      if(boardRegionOpen.value||questionRegion.value){if(event.key==='Escape'){event.preventDefault();boardRegionOpen.value=false;questionRegion.value=null}return}
       if (event.defaultPrevented || event.altKey) return
       if (pagesOpen.value) { if (event.key === 'Escape') { event.preventDefault(); pagesOpen.value = false }; return }
       if (menuOpen.value && event.key === 'Escape') { event.preventDefault(); menuOpen.value = false; return }
@@ -825,6 +860,7 @@ export default defineComponent({
       const target = event.target instanceof HTMLElement ? event.target : null
       const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
       const mod = event.ctrlKey || event.metaKey
+      if(mod&&event.shiftKey&&event.key.toLowerCase()==='s'&&!typing){event.preventDefault();beginCapture();return}
       if (mod && event.key.toLowerCase() === 's') {
         event.preventDefault()
         saveActiveNow()
@@ -862,7 +898,7 @@ export default defineComponent({
 
     const onTouchStart = (event: TouchEvent) => {
       touchStart = null
-      if (tool.value !== 'browse' || event.touches.length !== 1) return
+      if (tool.value !== 'browse' || boardRegionOpen.value || questionRegion.value || questionExportBusy.value || event.touches.length !== 1) return
       const target = event.target as HTMLElement | null
       if (target?.closest('button, a, input, textarea, select, .awb-text-note, summary, .awb-whiteboard, .awb-teaching-overlay, .awb-teaching-dock')) return
       touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY, id: event.touches[0].identifier }
@@ -963,7 +999,8 @@ export default defineComponent({
       }
     }
 
-    watch([whiteboardOpen,boardPage,qIndex,stepIndex,sequence,view,tool],()=>{boardRegionOpen.value=false})
+    watch([whiteboardOpen,boardPage,qIndex,stepIndex,sequence,view,tool,context],()=>{boardRegionOpen.value=false;cancelQuestionCapture()})
+    watch(zoom,cancelQuestionCapture)
     watch([qIndex, stepIndex, sequence, view], () => {
       if (loading.value || !questions.value.length) return
       if (viewport.value) {
@@ -985,6 +1022,7 @@ export default defineComponent({
       surfaceObserver?.disconnect()
       if (!element) return
       const measure = () => {
+        if(questionRegion.value)questionRegion.value=null
         pageHeight.value = Math.max(slideHeight, element.offsetHeight)
         if (fitMode.value) fitSlide()
       }
@@ -996,7 +1034,7 @@ export default defineComponent({
     watch(viewport, box => {
       viewportObserver?.disconnect()
       if (!box) return
-      viewportObserver = new ResizeObserver(() => { if (fitMode.value) fitSlide() })
+      viewportObserver = new ResizeObserver(() => { if(questionRegion.value)questionRegion.value=null; if (fitMode.value) fitSlide() })
       viewportObserver.observe(box)
       fitSlide()
     })
@@ -1010,6 +1048,7 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      cancelQuestionCapture()
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('online', onOnline)
       window.removeEventListener('beforeunload', beforeUnload)
@@ -1110,7 +1149,7 @@ export default defineComponent({
       const qScope = questionScope.value
       const questionState = qScope ? pages.get(scopeKey(qScope)) : null
       const pageState = whiteboardOpen.value ? questionState : state
-      const pageTool = whiteboardOpen.value||q.historyVerified===false ? 'browse' : tool.value
+      const pageTool = whiteboardOpen.value||questionRegion.value||questionExportBusy.value||q.historyVerified===false ? 'browse' : tool.value
       const steps = currentSteps.value
       const step = currentStep.value
       const options = normalizeOptions(q.options)
@@ -1233,7 +1272,7 @@ export default defineComponent({
                 onPrev={prev} onNext={next} onUndo={undo} onRedo={redo}
                 onPages={() => { pagesOpen.value = !pagesOpen.value; penSettingsOpen.value = false }} onBoard={toggleWhiteboard}
                 onPen-settings={() => { penSettingsOpen.value = !penSettingsOpen.value }} />
-              <TeachingAids embedded menuTrigger={aidsRequest.value} resetKey={[context.value?.paperGid,q.gid,view.value,stepIndex.value,whiteboardOpen.value,boardPage.value,tool.value,boardRegionOpen.value].join("|")} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
+              <TeachingAids embedded selectionOpen={boardRegionOpen.value||!!questionRegion.value} exportBusy={questionExportBusy.value} onCapture={beginCapture} onExport={exportCurrent} menuTrigger={aidsRequest.value} resetKey={[context.value?.paperGid,q.gid,view.value,stepIndex.value,whiteboardOpen.value,boardPage.value,tool.value,boardRegionOpen.value,!!questionRegion.value,questionExportBusy.value].join("|")} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
               {tool.value !== 'browse' && <div class="awb-tools" role="toolbar" aria-label="批注工具">
                 <div class="awb-tool-group">
                   {(Object.keys(TOOL_LABELS) as AnnotationTool[]).filter(item => item !== 'browse').map(item => (
@@ -1304,11 +1343,11 @@ export default defineComponent({
                 )
                 : null}
 
-              <div ref={viewport} class="awb-viewport">
+              <div ref={viewport} class="awb-viewport" onScroll={()=>{if(questionRegion.value)questionRegion.value=null}}>
                 <div class="awb-page-holder" style={holderStyle}>
                   <div
                     ref={pageSurface}
-                    class={['awb-page', `view-${view.value}`, `tool-${pageTool}`, pageState?.status === 'loading' && 'is-loading']}
+                    class={['awb-page', `view-${view.value}`, `tool-${pageTool}`, pageState?.status === 'loading' && 'is-loading',questionExportBusy.value&&'is-exporting']}
                     style={pageStyle}
                   >
                     <div class="awb-question-content">
@@ -1345,12 +1384,14 @@ export default defineComponent({
                         : null}
                     </div>
 
-                    {renderAnnotationLayers(pageState, pageHeight.value, pageTool, !whiteboardOpen.value, false)}
+                    {renderAnnotationLayers(pageState, pageHeight.value, pageTool, !whiteboardOpen.value&&!questionRegion.value&&!questionExportBusy.value, false)}
 
                   </div>
                 </div>
               </div>
 
+              {questionRegion.value&&<BoardRegionSelector surfaceName="题面" class="awb-question-region" style={{position:'fixed',inset:'auto',left:questionRegion.value.left+'px',top:questionRegion.value.top+'px',width:questionRegion.value.width+'px',height:questionRegion.value.height+'px'}} onCancel={()=>{questionRegion.value=null}} onConfirm={(relative:BoardRegion)=>{const area=questionRegion.value;if(area)void exportQuestion(mapQuestionRegion(area.region,relative))}}/>}
+              {questionExportBusy.value&&<div class="awb-question-export-status" role="status">正在生成题面 PNG… <button type="button" class="ghost sm" onClick={cancelQuestionCapture}>取消</button></div>}
               {whiteboardScope.value && whiteboardOpen.value && (
                 <section class="awb-whiteboard" aria-label="试卷白板" id="awb-paper-whiteboard">
                   <header class="awb-whiteboard-head">

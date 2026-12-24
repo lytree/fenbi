@@ -529,3 +529,8 @@
 .awb-board-region-box{position:absolute;border:2px solid var(--awb-accent);box-shadow:0 0 0 200vmax var(--lecture-lens-shadow);pointer-events:none}
 .awb-board-region-actions{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center;padding:5px;border-radius:6px;background:var(--awb-panel);border:1px solid var(--awb-line);cursor:default;white-space:nowrap}
 .awb-board-region:focus-visible .awb-board-region-box{outline:2px solid var(--awb-accent);outline-offset:2px}
+
+.awb-question-region{position:fixed;inset:auto;z-index:35}
+.awb-question-export-status{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:36;background:var(--awb-panel);border:1px solid var(--awb-line);border-radius:8px;padding:8px 12px;display:flex;gap:8px;align-items:center;color:var(--awb-ink);white-space:nowrap}
+
+.awb-page.is-exporting .awb-question-content{pointer-events:none}

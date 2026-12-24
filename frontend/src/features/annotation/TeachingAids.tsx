@@ -6,8 +6,8 @@ const labels: Record<Mode, string> = { none: '关闭辅助', spotlight: '聚光�
 /** 授课辅助均为临时显示状态，不写入题库、试卷白板或批注。 */
 export default defineComponent({
   name: 'TeachingAids',
-  props: { embedded: Boolean, menuTrigger: { type: Number, default: 0 }, resetKey: { type: String, default: "" } },
-  emits: ['zoom-in', 'zoom-out', 'fit', 'menu-change'],
+  props: { embedded: Boolean, menuTrigger: { type: Number, default: 0 }, resetKey: { type: String, default: "" }, selectionOpen: Boolean, exportBusy: Boolean },
+  emits: ['zoom-in', 'zoom-out', 'fit', 'menu-change', 'capture', 'export'],
   setup(props, { emit }) {
     const menu = ref(false)
     watch(() => props.menuTrigger, () => { if (props.embedded) menu.value = !menu.value })
@@ -183,7 +183,7 @@ export default defineComponent({
       }
     }
     function key(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || props.selectionOpen) return
       if (mode.value !== 'none') {
         closeMode()
         event.preventDefault(); event.stopImmediatePropagation()
@@ -232,6 +232,8 @@ export default defineComponent({
           <button type="button" class="ghost" onClick={() => emit('zoom-in')}>＋ 放大题面</button>
           <button type="button" class="ghost" onClick={() => emit('zoom-out')}>− 缩小题面</button>
           <button type="button" class="ghost" onClick={() => { emit('fit'); menu.value = false }}>适应屏幕</button>
+          <button type="button" class="ghost" disabled={props.exportBusy} onClick={()=>{closeMode();menu.value=false;emit('capture')}}>区域截图 PNG</button>
+          <button type="button" class="ghost" disabled={props.exportBusy} onClick={()=>{closeMode();menu.value=false;emit('export')}}>导出当前题面/白板 PNG</button>
         </div>}
         {timerVisible.value && <section class="awb-aid-timer" aria-label="课堂计时器">
           <header><b>课堂倒计时</b><button type="button" class="ghost sm" aria-label="关闭计时器" onClick={hideTimer}>×</button></header>
