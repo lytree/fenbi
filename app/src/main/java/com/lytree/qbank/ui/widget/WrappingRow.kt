@@ -55,10 +55,3 @@ class WrappingRow @JvmOverloads constructor(
         }
     }
 }
-
-/** Pure responsive policy shared with JVM tests. */
-internal object AnswerDisplayPolicy {
-    fun stackAnswers(hasOptions: Boolean, correct: String, mine: String, fontScale: Float) =
-        !hasOptions || correct.length > 10 || mine.length > 10 ||
-            correct.contains('\n') || mine.contains('\n') || fontScale > 1.25f
-}

@@ -4,13 +4,10 @@ import com.lytree.qbank.ui.*
 import com.lytree.qbank.ui.render.InlineMarkdown
 import com.lytree.qbank.ui.render.MaterialRenderer
 import com.lytree.qbank.ui.render.MathRenderer
-import com.lytree.qbank.ui.widget.AnswerDisplayPolicy
 
 import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.view.View
-import android.view.ViewGroup
-import android.widget.LinearLayout
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import androidx.core.content.ContextCompat
@@ -171,24 +168,13 @@ object AnswerSummary {
             )
         )
 
-        // 复杂答案、窄窗及高字号均纵向展开；不会挤成两个不可读的半列。
-        val correctText = b.tvCorrectValue.text.toString()
-        val mineText = b.tvMineValue.text.toString()
+        // Always keep both answers on one horizontal row. Long content scrolls without truncation,
+        // even in a narrow split pane or at elevated text scale; explicit newlines are displayed as spaces.
         b.mineGroup.visibility = if (q.type.hasOptions && r.correct && !r.pending && !r.pendingReview && userAnswer.isNotBlank()) View.GONE else View.VISIBLE
-        val stacked = AnswerDisplayPolicy.stackAnswers(q.type.hasOptions, correctText, mineText, fontScale)
-        b.answerColumns.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        listOf(b.correctGroup, b.mineGroup).forEach { group ->
-            group.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            group.gravity = android.view.Gravity.CENTER_VERTICAL
-            group.layoutParams = LinearLayout.LayoutParams(
-                if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else 0, ViewGroup.LayoutParams.WRAP_CONTENT,
-                if (stacked) 0f else 1f
-            ).apply { if (stacked && group === b.mineGroup) topMargin = (10 * ctx.resources.displayMetrics.density).toInt() }
-        }
         listOf(b.tvCorrectValue, b.tvMineValue).forEach { value ->
             value.setTextSize(TypedValue.COMPLEX_UNIT_PX, ctx.resources.getDimension(R.dimen.fb_answer_value_size) * fontScale)
-            value.layoutParams = LinearLayout.LayoutParams(if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+        b.answerRowScroll.scrollTo(0, 0)
 
         // 待评 / 已确认 / 部分得分都要明确；0 分确认与尚未评分不能混为一谈。
         val status = when {
