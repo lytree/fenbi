@@ -142,12 +142,13 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
 }
 .awb-conflict { grid-row: 1; }
 .awb-viewport { grid-row: 2; }
 .awb-tools { grid-row: 3; }
-.awb-progress { grid-row: 4; }
+.awb-footer { grid-row: 4; }
+.awb-progress { grid-row: 5; }
 .awb-tools {
   display: flex;
   align-items: center;
@@ -269,43 +270,23 @@
 .awb-text-editor-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 9px; }
 
 .awb-footer {
-  position: absolute;
-  grid-row: 2;
+  grid-row: 4;
   z-index: 10;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100% - 24px);
+  min-width: 0;
+  min-height: 0;
+  max-height: 26vh;
+  overflow: auto;
   box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 8px;
+  padding: 8px 12px;
   background: var(--awb-panel);
-  border: 1px solid var(--awb-line);
-  border-radius: 14px;
-  box-shadow: var(--shadow-secondary);
-  opacity: 0;
-  transition: opacity .16s ease;
-
-  &.is-visible, &:has(:focus-visible) { opacity: 1; }
-
-  // 首次触摸只唤出工具栏，避免点击透明按钮。
-  &:not(.is-visible):not(:has(:focus-visible)) > * { pointer-events: none; }
-
-  // 标记时只在画布下方的留白唤出，透明区域仍可落笔。
-  .awb-tools ~ &:not(.is-visible):not(:has(:focus-visible)) { pointer-events: none; }
-
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 100% 0 -13px;
-    pointer-events: auto;
-  }
+  border-top: 1px solid var(--awb-line);
 }
+.awb-content-jump { flex-shrink: 0; }
 .awb-footer > span { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .awb-footer .awb-view-tabs { padding: 0 6px; }
 .awb-footer .awb-tool-group { border: none; padding: 0; }

@@ -14,7 +14,7 @@ import {
   type AnnotationTool,
 } from './annotation-model'
 import { annotationHref, readAnnotationQuery, updateAnnotationQuery } from './annotation-route'
-import { askConfirm } from '../editor/paper-store'
+import { askConfirm, TYPE_LABEL } from '../editor/paper-store'
 import type { LessonStep } from '../lesson/lesson'
 import { defaultLessonSteps, visibleSteps } from '../lesson/lesson'
 import { renderMaterial, renderStem, plain } from '../../shared/render/markdown'
@@ -132,19 +132,6 @@ export default defineComponent({
     const whiteboardOpen = ref(false)
     const boardPage = ref(1)
     let previousTool: AnnotationTool = 'browse'
-    const footerHovered = ref(false)
-    const footerTapped = ref(false)
-    let footerTimer: number | undefined
-    const hideTappedFooter = () => {
-      window.clearTimeout(footerTimer)
-      footerTapped.value = false
-    }
-    const showTappedFooter = () => {
-      if (footerHovered.value) return
-      window.clearTimeout(footerTimer)
-      footerTapped.value = true
-      footerTimer = window.setTimeout(hideTappedFooter, 3000)
-    }
     const tool = ref<AnnotationTool>('browse')
     const toggleTools = () => {
       tool.value = tool.value === 'browse' ? 'pen' : 'browse'
@@ -784,6 +771,13 @@ export default defineComponent({
       fitMode.value = true
     }
 
+    const jumpToContent = (selector: string) => {
+      const target = pageSurface.value?.querySelector<HTMLElement>(selector)
+      const box = viewport.value
+      if (!target || !box) return
+      box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - 16
+    }
+
     const changeZoom = (delta: number) => {
       fitMode.value = false
       zoom.value = Math.min(3, Math.max(0.3, Math.round((zoom.value + delta) * 100) / 100))
@@ -980,7 +974,6 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
-      window.clearTimeout(footerTimer)
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('online', onOnline)
       window.removeEventListener('beforeunload', beforeUnload)
@@ -1255,7 +1248,7 @@ export default defineComponent({
                 )
                 : null}
 
-              <div ref={viewport} class="awb-viewport" onPointerdown={hideTappedFooter}>
+              <div ref={viewport} class="awb-viewport">
                 <div class="awb-page-holder" style={holderStyle}>
                   <div
                     ref={pageSurface}
@@ -1265,7 +1258,7 @@ export default defineComponent({
                     <div class="awb-question-content">
                       <div class="awb-slide-head">
                         <span class="awb-q-no">{qIndex.value + 1}</span>
-                        <span>{q.type}</span>
+                        <span>{(TYPE_LABEL as Record<string, string>)[q.type] ?? q.type}</span>
                         {q.score ? <span>{q.score} 分</span> : null}
                         {step?.isKeyPoint ? <span class="awb-key">★ 重点</span> : null}
                       </div>
@@ -1336,14 +1329,7 @@ export default defineComponent({
                 </section>
                 : <button type="button" class="ghost sm awb-whiteboard-trigger" aria-expanded="false" aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}>试卷白板 ↓</button>)}
 
-              <footer class={['awb-footer', (footerHovered.value || footerTapped.value) && 'is-visible']}
-                onPointerenter={event => {
-                  if (event.pointerType === 'mouse') footerHovered.value = true
-                }}
-                onPointerleave={event => {
-                  if (event.pointerType === 'mouse') footerHovered.value = false
-                }}
-                onClick={showTappedFooter}>
+              <footer class="awb-footer" aria-label="讲题操作栏">
                 {focusMode.value && <a class="awb-back" href="/web/" title="返回题库编辑器">← 题库</a>}
                 <button type="button" class={['ghost sm', catalogOpen.value && 'on']} aria-expanded={catalogOpen.value}
                   onClick={() => { catalogOpen.value = !catalogOpen.value }}>目录</button>
@@ -1355,6 +1341,11 @@ export default defineComponent({
                     (sequence.value !== 'lesson' || stepIndex.value >= currentSteps.value.length - 1)}>
                   下一页 →
                 </button>
+                {material && (view.value === 'question' || step?.showMaterial) &&
+                  <div class="awb-tool-group awb-content-jump">
+                    <button type="button" class="ghost sm" onClick={() => jumpToContent('.awb-material')}>材料</button>
+                    <button type="button" class="ghost sm" onClick={() => jumpToContent('.awb-step-body, .awb-body-html')}>题目 ↓</button>
+                  </div>}
                 <div class="awb-view-tabs">
                   <div class="seg">
                     {(['question', 'answer', 'analysis'] as ViewMode[]).map(item => (
