@@ -222,6 +222,7 @@ class ExamActivity : AppCompatActivity() {
     private var submitting = false
     private var revealAnswers = false
     private var inkMode = false
+    private var ignoreBackTapUntil = 0L
     /** 紧凑模式：收紧题干行距与选项留白。 */
     private var compactMode = false
     /** 背题模式：只读展示答案，不把查看答案计作作答；仅本次会话有效。 */
@@ -902,7 +903,12 @@ class ExamActivity : AppCompatActivity() {
                 .coerceIn(-(title.width / 2), title.width / 2)
             title.setPadding(offset.coerceAtLeast(0), 0, (-offset).coerceAtLeast(0), 0)
         }
-        binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        binding.btnExamBack.setOnClickListener {
+            // Closing ink exposes this button underneath. Consume any immediate repeat tap.
+            if (!inkMode && android.os.SystemClock.uptimeMillis() >= ignoreBackTapUntil) {
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
         binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
         // 单题浏览时这两个按钮在顶栏（紧挨答题卡），作用于当前正在看的那道题
         binding.btnMarkTop.setOnClickListener { currentQuestion()?.let { toggleMark(it) } }
@@ -1315,7 +1321,7 @@ class ExamActivity : AppCompatActivity() {
                 onInkClicked = { qq -> startInkFor(qq) },
                 onNoteClicked = { qq -> showNoteDialog(qq) },
                 onAnswerChanged = { qq -> onSplitAnswered(qq) },
-                bindExamEnd = ::bindExamEnd,
+                // The split question pane is for reading/answering, not the whole-paper submit footer.
                 onTextAnswerChanged = { qq -> onTextAnswered(qq) },
                 onStructuredAnswerChanged = { qq, payload, summary -> onStructuredAnswered(qq, payload, summary) },
                 onFullScreenWrite = { qq, text -> launchFullScreenWriting(qq, text) },
@@ -1436,7 +1442,9 @@ class ExamActivity : AppCompatActivity() {
             styleInkButton = { }
         )
         inkToolbar.onModeChanged = { on ->
+            if (inkMode && !on) ignoreBackTapUntil = android.os.SystemClock.uptimeMillis() + 450L
             inkMode = on
+            binding.btnExamBack.isEnabled = !on
             window.applySystemBarIcons(darkIcons = !on && !nightMode)
             binding.examInfo.foreground = if (on) android.graphics.drawable.ColorDrawable(0x2C000000) else null
             binding.pager.isUserInputEnabled = !on

@@ -4,6 +4,8 @@ import android.view.LayoutInflater
 import android.view.View
 import com.lytree.qbank.databinding.ActivityExamBinding
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import com.lytree.qbank.ui.exam.configurePracticeInk
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,5 +30,40 @@ class ExamInkBarLayoutTest {
         root.layout(0, 0, 1080, 1920)
         assertEquals(0, b.inkBar.root.top)
         assertEquals(b.topBar.bottom, b.inkBar.root.bottom)
+    }
+
+    @Test
+    fun practiceInkToolsHaveSafeInsetsAndKeepTouchTargetsOnWideAndNarrowWindows() {
+        val ctx = RuntimeEnvironment.getApplication().apply { setTheme(R.style.Theme_QBank) }
+        val density = ctx.resources.displayMetrics.density
+        val b = ActivityExamBinding.inflate(LayoutInflater.from(ctx))
+        b.configurePracticeInk()
+        b.inkBar.root.visibility = View.VISIBLE
+        fun layout(widthDp: Int) {
+            val w = (widthDp * density).toInt()
+            val h = (640 * density).toInt()
+            repeat(3) {
+                // Simulate the next traversal after an inset change during layout.
+                b.inkBar.inkBarContent.forceLayout()
+                b.inkBar.root.forceLayout()
+                b.root.forceLayout()
+                b.root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                b.root.layout(0, 0, w, h)
+            }
+        }
+        for (widthDp in listOf(960,360,320)) {
+            layout(widthDp)
+            val row = b.inkBar.inkBarContent
+            val close = b.inkBar.btnInkClose
+            val clear = b.inkBar.btnInkClear
+            val expected = (((widthDp - 288) / 2).coerceIn(8,64)*density).toInt()
+            assertEquals(expected, row.paddingStart)
+            assertEquals(expected, row.paddingEnd)
+            assertEquals((48*density).toInt(), close.width)
+            assertEquals((48*density).toInt(), clear.width)
+            assertTrue("width=$widthDp close.left=${close.left}, inset=$expected", close.left >= expected)
+            assertTrue("width=$widthDp right inset=${row.width-clear.right}, expected=$expected", row.width-clear.right >= expected)
+            assertTrue(b.inkBar.root.isClickable)
+        }
     }
 }

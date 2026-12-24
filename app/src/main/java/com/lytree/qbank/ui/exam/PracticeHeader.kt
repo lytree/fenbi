@@ -38,7 +38,7 @@ internal fun com.lytree.qbank.databinding.ViewFbInkBarBinding.configurePracticeT
     val pad = (6 * density).toInt()
     with(inkBar) {
         val actions = listOf(btnInkClose, btnInkPen, btnInkEraser, btnInkUndo, btnInkRedo, btnInkClear)
-        // 额外宽度分给按钮之间的空隙，使两端图标靠近屏幕边缘。
+        // Keep both edge actions away from underlying navigation; preserve 48dp hit targets.
         actions.forEachIndexed { index, button ->
             button.setPadding(0, pad, 0, pad)
             button.layoutParams = LinearLayout.LayoutParams((48 * density).toInt(), -1)
@@ -48,6 +48,22 @@ internal fun com.lytree.qbank.databinding.ViewFbInkBarBinding.configurePracticeT
             }
         }
     }
+    // Responsive horizontal safe area: 64dp on wide tablets; keep the six 48dp
+    // actions available on phones, with horizontal scrolling on very narrow windows.
+    fun applySafeInsets(widthPx: Int) {
+        val available = (widthPx / density - 6 * 48).toInt() / 2
+        val inset = (available.coerceIn(8, 64) * density).toInt()
+        val content = inkBar.inkBarContent
+        if (content.paddingStart != inset || content.paddingEnd != inset) {
+            content.setPaddingRelative(inset, content.paddingTop, inset, content.paddingBottom)
+        }
+    }
+    inkBar.root.isClickable = true // empty parts of the overlay must consume taps too
+    applySafeInsets((root.resources.configuration.screenWidthDp * density).toInt())
+    inkBar.root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+        applySafeInsets(right - left)
+    }
     inkBar.btnInkClose.setImageResource(R.drawable.ic_fb_close)
+    inkBar.btnInkClose.contentDescription = root.resources.getString(R.string.action_close_ink)
     inkBar.btnInkShade.visibility = View.GONE
 }

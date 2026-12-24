@@ -101,13 +101,70 @@ class ExamAutoAdvanceUiTest {
             Thread.sleep(800)
             assertEquals("last material item stays on same question", 4, field(a, "currentPos"))
             assertDraft(db, record, first + 4, "B")
-            onUi { method(a, "closeSplit"); method(a, "setBrowseMode", false); method(a, "jumpTo", 5) }
+            // The final page must not expose a whole-paper submit/card footer in split mode.
+            val split = field(a, "splitPane") as SplitPaneController
+            onUi { split.showQuestion(5) }
+            awaitSplitLocated(a,0)
+            UiTestSync.await("last split question visible") {
+                device.findObject(UiSelector().text("甲六")).exists()
+            }
+            captureSplitEvidence("split-final-no-footer")
+            onUi {
+                val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }
+                    .invoke(split) as androidx.core.widget.NestedScrollView
+                val footer = scroll.findViewById<View>(R.id.examEnd)
+                assertEquals("no submit/card footer on last split question", View.GONE, footer.visibility)
+                val q = (field(a, "questions") as List<*>)[5]!!
+                a.javaClass.getDeclaredMethod("startInkFor", q.javaClass).apply { isAccessible = true }.invoke(a,q)
+            }
+            UiTestSync.await("split ink overlay visible") { onUi { field(a, "inkMode") == true } }
+            captureSplitEvidence("split-ink-inset")
+            onUi {
+                val close = a.findViewById<View>(R.id.btnInkClose)
+                val clear = a.findViewById<View>(R.id.btnInkClear)
+                val back = a.findViewById<View>(R.id.btnExamBack)
+                val density = a.resources.displayMetrics.density
+                val closePos = IntArray(2); close.getLocationOnScreen(closePos)
+                val clearPos = IntArray(2); clear.getLocationOnScreen(clearPos)
+                val overlay = a.findViewById<View>(R.id.inkBar)
+                val barPos = IntArray(2); overlay.getLocationOnScreen(barPos)
+                assertTrue("edge tools inset from screen edges", closePos[0] > barPos[0] && clearPos[0]+clear.width < barPos[0]+overlay.width)
+                assertTrue("48dp hit targets retained", close.width >= (48*density).toInt() && clear.width >= (48*density).toInt())
+                assertFalse("underlying back disabled while annotating", back.isEnabled)
+                assertTrue("close annotation", close.performClick())
+                assertEquals(false, field(a, "inkMode"))
+                // Reproduce a rapid second tap directed at the newly revealed back control.
+                back.performClick()
+                assertTrue("rapid tap must not close split", split.isOpen)
+                assertFalse(a.isFinishing)
+            }
+            // A real touch on the moved close control must also preserve the current split view.
+            onUi {
+                val q = (field(a, "questions") as List<*>)[5]!!
+                a.javaClass.getDeclaredMethod("startInkFor", q.javaClass).apply { isAccessible = true }.invoke(a,q)
+            }
+            UiTestSync.await("annotation reopened") { onUi { field(a, "inkMode") == true } }
+            val closePoint = onUi {
+                val close = a.findViewById<View>(R.id.btnInkClose)
+                val xy = IntArray(2); close.getLocationOnScreen(xy)
+                Pair(xy[0] + close.width/2, xy[1] + close.height/2)
+            }
+            assertTrue("physical tap on close annotation", device.click(closePoint.first, closePoint.second))
+            UiTestSync.await("physical tap closes annotation only") { onUi { field(a, "inkMode") == false && split.isOpen } }
+            Thread.sleep(550)
+            onUi { assertTrue("deliberate exit still works", a.findViewById<View>(R.id.btnExamBack).performClick()) }
+            UiTestSync.await("split closed intentionally") { onUi { !split.isOpen } }
+            onUi { method(a, "setBrowseMode", false); method(a, "jumpTo", 5) }
             Thread.sleep(450)
             click("甲六")
             Thread.sleep(800)
             assertEquals("last question does not submit or move", 5, field(a, "currentPos"))
             assertEquals(false, field(a, "submitted"))
             assertDraft(db, record, first + 5, "A")
+            // Normal single-question mode submits from its separate answer-card/summary entry.
+            // Do not mistake an off-screen, recycled footer for the active question view.
+            assertTrue("normal answer card remains available", UiTestSync.visible(UiSelector().resourceId("com.lytree.qbank:id/btnCard"), "normal answer card").click())
+            UiTestSync.visible(UiSelector().resourceId("com.lytree.qbank:id/btnSubmit"), "normal answer-card submit button")
         } finally {
             activity?.let { UiTestSync.finishMatching { candidate -> candidate is ExamActivity && candidate.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId } }
             DbWrites.flush()
@@ -127,6 +184,15 @@ class ExamAutoAdvanceUiTest {
             db.writableDatabase.delete("questions", "id BETWEEN ? AND ?", arrayOf(first.toString(), (first + 5).toString()))
             db.close()
         }
+    }
+
+    private fun captureSplitEvidence(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("captureSplitInk") != "true") return
+        val dir = java.io.File(context.getExternalFilesDir(null), "split-ink-qa")
+        dir.mkdirs()
+        device.waitForIdle(1_000)
+        Thread.sleep(450) // capture the rendered frame, not the previous frame
+        assertTrue("capture $name", device.takeScreenshot(java.io.File(dir,"$name.png")))
     }
 
     private fun seed(db: QBankDb) {
