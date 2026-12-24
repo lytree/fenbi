@@ -15,13 +15,14 @@ namespace QBank.Lecture;
 public sealed class LectureWindow:Window
 {
     private static readonly SolidColorBrush Dark=new(Color.FromRgb(25,25,28)), Panel=new(Color.FromRgb(42,42,49)), Accent=new(Color.FromRgb(118,100,160));
+    private static readonly SolidColorBrush StageCard=new(Color.FromRgb(255,255,255)), StageInk=new(Color.FromRgb(35,33,43)), StageMuted=new(Color.FromRgb(105,100,118)), StageLine=new(Color.FromRgb(222,219,232));
     private readonly Grid stage=new(){Background=Brushes.Black};
     private readonly Grid contentStage=new(){Background=Brushes.Black};
     private readonly TeachingAidLayer aidLayer;
     private LectureProjectionWindow? projection;
     private readonly DispatcherTimer projectionTick=new(){Interval=TimeSpan.FromMilliseconds(100)};
     private bool projectionBlank;
-    private readonly TextBlock projectionStatus=new(){Foreground=Brushes.LightGreen,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5),Visibility=Visibility.Collapsed};
+    private readonly TextBlock projectionStatus=new(){Foreground=new SolidColorBrush(Color.FromRgb(23,100,79)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4),FontSize=11,Visibility=Visibility.Collapsed};
     private long lastDisplayCheck;
     private Rect? lastDisplayBounds;
     private readonly Border aidPanel=new(){Visibility=Visibility.Collapsed,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(8,8,8,12),Background=Dark,CornerRadius=new CornerRadius(8),Padding=new Thickness(8)};
@@ -34,8 +35,8 @@ public sealed class LectureWindow:Window
     private bool autoFit=true;
     private double lectureZoom=1;
     private Action<double>? revealHandler;
-    private readonly Grid toolbar=new(){Background=Dark,Margin=new Thickness(0,0,0,5)};
-    private readonly TextBlock status=new(){Foreground=Brushes.LightGray,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6),TextWrapping=TextWrapping.Wrap,MaxWidth=130};
+    private readonly LectureStageDock toolbar=new(){Margin=new Thickness(12,8,12,10)};
+    private readonly TextBlock status=new(){Foreground=StageMuted,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4),TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=96,FontSize=11};
     private readonly Button nextButton,prevButton,pageButton;
     private readonly ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Top,Margin=new Thickness(16,8,16,8)};
     private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(800)};
@@ -103,32 +104,31 @@ public sealed class LectureWindow:Window
         projectionTick.Tick+=(_,_)=>RefreshProjection();
         StateChanged+=(_,_)=>RefreshProjection();
         LocationChanged+=(_,_)=>{if(projection?.Target is not null){lastDisplayCheck=0;RefreshProjection();}};
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        var left=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center};
-        var middle=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        var right=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
-        toolbar.Children.Add(left);Grid.SetColumn(middle,1);toolbar.Children.Add(middle);Grid.SetColumn(right,2);toolbar.Children.Add(right);
+        var left=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        var middle=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        var right=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        toolbar.Children.Add(StageGroup(left,"左侧管理"));
+        toolbar.Children.Add(StageGroup(middle,"中央授课工具"));
+        toolbar.Children.Add(StageGroup(right,"右侧翻页"));
         left.Children.Add(MenuButton("☰","讲题菜单",()=>
         [
             ("选择试卷",()=>_ = Safe(PickPaper)),("历史作答快照",()=>_ = Safe(PickHistory)),("切换服务器/账号",()=>_ = Safe(SignOut)),
             ("副屏演示 / 选择显示器",ChooseProjection),("副屏黑屏 / 恢复（F8）",ToggleProjectionBlank),("结束副屏演示",CloseProjection),("适应 / 窗口模式",ToggleFull),("最小化",()=>WindowState=WindowState.Minimized),("复制当前题文字",CopyQuestion),
             ("同步当前批注",()=>_ = Safe(Flush)),("导出当前批注 JSON",Export),("冲突：采用服务器",()=>_ = Safe(ResolveServer)),
-            ("冲突：保留本机",()=>_ = Safe(ResolveLocal)),("退出",Close)
+            ("冲突：保留本机",()=>_ = Safe(ResolveLocal))
         ]));
-        left.Children.Add(status);left.Children.Add(projectionStatus);
-        var browse=IconButton("↖","浏览题面",()=>SetTool(InkTool.Browse));middle.Children.Add(browse);activeToolButton=browse;browse.Background=Accent;
+        left.Children.Add(IconButton("⇥","退出",Close));left.Children.Add(status);left.Children.Add(projectionStatus);
+        var browse=IconButton("↖","浏览题面",()=>SetTool(InkTool.Browse));middle.Children.Add(browse);activeToolButton=browse;
         middle.Children.Add(IconButton("✎","画笔",()=>SetTool(InkTool.Pen)));
         middle.Children.Add(IconButton("▰","荧光笔",()=>SetTool(InkTool.Highlighter)));
         middle.Children.Add(IconButton("⌫","橡皮",()=>SetTool(InkTool.Eraser)));
         middle.Children.Add(MenuButton("●","颜色",()=>new[]{("#7C3AED","紫"),("#DB2777","粉"),("#DC2626","红"),("#2563EB","蓝"),("#059669","绿"),("#111827","黑")}.Select(c=>(c.Item2,(Action)(()=>{color=c.Item1;ApplyToolProperties();}))).ToArray()));
         middle.Children.Add(MenuButton("≋","粗细",()=>new[]{2d,3d,6d,10d,16d}.Select(n=>($"{n:g} px",(Action)(()=>{width=n;ApplyToolProperties();}))).ToArray()));
         middle.Children.Add(IconButton("↶","撤销",()=>EditState(p=>p.Undo())));
-        middle.Children.Add(IconButton("↷","重做",()=>EditState(p=>p.Redo())));
         middle.Children.Add(IconButton("▤","展开或收起试卷白板",()=>_ = Safe(ToggleBoard)));
         aidMenuButton=MenuButton("⋯","更多授课工具",()=>
         [
+            ("重做",()=>EditState(p=>p.Redo())),
             ("聚光灯",()=>SwitchAid(TeachingAidMode.Spotlight)),("激光笔",()=>SwitchAid(TeachingAidMode.Laser)),
             ("放大镜",()=>SwitchAid(TeachingAidMode.Magnifier)),("遮幕",()=>SwitchAid(TeachingAidMode.Curtain)),("关闭课堂辅助",()=>SetTool(tool)),
             ("课堂计时",()=>SetTimerVisible(countdownPanel.Visibility!=Visibility.Visible)),
@@ -140,15 +140,16 @@ public sealed class LectureWindow:Window
         pageButton=IconButton("0/0","题页总览",()=>_ = Safe(Overview));
         nextButton=IconButton("›","下一题",()=>_ = Safe(()=>Navigate(1)));
         right.Children.Add(prevButton);right.Children.Add(pageButton);right.Children.Add(nextButton);
-        right.Children.Add(MenuButton("▣","材料、答案、解析",()=>
+        middle.Children.Add(MenuButton("▣","材料、答案、解析",()=>
         [
             ("逐步讲稿",()=>_ = Safe(()=>ShowLesson(index,0))),("选择讲稿步骤",()=>_ = Safe(StepOverview)),("整题模式 / 题干与选项",()=>_ = Safe(()=>ShowQuestion(index,"question"))),
             ("材料",()=>_ = Safe(()=>ShowQuestion(index,"material"))),
             ("参考答案",()=>_ = Safe(()=>ShowQuestion(index,"answer"))),
             ("解析",()=>_ = Safe(()=>ShowQuestion(index,"analysis")))
         ]));
-        foreach(var button in left.Children.OfType<Button>().Concat(middle.Children.OfType<Button>()).Concat(right.Children.OfType<Button>()))
-            if(button!=pageButton) AddCaption(button);
+        right.Children.Add(IconButton("▦","题页总览",()=>_ = Safe(Overview)));
+        foreach(var button in toolbar.Buttons){StyleStageButton(button);if(button!=pageButton) AddCaption(button);}
+        PaintStageButton(browse,true);PaintStageButton(nextButton,true);
         stage.SizeChanged+=(_,_)=>{if(aidLayer.Mode==TeachingAidMode.RegionCapture)SetTool(tool);Fit();};
         scroll.ScrollChanged+=(_,e)=>{if(aidLayer.Mode==TeachingAidMode.RegionCapture&&(e.HorizontalChange!=0||e.VerticalChange!=0||e.ViewportHeightChange!=0||e.ViewportWidthChange!=0))SetTool(tool);};
         timer.Tick+=async(_,_)=>{timer.Stop();await Flush();};
@@ -161,22 +162,50 @@ public sealed class LectureWindow:Window
             BorderThickness=new Thickness(0),Padding=new Thickness(8,4,8,4),MinHeight=42,MinWidth=42,Margin=new Thickness(2),FontSize=18};
         AutomationProperties.SetName(b,label);b.Click+=(_,_)=>action();return b;
     }
+    private static Border StageGroup(WrapPanel panel,string name)
+    {
+        var card=new Border{Background=StageCard,BorderBrush=StageLine,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(5),Child=panel};
+        AutomationProperties.SetName(card,name);return card;
+    }
+    private static void PaintStageButton(Button button,bool selected)
+    {
+        button.Background=selected?Accent:StageCard;button.Foreground=selected?Brushes.White:StageInk;
+    }
+    private static void StyleStageButton(Button button)
+    {
+        button.Padding=new Thickness(6,4,6,4);button.Margin=new Thickness(2);button.MinWidth=44;button.MinHeight=44;
+        button.FontSize=12;button.BorderThickness=new Thickness(1);button.BorderBrush=StageLine;PaintStageButton(button,false);
+        var border=new FrameworkElementFactory(typeof(Border));border.Name="Surface";
+        border.SetValue(Border.CornerRadiusProperty,new CornerRadius(6));
+        foreach(var pair in new[]{(Border.BackgroundProperty,Control.BackgroundProperty),(Border.BorderBrushProperty,Control.BorderBrushProperty),(Border.BorderThicknessProperty,Control.BorderThicknessProperty),(Border.PaddingProperty,Control.PaddingProperty)})
+            border.SetValue(pair.Item1,new TemplateBindingExtension(pair.Item2));
+        var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);border.AppendChild(content);
+        var template=new ControlTemplate(typeof(Button)){VisualTree=border};
+        foreach(var pair in new[]{(UIElement.IsMouseOverProperty,.86),(Button.IsPressedProperty,.72),(UIElement.IsEnabledProperty,.45)})
+        {
+            var trigger=new Trigger{Property=pair.Item1,Value=pair.Item1!=UIElement.IsEnabledProperty};
+            trigger.Setters.Add(new Setter(UIElement.OpacityProperty,pair.Item2,"Surface"));template.Triggers.Add(trigger);
+        }
+        var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};focus.Setters.Add(new Setter(Border.BorderBrushProperty,Accent,"Surface"));focus.Setters.Add(new Setter(Border.BorderThicknessProperty,new Thickness(2),"Surface"));template.Triggers.Add(focus);
+        button.Template=template;
+    }
     private static void AddCaption(Button button)
     {
         string name=AutomationProperties.GetName(button);
         string shortName=name switch
         {
             "\u5c55\u5f00\u6216\u6536\u8d77\u8bd5\u5377\u767d\u677f"=>"\u767d\u677f",
-            "\u5176\u4ed6\u6807\u8bb0\u5de5\u5177"=>"\u5de5\u5177",
+            "更多授课工具"=>"更多",
             "\u6750\u6599\u3001\u7b54\u6848\u3001\u89e3\u6790"=>"\u5185\u5bb9",
             "\u8bb2\u9898\u83dc\u5355"=>"\u83dc\u5355",
             "\u6d4f\u89c8\u9898\u9762"=>"\u6d4f\u89c8",
+            "画笔"=>"画笔标记", "荧光笔"=>"荧光", "题页总览"=>"题页总览",
             _=>name.Length<=3?name:name[..2]
         };
         var content=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
         content.Children.Add(new TextBlock{Text=button.Content?.ToString(),FontSize=16,HorizontalAlignment=HorizontalAlignment.Center});
-        content.Children.Add(new TextBlock{Text=shortName,FontSize=11,HorizontalAlignment=HorizontalAlignment.Center});
-        button.Content=content;button.Padding=new Thickness(4,2,4,2);button.MinWidth=44;button.MinHeight=48;
+        content.Children.Add(new TextBlock{Text=shortName,FontSize=10,HorizontalAlignment=HorizontalAlignment.Center});
+        button.Content=content;
     }
     private static Button MenuButton(string glyph,string label,Func<(string,Action)[]> actions)
     {
@@ -201,6 +230,7 @@ public sealed class LectureWindow:Window
         pageButton.Content=paper is null?"0/0":lessonActive?$"题 {index+1}/{questions.Length} · 步 {stepIndex+1}/{lecturePlan.Steps.Length}":$"{index+1}/{questions.Length}";
         var state=localError?"本地保护失败，请勿关闭":Active?.State.Status??(center is null?"尚未登录":paper is null?"请选择发布试卷或历史记录":questions[index].History is {Verified:false}?"历史快照不可验证":"已读取");
         status.Text=paper is null?state:(historyRecord is null?"":"历史 · ")+(lessonActive?(lecturePlan.Saved?"讲稿 · ":"默认步骤 · "):lecturePlan.Notice.Length>0?"讲稿不可用 · ":"")+state;
+        status.Foreground=localError?new SolidColorBrush(Color.FromRgb(161,47,72)):StageMuted;status.TextTrimming=localError?TextTrimming.None:TextTrimming.CharacterEllipsis;status.TextWrapping=localError?TextWrapping.Wrap:TextWrapping.NoWrap;
         status.ToolTip=paper is null?status.Text:paper.Name+" · "+status.Text+(lecturePlan.Notice.Length>0?" · "+lecturePlan.Notice:"");
         if(lessonActive)pageButton.ToolTip="试卷题号 · 讲稿步骤；"+lecturePlan.Notice;
         else pageButton.ToolTip="逐题总览"+(lecturePlan.Notice.Length>0?" · "+lecturePlan.Notice:"");
@@ -544,12 +574,12 @@ public sealed class LectureWindow:Window
         CloseAid();tool=value;ApplyToolProperties();
         // highlight the matching persistent tool button, including accessible labels
         var map=new Dictionary<InkTool,string>{{InkTool.Browse,"浏览题面"},{InkTool.Pen,"画笔"},{InkTool.Highlighter,"荧光笔"},{InkTool.Eraser,"橡皮"}};
-        if(activeToolButton is not null)activeToolButton.Background=Panel;activeToolButton=null;
-        if(!map.ContainsKey(value))aidMenuButton.Background=Accent;
+        if(activeToolButton is not null)PaintStageButton(activeToolButton,false);activeToolButton=null;
+        if(!map.ContainsKey(value))PaintStageButton(aidMenuButton,true);
         if(map.TryGetValue(value,out string? label))
         {
-            var match=toolbar.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>()).FirstOrDefault(b=>AutomationProperties.GetName(b)==label);
-            if(match is not null){match.Background=Accent;activeToolButton=match;}
+            var match=toolbar.Buttons.FirstOrDefault(b=>AutomationProperties.GetName(b)==label);
+            if(match is not null){PaintStageButton(match,true);activeToolButton=match;}
         }
     }
     private void ApplyToolProperties()
@@ -570,8 +600,8 @@ public sealed class LectureWindow:Window
         if(mode==TeachingAidMode.RegionCapture&&ActiveExportContent is null)return;
         try{ProtectActive();}catch{status.Text="本地草稿尚未保护，无法切换授课工具";return;}CloseAid();aidLayer.Open(mode);ApplyToolProperties();
         if(mode==TeachingAidMode.RegionCapture){var visible=CaptureBounds();if(visible.IsEmpty||visible.Width<8||visible.Height<8){SetTool(tool);status.Text="当前没有可截图区域";return;}aidLayer.SetCaptureBounds(visible);}
-        if(activeToolButton is not null)activeToolButton.Background=Panel;
-        aidMenuButton.Background=Accent;
+        if(activeToolButton is not null)PaintStageButton(activeToolButton,false);
+        PaintStageButton(aidMenuButton,true);
         var controls=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         string name=mode switch{TeachingAidMode.Spotlight=>"聚光灯",TeachingAidMode.Laser=>"激光笔",TeachingAidMode.Magnifier=>"放大镜",TeachingAidMode.RegionCapture=>"拖动框选内容区域，松开保存 PNG",_=>"遮幕"};
         controls.Children.Add(Label(name+"  ·  临时演示"));
@@ -600,7 +630,7 @@ public sealed class LectureWindow:Window
     private void CloseAid()
     {
         if(revealHandler is not null){aidLayer.RevealChanged-=revealHandler;revealHandler=null;}aidLayer.Close();aidPanel.Visibility=Visibility.Collapsed;aidPanel.Child=null;
-        if(aidMenuButton is not null)aidMenuButton.Background=Panel;
+        if(aidMenuButton is not null)PaintStageButton(aidMenuButton,false);
     }
     internal void SetTimerVisible(bool show)
     {
@@ -853,5 +883,48 @@ public sealed class LectureWindow:Window
             allowClose=true;Close();
         }
         catch{SetBusy(false);closing=false;}
+    }
+}
+
+/// <summary>Lecture stage dock: independent left management, middle tools and right pages.</summary>
+internal sealed class LectureStageDock:Panel
+{
+    private const double Gap=8;
+    internal IEnumerable<Button> Buttons=>Children.OfType<Border>().SelectMany(b=>((WrapPanel)b.Child).Children.OfType<Button>());
+    private readonly List<int[]> rows=new();
+    protected override Size MeasureOverride(Size available)
+    {
+        double width=double.IsInfinity(available.Width)?4096:Math.Max(1,available.Width);
+        foreach(UIElement child in Children)child.Measure(new Size(width,double.PositiveInfinity));
+        rows.Clear();
+        if(Children.Count==3)
+        {
+            double total=Children.Cast<UIElement>().Sum(c=>c.DesiredSize.Width)+2*Gap;
+            if(total<=width)rows.Add([0,1,2]);
+            else if(Children[0].DesiredSize.Width+Children[2].DesiredSize.Width+Gap<=width){rows.Add([1]);rows.Add([0,2]);}
+            else {rows.Add([0]);rows.Add([1]);rows.Add([2]);}
+        }
+        else if(Children.Count>0)rows.Add(Enumerable.Range(0,Children.Count).ToArray());
+        double height=rows.Sum(row=>row.Max(i=>Children[i].DesiredSize.Height))+Gap*Math.Max(0,rows.Count-1);
+        return new Size(width,height);
+    }
+    protected override Size ArrangeOverride(Size size)
+    {
+        double y=0;
+        foreach(var row in rows)
+        {
+            double height=row.Max(i=>Children[i].DesiredSize.Height);
+            double left=0;
+            for(int p=0;p<row.Length;p++)
+            {
+                int i=row[p];var child=Children[i];double width=child.DesiredSize.Width;
+                double ideal=i==0?0:i==1?(size.Width-width)/2:size.Width-width;
+                double remainder=row.Skip(p+1).Sum(j=>Children[j].DesiredSize.Width+Gap);
+                double x=Math.Max(left,Math.Min(ideal,size.Width-width-remainder));
+                child.Arrange(new Rect(x,y+(height-child.DesiredSize.Height)/2,width,child.DesiredSize.Height));left=x+width+Gap;
+            }
+            y+=height+Gap;
+        }
+        return size;
     }
 }

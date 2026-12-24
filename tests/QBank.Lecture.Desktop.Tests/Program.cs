@@ -123,8 +123,23 @@ internal static class Program
         await window.OpenPaper("p1","q2");
         Assert(window.WindowStyle==WindowStyle.None&&window.CurrentQuestionGid=="q2","真实 WPF 独立无边框窗口按目标题打开");
         Assert(window.ActiveScope!.QuestionGid=="q2"&&window.ActiveScope.PageKey.EndsWith("layout-v1"),"原生题面批注 scope");
-        var toolbar=((Grid)window.Content).Children.OfType<Grid>().Last();var buttons=toolbar.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>()).ToArray();
+        var toolbar=((Grid)window.Content).Children.OfType<LectureStageDock>().Single();var buttons=toolbar.Buttons.ToArray();
         Assert(buttons.Any(b=>Equals(b.Content,"2/2"))&&buttons.Where(b=>!Equals(b.Content,"2/2")).All(b=>b.Content is StackPanel c&&c.Children.Count==2&&System.Windows.Automation.AutomationProperties.GetName(b).Length>0),"Toolbar captions a11y with persistent page count");
+        Assert(toolbar.Children.Count==3 && toolbar.Children.OfType<Border>().All(b=>b.Background is SolidColorBrush c&&c.Color==Colors.White&&b.CornerRadius.TopLeft==10),"Three neutral rounded stage cards");
+        Assert(buttons.All(b=>b.MinWidth>=44&&b.MinHeight>=44),"44 DIP native touch targets");
+        var dockVisual=(FrameworkElement)window.Content;
+        foreach(var (w,h) in new[]{(1440,900),(960,600),(640,480)})
+        {
+            dockVisual.Measure(new Size(w,h));dockVisual.Arrange(new Rect(0,0,w,h));dockVisual.UpdateLayout();
+            var cards=toolbar.Children.OfType<Border>().Select(b=>new Rect(b.TransformToAncestor(toolbar).Transform(new Point(0,0)),b.RenderSize)).ToArray();
+            Assert(cards.All(c=>c.Left>=-.5&&c.Right<=toolbar.ActualWidth+.5&&c.Bottom<=toolbar.ActualHeight+.5),"Dock remains in bounds at "+w);
+            Assert(!cards[0].IntersectsWith(cards[1])&&!cards[0].IntersectsWith(cards[2])&&!cards[1].IntersectsWith(cards[2]),"Stage cards never overlap at "+w);
+            if(w==1440)Assert(Math.Abs(cards[0].Top-cards[2].Top)<2,"Wide stage dock one row");
+            if(w==640)Assert(toolbar.ActualHeight<h*.32&&Math.Abs(cards[0].Top-cards[2].Top)<2,"Narrow two-row dock leaves most of the stage");
+            var shot=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);shot.Render(dockVisual);
+            var path=Path.Combine(root,$"native-stage-{w}.png");NativePngExport.SaveBitmap(shot,path);Console.WriteLine("EVIDENCE "+path);
+        }
+        dockVisual.Measure(new Size(1440,900));dockVisual.Arrange(new Rect(0,0,1440,900));dockVisual.UpdateLayout();
         await window.ShowBoard(12);
         Assert(buttons.Any(b=>b.Background is SolidColorBrush brush&&brush.Color==Color.FromRgb(118,100,160)&&System.Windows.Automation.AutomationProperties.GetName(b)=="\u753b\u7b14"),"Pen selected state stays distinct");
         Assert(window.CurrentBoardPage==12&&window.ActiveScope==Scope.Board("p1",12),"真实视图打开第12张共享白板");
