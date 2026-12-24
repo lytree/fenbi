@@ -28,6 +28,7 @@ import android.os.CountDownTimer
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.MotionEvent
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -59,6 +60,7 @@ import com.lytree.qbank.databinding.ActivityExamBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
 import com.lytree.qbank.data.db.DraftAnswerRow
 import com.lytree.qbank.engine.ExamBaselinePolicy
+import com.lytree.qbank.engine.ExamAutoAdvance
 import com.lytree.qbank.engine.ExamOrder
 import com.lytree.qbank.engine.SessionMode
 import com.lytree.qbank.engine.SessionPolicy
@@ -236,6 +238,7 @@ class ExamActivity : AppCompatActivity() {
     /** 是否多题浏览（参考应用默认多题） */
     private var multiBrowse = true
     private var autoNext = true
+    private var pendingAutoNext: Runnable? = null
     private var materialPages = false
     private val useList get() = multiBrowse && !materialPages
     /** 夜间模式 */
@@ -810,25 +813,60 @@ class ExamActivity : AppCompatActivity() {
         })
     }
 
-    /** 单选作答后自动定位下一题。 */
+    /** 单选/判断的明确作答完成后，连续列表与单题/材料组分页都自动定位下一题。 */
     private fun onAnswered(q: Question) {
-        if (reciteMode) return
-        questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }?.let { currentPos = it }
+        cancelAutoNext()
+        if (reciteMode || submitted || submitting) return
+        val answeredPos = questions.indexOfFirst { it.id == q.id }
+        if (answeredPos < 0) return
+        val previous = answerStates[q.id]?.summary
+        val answer = answers[q.id].orEmpty()
+        currentPos = answeredPos
         markAnswerMutation(q)
-        // 记录里的「答了几题 / 已用多久」实时回写：退出时列表看到的就是当时的进度
+        // 无论是否自动翻页，都先沿既有 FIFO 路径即时保存题级草稿及记录进度。
         syncLiveRecord()
-        if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
-        val next = currentPos + 1
-        if (next >= questions.size) return
-        if (!multiBrowse || !autoNext) return
-        binding.root.postDelayed({
-            if (inkMode || splitMode || !multiBrowse || !autoNext || currentPos != next - 1) return@postDelayed
-            if (useList) binding.questionList.smoothScrollToPosition(next)
-            else if (pagerAdapter.pageOfQuestion(next) == binding.pager.currentItem) {
-                currentPos = next
-                locateInPage(next, smooth = true)
-            }
-        }, 220)
+        val next = ExamAutoAdvance.target(
+            q.type, previous, answer, answeredPos, questions.size,
+            enabled = autoNext, split = splitMode,
+            blocked = inkMode || inlineAnswerCard?.isShowing == true,
+        ) ?: return
+        val nextId = questions[next].id
+        val task = Runnable {
+            pendingAutoNext = null
+            if (isFinishing || isDestroyed || !hasWindowFocus() || submitted || submitting ||
+                reciteMode || inkMode || splitMode || !autoNext || inlineAnswerCard?.isShowing == true ||
+                currentPos != answeredPos || questions.getOrNull(answeredPos)?.id != q.id ||
+                questions.getOrNull(next)?.id != nextId || answers[q.id].orEmpty() != answer
+            ) return@Runnable
+            jumpTo(next)
+            // 继续答题直接恢复到下一题；此写入排列在刚才的答案写入之后，不重写整份试卷。
+            saveAutoNextPosition(next)
+        }
+        pendingAutoNext = task
+        uiHandler.postDelayed(task, 220)
+    }
+
+    private fun cancelAutoNext() {
+        pendingAutoNext?.let(uiHandler::removeCallbacks)
+        pendingAutoNext = null
+    }
+
+    /** 新的手势（滚动、修改答案、打开菜单等）优先于尚未触发的自动定位。 */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelAutoNext()
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun saveAutoNextPosition(position: Int) {
+        val qid = questions.getOrNull(position)?.id ?: return
+        if (!PaperRef.isValid(paperId)) return
+        val rid = recordId
+        if (sessionKey.isNotBlank() && rid > 0L) {
+            ExamOrder.saveSessionPosition(this, sessionKey, rid, qid)
+            DbWrites.submit { if (db.canWriteDraft(rid)) db.updateSessionPosition(rid, position) }
+        } else {
+            ExamOrder.savePosition(this, paperId, scopeKey, rid, qid)
+        }
     }
 
     /** 斩题：只改复习投影，不删题、不删记录；可在「已掌握」里恢复。 */
@@ -981,6 +1019,7 @@ class ExamActivity : AppCompatActivity() {
         binding.switchAutoNext.setChecked(autoNext, animate = false)
         binding.switchAutoNext.onCheckedChange = { on ->
             autoNext = on
+            if (!on) cancelAutoNext()
             savePrefs()
         }
         binding.switchCompactMode.setChecked(compactMode, animate = false)
@@ -1204,6 +1243,8 @@ class ExamActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
+                cancelAutoNext()
+                refreshMorePanelState()
                 if (open) binding.examInfo.visibility = View.GONE
                 binding.topActions.visibility = if (open || inkMode) View.GONE else View.VISIBLE
                 binding.btnExamBack.setImageResource(if (open) R.drawable.ic_fb_back else R.drawable.ic_fb_close)
@@ -1290,23 +1331,15 @@ class ExamActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * 分屏里作答后刷新进度，单选题自动滚到下一题。
-     *
-     * 自动滚只限**组内**：右栏整组小题连排，下一题滚出来就行；做完组内最后一道
-     * 不翻到下一组——换组翻页（左栏材料整块换掉）是用户自己的动作，不替他做。
-     */
+    /** 左右分屏只保存作答及更新当前题状态，不自动滚动、切题或换材料。 */
     private fun onSplitAnswered(q: Question) {
-        if (reciteMode) return
+        cancelAutoNext()
+        if (reciteMode || submitted || submitting) return
         currentPos = questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 } ?: currentPos
         markAnswerMutation(q)
         syncLiveRecord()
-        if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
-        val next = currentPos + 1
-        if (next >= questions.size) return
-        // 下一题不在这组里 = 刚做完的是组尾最后一题：留在原地
-        if (next !in splitPane.groupOffset until splitPane.groupOffset + splitPane.groupSize) return
-        binding.splitQuestionPane.postDelayed({ if (!inkMode && splitMode && multiBrowse && autoNext && currentPos == next - 1) splitPane.showQuestion(next) }, 220)
+        splitPane.refreshProgress()
+        syncInkQuestion()
     }
 
     private fun toggleMorePanel() {
@@ -2224,6 +2257,7 @@ class ExamActivity : AppCompatActivity() {
 
     /** 离开页面就把进度落库（交卷后不需要）。进程被杀也能从最后一次 onPause 恢复 */
     override fun onPause() {
+        cancelAutoNext()
         super.onPause()
         // 正计时只在页面可见时刷 UI（用时按墙上时间算，回到页面会自动补齐）
         uiHandler.removeCallbacks(countUpTick)
@@ -2373,7 +2407,7 @@ class ExamActivity : AppCompatActivity() {
         styleSegment(binding.btnNight, nightMode)
 
         (binding.switchAutoNext.parent as View).visibility =
-            if (multiBrowse && !reciteMode) View.VISIBLE else View.GONE
+            if (!splitMode && !reciteMode) View.VISIBLE else View.GONE
         styleSegment(binding.btnMultiBrowse, multiBrowse)
         styleSegment(binding.btnSingleBrowse, !multiBrowse)
     }
@@ -2444,6 +2478,7 @@ class ExamActivity : AppCompatActivity() {
 
     /** 定位到第 [position] 题（答题卡跳转 / 单题内切换共用），两种模式都生效 */
     private fun jumpTo(position: Int) {
+        cancelAutoNext()
         if (position !in questions.indices) return
         currentPos = position
         if (useList) {

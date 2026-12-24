@@ -475,7 +475,7 @@
                 style="@style/FbCaption"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="自动展示下一题"
+                android:text="答完自动下一题（单选／判断）"
                 android:textColor="@color/fb_text_primary" />
 
             <com.lytree.qbank.ui.widget.FbSwitchView
