@@ -1384,78 +1384,86 @@ export default defineComponent({
 })
 
 /** 无定位参数时的管理端入口：选择当前账号的试卷或记录，不提供任何公开/共享入口。 */
-function AnnotationPicker() {
-  const papers = ref<PickerPaper[]>([])
-  const records = ref<ServerRecordSummary[]>([])
-  const paperGid = ref('')
-  const recordGid = ref('')
-  const loading = ref(true)
-  const error = ref('')
+const AnnotationPicker = defineComponent({
+  name: 'AnnotationPicker',
+  setup() {
+    const papers = ref<PickerPaper[]>([])
+    const records = ref<ServerRecordSummary[]>([])
+    const paperGid = ref('')
+    const recordGid = ref('')
+    const loading = ref(true)
+    const error = ref('')
 
-  onMounted(async () => {
-    const session = loadServerSession()
-    if (!session) {
-      error.value = '请先登录 Server 管理账号'
-      loading.value = false
-      return
-    }
-    try {
-      const libraries = await serverLibraries(session)
-      const all: PickerPaper[] = []
-      for (const library of libraries) {
-        const sets = await serverSets(session, library.gid)
-        for (const set of sets) {
-          const list = await serverPapers(session, set.gid)
-          all.push(...list.map(paper => ({ ...paper, libraryTitle: library.name })))
-        }
+    const loadPicker = async () => {
+      loading.value = true
+      error.value = ''
+      const session = loadServerSession()
+      if (!session) {
+        error.value = '请先登录 Server 管理账号'
+        loading.value = false
+        return
       }
-      papers.value = all
-      const recordResult = await serverRecords(session)
-      records.value = recordResult.records
-      if (all[0]) paperGid.value = all[0].gid
-      if (recordResult.records[0]) recordGid.value = recordResult.records[0].gid
-    } catch (e) {
-      error.value = errorMessage(e)
-    } finally {
-      loading.value = false
+      try {
+        const libraries = await serverLibraries(session)
+        const all: PickerPaper[] = []
+        for (const library of libraries) {
+          const sets = await serverSets(session, library.gid)
+          for (const set of sets) {
+            const list = await serverPapers(session, set.gid)
+            all.push(...list.map(paper => ({ ...paper, libraryTitle: library.name })))
+          }
+        }
+        papers.value = all
+        const recordResult = await serverRecords(session)
+        records.value = recordResult.records
+        if (all[0]) paperGid.value = all[0].gid
+        if (recordResult.records[0]) recordGid.value = recordResult.records[0].gid
+      } catch (e) {
+        error.value = errorMessage(e)
+      } finally {
+        loading.value = false
+      }
     }
-  })
+    onMounted(loadPicker)
 
-  const openPaper = () => {
-    if (!paperGid.value) return
-    window.location.href = annotationHref({ paperGid: paperGid.value })
-  }
-  const openRecord = () => {
-    if (!recordGid.value) return
-    window.location.href = annotationHref({ recordGid: recordGid.value })
-  }
+    const openPaper = () => {
+      if (!paperGid.value) return
+      window.location.href = annotationHref({ paperGid: paperGid.value })
+    }
+    const openRecord = () => {
+      if (!recordGid.value) return
+      window.location.href = annotationHref({ recordGid: recordGid.value })
+    }
 
-  return (
-    <div class="awb-root awb-picker">
-      <header class="awb-picker-head">
-        <a class="awb-back" href="/web/">← 返回题库</a>
-        <h1>私有讲解工作台</h1>
-        <p>按试卷进入整卷讲题，可在卷内逐题切换，共用独立白板。历史作答记录仍可回看；批注仅当前账号可见。</p>
-      </header>
-      {loading.value ? <p role="status">正在读取试卷与记录…</p> : null}
-      {error.value ? <p class="awb-error" role="alert">{error.value}</p> : null}
-      <div class="awb-picker-grid">
-        <section>
-          <h2>整卷讲题与批注</h2>
-          <select class="field" value={paperGid.value} onChange={(e) => { paperGid.value = (e.target as HTMLSelectElement).value }}>
-            {papers.value.map(paper => <option value={paper.gid}>{paper.libraryTitle} / {paper.name}</option>)}
-          </select>
-          <button class="primary" disabled={!paperGid.value} onClick={openPaper}>开始整卷讲解</button>
-        </section>
-        <section>
-          <h2>历史作答回看</h2>
-          <select class="field" value={recordGid.value} onChange={(e) => { recordGid.value = (e.target as HTMLSelectElement).value }}>
-            {records.value.map(item => <option value={item.gid}>{item.paperName} · {item.name || item.gid}</option>)}
-          </select>
-          <button class="primary" disabled={!recordGid.value} onClick={openRecord}>回看这条记录</button>
-        </section>
+    return () => (
+      <div class="awb-root awb-picker">
+        <header class="awb-picker-head">
+          <a class="awb-back" href="/web/">← 返回题库</a>
+          <h1>私有讲解工作台</h1>
+          <p>按试卷进入整卷讲题，可在卷内逐题切换，共用独立白板。历史作答记录仍可回看；批注仅当前账号可见。</p>
+        </header>
+        {loading.value ? <p role="status">正在读取试卷与记录…</p> : null}
+        {error.value ? <p class="awb-error" role="alert">{error.value} <button class="ghost sm" disabled={loading.value} onClick={() => void loadPicker()}>重新读取</button></p> : null}
+        <div class="awb-picker-grid">
+          <section>
+            <h2>整卷讲题与批注</h2>
+            <select aria-label="选择试卷" class="field" disabled={loading.value || !papers.value.length} value={paperGid.value} onChange={(e) => { paperGid.value = (e.target as HTMLSelectElement).value }}>
+              {!papers.value.length && <option value="">{loading.value ? "正在读取试卷…" : "暂无可用试卷"}</option>}
+              {papers.value.map(paper => <option key={paper.gid} value={paper.gid}>{paper.libraryTitle} / {paper.name}</option>)}
+            </select>
+            <button class="primary" disabled={loading.value || !paperGid.value} onClick={openPaper}>开始整卷讲解</button>
+          </section>
+          <section>
+            <h2>历史作答回看</h2>
+            <select aria-label="选择作答记录" class="field" disabled={loading.value || !records.value.length} value={recordGid.value} onChange={(e) => { recordGid.value = (e.target as HTMLSelectElement).value }}>
+              {!records.value.length && <option value="">{loading.value ? "正在读取记录…" : "暂无作答记录"}</option>}
+              {records.value.map(item => <option key={item.gid} value={item.gid}>{item.paperName} · {item.name || item.gid}</option>)}
+            </select>
+            <button class="primary" disabled={loading.value || !recordGid.value} onClick={openRecord}>回看这条记录</button>
+          </section>
+        </div>
+        <p class="awb-muted">可从题库编辑器直接打开当前试卷或定位卷内题目；既有历史记录批注保留。</p>
       </div>
-      <p class="awb-muted">可从题库编辑器直接打开当前试卷或定位卷内题目；既有历史记录批注保留。</p>
-    </div>
-  )
-}
+    )
+  },
+})

@@ -93,6 +93,27 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     vi.useRealTimers()
   })
 
+  it('直接访问 annotation=1 时加载可选试卷与历史记录', async () => {
+    window.history.replaceState(null, '', '/web/?annotation=1')
+    api.libraries.mockResolvedValue([{ gid: 'l1', name: '资料分析' }])
+    api.sets.mockResolvedValue([{ gid: 's1', name: '第一周' }])
+    api.papers.mockResolvedValue([{ gid: 'p1', name: '星期一' }, { gid: 'p2', name: '星期二' }])
+    api.records.mockResolvedValue({ records: [{ gid: 'r1', paperName: '星期一', name: '练习' }], total: 1 })
+    const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
+    await flushPromises()
+    expect(api.libraries).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.awb-picker').text()).toContain('私有讲解工作台')
+    expect(wrapper.get('.awb-picker').text()).toContain('资料分析 / 星期一')
+    expect(wrapper.get('.awb-picker').text()).toContain('星期一 · 练习')
+    expect((wrapper.findAll('.awb-picker select')[0].element as HTMLSelectElement).value).toBe('p1')
+    await wrapper.findAll('.awb-picker select')[0].setValue('p2')
+    expect((wrapper.findAll('.awb-picker select')[0].element as HTMLSelectElement).value).toBe('p2')
+    expect(wrapper.findAll('.awb-picker .primary').every(button=>!button.attributes('disabled'))).toBe(true)
+    expect(wrapper.text()).not.toContain('正在读取试卷与记录')
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('长材料讲题时操作栏始终可用，材料与题目可快速定位', async () => {
     api.paper.mockResolvedValue({ gid: 'p1', name: '卷', questions: [{ ...question, material: '长材料' }] })
     const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
