@@ -93,6 +93,17 @@ $shadow-tertiary: 0 12px 28px -18px rgba(59, 51, 85, .22), 0 4px 12px -8px rgba(
 }
 
 :root {
+  // Fixed presentation paper/stage tokens intentionally independent of editor theme.
+  --lecture-stage: #18171c;
+  --lecture-spotlight-mask: rgba(16,18,26,.78);
+  --lecture-laser: #ff344e;
+  --lecture-paper: #ffffff;
+  --lecture-curtain: #343745;
+  --lecture-curtain-edge: #9d92c2;
+  --lecture-grid: #e4e5ea;
+  --lecture-dots: #d5d7df;
+  --lecture-lens-shadow: #0006;
+  --lecture-overview-shade: #18152280;
   color-scheme: light;
   font-family: $font;
 

@@ -120,11 +120,94 @@ internal static class Program
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));var result=Path.Combine(root,"native-window.png");using(var fs=File.Create(result))png.Save(fs);
         Assert(new FileInfo(result).Length>1000,"原生窗口渲染成像（仅合成测试题）");
         Console.WriteLine("EVIDENCE "+result);
+        await TestTeachingAids(window,root,visual);
         window.Close();
         await RealCenter(root,args);
         Console.WriteLine("测试草稿及截图目录："+root);
     }
 
+
+    private static async Task TestTeachingAids(LectureWindow window,string root,FrameworkElement visual)
+    {
+        var tick=TimeSpan.Zero;var countdown=new TeachingCountdown(()=>tick);
+        countdown.Reset(120);countdown.Toggle();tick+=TimeSpan.FromSeconds(1.7);
+        Assert(countdown.Display=="01:59","countdown derives remaining time from monotonic clock");
+        countdown.Toggle();tick+=TimeSpan.FromSeconds(20);
+        Assert(countdown.Display=="01:59"&&!countdown.Running,"countdown pauses without losing elapsed time");
+        countdown.Toggle();tick+=TimeSpan.FromSeconds(120);
+        Assert(countdown.Display=="00:00"&&!countdown.Running,"countdown completes without negative time");
+        countdown.Reset(99999);Assert(countdown.Duration==TimeSpan.FromHours(2),"countdown caps duration");
+
+        var lens=TeachingAidLayer.LensGeometry(new Size(400,300),new Point(5,295),140,3);
+        Assert(lens.Lens.Left>=0&&lens.Lens.Bottom<=300&&lens.Sample.Left>=0&&lens.Sample.Bottom<=300&&Math.Abs(lens.Sample.Width*3-lens.Lens.Width)<.001,"magnifier sample and lens both stay in bounds");
+        await window.ToggleBoard();
+        var ink=window.ActiveSurface!;
+        var generation=ink.State.Generation;var before=JsonSerializer.Serialize(ink.State.Doc,Contract.Json);
+        var original=window.CurrentQuestionGid;
+        window.SwitchAid(TeachingAidMode.Spotlight);
+        visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
+        window.AidLayer.MovePointer(new Point(210,265),false);
+        Assert(window.ActiveAid==TeachingAidMode.Spotlight&&!window.ActiveSurface!.IsHitTestVisible,"spotlight disables ink without changing selection");
+        SaveVisual("spotlight");
+        window.SwitchAid(TeachingAidMode.Magnifier);
+        window.AidLayer.MovePointer(new Point(210,265),false);SaveVisual("magnifier");
+        Assert(window.ActiveAid==TeachingAidMode.Magnifier,"native visual-brush magnifier");
+        window.SwitchAid(TeachingAidMode.Curtain);window.AidLayer.MovePointer(new Point(400,window.AidLayer.ActualHeight*.7),true);
+        Assert(Math.Abs(window.AidLayer.Reveal-.7)<.001,"curtain drag changes reveal");
+        SaveVisual("curtain");
+        window.SwitchAid(TeachingAidMode.Laser);
+        window.AidLayer.MovePointer(new Point(300,150),true);window.AidLayer.MovePointer(new Point(400,190),true);
+        Assert(window.AidLayer.TrailCount==2,"native laser trail tracks two points");
+        SaveVisual("laser");
+        await Task.Delay(1000);
+        Assert(window.AidLayer.TrailCount==0,"laser fades automatically");
+        Assert(generation==ink.State.Generation&&before==JsonSerializer.Serialize(ink.State.Doc,Contract.Json),"classroom aid modes never change annotation doc");
+        window.SwitchAid(TeachingAidMode.None);
+        var qFile=Path.Combine(root,"question-export.png");
+        NativePngExport.Save(window.ActiveExportContent!,Contract.Width,window.ActiveSurface!.State.Height,qFile);
+        Assert(new FileInfo(qFile).Length>3000,"question PNG contains full native question and media content");
+        Console.WriteLine("EVIDENCE "+qFile);
+        await window.ShowBoard(12);
+        window.SwitchAid(TeachingAidMode.Spotlight);
+        window.Countdown.Reset(180);window.SetTimerVisible(true);window.ToggleCountdown();
+        await window.ShowQuestion(original=="q1"?1:0,"question");
+        Assert(window.ActiveAid==TeachingAidMode.None&&window.TimerVisible&&window.Countdown.Running&&window.CurrentBoardPage==12,"page change closes aid, preserves timer and board page");
+        SaveVisual("countdown");
+        window.SetTimerVisible(false);
+        Assert(!window.Countdown.Running&&!window.TimerVisible,"closing timer stops ticking");
+        var boardPng=NativePngExport.Render(window.ActiveExportContent!,Contract.Width,Contract.BoardHeight);
+        Assert(boardPng.PixelWidth==1000&&boardPng.PixelHeight==480,"whiteboard PNG has normalized canvas dimensions");
+        var boardFile=Path.Combine(root,"board-export.png");NativePngExport.Save(window.ActiveExportContent!,Contract.Width,Contract.BoardHeight,boardFile);
+        Assert(new FileInfo(boardFile).Length>1000,"whiteboard PNG encoder produces actual file");
+
+        var doc=AnnotationDoc.Empty(480,true);doc.Strokes.Add(new InkStroke{Id="stroke-1",Points=[[.2,.2],[.3,.3]]});
+        var pageState=new PageState(Scope.Board("select-test",1),480,doc,0);
+        var surface=new InkSurface(pageState,true);surface.Measure(new Size(1000,480));surface.Arrange(new Rect(0,0,1000,480));surface.SetTool(InkTool.Select);
+        Assert(surface.Begin("test",new Point(200,96))&&surface.SelectedStrokeId=="stroke-1","selection hit test finds a normalized stroke");
+        surface.Move(new Point(400,144));surface.Finish();
+        Assert(Math.Abs(pageState.Doc.Strokes[0].Points[0][0]-.4)<.0001&&Math.Abs(pageState.Doc.Strokes[0].Points[0][1]-.3)<.0001,"selection drag translates normalized points");
+        Assert(surface.CopySelection()&&pageState.Doc.Strokes.Count==2&&pageState.Doc.Strokes[0].Id!=pageState.Doc.Strokes[1].Id,"copy selection assigns distinct stroke id");
+        Assert(surface.DeleteSelection()&&pageState.Doc.Strokes.Count==1&&pageState.Undo()&&pageState.Doc.Strokes.Count==2,"selection delete is undoable");
+        var clamped=InkSurface.Translate([[.8,.5],[.9,.6]],.9,.8);
+        Assert(Math.Abs(clamped[1][0]-1)<.00001&&Math.Abs(clamped[1][1]-1)<.00001&&Math.Abs(clamped[1][0]-clamped[0][0]-.1)<.00001,"selection clamps whole stroke without distorting shape");
+        foreach(var shape in new[]{InkTool.Triangle,InkTool.Diamond})
+        {
+            surface.SetTool(shape);surface.Begin("test",new Point(100,100));surface.Move(new Point(300,300));surface.Finish();
+            var points=pageState.Doc.Strokes[^1].Points;
+            Assert(points[0].SequenceEqual(points[^1])&&points.Count==(shape==InkTool.Triangle?4:5),"closed shape "+shape);
+        }
+        pageState.Doc.Validate(480);
+        Console.WriteLine("EVIDENCE "+boardFile);
+
+        void SaveVisual(string name)
+        {
+            visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
+            var bmp=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);bmp.Render(visual);
+            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));var path=Path.Combine(root,"native-"+name+".png");
+            using var fs=File.Create(path);png.Save(fs);
+            Console.WriteLine("EVIDENCE "+path);
+        }
+    }
 
     private static async Task RealCenter(string root,string[] args)
     {

@@ -40,7 +40,7 @@ vi.mock('../shared/api/server-api', async (importOriginal) => {
 
 import AnnotationWorkbench from '../features/annotation/AnnotationWorkbench'
 import { annotationHref, readAnnotationQuery } from '../features/annotation/annotation-route'
-import { emptyDoc, paperWhiteboardScope, scopeKey, WHITEBOARD_HEIGHT } from '../features/annotation/annotation-model'
+import { ANNOTATION_COLORS, emptyDoc, paperWhiteboardScope, scopeKey, WHITEBOARD_HEIGHT } from '../features/annotation/annotation-model'
 
 const question = {
   gid: 'q1', paperGid: 'p1', position: 0, type: 'single', stem: '题干', material: '',
@@ -315,7 +315,7 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     await flushPromises()
     expect(wrapper.find('.awb-whiteboard canvas').exists()).toBe(true)
     const doc = emptyDoc()
-    doc.textNotes.push({ id: 'note1', x: .5, y: .5, text: '题一旧批注', fontSize: 20, color: '#111827' })
+    doc.textNotes.push({ id: 'note1', x: .5, y: .5, text: '题一旧批注', fontSize: 20, color: ANNOTATION_COLORS[5] })
     finish({ annotation: { id: 'a1', payload: doc, rev: 1 }, rev: 1 })
     await flushPromises()
     expect(wrapper.get('.awb-viewport').text()).toContain('题一旧批注')
@@ -411,9 +411,50 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     wrapper.unmount()
   })
 
+  it('激光轨迹自动消失，遮幕可以拖动，跨题撤掉临时工具但保留计时', async () => {
+    const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
+    await flushPromises()
+    async function pick(name: string) {
+      await wrapper.get('.awb-more-button').trigger('click')
+      await wrapper.findAll('.awb-teaching-menu button').find(b=>b.text().includes(name))!.trigger('click')
+    }
+    const overlay = () => wrapper.get('.awb-teaching-overlay').element as HTMLElement
+    function geometry() {
+      vi.spyOn(overlay(),'getBoundingClientRect').mockReturnValue({left:0,top:0,width:1000,height:500,right:1000,bottom:500} as DOMRect)
+    }
+    function pointer(type:string,x:number,y:number) {
+      overlay().dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:9,button:0,clientX:x,clientY:y,pointerType:'mouse'}))
+    }
+    await pick('激光笔');geometry()
+    pointer('pointerdown',100,100);pointer('pointermove',400,200);pointer('pointerup',400,200)
+    await nextTick()
+    expect(wrapper.findAll('.awb-aid-laser-trail line')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(900)
+    expect(wrapper.findAll('.awb-aid-laser-trail line')).toHaveLength(0)
+    await wrapper.get('.awb-aid-controls button').trigger('click')
+    await pick('遮幕');geometry()
+    pointer('pointerdown',400,350);pointer('pointerup',400,350)
+    await nextTick();expect(wrapper.get('.awb-aid-curtain').attributes('style')).toContain('70%')
+    await wrapper.get('.awb-aid-controls button').trigger('click')
+    await pick('课堂计时')
+    await wrapper.get('input[aria-label="自定义分钟"]').setValue('12')
+    await wrapper.findAll('.awb-aid-timer button').find(b=>b.text()==='设置分钟')!.trigger('click')
+    expect(wrapper.get('.awb-aid-timer output').text()).toBe('12:00')
+    await wrapper.findAll('.awb-aid-timer button').find(b=>b.text()==='开始')!.trigger('click')
+    await pick('聚光灯')
+    expect(wrapper.find('.awb-teaching-overlay').exists()).toBe(true)
+    await wrapper.get('.awb-whiteboard-trigger').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.awb-teaching-overlay').exists()).toBe(false)
+    expect(wrapper.find('.awb-aid-timer').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.get('.awb-aid-timer output').text()).toBe('11:59')
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
   it('选择笔迹可整体移动与复制删除，自动保存只影响当前试卷板书', async () => {
     const document = emptyDoc(WHITEBOARD_HEIGHT)
-    document.strokes.push({id:'s1',tool:'pen',color:'#111827',width:3,points:[[.2,.2],[.3,.3]]})
+    document.strokes.push({id:'s1',tool:'pen',color:ANNOTATION_COLORS[5],width:3,points:[[.2,.2],[.3,.3]]})
     api.load.mockImplementation(async scope => scope.pageKey === 'paper-whiteboard:v1'
       ? { annotation:{id:'a',rev:1,payload:document},rev:1,updatedAt:1 }
       : { annotation:null,rev:0,updatedAt:0 })

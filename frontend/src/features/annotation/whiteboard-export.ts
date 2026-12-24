@@ -1,4 +1,4 @@
-import { boardBackground, type AnnotationDoc, WHITEBOARD_HEIGHT } from './annotation-model'
+import { ANNOTATION_BOARD_COLORS, boardBackground, type AnnotationDoc, WHITEBOARD_HEIGHT } from './annotation-model'
 
 /** 仅导出当前板书页的笔迹、文字与背景，不读取题库 DOM 或用户作答记录。 */
 export async function downloadWhiteboardPng(source: HTMLCanvasElement, doc: AnnotationDoc, filename: string): Promise<void> {
@@ -9,11 +9,13 @@ export async function downloadWhiteboardPng(source: HTMLCanvasElement, doc: Anno
   if (!ctx) throw new Error('浏览器无法导出白板')
   const scale = canvas.width / 1000
   const w = canvas.width, h = canvas.height
-  ctx.fillStyle = '#FFFFFF'
+  const css=getComputedStyle(source)
+  const color=(key: keyof typeof ANNOTATION_BOARD_COLORS)=>css.getPropertyValue('--lecture-'+key).trim()||ANNOTATION_BOARD_COLORS[key]
+  ctx.fillStyle = color('paper')
   ctx.fillRect(0, 0, w, h)
   const pattern = boardBackground(doc)
-  ctx.strokeStyle = '#e4e5ea'
-  ctx.fillStyle = '#d5d7df'
+  ctx.strokeStyle = color('grid')
+  ctx.fillStyle = color('dots')
   ctx.lineWidth = 1
   const spacing = 24 * scale
   if (pattern === 'grid' || pattern === 'lines') {

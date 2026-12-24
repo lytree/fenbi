@@ -128,6 +128,8 @@ export const ANNOTATION_LIMITS = {
   retryMs: 5000,
 } as const
 
+// Fixed, theme-independent RGB for canvas/PNG serialization even if CSS is unavailable.
+export const ANNOTATION_BOARD_COLORS = { paper: '#FFFFFF', grid: '#e4e5ea', dots: '#d5d7df' } as const
 export const ANNOTATION_COLORS = ['#7C3AED', '#DB2777', '#DC2626', '#2563EB', '#059669', '#111827'] as const
 
 export function emptyDoc(pageHeight = 1400): AnnotationDoc {

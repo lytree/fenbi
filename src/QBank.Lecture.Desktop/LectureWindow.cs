@@ -16,10 +16,22 @@ public sealed class LectureWindow:Window
 {
     private static readonly SolidColorBrush Dark=new(Color.FromRgb(25,25,28)), Panel=new(Color.FromRgb(42,42,49)), Accent=new(Color.FromRgb(118,100,160));
     private readonly Grid stage=new(){Background=Brushes.Black};
+    private readonly Grid contentStage=new(){Background=Brushes.Black};
+    private readonly TeachingAidLayer aidLayer;
+    private readonly Border aidPanel=new(){Visibility=Visibility.Collapsed,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(8,8,8,12),Background=Dark,CornerRadius=new CornerRadius(8),Padding=new Thickness(8)};
+    private readonly Border countdownPanel=new(){Visibility=Visibility.Collapsed,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(12),Background=Dark,CornerRadius=new CornerRadius(8),Padding=new Thickness(12)};
+    private readonly TeachingCountdown countdown=new();
+    private readonly DispatcherTimer countdownTick=new(){Interval=TimeSpan.FromMilliseconds(100)};
+    private readonly TextBlock countdownText=new(){Foreground=Brushes.White,FontSize=38,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Center};
+    private readonly TextBlock countdownNotice=new(){Foreground=Brushes.Gold,HorizontalAlignment=HorizontalAlignment.Center};
+    private readonly Button countdownStart, aidMenuButton;
+    private bool autoFit=true;
+    private double lectureZoom=1;
+    private Action<double>? revealHandler;
     private readonly Grid toolbar=new(){Background=Dark,Margin=new Thickness(0,0,0,5)};
     private readonly TextBlock status=new(){Foreground=Brushes.LightGray,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6),TextWrapping=TextWrapping.Wrap,MaxWidth=130};
     private readonly Button nextButton,prevButton,pageButton;
-    private readonly ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Top,Margin=new Thickness(16,8,16,8)};
+    private readonly ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Top,Margin=new Thickness(16,8,16,8)};
     private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(800)};
     private readonly string appFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture");
     private CenterClient? center;
@@ -54,6 +66,28 @@ public sealed class LectureWindow:Window
         Width=1280;Height=800;FontFamily=new FontFamily("Microsoft YaHei UI");
         var root=new Grid();root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         root.Children.Add(stage);Grid.SetRow(toolbar,1);root.Children.Add(toolbar);Content=root;
+        stage.Children.Add(contentStage);
+        aidLayer=new TeachingAidLayer(contentStage);
+        stage.Children.Add(aidLayer);stage.Children.Add(aidPanel);stage.Children.Add(countdownPanel);
+        var countdownBody=new StackPanel{Width=218};
+        var countdownHeader=new DockPanel();
+        var timerClose=IconButton("×","关闭课堂计时器",()=>SetTimerVisible(false));timerClose.FontSize=13;DockPanel.SetDock(timerClose,Dock.Right);countdownHeader.Children.Add(timerClose);
+        countdownHeader.Children.Add(Label("课堂倒计时"));
+        countdownBody.Children.Add(countdownHeader);countdownBody.Children.Add(countdownText);countdownBody.Children.Add(countdownNotice);
+        var presets=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        foreach(int seconds in new[]{60,180,300,600}) {var value=seconds;var b=IconButton((value/60)+"分","设定 "+value/60+" 分钟",()=>{countdown.Reset(value);UpdateCountdown();});b.FontSize=13;presets.Children.Add(b);}
+        countdownBody.Children.Add(presets);
+        var custom=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        var minutes=new TextBox{Width=58,Text="5",Padding=new Thickness(4),VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(2)};
+        AutomationProperties.SetName(minutes,"自定义分钟");
+        custom.Children.Add(minutes);
+        var apply=IconButton("分钟","应用自定义分钟",()=>{if(int.TryParse(minutes.Text,out int m)&&m is >=1 and <=120){countdown.Reset(m*60);UpdateCountdown();}else countdownNotice.Text="请输入 1–120 分钟";});apply.FontSize=13;custom.Children.Add(apply);countdownBody.Children.Add(custom);
+        var timerActions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        countdownStart=IconButton("开始","开始或暂停倒计时",ToggleCountdown);countdownStart.FontSize=14;timerActions.Children.Add(countdownStart);
+        var reset=IconButton("重置","重置倒计时",()=>{countdown.Reset();UpdateCountdown();});reset.FontSize=14;timerActions.Children.Add(reset);countdownBody.Children.Add(timerActions);
+        countdownPanel.Child=countdownBody;
+        countdownTick.Tick+=(_,_)=>UpdateCountdown();
+        Closed+=(_,_)=>{aidLayer.Close();countdownTick.Stop();countdown.Pause();};
         toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
@@ -78,10 +112,15 @@ public sealed class LectureWindow:Window
         middle.Children.Add(IconButton("↶","撤销",()=>EditState(p=>p.Undo())));
         middle.Children.Add(IconButton("↷","重做",()=>EditState(p=>p.Redo())));
         middle.Children.Add(IconButton("▤","展开或收起试卷白板",()=>_ = Safe(ToggleBoard)));
-        middle.Children.Add(MenuButton("⋯","其他标记工具",()=>
+        aidMenuButton=MenuButton("⋯","更多授课工具",()=>
         [
-            ("文字",()=>SetTool(InkTool.Text)),("直线",()=>SetTool(InkTool.Line)),("箭头",()=>SetTool(InkTool.Arrow)),("矩形",()=>SetTool(InkTool.Rectangle)),("椭圆",()=>SetTool(InkTool.Ellipse)),("清空当前批注",ClearCurrent)
-        ]));
+            ("聚光灯",()=>SwitchAid(TeachingAidMode.Spotlight)),("激光笔",()=>SwitchAid(TeachingAidMode.Laser)),
+            ("放大镜",()=>SwitchAid(TeachingAidMode.Magnifier)),("遮幕",()=>SwitchAid(TeachingAidMode.Curtain)),("关闭课堂辅助",()=>SetTool(tool)),
+            ("课堂计时",()=>SetTimerVisible(countdownPanel.Visibility!=Visibility.Visible)),
+            ("放大题面",()=>ChangeZoom(.2)),("缩小题面",()=>ChangeZoom(-.2)),("适应屏幕",()=>{autoFit=true;Fit();}),
+            ("导出当前题面/白板 PNG",ExportPng),
+            ("选择笔迹 / 移动",()=>SetTool(InkTool.Select)),("复制选中笔迹",()=>Active?.CopySelection()),("删除选中笔迹",()=>Active?.DeleteSelection()),("文字",()=>SetTool(InkTool.Text)),("直线",()=>SetTool(InkTool.Line)),("箭头",()=>SetTool(InkTool.Arrow)),("矩形",()=>SetTool(InkTool.Rectangle)),("椭圆",()=>SetTool(InkTool.Ellipse)),("三角形",()=>SetTool(InkTool.Triangle)),("菱形",()=>SetTool(InkTool.Diamond)),("清空当前批注",ClearCurrent)
+        ]);middle.Children.Add(aidMenuButton);
         prevButton=IconButton("‹","上一题",()=>_ = Safe(()=>ShowQuestion(index-1,"question")));
         pageButton=IconButton("0/0","题页总览",()=>_ = Safe(Overview));
         nextButton=IconButton("›","下一题",()=>_ = Safe(()=>ShowQuestion(index+1,"question")));
@@ -144,10 +183,10 @@ public sealed class LectureWindow:Window
     }
     private UIElementBox Overlay(string title)
     {
-        stage.Children.Clear();questionGrid=null;questionInk=null;CloseBoard();
+        CloseAid();SetTimerVisible(false);contentStage.Children.Clear();questionGrid=null;questionInk=null;CloseBoard();
         var card=new StackPanel{Width=420,Margin=new Thickness(30),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         var heading=new TextBlock{Text=title,FontSize=26,Foreground=Brushes.White,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,18)};
-        card.Children.Add(heading);stage.Children.Add(card);return new UIElementBox(card);
+        card.Children.Add(heading);contentStage.Children.Add(card);return new UIElementBox(card);
     }
     private record UIElementBox(StackPanel Panel);
     private static TextBlock Label(string caption)=>new(){Text=caption,Foreground=Brushes.White,Margin=new Thickness(0,8,0,3),TextWrapping=TextWrapping.Wrap};
@@ -273,8 +312,8 @@ public sealed class LectureWindow:Window
         var grid=new Grid{Width=Contract.Width,Height=native.Height,Background=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center};
         grid.Children.Add(native.Content);
         questionGrid=grid;questionInk=Surface(state,false);grid.Children.Add(questionInk);
-        scroll.Content=grid;stage.Children.Clear();stage.Children.Add(scroll);
-        if(retainBoard)stage.Children.Add(boardBorder!);
+        scroll.Content=grid;contentStage.Children.Clear();contentStage.Children.Add(scroll);
+        if(retainBoard)contentStage.Children.Add(boardBorder!);
         index=i;view=mode;scroll.ScrollToTop();SetTool(tool);Fit();UpdateStatus();
     }
     private InkSurface Surface(PageState state,bool board)
@@ -300,7 +339,7 @@ public sealed class LectureWindow:Window
         lb.MouseDoubleClick+=(_,_)=>{if(lb.SelectedItem!=null)dlg.DialogResult=true;};lb.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter&&lb.SelectedItem!=null){e.Handled=true;dlg.DialogResult=true;}};
         dlg.Content=p;if(dlg.ShowDialog()==true&&lb.SelectedItem is not null){int target=rows.First(r=>ReferenceEquals(r,lb.SelectedItem)).Index;await ShowQuestion(target,"question");}
     }
-    private async Task ToggleBoard()
+    internal async Task ToggleBoard()
     {
         if(paper is null||busy)return;
         if(boardOpen){ProtectActive();CloseBoard();SetTool(tool);return;}
@@ -326,22 +365,22 @@ public sealed class LectureWindow:Window
             boardInk=Surface(state,true);boardViewbox=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,Child=boardInk,Margin=new Thickness(8)};
             panel.Children.Add(boardViewbox);
             boardBorder=new Border{BorderBrush=Accent,BorderThickness=new Thickness(1),Background=Dark,Child=panel,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(12,4,12,4)};
-            stage.Children.Add(boardBorder);if(tool==InkTool.Browse)tool=InkTool.Pen;SetTool(tool);Fit();
+            contentStage.Children.Add(boardBorder);if(tool==InkTool.Browse)tool=InkTool.Pen;SetTool(tool);Fit();
         }
         finally{SetBusy(false);UpdateStatus();}
     }
     private void CloseBoard()
     {
         if(boardInk is not null)boardInk.Finish();
-        if(boardBorder is not null)stage.Children.Remove(boardBorder);
+        if(boardBorder is not null)contentStage.Children.Remove(boardBorder);
         boardBorder=null;boardInk=null;boardViewbox=null;ApplyToolProperties();
     }
     private void Fit()
     {
         if(questionGrid is not null)
         {
-            double scale=Math.Clamp((stage.ActualWidth-65)/Contract.Width,.28,1.55);
-            questionGrid.LayoutTransform=new ScaleTransform(scale,scale);
+            double scale=autoFit?Math.Clamp((stage.ActualWidth-65)/Contract.Width,.28,1.55):lectureZoom;
+            lectureZoom=scale;questionGrid.LayoutTransform=new ScaleTransform(scale,scale);
         }
         if(boardBorder is not null)
         {
@@ -351,10 +390,11 @@ public sealed class LectureWindow:Window
     }
     private void SetTool(InkTool value)
     {
-        tool=value;ApplyToolProperties();
+        CloseAid();tool=value;ApplyToolProperties();
         // highlight the matching persistent tool button, including accessible labels
         var map=new Dictionary<InkTool,string>{{InkTool.Browse,"浏览题面"},{InkTool.Pen,"画笔"},{InkTool.Highlighter,"荧光笔"},{InkTool.Eraser,"橡皮"}};
         if(activeToolButton is not null)activeToolButton.Background=Panel;activeToolButton=null;
+        if(!map.ContainsKey(value))aidMenuButton.Background=Accent;
         if(map.TryGetValue(value,out string? label))
         {
             var match=toolbar.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>()).FirstOrDefault(b=>AutomationProperties.GetName(b)==label);
@@ -363,8 +403,85 @@ public sealed class LectureWindow:Window
     }
     private void ApplyToolProperties()
     {
-        if(questionInk is not null){questionInk.InkColor=color;questionInk.InkWidth=width;questionInk.SetTool(boardOpen?InkTool.Browse:tool);}
-        if(boardInk is not null){boardInk.InkColor=color;boardInk.InkWidth=width;boardInk.SetTool(tool);}
+        if(questionInk is not null){questionInk.InkColor=color;questionInk.InkWidth=width;questionInk.SetTool(boardOpen||aidLayer.Mode!=TeachingAidMode.None?InkTool.Browse:tool);}
+        if(boardInk is not null){boardInk.InkColor=color;boardInk.InkWidth=width;boardInk.SetTool(aidLayer.Mode==TeachingAidMode.None?tool:InkTool.Browse);}
+    }
+    internal TeachingAidMode ActiveAid => aidLayer.Mode;
+    internal TeachingAidLayer AidLayer => aidLayer;
+    internal TeachingCountdown Countdown => countdown;
+    internal bool TimerVisible => countdownPanel.Visibility==Visibility.Visible;
+    internal double LectureZoom => lectureZoom;
+    internal FrameworkElement? ActiveExportContent => boardOpen?boardInk:questionGrid;
+    internal void SwitchAid(TeachingAidMode mode)
+    {
+        if(paper is null || busy)return;
+        if(mode==TeachingAidMode.None || mode==aidLayer.Mode){SetTool(tool);return;}
+        try{ProtectActive();}catch{status.Text="本地草稿尚未保护，无法切换授课工具";return;}CloseAid();aidLayer.Open(mode);ApplyToolProperties();
+        if(activeToolButton is not null)activeToolButton.Background=Panel;
+        aidMenuButton.Background=Accent;
+        var controls=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        string name=mode switch{TeachingAidMode.Spotlight=>"聚光灯",TeachingAidMode.Laser=>"激光笔",TeachingAidMode.Magnifier=>"放大镜",_=>"遮幕"};
+        controls.Children.Add(Label(name+"  ·  临时演示"));
+        if(mode is TeachingAidMode.Spotlight or TeachingAidMode.Magnifier)
+            controls.Children.Add(AidSlider("范围",60,300,aidLayer.Radius,v=>aidLayer.Radius=v));
+        if(mode==TeachingAidMode.Magnifier)
+            controls.Children.Add(AidSlider("倍率",1.5,3,aidLayer.Magnification,v=>aidLayer.Magnification=v,.5));
+        if(mode==TeachingAidMode.Curtain)
+        {
+            var holder=AidSlider("显示",0,100,aidLayer.Reveal*100,v=>aidLayer.Reveal=v/100,5);
+            var reveal=(Slider)holder.Children[1];
+            revealHandler=v=>reveal.Value=v*100;aidLayer.RevealChanged+=revealHandler;
+
+            controls.Children.Add(holder);
+        }
+        var close=IconButton("结束","结束临时授课工具",()=>SetTool(tool));close.FontSize=13;controls.Children.Add(close);
+        aidPanel.Child=controls;aidPanel.Visibility=Visibility.Visible;
+    }
+    private static StackPanel AidSlider(string label,double min,double max,double initial,Action<double> changed,double step=10)
+    {
+        var host=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,6,0)};
+        host.Children.Add(Label(label));
+        var bar=new Slider{Minimum=min,Maximum=max,Value=initial,TickFrequency=step,IsSnapToTickEnabled=false,Width=110,VerticalAlignment=VerticalAlignment.Center};
+        AutomationProperties.SetName(bar,label);bar.ValueChanged+=(_,e)=>changed(e.NewValue);host.Children.Add(bar);return host;
+    }
+    private void CloseAid()
+    {
+        if(revealHandler is not null){aidLayer.RevealChanged-=revealHandler;revealHandler=null;}aidLayer.Close();aidPanel.Visibility=Visibility.Collapsed;aidPanel.Child=null;
+        if(aidMenuButton is not null)aidMenuButton.Background=Panel;
+    }
+    internal void SetTimerVisible(bool show)
+    {
+        if(show && paper is null)return;
+        countdownPanel.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        if(!show){countdown.Pause();countdownTick.Stop();}
+        UpdateCountdown();
+    }
+    internal void ToggleCountdown(){countdown.Toggle();UpdateCountdown();}
+    private void UpdateCountdown()
+    {
+        countdownText.Text=countdown.Display;
+        countdownNotice.Text=countdown.Remaining==TimeSpan.Zero?"时间到":"";
+        countdownText.Foreground=countdown.Remaining==TimeSpan.Zero?Brushes.Gold:Brushes.White;
+        countdownStart.Content=countdown.Running?"暂停":"开始";
+        if(countdown.Running&&TimerVisible){if(!countdownTick.IsEnabled)countdownTick.Start();}
+        else countdownTick.Stop();
+    }
+    internal void ChangeZoom(double delta)
+    {
+        if(questionGrid is null)return;autoFit=false;lectureZoom=Math.Clamp(lectureZoom+delta,.28,3);Fit();
+    }
+    private void ExportPng()
+    {
+        if(Active is not InkSurface ink)return;
+        try
+        {
+            ProtectActive();
+            FrameworkElement? source=ActiveExportContent;
+            if(source is null)return;
+            var dialog=new Microsoft.Win32.SaveFileDialog{Filter="PNG 图片|*.png",FileName=boardOpen?$"白板-{boardIndex}.png":$"题目-{index+1}.png"};
+            if(dialog.ShowDialog(this)==true){NativePngExport.Save(source,Contract.Width,ink.State.Height,dialog.FileName);status.Text="PNG 已导出";}
+        }
+        catch{status.Text="PNG 导出失败，请检查文件路径及当前题面";}
     }
     private void Persist(PageState state)
     {
@@ -428,14 +545,15 @@ public sealed class LectureWindow:Window
     private void OnKeys(object sender,KeyEventArgs e)
     {
         if(e.OriginalSource is TextBox or PasswordBox)return;
-        if(e.Key==Key.Escape){if(boardOpen)_=Safe(ToggleBoard);else if(full)ToggleFull();else Close();e.Handled=true;return;}
+        if(e.Key==Key.Escape){if(aidLayer.Mode!=TeachingAidMode.None)SetTool(tool);else if(countdownPanel.Visibility==Visibility.Visible)SetTimerVisible(false);else if(boardOpen)_=Safe(ToggleBoard);else if(full)ToggleFull();else Close();e.Handled=true;return;}
         if((Keyboard.Modifiers&ModifierKeys.Control)!=0)
         {
             if(e.Key==Key.Z)EditState(p=>p.Undo());else if(e.Key==Key.Y)EditState(p=>p.Redo());
             else if(e.Key==Key.B)_=Safe(ToggleBoard);else if(e.Key==Key.P)SetTool(InkTool.Pen);
-            else if(e.Key==Key.M)SetTool(InkTool.Browse);else if(e.Key==Key.R)SetTool(InkTool.Eraser);
+            else if(e.Key==Key.M)SetTool(InkTool.Browse);else if(e.Key==Key.R)SetTool(InkTool.Eraser);else if(e.Key==Key.D)Active?.CopySelection();
             else return;e.Handled=true;return;
         }
+        if(e.Key==Key.Delete&&tool==InkTool.Select&&aidLayer.Mode==TeachingAidMode.None){Active?.DeleteSelection();e.Handled=true;return;}
         if(e.Key is Key.Left or Key.PageUp){_ = Safe(()=>ShowQuestion(index-1,"question"));e.Handled=true;}
         else if(e.Key is Key.Right or Key.PageDown){_ = Safe(()=>ShowQuestion(index+1,"question"));e.Handled=true;}
     }

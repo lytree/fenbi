@@ -4,7 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 namespace QBank.Lecture;
 
-public enum InkTool { Browse, Pen, Highlighter, Eraser, Text, Line, Arrow, Rectangle, Ellipse }
+public enum InkTool { Browse, Pen, Highlighter, Eraser, Text, Line, Arrow, Rectangle, Ellipse, Triangle, Diamond, Select }
 public sealed class InkSurface:FrameworkElement
 {
     public PageState State {get;private set;}
@@ -19,6 +19,11 @@ public sealed class InkSurface:FrameworkElement
     private int touchId;
     private bool changed;
     private Point first;
+    private string? selectedId;
+    private List<double[]>? selectionStart;
+    private InkStroke? Selected => State.Doc.Strokes.FirstOrDefault(s=>s.Id==selectedId);
+    internal string? SelectedStrokeId=>Selected?.Id;
+    internal bool SuppressSelection{get;set;}
     public InkSurface(PageState state,bool board)
     {
         State=state;Board=board;Width=Contract.Width;Height=state.Height;
@@ -28,12 +33,12 @@ public sealed class InkSurface:FrameworkElement
         LostStylusCapture+=(_,_)=>{if(device=="pen")Finish();};
         LostTouchCapture+=(_,e)=>{if(device=="touch"&&e.TouchDevice.Id==touchId)Finish();};
     }
-    public void SetState(PageState p){if(device is not null)Finish();State=p;InvalidateVisual();}
+    public void SetState(PageState p){if(device is not null)Finish();State=p;selectedId=null;selectionStart=null;InvalidateVisual();}
     public void SetTool(InkTool t)
     {
-        if(device is not null)Finish();Tool=t;
+        if(device is not null)Finish();Tool=t;if(t!=InkTool.Select){selectedId=null;selectionStart=null;}
         IsHitTestVisible=t!=InkTool.Browse&&!State.Conflict;
-        Cursor=t==InkTool.Text?Cursors.IBeam:t==InkTool.Browse?Cursors.Arrow:Cursors.Cross;
+        Cursor=t==InkTool.Text?Cursors.IBeam:t==InkTool.Browse?Cursors.Arrow:t==InkTool.Select?Cursors.SizeAll:Cursors.Cross;
         InvalidateVisual();
     }
     public void Refresh()=>InvalidateVisual();
@@ -71,6 +76,12 @@ public sealed class InkSurface:FrameworkElement
             }
             if(s.Tool=="highlighter")dc.Pop();
         }
+        if(!SuppressSelection&&Tool==InkTool.Select&&Selected is { } selected)
+        {
+            var b=Bounds(selected.Points);
+            var pen=new Pen(Brushes.MediumPurple,2){DashStyle=DashStyles.Dash};
+            dc.DrawRectangle(null,pen,new Rect(Math.Max(0,b.X*w-4),Math.Max(0,b.Y*h-4),Math.Max(5,b.Width*w+8),Math.Max(5,b.Height*h+8)));
+        }
         foreach(var n in State.Doc.TextNotes)
         {
             var ft=new FormattedText(n.Text,CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,new Typeface("Microsoft YaHei UI"),n.FontSize,ColorOf(n.Color),VisualTreeHelper.GetDpi(this).PixelsPerDip){MaxTextWidth=w*.46};
@@ -80,10 +91,16 @@ public sealed class InkSurface:FrameworkElement
     }
     private Point Normal(Point p)=>new(Math.Clamp(p.X/Math.Max(ActualWidth,1),0,1),Math.Clamp(p.Y/Math.Max(ActualHeight,1),0,1));
     private static double[] Arr(Point p)=>[p.X,p.Y];
-    private bool Begin(string input,Point p)
+    internal bool Begin(string input,Point p)
     {
         if(Tool==InkTool.Browse||State.Conflict||device is not null)return false;
         var point=Normal(p);
+        if(Tool==InkTool.Select)
+        {
+            SelectAt(point);first=point;changed=false;
+            if(Selected is { } selected){device=input;selectionStart=selected.Points.Select(z=>z.ToArray()).ToList();}
+            return true;
+        }
         if(Tool==InkTool.Text)
         {
             if(State.Doc.TextNotes.Count>=Contract.MaxNotes)return true;
@@ -99,13 +116,25 @@ public sealed class InkSurface:FrameworkElement
         current=new(){Tool=Tool==InkTool.Highlighter?"highlighter":"pen",Color=InkColor,Width=InkWidth,Points=[Arr(point)]};
         State.Doc.Strokes.Add(current);changed=true;InvalidateVisual();return true;
     }
-    private void Move(Point p)
+    internal void Move(Point p)
     {
         if(device is null)return;var q=Normal(p);
         if(Tool==InkTool.Eraser){Erase(q);return;}
+        if(Tool==InkTool.Select)
+        {
+            if(Selected is not { } selected || selectionStart is null)return;
+            var moved=Translate(selectionStart,q.X-first.X,q.Y-first.Y);
+            if(!changed && moved.Zip(selectionStart,(a,b)=>Math.Abs(a[0]-b[0])+Math.Abs(a[1]-b[1])).All(d=>d<.0005))return;
+            if(!changed)State.BeforeEdit();
+            selected.Points=moved;changed=true;InvalidateVisual();return;
+        }
         if(current is null||current.Points.Count>=Contract.MaxPerStroke||State.Doc.Strokes.Sum(s=>s.Points.Count)>=Contract.MaxPoints)return;
         if(Tool==InkTool.Rectangle)
             current.Points=[Arr(first),[q.X,first.Y],Arr(q),[first.X,q.Y],Arr(first)];
+        else if(Tool==InkTool.Triangle)
+            current.Points=[[(first.X+q.X)/2,first.Y],Arr(q),[first.X,q.Y],[(first.X+q.X)/2,first.Y]];
+        else if(Tool==InkTool.Diamond)
+            current.Points=[[(first.X+q.X)/2,first.Y],[q.X,(first.Y+q.Y)/2],[(first.X+q.X)/2,q.Y],[first.X,(first.Y+q.Y)/2],[(first.X+q.X)/2,first.Y]];
         else if(Tool==InkTool.Ellipse)
             current.Points=Enumerable.Range(0,65).Select(i=>new double[]{(first.X+q.X)/2+(q.X-first.X)*Math.Cos(i*Math.PI/32)/2,(first.Y+q.Y)/2+(q.Y-first.Y)*Math.Sin(i*Math.PI/32)/2}).ToList();
         else if(Tool==InkTool.Arrow)
@@ -122,6 +151,47 @@ public sealed class InkSurface:FrameworkElement
             current.Points.Add(Arr(q));
         }
         changed=true;InvalidateVisual();
+    }
+    private static Rect Bounds(IReadOnlyList<double[]> points)
+    {
+        double left=points.Min(p=>p[0]),right=points.Max(p=>p[0]),top=points.Min(p=>p[1]),bottom=points.Max(p=>p[1]);
+        return new Rect(left,top,right-left,bottom-top);
+    }
+    internal static List<double[]> Translate(IReadOnlyList<double[]> points,double dx,double dy)
+    {
+        var bounds=Bounds(points);dx=Math.Clamp(dx,-bounds.Left,1-bounds.Right);dy=Math.Clamp(dy,-bounds.Top,1-bounds.Bottom);
+        return points.Select(p=>new[]{Math.Clamp(p[0]+dx,0,1),Math.Clamp(p[1]+dy,0,1)}).ToList();
+    }
+    internal bool SelectAt(Point normalized)
+    {
+        if(State.Conflict||Tool!=InkTool.Select)return false;
+        var target=new Point(normalized.X*Math.Max(ActualWidth,1),normalized.Y*Math.Max(ActualHeight,1));
+        selectedId=State.Doc.Strokes.LastOrDefault(s=>StrokeNear(s,target,14))?.Id;
+        InvalidateVisual();return selectedId is not null;
+    }
+    private bool StrokeNear(InkStroke s,Point target,double radius)
+    {
+        double r=radius+s.Width;var pts=s.Points.Select(z=>new Point(z[0]*Math.Max(ActualWidth,1),z[1]*Math.Max(ActualHeight,1))).ToArray();
+        for(int i=0;i<pts.Length;i++)
+        {
+            var a=pts[i];var b=pts[Math.Min(i+1,pts.Length-1)];Vector line=b-a;
+            var d=line.LengthSquared==0?0:Math.Clamp(Vector.Multiply(target-a,line)/line.LengthSquared,0,1);
+            if((target-(a+line*d)).Length<=r)return true;
+        }
+        return false;
+    }
+    public bool CopySelection()
+    {
+        if(State.Conflict||Tool!=InkTool.Select||Selected is not { } selected||State.Doc.Strokes.Count>=Contract.MaxStrokes||
+            State.Doc.Strokes.Sum(s=>s.Points.Count)+selected.Points.Count>Contract.MaxPoints)return false;
+        Finish();State.BeforeEdit();var duplicate=Contract.Clone(selected);duplicate.Id=Guid.NewGuid().ToString("N");
+        var b=Bounds(duplicate.Points);duplicate.Points=Translate(duplicate.Points,b.Right>.97?-.025:.025,b.Bottom>.97?-.035:.035);
+        State.Doc.Strokes.Add(duplicate);selectedId=duplicate.Id;State.Change();InvalidateVisual();Edited?.Invoke();return true;
+    }
+    public bool DeleteSelection()
+    {
+        if(State.Conflict||Tool!=InkTool.Select||Selected is not { } selected)return false;
+        Finish();State.BeforeEdit();State.Doc.Strokes.Remove(selected);selectedId=null;State.Change();InvalidateVisual();Edited?.Invoke();return true;
     }
     private void Erase(Point p)
     {
@@ -143,7 +213,7 @@ public sealed class InkSurface:FrameworkElement
     }
     public void Finish()
     {
-        if(device is null)return;device=null;current=null;
+        if(device is null)return;device=null;current=null;selectionStart=null;if(IsMouseCaptured)ReleaseMouseCapture();if(IsStylusCaptured)ReleaseStylusCapture();ReleaseAllTouchCaptures();
         if(changed){State.Change();Edited?.Invoke();}
         changed=false;
     }

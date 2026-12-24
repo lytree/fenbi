@@ -844,9 +844,10 @@ export default defineComponent({
     }
 
     const onTouchStart = (event: TouchEvent) => {
+      touchStart = null
       if (tool.value !== 'browse' || event.touches.length !== 1) return
       const target = event.target as HTMLElement | null
-      if (target?.closest('button, a, input, textarea, select, .awb-text-note, summary, .awb-whiteboard')) return
+      if (target?.closest('button, a, input, textarea, select, .awb-text-note, summary, .awb-whiteboard, .awb-teaching-overlay, .awb-teaching-dock')) return
       touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY, id: event.touches[0].identifier }
     }
     const onTouchEnd = (event: TouchEvent) => {
@@ -1192,7 +1193,7 @@ export default defineComponent({
                 onPrev={prev} onNext={next} onUndo={undo} onRedo={redo}
                 onPages={() => { pagesOpen.value = !pagesOpen.value; penSettingsOpen.value = false }} onBoard={toggleWhiteboard}
                 onPen-settings={() => { penSettingsOpen.value = !penSettingsOpen.value }} />
-              <TeachingAids embedded menuTrigger={aidsRequest.value} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
+              <TeachingAids embedded menuTrigger={aidsRequest.value} resetKey={[context.value?.paperGid,q.gid,view.value,stepIndex.value,whiteboardOpen.value,boardPage.value,tool.value].join("|")} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
               {tool.value !== 'browse' && <div class="awb-tools" role="toolbar" aria-label="批注工具">
                 <div class="awb-tool-group">
                   {(Object.keys(TOOL_LABELS) as AnnotationTool[]).filter(item => item !== 'browse').map(item => (
