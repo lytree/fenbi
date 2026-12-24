@@ -1,7 +1,7 @@
 name: Release
 
 # 推送 v* tag（或手动指定 tag）时：先跑 Web / MCP / Server 测试，通过后编译 release APK、
-# 只发布 Windows x64 三件套（自包含 Server 包、自包含桌面端包、桌面管理端包，均附 .sha256），
+# 只发布 Windows x64 四件套（自包含 Server 包、自包含桌面端包、桌面管理端包、独立 WPF 讲题包，均附 .sha256），
 # 最后发布 GitHub Release。
 # 发布范围只覆盖 Windows x64 + Android；Linux / macOS 的 Server、桌面端、管理端包不再发布
 # （ci.yml 仍会编译它们，保证跨平台代码不会悄悄编译不过）。
@@ -690,9 +690,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  lecture-desktop:
+    name: 独立原生讲题包（Windows x64）
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 解析版本号
+        id: version
+        shell: bash
+        run: |
+          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: 预取原生渲染工具
+        run: node tools/rendering/fetch-assets.mjs --rid win-x64
+      - name: 原生 WPF 讲题回归
+        run: dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tests.csproj -c Release
+      - name: 打包独立讲题程序
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.name }}
+        run: ./tools/package/build-lecture.ps1 -Version $env:RELEASE_VERSION -OutputDirectory out/lecture
+      - name: 上传独立讲题包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-lecture-${{ steps.version.outputs.name }}-win-x64
+          path: |
+            out/lecture/*.zip
+            out/lecture/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: assembleRelease + 发布
-    needs: [web, mcp, server, bundles, desktop, adminbundle]
+    needs: [web, mcp, server, bundles, desktop, adminbundle, lecture-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -735,6 +775,12 @@ jobs:
           pattern: qbank-admin-${{ steps.version.outputs.name }}-*
           path: out/admin
           merge-multiple: true
+
+      - name: 下载独立讲题发布包
+        uses: actions/download-artifact@v4
+        with:
+          name: qbank-lecture-${{ steps.version.outputs.name }}-win-x64
+          path: out/lecture
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -802,6 +848,7 @@ jobs:
             sha256sum bundles/*.zip
             sha256sum desktop/*.zip
             sha256sum admin/*.zip
+            sha256sum lecture/*.zip
           } > SHA256SUMS.txt
           if ls mapping-*.txt >/dev/null 2>&1; then
             sha256sum mapping-*.txt >> SHA256SUMS.txt
@@ -855,6 +902,10 @@ jobs:
            管理端 `QBank.Admin` 与 `QBank.Server` 在同一层目录，启动管理端会自动拉起同级服务端，
            用来看服务状态 / 日志 / 规模并启停服务；题库编辑仍在浏览器里走 `http://<本机地址>:8787/web/`。
 
+          `qbank-lecture-{ver}-win-x64.zip` 是纯原生 WPF 独立讲题工具：
+           解压后双击 `app\\QBank.Lecture.exe`，无需安装 .NET 或 WebView2；需连接已运行的中心服务。
+           网页唤起需要在 app 目录按 README 显式运行协议注册脚本，附同名 SHA256 校验文件。
+
           Linux / macOS 的 Server、桌面端、管理端包本版不再发布；Android 侧继续发布 APK。
           """
 
@@ -881,6 +932,8 @@ jobs:
             out/desktop/*.sha256
             out/admin/*.zip
             out/admin/*.sha256
+            out/lecture/*.zip
+            out/lecture/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt
 
@@ -901,5 +954,7 @@ jobs:
             out/desktop/*.sha256
             out/admin/*.zip
             out/admin/*.sha256
+            out/lecture/*.zip
+            out/lecture/*.sha256
             out/mapping-*.txt
             out/SHA256SUMS.txt

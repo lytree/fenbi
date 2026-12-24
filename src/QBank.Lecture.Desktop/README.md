@@ -1,6 +1,6 @@
 # Fenbi 独立桌面讲题（Windows 原生 MVP）
 
-纯 WPF，依赖 QBank.Rendering qtext-v1 解析器，不引入浏览器内核，也不启动独立题库服务。
+纯 WPF，依赖 QBank.Rendering qtext-v1 解析器，不引入浏览器内核，也不启动独立题库服务。正式 Release 提供 Windows x64 自包含 `qbank-lecture-<版本>-win-x64.zip`，解压后运行 `app/QBank.Lecture.exe`，注册脚本位于 app 目录。
 
 ```powershell
 dotnet build src/QBank.Lecture.Desktop/QBank.Lecture.Desktop.csproj
@@ -20,7 +20,7 @@ dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tes
 
 网页启动票据 URL 仅含 v、profile 和 ticket；兑换使用桌面独立登录会话，不包含令牌或服务器地址。在中心新接口未部署、票据超时、协议未注册时，仍能手动打开程序/选择试卷，网页讲解继续可用。
 
-当前范围：卷内题页、共用材料、答案解析、Markdown 常用结构与中心图像；公式安全几何子集矢量呈现，其他 SVG 结构未支持时原文标识；原生笔/荧光、橡皮、文字、形状、撤销重做、白板背景、页切换和冲突处理。历史作答快照、讲稿步骤播放器、复杂公式全部矢量兼容、多显示器专用管理、完整离线内容、压感硬件实机验收后续实施。不同排版几何不共享题面墨迹，避免错位；试卷白板共用。
+当前范围：卷内题页、共用材料、答案解析、Markdown 常用结构与中心图像；公式安全几何子集矢量呈现，其他 SVG 结构未支持时原文标识；原生笔/荧光、橡皮、文字、形状、撤销重做、白板背景、页切换和冲突处理。已支持冻结历史作答快照、逐步讲稿及独立副屏演示；复杂公式全部矢量兼容、完整离线内容、真实混合 DPI 多屏全屏与物理断开、压感硬件验收仍待验证或扩展。不同排版几何不共享题面墨迹，避免错位；试卷白板共用。
 
 测试使用伪造 HTTP Handler 和临时 DPAPI 草稿，不接触正式服务库。安装脚本未自动运行。
 
