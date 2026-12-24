@@ -28,6 +28,7 @@ class LessonPlayerLifecycleTest {
 
     @After
     fun tearDown() {
+        UiTestSync.finishMatching { it is LessonPlayerActivity && it.intent.getLongExtra(LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid }
         device.setOrientationNatural()
         device.unfreezeRotation()
         db.writableDatabase.execSQL("DELETE FROM lesson_inks WHERE question_id=?", arrayOf(qid.toString()))
@@ -58,28 +59,28 @@ class LessonPlayerLifecycleTest {
             listOf(LessonBookmark("s3", "重点书签", now)), "all|script=full", now))
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val activity = instrumentation.startActivitySync(
+        instrumentation.startActivitySync(
             Intent(ctx, LessonPlayerActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(LessonPlayerActivity.EXTRA_QUESTION_ID, qid)
                 .putExtra(LessonPlayerActivity.EXTRA_ALLOW_ANSWERS, true)
         )
-        waitForText("3/8", 5000)
+        waitForText("3/8")
         assertTrue("应恢复第 3 步", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition").textContains("3/8")).exists())
         assertTrue("应显示书签星标", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/btnBookmark").text("★")).exists())
 
         device.setOrientationLeft()
         Thread.sleep(1800)
-        waitForText("3/8", 5000)
+        waitForText("3/8")
         assertTrue("旋转后仍停留第 3 步", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition").textContains("3/8")).exists())
 
         val next = device.findObject(UiSelector().resourceId("com.lytree.qbank:id/btnNext"))
         assertTrue(next.exists())
-        next.click()
-        Thread.sleep(700)
+        assertTrue("下一步点击", next.click())
+        waitForText("4/8")
         assertTrue("下一步到 4/8", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition").textContains("4/8")).exists())
         device.pressHome()
-        Thread.sleep(500)
+        UiTestSync.await("后台 onPause 保存第 4 步") { db.getLessonState(session, qid)?.currentStepId == "s4" }
 
         val restored = db.getLessonState(session, qid)
         assertTrue("后台 onPause 后应保存第 4 步", restored?.currentStepId == "s4")
@@ -91,15 +92,12 @@ class LessonPlayerLifecycleTest {
             arrayOf(qid.toString())
         ).use { it.moveToFirst() && it.getInt(0) == 0 }
         assertTrue("独立讲解不能伪造成作答记录或标记", recordMarked)
-        activity.finish()
     }
 
-    private fun waitForText(prefix: String, timeout: Long) {
-        val deadline = System.currentTimeMillis() + timeout
-        while (System.currentTimeMillis() < deadline) {
-            val text = device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition")).text
-            if (text?.contains(prefix) == true) return
-            Thread.sleep(100)
+    private fun waitForText(prefix: String) {
+        UiTestSync.awaitActivity(LessonPlayerActivity::class.java, "讲解窗口已获得焦点") {
+            it.intent.getLongExtra(LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid
         }
+        UiTestSync.text(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition"), prefix)
     }
 }

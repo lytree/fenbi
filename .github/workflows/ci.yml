@@ -661,16 +661,34 @@ jobs:
       - name: 赋执行权限
         run: chmod +x gradlew
 
-      - name: 仪器测试（API 34 模拟器）
+      # Compile before booting Android to avoid stressing the launcher during a cold Gradle build.
+      - name: 预构建仪器测试 APK
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: 仪器测试（API 34 AOSP 模拟器）
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          # The app uses local data and standard Android APIs; CI #341 showed a Pixel Launcher ANR covering test activities.
+          target: default
           arch: x86_64
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+          script: |
+            adb wait-for-device
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb shell svc power stayon true
+            mkdir -p app/build/ci-android-diagnostics
+            adb shell getprop ro.build.version.sdk
+            set +e
+            ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+            result=$?
+            adb logcat -d -v threadtime > app/build/ci-android-diagnostics/logcat.txt || true
+            adb shell dumpsys activity activities > app/build/ci-android-diagnostics/activities.txt || true
+            adb shell dumpsys window windows > app/build/ci-android-diagnostics/windows.txt || true
+            exit "$result"
 
       - name: 上传仪器测试报告
         if: always()
@@ -680,5 +698,6 @@ jobs:
           path: |
             app/build/outputs/androidTest-results/connected
             app/build/reports/androidTests/connected
+            app/build/ci-android-diagnostics
           if-no-files-found: ignore
           retention-days: 7

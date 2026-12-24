@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiSelector
 import com.lytree.qbank.ui.MaterialPopupActivity
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,12 @@ class MaterialAccessibilityTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
 
+    @After
+    fun tearDown() {
+        UiTestSync.finishMatching { it is MaterialPopupActivity && it.intent.getStringExtra(MaterialPopupActivity.EXTRA_MATERIAL)?.startsWith("资料分析材料") == true }
+        device.setOrientationNatural(); device.unfreezeRotation()
+    }
+
     @Test
     fun material_text_zoom_night_and_rotation_are_touch_accessible() {
         val material = "资料分析材料\n\n| 指标 | 2024 | 2025 |\n| --- | --- | --- |\n| 收入 | 5280 | 6120 |\n\n" +
@@ -30,36 +37,29 @@ class MaterialAccessibilityTest {
                 .putExtra(MaterialPopupActivity.EXTRA_NIGHT, true)
                 .putExtra(MaterialPopupActivity.EXTRA_FONT_SCALE, 1f)
         ) as MaterialPopupActivity
-        assertTrue(device.findObject(UiSelector().textContains("资料分析材料")).waitForExists(4000))
+        currentMaterialActivity()
+        UiTestSync.visible(UiSelector().textContains("资料分析材料"), "材料正文可见")
         val before = largestMaterialTextSize(activity)
         clickText("A+")
         val enlarged = largestMaterialTextSize(activity)
         assertTrue("A+ 应放大材料文字：$before -> $enlarged", enlarged > before)
 
         device.setOrientationLeft(); device.waitForIdle(); Thread.sleep(700)
-        assertTrue("旋转后材料与缩放控件应保留", device.findObject(UiSelector().textContains("资料分析材料")).exists())
-        val rotated = currentMaterialActivity(activity)
+        val rotated = currentMaterialActivity()
+        UiTestSync.visible(UiSelector().textContains("资料分析材料"), "旋转后材料与缩放控件应保留")
         assertEquals("旋转后字号应保留", enlarged, largestMaterialTextSize(rotated), 0.5f)
         clickText("A-")
-        assertEquals(before, largestMaterialTextSize(currentMaterialActivity(rotated)), 0.5f)
-        activity.finish()
+        assertEquals(before, largestMaterialTextSize(currentMaterialActivity()), 0.5f)
     }
 
-    private fun currentMaterialActivity(fallback: MaterialPopupActivity): MaterialPopupActivity {
-        if (!fallback.isDestroyed) return fallback
-        var current: MaterialPopupActivity? = null
-        instrumentation.runOnMainSync {
-            current = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                .filterIsInstance<MaterialPopupActivity>().firstOrNull()
+    private fun currentMaterialActivity(): MaterialPopupActivity =
+        UiTestSync.awaitActivity(MaterialPopupActivity::class.java, "材料阅读窗口已获得焦点") {
+            it.intent.getStringExtra(MaterialPopupActivity.EXTRA_MATERIAL)?.startsWith("资料分析材料") == true
         }
-        return current ?: fallback
-    }
 
     private fun clickText(text: String) {
-        val node = device.findObject(UiSelector().text(text))
-        assertTrue("找不到 $text", node.waitForExists(3000))
-        node.click()
+        val node = UiTestSync.visible(UiSelector().text(text), "找不到 $text")
+        assertTrue("实际点击 $text", node.click())
         instrumentation.waitForIdleSync()
         Thread.sleep(350)
     }

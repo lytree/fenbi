@@ -42,7 +42,8 @@ class ExamAutoAdvanceUiTest {
                 .putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
                 .putExtra(ExamActivity.EXTRA_NEW_SESSION, true)) as ExamActivity
             activity = a
-            waitUntil("new session visible") { field(a, "recordId") as Long > 0 && a.hasWindowFocus() }
+            UiTestSync.awaitActivity(ExamActivity::class.java, "新会话作答窗口已获得焦点") { it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
+            UiTestSync.await("新会话记录已建立") { onUi { (field(a, "recordId") as Long) > 0L && a.hasWindowFocus() } }
             val record = field(a, "recordId") as Long
             click("甲一")
             waitUntil("single moved to judgment question") { field(a, "currentPos") == 1 }
@@ -88,14 +89,15 @@ class ExamAutoAdvanceUiTest {
             }
             waitUntil("left-right split visible") { onUi { a.findViewById<View>(R.id.splitBody).visibility == View.VISIBLE } }
             assertTrue("split contains multiple questions", (field(a, "splitPane") as SplitPaneController).groupSize >= 2)
-            click("乙四")
+            clickSplitOption(a,"乙四")
             Thread.sleep(800)
             assertEquals("left-right split retains question after selection", 3, field(a, "currentPos"))
             assertDraft(db, record, first + 3, "B")
             assertTrue(onUi { a.findViewById<View>(R.id.splitBody).visibility == View.VISIBLE })
             onUi { (field(a, "splitPane") as SplitPaneController).showQuestion(4) }
             waitUntil("manual navigation in split remains available") { field(a, "currentPos") == 4 }
-            click("乙五")
+            awaitSplitLocated(a,1)
+            clickSplitOption(a,"乙五")
             Thread.sleep(800)
             assertEquals("last material item stays on same question", 4, field(a, "currentPos"))
             assertDraft(db, record, first + 4, "B")
@@ -107,7 +109,7 @@ class ExamAutoAdvanceUiTest {
             assertEquals(false, field(a, "submitted"))
             assertDraft(db, record, first + 5, "A")
         } finally {
-            activity?.let { onUi { it.finish() }; instrumentation.waitForIdleSync() }
+            activity?.let { UiTestSync.finishMatching { candidate -> candidate is ExamActivity && candidate.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId } }
             DbWrites.flush()
             val editor = prefs.edit()
             fun restore(key: String, value: Any?) {
@@ -142,10 +144,63 @@ class ExamAutoAdvanceUiTest {
         }
     }
 
+    /** Right split pane is independently scrollable. Real phone-width layouts can put the last option below the fold. */
+    private fun clickSplitOption(a: ExamActivity, text: String) {
+        val node = device.findObject(UiSelector().text(text).packageName("com.lytree.qbank"))
+        repeat(4) {
+            if (node.waitForExists(1000)) {
+                assertTrue("分屏选项实际点击: $text", node.click())
+                return
+            }
+            val pane = onUi {
+                val view = a.findViewById<View>(R.id.splitQuestionPane)
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                android.graphics.Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
+            }
+            assertTrue("右栏滚动区域有效", pane.width() > 40 && pane.height() > 100)
+            val x = pane.centerX()
+            assertTrue("右栏实际手势滚动", device.swipe(x, pane.top + pane.height() * 4 / 5, x, pane.top + pane.height() / 3, 20))
+            Thread.sleep(200)
+        }
+        assertTrue("分屏选项可见: $text；${UiTestSync.diagnostics()}", node.exists())
+        assertTrue("分屏选项实际点击: $text", node.click())
+    }
+
+    private fun awaitSplitLocated(a: ExamActivity, localIndex: Int) {
+        val controller = field(a, "splitPane") as SplitPaneController
+        var detail = "not laid out"
+        try {
+            UiTestSync.await("manual split question ${localIndex + 1}") {
+                onUi {
+                    val pager = field(controller, "pager") as? androidx.viewpager2.widget.ViewPager2
+                    val rv = pager?.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView
+                    val pages = if (rv == null) "none" else (0 until rv.childCount).joinToString { i ->
+                        val v = rv.getChildAt(i)
+                        "${rv.getChildAdapterPosition(v)}:${v.left}/${v.width}/${v.height}:${(v as? android.view.ViewGroup)?.childCount}"
+                    }
+                    val scroll = controller.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }
+                        .invoke(controller) as? androidx.core.widget.NestedScrollView
+                    val list = scroll?.getChildAt(0) as? android.view.ViewGroup
+                    val card = list?.getChildAt(localIndex)
+                    detail = "page=${pager?.currentItem}, pages=[$pages], scroll=${scroll?.height}/${scroll?.scrollY}, list=${list?.height}/${list?.childCount}, group=${controller.groupOffset}/${controller.groupSize}, card=${card?.top}/${card?.height}"
+                    if (scroll != null && list != null && card != null && scroll.height > 0 && card.height > 0) {
+                        val max = (list.height - scroll.height + scroll.paddingTop + scroll.paddingBottom).coerceAtLeast(0)
+                        val expected = card.top.coerceIn(0,max)
+                        detail += ", expected=$expected"
+                        kotlin.math.abs(scroll.scrollY-expected) <= 3
+                    } else false
+                }
+            }
+        } catch (e: AssertionError) {
+            throw AssertionError("$detail; ${e.message}", e)
+        }
+        android.util.Log.i("ExamAutoAdvanceUiTest","manual location: $detail")
+    }
+
     private fun click(text: String) {
-        val node = device.findObject(UiSelector().text(text))
-        assertTrue("option visible: $text", node.waitForExists(7000))
-        node.click()
+        val node = UiTestSync.visible(UiSelector().text(text).packageName("com.lytree.qbank"), "选项可见: $text")
+        assertTrue("选项实际点击: $text", node.click())
     }
 
     private fun assertDraft(db: QBankDb, record: Long, question: Long, expected: String) {
@@ -155,7 +210,7 @@ class ExamAutoAdvanceUiTest {
         }
     }
 
-    private fun field(a: ExamActivity, name: String): Any? =
+    private fun field(a: Any, name: String): Any? =
         a.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(a)
 
     private fun method(a: ExamActivity, name: String, value: Any? = null) {

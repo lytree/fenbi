@@ -21,6 +21,7 @@ class LessonPerformanceTest {
 
     @After
     fun tearDown() {
+        UiTestSync.finishMatching { it is com.lytree.qbank.ui.LessonPlayerActivity && it.intent.getLongExtra(com.lytree.qbank.ui.LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid }
         db.writableDatabase.execSQL("DELETE FROM lesson_inks WHERE question_id=?", arrayOf(qid.toString()))
         db.writableDatabase.execSQL("DELETE FROM lesson_states WHERE question_id=?", arrayOf(qid.toString()))
         db.writableDatabase.execSQL("DELETE FROM lesson_scripts WHERE question_id=?", arrayOf(qid.toString()))
@@ -85,14 +86,14 @@ class LessonPerformanceTest {
             "DELETE FROM lesson_states WHERE session_key=?", arrayOf("standalone:$qid")
         )
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        val activity = instrumentation.startActivitySync(
+        instrumentation.startActivitySync(
             android.content.Intent(ctx, com.lytree.qbank.ui.LessonPlayerActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(com.lytree.qbank.ui.LessonPlayerActivity.EXTRA_QUESTION_ID, qid)
                 .putExtra(com.lytree.qbank.ui.LessonPlayerActivity.EXTRA_ALLOW_ANSWERS, true)
         )
-        val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
-        waitForPosition(device, 1)
+        val activity = UiTestSync.awaitActivity(com.lytree.qbank.ui.LessonPlayerActivity::class.java, "百步讲解已获得焦点") { it.intent.getLongExtra(com.lytree.qbank.ui.LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid }
+        UiTestSync.text(androidx.test.uiautomator.UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition"), "1/100")
         val next = activity.findViewById<android.widget.Button>(R.id.btnNext)
         val position = activity.findViewById<android.widget.TextView>(R.id.tvStepPosition)
         val times = LongArray(60)
@@ -107,7 +108,7 @@ class LessonPerformanceTest {
             "LessonPerf",
             "device=${android.os.Build.MODEL} android=${android.os.Build.VERSION.RELEASE} steps=100 samples=60 p50=${sorted[30]}ms p95=${p95}ms max=${sorted.last()}ms"
         )
-        activity.finish()
+        UiTestSync.main { activity.finish() }
         assertTrue("缓存后讲解切步 P95 应 ≤200ms，实际 ${p95}ms；max=${sorted.last()}ms", p95 <= 200)
     }
 
@@ -129,9 +130,10 @@ class LessonPerformanceTest {
             click()
             position.postOnAnimation(checker)
         }
-        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        val reached = latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
         val elapsed = (System.nanoTime() - start) / 1_000_000
-        assertTrue("应到达第 $target/100 步，实际 ${position.text}", position.text?.startsWith("$target/100") == true)
+        val actual = UiTestSync.main { position.removeCallbacks(checker); position.text?.toString() }
+        assertTrue("应到达第 $target/100 步，实际 $actual", reached && actual?.startsWith("$target/100") == true)
         return elapsed
     }
 

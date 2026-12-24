@@ -226,7 +226,9 @@ class SplitPaneController(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                isFillViewport = true
+                // Keep the question column unconstrained: fillViewport remeasures the list
+                // at an exact height and may let the first card consume all space.
+                isFillViewport = false
                 overScrollMode = View.OVER_SCROLL_NEVER
                 // 页底留白铺在滚动区里，滚到底最后一道题不会贴着屏幕边
                 setPadding(0, 0, 0, bottomPad)
@@ -324,28 +326,38 @@ class SplitPaneController(
     private fun locateAfterLayout(index: Int) {
         val activePager = pager ?: return
         pendingIndex = index
-        activePager.doOnPreDraw {
-            if (pager !== activePager || pendingIndex != index) return@doOnPreDraw
-            // 末题较短时滚动距离会被截断，不能用此时的顶部卡片反推目标题。
-            scrollTo(index)
-            pendingIndex = null
-            inkOverlay.invalidate()
+        val page = pages.indexOfFirst { it.contains(index) }
+        fun attempt(remaining: Int) {
+            activePager.doOnPreDraw {
+                if (pager !== activePager || pendingIndex != index) return@doOnPreDraw
+                if (activePager.currentItem != page || !scrollTo(index)) {
+                    if (remaining > 0) {
+                        attempt(remaining - 1)
+                        return@doOnPreDraw
+                    }
+                }
+                pendingIndex = null
+                inkOverlay.invalidate()
+            }
+            activePager.postInvalidateOnAnimation()
         }
+        attempt(12)
     }
 
-    /** 把页内某道题顶到可视区顶部 */
-    private fun scrollTo(index: Int) {
-        val list = currentList() ?: return
-        val scroll = currentScroll() ?: return
+    /** Scroll the selected card after its actual page and child have been laid out. */
+    private fun scrollTo(index: Int): Boolean {
+        val scroll = currentScroll() ?: return false
+        val list = scroll.getChildAt(0) as? LinearLayout ?: return false
+        if (scroll.height <= 0) return false
         for (i in 0 until list.childCount) {
             val child = list.getChildAt(i)
             val ref = child.tag as? SheetCard ?: continue
-            if (ref.index != index) continue
+            if (ref.index != index || child.height <= 0) continue
             scroll.scrollTo(0, child.top)
-            return
+            return true
         }
+        return false
     }
-
     /**
      * 字号 / 夜间变了：整组卡片按新档位重绑，左栏材料重排并重新着色，
      * 位置滚回当前题（重排会把页内滚动顶回顶部）。

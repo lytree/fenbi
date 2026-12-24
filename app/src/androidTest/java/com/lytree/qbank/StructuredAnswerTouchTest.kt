@@ -30,6 +30,7 @@ class StructuredAnswerTouchTest {
 
     @After
     fun tearDown() {
+        UiTestSync.finishMatching { it is ExamActivity && it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
         device.setOrientationNatural(); device.unfreezeRotation()
         val records = db.writableDatabase.rawQuery("SELECT id FROM records WHERE paper_id=?", arrayOf(paperId.toString())).use { c ->
             generateSequence { if (c.moveToNext()) c.getLong(0) else null }.toList()
@@ -60,7 +61,8 @@ class StructuredAnswerTouchTest {
         Thread.sleep(400)
         clickText("全部清除")
 
-        device.setOrientationLeft(); device.waitForIdle(); Thread.sleep(1200)
+        device.setOrientationLeft(); device.waitForIdle()
+        activity = UiTestSync.awaitActivity(ExamActivity::class.java, "旋转后的配对作答页") { it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
         waitForText("点此选择，再点右侧答案")
         Thread.sleep(900)
         val matchState = progressState(matchQid)
@@ -85,7 +87,7 @@ class StructuredAnswerTouchTest {
         clickText("移除第 1 项 片段甲")
         Thread.sleep(400)
         assertTrue("移除甲后不得残留：${progressState(orderQid)}", progressState(orderQid)?.payload?.toString()?.contains("frag-a") != true)
-        activity.finish()
+        UiTestSync.main { activity.finish() }
     }
 
     private fun seed() {
@@ -118,10 +120,12 @@ class StructuredAnswerTouchTest {
     }
 
     private fun startExam(): ExamActivity {
-        return instrumentation.startActivitySync(
+        instrumentation.startActivitySync(
             Intent(ctx, ExamActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
-        ) as ExamActivity
+                .putExtra(ExamActivity.EXTRA_NEW_SESSION, true)
+        )
+        return UiTestSync.awaitActivity(ExamActivity::class.java, "结构化作答页已获得焦点") { it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
     }
 
     /**
@@ -179,7 +183,7 @@ class StructuredAnswerTouchTest {
     }
 
     private fun waitForText(text: String) {
-        val found = device.findObject(UiSelector().textContains(text)).waitForExists(6000)
+        val found = device.findObject(UiSelector().textContains(text)).waitForExists(UiTestSync.READY_TIMEOUT)
         if (!found) {
             val texts = ArrayList<String>()
             val root = instrumentation.uiAutomation.rootInActiveWindow
@@ -193,7 +197,7 @@ class StructuredAnswerTouchTest {
     }
 
     private fun clickView(activity: ExamActivity, id: Int) {
-        instrumentation.runOnMainSync { activity.findViewById<android.view.View>(id)?.performClick() }
+        assertTrue("页面控件实际点击 $id", UiTestSync.main { activity.findViewById<android.view.View>(id)?.performClick() == true })
         instrumentation.waitForIdleSync()
         Thread.sleep(500)
     }
