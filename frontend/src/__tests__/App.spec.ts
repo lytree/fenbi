@@ -252,22 +252,17 @@ describe('局域网题库编辑器', () => {
     }
   })
 
-  it('编辑器试答切宽屏保留选择，返回后不污染正式作答', async () => {
+  it('编辑器预览仅保留答案解析与卷面预览，不再出现试答入口', async () => {
     const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()
-    const tab = (name: string) => wrapper.findAll('.ptab').find(b => b.text() === name)!
-    await tab('试答').trigger('click')
-    await wrapper.get('.trial-pane .exam-opt').trigger('click')
-    await wrapper.findAll('.trial-tools button').find(b => b.text() === '宽屏')!.trigger('click')
-    expect(wrapper.get('.trial-pane').classes()).toContain('wide')
-    expect(wrapper.get('.trial-pane .exam-opt').attributes('aria-pressed')).toBe('true')
-    await tab('答案解析').trigger('click')
-    await tab('试答').trigger('click')
-    expect(wrapper.get('.trial-pane .exam-opt').attributes('aria-pressed')).toBe('false')
-    await tab('答案解析').trigger('click')
+    expect(wrapper.findAll('.ptab').map(b => b.text())).toEqual(['答案解析', '卷面预览'])
+    expect(wrapper.find('.trial-pane').exists()).toBe(false)
+    await wrapper.findAll('.ptab').find(b => b.text() === '卷面预览')!.trigger('click')
+    expect(state.pane).toBe('preview')
+    await wrapper.findAll('.ptab').find(b => b.text() === '答案解析')!.trigger('click')
+    expect(state.pane).toBe('answer')
     wrapper.unmount()
   })
-
   it('卷面预览显示当前草稿，不显示禁用题，切回解析保留编辑内容', async () => {
     const wrapper = mount(LegacyEditorApp, { attachTo: document.body })
     await flushPromises()

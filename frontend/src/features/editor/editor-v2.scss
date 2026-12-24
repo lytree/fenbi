@@ -10,6 +10,8 @@
 .v2-top{z-index:20}.v2-context{z-index:15}.v2-footer{border-top:1px solid var(--border-secondary);border-bottom:0;z-index:5}
 .v2-workbench :is(.v2-top,.v2-context,.v2-footer,.v2-focus,.v2-ws-page) button{height:auto;min-height:34px;line-height:1.45;white-space:normal;overflow-wrap:anywhere;flex-shrink:0}
 .v2-top button,.v2-context button,.v2-footer button,.v2-focus header button,.v2-action,.v2-menu summary{border:1px solid var(--border);border-radius:7px;padding:6px 11px;background:var(--bg-container);color:var(--text);cursor:pointer;text-decoration:none}
+.v2-action.v4-lecture-link{display:inline-flex;align-items:center;gap:4px;min-height:34px;white-space:nowrap;color:var(--primary)}
+.v2-top .v4-learning-link{display:inline-flex;align-items:center;gap:4px;min-height:34px;white-space:nowrap;flex-shrink:0;color:var(--primary)}
 .v2-top .v2-brand{display:flex;align-items:center;gap:8px;font-size:18px;border:0;padding:0 12px 0 0}
 .v2-brand span{background:var(--primary-solid);color:var(--on-primary);border-radius:8px;padding:6px 10px}
 .v2-modes{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.v2-modes button{border:0;background:transparent;border-radius:0;font-size:15px;padding:10px 14px;white-space:nowrap!important}

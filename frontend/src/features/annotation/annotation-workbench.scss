@@ -370,3 +370,44 @@
   .awb-root, .awb-body, .awb-main, .awb-viewport { position: static; overflow: visible; background: var(--bg-container); }
   .awb-page { box-shadow: none; }
 }
+
+
+/* 试卷白板是自卷面顶端展开的独立推导区；当前题页仍在下方可读。 */
+.awb-whiteboard-trigger {
+  position: absolute; grid-row: 2; top: 10px; right: 16px; z-index: 11;
+  box-shadow: var(--shadow); min-height: 36px;
+}
+.awb-whiteboard {
+  position: absolute; grid-row: 2; z-index: 11; top: 6px; left: 50%; transform: translateX(-50%);
+  width: min(1040px, calc(100% - 24px)); max-height: 70%;
+  display: flex; flex-direction: column; overflow: hidden;
+  box-sizing: border-box; border: 1px solid var(--primary-border);
+  border-radius: 12px; box-shadow: var(--shadow-secondary); background: var(--awb-panel);
+}
+.awb-whiteboard-head {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--awb-line);
+}
+.awb-whiteboard-head > div { display: flex; flex-direction: column; flex: 1; min-width: 120px; gap: 3px; }
+.awb-whiteboard-head small, .awb-whiteboard-status { font-size: 11px; color: var(--awb-muted); }
+.awb-whiteboard-status[data-status="error"], .awb-whiteboard-status[data-status="conflict"] { color: var(--error); }
+.awb-whiteboard-scroll { min-height: 0; overflow: auto; padding: 8px; background: var(--bg-sunken); }
+.awb-whiteboard-surface {
+  position: relative; width: min(100%, 1000px); aspect-ratio: 1000 / 480; margin: 0 auto;
+  container-type: inline-size; background: var(--bg-container);
+  border: 1px solid var(--border-secondary); border-radius: 4px; overflow: hidden;
+}
+.awb-whiteboard-placeholder {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  margin: 0; width: 80%; text-align: center; color: var(--awb-muted); pointer-events: none; font-size: 12px;
+}
+.awb-whiteboard-surface.tool-text .awb-text-layer { z-index: 4; }
+.awb-whiteboard-surface:not(.tool-text) .awb-text-note { pointer-events: none; }
+.awb-whiteboard-surface .awb-text-editor { position: absolute; }
+@media (max-width: 760px) {
+  .awb-whiteboard-trigger { top: 6px; right: 8px; }
+  .awb-whiteboard { width: calc(100% - 12px); max-height: 76%; }
+  .awb-whiteboard-head { gap: 5px; padding: 6px; }
+  .awb-whiteboard-scroll { padding: 4px; }
+}
+@media print { .awb-whiteboard, .awb-whiteboard-trigger { display: none !important; } }

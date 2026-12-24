@@ -123,9 +123,9 @@ export default defineComponent({
                 <span class="rl">套卷</span>
               </button>
               <button
-                class={['rail-item', !showHome.value && (state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial') && 'on']}
+                class={['rail-item', !showHome.value && (state.pane === 'answer' || state.pane === 'preview') && 'on']}
                 title="编辑：题目列表 / 材料 / 分组板"
-                aria-current={!showHome.value && (state.pane === 'answer' || state.pane === 'preview' || state.pane === 'trial') ? 'page' : undefined}
+                aria-current={!showHome.value && (state.pane === 'answer' || state.pane === 'preview') ? 'page' : undefined}
                 onClick={() => goPane('answer')}
               >
                 <Ico d={ICONS.edit} />

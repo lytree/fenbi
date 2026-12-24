@@ -73,6 +73,17 @@ export interface AnnotationScope {
   contentFingerprint: string
 }
 
+/** 试卷级白板不依赖题目内容版本；其坐标设计尺寸固定，账号由 API 身份隔离。 */
+export const WHITEBOARD_HEIGHT = 480
+export function paperWhiteboardScope(paperGid: string): AnnotationScope | null {
+  if (!paperGid) return null
+  return {
+    paperGid, recordGid: '', questionGid: '',
+    pageKey: 'paper-whiteboard:v1', lessonStep: -1,
+    contentFingerprint: 'paper-whiteboard-v1',
+  }
+}
+
 export interface AnnotationDto {
   id: string
   rev: number

@@ -6,7 +6,7 @@ import type { Question } from '../../types'
 
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'
 
-// 试答和正式练习共用输入控件，只有调用方能访问会话、写入记录或自动跳题。
+// 正式练习使用的输入控件，只有调用方能访问会话、写入记录或自动跳题。
 export function useAnswerBlock(
   responseOf: (q: Question) => ExamResponse,
   locked: (q: Question) => boolean = () => false,

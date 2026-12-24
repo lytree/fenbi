@@ -90,7 +90,7 @@ export const state = reactive({
   subTopicFilter: 'all' as SubjectFilter,
   visibilityFilter: 'all' as 'all' | 'shown' | 'hidden',
   difficultyFilter: 'all' as DifficultyFilter,
-  pane: 'answer' as 'answer' | 'preview' | 'trial' | 'records' | 'review',
+  pane: 'answer' as 'answer' | 'preview' | 'records' | 'review',
   versions: [] as import('../../types').VersionInfo[],
   versionLoading: false,
   resources: [] as ResourceFile[],

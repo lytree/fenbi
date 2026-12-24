@@ -7,7 +7,7 @@ import {
 } from './annotation-api'
 import {
   ANNOTATION_COLORS, ANNOTATION_LIMITS, cloneDoc, createId, docJson, emptyDoc,
-  fallbackFingerprint, parseAnnotationDoc, scopeKey, strokeNearPoint,
+  fallbackFingerprint, parseAnnotationDoc, scopeKey, strokeNearPoint, paperWhiteboardScope, WHITEBOARD_HEIGHT,
   type AnnotationDoc, type AnnotationPoint, type AnnotationScope, type AnnotationTextNote,
   type AnnotationTool,
 } from './annotation-model'
@@ -107,6 +107,10 @@ export default defineComponent({
     const route = readAnnotationQuery()!
     const session = loadServerSession()
     const accountKey = session?.identifier || 'account'
+    const accountMatches = () => {
+      const now = loadServerSession()
+      return !!session && !!now && now.baseUrl === session.baseUrl && now.identifier === session.identifier
+    }
     const loading = ref(true)
     const loadError = ref('')
     const questions = ref<WorkbenchQuestion[]>([])
@@ -120,6 +124,8 @@ export default defineComponent({
     const view = ref<ViewMode>('question')
     const catalogOpen = ref(false)
     const focusMode = ref(true)
+    const whiteboardOpen = ref(false)
+    let previousTool: AnnotationTool = 'browse'
     const footerHovered = ref(false)
     const footerTapped = ref(false)
     let footerTimer: number | undefined
@@ -155,8 +161,6 @@ export default defineComponent({
     const scripts = new Map<string, ScriptState>()
     const activeScript = ref<ScriptState | null>(null)
     const questionPositions = new Map<string, number>()
-    let loadGeneration = 0
-    let pageGeneration = 0
     let viewportObserver: ResizeObserver | null = null
     let surfaceObserver: ResizeObserver | null = null
     let touchStart: { x: number; y: number; id: number } | null = null
@@ -215,14 +219,21 @@ export default defineComponent({
       }
     }
 
-    const currentScope = computed<AnnotationScope | null>(() => {
+    const questionScope = computed<AnnotationScope | null>(() => {
       const q = currentQuestion.value
       if (!q) return null
       return scopeFor(q, currentStep.value, stepIndex.value)
     })
 
-    const draftKey = (scope: AnnotationScope) =>
-      `qbank-annotation-pending:${encodeURIComponent(accountKey)}:${scopeKey(scope)}`
+    const whiteboardScope = computed(() => paperWhiteboardScope(context.value?.paperGid || ''))
+    const currentScope = computed(() => whiteboardOpen.value ? whiteboardScope.value : questionScope.value)
+    const isWhiteboardScope = (scope: AnnotationScope) => scope.pageKey === 'paper-whiteboard:v1' && !scope.questionGid && !scope.recordGid
+    const surfaceHeight = (scope: AnnotationScope) => isWhiteboardScope(scope) ? WHITEBOARD_HEIGHT : pageHeight.value
+    const draftKey = (scope: AnnotationScope) => {
+      // 保留旧题页草稿键；试卷白板额外绑定服务器地址，避免同名跨服务器账号串稿。
+      const owner = isWhiteboardScope(scope) ? `${session?.baseUrl || ''}|${accountKey}` : accountKey
+      return `qbank-annotation-pending:${encodeURIComponent(owner)}:${scopeKey(scope)}`
+    }
 
     const readLocalDraft = (scope: AnnotationScope): { doc: AnnotationDoc; baseRev: number; savedAt: number } | null => {
       try {
@@ -258,7 +269,7 @@ export default defineComponent({
       try { localStorage.removeItem(draftKey(state.scope)) } catch { /* ignore */ }
     }
 
-    const newPageState = (scope: AnnotationScope, rev = 0, doc = emptyDoc(pageHeight.value)): PageState => ({
+    const newPageState = (scope: AnnotationScope, rev = 0, doc = emptyDoc(surfaceHeight(scope))): PageState => ({
       scope,
       doc,
       rev,
@@ -297,7 +308,13 @@ export default defineComponent({
     }
 
     const savePage = async (state: PageState, options: { overwrite?: boolean; manual?: boolean } = {}) => {
-      if (!state.loaded || state.saving || state.status === 'conflict') return
+      if (!state.loaded || state.saving || state.status === 'conflict' || !state.dirty) return
+      if (!accountMatches()) {
+        state.status = 'error'
+        state.message = '当前账号已变化；请重新登录原账号恢复本机副本。'
+        writeLocalDraft(state)
+        return
+      }
       if (state.retryTimer !== undefined) {
         window.clearTimeout(state.retryTimer)
         state.retryTimer = undefined
@@ -364,11 +381,11 @@ export default defineComponent({
       void savePage(state, { manual: true })
     }
 
-    const loadPage = async (scope: AnnotationScope) => {
+    const loadPage = async (scope: AnnotationScope, activate = true) => {
       const key = scopeKey(scope)
       const existing = pages.get(key)
       if (existing) {
-        activePage.value = existing
+        if (activate) activePage.value = existing
         if (existing.dirty && existing.status === 'ready') scheduleSave(existing)
         return
       }
@@ -376,14 +393,14 @@ export default defineComponent({
       // 只把 raw 对象放进 reactive Map/ref 不会让后续 state.status 变化触发渲染。
       const state = reactive(newPageState(scope))
       pages.set(key, state)
-      activePage.value = state
-      const generation = ++pageGeneration
+      if (activate) activePage.value = state
       const local = readLocalDraft(scope)
       try {
+        if (!accountMatches()) throw new Error('当前账号已变化，请重新打开工作台')
         const result = await loadAnnotation(scope)
-        // ref 会把 state 包装成 reactive proxy；必须比较 raw，否则同一页也会被误判为已切走。
-        if (generation !== pageGeneration || toRaw(activePage.value) !== toRaw(state)) return
-        const serverDoc = result.annotation?.payload ? parseAnnotationDoc(result.annotation.payload) : emptyDoc(pageHeight.value)
+        // 快速切页或打开白板期间原页仍需完成加载，只拒绝已被替换的请求状态。
+        if (toRaw(pages.get(key)) !== toRaw(state)) return
+        const serverDoc = result.annotation?.payload ? parseAnnotationDoc(result.annotation.payload) : emptyDoc(surfaceHeight(scope))
         const serverRev = result.rev ?? result.annotation?.rev ?? 0
         state.rev = serverRev
         state.loaded = true
@@ -406,7 +423,7 @@ export default defineComponent({
         }
         state.savedJson = docJson(serverDoc)
       } catch (error) {
-        if (generation !== pageGeneration || toRaw(activePage.value) !== toRaw(state)) return
+        if (toRaw(pages.get(key)) !== toRaw(state)) return
         state.loaded = true
         state.status = 'error'
         state.message = errorMessage(error)
@@ -425,6 +442,25 @@ export default defineComponent({
       const scope = currentScope.value
       if (!scope) return
       void loadPage(scope)
+      // 白板展开时仍读取卷内题页，但题页只读，由白板独占画笔。
+      const question = questionScope.value
+      if (whiteboardOpen.value && question) void loadPage(question, false)
+    }
+
+    const toggleWhiteboard = () => {
+      if (!whiteboardScope.value) return
+      const state = activePage.value
+      if (state?.dirty) writeLocalDraft(state)
+      textEditor.value = null
+      if (!whiteboardOpen.value) {
+        previousTool = tool.value
+        whiteboardOpen.value = true
+        tool.value = 'pen'
+      } else {
+        whiteboardOpen.value = false
+        tool.value = previousTool
+      }
+      ensureActivePage()
     }
 
     const rememberHistory = (state: PageState) => {
@@ -455,7 +491,7 @@ export default defineComponent({
       const state = activePage.value
       if (state) {
         rememberHistory(state)
-        state.doc.canvas.height = pageHeight.value
+        state.doc.canvas.height = surfaceHeight(state.scope)
       }
     }
 
@@ -464,7 +500,7 @@ export default defineComponent({
       if (!state) return
       const before = state.doc.strokes.length
       state.doc.strokes = state.doc.strokes.filter(stroke =>
-        !strokeNearPoint(stroke, point, pageHeight.value, 22 + stroke.width * 2))
+        !strokeNearPoint(stroke, point, surfaceHeight(state.scope), 22 + stroke.width * 2))
       if (state.doc.strokes.length !== before) markChanged(false)
     }
 
@@ -487,14 +523,15 @@ export default defineComponent({
     const clearPage = async () => {
       const state = activePage.value
       if (!state || state.status === 'conflict') return
+      const board = isWhiteboardScope(state.scope)
       const ok = await askConfirm(
-        '清空当前页？',
-        '确定清空当前页的全部笔迹和文字吗？此操作可撤销，清空后会自动保存。',
+        board ? '清空试卷白板？' : '清空当前页？',
+        board ? '清空本卷白板的笔迹与文字，不影响任何题页批注。此操作可撤销，清空后自动保存。' : '确定清空当前页的全部笔迹和文字吗？此操作可撤销，清空后会自动保存。',
         '清空',
       )
-      if (!ok) return
+      if (!ok || toRaw(activePage.value) !== toRaw(state)) return
       rememberHistory(state)
-      state.doc = emptyDoc(pageHeight.value)
+      state.doc = emptyDoc(surfaceHeight(state.scope))
       markChanged(true)
     }
 
@@ -765,6 +802,7 @@ export default defineComponent({
         event.preventDefault(); selectQuestion(questions.value.length - 1)
       } else if (event.key === 'Escape') {
         if (textEditor.value) textEditor.value = null
+        else if (whiteboardOpen.value) toggleWhiteboard()
         else if (tool.value !== 'browse') toggleTools()
         else if (catalogOpen.value) catalogOpen.value = false
         else if (focusMode.value) focusMode.value = false
@@ -774,7 +812,7 @@ export default defineComponent({
     const onTouchStart = (event: TouchEvent) => {
       if (tool.value !== 'browse' || event.touches.length !== 1) return
       const target = event.target as HTMLElement | null
-      if (target?.closest('button, a, input, textarea, select, .awb-text-note, summary')) return
+      if (target?.closest('button, a, input, textarea, select, .awb-text-note, summary, .awb-whiteboard')) return
       touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY, id: event.touches[0].identifier }
     }
     const onTouchEnd = (event: TouchEvent) => {
@@ -919,6 +957,71 @@ export default defineComponent({
       for (const state of pages.values()) stopTimers(state)
     })
 
+
+    const renderAnnotationLayers = (state: PageState | null | undefined, height: number, surfaceTool: AnnotationTool, interactive: boolean, board: boolean) => (
+      <>
+                    <div class="awb-text-layer">
+                      {state?.doc.textNotes.map(note => (
+                        <button
+                          type="button"
+                          key={note.id}
+                          class="awb-text-note"
+                          style={{
+                            left: `${note.x * 100}%`,
+                            top: `${note.y * 100}%`,
+                            color: note.color,
+                            fontSize: board ? `${note.fontSize / 10}cqw` : `${note.fontSize}px`,
+                          }}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            if (interactive && surfaceTool === 'text') openTextEditor([note.x, note.y], note)
+                          }}
+                        >{note.text}</button>
+                      ))}
+                    </div>
+
+                    {state?.loaded
+                      ? (
+                        <AnnotationCanvas
+                          key={scopeKey(state.scope)}
+                          doc={state.doc}
+                          tool={!interactive || state.status === 'conflict' || (state.status === 'error' && !state.dirty) ? 'browse' : surfaceTool}
+                          color={color.value}
+                          width={strokeWidth.value}
+                          pageHeight={height}
+                          zoom={board ? 1 : zoom.value}
+                          onBefore-edit={beforeEdit}
+                          onChange={markChanged}
+                          onErase={eraseAt}
+                          onText={(point) => openTextEditor(point)}
+                        />
+                      )
+                      : <div class="awb-page-loading">{board ? '正在读取试卷白板…' : '正在读取本页私有批注…'}</div>}
+
+                    {interactive && textEditor.value
+                      ? (
+                        <section class="awb-text-editor" role="dialog" aria-label="文字批注">
+                          <textarea
+                            autofocus
+                            maxlength={ANNOTATION_LIMITS.textCharsPerNote}
+                            value={textEditor.value.text}
+                            placeholder="输入仅自己可见的讲解文字…"
+                            onInput={(event) => {
+                              textEditor.value = { ...textEditor.value!, text: (event.target as HTMLTextAreaElement).value }
+                            }}
+                          />
+                          <div class="awb-text-editor-actions">
+                            {textEditor.value.id
+                              ? <button type="button" class="ghost sm danger" onClick={deleteText}>删除</button> : null}
+                            <button type="button" class="ghost sm" onClick={() => { textEditor.value = null }}>取消</button>
+                            <button type="button" class="primary sm" onClick={saveText}>确定</button>
+                          </div>
+                        </section>
+                      )
+                      : null}
+      </>
+    )
+
     return () => {
       if (loading.value) {
         return <div class="awb-root awb-center" role="status">正在打开私有讲解工作台…</div>
@@ -941,6 +1044,10 @@ export default defineComponent({
 
       const q = currentQuestion.value!
       const state = activePage.value
+      const qScope = questionScope.value
+      const questionState = qScope ? pages.get(scopeKey(qScope)) : null
+      const pageState = whiteboardOpen.value ? questionState : state
+      const pageTool = whiteboardOpen.value ? 'browse' : tool.value
       const steps = currentSteps.value
       const step = currentStep.value
       const options = normalizeOptions(q.options)
@@ -952,8 +1059,8 @@ export default defineComponent({
       const material = q.material
       const pageStyle = {
         width: '1000px',
-        minHeight: `${Math.max(slideHeight, state?.doc.strokes.length || state?.doc.textNotes.length
-          ? state.doc.canvas.height : 0)}px`,
+        minHeight: `${Math.max(slideHeight, pageState?.doc.strokes.length || pageState?.doc.textNotes.length
+          ? pageState.doc.canvas.height : 0)}px`,
         transform: `scale(${zoom.value})`,
       }
       const holderStyle = {
@@ -1088,7 +1195,7 @@ export default defineComponent({
                 <div class="awb-tool-group">
                   <button type="button" class="ghost sm" disabled={!canUndo.value} onClick={undo} title="撤销 Ctrl+Z">撤销</button>
                   <button type="button" class="ghost sm" disabled={!canRedo.value} onClick={redo} title="重做 Ctrl+Shift+Z">重做</button>
-                  <button type="button" class="ghost sm danger" onClick={clearPage}>清空本页</button>
+                  <button type="button" class="ghost sm danger" onClick={clearPage}>{whiteboardOpen.value ? '清空白板' : '清空本页'}</button>
                 </div>
               </div>}
 
@@ -1117,7 +1224,7 @@ export default defineComponent({
                 <div class="awb-page-holder" style={holderStyle}>
                   <div
                     ref={pageSurface}
-                    class={['awb-page', `view-${view.value}`, `tool-${tool.value}`, state?.status === 'loading' && 'is-loading']}
+                    class={['awb-page', `view-${view.value}`, `tool-${pageTool}`, pageState?.status === 'loading' && 'is-loading']}
                     style={pageStyle}
                   >
                     <div class="awb-question-content">
@@ -1154,68 +1261,34 @@ export default defineComponent({
                         : null}
                     </div>
 
-                    <div class="awb-text-layer">
-                      {state?.doc.textNotes.map(note => (
-                        <button
-                          type="button"
-                          key={note.id}
-                          class="awb-text-note"
-                          style={{
-                            left: `${note.x * 100}%`,
-                            top: `${note.y * 100}%`,
-                            color: note.color,
-                            fontSize: `${note.fontSize}px`,
-                          }}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            if (tool.value === 'text') openTextEditor([note.x, note.y], note)
-                          }}
-                        >{note.text}</button>
-                      ))}
-                    </div>
+                    {renderAnnotationLayers(pageState, pageHeight.value, pageTool, !whiteboardOpen.value, false)}
 
-                    {state?.loaded
-                      ? (
-                        <AnnotationCanvas
-                          key={scopeKey(state.scope)}
-                          doc={state.doc}
-                          tool={state.status === 'error' && !state.dirty ? 'browse' : tool.value}
-                          color={color.value}
-                          width={strokeWidth.value}
-                          pageHeight={pageHeight.value}
-                          zoom={zoom.value}
-                          onBefore-edit={beforeEdit}
-                          onChange={markChanged}
-                          onErase={eraseAt}
-                          onText={(point) => openTextEditor(point)}
-                        />
-                      )
-                      : <div class="awb-page-loading">正在读取本页私有批注…</div>}
-
-                    {textEditor.value
-                      ? (
-                        <section class="awb-text-editor" role="dialog" aria-label="文字批注">
-                          <textarea
-                            autofocus
-                            maxlength={ANNOTATION_LIMITS.textCharsPerNote}
-                            value={textEditor.value.text}
-                            placeholder="输入仅自己可见的讲解文字…"
-                            onInput={(event) => {
-                              textEditor.value = { ...textEditor.value!, text: (event.target as HTMLTextAreaElement).value }
-                            }}
-                          />
-                          <div class="awb-text-editor-actions">
-                            {textEditor.value.id
-                              ? <button type="button" class="ghost sm danger" onClick={deleteText}>删除</button> : null}
-                            <button type="button" class="ghost sm" onClick={() => { textEditor.value = null }}>取消</button>
-                            <button type="button" class="primary sm" onClick={saveText}>确定</button>
-                          </div>
-                        </section>
-                      )
-                      : null}
                   </div>
                 </div>
               </div>
+
+              {whiteboardScope.value && (whiteboardOpen.value
+                ? <section class="awb-whiteboard" aria-label="试卷白板" id="awb-paper-whiteboard">
+                  <header class="awb-whiteboard-head">
+                    <div><b>试卷白板</b><small>本卷独立批注 · 不随题目切换</small></div>
+                    <button type="button" class="ghost sm" aria-label="白板中切换上一题" disabled={qIndex.value===0} onClick={()=>selectQuestion(qIndex.value-1)}>← 上一题</button>
+                    <small>第 {qIndex.value+1} / {questions.value.length} 题</small>
+                    <button type="button" class="ghost sm" aria-label="白板中切换下一题" disabled={qIndex.value>=questions.value.length-1} onClick={()=>selectQuestion(qIndex.value+1)}>下一题 →</button>
+                    <span class="awb-whiteboard-status" data-status={state?.status} role="status">{statusText.value}</span>
+                    {state?.status === 'error' && !state.dirty
+                      ? <button type="button" class="ghost sm" onClick={retryLoad}>重新读取</button>
+                      : <button type="button" class="ghost sm" disabled={!state?.dirty || state.saving} onClick={saveActiveNow}>保存白板</button>}
+                    <button type="button" class="ghost sm on" aria-expanded="true" aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}>收起白板 ↑</button>
+                  </header>
+                  <div class="awb-whiteboard-scroll">
+                    <div class={['awb-whiteboard-surface', `tool-${tool.value}`]} aria-label="本卷白板画布">
+                      {state?.loaded && !state.doc.strokes.length && !state.doc.textNotes.length &&
+                        <p class="awb-whiteboard-placeholder">使用下方标记工具在这里书写、推导或添加文字</p>}
+                      {renderAnnotationLayers(state, WHITEBOARD_HEIGHT, tool.value, true, true)}
+                    </div>
+                  </div>
+                </section>
+                : <button type="button" class="ghost sm awb-whiteboard-trigger" aria-expanded="false" aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}>试卷白板 ↓</button>)}
 
               <footer class={['awb-footer', (footerHovered.value || footerTapped.value) && 'is-visible']}
                 onPointerenter={event => {
@@ -1279,7 +1352,6 @@ function AnnotationPicker() {
   const records = ref<ServerRecordSummary[]>([])
   const paperGid = ref('')
   const recordGid = ref('')
-  const questionGid = ref('')
   const loading = ref(true)
   const error = ref('')
 
@@ -1314,7 +1386,7 @@ function AnnotationPicker() {
 
   const openPaper = () => {
     if (!paperGid.value) return
-    window.location.href = annotationHref({ paperGid: paperGid.value, questionGid: questionGid.value || undefined })
+    window.location.href = annotationHref({ paperGid: paperGid.value })
   }
   const openRecord = () => {
     if (!recordGid.value) return
@@ -1326,29 +1398,27 @@ function AnnotationPicker() {
       <header class="awb-picker-head">
         <a class="awb-back" href="/web/">← 返回题库</a>
         <h1>私有讲解工作台</h1>
-        <p>选择试卷或作答记录进入。笔迹与文字仅当前账号可见，不会发布到学习端。</p>
+        <p>按试卷进入整卷讲题，可在卷内逐题切换，共用独立白板。历史作答记录仍可回看；批注仅当前账号可见。</p>
       </header>
       {loading.value ? <p role="status">正在读取试卷与记录…</p> : null}
       {error.value ? <p class="awb-error" role="alert">{error.value}</p> : null}
       <div class="awb-picker-grid">
         <section>
-          <h2>从试卷进入</h2>
+          <h2>整卷讲题与批注</h2>
           <select class="field" value={paperGid.value} onChange={(e) => { paperGid.value = (e.target as HTMLSelectElement).value }}>
             {papers.value.map(paper => <option value={paper.gid}>{paper.libraryTitle} / {paper.name}</option>)}
           </select>
-          <input class="field" value={questionGid.value} placeholder="可选：题目 Gid"
-            onInput={(e) => { questionGid.value = (e.target as HTMLInputElement).value }} />
           <button class="primary" disabled={!paperGid.value} onClick={openPaper}>开始整卷讲解</button>
         </section>
         <section>
-          <h2>从作答记录进入</h2>
+          <h2>历史作答回看</h2>
           <select class="field" value={recordGid.value} onChange={(e) => { recordGid.value = (e.target as HTMLSelectElement).value }}>
             {records.value.map(item => <option value={item.gid}>{item.paperName} · {item.name || item.gid}</option>)}
           </select>
-          <button class="primary" disabled={!recordGid.value} onClick={openRecord}>讲解这条记录</button>
+          <button class="primary" disabled={!recordGid.value} onClick={openRecord}>回看这条记录</button>
         </section>
       </div>
-      <p class="awb-muted">也可使用带 paperGid、recordGid、questionGid 的管理链接进入。</p>
+      <p class="awb-muted">可从题库编辑器直接打开当前试卷或定位卷内题目；既有历史记录批注保留。</p>
     </div>
   )
 }

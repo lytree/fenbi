@@ -14,7 +14,6 @@ import MaterialList from '../../components/editor/MaterialList'
 import GroupBoard from '../../components/editor/GroupBoard'
 import AnswerPane from '../../components/editor/AnswerPane'
 import PreviewPane from '../../components/editor/PreviewPane'
-import TrialPane from '../../components/exam/TrialPane'
 import RecordsPane from '../../components/records/RecordsPane'
 import ToolDialog from '../../components/layout/ToolDialog'
 import ModalHost from '../../components/layout/ModalHost'
@@ -157,7 +156,6 @@ export default defineComponent({
     /** 拖过左侧分隔条后按像素记住预览宽度；没拖过就交给 CSS 的 clamp 自适应 */
     const PREVIEW_MIN = 280
     const previewW = ref<number | null>(null)
-    const wideTrial = ref(false)
 
     const onSplitDown = (e: PointerEvent) => {
       if (e.button !== 0) return
@@ -357,9 +355,7 @@ export default defineComponent({
             previewHidden.value && !paneWide() && 'no-preview',
             sidebarOpen && 'sets-open',
           ]}
-          style={state.mode === 'paper' && state.pane === 'trial' && wideTrial.value
-            ? { '--preview-w': 'clamp(560px, 55vw, 760px)' }
-            : previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
+          style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
           {sidebarOpen
@@ -655,7 +651,7 @@ export default defineComponent({
           {state.mode === 'paper' && !showHome.value && (!previewHidden.value || paneWide())
             ? (
               <aside class={['preview', paneWide() && 'workspace']}>
-                {paneWide() || (state.pane === 'trial' && wideTrial.value)
+                {paneWide()
                   ? null
                   : <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>}
                 <div class="ptabs-wrap">
@@ -671,9 +667,6 @@ export default defineComponent({
                       onClick={() => { state.pane = 'preview' }}
                     >
                       卷面预览
-                    </button>
-                    <button class={['ptab', state.pane === 'trial' && 'active']} onClick={() => { state.pane = 'trial' }}>
-                      试答
                     </button>
                   </div>
                   {/* 窄栏里整卷过一遍太憋屈：这三页都能整页铺开看（新标签页，只读） */}
@@ -700,7 +693,6 @@ export default defineComponent({
                 {state.pane === 'answer'
                   ? <AnswerPane />
                   : state.pane === 'preview' ? <PreviewPane embedded />
-                  : state.pane === 'trial' ? <TrialPane wide={wideTrial.value} onWidth={v => { wideTrial.value = v }} />
                   : state.pane === 'records' ? <RecordsPane /> : null}
               </aside>
             )

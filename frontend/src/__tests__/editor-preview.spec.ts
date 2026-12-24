@@ -1,12 +1,10 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import TrialPane from '../components/exam/TrialPane'
 import PreviewPane from '../components/editor/PreviewPane'
 import AnswerPane from '../components/editor/AnswerPane'
 import IssuePane from '../components/editor/IssuePane'
 import QuestionList from '../components/editor/QuestionList'
-import { exam } from '../features/exam/exam'
 import * as markdown from '../shared/render/markdown'
 import { blankQuestion, currentQuestions, refreshGroups, resetFilters, state } from '../store'
 import type { QuestionType } from '../types'
@@ -34,83 +32,6 @@ beforeEach(() => {
 })
 
 afterEach(() => { vi.restoreAllMocks() })
-
-it.each([
-  ['single', 'A', '回答正确'], ['truefalse', '错误', '回答错误'],
-  ['multi', 'A,C', '回答错误'], ['uncertain', 'A,B', '部分正确'], ['single', '', '待补答案'],
-] as const)('%s 试答按正式规则反馈 %s，且不改题目或考试状态', async (type, answer, verdict) => {
-  currentQuestions().push(make(type, answer))
-  const paper = JSON.stringify(state.paper)
-  const session = JSON.stringify(exam)
-  const write = vi.spyOn(Storage.prototype, 'setItem')
-  const wrapper = mount(TrialPane)
-  expect(wrapper.text()).not.toContain('秘密解析')
-  await wrapper.get('.exam-opt').trigger('click')
-  await wrapper.get('.trial-actions button').trigger('click')
-  expect(wrapper.get('[role=status]').text()).toContain(verdict)
-  expect(wrapper.text()).toContain('秘密解析')
-  expect(JSON.stringify(state.paper)).toBe(paper)
-  expect(JSON.stringify(exam)).toBe(session)
-  expect(state.dirty).toBe(false)
-  expect(write).not.toHaveBeenCalled()
-  wrapper.unmount()
-})
-
-it('多空、主观、配对、排序均能试答，切题跳过禁用题，重做清空结果', async () => {
-  currentQuestions().push(make('fill', '甲||乙'), { ...make('single', 'A'), disabled: true },
-    make('subjective', '参考'), make('match', 'a=b'), make('order', '["a","b"]'))
-  const wrapper = mount(TrialPane)
-  const check = async (verdict: string) => {
-    await wrapper.get('.trial-actions button').trigger('click')
-    expect(wrapper.get('[role=status]').text()).toContain(verdict)
-  }
-  const next = async () => {
-    await wrapper.findAll('.trial-tools button')[1].trigger('click')
-    expect(wrapper.find('[role=status]').exists()).toBe(false)
-  }
-  await wrapper.findAll('.exam-input')[0].setValue('甲')
-  await wrapper.findAll('.exam-input')[1].setValue('乙')
-  await check('4 / 4 分')
-  await wrapper.get('.pv-tagrow button').trigger('click')
-  expect((wrapper.get('.exam-input').element as HTMLInputElement).value).toBe('')
-  await next()
-  await wrapper.get('.exam-textarea').setValue('我的答案')
-  await check('待人工评分')
-  await next()
-  await wrapper.get('.exam-match-left').trigger('click')
-  await wrapper.get('.exam-match-right').trigger('click')
-  await check('回答正确')
-  await next()
-  await wrapper.findAll('.exam-order-row button')[1].trigger('click')
-  await check('回答错误')
-  wrapper.unmount()
-})
-
-it('试答大空数按需展开，保留已输入的答案', async () => {
-  currentQuestions().push({ ...make('fill', '甲'), responseSpec: { kind: 'blanks', expectedCount: 101 } })
-  const wrapper = mount(TrialPane)
-  expect(wrapper.findAll('.exam-input')).toHaveLength(100)
-  await wrapper.get('.exam-input').setValue('甲')
-  await wrapper.get('.exam-blanks button').trigger('click')
-  expect(wrapper.findAll('.exam-input')).toHaveLength(101)
-  expect((wrapper.get('.exam-input').element as HTMLInputElement).value).toBe('甲')
-  wrapper.unmount()
-})
-
-it('宽度切换保留选择，修改题目后清空试答', async () => {
-  currentQuestions().push(make('single', 'A'))
-  const wrapper = mount(TrialPane)
-  await wrapper.get('.exam-opt').trigger('click')
-  await wrapper.findAll('.trial-tools button')[3].trigger('click')
-  expect(wrapper.emitted('width')).toEqual([[true]])
-  await wrapper.setProps({ wide: true })
-  expect(wrapper.get('.trial-pane').classes()).toContain('wide')
-  expect(wrapper.get('.exam-opt').attributes('aria-pressed')).toBe('true')
-  currentQuestions()[0].answer = 'B'
-  await nextTick()
-  expect(wrapper.get('.exam-opt').attributes('aria-pressed')).toBe('false')
-  wrapper.unmount()
-})
 
 it('从校验列表定位预览模式的选项、材料和原始评分规格', async () => {
   const q = make('single', 'A')
