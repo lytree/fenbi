@@ -41,7 +41,7 @@ public sealed partial class LogsViewModel : ObservableObject
         _log = log;
         _toast = toast;
 
-        foreach (var evt in log.Snapshot()) _all.Add(evt);
+        foreach (var evt in log.Snapshot().TakeLast(BufferCapacity)) _all.Add(evt);
         Rebuild();
 
         _log.OnEvent += OnLogEvent;
@@ -50,7 +50,7 @@ public sealed partial class LogsViewModel : ObservableObject
     public ObservableCollection<LogEvent> Rows { get; } = [];
 
     /// <summary>级别过滤项，第一项为「全部」。</summary>
-    public string[] LevelOptions { get; } = ["全部", LogLevels.Info, LogLevels.Warn, LogLevels.Error];
+    public string[] LevelOptions { get; } = ["全部", LogLevels.Trace, LogLevels.Debug, LogLevels.Info, LogLevels.Warn, LogLevels.Error, LogLevels.Critical];
 
     [ObservableProperty]
     private string _selectedLevel = "全部";
@@ -114,7 +114,12 @@ public sealed partial class LogsViewModel : ObservableObject
     private void Append(LogEvent evt)
     {
         _all.Add(evt);
-        if (_all.Count > BufferCapacity) _all.RemoveRange(0, _all.Count - BufferCapacity);
+        while (_all.Count > BufferCapacity)
+        {
+            var evicted = _all[0];
+            _all.RemoveAt(0);
+            Rows.Remove(evicted);
+        }
 
         if (Matches(evt))
         {
@@ -135,7 +140,8 @@ public sealed partial class LogsViewModel : ObservableObject
             return false;
         if (string.IsNullOrWhiteSpace(Keyword)) return true;
         return evt.Message.Contains(Keyword, StringComparison.OrdinalIgnoreCase)
-               || evt.Source.Contains(Keyword, StringComparison.OrdinalIgnoreCase);
+               || evt.Source.Contains(Keyword, StringComparison.OrdinalIgnoreCase)
+               || evt.Metadata.Contains(Keyword, StringComparison.OrdinalIgnoreCase);
     }
 
     private void Rebuild()
@@ -181,9 +187,9 @@ public sealed partial class LogsViewModel : ObservableObject
         {
             var dir = Path.Combine(Path.GetTempPath(), "qbank-admin");
             Directory.CreateDirectory(dir);
-            var file = Path.Combine(dir, $"qbank-admin-log-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+            var file = Path.Combine(dir, $"qbank-admin-log-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl");
             var text = new StringBuilder();
-            foreach (var evt in Rows) text.AppendLine(evt.ToString());
+            foreach (var evt in Rows) text.AppendLine(evt.ToJson());
             File.WriteAllText(file, text.ToString());
             Ui.RevealFile(file);
             _toast.Success("日志已导出", file);

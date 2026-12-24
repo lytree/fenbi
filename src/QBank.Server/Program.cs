@@ -4,6 +4,7 @@ using QBank.Server.Http;
 using QBank.Rendering;
 
 var builder = WebApplication.CreateBuilder(args);
+StructuredLogging.Configure(builder.Logging);
 var dbPath = builder.Configuration["Db:Path"]
     ?? Environment.GetEnvironmentVariable("QBANK_DB")
     ?? "data/qbank.sqlite";
@@ -32,27 +33,39 @@ builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = null);
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
+try
 {
-    var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
-    if (backupPath is not null)
+    using (var scope = app.Services.CreateScope())
     {
-        await FullBackup.CreateAsync(db, mediaPath, backupPath, builder.Configuration["Backup:PgDump"] ?? "pg_dump");
-        Console.WriteLine($"[qbank] 全量备份完成 {Path.GetFullPath(backupPath)}");
-        return;
-    }
-    if (db.Database.IsSqlite()) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
-    DatabaseSetup.Initialize(db);
-    var bootstrap = await Accounts.EnsureBootstrapAdminAsync(db, builder.Configuration, Api.Now());
-    if (bootstrap is { } created)
-    {
-        Console.WriteLine($"[qbank] 已创建管理员 {created.Identifier}");
-        if (created.Generated)
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        if (backupPath is not null)
         {
-            Console.WriteLine($"[qbank] 初始密码：{created.Password}（仅本次打印，请立即配置 QBANK_ADMIN_PASSWORD）");
+            await FullBackup.CreateAsync(db, mediaPath, backupPath, builder.Configuration["Backup:PgDump"] ?? "pg_dump");
+            app.Logger.LogInformation(new EventId(1001, "BackupCompleted"), "全量备份完成");
+            return;
+        }
+        if (db.Database.IsSqlite()) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
+        DatabaseSetup.Initialize(db);
+        var bootstrap = await Accounts.EnsureBootstrapAdminAsync(db, builder.Configuration, Api.Now());
+        if (bootstrap is { } created)
+        {
+            app.Logger.LogInformation(new EventId(1002, "BootstrapAdminCreated"), "已创建初始化管理员");
+            if (created.Generated)
+            {
+                Console.WriteLine($"[qbank] 初始密码：{created.Password}（仅本次打印，请立即配置 QBANK_ADMIN_PASSWORD）");
+            }
         }
     }
+
 }
+catch (Exception ex)
+{
+    app.Logger.LogCritical(new EventId(1003, "StartupFailed"), ex, "服务初始化失败");
+    Environment.ExitCode = 1;
+    return;
+}
+
+app.UseMiddleware<StructuredRequestLogMiddleware>();
 
 // CORS：Web 编辑器可以跨域只读
 app.Use(async (ctx, next) =>
@@ -123,6 +136,11 @@ app.MapEditorEndpoints();
 // 客户端 / 编辑器路由别名：/v1/client/** 与 /v1/editor/**（保留原 /v1/**）。
 app.MapRoleAliases();
 
-app.Run();
+try { app.Run(); }
+catch (Exception ex)
+{
+    app.Logger.LogCritical(new EventId(1004, "HostFailed"), ex, "服务运行失败");
+    Environment.ExitCode = 1;
+}
 
 public partial class Program { }

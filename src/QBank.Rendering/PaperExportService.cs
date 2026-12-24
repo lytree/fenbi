@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace QBank.Rendering;
 
@@ -33,7 +35,12 @@ public sealed class PaperExportService
     private readonly ConcurrentDictionary<string, PaperExportJob> _jobs = new();
     private readonly ConcurrentDictionary<string, Task<PaperArtifact>> _running = new();
 
-    public PaperExportService(IPaperLayoutRenderer renderer) => _renderer = renderer;
+    private readonly ILogger<PaperExportService> _logger;
+    public PaperExportService(IPaperLayoutRenderer renderer, ILogger<PaperExportService>? logger = null)
+    {
+        _renderer = renderer;
+        _logger = logger ?? NullLogger<PaperExportService>.Instance;
+    }
 
     public bool IsAvailable => _renderer.IsAvailable;
 
@@ -89,12 +96,12 @@ public sealed class PaperExportService
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{accountId}|{gid}|{fingerprint}|{mode}|v1")))[..32];
 
-    private static string ErrorCode(AggregateException? exception)
+    private string ErrorCode(AggregateException? exception)
     {
         var error = exception?.Flatten().InnerExceptions.FirstOrDefault();
         if (error is RenderingUnavailableException) return "RENDERER_UNAVAILABLE";
-        if (error is RenderingException renderingError)
-            Console.Error.WriteLine("paper export failed: " + renderingError.InternalDiagnostic);
+        if (error is not null)
+            _logger.LogError(new EventId(1100, "PaperExportFailed"), error, "试卷渲染导出失败 {ErrorCode}", "EXPORT_FAILED");
         return "EXPORT_FAILED";
     }
 }

@@ -28,16 +28,16 @@ public sealed class UnifiedExceptionMiddleware
         {
             // 客户端已断开：不再写 500，避免日志里出现误导性的服务端故障。
             _logger.LogDebug(
-                "请求已取消 requestId={RequestId} method={Method} path={Path}",
-                context.TraceIdentifier, context.Request.Method, context.Request.Path);
+                "请求已取消 requestId={RequestId} method={Method} route={Route}",
+                context.TraceIdentifier, context.Request.Method, StructuredLogging.Route(context));
             if (!context.Response.HasStarted) context.Response.StatusCode = 499;
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
-                "未处理异常 requestId={RequestId} method={Method} path={Path}",
-                context.TraceIdentifier, context.Request.Method, context.Request.Path);
+                "未处理异常 requestId={RequestId} method={Method} route={Route}",
+                context.TraceIdentifier, context.Request.Method, StructuredLogging.Route(context));
             if (context.Response.HasStarted)
             {
                 // 响应头已发出，无法改成 JSON；只能记录并结束，避免二次写响应。
