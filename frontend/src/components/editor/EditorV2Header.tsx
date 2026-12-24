@@ -47,7 +47,6 @@ export const EditorHeader = defineComponent({
      <div class="scale-seg v4-head-secondary"><button title="缩小界面" onClick={zoomOut}>A−</button><button title="恢复 100%" onClick={resetScale}>{scalePercent()}</button><button title="放大界面" onClick={zoomIn}>A+</button></div>
      <button class="v4-head-secondary" title="切换主题" onClick={toggleTheme}>{theme.mode==='dark'?'☀':'☾'}</button>
      <a class="v2-action v4-learning-link" href="/client/" target="_blank" rel="noopener noreferrer" title="在新标签页打开学习端，保留当前编辑">打开学习端 <span aria-hidden="true">↗</span></a>
-     <a class="v2-action v4-learning-link v4-head-secondary" href={annotationHref({})} target="_blank" rel="noopener noreferrer" title="选择试卷或作答记录进入讲题工作台">讲题工作台 <span aria-hidden="true">↗</span></a>
      <button class="v4-head-secondary" onClick={()=>openTool('server')}>设置</button>
 
    </header>
@@ -61,7 +60,7 @@ export const PaperContext = defineComponent({
      scope:()=> <SheetBar compact/>,
      actions:()=> <><button onClick={p.onPreview} disabled={!state.paper}>学习预览</button>{currentSheet()?.serverGid ? <a class="v2-action v4-lecture-link" href={annotationHref({paperGid:currentSheet()!.serverGid})} target="_blank" rel="noopener noreferrer" title="打开当前已发布试卷的讲题与批注工作台">讲当前卷 <span aria-hidden="true">↗</span></a> : <button disabled title="请先发布当前试卷">讲当前卷</button>}<details class="v2-menu"><summary>套卷操作</summary><div class="v2-popup">
        {([['issue','检查'],['completeness','完整度'],['resource','资源'],['version','历史版本'],['dedupe','查重']] as const).map(([k,n])=><button disabled={!state.paper} onClick={e=>{(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');openTool(k)}}>{n}</button>)}
-       <a href={annotationHref({paperGid:currentSheet()?.serverGid})}>试卷批注</a><button disabled={!state.dirty} onClick={downloadDraft}>下载草稿</button>
+       {currentSheet()?.serverGid ? <a href={annotationHref({paperGid:currentSheet()!.serverGid})}>试卷批注</a> : <button disabled title="请先发布当前试卷">试卷批注</button>}<button disabled={!state.dirty} onClick={downloadDraft}>下载草稿</button>
      </div></details></>
    }}/>
 

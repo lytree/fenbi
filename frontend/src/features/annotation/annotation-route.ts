@@ -10,11 +10,15 @@ export interface AnnotationRouteQuery {
 export function readAnnotationQuery(search = window.location.search): AnnotationRouteQuery | null {
   const params = new URLSearchParams(search)
   if (params.get('annotation') !== '1') return null
+  const paperGid = params.get('paperGid') ?? ''
+  const recordGid = params.get('recordGid') ?? ''
+  const questionGid = params.get('questionGid') ?? ''
+  if (!paperGid && !recordGid && !questionGid) return null
   const step = Number(params.get('step') ?? '-1')
   return {
-    paperGid: params.get('paperGid') ?? '',
-    recordGid: params.get('recordGid') ?? '',
-    questionGid: params.get('questionGid') ?? '',
+    paperGid,
+    recordGid,
+    questionGid,
     lessonStep: Number.isInteger(step) ? step : -1,
   }
 }
@@ -25,6 +29,7 @@ export function annotationHref(target: {
   questionGid?: string
   step?: number
 }): string {
+  if (!target.paperGid && !target.recordGid && !target.questionGid) return '/web/'
   const params = new URLSearchParams({ annotation: '1' })
   if (target.paperGid) params.set('paperGid', target.paperGid)
   if (target.recordGid) params.set('recordGid', target.recordGid)

@@ -39,6 +39,7 @@ vi.mock('../shared/api/server-api', async (importOriginal) => {
 })
 
 import AnnotationWorkbench from '../features/annotation/AnnotationWorkbench'
+import { annotationHref, readAnnotationQuery } from '../features/annotation/annotation-route'
 import { emptyDoc, paperWhiteboardScope, scopeKey, WHITEBOARD_HEIGHT } from '../features/annotation/annotation-model'
 
 const question = {
@@ -93,25 +94,14 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     vi.useRealTimers()
   })
 
-  it('直接访问 annotation=1 时加载可选试卷与历史记录', async () => {
-    window.history.replaceState(null, '', '/web/?annotation=1')
-    api.libraries.mockResolvedValue([{ gid: 'l1', name: '资料分析' }])
-    api.sets.mockResolvedValue([{ gid: 's1', name: '第一周' }])
-    api.papers.mockResolvedValue([{ gid: 'p1', name: '星期一' }, { gid: 'p2', name: '星期二' }])
-    api.records.mockResolvedValue({ records: [{ gid: 'r1', paperName: '星期一', name: '练习' }], total: 1 })
-    const wrapper = mount(AnnotationWorkbench, { attachTo: document.body })
-    await flushPromises()
-    expect(api.libraries).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('.awb-picker').text()).toContain('私有讲解工作台')
-    expect(wrapper.get('.awb-picker').text()).toContain('资料分析 / 星期一')
-    expect(wrapper.get('.awb-picker').text()).toContain('星期一 · 练习')
-    expect((wrapper.findAll('.awb-picker select')[0].element as HTMLSelectElement).value).toBe('p1')
-    await wrapper.findAll('.awb-picker select')[0].setValue('p2')
-    expect((wrapper.findAll('.awb-picker select')[0].element as HTMLSelectElement).value).toBe('p2')
-    expect(wrapper.findAll('.awb-picker .primary').every(button=>!button.attributes('disabled'))).toBe(true)
-    expect(wrapper.text()).not.toContain('正在读取试卷与记录')
-    expect(api.save).not.toHaveBeenCalled()
-    wrapper.unmount()
+  it('取消独立选择页，旧裸入口回到题库，保留试卷、题目和历史记录直达', () => {
+    expect(readAnnotationQuery('?annotation=1')).toBeNull()
+    expect(readAnnotationQuery('?annotation=1&paperGid=')).toBeNull()
+    expect(annotationHref({})).toBe('/web/')
+    expect(readAnnotationQuery('?annotation=1&paperGid=p1&questionGid=q1')).toMatchObject({paperGid:'p1',questionGid:'q1'})
+    expect(readAnnotationQuery('?annotation=1&recordGid=r1')).toMatchObject({recordGid:'r1'})
+    expect(annotationHref({paperGid:'p1',questionGid:'q1'})).toBe('/web/?annotation=1&paperGid=p1&questionGid=q1')
+    expect(annotationHref({recordGid:'r1'})).toBe('/web/?annotation=1&recordGid=r1')
   })
 
   it('长材料讲题时操作栏始终可用，材料与题目可快速定位', async () => {

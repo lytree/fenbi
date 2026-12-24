@@ -38,6 +38,11 @@ import { hasUnsavedLessonDrafts } from './features/lesson/lesson-draft'
 export default defineComponent({
   name: 'App',
   setup() {
+    // 旧独立选择页已取消：历史裸入口恢复到题库，不进入讲题工作台。
+    const entryParams = new URLSearchParams(window.location.search)
+    if (entryParams.get('annotation') === '1' && !readAnnotationQuery()) {
+      window.history.replaceState(window.history.state, '', '/web/')
+    }
     const workspaces = useWorkspaces()
     const context = useActionMenu()
     function questionMenu(e: MouseEvent) {

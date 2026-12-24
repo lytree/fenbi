@@ -62,12 +62,11 @@ describe('编辑端学习入口',()=>{
  })
 })
 describe('讲题工作台入口',()=>{
- it('全局入口打开工作台选择器，保留编辑页面',()=>{
+ it('不再显示全局讲题选择器入口，保留学习端',()=>{
    const wrapper=mount(EditorHeader)
    try {
-     const link=wrapper.get('a[title="选择试卷或作答记录进入讲题工作台"]')
-     expect(link.attributes('href')).toBe('/web/?annotation=1')
-     expect(link.attributes('target')).toBe('_blank')
+     expect(wrapper.find('a[title="选择试卷或作答记录进入讲题工作台"]').exists()).toBe(false)
+     expect(wrapper.get('a[href="/client/"]').attributes('target')).toBe('_blank')
    } finally {wrapper.unmount()}
  })
  it('当前卷入口随工作表切换，未发布新卷禁用且不影响草稿',async()=>{

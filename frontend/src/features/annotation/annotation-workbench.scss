@@ -303,16 +303,6 @@
 .awb-error-card h1 { margin-top: 0; font-size: 22px; }
 .awb-error-card p { color: var(--awb-muted); line-height: 1.7; overflow-wrap: anywhere; }
 .awb-error-actions { display: flex; gap: 10px; margin-top: 20px; }
-.awb-picker { position: absolute; display: block; overflow: auto; padding: 44px 24px; }
-.awb-picker-head { max-width: 920px; margin: 0 auto 28px; }
-.awb-picker-head h1 { margin: 30px 0 8px; font-size: 30px; }
-.awb-picker-head p { color: var(--awb-muted); }
-.awb-picker-grid { max-width: 920px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.awb-picker-grid section { display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--bg-container); border: 1px solid var(--awb-line); }
-.awb-picker-grid h2 { margin: 0 0 6px; font-size: 18px; }
-.awb-picker .field { width: 100%; box-sizing: border-box; min-height: 38px; padding: 8px 10px; border: 1px solid var(--awb-line); border-radius: 8px; background: var(--bg-container); }
-.awb-picker > .awb-muted { display: block; max-width: 920px; margin: 22px auto; }
-.awb-picker > .awb-error { max-width: 920px; margin: 12px auto; color: var(--error); }
 
 .awb-focus .awb-topbar:not(:has(.awb-save[data-status="error"], .awb-save[data-status="conflict"])) { display: none; }
 .awb-focus .awb-viewport { background: color-mix(in srgb, var(--awb-ink) 92%, var(--awb-bg)); }
@@ -343,7 +333,6 @@
   .awb-footer .seg-btn { padding: 5px 7px; }
   .awb-conflict { align-items: flex-start; flex-direction: column; margin: 8px 10px 0; }
   .awb-conflict-actions { justify-content: flex-start; }
-  .awb-picker-grid { grid-template-columns: 1fr; }
 }
 
 @media print {
