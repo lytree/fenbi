@@ -18,6 +18,12 @@ public sealed class LectureWindow:Window
     private readonly Grid stage=new(){Background=Brushes.Black};
     private readonly Grid contentStage=new(){Background=Brushes.Black};
     private readonly TeachingAidLayer aidLayer;
+    private LectureProjectionWindow? projection;
+    private readonly DispatcherTimer projectionTick=new(){Interval=TimeSpan.FromMilliseconds(100)};
+    private bool projectionBlank;
+    private readonly TextBlock projectionStatus=new(){Foreground=Brushes.LightGreen,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5),Visibility=Visibility.Collapsed};
+    private long lastDisplayCheck;
+    private Rect? lastDisplayBounds;
     private readonly Border aidPanel=new(){Visibility=Visibility.Collapsed,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(8,8,8,12),Background=Dark,CornerRadius=new CornerRadius(8),Padding=new Thickness(8)};
     private readonly Border countdownPanel=new(){Visibility=Visibility.Collapsed,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(12),Background=Dark,CornerRadius=new CornerRadius(8),Padding=new Thickness(12)};
     private readonly TeachingCountdown countdown=new();
@@ -93,7 +99,10 @@ public sealed class LectureWindow:Window
         var reset=IconButton("重置","重置倒计时",()=>{countdown.Reset();UpdateCountdown();});reset.FontSize=14;timerActions.Children.Add(reset);countdownBody.Children.Add(timerActions);
         countdownPanel.Child=countdownBody;
         countdownTick.Tick+=(_,_)=>UpdateCountdown();
-        Closed+=(_,_)=>{aidLayer.Close();countdownTick.Stop();countdown.Pause();};
+        Closed+=(_,_)=>{CloseProjection();aidLayer.Close();countdownTick.Stop();countdown.Pause();};
+        projectionTick.Tick+=(_,_)=>RefreshProjection();
+        StateChanged+=(_,_)=>RefreshProjection();
+        LocationChanged+=(_,_)=>{if(projection?.Target is not null){lastDisplayCheck=0;RefreshProjection();}};
         toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         toolbar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
@@ -104,11 +113,11 @@ public sealed class LectureWindow:Window
         left.Children.Add(MenuButton("☰","讲题菜单",()=>
         [
             ("选择试卷",()=>_ = Safe(PickPaper)),("历史作答快照",()=>_ = Safe(PickHistory)),("切换服务器/账号",()=>_ = Safe(SignOut)),
-            ("适应 / 窗口模式",ToggleFull),("最小化",()=>WindowState=WindowState.Minimized),("复制当前题文字",CopyQuestion),
+            ("副屏演示 / 选择显示器",ChooseProjection),("副屏黑屏 / 恢复（F8）",ToggleProjectionBlank),("结束副屏演示",CloseProjection),("适应 / 窗口模式",ToggleFull),("最小化",()=>WindowState=WindowState.Minimized),("复制当前题文字",CopyQuestion),
             ("同步当前批注",()=>_ = Safe(Flush)),("导出当前批注 JSON",Export),("冲突：采用服务器",()=>_ = Safe(ResolveServer)),
             ("冲突：保留本机",()=>_ = Safe(ResolveLocal)),("退出",Close)
         ]));
-        left.Children.Add(status);
+        left.Children.Add(status);left.Children.Add(projectionStatus);
         var browse=IconButton("↖","浏览题面",()=>SetTool(InkTool.Browse));middle.Children.Add(browse);activeToolButton=browse;browse.Background=Accent;
         middle.Children.Add(IconButton("✎","画笔",()=>SetTool(InkTool.Pen)));
         middle.Children.Add(IconButton("▰","荧光笔",()=>SetTool(InkTool.Highlighter)));
@@ -180,7 +189,7 @@ public sealed class LectureWindow:Window
     private async Task Safe(Func<Task> task)
     {try{await task();}catch(Exception e){status.Text=e is ServerException se?$"中心请求失败（{se.Status}）；检查登录和网络":e is InvalidDataException?e.Message:"操作未完成："+e.GetType().Name;}}
     private void SetBusy(bool on)
-    {busy=on;toolbar.IsEnabled=!on;stage.IsEnabled=!on;}
+    {busy=on;toolbar.IsEnabled=!on;stage.IsEnabled=!on;RefreshProjection();}
     private void UpdateStatus()
     {
         prevButton.IsEnabled=paper is not null&&(index>0||(lessonActive&&stepIndex>0));
@@ -206,7 +215,7 @@ public sealed class LectureWindow:Window
     private static TextBlock Label(string caption)=>new(){Text=caption,Foreground=Brushes.White,Margin=new Thickness(0,8,0,3),TextWrapping=TextWrapping.Wrap};
     private void ShowLogin()
     {
-        paper=null;historyRecord=null;questions=[];index=0;stepIndex=-1;lecturePlan=new([],"",false);var form=Overlay("Fenbi · 独立讲题").Panel;
+        CloseProjection();paper=null;historyRecord=null;questions=[];index=0;stepIndex=-1;lecturePlan=new([],"",false);var form=Overlay("Fenbi · 独立讲题").Panel;
         var defaultOrigin="http://127.0.0.1:8787";
         var saved=Path.Combine(appFolder,"trusted-origin.txt");
         try{if(File.Exists(saved))defaultOrigin=LaunchTicket.NormalizeOrigin(File.ReadAllText(saved)).GetLeftPart(UriPartial.Authority);}catch{/* user can enter origin */}
@@ -279,7 +288,7 @@ public sealed class LectureWindow:Window
         try
         {
             var data=await center.Papers();
-            paper=null;historyRecord=null;questions=[];index=0;stepIndex=-1;lecturePlan=new([],"",false);
+            CloseProjection();paper=null;historyRecord=null;questions=[];index=0;stepIndex=-1;lecturePlan=new([],"",false);
             var form=Overlay("请选择试卷").Panel;form.Width=560;
             var search=new TextBox{FontSize=16,Padding=new Thickness(8),Margin=new Thickness(0,0,0,8)};
             var list=new ListBox{DisplayMemberPath="Name",Height=360,FontSize=17};var options=data.Papers.Where(p=>p.Published&&!p.Disabled).ToArray();
@@ -711,16 +720,111 @@ public sealed class LectureWindow:Window
         var dlg=new Microsoft.Win32.SaveFileDialog{Filter="注释 JSON|*.json",FileName="lecture-annotation.json"};
         if(dlg.ShowDialog(this)==true)File.WriteAllText(dlg.FileName,JsonSerializer.Serialize(new{scope=ink.State.Scope,payload=ink.State.Doc},Contract.Json));
     }
+    internal ProjectionFrame? BuildProjectionFrame()
+    {
+        // Never mirror the teacher window, menu, login, selector, or any other application.
+        if(projectionBlank||paper is null||busy||closing||WindowState==WindowState.Minimized||ActiveExportContent is not { } source)return null;
+        try
+        {
+            var bounds=CaptureBounds();
+            if(bounds.IsEmpty||bounds.Width<=0||bounds.Height<=0)return null;
+            var inverse=source.TransformToAncestor(contentStage).Inverse;if(inverse is null)return null;
+            var crop=inverse.TransformBounds(bounds);
+            crop.Intersect(new Rect(0,0,source.ActualWidth,source.ActualHeight));
+            if(crop.IsEmpty||crop.Width<=0||crop.Height<=0)return null;
+            // Only aids that do not sample teacher content are safe on the audience display.
+            bool safeAid=aidLayer.Mode is TeachingAidMode.Spotlight or TeachingAidMode.Laser or TeachingAidMode.Curtain;
+            return new(source,crop,safeAid?aidLayer:null,bounds,TimerVisible?countdown.Display:null);
+        }
+        catch{return null;}
+    }
+    private void ChooseProjection()
+    {
+        if(paper is null||busy||ActiveExportContent is null){status.Text="请先打开试卷或历史讲题";return;}
+        var choices=LectureDisplays.Other(this);
+        var dialog=new Window{Title="副屏演示",Owner=this,Width=510,Height=385,MinWidth=400,MinHeight=320,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=Dark,Foreground=Brushes.White};
+        var panel=new StackPanel{Margin=new Thickness(15)};
+        panel.Children.Add(Label("选择教室显示器 · 只读镜像"));
+        panel.Children.Add(new TextBlock{Text="只显示当前可见题面或白板及课堂笔迹；不会投射登录、菜单或其他软件。",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.LightGray,Margin=new Thickness(0,6,0,10)});
+        var list=new ListBox{Height=115,ItemsSource=choices,SelectedIndex=choices.Length>0?0:-1};
+        AutomationProperties.SetName(list,"可用副屏");panel.Children.Add(list);
+        panel.Children.Add(Label(choices.Length>0?"已排除讲题主窗口所在显示器":"没有可用的独立副屏，可使用窗口预览。"));
+        LectureDisplay? picked=null;bool preview=false;
+        var row=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,10,0,0)};
+        var start=IconButton("开始副屏","开始副屏演示",()=>{if(list.SelectedItem is LectureDisplay d){picked=d;dialog.DialogResult=true;}});
+        start.IsEnabled=choices.Length>0;start.FontSize=14;row.Children.Add(start);
+        var pre=IconButton("窗口预览","窗口预览",()=>{preview=true;dialog.DialogResult=true;});pre.FontSize=14;row.Children.Add(pre);
+        var cancel=IconButton("取消","取消",()=>dialog.DialogResult=false);cancel.FontSize=14;row.Children.Add(cancel);
+        panel.Children.Add(row);dialog.Content=panel;
+        if(dialog.ShowDialog()==true&&(preview||picked is not null))BeginProjection(picked);
+    }
+    private bool BeginProjection(LectureDisplay? target)
+    {
+        if(paper is null||busy||ActiveExportContent is null)return false;
+        try{ProtectActive();}catch{status.Text="本地批注保存失败，未开始副屏演示";return false;}
+        CloseProjection();
+        projectionBlank=false;lastDisplayCheck=0;lastDisplayBounds=target?.Bounds;
+        var window=new LectureProjectionWindow(target);
+        window.Closed+=(_,_)=>{
+            if(ReferenceEquals(projection,window)){projection=null;projectionTick.Stop();projectionBlank=false;lastDisplayBounds=null;projectionStatus.Visibility=Visibility.Collapsed;status.Text="副屏演示已结束";}
+        };
+        try
+        {
+            if(!window.Open(this)){status.Text="所选副屏不可用，请重新选择";return false;}
+            projection=window;RefreshProjection();if(projection is null)return false;
+            projectionTick.Start();projectionStatus.Text=target is null?"副屏预览":"副屏演示";projectionStatus.Visibility=Visibility.Visible;status.Text=target is null?"副屏窗口预览":"副屏演示已开启";return true;
+        }
+        catch{try{window.Close();}catch{}projection=null;status.Text="副屏演示启动失败";return false;}
+    }
+    internal void ToggleProjectionBlank()
+    {
+        if(projection is null){status.Text="尚未开启副屏演示";return;}
+        projectionBlank=!projectionBlank;RefreshProjection();if(projection is null)return;projectionStatus.Text=projectionBlank?"副屏黑屏":projection.Preview?"副屏预览":"副屏演示";status.Text=projectionBlank?"副屏已黑屏（F8 恢复）":"副屏已恢复";
+    }
+    internal LectureProjectionWindow? Projection=>projection;
+    internal void RefreshProjection()
+    {
+        var active=projection;if(active is null)return;
+        try
+        {
+            if(active.DisplayClosing){CloseProjection();status.Text="显示器环境已变化，请重新选择副屏";return;}
+            if(active.Target is { } target)
+            {
+                var now=System.Diagnostics.Stopwatch.GetTimestamp();
+                if(lastDisplayCheck==0||System.Diagnostics.Stopwatch.GetElapsedTime(lastDisplayCheck,now).TotalMilliseconds>=1000)
+                {
+                    lastDisplayCheck=now;
+                    var next=LectureDisplays.Other(this).FirstOrDefault(x=>x.Device==target.Device);
+                    if(next is null){CloseProjection();status.Text="副屏已断开或与主窗口重叠，演示已结束";return;}
+                    if(lastDisplayBounds!=next.Bounds)
+                    {
+                        CloseProjection();status.Text="副屏布局已变化，请重新选择";return;
+                    }
+                }
+            }
+            active.Surface.Present(BuildProjectionFrame());
+        }
+        catch{active.Surface.Present(null);}
+    }
+    internal void CloseProjection()
+    {
+        projectionTick.Stop();projectionStatus.Visibility=Visibility.Collapsed;
+        var old=projection;projection=null;projectionBlank=false;lastDisplayBounds=null;
+        if(old is null)return;
+        old.Surface.Present(null);old.Close();status.Text="副屏演示已结束";
+    }
     private void ToggleFull()
     {full=!full;WindowState=full?WindowState.Maximized:WindowState.Normal;}
     private async Task SignOut()
     {
-        if(busy)return;ProtectActive();await Flush();repository=null;renderer=null;center?.Dispose();center=null;
+        if(busy)return;CloseProjection();ProtectActive();await Flush();repository=null;renderer=null;center?.Dispose();center=null;
         CloseBoard();ShowLogin();UpdateStatus();
     }
     private void OnKeys(object sender,KeyEventArgs e)
     {
         if(e.OriginalSource is TextBox or PasswordBox)return;
+        if(e.Key==Key.F8&&projection is not null){ToggleProjectionBlank();e.Handled=true;return;}
         if(e.Key==Key.Escape){if(aidLayer.Mode!=TeachingAidMode.None)SetTool(tool);else if(countdownPanel.Visibility==Visibility.Visible)SetTimerVisible(false);else if(boardOpen)_=Safe(ToggleBoard);else if(full)ToggleFull();else Close();e.Handled=true;return;}
         if((Keyboard.Modifiers&ModifierKeys.Control)!=0)
         {

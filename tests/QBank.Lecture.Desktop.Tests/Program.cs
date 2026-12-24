@@ -135,12 +135,76 @@ internal static class Program
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));var result=Path.Combine(root,"native-window.png");using(var fs=File.Create(result))png.Save(fs);
         Assert(new FileInfo(result).Length>1000,"原生窗口渲染成像（仅合成测试题）");
         Console.WriteLine("EVIDENCE "+result);
+        await TestProjection(window,root,visual);
         await TestTeachingAids(window,root,visual);
         window.Close();
         await RealCenter(root,args);
         Console.WriteLine("测试草稿及截图目录："+root);
     }
 
+
+    private static async Task TestProjection(LectureWindow window,string root,FrameworkElement visual)
+    {
+        var fit=LectureProjectionSurface.Fit(new Size(300,200),new Size(100,100));
+        Assert(fit==new Rect(50,0,200,200),"audience projection letterboxes without distorting content");
+        var displays=LectureDisplays.List();
+        Assert(displays.Length>0&&displays.All(x=>x.Bounds.Width>0&&x.Bounds.Height>0),"Windows active monitor enumeration");
+        Console.WriteLine("ACTIVE MONITORS "+displays.Length);
+        var testDisplays=new[]{new LectureDisplay("primary",new Rect(0,0,1920,1080),true),new LectureDisplay("left",new Rect(-1280,0,1280,1024),false)};
+        Assert(LectureDisplays.Others(testDisplays,"PRIMARY").Single().Device=="left","exclude teacher display including negative coordinates");
+        Assert(LectureDisplays.Others(testDisplays,null).Length==0,"unknown teacher display fails closed");
+        var available=LectureDisplays.Other(window);
+        if(available.Length>0)
+        {
+            var target=available[0];
+            var hidden=new LectureProjectionWindow(target);
+            _=new System.Windows.Interop.WindowInteropHelper(hidden).EnsureHandle();
+            try{Assert(LectureDisplays.Place(hidden,target)&&LectureDisplays.Current(hidden)==target.Device&&!hidden.IsVisible,"actual secondary Windows HWND placement, not shown");}
+            finally{hidden.InvalidateDisplay();Assert(hidden.DisplayClosing&&hidden.Surface.Frame is null,"display change invalidates projection before closing");hidden.Close();}
+        }
+        else Console.WriteLine("SKIP physical second display placement (single active monitor)");
+        var canvas=new Canvas{Width=200,Height=100,Background=Brushes.Red};
+        var blue=new Border{Width=100,Height=100,Background=Brushes.Blue};Canvas.SetLeft(blue,100);canvas.Children.Add(blue);
+        canvas.Measure(new Size(200,100));canvas.Arrange(new Rect(0,0,200,100));canvas.UpdateLayout();
+        var surface=new LectureProjectionSurface();
+        surface.Measure(new Size(300,200));surface.Arrange(new Rect(0,0,300,200));surface.UpdateLayout();
+        surface.Present(new ProjectionFrame(canvas,new Rect(100,0,100,100)));
+        byte[] Sample(FrameworkElement element,int x,int y,int w=300,int h=200)
+        {
+            element.UpdateLayout();var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bitmap.Render(element);var bytes=new byte[4];bitmap.CopyPixels(new Int32Rect(x,y,1,1),bytes,4,0);return bytes;
+        }
+        byte[] pixel=Sample(surface,150,100);Console.WriteLine("Projection sample BGRA "+string.Join(",",pixel));
+        Assert(pixel[0]>240&&pixel[2]<30&&!surface.IsHitTestVisible,"audience shows only selected visual crop; read-only");
+        var black=Sample(surface,10,100);
+        Assert(black[0]<5&&black[1]<5&&black[2]<5,"unused aspect-ratio margins black");
+        blue.Background=Brushes.Green;canvas.UpdateLayout();
+        pixel=Sample(surface,150,100);Assert(pixel[1]>100&&pixel[0]<30&&pixel[2]<30,"live visual updates reach audience without a new frame or screenshot");
+        surface.Present(null);pixel=Sample(surface,150,100);Assert(surface.Frame is null&&pixel[0]<5&&pixel[1]<5&&pixel[2]<5,"blackout removes source and renders pure black");
+        visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
+        var frame=window.BuildProjectionFrame();
+        Assert(frame is not null&&frame.Source is InkSurface,"current shared whiteboard is audience source");
+        var state=window.ActiveSurface!.State;state.BeforeEdit();state.Doc.Strokes.Add(new InkStroke{Id="projection-proof",Color="#DC2626",Width=18,Points=[[.2,.3],[.7,.6]]});state.Change();window.ActiveSurface.InvalidateVisual();visual.UpdateLayout();var generation=state.Generation;var before=JsonSerializer.Serialize(state.Doc,Contract.Json);
+        surface.Present(frame);surface.UpdateLayout();
+        var proof=new RenderTargetBitmap(300,200,96,96,PixelFormats.Pbgra32);proof.Render(surface);
+        NativePngExport.SaveBitmap(proof,Path.Combine(root,"projection-board.png"));
+        var boardPixels=new byte[300*200*4];proof.CopyPixels(boardPixels,300*4,0);Assert(Enumerable.Range(0,300*200).Count(i=>boardPixels[i*4+2]>160&&boardPixels[i*4+1]<100&&boardPixels[i*4]<100)>10,"audience actual whiteboard includes saved red ink");
+        Assert(generation==state.Generation&&before==JsonSerializer.Serialize(state.Doc,Contract.Json),"projection is read-only and preserves stored ink");
+        await window.ToggleBoard();visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
+        var question=window.BuildProjectionFrame();
+        Assert(question is not null&&question.Source is Grid&&!ReferenceEquals(question.Source,frame!.Source),"closing board switches audience to current question");
+        window.SwitchAid(TeachingAidMode.Spotlight);
+        var spotlight=window.BuildProjectionFrame();Assert(spotlight?.Overlay is TeachingAidLayer,"safe spotlight mirrors on audience surface");
+        window.SwitchAid(TeachingAidMode.Magnifier);Assert(window.BuildProjectionFrame()?.Overlay is null,"magnifier not mirrored because it samples teacher canvas");
+        window.SwitchAid(TeachingAidMode.RegionCapture);Assert(window.BuildProjectionFrame()?.Overlay is null,"region crop control never mirrors");
+        window.SwitchAid(TeachingAidMode.None);window.SetTimerVisible(true);window.Countdown.Reset(180);
+        Assert(window.BuildProjectionFrame()?.TimerCaption=="03:00","audience receives countdown value, not teacher timer controls");
+        window.SetTimerVisible(false);Assert(window.BuildProjectionFrame()?.TimerCaption is null,"hidden timer omitted from audience");
+        surface.Present(window.BuildProjectionFrame());surface.UpdateLayout();
+        var qProof=new RenderTargetBitmap(300,200,96,96,PixelFormats.Pbgra32);qProof.Render(surface);NativePngExport.SaveBitmap(qProof,Path.Combine(root,"projection-question.png"));
+        var qPixels=new byte[300*200*4];qProof.CopyPixels(qPixels,300*4,0);Assert(Enumerable.Range(0,300*200).Count(i=>i/300>40&&i/300<150&&qPixels[i*4]<100&&qPixels[i*4+1]<100&&qPixels[i*4+2]<100)>30,"audience actual question contains rendered text, not a stale blank frame");
+        await window.ShowBoard(12);visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
+        Assert(window.BuildProjectionFrame()?.Source is InkSurface,"reopening board returns audience to board");
+    }
 
     private static async Task TestTeachingAids(LectureWindow window,string root,FrameworkElement visual)
     {
