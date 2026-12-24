@@ -86,3 +86,5 @@
 - [47 · Android 分屏卷尾与标注防误触](47-Android分屏卷尾与标注防误触.md)
 
 - [48 · 第八轮讲解黑屏与副屏保护](48-第八轮讲解黑屏与副屏保护.md)
+
+- [讲解交换格式 V1.0（设计草案）](design/lesson-exchange/README.md)
