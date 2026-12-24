@@ -1,6 +1,10 @@
-# QBank 自定义试卷
+# QBank · V2.X · 教学版
 
-用浏览器导入、编辑和发布试卷，在电脑或 Android 手机上答题、查看成绩和复盘错题。单机使用时，Web 客户端把数据保存在本机 SQLite。多设备使用时，由中心服务端管理题库、账号、同步和备份。
+教师 / 管理员 Web 工作台 + Android 学生端；同机构共享教学题库，按教师负责班级授权，不合并学生数据。
+
+**教学场景请运行中心服务 `QBank.Server`**，`/web/` 登录后进入教师/管理员工作台；进入 `#/editor` 进行高级编辑。学生用学号登录 Android。
+
+[教学端使用说明](docs/teaching/README.md) · [分支维护](docs/34-分支与模块维护.md) · [代码结构](docs/07-代码结构.md)
 
 [快速开始](docs/01-快速开始.md) · [示例试卷](assets/samples/行测基础示例.xlsx) · [空白模板](assets/templates/试卷模板.xlsx) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)
 

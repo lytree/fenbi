@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ClientModalHost from '../components/ClientModalHost'
-import { ui } from '../paper-store'
+import { ui } from '../features/editor/paper-store'
 
 function showConfirm(results: unknown[]) {
   ui.modal = {

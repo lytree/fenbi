@@ -1,7 +1,7 @@
 import { ref } from 'vue'
-import { expectedBlankCount, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../exam'
+import { expectedBlankCount, matchItems, orderItems, displayOrder, fillAnswerText, responseSpec, type ExamResponse } from '../features/exam/exam'
 import { renderInline } from '../markdown'
-import { toast } from '../paper-store'
+import { toast } from '../features/editor/paper-store'
 import type { Question } from '../types'
 
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'

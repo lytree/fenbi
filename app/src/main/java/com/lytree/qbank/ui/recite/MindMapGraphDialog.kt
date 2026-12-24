@@ -15,8 +15,8 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
 import com.lytree.qbank.R
-import com.lytree.qbank.data.MindMapRepository
-import com.lytree.qbank.data.ReciteRepository
+import com.lytree.qbank.data.recite.MindMapRepository
+import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.databinding.DialogMindmapGraphBinding
 import com.lytree.qbank.ui.FbDialog
 import com.lytree.qbank.ui.settings.SettingsExamPrefs

@@ -1,7 +1,7 @@
 import { computed, defineComponent, onMounted, ref, shallowRef, type PropType } from 'vue'
 import * as XLSX from 'xlsx'
-import { columns, readEntries, type Target } from '../workspace-import'
-import { kinds, type Entry } from '../workspaces'
+import { columns, readEntries, type Target } from '../features/workspace/workspace-import'
+import { kinds, type Entry } from '../features/workspace/workspaces'
 
 export default defineComponent({
   props: {

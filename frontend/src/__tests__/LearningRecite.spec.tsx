@@ -34,12 +34,12 @@ const cacheMocks = vi.hoisted(() => ({
   saveCatalog: vi.fn(),
   currentOfflineOwner: vi.fn(() => 'owner'),
 }))
-vi.mock('../offline-db', () => cacheMocks)
+vi.mock('../features/learning/offline-db', () => cacheMocks)
 
 import TrainingList from '../components/TrainingList'
-import { readLearningRoute, learningRoute } from '../learning-shell'
-import LearningRecite from '../components/LearningRecite'
-import { clearReciteProgress, loadReciteProgress } from '../recite-model'
+import { readLearningRoute, learningRoute } from '../features/learning/learning-shell'
+import LearningRecite from '../components/learning/LearningRecite'
+import { clearReciteProgress, loadReciteProgress } from '../features/workspace/recite-model'
 
 const WORDS: WordItem[] = [
   {

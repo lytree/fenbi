@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import { serverLogin } from '../server-api'
-import { useWorkspaces } from '../workspaces'
+import { useWorkspaces } from '../features/workspace/workspaces'
 import WorkspacePage from '../components/WorkspacePage'
 
 // Opt in only for the disposable local database used for emulator verification.

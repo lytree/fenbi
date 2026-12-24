@@ -4,8 +4,8 @@ import App from '../App'
 import LegacyEditorApp from './fixtures/LegacyEditorApp'
 import { state, ui, resetFilters, setSearchScope, stopDraftAutoSave } from '../store'
 import { showHome } from '../home-view'
-import { clearAllLessonDrafts } from '../lesson-draft'
-import { visibleEditorJobs } from '../editor-jobs'
+import { clearAllLessonDrafts } from '../features/lesson/lesson-draft'
+import { visibleEditorJobs } from '../features/editor/editor-jobs'
 
 /**
  * 冒烟测试：不连手机也能验证「打开一组 → 加题 → 发布」这条主链路。

@@ -3,7 +3,7 @@ import {
   computed, defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch,
 } from 'vue'
 import type { Question } from '../types'
-import { currentQuestions, focusQuestion, state, TYPE_LABEL } from '../paper-store'
+import { currentQuestions, focusQuestion, state, TYPE_LABEL } from '../features/editor/paper-store'
 import { renderStem } from '../markdown'
 import { chapterHtml, chaptersOf, optionListHtml, writeZoneHtml } from '../qview'
 import { useSplitGroup } from '../splitpane'

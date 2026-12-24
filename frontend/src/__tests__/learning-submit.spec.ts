@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { learningApi } from '../learning-api'
+import { learningApi } from '../features/learning/learning-api'
 
 const SESSION_KEY = 'qbank-server-session'
 

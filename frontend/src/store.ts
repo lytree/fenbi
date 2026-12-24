@@ -3,18 +3,18 @@ import {
   CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
   currentSheet, focusQuestion, groupAt, loadSets, refreshGroups, resetFilters,
   showErrors, state, toast, ui,
-} from './paper-store'
+} from './features/editor/paper-store'
 import { api, serverMode } from './api'
 import { qtextDiagnostics } from './markdown'
 import { hasScoringBasis } from './spec'
 
-export { state, ui } from './paper-store'
+export { state, ui } from './features/editor/paper-store'
 export {
   CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
   currentSheet, editNote, focusQuestion, groupAt, groupsOf, loadSets, refreshGroups,
   reorderSets, resetFilters, setTree, showErrors, toast,
-} from './paper-store'
-export type { SetNode } from './paper-store'
+} from './features/editor/paper-store'
+export type { SetNode } from './features/editor/paper-store'
 import {
   loadServerSession, normalizeMediaPath, serverDeleteFile, serverFiles, serverFilePath, serverUploadFile, serverUpdatePaperMetadata,
   serverSets, serverPapers, ServerRequestError, type ServerSession,
@@ -34,19 +34,19 @@ import type {
 import { formatTime, nextUid } from './util'
 import { parsePasted } from './paste'
 // Excel 解析器（含 xlsx 大依赖）仅在真正导入时动态加载，避免常驻编辑器启动内存。
-import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './importx'
+import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './features/editor/importx'
 import { typeName } from './xingce'
-import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts, lessonDraftState, getLessonDraft } from './lesson-draft'
+import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts, lessonDraftState, getLessonDraft } from './features/lesson/lesson-draft'
 import {
   gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError,
   type SpecObject,
 } from './spec'
-import { hasBlockingIssues, reviewQuestions } from './import-review'
+import { hasBlockingIssues, reviewQuestions } from './features/editor/import-review'
 
 /* ------------------------------------------------------------------ 常量 */
 
-export { TYPE_LABEL, TYPE_SHORT, PROFILE_LABEL } from './paper-store'
-export type { ModalState, ImportPreview } from './paper-store'
+export { TYPE_LABEL, TYPE_SHORT, PROFILE_LABEL } from './features/editor/paper-store'
+export type { ModalState, ImportPreview } from './features/editor/paper-store'
 
 /* ------------------------------------------------------------------ 全库检索 / 查重 */
 
@@ -388,7 +388,7 @@ export async function openSet(id: number, opts: { force?: boolean; canApply?: ()
     return true
   }
   if (!canApply()) return false
-  const { loadPaperIntoState } = await import('./paper-store')
+  const { loadPaperIntoState } = await import('./features/editor/paper-store')
   if (!await loadPaperIntoState(id, { canApply })) return false
   if (state.paper) state.paper.draftOwner = owner
   clearAllLessonDrafts()
@@ -1261,7 +1261,7 @@ export async function moveSheetToSet(index: number, targetId: number): Promise<b
   ui.busy = true
   let moved = false
   try {
-    const { moveServerPaper } = await import('./server-edit')
+    const { moveServerPaper } = await import('./features/editor/server-edit')
     await moveServerPaper(gid, base.rev, targetId)
     moved = true
     await loadSets()
@@ -1641,7 +1641,7 @@ export async function handleImportFiles(files: FileList | null): Promise<void> {
 
   ui.busy = true
   try {
-    const parserReady = import('./importx')
+    const parserReady = import('./features/editor/importx')
     const data = await file.arrayBuffer()
     const { parseWorkbook, matchBackfill } = await parserReady
     const result = parseWorkbook(data, fileName.replace(/\.xlsx$/i, ''))

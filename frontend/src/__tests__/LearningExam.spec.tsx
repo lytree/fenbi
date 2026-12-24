@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import LearningExam from '../components/LearningExam'
-import { closeExam, exam, responseOf, startExam } from '../exam'
+import LearningExam from '../components/learning/LearningExam'
+import { closeExam, exam, responseOf, startExam } from '../features/exam/exam'
 import { blankQuestion } from '../store'
 import type { Question } from '../types'
 
-vi.mock('../learning-session', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../learning-session')>()
+vi.mock('../features/learning/learning-session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/learning/learning-session')>()
   return { ...actual, restoreLearningDraft: vi.fn(async () => false) }
 })
 vi.mock('../client-api', async (importOriginal) => {

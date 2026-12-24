@@ -12,7 +12,7 @@ import {
   validateLessonScript,
   visibleSteps,
   type LessonScript,
-} from '../lesson'
+} from '../features/lesson/lesson'
 
 const q = {
   id: 7,

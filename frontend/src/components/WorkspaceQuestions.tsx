@@ -1,5 +1,5 @@
 import { defineComponent, ref, type PropType } from 'vue'
-import type { CustomQuestion as Question, Entry } from '../workspaces'
+import type { CustomQuestion as Question, Entry } from '../features/workspace/workspaces'
 
 const types = { single: '单选题', multiple: '多选题', judge: '判断题' }
 const letter = (i: number) => String.fromCharCode(65 + i)

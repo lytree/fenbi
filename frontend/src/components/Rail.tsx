@@ -3,8 +3,8 @@ import type { PropType } from 'vue'
 import { editorUi, issueCounts, openReciteSubject, openTool, recite, state } from '../store'
 import { editCollection, mindmap, namedCollections, openCollection } from '../store'
 import type { EditorTool } from '../store'
-import { annotationHref } from '../annotation-route'
-import { currentSheet } from '../paper-store'
+import { annotationHref } from '../features/annotation/annotation-route'
+import { currentSheet } from '../features/editor/paper-store'
 import { showHome } from '../home-view'
 
 

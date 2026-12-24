@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import PortalLogin from '../portal-login'
-import PortalRecordsPage from '../portal-records'
+import PortalLogin from '../features/teaching/portal-login'
+import PortalRecordsPage from '../features/teaching/portal-records'
 import { saveServerSession } from '../server-api'
 
 function jsonResponse(body: unknown, status = 200): Response {

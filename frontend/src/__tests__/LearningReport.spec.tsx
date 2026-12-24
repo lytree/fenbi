@@ -10,8 +10,8 @@ const { api } = vi.hoisted(() => ({
 }))
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import LearningReport from '../components/LearningReport'
-import type { LearningAnswer, LearningRecord } from '../learning-model'
+import LearningReport from '../components/learning/LearningReport'
+import type { LearningAnswer, LearningRecord } from '../features/learning/learning-model'
 
 const record = {
   gid: 'record-1', clientSessionId: 'session', paperGid: 'paper-1', paperName: '测试卷',
@@ -33,9 +33,9 @@ function answer(position: number, correct: boolean): LearningAnswer {
   }
 }
 
-vi.mock('../learning-api', () => ({ learningApi: api }))
-vi.mock('../review', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../review')>()
+vi.mock('../features/learning/learning-api', () => ({ learningApi: api }))
+vi.mock('../features/learning/review', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/learning/review')>()
   return {
     ...actual,
     loadReviewData: vi.fn(async () => {}),

@@ -5,10 +5,10 @@ import {
   type GradingQueueItem, type ServerSession,
 } from '../server-api'
 import { renderStem } from '../markdown'
-import { beginEditorJob, updateEditorJob } from '../editor-jobs'
+import { beginEditorJob, updateEditorJob } from '../features/editor/editor-jobs'
 import GradingEvidence from './GradingEvidence'
 import GradingJobsPanel from './GradingJobsPanel'
-import { gradeSuggestion } from '../grading-evidence'
+import { gradeSuggestion } from '../features/editor/grading-evidence'
 
 type Filter = 'pending' | 'confirmed' | 'pending_key' | 'all'
 

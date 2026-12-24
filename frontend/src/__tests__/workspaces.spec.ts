@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { merge, useWorkspaces, type Snapshot, type WorkspaceActions } from '../workspaces'
+import { merge, useWorkspaces, type Snapshot, type WorkspaceActions } from '../features/workspace/workspaces'
 import WorkspacePage, { standalonePreview } from '../components/WorkspacePage'
 
 afterEach(() => {

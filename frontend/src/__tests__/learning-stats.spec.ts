@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { LearningRecordSummary } from '../learning-api'
-import type { ReviewData } from '../review'
-import { emptyReviewData } from '../review'
+import type { LearningRecordSummary } from '../features/learning/learning-api'
+import type { ReviewData } from '../features/learning/review'
+import { emptyReviewData } from '../features/learning/review'
 import {
   computeLearningStats, filterRecordSummaries, formatPercent, localDayKey, paginate,
   recordPaperNames, streakDaysOf,
-} from '../learning-stats'
+} from '../features/learning/learning-stats'
 
 const NOW = new Date(2026, 11, 10, 12, 0, 0).getTime()
 const DAY = 24 * 60 * 60 * 1000

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { learningClient, registerLearningClient, learningClientHeaders, migrateLearningBackup } from '../learning-client'
+import { learningClient, registerLearningClient, learningClientHeaders, migrateLearningBackup } from '../features/learning/learning-client'
 const s = { baseUrl:'http://server.test', identifier:'student', token:'token', expiresAt:0 }
 const response=(data:unknown,status=200)=>({ok:status<400,status,text:async()=>JSON.stringify(data),json:async()=>data}) as Response
 describe('named learning client',()=>{

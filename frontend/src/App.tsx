@@ -4,7 +4,7 @@ import { EditorHeader, PaperContext, EditorActions, PaperLibrary, reviewPaperPub
 import FocusedQuestionEditor from './components/FocusedQuestionEditor'
 import TaskCenter from './components/TaskCenter'
 import WorkspacePage from './components/WorkspacePage'
-import { useWorkspaces, type WorkspaceActions } from './workspaces'
+import { useWorkspaces, type WorkspaceActions } from './features/workspace/workspaces'
 import Sidebar from './components/Sidebar'
 import { showHome } from './home-view'
 import QuestionList from './components/QuestionList'
@@ -17,9 +17,9 @@ import ToolDialog from './components/ToolDialog'
 import ModalHost from './components/ModalHost'
 import Toast from './components/Toast'
 import SearchResults from './components/SearchResults'
-import LessonPlayer from './components/LessonPlayer'
-import AnnotationWorkbench from './AnnotationWorkbench'
-import { readAnnotationQuery } from './annotation-route'
+import LessonPlayer from './components/lesson/LessonPlayer'
+import AnnotationWorkbench from './features/annotation/AnnotationWorkbench'
+import { readAnnotationQuery } from './features/annotation/annotation-route'
 import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, addQuestionToGroup, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
@@ -34,7 +34,7 @@ import type { QuestionType } from './types'
 import { handleFileInput } from './images'
 import { initTheme } from './theme'
 import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './scale'
-import { hasUnsavedLessonDrafts } from './lesson-draft'
+import { hasUnsavedLessonDrafts } from './features/lesson/lesson-draft'
 
 export default defineComponent({
   name: 'App',

@@ -1,8 +1,8 @@
 
 import {describe,it,expect,vi} from 'vitest'
 import { mount } from '@vue/test-utils'
-import { planMaterialLinks } from '../editor-material-links'
-import { beginEditorJob,updateEditorJob,visibleEditorJobs } from '../editor-jobs'
+import { planMaterialLinks } from '../features/editor/editor-material-links'
+import { beginEditorJob,updateEditorJob,visibleEditorJobs } from '../features/editor/editor-jobs'
 import { WorkbenchCatalog } from '../components/WorkbenchParts'
 import { blankQuestion } from '../store'
 import { saveServerSession } from '../server-api'

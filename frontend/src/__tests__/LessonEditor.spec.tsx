@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import LessonEditor from '../components/LessonEditor'
+import LessonEditor from '../components/lesson/LessonEditor'
 import { ui } from '../store'
-import { clearAllLessonDrafts } from '../lesson-draft'
-import { UNKNOWN_CONTENT_VERSION, type LessonScript } from '../lesson'
+import { clearAllLessonDrafts } from '../features/lesson/lesson-draft'
+import { UNKNOWN_CONTENT_VERSION, type LessonScript } from '../features/lesson/lesson'
 
 const q: any = {
   _uid: 9001,

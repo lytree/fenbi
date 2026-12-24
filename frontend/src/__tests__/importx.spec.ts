@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
-import { matchBackfill, normHeader, normStem, parseWorkbook } from '../importx'
+import { matchBackfill, normHeader, normStem, parseWorkbook } from '../features/editor/importx'
 import type { Question } from '../types'
 import { nextUid } from '../util'
 

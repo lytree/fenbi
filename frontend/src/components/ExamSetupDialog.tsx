@@ -1,9 +1,9 @@
 import { defineComponent, nextTick, ref, watch } from 'vue'
 import {
   autoNext, closeExamSetup, examSetup, setAutoNext, startConfiguredExam,
-} from '../exam'
-import { currentQuestions } from '../paper-store'
-import type { SessionPreset } from '../session'
+} from '../features/exam/exam'
+import { currentQuestions } from '../features/editor/paper-store'
+import type { SessionPreset } from '../features/exam/session'
 
 type SheetPreset = Extract<SessionPreset, 'paper_practice' | 'paper_exam' | 'recite'>
 type FeedbackMode = 'immediate' | 'after_confirm'

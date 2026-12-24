@@ -1,6 +1,6 @@
 
 import {describe,it,expect} from 'vitest'
-import {paperCatalogTree} from '../paper-catalog-tree'
+import {paperCatalogTree} from '../features/editor/paper-catalog-tree'
 import type {PaperSetInfo} from '../types'
 const set=(id:number,title:string,parentId=0,archived=false):PaperSetInfo=>({id,title,parentId,archived,source:'',paperCount:0,questionCount:0,missingAnswers:0,editable:true,papers:[]})
 describe('套卷目录树',()=>{

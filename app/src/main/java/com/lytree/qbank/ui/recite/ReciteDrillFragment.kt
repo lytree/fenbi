@@ -18,8 +18,8 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.R
-import com.lytree.qbank.data.ReciteLibraryRepository
-import com.lytree.qbank.data.ReciteRepository
+import com.lytree.qbank.data.recite.ReciteLibraryRepository
+import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.data.model.LibraryItem
 import com.lytree.qbank.data.model.ReciteLibrary
 import com.lytree.qbank.databinding.FragmentReciteDrillBinding

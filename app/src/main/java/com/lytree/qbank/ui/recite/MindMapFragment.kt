@@ -16,7 +16,7 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
-import com.lytree.qbank.data.MindMapRepository
+import com.lytree.qbank.data.recite.MindMapRepository
 import com.lytree.qbank.data.model.MindMapCatalog
 import com.lytree.qbank.data.model.MindMapSection
 import com.lytree.qbank.data.model.MindMapTopic

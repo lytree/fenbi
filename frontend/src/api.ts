@@ -4,7 +4,7 @@ import type {
   ReciteCatalog, ReciteSaveResult, ReciteSubjectInfo, ResourceFile, Sheet, VersionInfo,
   WireSheet, WordItem, WordsResponse,
 } from './types'
-import type { LessonScript } from './lesson'
+import type { LessonScript } from './features/lesson/lesson'
 import {
   loadServerSession, serverDeleteFile, serverFavorites, serverFiles, serverLibrary, serverLibraryReset,
   serverLibrarySave, serverMindMap, serverMindMapReset, serverMindMapSave, serverReciteCatalog,
@@ -16,8 +16,8 @@ import {
   loadServerLessonScript, loadServerLessonScriptByGid, loadServerPaper, loadServerSets, publishServer,
   restoreServerPaperVersion, saveServerLessonScript, saveServerNote, saveServerRecord, deleteServerSet, serverDedupeMapped,
   saveServerSetOrder, serverRecordDetail, serverRecordList, serverSearchMapped, setServerArchived,
-} from './server-edit'
-import type { ServerRecordAnswerInput, ServerRecordInput } from './server-edit'
+} from './features/editor/server-edit'
+import type { ServerRecordAnswerInput, ServerRecordInput } from './features/editor/server-edit'
 
 /** 由中心服务端托管（/web）时，编辑器直接用服务器会话，不再找手机局域网接口。 */
 export function serverMode(): boolean {

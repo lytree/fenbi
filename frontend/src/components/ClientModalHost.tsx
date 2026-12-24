@@ -1,5 +1,5 @@
 import { defineComponent, nextTick, ref, watch } from 'vue'
-import { closeModal, ui } from '../paper-store'
+import { closeModal, ui } from '../features/editor/paper-store'
 
 /** 学习端只需要文本笔记、确认与错误提示，不加载导入预览和编辑器等待队列。 */
 export default defineComponent({

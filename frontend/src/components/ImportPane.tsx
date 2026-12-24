@@ -9,7 +9,7 @@ import type {
   ImportDuplicateMatch, ImportDuplicateStrategy, ImportIssueDto,
 } from '../server-api'
 import QTextField from './QTextField'
-import { beginEditorJob, updateEditorJob } from '../editor-jobs'
+import { beginEditorJob, updateEditorJob } from '../features/editor/editor-jobs'
 
 export const IMPORT_ACCEPT = '.xlsx,.docx,.csv,.tsv,.txt'
 export const IMPORT_TYPE_OPTIONS: [string, string][] = [

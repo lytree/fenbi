@@ -12,7 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.lytree.qbank.R
-import com.lytree.qbank.data.BuiltinWords
+import com.lytree.qbank.data.recite.BuiltinWords
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.importer.WordFormat

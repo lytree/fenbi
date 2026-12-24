@@ -5,7 +5,7 @@ import {
 } from '../store'
 import { PAPER_PROFILES, type Publication } from '../types'
 import { clientEnd } from '../platform'
-import { hasUnsavedLessonDrafts } from '../lesson-draft'
+import { hasUnsavedLessonDrafts } from '../features/lesson/lesson-draft'
 import { loadServerSession } from '../server-api'
 import PaperConfig from './PaperConfig'
 
