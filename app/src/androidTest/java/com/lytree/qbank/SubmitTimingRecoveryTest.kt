@@ -67,6 +67,7 @@ class SubmitTimingRecoveryTest {
             val before = waitForPositiveTimer(scenario)
 
             scenario.onActivity { act -> invokeSubmit(act) }
+            waitForFailedSubmission(scenario)
             // 失败立刻回滚：界面不能停在「已交卷」，倒计时要重新走起来
             var submitted = true
             var timer: CountDownTimer? = null
@@ -97,6 +98,7 @@ class SubmitTimingRecoveryTest {
             // 去掉故障重试：同一条草稿正常交卷
             db.writableDatabase.execSQL("DROP TRIGGER IF EXISTS $failTrigger")
             scenario.onActivity { act -> invokeSubmit(act) }
+            waitForDone(draft)
             assertEquals("重试后记录完成", QBankDb.STATUS_DONE, db.getRecord(draft)!!.status)
             assertNull("重试成功后进度才被清掉", db.getProgress(paperId))
         } finally {
@@ -117,8 +119,10 @@ class SubmitTimingRecoveryTest {
             val before = waitForPositiveTimer(scenario)
 
             scenario.onActivity { act -> invokeSubmit(act) }
+            waitForFailedSubmission(scenario)
             val afterFirst = readRemaining(scenario)
             scenario.onActivity { act -> invokeSubmit(act) }
+            waitForFailedSubmission(scenario)
             val afterSecond = readRemaining(scenario)
 
             // 两次失败各摘掉自己的失败窗口：不回到满时长，也不叠成两个计时器把时间走掉
@@ -129,6 +133,7 @@ class SubmitTimingRecoveryTest {
 
             db.writableDatabase.execSQL("DROP TRIGGER IF EXISTS $failTrigger")
             scenario.onActivity { act -> invokeSubmit(act) }
+            waitForDone(draft)
             assertEquals(QBankDb.STATUS_DONE, db.getRecord(draft)!!.status)
         } finally {
             db.writableDatabase.execSQL("DROP TRIGGER IF EXISTS $failTrigger")
@@ -152,15 +157,16 @@ class SubmitTimingRecoveryTest {
             assertEquals("答题页沿用已有草稿", draft, waitForRecordId(scenario))
             var startedAtBefore = 0L
             scenario.onActivity { act ->
-                startedAtBefore = field(act, "startedAt") as Long
+                startedAtBefore = field(act, "sessionStartWall") as Long
                 invokeSubmit(act)
             }
+            waitForFailedSubmission(scenario)
 
             var submitted = true
             var startedAtAfter = 0L
             scenario.onActivity { act ->
                 submitted = field(act, "submitted") as Boolean
-                startedAtAfter = field(act, "startedAt") as Long
+                startedAtAfter = field(act, "sessionStartWall") as Long
             }
             assertFalse("失败后必须回到可重试状态", submitted)
             // 正计时按 startedAt 起算：失败窗口被往后挪掉，计时不会把失败这段算作答
@@ -175,6 +181,7 @@ class SubmitTimingRecoveryTest {
 
             db.writableDatabase.execSQL("DROP TRIGGER IF EXISTS $failTrigger")
             scenario.onActivity { act -> invokeSubmit(act) }
+            waitForDone(draft)
             assertEquals(QBankDb.STATUS_DONE, db.getRecord(draft)!!.status)
             assertNull(db.getProgress(splitPaperId))
         } finally {
@@ -226,6 +233,28 @@ class SubmitTimingRecoveryTest {
         val parts = text.split(":")
         if (parts.size != 2) return 0
         return (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0)
+    }
+
+    private fun waitForFailedSubmission(scenario: ActivityScenario<ExamActivity>) {
+        val deadline = SystemClock.uptimeMillis() + 10_000L
+        while (SystemClock.uptimeMillis() < deadline) {
+            var ready = false
+            scenario.onActivity { act ->
+                ready = field(act, "submitting") == false && field(act, "submitted") == false
+            }
+            if (ready) return
+            Thread.sleep(50L)
+        }
+        org.junit.Assert.fail("Submission failure callback did not restore the retry state")
+    }
+
+    private fun waitForDone(recordId: Long) {
+        val deadline = SystemClock.uptimeMillis() + 10_000L
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (db.getRecord(recordId)?.status == QBankDb.STATUS_DONE) return
+            Thread.sleep(50L)
+        }
+        org.junit.Assert.fail("Retry did not commit the record")
     }
 
     private fun invokeSubmit(activity: ExamActivity) {

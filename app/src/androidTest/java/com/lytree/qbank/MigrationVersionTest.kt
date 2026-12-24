@@ -105,8 +105,8 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_27() {
-        assertEquals("v27 本机归档与服务端归档独立保存", 27, QBankDb.DB_VERSION)
+    fun db_version_is_29() {
+        assertEquals("v29 history snapshots and soft deletion", 29, QBankDb.DB_VERSION)
     }
 
     @Test

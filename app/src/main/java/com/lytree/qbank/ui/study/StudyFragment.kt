@@ -62,7 +62,6 @@ class StudyFragment : Fragment(), Refreshable {
     private enum class Section { OVERVIEW, REVIEW, RECORDS, PENDING }
 
     private var section = Section.OVERVIEW
-    private val reviewTasksEnabled by lazy { resources.getBoolean(R.bool.review_tasks_enabled) }
     private var reviewMode = "due"
     /** 只按试卷筛选；时间范围固定为「今天」，过往记录去「学习记录」页看 */
     private var recordFilter = StudyRecordFilter()
@@ -83,18 +82,13 @@ class StudyFragment : Fragment(), Refreshable {
 
     /** 列表刷新任务：连续刷新时取消上一次，避免旧结果后到覆盖新结果 */
     private var refreshJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     /** 练习记录已经装进列表的条数（= 下一页的 offset） */
     private var recordsLoaded = 0
     /** 库里一共多少条：判断还有没有下一页 */
     private var recordsTotal = 0
     private var loadingMore = false
-
-    private data class HeaderData(
-        val overview: StudyOverview,
-        val pendingCount: Int,
-        val dueCount: Int,
-    )
 
     private var recordFilterAction: TextView? = null
     private var reviewSettingsAction: TextView? = null
@@ -107,9 +101,11 @@ class StudyFragment : Fragment(), Refreshable {
         val pending = pendingPackage
         pendingPackage = null
         if (uri != null && pending != null) {
+            val resolver = context?.contentResolver ?: return@registerForActivityResult
+            if (_binding == null) return@registerForActivityResult
             viewLifecycleOwner.lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    AttemptPackageSaver.write(requireContext().contentResolver, uri, pending.json).isSuccess
+                    AttemptPackageSaver.write(resolver, uri, pending.json).isSuccess
                 }
                 if (_binding != null) {
                     Toast.makeText(
@@ -184,15 +180,26 @@ class StudyFragment : Fragment(), Refreshable {
     }
 
     override fun onDestroyView() {
+        refreshJob?.cancel()
+        loadMoreJob?.cancel()
+        refreshJob = null
+        loadMoreJob = null
+        loadingMore = false
         _binding = null
         super.onDestroyView()
     }
 
     override fun refresh() {
-        if (_binding == null) return
+        val currentBinding = _binding ?: return
+        // Capture resource configuration before leaving the attached main-thread view.
+        val headerQuery = StudyHeaderQuery(db, resources.getBoolean(R.bool.review_tasks_enabled))
         refreshJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        loadingMore = false
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
-            val header = withContext(Dispatchers.IO) { loadHeader() }
+            val header = withContext(Dispatchers.IO) { headerQuery.load() }
+            if (_binding !== currentBinding) return@launch
             bindHeader(header)
             if (section == Section.REVIEW) {
                 val target = reviewMode
@@ -615,14 +622,15 @@ class StudyFragment : Fragment(), Refreshable {
 
     /** 取下一页：接在已加载的条数后面，取完了把 hasMore 交回适配器决定尾部写什么 */
     private fun loadMore() {
-        if (_binding == null || section == Section.REVIEW) return
-        if (loadingMore || recordsLoaded >= recordsTotal) return
+        val currentBinding = _binding ?: return
+        if (section == Section.REVIEW) return
+        if (refreshJob?.isActive == true || loadingMore || recordsLoaded >= recordsTotal) return
         val sectionAtStart = section
         val filterAtStart = recordFilter
         val offset = recordsLoaded
         loadingMore = true
         recordAdapter.setLoading(true)
-        viewLifecycleOwner.lifecycleScope.launch {
+        loadMoreJob = viewLifecycleOwner.lifecycleScope.launch {
             val more = withContext(Dispatchers.IO) {
                 if (sectionAtStart == Section.PENDING) {
                     db.studyPendingGradingRecords(RecordAdapter.PAGE_SIZE, offset)
@@ -631,7 +639,7 @@ class StudyFragment : Fragment(), Refreshable {
                 }
             }
             loadingMore = false
-            if (_binding == null || section != sectionAtStart) return@launch
+            if (_binding !== currentBinding || section != sectionAtStart) return@launch
             if (sectionAtStart == Section.RECORDS && recordFilter != filterAtStart) return@launch
             recordsLoaded += more.size
             // 取到空页（这期间记录被删了）也算到底：否则 recordsLoaded 不动会一直请求同一页
@@ -641,14 +649,8 @@ class StudyFragment : Fragment(), Refreshable {
 
     // ---------------------------------------------------------------- 公共
 
-    private fun loadHeader(): HeaderData = HeaderData(
-        overview = db.studyOverview(),
-        pendingCount = db.studyPendingGradingCount(),
-        dueCount = if (reviewTasksEnabled) db.reviewQuestionIds("due").size else 0,
-    )
-
     /** 首屏只呈现与下一步行动有关的数据；累计值放在摘要，避免六宫格挤占列表。 */
-    private fun bindHeader(header: HeaderData) {
+    private fun bindHeader(header: StudyHeaderData) {
         val overview = header.overview
         val todayRate = if (overview.todayGraded > 0) {
             overview.todayCorrect.toDouble() / overview.todayGraded
