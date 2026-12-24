@@ -680,15 +680,8 @@ jobs:
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
             adb shell svc power stayon true
-            mkdir -p app/build/ci-android-diagnostics
             adb shell getprop ro.build.version.sdk
-            set +e
-            ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
-            result=$?
-            adb logcat -d -v threadtime > app/build/ci-android-diagnostics/logcat.txt || true
-            adb shell dumpsys activity activities > app/build/ci-android-diagnostics/activities.txt || true
-            adb shell dumpsys window windows > app/build/ci-android-diagnostics/windows.txt || true
-            exit "$result"
+            bash tools/ci/android-instrumentation.sh
 
       - name: 上传仪器测试报告
         if: always()
