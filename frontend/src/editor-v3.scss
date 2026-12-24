@@ -1,0 +1,153 @@
+.wb-shell .wb-v3-task-head{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin:12px 16px 0;padding:12px 16px;border:1px solid var(--border-secondary);border-radius:9px;background:var(--bg-container);min-width:0}
+.wb-shell .wb-v3-task-head b{display:block;font-size:18px}
+.wb-shell .wb-v3-task-head small{display:block;margin-block-start:4px;color:var(--text-secondary);overflow-wrap:anywhere}
+.wb-shell .wb-v3-task-head .wb-head-actions{display:flex;gap:7px}
+.wb-shell .wb-v3-task-head button{min-height:36px;white-space:normal;padding:7px 11px;border:1px solid var(--border);border-radius:7px;background:var(--bg-container);color:var(--text)}
+.wb-shell .wb-v3-task-head button.primary{background:var(--primary-solid);color:var(--on-primary)}
+.wb-shell .wb-status-success{color:var(--success-text);background:var(--success-bg)}
+.wb-shell .wb-status-failed{color:var(--error-text);background:var(--error-bg)}
+.wb-shell .wb-status-running{color:var(--primary);background:var(--primary-bg)}
+.wb-shell .wb-openable{cursor:pointer}
+.wb-shell .wb-link-impact{display:grid;gap:5px;background:var(--bg-sunken);border:1px solid var(--border);padding:10px;margin-block:8px;border-radius:8px;overflow-wrap:anywhere}
+.wb-shell .wb-retained-options{white-space:pre-wrap;overflow-wrap:anywhere}
+.wb-shell .v2-focus>.v2-main-panel,.wb-shell .v2-focus>.v2-reading,.wb-shell .v2-ws-edit-grid>.wb-panel{min-width:0}
+.wb-shell :is(.v2-form-scroll,.v2-ws-form) :is(img,video,canvas,svg){max-width:100%}
+.wb-shell :is(.v2-form-scroll,.v2-ws-form) :is(select,input,textarea){min-width:0;max-width:100%;box-sizing:border-box}
+.wb-shell :is(.v2-form-scroll,.v2-ws-form) :is(.row,.opts,.opt,.ansrow,.qfoot,.grid){min-width:0;max-width:100%}
+.wb-shell .v2-workbar input{min-width:0}
+.wb-shell .v2-sheet-popup{max-height:70dvh;overflow:auto}
+@container(max-width:900px){
+ .wb-shell .v2-context .v2-spacer{display:none}
+ .wb-shell .wb-context-actions{margin-inline-start:auto;flex:1 1 auto}
+ .wb-shell .wb-context-title{flex:1 1 140px;min-width:100px}
+ .wb-shell .wb-workbar{max-height:unset!important}
+ .wb-shell .v2-ws-page .v2-ws-workbar{max-height:unset!important;overflow:visible}
+ .wb-shell .v2-focus>.v2-directory{top:42px}
+ .wb-shell .v2-ws-edit-grid{min-height:300px}
+ .wb-shell .v2-top .v2-spacer{flex:1 1 0}
+}
+@container(max-width:650px){
+ .wb-shell .wb-catalog-table tr{grid-template-columns:minmax(0,1fr) auto}
+ .wb-shell .wb-catalog-table tr td:nth-child(2){display:none}
+ .wb-shell .wb-catalog-table tr td:nth-child(4){display:block;grid-column:2;grid-row:2;font-size:11px}
+ .wb-shell .wb-catalog-table tr td:nth-child(4)::before{display:none}
+ .wb-shell .wb-catalog-table tr td:nth-child(3){grid-column:1/2;font-size:12px}
+ .wb-shell .wb-catalog-table tr td:nth-child(3)::before{display:none}
+ .wb-shell .wb-catalog-table tr td:last-child{grid-column:1/-1;margin:0;justify-self:end;align-self:center}
+ .wb-shell .wb-tree-name{--wb-tree-step:8px;padding-inline-start:calc(min(var(--wb-tree-depth,0), 5) * var(--wb-tree-step))}
+ .wb-shell .wb-v3-task-head{margin:8px 8px 0;padding:10px;align-items:start}
+ .wb-shell .wb-v3-task-head .wb-head-actions{width:100%}
+ .wb-shell .wb-v3-task-head button{flex:1 1 auto}
+ .wb-shell .wb-panel-head b{font-size:14px}
+ .wb-shell .wb-panel-head .wb-panel-actions{width:100%;justify-content:flex-end}
+ .wb-shell .v2-focus .v2-show-dir,.wb-shell .v2-ws-list-toggle{min-height:36px;line-height:1.25}
+ .wb-shell .v2-focus .v2-group-nav{max-height:92px;overflow:auto}
+ .wb-shell :is(.v2-form-scroll,.v2-ws-form) .grid{grid-template-columns:minmax(0,1fr)}
+ .wb-shell .v2-form-scroll .qbody .row>label{flex:0 0 auto}
+}
+@container(max-width:400px){
+ .wb-shell .v2-top{gap:4px;align-items:center}
+ .wb-shell .v2-modes{width:100%;order:3;justify-content:space-between;gap:4px}
+ .wb-shell .v2-modes>button{flex:1 1 auto;text-align:center;min-width:0}
+ .wb-shell .wb-publish-actions .v2-footer-state{white-space:normal;max-width:100%}
+ .wb-shell .wb-row-actions{justify-content:flex-end}
+ .wb-shell .wb-tree-command{font-size:12px;padding:5px;min-height:32px}
+ .wb-shell .wb-context-actions button,.wb-shell .wb-panel-actions button{min-height:34px}
+ .wb-shell .wb-table-scroll{overflow-x:hidden}
+ .wb-shell .wb-view-tabs{max-width:100%}
+}
+
+.wb-issue-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}.wb-issue-tools input{flex:1 1 140px;min-width:0}.wb-issue-tools select,.wb-issue-tools button{min-height:34px;max-width:100%}
+
+.wb-shell .wb-preview-controls{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:11px;min-width:0}
+.wb-shell .wb-preview-controls select,.wb-shell .ws-tabs select{height:34px;min-width:0;max-width:100%;font-size:12px}
+.wb-shell .wb-preview-size{width:min(var(--wb-preview-target),calc(100% - 16px))!important}
+.wb-shell .ptabs-wrap,.wb-shell .ws-tabs{min-width:0;flex-wrap:wrap}
+.wb-shell .pane-full{min-width:0;width:auto!important;white-space:nowrap}
+
+/* V4 UI audit: scope to editor chrome, never alter learning answer surfaces. */
+.wb-shell .v4-tools-toggle{display:none}
+.wb-shell .wb-catalog-table :is(th,td){padding-block:7px}
+.wb-shell .wb-directory-row{min-height:46px;padding-block:3px;margin-bottom:4px}
+.wb-shell .wb-directory-row .wb-row-select{min-height:38px!important}
+.wb-shell .wb-panel-head{min-height:42px;padding-block:7px!important}
+.wb-shell .v2-focused-card .qbody{gap:8px}
+.wb-shell .v2-focused-card .qtext-field{min-width:0}
+.wb-shell .v2-focused-card .qtext-tools{gap:3px;padding-block:2px}
+.wb-shell .v2-focused-card .qtext-tools button{min-height:26px}
+.wb-shell .v2-focused-card .v4-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.wb-shell .v2-focused-card .v4-options .opt{min-width:0;align-items:flex-start}
+.wb-shell .v2-focused-card .v4-options .v4-option-active{grid-column:1/-1}
+.wb-shell .v2-focused-card .v4-options .qtext-field{flex:1;min-width:0}
+.wb-shell .v2-focused-card .v4-options .qtext-input{min-height:30px;padding-block:4px}
+.wb-shell .v2-focused-card .v4-options .opt-tools{display:flex;flex-direction:column}
+.wb-shell .v2-focused-card .v4-options .v4-option-edit{min-width:32px;min-height:28px}
+.wb-shell .v2-focused-card .mini-hint{line-height:1.3}
+@container(max-width:720px){
+ .wb-shell .v4-tools-toggle{display:inline-flex}
+ .wb-shell .wb-workbar:not(.v4-tools-expanded) .v4-secondary-tools{display:none!important}
+ .wb-shell .wb-workbar .tb-row{gap:5px}
+ .wb-shell .wb-workbar .search{flex:1 1 90px;min-width:80px}
+ .wb-shell .wb-workbar{max-height:none;padding:6px}
+ .wb-shell .wb-context{gap:4px;padding:5px 8px}
+ .wb-shell .wb-context-title{font-size:14px;min-width:65px}
+ .wb-shell .wb-context .wb-context-actions{gap:4px}
+ .wb-shell .wb-context :is(button,summary){min-height:30px;padding:4px 6px;font-size:12px}
+ .wb-shell .wb-workbar .wb-publish-actions{flex:1 1 100%;gap:4px}
+ .wb-shell .wb-workbar .wb-publish-actions button{min-height:30px;padding:4px 6px;font-size:12px}
+ .wb-shell .wb-workbar .wb-publish-actions .v2-footer-state small{display:none}
+ .wb-shell .v2-focused-card .v4-options{grid-template-columns:minmax(0,1fr)}
+ .wb-shell .v2-focus .wb-panel-head{gap:4px;padding:5px 8px!important}
+ .wb-shell .v2-focus .wb-panel-actions{gap:4px;width:auto;flex-wrap:wrap}
+ .wb-shell .v2-focus .wb-panel-actions :is(button,a){font-size:12px;padding:4px 7px;min-height:32px}
+}
+@media(pointer:coarse){
+ .wb-shell .v4-tools-toggle,.wb-shell .v4-option-edit,.wb-shell .v2-close-dir,.wb-shell .v2-show-dir{min-height:44px!important;min-width:44px}
+}
+
+.wb-shell .v4-task-split{display:flex;gap:8px;flex:1;min-width:0;min-height:0;overflow:hidden}
+.wb-shell .v4-task-split>.wb-catalog{flex:1;min-width:0}
+.wb-shell .v4-task-split .wb-list-tools select{min-height:34px;padding:5px 8px;border:1px solid var(--border-secondary);border-radius:7px;background:var(--bg-container);color:var(--text)}
+.wb-shell .v4-task-inspector{display:flex;flex-direction:column;min-width:230px;max-width:320px;width:30%;margin:12px 12px 12px 0;background:var(--bg-container);border:1px solid var(--border-secondary);border-radius:8px;overflow:hidden}
+.wb-shell .v4-task-inspector header{display:flex;justify-content:space-between;align-items:center;padding:10px;border-bottom:1px solid var(--border-secondary)}
+.wb-shell .v4-task-inspector-body{padding:12px;display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;overflow-wrap:anywhere}
+.wb-shell .v4-task-inspector-body :is(h3,p){margin:0}
+.wb-shell .v4-task-inspector-body progress{width:100%}
+@container(max-width:850px){.wb-shell .v4-task-split{flex-direction:column;overflow:auto}.wb-shell .v4-task-inspector{width:auto;max-width:none;margin:0 8px 8px;min-height:160px}.wb-shell .v4-task-split>.wb-catalog{min-height:300px}}
+
+/* Edge QA follow-up: narrow detail chrome is one-level, full menus remain reachable. */
+.wb-shell .v4-current-mode,.wb-shell .v4-head-menu,.wb-shell .v4-inline-directory,.wb-shell .v4-qtext-toggle{display:none}
+.wb-shell .v2-focused-card .v4-options .opt-tools{flex-direction:row;align-items:center;gap:2px}
+.wb-shell .v2-focused-card .v4-options .opt-tools button{min-width:28px;padding:3px}
+.wb-shell .v2-focused-card .v4-question-meta{gap:5px;margin:0}
+.wb-shell .v2-focused-card .v4-question-meta button{min-height:28px;padding:3px 7px}
+.wb-shell .v2-focused-card .v4-question-meta small{flex:1;min-width:0;overflow-wrap:anywhere}
+@container(min-width:901px) and (max-width:1200px){
+ .wb-shell .v2-focus:not(.v2-reading-mode){--wb-split-default:240px}
+ .wb-shell .v2-focused-card .qtext-tools{flex-wrap:wrap}
+}
+@container(max-width:720px){
+ .wb-shell .v4-compact-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 7px!important;min-height:40px}
+ .wb-shell .v4-compact-head .v4-current-mode{display:inline-block;flex:1;color:var(--text);font-size:13px;font-weight:650}
+ .wb-shell .v4-compact-head .v4-head-menu{display:inline-flex;min-height:32px}
+ .wb-shell .v4-compact-head:not(.v4-head-open) :is(.v2-modes,.v4-head-secondary,.v2-spacer){display:none!important}
+ .wb-shell .v4-compact-head.v4-head-open .v2-modes{width:100%;order:5}
+ .wb-shell .v4-compact-head .v2-brand span{width:30px;height:30px;font-size:14px}
+ .wb-shell .wb-context{gap:3px;padding:3px 7px!important}
+ .wb-shell .wb-context-title{flex-basis:120px!important;font-size:14px!important}
+ .wb-shell .wb-workbar .tb-row{padding:0!important}
+ .wb-shell .v4-question-focus>.v2-show-dir{display:none!important}
+ .wb-shell .v4-question-focus>.v2-main-panel{margin-top:0!important}
+ .wb-shell .v4-question-focus>.v2-directory{top:42px}
+ .wb-shell .v4-question-focus .v4-inline-directory{display:inline-flex;min-height:32px;color:var(--primary)}
+ .wb-shell .v4-question-focus .wb-panel-head{gap:3px;padding:5px!important}
+ .wb-shell .v4-question-focus .wb-panel-actions{flex:1 1 auto;gap:3px;width:auto!important}
+ .wb-shell .v4-question-focus .wb-panel-actions :is(button,a){font-size:11px;padding:3px 5px;min-height:30px}
+ .wb-shell .v4-responsive-qtext .v4-qtext-toggle{display:inline-flex;margin:0 0 3px;padding:3px 7px;min-height:28px;font-size:11px;color:var(--primary);background:var(--bg-sunken);border:1px solid var(--border-secondary);border-radius:6px}
+ .wb-shell .v4-responsive-qtext:not(.v4-qtext-open)>.qtext-tools{display:none}
+ .wb-shell .v2-focused-card .v4-question-meta{gap:4px}
+ .wb-shell .v2-focused-card .qbody{padding-block:4px;gap:4px}
+ .wb-shell .v2-focused-card .mini-hint{font-size:10px;margin:2px 0}
+ .wb-shell .v2-focused-card .v4-options .opt-tools button{min-height:32px}
+}
+@media(pointer:coarse){.wb-shell .v4-head-menu,.wb-shell .v4-inline-directory,.wb-shell .v4-qtext-toggle,.wb-shell .v4-options .opt-tools button{min-height:44px!important;min-width:44px}}

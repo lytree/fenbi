@@ -31,6 +31,7 @@ data class ScoreBreakdown(
             var subjectiveFull = 0.0
             var pendingFull = 0.0
             var pending = 0
+            // 待复核题的满分单列，避免把未确认的建议分或空值计入已评主观题。
             record.results.forEach { r ->
                 val subjective = r.question.type == QuestionType.SUBJECTIVE
                 if (!subjective) {
@@ -87,6 +88,7 @@ data class GradingDraft(
             return null
         }
         val raw = scoreText.trim()
+        // 空白表示还没评分，显式输入 0 才能确认零分。
         if (raw.isEmpty()) return "请输入得分；0 分需明确填写 0"
         val value = raw.toDoubleOrNull() ?: return "得分不是有效数字"
         if (!value.isFinite() || value < 0.0 || value > maxScore + 1e-9) {

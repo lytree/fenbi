@@ -30,6 +30,48 @@ enum class PaperProfile(val code: String, val label: String) {
     }
 }
 
+/**
+ * 试卷来源卷种。只影响库内筛选与开考默认值，不改变题目判分。
+ *
+ * 旧卷一律 [OTHER]，迁移和导入都不按名称猜真题。
+ */
+enum class PaperKind(val code: String, val label: String) {
+    REAL("real", "真题"),
+    MOCK("mock", "模拟"),
+    SECTION("section", "专项"),
+    EXERCISE("exercise", "练习"),
+    OTHER("other", "其他");
+
+    companion object {
+        /** 空值和无法识别的值都落 [OTHER]，用于读取旧数据时兜底。 */
+        fun parse(raw: String?): PaperKind {
+            val value = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.code == value } ?: when (value) {
+                "真题", "历年真题" -> REAL
+                "模拟", "模拟题", "模考" -> MOCK
+                "专项", "专项练习" -> SECTION
+                "练习", "练习集" -> EXERCISE
+                else -> OTHER
+            }
+        }
+
+        /** 严格解析：未知卷种返回 null，导入校验用它给出明确错误。 */
+        fun parseOrNull(raw: String?): PaperKind? {
+            val value = raw?.trim()?.lowercase().orEmpty()
+            if (value.isEmpty()) return OTHER
+            entries.firstOrNull { it.code == value }?.let { return it }
+            return when (value) {
+                "真题", "历年真题" -> REAL
+                "模拟", "模拟题", "模考" -> MOCK
+                "专项", "专项练习" -> SECTION
+                "练习", "练习集" -> EXERCISE
+                "其他" -> OTHER
+                else -> null
+            }
+        }
+    }
+}
+
 /** 主观题/解答题的任务用途；不是新的顶级题型。 */
 enum class TaskKind(val code: String, val label: String) {
     GENERAL("general", "通用"),

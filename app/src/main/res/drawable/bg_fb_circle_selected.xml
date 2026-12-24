@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 选项徽标选中态：蓝实心 + 一圈淡蓝光晕 -->
+<!-- 选项徽标选中态：烟霞紫实心 + 一圈淡紫光晕 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">

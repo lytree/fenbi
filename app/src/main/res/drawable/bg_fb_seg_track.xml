@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 学习中心一级分栏轨道：浅灰胶囊，三段等分（比更多面板的 28dp 分段高一档，方便手指点选） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/fb_segment_bg" />
+    <corners android:radius="@dimen/fb_radius_pill" />
+</shape>

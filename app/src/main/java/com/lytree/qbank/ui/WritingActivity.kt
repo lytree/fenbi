@@ -1,6 +1,5 @@
 package com.lytree.qbank.ui
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -9,6 +8,8 @@ import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withContext
  * 全屏长文写作。文本先写回调用方提供的内存 state，再由 ExamActivity 的 500ms
  * 防抖落库；本页只在暂停/返回时发一次草稿广播，并在异常退出前保留 onSaveInstanceState。
  */
-class WritingActivity : Activity() {
+class WritingActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityWritingBinding
     private lateinit var question: Question
@@ -52,6 +53,7 @@ class WritingActivity : Activity() {
         super.onCreate(savedInstanceState)
         b = ActivityWritingBinding.inflate(layoutInflater)
         setContentView(b.root)
+        setupBackNavigation()
 
         val qId = intent.getLongExtra(EXTRA_QUESTION_ID, 0L)
         recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
@@ -85,7 +87,7 @@ class WritingActivity : Activity() {
         b.titleBar.setTitle(if (rules.mathTask) "解答 / 证明" else "全屏写作")
         b.titleBar.onBack = { finishWithResult() }
         b.titleBar.addTextAction("完成") { finishWithResult() }
-        b.questionSummary.text = buildString {
+        val summary = buildString {
             append("第 ").append(if (number > 0) number else question.id).append(" 题")
             if (question.stem.isNotBlank()) {
                 append("\n")
@@ -95,7 +97,28 @@ class WritingActivity : Activity() {
                 append(question.material.take(500))
             }
         }
-        b.questionSummary.contentDescription = "题干摘要：${b.questionSummary.text}"
+        b.stemRich.removeAllViews()
+        if (MathRenderer.containsFormula(summary)) {
+            // 数学解答 / 证明题的题干摘要常带公式：交给统一渲染入口，纯文本仍走原来的 TextView
+            b.questionSummary.visibility = View.GONE
+            b.questionSummary.text = ""
+            val rich = MathRenderer.buildParagraph(
+                this,
+                summary,
+                night,
+                15f,
+                4f,
+                if (night) R.color.fb_night_text_body else R.color.fb_text_title
+            )
+            rich.contentDescription = "题干摘要：$summary"
+            b.stemRich.addView(rich)
+            b.stemRich.visibility = View.VISIBLE
+        } else {
+            b.stemRich.visibility = View.GONE
+            b.questionSummary.visibility = View.VISIBLE
+            b.questionSummary.text = summary
+            b.questionSummary.contentDescription = "题干摘要：$summary"
+        }
         b.requirement.text = LongTextAnswer.hint(rules)
         b.writingEdit.setText(currentText)
         b.writingEdit.setSelection(b.writingEdit.text?.length ?: 0)
@@ -155,7 +178,7 @@ class WritingActivity : Activity() {
                 putExtra(EXTRA_TEXT, currentText)
                 putExtra(EXTRA_OPEN_INK, true)
             }
-            setResult(Activity.RESULT_OK, data)
+            setResult(RESULT_OK, data)
             finish()
         }
         b.btnUndoInk.visibility = View.GONE
@@ -272,7 +295,7 @@ class WritingActivity : Activity() {
             putExtra(EXTRA_QUESTION_ID, if (::question.isInitialized) question.id else intent.getLongExtra(EXTRA_QUESTION_ID, 0L))
             putExtra(EXTRA_TEXT, currentText)
         }
-        setResult(Activity.RESULT_OK, data)
+        setResult(RESULT_OK, data)
         finish()
     }
 
@@ -287,8 +310,11 @@ class WritingActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
-    override fun onBackPressed() {
-        finishWithResult()
+    /** 返回键 = 交回草稿并结束（不再重写已废弃的 onBackPressed） */
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = finishWithResult()
+        })
     }
 
     override fun onDestroy() {

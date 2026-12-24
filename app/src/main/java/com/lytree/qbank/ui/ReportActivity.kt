@@ -2,6 +2,7 @@ package com.lytree.qbank.ui
 
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -11,15 +12,18 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.export.AttemptPackageExport
+import com.lytree.qbank.data.export.AttemptPackageSaver
+import com.lytree.qbank.data.export.RecordExport
 import com.lytree.qbank.data.model.AnswerResult
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.databinding.ActivityReportBinding
@@ -63,6 +67,13 @@ class ReportActivity : AppCompatActivity() {
     private var overviewFilter = FILTER_ALL
     private var questionTimes: Map<Long, Int> = emptyMap()
 
+    private data class Loaded(
+        val record: ExamRecord,
+        val favorites: Set<Long>,
+        val times: Map<Long, Int>,
+        val contentChanged: Boolean,
+    )
+
     /**
      * 进解析页。解析页里能收藏题（写进全局表），回来要按库重画题号格子下方的收藏点——
      * 所以走带结果码的启动，收过才重建，没动过就直接回来不闪一下。
@@ -80,6 +91,83 @@ class ReportActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK) recreate()
     }
 
+    /** 补答案 / 补解析：选文件 → 匹配 → 写库 → 重判本记录（0.5.x 起的入口，报告页始终保留） */
+    private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importAnswers(uri)
+    }
+
+    /** attempt-package/v1：选择保存位置后直接写 JSON，不上传。 */
+    private var pendingPackageJson: String? = null
+    private val createPackageDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val text = pendingPackageJson
+        pendingPackageJson = null
+        if (uri != null && text != null) writePackageToUri(uri, text)
+    }
+
+    /** 补录答案：逐题手填（不用答案文件），回来后重建页面显示新成绩 */
+    private val fillAnswerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) recreate()
+    }
+
+    /**
+     * 补答案 / 补解析只有两种方式，不用先想清楚手里的文件是答案还是解析：
+     * - **逐题补录**：不用准备文件，进补录页把答案填进去（最省事）；
+     * - **导入文件**：选一个 Excel，App 自动识别是答案（`题号,答案`）还是解析
+     *   （`题号,解析`——只更新解析、不动答案），确认弹窗里会写明。
+     */
+    private fun pickAnswerEntry(record: ExamRecord) {
+        FbDialog.list(
+            context = this,
+            title = getString(R.string.action_answer_fix),
+            items = arrayOf(
+                getString(R.string.answer_fix_manual),
+                getString(R.string.answer_fix_file)
+            ),
+            onPick = { which ->
+                if (which == 0) openAnswerEntry(record) else launchAnswerPicker()
+            }
+        )
+    }
+
+    /** 逐题补录答案页：保存后本页会按记录里的作答重判并重建 */
+    private fun openAnswerEntry(record: ExamRecord) {
+        fillAnswerLauncher.launch(
+            Intent(this, AnswerEntryActivity::class.java).apply {
+                putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, record.paperId)
+                putExtra(AnswerEntryActivity.EXTRA_RECORD_ID, record.id)
+            }
+        )
+    }
+
+    private fun launchAnswerPicker() {
+        try {
+            answerPicker.launch(AnswerImportUi.MIME)
+        } catch (_: Exception) {
+            answerPicker.launch(arrayOf("*/*"))
+        }
+    }
+
+    private fun importAnswers(uri: Uri) {
+        // 读记录 + 读卷都是库操作：整段放后台，回到主线程再更新界面
+        lifecycleScope.launch {
+            val questions = withContext(Dispatchers.IO) {
+                val record = db.getRecord(recordId) ?: return@withContext null
+                // 优先按试卷当前题目匹配（答案可能刚被别的入口改过），试卷没了才退回记录里的快照
+                db.getPaperOrGroup(record.paperId)?.questions ?: record.results.map { it.question }
+            } ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            AnswerImportUi.handle(this@ReportActivity, db, questions, uri) {
+                // 答案已更新 → 按这条记录里的作答重判，然后整页重建数据显示对比结果
+                db.rejudgeRecord(recordId)
+                recreate()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 手机锁竖屏 / 平板跟随旋转（方向锁是 Activity 级的，答题页锁了这里也要跟着锁）
@@ -87,7 +175,8 @@ class ReportActivity : AppCompatActivity() {
         binding = ActivityReportBinding.inflate(layoutInflater)
         setContentView(binding.root)
         db = QBankDb.get(this)
-        binding.titleBar.setTitle("成绩报告")
+        binding.titleBar.setTitle("练习报告")
+        binding.titleBar.fitTitleBetweenActions()
 
         recordId = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
         // 题干 / 答案 / 判定一次读完再装配报告；每题用时留给解析页自己读
@@ -95,39 +184,167 @@ class ReportActivity : AppCompatActivity() {
             val loaded = withContext(Dispatchers.IO) {
                 val record = db.getRecord(recordId) ?: return@withContext null
                 // 收藏与每题用时一次读全，模块统计不在每行里查库。
-                Triple(record, db.listFavoriteIds(), db.getQuestionTimes(recordId))
+                Loaded(
+                    record = record,
+                    favorites = db.listFavoriteIds(),
+                    times = db.getQuestionTimes(recordId),
+                    contentChanged = db.contentChangedSinceSession(recordId),
+                )
             }
             if (isFinishing || isDestroyed) return@launch
             if (loaded == null) {
                 finish(); return@launch
             }
-            favoriteIds = loaded.second
-            questionTimes = loaded.third
-            renderReport(loaded.first)
+            favoriteIds = loaded.favorites
+            questionTimes = loaded.times
+            renderReport(loaded.record)
+            if (loaded.contentChanged) {
+                Toast.makeText(
+                    this@ReportActivity,
+                    "原卷题目已更新，本报告仍按交卷时的答案和分值展示",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
         }
     }
 
+    /**
+     * 导出这场记录（spec 10.3）：JSON 保留完整结构，CSV 按题一行方便表格查看。
+     * 导出内容只看交卷时的记录与快照，不按当前原卷重判；文件落在 cache 里走系统分享。
+     */
+    private fun exportRecord() {
+        FbDialog.list(
+            context = this,
+            title = "导出本次记录",
+            items = arrayOf("导出 JSON", "导出 CSV", "结构化作答包 JSON（v1）"),
+            message = "普通导出便于查看；作答包用于结构化交卷/评分。包含当前题库题干快照，不含密钥、令牌或图片 ZIP，且不会自动上传。",
+        ) { which ->
+            if (which == 2) {
+                exportAttemptPackage()
+                return@list
+            }
+            lifecycleScope.launch {
+                val bundle = withContext(Dispatchers.IO) {
+                    val record = db.getRecord(recordId) ?: return@withContext null
+                    RecordExport.Bundle(
+                        record = record,
+                        header = db.sessionHeader(recordId),
+                        items = db.listSessionItems(recordId),
+                    )
+                }
+                if (bundle == null) {
+                    Toast.makeText(this@ReportActivity, "记录已不存在，无法导出", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val exportedAt = System.currentTimeMillis()
+                val base = RecordExport.fileBaseName(bundle.record, exportedAt)
+                val isJson = which == 0
+                val text = withContext(Dispatchers.IO) {
+                    if (isJson) {
+                        RecordExport.buildJson(bundle, exportedAt).toString(2)
+                    } else {
+                        RecordExport.buildCsv(bundle, exportedAt)
+                    }
+                }
+                val file = withContext(Dispatchers.IO) {
+                    val dir = java.io.File(cacheDir, "exports").apply { mkdirs() }
+                    java.io.File(dir, if (isJson) "$base.json" else "$base.csv").apply {
+                        writeText(text, Charsets.UTF_8)
+                    }
+                }
+                shareExport(file, if (isJson) "application/json" else "text/csv")
+            }
+        }
+    }
+
+    private fun exportAttemptPackage() {
+        lifecycleScope.launch {
+            val exportedAt = System.currentTimeMillis()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bundle = AttemptPackageExport.fromDatabase(db, recordId)
+                        ?: error("记录不存在")
+                    val json = AttemptPackageExport.buildJson(bundle, exportedAt).toString(2)
+                    val base = RecordExport.fileBaseName(bundle.record, exportedAt)
+                    json to "$base.attempt-v1.json"
+                }
+            }
+            result.onSuccess { (json, fileName) ->
+                pendingPackageJson = json
+                createPackageDocument.launch(fileName)
+            }.onFailure {
+                Toast.makeText(
+                    this@ReportActivity,
+                    "结构化作答包生成失败：${it.message ?: "没有可导出的题目"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    private fun writePackageToUri(uri: android.net.Uri, text: String) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                AttemptPackageSaver.write(contentResolver, uri, text).isSuccess
+            }
+            Toast.makeText(
+                this@ReportActivity,
+                if (ok) "结构化作答包已保存（未上传）" else "保存失败，请重新选择位置",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun shareExport(file: java.io.File, mime: String) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "导出记录"))
+    }
+
     private fun renderReport(record: ExamRecord) {
+        // 补答案仍是报告页的主入口：试卷先导入、答案后补，补完按记录里的作答重判，不用重做
+        binding.titleBar.addTextAction(getString(R.string.action_answer_fix)) {
+            pickAnswerEntry(record)
+        }
         val pending = record.pendingCount
         val pendingReview = record.results.count { it.pendingReview }
+        val confirmed = record.results.count {
+            it.reviewStatus == com.lytree.qbank.data.model.ReviewStatus.CONFIRMED.code
+        }
+        val snapshotMissing = !record.hasQuestionSnapshot && record.contentFingerprint.isBlank()
         val gradable = com.lytree.qbank.engine.GradingWorkspace.gradable(record)
         if (gradable.isNotEmpty()) {
             binding.titleBar.addTextAction(if (pendingReview > 0) "去评分" else "评分记录") {
                 gradingLauncher.launch(GradingActivity.intent(this, record.id, pendingOnly = pendingReview > 0))
             }
         }
-        binding.tvPendingHint.visibility = if (pending > 0 || pendingReview > 0) View.VISIBLE else View.GONE
-        if (pending > 0) {
-            binding.tvPendingHint.text = getString(R.string.pending_answer_report_hint, pending) +
-                if (pendingReview > 0) "；$pendingReview 题待人工评分" else ""
-            binding.tvPendingHint.setOnClickListener(null)
-        } else if (pendingReview > 0) {
-            binding.tvPendingHint.text = "$pendingReview 题待人工评分；点此进入评分。当前总分仅为暂计，主观题确认后生成最终成绩"
-            binding.tvPendingHint.setOnClickListener {
-                gradingLauncher.launch(GradingActivity.intent(this, record.id, pendingOnly = true))
+        binding.tvPendingHint.visibility =
+            if (pending > 0 || pendingReview > 0 || snapshotMissing) View.VISIBLE else View.GONE
+        when {
+            pending > 0 -> {
+                binding.tvPendingHint.text = getString(R.string.pending_answer_report_hint, pending) +
+                    if (pendingReview > 0) "；$pendingReview 题待人工评分" else ""
+                binding.tvPendingHint.setOnClickListener(null)
             }
-        } else {
-            binding.tvPendingHint.setOnClickListener(null)
+            pendingReview > 0 -> {
+                binding.tvPendingHint.text = "$pendingReview 题待人工评分；点此进入评分。当前总分仅为暂计，主观题确认后生成最终成绩"
+                binding.tvPendingHint.setOnClickListener {
+                    gradingLauncher.launch(GradingActivity.intent(this, record.id, pendingOnly = true))
+                }
+            }
+            snapshotMissing -> {
+                binding.tvPendingHint.text = "这份旧记录未保存交卷时题干快照；报告与解析使用当前题库，题目或答案更新后请结合原作答核对。"
+                binding.tvPendingHint.setOnClickListener(null)
+            }
+            confirmed > 0 -> {
+                binding.tvPendingHint.text = "$confirmed 题已确认评分；评语与最终分见逐题解析。"
+                binding.tvPendingHint.setOnClickListener(null)
+            }
+            else -> binding.tvPendingHint.setOnClickListener(null)
         }
 
         // 教师总评：只有同步回评语时才出现，避免空卡占位
@@ -139,8 +356,17 @@ class ReportActivity : AppCompatActivity() {
         binding.tvStatTotal.text = metric("一共", "${record.results.size}", R.color.fb_text_title)
         binding.tvStatRight.text = metric("答对", "${record.correctCount}", R.color.fb_success)
         // 答错只统计「答了但没对」，未作答不算答错；待补答案的题本来就不判分
-        val wrong = (record.answeredCount - record.correctCount - record.partialCount).coerceAtLeast(0)
+        val wrong = reportWrongIndices(record).size
         binding.tvStatWrong.text = metric("答错", "$wrong", R.color.fb_danger)
+        binding.tvStatBlank.text = metric("未答", (record.totalCount - record.answeredCount).coerceAtLeast(0).toString(), R.color.fb_text_meta)
+        binding.scoreArc.bind(record)
+        binding.tvReportMeta.text = buildString {
+            append("练习类型：").append(record.displayTitle)
+            if (record.submittedAt > 0L) {
+                append("\n交卷时间：").append(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.submittedAt)))
+            }
+            if (record.partialCount > 0) append("\n部分得分：").append(record.partialCount).append(" 题（含于答错）")
+        }
         binding.tvStatTime.text =
             metric("总用时", RecordAdapter.fmtDuration(record.durationSec), R.color.fb_primary)
         setupKnowledge(record, pending)
@@ -152,10 +378,7 @@ class ReportActivity : AppCompatActivity() {
         // 错题解析：只在本次「答了但没全对」的题里翻，口径与上面「答错」统计、错题重练一致；
         // 未作答与待补答案不算错题，想看得去点对应的题号
         binding.btnStepAnalysis.setOnClickListener {
-            val wrongIdx = record.results.indices.filter { i ->
-                val r = record.results[i]
-                !r.pending && !r.pendingReview && r.userAnswer.isNotBlank() && !r.correct
-            }
+            val wrongIdx = reportWrongIndices(record)
             if (wrongIdx.isEmpty()) {
                 Toast.makeText(this, R.string.report_retry_empty, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -180,8 +403,21 @@ class ReportActivity : AppCompatActivity() {
             .eachCount()
             .maxByOrNull { it.value }
             ?.key
-        binding.tvKnowledgeName.text = name ?: "全卷"
+        binding.tvKnowledgeName.text = buildString {
+            if (record.preset.isNotBlank()) {
+                append(com.lytree.qbank.engine.SessionPreset.parse(record.preset).label)
+                if (record.sourceType.isNotBlank()) {
+                    append(" · ")
+                    append(com.lytree.qbank.engine.SessionSourceType.parse(record.sourceType).label)
+                }
+                append(" · ")
+            }
+            append(name ?: "全卷")
+        }
         val rate = if (record.answeredCount > 0) record.correctCount * 100 / record.answeredCount else 0
+        val confirmed = record.results.count {
+            it.reviewStatus == com.lytree.qbank.data.model.ReviewStatus.CONFIRMED.code
+        }
         val score = com.lytree.qbank.engine.ScoreBreakdown.from(record)
         binding.tvKnowledgeDesc.text = buildString {
             if (score.pendingReviewCount > 0) {
@@ -193,6 +429,8 @@ class ReportActivity : AppCompatActivity() {
             append("\n客观 ${trim(score.objectiveEarned)} 分 · 已确认主观 ${trim(score.subjectiveConfirmedEarned)} 分")
             if (pending > 0) append(" · $pending 题待补答案")
             if (score.pendingReviewCount > 0) append(" · ${score.pendingReviewCount} 题待评分")
+            if (confirmed > 0) append(" · $confirmed 题已确认")
+            record.gradingSource.takeIf { it.isNotBlank() }?.let { append(" · 来源 $it") }
         }
     }
 
@@ -270,19 +508,22 @@ class ReportActivity : AppCompatActivity() {
         )
         val values = intArrayOf(FILTER_ALL, FILTER_WRONG, FILTER_PENDING, FILTER_FAVORITE, FILTER_MARKED)
         val checked = values.indexOf(overviewFilter).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("答题卡筛选（不改变成绩统计）")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
+        FbDialog.list(
+            context = this,
+            title = "答题卡筛选（不改变成绩统计）",
+            items = labels.mapIndexed { index, label ->
+                if (index == checked) "✓ $label" else label
+            }.toTypedArray(),
+            cancelText = "关闭",
+            onPick = { which ->
                 overviewFilter = values[which]
                 renderOverviewGrid(record)
                 updateOverviewHint(record)
-                dialog.dismiss()
                 if (overviewFilter != FILTER_ALL && filteredIndices(record).isEmpty()) {
                     Toast.makeText(this, "该筛选下没有题目", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("关闭", null)
-            .show()
+            },
+        )
     }
 
     private fun filterLabel(): String = when (overviewFilter) {
@@ -472,18 +713,17 @@ class ReportActivity : AppCompatActivity() {
         val wrongIds = record.results
             .filter { !it.pending && !it.pendingReview && it.userAnswer.isNotBlank() && !it.correct }
             .map { it.question.id }
-        if (wrongIds.isEmpty()) return
         binding.titleBar.addTextAction(getString(R.string.report_retry_wrong)) {
-            val name = "${record.name}·错题重练"
-            val newPaperId = db.createPaperFromQuestions(name, wrongIds)
-            if (newPaperId == 0L) {
-                Toast.makeText(this, "生成错题卷失败", Toast.LENGTH_SHORT).show()
+            if (wrongIds.isEmpty()) {
+                Toast.makeText(this, "本记录没有可重练的错题", Toast.LENGTH_SHORT).show()
                 return@addTextAction
             }
+            // 动态题集直接固化到新会话，不再生成一张临时卷：原记录答案、成绩和来源链接都保持不变。
             startActivity(
                 Intent(this, ExamActivity::class.java).apply {
-                    putExtra(ExamActivity.EXTRA_PAPER_ID, newPaperId)
-                    putExtra(ExamActivity.EXTRA_PAPER_NAME, name)
+                    putExtra(ExamActivity.EXTRA_QUESTION_IDS, wrongIds.toLongArray())
+                    putExtra(ExamActivity.EXTRA_PAPER_NAME, "${record.name}·错题重练")
+                    putExtra(ExamActivity.EXTRA_SESSION_PRESET, "wrong_redo")
                 }
             )
         }
@@ -559,9 +799,11 @@ class ReportGridAdapter(
         else -> R.color.fb_warning_bg
     }
 
-    /** 填充色重的那几种用白字，浅底用深字 */
+    /** 实心判分色按实际对比度选前景：绿/橙用深色字，红用白字。 */
     private fun textRes(status: String) = when (status) {
-        "right", "wrong", "partial" -> android.R.color.white
+        "right" -> R.color.on_right
+        "wrong" -> R.color.on_wrong
+        "partial" -> R.color.on_partial
         "blank" -> R.color.fb_card_num_blank_text
         else -> R.color.fb_warning
     }

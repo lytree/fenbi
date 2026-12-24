@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "description": "判分向量显式携带策略；不把 Android 与 Web 历史默认多选策略混为一谈。",
+  "cases": [
+    {
+      "id": "single_correct",
+      "question": {"type": "single", "answer": "B", "score": 10},
+      "response": {"text": "B", "kind": "single", "payload": "B"},
+      "policy": {"multiPartial": false, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 10}
+    },
+    {
+      "id": "multi_exact",
+      "question": {"type": "multi", "answer": "A,B,C", "score": 9},
+      "response": {"text": "C,A,B", "kind": "multi", "payload": "C,A,B"},
+      "policy": {"multiPartial": false, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 9}
+    },
+    {
+      "id": "multi_subset_with_partial_policy",
+      "question": {"type": "multi", "answer": "A,B,C", "score": 9},
+      "response": {"text": "A,B", "kind": "multi", "payload": "A,B"},
+      "policy": {"multiPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "partial", "correct": false, "partial": true, "pending": false, "pendingReview": false, "earned": 6}
+    },
+    {
+      "id": "uncertain_subset",
+      "question": {"type": "uncertain", "answer": "A,B,C", "score": 10},
+      "response": {"text": "A,B", "kind": "multi", "payload": "A,B"},
+      "policy": {"uncertainPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "partial", "correct": false, "partial": true, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
+      "id": "judge_lenient",
+      "question": {"type": "judge", "answer": "T", "score": 4},
+      "response": {"text": "正确", "kind": "judge", "payload": "正确"},
+      "policy": {"judgeLenient": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 4}
+    },
+    {
+      "id": "three_blanks_middle_empty",
+      "question": {"type": "fill", "answer": "甲||乙|乙乙||丙", "score": 9, "responseJson": {"version": 1, "kind": "blanks", "expectedCount": 3}},
+      "response": {"text": "", "kind": "blanks", "payload": ["甲", "", "丙"], "summary": "甲||丙"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "partial", "correct": false, "partial": true, "pending": false, "pendingReview": false, "earned": 6}
+    },
+    {
+      "id": "numeric_tolerance",
+      "question": {"type": "fill", "answer": "10", "score": 5, "responseJson": {"version": 1, "kind": "number", "expectedCount": 1, "number": {"toleranceAbs": 0.01, "toleranceRel": 0.001, "toleranceMode": "abs_or_rel", "unit": "m", "unitRequired": false}}},
+      "response": {"text": "10.005m", "kind": "number", "payload": "10.005m"},
+      "policy": {"fillPartial": true, "matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 5}
+    },
+    {
+      "id": "match_exact",
+      "question": {"type": "match", "answer": "l1=r1;l2=r2", "score": 6, "responseJson": {"version": 1, "kind": "match", "expectedCount": 2}},
+      "response": {"text": "", "kind": "match", "payload": {"l1": "r1", "l2": "r2"}, "summary": "l1=r1,l2=r2"},
+      "policy": {"matchPartial": false, "orderPartial": false},
+      "expected": {"status": "correct", "correct": true, "partial": false, "pending": false, "pendingReview": false, "earned": 6}
+    },
+    {
+      "id": "order_exact",
+      "question": {"type": "order", "answer": "[\"f1\",\"f2\",\"f3\"]", "score": 6, "responseJson": {"version": 1, "kind": "order", "expectedCount": 3}},
+      "response": {"text": "", "kind": "order", "payload": ["f2", "f1", "f3"], "summary": "f2,f1,f3", "useExpectedOrder": false},
+      "policy": {"matchPartial": false, "orderPartial": false},
+      "expected": {"status": "wrong", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
+      "id": "subjective_pending_review",
+      "question": {"type": "subjective", "answer": "参考答案", "score": 20},
+      "response": {"text": "考生作答", "kind": "subjective", "payload": "考生作答"},
+      "policy": {"matchPartial": false, "orderPartial": false},
+      "expected": {"status": "pending_review", "correct": false, "partial": false, "pending": false, "pendingReview": true, "earned": 0}
+    },
+    {
+      "id": "missing_answer_pending_key",
+      "question": {"type": "single", "answer": "", "score": 2},
+      "response": {"text": "A", "kind": "single", "payload": "A"},
+      "policy": {"matchPartial": false, "orderPartial": false},
+      "expected": {"status": "pending_key", "correct": false, "partial": false, "pending": true, "pendingReview": false, "earned": 0}
+    }
+  ]
+}

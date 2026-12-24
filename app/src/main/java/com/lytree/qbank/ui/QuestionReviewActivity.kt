@@ -3,10 +3,15 @@ package com.lytree.qbank.ui
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.doOnPreDraw
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -33,22 +38,20 @@ import kotlinx.coroutines.withContext
  *   左侧树脊、「材料 N」标签、题间细线、大类说明卡全都在；
  * - **单题**：一屏一题 [QuestionPagerAdapter] + ViewPager2，材料组页上材料 / 下题目上下分栏。
  *
- * 顶栏右侧的「多题 / 单题」写的是**当前**方式，点一下换另一种，档位与答题页共用一份偏好
- * （`exam_prefs.multi_browse`）——做题时怎么翻，看解析时还是怎么翻。
+ * 全部解析和错题解析共用浏览偏好，首次打开采用多题浏览。
  *
  * 与答题页的差别只有两处：
  * - **选项只读**：点不动、也不挂打叉；
- * - 卡尾多出解析块（正确答案 / 你的答案 / 结果 / 解析）与统计条、考点来源、笔记卡。
+ * - 卡尾多出解析块（正确答案 / 你的答案 / 结果 / 解析）与统计条、考点、笔记卡。
  *
  * 右上角三件事照旧：
  * - **笔**：盖一层可写薄纸直接在题上圈画，笔迹按「本条记录 + 题目」存取，
  *   答题时画过的圈回来看解析还在（与答题页同一个 [InkOverlay]，见 [setupInk]）；
- * - **标记**：只是**临时记号**——标的是「正在看的这一题」，换题就自动消掉，
- *   不写库、也不改动记录里的标记（成绩报告格子上的橙点还是交卷时留的那几道）；
+ * - 标记只读，保留交卷时的状态。
  * - **收藏**：与答题页共用 `favorites` 表，收了就是收了，退出还在。
  *
  * [EXTRA_NUMBERS] 决定这次翻的是哪些题：错题解析只传错题在原卷里的下标，
- * 卡上的题号、顶栏的「第 N/M 题」都按原卷算，跟答卷对得上。
+ * 题号和顶栏总题数都按原卷显示。
  */
 class QuestionReviewActivity : AppCompatActivity() {
 
@@ -58,13 +61,11 @@ class QuestionReviewActivity : AppCompatActivity() {
         const val EXTRA_NUMBERS = "numbers"
         const val EXTRA_START = "start"
 
-        private const val REQUEST_LESSON = 4102
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
         /** 与答题页共用：日间 / 夜间 */
-        private const val KEY_NIGHT = "night_mode"
         /** 与答题页共用：多题连续卷面 / 单题一屏一题 */
-        private const val KEY_MULTI_BROWSE = "multi_browse"
+        private const val KEY_MULTI_BROWSE = "review_multi_browse"
         /** 与答题页同一组字号档位，复习时字号不该和做题时不一样（整体比最初放大一号） */
         private val FONT_SCALES = floatArrayOf(1.0f, 1.15f, 1.3f)
     }
@@ -84,9 +85,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 日间 / 夜间：与答题页共用 `exam_prefs.night_mode` */
     private var night = false
 
-    /** 顶栏那颗「多题 / 单题」：文字写当前方式，点一下换另一种 */
-    private lateinit var modeAction: TextView
-
+    private lateinit var cardAction: ImageView
     private var recordId = 0L
     private var record: ExamRecord? = null
     private var numbers: List<Int> = emptyList()
@@ -97,6 +96,8 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 多题连续卷面 / 单题一屏一题：与答题页共用同一份偏好 */
     private var multiBrowse = true
+    private var materialPages = false
+    private val useList get() = multiBrowse && !materialPages
 
     private var listAdapter: QuestionListAdapter? = null
     private var pagerAdapter: QuestionPagerAdapter? = null
@@ -104,8 +105,63 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 当前正看着的题在 [questions] 里的下标（多题取首个可见项，单题取当前页首题） */
     private var currentPos = 0
 
+    private var inlineAnswerCard: InlineAnswerCard? = null
+
+    private fun openReviewCard() {
+        val record = record ?: return
+        if (inlineAnswerCard?.isShowing == true) return
+        val items = numbers.map { record.results[it] }
+        val groups = questions.mapIndexed { i, q -> paper.sectionAt(i)?.name ?: q.knowledge.ifBlank { "未分类" } }
+        val states = items.map { r ->
+            when {
+                r.pending || r.pendingReview -> R.string.card_pending
+                r.userAnswer.isBlank() -> R.string.card_blank
+                !r.correct -> R.string.card_wrong
+                else -> R.string.card_correct
+            }
+        }
+        val card = inlineAnswerCard ?: InlineAnswerCard(this).also { inlineAnswerCard = it }
+        card.show(states, questions.indices.filter { questions[it].id in record.marked }.toSet(),
+            questions.indices.filter { questions[it].id in favorites }.toSet(), groups, currentPos, night,
+            numbers = numbers.toIntArray(), answeredCount = items.count { it.userAnswer.isNotBlank() }, onJump = ::jumpFromCard)
+    }
+
+    private fun jumpFromCard(index: Int) {
+        binding.inkOverlay.flush()
+        if (splitPane.isOpen) {
+            splitPane.showQuestion(index)
+            return
+        }
+        locateQuestion(index)
+    }
+
+    private fun locateQuestion(index: Int) {
+        if (useList) {
+            (binding.questionList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index, 0)
+        } else {
+            val page = pagerAdapter?.pageOfQuestion(index) ?: return
+            binding.pager.setCurrentItem(page, false)
+            binding.pager.doOnPreDraw {
+                if (splitPane.isOpen || useList || currentPos != index) return@doOnPreDraw
+                val root = currentPageRoot() ?: return@doOnPreDraw
+                val box = root.findViewById<ViewGroup>(R.id.cardContainer) ?: return@doOnPreDraw
+                val card = (0 until box.childCount).map { box.getChildAt(it) }
+                    .firstOrNull { (it.tag as? QuestionPagerAdapter.CardHolder)?.index == index }
+                if (card != null) root.findViewById<View>(R.id.pageScroll)?.scrollTo(0, card.top)
+            }
+        }
+        currentPos = index
+        syncChrome()
+        syncInkQuestion()
+        binding.inkOverlay.invalidate()
+    }
+
     /** 作答（题目 id → 用户答案）：解析块里「你的答案 / 结果」由 binder 判 */
     private val answers = HashMap<Long, String>()
+
+    /** 交卷时保存的评分；服务端确认分/评语不能被当前题库重判覆盖。 */
+    private val resultsByQuestion = HashMap<Long, com.lytree.qbank.data.model.AnswerResult>()
+    private var snapshotCompatible = true
 
     /** 本次卷面结构：材料组划分与材料序号都从这里取（与答题页同一份口径） */
     private lateinit var paper: PaperStructure
@@ -116,22 +172,10 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 本卷笔记（题目 id → 正文）：进页时批读；编辑后就地更新这份映射再重绑 */
     private var notes: MutableMap<Long, String> = mutableMapOf()
 
-    /** 教师逐题评语（题目 id → 评语）：来自同步回来的记录，只读展示。 */
-    private var teacherComments: Map<Long, String> = emptyMap()
-
-    /**
-     * 临时标记：最多一道题，换题就清。
-     *
-     * 与答题页的 `marked` 不是一回事——那边进进度、进记录，这边只是「看这一题时做个记号」，
-     * 所以不落库、也不回写记录（见 [toggleMark]）。
-     */
     private val marked = HashSet<Long>()
 
     /** 本卷已收藏的题，与答题页共用 `favorites` 表 */
     private val favorites = HashSet<Long>()
-
-    /** 材料 → 组首题 id：材料锚点的稳定身份，与答题页同一口径（笔迹才对得上） */
-    private var materialFirstId: Map<Long, Long> = emptyMap()
 
     /** 写画提示只说一次（同一页面里反复进出写画不必重复教学） */
     private var inkHintShown = false
@@ -142,6 +186,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         ScreenAdapt.applyOrientation(this)
         binding = ActivityQuestionReviewBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.titleBar.setPracticeHeight()
+        setupBackNavigation()
         // 没有底部操作条了，卷面白底直接顶到屏幕底边：最后一张卡要让开手势导航条
         binding.content.applyNavBarBottomPadding()
         db = QBankDb.get(this)
@@ -152,18 +198,8 @@ class QuestionReviewActivity : AppCompatActivity() {
                 val r = db.getRecord(recordId) ?: return@withContext null
                 // 收藏是全局表，这里一次读全再按本卷过滤，免得每题一次查询
                 val favoriteIds = db.listFavoriteIds()
-                // 统计两项 + 笔记一次读全：统计每题查一次历史（本机数据量级小），
-                // 笔记按题 id 集合批读——绑卡片时不再碰库
-                val times = db.getQuestionTimes(recordId)
-                val stats = HashMap<Long, QuestionStats>()
+                val stats = db.getQuestionTimes(recordId).mapValues { QuestionStats(seconds = it.value) }
                 val noteMap = db.getNotes(r.results.map { it.question.id }).toMutableMap()
-                r.results.forEach { res ->
-                    val (_, _, commonWrong) = db.questionHistoryStats(res.question.id)
-                    stats[res.question.id] = QuestionStats(
-                        seconds = times[res.question.id],
-                        commonWrong = commonWrong
-                    )
-                }
                 LoadedData(r, db.getPolicy(), favoriteIds, stats, noteMap)
             }
             if (isFinishing || isDestroyed) return@launch
@@ -190,34 +226,38 @@ class QuestionReviewActivity : AppCompatActivity() {
         if (::inkToolbar.isInitialized) binding.inkOverlay.flush()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_LESSON) {
-            listAdapter?.notifyDataSetChanged()
-            pagerAdapter?.notifyDataSetChanged()
-        }
-    }
-
     /** 分屏时返回键先收起分屏（与答题页同一个手势口径），再退解析页 */
-    override fun onBackPressed() {
-        if (::splitPane.isInitialized && splitPane.isOpen) {
-            splitPane.close()
-            return
-        }
-        super.onBackPressed()
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (::splitPane.isInitialized && splitPane.isOpen) {
+                    if (::inkToolbar.isInitialized && inkToolbar.isInkMode) return
+                    splitPane.close()
+                    return
+                }
+                // 等价于原来的 super.onBackPressed()：交出去让系统处理（结束本页）
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
     }
 
     /**
      * 平板旋转 / 多窗口改尺寸：**不重建页面，就地重排**。
      *
      * 清单里给这一页也配了 `configChanges`（与答题页同一份）。不配的话一旋转 Activity 就重建——
-     * 「当前题」回到 intent 里的起点、临时标记与笔记编辑状态全丢、正开着的分屏被收起；
+     * 「当前题」回到 intent 里的起点、笔记编辑状态全丢、正开着的分屏被收起；
      * 而答题页同样操作是原地不动的。这里只做必要的事：方向锁按形态重下（手机万一本机型
      * 允许旋转，仍钉回竖屏）、两套容器按新宽度重绑、分屏重排并把位置留在当前题。
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val enabled = SettingsExamPrefs.isNight(this)
+        if (night != enabled) {
+            night = enabled
+            if (::inkToolbar.isInitialized) applyNightMode()
+        }
         ScreenAdapt.applyOrientation(this)
         // 宽度变了：卡片里的表格 / 配图 / 选项行都要重新量一遍
         listAdapter?.notifyDataSetChanged()
@@ -235,9 +275,6 @@ class QuestionReviewActivity : AppCompatActivity() {
         this.policy = policy
         this.stats = data.stats
         this.notes = data.notes
-        this.teacherComments = record.results
-            .filter { it.teacherComment.isNotBlank() }
-            .associate { it.question.id to it.teacherComment }
         if (record.results.isEmpty()) {
             finish(); return
         }
@@ -250,53 +287,45 @@ class QuestionReviewActivity : AppCompatActivity() {
 
         // 作答按题 id 带进卡片：解析块里的「你的答案 / 结果」直接由 binder 判
         answers.clear()
-        record.results.forEach { answers[it.question.id] = it.userAnswer }
-        // 材料锚点用「组首题 id」：同一则材料带的几道题共用一份材料笔迹（与答题页一致）
-        val firstOfMaterial = HashMap<String, Long>()
-        val firstIdByQuestion = HashMap<Long, Long>()
-        record.results.forEach { r ->
-            val m = r.question.material
-            if (m.isNotBlank()) {
-                val first = firstOfMaterial.getOrPut(m) { r.question.id }
-                firstIdByQuestion[r.question.id] = first
-            }
+        resultsByQuestion.clear()
+        record.results.forEach {
+            answers[it.question.id] = it.userAnswer
+            resultsByQuestion[it.question.id] = it
         }
-        materialFirstId = firstIdByQuestion
+        // 只有建立过本机会话题集的记录不提示；v21 迁移补建的题集不代表冻结了题干。
+        snapshotCompatible = record.hasQuestionSnapshot || record.contentFingerprint.isNotBlank()
 
-        // 标记是临时记号，进页面时一律从空白开始；收藏按库里的来
         marked.clear()
+        marked.addAll(record.marked)
         favorites.clear()
         favorites.addAll(record.results.map { it.question.id }.filter { it in favoriteIds })
 
         // 卷面结构：材料组 / 大类 / 组内题量都从这里取，与答题页同一份口径。
         // 错题解析给的是子集，结构按子集重算——相邻同材料的题照样并成一组。
         paper = PaperStructure(questions)
+        materialPages = !isTablet && paper.groups.all { it.isMaterialGroup }
         // 题号按原卷编号：错题解析只翻错题，但卡上还得写「第 8 题」而不是「第 3 题」
         val numberOf: (Int) -> Int = { index -> numbers[index] }
 
         val start = intent.getIntExtra(EXTRA_START, 0).coerceIn(0, questions.lastIndex)
         currentPos = start
 
-        // 显示口径先读进来：字号 / 日夜 / 浏览方式都与答题页共用一份偏好，
-        // 做题时怎么设的，回来看解析还是什么样子。
+        // 解析页独立记住浏览方式，避免做题时的单题偏好改变解析首屏。
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        night = prefs.getBoolean(KEY_NIGHT, false)
-        multiBrowse = prefs.getBoolean(KEY_MULTI_BROWSE, !isTablet)
+        night = SettingsExamPrefs.isNight(this)
+        multiBrowse = prefs.getBoolean(KEY_MULTI_BROWSE, true)
 
         setupList(answers, paper, numberOf)
         setupPager(answers, paper, numberOf)
 
-        // 顶栏右侧：浏览方式（写当前方式，点一下换）+ 看原题 + 更多（字号 / 日夜）
-        modeAction = binding.titleBar.addTextAction(getString(R.string.review_mode_multi)) {
-            toggleBrowse()
+        val title = record.paperName.ifBlank { record.name }
+        binding.titleBar.setTitle(getString(R.string.paper_title, title, record.results.size))
+        binding.btnReviewAi.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            questions.getOrNull(currentPos)?.let { AiExplainDialog.show(this, it) }
         }
-        // 原题里的材料表格 / 配图 / 图片选项，只有试卷详情渲染得全
-        binding.titleBar.addTextAction("讲解") {
-            val q = questions.getOrNull(currentPos) ?: return@addTextAction
-            startActivityForResult(
-                LessonPlayerActivity.intent(this, q.id, recordId, allowAnswers = true),
-                REQUEST_LESSON
-            )
+        cardAction = binding.titleBar.addIconAction(R.drawable.ic_fb_card, getString(R.string.action_answer_card)) {
+            openReviewCard()
         }
         binding.titleBar.addIconAction(R.drawable.ic_fb_more, getString(R.string.action_more)) {
             toggleMorePanel()
@@ -305,7 +334,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         setupSplitPane()
         setupMorePanel()
         setupInk()
-        applyMode(persist = false)
+        applyMode()
         applyNightMode()
     }
 
@@ -317,6 +346,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     ) {
         val judge = policy ?: return
         val listAdapter = QuestionListAdapter(
+            practiceLayout = true,
             questions = questions,
             structure = paper,
             answers = answers,
@@ -327,19 +357,20 @@ class QuestionReviewActivity : AppCompatActivity() {
             fontScale = fontScale(),
             numberAt = numberOf,
             night = night,
-            // 只读只管作答；笔 / 标记 / 收藏看解析时照样要做
             readOnly = true,
             showMarkFavorite = true,
             showInk = true,
             stats = stats,
             notes = notes,
-            teacherComments = teacherComments,
-            onMarkToggle = { q -> toggleMark(q) },
+            onMarkToggle = {},
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = {},
-            onMaterialExpand = { q -> openMaterial(q) }
+            onMaterialExpand = { q -> openMaterial(q) },
+            answerStateProvider = { q -> resultsByQuestion[q.id]?.answerState },
+            resultProvider = { q -> resultsByQuestion[q.id] },
+            snapshotCompatible = snapshotCompatible,
         )
         this.listAdapter = listAdapter
 
@@ -350,14 +381,12 @@ class QuestionReviewActivity : AppCompatActivity() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 // 笔迹钉在题目卡上，卡片位置一变就得重画（RecyclerView 不触发视图树的滚动回调）
                 binding.inkOverlay.invalidate()
-                if (!multiBrowse) return
+                if (!useList || splitPane.isOpen) return
                 val first = (rv.layoutManager as? LinearLayoutManager)
                     ?.findFirstVisibleItemPosition() ?: return
                 if (first < 0 || first == currentPos) return
-                // 换题：临时标记跟着清（「临时」就是这意思）
                 currentPos = first
                 syncChrome()
-                clearTempMark()
                 syncInkQuestion()
             }
         })
@@ -371,6 +400,8 @@ class QuestionReviewActivity : AppCompatActivity() {
     ) {
         val judge = policy ?: return
         val pagerAdapter = QuestionPagerAdapter(
+            currentQuestionIndex = { currentPos },
+            practiceLayout = true,
             questions = questions,
             structure = paper,
             answers = answers,
@@ -382,19 +413,22 @@ class QuestionReviewActivity : AppCompatActivity() {
             night = night,
             numberAt = numberOf,
             // 平板与答题页同一套版式：材料组按题拆页，材料固定在这页上区
+            fixedMaterial = !isTablet,
             tabletSplit = isTablet,
             readOnly = true,
             showMarkFavorite = true,
             showInk = true,
             stats = stats,
             notes = notes,
-            teacherComments = teacherComments,
-            onMarkToggle = { q -> toggleMark(q) },
+            onMarkToggle = {},
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
             onInkClicked = { q -> startInkFor(q) },
             onAnswerChanged = {},
-            onMaterialExpand = { q -> openMaterial(q) }
+            onMaterialExpand = { q -> openMaterial(q) },
+            answerStateProvider = { q -> resultsByQuestion[q.id]?.answerState },
+            resultProvider = { q -> resultsByQuestion[q.id] },
+            snapshotCompatible = snapshotCompatible,
         )
         this.pagerAdapter = pagerAdapter
 
@@ -402,11 +436,11 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.pager.adapter = pagerAdapter
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                if (multiBrowse) return
-                // 页码表里夹着「大类说明页」，换回题号才是当前题
-                currentPos = pagerAdapter.questionOfPage(position)
+                if (useList || splitPane.isOpen) return
+                if (pagerAdapter.questionsOfPage(position)?.contains(currentPos) != true) {
+                    currentPos = pagerAdapter.questionOfPage(position)
+                }
                 syncChrome()
-                clearTempMark()
                 syncInkQuestion()
                 binding.inkOverlay.invalidate()
             }
@@ -417,46 +451,25 @@ class QuestionReviewActivity : AppCompatActivity() {
      * 落地当前浏览方式：两个容器只显一个，位置接着刚才那道题。
      *
      * 多题 → 单题：翻到这道题所在的那一页；单题 → 多题：把这题滚到顶部。
-     * [persist] 为 true 才写偏好（进页面时只是读出偏好，不该回写）。
      */
-    private fun applyMode(persist: Boolean = true) {
+    private fun applyMode() {
         // 分屏开着时不动两个容器的显隐：收起分屏那一步会自己按当前题恢复
         if (splitPane.isOpen) return
-        val multi = multiBrowse
+        val multi = useList
         binding.questionList.visibility = if (multi) View.VISIBLE else View.GONE
         binding.pager.visibility = if (multi) View.GONE else View.VISIBLE
-        modeAction.text = getString(
-            if (multi) R.string.review_mode_multi else R.string.review_mode_single
-        )
 
-        if (multi) {
-            binding.questionList.post {
-                (binding.questionList.layoutManager as? LinearLayoutManager)
-                    ?.scrollToPositionWithOffset(currentPos, 0)
-            }
-        } else {
-            val page = pagerAdapter?.pageOfQuestion(currentPos) ?: 0
-            binding.pager.setCurrentItem(page, false)
-            // 页内还有多题（材料组页）时保住原来那道题：标题不该掉到组首
-            if (pagerAdapter?.questionsOfPage(page)?.contains(currentPos) != true) {
-                currentPos = pagerAdapter?.questionOfPage(page) ?: currentPos
-            }
-        }
-        syncChrome()
-        syncInkQuestion()
-        binding.inkOverlay.invalidate()
-        if (persist) {
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean(KEY_MULTI_BROWSE, multi).apply()
-        }
+        locateQuestion(currentPos)
     }
 
-    /** 顶栏「多题 / 单题」：换浏览方式并给一句反馈 */
-    private fun toggleBrowse() {
-        // 分屏里换浏览方式：先收起，再按新方式还原（否则容器显隐被分屏挡住）
-        if (splitPane.isOpen) splitPane.close()
-        multiBrowse = !multiBrowse
-        applyMode()
+    private fun setBrowseMode(multi: Boolean) {
+        binding.morePanel.visibility = View.GONE
+        if (multiBrowse == multi && !splitPane.isOpen) return
+        multiBrowse = multi
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putBoolean(KEY_MULTI_BROWSE, multi).apply()
+        if (splitPane.isOpen) splitPane.close() else applyMode()
+        refreshMorePanelState()
         Toast.makeText(
             this,
             getString(
@@ -469,11 +482,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         ).show()
     }
 
-    /** 顶栏标题跟着当前题走（题号按原卷算） */
     private fun syncChrome() {
-        val total = record?.results?.size ?: numbers.size
-        val number = numbers.getOrNull(currentPos) ?: 0
-        binding.titleBar.setTitle(getString(R.string.report_analysis_page_title, number + 1, total))
+        cardAction.contentDescription = getString(R.string.card_progress, currentPos + 1, numbers.size)
     }
 
     /**
@@ -519,15 +529,16 @@ class QuestionReviewActivity : AppCompatActivity() {
             currentIndex = { currentPos },
             setCurrentIndex = { currentPos = it },
             onQuestionChanged = {
-                // 分屏里滚到别的题：顶栏题号 / 笔迹跟着换（临时标记是「看这一题时」的记号）
                 syncChrome()
-                clearTempMark()
                 syncInkQuestion()
                 binding.inkOverlay.invalidate()
             },
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
+                // 分屏是「只看材料 + 这组题」的专注版式：右上角动作（答题卡 / 更多）
+                // 整块收起，宽度让给卷面；收起分屏再放回来
+                binding.titleBar.showActions(!open)
                 if (open) {
                     binding.splitBody.visibility = View.VISIBLE
                     binding.questionList.visibility = View.GONE
@@ -537,7 +548,7 @@ class QuestionReviewActivity : AppCompatActivity() {
                     // 收起分屏顺手收起「更多」面板（否则它浮在还原后的卷面上）
                     binding.morePanel.visibility = View.GONE
                     // 收起后按当前题恢复多题 / 单题版式
-                    applyMode(persist = false)
+                    applyMode()
                     syncChrome()
                     syncInkQuestion()
                 }
@@ -559,6 +570,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         val judge = policy ?: return
         QuestionCardBinder.bind(
             b = card,
+            practice = true,
+            showQuestionPen = true,
             // 错题解析只翻错题：题号仍按原卷算
             position = numbers.getOrNull(index) ?: index,
             q = q,
@@ -570,7 +583,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             fontScale = fontScale(),
             cb = QuestionCardBinder.Callbacks(
                 // 标记 / 收藏 / 笔记的重绑都由 refreshCard 分流（分屏开着时落到控制器的卡片上）
-                onMarkToggle = { qq -> toggleMark(qq) },
+                onMarkToggle = {},
                 onFavoriteToggle = { qq -> toggleFavorite(qq) },
                 onInkClicked = { qq -> startInkFor(qq) },
                 onNoteClicked = { qq -> showNoteDialog(qq) },
@@ -587,7 +600,9 @@ class QuestionReviewActivity : AppCompatActivity() {
             showInk = true,
             stats = stats,
             notes = notes,
-            teacherComments = teacherComments
+            answerState = resultsByQuestion[q.id]?.answerState,
+            savedResult = resultsByQuestion[q.id],
+            snapshotCompatible = snapshotCompatible,
         )
     }
 
@@ -602,19 +617,13 @@ class QuestionReviewActivity : AppCompatActivity() {
         )
     }
 
-    // ---------------- 更多（字号 / 日夜）：与答题页共用偏好 ----------------
-
-    /**
-     * 「更多」面板：只放**显示相关**的两项（字号、日夜）。
-     *
-     * 答题页那份面板里还有自动下一题 / 练习模式 / 导入答案，那些是作答专属，
-     * 解析页不该出现；字号与日夜是看题时的眼睛问题，做题时怎么调，看解析还能接着调，
-     * 所以档位与答题页写同一份 `exam_prefs`。
-     */
+    /** 解析页只保留与答题页共用的显示设置。 */
     private fun setupMorePanel() {
         binding.btnFontSmall.setOnClickListener { setFontScale(0) }
         binding.btnFontMedium.setOnClickListener { setFontScale(1) }
         binding.btnFontLarge.setOnClickListener { setFontScale(2) }
+        binding.btnMultiBrowse.setOnClickListener { setBrowseMode(true) }
+        binding.btnSingleBrowse.setOnClickListener { setBrowseMode(false) }
         binding.btnDay.setOnClickListener { setNightMode(false) }
         binding.btnNight.setOnClickListener { setNightMode(true) }
         refreshMorePanelState()
@@ -641,9 +650,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** 日间 / 夜间：与答题页同一个偏好键，回答题页也是这个颜色 */
     private fun setNightMode(on: Boolean) {
         if (night == on) return
-        night = on
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_NIGHT, on).apply()
-        applyNightMode()
+        SettingsExamPrefs.setNight(this, on)
     }
 
     /**
@@ -653,20 +660,22 @@ class QuestionReviewActivity : AppCompatActivity() {
      * 于是「做题时开着夜间，点错题解析白得刺眼」。
      */
     private fun applyNightMode() {
-        val barColor = color(R.color.fb_night_bar, R.color.fb_bar_bg)
         binding.titleBar.applyNightMode(night)
+        cardAction.setColorFilter(color(R.color.fb_night_icon, R.color.fb_icon))
+        binding.btnReviewAi.setTextColor(color(R.color.practice_night_blue, R.color.practice_blue))
+        binding.questionList.setBackgroundColor(color(R.color.practice_night_page, R.color.fb_page_bg))
         binding.content.setBackgroundColor(color(R.color.fb_night_sheet_bg, R.color.fb_sheet_bg))
 
         // 更多面板：底 / 分段轨道（选中胶囊在 refreshMorePanelState 里按 night 换）
         binding.morePanel.setBackgroundResource(
             if (night) R.drawable.bg_fb_panel_night else R.drawable.bg_fb_panel
         )
-        binding.rowDayNight.setBackgroundResource(
-            if (night) R.drawable.bg_fb_segment_track_night else R.drawable.bg_fb_segment_track
-        )
+        val trackRes = if (night) R.drawable.bg_fb_segment_track_night else R.drawable.bg_fb_segment_track
+        binding.rowBrowseMode.setBackgroundResource(trackRes)
+        binding.rowDayNight.setBackgroundResource(trackRes)
 
         // 写画：工具条底色、图标两态、遮盖纸
-        binding.inkBar.root.setBackgroundColor(barColor)
+        binding.inkBar.root.setBackgroundResource(R.color.practice_ink_bar)
         inkToolbar.applyNightMode(night)
         binding.inkOverlay.night = night
 
@@ -684,13 +693,8 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 状态栏 / 导航栏：夜间用深底 + 浅色图标，日间反之（旋转后窗口属性可能被系统重置，也要重下一次） */
     private fun applySystemBars() {
-        val barColor = color(R.color.fb_night_bar, R.color.fb_bar_bg)
-        window.statusBarColor = barColor
-        window.navigationBarColor = barColor
-        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run {
-            isAppearanceLightStatusBars = !night
-            isAppearanceLightNavigationBars = !night
-        }
+        window.applySystemBarColors(color(R.color.fb_night_bar, R.color.fb_bar_bg))
+        window.applySystemBarIcons(darkIcons = !night)
     }
 
     private fun refreshMorePanelState() {
@@ -698,6 +702,8 @@ class QuestionReviewActivity : AppCompatActivity() {
         styleAa(binding.btnFontSmall, idx == 0)
         styleAa(binding.btnFontMedium, idx == 1)
         styleAa(binding.btnFontLarge, idx == 2)
+        styleSegment(binding.btnMultiBrowse, multiBrowse)
+        styleSegment(binding.btnSingleBrowse, !multiBrowse)
         styleSegment(binding.btnDay, !night)
         styleSegment(binding.btnNight, night)
     }
@@ -742,22 +748,6 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     private fun color(res: Int): Int = ContextCompat.getColor(this, res)
 
-    // ---------------- 标记 / 收藏（只读页里唯一还能改的两件事） ----------------
-
-    /**
-     * 标记只是**临时记号**：点一下给当前这题挂颗细线星，换到别的题就自动消掉。
-     *
-     * 刻意不落库、也不改记录里的标记——成绩报告格子上的橙点记的是「交卷时标了哪几题」，
-     * 看解析顺手标一下不该把历史记录改掉。
-     */
-    private fun toggleMark(q: Question) {
-        // 同时只留一道题：这一题标住它，换到下一题就换人
-        val on = q.id !in marked
-        marked.clear()
-        if (on) marked.add(q.id)
-        refreshCard(q)
-    }
-
     /** 收藏跨会话保留（与答题页同一个 `favorites` 表），本页只是把状态同步到卡片上 */
     private fun toggleFavorite(q: Question) {
         val fav = q.id !in favorites
@@ -769,52 +759,11 @@ class QuestionReviewActivity : AppCompatActivity() {
         refreshCard(q)
     }
 
-    /**
-     * 笔记编辑：与答题页长按「笔」同一个弹窗（[FbDialog.input]），保存后
-     * 就地更新 [notes] 并重绑那一张卡——笔记卡立即回显，退回报告页再进来也还在。
-     */
     private fun showNoteDialog(q: Question) {
-        FbDialog.input(
-            context = this,
-            title = getString(R.string.note_title),
-            initial = db.getNote(q.id).orEmpty(),
-            hint = getString(R.string.note_hint),
-            multiline = true,
-            onOk = { text ->
-                val note = text.trim()
-                db.setNote(q.id, note)
-                if (note.isBlank()) notes.remove(q.id) else notes[q.id] = note
-                Toast.makeText(this, R.string.note_saved, Toast.LENGTH_SHORT).show()
-                refreshCard(q)
-            }
-        )
-    }
-
-    /** 换题时抹掉临时标记：只重绑被标过的那几张卡，不动当前滚动位置 */
-    private fun clearTempMark() {
-        if (marked.isEmpty()) return
-        val qids = marked.mapNotNull { qid -> questions.firstOrNull { it.id == qid } }
-        marked.clear()
-        if (qids.isEmpty()) return
-        // 分屏右栏是另一套卡片容器：直接按题重绑（列表 / 分页器此时都是 GONE，通知它们也没用）
-        if (splitPane.isOpen) {
-            qids.forEach { splitPane.rebind(it) }
-            return
-        }
-        val indexes = qids.mapNotNull { q ->
-            questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }
-        }
-        if (indexes.isEmpty()) return
-        // 滚动回调里容器正在滚，放到下一帧再重绑
-        val host: View = if (multiBrowse) binding.questionList else binding.pager
-        host.post {
-            indexes.forEach { idx ->
-                if (multiBrowse) {
-                    listAdapter?.notifyItemChanged(idx)
-                } else {
-                    pagerAdapter?.pageOfQuestion(idx)?.let { pagerAdapter?.notifyItemChanged(it) }
-                }
-            }
+        openNoteEditor(q.id, db.getNote(q.id)) { note ->
+            db.setNote(q.id, note)
+            if (note.isBlank()) notes.remove(q.id) else notes[q.id] = note
+            refreshCard(q)
         }
     }
 
@@ -830,7 +779,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         }
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx < 0) return
-        if (multiBrowse) {
+        if (useList) {
             listAdapter?.notifyItemChanged(idx)
         } else {
             pagerAdapter?.pageOfQuestion(idx)?.let { pagerAdapter?.notifyItemChanged(it) }
@@ -845,7 +794,9 @@ class QuestionReviewActivity : AppCompatActivity() {
      * 看解析时补的圈也写回这条记录（下次从答题页 / 报告页进来都还在）。
      */
     private fun setupInk() {
+        binding.inkBar.configurePracticeTools(binding.inkOverlay)
         inkToolbar = InkToolbarController(
+            practiceStyle = true,
             inkOverlay = binding.inkOverlay,
             // 工具条是共用布局（view_fb_ink_bar.xml），子控件从 include 的绑定里取
             inkBar = binding.inkBar.root,
@@ -859,18 +810,35 @@ class QuestionReviewActivity : AppCompatActivity() {
             styleInkButton = { }
         )
         inkToolbar.onModeChanged = { on ->
+            splitPane.setPagingEnabled(!on)
+            window.applySystemBarIcons(darkIcons = !on && !night)
             // 进写画时把笔迹绑到当前题：撤销 / 清空 / 落库都落到它身上
             if (on) syncInkQuestion()
         }
 
+        // 工具条盖在最顶部标题栏上：高度对齐标题栏（含状态栏 inset），内容自己让开状态栏
+        val inkBarView = binding.inkBar.root
+        val inkBarBaseH = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(inkBarView) { v, insets ->
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            val lp = v.layoutParams
+            val want = inkBarBaseH + top
+            if (lp.height != want) {
+                lp.height = want
+                v.layoutParams = lp
+            }
+            if (v.paddingTop != top) v.setPadding(v.paddingLeft, top, v.paddingRight, v.paddingBottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(inkBarView)
+
         // 写画时按右边缘的拖拽条滚卷面：多题滚列表，单题滚当前页
         //（材料组页上区是材料、下面是题目，按落点分流；分屏时左栏材料 / 右栏整组题）。
-        // 与答题页同一套手感：条顶让过写画工具条，条本身竖屏也画出来
+        // 与答题页同一套手感：工具条已盖到最顶部标题栏上，拖拽条无需再给它让位
         binding.inkOverlay.scrollTargetResolver = { x, y ->
             if (splitPane.isOpen) splitPane.scrollTargetForInk(x) else inkScrollTarget(y)
         }
-        binding.inkOverlay.scrollBarTopInset =
-            resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
+        binding.inkOverlay.scrollBarTopInset = 0
         binding.inkOverlay.scrollBarBottomInset = 0
         binding.inkOverlay.railVisible = true
         binding.inkOverlay.recordId = recordId
@@ -883,7 +851,7 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 写画时拖拽条要滚哪个容器：多题 = 列表；单题 = 当前页（材料组页按落点分上区 / 下区） */
     private fun inkScrollTarget(y: Float): View? {
-        if (multiBrowse) return binding.questionList
+        if (useList) return binding.questionList
         val root = currentPageRoot() ?: return binding.questionList
         val materialScroll = root.findViewById<View>(R.id.materialScroll)
         if (materialScroll != null) {
@@ -912,7 +880,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             splitPane.collectAnchors(out, base)
             return out
         }
-        return if (multiBrowse) listAnchors() else pageAnchors()
+        return if (useList) listAnchors() else pageAnchors()
     }
 
     /** 多题连续卷面：列表里每张可见卡 = 一道题 */
@@ -943,10 +911,9 @@ class QuestionReviewActivity : AppCompatActivity() {
 
         val materialScroll = root.findViewById<View>(R.id.materialScroll)
         if (materialScroll != null) {
-            // 组页：材料在上区单独一块，锚点按组首题收（与答题页对得上）
+            // 同一材料按当前小题分别读取。
             val content = root.findViewById<View>(R.id.materialContent)
-            val firstIdx = (box.getChildAt(0)?.tag as? QuestionPagerAdapter.CardHolder)?.index ?: -1
-            val qid = questions.getOrNull(firstIdx)?.id ?: 0L
+            val qid = questions.getOrNull(currentPos)?.id ?: 0L
             if (content != null && qid != 0L && content.width > 0 && content.height > 0) {
                 val loc = IntArray(2)
                 content.getLocationOnScreen(loc)
@@ -957,7 +924,7 @@ class QuestionReviewActivity : AppCompatActivity() {
                 out.add(
                     InkOverlay.Anchor(
                         InkOverlay.TargetKind.MATERIAL,
-                        materialFirstId[qid] ?: qid,
+                        qid,
                         left, top, w, h
                     ).hitRegion(left, top, left + w, top + h)
                 )
@@ -1028,7 +995,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         out.add(
             InkOverlay.Anchor(
                 InkOverlay.TargetKind.MATERIAL,
-                materialFirstId[qid] ?: qid,
+                if (paper.groupAt(currentPos)?.questions?.firstOrNull()?.id == qid) questions[currentPos].id else qid,
                 left, top, w, h
             ).hitRegion(left, top, left + w, top + h)
         )
@@ -1051,51 +1018,21 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun syncInkQuestion() {
         if (!::inkToolbar.isInitialized) return
         // 单题浏览停在大类说明页时这一页没有题目——不绑任何笔迹
-        val onModuleIntro = !multiBrowse &&
+        val onModuleIntro = !useList &&
             pagerAdapter?.isModuleIntroPage(binding.pager.currentItem) == true
         val qid = if (onModuleIntro) 0L else questions.getOrNull(currentPos)?.id ?: 0L
         binding.inkOverlay.bindQuestion(qid)
     }
 
-    /**
-     * 点题目卡上的「笔」直接进写画。
-     *
-     * 口径与答题页完全一致（见 [ExamActivity.startInkFor]）：
-     * - **多题通铺不把这题顶到内容区最上面**：手指点的是眼前这一题，一进写画整卷往上跳一屏，
-     *   题目前后的上下文全丢了，想补一笔还得先回想「刚才在看哪段」。卡片顶部本来就预留了
-     *   一条工具条的高度（[QuestionCardBinder.bindInkBarReserve]），工具条盖的是那条空白；
-     *   只有卡片顶边已经被工具条压住几十 dp 时补一点（[nudgeCardOutOfInkBar]），不做整题落位。
-     *   以前这里走 `scrollToPositionWithOffset(idx, 0)`，点笔就等于跳题，题卡被顶到最上面、
-     *   大半压在写画工具条底下。
-     * - **单题仍要落位**：那边只是把这一页切出来，不是把卷面挪走。
-     *
-     * 材料组页一页多题，绑笔按**点的这一题**来（不跟着页首题走）。
-     */
+    /** 工具栏覆盖等高标题栏，点笔只切换笔迹归属，保留卷面位置。 */
     private fun startInkFor(q: Question) {
         val idx = questions.indexOfFirst { it.id == q.id }
-        if (idx >= 0) {
-            currentPos = idx
-            if (splitPane.isOpen) {
-                // 分屏右栏是一条卷面：滚到这道题，别的容器都是隐藏的
-                splitPane.showQuestion(idx)
-            } else if (!multiBrowse) {
-                val page = pagerAdapter?.pageOfQuestion(idx) ?: 0
-                binding.pager.setCurrentItem(page, false)
-                // 组页一页多题：落点就是点的这一题，别被翻页回调改成组首
-                if (pagerAdapter?.questionsOfPage(page)?.contains(idx) == true) currentPos = idx
-            }
-            syncChrome()
-        }
-        // 落位要等下一帧：那时卡片已经排好版，遮罩才是对着这张卡铺的
+        if (idx < 0) return
+        currentPos = idx
+        if (splitPane.isOpen) splitPane.refreshProgress()
+        syncChrome()
         binding.inkOverlay.post {
-            if (idx >= 0) {
-                currentPos = idx
-                when {
-                    splitPane.isOpen -> splitPane.scrollTo(idx)
-                    // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
-                    multiBrowse -> nudgeCardOutOfInkBar(idx)
-                }
-            }
+            currentPos = idx
             binding.inkOverlay.bindQuestion(q.id)
             inkToolbar.setInkMode(true)
             if (!inkHintShown) {
@@ -1103,25 +1040,6 @@ class QuestionReviewActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.ink_enter_hint, Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    /**
-     * 通铺里的「最小让位」：这道题的卡片顶边已经滑到工具条底下一点点时，把那一点补回来。
-     *
-     * 卡片顶边到第一行字之间正好留了一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），
-     * 所以「题号不被压住」等价于「卡片顶边 ≥ 内容区顶边」。滑过头（卡片顶边早就在上面很远）就
-     * 一点不动——那说明用户正在看题目中间，为了露出题号把内容往下拉一屏反而更烦。
-     *
-     * 补的距离最多一条工具条（32dp / 平板 36dp），而且是直接跳、不做动画：马上要落笔，
-     * 让内容在手指底下滑半秒，笔迹会跟着卡片一起飘。与答题页同一份算法。
-     */
-    private fun nudgeCardOutOfInkBar(idx: Int) {
-        val rv = binding.questionList
-        val barH = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        val card = (rv.layoutManager as? LinearLayoutManager)
-            ?.findViewByPosition(idx) ?: return
-        val top = card.top
-        if (top < 0 && top >= -barH) rv.scrollBy(0, top)   // top < 0 → dy 取负，内容整块往下回来
     }
 
     /** 与答题页共用同一份字号偏好：复习时字号跟着用户在答题页调过的档位 */

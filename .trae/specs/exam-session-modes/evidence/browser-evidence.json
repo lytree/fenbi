@@ -1,0 +1,366 @@
+{
+  "startedAt": "2026-12-06T08:11:54.811Z",
+  "viewports": [
+    {
+      "name": "1280",
+      "width": 1280,
+      "scrollWidth": 1280,
+      "overflowX": false,
+      "examStart": {
+        "x": 1039.453125,
+        "y": 134,
+        "width": 37.546875,
+        "height": 44,
+        "top": 134,
+        "right": 1077,
+        "bottom": 178,
+        "left": 1039.453125
+      },
+      "reviewTab": {
+        "text": "复习"
+      },
+      "smallTargets": [
+        {
+          "label": "INPUT",
+          "h": 34,
+          "w": 340
+        },
+        {
+          "label": "A−",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "100%",
+          "h": 24,
+          "w": 44
+        },
+        {
+          "label": "A+",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "复制 MCP",
+          "h": 26,
+          "w": 79
+        },
+        {
+          "label": "切到夜间",
+          "h": 32,
+          "w": 32
+        },
+        {
+          "label": "练习本卷",
+          "h": 32,
+          "w": 86
+        },
+        {
+          "label": "校验",
+          "h": 32,
+          "w": 58
+        },
+        {
+          "label": "发布到 AppCtrl S",
+          "h": 32,
+          "w": 156
+        },
+        {
+          "label": "⟨",
+          "h": 36,
+          "w": 16
+        },
+        {
+          "label": "＋ 新建一组",
+          "h": 26,
+          "w": 92
+        },
+        {
+          "label": "刷新列表",
+          "h": 26,
+          "w": 74
+        }
+      ],
+      "targetCount": 137
+    },
+    {
+      "name": "768",
+      "width": 768,
+      "scrollWidth": 768,
+      "overflowX": false,
+      "examStart": {
+        "x": 443.453125,
+        "y": 130,
+        "width": 37.546875,
+        "height": 44,
+        "top": 130,
+        "right": 481,
+        "bottom": 174,
+        "left": 443.453125
+      },
+      "reviewTab": {
+        "text": "复习"
+      },
+      "smallTargets": [
+        {
+          "label": "INPUT",
+          "h": 34,
+          "w": 736
+        },
+        {
+          "label": "A−",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "100%",
+          "h": 24,
+          "w": 44
+        },
+        {
+          "label": "A+",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "复制 MCP",
+          "h": 26,
+          "w": 79
+        },
+        {
+          "label": "切到夜间",
+          "h": 32,
+          "w": 32
+        },
+        {
+          "label": "练习本卷",
+          "h": 32,
+          "w": 86
+        },
+        {
+          "label": "校验",
+          "h": 32,
+          "w": 58
+        },
+        {
+          "label": "发布到 AppCtrl S",
+          "h": 32,
+          "w": 156
+        },
+        {
+          "label": "＋ 新建一组",
+          "h": 26,
+          "w": 91
+        },
+        {
+          "label": "刷新列表",
+          "h": 26,
+          "w": 91
+        },
+        {
+          "label": "归档",
+          "h": 22,
+          "w": 34
+        }
+      ],
+      "targetCount": 136
+    },
+    {
+      "name": "360",
+      "width": 360,
+      "scrollWidth": 360,
+      "overflowX": false,
+      "examStart": {
+        "x": 106.453125,
+        "y": 119,
+        "width": 37.546875,
+        "height": 44,
+        "top": 119,
+        "right": 144,
+        "bottom": 163,
+        "left": 106.453125
+      },
+      "reviewTab": {
+        "text": "复习"
+      },
+      "smallTargets": [
+        {
+          "label": "INPUT",
+          "h": 34,
+          "w": 336
+        },
+        {
+          "label": "A−",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "100%",
+          "h": 24,
+          "w": 44
+        },
+        {
+          "label": "A+",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "切到夜间",
+          "h": 32,
+          "w": 32
+        },
+        {
+          "label": "发布到 AppCtrl S",
+          "h": 32,
+          "w": 156
+        },
+        {
+          "label": "＋ 新建一组",
+          "h": 26,
+          "w": 91
+        },
+        {
+          "label": "刷新列表",
+          "h": 26,
+          "w": 91
+        },
+        {
+          "label": "归档",
+          "h": 22,
+          "w": 34
+        },
+        {
+          "label": "删除",
+          "h": 22,
+          "w": 34
+        },
+        {
+          "label": "通用行测申论语文数学英语其他",
+          "h": 32,
+          "w": 124
+        },
+        {
+          "label": "⚙ 配置",
+          "h": 32,
+          "w": 124
+        }
+      ],
+      "targetCount": 133
+    },
+    {
+      "name": "320",
+      "width": 320,
+      "scrollWidth": 320,
+      "overflowX": false,
+      "examStart": {
+        "x": 106.453125,
+        "y": 119,
+        "width": 37.546875,
+        "height": 44,
+        "top": 119,
+        "right": 144,
+        "bottom": 163,
+        "left": 106.453125
+      },
+      "reviewTab": {
+        "text": "复习"
+      },
+      "smallTargets": [
+        {
+          "label": "INPUT",
+          "h": 34,
+          "w": 296
+        },
+        {
+          "label": "A−",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "100%",
+          "h": 24,
+          "w": 44
+        },
+        {
+          "label": "A+",
+          "h": 24,
+          "w": 30
+        },
+        {
+          "label": "切到夜间",
+          "h": 32,
+          "w": 30
+        },
+        {
+          "label": "发布到 AppCtrl S",
+          "h": 32,
+          "w": 149
+        },
+        {
+          "label": "＋ 新建一组",
+          "h": 26,
+          "w": 91
+        },
+        {
+          "label": "刷新列表",
+          "h": 26,
+          "w": 91
+        },
+        {
+          "label": "归档",
+          "h": 22,
+          "w": 34
+        },
+        {
+          "label": "删除",
+          "h": 22,
+          "w": 34
+        },
+        {
+          "label": "通用行测申论语文数学英语其他",
+          "h": 32,
+          "w": 102
+        },
+        {
+          "label": "⚙ 配置",
+          "h": 32,
+          "w": 102
+        }
+      ],
+      "targetCount": 133
+    }
+  ],
+  "axe": {
+    "editor-1280": [],
+    "review-1280": [],
+    "exam-1280": [],
+    "report-1280": [],
+    "editor-768": [],
+    "preview-768": [],
+    "review-768": [],
+    "editor-360": [],
+    "preview-360": [],
+    "review-360": [],
+    "editor-320": [],
+    "preview-320": [],
+    "review-320": []
+  },
+  "consoleErrors": [],
+  "steps": [
+    "2026-12-06T08:11:56.928Z axe editor-1280: 0 violations",
+    "2026-12-06T08:11:57.773Z axe review-1280: 0 violations",
+    "review-pane-text: 复习中心 刷新 按固定阶梯安排到期题；未作答、待评和背题不会进入复习。 到期 1 薄弱 2 收藏 1 已掌握 0 不再复习 0 开始到期（1 题） 1. 我国最大的淡水湖是____。 已到期 · 原计划 12/6 15:34 不再复习",
+    "2026-12-06T08:11:58.627Z axe exam-1280: 0 violations",
+    "2026-12-06T08:12:00.078Z axe report-1280: 0 violations",
+    "2026-12-06T08:12:03.898Z axe editor-768: 0 violations",
+    "2026-12-06T08:12:04.563Z axe preview-768: 0 violations",
+    "2026-12-06T08:12:05.358Z axe review-768: 0 violations",
+    "2026-12-06T08:12:07.198Z axe editor-360: 0 violations",
+    "2026-12-06T08:12:07.809Z axe preview-360: 0 violations",
+    "2026-12-06T08:12:08.554Z axe review-360: 0 violations",
+    "2026-12-06T08:12:10.356Z axe editor-320: 0 violations",
+    "2026-12-06T08:12:10.969Z axe preview-320: 0 violations",
+    "2026-12-06T08:12:11.669Z axe review-320: 0 violations"
+  ],
+  "finishedAt": "2026-12-06T08:12:11.729Z"
+}

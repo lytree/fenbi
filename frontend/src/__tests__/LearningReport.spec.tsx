@@ -1,0 +1,139 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+const { api } = vi.hoisted(() => ({
+  api: {
+    record: vi.fn(),
+    serverMode: vi.fn(() => false),
+    changes: vi.fn(async () => ({ cursor: '1', changes: [] })),
+    recordByNumericId: vi.fn(),
+    saveNote: vi.fn(),
+  },
+}))
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import LearningReport from '../components/LearningReport'
+import type { LearningAnswer, LearningRecord } from '../learning-model'
+
+const record = {
+  gid: 'record-1', clientSessionId: 'session', paperGid: 'paper-1', paperName: '测试卷',
+  name: '测试成绩', mode: 'exam', status: 'submitted', scope: 'paper', gradingStatus: 'complete',
+  gradingSource: 'server_auto', gradingVersion: 'v1', gradedAt: 1, startedAt: 1, submittedAt: 2,
+  durationSec: 60, score: 2, fullScore: 3, correctRate: 0.5, rev: 1, updatedAt: 1,
+  contentFingerprint: '', answers: [] as LearningAnswer[],
+} satisfies LearningRecord
+
+function answer(position: number, correct: boolean): LearningAnswer {
+  return {
+    gid: `q-${position}`, position, no: position + 1, type: 'single', subject: '常识',
+    stem: `第 ${position + 1} 题`, material: '', options: [], answer: 'B', analysis: '',
+    knowledge: '', note: '', userAnswer: correct ? 'B' : 'A', answerState: undefined,
+    correct, partial: false, pending: false, pendingReview: false, reviewStatus: 'graded',
+    earned: correct ? 2 : 0, full: 2, rev: 1, gradingSource: 'server_auto',
+    gradingVersion: 'v1', gradedAt: 1, comment: '', rubric: [], hasSnapshot: true,
+    snapshotFingerprint: '',
+  }
+}
+
+vi.mock('../learning-api', () => ({ learningApi: api }))
+vi.mock('../review', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../review')>()
+  return {
+    ...actual,
+    loadReviewData: vi.fn(async () => {}),
+    projectReviewStates: vi.fn(() => {}),
+    appendManualAction: vi.fn(() => true),
+    reviewUi: { favoriteGids: [], masteredGids: [], events: [], loaded: true },
+  }
+})
+
+describe('LearningReport 连续复盘导航', () => {
+  let wrapper: VueWrapper | null = null
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    api.record.mockClear()
+  })
+
+  async function mountReport() {
+    record.answers = [answer(0, true), answer(1, false), answer(2, false)]
+    api.record.mockResolvedValue(record)
+    wrapper = mount(LearningReport, {
+      attachTo: document.body,
+      props: { initialGid: 'record-1', onBack: vi.fn(), onPractice: vi.fn() },
+    })
+    await flushPromises()
+    await nextTick()
+    return wrapper
+  }
+
+  it('筛选后显示结果位置，并只在筛选集合内前后跳转', async () => {
+    const w = await mountReport()
+    expect(w.get('.lr-position').text()).toContain('第 1 题，共 3 题')
+
+    await w.findAll('.lr-filters button').find((b) => b.text().includes('错题'))!.trigger('click')
+    await flushPromises()
+    expect(w.get('.lr-position').text()).toContain('筛选结果 1 / 2')
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('2.')
+
+    await w.get('.lr-bottom-nav > button:last-child').trigger('click')
+    await nextTick()
+    expect(w.get('.lr-position').text()).toContain('筛选结果 2 / 2')
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('3.')
+
+    await w.get('.lr-bottom-nav > button:first-child').trigger('click')
+    await nextTick()
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('2.')
+  })
+
+  it('错题答题卡保留原题号，下一错题回到解析', async () => {
+    const w = await mountReport()
+    await w.findAll('.lr-filters button').find(b => b.text().includes('错题'))!.trigger('click')
+    await w.get('.lr-bottom-position').trigger('click')
+    expect(w.findAll('#lr-question-grid button:not([hidden])').map(b => b.text())).toEqual(['2', '3'])
+    await w.get('.lr-next-wrong').trigger('click')
+    expect(w.get('.lr-question[aria-current="step"] h3').text()).toContain('3.')
+    expect(w.get('#lr-question-grid').attributes('hidden')).toBeDefined()
+  })
+
+  it('展开答题卡定位当前题；空筛选提供查看全部的恢复动作', async () => {
+    const w = await mountReport()
+    await w.get('.lr-grid-toggle').trigger('click')
+    await nextTick()
+    expect(w.findAll('#lr-question-grid button')).toHaveLength(3)
+    expect(w.get('#lr-question-grid [aria-current="step"]').text()).toBe('1')
+
+    await w.findAll('.lr-filters button').find((b) => b.text() === '收藏')!.trigger('click')
+    await nextTick()
+    await flushPromises()
+    expect(w.get('.lr-empty-filter').text()).toContain('没有题目')
+    expect(w.findAll('.lr-question')).toHaveLength(0)
+    expect(w.get('.lr-bottom-position').text()).toContain('无匹配题目')
+
+    await w.get('.lr-empty-filter button').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(w.get('.lr-empty-filter').attributes('hidden')).toBeDefined()
+    expect(w.findAll('.lr-question')).toHaveLength(3)
+    expect(w.findAll('#lr-question-grid button')).toHaveLength(3)
+  })
+
+  it('设置切换解析单题/多题保持原题号，材料并读仅显示连续组', async () => {
+    localStorage.removeItem('qbank.learning.report.reading')
+    const w=await mountReport()
+    record.answers[0].material='材料甲'
+    record.answers[1].material='材料甲'
+    record.answers[2].material='材料乙'
+    await w.get('.lr-bottom-nav > button:last-child').trigger('click')
+    await w.findAll('.lr-report-actions button').find(b=>b.text()==='分屏')!.trigger('click')
+    expect(w.get('.lr-split-material').text()).toContain('材料甲')
+    expect(w.findAll('.lr-question')).toHaveLength(2)
+    await w.findAll('.lr-report-actions button').find(b=>b.text()==='设置')!.trigger('click')
+    await w.findAll('.le-settings button').find(b=>b.text()==='单题')!.trigger('click')
+    expect(w.findAll('.lr-question')).toHaveLength(1)
+    expect(w.get('.lr-question h3').text()).toContain('2.')
+    await w.findAll('.le-settings button').find(b=>b.text()==='多题')!.trigger('click')
+    expect(w.findAll('.lr-question')).toHaveLength(2)
+    localStorage.removeItem('qbank.learning.report.reading')
+  })
+
+})

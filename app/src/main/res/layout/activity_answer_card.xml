@@ -1,11 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  答题卡（底部弹层）。对齐粉笔口径：
-  · 白色弹层，顶部 12dp 圆角，约占屏高 55%
-  · 顶部「答题卡」居中标题 + 右上关闭，无图例、无分割线
-  · 按模块分组的圆形题号网格（40dp），已答=蓝实心，未答=浅灰实心，当前题=蓝实心+淡蓝环
-  · 底部通栏「交卷」胶囊按钮
--->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -19,7 +12,7 @@
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHeight_percent="@dimen/fb_sheet_height_percent"
+        app:layout_constraintHeight_percent="0.90"
         app:layout_constraintStart_toStartOf="parent">
 
         <!-- 标题行 -->
@@ -41,8 +34,8 @@
 
             <ImageView
                 android:id="@+id/btnClose"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
                 android:layout_marginEnd="@dimen/fb_space_8"
@@ -52,7 +45,14 @@
                 android:src="@drawable/ic_fb_close" />
         </RelativeLayout>
 
-        <!-- 题号网格 -->
+        <TextView
+            android:id="@+id/cardStats"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
+            android:textColor="@color/fb_text_secondary"
+            android:textSize="14sp" />
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/list"
             android:layout_width="match_parent"
@@ -65,16 +65,15 @@
             android:paddingBottom="@dimen/fb_space_8"
             android:scrollbars="none" />
 
-        <!-- 交卷 -->
         <TextView
             android:id="@+id/btnSubmit"
             android:layout_width="match_parent"
             android:layout_height="@dimen/fb_btn_h"
-            android:layout_marginStart="@dimen/fb_page_pad"
+            android:layout_marginHorizontal="@dimen/fb_page_pad"
             android:layout_marginTop="@dimen/fb_space_8"
-            android:layout_marginEnd="@dimen/fb_page_pad"
             android:layout_marginBottom="@dimen/fb_space_20"
             android:background="@drawable/bg_fb_submit_wide"
+            android:backgroundTint="@color/fb_primary_solid"
             android:gravity="center"
             android:text="@string/action_submit"
             android:textColor="@color/fb_text_on_primary"

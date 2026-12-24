@@ -45,8 +45,13 @@ class FbTitleBar @JvmOverloads constructor(
     private val icTimer: ImageView
 
     private val density = resources.displayMetrics.density
-    private val baseHeight = resources.getDimensionPixelSize(R.dimen.fb_bar_h)
+    private var baseHeight = resources.getDimensionPixelSize(R.dimen.fb_bar_h)
     private var lastInset = -1
+
+    internal fun setPracticeHeight() {
+        baseHeight = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
+        layoutParams = layoutParams.apply { height = baseHeight + paddingTop }
+    }
 
     /** Tab 页样式的标题左边距（px）；0 表示还没切到「左对齐大标题」 */
     private var pageTitleMarginStart = 0
@@ -85,6 +90,15 @@ class FbTitleBar @JvmOverloads constructor(
 
     fun setTitle(title: CharSequence?) {
         tvTitle.text = title
+    }
+
+    fun fitTitleBetweenActions() {
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            tvTitle, 10, 17, 1, TypedValue.COMPLEX_UNIT_SP
+        )
+        actions.addOnLayoutChangeListener { _, left, _, _, _, _, _, _, _ ->
+            tvTitle.setPadding(btnBack.right, 0, (width - left).coerceAtLeast(0), 0)
+        }
     }
 
     /**
@@ -171,6 +185,19 @@ class FbTitleBar @JvmOverloads constructor(
 
     fun clearActions() = actions.removeAllViews()
 
+    /**
+     * 右侧动作区整体显隐。
+     *
+     * 分屏这类「只看材料 + 题目」的专注版式里，动作区会把标题与卷面挤窄，整块收起来；
+     * 收起后标题右侧没人占位，两侧让位宽度改成一样，题号才是真居中。
+     * 重新显示时 [fitTitleBetweenActions] 的布局回调会把右侧让位宽度按动作区宽度算回来。
+     */
+    fun showActions(show: Boolean) {
+        actions.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) return
+        tvTitle.setPadding(tvTitle.paddingLeft, 0, tvTitle.paddingLeft, 0)
+    }
+
     /** 右侧文字动作（主蓝 13sp），最后一个动作不再留右边距 */
     fun addTextAction(text: CharSequence, onClick: () -> Unit): TextView {
         val tv = TextView(context).apply {
@@ -197,11 +224,19 @@ class FbTitleBar @JvmOverloads constructor(
         return tv
     }
 
-    /** 右侧图标动作：48dp 触控容器内放置 28dp 视觉图标。 */
-    fun addIconAction(@DrawableRes icon: Int, desc: CharSequence?, onClick: () -> Unit): ImageView {
+    /**
+     * 右侧图标动作：48dp 触控容器内放置 28dp 视觉图标。
+     * [touchWidth] 可收窄（解析页单题模式要在动作区再塞两颗星，顶栏宽度有限）。
+     */
+    fun addIconAction(
+        @DrawableRes icon: Int,
+        desc: CharSequence?,
+        touchWidth: Int = (48 * density).toInt(),
+        onClick: () -> Unit
+    ): ImageView {
         val touch = (48 * density).toInt()
         val iv = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(touch, touch)
+            layoutParams = LinearLayout.LayoutParams(touchWidth, touch)
             setImageResource(icon)
             contentDescription = desc
             val pad = resources.getDimensionPixelSize(R.dimen.fb_space_8)

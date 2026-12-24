@@ -5,7 +5,7 @@
 //   · 【汇总版】思维导图  → tmp/ocr/mm_*.json   骨架：章 → 节 → 知识梳理树
 //   · 政治理论思维导图大盘点 → tmp/ocr/dp_*.json  补充：汇总版里没有的板块
 // 输出：
-//   · app/src/main/assets/recite_mindmap.json   导图页读的资产（sections → topics → nodes）
+//   · assets/shared/recite_mindmap.json   导图页读的资产（sections → topics → nodes）
 //   · tmp/mindmap/tree-preview.md               人工核对用的缩进树
 //
 // 还原规则：
@@ -39,7 +39,7 @@ string Arg(string name, string fallback)
     return i >= 0 && i + 1 < argsList.Count ? argsList[i + 1] : fallback;
 }
 var checkOnly = argsList.Contains("--check");
-var assetPath = Path.GetFullPath(Arg("--out", Path.Combine(repo, "app/src/main/assets/recite_mindmap.json")));
+var assetPath = Path.GetFullPath(Arg("--out", Path.Combine(repo, "assets/shared/recite_mindmap.json")));
 var previewPath = Path.GetFullPath(Arg("--preview", Path.Combine(repo, "tmp/mindmap/tree-preview.md")));
 
 var mmPages = LoadPages(Directory.GetFiles(Path.Combine(repo, "tmp/ocr"), "mm_*.json").OrderBy(p => p).ToList());

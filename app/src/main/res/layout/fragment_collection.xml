@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  错题本 / 收藏夹独立页：
+  顶部标题栏 → 说明 → 类型页签（错题 / 收藏）→ 作用域与掌握状态筛选 → 主按钮 → 题目卡列表。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        android:id="@+id/tvHint"
+        style="@style/FbRowSub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_4"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:textSize="@dimen/fb_text_body_sm"
+        android:text="错题与收藏都保存在本机；斩题只移出练习池，历史记录不会删除。" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_12"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tabWrong"
+                style="@style/FbChip"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginEnd="@dimen/fb_space_8"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="44dp"
+                android:text="错题 0"
+                android:textSize="@dimen/fb_text_body_sm" />
+
+            <TextView
+                android:id="@+id/tabFavorite"
+                style="@style/FbChip"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="44dp"
+                android:text="收藏 0"
+                android:textSize="@dimen/fb_text_body_sm" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_4"
+        android:paddingEnd="@dimen/fb_page_pad"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/chipAll"
+                style="@style/FbChip"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="@dimen/fb_space_8"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="40dp"
+                android:text="全部题库"
+                android:textSize="@dimen/fb_text_item_sub" />
+
+            <TextView
+                android:id="@+id/chipPaper"
+                style="@style/FbChip"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="@dimen/fb_space_8"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="40dp"
+                android:text="当前试卷"
+                android:textSize="@dimen/fb_text_item_sub" />
+
+            <TextView
+                android:id="@+id/chipActive"
+                style="@style/FbChip"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="@dimen/fb_space_8"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="40dp"
+                android:text="未掌握"
+                android:textSize="@dimen/fb_text_item_sub" />
+
+            <TextView
+                android:id="@+id/chipMastered"
+                style="@style/FbChip"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="@dimen/fb_space_8"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="40dp"
+                android:text="已掌握"
+                android:textSize="@dimen/fb_text_item_sub" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/fb_page_pad"
+        android:paddingTop="@dimen/fb_space_12"
+        android:paddingEnd="@dimen/fb_page_pad">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStart"
+            style="@style/FbPrimaryButton"
+            android:layout_width="match_parent"
+            android:text="开始练习" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/listContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/fb_page_pad"
+                android:paddingTop="@dimen/fb_space_12"
+                android:paddingEnd="@dimen/fb_page_pad"
+                android:paddingBottom="@dimen/fb_space_32" />
+        </ScrollView>
+
+        <TextView
+            android:id="@+id/tvEmpty"
+            style="@style/FbEmptyText"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingBottom="72dp"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

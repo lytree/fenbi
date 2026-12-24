@@ -1,0 +1,52 @@
+{
+  "before": {
+    "input": {
+      "x": 29,
+      "y": 456.421875,
+      "width": 302,
+      "height": 44,
+      "top": 456.421875,
+      "right": 331,
+      "bottom": 500.421875,
+      "left": 29
+    },
+    "submit": {
+      "x": 188.453125,
+      "y": 55.4375,
+      "width": 58,
+      "height": 44,
+      "top": 55.4375,
+      "right": 246.453125,
+      "bottom": 99.4375,
+      "left": 188.453125
+    },
+    "vh": 800
+  },
+  "after": {
+    "vh": 400,
+    "input": {
+      "x": 29,
+      "y": 256.421875,
+      "width": 302,
+      "height": 44,
+      "top": 256.421875,
+      "right": 331,
+      "bottom": 300.421875,
+      "left": 29
+    },
+    "submit": {
+      "x": 188.453125,
+      "y": 55.4375,
+      "width": 58,
+      "height": 44,
+      "top": 55.4375,
+      "right": 246.453125,
+      "bottom": 99.4375,
+      "left": 188.453125
+    },
+    "inputVisible": true,
+    "submitVisible": true,
+    "focusSame": true,
+    "overflowX": false
+  }
+}

@@ -7,6 +7,7 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -90,7 +91,8 @@ object QuestionCardBinder {
         /** 材料右上角「弹出材料」：把材料单独放大展示 */
         val onMaterialExpand: ((Question) -> Unit)? = null,
         /** 点材料标题栏：收起 / 展开材料正文（不传 = 不给折叠入口） */
-        val onMaterialToggle: ((Question) -> Unit)? = null
+        val onMaterialToggle: ((Question) -> Unit)? = null,
+        val bindExamEnd: ((ItemQuestionPageBinding, Int) -> Unit)? = null
     )
 
     /**
@@ -117,16 +119,13 @@ object QuestionCardBinder {
         revealAnswers: Boolean,
         policy: Policy,
         fontScale: Float,
+        /** 紧凑模式：收紧题干行距与选项上下留白 */
+        compact: Boolean = false,
         cb: Callbacks,
         /** 夜间模式：只换颜色与背景资源，版式、字号、间距一律不动 */
         night: Boolean = false,
         /** 分屏右栏：材料已在左栏整栏展示，卡片不再重复渲染材料 */
         hideMaterial: Boolean = false,
-        /**
-         * 练习模式（参考应用的「练习」作答口径）：本题作答后立即判色出解析，
-         * 不必等整卷交卷。集合里是已触发即时判分的题 id。
-         */
-        revealed: Set<Long> = emptySet(),
         /** 模块说明卡：只在该模块第一题传值，其余题传 null（卷面上一模块只出现一次） */
         moduleHeader: ModuleHeader? = null,
         /**
@@ -150,16 +149,17 @@ object QuestionCardBinder {
          */
         readOnly: Boolean = false,
         /**
-         * 右上角「标记 / 收藏」两颗星是否显示。默认与只读同步——答题页显示、复习页不显示；
+         * 右上角「标记 / 收藏」两个按钮是否显示。默认与只读同步——答题页显示、复习页不显示；
          * 成绩报告打开的解析页把这里显式传 true：看解析时照样能标一下、收一题。
          */
         showMarkFavorite: Boolean = !readOnly,
-        /**
-         * 右上角「笔」（手写标注 / 长按写笔记）是否显示。
-         * 解析页也传 true——那边接了同一套遮盖层（[InkOverlay]），笔迹还能接着画；
-         * 长按写笔记在那边没有承接方，只是不弹输入框。
+        /** 手写功能也供主观题使用，题头的笔只在左右分屏显示。
          */
         showInk: Boolean = !readOnly,
+        showQuestionPen: Boolean = false,
+        showQuestionMark: Boolean = true,
+        practiceList: Boolean = false,
+        practice: Boolean = practiceList,
         /**
          * 树脊：本卡在「材料 → 小题」这条树枝上的位置。
          * null 表示不参与树形卷面（普通单题 / 分屏右栏 / 复习页），左侧那条线不画。
@@ -183,24 +183,59 @@ object QuestionCardBinder {
         /** 教师逐题评语（解析页传：题目 id → 评语）；有值时附在解析正文后。 */
         teacherComments: Map<Long, String>? = null,
         /** 当前题的结构化作答；旧记录/解析页可为 null，此时从 answers 摘要回退。 */
-        answerState: com.lytree.qbank.data.model.AnswerState? = null
+        answerState: com.lytree.qbank.data.model.AnswerState? = null,
+        /** 只读复盘的已保存评分；答题页不传，仍按当前输入即时判分。 */
+        savedResult: com.lytree.qbank.data.model.AnswerResult? = null,
+        /** 旧记录没有冻结题干时显示兼容性提示。 */
+        snapshotCompatible: Boolean = true,
     ) {
         val ctx = b.root.context
         val res = ctx.resources
         val density = res.displayMetrics.density
-        val revealNow = revealAnswers || q.id in revealed
+        val revealNow = revealAnswers
+        val review = readOnly && revealNow && notes != null
+        val verdict = savedResult?.takeIf {
+            review && q.type.objective && !it.pending && !it.pendingReview && !it.partial && it.userAnswer.isNotBlank()
+        }?.correct
 
         // ---- 卷面底色 ----
-        // 对齐参考应用：整页白底通铺，题目不再是独立圆角卡片，题与题之间只有一条细线。
-        b.root.setBackgroundColor(
-            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
-        )
+        val landscapeCard = practiceList && ctx.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (practice) {
+            // 旋转时 Activity 不重建，复用的题卡也要清除横屏留白。
+            val lp = b.root.layoutParams as android.view.ViewGroup.MarginLayoutParams
+            val metrics = ctx.resources.displayMetrics
+            val side = if (landscapeCard) (metrics.widthPixels * 88f / 1920f).toInt() else 0
+            val gap = if (landscapeCard) (12 * density).toInt() else 0
+            lp.setMargins(side, gap, side, 0)
+            b.root.layoutParams = lp
+        }
+        if (verdict != null && !night) {
+            b.root.background = android.graphics.drawable.GradientDrawable().apply {
+                orientation = android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+                cornerRadius = if (landscapeCard) 12 * density else 0f
+                val tint = ctx.getColor(if (verdict) R.color.review_right_header else R.color.review_wrong_header)
+                colors = intArrayOf(tint, *IntArray(7) { android.graphics.Color.WHITE })
+            }
+        } else if (landscapeCard) {
+            b.root.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12 * density
+                setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_border_strong else R.color.fb_border))
+                setColor(ctx.getColor(if (night) R.color.practice_night_card else R.color.fb_sheet_bg))
+            }
+        } else {
+            b.root.setBackgroundColor(
+                ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+            )
+        }
+        b.examEnd.visibility = View.GONE
+        if (!readOnly) cb.bindExamEnd?.invoke(b, position)
         b.vDivider.setBackgroundColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider
             )
         )
-        b.vDivider.visibility = if (showDivider) View.VISIBLE else View.GONE
+        b.vDivider.visibility = if (showDivider && !landscapeCard) View.VISIBLE else View.GONE
 
         // ---- 模块说明卡（卷面内嵌版；单题浏览里它单独占一页，见 QuestionPagerAdapter）----
         if (moduleHeader == null) {
@@ -211,19 +246,46 @@ object QuestionCardBinder {
         }
 
         // ---- 题目行：题号 + 题型 + 三图标 ----
+        if (practice) {
+            val single = !showQuestionMark && !review
+            b.tvIndex.visibility = if (single) View.GONE else View.VISIBLE
+            val bar = b.questionActionBar
+            bar.setPadding(0, ((if (single) 6 else 10) * density).toInt(), (4 * density).toInt(), 0)
+            for (icon in listOf(b.btnMark, b.btnScratch, b.btnFavorite)) {
+                val lp = icon.layoutParams as LinearLayout.LayoutParams
+                lp.marginStart = 0
+                icon.layoutParams = lp
+                val inset = (9 * density).toInt()
+                icon.setPadding(inset, inset, inset, inset)
+            }
+            b.btnMark.rotation = 35f
+            b.tvStem.setPaddingRelative(res.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start), b.tvStem.paddingTop, b.tvStem.paddingEnd, b.tvStem.paddingBottom)
+            val stemParams = b.tvStem.layoutParams as LinearLayout.LayoutParams
+            stemParams.topMargin = ((if (single) 2 else 10) * density).toInt()
+            b.tvStem.layoutParams = stemParams
+        }
         b.tvIndex.text = "${position + 1}."
         b.tvIndex.setTextColor(
             ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_title)
         )
         b.tvType.text = q.type.label
-        b.tvType.setBackgroundResource(
-            if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag
-        )
-        b.tvType.setTextColor(
-            ContextCompat.getColor(
-                ctx, if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text
-            )
-        )
+        if (practice) {
+            b.tvType.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 4 * density
+                setColor(ctx.getColor(if (night) R.color.practice_night_tag_bg else R.color.practice_tag_bg))
+            }
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue))
+        } else {
+            b.tvType.setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text))
+        }
+
+        if (verdict != null && !night) {
+            b.tvType.setTextColor(ctx.getColor(if (verdict) R.color.review_right else R.color.review_wrong))
+            b.tvType.backgroundTintList = android.content.res.ColorStateList.valueOf(0x88FFFFFF.toInt())
+        } else {
+            b.tvType.backgroundTintList = null
+        }
 
         // 本题没有标准答案（试卷先导入、答案后补）→ 挂一个「待补答案」小标签
         val noStandard = !Judge.hasStandard(q)
@@ -232,26 +294,41 @@ object QuestionCardBinder {
             b.tvPending.setBackgroundResource(
                 if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag
             )
-            b.tvPending.setTextColor(ContextCompat.getColor(ctx, R.color.partial))
+            b.tvPending.setTextColor(
+                ContextCompat.getColor(
+                    ctx, if (night) R.color.fb_night_warning_text else R.color.partial
+                )
+            )
         }
 
         val iconColor = ContextCompat.getColor(
             ctx, if (night) R.color.fb_night_icon else R.color.fb_icon
         )
         val isMarked = q.id in marked
-        // 标记用「细线星」、收藏用「星」——参考应用里这两颗星形状不同，选中后各自填实
         b.btnMark.setImageResource(
-            if (isMarked) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star_outline
+            if (isMarked) R.drawable.ic_fb_pin_filled else R.drawable.ic_fb_pin
         )
+        b.btnMark.contentDescription = ctx.getString(if (isMarked) R.string.action_marked else R.string.action_mark)
         b.btnMark.setColorFilter(
-            if (isMarked) ContextCompat.getColor(ctx, R.color.fb_primary) else iconColor
+            if (isMarked) {
+                ctx.getColor(if (practice) R.color.practice_current else if (night) R.color.fb_night_primary else R.color.fb_primary)
+            } else {
+                iconColor
+            }
         )
         val isFavorite = q.id in favorites
         b.btnFavorite.setImageResource(
             if (isFavorite) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star
         )
         b.btnFavorite.setColorFilter(
-            if (isFavorite) ContextCompat.getColor(ctx, R.color.fb_card_num_favorite) else iconColor
+            if (isFavorite) {
+                ContextCompat.getColor(
+                    ctx,
+                    if (night) R.color.fb_night_card_num_favorite else R.color.fb_card_num_favorite
+                )
+            } else {
+                iconColor
+            }
         )
         b.btnScratch.setColorFilter(iconColor)
 
@@ -265,9 +342,10 @@ object QuestionCardBinder {
             true
         }
         // 复习页只读：选项不能改答案；笔 / 标记 / 收藏各自还有承接方，由调用方开关
-        b.btnMark.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
-        b.btnFavorite.visibility = if (showMarkFavorite) View.VISIBLE else View.GONE
-        b.btnScratch.visibility = if (showInk) View.VISIBLE else View.GONE
+        b.btnMark.visibility = if (if (review) isMarked else showMarkFavorite && showQuestionMark) View.VISIBLE else View.GONE
+        b.btnMark.isClickable = !review
+        b.btnFavorite.visibility = if (showMarkFavorite && (!practice || showQuestionMark || review)) View.VISIBLE else View.GONE
+        b.btnScratch.visibility = if ((review || showQuestionPen) && showInk) View.VISIBLE else View.GONE
 
         // ---- 题干（字号随「更多」面板缩放；基准 16sp / 额外行距 7dp）----
         // 三种情况：
@@ -276,7 +354,6 @@ object QuestionCardBinder {
         // 2. 只有文字 + 夹图：图片摘到 stemMedia 里渲染，文字留在 TextView 上
         // 3. 纯文字：照旧
         // 文字走 TextView 时字号缩放、行距、笔迹锚点（取题干顶边）全都还是原来那套。
-        MathRenderer.destroyWebViews(b.stemRich)
         if (MaterialRenderer.stemHasTable(q.stem)) {
             b.tvStem.visibility = View.GONE
             b.tvStem.text = ""
@@ -291,7 +368,7 @@ object QuestionCardBinder {
             b.stemRich.visibility = View.GONE
             b.stemRich.removeAllViews()
             val stem = MaterialRenderer.splitInline(q.stem)
-            b.tvStem.text = stem.text
+            b.tvStem.text = InlineMarkdown.render(ctx, stem.text)
             b.tvStem.visibility = if (stem.text.isBlank()) View.GONE else View.VISIBLE
             b.tvStem.setTextColor(
                 ContextCompat.getColor(
@@ -299,7 +376,7 @@ object QuestionCardBinder {
                 )
             )
             b.tvStem.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
-            b.tvStem.setLineSpacing(7f * density * fontScale, 1f)
+            b.tvStem.setLineSpacing((if (compact) 4f else 7f) * density * fontScale, 1f)
             if (stem.hasImages) {
                 b.stemMedia.visibility = View.VISIBLE
                 MaterialRenderer.renderOptionImages(
@@ -335,7 +412,7 @@ object QuestionCardBinder {
                 // 收起时不留正文（连渲染都不做：长材料里的图表、配图很吃内存）
                 b.materialContent.removeAllViews()
             } else {
-                MaterialRenderer.render(ctx, b.materialContent, q.material, night)
+                MaterialRenderer.render(ctx, b.materialContent, q.material, night, fontScale)
             }
         } else {
             b.materialBox.visibility = View.GONE
@@ -348,14 +425,13 @@ object QuestionCardBinder {
         bindRail(b, showMaterial, rail, night)
 
         // ---- 选项 / 文字作答 ----
-        MathRenderer.destroyWebViews(b.optionsBox)
         b.optionsBox.removeAllViews()
         if (q.isLongTextAnswer()) {
             buildLongTextAnswer(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly, showInk, position + 1)
         } else if (q.type == QuestionType.FILL) {
             buildFillAnswerInputs(b, q, answers, answerState, fontScale, cb, night, revealNow, readOnly)
         } else if (q.type == QuestionType.MATCH || q.type == QuestionType.ORDER) {
-            val structured = StructuredAnswerView(ctx).apply {
+            val structured = StructuredAnswerView(ctx, night, fontScale).apply {
                 onCommit = { payload, summary ->
                     answers[q.id] = summary
                     if (cb.onStructuredAnswerChanged != null) {
@@ -368,10 +444,10 @@ object QuestionCardBinder {
             }
             b.optionsBox.addView(structured)
         } else {
-            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly)
+            buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact, practice)
         }
 
-        // ---- 作答小结 + 解析（交卷后 / 练习模式即时判分后）----
+        // 交卷后或只读复习时展示解析。
         // 版式与配色集中在 AnswerBlock，分屏右栏、解析页用的是同一份
         if (revealNow) {
             val rawAnswer = answers[q.id].orEmpty()
@@ -380,9 +456,12 @@ object QuestionCardBinder {
                 stats?.get(q.id),
                 displayCorrectAnswer = structuredCorrectDisplay(q),
                 displayUserAnswer = structuredUserDisplay(q, rawAnswer, answerState),
-                teacherComment = teacherComments?.get(q.id).orEmpty()
+                savedResult = savedResult,
+                snapshotCompatible = snapshotCompatible,
+                fontScale = fontScale,
             )
-            bindSolutionMeta(b, q, night)
+            bindSolutionMeta(b, q, night, showSource = true)
+            // 已有完整解析、即时判分与分屏统一使用 AnswerBlock；背景与间距在该处重绑时重置。
             // 笔记卡只在解析页出现（调用方传 notes 才有；答题页等传 null = 整卡不画）
             if (notes != null) {
                 bindNoteCard(b, q, notes[q.id].orEmpty(), cb, night)
@@ -400,29 +479,16 @@ object QuestionCardBinder {
     }
 
     /**
-     * 题卡顶部预留一条写画工具条的高度。
+     * 题卡顶部不再为写画工具条预留高度。
      *
-     * 工具条（[InkToolbarController] + `view_fb_ink_bar.xml`）是**悬浮**在内容区最上面的一条：
-     * 进写画时这道题会被顶到内容区顶边（[ExamActivity.startInkFor]），卡片自己不预留，
-     * 工具条正好压在题号 / 材料标签上，一进写画就看不见这题在问什么。
-     *
-     * 预留量 = 工具条高 − 首块内容自带的上留白。首块可能是模块说明卡（外边距）、
-     * 材料块（paddingTop）或题号行（paddingTop），三者不一样，所以各算各的；
-     * 直接整条加上去的话，每题顶上会白多出十几 dp，题与题之间空得离谱。
+     * 工具条已经移到全屏最顶部、直接盖住标题栏（见 activity_exam.xml / activity_question_review.xml），
+     * 内容区从标题栏下方开始，题卡和工具条不再重叠；进写画把题卡滚到内容区顶部时不会被压住。
+     * 布局里的 `inkBarReserve` 保留但高度归零。
      */
     private fun bindInkBarReserve(b: ItemQuestionPageBinding) {
-        val barH = b.root.resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        val firstInset = when {
-            b.moduleHeader.root.visibility == View.VISIBLE ->
-                (b.moduleHeader.root.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-
-            b.materialBox.visibility == View.VISIBLE -> b.materialBox.paddingTop
-            else -> b.questionActionBar.paddingTop
-        }
-        val h = (barH - firstInset).coerceAtLeast(0)
         val lp = b.inkBarReserve.layoutParams
-        if (lp.height != h) {
-            lp.height = h
+        if (lp.height != 0) {
+            lp.height = 0
             b.inkBarReserve.layoutParams = lp
         }
     }
@@ -468,7 +534,7 @@ object QuestionCardBinder {
      * 考点 / 来源行（对齐参考应用解析页：解析正文下的考点胶囊与题目来源块）。
      * 只在解析态出现，两行各自有数据才显示——没标考点的卷子不留一排空标签。
      */
-    private fun bindSolutionMeta(b: ItemQuestionPageBinding, q: Question, night: Boolean) {
+    private fun bindSolutionMeta(b: ItemQuestionPageBinding, q: Question, night: Boolean, showSource: Boolean) {
         val ctx = b.root.context
         val metaColor = ContextCompat.getColor(
             ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta
@@ -482,12 +548,11 @@ object QuestionCardBinder {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .take(4)
         b.knowledgeRow.visibility = if (points.isEmpty()) View.GONE else View.VISIBLE
         if (points.isNotEmpty()) {
             b.chipsBox.removeAllViews()
             val density = ctx.resources.displayMetrics.density
-            points.forEachIndexed { i, point ->
+            points.forEach { point ->
                 val chip = TextView(ctx).apply {
                     text = point
                     setBackgroundResource(
@@ -502,17 +567,12 @@ object QuestionCardBinder {
                     )
                 }
                 b.chipsBox.addView(chip)
-                if (i < points.lastIndex) {
-                    b.chipsBox.addView(
-                        View(ctx),
-                        LinearLayout.LayoutParams((6 * density).toInt(), 1)
-                    )
-                }
+
             }
         }
 
         // 来源块：来源 · 年份 · 地区 拼一行，全空就不出现
-        val sourceParts = listOf(q.source, q.year, q.region).filter { it.isNotBlank() }
+        val sourceParts = if (showSource) listOf(q.source, q.year, q.region).filter { it.isNotBlank() } else emptyList()
         if (sourceParts.isEmpty()) {
             b.tvSource.visibility = View.GONE
         } else {
@@ -686,29 +746,28 @@ object QuestionCardBinder {
         val correctness = if (revealNow) Judge.fillBlankCorrectness(q, raw, answerState) else emptyList()
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
-        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
-        val okColor = ContextCompat.getColor(ctx, R.color.right)
+        val errorColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_danger else R.color.wrong)
+        val okColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_success else R.color.right)
         val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
-        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val inputs = ArrayList<android.widget.EditText>()
         val unitInputs = ArrayList<android.widget.EditText?>()
         val fixedUnit = response?.number?.unit?.takeIf { it.isNotBlank() }.orEmpty()
-        val answerMaxWidth = (900 * density).toInt()
+        // Match the actual pane; first-layout and split pane widths are not available at bind time.
 
         fun centeredWidthParams(): LinearLayout.LayoutParams {
-            val parentWidth = b.optionsBox.width.takeIf { it > 0 } ?: answerMaxWidth
-            val width = minOf(parentWidth, answerMaxWidth)
-            return LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            return LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
         }
 
         fun commit() {
-            answers[q.id] = inputs.indices.joinToString("||") { i ->
+            val parts = inputs.indices.map { i ->
                 val numberText = inputs[i].text?.toString().orEmpty().trim()
                 val unitText = unitInputs.getOrNull(i)?.text?.toString().orEmpty().trim()
-                if (numberText.isEmpty() && unitText.isEmpty()) "" else "$numberText $unitText".trim()
+                if (numberText.isEmpty()) "" else "$numberText $unitText".trim()
             }
+            answers[q.id] = if (parts.all { it.isBlank() }) "" else parts.joinToString("||")
             (cb.onTextAnswerChanged ?: cb.onAnswerChanged)(q)
         }
 
@@ -958,10 +1017,10 @@ object QuestionCardBinder {
         val inputColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_body)
         val hintColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_hint)
         val metaColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)
-        val errorColor = ContextCompat.getColor(ctx, R.color.wrong)
-        val primaryColor = ContextCompat.getColor(ctx, R.color.fb_primary)
+        val errorColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_danger else R.color.wrong)
+        val primaryColor = ContextCompat.getColor(ctx, if (night) R.color.fb_night_primary else R.color.fb_primary)
         val borderNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
-        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_note_bg else R.color.fb_note_bg)
+        val bgNormal = ContextCompat.getColor(ctx, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
         val padH = ctx.resources.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start)
         val padEnd = ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h)
 
@@ -1163,7 +1222,9 @@ object QuestionCardBinder {
         cb: Callbacks,
         night: Boolean,
         revealNow: Boolean,
-        readOnly: Boolean = false
+        readOnly: Boolean = false,
+        compact: Boolean = false,
+        practice: Boolean = false
     ) {
         val ctx = b.root.context
         val inflater = LayoutInflater.from(ctx)
@@ -1200,7 +1261,7 @@ object QuestionCardBinder {
 
         // 图形推理那种「每个选项就是一张图」的题：横排一行、图按格宽等比缩小，
         // 四个图放一起才比得出来；文字选项仍旧单列。
-        if (isImageOnlyOptions(q)) {
+        if (!practice && isImageOnlyOptions(q)) {
             val revealFor: (String) -> Reveal = { key ->
                 when {
                     revealNow && correctKeys.isNotEmpty() && key in correctKeys -> Reveal.RIGHT
@@ -1223,6 +1284,24 @@ object QuestionCardBinder {
         /** 绑定单个选项行 */
         fun bindOption(opt: com.lytree.qbank.data.model.Option): ItemOptionBinding {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
+            if (practice) {
+                val density = ctx.resources.displayMetrics.density
+                val size = (34 * density * fontScale.coerceAtLeast(1f)).toInt()
+                item.tvKey.layoutParams = item.tvKey.layoutParams.apply {
+                    width = size
+                    height = size
+                }
+                val pad = (8 * density).toInt()
+                item.root.setPadding(pad, pad, item.root.paddingRight, pad)
+                (item.root.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin = pad
+                item.root.minimumHeight = ((if (compact) 48 else 60) * density).toInt()
+            }
+            if (compact) {
+                val pad = (5 * ctx.resources.displayMetrics.density).toInt()
+                item.root.setPadding(
+                    item.root.paddingLeft, pad, item.root.paddingRight, pad
+                )
+            }
             item.tvKey.text = opt.key
             item.tvKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
             val key = opt.key.uppercase()
@@ -1248,7 +1327,7 @@ object QuestionCardBinder {
 
             bindOptionBody(
                 item, opt.text, night, fontScale,
-                onImageLongPress = { toggleCrossOnImage() }
+                onImageLongPress = if (readOnly) null else { { toggleCrossOnImage() } }
             )
             refresh()
 
@@ -1270,7 +1349,7 @@ object QuestionCardBinder {
 
         // 文字选项默认单列（对齐参考应用手机端：即便「2个 / 3个」这种超短选项也是竖排一列）；
         // 网页编辑器给这一题设了「两列」时，2~4 个选项两两一行（2×2），短选项一眼看全。
-        if (q.twoColumnOptions && q.options.size in 2..4) {
+        if (q.twoColumnOptions && q.options.size in 2..4 && !q.options.any { it.text.length > 80 } && (b.optionsBox.width.takeIf { it > 0 }?.div(ctx.resources.displayMetrics.density) ?: ctx.resources.configuration.screenWidthDp.toFloat()) >= 440f) {
             val gap = (10 * ctx.resources.displayMetrics.density).toInt()
             var start = 0
             while (start < q.options.size) {
@@ -1319,7 +1398,7 @@ object QuestionCardBinder {
      * A/B/C/D 徽标放在图上方居中——图一高，徽标在左侧会把整行撑歪。
      *
      * 手势：**点图 = 看大图，点字母圈 / 行内空白 = 选中，长按 = 打叉**。
-     * 图比格子窄时按原图宽度居中放着，不为了填满格子把图拉糊。
+     * 图片按格宽等比显示，过高时缩回格子内。
      *
      * [selectedProvider] 传函数而不是快照：行内的「打叉 / 恢复」是就地重画的，
      * 得快照会读到打叉前的选中态（叉还在、圈还是蓝的）。
@@ -1457,7 +1536,11 @@ object QuestionCardBinder {
     ) {
         val ctx = item.root.context
         val content = MaterialRenderer.splitOption(text)
-        item.tvText.text = content.text
+        // 每次重绑先清掉旧富文本，避免 RecyclerView 复用后叠加多个公式 View。
+        item.optionRich.removeAllViews()
+        item.optionRich.visibility = View.GONE
+        val body = if (content.interleaved) "" else content.text
+        item.tvText.text = InlineMarkdown.render(ctx, body)
         item.tvText.setTextColor(
             ContextCompat.getColor(
                 ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
@@ -1465,23 +1548,22 @@ object QuestionCardBinder {
         )
         item.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
         item.tvText.setLineSpacing(5f * ctx.resources.displayMetrics.density * fontScale, 1f)
-        item.tvText.visibility = if (content.text.isNotEmpty()) View.VISIBLE else View.GONE
+        item.tvText.visibility = if (body.isNotEmpty()) View.VISIBLE else View.GONE
 
-        // 公式选项与题干共用离线 KaTeX 段落；普通选项仍走原生 TextView。
-        val formula = content.text.takeIf { MathRenderer.containsFormula(it) }
+        // 公式选项与题干共用 RaTeX 原生 Span；普通选项仍走原生 TextView。
+        val formula = body.takeIf { MathRenderer.containsFormula(it) }
         if (formula != null) {
             item.tvText.visibility = View.GONE
-            val body = item.optionBody
+            item.optionRich.visibility = View.VISIBLE
             val rich = MathRenderer.buildParagraph(
                 ctx, formula, night, 16f * fontScale, 5f * fontScale,
                 if (night) R.color.fb_night_text_body else R.color.fb_option_text
             )
-            body.addView(
+            item.optionRich.addView(
                 rich,
-                1,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
         }
@@ -1510,6 +1592,18 @@ object QuestionCardBinder {
                 ctx, item.optionMedia, content.images, night,
                 onLongPress = onImageLongPress
             )
+            if (content.interleaved) {
+                // 从后向前插入，前面图片的索引保持不变。
+                for (i in content.textRuns.indices.reversed()) {
+                    val run = content.textRuns[i]
+                    if (run.isEmpty()) continue
+                    val paragraph = MathRenderer.buildParagraph(
+                        ctx, run, night, 16f * fontScale, 5f * fontScale,
+                        if (night) R.color.fb_night_text_body else R.color.fb_option_text
+                    )
+                    item.optionMedia.addView(paragraph, i)
+                }
+            }
         } else {
             item.optionMedia.visibility = View.GONE
             item.optionMedia.removeAllViews()
@@ -1586,21 +1680,25 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
-        // 正文：删除线 + 灰；恢复时把两样一起撤掉
-        val flags = item.tvText.paintFlags
-        item.tvText.paintFlags = if (crossed) {
-            flags or Paint.STRIKE_THRU_TEXT_FLAG
-        } else {
-            flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
-        }
-        item.tvText.setTextColor(
-            if (crossed) {
-                gray
-            } else {
-                ContextCompat.getColor(
-                    ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
-                )
+        val density = ctx.resources.displayMetrics.density
+        item.root.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 9 * density
+            val fill = when {
+                selected && night -> R.color.fb_night_primary_bg
+                selected -> R.color.fb_primary_bg
+                night -> R.color.fb_night_card_num_blank_bg
+                else -> R.color.fb_fill
             }
+            setColor(ctx.getColor(fill))
+            if (selected && reveal == Reveal.NONE) {
+                setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_primary else R.color.fb_primary))
+            }
+        }
+        val flags = item.tvText.paintFlags
+        item.tvText.paintFlags = if (crossed) flags or Paint.STRIKE_THRU_TEXT_FLAG
+            else flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+        item.tvText.setTextColor(
+            if (crossed) gray else ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_option_text)
         )
         // 图上看不出删除线，压暗 + 叉号一起说明「这项排除了」
         item.optionMedia.alpha = if (crossed) 0.3f else 1f
@@ -1649,7 +1747,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标三态：未选（灰描边灰字）/ 已选（蓝实心白字）/ 判分后对错（绿·红实心白字） */
+    /** 圆形徽标：未选灰描边 / 已选紫色实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
@@ -1661,20 +1759,31 @@ object QuestionCardBinder {
         val ctx = item.root.context
         when {
             reveal == Reveal.RIGHT -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_right)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, android.R.color.white))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_right_night else R.drawable.bg_fb_circle_right
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else R.color.on_right)
+                )
             }
             reveal == Reveal.WRONG -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_wrong)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, android.R.color.white))
+                item.tvKey.setBackgroundResource(
+                    if (night) R.drawable.bg_fb_circle_wrong_night else R.drawable.bg_fb_circle_wrong
+                )
+                item.tvKey.setTextColor(
+                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_danger else R.color.on_wrong)
+                )
             }
             selected -> {
-                item.tvKey.setBackgroundResource(R.drawable.bg_fb_circle_selected)
-                item.tvKey.setTextColor(ContextCompat.getColor(ctx, R.color.fb_circle_on))
+                item.tvKey.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(ctx.getColor(if (night) R.color.fb_night_primary else R.color.fb_primary_solid))
+                }
+                item.tvKey.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary))
             }
             else -> {
                 item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_night else R.drawable.bg_fb_circle
+                    if (night) R.drawable.bg_fb_circle_night else R.drawable.bg_practice_circle
                 )
                 item.tvKey.setTextColor(
                     ContextCompat.getColor(

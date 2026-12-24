@@ -1,9 +1,16 @@
 # 13 MCP 接入（让 AI 直接改题库）
 
-> **2026-12 变更**：题库编辑已迁到中心服务端，MCP 网关直接托管在服务端 `POST /mcp`
-> （Bearer 设备令牌 + JSON-RPC，工具名沿用本页，入参改为服务端 gid），见
-> [21 §12](21-Server端schema与API契约.md)。手机端不再起局域网服务，MCP 依赖的手机 `/api`
-> 入口随之移除，本文下面的「手机局域网接口」链路仅作历史参考。
+## 连接中心服务
+
+将支持 HTTP 的 MCP 客户端指向中心服务的 `/mcp` 或 `/v1/mcp`。两条路径共用 [McpEndpoints.cs](../src/QBank.Server/Endpoints/Support/McpEndpoints.cs) 处理 JSON-RPC。
+
+1. 先发 `initialize`，再通过 `tools/list` 读取当前工具名和参数定义。
+2. 调用需要登录的工具时，在请求头提供 `Authorization: Bearer <设备令牌>`。令牌保存在客户端的密钥配置中。
+3. 写入前先读取目标对象，核对服务端 `gid`。请求示例及错误处理见 [接口契约](21-Server端schema与API契约.md)。
+
+## 历史记录：手机端 HTTP 与 stdio 桥接
+
+下文依赖已下线的手机 `/api` 服务，供排查旧配置使用。
 
 局域网编辑器解决的是「**人**在电脑上改题」；这一层解决「**AI** 在电脑上改题」。
 手机 App 里那个 HTTP 服务没有任何改动，只是多了一个跑在电脑上的 MCP server，

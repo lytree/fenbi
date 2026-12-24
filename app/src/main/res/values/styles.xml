@@ -10,9 +10,9 @@
 
   版式规则（粉笔口径）：
   · 页面左右 16dp、卡间距 12dp、卡内 16dp、区块间距 24dp
-  · 卡片白底 8dp 圆角、无阴影（靠页面底色分层）；首页「我的试卷」的列表卡例外：
+  · 卡片白底 12dp 圆角、无阴影；
     页面底与白卡只差一档，导入分组卡 / 试卷卡统一加 1dp 描边（fb_border）把轮廓画出来
-  · 主按钮 46dp 高 / 23dp 胶囊；次按钮同尺寸浅蓝底
+  · 主按钮 46dp 高 / 10dp 圆角；次按钮同尺寸浅蓝底
   · 标签 3dp 小圆角、11sp；胶囊 chip 30dp 高 / 15dp 圆角
   · 顶栏 44dp 白底 + 0.5dp 底分割线；底栏白底 + 0.5dp 顶分割线 + 上下 10dp
 -->
@@ -39,12 +39,12 @@
         <item name="android:paddingEnd">@dimen/fb_page_pad</item>
     </style>
 
-    <!-- 卡片：白底 8dp 圆角 + 16dp 内边距，内部竖向排列 -->
+    <!-- 卡片：白底 12dp 圆角 + 16dp 内边距，内部竖向排列 -->
     <style name="FbCard">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:orientation">vertical</item>
-        <item name="android:background">@drawable/bg_fb_card</item>
+        <item name="android:background">@drawable/bg_fb_card_line</item>
         <item name="android:padding">@dimen/fb_card_pad</item>
     </style>
 
@@ -326,7 +326,20 @@
         <item name="android:textSize">@dimen/fb_text_item_sub</item>
     </style>
 
-    <!-- 筛选胶囊（选中）：主蓝实心白字 -->
+    <style name="ReciteTab" parent="FbChip">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">@dimen/fb_space_4</item>
+        <item name="android:paddingEnd">@dimen/fb_space_4</item>
+        <item name="android:textSize">@dimen/fb_text_body_sm</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+    </style>
+
+    <!-- 筛选胶囊（选中）：烟霞紫实心、深紫字 -->
     <style name="FbChipSelected" parent="FbChip">
         <item name="android:background">@drawable/bg_fb_chip_selected</item>
         <item name="android:textColor">@color/fb_text_on_primary</item>
@@ -336,7 +349,7 @@
          5. 按钮
          ============================================================ -->
 
-    <!-- 主按钮：46dp 高 / 23dp 胶囊 / 主蓝白字 -->
+    <!-- 主按钮：46dp 高 / 10dp 圆角 / 烟霞紫实心 + 深紫字 -->
     <style name="FbPrimaryButton" parent="Widget.MaterialComponents.Button">
         <item name="android:layout_height">@dimen/fb_btn_h</item>
         <item name="android:textSize">@dimen/fb_btn_text_size</item>
@@ -348,7 +361,7 @@
         <item name="android:stateListAnimator">@null</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="backgroundTint">@color/fb_primary</item>
+        <item name="backgroundTint">@color/fb_primary_solid</item>
         <item name="cornerRadius">@dimen/fb_btn_radius</item>
         <item name="elevation">0dp</item>
         <item name="rippleColor">#33FFFFFF</item>
@@ -458,6 +471,11 @@
 
     <style name="FbDialogActionPrimary" parent="FbDialogAction">
         <item name="android:background">@drawable/bg_fb_btn_primary</item>
+        <item name="android:textColor">@color/fb_text_on_primary</item>
+    </style>
+
+    <style name="FbDialogActionDanger" parent="FbDialogAction">
+        <item name="android:background">@drawable/bg_fb_btn_danger</item>
         <item name="android:textColor">@color/fb_text_on_primary</item>
     </style>
 
@@ -631,10 +649,12 @@
     </style>
 
     <!-- 开关尺寸（38x22） -->
+    <!-- 开关：轨道仍是 38×22dp（FbSwitchView 绘制时按轨道尺寸居中），
+         控件本身放大到 48×44dp，满足触屏可点区域而不改变视觉尺寸。 -->
     <style name="FbSwitch">
-        <item name="android:layout_width">38dp</item>
-        <item name="android:layout_height">22dp</item>
-        <item name="android:layout_marginStart">@dimen/fb_space_12</item>
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_marginStart">@dimen/fb_space_8</item>
     </style>
 
     <!-- ============================================================
@@ -662,14 +682,26 @@
         <item name="android:textSize">@dimen/fb_text_item_sub</item>
     </style>
 
-    <!-- 写画工具条图标按钮：视觉图标约 22dp，触摸区域至少 48dp 宽；
-         宽屏仍等分，窄屏由 HorizontalScrollView 提供横向可达路径。 -->
-    <style name="FbInkIcon">
+    <!-- 一级分栏段（学习中心：复习任务 / 练习记录 / 待评）：
+         等分、居中的文字段，选中态由页面切白底胶囊 + 加粗（见 StudyFragment.styleSegments）。 -->
+    <style name="FbSegItem">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">match_parent</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:minWidth">48dp</item>
-        <item name="android:padding">12dp</item>
+        <item name="android:background">@drawable/bg_fb_seg_pill_off</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/fb_text_secondary</item>
+        <item name="android:textSize">@dimen/fb_text_body_sm</item>
+    </style>
+
+    <!-- 每个工具保留 42dp 基础宽度，均分剩余空间，窄屏可横向滚动。 -->
+    <style name="FbInkIcon">
+        <item name="android:layout_width">42dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:padding">8dp</item>
         <item name="android:scaleType">fitCenter</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
     </style>
@@ -715,5 +747,16 @@
         <item name="android:textColor">@color/fb_text_on_primary</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
+    </style>
+    <style name="PracticeAiButton" parent="FbCaption">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginStart">6dp</item>
+        <item name="android:layout_marginEnd">6dp</item>
+        <item name="android:layout_marginTop">8dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/practice_blue</item>
+        <item name="android:background">@drawable/bg_practice_ai</item>
     </style>
 </resources>

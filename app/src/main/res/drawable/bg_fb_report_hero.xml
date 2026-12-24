@@ -10,7 +10,7 @@
             <gradient
                 android:angle="270"
                 android:startColor="@color/fb_report_hero_top"
-                android:endColor="@color/fb_white" />
+                android:endColor="@color/fb_card_bg" />
             <corners android:radius="@dimen/fb_report_radius" />
         </shape>
     </item>

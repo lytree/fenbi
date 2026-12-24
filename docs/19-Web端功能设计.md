@@ -1,20 +1,23 @@
 # 19 Web 端功能设计
 
-中心服务端托管的 Web 编辑器（`tools/webeditor`，`/web/`）与配套 MCP（`tools/qbank-mcp`，现由服务端 `POST /mcp` 提供）的功能设计。
-本文只描述设计，不含实现；落地顺序见 [分期与验收](#7-分期与验收)。
+## 从操作定位实现
 
-> **实现状态（2026-12-05）**：S1 结构化作答 / 评分规格编辑器、S2 卷配置抽屉 + 讲解播放预览 + optionKey 下拉、S3 手机侧 `/api/search` `/api/dedupe` 与 Web 本组/全库检索、S4 导入预览工作台（九类异常可见 / 可就地修 / 可跳过 + 整批撤销）均已落地；Web 与 MCP 测试已接入 CI。
->
-> **架构更新（2026-12）**：编辑入口已迁到中心服务端 `/web/`，手机侧 `/api` 与确认队列随局域网编辑器下线。现行实现默认走服务器模式（`server-api.ts` / `server-edit.ts`），`api.ts` 的局域网分支仅用于本地直连调试；文中「手机确认」相关设计仅在该调试分支有效。
+| 操作 | 入口 | 核对内容 |
+|---|---|---|
+| 导入试卷 | [预览](../frontend/src/import-review.ts) · [导入端点](../src/QBank.Server/Endpoints/Content/ImportEndpoints.cs) | 先确认解析状态，再检查候选题、异常行和提交结果。 |
+| 修改并发布 | [编辑请求](../frontend/src/server-edit.ts) · [卷面状态](../frontend/src/paper-store.ts) | 核对目标试卷与修订号，发布后重新打开检查。 |
+| 练习和续答 | [学习会话](../frontend/src/learning-session.ts) · [浏览器草稿](../frontend/src/exam-draft.ts) | 用同一会话检查本地保存和恢复。 |
+| 主观题批改 | [批改面板](../frontend/src/components/GradingPane.tsx) | 对照[评分与同步](30-评分与同步.md)检查版本冲突。 |
+| 背诵 | [工作集迁移](recite-workspace-migration.md) | 核对账号使用的接口版本。 |
 
-关联文档：[12 局域网编辑器](12-局域网编辑器.md)、[13 MCP 接入](13-MCP接入.md)、[14 材料多题编辑模式](14-材料多题编辑模式.md)、[17 Markdown 解析与两端一致性评估](17-markdown解析与两端一致性评估.md)。
+中心服务提供 `/web/` 编辑器、`/client/` 学习端和 [MCP 网关](13-MCP接入.md)。下文保留最初的设计和验收计划，手机端 `/api` 和手机确认队列已下线。
 
-## 0 现状基线
+## 0 设计时的基线
 
 已有能力：
 
 - 组 / 卷树（`components/Sidebar.tsx`）、卷头与卷型下拉（`components/SheetBar.tsx`）
-- 卷内搜索与四档筛选（`App.tsx`）
+- 卷内搜索与题型 / 难度筛选、题库概览（题量 / 难度分布 / 缺项，点选即筛）（`App.tsx`）
 - 题目卡、材料多题编辑、分组板（`components/QuestionCard.tsx`、`MaterialList.tsx`、`GroupBoard.tsx`）
 - 校验汇总与跳转（`components/IssuePane.tsx`）
 - 粘贴 / Excel 导入（`importx.ts`、`paste.ts`）
@@ -30,7 +33,7 @@
 - 搜索仅限当前卷，且在前端整卷过滤
 - 讲解脚本无播放预览，`optionKey` 为自由文本
 - 校验三处各自实现：webeditor `localIssues`、MCP zod、Android `LessonScripts` + `DisciplineSpecValidator`
-- `tools/webeditor`、`tools/qbank-mcp` 的测试未进 CI
+- `frontend`、`tools/qbank-mcp` 的测试现已纳入 [CI](../.github/workflows/ci.yml)
 
 ## 1 目标与非目标
 
@@ -38,7 +41,8 @@
 
 **非目标**：
 
-- 不在 Web 端做题、交卷、改分，不展示个人书签 / 播放进度 / 笔迹
+- 不在 Web 端改分、自评或覆盖既有记录；不展示个人书签 / 播放进度 / 笔迹
+- Web 在线练习只产生新记录（与 Android 走同一条 `/v1/sync/push` 上行），不回写题库内容
 - 不做 AI 自动批改与讲稿生成，保持人工讲解定位
 - 不把导入权威搬到浏览器，App 仍是导入与写库的唯一权威
 - 不引入在线依赖，保持零依赖与离线可用
@@ -96,21 +100,40 @@
 - 修复动作仅限「就地改字段 / 标记跳过 / 整批撤销」，不做自动局部重排，避免为一题毁整卷。
 - 权威性：预览通过后仍走既有发布 + 手机确认；App 侧导入器保持不变。
 
-### 3.6 记录与报告（保持只读）
+### 3.6 记录与报告（只读 + 练习入口）
 
-- `RecordsPane` 只读展示成绩与逐题对错；新增「待评分 / 待补答案」计数展示。
-- 不提供改分、自评确认、AI 建议触发；不新增任何记录级写接口。
+- `RecordsPane` 只读展示成绩与逐题对错，并展示「待评分 / 待补答案」计数；可从记录发起错题重练。
+- 详情页提供「错题重练」：只挑已判、答错且作答过的题重新组卷；交卷后另存一条 `sourceType=wrong` 的新记录，开考时固化题集。
+- 每道题提供「讲解」入口和收藏星标；收藏独立于记录 marked，答对不会自动取消。
+- 人工评分、AI 建议触发仍只在 Android 评分台；Web 不新增人工改分入口，只能查看服务端已确认结果。
+
+### 3.6.1 Web 在线练习与讲解播放器（新增）
+
+- **入口**：编辑器卷头「练习本卷」；记录详情的「错题重练」。
+- **作答**（`exam.ts`、`components/ExamOverlay.tsx`）：按卷面顺序渲染，支持单选 / 多选 / 不定项 / 判断 / 多空填空（含数值容差与单位）/ 主观题 / 配对 / 排序；答题卡跳题、用时计时、交卷前未答确认。
+- **判分**：对齐 Android `engine/Judge.kt`（选择集合比对、判断宽松归一、多空按空给分、配对 / 排序按命中比例、主观题默认转人工），报告中逐题给出对错、得分、你的答案与参考答案。
+- **记录**：交卷后通过 `/v1/sync/push` 写 `record` + `record_answer`，与 Android 同链路；非服务端模式只在页面出报告，不落记录。
+- **讲解播放器**（`components/LessonPlayer.tsx`）：按服务端脚本的可见步骤顺序分步翻页，支持目录、重点跳转、讲稿「全文 / 仅重点 / 隐藏」与版式「专注 / 原文 / 提词」；脚本未保存时按题目内容生成默认大纲。不读写书签、进度、笔迹。
 
 ### 3.7 校验同源与契约测试（工程）
 
 - 抽出共享 schema（复用 `tools/qbank-mcp/src/schema.ts` 与 `lesson-schema.ts`），webeditor 与 MCP 同时引用；Android 侧以同名 fixture 单测对齐（含内容指纹算法）。
 - 契约测试：一份 fixture（多空 / 数值 / 配对 / 排序 / 主观 / 讲解脚本）分别跑 Web 校验、MCP 校验、Android `LessonScripts.validate` 与 `DisciplineSpecValidator`，三者结论必须一致。
-- CI 增补 `tools/webeditor`（`vitest run`）与 `tools/qbank-mcp` 测试 job，纳入分支推送门禁。
+- CI 增补 `frontend`（`vitest run`）与 `tools/qbank-mcp` 测试 job，纳入分支推送门禁。
 
 ### 3.8 渲染一致性（公式 / 表格 / 图表）
 
 - Web 预览与 App 统一 KaTeX 版本与 `trust:false` 策略。
 - 预览区标注与 App 可能有差异的位置（裸表格、chart、行内格式），以 [17 Markdown 解析与两端一致性评估](17-markdown解析与两端一致性评估.md) 的缺口清单作为已知差异表。
+
+### 3.9 开考模板、浏览器草稿与复习中心（2026-12）
+
+- **开考模板**（`src/session.ts`）：整卷考试 / 即时练习 / 背题 / 错题重练 / 收藏重练 / 到期复习 / 本次错题重练七种入口，与 Android `SessionPolicy` 同口径解析 `mode/source/settings`。
+  - 考试交卷前不揭示答案与解析；练习和复习需「确认本题」后揭示；背题只读、不建记录、不写成绩与复习。
+- **浏览器草稿**（`src/exam-draft.ts`）：IndexedDB 按 `clientSessionId` 保存结构化答案、标记与位置，localStorage 只存指向当前会话的指针；500ms 防抖，刷新/意外关闭后恢复。IndexedDB 不可用或配额失败时在答题页显示导出提示，不静默丢稿。
+- **跨端会话**：开考即用稳定 gid（`web-<clientSessionId>`）在服务端建 `ongoing` 记录；作答按 `recordGid:questionGid` + `baseRev` 上行 `draft_answer`。同题 409 时保留本机并提示「保留本机 / 使用云端」，显式 `use_local` 才覆盖；交卷复用同一 gid。
+- **复习中心**（`src/review.ts`、`components/ReviewPane.tsx`）：到期 / 薄弱 / 收藏 / 已掌握 / 不再复习五视图；固定阶梯 `[1,2,4,7,15,30]`，支持包含部分正确、单题暂停/恢复、取消收藏。事件按 `recordGid:questionGid:answerRev` 去重，删除来源记录写撤回。
+- **统计**：服务端 `GET /v1/records/stats` 按模板 / 来源 / 卷种 / 模块聚合；Web 记录页只展示逐条明细，聚合数字以该接口为准。
 
 ## 4 接口契约增量
 
@@ -144,7 +167,8 @@
 | S1 规格可视化 | 3.2 + 3.7 校验同源 + CI 补测 | 多空 / 数值 / 配对 / 排序 / 主观五类题可全程不碰裸 JSON 完成编辑；三端校验结论一致 |
 | S2 卷型与讲解预览 | 3.1 + 3.3 | 改卷型不动 `subject`；预览与 Android 播放器可见步骤顺序、讲稿三档一致；保存后 `contentVersion` 与指纹一致 |
 | S3 检索与查重 | 3.4 | 千题卷搜索不整卷扫描、响应稳定；查重可并排对比 |
-| S4 导入预览与只读边界 | 3.5 + 3.6 | 九类异常全部可见可修；Web 无任何记录级写路径 |
+| S4 导入预览与记录边界 | 3.5 + 3.6 | 九类异常全部可见可修；记录只读，但可发起错题重练与收藏，不提供人工改分 |
+| S5 Web 开考与练习 | 3.6.1 + 3.9 | 八类题型可作答交卷并出报告；草稿刷新可恢复；六种开考模板与复习中心可用 |
 
 ## 8 风险
 

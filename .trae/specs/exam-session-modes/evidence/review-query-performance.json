@@ -1,0 +1,17 @@
+{
+  "task": "TR-12.2 复习查询性能",
+  "capturedAt": "2026-12-06",
+  "device": "sdk_gphone_x86_64 / API 30 (fenbi-test AVD)",
+  "dataset": "1000 道题 + 1000 条 question_review_state（一半 wrong、一半 partial，due_at 均在过去）",
+  "iterations": 50,
+  "command": "gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.lytree.qbank.ReviewQueryPerformanceTest",
+  "result": "passed（三条查询 P95 均 ≤200ms）",
+  "logcat": [
+    "ReviewPerf: device=sdk_gphone_x86_64 api=30 n=1000 iters=50 due(p50=1 p95=2 max=3.6127) wrong(p50=1 p95=3 max=3.6891) review(p50=1 p95=2 max=5.3603) ms"
+  ],
+  "queries": {
+    "dueReviewQuestionIds(now, 200)": { "p50": 1, "p95": 2, "max": 3.6127 },
+    "wrongQuestionIds(true, 500)": { "p50": 1, "p95": 3, "max": 3.6891 },
+    "reviewQuestionIds('due', 500)": { "p50": 1, "p95": 2, "max": 5.3603 }
+  }
+}

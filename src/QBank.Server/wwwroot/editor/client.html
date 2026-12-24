@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>题库学习端</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('fenbi.lan-editor.theme')
+        var dark = saved === 'dark' || (saved !== 'light' &&
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+      } catch (e) {}
+      try {
+        var atmo = localStorage.getItem('fenbi.lan-editor.atmosphere')
+        if (atmo !== 'dawn' && atmo !== 'dusk') atmo = 'mist'
+        document.documentElement.setAttribute('data-atmosphere', atmo)
+      } catch (e) {
+        document.documentElement.setAttribute('data-atmosphere', 'mist')
+      }
+      try {
+        var s = parseFloat(localStorage.getItem('fenbi.lan-editor.ui-scale') || '')
+        if (s >= 0.5 && s <= 2 && s !== 1) document.documentElement.style.setProperty('zoom', String(s))
+      } catch (e) {}
+    })()
+  </script>
+  <script type="module" crossorigin src="/web/assets/client-CXLYne86.js"></script>
+  <link rel="modulepreload" crossorigin href="/web/assets/rolldown-runtime-XKyaHtl9.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/reactivity.esm-bundler-DhHWthaE.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/defineProperty-BbfpZ9Tg.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/server-api-y9E9NvR2.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/server-edit-DsIyZiEF.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/api-xNF5Z1U5.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/offline-db-Bzm6CgEV.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/util-CD3reO-X.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/paper-store-CxQk7ZCc.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/xingce-CzzjifAI.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/preload-helper-C6FXZGv_.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/store-B8hPtGGO.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/review-DRiDgQ9D.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/qview-SxAYZ7Y2.js">
+  <link rel="modulepreload" crossorigin href="/web/assets/styles-C0j1A2oS.js">
+  <link rel="stylesheet" crossorigin href="/web/assets/styles-DzMbOQN6.css">
+  <link rel="stylesheet" crossorigin href="/web/assets/client-CHwXUPhV.css">
+</head>
+<body>
+  <div id="app"></div>
+</body>
+</html>

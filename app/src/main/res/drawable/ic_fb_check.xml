@@ -7,7 +7,7 @@
     android:viewportHeight="24">
     <path
         android:pathData="M20,6.7 L9.7,17.2 L4,11.4"
-        android:strokeColor="@color/fb_white"
+        android:strokeColor="@color/fb_text_on_primary"
         android:strokeWidth="2.6"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

@@ -124,14 +124,31 @@ class StructuredAnswerTouchTest {
         ) as ExamActivity
     }
 
+    /**
+     * 新会话按 recordId + questionId 写 draft_answers；旧入口/旧记录才写 exam_progress。
+     * 两种存储都读，避免测试把“新草稿路径”误判成丢答案。
+     */
     private fun progressState(questionId: Long) =
         db.writableDatabase.rawQuery(
             "SELECT answers FROM exam_progress WHERE paper_id=? AND scope=''",
             arrayOf(paperId.toString())
         ).use { c ->
-            assertTrue("应有草稿进度", c.moveToFirst())
-            com.lytree.qbank.data.model.ProgressAnswerEnvelope.decode(c.getString(0))
-                ?.states?.get(questionId)
+            if (c.moveToFirst()) {
+                return@use com.lytree.qbank.data.model.ProgressAnswerEnvelope.decode(c.getString(0))
+                    ?.states?.get(questionId)
+            }
+            val recordId = db.writableDatabase.rawQuery(
+                "SELECT id FROM records WHERE paper_id=? ORDER BY id DESC LIMIT 1",
+                arrayOf(paperId.toString())
+            ).use { r -> if (r.moveToFirst()) r.getLong(0) else 0L }
+            assertTrue("应有会话记录", recordId > 0L)
+            db.writableDatabase.rawQuery(
+                "SELECT answer_json FROM draft_answers WHERE record_id=? AND question_id=?",
+                arrayOf(recordId.toString(), questionId.toString())
+            ).use { d ->
+                assertTrue("应有草稿进度", d.moveToFirst())
+                com.lytree.qbank.data.model.AnswerState.fromEnvelopeJson(d.getString(0), questionId)
+            }
         }
 
     private fun clickText(text: String) {

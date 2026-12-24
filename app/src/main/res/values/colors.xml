@@ -1,264 +1,327 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   ============================================================================
-  色板（全站唯一来源）—— 淡紫色调
+  色板（全站唯一来源）—— 雾白紫（Mist White & Violet · 暗色对齐版）
   ============================================================================
+  依据《雾白紫品牌色跨端视觉与设计系统方案（HTML 暗色对齐版）》：
+  雾白画布 + 冷暮紫主色 + 五级中性黑夜间海拔 + 晴岚紫暗色锚点。
+
   分四组，从上到下是「越具体 → 越通用」的反向顺序，改主题只改这一处：
 
-    1. 品牌色       fb_primary / _deep / _soft / _bg
+    1. 品牌色       fb_primary / _solid / _deep / _soft / _bg
     2. 中性色       页面底 / 卡面 / 填充 / 分割线 / 描边
     3. 文字层级     title > body > secondary > tertiary > meta > hint
     4. 语义状态     success(对) / danger(错) / warning(部分分)
+                    与 Web 端同值，跨端同一份记录不能变色
 
   规则：
   · 布局里**不允许出现 #RRGGBB**，一律引用本文件的令牌（drawable 同理）。
-  · 旧名（fb_blue / primary / right / wrong …）保留为别名，只为不改动老代码，
-    新代码一律用新名。别名段在文件末尾，且有注释标注「兼容」。
-  · 夜间色集中在 fb_night_*，答题页按需显式换色，不走系统 DayNight。
+  · 主紫 #7664A0 做「实心填充」（按钮 / 胶囊 / 徽章 / 选中圆点），
+    其上文字用 fb_text_on_primary（#FFFFFF）。
+  · 文字 / 图标 / 描边一律用 fb_primary（冷暮紫 #5B4A83）。
+  · 夜间色集中在 fb_night_*，采用五级中性黑阶（#121212 → #2C2C2C），
+    主品牌锚点为晴岚紫 #C0B2E5，不走系统 DayNight。
 -->
 <resources>
 
     <!-- ==================== 1. 品牌色 ==================== -->
-    <!-- 主紫：按钮 / 选中态 / 已答 / 强调数字 -->
-    <!-- #6D4CE0 在白底/浅紫底上均达到普通文字 WCAG AA 4.5:1；白字对比度 5.58:1 -->
-    <color name="fb_primary">#6D4CE0</color>
-    <!-- 按下态 / 深一档的主紫 -->
-    <color name="fb_primary_deep">#5A3AD6</color>
-    <!-- 主紫淡底：次级按钮、选中标签（比 fb_primary_bg 更浅） -->
-    <color name="fb_primary_soft">#F1EAFF</color>
+    <!-- 冷暮紫：文字 / 图标 / 描边 / 焦点 -->
+    <color name="fb_primary">#5B4A83</color>
+    <!-- 冷暮紫实心：主按钮 / 选中胶囊 / 选中圆点；配白字 fb_text_on_primary -->
+    <color name="fb_primary_solid">#7664A0</color>
+    <!-- 按下态 / 深一档的主紫（暮紫深调） -->
+    <color name="fb_primary_deep">#3B3355</color>
+    <!-- 主紫淡底：次级按钮、选中标签（薄雾紫） -->
+    <color name="fb_primary_soft">#F1ECFA</color>
     <!-- 主紫标签底：题型标签 / 浅紫次级按钮 -->
-    <color name="fb_primary_bg">#F5F1FF</color>
+    <color name="fb_primary_bg">#F1ECFA</color>
     <!-- 主紫淡环：答题卡「当前题」外环 -->
-    <color name="fb_primary_ring">#ECE1FF</color>
-    <!-- 主紫光晕：选中徽标外圈（12% 主紫） -->
-    <color name="fb_primary_glow">#1F7C5CFC</color>
-    <!-- 主紫上的文字 / 图标 -->
+    <color name="fb_primary_ring">#D5CBE9</color>
+    <!-- 主紫光晕：选中徽标外圈（12% 冷暮紫） -->
+    <color name="fb_primary_glow">#1F7664A0</color>
+    <!-- 主紫实心上的文字 / 图标 -->
     <color name="fb_white">#FFFFFF</color>
 
     <!-- ==================== 2. 中性色 ==================== -->
-    <!-- 页面底色（卡片浮在它上面），微微带紫 -->
-    <color name="fb_page_bg">#FAF9FD</color>
+    <!-- 页面底色（雾白画布，消除纯白眩光） -->
+    <color name="fb_page_bg">#F6F5F8</color>
     <!-- 卡片 / 顶栏 / 底栏 / 卷面 -->
     <color name="fb_card_bg">#FFFFFF</color>
     <color name="fb_sheet_bg">#FFFFFF</color>
 
     <!-- 填充（灰底小控件） -->
-    <!-- 通用浅灰填充：搜索框底 / 未选中胶囊 / 笔记解析底 / 表单只读行 -->
-    <color name="fb_fill">#F6F5F9</color>
+    <!-- 通用浅雾填充：搜索框底 / 未选中胶囊 / 笔记解析底 / 表单只读行 -->
+    <color name="fb_fill">#EEEDF3</color>
     <!-- 答题卡未答格子 -->
-    <color name="fb_fill_weak">#F6F5F9</color>
+    <color name="fb_fill_weak">#EEEDF3</color>
     <!-- 分段控件轨道 -->
-    <color name="fb_fill_track">#F3F2F6</color>
+    <color name="fb_fill_track">#EEEDF3</color>
     <!-- 列表首字母分组头 -->
-    <color name="fb_fill_header">#F6F4FA</color>
+    <color name="fb_fill_header">#EEEDF3</color>
     <!-- 输入框 / 未选选项描边 -->
-    <color name="fb_border">#E8E6EE</color>
+    <color name="fb_border">#DAD6E3</color>
 
     <!-- 分割线 -->
     <!-- 常规分割线（卡片内 / 栏底）：0.5dp -->
-    <color name="fb_divider">#F1EFF5</color>
+    <color name="fb_divider">#E5E2EC</color>
     <!-- 卷面题间细线：比 fb_divider 再浅一点，白底上不抢眼 -->
-    <color name="fb_question_divider">#F0EEF4</color>
+    <color name="fb_question_divider">#E5E2EC</color>
 
     <!-- ==================== 3. 文字层级 ==================== -->
-    <!-- 标题 / 题干 / 正文主色（六级里的最重一级） -->
-    <color name="fb_text_title">#1E1B26</color>
+    <!-- 标题 / 题干 / 正文主色（曜石黑） -->
+    <color name="fb_text_title">#23212B</color>
     <!-- 与 title 同值，语义上用于长正文（题干、解析） -->
-    <color name="fb_text_body">#1E1B26</color>
+    <color name="fb_text_body">#23212B</color>
     <!-- 与 title 同值，供按语义命名的代码使用 -->
-    <color name="fb_text_primary">#1E1B26</color>
-    <!-- 次级正文：选项正文、释义 -->
-    <color name="fb_text_secondary">#403C4F</color>
-    <!-- 三级正文：说明条、提示 -->
-    <color name="fb_text_tertiary">#615D67</color>
-    <!-- 元信息：副标题、计数 -->
-    <color name="fb_text_meta">#6F6977</color>
+    <color name="fb_text_primary">#23212B</color>
+    <!-- 次级正文：选项正文、释义（冷岩灰） -->
+    <color name="fb_text_secondary">#625E70</color>
+    <!-- 三级正文：说明条、提示（手机端画布上仍需过 AA） -->
+    <color name="fb_text_tertiary">#625E70</color>
+    <!-- 元信息：副标题、计数；浅紫底也须达到 WCAG AA -->
+    <color name="fb_text_meta">#5D6370</color>
     <!-- 分组标题（答题卡分组 / 列表分组头），与 meta 同值 -->
-    <color name="fb_text_group">#6F6977</color>
-    <!-- 输入提示也承载操作说明，不能用过浅的装饰色；禁用态可单独降低 alpha -->
-    <color name="fb_text_hint">#6F6977</color>
-    <!-- 空态图标、chevron 这类装饰性线条 -->
-    <color name="fb_text_placeholder">#C5C1CE</color>
+    <color name="fb_text_group">#5D6370</color>
+    <!-- 输入提示也承载操作说明；禁用态可单独降低 alpha -->
+    <color name="fb_text_hint">#5D6370</color>
+    <!-- 空态图标、chevron 等装饰默认与元信息同值，避免图标语义不清 -->
+    <color name="fb_text_placeholder">#5D6370</color>
+    <!-- 冷暮紫实心上的文字：白字（7.19:1） -->
     <color name="fb_text_on_primary">#FFFFFF</color>
+    <color name="fb_text_disabled">#8B91A0</color>
 
     <!-- ==================== 4. 语义状态 ==================== -->
-    <color name="fb_success">#21B36B</color>
-    <color name="fb_success_bg">#E8F8F0</color>
-    <color name="fb_danger">#FF430F</color>
-    <color name="fb_danger_bg">#FDEDED</color>
-    <color name="fb_warning">#F5A623</color>
-    <color name="fb_warning_bg">#FFF6E6</color>
+    <!-- 判分色与 Web 端同值，跨端同一份记录不能变色（去荧光矿物色） -->
+    <color name="fb_success">#248A6E</color>
+    <color name="fb_success_bg">#E3F5F0</color>
+    <color name="fb_danger">#C8465D</color>
+    <color name="fb_danger_bg">#FCE8EC</color>
+    <color name="fb_warning">#B87A28</color>
+    <color name="fb_warning_bg">#FDF3E3</color>
+    <color name="fb_info">#46689E</color>
+    <color name="fb_info_bg">#EBF0FA</color>
+    <color name="fb_info_text">#3A5580</color>
+    <color name="fb_success_text">#15785C</color>
+    <color name="fb_danger_text">#A52F45</color>
+    <color name="fb_warning_text">#8A5A06</color>
+    <color name="fb_border_strong">#C9C2DC</color>
 
     <!-- ==================== 5. 题面组件 ==================== -->
-    <!-- 题型标签（浅紫底 / 主紫字） -->
-    <color name="fb_type_tag_bg">#F5F1FF</color>
-    <color name="fb_type_tag_text">#7C5CFC</color>
+    <!-- 题型标签（薄雾紫底 / 冷暮紫字） -->
+    <color name="fb_type_tag_bg">#F1ECFA</color>
+    <color name="fb_type_tag_text">#5B4A83</color>
     <!-- 选项圆形徽标 -->
-    <color name="fb_circle_stroke">#4DCBD1DC</color>
-    <color name="fb_circle_text">#8A86A8</color>
-    <color name="fb_circle_fill">#7C5CFC</color>
+    <color name="fb_circle_stroke">#575D4F85</color>
+    <color name="fb_circle_text">#625E70</color>
+    <color name="fb_circle_fill">#5B4A83</color>
     <color name="fb_circle_on">#FFFFFF</color>
     <!-- 选项徽标「已排除（打叉）」态：灰实心圆 + 稍深一档的字母 -->
-    <color name="fb_circle_crossed_fill">#E6E4EC</color>
-    <color name="fb_circle_crossed_text">#A8A4B6</color>
+    <color name="fb_circle_crossed_fill">#DAD6E3</color>
+    <color name="fb_circle_crossed_text">#8E95A5</color>
     <!-- 选项正文（比题干略柔） -->
-    <color name="fb_option_text">#403C4F</color>
+    <color name="fb_option_text">#625E70</color>
     <!-- 模块说明卡（资料分析 / 常识判断这类模块头） -->
-    <color name="fb_module_bg">#F5EFFF</color>
-    <color name="fb_module_title">#1E1B26</color>
+    <color name="fb_module_bg">#EEEDF3</color>
+    <color name="fb_module_title">#23212B</color>
     <!-- 材料区 / 表格 / 分屏左栏 -->
-    <color name="fb_material_bg">#FBFAFD</color>
-    <!-- 材料节点卡：比卷面白底深半档的灰紫，树形卷面里它是一块「父节点」容器 -->
-    <color name="fb_material_panel">#F8F6FB</color>
+    <color name="fb_material_bg">#F6F5F8</color>
+    <!-- 材料节点卡：比卷面白底深半档的灰，树形卷面里它是一块「父节点」容器 -->
+    <color name="fb_material_panel">#EEEDF3</color>
     <!-- 树脊线 / 题目节点描边：比分割线深一点，浅底上要看得见 -->
-    <color name="fb_tree_rail">#D0C9E4</color>
+    <color name="fb_tree_rail">#C4B7E6</color>
     <!-- 题目节点圆心：与卷面同色，脊线穿过去时被它截断，节点才立得起来 -->
     <color name="fb_tree_node_fill">#FFFFFF</color>
-    <color name="fb_split_bg">#FBFAFD</color>
-    <color name="fb_table_header_bg">#F5F3F8</color>
-    <color name="fb_table_line">#DCD8E3</color>
+    <color name="fb_split_bg">#F6F5F8</color>
+    <color name="fb_table_header_bg">#EEEDF3</color>
+    <color name="fb_table_line">#D9DDE5</color>
     <!-- 解析 / 笔记这类浅底块 -->
-    <color name="fb_note_bg">#F6F5F9</color>
-    <!-- 「解析」标题前的双圆图标：前一枚是主紫，后一枚是同色系压淡 -->
-    <color name="fb_analysis_icon_front">#7C5CFC</color>
-    <color name="fb_analysis_icon_back">#C2AFF0</color>
+    <color name="fb_note_bg">#EEEDF3</color>
+    <!-- 「解析」标题前的双圆图标：前一枚是冷暮紫，后一枚是同色系压淡 -->
+    <color name="fb_analysis_icon_front">#7667A3</color>
+    <color name="fb_analysis_icon_back">#C4B7E6</color>
 
     <!-- ==================== 6. 顶栏 / 导航 ==================== -->
     <color name="fb_bar_bg">#FFFFFF</color>
-    <color name="fb_icon">#403C4F</color>
-    <color name="fb_icon_on">#7C5CFC</color>
-    <color name="fb_timer_bg">#F5F2FA</color>
-    <color name="fb_timer_text">#4F4A68</color>
-    <color name="fb_nav_normal">#8C8895</color>
-    <color name="fb_nav_selected">#7C5CFC</color>
+    <color name="fb_icon">#625E70</color>
+    <color name="fb_icon_on">#5B4A83</color>
+    <color name="fb_timer_bg">#EEEDF3</color>
+    <color name="fb_timer_text">#625E70</color>
+    <color name="fb_nav_normal">#625E70</color>
+    <color name="fb_nav_selected">#5B4A83</color>
     <!-- 水波纹 / 行按下底 -->
-    <color name="fb_ripple">#1A7C5CFC</color>
-    <color name="fb_row_press">#F7F5FA</color>
+    <color name="fb_ripple">#1F7664A0</color>
+    <color name="fb_row_press">#EEEDF3</color>
 
     <!-- ==================== 7. 答题卡弹层 ==================== -->
-    <!-- 遮罩只压暗 40%：弹层是透明窗口，下面的答题页要透出来 -->
-    <color name="fb_sheet_mask">#66000000</color>
-    <color name="fb_card_num_answered">#7C5CFC</color>
-    <color name="fb_card_num_blank_bg">#F6F5F9</color>
-    <color name="fb_card_num_blank_stroke">#F6F5F9</color>
-    <color name="fb_card_num_blank_text">#403C4F</color>
-    <color name="fb_card_num_marked">#FF8A3D</color>
-    <color name="fb_card_num_favorite">#F2557A</color>
+    <!-- 遮罩只压暗：弹层是透明窗口，下面的答题页要透出来 -->
+    <color name="fb_sheet_mask">#73050505</color>
+    <color name="fb_card_num_answered">#5B4A83</color>
+    <color name="fb_card_num_blank_bg">#EEEDF3</color>
+    <color name="fb_card_num_blank_stroke">#EEEDF3</color>
+    <color name="fb_card_num_blank_text">#625E70</color>
+    <color name="fb_card_num_marked">#C4A47C</color>
+    <color name="fb_card_num_favorite">#C4A47C</color>
 
     <!-- ==================== 7.1 成绩报告 ==================== -->
-    <!-- 「考试情况」卡双层渐变：自上而下褪白的底色 / 右上角主紫光斑（复刻粉笔成绩报告卡1） -->
-    <color name="fb_report_hero_top">#F2EEFF</color>
-    <color name="fb_report_hero_glow">#D9CCFE</color>
-    <color name="fb_report_hero_glow_soft">#EFE9FF</color>
+    <!-- 「考试情况」卡双层渐变：自上而下褪白的底色 / 右上角冷暮紫光斑 -->
+    <color name="fb_report_hero_top">#E9E7F0</color>
+    <color name="fb_report_hero_glow">#D5CBE9</color>
+    <color name="fb_report_hero_glow_soft">#F4F3F8</color>
     <color name="fb_report_hero_fade">#00FFFFFF</color>
 
     <!-- ==================== 8. 分段控件 / 开关 ==================== -->
-    <color name="fb_segment_bg">#F3F2F6</color>
+    <color name="fb_segment_bg">#EEEDF3</color>
     <color name="fb_segment_sel_bg">#FFFFFF</color>
-    <color name="fb_segment_text">#615D67</color>
-    <color name="fb_segment_text_sel">#1E1B26</color>
+    <color name="fb_segment_text">#625E70</color>
+    <color name="fb_segment_text_sel">#23212B</color>
     <!-- 自绘开关（FbSwitchView）：轨道关态 / 滑块 -->
-    <color name="fb_switch_track_off">#E7E5EC</color>
-    <color name="fb_switch_track_off_night">#3A3D45</color>
+    <color name="fb_switch_track_off">#DAD6E3</color>
+    <color name="fb_switch_track_off_night">#2E2E2E</color>
     <color name="fb_switch_thumb">#FFFFFF</color>
-    <color name="fb_switch_thumb_night">#E6E7EA</color>
-    <!-- 色点未选中的细描边（10% 黑） -->
-    <color name="fb_dot_stroke">#1A000000</color>
+    <color name="fb_switch_thumb_night">#EDEDED</color>
+    <!-- 色点未选中的细描边（10% 冷暮紫） -->
+    <color name="fb_dot_stroke">#1A5D4F85</color>
 
     <!-- ==================== 8.1 图表色板 ==================== -->
     <!-- 材料里的折线 / 柱状图：日间 5 色、夜间 5 色，顺序固定，同一题型配色一致 -->
-    <color name="fb_chart_1">#7C5CFC</color>
-    <color name="fb_chart_2">#FF8A3D</color>
-    <color name="fb_chart_3">#21B36B</color>
-    <color name="fb_chart_4">#3C7CFC</color>
-    <color name="fb_chart_5">#E5484D</color>
-    <color name="fb_chart_night_1">#A78BFA</color>
-    <color name="fb_chart_night_2">#FFB070</color>
-    <color name="fb_chart_night_3">#4ECA8D</color>
-    <color name="fb_chart_night_4">#7EA3FF</color>
-    <color name="fb_chart_night_5">#FF8A8A</color>
+    <color name="fb_chart_1">#5B4A83</color>
+    <color name="fb_chart_2">#C4A47C</color>
+    <color name="fb_chart_3">#248A6E</color>
+    <color name="fb_chart_4">#46689E</color>
+    <color name="fb_chart_5">#C8465D</color>
+    <color name="fb_chart_night_1">#C0B2E5</color>
+    <color name="fb_chart_night_2">#EBD4AE</color>
+    <color name="fb_chart_night_3">#7BB5A3</color>
+    <color name="fb_chart_night_4">#8FA1C4</color>
+    <color name="fb_chart_night_5">#DE7E8F</color>
 
     <!-- ==================== 9. 弹窗 ==================== -->
     <color name="fb_dialog_bg">#FFFFFF</color>
-    <color name="fb_dialog_text">#1E1B26</color>
-    <color name="fb_btn_ghost_bg">#E4DAFF</color>
-    <color name="fb_btn_ghost_text">#7C5CFC</color>
+    <color name="fb_dialog_text">#23212B</color>
+    <color name="fb_btn_ghost_bg">#EEEDF3</color>
+    <color name="fb_btn_ghost_text">#5B4A83</color>
 
     <!-- ==================== 10. 夜间模式 ==================== -->
     <!--
       触发方式：答题页「更多 → 夜间」，由 ExamActivity 逐层 setBackgroundColor / setTextColor 应用，
       不走系统 DayNight（否则 Spinner 等系统控件在深色系统下会白底白字）。
+      底色采用五级中性黑实色海拔（#121212 → #2C2C2C），禁止紫调与纯黑。
     -->
-    <color name="fb_night_bg">#18161C</color>
-    <color name="fb_night_card">#252329</color>
-    <color name="fb_night_bar">#1C1A21</color>
-    <color name="fb_night_text">#D9D8DD</color>
+    <color name="fb_night_bg">#121212</color>
+    <color name="fb_night_card">#212121</color>
+    <color name="fb_night_bar">#212121</color>
+    <color name="fb_night_text">#EDEDED</color>
     <!-- 题干 / 选项正文：比标题略柔，长文不刺眼 -->
-    <color name="fb_night_text_body">#CBCBD3</color>
-    <color name="fb_night_text_meta">#908E9D</color>
-    <color name="fb_night_icon">#C9C8D2</color>
-    <color name="fb_night_divider">#2F2D38</color>
-    <!-- 卷面：题间分隔线 / 模块说明卡（夜间把浅紫渐变压成一块深色圆角） -->
-    <color name="fb_night_sheet_bg">#18161C</color>
-    <color name="fb_night_question_divider">#26242B</color>
-    <color name="fb_night_module_bg">#221F29</color>
-    <!-- 题型标签：主紫压暗后仍保持可读 -->
-    <color name="fb_night_tag_bg">#2D2A3A</color>
-    <color name="fb_night_tag_text">#B39DFF</color>
+    <color name="fb_night_text_body">#B3B3B3</color>
+    <color name="fb_night_text_meta">#969696</color>
+    <color name="fb_night_icon">#B3B3B3</color>
+    <color name="fb_night_divider">#2E2E2E</color>
+    <color name="fb_night_border_strong">#404040</color>
+    <color name="fb_night_text_disabled">#757575</color>
+    <color name="fb_night_text_on_primary">#050505</color>
+    <color name="fb_night_primary">#C0B2E5</color>
+    <color name="fb_night_primary_pressed">#C4B7E6</color>
+    <color name="fb_night_primary_bg">#29C0B2E5</color>
+    <color name="fb_night_primary_border">#47C0B2E5</color>
+    <color name="fb_night_ripple">#33B3A4DB</color>
+    <color name="fb_night_row_press">#2C2C2C</color>
+    <color name="fb_night_success">#7BB5A3</color>
+    <color name="fb_night_success_bg">#1F332D</color>
+    <color name="fb_night_on_success">#050505</color>
+    <color name="fb_night_on_danger">#050505</color>
+    <color name="fb_night_success_text">#9CCBB9</color>
+    <color name="fb_night_danger">#DE7E8F</color>
+    <color name="fb_night_danger_bg">#381E24</color>
+    <color name="fb_night_danger_text">#EBA3AF</color>
+    <color name="fb_night_warning">#E0B075</color>
+    <color name="fb_night_warning_bg">#362814</color>
+    <color name="fb_night_warning_text">#EBC48F</color>
+    <color name="fb_night_info">#8FA1C4</color>
+    <color name="fb_night_info_bg">#212836</color>
+    <color name="fb_night_info_text">#B3C1DC</color>
+    <color name="fb_night_card_num_answered">#C0B2E5</color>
+    <color name="fb_night_card_num_blank_bg">#2C2C2C</color>
+    <color name="fb_night_card_num_blank_text">#B3B3B3</color>
+    <color name="fb_night_card_num_marked">#E0B075</color>
+    <color name="fb_night_card_num_favorite">#EBD4AE</color>
+    <!-- 卷面：题间分隔线 / 模块说明卡 -->
+    <color name="fb_night_sheet_bg">#121212</color>
+    <color name="fb_night_question_divider">#2E2E2E</color>
+    <color name="fb_night_module_bg">#171717</color>
+    <!-- 题型标签：晴岚紫 16% 深底 + 高亮紫字 -->
+    <color name="fb_night_tag_bg">#29C0B2E5</color>
+    <color name="fb_night_tag_text">#C4B7E6</color>
     <!-- 材料 / 笔记 / 解析等次级面板 -->
-    <color name="fb_night_material_bg">#201E25</color>
-    <!-- 材料节点卡（夜间）：比卷面亮半档，跟白天的「浅灰块」同一个位置关系 -->
-    <color name="fb_night_material_panel">#211F27</color>
-    <!-- 树脊线（夜间）：暗底上压成一条几乎看不出的线，节点靠主紫点住 -->
-    <color name="fb_night_tree_rail">#403E50</color>
-    <color name="fb_night_tree_node_fill">#18161C</color>
-    <color name="fb_night_note_bg">#211F26</color>
+    <color name="fb_night_material_bg">#171717</color>
+    <!-- 材料节点卡（夜间）：与内嵌面板同层 -->
+    <color name="fb_night_material_panel">#171717</color>
+    <!-- 树脊线（夜间）：微光描边层 -->
+    <color name="fb_night_tree_rail">#404040</color>
+    <color name="fb_night_tree_node_fill">#121212</color>
+    <color name="fb_night_note_bg">#171717</color>
     <!-- 选项圆形徽标未选态 -->
-    <color name="fb_night_circle_stroke">#4A4758</color>
-    <color name="fb_night_circle_text">#9C99AC</color>
+    <color name="fb_night_circle_stroke">#404040</color>
+    <color name="fb_night_circle_text">#B3B3B3</color>
     <!-- 选项徽标「已排除（打叉）」态（夜间） -->
-    <color name="fb_night_circle_crossed_fill">#2D2B37</color>
-    <color name="fb_night_circle_crossed_text">#706E7D</color>
+    <color name="fb_night_circle_crossed_fill">#2C2C2C</color>
+    <color name="fb_night_circle_crossed_text">#757575</color>
     <!-- 更多面板 / 分段控件 / 手写工具条 -->
-    <color name="fb_night_panel_bg">#2B2A33</color>
-    <color name="fb_night_segment_bg">#232129</color>
-    <color name="fb_night_segment_sel_bg">#3F3D49</color>
-    <color name="fb_night_segment_text">#908E9D</color>
-    <color name="fb_night_segment_text_sel">#E6E7EA</color>
+    <color name="fb_night_panel_bg">#2C2C2C</color>
+    <color name="fb_night_segment_bg">#171717</color>
+    <color name="fb_night_segment_sel_bg">#2C2C2C</color>
+    <color name="fb_night_segment_text">#969696</color>
+    <color name="fb_night_segment_text_sel">#EDEDED</color>
     <!-- 材料表格 -->
-    <color name="fb_night_table_bg">#211F27</color>
-    <color name="fb_night_table_header_bg">#2B2A34</color>
-    <color name="fb_night_table_line">#3B3A45</color>
+    <color name="fb_night_table_bg">#171717</color>
+    <color name="fb_night_table_header_bg">#212121</color>
+    <color name="fb_night_table_line">#2E2E2E</color>
 
     <!-- ==================== 11. 兼容别名（勿在新代码使用） ==================== -->
-    <!-- 历史名 fb_blue_* 现指向主紫，仅保证老代码不崩 -->
-    <color name="fb_blue">#7C5CFC</color>
-    <color name="fb_blue_deep">#5A3AD6</color>
-    <color name="fb_blue_soft">#F1EAFF</color>
-    <color name="fb_blue_ink">#7C5CFC</color>
-    <color name="fb_green">#4ECA8D</color>
-    <color name="fb_red">#FF430F</color>
+    <!-- 历史名 fb_blue_* 现指向冷暮紫，仅保证老代码不崩 -->
+    <color name="fb_blue">#5B4A83</color>
+    <color name="fb_blue_deep">#3B3355</color>
+    <color name="fb_blue_soft">#EEEDF3</color>
+    <color name="fb_blue_ink">#5B4A83</color>
+    <color name="fb_green">#248A6E</color>
+    <color name="fb_red">#C8465D</color>
     <!-- 浅紫次级按钮底（与题型标签同色系） -->
-    <color name="fb_ghost_bg">#F5F1FF</color>
-    <color name="fb_list_header_bg">#F6F4FA</color>
-    <color name="fb_placeholder">#C5C1CE</color>
+    <color name="fb_ghost_bg">#F1ECFA</color>
+    <color name="fb_list_header_bg">#EEEDF3</color>
+    <color name="fb_placeholder">#8E95A5</color>
 
-    <color name="primary">#7C5CFC</color>
-    <color name="primary_dark">#5A3AD6</color>
-    <color name="accent">#FF7A45</color>
-    <color name="bg">#FAF9FD</color>
+    <color name="primary">#5B4A83</color>
+    <color name="primary_dark">#3B3355</color>
+    <color name="accent">#C4A47C</color>
+    <color name="bg">#F6F5F8</color>
     <color name="card">#FFFFFF</color>
-    <color name="divider">#F1EFF5</color>
-    <color name="text_primary">#1E1B26</color>
-    <color name="text_secondary">#8C8895</color>
-    <color name="option_border">#F0EEF5</color>
-    <color name="option_selected_bg">#7C5CFC</color>
-    <color name="option_selected_border">#7C5CFC</color>
-    <color name="right">#21B36B</color>
-    <color name="right_bg">#E8F8F0</color>
-    <color name="wrong">#FF430F</color>
-    <color name="wrong_bg">#FDEDED</color>
-    <color name="partial">#F5A623</color>
-    <color name="partial_bg">#FFF6E6</color>
-    <color name="blank">#C5C1CE</color>
+    <color name="divider">#E5E2EC</color>
+    <color name="text_primary">#23212B</color>
+    <color name="text_secondary">#625E70</color>
+    <color name="option_border">#DAD6E3</color>
+    <color name="option_selected_bg">#5B4A83</color>
+    <color name="option_selected_border">#5B4A83</color>
+    <color name="right">#248A6E</color>
+    <color name="right_bg">#E3F5F0</color>
+    <!-- 实心判分徽标前景：绿底白字仅 4.25:1，改用极夜黑字 4.79:1。 -->
+    <color name="on_right">#050505</color>
+    <color name="wrong">#C8465D</color>
+    <color name="wrong_bg">#FCE8EC</color>
+    <color name="on_wrong">#FFFFFF</color>
+    <color name="partial">#B87A28</color>
+    <color name="partial_bg">#FDF3E3</color>
+    <color name="on_partial">#23212B</color>
+    <color name="blank">#8E95A5</color>
+    <color name="practice_night_blue">@color/fb_night_primary</color>
+    <color name="practice_tag_bg">@color/fb_primary_bg</color>
+    <color name="practice_night_tag_bg">@color/fb_night_tag_bg</color>
+    <color name="practice_ink_bar">#353743</color>
+    <color name="practice_night_page">@color/fb_night_bg</color>
+    <color name="practice_night_card">@color/fb_night_card</color>
+    <color name="practice_blue">@color/fb_primary_solid</color>
+    <color name="practice_current">#FF8A34</color>
+    <color name="practice_favorite">#FFC928</color>
+    <color name="review_right_header">#DAF6EC</color>
+    <color name="review_wrong_header">#FFE5DC</color>
+    <color name="review_right">#28CC95</color>
+    <color name="review_wrong">#FF4C4C</color>
 </resources>

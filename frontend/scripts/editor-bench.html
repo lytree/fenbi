@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>题目编辑与预览 · 本机测试</title>
+</head>
+<body>
+  <div id="app"></div>
+  <output id="timings" style="position:fixed;bottom:4px;left:8px;z-index:90;background:white;color:#152c47;padding:6px 10px;font:13px system-ui;border-radius:6px;pointer-events:none"></output>
+  <script type="module">
+    import { createApp, nextTick, watch } from 'vue'
+    import App from '../src/App'
+    import { api } from '../src/api'
+    import { clientApi } from '../src/client-api'
+    import { state, blankQuestion } from '../src/store'
+    import 'katex/dist/katex.min.css'
+    import '../src/styles.scss'
+
+    // 独立的 Vite 测试入口，不进入生产构建。测试账号、网络和实际题库均不参与。
+    const params = new URLSearchParams(location.search)
+    const count = [50, 200, 1000].find(n => n === Number(params.get('count'))) || 50
+    const title = '本机样卷 · 数量关系'
+    const sheet = { id: 11, name: '模拟练习', questionCount: count, missingAnswers: 0 }
+    const questions = Array.from({ length: count }, (_, i) => {
+      const q = blankQuestion('single')
+      q.stem = `一列火车每小时行驶 ${80 + i} 千米，匀速行驶 2 小时，路程是多少千米？`
+      q.options.forEach((o, k) => { o.text = String((80 + i) * (k + 1)) })
+      q.subject = '数量关系'
+      q.score = 2
+      q.answer = 'B'
+      q.analysis = `路程等于速度乘以时间，即 $${80 + i} \\times 2 = ${160 + i * 2}$ 千米。`
+      if (i === 1 || i === 2) q.material = '### 列车运行数据\n\n| 车次 | 速度 |\n| --- | --- |\n| 一 | 81 |\n| 二 | 82 |'
+      return q
+    })
+    clientApi.sets = async () => ({ sets: [{ id: 1, title, editable: true, source: '样卷', paperCount: 1,
+      questionCount: count, missingAnswers: 0, papers: [sheet] }], questionTotal: count, paperTotal: 1 })
+    clientApi.paper = async () => ({ id: 1, title, questionCount: count, missingAnswers: 0, sheets: [{ ...sheet, questions }] })
+    api.versions = async () => ({ versions: [] })
+    api.publish = async () => { throw Error('测试样卷不发布') }
+    state.pane = ['trial', 'preview', 'answer'].includes(params.get('pane')) ? params.get('pane') : 'trial'
+    const output = document.getElementById('timings')
+    output.value = `本机样卷 · ${count} 题`
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    const ready = new Promise(resolve => watch(() => state.paper, p => { if (p) resolve(p) }, { once: true }))
+    createApp(App).mount('#app')
+    const paper = await ready
+    if (params.has('bench')) {
+      await nextTick()
+      await document.fonts.ready
+      await frame()
+      const q = paper.sheets[0].questions[0]
+      const stem = q.stem
+      const samples = []
+      const p95 = xs => xs.sort((a, b) => a - b)[Math.ceil(xs.length * .95) - 1].toFixed(1)
+      for (let i = 0; i < 33; i++) {
+        await frame()
+        const start = performance.now()
+        q.stem = stem + ' ' + i
+        await nextTick()
+        const vue = performance.now() - start
+        await frame()
+        if (i >= 3) samples.push([vue, performance.now() - start])
+      }
+      q.stem = stem
+      output.value = `${count} 题 · ${state.pane} · P95 Vue ${p95(samples.map(x => x[0]))} ms · 下一帧 ${p95(samples.map(x => x[1]))} ms`
+    }
+  </script>
+</body>
+</html>

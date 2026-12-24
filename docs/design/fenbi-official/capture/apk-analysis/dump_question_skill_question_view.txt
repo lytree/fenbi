@@ -1,0 +1,2 @@
+==================== question_skill_question_view ====================
+NO LAYOUT question_skill_question_view

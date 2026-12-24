@@ -3,13 +3,16 @@ package com.lytree.qbank.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.os.CountDownTimer
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -30,13 +33,23 @@ import com.lytree.qbank.data.model.PaperRef
 import com.lytree.qbank.data.model.PaperStructure
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.model.SessionItemSpec
 import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.data.model.TaskKind
 import com.lytree.qbank.databinding.ActivityExamBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
+import com.lytree.qbank.data.db.DraftAnswerRow
+import com.lytree.qbank.engine.ExamBaselinePolicy
 import com.lytree.qbank.engine.ExamOrder
+import com.lytree.qbank.engine.SessionMode
+import com.lytree.qbank.engine.SessionPolicy
+import com.lytree.qbank.engine.SessionPreferences
+import com.lytree.qbank.engine.SessionPreset
+import com.lytree.qbank.engine.SessionRequest
+import com.lytree.qbank.engine.SessionSettings
 import com.lytree.qbank.engine.Judge
 import com.lytree.qbank.engine.Policy
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,25 +82,43 @@ class ExamActivity : AppCompatActivity() {
          * 进来之后题号、答题卡、判分、记录都只看这一截；返回记录列表续做时也从记录里带回这个值。
          */
         const val EXTRA_SCOPE_KEY = "scope_key"
-        /** 从记录列表续做时传入；用于沿用该记录的账号归属。 */
-        const val EXTRA_RECORD_ID = "record_id"
-        private const val REQ_CARD = 1001
-        private const val REQ_WRITING = 1002
+
+        /** 开考模板：paper_exam / paper_practice / recite / wrong_redo / favorite_redo / review_due / custom_scope。 */
+        const val EXTRA_SESSION_PRESET = "session_preset"
+
+        /** 续做既有会话：记录列表点「继续」时传入，绝不能只靠卷 + 范围猜。 */
+        const val EXTRA_CLIENT_SESSION_ID = "client_session_id"
+
+        /** 动态题集：按给定题目 id 顺序开考（错题/收藏/到期复习中心使用），优先于整卷。 */
+        const val EXTRA_QUESTION_IDS = "question_ids"
+
+        /** 本次会话显式覆盖项（可选）：不支持时按模板默认值。 */
+        const val EXTRA_TIMING_ENABLED = "timing_enabled"
+        const val EXTRA_DURATION_MIN = "duration_min"
+        const val EXTRA_ORDER = "order_mode"
+
+        /** 仅用于明确的新会话：题量 <= 0 表示全部；过滤掉已有有效作答的题。 */
+        const val EXTRA_COUNT = "question_count"
+        const val EXTRA_UNANSWERED_ONLY = "unanswered_only"
+
+        /** 用户从开考配置明确开始；记录页续做不传，进程重建由 resumeSessionId 排除。 */
+        const val EXTRA_NEW_SESSION = "new_session"
+        const val EXTRA_SOURCE_RECORD = "source_record"
 
         private const val PREFS = "exam_prefs"
         private const val KEY_FONT_SCALE = "font_scale"
-        private const val KEY_NIGHT = "night_mode"
+        private const val KEY_AUTO_NEXT = "auto_next"
         private const val KEY_MULTI_BROWSE = "multi_browse"
         /** 平板新版式（材料组一题一页）只清一次老的「多题浏览」标记 */
         private const val KEY_TABLET_SPLIT_SEEN = "tablet_split_seen"
-        private const val KEY_PRACTICE = "practice_mode"
+        private const val KEY_COMPACT = "compact_mode"
 
         /**
          * 草稿记录的来源标记（存在 records.mode）。
          * 答题页与分屏页各用一份，标注 / 续做互不串记录。
          */
         private const val DRAFT_SOURCE = "exam"
-        private const val PROGRESS_SAVE_DEBOUNCE_MS = 500L
+        private const val KEY_STATE_SESSION_ID = "exam_client_session_id"
 
         /** 字号档位：小 / 中 / 大（整组比最初放大一号，默认「中」= 1.15，做题字太小看不清） */
         private val FONT_SCALES = floatArrayOf(1.0f, 1.15f, 1.3f)
@@ -112,8 +143,8 @@ class ExamActivity : AppCompatActivity() {
     private val answerStates = HashMap<Long, AnswerState>()
     private val marked = HashSet<Long>()
     private val favorites = HashSet<Long>()
-    /** 练习模式：作答后立即判分出解析的题 id（对齐参考应用「练习」口径） */
-    private val revealed = HashSet<Long>()
+    /** 缺答案引导后，导入/补录成功只自动继续这一次交卷。 */
+    private var submitAfterAnswerEntry = false
     private var timer: CountDownTimer? = null
     private var paperId = 0L
     /** 本次作答的记录 id（草稿）：一进页面就落库，标注与每题用时都按它存，交卷时转正 */
@@ -158,17 +189,28 @@ class ExamActivity : AppCompatActivity() {
         val favorites: Set<Long>,
         val progress: ExamProgress?,
         val policy: Policy,
-        val paperConfigJson: String
+        val paperConfigJson: String,
+        val settings: SessionSettings,
+        val sessionKey: String,
+        val drafts: List<DraftAnswerRow>,
+        val elapsedSec: Int,
+        val lastPosition: Int?,
     )
     private var durationMin = 0
     private var startedAt = 0L
     private var submitted = false
+    /** 交卷数据库事务进行中；用于防重入，不等待 UI 线程。 */
+    private var submitting = false
     private var revealAnswers = false
     private var inkMode = false
-    /** 练习模式开关（更多面板），持久化偏好 */
-    private var practiceMode = false
+    /** 紧凑模式：收紧题干行距与选项留白。 */
+    private var compactMode = false
     /** 背题模式：只读展示答案，不把查看答案计作作答；仅本次会话有效。 */
     private var reciteMode = false
+    /** 本次开考的不可变设置；UI 的模式判断都从它派生，不再散落字符串。 */
+    private var sessionSettings: SessionSettings? = null
+    /** 随记录保存的客户端会话 id：题序、位置、续做都按它隔离。 */
+    private var sessionKey = ""
     /** 「笔」按钮的用法提示只在本次进入页面时弹一次，别每点一下都弹 */
     private var inkHintShown = false
 
@@ -176,6 +218,9 @@ class ExamActivity : AppCompatActivity() {
     private var fontScale = 1f
     /** 是否多题浏览（参考应用默认多题） */
     private var multiBrowse = true
+    private var autoNext = true
+    private var materialPages = false
+    private val useList get() = multiBrowse && !materialPages
     /** 夜间模式 */
     private var nightMode = false
     /** 当前最靠上的题目位置（答题卡高亮「当前题」用） */
@@ -194,6 +239,25 @@ class ExamActivity : AppCompatActivity() {
     private var sessionStartWall = 0L
     /** 倒计时当前剩余秒数（onTick 维护，-1 表示还没起表） */
     private var lastRemainingSec = -1
+    /** 本次起表时的剩余秒数；限时累计只能加“本次实际走过”的秒数。 */
+    private var timerStartRemainingSec = -1
+
+    /**
+     * 练习 / 复习会话走**正计时**：只累计用时，不倒计时、不到点自动交卷。
+     * 考试模式（[SessionMode.EXAM]）保持倒计时，与参考应用「练习模式 / 考试模式」同一口径。
+     */
+    private val countUpTimer: Boolean
+        get() = sessionSettings?.mode == SessionMode.PRACTICE ||
+            sessionSettings?.mode == SessionMode.REVIEW
+
+    /** 正计时每秒刷新（倒计时用 [timer]，两者不会同时跑） */
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val countUpTick = object : Runnable {
+        override fun run() {
+            binding.tvTimer.text = clockText(elapsedSec())
+            uiHandler.postDelayed(this, 1000L)
+        }
+    }
 
     // ---------------- 弹出材料：就地左右分屏 ----------------
 
@@ -242,11 +306,57 @@ class ExamActivity : AppCompatActivity() {
             refreshCard(q)
             if (data?.getBooleanExtra(WritingActivity.EXTRA_OPEN_INK, false) == true) {
                 binding.root.post { startInkFor(q) }
-            } else if (!multiBrowse) {
+            } else if (!useList) {
                 binding.root.post { locateInPage(currentPos) }
             }
         } else {
             applyProgressFromDb()
+        }
+    }
+
+    /** 补答案：选一个答案文件，解析匹配后写回本卷题目（0.5.x 的「导入答案」） */
+    private val answerPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importAnswers(uri) else submitAfterAnswerEntry = false
+    }
+
+    /** 补录答案：不用答案文件，直接在补录页逐题填；回来后整页重建，卷面就有标准答案了 */
+    private val answerEntryLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            reloadQuestions(afterAnswerEntry = true)
+        } else {
+            submitAfterAnswerEntry = false
+        }
+    }
+
+    /** 答题卡返回：底部「交卷」或点题号跳转（原 startActivityForResult 的 onActivityResult） */
+    private var inlineAnswerCard: InlineAnswerCard? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // 进程被杀后重建：带上本场会话，才能回到原记录而不是另起一场。
+        if (sessionKey.isNotBlank()) {
+            outState.putString(KEY_STATE_SESSION_ID, sessionKey)
+        }
+    }
+
+    private suspend fun confirmQuestionUpdates(count: Int): Boolean = withContext(Dispatchers.Main) {
+        if (isFinishing || isDestroyed) return@withContext false
+        val choice = CompletableDeferred<Boolean>()
+        val dialog = FbDialog.confirm(
+            this@ExamActivity,
+            title = "有 $count 道题已更新",
+            message = "是否更新本次练习中的这些题目？题目数量、顺序、已有作答和用时都会保留。若选项或题型有变化，请重新核对答案。",
+            okText = "更新题目",
+            cancelText = "沿用原题",
+            onOk = { choice.complete(true) },
+            onCancel = { choice.complete(false) },
+        )
+        try {
+            choice.await()
+        } finally {
+            dialog.dismiss()
         }
     }
 
@@ -256,71 +366,256 @@ class ExamActivity : AppCompatActivity() {
         ScreenAdapt.applyOrientation(this)
         binding = ActivityExamBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setupBackNavigation()
         db = QBankDb.get(this)
-        ownerAccountId = CloudSync.load(this)?.accountId.orEmpty()
-        intent.getLongExtra(EXTRA_RECORD_ID, 0L).takeIf { it > 0L }?.let { rid ->
-            db.recordById(rid)?.ownerAccountId?.let { ownerAccountId = it }
-        }
+        ownerAccountId = db.currentRecordOwner()
+
 
         loadPrefs()
 
         paperId = intent.getLongExtra(EXTRA_PAPER_ID, 0L)
         scopeKey = intent.getStringExtra(EXTRA_SCOPE_KEY).orEmpty()
+        // 续做键：记录列表显式传入；进程重建时从 savedInstanceState 拿回来。
+        val resumeSessionId = savedInstanceState?.getString(KEY_STATE_SESSION_ID)
+            ?: intent.getStringExtra(EXTRA_CLIENT_SESSION_ID).orEmpty()
+        val explicitNewSelection = resumeSessionId.isBlank() &&
+            intent.getBooleanExtra(EXTRA_NEW_SESSION, false)
         // 启动时的必要读**合并成一批**放 IO：读卷 + 建/取草稿记录 + 首次开始时间 + 收藏 + 未交卷进度 + 判题规则。
         // 原来除了读卷以外都在主线程串行查库，进卷时首帧要等这几次查询；现在主线程只做装配。
         lifecycleScope.launch {
             val data = withContext(Dispatchers.IO) {
-                val paper = db.getPaperOrGroup(paperId) ?: return@withContext null
+                val resumeId = resumeSessionId.takeIf { it.isNotBlank() }?.let { db.findOngoingSession(it) }
+                val sourceId = intent.getLongExtra(EXTRA_SOURCE_RECORD, 0L)
+                val original = when {
+                    resumeId != null -> db.sessionQuestions(resumeId)
+                    sourceId > 0 -> db.getRecord(sourceId)?.results?.map { it.question }.orEmpty()
+                    else -> emptyList()
+                }
+                if (sourceId > 0 && original.isEmpty()) return@withContext null
+                val paper = run {
+                    if (original.isNotEmpty()) {
+                        return@run db.getPaperOrGroup(paperId)?.copy(questions = original)
+                            ?: Paper(id = paperId, name = intent.getStringExtra(EXTRA_PAPER_NAME).orEmpty(), questions = original)
+                    }
+                    val ids = intent.getLongArrayExtra(EXTRA_QUESTION_IDS)
+                    if (ids != null && ids.isNotEmpty()) {
+                        val qs = db.getQuestionsInOrder(ids.toList())
+                        if (qs.isEmpty()) null else Paper(
+                            id = 0L,
+                            name = intent.getStringExtra(EXTRA_PAPER_NAME).orEmpty().ifBlank { "动态题集" },
+                            sourceKind = com.lytree.qbank.data.model.PaperKind.OTHER,
+                            questions = qs,
+                        )
+                    } else {
+                        db.getPaperOrGroup(paperId)
+                    }
+                } ?: return@withContext null
                 if (paper.questions.isEmpty()) return@withContext null
                 // 答题范围：整卷 / 一个大类 / 一则材料。先按整卷建结构，再切出这次要做的那些题
                 // （范围对不上时 resolve() 会逐级退回，不会给出一张空卷）
                 val full = PaperStructure(paper.questions)
                 val scoped = ExamScope.fromKey(scopeKey)
-                val scopedQuestions = scoped.resolve(full)
+                val scopeQuestions = original.ifEmpty { scoped.resolve(full) }
                 val scopeTitle = scoped.label(full)
+                // 从记录页续做时，题集已由 session_items 固化，绝不能再按新条件截取。
+                val hasLaunchSelection = explicitNewSelection
+                val scopedQuestions = if (hasLaunchSelection) {
+                    com.lytree.qbank.engine.ExamSelection.select(
+                        scopeQuestions,
+                        if (intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false)) {
+                            db.answeredQuestionIds()
+                        } else {
+                            emptySet()
+                        },
+                        com.lytree.qbank.engine.ExamSelectionOptions(
+                            randomOrder = intent.getStringExtra(EXTRA_ORDER) == "random",
+                            count = intent.getIntExtra(EXTRA_COUNT, 0).coerceAtLeast(0),
+                            unansweredOnly = intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false),
+                        ),
+                    )
+                } else {
+                    scopeQuestions
+                }
+                if (scopedQuestions.isEmpty()) return@withContext null
                 val wall = System.currentTimeMillis()
                 val base = intent.getStringExtra(EXTRA_PAPER_NAME)?.takeIf { it.isNotBlank() }
                     ?: paper.name.ifBlank { "练习记录" }
                 // 记录名带范围：「资料分析模块」在记录列表里能一眼看出只做了这一截
                 val name = if (scopeTitle.isBlank()) base else "$base · $scopeTitle"
-                // **一进卷就有记录**：先落一条「未完成」（status = ongoing），作答数 / 用时随答题回写，
-                // 中途退出也能在记录列表里看到并点回来接着做；标注与每题用时都挂在它上面。
-                // 记录按「卷 + 范围」找：整卷与各模块各挂各的未完成，互不抢占
-                val rid = db.ensureDraftRecord(
-                    paperId, DRAFT_SOURCE, wall, name, scoped.key, scopedQuestions.size,
-                    ownerAccountId = ownerAccountId
+                val storedHeader = resumeId?.let { db.sessionHeader(it) }
+                val storedPreset = storedHeader?.preset?.takeIf { it.isNotBlank() }
+                    ?: when (storedHeader?.sessionMode) {
+                        SessionMode.PRACTICE.code -> SessionPreset.PAPER_PRACTICE.code
+                        SessionMode.REVIEW.code -> SessionPreset.REVIEW_DUE.code
+                        SessionMode.RECITE.code -> SessionPreset.RECITE.code
+                        else -> null
+                    }
+                // 普通卷无显式模板时固定回退考试；旧 practice_mode 等全局偏好不参与开考。
+                val preset = ExamBaselinePolicy.launchPreset(
+                    intent.getStringExtra(EXTRA_SESSION_PRESET), storedPreset,
                 )
+                val storedSettings = storedHeader?.settingsJson?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                val explicit = SessionPreferences(
+                    timingEnabled = if (intent.hasExtra(EXTRA_TIMING_ENABLED)) {
+                        intent.getBooleanExtra(EXTRA_TIMING_ENABLED, true)
+                    } else if (storedSettings?.has("timingEnabled") == true) {
+                        storedSettings.optBoolean("timingEnabled")
+                    } else null,
+                    durationMin = if (intent.hasExtra(EXTRA_DURATION_MIN)) {
+                        intent.getIntExtra(EXTRA_DURATION_MIN, 0).coerceAtLeast(0)
+                    } else if (storedSettings?.has("durationMin") == true) {
+                        storedSettings.optInt("durationMin", 0).coerceAtLeast(0)
+                    } else null,
+                    order = intent.getStringExtra(EXTRA_ORDER)?.takeIf { it.isNotBlank() }
+                        ?: storedSettings?.optString("order")?.takeIf { it.isNotBlank() },
+                )
+                // 限时卷按题量折算：20 题的资料分析模块只给整卷时长的 20 分之一，别让「时间到」把模块卷逼死
+                val scaled = scaledDuration(paper.durationMin, scopedQuestions.size, paper.questions.size)
+                val launchDefaults = SessionPolicy.paperDefaults(paper.configJson)
+                val paperDefaults = launchDefaults.copy(
+                    durationMin = launchDefaults.durationMin ?: scaled.coerceAtLeast(0),
+                )
+                val settings = SessionPolicy.resolve(
+                    SessionRequest(
+                        preset = preset,
+                        paperKind = paper.sourceKind.code,
+                        profile = paper.profile.code,
+                        scopeKey = scoped.key,
+                        sourceKey = scoped.key,
+                        explicit = explicit,
+                        paperDefaults = paperDefaults,
+                        randomSeed = wall,
+                    )
+                )
+                // 背题不创建作答记录；其余模板一进卷就落一条未完成记录。
+                // 优先显式续做键；否则同卷同范围且模板/模式兼容的未完成会话可续做；
+                // 动态题集（错题/收藏/到期/自选）必须新建，否则两次重练会串答案。
+                val dynamic = settings.preset in setOf(
+                    SessionPreset.WRONG_REDO, SessionPreset.FAVORITE_REDO,
+                    SessionPreset.REVIEW_DUE, SessionPreset.CUSTOM_SCOPE,
+                )
+                val launchSession = if (resumeSessionId.isBlank() && !dynamic && !hasLaunchSelection) {
+                    db.findOngoingSessionForLaunch(
+                        paperId, scoped.key, settings.mode.code, settings.preset.code,
+                    )
+                } else null
+                val cid = if (settings.createsRecord) {
+                    resumeSessionId.ifBlank {
+                        launchSession?.second?.takeIf { it.isNotBlank() }
+                            ?: if (launchSession != null) "" else "local:" + java.util.UUID.randomUUID()
+                    }
+                } else ""
+                val rid = if (settings.createsRecord) {
+                    db.ensureDraftRecord(
+                        paperId, DRAFT_SOURCE, wall, name, scoped.key, scopedQuestions.size,
+                        clientSessionId = cid,
+                        sessionMode = settings.mode.code,
+                        sourceType = settings.sourceType.code,
+                        preset = settings.preset.code,
+                        settingsJson = settings.toJson(),
+                        selectionJson = org.json.JSONObject()
+                            .put("scope", scoped.key)
+                            .put("count", scopedQuestions.size)
+                            .put("requestedCount", intent.getIntExtra(EXTRA_COUNT, 0))
+                            .put("unansweredOnly", intent.getBooleanExtra(EXTRA_UNANSWERED_ONLY, false))
+                            .toString(),
+                        paperKindSnapshot = paper.sourceKind.code,
+                        profileSnapshot = paper.profile.code,
+                        originalQuestions = original,
+                        // 开考即固化题集：之后原卷改序/停题/删题，旧会话仍按当时的题与顺序恢复。
+                        items = scopedQuestions.map {
+                            SessionItemSpec(
+                                questionId = it.id,
+                                sourcePaperId = paper.id,
+                                sourceKind = settings.sourceType.code,
+                                paperKindSnapshot = paper.sourceKind.code,
+                                profileSnapshot = paper.profile.code,
+                            )
+                        },
+                    )
+                } else 0L
+                val resumed = when (rid) {
+                    resumeId -> original
+                    launchSession?.first -> db.sessionQuestions(rid)
+                    else -> emptyList()
+                }
+                val sessionQuestions = if (resumed.isEmpty() || savedInstanceState != null) {
+                    resumed.ifEmpty { scopedQuestions }
+                } else {
+                    val updates = db.pendingQuestionUpdates(rid, resumed)
+                    if (updates.isNotEmpty() && confirmQuestionUpdates(updates.size)) {
+                        if (!db.applyQuestionUpdates(rid, updates)) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(this@ExamActivity, "记录或题库已变化，请重新打开练习", Toast.LENGTH_LONG).show()
+                                finish()
+                            }
+                            return@withContext null
+                        }
+                        db.sessionQuestions(rid)
+                    } else resumed
+                }
                 // 续做时沿用最初那次的开始时间，别每进一次就把「开始时间」刷成今天
-                val firstStart = db.recordStartedAt(rid).takeIf { it > 0L } ?: wall
+                val firstStart = if (rid > 0L) {
+                    db.recordStartedAt(rid).takeIf { it > 0L } ?: wall
+                } else wall
+                val ongoingRecord = if (rid > 0L) db.recordById(rid) else null
+                val header = if (rid > 0L) db.sessionHeader(rid) else null
+                val sessionKey = if (rid > 0L) db.recordClientSessionId(rid).ifBlank { cid } else ""
                 StartupData(
                     paperName = paper.name,
                     displayTitle = name,
-                    questions = scopedQuestions,
-                    // 限时卷按题量折算：20 题的资料分析模块只给整卷时长的 20 分之一，别让「时间到」把模块卷逼死
-                    durationMin = scaledDuration(paper.durationMin, scopedQuestions.size, paper.questions.size),
+                    questions = sessionQuestions,
+                    durationMin = settings.durationMin,
                     recordName = name,
                     recordId = rid,
                     startedAt = firstStart,
-                    sessionStartWall = wall,
+                    // 等待用户选择题目版本的时间不计入答题用时。
+                    sessionStartWall = System.currentTimeMillis(),
                     // 收藏跨会话保留：从库里读出本卷题目的收藏状态（对齐参考应用「我的收藏」）
                     favorites = db.listFavoriteIds(),
-                    progress = db.getProgress(paperId, scoped.key, ownerAccountId),
+                    progress = if (settings.createsRecord && paper.id > 0L) db.getProgress(paper.id, scoped.key) else null,
                     policy = db.getPolicy(),
-                    paperConfigJson = paper.configJson
+                    paperConfigJson = paper.configJson,
+                    settings = settings,
+                    sessionKey = sessionKey,
+                    drafts = if (rid > 0L) db.loadDraftAnswers(rid) else emptyList(),
+                    elapsedSec = ExamBaselinePolicy.restoredElapsedSec(
+                        ongoingRecord?.durationSec ?: 0,
+                    ),
+                    // 只有存在草稿时才消费此位置；此时至少完成过一次进度保存，0 也是有效位置。
+                    lastPosition = header?.lastPosition,
                 )
             }
             if (isFinishing || isDestroyed) return@launch
             if (data == null) {
-                android.widget.Toast.makeText(this@ExamActivity, "试卷不存在或为空", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this@ExamActivity, "没有符合条件的题目", android.widget.Toast.LENGTH_SHORT).show()
                 finish()
                 return@launch
             }
             paperName = data.paperName
             paperOrder = data.questions.toList()
-            questions.addAll(
-                ExamOrder.load(this@ExamActivity, paperId, scopeKey, data.questions) ?: data.questions
-            )
+            sessionSettings = data.settings
+            sessionKey = data.sessionKey
+            reciteMode = data.settings.mode == SessionMode.RECITE
+            val savedOrder = if (sessionKey.isNotBlank()) {
+                ExamOrder.loadSession(this@ExamActivity, sessionKey, data.questions)
+            } else {
+                ExamOrder.load(this@ExamActivity, paperId, scopeKey, data.questions)
+            }
+            val ordered = savedOrder ?: if (data.settings.order == "random") {
+                val shuffled = ExamOrder.groupedRandom(data.questions)
+                if (sessionKey.isNotBlank()) ExamOrder.saveSession(this@ExamActivity, sessionKey, shuffled)
+                shuffled
+            } else {
+                data.questions
+            }
+            questions.addAll(ordered)
+            // 新会话草稿按 recordId + questionId 恢复；旧记录没有草稿时仍走 exam_progress。
+            val hasDrafts = data.drafts.isNotEmpty()
+            if (hasDrafts) applyDrafts(data.drafts)
             structure = PaperStructure(questions)
+            materialPages = !isTablet && structure.groups.all { it.isMaterialGroup }
             // 范围的标题在 IO 批里按**整卷结构**算好（材料序号要数整卷里的第几则），这里直接用
             scope = ExamScope.fromKey(scopeKey)
             displayTitle = data.displayTitle
@@ -354,7 +649,19 @@ class ExamActivity : AppCompatActivity() {
             applyNightMode()
             updateHeader()
             // 有未交卷进度先问「继续 / 重新开始」，再起倒计时（剩余时间要从上次退出的地方接）
-            maybeResume(data.progress)
+            // 背题不读写作答记录，不弹续做。
+            when {
+                hasDrafts -> {
+                    currentPos = lastSavedPosition(data.lastPosition)
+                    applyBrowseMode()
+                    syncInkQuestion()
+                    // duration_sec 是上次 onPause/退出时已落库的累计做题秒数；
+                    // started_at 是首次开考墙钟，直接相减会把两次会话之间的空档算进去。
+                    startTimer(data.elapsedSec)
+                }
+                data.settings.createsRecord && !explicitNewSelection -> maybeResume(data.progress)
+                else -> startTimer()
+            }
         }
     }
 
@@ -375,16 +682,17 @@ class ExamActivity : AppCompatActivity() {
 
     private fun setupList() {
         adapter = QuestionListAdapter(
+            practiceLayout = true,
             questions = questions,
             structure = structure,
             answers = answers,
             marked = marked,
             favorites = favorites,
             revealAnswers = revealAnswers || reciteMode,
-            revealed = revealed,
             readOnly = reciteMode,
             policyProvider = { judgePolicy },
             fontScale = fontScale,
+            compact = compactMode,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
@@ -398,7 +706,7 @@ class ExamActivity : AppCompatActivity() {
             answerStateProvider = { q -> answerStates[q.id] }
         )
         binding.questionList.layoutManager = LinearLayoutManager(this)
-        binding.questionList.adapter = adapter
+        binding.questionList.adapter = androidx.recyclerview.widget.ConcatAdapter(adapter, summaryFooter)
         binding.questionList.itemAnimator = null
         binding.questionList.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
@@ -406,10 +714,10 @@ class ExamActivity : AppCompatActivity() {
                 binding.inkOverlay.invalidate()
                 // 只有多题模式在滚动；单题模式的当前位置由 ViewPager2 回调维护，
                 // 否则隐藏的列表会把手写笔迹 / 答题卡高亮带偏。
-                if (!multiBrowse) return
+                if (!useList || inkMode || splitMode) return
                 (rv.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition()
                     ?.let {
-                        if (it >= 0 && it != currentPos) {
+                        if (it in questions.indices && it != currentPos) {
                             currentPos = it
                             // 遮盖层一直挂在那（只是退出写画后不画），滚动换题时要跟着换绑笔迹
                             syncInkQuestion()
@@ -425,6 +733,8 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun setupPager() {
         pagerAdapter = QuestionPagerAdapter(
+            bindSummary = ::bindSummary,
+            currentQuestionIndex = { currentPos },
             questions = questions,
             structure = structure,
             answers = answers,
@@ -432,9 +742,12 @@ class ExamActivity : AppCompatActivity() {
             favorites = favorites,
             policyProvider = { judgePolicy },
             fontScale = fontScale,
+            compact = compactMode,
             revealAnswers = revealAnswers || reciteMode || submitted,
-            revealed = revealed,
             readOnly = reciteMode,
+            practiceLayout = true,
+            showMarkFavorite = !reciteMode,
+            showInk = !reciteMode,
             onMarkToggle = { q -> toggleMark(q) },
             onFavoriteToggle = { q -> toggleFavorite(q) },
             onNoteClicked = { q -> showNoteDialog(q) },
@@ -447,6 +760,7 @@ class ExamActivity : AppCompatActivity() {
             onMaterialExpand = { q -> showMaterialPopup(q) },
             answerStateProvider = { q -> answerStates[q.id] },
             // 平板：材料组一题一页、材料固定上区（上下分栏），不用再点「弹出材料」
+            fixedMaterial = !isTablet,
             tabletSplit = isTablet
         )
         binding.pager.offscreenPageLimit = 1
@@ -455,8 +769,17 @@ class ExamActivity : AppCompatActivity() {
             override fun onPageSelected(position: Int) {
                 // 单题模式下由翻页维护「当前题」；多题模式以列表为准，不受影响。
                 // 页码表里夹着「模块说明页」，所以要换回题号——否则说明页会被当成一道题。
-                if (multiBrowse) return
+                if (useList || splitMode || inkMode) return
                 // 材料组页一页多题：页内正在看的那道题不该被翻页回调重置成组首题
+                if (pagerAdapter.isSummary(position)) {
+                    currentPos = questions.lastIndex
+                    // 相邻页可能在最后一题作答前已被预加载。
+                    binding.pager.post {
+                        if (pagerAdapter.isSummary(position)) pagerAdapter.notifyItemChanged(position)
+                    }
+                    syncInkQuestion()
+                    return
+                }
                 val range = pagerAdapter.questionsOfPage(position)
                 if (range == null || currentPos !in range) {
                     currentPos = pagerAdapter.questionOfPage(position)
@@ -472,42 +795,96 @@ class ExamActivity : AppCompatActivity() {
         })
     }
 
-    /** 作答后的联动：练习模式即时判分；单选题「自动展示下一题」时翻到 / 滚到下一题 */
+    /** 单选作答后自动定位下一题。 */
     private fun onAnswered(q: Question) {
         if (reciteMode) return
-        markAnswerMutation(q)
         questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }?.let { currentPos = it }
+        markAnswerMutation(q)
         // 记录里的「答了几题 / 已用多久」实时回写：退出时列表看到的就是当时的进度
         syncLiveRecord()
-        if (practiceMode && !submitted && q.id !in revealed) {
-            // 练习模式（参考应用「练习」口径）：作答立刻判色 + 内联解析，不等交卷
-            revealed.add(q.id)
-            refreshCard(q)
-        }
         if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
         val next = currentPos + 1
         if (next >= questions.size) return
-        if (multiBrowse) {
-            binding.questionList.postDelayed({
-                binding.questionList.smoothScrollToPosition(next)
-            }, 220)
-        } else if (pagerAdapter.pageOfQuestion(next) == binding.pager.currentItem) {
-            // 同一则材料带多道小题：组内不再翻页，把下一题在本页里滚出来
-            currentPos = next
-            binding.pager.postDelayed({ locateInPage(next, smooth = true) }, 220)
-        } else {
-            // 翻到下一题（跳过夹在中间的模块说明页——作答流不该被说明页打断）
-            binding.pager.postDelayed(
-                { binding.pager.setCurrentItem(pagerAdapter.pageOfQuestion(next), true) }, 220
-            )
-        }
+        if (!multiBrowse || !autoNext) return
+        binding.root.postDelayed({
+            if (inkMode || splitMode || !multiBrowse || !autoNext || currentPos != next - 1) return@postDelayed
+            if (useList) binding.questionList.smoothScrollToPosition(next)
+            else if (pagerAdapter.pageOfQuestion(next) == binding.pager.currentItem) {
+                currentPos = next
+                locateInPage(next, smooth = true)
+            }
+        }, 220)
+    }
+
+    /** 斩题：只改复习投影，不删题、不删记录；可在「已掌握」里恢复。 */
+    private fun slashCurrentQuestion() {
+        val q = currentQuestion() ?: return
+        FbDialog.confirm(
+            this,
+            "把本题移出练习池？题目、历史作答和收藏都会保留。",
+            okText = "斩题",
+            onOk = {
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) { db.setQuestionMastered(q.id, true) }
+                    if (isFinishing || isDestroyed) return@launch
+                    Toast.makeText(
+                        this@ExamActivity,
+                        if (ok) "已斩题" else "操作失败，请稍后重试",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
+    }
+
+    /** AI 单题解析与追问；未配置时给出明确入口提示。 */
+    private fun openAiExplain(q: Question) {
+        AiExplainDialog.show(this, q)
     }
 
     private fun setupTopBar() {
-        // 左上角不再挂关闭图标：退出走系统返回（onBackPressed → confirmExit）
+        // 左右动作宽度不同，给较窄的一侧补留白，短屏优先保留标题可读宽度。
+        binding.tvExamTitle.addOnLayoutChangeListener { title, left, _, right, _, _, _, _, _ ->
+            val offset = (binding.topBar.width - right - left)
+                .coerceIn(-(title.width / 2), title.width / 2)
+            title.setPadding(offset.coerceAtLeast(0), 0, (-offset).coerceAtLeast(0), 0)
+        }
+        binding.btnExamBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        binding.btnExamInk.setOnClickListener { currentQuestion()?.let { startInkFor(it) } }
+        // 单题浏览时这两个按钮在顶栏（紧挨答题卡），作用于当前正在看的那道题
+        binding.btnMarkTop.setOnClickListener { currentQuestion()?.let { toggleMark(it) } }
+        binding.btnFavoriteTop.setOnClickListener { currentQuestion()?.let { toggleFavorite(it) } }
+        binding.btnExamInk.setOnLongClickListener {
+            currentQuestion()?.let { showNoteDialog(it) }
+            true
+        }
         binding.btnCard.setOnClickListener { openAnswerCard() }
         binding.btnSubmitTop.setOnClickListener { confirmSubmit() }
         binding.btnMore.setOnClickListener { toggleMorePanel() }
+    }
+
+    /** 导出当前整卷为可再次导入的 xlsx，不改变作答与草稿。 */
+    private fun exportPaper() {
+        lifecycleScope.launch {
+            try {
+                val paper = withContext(Dispatchers.IO) { db.getPaperOrGroup(paperId) }
+                    ?: return@launch
+                val dir = java.io.File(getExternalFilesDir(null) ?: filesDir, "paper").apply { mkdirs() }
+                val name = (intent.getStringExtra(EXTRA_PAPER_NAME) ?: paperName.ifBlank { "试卷" })
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val file = java.io.File(dir, "$name.xlsx")
+                withContext(Dispatchers.IO) {
+                    com.lytree.qbank.data.importer.XlsxWriter.writeToFile(paper.questions, file)
+                }
+                Toast.makeText(
+                    this@ExamActivity, "已导出：${file.absolutePath}", Toast.LENGTH_LONG,
+                ).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@ExamActivity, "导出失败：${e.message}", Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     /**
@@ -515,6 +892,11 @@ class ExamActivity : AppCompatActivity() {
      * 交互对齐参考应用——点哪个就切哪个，选中态即时高亮。
      */
     private fun setupMorePanel() {
+        binding.btnExtraTools.setOnClickListener {
+            val expand = binding.extraTools.visibility != View.VISIBLE
+            binding.extraTools.visibility = if (expand) View.VISIBLE else View.GONE
+            binding.btnExtraTools.text = if (expand) "收起工具  ▴" else "其他工具  ▾"
+        }
         binding.btnFontSmall.setOnClickListener { setFontScale(0) }
         binding.btnFontMedium.setOnClickListener { setFontScale(1) }
         binding.btnFontLarge.setOnClickListener { setFontScale(2) }
@@ -522,16 +904,45 @@ class ExamActivity : AppCompatActivity() {
         binding.btnNight.setOnClickListener { setNightMode(true) }
         binding.btnMultiBrowse.setOnClickListener { setBrowseMode(true) }
         binding.btnSingleBrowse.setOnClickListener { setBrowseMode(false) }
-        binding.rowLesson.setOnClickListener { openCurrentLesson() }
+        // 讲解入口已下线：人工讲解只在 Server 端编辑器提供 PPT 播放；
+        // 播放器页面与 openCurrentLesson 保留，需要恢复时放开下面这一行。
+        // binding.rowLesson.setOnClickListener { openCurrentLesson() }
+        // 补答案：试卷先导入、答案后补是这个 App 的常态，入口与 0.5.x 一致
+        binding.rowImportAnswer.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            submitAfterAnswerEntry = false
+            launchAnswerPicker()
+        }
+        // 没有答案文件也能补：进补录页逐题填，回来卷面立刻可判
+        binding.rowFillAnswer.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            submitAfterAnswerEntry = false
+            answerEntryLauncher.launch(
+                Intent(this, AnswerEntryActivity::class.java).apply {
+                    putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, paperId)
+                    putExtra(AnswerEntryActivity.EXTRA_RECORD_ID, recordId)
+                }
+            )
+        }
 
-        binding.switchRandomOrder.setChecked(ExamOrder.load(this, paperId, scopeKey, questions) != null, animate = false)
+        val randomReady = sessionSettings?.order == "random" ||
+            (if (sessionKey.isNotBlank()) {
+                ExamOrder.loadSession(this, sessionKey, questions) != null
+            } else {
+                ExamOrder.load(this, paperId, scopeKey, questions) != null
+            })
+        binding.switchRandomOrder.setChecked(randomReady, animate = false)
         binding.switchRandomOrder.onCheckedChange = { on ->
             if (!submitted) {
                 if (on) {
                     val random = ExamOrder.groupedRandom(questions)
                     if (random != questions) {
                         applyQuestionOrder(random)
-                        ExamOrder.save(this, paperId, scopeKey, questions)
+                        if (sessionKey.isNotBlank()) {
+                            ExamOrder.saveSession(this, sessionKey, questions)
+                        } else {
+                            ExamOrder.save(this, paperId, scopeKey, questions)
+                        }
                         Toast.makeText(this, "已随机排列题组；退出续做时保持本题序", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(this, "当前试卷没有可打乱的题组", Toast.LENGTH_SHORT).show()
@@ -539,48 +950,48 @@ class ExamActivity : AppCompatActivity() {
                     }
                 } else {
                     applyQuestionOrder(paperOrder)
-                    ExamOrder.clear(this, paperId, scopeKey)
+                    if (sessionKey.isNotBlank()) {
+                        ExamOrder.clearSession(this, sessionKey)
+                    } else {
+                        ExamOrder.clear(this, paperId, scopeKey)
+                    }
                 }
             }
         }
 
-        binding.switchReciteMode.setChecked(reciteMode, animate = false)
-        binding.switchReciteMode.onCheckedChange = { on ->
-            if (on && !submitted) {
-                FbDialog.confirm(
-                    this,
-                    "背题模式将直接显示答案和解析，本题库不会把查看答案计为作答。已有草稿仍保留，退出后背题模式自动关闭。",
-                    okText = "进入背题",
-                    cancelText = "取消",
-                    onOk = {
-                        reciteMode = true
-                        practiceMode = false
-                        binding.switchPracticeMode.setChecked(false, animate = false)
-                        binding.switchReciteMode.setChecked(true, animate = false)
-                        binding.btnSubmitTop.visibility = View.GONE
-                        refreshCards()
-                    },
-                    onCancel = { binding.switchReciteMode.setChecked(false, animate = false) }
-                )
-            } else {
-                reciteMode = false
-                binding.btnSubmitTop.visibility = View.VISIBLE
-                refreshCards()
-            }
+        listOf(binding.switchPracticeMode, binding.switchReciteMode).forEach { (it.parent as View).visibility = View.GONE }
+
+        // 紧凑模式：只收行距/选项留白，题面结构不动
+        binding.switchAutoNext.onColor = getColor(R.color.practice_blue)
+        binding.switchAutoNext.setChecked(autoNext, animate = false)
+        binding.switchAutoNext.onCheckedChange = { on ->
+            autoNext = on
+            savePrefs()
+        }
+        binding.switchCompactMode.setChecked(compactMode, animate = false)
+        binding.switchCompactMode.onCheckedChange = { on ->
+            compactMode = on
+            savePrefs()
+            if (::adapter.isInitialized) adapter.compact = on
+            if (::pagerAdapter.isInitialized) pagerAdapter.compact = on
+            if (::adapter.isInitialized) refreshCards()
         }
 
-        // 练习模式：作答后立即判对错并展开解析（参考应用「练习」作答口径）
-        binding.switchPracticeMode.setChecked(practiceMode, animate = false)
-        binding.switchPracticeMode.onCheckedChange = { on ->
-            if (on && reciteMode) {
-                reciteMode = false
-                binding.switchReciteMode.setChecked(false, animate = false)
-                binding.btnSubmitTop.visibility = View.VISIBLE
-            }
-            practiceMode = on
-            if (!on) revealed.clear()
-            savePrefs()
-            refreshCards()
+        // 斩题：把当前题移出练习池（可在复习中心 / 错题本「已掌握」恢复）
+        binding.rowSlash.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            slashCurrentQuestion()
+        }
+
+        binding.rowExportPaper.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            exportPaper()
+        }
+
+        // AI 单题解析与追问
+        binding.rowAiExplain.setOnClickListener {
+            binding.morePanel.visibility = View.GONE
+            currentQuestion()?.let { q -> openAiExplain(q) }
         }
         // 手写标注：打开就是「给题目盖一张可写的薄纸」，收起面板直接开写
         binding.switchInkMode.setChecked(inkMode, animate = false)
@@ -588,14 +999,48 @@ class ExamActivity : AppCompatActivity() {
             binding.morePanel.visibility = View.GONE
             inkToolbar.setInkMode(on)
         }
+        // 更多面板的开关行整行可点（48dp 热区），点标签等同点开关，避免只盯 38dp 的小轨道
+        listOf(
+            binding.switchInkMode,
+            binding.switchAutoNext,
+            binding.switchCompactMode,
+            binding.switchRandomOrder
+        ).forEach { sw ->
+            (sw.parent as? View)?.setOnClickListener { sw.performClick() }
+        }
         refreshMorePanelState()
     }
 
+    private fun launchAnswerPicker() {
+        try {
+            answerPicker.launch(AnswerImportUi.MIME)
+        } catch (_: Exception) {
+            answerPicker.launch(arrayOf("*/*"))
+        }
+    }
+
+    private fun importAnswers(uri: Uri) {
+        // 答案文件是按**整卷题号**排的，匹配必须拿整卷题目来对——分模块答题时 pages 里只有一截，
+        // 拿它去匹配会把「第 21 题」套到模块的第 1 题上。所以这里单独读一次整卷（IO）。
+        lifecycleScope.launch {
+            val paperQuestions = withContext(Dispatchers.IO) {
+                db.getPaperOrGroup(paperId)?.questions
+            } ?: questions.toList()
+            if (isFinishing || isDestroyed) return@launch
+            AnswerImportUi.handle(this@ExamActivity, db, paperQuestions, uri) {
+                // 原地重读，保留当前作答、草稿、题号位置和正在走的计时；不能 recreate 另起一场。
+                reloadQuestions(afterAnswerEntry = true)
+            }
+        }
+    }
+
+    /** 讲解入口已从「更多」面板下线，暂时只保留实现供恢复；恢复时把 setupMorePanel 里注释的行放开。 */
+    @Suppress("unused")
     private fun openCurrentLesson() {
         binding.morePanel.visibility = View.GONE
-        currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
+        currentPos = if (useList) listFirstVisible() else if (materialPages) currentPos else pagerAdapter.questionOfPage(binding.pager.currentItem)
         val q = currentQuestion() ?: return
-        val reveal = submitted || revealAnswers || reciteMode || (practiceMode && q.id in revealed)
+        val reveal = submitted || revealAnswers || reciteMode
         if (!reveal) {
             Toast.makeText(this, "交卷后或练习模式查看解析后，可打开讲解", Toast.LENGTH_LONG).show()
             return
@@ -603,8 +1048,8 @@ class ExamActivity : AppCompatActivity() {
         startActivity(
             LessonPlayerActivity.intent(
                 this, q.id, recordId = recordId, allowAnswers = true,
-                ongoingRecordAnswersAllowed = !submitted && (reciteMode || q.id in revealed),
-                revealedQuestionId = if (!submitted && (reciteMode || q.id in revealed)) q.id else 0L
+                ongoingRecordAnswersAllowed = !submitted && reciteMode,
+                revealedQuestionId = if (!submitted && reciteMode) q.id else 0L
             )
         )
     }
@@ -615,8 +1060,56 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun rebuildStructure() {
         structure = PaperStructure(questions)
+        materialPages = !isTablet && structure.groups.all { it.isMaterialGroup }
         if (::adapter.isInitialized) adapter.updateStructure(structure)
         if (::pagerAdapter.isInitialized) pagerAdapter.updateStructure(structure)
+    }
+
+    /**
+     * 补答案后原地重读题库：只替换题干/标准答案等内容，不清空 answers、marked、
+     * answerStates，也不重建 Activity，因此当前题与累计计时都不会丢。
+     */
+    private fun reloadQuestions(afterAnswerEntry: Boolean = false) {
+        lifecycleScope.launch {
+            val fresh = withContext(Dispatchers.IO) {
+                val all = db.getPaperOrGroup(paperId)?.questions ?: return@withContext null
+                val byId = all.associateBy { it.id }
+                val scoped = scope.resolve(PaperStructure(all))
+                val displayed = questions.mapNotNull { byId[it.id] }
+                    .takeIf { it.size == questions.size } ?: scoped
+                val ordered = paperOrder.map { byId[it.id] ?: it }
+                displayed to ordered
+            } ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            val currentQid = questions.getOrNull(currentPos)?.id
+            questions.clear()
+            questions.addAll(fresh.first)
+            paperOrder = fresh.second
+            currentPos = currentQid?.let { qid -> questions.indexOfFirst { it.id == qid } }
+                ?.takeIf { it >= 0 } ?: currentPos.coerceIn(0, questions.lastIndex)
+            rebuildStructure()
+            currentQid?.let {
+                binding.pager.post {
+                    if (!isFinishing && !isDestroyed) showQuestion(currentPos, false)
+                }
+            }
+            refreshAnswerEntry()
+            updateHeader()
+            refreshCards()
+            if (revealAnswers || submitted) {
+                adapter.revealAnswers = true
+                pagerAdapter.revealAnswers = true
+            }
+            if (afterAnswerEntry && submitAfterAnswerEntry) {
+                submitAfterAnswerEntry = false
+                if (questions.none { !Judge.hasStandard(it) }) {
+                    submit(auto = false)
+                } else {
+                    // 只补齐一部分时仍明确告知 pending，不把剩余缺答案题静默按 0 分交卷。
+                    confirmSubmit()
+                }
+            }
+        }
     }
 
     /** 切换题序后原地更新共享列表，保持答案/标记/收藏按题号关联。 */
@@ -631,7 +1124,7 @@ class ExamActivity : AppCompatActivity() {
         currentPos = currentQid?.let { id -> questions.indexOfFirst { it.id == id } }
             ?.takeIf { it >= 0 } ?: 0
         binding.root.post {
-            if (multiBrowse) {
+            if (useList) {
                 (binding.questionList.layoutManager as? LinearLayoutManager)
                     ?.scrollToPositionWithOffset(currentPos, 0)
             } else {
@@ -696,10 +1189,15 @@ class ExamActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
+                if (open) binding.examInfo.visibility = View.GONE
+                binding.topActions.visibility = if (open || inkMode) View.GONE else View.VISIBLE
+                binding.btnExamBack.setImageResource(if (open) R.drawable.ic_fb_back else R.drawable.ic_fb_close)
                 if (open) {
                     binding.splitBody.visibility = View.VISIBLE
                     binding.questionList.visibility = View.GONE
                     binding.pager.visibility = View.GONE
+                    // 分屏一屏多题：顶栏两个按钮收起，标记 / 收藏留在每道题右上角
+                    refreshTopActions()
                 } else {
                     binding.splitBody.visibility = View.GONE
                     // 收起分屏顺手收起「更多」面板（否则它浮在还原后的卷面上）
@@ -739,12 +1237,13 @@ class ExamActivity : AppCompatActivity() {
         QuestionCardBinder.bind(
             b = card,
             position = index,
+            showQuestionPen = true,
+            practice = true,
             q = q,
             answers = answers,
             marked = marked,
             favorites = favorites,
             revealAnswers = revealAnswers,
-            revealed = revealed,
             policy = judgePolicy,
             fontScale = fontScale,
             cb = QuestionCardBinder.Callbacks(
@@ -760,6 +1259,7 @@ class ExamActivity : AppCompatActivity() {
                 onInkClicked = { qq -> startInkFor(qq) },
                 onNoteClicked = { qq -> showNoteDialog(qq) },
                 onAnswerChanged = { qq -> onSplitAnswered(qq) },
+                bindExamEnd = ::bindExamEnd,
                 onTextAnswerChanged = { qq -> onTextAnswered(qq) },
                 onStructuredAnswerChanged = { qq, payload, summary -> onStructuredAnswered(qq, payload, summary) },
                 onFullScreenWrite = { qq, text -> launchFullScreenWriting(qq, text) },
@@ -776,28 +1276,22 @@ class ExamActivity : AppCompatActivity() {
     }
 
     /**
-     * 分屏里作答后的联动：练习模式即时判分、刷新进度，单选题自动滚到下一题。
+     * 分屏里作答后刷新进度，单选题自动滚到下一题。
      *
      * 自动滚只限**组内**：右栏整组小题连排，下一题滚出来就行；做完组内最后一道
      * 不翻到下一组——换组翻页（左栏材料整块换掉）是用户自己的动作，不替他做。
-     * 自动下一题固定开启（0.5.9 起不再提供开关）。
      */
     private fun onSplitAnswered(q: Question) {
         if (reciteMode) return
-        markAnswerMutation(q)
         currentPos = questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 } ?: currentPos
-        if (practiceMode && !submitted && q.id !in revealed) {
-            revealed.add(q.id)
-            // 已判分集合是答题页那一份，重绑这一张就带上对错与解析
-            splitPane.rebind(q)
-        }
+        markAnswerMutation(q)
         syncLiveRecord()
         if (q.type != com.lytree.qbank.data.model.QuestionType.SINGLE) return
         val next = currentPos + 1
         if (next >= questions.size) return
         // 下一题不在这组里 = 刚做完的是组尾最后一题：留在原地
         if (next !in splitPane.groupOffset until splitPane.groupOffset + splitPane.groupSize) return
-        binding.splitQuestionPane.postDelayed({ splitPane.showQuestion(next) }, 220)
+        binding.splitQuestionPane.postDelayed({ if (!inkMode && splitMode && multiBrowse && autoNext && currentPos == next - 1) splitPane.showQuestion(next) }, 220)
     }
 
     private fun toggleMorePanel() {
@@ -817,12 +1311,9 @@ class ExamActivity : AppCompatActivity() {
         splitPane.refresh()
     }
 
-    private fun setNightMode(on: Boolean) {        if (nightMode == on) return
-        nightMode = on
-        savePrefs()
-        refreshMorePanelState()
-        // 夜间模式：整页反色配色（参考应用是纯色切换，这里用背景/文字色翻转实现）
-        applyNightMode()
+    private fun setNightMode(on: Boolean) {
+        if (nightMode == on) return
+        SettingsExamPrefs.setNight(this, on)
     }
 
     /**
@@ -832,14 +1323,17 @@ class ExamActivity : AppCompatActivity() {
      * 切过去时把目标容器定位到同一道题，所以从第 7 题切过去还在第 7 题。
      */
     private fun setBrowseMode(multi: Boolean) {
-        if (multiBrowse == multi) return
+        if (multiBrowse == multi && !splitMode) return
         // 以「当前正在看的容器」为位置真值：多题看列表首个可见题，单题看 ViewPager2 当前页。
         // 不直接信 currentPos——它可能被隐藏容器的回调改写。单题这边的页码要先换成题号。
-        currentPos = if (multiBrowse) listFirstVisible() else pagerAdapter.questionOfPage(binding.pager.currentItem)
+        val fromSplit = splitMode
+        if (!fromSplit) {
+            currentPos = if (useList) listFirstVisible() else if (materialPages) currentPos else pagerAdapter.questionOfPage(binding.pager.currentItem)
+        }
         multiBrowse = multi
         savePrefs()
         refreshMorePanelState()
-        applyBrowseMode()
+        if (fromSplit) closeSplit() else applyBrowseMode()
         // 选完即收起面板，避免挡住题目
         binding.morePanel.visibility = View.GONE
     }
@@ -847,21 +1341,19 @@ class ExamActivity : AppCompatActivity() {
     private fun listFirstVisible(): Int =
         (binding.questionList.layoutManager as? LinearLayoutManager)
             ?.findFirstVisibleItemPosition()
-            ?.takeIf { it >= 0 } ?: currentPos
+            ?.takeIf { it in questions.indices } ?: currentPos
 
     /**
      * Android 15 起强制 edge-to-edge，顶栏会被状态栏压住。
      * 这里把状态栏高度加进顶栏高度内边距，保持「白色顶栏 + 倒计时居中」的原样。
      */
     private fun applyWindowInsets() {
-        val density = resources.displayMetrics.density
-        val baseH = (44 * density).toInt()
         val padL = binding.topBar.paddingLeft
         val padR = binding.topBar.paddingRight
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.topBar) { v, insets ->
             val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
             val lp = v.layoutParams
-            val want = baseH + top
+            val want = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h) + top
             if (lp.height != want) {
                 lp.height = want
                 v.layoutParams = lp
@@ -869,11 +1361,20 @@ class ExamActivity : AppCompatActivity() {
             v.setPadding(padL, top, padR, 0)
             insets
         }
+        // 写画工具条盖在标题栏上：高度由约束对齐 topBar（已含状态栏），内容自己让开状态栏
+        val inkBar = binding.inkBar.root
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(inkBar) { v, insets ->
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            if (v.paddingTop != top) v.setPadding(v.paddingLeft, top, v.paddingRight, v.paddingBottom)
+            insets
+        }
         androidx.core.view.ViewCompat.requestApplyInsets(binding.root)
     }
 
     private fun setupInk() {
+        binding.configurePracticeInk()
         inkToolbar = InkToolbarController(
+            practiceStyle = true,
             inkOverlay = binding.inkOverlay,
             // 工具条是共用布局（view_fb_ink_bar.xml），子控件从 include 的绑定里取
             inkBar = binding.inkBar.root,
@@ -888,32 +1389,25 @@ class ExamActivity : AppCompatActivity() {
         )
         inkToolbar.onModeChanged = { on ->
             inkMode = on
+            window.applySystemBarIcons(darkIcons = !on && !nightMode)
+            binding.examInfo.foreground = if (on) android.graphics.drawable.ColorDrawable(0x2C000000) else null
+            binding.pager.isUserInputEnabled = !on
+            if (::splitPane.isInitialized) splitPane.setPagingEnabled(!on)
+            binding.topActions.visibility = if (on || splitMode) View.GONE else View.VISIBLE
+            if (on) binding.questionList.stopScroll()
             // 面板里的开关与工具条是同一份状态：从顶栏「更多」进、从工具条 × 出，两边都要对得上
             binding.switchInkMode.setChecked(on, animate = true)
             if (on) syncInkQuestion()
         }
         // 工具条按钮（笔 / 橡皮 / 撤销 / 重做 / 遮盖 / 笔色 / 清空 / 退出）在控制器里统一绑好
 
-        // 写画模式的滚动通道：分屏时上半屏滚材料、下半屏滚当前题；
-        // 多题滚列表，单题滚当前页；材料组页上下分栏，按纵向落点分流（上滚材料 / 下滚题目）
-        binding.inkOverlay.scrollTargetResolver = { x, y ->
-            when {
-                // 左右分屏：控制器按落点分流（左栏滚材料、右栏滚当前这组题）
-                splitMode -> splitPane.scrollTargetForInk(x)
-                multiBrowse -> binding.questionList
-                else -> currentPageScrollForInk(y)
-            }
-        }
-        // 工具条整条顶在卷面上方：拖拽条顶部让过它，底部可以用到底
-        val inkBarPx = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        binding.inkOverlay.scrollBarTopInset = inkBarPx
-        binding.inkOverlay.scrollBarBottomInset = 0
-        // 写画模式下右边永远有一条拖拽条：这一层吞掉所有触摸，没有它长题干就翻不下去。
-        // 竖屏也画（以前只在横屏画，热区看不见等于没有）；热区宽度按屏幕自适应（见 InkOverlay）
-        binding.inkOverlay.railVisible = true
+        binding.inkOverlay.railVisible = false
+        // 工具条已盖到最顶部标题栏上，不再占遮盖层内容区，拖拽条无需再让位
+        binding.inkOverlay.scrollBarTopInset = 0
         // 笔迹按「本次作答记录 + 目标（题目/材料）」存取；换一轮练习就是另一套圈画
         binding.inkOverlay.recordId = recordId
         // 笔迹钉在题目卡上：卷面滚到哪，圈画跟到哪；不接锚点就退化成「钉在屏幕上」的临时标记
+        binding.inkOverlay.restrictToBoundQuestion = true
         binding.inkOverlay.anchorSource = { inkAnchors() }
         // 页内纵向滚动（NestedScrollView）不会走 RecyclerView 的 onScrolled，靠视图树的滚动回调统一重绘
         binding.root.viewTreeObserver.addOnScrollChangedListener {
@@ -929,7 +1423,7 @@ class ExamActivity : AppCompatActivity() {
      * 题干顶边则不受模块说明卡、材料块这些「有的模式有、有的模式没有」的前置内容影响——
      * 只在卡片顶上打点的话，同一道题换个浏览模式圈画就会整体上下错一截。
      *
-     * 材料锚点单独取材料正文（`materialContent`）的位置，target 用材料组首题 id。
+     * 材料锚点单独取材料正文（`materialContent`）的位置，target 用当前小题 id。
      * 材料和题目分开存、分开锚定，材料块换版式时圈画跟着材料走，不会串到题干上。
      */
     private fun inkAnchors(): List<InkOverlay.Anchor> {
@@ -949,9 +1443,9 @@ class ExamActivity : AppCompatActivity() {
             )
         }
 
-        /** 材料组首题 id：材料锚点的稳定身份（组内题共用一份材料） */
+        // 材料只渲染一次，但笔迹归当前小题所有。
         fun materialIdOf(questionIndex: Int): Long =
-            structure.groupAt(questionIndex)?.questions?.first()?.id ?: 0L
+            if (structure.groupAt(questionIndex)?.contains(currentPos) == true) currentQuestion()?.id ?: 0L else 0L
 
         fun addMaterial(view: View, materialId: Long, clip: View? = null) {
             if (materialId == 0L) return
@@ -1019,12 +1513,12 @@ class ExamActivity : AppCompatActivity() {
             // 就地分屏：左栏材料 + 右栏这组题的每一张卡，各自锚定互不串位
             splitMode -> splitPane.collectAnchors(out, base)
             // 多题浏览：列表里的每张卡 = 一道题（材料只在材料组首题卡上）
-            multiBrowse -> {
+            useList -> {
                 val rv = binding.questionList
                 for (i in 0 until rv.childCount) {
                     val child = rv.getChildAt(i)
                     val pos = rv.getChildAdapterPosition(child)
-                    if (pos < 0) continue
+                    if (pos !in questions.indices) continue
                     addQuestion(child, questions.getOrNull(pos)?.id ?: 0L)
                     addMaterialInCard(child, pos)
                 }
@@ -1061,26 +1555,6 @@ class ExamActivity : AppCompatActivity() {
             if (rv.getChildAdapterPosition(page) == binding.pager.currentItem) return page
         }
         return null
-    }
-
-    /** 单题浏览时当前页的滚动容器（普通页：整页 NestedScrollView；材料组页：悬浮题目面板） */
-    private fun currentPageScroll(): View? = currentPageRoot()?.findViewById(R.id.pageScroll)
-
-    /**
-     * 写画模式下单题浏览的滚动落点：材料组页上下分栏——手柄以上滚上区材料，
-     * 以下滚悬浮面板里的题目；普通页没有 materialScroll，直接滚整页。
-     * 参数 y 是触摸点在遮盖层坐标系里的纵坐标。
-     */
-    private fun currentPageScrollForInk(y: Float): View? {
-        val root = currentPageRoot() ?: return null
-        val material = root.findViewById<View>(R.id.materialScroll) ?: return currentPageScroll()
-        val question = root.findViewById<View>(R.id.pageScroll) ?: return material
-        val base = IntArray(2)
-        binding.inkOverlay.getLocationOnScreen(base)
-        val qLoc = IntArray(2)
-        question.getLocationOnScreen(qLoc)
-        // 落点在悬浮面板顶边以上 → 材料区；否则 → 题目面板
-        return if (y < qLoc[1] - base[1]) material else question
     }
 
     /**
@@ -1120,88 +1594,43 @@ class ExamActivity : AppCompatActivity() {
      *
      * 遮盖层一直挂着——笔迹数据还在，切题 / 翻页 / 滚动时都要换绑，
      * 否则撤销、清空会落到上一题头上；退出写画后只是不再绘制。
-     * 画面上并不是只画这一题：所有可见题的笔迹都由
-     * [inkAnchors] 逐卡绘制，材料组页里同页其它小题的圈画照样显示。
+     * 同屏的其它题卡只用于判定触点，笔迹按当前题隔离。
      *
      * 工具条上的「标记」跟随当前题。
      */
     private fun syncInkQuestion() {
         if (!::inkToolbar.isInitialized) return   // onCreate 期间滚动回调可能先到
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
-        val onModuleIntro = !multiBrowse && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
-        val inkQ = if (onModuleIntro) null else currentQuestion()
+        val onModuleIntro = !splitMode && !useList && pagerAdapter.isModuleIntroPage(binding.pager.currentItem)
+        val summary = !splitMode && !useList && pagerAdapter.isSummary(binding.pager.currentItem)
+        binding.tvExamProgress.text = if (summary) getString(R.string.action_answer_card)
+            else getString(R.string.question_index, currentPos + 1, questions.size)
+        // 顶栏标记跟随当前题。
+        refreshTopActions()
+        val inkQ = if (onModuleIntro || summary) null else currentQuestion()
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
         // 每题用时：换题就把表拨到当前题（说明页 / 无题时不计时），上一题的秒数同时落库
-        if (::questionTimer.isInitialized) questionTimer.switchTo(inkQ?.id)
+        if (::questionTimer.isInitialized) questionTimer.switchTo(if (inlineAnswerCard?.isShowing == true) null else inkQ?.id)
     }
 
-    /**
-     * 从题目卡上的「笔」直接进手写标注。
-     *
-     * 以前这支笔点开的是「文字笔记」输入框，跟遮盖层没有任何关系——用户点了笔却看不到画布。
-     * 现在点笔 = 给**这一题**盖上可写薄纸；文字笔记改成长按这支笔。
-     *
-     * **多题通铺不再把这题顶到内容区最上面**：手指点的是眼前这一题，一进写画整卷往上跳一屏，
-     * 题目前后的上下文全丢了，写的时候还得先回想「我刚才在看哪段」。卡片顶部本来就预留了
-     * 一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），工具条盖的是那条空白；
-     * 只有卡片顶边已经被工具条压住几十 dp 时补一点（[nudgeCardOutOfInkBar]），不做整题落位。
-     * 单题 / 分屏仍要落位——那边只是把这一页 / 这一组切出来，不是把卷面挪走。
-     */
+    /** 工具栏覆盖等高标题栏，点笔只切换笔迹归属，保留卷面位置。 */
     private fun startInkFor(q: Question) {
         val idx = questions.indexOfFirst { it.id == q.id }
-        if (idx >= 0) {
-            currentPos = idx
-            when {
-                // 分屏右栏是一条卷面：滚到这道题，别的容器都是隐藏的
-                splitMode -> splitPane.showQuestion(idx)
-                // 通铺：原地进写画，不动滚动位置
-                multiBrowse -> Unit
-                else -> showQuestion(idx)
-            }
-        }
+        if (idx < 0) return
+        currentPos = idx
+        if (splitMode) splitPane.refreshProgress()
         syncInkQuestion()
-        // 落位要等下一帧，等排版好了再进写画，遮罩才是对着这张卡铺的
         binding.inkOverlay.post {
-            if (idx >= 0) {
-                currentPos = idx
-                when {
-                    splitMode -> splitPane.scrollTo(idx)
-                    // 通铺：不整题落位，只把被工具条压住的那几十 dp 补回来
-                    multiBrowse -> nudgeCardOutOfInkBar(idx)
-                    else -> {
-                        // 材料组页里这一题未必是组首题，排版完再在页内对齐一次
-                        locateInPage(idx)
-                    }
-                }
-            }
-            syncInkQuestion()
+            currentPos = idx
+            binding.inkOverlay.bindQuestion(q.id)
             inkToolbar.setInkMode(true)
             if (!inkHintShown) {
                 inkHintShown = true
                 android.widget.Toast.makeText(
-                    this, R.string.ink_enter_hint, android.widget.Toast.LENGTH_SHORT
+                    this, R.string.exam_ink_hint, android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
         }
-    }
-
-    /**
-     * 通铺里的「最小让位」：这道题的卡片顶边已经滑到工具条底下一点点时，把那一点补回来。
-     *
-     * 卡片顶边到第一行字之间正好留了一条工具条的高度（见 [QuestionCardBinder.bindInkBarReserve]），
-     * 所以「题号不被压住」等价于「卡片顶边 ≥ 内容区顶边」。滑过头（卡片顶边早就在上面很远）就
-     * 一点不动——那说明用户正在看题目中间，为了露出题号把内容往下拉一屏反而更烦。
-     *
-     * 补的距离最多一条工具条（32dp / 平板 36dp），而且是直接跳、不做动画：马上要落笔，
-     * 让内容在手指底下滑半秒，笔迹会跟着卡片一起飘。
-     */
-    private fun nudgeCardOutOfInkBar(idx: Int) {
-        val rv = binding.questionList
-        val barH = resources.getDimensionPixelSize(R.dimen.fb_ink_bar_h)
-        val card = (rv.layoutManager as? LinearLayoutManager)
-            ?.findViewByPosition(idx) ?: return
-        val top = card.top
-        if (top < 0 && top >= -barH) rv.scrollBy(0, top)   // top < 0 → dy 取负，内容整块往下回来
     }
 
     // ---------------- 顶栏状态 ----------------
@@ -1211,18 +1640,59 @@ class ExamActivity : AppCompatActivity() {
         val name = displayTitle.ifBlank {
             intent.getStringExtra(EXTRA_PAPER_NAME) ?: paperName.ifBlank { "练习" }
         }
-        binding.tvPaperName.text = getString(R.string.paper_title, name, questions.size)
+        binding.tvExamTitle.text = getString(R.string.paper_title, name, questions.size)
+        binding.tvPaperName.text = if (reciteMode) "$name-背题" else name
+    }
+
+    private fun refreshTopActions() {
+        if (!::pagerAdapter.isInitialized) return
+        val singleMode = !multiBrowse && !splitMode
+        val page = binding.pager.currentItem
+        // 一页一题（普通题页 / 平板材料页）才把两个按钮交给顶栏；说明页没有题目，也不给
+        val singleQuestionPage = singleMode && !pagerAdapter.isModuleIntroPage(page) &&
+            (pagerAdapter.questionsOfPage(page)?.count() ?: 2) <= 1
+        binding.renderPracticeHeader(multiBrowse, singleQuestionPage, splitMode, reciteMode)
+        if (!useList && !splitMode && pagerAdapter.isSummary(page)) binding.btnSubmitTop.visibility = View.GONE
+        if (!singleQuestionPage) return
+        val q = currentQuestion() ?: return
+        val iconColor = ContextCompat.getColor(this, if (nightMode) R.color.fb_night_icon else R.color.fb_icon)
+        val markedOn = q.id in marked
+        binding.btnMarkTop.setImageResource(
+            if (markedOn) R.drawable.ic_fb_pin_filled else R.drawable.ic_fb_pin
+        )
+        binding.btnMarkTop.setColorFilter(
+            if (markedOn) {
+                getColor(R.color.practice_current)
+            } else {
+                iconColor
+            }
+        )
+        binding.btnMarkTop.contentDescription =
+            getString(if (markedOn) R.string.action_marked else R.string.action_mark)
+        val favoriteOn = q.id in favorites
+        binding.btnFavoriteTop.setImageResource(if (favoriteOn) R.drawable.ic_fb_star_filled else R.drawable.ic_fb_star)
+        binding.btnFavoriteTop.setColorFilter(if (favoriteOn) getColor(if (nightMode) R.color.fb_night_card_num_favorite else R.color.fb_card_num_favorite) else iconColor)
+        binding.btnFavoriteTop.contentDescription = if (favoriteOn) "取消收藏" else getString(R.string.action_favorite)
+        binding.btnFavoriteTop.isSelected = favoriteOn
     }
 
     // ---------------- 计时 ----------------
 
     /**
-     * 起倒计时。[elapsedSec] 为续做时上次已用掉的秒数：
-     * 剩余时间 = 总时长 - 已用时，接上次退出的地方继续，而不是重新满时长。
+     * 起表。[elapsedSec] 为续做时上次已用掉的秒数：
+     * 倒计时模式剩余时间 = 总时长 - 已用时；正计时模式直接从已用时接着往上走。
      */
     private fun startTimer(elapsedSec: Int = 0) {
         elapsedBaseSec = elapsedSec
         sessionStartWall = System.currentTimeMillis()
+        timer?.cancel()
+        uiHandler.removeCallbacks(countUpTick)
+        // 练习 / 复习：正计时累计用时，没有截止时间
+        if (countUpTimer) {
+            binding.tvTimer.text = clockText(elapsedSec)
+            uiHandler.post(countUpTick)
+            return
+        }
         if (durationMin <= 0) {
             binding.tvTimer.text = "不限时"
             return
@@ -1231,7 +1701,14 @@ class ExamActivity : AppCompatActivity() {
         // 进度太久远导致「一进来就没时间」时，至少给一分钟缓冲，避免闪交
         if (remaining <= 0) remaining = 60_000L
         lastRemainingSec = (remaining / 1000).toInt()
+        timerStartRemainingSec = lastRemainingSec
         armCountDown(remaining)
+    }
+
+    /** 秒数 → 顶栏时钟文案（正计时 / 倒计时共用） */
+    private fun clockText(seconds: Int): String {
+        val s = seconds.coerceAtLeast(0)
+        return String.format(Locale.CHINA, "%02d:%02d", s / 60, s % 60)
     }
 
     /**
@@ -1241,6 +1718,7 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun armCountDown(remainingMs: Long) {
         timer?.cancel()
+        uiHandler.removeCallbacks(countUpTick)
         timer = object : CountDownTimer(remainingMs, 1000L) {
             override fun onTick(millisUntilFinished: Long) {
                 val s = millisUntilFinished / 1000
@@ -1278,8 +1756,14 @@ class ExamActivity : AppCompatActivity() {
         // 每题用时续上（stop() 已把失败前的秒数结算进 pending，switchTo 不会重复计）
         syncInkQuestion()
         val now = System.currentTimeMillis()
-        if (durationMin <= 0) {
+        if (countUpTimer || durationMin <= 0) {
+            // 正计时 / 不限时都按墙上时间记，把失败窗口从已用时长里摘掉
             sessionStartWall += (now - submitStartedAt).coerceAtLeast(0L)
+            if (countUpTimer) {
+                binding.tvTimer.text = clockText(elapsedSec())
+                uiHandler.removeCallbacks(countUpTick)
+                uiHandler.post(countUpTick)
+            }
             return
         }
         val remainingMs = lastRemainingSec.coerceAtLeast(0).toLong() * 1000L
@@ -1288,7 +1772,13 @@ class ExamActivity : AppCompatActivity() {
             binding.tvTimer.text = "00:00"
             return
         }
+        // 先把失败前已经走过的这段并入历史基数，再以当前剩余作为新起点；
+        // 否则 arm 后 elapsedSec() 会沿用旧起点，把失败等待窗口也算进用时。
+        elapsedBaseSec = ExamBaselinePolicy.timedElapsedSec(
+            elapsedBaseSec, durationMin, timerStartRemainingSec, lastRemainingSec,
+        )
         lastRemainingSec = (remainingMs / 1000).toInt()
+        timerStartRemainingSec = lastRemainingSec
         binding.tvTimer.text = String.format(
             Locale.CHINA, "%02d:%02d", remainingMs / 60_000L, remainingMs / 1000L % 60
         )
@@ -1297,13 +1787,15 @@ class ExamActivity : AppCompatActivity() {
 
     /** 本次答题已用掉的秒数（保存进度用，含续做前几次会话的累计） */
     private fun elapsedSec(): Int {
-        if (durationMin <= 0) {
-            // 不限时卷按自然流逝记录，方便「用时」统计
+        if (countUpTimer || durationMin <= 0) {
+            // 正计时 / 不限时卷按自然流逝记录，方便「用时」统计
             return elapsedBaseSec + ((System.currentTimeMillis() - sessionStartWall) / 1000).toInt()
         }
-        // 限时卷：倒计时走过的时间（onTick 实时维护 lastRemainingSec，后台暂停时不误计）
-        val consumed = if (lastRemainingSec < 0) 0 else durationMin * 60 - lastRemainingSec
-        return (elapsedBaseSec + consumed.coerceAtLeast(0)).coerceAtMost(durationMin * 60)
+        // 限时卷：只算本次倒计时实际走过的时间。startRemaining 已扣除 elapsedBase，
+        // 不能再用“整卷总时长 - 当前剩余”，否则续做时会把上次用时重复加一遍。
+        return ExamBaselinePolicy.timedElapsedSec(
+            elapsedBaseSec, durationMin, timerStartRemainingSec, lastRemainingSec,
+        )
     }
 
     /**
@@ -1336,6 +1828,7 @@ class ExamActivity : AppCompatActivity() {
     /** 文字输入只保存草稿；交卷或用户主动要求判分前不重绑整卡，避免输入框失焦。 */
     private fun onTextAnswered(q: Question) {
         if (reciteMode) return
+        questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }?.let { currentPos = it }
         markAnswerMutation(q)
         syncLiveRecord()
     }
@@ -1343,6 +1836,7 @@ class ExamActivity : AppCompatActivity() {
     /** 配对/排序每次点按都是完整结构变更，直接保存 Map/List，避免从摘要反解。 */
     private fun onStructuredAnswered(q: Question, payload: Any, summary: String) {
         if (reciteMode) return
+        questions.indexOfFirst { it.id == q.id }.takeIf { it >= 0 }?.let { currentPos = it }
         val kind = if (q.type == QuestionType.MATCH) AnswerState.KIND_MATCH else AnswerState.KIND_ORDER
         answerStates[q.id] = AnswerState(
             questionId = q.id,
@@ -1352,7 +1846,7 @@ class ExamActivity : AppCompatActivity() {
             updatedAt = System.currentTimeMillis()
         )
         syncLiveRecord()
-        scheduleProgressSave()
+        enqueueQuestionProgress(q)
     }
 
     /** 选项/文本回调已经直接改写了 [answers]；在这里补题级时间戳与结构化状态。 */
@@ -1373,16 +1867,44 @@ class ExamActivity : AppCompatActivity() {
             kind = kind,
             updatedAt = System.currentTimeMillis()
         )
-        scheduleProgressSave()
+        enqueueQuestionProgress(q)
     }
 
-    private fun scheduleProgressSave() {
-        // 输入后短延迟落库；连续点选不会每个事件都写一次 SQLite。
-        binding.root.removeCallbacks(progressSaveRunnable)
-        binding.root.postDelayed(progressSaveRunnable, PROGRESS_SAVE_DEBOUNCE_MS)
+    /** Save the changed answer immediately on the FIFO writer, not a full-paper rewrite. */
+    private fun enqueueQuestionProgress(q: Question) {
+        refreshExamEnd()
+        if (reciteMode || submitted || !PaperRef.isValid(paperId)) return
+        val rid = recordId
+        if (sessionKey.isBlank() || rid <= 0L) {
+            enqueueSaveProgress()
+            return
+        }
+        val position = currentPos
+        val qid = q.id
+        val value = answers[qid].orEmpty()
+        val savedAt = System.currentTimeMillis()
+        val state = answerStates[qid]?.copy(updatedAt = savedAt)
+            ?: if (value.isNotBlank()) AnswerState.text(qid, value, updatedAt = savedAt) else null
+        val isMarked = qid in marked
+        ExamOrder.saveSessionPosition(this, sessionKey, rid, qid)
+        if (::questionTimer.isInitialized) {
+            questionTimer.accumulate()
+            questionTimer.flush()
+        }
+        DbWrites.submit {
+            if (!db.canWriteDraft(rid)) return@submit
+            val saveStarted = System.currentTimeMillis()
+            val spent = db.getQuestionTimes(rid)[qid] ?: 0
+            if (db.saveDraftAnswer(rid, qid, state?.toEnvelopeJson()?.toString() ?: "{}", value,
+                    isMarked, spent, savedAt)) {
+                db.updateSessionPosition(rid, position)
+                // Keep save timing evidence for the immediate single-question write path.
+                Log.d("QBankDraft",
+                    "device=${android.os.Build.MODEL} api=${android.os.Build.VERSION.SDK_INT} " +
+                        "record=$rid questions=1 ms=${System.currentTimeMillis() - saveStarted}")
+            }
+        }
     }
-
-    private val progressSaveRunnable = Runnable { enqueueSaveProgress() }
 
     private fun fillBlankCount(q: Question, response: ResponseSpec?): Int {
         response?.expectedCount?.takeIf { it > 0 }?.let { return it }
@@ -1393,12 +1915,7 @@ class ExamActivity : AppCompatActivity() {
     private fun hasVisibleAnswer(q: Question): Boolean {
         val value = answers[q.id].orEmpty()
         if (q.type != QuestionType.FILL || q.isLongTextAnswer()) return value.isNotBlank()
-        val response = ResponseSpec.fromJson(q.responseJson)
-        if (fillBlankCount(q, response) <= 1) return value.isNotBlank()
-        val structured = (answerStates[q.id]?.payload as? List<*>)
-            ?.map { it?.toString().orEmpty() }
-        return structured?.any { it.isNotBlank() } == true ||
-            value.split("||").any { it.isNotBlank() }
+        return Judge.fillAnswerSummary(q, value, answerStates[q.id]).isNotBlank()
     }
 
     private fun answerKind(q: Question): String = when (q.type) {
@@ -1423,23 +1940,61 @@ class ExamActivity : AppCompatActivity() {
 
     /** 把当前作答 / 标记 / 已用时长投递到写队列（顺序由队列保证，落库由 flush 保证） */
     private fun enqueueSaveProgress() {
+        // 背题不写作答进度，也不改原草稿。
+        if (reciteMode) return
         if (!PaperRef.isValid(paperId)) return
         questions.getOrNull(currentPos)?.id?.let { qid ->
-            ExamOrder.savePosition(this, paperId, scopeKey, recordId, qid)
+            if (sessionKey.isNotBlank()) {
+                ExamOrder.saveSessionPosition(this, sessionKey, recordId, qid)
+            } else {
+                ExamOrder.savePosition(this, paperId, scopeKey, recordId, qid)
+            }
         }
-        binding.root.removeCallbacks(progressSaveRunnable)
         val answersCopy = answers.toMap()
         val statesCopy = answerStates.toMap()
         val markedCopy = marked.toSet()
         val elapsed = elapsedSec()
         val scope = scopeKey
+        val sessionRecord = recordId
+        val persistDraft = sessionKey.isNotBlank() && sessionRecord > 0L
+        val questionsCopy = questions.toList()
+        val current = currentPos
+        val savedAt = System.currentTimeMillis()
         DbWrites.submit {
-            db.saveProgress(
-                paperId, answersCopy, markedCopy, elapsed,
-                scope = scope, answerStates = statesCopy,
-                mergeAnswers = true, mergeMarked = false,
-                ownerAccountId = ownerAccountId
-            )
+            if (persistDraft && db.canWriteDraft(sessionRecord)) {
+                // 新会话草稿按 recordId + questionId 存，不写 paperId + scope 的旧进度，
+                // 同卷多次重练的答案/标记/位置互不覆盖。
+                val times = db.getQuestionTimes(sessionRecord)
+                val saveStarted = System.currentTimeMillis()
+                for (q in questionsCopy) {
+                    val answer = answersCopy[q.id].orEmpty()
+                    val state = statesCopy[q.id]?.copy(updatedAt = savedAt)
+                        ?: if (answer.isNotBlank()) AnswerState.text(q.id, answer, updatedAt = savedAt) else null
+                    db.saveDraftAnswer(
+                        recordId = sessionRecord,
+                        questionId = q.id,
+                        answerJson = state?.toEnvelopeJson()?.toString() ?: "{}",
+                        userAnswer = answer,
+                        marked = q.id in markedCopy,
+                        spentSec = times[q.id] ?: 0,
+                        clientUpdatedAt = savedAt,
+                    )
+                }
+                db.updateSessionPosition(sessionRecord, current)
+                // 保存耗时留在 logcat，供真机验收采集；不在主线程做任何 DB 写。
+                Log.d(
+                    "QBankDraft",
+                    "device=${android.os.Build.MODEL} api=${android.os.Build.VERSION.SDK_INT} " +
+                        "record=$sessionRecord questions=${questionsCopy.size} " +
+                        "ms=${System.currentTimeMillis() - saveStarted}",
+                )
+            } else {
+                db.saveProgress(
+                    paperId, answersCopy, markedCopy, elapsed,
+                    scope = scope, answerStates = statesCopy,
+                    mergeAnswers = true, mergeMarked = false
+                )
+            }
         }
     }
 
@@ -1469,9 +2024,14 @@ class ExamActivity : AppCompatActivity() {
                 // 清进度也走写队列；restartDraftRecord 会先 flush，保证「清进度」早于「中止旧记录 / 开新记录」
                 // 只清本范围的进度：重新开始「资料分析模块」不该把整卷的进度一起清掉
                 val scope = scopeKey
-                DbWrites.submit { db.clearProgress(paperId, scope, ownerAccountId) }
-                ExamOrder.clear(this@ExamActivity, paperId, scope)
-                ExamOrder.clearPosition(this@ExamActivity, paperId, scope, recordId)
+                DbWrites.submit { db.clearProgress(paperId, scope) }
+                if (sessionKey.isNotBlank()) {
+                    ExamOrder.clearSession(this@ExamActivity, sessionKey)
+                    ExamOrder.clearSessionPosition(this@ExamActivity, sessionKey, recordId)
+                } else {
+                    ExamOrder.clear(this@ExamActivity, paperId, scope)
+                    ExamOrder.clearPosition(this@ExamActivity, paperId, scope, recordId)
+                }
                 binding.switchRandomOrder.setChecked(false, animate = false)
                 applyQuestionOrder(paperOrder)
                 restartDraftRecord()
@@ -1487,6 +2047,7 @@ class ExamActivity : AppCompatActivity() {
      * 删掉的话反而像是没来过，而且它身上还挂着那一轮的圈画。
      */
     private fun restartDraftRecord() {
+        if (reciteMode) return
         if (::questionTimer.isInitialized) questionTimer.stop()
         // 先把队列里排着的作答 / 进度写落完（含上面刚投递的 clearProgress），
         // 再中断旧记录、开新记录——否则旧的进度写可能晚到，下次进卷又弹「继续答题」
@@ -1495,27 +2056,70 @@ class ExamActivity : AppCompatActivity() {
         // 整卷 / 其它模块的草稿不受影响
         db.abandonDraftRecords(paperId, scope = scopeKey, ownerAccountId = ownerAccountId)
         startedAt = System.currentTimeMillis()
+        val settings = sessionSettings
+        val cid = if (settings?.createsRecord != false) "local:" + java.util.UUID.randomUUID() else ""
         recordId = db.ensureDraftRecord(
             paperId, DRAFT_SOURCE, startedAt, recordName, scopeKey, questions.size,
-            ownerAccountId = ownerAccountId
+            clientSessionId = cid,
+            sessionMode = settings?.mode?.code.orEmpty(),
+            sourceType = settings?.sourceType?.code.orEmpty(),
+            preset = settings?.preset?.code.orEmpty(),
+            settingsJson = settings?.toJson() ?: "{}",
+            selectionJson = """{"scope":"$scopeKey","count":${questions.size}}""",
         )
+        sessionKey = db.recordClientSessionId(recordId).ifBlank { cid }
         questionTimer.bindRecord(recordId)
         binding.inkOverlay.recordId = recordId
         syncInkQuestion()
+    }
+
+    private fun applyDrafts(drafts: List<DraftAnswerRow>) {
+        for (draft in drafts) {
+            val state = AnswerState.fromEnvelopeJson(draft.answerJson, draft.questionId)
+            if (state != null) {
+                answerStates[draft.questionId] = state
+                answers[draft.questionId] = legacyAnswerText(state)
+            } else {
+                // 单题 envelope 损坏时只隔离这一题；兼容旧版纯文本草稿。
+                answers[draft.questionId] = draft.userAnswer
+            }
+            if (draft.marked) marked.add(draft.questionId)
+        }
+    }
+
+    private fun legacyAnswerText(state: AnswerState): String = when (val payload = state.payload) {
+        is List<*> -> when (state.kind) {
+            AnswerState.KIND_ORDER -> payload.joinToString(",") { it?.toString().orEmpty() }
+            else -> payload.joinToString("||") { it?.toString().orEmpty() }
+        }
+        is Map<*, *> -> payload.entries.sortedBy { it.key?.toString() }
+            .joinToString(";") { "${it.key}=${it.value}" }
+        else -> state.summary
+    }
+
+    private fun lastSavedPosition(dbPosition: Int? = null): Int {
+        val lastQid = if (sessionKey.isNotBlank()) {
+            ExamOrder.restoreSessionPosition(
+                this, sessionKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        } else {
+            ExamOrder.restorePosition(
+                this, paperId, scopeKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        }
+        val prefPosition = lastQid?.let { id -> questions.indexOfFirst { it.id == id } }
+            ?.takeIf { it >= 0 }
+        if (prefPosition != null) return prefPosition
+        val firstUnanswered = questions.indexOfFirst { !hasVisibleAnswer(it) }
+            .takeIf { it >= 0 } ?: 0
+        return ExamBaselinePolicy.restoredPosition(dbPosition, questions.size, firstUnanswered)
     }
 
     private fun restoreProgress(p: com.lytree.qbank.data.db.ExamProgress) {
         answers.putAll(p.answers)
         answerStates.putAll(p.answerStates)
         p.answerStates.forEach { (id, state) ->
-            when (val payload = state.payload) {
-                is List<*> -> answers[id] = when (state.kind) {
-                    AnswerState.KIND_ORDER -> payload.joinToString(",") { item -> item?.toString().orEmpty() }
-                    else -> payload.joinToString("||") { item -> item?.toString().orEmpty() }
-                }
-                is Map<*, *> -> answers[id] = payload.entries.sortedBy { it.key?.toString() }
-                    .joinToString(";") { "${it.key}=${it.value}" }
-            }
+            answers[id] = legacyAnswerText(state)
         }
         p.recoverableIssues.firstOrNull()?.let {
             android.widget.Toast.makeText(this, "部分答案数据已修复：$it", android.widget.Toast.LENGTH_LONG).show()
@@ -1523,9 +2127,15 @@ class ExamActivity : AppCompatActivity() {
         marked.addAll(p.marked)
         refreshCards()
         // 优先回到上次离开时的题；旧版本没有位置记录时，仍定位第一道未答题。
-        val lastQid = ExamOrder.restorePosition(
-            this, paperId, scopeKey, recordId, questions.mapTo(HashSet()) { it.id }
-        )
+        val lastQid = if (sessionKey.isNotBlank()) {
+            ExamOrder.restoreSessionPosition(
+                this, sessionKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        } else {
+            ExamOrder.restorePosition(
+                this, paperId, scopeKey, recordId, questions.mapTo(HashSet()) { it.id }
+            )
+        }
         currentPos = lastQid?.let { id -> questions.indexOfFirst { it.id == id } }
             ?.takeIf { it >= 0 }
             ?: questions.indexOfFirst { !hasVisibleAnswer(it) }.takeIf { it >= 0 } ?: 0
@@ -1564,25 +2174,48 @@ class ExamActivity : AppCompatActivity() {
         // 读库放后台；回来时页面已销毁 / 已交卷就丢弃这次结果
         lifecycleScope.launch {
             val scope = scopeKey
-            val p = withContext(Dispatchers.IO) {
-                db.getProgress(paperId, scope, ownerAccountId)
-            } ?: return@launch
-            if (isFinishing || isDestroyed || submitted) return@launch
-            mergeProgressFromDb(p)
-            marked.addAll(p.marked)
+            val rid = recordId
+            val useDraft = sessionKey.isNotBlank() && rid > 0L
+            if (useDraft) {
+                val drafts = withContext(Dispatchers.IO) { db.loadDraftAnswers(rid) }
+                if (isFinishing || isDestroyed || submitted) return@launch
+                mergeDraftsFromDb(drafts)
+            } else {
+                val p = withContext(Dispatchers.IO) { db.getProgress(paperId, scope) } ?: return@launch
+                if (isFinishing || isDestroyed || submitted) return@launch
+                mergeProgressFromDb(p)
+                marked.addAll(p.marked)
+            }
             refreshCards()
             syncInkQuestion()
             binding.inkOverlay.reload()
         }
     }
 
+    /** 分屏/多页面回来后只合并不比内存旧的单题草稿。 */
+    private fun mergeDraftsFromDb(drafts: List<DraftAnswerRow>) {
+        for (draft in drafts) {
+            val state = AnswerState.fromEnvelopeJson(draft.answerJson, draft.questionId)
+            val localTs = answerStates[draft.questionId]?.updatedAt ?: 0L
+            if (state != null && state.updatedAt >= localTs) {
+                answerStates[draft.questionId] = state
+                answers[draft.questionId] = legacyAnswerText(state)
+            } else if (state == null && draft.userAnswer.isNotBlank()) {
+                answers[draft.questionId] = draft.userAnswer
+            }
+            if (draft.marked) marked.add(draft.questionId) else marked.remove(draft.questionId)
+        }
+    }
+
     /** 离开页面就把进度落库（交卷后不需要）。进程被杀也能从最后一次 onPause 恢复 */
     override fun onPause() {
         super.onPause()
+        // 正计时只在页面可见时刷 UI（用时按墙上时间算，回到页面会自动补齐）
+        uiHandler.removeCallbacks(countUpTick)
         // 笔迹是节流合并后再写的：离开页面前必须把没落库的最后一笔写出去，
         // 否则切后台 / 被系统回收就丢笔了（交卷后也照样 flush，标注不会因为交卷丢）
         binding.inkOverlay.flush()
-        if (!submitted && PaperRef.isValid(paperId)) {
+        if (!submitted && !reciteMode && PaperRef.isValid(paperId)) {
             // 先停表再落库：这一步之后的时间不该再算到「正在看的那道题」上
             if (::questionTimer.isInitialized) questionTimer.stop()
             syncLiveRecord()
@@ -1598,6 +2231,12 @@ class ExamActivity : AppCompatActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // 练习 / 复习的正计时在后台停过表，回到页面按累计用时接着走
+        if (countUpTimer && !submitted) {
+            binding.tvTimer.text = clockText(elapsedSec())
+            uiHandler.removeCallbacks(countUpTick)
+            uiHandler.post(countUpTick)
+        }
         if (::inkToolbar.isInitialized && ::pagerAdapter.isInitialized) {
             binding.inkOverlay.reload()
             syncInkQuestion()
@@ -1609,12 +2248,28 @@ class ExamActivity : AppCompatActivity() {
      * 免得重走「继续答题 / 重新开始」；但题卡里的材料图与图表是按当时宽度渲染的，
      * 宽度变了要重绑一次，否则图片会按旧宽度留白或溢出。
      */
+    private fun updateListSurface() {
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        binding.questionList.setBackgroundColor(
+            if (!landscape) android.graphics.Color.TRANSPARENT
+            else getColor(if (nightMode) R.color.practice_night_page else R.color.fb_page_bg)
+        )
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        updateListSurface()
+        refreshTopActions()
+        val night = SettingsExamPrefs.isNight(this)
+        if (nightMode != night) {
+            nightMode = night
+            if (::adapter.isInitialized) applyNightMode()
+        }
         // 平板横竖屏都放开；手机万一本机型允许旋转，仍然钉在竖屏
         ScreenAdapt.applyOrientation(this)
         if (::adapter.isInitialized) {
             adapter.notifyDataSetChanged()
+            summaryFooter.notifyDataSetChanged()
             pagerAdapter.notifyDataSetChanged()
         }
         // 分屏右栏：这组题的每一张卡都按新宽度重排（大图 / 表格才不会留白或溢出）
@@ -1624,11 +2279,13 @@ class ExamActivity : AppCompatActivity() {
     // ---------------- 标记 / 收藏 / 笔记 ----------------
 
     private fun toggleMark(q: Question) {
+        if (reciteMode) return
         if (!marked.add(q.id)) marked.remove(q.id)
         refreshCard(q)
     }
 
     private fun toggleFavorite(q: Question) {
+        if (reciteMode) return
         val fav = q.id !in favorites
         if (fav) favorites.add(q.id) else favorites.remove(q.id)
         // 收藏跨会话保留：落库（对齐参考应用「我的收藏」）
@@ -1645,7 +2302,10 @@ class ExamActivity : AppCompatActivity() {
         val idx = questions.indexOfFirst { it.id == q.id }
         if (idx < 0) return
         adapter.notifyItemChanged(idx)
+        refreshSummaryFooter()
         pagerAdapter.notifyItemChanged(pagerAdapter.pageOfQuestion(idx))
+        // 单题浏览时同一个状态还挂在顶栏那两个按钮上
+        refreshTopActions()
     }
 
     /** 字号 / 夜间 / 交卷这类全局状态变化，两套容器都要重绘 */
@@ -1654,8 +2314,8 @@ class ExamActivity : AppCompatActivity() {
         val showAllAnswers = submitted || revealAnswers || reciteMode
         adapter.revealAnswers = showAllAnswers
         pagerAdapter.revealAnswers = showAllAnswers
-        adapter.revealed = revealed
-        pagerAdapter.revealed = revealed
+        adapter.compact = compactMode
+        pagerAdapter.compact = compactMode
         adapter.readOnly = reciteMode
         pagerAdapter.readOnly = reciteMode
         adapter.showMarkFavorite = !reciteMode
@@ -1663,21 +2323,27 @@ class ExamActivity : AppCompatActivity() {
         adapter.showInk = !reciteMode
         pagerAdapter.showInk = !reciteMode
         adapter.notifyDataSetChanged()
+        summaryFooter.notifyDataSetChanged()
         pagerAdapter.notifyDataSetChanged()
+        refreshAnswerEntry()
+        // 顶栏两个按钮的显隐 / 状态与题卡口径一起刷新（夜间颜色也在这里换）
+        refreshTopActions()
+    }
+
+    /** 「导入答案」行标出还差多少题没答案，免得补完不知道有没有补全。 */
+    private fun refreshAnswerEntry() {
+        val missing = questions.count { !Judge.hasStandard(it) }
+        binding.tvImportAnswerLabel.text = if (missing > 0) {
+            getString(R.string.more_import_answer_missing, missing)
+        } else {
+            getString(R.string.more_import_answer_ready)
+        }
     }
 
     private fun showNoteDialog(q: Question) {
-        FbDialog.input(
-            context = this,
-            title = getString(R.string.note_title),
-            initial = db.getNote(q.id).orEmpty(),
-            hint = getString(R.string.note_hint),
-            multiline = true,
-            onOk = { text ->
-                db.setNote(q.id, text.trim())
-                android.widget.Toast.makeText(this, R.string.note_saved, android.widget.Toast.LENGTH_SHORT).show()
-            }
-        )
+        openNoteEditor(q.id, db.getNote(q.id)) { note ->
+            db.setNote(q.id, note)
+        }
     }
 
     // ---------------- 更多面板：状态同步 ----------------
@@ -1691,6 +2357,8 @@ class ExamActivity : AppCompatActivity() {
         styleSegment(binding.btnDay, !nightMode)
         styleSegment(binding.btnNight, nightMode)
 
+        (binding.switchAutoNext.parent as View).visibility =
+            if (multiBrowse && !reciteMode) View.VISIBLE else View.GONE
         styleSegment(binding.btnMultiBrowse, multiBrowse)
         styleSegment(binding.btnSingleBrowse, !multiBrowse)
     }
@@ -1741,7 +2409,11 @@ class ExamActivity : AppCompatActivity() {
      */
     private fun applyBrowseMode() {
         val target = currentPos.coerceIn(0, (questions.size - 1).coerceAtLeast(0))
-        if (multiBrowse) {
+        if (pagerAdapter.multiQuestionActions != multiBrowse) {
+            pagerAdapter.multiQuestionActions = multiBrowse
+            pagerAdapter.notifyDataSetChanged()
+        }
+        if (useList) {
             binding.pager.visibility = View.GONE
             binding.questionList.visibility = View.VISIBLE
             binding.questionList.scrollToPosition(target)
@@ -1752,13 +2424,14 @@ class ExamActivity : AppCompatActivity() {
         }
         // 容器刚切完还没排版，遮盖层这一帧拿不到「能不能滚动」，等排版完再让它重画一次右侧轨道
         binding.inkOverlay.post { binding.inkOverlay.invalidate() }
+        refreshTopActions()
     }
 
     /** 定位到第 [position] 题（答题卡跳转 / 单题内切换共用），两种模式都生效 */
     private fun jumpTo(position: Int) {
         if (position !in questions.indices) return
         currentPos = position
-        if (multiBrowse) {
+        if (useList) {
             binding.questionList.scrollToPosition(position)
         } else {
             // 材料组页一页多题：换页之后还要在页内滚到这一题
@@ -1781,7 +2454,7 @@ class ExamActivity : AppCompatActivity() {
     private fun applyNightMode() {
         val night = nightMode
 
-        val pageBg = color(if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+        val pageBg = color(if (night) R.color.fb_night_sheet_bg else R.color.fb_page_bg)
         val barBg = color(if (night) R.color.fb_night_bar else R.color.fb_bar_bg)
         val titleColor = color(if (night) R.color.fb_night_text else R.color.fb_text_title)
         val bodyColor = color(if (night) R.color.fb_night_text_body else R.color.fb_text_secondary)
@@ -1791,16 +2464,22 @@ class ExamActivity : AppCompatActivity() {
 
         // 页面与顶栏
         binding.root.setBackgroundColor(pageBg)
+        updateListSurface()
         binding.topBar.setBackgroundColor(barBg)
-        binding.tvPaperName.setTextColor(titleColor)
+        binding.tvExamTitle.setTextColor(titleColor)
+        binding.tvPaperName.setTextColor(metaColor)
+        binding.tvExamProgress.setTextColor(metaColor)
+        binding.examInfo.setBackgroundColor(barBg)
+        binding.splitQuestionPane.setBackgroundResource(if (night) R.drawable.bg_fb_sheet_night else R.drawable.bg_fb_sheet)
         binding.tvTimer.setTextColor(bodyColor)
 
         // 顶栏图标：交卷 / 答题卡 / 更多 / 倒计时
         listOf(
             binding.btnCard, binding.btnMore,
-            binding.icTimer, binding.icSubmit
+            binding.btnExamBack, binding.btnExamInk, binding.icTimer, binding.icSubmit
         ).forEach { it.setColorFilter(iconColor) }
-        binding.tvSubmitLabel.setTextColor(metaColor)
+        binding.tvSubmitLabel.setTextColor(iconColor)
+        binding.btnExtraTools.setTextColor(metaColor)
 
         // 更多面板
         binding.morePanel.setBackgroundResource(
@@ -1813,9 +2492,10 @@ class ExamActivity : AppCompatActivity() {
         binding.tvPracticeModeLabel.setTextColor(titleColor)
         binding.tvInkModeLabel.setTextColor(titleColor)
         binding.switchInkMode.setNightMode(night)
+        binding.switchAutoNext.setNightMode(night)
+        binding.tvAutoNextLabel.setTextColor(if (night) getColor(R.color.fb_night_text) else getColor(R.color.fb_text_primary))
 
         // 写画工具条：底色跟着日夜走，图标（含笔/橡皮选中态）由控制器算
-        binding.inkBar.root.setBackgroundColor(color(if (night) R.color.fb_night_bar else R.color.fb_bar_bg))
         inkToolbar.applyNightMode(night)
         binding.inkOverlay.night = night
 
@@ -1837,11 +2517,8 @@ class ExamActivity : AppCompatActivity() {
 
     /** 状态栏 / 导航栏：夜间用深底 + 浅色图标，日间反之 */
     private fun applySystemBars(night: Boolean, barColor: Int) {
-        window.statusBarColor = barColor
-        window.navigationBarColor = barColor
-        val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !night
-        controller.isAppearanceLightNavigationBars = !night
+        window.applySystemBarColors(barColor)
+        window.applySystemBarIcons(darkIcons = !night && !inkMode)
     }
 
     private fun color(res: Int): Int = ContextCompat.getColor(this, res)
@@ -1851,43 +2528,112 @@ class ExamActivity : AppCompatActivity() {
     private fun loadPrefs() {
         val p = getSharedPreferences(PREFS, MODE_PRIVATE)
         fontScale = FONT_SCALES.getOrElse(p.getInt(KEY_FONT_SCALE, 1)) { 1f }
-        nightMode = p.getBoolean(KEY_NIGHT, false)
+        nightMode = SettingsExamPrefs.isNight(this)
         // 平板默认单题浏览：材料组页是「上材料 / 下题目」一题一页，多题连续卷面用不上这套版式
+        autoNext = p.getBoolean(KEY_AUTO_NEXT, true)
         multiBrowse = p.getBoolean(KEY_MULTI_BROWSE, !isTablet)
         // 老安装里存着「多题浏览」，会把平板新的一题一页盖掉：平板头一次进来清一次，之后按用户选的来
         if (isTablet && !p.getBoolean(KEY_TABLET_SPLIT_SEEN, false)) {
             multiBrowse = false
             p.edit().putBoolean(KEY_TABLET_SPLIT_SEEN, true).apply()
         }
-        practiceMode = p.getBoolean(KEY_PRACTICE, false)
+        compactMode = false
     }
 
     private fun savePrefs() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().apply {
             putInt(KEY_FONT_SCALE, FONT_SCALES.indexOfFirst { it == fontScale }.let { if (it < 0) 1 else it })
-            putBoolean(KEY_NIGHT, nightMode)
+            putBoolean(KEY_AUTO_NEXT, autoNext)
             putBoolean(KEY_MULTI_BROWSE, multiBrowse)
-            putBoolean(KEY_PRACTICE, practiceMode)
+            putBoolean(KEY_COMPACT, compactMode)
         }.apply()
     }
 
     // ---------------- 答题卡 ----------------
 
-    private fun openAnswerCard() {
-        // 答题卡用的是「题号位置」(0-based)，不是数据库里的 question.id
-        val answeredPos = questions.indices.filter { hasVisibleAnswer(questions[it]) }
-        val markedPos = questions.indices.filter { questions[it].id in marked }
-        val favoritePos = questions.indices.filter { questions[it].id in favorites }
-        val intent = Intent(this, AnswerCardActivity::class.java).apply {
-            putExtra(AnswerCardActivity.EXTRA_COUNT, questions.size)
-            putExtra(AnswerCardActivity.EXTRA_ANSWERED, answeredPos.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_MARKED, markedPos.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_FAVORITE, favoritePos.toIntArray())
-            putExtra(AnswerCardActivity.EXTRA_GROUPS, groupLabels())
-            putExtra(AnswerCardActivity.EXTRA_CURRENT, currentPos)
-            putExtra(AnswerCardActivity.EXTRA_NIGHT, nightMode)
+    private val summaryFooter = object : androidx.recyclerview.widget.RecyclerView.Adapter<SummaryHolder>() {
+        override fun getItemCount() = if (reciteMode) 0 else 1
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) = SummaryHolder(parent)
+        override fun onBindViewHolder(holder: SummaryHolder, position: Int) = bindSummary(holder)
+    }
+
+    private fun bindSummary(holder: SummaryHolder) {
+        val card = holder.card
+        if (card.list.adapter == null || holder.gridWidthDp != resources.configuration.screenWidthDp) {
+            card.configureCardGrid(holder.grid, nightMode)
+            holder.gridWidthDp = resources.configuration.screenWidthDp
         }
-        startActivityForResult(intent, REQ_CARD)
+        holder.grid.night = nightMode
+        val bg = getColor(if (nightMode) R.color.fb_night_bg else R.color.fb_card_bg)
+        card.sheet.setBackgroundColor(bg)
+        card.list.setBackgroundColor(bg)
+        card.cardStats.setTextColor(getColor(if (nightMode) R.color.fb_night_text_body else R.color.fb_text_secondary))
+        val states = questions.map {
+            when {
+                isFullyAnswered(it) -> R.string.card_done
+                hasVisibleAnswer(it) -> R.string.card_partial
+                else -> R.string.card_blank
+            }
+        }
+        val pins = questions.indices.filter { questions[it].id in marked }.toSet()
+        val stars = questions.indices.filter { questions[it].id in favorites }.toSet()
+        val partial = states.count { it == R.string.card_partial }
+        card.cardStats.text = cardStats(questions.size, states.count { it != R.string.card_blank }, pins.size, partial)
+        holder.grid.submit(questions.indices.toList(), states, null, pins, stars, emptyList(), -1)
+        holder.grid.onClick = { jumpTo(it) }
+        card.btnSubmit.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            getColor(if (nightMode) R.color.fb_night_primary else R.color.fb_primary_solid)
+        )
+        card.btnSubmit.setTextColor(getColor(if (nightMode) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary))
+        card.btnSubmit.setOnClickListener { if (!submitting && !submitted) confirmSubmit() }
+    }
+
+    private val endCards = java.util.WeakHashMap<android.widget.TextView, Unit>()
+
+    private fun bindExamEnd(card: ItemQuestionPageBinding, position: Int) {
+        endCards.remove(card.endCard)
+        if (position != questions.lastIndex || reciteMode || submitted) return
+        card.examEnd.visibility = View.VISIBLE
+        val color = getColor(if (nightMode) R.color.fb_night_card_num_answered else R.color.fb_primary)
+        card.endCard.setTextColor(color)
+        card.endSubmit.setTextColor(color)
+        card.endCard.setOnClickListener { openAnswerCard() }
+        card.endSubmit.setOnClickListener { if (!submitting && !submitted) confirmSubmit() }
+        endCards[card.endCard] = Unit
+        refreshExamEnd()
+    }
+
+    private fun refreshSummaryFooter() {
+        if (::adapter.isInitialized && !reciteMode) summaryFooter.notifyItemChanged(0)
+    }
+
+    private fun refreshExamEnd() {
+        refreshSummaryFooter()
+        if (endCards.isEmpty()) return
+        val answered = questions.count { hasVisibleAnswer(it) }
+        val partial = answered - questions.count { isFullyAnswered(it) }
+        val status = "答题卡  ›\n已答 ${answered - partial} · 未答 ${questions.size - answered}" +
+            if (partial > 0) " · 部分作答 $partial" else ""
+        endCards.keys.forEach { it.text = status }
+    }
+
+    private fun openAnswerCard() {
+        if (inlineAnswerCard?.isShowing == true) return
+        val states = questions.map { q ->
+            when {
+                isFullyAnswered(q) -> R.string.card_done
+                hasVisibleAnswer(q) -> R.string.card_partial
+                else -> R.string.card_blank
+            }
+        }
+        val card = inlineAnswerCard ?: InlineAnswerCard(this) {
+            if (::pagerAdapter.isInitialized) syncInkQuestion()
+        }.also { inlineAnswerCard = it }
+        if (::questionTimer.isInitialized) questionTimer.switchTo(null)
+        card.show(states, questions.indices.filter { questions[it].id in marked }.toSet(),
+            questions.indices.filter { questions[it].id in favorites }.toSet(), groupLabels(), currentPos, nightMode,
+            onJump = { jump -> if (jump in questions.indices) { if (splitMode) closeSplit(); jumpTo(jump) } },
+            onSubmit = if (reciteMode) null else { { confirmSubmit() } })
     }
 
     /** 按大类分组，得到每题所属的分组标题（与卷面「大类题型」同一口径，不另算一套） */
@@ -1900,27 +2646,37 @@ class ExamActivity : AppCompatActivity() {
         return out
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_CARD && resultCode == RESULT_OK && data != null) {
-            // 答题卡底部的「交卷」
-            if (data.getBooleanExtra(AnswerCardActivity.EXTRA_SUBMIT, false)) {
-                confirmSubmit()
-                return
-            }
-            val jump = data.getIntExtra(AnswerCardActivity.EXTRA_JUMP, -1)
-            if (jump in questions.indices) {
-                // 答题卡跳题针对整卷；分屏只看得到一组材料，先收起再跳
-                if (splitMode) closeSplit()
-                jumpTo(jump)
-            }
-        }
+    // ---------------- 交卷 ----------------
+
+    internal fun formatQuestionNumbers(positions: List<Int>, maxShown: Int = 30): String {
+        if (positions.isEmpty()) return ""
+        val shown = positions.take(maxShown).joinToString(",") { (it + 1).toString() }
+        return if (positions.size > maxShown) "$shown …（共 ${positions.size} 题）" else shown
     }
 
-    // ---------------- 交卷 ----------------
+    private fun isFullyAnswered(q: Question): Boolean {
+        if (!hasVisibleAnswer(q)) return false
+        if (q.type != QuestionType.FILL || q.isLongTextAnswer()) return true
+        val response = ResponseSpec.fromJson(q.responseJson)
+        val blankCount = fillBlankCount(q, response)
+        if (blankCount <= 1) return true
+
+        val raw = answers[q.id].orEmpty()
+        val structured = (answerStates[q.id]?.payload as? List<*>)
+            ?.map { it?.toString().orEmpty() }
+        val values = when {
+            structured != null -> structured
+            raw.contains("||") -> raw.split("||").map { it.trim() }
+            raw.isBlank() -> emptyList()
+            else -> raw.split('|', '；', ';', '\n').map { it.trim() }
+        }
+        return values.size >= blankCount && values.take(blankCount).all { it.isNotBlank() }
+    }
 
     private fun confirmExit() {
         if (submitted) { finish(); return }
+        // 背题是只读浏览：不保存进度、不改原草稿，退出即返回。
+        if (reciteMode) { finish(); return }
         val unanswered = questions.count { !hasVisibleAnswer(it) }
         // 对齐参考应用：退出即保存进度，下次进入可「继续答题」接着做
         val msg = if (unanswered > 0) {
@@ -1941,37 +2697,119 @@ class ExamActivity : AppCompatActivity() {
             Toast.makeText(this, "背题模式不计作答；关闭背题模式后可交卷", Toast.LENGTH_SHORT).show()
             return
         }
-        val unanswered = questions.count { !hasVisibleAnswer(it) }
-        val missing = questions.count { !Judge.hasStandard(it) }
-        val msg = buildString {
-            if (unanswered > 0) append("你还有 $unanswered 道题目未作答。\n\n")
-            if (missing > 0) {
-                append("本卷有 $missing 题缺少标准答案，交卷后这些题按 0 分计。\n\n")
-            }
-            append("确定交卷并查看结果吗？")
+        val total = questions.size
+        val unansweredNumbers = questions.indices.filter { !hasVisibleAnswer(questions[it]) }
+        val partialNumbers = questions.indices.filter { index ->
+            hasVisibleAnswer(questions[index]) && !isFullyAnswered(questions[index])
         }
-        FbDialog.confirm(this, msg, onOk = { submit(auto = false) })
+        val answered = total - unansweredNumbers.size
+        val partial = partialNumbers.size
+        val fullyAnswered = answered - partial
+        val missingNumbers = questions.indices.filter { !Judge.hasStandard(questions[it]) }
+        val missing = missingNumbers.size
+        val subjectiveNumbers = questions.indices.filter { index ->
+            questions[index].type == QuestionType.SUBJECTIVE && hasVisibleAnswer(questions[index])
+        }
+        val markedNumbers = questions.indices.filter { questions[it].id in marked }
+        val unanswered = unansweredNumbers.size
+        val remainingSeconds =
+            if (countUpTimer || durationMin <= 0) null else lastRemainingSec.coerceAtLeast(0)
+
+        val summary = buildString {
+            append("试卷：").append(displayTitle.ifBlank { paperName }.ifBlank { "本卷" }).append('\n')
+            append("已作答 ").append(answered).append(" / ").append(total)
+            append("；完全作答 ").append(fullyAnswered)
+            append("；部分作答 ").append(partial)
+            append("；未作答 ").append(unanswered).append('\n')
+            if (unansweredNumbers.isNotEmpty()) {
+                append("未作答题号：").append(formatQuestionNumbers(unansweredNumbers)).append('\n')
+            }
+            if (partialNumbers.isNotEmpty()) {
+                append("部分作答题号：").append(formatQuestionNumbers(partialNumbers)).append('\n')
+            }
+            if (markedNumbers.isNotEmpty()) {
+                append("已标记复查 ").append(markedNumbers.size).append(" 题：")
+                    .append(formatQuestionNumbers(markedNumbers)).append('\n')
+            }
+            if (subjectiveNumbers.isNotEmpty()) {
+                append("已作答主观题 ").append(subjectiveNumbers.size).append(" 题：")
+                    .append(formatQuestionNumbers(subjectiveNumbers)).append("；交卷后进入待人工确认\n")
+            }
+            when {
+                // 练习 / 复习是正计时：交卷确认里说「已用时」，不编一个剩余时间
+                countUpTimer -> append("已用时：").append(clockText(elapsedSec())).append('\n')
+                remainingSeconds == null -> append("剩余时间：不限时\n")
+                else -> append("剩余时间：")
+                    .append(String.format(Locale.CHINA, "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60))
+                    .append('\n')
+            }
+            append("交卷后不能再修改本次作答。")
+        }
+
+        if (missing > 0) {
+            FbDialog.list(
+                context = this,
+                title = "确认交卷 · ${getString(R.string.pending_answer)}",
+                message = summary + "\n\n" +
+                    ExamBaselinePolicy.missingAnswersMessage(unanswered, missing) + "\n\n" +
+                    "缺少标准答案题号：" + formatQuestionNumbers(missingNumbers),
+                items = arrayOf("导入答案文件", "逐题补录答案", "继续交卷"),
+                onPick = { which ->
+                    when (which) {
+                        0 -> {
+                            submitAfterAnswerEntry = true
+                            launchAnswerPicker()
+                        }
+                        1 -> {
+                            submitAfterAnswerEntry = true
+                            answerEntryLauncher.launch(
+                                Intent(this, AnswerEntryActivity::class.java).apply {
+                                    putExtra(AnswerEntryActivity.EXTRA_PAPER_ID, paperId)
+                                    putExtra(AnswerEntryActivity.EXTRA_RECORD_ID, recordId)
+                                }
+                            )
+                        }
+                        else -> submit(auto = false)
+                    }
+                },
+            )
+            return
+        }
+        FbDialog.confirm(
+            context = this,
+            title = "确认交卷",
+            message = summary,
+            okText = if (unanswered > 0) "仍然交卷" else "交卷",
+            cancelText = "继续答题",
+            onOk = { submit(auto = false) },
+            onCancel = { submitAfterAnswerEntry = false },
+        )
     }
 
     private fun submit(auto: Boolean) {
-        if (submitted || reciteMode) return
+        if (submitted || reciteMode || submitting) return
+        submitting = true
         submitted = true
         // 记下交卷开始时刻：失败回滚后用它把失败窗口从计时里摘掉
         val submitStartedAt = System.currentTimeMillis()
         // 收表：把当前题的秒数结算掉，之后的时间不再算进任何一题
         if (::questionTimer.isInitialized) questionTimer.stop()
         timer?.cancel()
+        uiHandler.removeCallbacks(countUpTick)
         // 交卷前先把节流中的笔迹写出去：交卷事务里不含笔迹，
         // 之后进程立刻退出的话内存里那几笔就没机会落库了
         binding.inkOverlay.flush()
-        // 队列里排着的每题用时 / 作答进度先落完，交卷事务才读得到「最后一次切题」的结果
-        DbWrites.flush()
+        if (::binding.isInitialized) {
+            binding.btnSubmitTop.isEnabled = false
+            binding.btnCard.isEnabled = false
+        }
 
         val policy = judgePolicy
         val submissionQuestions = paperOrder.takeIf { it.size == questions.size } ?: questions
+        val answerStatesSnapshot = answerStates.toMap()
         val results = submissionQuestions.map { q ->
-            Judge.judge(q, answers[q.id] ?: "", policy, answerStates[q.id])
-                .copy(answerState = answerStates[q.id])
+            Judge.judge(q, answers[q.id] ?: "", policy, answerStatesSnapshot[q.id])
+                .copy(answerState = answerStatesSnapshot[q.id])
         }
         val summary = Judge.summarize(results)
         val now = System.currentTimeMillis()
@@ -2000,27 +2838,74 @@ class ExamActivity : AppCompatActivity() {
         )
         // 交卷收成一个事务：记录转正 + 逐题作答 + 清进度一起提交。
         // 失败就整体回滚（记录还是进行中、进度还在），把 submitted 放回去让用户重试，别把答案弄丢。
-        val rid = try {
-            db.finishSubmission(
-                paperId, recordId, record, results, scopeKey, answerStates, ownerAccountId
-            )
-        } catch (e: Exception) {
-            submitted = false
-            // 计时接回去：倒计时按剩余时间重挂（到点自动交卷继续有效），每题用时也续上，
-            // 否则失败后用户只能干等手动重试
-            resumeTimersAfterFailure(submitStartedAt)
-            // 记录页的「答了几题 / 已用多久」跟着回滚后的实际状态刷新
-            syncLiveRecord()
-            android.util.Log.e("ExamActivity", "交卷失败，已整体回滚，可重试", e)
-            android.widget.Toast.makeText(
-                this, "交卷失败，答案与进度已保留，请重试交卷", android.widget.Toast.LENGTH_LONG
-            ).show()
-            return
+        // DB 工作与等待已投递写入均放在 IO；主线程不阻塞。
+        val paperIdSnapshot = paperId
+        val recordIdSnapshot = recordId
+        val scopeSnapshot = scopeKey
+        lifecycleScope.launch {
+            try {
+                val rid = withContext(Dispatchers.IO) {
+                    // 队列里排着的每题用时 / 作答进度先落完，交卷事务才读得到「最后一次切题」的结果
+                    DbWrites.flush()
+                    db.finishSubmission(
+                        paperIdSnapshot,
+                        recordIdSnapshot,
+                        record,
+                        results,
+                        scopeSnapshot,
+                        answerStatesSnapshot,
+                    )
+                }
+                onSubmissionSaved(rid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                submitting = false
+                if (::binding.isInitialized && !isFinishing && !isDestroyed) {
+                    binding.btnSubmitTop.isEnabled = true
+                    binding.btnCard.isEnabled = true
+                }
+                throw e
+            } catch (e: Exception) {
+                onSubmissionFailed(e, submitStartedAt)
+            }
         }
+    }
 
+    private fun onSubmissionFailed(e: Throwable, submitStartedAt: Long) {
+        // 事务异步结束时页面可能已退出。先解除提交锁，只有存活的页面才恢复交互和计时。
+        submitting = false
+        if (isFinishing || isDestroyed) return
+        submitted = false
+        if (::binding.isInitialized) {
+            binding.btnSubmitTop.isEnabled = true
+            binding.btnCard.isEnabled = true
+        }
+        // 计时接回去：倒计时按剩余时间重挂（到点自动交卷继续有效），每题用时也续上，
+        // 否则失败后用户只能干等手动重试
+        resumeTimersAfterFailure(submitStartedAt)
+        // 记录页的「答了几题 / 已用多久」跟着回滚后的实际状态刷新
+        syncLiveRecord()
+        android.util.Log.e("ExamActivity", "交卷失败，已整体回滚，可重试", e)
+        FbDialog.confirm(
+            this,
+            "交卷失败，答案与进度已保留。\n\n${e.message ?: "请重试交卷。"}",
+            title = "交卷失败",
+            okText = "重试交卷",
+            cancelText = "关闭",
+            onOk = { submit(auto = false) },
+        )
+    }
+
+    private fun onSubmissionSaved(rid: Long) {
+        submitting = false
+        if (isFinishing || isDestroyed) return
         // 只有交卷事务成功后才清除随机题序与阅读位置；失败重试仍能恢复同一顺序。
-        ExamOrder.clear(this, paperId, scopeKey)
-        ExamOrder.clearPosition(this, paperId, scopeKey, recordId)
+        if (sessionKey.isNotBlank()) {
+            ExamOrder.clearSession(this, sessionKey)
+            ExamOrder.clearSessionPosition(this, sessionKey, recordId)
+        } else {
+            ExamOrder.clear(this, paperId, scopeKey)
+            ExamOrder.clearPosition(this, paperId, scopeKey, recordId)
+        }
         revealAnswers = true
         adapter.revealAnswers = true
         adapter.notifyDataSetChanged()
@@ -2035,13 +2920,33 @@ class ExamActivity : AppCompatActivity() {
         finish()
     }
 
-    override fun onBackPressed() {
-        // 分屏时返回键先收起分屏（原来这一步是左上角那个「←」干的）
-        if (splitMode) {
-            closeSplit()
-            return
-        }
-        if (submitted) { super.onBackPressed(); return }
-        confirmExit()
+    // ---------------- 退出 ----------------
+
+    /**
+     * 返回键：分屏时先收起分屏（原来这一步是左上角那个「←」干的），已交卷直接退出，
+     * 否则弹「确认退出」。走 OnBackPressedDispatcher，不再重写已废弃的 onBackPressed。
+     */
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (splitMode && inkMode) return
+                if (inkMode) {
+                    inkToolbar.setInkMode(false)
+                    return
+                }
+                if (splitMode) {
+                    closeSplit()
+                    return
+                }
+                if (submitted) {
+                    // 等价于原来的 super.onBackPressed()：交出去让系统处理（结束本页）
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                    return
+                }
+                confirmExit()
+            }
+        })
     }
 }

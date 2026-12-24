@@ -1,14 +1,26 @@
 # 17 · Markdown 解析与两端一致性评估
 
-> 背景：Web 端（Web 编辑器）输入时要支持 markdown，两端（Web 预览 / App）的解析展示要补齐、对齐。
-> 本文盘点现状、列出缺口，给出选型结论与优先级，作为后续改造的依据。
->
+## 复现跨端显示差异
+
+保留原文中的空行、转义和表格分隔符。把同一段内容分别放进题干和材料，比较 Web 预览、Android 答题页和导出结果。先确认解析得到的段落和图片一致，再检查换行和宽度。
+
+Web 解析入口见 [markdown.ts](../frontend/src/markdown.ts)，Android 行内样式见 [InlineMarkdown.kt](../app/src/main/java/com/lytree/qbank/ui/InlineMarkdown.kt)。只有公式或打印异常时，转到 [公式与整卷渲染](25-公式与整卷渲染.md)。
+
+## 历次评估
+
 > **决策更新（2026-11-22）**：`:::chart` / `:::figure` / 裸表格从未实际使用，已整体下线（0.5.1）——
 > 缺口 2、4 与对应建议作废；两端解析面收窄为「段落 / Markdown 表格 / 图片」，后续补齐项见第 4 节。
 >
 > **决策更新（2026-11-23）**：行内 `**粗体**` / `` `代码` `` 已在 App 端补齐（`ui/InlineMarkdown.kt`，
 > 材料段落 / 题干 / 表格单元格 / 背诵正文共用），缺口 1 关闭；背诵三页的正文改走
 > `ReciteRichView`，段落 / 表格 / 图片与材料同一套块解析，挖空与行内格式在同一套 run 里渲染。
+>
+> **决策更新（2026-12-12）**：题目正文统一为 `qtext-v1`，不再由 Web、Android、Markdig 各自解释。
+> 参考解析器与向量位于 `tools/contracts/qtext.mjs`、`qtext-vectors.json`；Android 由
+> `ui/QTextParser.kt` 输出原生块，打印端由 `QBank.Rendering/QTextParser.cs` 转 Typst。
+> Web 使用统一 `QTextField`（源码编辑 / 分屏 / 预览），题干、材料、选项、解析、主观答案、
+> 讲解和背诵共用；答案 token、关键词与 JSON 规格不经过富文本格式化。具体语法见
+> [02-试卷格式规范](02-试卷格式规范.md#题目正文排版qtext-v1)。本文以下内容保留为历史评估。
 
 ## 1. 现状盘点
 
@@ -22,7 +34,7 @@
 | 行内 | 图片 + `**粗体**` + `` `代码` ``（`ui/InlineMarkdown.kt`，材料段落 / 题干 / 表格单元格 / 背诵正文共用）；`# 标题`、`- 列表`、`> 引用` 仍当普通段落 |
 | 渲染 | 原生控件：TextView / FitTableLayout（列宽自适应 + 窄屏缩字号）/ ChartView 自绘 / AdaptiveImageView（原图 ×2 上限、点图看大图）；夜间配色、字号缩放全套跟随 |
 
-### Web 端：`tools/webeditor/src/markdown.ts`（编辑器源码在 `tools/webeditor/`）
+### Web 端：`frontend/src/markdown.ts`（编辑器源码在 `frontend/`）
 
 | 层面 | 现状 |
 |---|---|
@@ -62,23 +74,23 @@
 | B. 引入 Markwon（commonmark-java） | 标准 CommonMark、Span 原生渲染 | `:::chart`/`:::figure` 要写自定义扩展节点；与 FitTableLayout 列宽自适应、笔迹锚点、AdaptiveImageView 的整合成本高；依赖 +300KB | ❌ 收益撑不起成本 |
 | C. 两端都走 WebView 渲染 HTML | 一致性最强（同一段 HTML） | 材料左右分屏、手写笔迹锚点、夜间配色、字号缩放、本地图片加载器全部要重做；WebView 内存与首帧成本 | ❌ 工程量最大，否 |
 
-### 3.3 数学公式（两端都缺，需引入渲染内核）
+### 3.3 数学公式（Web 用 KaTeX，App 用 RaTeX 原生排版）
 
-写法约定：行内 `$E=mc^2$`、块级 `$$...$$`（各占一行）；`\(...\)` / `\[...\]` 暂不认，减少误伤。
+写法约定：行内 `$E=mc^2$`、块级 `$$...$$`（各占一行）；`\(...\)` / `\[...\]` 同样识别，代码块内不处理。
 公式源是纯文本，随题目字段存储即可，**不涉及资源文件与导入链路改动**。
 
 | 方案 | 说明 | 结论 |
 |---|---|---|
 | **Web：KaTeX** | 轻量（比 MathJax 小一个量级）、同步渲染快，适合预览里大量小公式；公式源先 `esc()` 再喂 KaTeX，关掉 `trust`，无 XSS 风险 | ✅ 推荐 |
 | Web：MathJax | 语法覆盖最全 | 太重（首屏 MB 级），预览场景用不到全量 TeX；❌ 不采用 |
-| **App：JLatexMath-Android** | 原生库，TeX → Bitmap/Drawable，可直接嵌 TextView 行内（Span）或当 ImageView 排块级公式，与现有 AdaptiveImageView / 夜间配色（可重着色）兼容；零 WebView | ✅ 推荐 |
-| App：WebView + KaTeX（每个公式一个离线 WebView 渲染成图） | 与 Web 端**同内核同视觉** | 每个公式起一次渲染，滚动列表里开销大、生命周期管理麻烦；⚠️ 备选 |
+| **App：RaTeX（shiroha-quiz 同款）** | `io.github.erweixin:ratex-android` 提供 `RaTeXSpan`，TeX 在 TextView 里由原生库直接排版，分式 / 根号 / 上下标 / 矩阵都是真排版；零 WebView，字号与夜间配色跟随 TextView；公式宽于容器时按比例缩字号 | ✅ 已采用 |
+| App：WebView + KaTeX | 与 Web 端同内核同视觉 | ❌ 禁止：Android 端不使用 WebView |
 
-**一致性口径**：两端内核不同（KaTeX vs JLatexMath），TeX 子集覆盖不完全一致——
+**一致性口径**：两端内核不同（KaTeX vs RaTeX），TeX 子集覆盖不完全一致——
 
 1. 规范先限定常用子集：上下标、分式、根号、希腊字母、常见符号（≤ ≥ ≠ × ± ∑ ∫）、简单括号自适应；矩阵 / 化学式等冷门特性列为不支持。
 2. 对拍用例里放一组公式样例，两端渲染结果只要求「结构正确」（分子分母、根号位置对），不追求像素级一致。
-3. 解析顺序（两端同规则）：**先提取公式占位再走 markdown 行内解析**（粗体/代码/图片正则不得吞公式内容），渲染时回填——Web 端占位节点后调 KaTeX，App 端占位 Span 后用 JLatexMath 出图。
+3. 解析顺序：Web 端**先提取公式占位再走 markdown 行内解析**，渲染时回填 KaTeX；App 端用 `LatexSegmenter` 只做公式边界识别，公式片段**全部交给 `RaTeXSpan` 原生排版**；宽于容器时按宽度比例缩小字号；失败时按原始 LaTeX 显示（不占位、不出图）。
 
 ### 3.4 Web 端输入（「输入支持 markdown」）
 

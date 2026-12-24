@@ -1,0 +1,31 @@
+{
+  "task": "TR-5.5",
+  "capturedAt": "2026-12-06",
+  "device": {
+    "avd": "fenbi-test",
+    "model": "sdk_gphone_x86_64",
+    "api": 30,
+    "runtime": "Android 11 模拟器"
+  },
+  "command": "gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.lytree.qbank.DraftStrictModeTest",
+  "test": "com.lytree.qbank.DraftStrictModeTest#five_thousand_chars_and_submit_have_no_main_thread_disk_write",
+  "result": "passed",
+  "scenario": {
+    "inputChars": 5000,
+    "content": "鄱阳湖 + 引号 + 反斜杠 + 5000 字中文长文",
+    "draftStore": "draft_answers(record_id, question_id)",
+    "savedLength": 5000,
+    "submit": "真实 btnSubmitTop + 确认弹窗，交卷事务在 Dispatchers.IO 执行"
+  },
+  "strictMode": {
+    "policy": "detectDiskWrites + penaltyLog（Activity inflate 完成后开启，只覆盖输入与交卷窗口）",
+    "mainThreadViolations": 0,
+    "note": "修复前复现 finishSubmission 在 UI 线程直接写 records/record_answers/session_items；修复后交卷事务移入 IO，复测为 0。InkOverlay 构造期的 SharedPreferences 初始化不计入该窗口。"
+  },
+  "draftLog": "12-06 08:43:16.515  7036  7089 D QBankDraft: device=sdk_gphone_x86_64 api=30 record=1 questions=1 ms=74",
+  "sourceChanges": [
+    "app/src/main/java/com/lytree/qbank/ui/ExamActivity.kt: submit() 改为 lifecycleScope + withContext(Dispatchers.IO)",
+    "app/src/main/java/com/lytree/qbank/data/db/QBankDb.kt: createV22DraftColumns 先补建 draft_answers；v21 索引在缺 status 的合成库上跳过",
+    "app/src/androidTest/java/com/lytree/qbank/DraftStrictModeTest.kt"
+  ]
+}

@@ -1,16 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">自定义试卷</string>
-    <!-- 底部导航这一项叫「背诵」，里面分 词库 / 政治 / 常识 三块 -->
-    <string name="tab_recite">背诵</string>
+    <!-- 专项训练 -->
+    <string name="recite_tab_politics">背诵集</string>
+    <string name="recite_tab_common">常识背诵</string>
+    <string name="recite_tab_words">词库</string>
+    <string name="recite_tab_calc">计算练习</string>
+    <string name="training_reading">背诵学习</string>
+    <string name="training_calculation">基础计算</string>
+    <string name="training_open">打开</string>
+    <string name="tab_recite">专项训练</string>
+    <string name="training_politics_desc">工作集目录、收藏与续读</string>
+    <string name="training_library_desc">按主题遮答背诵，筛选未掌握条目</string>
+    <string name="training_common_desc">按分类背诵常识卡片</string>
+    <string name="training_words_desc">查词释义，积累近义词和成语</string>
+    <string name="training_calc_desc">选择题型和题量，练习口算</string>
     <string name="tab_words">词库</string>
     <string name="switch_politics">政治</string>
     <string name="switch_common">常识</string>
     <string name="tab_papers">试卷</string>
-    <string name="tab_records">记录</string>
+    <string name="tab_records">学习中心</string>
+    <string name="tab_settings">设置</string>
 
     <!-- 页面大标题 -->
-    <string name="page_words">我的词库</string>
+    <string name="page_words">@string/recite_tab_words</string>
     <string name="page_papers">我的试卷</string>
     <string name="page_records">练习记录</string>
     <string name="page_settings">设置</string>
@@ -63,7 +76,7 @@
     <string name="word_select_none">请先选择要删除的词条</string>
     <string name="word_select_hint">长按词条可多选删除</string>
     <string name="word_delete_confirm_title">删除词条</string>
-    <string name="word_delete_confirm_msg">确定删除选中的 %1$d 条词条？删除后不可恢复（重新导入词表可以再补回来）。</string>
+    <string name="word_delete_confirm_msg">从词表移除选中的 %1$d 条词条？重新导入可再次显示。</string>
     <string name="word_delete_done">已删除 %1$d 条词条</string>
     <string name="word_tag_manage_hint">长按标签可多选删除</string>
     <string name="word_tag_delete_mode">删除标签：选中后点「删除」，标签会从所有词条上摘掉，词条保留</string>
@@ -79,8 +92,6 @@
     <string name="word_import_all_dup">词表里的词条都已经在词库中了，不用再导入</string>
     <string name="word_import_pick_none">请至少勾选一条词条</string>
     <string name="word_import_excel_only">词表只支持 Excel(.xlsx)，请把文件另存为 .xlsx 再导入</string>
-    <string name="word_import_replace_confirm_title">覆盖模式只勾了部分词条</string>
-    <string name="word_import_replace_confirm_msg">覆盖会先清空整个词库，但这次只勾了 %1$d 条 —— 其余词条都会被删掉。确定继续？</string>
     <string name="action_reset">重置</string>
 
     <string name="action_import">导入</string>
@@ -92,8 +103,8 @@
     <string name="action_prev">上一题</string>
     <string name="action_next">下一题</string>
     <string name="action_favorite">收藏</string>
-    <string name="action_mark">标记</string>
-    <string name="action_marked">已标记</string>
+    <string name="action_mark">标记为有疑问</string>
+    <string name="action_marked">已标记为有疑问</string>
     <string name="action_confirm">确定</string>
     <string name="action_cancel">取消</string>
     <string name="action_delete">删除</string>
@@ -122,6 +133,7 @@
     <string name="action_done">完成</string>
     <string name="action_note_edit">编辑笔记</string>
     <string name="action_ink_edit">手写标注（长按写笔记）</string>
+    <string name="exam_ink_hint">仅标注当前题，点 ✓ 退出后可滚动或切题</string>
     <string name="ink_enter_hint">手指或触控笔直接圈画；拖右侧竖条可滚动题目，点 ✓ 退出（笔迹会留在题上）</string>
     <string name="more_ink_mode">手写标注·遮盖</string>
     <string name="note_saved">笔记已保存</string>
@@ -175,9 +187,9 @@
     <string name="more_submit">交卷</string>
     <string name="split_material_title">材料</string>
 
-    <!-- 练习模式（即时判分） -->
-    <string name="more_practice_mode">练习模式·即时判分</string>
-    <string name="practice_reveal_hint">练习模式：作答后立即显示对错与解析</string>
+    <!-- 作答模式 -->
+    <string name="more_practice_mode">练习模式·正计时</string>
+    <string name="practice_reveal_hint">练习模式：交卷后统一判分并显示解析</string>
 
     <!-- 中途退出续做 -->
     <string name="resume_title">继续答题？</string>
@@ -206,11 +218,8 @@
     <string name="report_legend_pending">待补答案</string>
     <!-- 解析入口：错题解析 / 全部解析——进的是同一个解析页，只是翻的题不同 -->
     <string name="report_action_all_analysis">全部解析</string>
-    <!-- 解析页（与答题页同款卷面）：顶栏「第 8/30 题」，右侧「看原题」回试卷定位 -->
+    <!-- 解析页 -->
     <string name="report_analysis_page_title">第 %1$d/%2$d 题</string>
-    <!-- 解析页顶栏的浏览方式切换：按钮上写的是**当前**方式，点一下换另一种 -->
-    <string name="review_mode_multi">多题</string>
-    <string name="review_mode_single">单题</string>
     <!-- 切完给一句反馈（%1$s = 多题浏览 / 单题浏览） -->
     <string name="review_mode_switched">已切到%1$s</string>
     <!-- 解析页统计两项（对齐参考应用；数据来自本机记录聚合：用时表 + 历史作答表） -->
@@ -221,7 +230,6 @@
     <string name="solution_meta_source">来源：%1$s</string>
     <!-- 解析页笔记卡：展示本题笔记，点开可编辑（标题沿用 note_title「本题笔记」弹窗） -->
     <string name="solution_note_label">笔记</string>
-    <string name="report_action_open_paper">看原题</string>
     <!-- 报告页点题：跳到试卷里对应的题，看完整资料（材料 / 选项 / 答案解析） -->
     <string name="report_open_question">在试卷中查看这道题</string>
     <string name="report_paper_missing">试卷已删除，无法查看这道题</string>
@@ -339,13 +347,12 @@
     <string name="paper_title">%1$s（%2$d题）</string>
 
     <!-- ===== 首页试卷树（组 → 试卷 → 大类 → 材料，每层都能当一张卷做） ===== -->
-    <string name="tree_answer_group">整组作答</string>
     <string name="tree_count">%1$d 题</string>
     <string name="tree_expand">展开层级</string>
 
     <!-- ===== 背诵（政治 / 常识，两套独立内容） ===== -->
-    <string name="title_recite_politics">政治背诵</string>
-    <string name="title_recite_common">常识背诵</string>
+    <string name="title_recite_politics">政治理论</string>
+    <string name="title_recite_common">@string/recite_tab_common</string>
     <string name="recite_favorite">标为重点</string>
     <string name="recite_favorite_remove">取消重点</string>
     <string name="recite_unfavorited">已取消重点</string>
@@ -354,9 +361,9 @@
     <string name="recite_font_small">小</string>
     <string name="recite_font_medium">中</string>
     <string name="recite_font_large">大</string>
-    <string name="recite_hint_reveal">长按显示答案 · 左右滑动切题</string>
-    <string name="recite_hint_hide">轻点收起答案 · 左右滑动切题</string>
-    <string name="recite_hint_mode">背诵模式 · 答案已显示</string>
+    <string name="recite_hint_reveal">轻点或长按看答案 · 左右滑动切换</string>
+    <string name="recite_hint_hide">轻点收起答案 · 左右滑动切换</string>
+    <string name="recite_hint_mode">答案常显 · 左右滑动切换</string>
     <string name="recite_loop_first">已回到第 1 张</string>
     <string name="recite_loop_last">已跳到最后一张</string>
     <string name="recite_single_card">这个范围只有这一张</string>
@@ -392,9 +399,18 @@
     <string name="recite_total_fmt">共 %1$d 个考点</string>
 
     <!-- 思维导图浏览页 -->
-    <string name="mindmap_title">思维导图</string>
+    <string name="mindmap_title">@string/recite_tab_politics</string>
     <string name="mindmap_empty">导图内容还没整理好</string>
-    <string name="mindmap_intro_fmt">共 %1$d 个板块 %2$d 个主题 · 点主题看图，双指缩放</string>
+    <string name="mindmap_intro_fmt">共 %1$d 个分组 %2$d 个主题 · 点主题查看导图、列表或卡片</string>
+    <string name="mindmap_offline">同步失败，当前显示本地内容</string>
+    <string name="mindmap_show_graph">查看导图</string>
+    <string name="recite_collections">背诵集</string>
+    <string name="recite_default_collection">默认背诵集</string>
+    <string name="recite_all_collections">全部背诵集</string>
+    <string name="recite_card_group">%1$s · 问答卡片</string>
+    <string name="recite_show_answer">显示答案</string>
+    <string name="recite_card_hint">先回想答案，再点击下方按钮核对。</string>
+    <string name="mindmap_list_name">%1$s · 列表</string>
     <string name="mindmap_section_all">全部（%1$d）</string>
     <string name="mindmap_section_chip_fmt">%1$s %2$d</string>
     <string name="mindmap_section_meta_fmt">%1$d 主题 · %2$d 条</string>
@@ -432,7 +448,7 @@
     <string name="lib_tag_remain_fmt">剩 %1$d 条</string>
     <string name="lib_only_unmastered">只看未背</string>
     <string name="lib_untagged">未归类</string>
-    <string name="lib_empty">内容还没整理好</string>
+    <string name="lib_empty">暂无背诵条目，请登录后联网同步</string>
     <string name="lib_empty_unmastered">没有未背的内容了 · 关掉「只看未背」看全部</string>
     <string name="lib_blind">遮答预览</string>
     <string name="lib_blind_on">遮答预览已开 · 点行揭示</string>
@@ -445,12 +461,6 @@
     <string name="lib_reset_ok">已重置</string>
     <string name="lib_mark_done">标为已背</string>
     <string name="lib_mark_undone">取消已背</string>
-    <string name="lib_search">搜索</string>
-    <string name="lib_search_close">收起搜索</string>
-    <string name="lib_search_cancel">取消</string>
-    <string name="lib_search_hint">搜条目 / 标签 / 来源</string>
-    <string name="lib_search_hit_fmt">%1$d 条命中</string>
-    <string name="lib_search_empty_fmt">没有找到「%1$s」</string>
     <string name="lib_expand_all">全部展开</string>
     <string name="lib_collapse_all">全部折叠</string>
     <string name="lib_expanded">已展开，点按收起</string>
@@ -463,11 +473,11 @@
     <string name="drill_unknown">还不熟</string>
     <string name="drill_known">背会了</string>
     <string name="drill_next">下一条</string>
-    <string name="drill_hint_reveal">轻点揭示 · 长按偷看 · 左右滑切条</string>
-    <string name="drill_hint_revealed">轻点收起 · 左右滑切条</string>
-    <string name="drill_hint_peeking">松手隐藏 · 左右滑切条</string>
-    <string name="drill_hint_mode">答案常显 · 左右滑切条</string>
-    <string name="drill_hint_plain">整条读一遍 · 左右滑切条</string>
+    <string name="drill_hint_reveal">轻点看答案 · 长按预览 · 左右滑动切换</string>
+    <string name="drill_hint_revealed">轻点收起答案 · 左右滑动切换</string>
+    <string name="drill_hint_peeking">松手隐藏 · 左右滑动切换</string>
+    <string name="drill_hint_mode">答案常显 · 左右滑动切换</string>
+    <string name="drill_hint_plain">整条读一遍 · 左右滑动切换</string>
     <string name="drill_edge_first">已经是第一条了</string>
     <string name="drill_edge_last">已经是最后一条了</string>
     <string name="drill_hard_only_fmt">只背不熟的 %1$d 条</string>
@@ -513,7 +523,18 @@
     <string name="calc_auto_next">答对自动下一题</string>
     <string name="calc_auto_next_hint">答对后自动进入下一题，缩短等待</string>
     <string name="calc_start">开始练习</string>
-    <string name="calc_setup_hint">百化分、资料估算为四选一；隔空运算、自定义速算为填空输入。开启「答对自动下一题」后，答对会自动进入下一题。</string>
+    <string name="calc_setup_hint">逐题作答，本组全部完成后统一查看对错与用时。自定义题型不支持导出，练习记录仅保存在本机。</string>
+    <string name="calc_restart_confirm">重开会清空本组已答内容，重新出题。确定重开吗？</string>
+    <string name="calc_count_picker">题量 · %1$d 题</string>
+    <string name="calc_skipped_fmt">已跳过 · 正确答案：%1$s</string>
+    <string name="calc_basic_title">基础计算练习</string>
+    <string name="calc_export">导出题目</string>
+    <string name="calc_export_confirm_fmt">题型：%1$s\n题量：%2$d 题</string>
+    <string name="calc_export_over_limit">最多支持导出75题，多出的题量无效。</string>
+    <string name="calc_export_custom_unsupported">暂不支持导出自定义题型</string>
+    <string name="calc_export_done_fmt">已保存到相册：%1$s</string>
+    <string name="calc_export_failed_fmt">导出失败：%1$s</string>
+    <string name="calc_export_need_permission">没有存储权限，无法保存到相册</string>
 
     <!-- 练习过程 -->
     <string name="calc_exit">退出</string>
@@ -565,7 +586,7 @@
     <string name="calc_section_legacy">速算专项</string>
     <string name="calc_section_legacy_desc">百化分、隔空运算、资料估算，保留原有练法</string>
     <string name="calc_section_basic">基础计算</string>
-    <string name="calc_section_basic_desc">17 个预设题型 + 自定义，逐题口算、即时判题</string>
+    <string name="calc_section_basic_desc">17 个预设题型 + 自定义，整组作答后统一判题</string>
 
     <string name="calc_tool_title">训练偏好</string>
     <string name="calc_keyboard_label">键盘顺序</string>
@@ -602,6 +623,8 @@
     <string name="calc_select_kind_hint">请先选择题型</string>
     <string name="calc_targets_fmt">合格：%1$ss 良好：%2$ss 优秀：%3$ss</string>
     <string name="calc_targets_percent">按百分数输入，如 25 表示 0.25</string>
+    <string name="calc_tolerance_percent_fmt">判题容差：允许误差 ±%1$d%%</string>
+    <string name="calc_tolerance_exact">判题容差：精确判题</string>
     <string name="calc_key_clear">清空</string>
     <string name="calc_key_backspace">退格</string>
     <string name="calc_key_confirm">确定</string>
@@ -611,9 +634,12 @@
     <string name="calc_feedback_answer_fmt">正确答案：%1$s</string>
 
     <string name="calc_completion_msg">共答对了：%1$d 道题，共答错了：%2$d 道题，总计用时：%3$s</string>
-    <string name="calc_completion_ok">确定</string>
-    <string name="calc_completion_back">返回</string>
+    <string name="calc_completion_ok">再练一组</string>
+    <string name="calc_completion_back">返回选题</string>
 
+    <string name="calc_annotate">标注</string>
+    <string name="calc_annotate_done">结束标注</string>
+    <string name="calc_annotate_clear">清空</string>
     <string name="calc_eval_excellent">优秀</string>
     <string name="calc_eval_good">良好</string>
     <string name="calc_eval_pass">合格</string>
@@ -672,4 +698,6 @@
     <string name="calc_custom_title_range_fmt">%1$d~%2$d</string>
     <string name="calc_custom_title_power_digits_fmt">%1$d位数%2$s</string>
     <string name="calc_custom_title_power_range_fmt">%1$d~%2$d%3$s</string>
+    <string name="learning_client_name">学习端名称</string>
+    <string name="learning_client_rename">修改学习端名称</string>
 </resources>

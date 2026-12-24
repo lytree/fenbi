@@ -1,52 +1,109 @@
-# 自定义试卷刷题 App
+# QBank 自定义试卷
 
-一个「**服务端编题、手机做题复盘**」的刷题应用：
+用浏览器导入、编辑和发布试卷，在电脑或 Android 手机上答题、查看成绩和复盘错题。单机使用时，Web 客户端把数据保存在本机 SQLite。多设备使用时，由中心服务端管理题库、账号、同步和备份。
 
-- **Server / Web**：题库、试卷、题目统一在中心服务端编辑，浏览器打开 `http://<server>:8787/web/` 加题改题；
-- **Android**：只保留做题与记录复盘——限时答题、手写标注、成绩报告、错题解析、讲解回放；
-- **同步**：手机在「设置 → 服务器」登录后下载最新题库；整库备份既可留在本机（分享 / 选文件恢复），也能上传云端、换机整份恢复。
+[快速开始](docs/01-快速开始.md) · [示例试卷](assets/samples/行测基础示例.xlsx) · [空白模板](assets/templates/试卷模板.xlsx) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)
 
-> 2026-12 起，Android 端已移除 Excel 导入、局域网编辑器、背诵 / 词库 / 速算与讲解编辑。
+## 先选运行方式
 
-## 功能一览
-
-| 端 | 功能 | 细节 |
+| 我想做什么 | 启动哪个程序 | 从哪里开始 |
 |---|---|---|
-| Web / Server | 题库 / 组 / 卷 / 题的增删改、整卷配置、结构化作答与评分规格、发布 | [19](docs/19-Web端功能设计.md) · [21](docs/21-Server端schema与API契约.md) |
-| Web / Server | 账号登录、增量同步、全局 ID 与冲突处理、图片上传、快照备份 | [20](docs/20-三端拆分与同步设计.md) |
-| Web / Server | 做题记录只读回看：记录列表、逐题对错 / 用户答案 / 标准答案 / 解析 / 笔记；检索与查重 | [21](docs/21-Server端schema与API契约.md) |
-| MCP 网关 | AI 客户端通过 `POST /mcp` 直连服务端：列题库 / 组 / 卷、读题、加题、改题、体检、批改、讲解脚本 | [21 §12](docs/21-Server端schema与API契约.md) |
-| Android | 试卷树按题库组 / 卷 / 大类 / 材料逐层开练；整卷计时、答题卡、中途续做 | [01](docs/01-快速开始.md) |
-| Android | 手写标注：手指 / 触控笔直接写，四档遮盖、五色笔迹，钉在题目 / 材料上不跑位 | [05](docs/05-界面与交互.md) |
-| Android | 交卷判分与成绩报告：全卷对错、分模块正确率、每题用时、错题解析、讲解回放 | [01](docs/01-快速开始.md) |
-| Android | 设置：登录服务器、下载题库、本地备份（备份 / 分享 / 选文件恢复）、云端快照 | [10](docs/10-备份与恢复.md) |
+| 在电脑上本地练习 | QBank.Web 或 QBank.Desktop | 浏览器打开 `/client/`，或直接打开桌面学习端 |
+| 编题并分发给手机 | QBank.Server | 在 `/web/` 发布试卷，手机登录后下载 |
+| 管理服务进程、查看日志 | QBank.Admin | [桌面管理端](docs/26-桌面管理端.md) |
+| 批量导入或接入 AI 工具 | QBank.Cli 或服务端 MCP | [导入命令](src/QBank.Cli/Program.cs) · [API 与 MCP](docs/21-Server端schema与API契约.md) |
 
-## 快速开始
+本机和中心服务各自保存数据。准备给手机下载的试卷，请直接在中心服务的编辑器里导入并发布。两个程序可以使用相同的页面路径，切换程序时请核对终端里的监听地址。
 
-1. **起服务端**：`dotnet run --project server`，首次启动会打印管理员账号与口令；
-2. **编题**：浏览器打开 `http://127.0.0.1:8787/web/`，点工具条「服务器」登录，导入 Excel 或直接编辑，然后发布；
-3. **做题**：Android 打开「设置 → 服务器」登录，点「从服务器下载题库」，回到试卷页开练。
+## 从源码启动
 
-## 构建
+准备 [.NET 10 SDK](global.json)、Node.js 22 和 Corepack。进入 `frontend/` 后，Corepack 会按 [package.json](frontend/package.json) 选择 pnpm 版本。以下 PowerShell 命令都从仓库根目录执行。首次运行先安装前端依赖。
 
-需要 JDK 21、Android SDK platform 35：
-
-```bash
-./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-dotnet build server/QBank.Server.csproj
+```powershell
+Push-Location frontend
+corepack pnpm install --frozen-lockfile
+Pop-Location
 ```
 
-Web 编辑器构建产物直接写入 `server/wwwroot/editor/`：
+### 在本机练习
 
-```bash
-cd tools/webeditor && npx vite build
+```powershell
+Push-Location frontend
+corepack pnpm build
+Pop-Location
+dotnet run --project src/QBank.Web -- --urls http://127.0.0.1:8787
 ```
 
-环境配置、Release/R8、CI 发版见 [06 构建与测试](docs/06-构建与测试.md)。
+1. 在 [编辑器](http://127.0.0.1:8787/web/) 导入 [行测基础示例](assets/samples/行测基础示例.xlsx)，核对题数、选项和答案后保存。
+2. 打开 [学习端](http://127.0.0.1:8787/client/)，找到刚导入的试卷，完成一次作答并交卷。
+3. 在「记录」中打开成绩报告，确认能看到本次作答。
 
-## 文档
+本机数据库默认为应用内容根目录下的 `data/web-client.sqlite`，媒体文件默认放在数据库旁的 `media/`。迁移时请同时保留两者。自定义路径见 [WebClientApp.cs](src/QBank.Web/WebClientApp.cs)。
 
-全部说明文档按主题拆在 [docs/](docs/README.md)，索引与阅读路径见 [docs/README](docs/README.md)。
+### 发布题库给 Android
+
+先停止占用 8787 端口的本机服务，或换用其他端口并同步修改访问地址。下面的命令监听所有网卡，仅适合可信局域网。中心服务默认使用 SQLite，也支持 [PostgreSQL 和全量备份恢复](docs/server-backup.md)。
+
+```powershell
+Push-Location frontend
+corepack pnpm exec vite build --outDir ../src/QBank.Server/wwwroot/editor
+Pop-Location
+dotnet run --project src/QBank.Server -- --urls http://0.0.0.0:8787
+```
+
+首次创建管理员时，请保存自动生成的密码，终端只显示一次。打开 [编辑器](http://127.0.0.1:8787/web/) 登录，按 [快速开始](docs/01-快速开始.md) 发布示例卷并在手机上下载。
+
+### 页面打不开时
+
+| 现象 | 检查方法 |
+|---|---|
+| 电脑也连不上 | 对照终端中的监听地址，访问 [健康检查](http://127.0.0.1:8787/healthz)。如果启动报端口占用，先解决端口冲突。 |
+| 健康检查有响应，页面却返回 404 | 本机服务检查 `frontend/dist/`，中心服务检查 `src/QBank.Server/wwwroot/editor/`。确认有 `index.html`、`client.html` 和 `assets/`。若启动时目录不存在，构建后重启服务。 |
+| 学习端能打开却没有样式 | 两个入口都从 `/web/assets/` 加载资源。检查部署时是否复制了整个构建目录，以及代理是否转发了 `/web/`。 |
+| 手机连不上 | 用手机浏览器访问电脑的局域网地址加 `/healthz`，例如 `http://192.168.1.10:8787/healthz`。手机上的 `127.0.0.1` 指向手机自身。 |
+
+## Android 构建与测试
+
+使用 JDK 21 和 Android SDK 35，设备最低支持 Android 7.0（API 24）。
+
+```powershell
+.\gradlew.bat assembleDebug testDebugUnitTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## 桌面端构建
+
+### Windows 桌面学习端
+
+```powershell
+powershell -ExecutionPolicy Bypass -File src/QBank.Desktop/build.ps1
+```
+
+桌面工程是多目标：Windows 用 WebView2，Linux 用 GTK4 + WebKitGTK 6.0，macOS 用 AppKit + WKWebView
+（`net10.0-macos` 只能在 macOS 主机编译）。发版时 CI 只产出 `win-x64` 自包含桌面端包，
+Linux / macOS 桌面端仅在 `ci.yml` 里做编译校验、不再发布。
+
+### 桌面管理端（Avalonia）
+
+```bash
+dotnet run --project src/QBank.Admin                    # 起界面
+dotnet run --project src/QBank.Admin -- --minimized      # 直接进托盘，后台跑服务端
+```
+
+使用打包脚本将管理端与服务端放在同一目录，方便管理端自动找到服务端。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File src/QBank.Admin/build.ps1   # 产物在 out/admin
+powershell -ExecutionPolicy Bypass -File src/QBank.Admin/build.ps1 -SelfContained -Runtime win-x64   # 单文件 + 共享运行时
+```
+
+构建环境、发布包与 CI 流程见 [构建与测试](docs/06-构建与测试.md)。
+
+## 开发与使用文档
+
+- [代码结构](docs/07-代码结构.md) · [前端开发](frontend/README.md) · [共享学习端](docs/24-共享学习端.md)
+- [试卷格式](docs/02-试卷格式规范.md) · [备份与恢复](docs/10-备份与恢复.md) · [背诵](docs/11-背诵.md) · [基础计算](docs/18-基础计算练习复刻设计.md)
+- [全部文档与设计记录](docs/README.md)
 
 ## 许可
 

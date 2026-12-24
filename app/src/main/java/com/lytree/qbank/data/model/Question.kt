@@ -7,9 +7,8 @@ import org.json.JSONObject
  * 题型。对齐主流刷题 App 的题型体系：
  * 单选 / 多选 / 不定项 / 判断 / 填空 / 主观（申论、材料分析）。
  *
- * 注：当前版本答题页只完整支持**选择题**（单选 / 多选 / 不定项 / 判断）。
- * 填空与主观题在数据层保留（导入、组卷、判题口径不变），
- * 但不作为正式答题流程的题型，等后续迭代再接。
+ * 单选、多选、不定项、判断、填空、主观、配对和排序均有对应的结构化作答与评分流程；
+ * 不同学科的工具与评分方式由 PaperProfile / ResponseSpec / GradingSpec 决定。
  */
 enum class QuestionType(val code: String, val label: String, val hasOptions: Boolean, val objective: Boolean) {
     SINGLE("single", "单选题", true, true),
@@ -21,9 +20,9 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
     MATCH("match", "配对题", false, true),
     ORDER("order", "排序题", false, true);
 
-    /** 是否为当前答题流程支持的题型（仅选择题） */
+    /** 是否可进入作答流程；所有已定义题型均可作答，主观题需人工确认评分。 */
     val answerable: Boolean
-        get() = hasOptions
+        get() = true
 
     companion object {
         /** 宽松解析：兼容中英文/别名/数字。 */
@@ -170,10 +169,72 @@ data class Paper(
     val disabled: Boolean = false,
     /** 学科卷型；与题目模块 subject 独立，同一题被多卷复用时以试卷配置为准。 */
     val profile: PaperProfile = PaperProfile.GENERAL,
+    /** 来源卷种：真题 / 模拟 / 专项 / 练习 / 其他。旧卷统一 OTHER，不按名称猜。 */
+    val sourceKind: PaperKind = PaperKind.OTHER,
+    /** 考试年份显示值（可写「2024下半年」）；空串表示未填。 */
+    val examYear: String = "",
+    /** 考试地区显示值（如「国考」「浙江省考」）；与题目的 region 独立。 */
+    val examRegion: String = "",
+    /** 内容聚合修订；0 表示旧 Server/旧本地包没有精确版本。 */
+    val contentRev: Int = 0,
+    /** 服务端编辑并发修订，不等于内容修订。 */
+    val rev: Int = 0,
+    /** 服务端目录更新时间（毫秒）；旧包为 0。 */
+    val updatedAt: Long = 0L,
+    /** 完整内容指纹；旧 Server 缺省时由客户端按题目 + 配置计算。 */
+    val contentHash: String = "",
+    val gid: String = "",
+    val downloadedAt: Long = 0L,
+    /** not_downloaded / local / downloaded / incomplete。 */
+    val downloadState: String = DOWNLOAD_NOT_DOWNLOADED,
+    val downloadSizeBytes: Long = 0L,
+    val downloadError: String = "",
+    /** 最近一次在线目录里的版本；本地没下载时也能展示服务端版本。 */
+    val remoteContentRev: Int = 0,
+    val remoteRev: Int = 0,
+    val remoteUpdatedAt: Long = 0L,
+    val remoteContentHash: String = "",
+    /** 在线目录比已安装包新；旧本地包只表示可核对，不假装精确知道有更新。 */
+    val updateAvailable: Boolean = false,
     /** 卷级可编辑配置（字数口径、材料布局等），JSON 对象。 */
     val configJson: String = "{}",
     val questions: List<Question> = emptyList()
-)
+) {
+    companion object {
+        const val DOWNLOAD_NOT_DOWNLOADED = "not_downloaded"
+        const val DOWNLOAD_UNAVAILABLE = "unavailable"
+        const val DOWNLOAD_LOCAL = "local"
+        const val DOWNLOAD_QUEUED = "queued"
+        const val DOWNLOAD_DOWNLOADING = "downloading"
+        const val DOWNLOAD_VERIFYING = "verifying"
+        const val DOWNLOAD_INSTALLING = "installing"
+        const val DOWNLOAD_DOWNLOADED = "downloaded"
+        const val DOWNLOAD_UPDATE_AVAILABLE = "update_available"
+        const val DOWNLOAD_FAILED = "failed"
+        const val DOWNLOAD_CANCELLED = "cancelled"
+        const val DOWNLOAD_INCOMPLETE = "incomplete"
+    }
+
+    /** 旧全量导入已有正文：允许离线使用，但没有可信下载版本。 */
+    val isLocallyUsable: Boolean
+        get() = downloadedAt > 0L || questionCount > 0 || questions.isNotEmpty() ||
+            downloadState == DOWNLOAD_LOCAL || downloadState == DOWNLOAD_DOWNLOADED ||
+            downloadState == DOWNLOAD_UPDATE_AVAILABLE
+
+    /** 展示用版本号：优先已安装版本，未下载时退回在线目录版本。 */
+    val displayContentRev: Int
+        get() = if (contentRev > 0) contentRev else remoteContentRev
+
+    /** 展示用更新时间（毫秒）：优先已安装时间，其次在线目录时间。 */
+    val displayUpdatedAt: Long
+        get() = if (updatedAt > 0) updatedAt else remoteUpdatedAt
+
+    /** 当前是否需要在开练前先下载正文。 */
+    val needsDownload: Boolean
+        get() = !isLocallyUsable && downloadState != DOWNLOAD_QUEUED &&
+            downloadState != DOWNLOAD_DOWNLOADING && downloadState != DOWNLOAD_VERIFYING &&
+            downloadState != DOWNLOAD_INSTALLING
+}
 
 /** 单题作答结果 */
 data class AnswerResult(
@@ -197,8 +258,17 @@ data class AnswerResult(
     val aiSuggestionJson: String? = null,
     /** 已交卷记录中的结构化作答；旧记录或普通选择题可能为 null。 */
     val answerState: AnswerState? = null,
-    /** 教师对这道题的评语；仅同步/展示，不参与判分。 */
-    val teacherComment: String = ""
+    /** 服务端评分版本 / 来源 / 时间；旧本地记录为空或 0。 */
+    val gradingVersion: String = "",
+    val gradingSource: String = "",
+    val gradedAt: Long = 0L,
+    /** 教师或评分端评语；空串表示没有评语。 */
+    val comment: String = "",
+    /** 本地评分修订与服务端变更修订分开保存。 */
+    val answerRev: Int = 1,
+    val serverRev: Int = 0,
+    val position: Int = 0,
+    val teacherComment: String = "",
 ) {
     /** 状态：right/partial/wrong/blank/pending_key/pending_review。 */
     val status: String
@@ -247,12 +317,28 @@ data class ExamRecord(
      */
     val scope: String = "",
     val correctRate: Double = 0.0,
-    val results: List<AnswerResult> = emptyList(),
-    /** 本地记录归属的账号；空串表示尚未被任何登录账号认领。 */
-    val ownerAccountId: String = "",
-    /** 教师对整场记录的总评语。 */
-    val teacherComment: String = "",
+    /** v21 会话标识；旧记录为空，按旧 mode 兼容展示。 */
+    val clientSessionId: String = "",
+    /** v21 会话模式；旧记录为空，按旧 mode 兼容展示。 */
+    val sessionMode: String = "",
+    /** v21 题目来源；旧记录为空。 */
+    val sourceType: String = "",
+    /** 开考模板（如 paper_exam / wrong_redo）；旧记录为空。 */
+    val preset: String = "",
+    /** not_required / pending_review / complete；旧记录为空。 */
+    val gradingStatus: String = "",
+    val gradingVersion: String = "",
+    val gradingSource: String = "",
     val gradedAt: Long = 0L,
+    val serverRev: Int = 0,
+    /** 只表示本机会话题集已建立；旧记录/纯服务端记录为 false，提示题干可能已变化。 */
+    val hasQuestionSnapshot: Boolean = false,
+    val contentFingerprint: String = "",
+    /** 服务端/同步映射使用的全局记录 id；未同步的本地记录可能为空。 */
+    val gid: String = "",
+    val results: List<AnswerResult> = emptyList(),
+    val ownerAccountId: String = "",
+    val teacherComment: String = "",
     val gradedBy: String = ""
 ) {
     /** 待补答案的题数（这些题不参与判分） */

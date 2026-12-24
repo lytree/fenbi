@@ -1,0 +1,58 @@
+{
+  "task": "Task 12.2 / TR-11.1 / TR-11.2 / TR-5.5",
+  "capturedAt": "2026-12-06",
+  "command": "gradlew :app:connectedDebugAndroidTest",
+  "device": { "avd": "fenbi-test", "model": "sdk_gphone_x86_64", "api": 30 },
+  "totals": {
+    "tests": 65,
+    "passed": 61,
+    "skipped": 4,
+    "failed": 0
+  },
+  "skipped": [
+    "FlowVisualEvidenceTest#capture_report_and_review_pages（需 -e visual 1，已单独运行并截图）",
+    "ProcessDeathPositionTest#prepare（需要 force-stop 后由外部驱动）",
+    "ProcessDeathPositionTest#verifyAfterForceStop（同上）",
+    "VisualEvidenceTest#capture_subject_exam_analysis_and_lesson_pages（需 -e visual 1，已分别按手机/平板/320dp 单独运行）"
+  ],
+  "covered": [
+    "BackupArchiveTest：完整备份恢复作答、评分、讲解、收藏往返",
+    "BackupInstallTest：v16/v11 备份安装后升级；高版本拒绝；失败复制回滚",
+    "MigrationVersionTest：历史升级；DB_VERSION=22",
+    "StructuredAnswerTouchTest：配对/排序纯触屏完成、修改、清除、旋转恢复",
+    "SubmissionAtomicityTest：交卷事务提交/重复交卷/失败回滚重试",
+    "SubmitTimingRecoveryTest：交卷失败后计时恢复、重试成功",
+    "RecordMarkTest / RecordPagingTest / RecordInkTest / ProgressMergeTest：旧记录与标记兼容",
+    "DraftStrictModeTest：5000 字输入 + 交卷无主线程写库，QBankDraft 耗时 74ms",
+    "ExamSwitchPerformanceTest：100 题切题 p50 64 / p95 174 / max 205ms",
+    "LessonPerformanceTest：100 步讲解 p95 32ms",
+    "ReviewQueryPerformanceTest：1000 题到期 p95 2ms / 错题 p95 3ms / 复习队列 p95 2ms"
+  ],
+  "separateRuns": [
+    {
+      "class": "com.lytree.qbank.DraftStrictModeTest",
+      "result": "1 passed / 0 failed",
+      "evidence": "draft-strictmode.json"
+    },
+    {
+      "class": "com.lytree.qbank.VisualEvidenceTest",
+      "result": "手机 / 平板 1600x2560@240 / 320dp 640x1280@320 三档截图已保存",
+      "evidence": "android-screens/"
+    },
+    {
+      "class": "com.lytree.qbank.FlowVisualEvidenceTest",
+      "result": "报告页与复习中心截图已保存",
+      "evidence": "android-screens/phone-report.png, android-screens/phone-review.png"
+    }
+  ],
+  "fixesRequiredToPass": [
+    "BackupInstallTest 补 contractVersion 参数",
+    "QBankDb v22 先补建 draft_answers；v21 记录索引在缺 status 的合成老库上跳过",
+    "MigrationVersionTest 版本断言更新为 22",
+    "StructuredAnswerTouchTest 同时读取 exam_progress 与 draft_answers",
+    "ExamActivity 交卷事务移到 Dispatchers.IO（runBlocking 保留同步语义）",
+    "会话复用改为 clientSessionId + 同模板兼容，避免同卷不同模板串场",
+    "交卷补写 grading_status 与 content_fingerprint",
+    "ReviewScheduler java.time 启用 core library desugaring"
+  ]
+}

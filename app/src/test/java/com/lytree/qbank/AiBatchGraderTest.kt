@@ -25,7 +25,8 @@ class AiBatchGraderTest {
     ) = AnswerResult(
         question = Question(
             id = id, type = QuestionType.SUBJECTIVE, stem = "题干$id",
-            answer = reference, score = 10.0
+            answer = reference, score = 10.0,
+            gradingJson = if(reference.isBlank()) "" else """{"mode":"rubric","rubric":[{"id":"p1","text":"要点","maxScore":10}]}"""
         ),
         userAnswer = answer, earned = 0.0, full = 10.0,
         correct = false, partial = false,
@@ -51,7 +52,7 @@ class AiBatchGraderTest {
             ),
             includeSharedMaterial = false
         )
-        assertEquals(listOf(1L), plan.items.map { it.result.question.id })
+        assertEquals(listOf(1L, 5L), plan.items.map { it.result.question.id })
         assertEquals(setOf(2L, 3L), plan.skipped.map { it.first }.toSet())
     }
 

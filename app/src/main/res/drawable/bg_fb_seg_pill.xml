@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一级分栏选中段：白底胶囊，与更多面板的分段控件同一套选中语言 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/fb_segment_sel_bg" />
+    <corners android:radius="@dimen/fb_radius_pill" />
+</shape>

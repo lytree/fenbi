@@ -1,0 +1,65 @@
+{
+  "task": "Task 13.2 独立审查",
+  "reviewedAt": "2026-12-06",
+  "scope": "试卷类型 / 开考模板 / 草稿 / 复习 / 统计导出",
+  "findings": [
+    {
+      "id": "IR-1",
+      "severity": "high",
+      "issue": "ExamActivity 仅按 paper+scope 复用 ongoing，同卷考试/练习与两次动态题集串场；开考未落 session_items",
+      "status": "fixed",
+      "fix": "会话复用改为 clientSessionId；无显式键时只允许同范围且 mode/preset 兼容的纸卷会话续做，动态题集强制新建；开考即写 session_items；记录列表续做显式传 EXTRA_CLIENT_SESSION_ID；进程重建保存会话键",
+      "tests": ["SessionIdentityTest", "RecordInkTest", "SubmitTimingRecoveryTest", "Compose 会话仪器回归"]
+    },
+    {
+      "id": "IR-2",
+      "severity": "high",
+      "issue": "finishSubmission 不写 grading_status / content_fingerprint，待评与内容变更提示失效",
+      "status": "fixed",
+      "fix": "交卷事务成功后写 pending_review / not_required 与指纹，并递增 sync_rev；已交卷路径不重写",
+      "tests": ["SessionIdentityTest#交卷写待评状态与内容指纹且改题可检测", "SessionFingerprintTest"]
+    },
+    {
+      "id": "IR-3",
+      "severity": "high",
+      "issue": "SyncEngine 409 仍 markChangesPushed，Android 草稿冲突会静默丢本机输入",
+      "status": "fixed（策略：本机优先）",
+      "fix": "draft_answer 冲突保留 dirty、采用云端 rev 作新基线并提示；拉取时本机 dirty 一律不被云端覆盖；Web 仍提供逐题「本机/云端」选择",
+      "tests": ["SyncPayloadTest#draft_save_emits_change_and_remote_never_overwrites_dirty_local"]
+    },
+    {
+      "id": "IR-4",
+      "severity": "medium",
+      "issue": "只有题型/题干/答案的填空表被识别成「答案后补」",
+      "status": "fixed",
+      "fix": "答案后补分支要求没有题型列；新增窄表头测试",
+      "tests": ["importx.spec.ts#只有题型/题干/答案的填空表按题目导入"]
+    },
+    {
+      "id": "IR-5",
+      "severity": "medium",
+      "issue": "备份恢复后复习投影重建失败被静默吞掉，且无重试入口",
+      "status": "fixed",
+      "fix": "重建失败回滚数据库与 pkg 目录并抛 BackupException，不再留下半恢复状态",
+      "tests": ["BackupArchiveTest / BackupInstallTest", "ReviewProjectionRebuildTest"]
+    },
+    {
+      "id": "IR-6",
+      "severity": "low",
+      "issue": "统计把旧记录的旧 mode 中文文案当 sessionMode 分组键",
+      "status": "fixed",
+      "fix": "空 session_mode 统一归入契约默认 exam",
+      "tests": ["RecordStatsTests#Aggregates_records_by_mode_source_kind_and_module"]
+    }
+  ],
+  "regression": {
+    "android_unit": "182 passed",
+    "android_instrumented": "65 tests / 61 passed / 4 skipped / 0 failed",
+    "android_lint": "0 errors，603 warnings（基线过滤 190）",
+    "web": "259 passed + typecheck + build",
+    "server": "71 passed",
+    "mcp": "51 passed",
+    "contracts": "9 passed",
+    "review_query_perf": "1000 题 due p95 2ms / wrong p95 3ms / review p95 2ms"
+  }
+}

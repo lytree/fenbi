@@ -19,7 +19,8 @@ import org.junit.runner.RunWith
  * 练习记录分页的界面联动测试。
  *
  * 数据层分页有 [RecordPagingTest] 兜底，这一条管的是「页面确实一页一页地取」：
- * 首屏只装一页，滑到底之后适配器条数要变多（`loadMore()` 真的被滚动回调拉起来了）。
+ * 启动后直接显示「练习记录」，首屏只装一页，滑到底之后适配器条数要变多
+ * （`loadMore()` 真的被滚动回调拉起来了）。
  */
 @RunWith(AndroidJUnit4::class)
 class RecordPagingUiTest {
@@ -56,7 +57,7 @@ class RecordPagingUiTest {
     fun records_list_loads_one_page_then_more_on_scroll() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { act ->
-                act.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId = R.id.nav_records
+                assertTrue(act.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId == R.id.nav_records)
             }
 
             val firstPage = waitForCount(scenario) { it >= RecordAdapter.PAGE_SIZE }

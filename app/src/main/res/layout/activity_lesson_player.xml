@@ -274,6 +274,6 @@
             android:minWidth="48dp"
             android:background="@drawable/bg_fb_btn_primary"
             android:text="下一步"
-            android:textColor="@android:color/white" />
+            android:textColor="@color/fb_text_on_primary" />
     </LinearLayout>
 </LinearLayout>

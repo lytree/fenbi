@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
  * qbank-backup-20261029-2230.zip
  * ├── manifest.json     # 谁备的、什么时候、库版本、条数、体积、校验值
  * ├── qbank.db          # 试卷 + 作答 + 笔迹 + 设置（整库）
- * ├── prefs.json        # shared_prefs 全量（笔色、浏览模式等）
+ * ├── prefs.json        # 可迁移的偏好设置，不含备份历史和 AI 批改设置
  * └── pkg/…             # filesDir/qbank_pkg 下的材料配图
  * ```
  *
@@ -47,13 +47,29 @@ object BackupArchive {
     const val MANIFEST_ENTRY = "manifest.json"
     const val DB_ENTRY = "qbank.db"
     const val PREFS_ENTRY = "prefs.json"
-    const val PKG_PREFIX = "pkg/"
 
-    /** 材料配图目录，与 ImportActivity 里的 `filesDir/qbank_pkg` 同源 */
+    /**
+     * 包内配图目录名：既是 zip 条目前缀，也是解包后的子目录名（`<temp>/pkg/…`）。
+     *
+     * 打包写 `pkg/…`、解包落 `<temp>/pkg/…`、[Opened.pkgDir] 取 `<temp>/pkg`——三处都从这里派生，
+     * 避免各自手抄一份字符串。**不要**拿 [PKG_DIR]（本机目录名 `qbank_pkg`）去拼解包路径：
+     * 那样 [install] 里的 `source.isDirectory` 永远为假，只会建个空目录顶上，
+     * 而本机旧图在此之前已被改名留底、落地成功后又删掉——恢复完配图全丢。
+     */
+    const val PKG_ENTRY_DIR = "pkg"
+    const val PKG_PREFIX = "$PKG_ENTRY_DIR/"
+
+    /**
+     * 本机材料配图目录名（`filesDir/qbank_pkg`），库里存的是这个目录下的绝对路径。
+     *
+     * 1.0 起本地题库包导入下线，新图走服务端媒体 + `media-cache`；但这个目录不能不管：
+     * 从 0.5.x 升级上来的用户，历史配图仍在这里，且被老记录以绝对路径引用。
+     */
     const val PKG_DIR = "qbank_pkg"
 
     private const val BUFFER = 64 * 1024
     private const val AI_SETTINGS_PREFS = "ai_grading_settings"
+    private const val CONTRACT_VERSION = "1"
 
     class BackupException(message: String) : Exception(message)
 
@@ -65,6 +81,8 @@ object BackupArchive {
         val versionName: String,
         val versionCode: Int,
         val dbVersion: Int,
+        /** 会话 / 复习事件契约版本；恢复时用于判断能否按事件重建投影 */
+        val contractVersion: String,
         val device: String,
         val counts: Map<String, Int>,
         val imageCount: Int,
@@ -81,6 +99,7 @@ object BackupArchive {
             put("versionName", versionName)
             put("versionCode", versionCode)
             put("dbVersion", dbVersion)
+            put("contractVersion", contractVersion)
             put("device", device)
             put("counts", JSONObject().apply { counts.forEach { (k, v) -> put(k, v) } })
             put("imageCount", imageCount)
@@ -108,6 +127,7 @@ object BackupArchive {
                     versionName = o.optString("versionName"),
                     versionCode = o.optInt("versionCode"),
                     dbVersion = o.optInt("dbVersion"),
+                    contractVersion = o.optString("contractVersion", "1"),
                     device = o.optString("device"),
                     counts = counts,
                     imageCount = o.optInt("imageCount"),
@@ -127,7 +147,12 @@ object BackupArchive {
         val dbFile: File,
         val prefsJson: JSONObject?
     ) {
-        val pkgDir: File get() = File(dir, PKG_DIR)
+        /**
+         * 解包后的配图目录 `<temp>/pkg`。
+         *
+         * 必须与 [open] 的落盘位置同源（[PKG_ENTRY_DIR]），**不是**本机目录名 [PKG_DIR]。
+         */
+        val pkgDir: File get() = File(dir, PKG_ENTRY_DIR)
     }
 
     // ---------------------------------------------------------------- 打包
@@ -166,6 +191,7 @@ object BackupArchive {
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
             dbVersion = QBankDb.DB_VERSION,
+            contractVersion = CONTRACT_VERSION,
             device = deviceLabel(),
             counts = tableCounts(db),
             imageCount = images.size,
@@ -224,7 +250,16 @@ object BackupArchive {
     /**
      * 把备份包解到 [destDir]（会先清空）。只读不写库，落地由 [BackupManager.restore] 负责。
      */
-    fun open(zip: File, destDir: File): Opened {
+    fun open(zip: File, destDir: File): Opened =
+        try {
+            openUnchecked(zip, destDir)
+        } catch (e: Exception) {
+            // 校验失败也不能把半解压的临时库 / 配图留在 cache。
+            runCatching { destDir.deleteRecursively() }
+            throw e
+        }
+
+    private fun openUnchecked(zip: File, destDir: File): Opened {
         if (!zip.isFile || zip.length() == 0L) throw BackupException("备份文件读不到")
 
         destDir.deleteRecursively()
@@ -300,6 +335,9 @@ object BackupArchive {
      * 顺序上先把当前库改名留底（`qbank.db.before-restore`），中途出错能回滚；
      * 配图目录同理（`qbank_pkg.old`）。成功后清掉留底。
      *
+     * 包里没有配图时落一个空目录：新库不该继续引用本机旧图，否则「新库配旧图」更难查。
+     * 但包**声明有图**却解不出目录，一律中止——那说明包残缺，继续下去只会把旧图清空。
+     *
      * **调用前必须先 [QBankDb.closeInstance]**。
      */
     fun install(
@@ -314,6 +352,12 @@ object BackupArchive {
         // 先换配图，再换库：配图这步失败时数据库还没动，整个恢复等于没发生；
         // 反过来（先换库）一旦配图失败就留下「新库配旧图」的半截状态，更难收拾。
         onProgress(0.1f, "替换材料配图")
+        val source = opened.pkgDir
+        if (!source.isDirectory && (opened.manifest.hasImages || opened.manifest.imageCount > 0)) {
+            throw BackupException(
+                "备份包登记了 ${opened.manifest.imageCount} 张配图，却没解开配图目录（包可能不完整），恢复已中止"
+            )
+        }
         val pkgTarget = File(context.filesDir, PKG_DIR)
         val pkgOld = File(context.filesDir, "$PKG_DIR.old")
         pkgOld.deleteRecursively()
@@ -322,7 +366,6 @@ object BackupArchive {
             throw BackupException("配图目录无法替换（可能被占用），恢复已中止")
         }
         try {
-            val source = opened.pkgDir
             if (source.isDirectory) {
                 source.copyRecursively(pkgTarget, overwrite = true)
             } else {
@@ -363,6 +406,27 @@ object BackupArchive {
         onProgress(0.85f, "恢复偏好设置")
         opened.prefsJson?.let { runCatching { prefsFromJson(context, it) } }
 
+        // 复习投影以事件为准（spec 10.3）：恢复后重放一次，避免备份里的旧投影与事件不一致。
+        // 重建失败必须整体回滚：不能留下「新库已换上、复习状态却是备份里的旧投影」的半成品。
+        onProgress(0.92f, "重建复习状态")
+        try {
+            val restored = QBankDb.get(context)
+            try {
+                restored.rebuildReviewProjection()
+            } finally {
+                QBankDb.closeInstance()
+            }
+        } catch (e: Exception) {
+            QBankDb.closeInstance()
+            dbTarget.delete()
+            wal.delete()
+            shm.delete()
+            if (dbBackup.exists()) dbBackup.renameTo(dbTarget)
+            pkgTarget.deleteRecursively()
+            if (hadPkg) pkgOld.renameTo(pkgTarget)
+            throw if (e is BackupException) e else BackupException("复习状态重建失败，已回滚：${e.message}")
+        }
+
         onProgress(1f, "恢复完成")
         dbBackup.delete()
         pkgOld.deleteRecursively()
@@ -377,11 +441,14 @@ object BackupArchive {
         }
     }
 
+    // 清单统计物理行数，包含软删除行，因此恢复预览的计数可能大于列表中可见的条数。
     private fun tableCounts(db: QBankDb): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
         listOf(
             "questions", "papers", "paper_sets", "records", "words",
-            "lesson_scripts", "lesson_states", "lesson_inks"
+            "lesson_scripts", "lesson_states", "lesson_inks",
+            "session_items", "draft_answers", "review_events",
+            "question_review_state", "review_preferences", "record_tombstones"
         ).forEach { table ->
             runCatching {
                 db.readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->

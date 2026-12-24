@@ -3,11 +3,13 @@ package com.lytree.qbank.data.cloud
 import android.content.Context
 import android.util.Base64
 import com.lytree.qbank.data.db.PaperImport
-import com.lytree.qbank.data.db.SetImport
 import com.lytree.qbank.data.model.Option
+import com.lytree.qbank.data.model.PaperKind
 import com.lytree.qbank.data.model.PaperProfile
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.offline.CatalogPaper
+import com.lytree.qbank.data.offline.CatalogSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -82,6 +84,28 @@ object CloudSync {
         val hasMore: Boolean,
     )
 
+    /** 一页轻量目录版本；不含题目正文。 */
+    data class VersionEntry(
+        val paperGid: String,
+        val contentRev: Int,
+        val rev: Int,
+        val updatedAt: Long,
+        val contentHash: String,
+    )
+
+    data class VersionCheck(
+        val entries: List<VersionEntry>,
+        val etag: String? = null,
+        val notModified: Boolean = false,
+    )
+
+    /** 下载详情：正文 + 服务端指纹 + 字节大小。 */
+    data class FetchedPaper(
+        val paper: PaperImport,
+        val contentHash: String,
+        val sizeBytes: Long,
+    )
+
     /** 幂等上行的逐条结果（docs/21 6.2）。 */
     data class PushOutcome(
         val index: Int,
@@ -119,6 +143,12 @@ object CloudSync {
     }
 
     fun save(context: Context, session: Session) {
+        if (session.accountId.isNotBlank()) {
+            val db = com.lytree.qbank.data.db.QBankDb.get(context)
+            val prior = db.syncState("recordSyncOwner")
+            val claim = prior == null || prior == "${session.baseUrl}\n${session.identifier}"
+            db.activateRecordOwner(session.accountId, claimLegacy = claim)
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_BASE, session.baseUrl)
             .putString(KEY_ID, session.identifier)
@@ -130,10 +160,14 @@ object CloudSync {
             .putString(KEY_CLASS_ID, session.classId)
             .putString(KEY_CLASS_NAME, session.className)
             .apply()
+        RecordSyncCoordinator.request(context)
     }
 
     /** 退出只清账号/令牌；服务器地址与设备 id 保留，方便下次登录。 */
     fun clear(context: Context) {
+        if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ACCOUNT_ID, "").isNullOrBlank()) {
+            com.lytree.qbank.data.db.QBankDb.get(context).activateRecordOwner("", false)
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_ID)
             .remove(KEY_TOKEN)
@@ -158,6 +192,7 @@ object CloudSync {
                 classId = json.optString("classId", session.classId),
                 className = json.optString("className", session.className),
             )
+            check(load(context) == session) { "登录账号已变化" }
             save(context, updated)
             updated
         }
@@ -262,6 +297,18 @@ object CloudSync {
             parseSnapshot(JSONObject(readText(conn)))
         } finally {
             conn.disconnect()
+        }
+    }
+
+    suspend fun deleteSnapshot(session: Session, id: String) {
+        require(id.matches(Regex("[a-zA-Z0-9_-]+")))
+        withContext(Dispatchers.IO) {
+            val conn = open("${session.baseUrl}/v1/backups/files/$id", "DELETE", session.token)
+            try {
+                readText(conn)
+            } finally {
+                conn.disconnect()
+            }
         }
     }
 
@@ -380,76 +427,146 @@ object CloudSync {
     }
 
     /**
-     * 从服务器拉取全部题库内容（题库 → 组 → 卷 → 题），转成端上导入模型。
+     * 拉取轻量目录：题库 → 组 → 卷，只带元数据与版本，**不请求任何试卷详情/题目/媒体**。
      *
-     * Web 端在服务器上完成题目编辑，手机端只负责把最新内容拉下来做卷。
-     * 调用方用 `QBankDb.importSets(replace = true, reuseQuestionIds = true)` 落库，
-     * 这样同标题的旧组会被替换，作答记录按题目内容指纹尽量搬迁。
+     * 首次进入题库或刷新目录都只走这一条；用户选中范围后再用 [fetchPaper] 取正文。
      */
-    suspend fun pullLibrary(
+    suspend fun pullCatalog(
         session: Session,
         onProgress: (String) -> Unit = {},
-    ): List<SetImport> = withContext(Dispatchers.IO) {
-        val libraries = getJson("${session.baseUrl}/v1/libraries", session.token)
-            .optJSONArray("libraries") ?: JSONArray()
-        val out = ArrayList<SetImport>()
-        for (i in 0 until libraries.length()) {
-            val library = libraries.optJSONObject(i) ?: continue
-            val libraryGid = library.optString("gid")
-            if (libraryGid.isBlank()) continue
-            onProgress("读取题库「${library.optString("name")}」…")
-            val sets = getJson(
-                "${session.baseUrl}/v1/sets?libraryGid=${url(libraryGid)}",
-                session.token,
-            ).optJSONArray("sets") ?: JSONArray()
-            for (s in 0 until sets.length()) {
-                val set = sets.optJSONObject(s) ?: continue
-                val setGid = set.optString("gid")
-                if (setGid.isBlank()) continue
-                onProgress("读取「${set.optString("title")}」…")
-                val papersJson = getJson(
-                    "${session.baseUrl}/v1/papers?setGid=${url(setGid)}",
-                    session.token,
-                ).optJSONArray("papers") ?: JSONArray()
-                val papers = ArrayList<PaperImport>()
-                for (p in 0 until papersJson.length()) {
-                    val paper = papersJson.optJSONObject(p) ?: continue
-                    val paperGid = paper.optString("gid")
-                    if (paperGid.isBlank()) continue
-                    val detail = getJson("${session.baseUrl}/v1/papers/${url(paperGid)}", session.token)
-                    val questions = detail.optJSONArray("questions") ?: JSONArray()
-                    papers.add(
-                        PaperImport(
-                            name = detail.optString("name", paper.optString("name", "未命名卷")),
-                            description = detail.optString("description"),
-                            durationMin = detail.optInt("durationMin", paper.optInt("durationMin", 0)),
-                            questions = (0 until questions.length()).mapNotNull { q ->
-                                questions.optJSONObject(q)?.let(::toQuestion)
-                            },
-                            profile = PaperProfile.parse(
-                                detail.optString("profile", paper.optString("profile"))
-                            ),
-                            configJson = detail.optString("configJson", "{}").ifBlank { "{}" },
-                            gid = paperGid,
-                        )
-                    )
-                }
-                if (papers.isNotEmpty()) {
-                    out.add(
-                        SetImport(
-                            title = set.optString("title", "未命名组"),
-                            source = set.optString("source"),
-                            papers = papers,
-                            gid = setGid,
-                        )
-                    )
-                }
-            }
-        }
-        out
+    ): List<CatalogSet> = withContext(Dispatchers.IO) {
+        onProgress("读取服务端试卷目录…")
+        // 不传 libraryGid / setGid 时，学习端接口返回当前账号全部可见的组和试卷。
+        val sets = getJson("${session.baseUrl}/v1/sets", session.token).getJSONArray("sets")
+        val papers = getJson("${session.baseUrl}/v1/papers", session.token).getJSONArray("papers")
+        buildCatalog(sets, papers)
     }
 
-    private fun toQuestion(json: JSONObject): Question {
+    internal fun buildCatalog(sets: JSONArray, papers: JSONArray): List<CatalogSet> {
+        val bySet = (0 until papers.length()).mapNotNull { i ->
+            papers.optJSONObject(i)?.let(::toCatalogPaper)
+        }.groupBy { it.setGid }
+        return (0 until sets.length()).mapNotNull { i ->
+            val set = sets.optJSONObject(i) ?: return@mapNotNull null
+            toCatalogSet(set, bySet[set.optString("gid")].orEmpty())
+        }
+    }
+
+    /** 按选择拉取单卷详情；返回正文与校验用指纹，不预取媒体。 */
+    suspend fun fetchPaper(session: Session, paperGid: String): FetchedPaper = withContext(Dispatchers.IO) {
+        val text = getText("${session.baseUrl}/v1/papers/${url(paperGid)}", session.token)
+        val detail = JSONObject(text)
+        val questions = detail.optJSONArray("questions") ?: JSONArray()
+        val paper = PaperImport(
+            name = detail.optString("name", "未命名卷"),
+            description = detail.optString("description"),
+            durationMin = detail.optInt("durationMin", 0),
+            questions = (0 until questions.length()).mapNotNull { q ->
+                questions.optJSONObject(q)?.let(::toQuestion)
+            },
+            profile = PaperProfile.parse(detail.optString("profile")),
+            configJson = detail.optString("configJson", "{}").ifBlank { "{}" },
+            gid = paperGid,
+            sourceKind = PaperKind.parse(detail.optString("sourceKind")),
+            examYear = detail.optString("examYear"),
+            examRegion = detail.optString("examRegion"),
+            contentRev = detail.optInt("contentRev", 0),
+            rev = detail.optInt("rev", 0),
+            updatedAt = detail.optLong("updatedAt", 0),
+            contentHash = detail.optString("contentHash"),
+            setGid = detail.optString("setGid"),
+            completeDownload = true,
+            downloadSizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
+        )
+        FetchedPaper(paper, detail.optString("contentHash"), paper.downloadSizeBytes)
+    }
+
+    /** 轻量版本检查：只读目录列；304 时 [VersionCheck.notModified] 为真。 */
+    suspend fun fetchVersions(
+        session: Session,
+        paperGids: Collection<String>,
+        etag: String? = null,
+    ): VersionCheck = withContext(Dispatchers.IO) {
+        val query = paperGids
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("") { "&paperGid=${url(it)}" }
+        val conn = open("${session.baseUrl}/v1/content/versions?includeHash=true$query", "GET", session.token)
+        try {
+            if (!etag.isNullOrBlank()) conn.setRequestProperty("if-none-match", etag)
+            val code = conn.responseCode
+            val responseEtag = conn.getHeaderField("ETag")
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return@withContext VersionCheck(emptyList(), responseEtag ?: etag, notModified = true)
+            }
+            val text = readText(conn)
+            val array = JSONObject(text).optJSONArray("papers") ?: JSONArray()
+            val entries = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                val gid = item.optString("paperGid").ifBlank { item.optString("gid") }
+                if (gid.isBlank()) return@mapNotNull null
+                VersionEntry(
+                    paperGid = gid,
+                    contentRev = item.optInt("contentRev", 0),
+                    rev = item.optInt("rev", 0),
+                    updatedAt = item.optLong("updatedAt", 0),
+                    contentHash = item.optString("contentHash"),
+                )
+            }
+            VersionCheck(entries, responseEtag, notModified = false)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * `/v1/sets` 里的一行 → 目录里的组。没 gid 的跳过（服务端不该返回，端上也不能用它落库）。
+     *
+     * `sortOrder` 是组的位次：全账号统一编号（服务端按它排），不是每个题库从 0 起，
+     * 所以端上按这一列全局排序即可还原编辑器里的次序，不用管组属于哪个题库。
+     */
+    internal fun toCatalogSet(json: JSONObject, papers: List<CatalogPaper>): CatalogSet? {
+        val gid = json.optString("gid")
+        if (gid.isBlank()) return null
+        return CatalogSet(
+            gid = gid,
+            title = json.optString("title", "未命名组"),
+            source = json.optString("source"),
+            archived = json.optBoolean("archived", false),
+            parentGid = json.optString("parentGid"),
+            sortOrder = json.optInt("sortOrder", 0),
+            rev = json.optInt("rev", 0),
+            contentRev = json.optInt("contentRev", 0),
+            updatedAt = json.optLong("updatedAt", 0),
+            papers = papers,
+        )
+    }
+
+    private fun toCatalogPaper(json: JSONObject): CatalogPaper? {
+        val gid = json.optString("gid")
+        if (gid.isBlank()) return null
+        return CatalogPaper(
+            gid = gid,
+            setGid = json.optString("setGid"),
+            name = json.optString("name", "未命名卷"),
+            description = json.optString("description"),
+            durationMin = json.optInt("durationMin", 0),
+            profile = PaperProfile.parse(json.optString("profile")),
+            configJson = json.optString("configJson", "{}").ifBlank { "{}" },
+            sourceKind = PaperKind.parse(json.optString("sourceKind")),
+            examYear = json.optString("examYear"),
+            examRegion = json.optString("examRegion"),
+            rev = json.optInt("rev", 0),
+            contentRev = json.optInt("contentRev", 0),
+            updatedAt = json.optLong("updatedAt", 0),
+            contentHash = json.optString("contentHash"),
+            questionCount = json.optInt("questionCount", 0),
+            missingAnswers = json.optInt("missingAnswers", 0),
+        )
+    }
+
+    internal fun toQuestion(json: JSONObject): Question {
         val optionsJson = json.optJSONArray("options")
         val options = if (optionsJson != null) {
             (0 until optionsJson.length()).mapNotNull { i ->
@@ -498,10 +615,102 @@ object CloudSync {
 
     private fun url(raw: String): String = java.net.URLEncoder.encode(raw, "UTF-8")
 
+    internal fun changeWorkspace(session: Session, id: String, cursor: Long, action: String) {
+        require(action in setOf("archive", "restore", "deleteSpace"))
+        val payload = JSONObject().put("action", action).put("workspaceId", id)
+            .put("cursor", cursor).put("confirmDelete", action == "deleteSpace")
+        val conn = open("${session.baseUrl}/v1/recite/v2/edit", "POST", session.token)
+        try {
+            conn.doOutput = true
+            conn.setRequestProperty("content-type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val response = JSONObject(readText(conn))
+            check(response.getString("id") == id && response.getLong("cursor") > cursor)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun fetchWorkspaces(session: Session, space: String): JSONObject? {
+        val query = if (space.isEmpty()) "catalog=1" else "workspaceId=" + android.net.Uri.encode(space)
+        val conn = open("${session.baseUrl}/v1/recite/v2/snapshot?$query", "GET", session.token)
+        return try {
+            when (conn.responseCode) {
+                401, 403 -> throw SecurityException("请重新登录或检查工作集权限")
+                404 -> null
+                else -> JSONObject(readText(conn))
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun fetchReciteOffline(session: Session): JSONObject {
+        val conn = open("${session.baseUrl}/v1/recite/offline", "GET", session.token)
+        try {
+            if (conn.responseCode != HttpURLConnection.HTTP_NOT_FOUND) return JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+        // 已部署的旧版服务端只提供分科接口。
+        fun fetch(path: String) = getJson("${session.baseUrl}/v1/$path", session.token)
+        return JSONObject().put("library", fetch("library")).put("common", fetch("recite/catalog?subject=common"))
+            .put("mindmap", fetch("mindmap")).put("words", fetch("words"))
+    }
+
+    fun recordVersions(session: Session): JSONArray =
+        getJson("${session.baseUrl}/v1/record-backups", session.token).getJSONArray("versions")
+
+    fun downloadRecords(session: Session, id: String, target: File) {
+        require(id.matches(Regex("study-[0-9a-f]{32}"))) { "备份编号无效" }
+        val conn = open("${session.baseUrl}/v1/record-backups/$id", "GET", session.token)
+        try {
+            if (conn.responseCode != 200) throw CloudSyncException("下载备份失败，请刷新版本列表")
+            conn.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun registerLearningClient(session: Session, id: String, name: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val conn = open("${session.baseUrl}/v1/learning-clients/$id", "PUT", session.token)
+            try {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(JSONObject().put("name", name).put("platform", "android")
+                    .toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode == 404) throw CloudSyncException("Server does not support client names", "HTTP_404")
+                JSONObject(readText(conn))
+            } finally { conn.disconnect() }
+        }
+    fun uploadRecords(session: Session, file: File, clientId: String = ""): JSONObject {
+        val conn = open("${session.baseUrl}/v1/record-backups", "POST", session.token)
+        try {
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(file.length())
+            if (clientId.isNotBlank()) conn.setRequestProperty("x-qbank-device", clientId)
+            conn.setRequestProperty("Content-Type", "application/json")
+            file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it) } }
+            return JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun getJson(url: String, token: String): JSONObject {
         val conn = open(url, "GET", token)
         try {
             return JSONObject(readText(conn))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun getText(url: String, token: String): String {
+        val conn = open(url, "GET", token)
+        try {
+            return readText(conn)
         } finally {
             conn.disconnect()
         }

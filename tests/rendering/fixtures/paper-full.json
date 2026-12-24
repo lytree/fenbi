@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "paper": {
+    "gid": "demo-paper",
+    "title": "渲染完整性样例卷",
+    "subject": "数学",
+    "durationMinutes": 90,
+    "totalScore": 100,
+    "instructions": "本卷为虚构测试数据。请在答题卡指定区域作答。"
+  },
+  "sections": [
+    {
+      "gid": "section-choice",
+      "title": "一、选择题",
+      "instructions": "每题只有一个正确选项。",
+      "questions": [
+        {
+          "gid": "q-single",
+          "type": "single",
+          "number": 1,
+          "score": 5,
+          "stem": "已知 $x^2=4$ 且 $x>0$，则 $x$ 等于？\n\n![函数示意图](media://demo-graph.png)",
+          "options": ["$-2$", "$0$", "$2$", "$4$"],
+          "answer": "C",
+          "analysis": "由 $x^2=4$ 得 $x=\\pm2$，结合 $x>0$，所以 $x=2$。",
+          "gradingJson": {"points": [{"text": "正确舍去负根"}]},
+          "responseJson": {"version": 1, "kind": "choice", "expectedCount": 1}
+        },
+        {
+          "gid": "q-multi",
+          "type": "multi",
+          "number": 2,
+          "score": 6,
+          "stem": "下列等式正确的有（ ）。",
+          "options": ["$a^2\\cdot a^3=a^5$", "$(a^2)^3=a^6$", "$a^6\\div a^2=a^3$", "$(ab)^2=a^2b^2$"],
+          "answer": "A,B,D",
+          "analysis": "同底数幂相除，指数相减，因此 C 应为 $a^4$。",
+          "gradingJson": null,
+          "responseJson": {"version": 1, "kind": "choice", "expectedCount": 3}
+        },
+        {
+          "gid": "q-judge",
+          "type": "judge",
+          "number": 3,
+          "score": 4,
+          "stem": "判断：圆的面积公式为 $S=\\pi r^2$。",
+          "options": ["正确", "错误"],
+          "answer": "T",
+          "analysis": "正确。",
+          "gradingJson": null,
+          "responseJson": {"version": 1, "kind": "judge"}
+        }
+      ]
+    },
+    {
+      "gid": "section-material",
+      "title": "二、材料与填空",
+      "instructions": "阅读材料并回答问题。",
+      "material": {
+        "title": "阅读材料：函数与表格",
+        "body": "已知函数 $f(x)=x^2-2x$，其部分取值如下：\n\n| $x$ | 0 | 1 | 2 |\n| --- | ---: | ---: | ---: |\n| $f(x)$ | 0 | -1 | 0 |\n\n- 定义域为 $\\mathbb{R}$\n- 对称轴为 $x=1$"
+      },
+      "questions": [
+        {
+          "gid": "q-fill",
+          "type": "fill",
+          "number": 4,
+          "score": 9,
+          "stem": "方程 $f(x)=0$ 的解为 $x=$____或 $x=$____；顶点纵坐标为____。",
+          "options": [],
+          "answer": "0||2|-1",
+          "analysis": "因式分解得 $x(x-2)=0$；配方得 $f(x)=(x-1)^2-1$。",
+          "gradingJson": null,
+          "responseJson": {"version": 1, "kind": "blanks", "expectedCount": 3}
+        },
+        {
+          "gid": "q-number",
+          "type": "number",
+          "number": 5,
+          "score": 5,
+          "stem": "计算 $\\sqrt{2}\\approx$____（保留三位小数）。",
+          "options": [],
+          "answer": "1.414",
+          "analysis": "$\\sqrt{2}\\approx1.414$。",
+          "gradingJson": null,
+          "responseJson": {"version": 1, "kind": "number", "expectedCount": 1, "number": {"toleranceAbs": 0.001, "unit": "", "unitRequired": false}}
+        }
+      ]
+    },
+    {
+      "gid": "section-structured",
+      "title": "三、结构化与解答",
+      "instructions": "按题目要求作答。",
+      "questions": [
+        {
+          "gid": "q-match",
+          "type": "match",
+          "number": 6,
+          "score": 6,
+          "stem": "将下列公式与名称配对。",
+          "options": ["勾股定理", "圆面积", "完全平方"],
+          "leftItems": ["$a^2+b^2=c^2$", "$S=\\pi r^2$", "$(a+b)^2=a^2+2ab+b^2$"],
+          "rightItems": ["完全平方", "勾股定理", "圆面积"],
+          "answer": "l1=r2;l2=r3;l3=r1",
+          "analysis": "按公式定义配对。",
+          "gradingJson": null,
+          "responseJson": {"version": 1, "kind": "match", "expectedCount": 3}
+        },
+        {
+          "gid": "q-order",
+          "type": "order",
+          "number": 7,
+          "score": 6,
+          "stem": "排列解一元二次方程的合理步骤。",
+          "options": ["检验根", "因式分解", "写出方程"],
+          "orderItems": ["检验根", "因式分解", "写出方程"],
+          "answer": "[\"f3\",\"f2\",\"f1\"]",
+          "analysis": "先写方程，再分解，最后检验。",
+          "gradingJson": null,
+          "responseJson": {"version": 1, "kind": "order", "expectedCount": 3}
+        },
+        {
+          "gid": "q-subjective",
+          "type": "subjective",
+          "number": 8,
+          "score": 20,
+          "stem": "如图，在三角形 $ABC$ 中，$AB=AC$，求证：$\\angle B=\\angle C$。\n\n要求：写出完整证明过程。",
+          "options": [],
+          "answer": "作底边 $BC$ 上的高，利用全等三角形证明对应角相等。",
+          "analysis": "证明应包含辅助线、全等条件和结论。",
+          "gradingJson": {"points": [{"text": "正确作出辅助线", "score": 6}, {"text": "完整说明全等条件", "score": 10}, {"text": "得到结论", "score": 4}]},
+          "responseJson": {"version": 1, "kind": "subjective", "expectedCount": 1, "lines": 8}
+        }
+      ]
+    }
+  ]
+}

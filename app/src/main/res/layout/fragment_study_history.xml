@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  学习记录：过往每天的学习汇总。
+  · 学习中心只展示今天的记录，这里补齐昨天及更早的每一天；
+  · 一天一张卡：日期 + 场次 / 题数 / 正确率 / 用时，点开看当天每一场（可进报告或续做）。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/FbPage">
+
+    <com.lytree.qbank.ui.FbTitleBar
+        android:id="@+id/titleBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        android:id="@+id/tvHint"
+        style="@style/FbRowSub"
+        android:layout_marginStart="@dimen/fb_page_pad"
+        android:layout_marginTop="@dimen/fb_space_8"
+        android:layout_marginEnd="@dimen/fb_page_pad"
+        android:text="只统计昨天及更早的练习，按天倒序。今天的记录在「学习中心」。"
+        android:textColor="@color/fb_text_meta" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingTop="@dimen/fb_space_4"
+            android:paddingBottom="@dimen/fb_space_24"
+            android:scrollbars="none" />
+
+        <LinearLayout
+            android:id="@+id/emptyBox"
+            style="@style/FbEmptyBox"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/empty"
+                style="@style/FbEmptyText"
+                android:text="还没有过往学习记录。" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

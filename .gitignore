@@ -62,6 +62,7 @@ tmp/
 .temp/
 release-notes.md
 /gen_exam_csv.py
+/.tmp-*
 
 # ---- Python 工具脚本 ----
 __pycache__/
@@ -75,6 +76,13 @@ venv/
 
 # ---- PaddleOCR 推理模型（约 28MB，按 tools/ocr_pdf.cs 头部说明自行下载）----
 tools/qbank/models/
+
+# ---- 验收截图证据（本地生成，不入库）----
+.trae/specs/**/evidence/*.png
+.trae/specs/**/evidence/**/*.png
+
+# ---- 原生渲染器下载缓存（固定版本，由 tools/rendering 获取）----
+tools/rendering/.cache/
 
 # ---- 工具与会话目录 ----
 .codebuddy/
@@ -92,9 +100,12 @@ desktop.ini
 
 # ---- 局域网编辑器前端（Vue 3 + TSX，pnpm）----
 node_modules/
-tools/webeditor/node_modules/
-tools/webeditor/dist/
-tools/webeditor/.pnpm-debug.log
+frontend/node_modules/
+frontend/dist/
+frontend/.pnpm-debug.log
+src/QBank.Desktop/web-dist/
+src/QBank.Web/data/
+src/QBank.Web/media/
 *.tsbuildinfo
 .pnpm-store/
 coverage/
@@ -105,7 +116,7 @@ tools/qbank-mcp/node_modules/
 tools/qbank-mcp/dist/
 tools/qbank-mcp/.pnpm-debug.log
 
-# ---- C# / .NET（server、tools、spike 的编译产物）----
+# ---- C# / .NET（src、tests、tools、spike 的编译产物）----
 obj/
 .vs/
 *.user
@@ -117,9 +128,9 @@ TestResults/
 *.snupkg
 
 # ---- 服务端运行时数据（默认 data/qbank.sqlite + data/media，可用 QBANK_DB / Files:Path 覆盖）----
-# 只忽略运行时产物，避免在 Windows 大小写不敏感文件系统上误伤源码目录 server/Data/
-/server/data/media/
-/data/media/
+# 只忽略运行时 media；不要忽略整个 data/，否则 Windows 大小写不敏感会误伤 src/QBank.Server/Data 源码。
+/src/QBank.Server/data/media/
+/data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

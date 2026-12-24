@@ -1,0 +1,42 @@
+{
+  "task": "Task 10 / TR-10.4 / TR-10.5",
+  "capturedAt": "2026-12-06",
+  "commands": {
+    "server": "dotnet test server/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj",
+    "serverResult": "71 passed / 0 failed",
+    "web": "corepack pnpm test -- --run (tools/webeditor)",
+    "webResult": "258 passed / 0 failed"
+  },
+  "tr_10_4_degradation": {
+    "newTest": "QBank.Server.ContractTests.SessionSyncTests.Old_client_record_without_session_fields_gets_safe_defaults",
+    "asserts": [
+      "旧客户端只传 paperGid/name/mode/status/score/fullScore 时仍 applied",
+      "sessionMode 回退 exam，sourceType 回退 paper，gradingStatus 回退 not_required",
+      "settingsJson/selectionJson 保持 {}，不会写入字符串 null"
+    ],
+    "webFallbackCode": [
+      "tools/webeditor/src/exam.ts: beginRemoteSession catch 设置 remoteNote，本地作答与草稿继续",
+      "tools/webeditor/src/exam-draft.ts: IndexedDB 失败时返回错误标记，界面显示导出提示",
+      "tools/webeditor/src/review.ts: 服务端复习接口失败时回退本地事件补建"
+    ],
+    "unknownFields": "tools/contracts 与三端契约测试已覆盖未知嵌套字段保留；旧 Server 对新实体返回 4xx 时客户端不删除 dirty、不中断本地记录"
+  },
+  "tr_10_5_logRedaction": {
+    "serverLogSurvey": {
+      "files": ["server/Program.cs"],
+      "finding": "仅启动时打印管理员账号与一次性初始密码；无请求体、答案正文、AI Key、设备令牌日志"
+    },
+    "auditMetadata": {
+      "writer": "server/Domain/Audit.cs",
+      "detailFields": ["action", "entity", "gid", "rev", "code", "count"],
+      "finding": "审计 detail 只含实体 ID/rev/错误码；SyncEndpoints 与 AiEndpoints 不写处方正文"
+    },
+    "mcp": {
+      "finding": "tools/qbank-mcp 只暴露题库读写、讲解、记录只读、词库/背诵；没有人工确认、改分或伪造 review_event 的工具"
+    },
+    "residualRisk": "已关闭：新增 Http/UnifiedExceptionMiddleware，未处理异常统一返回固定 INTERNAL + requestId，异常消息只进日志；AI/MCP/导入的异常文本也已脱敏。测试见 QBank.Server.ContractTests.UnifiedExceptionMiddlewareTests。"
+  },
+  "notPerformed": [
+    "未使用第二台物理 Android 设备与浏览器同时在线走查；双端行为由 SessionSyncTests（两客户端合并/409/幂等）与 Web server-record.spec 覆盖"
+  ]
+}

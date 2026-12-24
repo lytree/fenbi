@@ -8,7 +8,7 @@
 //                                        # （板块 → 主题 → 中心主题 → 分支 → 要点，带 x/y 坐标）
 //   tools/mindmap/pairs.json             # 人工校准的内涵连线（新树把连线题错还原成了父子，正确配对单独存）
 // 输出：
-//   app/src/main/assets/recite_mindmap.json
+//   assets/shared/recite_mindmap.json
 //
 // 为什么要转一道：源树带坐标、层级 7 层、主题名挂着「书页 04 ·」前缀，
 // 这些是 OCR 溯源用的；资产只留渲染要的（板块 / 主题 / 树 / 配对），
@@ -31,7 +31,7 @@ static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string s
 var repo = RepoRoot();
 var treePath = Path.Combine(repo, "政治理论思维导图大盘点-树形结构.json");
 var pairsPath = Path.Combine(repo, "tools", "mindmap", "pairs.json");
-var assetPath = Path.Combine(repo, "app", "src", "main", "assets", "recite_mindmap.json");
+var assetPath = Path.Combine(repo, "assets", "shared", "recite_mindmap.json");
 
 var checkOnly = args.Contains("--check");
 var updatedArg = ArgValue("--updated");

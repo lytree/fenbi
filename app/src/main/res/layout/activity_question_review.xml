@@ -2,28 +2,31 @@
 <!--
   解析页：与答题页同一套卷面（题号 + 题型标签 / 题干 16sp / 选项圆标 / 卷面白底通铺），
   只是选项只读，卡尾多出「正确答案 / 你的答案 / 结果 / 解析」那一块。
-  · 两种浏览方式，顶栏右侧「多题 / 单题」随时切，档位与答题页共用一份偏好：
+  · 两种浏览方式，「更多」面板内「多题 / 单题」随时切，档位与答题页共用一份偏好：
     默认多题连续卷面（与答题页默认的多题浏览同一份列表适配器）：一则材料带多道小题时
     材料只在组首题渲染一次，左侧树脊与「材料 N」标签、题间细线都跟答题页一样；
     切到单题就是答题页那套 ViewPager2 一屏一题（材料组页上材料 / 下题目上下分栏）
-  · 顶栏标题显示「第 N/M 题」（跟随当前看到的题），右侧「看原题」回试卷定位
-  · **没有底部翻页条**：多题上下滚、单题左右滑，手势就是翻题方式（卷面通铺到屏幕底边）
+  · 顶栏显示原卷题号，右侧答题卡图标可跳题
   · 题目卡右上角的「笔」照样能写画：卷面上盖一层可写薄纸（inkOverlay），
     进写画才铺纸拦触摸、并浮出工具条（view_fb_ink_bar.xml）——与答题页同一套交互
 
-  卷面这块用 FrameLayout 叠三层（题面 / 遮盖层 / 工具条）：遮盖层平时 isEnabled=false、
-  writeMode 关着，触摸照旧落到下面的卷面上，滚动与点题都不受影响。
--->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  卷面这块叠三层（题面 / 遮盖层）：遮盖层平时 isEnabled=false、writeMode 关着，
+  触摸照旧落到下面的卷面上，滚动与点题都不受影响；写画工具条单独放在最顶层，盖住标题栏。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     style="@style/FbPage">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
     <com.lytree.qbank.ui.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <!-- 卷面容器：白底通铺到屏幕底边，底部让出系统导航条（代码里 applyNavBarBottomPadding） -->
+    <!-- 卷面容器 -->
     <FrameLayout
         android:id="@+id/content"
         android:layout_width="match_parent"
@@ -71,8 +74,7 @@
                 android:paddingTop="@dimen/fb_space_12"
                 android:paddingEnd="@dimen/fb_space_12">
 
-                <!-- 第一行：材料标签 + 组内进度。按钮放到第二行——左栏只有 40% 宽，
-                     四个元素塞一行时「收起材料」会被挤出可视区。与答题页同一份结构。 -->
+                <!-- 一行：材料标签 + 组内进度，右侧「弹出整页看 / 收起材料」 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -88,15 +90,12 @@
                         android:id="@+id/tvSplitProgress"
                         style="@style/FbCaption"
                         android:layout_marginStart="@dimen/fb_space_8" />
-                </LinearLayout>
 
-                <!-- 第二行：弹出整页看 / 收起材料，右对齐 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/fb_space_4"
-                    android:gravity="end|center_vertical"
-                    android:orientation="horizontal">
+                    <!-- 栏宽变化时先压中间这段空白，两个按钮始终贴右 -->
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
 
                     <!-- 左栏窄，表格 / 图表看不全时弹到整页看 -->
                     <LinearLayout
@@ -175,20 +174,14 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <!-- 写画工具条：与答题页 / 分屏页同一份，进写画模式才出现 -->
-        <include
-            android:id="@+id/inkBar"
-            layout="@layout/view_fb_ink_bar"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/fb_ink_bar_h"
-            android:layout_gravity="top" />
+        <!-- 写画工具条移出内容区，见根布局末尾（最顶部盖住标题栏） -->
 
-        <!-- ===== 更多（字号 / 日夜） =====
+        <!-- ===== 更多（字号 / 日夜 / 浏览模式） =====
              答题页的这些显示设置放在「更多」面板里；解析页不给作答专属项（自动下一题 / 练习模式 /
-             导入答案），只留显示相关的两项，档位与答题页共用一份偏好。 -->
+             导入答案），只留显示设置，档位与答题页共用一份偏好。 -->
         <LinearLayout
             android:id="@+id/morePanel"
-            android:layout_width="178dp"
+            android:layout_width="204dp"
             android:layout_height="wrap_content"
             android:layout_gravity="top|end"
             android:layout_marginTop="2dp"
@@ -249,6 +242,42 @@
                     style="@style/FbSegmentPill"
                     android:text="@string/mode_night" />
             </LinearLayout>
+
+            <!-- 多题浏览 / 单题浏览 -->
+            <LinearLayout
+                android:id="@+id/rowBrowseMode"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:layout_marginTop="@dimen/fb_space_8"
+                android:background="@drawable/bg_fb_segment_track"
+                android:orientation="horizontal"
+                android:padding="2dp">
+
+                <TextView
+                    android:id="@+id/btnMultiBrowse"
+                    style="@style/FbSegmentPill"
+                    android:text="@string/mode_multi_browse" />
+
+                <TextView
+                    android:id="@+id/btnSingleBrowse"
+                    style="@style/FbSegmentPill"
+                    android:text="@string/mode_single_browse" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/btnReviewAi"
+                style="@style/PracticeAiButton"
+                android:text="AI 解析" />
         </LinearLayout>
     </FrameLayout>
-</LinearLayout>
+
+    </LinearLayout>
+
+    <!-- 写画工具条：与答题页 / 分屏页同一份，进写画模式才出现；最顶部盖住标题栏 -->
+    <include
+        android:id="@+id/inkBar"
+        layout="@layout/view_fb_ink_bar"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/fb_ink_bar_h"
+        android:layout_gravity="top" />
+
+</FrameLayout>

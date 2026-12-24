@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -24,7 +25,7 @@ import com.lytree.qbank.databinding.ItemQuestionPageBinding
  *
  * 交互对齐粉笔资料分析：一点就把当前这组题就地切成左右两栏——
  * 左栏材料（可「收起材料」还原、可再弹整页看表格、中缝可拖动改占比），
- * 右栏这一组题铺成一条连续卷面，左右滑动整组翻页；顶栏不换。
+ * 右栏连续展示一组题，非标注状态下可横滑翻组。
  *
  * 两页只差「卡片怎么绑」：答题页要选答案、判分，解析页只读并多出答案 / 解析块。
  * 那部分由调用方在 [bindCard] 里注入，[SplitPaneController] 只管版式、分页、滚动与锚点，
@@ -82,7 +83,7 @@ class SplitPaneController(
         const val KEY_RATIO = "split_material_ratio"
         const val RATIO_MIN = 0.25f
         const val RATIO_MAX = 0.75f
-        const val RATIO_DEFAULT = 0.4f
+        const val RATIO_DEFAULT = 0.5f
     }
 
     /** 一组一页：换组时左栏材料整块换掉，右栏换一整组题 */
@@ -110,6 +111,10 @@ class SplitPaneController(
 
     init {
         installResize()
+        // 异步配图撑高材料后，即使没有滚动事件也要刷新手柄。
+        views.materialContent.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (isOpen) inkOverlay.invalidate()
+        }
         views.btnCollapse.setOnClickListener { close() }
         views.btnExpand.setOnClickListener {
             val material = group.firstOrNull()?.material.orEmpty()
@@ -128,7 +133,7 @@ class SplitPaneController(
     fun open(q: Question): Boolean {
         val target = structure().groupOf(q)?.takeIf { it.isMaterialGroup }?.questions.orEmpty()
         if (target.size < 2) return false
-        // 分页表按整卷结构切：一组一页，滑到下一组时左栏材料整块换掉
+        // 一组一页，定位到另一组时同步左栏材料。
         pages = structure().groups.filter { it.questions.isNotEmpty() }
         val page = pages.indexOfFirst { g -> g.questions.any { it.id == q.id } }
             .takeIf { it >= 0 } ?: 0
@@ -140,10 +145,10 @@ class SplitPaneController(
         onVisibilityChanged(true)
         renderMaterial()
         setupPager(page)
+        locateAfterLayout(currentIndex())
         // 左栏材料底色 / 标签 / 手柄：打开时按当前日夜刷一次（收起期间改过日夜也跟得上）
         applyColors()
-        // 写画（笔记）模式下左右两栏各滚各的：左边缘也放一条拖拽条，左栏材料长了才翻得动
-        inkOverlay.leftRailEnabled = true
+        inkOverlay.materialScroll = views.materialScroll
         onQuestionChanged(currentIndex())
         inkOverlay.invalidate()
         return true
@@ -153,12 +158,12 @@ class SplitPaneController(
     fun close() {
         if (!isOpen) return
         isOpen = false
+        pendingIndex = null
         pager = null
         adapter = null
         cards.clear()
         views.questionPane.removeAllViews()
-        // 退出分屏就收掉左边缘那条拖拽条：普通页面左边缘是书写区，只留右边一条
-        inkOverlay.leftRailEnabled = false
+        inkOverlay.materialScroll = null
         onVisibilityChanged(false)
     }
 
@@ -169,25 +174,27 @@ class SplitPaneController(
         groupStartIndex = g?.startIndex ?: 0
     }
 
+    fun setPagingEnabled(enabled: Boolean) {
+        pager?.isUserInputEnabled = enabled
+    }
+
     private fun setupPager(page: Int) {
         val pager = ViewPager2(ctx).apply {
             orientation = ViewPager2.ORIENTATION_HORIZONTAL
-            // 左右各留一页：滑到下一组时卷面已经绑好，不会白一下
+            isUserInputEnabled = !inkOverlay.writeMode
             offscreenPageLimit = 1
         }
         val adapter = SheetAdapter()
         pager.adapter = adapter
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                val g = pages.getOrNull(position) ?: return
-                applyGroup(g)
-                // 左栏材料整块换成这一组的
+                if (this@SplitPaneController.pager !== pager || position != pager.currentItem) return
+                val target = pages.getOrNull(position) ?: return
+                // 初始化和程序跳题已设置目标组，只有手动翻组才定位到组首。
+                if (target.startIndex == groupStartIndex) return
+                applyGroup(target)
                 renderMaterial()
-                setCurrentIndex(g.startIndex)
-                refreshProgress()
-                currentScroll()?.scrollTo(0, 0)
-                onQuestionChanged(currentIndex())
-                inkOverlay.invalidate()
+                showQuestion(target.startIndex)
             }
         })
 
@@ -198,7 +205,6 @@ class SplitPaneController(
         )
         this.pager = pager
         this.adapter = adapter
-        // 初次定位不带动画，也不触发翻页回调：材料 / 顶部状态手动刷过一次了
         pager.setCurrentItem(page.coerceIn(0, (pages.size - 1).coerceAtLeast(0)), false)
     }
 
@@ -294,30 +300,44 @@ class SplitPaneController(
      * 分屏里翻到某一题：同组滚到那张卡，跨组整页换过去（左栏材料跟着换）。
      * 收起后迟到的「自动下一题」之类的调用不会动当前题定位。
      */
-    fun showQuestion(index: Int, smooth: Boolean = true) {
-        if (!isOpen) return
+    fun showQuestion(index: Int) {
+        val activePager = pager ?: return
         val page = pages.indexOfFirst { it.contains(index) }
         if (page < 0) return
-        if (page != pager?.currentItem) {
-            pager?.setCurrentItem(page, smooth)
-            setCurrentIndex(index)
-            // 换页后页内排版才落定，滚动放到下一帧
-            views.questionPane.post { scrollTo(index, smooth = smooth) }
-        } else {
-            scrollTo(index, smooth = smooth)
+        setCurrentIndex(index)
+        if (page != activePager.currentItem) {
+            applyGroup(pages[page])
+            activePager.setCurrentItem(page, false)
+            renderMaterial()
         }
-        onQuestionChanged(currentIndex())
+        refreshProgress()
+        onQuestionChanged(index)
+        locateAfterLayout(index)
+    }
+
+    private var pendingIndex: Int? = null
+
+    private fun locateAfterLayout(index: Int) {
+        val activePager = pager ?: return
+        pendingIndex = index
+        activePager.doOnPreDraw {
+            if (pager !== activePager || pendingIndex != index) return@doOnPreDraw
+            // 末题较短时滚动距离会被截断，不能用此时的顶部卡片反推目标题。
+            scrollTo(index)
+            pendingIndex = null
+            inkOverlay.invalidate()
+        }
     }
 
     /** 把页内某道题顶到可视区顶部 */
-    fun scrollTo(index: Int, smooth: Boolean = false) {
+    private fun scrollTo(index: Int) {
         val list = currentList() ?: return
         val scroll = currentScroll() ?: return
         for (i in 0 until list.childCount) {
             val child = list.getChildAt(i)
             val ref = child.tag as? SheetCard ?: continue
             if (ref.index != index) continue
-            if (smooth) scroll.smoothScrollTo(0, child.top) else scroll.scrollTo(0, child.top)
+            scroll.scrollTo(0, child.top)
             return
         }
     }
@@ -331,7 +351,7 @@ class SplitPaneController(
         applyColors()
         adapter?.notifyDataSetChanged()
         renderMaterial()
-        views.questionPane.post { scrollTo(currentIndex()) }
+        locateAfterLayout(currentIndex())
     }
 
     /** 分屏内的写画滚动通道：落点在左栏滚材料，右栏滚当前这组题 */
@@ -350,7 +370,7 @@ class SplitPaneController(
      */
     fun collectAnchors(out: MutableList<InkOverlay.Anchor>, base: IntArray) {
         if (!isOpen) return
-        group.firstOrNull()?.let {
+        questions().getOrNull(currentIndex())?.let {
             addMaterial(views.materialContent, it.id, views.materialScroll, base, out)
         }
         val list = currentList() ?: return
@@ -457,6 +477,8 @@ class SplitPaneController(
      * 每帧都算太费，只在下标真的变了才刷新。
      */
     private fun onSheetScrolled(list: LinearLayout, scrollY: Int) {
+        if (pendingIndex != null || list !== currentList()) return
+        if (inkOverlay.writeMode && inkOverlay.restrictToBoundQuestion) return
         val line = scrollY + (ctx.resources.displayMetrics.density * 24).toInt()
         var index = -1
         for (i in 0 until list.childCount) {
@@ -471,7 +493,7 @@ class SplitPaneController(
     }
 
     /** 左栏头部的小进度：组内第几题 / 共几题 */
-    private fun refreshProgress() {
+    fun refreshProgress() {
         val inGroup = (currentIndex() - groupStartIndex)
             .coerceIn(0, (group.size - 1).coerceAtLeast(0))
         views.tvProgress.text = ctx.getString(R.string.question_index, inGroup + 1, group.size)

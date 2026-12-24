@@ -3,92 +3,124 @@ package com.lytree.qbank.ui
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.lifecycleScope
+import androidx.fragment.app.FragmentManager
 import com.lytree.qbank.R
 import com.lytree.qbank.data.cloud.CloudSync
-import com.lytree.qbank.data.db.QBankDb
-import com.lytree.qbank.databinding.ActivityMainBinding
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.databinding.ActivityMainBinding
+import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.ui.paper.PaperListFragment
-import com.lytree.qbank.ui.record.RecordListFragment
+import com.lytree.qbank.ui.recite.TrainingListFragment
+import com.lytree.qbank.ui.recite.ReciteHubFragment
+import com.lytree.qbank.ui.study.StudyFragment
+import com.lytree.qbank.ui.settings.SettingsFragment
 
 /**
- * 主框架：只有两页——试卷（做题入口）与记录（复盘入口）。
- *
- * 题库编辑已迁移到 Web / Server，手机端只负责离线作答与记录复盘。
+ * 四个学习入口共用原有记录/试卷/复习查询；设置从学习中心进入。
+ * 导航仅切换目录，答题、解析、写画仍是独立会话。
  */
 class MainActivity : AppCompatActivity() {
-
     private lateinit var binding: ActivityMainBinding
+    private var activeTab = R.id.nav_records
+    private var syncing = false
+    private val rootStates = mutableMapOf<Int, Fragment.SavedState>()
+    private var reciteState: Fragment.SavedState? = null
+    private var reciteArgs: Bundle? = null
+    private var stateOwner: Pair<String,String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-
-        // Android 15 强制 edge-to-edge：底部导航需要自己让出系统导航栏高度
         binding.bottomNav.applyNavBarBottomPadding()
-
+        PaperDownloads.resume(this)
+        activeTab = savedInstanceState?.getInt("learning_root", R.id.nav_records) ?: R.id.nav_records
+        if (binding.bottomNav.menu.findItem(activeTab) == null) activeTab = R.id.nav_records
         binding.bottomNav.setOnItemSelectedListener { item ->
-            val fragment: Fragment = when (item.itemId) {
-                R.id.nav_records -> RecordListFragment()
-                else -> PaperListFragment()
-            }
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.container, fragment)
-                .commit()
+            if (!syncing) navigate(item.itemId)
             true
         }
-        // 停在设置等二级页时，再点所属 Tab 应回到它的首页
-        binding.bottomNav.setOnItemReselectedListener { item ->
-            val current = supportFragmentManager.findFragmentById(R.id.container)
-            val home = when (item.itemId) {
-                R.id.nav_records -> if (current is RecordListFragment) null else RecordListFragment()
-                else -> if (current is PaperListFragment) null else PaperListFragment()
-            } ?: return@setOnItemReselectedListener
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.container, home)
-                .commit()
+        binding.bottomNav.setOnItemReselectedListener { item -> if (!syncing) navigate(item.itemId) }
+        syncSelection()
+        if (supportFragmentManager.findFragmentById(R.id.container) == null) navigate(activeTab)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("learning_root", activeTab)
+        super.onSaveInstanceState(outState)
+    }
+
+    fun openReview(mode: String = "due") = navigate(R.id.nav_records, reviewMode = mode)
+    fun openScores(pending: Boolean = false) = navigate(R.id.nav_records, pending = pending, scores = true)
+
+    private fun syncSelection() {
+        syncing = true
+        try {
+            binding.bottomNav.selectedItemId = activeTab
+        } finally { syncing = false }
+    }
+
+    private fun navigate(tabId: Int, reviewMode: String? = null, pending: Boolean = false, scores: Boolean = false) {
+        val fm = supportFragmentManager
+        if (fm.isStateSaved) return
+        val prior=activeTab
+        val owner=CloudSync.load(this)?.let { it.baseUrl to it.identifier }
+        if (owner!=stateOwner) {rootStates.clear();reciteState=null;reciteArgs=null;stateOwner=owner}
+        fm.executePendingTransactions()
+        val previous=fm.findFragmentById(R.id.container)
+        if(prior!=tabId && previous!=null && previous.isAdded){
+            if(previous is StudyFragment||previous is PaperListFragment) fm.saveFragmentInstanceState(previous)?.let{rootStates[prior]=it}
+            if(previous is ReciteHubFragment && previous.hasWorkspaceStudy()){
+                reciteState=fm.saveFragmentInstanceState(previous);reciteArgs=previous.arguments?.let{Bundle(it)}
+            }
+        } else if(prior==tabId && previous is ReciteHubFragment){reciteState=null;reciteArgs=null}
+        activeTab = tabId
+        syncSelection()
+        if (fm.backStackEntryCount > 0) {
+            fm.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
         }
-        // 首次启动直接放首页：BottomNavigationView 载入菜单时第一项已经是选中态，
-        // 再 setSelectedItemId 同一个 id 不会回调 onItemSelected，容器会一直是空的
-        if (savedInstanceState == null && supportFragmentManager.findFragmentById(R.id.container) == null) {
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.container, PaperListFragment())
-                .commit()
+        val mode = when (tabId) {
+            R.id.nav_records -> StudyFragment.Mode.HOME
+            else -> null
         }
+        val current = fm.findFragmentById(R.id.container)
+        if (tabId == R.id.nav_papers && current is PaperListFragment) return
+        if (tabId == R.id.nav_recite && current is TrainingListFragment) return
+        if (tabId == R.id.nav_settings && current is SettingsFragment && current.arguments?.getBoolean("root_tab") == true) return
+        if (current is StudyFragment && current.mode == mode) {
+            if (reviewMode != null) current.showReview(reviewMode)
+            else if (scores) current.showScores(pending)
+            return
+        }
+        val root: Fragment = if (mode != null) {
+            StudyFragment.newInstance(mode, reviewMode ?: "due", pending, scores, reviewMode != null)
+        } else when (tabId) {
+            R.id.nav_recite -> TrainingListFragment()
+            R.id.nav_settings -> SettingsFragment.newRootTab()
+            else -> PaperListFragment()
+        }
+        if(reviewMode==null&&!scores)rootStates.remove(tabId)?.let{root.setInitialSavedState(it)}
+        if(tabId==R.id.nav_recite && reciteState!=null && reciteArgs!=null){
+            val child=ReciteHubFragment().apply { arguments=reciteArgs;setInitialSavedState(reciteState) }
+            reciteState=null;reciteArgs=null
+            fm.beginTransaction().replace(R.id.container,root).commitNow()
+            fm.beginTransaction().replace(R.id.container,child).addToBackStack(null).commit()
+        } else fm.beginTransaction().replace(R.id.container, root).commit()
     }
 
     override fun onResume() {
         super.onResume()
-        refreshVisibleFragments()
-        ensureLegacySessionProfile()
-    }
-
-    private fun refreshVisibleFragments() {
-        // 让当前 fragment 刷新数据（view 还没建好的跳过，避免 refresh 里拿空 binding）
+        com.lytree.qbank.data.cloud.RecordSyncCoordinator.request(this)
         supportFragmentManager.fragments.forEach { f ->
             if (f is Refreshable && f.view != null) f.refresh()
         }
     }
 
-    /** 旧版本 session 没有 accountId/role：在线时补齐并认领无主记录，失败不影响离线使用。 */
-    private fun ensureLegacySessionProfile() {
-        val session = CloudSync.load(this) ?: return
-        if (session.accountId.isNotBlank() && session.role.isNotBlank()) return
-        lifecycleScope.launch {
-            val updated = runCatching {
-                withContext(Dispatchers.IO) { CloudSync.fetchMe(this@MainActivity, session) }
-            }.getOrNull() ?: return@launch
-            withContext(Dispatchers.IO) { QBankDb.get(this@MainActivity).claimUnownedRecords(updated.accountId) }
-            refreshVisibleFragments()
-        }
-    }
 }
 
 /** 可刷新的 fragment 接口 */
-interface Refreshable {
-    fun refresh()
-}
+interface Refreshable { fun refresh() }

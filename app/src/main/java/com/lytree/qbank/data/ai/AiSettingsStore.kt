@@ -26,7 +26,9 @@ class AiSettingsStore(
         wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
         sendMaterialByDefault = prefs.getBoolean(KEY_SEND_MATERIAL, false),
         apiKeyRef = if (keyFile.isFile && keyFile.length() > 0L) AiSettings.KEY_REFERENCE else null,
-        allowInsecureHttp = prefs.getBoolean(KEY_ALLOW_HTTP, false)
+        allowInsecureHttp = prefs.getBoolean(KEY_ALLOW_HTTP, false),
+        source = prefs.getString(KEY_SOURCE, AiSettings.SOURCE_DIRECT)
+            ?.takeIf { it == AiSettings.SOURCE_SERVER } ?: AiSettings.SOURCE_DIRECT,
     )
 
     /**
@@ -43,6 +45,7 @@ class AiSettingsStore(
             .putBoolean(KEY_WIFI_ONLY, settings.wifiOnly)
             .putBoolean(KEY_SEND_MATERIAL, settings.sendMaterialByDefault)
             .putBoolean(KEY_ALLOW_HTTP, settings.allowInsecureHttp)
+            .putString(KEY_SOURCE, settings.source)
             .apply()
     }
 
@@ -112,5 +115,6 @@ class AiSettingsStore(
         private const val KEY_WIFI_ONLY = "wifi_only"
         private const val KEY_SEND_MATERIAL = "send_material_by_default"
         private const val KEY_ALLOW_HTTP = "allow_insecure_http"
+        private const val KEY_SOURCE = "source"
     }
 }

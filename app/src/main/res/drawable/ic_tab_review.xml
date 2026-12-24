@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 复习中心（细线循环箭头） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="@color/fb_nav_normal" android:strokeWidth="1.7" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5,9 A7.5,7.5 0 0,1 19,9" />
+    <path android:strokeColor="@color/fb_nav_normal" android:strokeWidth="1.7" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M19,15 A7.5,7.5 0 0,1 5,15" />
+    <path android:strokeColor="@color/fb_nav_normal" android:strokeWidth="1.7" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M19,4 V9 H14" />
+    <path android:strokeColor="@color/fb_nav_normal" android:strokeWidth="1.7" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5,20 V15 H10" />
+</vector>

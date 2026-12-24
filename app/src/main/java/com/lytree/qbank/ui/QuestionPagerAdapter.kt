@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -47,9 +48,9 @@ class QuestionPagerAdapter(
     private val favorites: MutableSet<Long>,
     private val policyProvider: () -> Policy,
     var fontScale: Float = 1f,
+    /** 紧凑模式：收紧行距与选项留白 */
+    var compact: Boolean = false,
     var revealAnswers: Boolean = false,
-    /** 练习模式：已触发即时判分的题 id（作答后立即出对错与解析） */
-    var revealed: Set<Long> = emptySet(),
     /** 夜间模式：透传给 [QuestionCardBinder] */
     var night: Boolean = false,
     /** 分屏右栏：材料已在左栏展示，卡片不再重复渲染材料 */
@@ -61,6 +62,7 @@ class QuestionPagerAdapter(
      * 左右两半；页内中缝手柄上下拖动调占比（比例与手机材料组页共用一份偏好）。
      */
     private val tabletSplit: Boolean = false,
+    private val fixedMaterial: Boolean = false,
     /**
      * 逐题题号（题号下标 → 原卷题号，0 起）。解析页的错题解析只翻错题时题号不连号，
      * 不传就按列表下标原样写。
@@ -84,28 +86,36 @@ class QuestionPagerAdapter(
     /** 点卡片上的「笔」→ 进手写标注；不传时退回旧行为（打开笔记） */
     onInkClicked: (Question) -> Unit = onNoteClicked,
     onAnswerChanged: (Question) -> Unit,
+    bindExamEnd: ((ItemQuestionPageBinding, Int) -> Unit)? = null,
     onTextAnswerChanged: ((Question) -> Unit)? = null,
     onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
     /** 材料卡右上角「弹出材料」 */
     onMaterialExpand: ((Question) -> Unit)? = null,
     /** 当前题的结构化草稿；未传时从 answers 旧摘要恢复。 */
     private val answerStateProvider: ((Question) -> com.lytree.qbank.data.model.AnswerState?)? = null,
+    private val resultProvider: ((Question) -> com.lytree.qbank.data.model.AnswerResult?)? = null,
+    private val snapshotCompatible: Boolean = true,
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
-    private val paperTextConfig: PaperTextConfig = PaperTextConfig()
+    private val practiceLayout: Boolean = false,
+    private val paperTextConfig: PaperTextConfig = PaperTextConfig(),
+    private val bindSummary: ((SummaryHolder) -> Unit)? = null,
+    private val currentQuestionIndex: () -> Int = { -1 }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    var multiQuestionActions = false
 
     private companion object {
         const val TYPE_QUESTION = 0
         const val TYPE_MODULE = 1
         /** 多题材料组页：上材料 / 中手柄 / 下悬浮题目（item_group_pager_page.xml） */
         const val TYPE_GROUP = 2
+        const val TYPE_SUMMARY = 3
 
         /** 材料组上下占比（手柄距页顶）：偏好键与上下限，比例存 exam_prefs */
         const val PREFS = "exam_prefs"
         const val KEY_GROUP_RATIO = "group_split_ratio"
         const val RATIO_MIN = 0.2f
         const val RATIO_MAX = 0.8f
-        const val RATIO_DEFAULT = 0.45f
+        const val RATIO_DEFAULT = 0.51f
     }
 
     /**
@@ -157,7 +167,7 @@ class QuestionPagerAdapter(
 
     /** 这一页是不是「上材料 / 下题目」的上下分栏页（平板一题一页的材料页） */
     private fun isSplitPage(page: Page): Boolean =
-        tabletSplit && !page.isModuleIntro && page.questionCount == 1 &&
+        (tabletSplit || fixedMaterial) && !page.isModuleIntro && page.questionCount == 1 &&
             questions.getOrNull(page.start)?.material?.isNotBlank() == true
 
     private fun buildPageIndex(): IntArray =
@@ -186,7 +196,7 @@ class QuestionPagerAdapter(
         pageOfQuestionIndex.getOrNull(questionIndex)?.takeIf { it >= 0 } ?: 0
 
     /** 页码 → 该页第一题的题号。说明页返回该大类的第一题，调用方拿它当作"当前题"的落点即可 */
-    fun questionOfPage(page: Int): Int = pages.getOrNull(page)?.start ?: 0
+    fun questionOfPage(page: Int): Int = pages.getOrNull(page)?.start ?: if (isSummary(page)) questions.lastIndex else 0
 
     /** 页码 → 该页覆盖的题号区间；越界返回 null */
     fun questionsOfPage(page: Int): IntRange? =
@@ -201,6 +211,7 @@ class QuestionPagerAdapter(
         onInkClicked = onInkClicked,
         onNoteClicked = onNoteClicked,
         onAnswerChanged = onAnswerChanged,
+        bindExamEnd = bindExamEnd,
         onTextAnswerChanged = onTextAnswerChanged,
         onStructuredAnswerChanged = onStructuredAnswerChanged,
         onFullScreenWrite = onFullScreenWrite,
@@ -224,9 +235,12 @@ class QuestionPagerAdapter(
     /** 多题材料组页：上材料 / 中手柄 / 下悬浮题目 */
     class GroupVH(val page: ItemGroupPagerPageBinding) : RecyclerView.ViewHolder(page.root)
 
-    override fun getItemCount() = pages.size
+    fun isSummary(position: Int) = bindSummary != null && !readOnly && position == pages.size
+
+    override fun getItemCount() = pages.size + if (isSummary(pages.size)) 1 else 0
 
     override fun getItemViewType(position: Int): Int = when {
+        isSummary(position) -> TYPE_SUMMARY
         pages[position].isModuleIntro -> TYPE_MODULE
         // 平板材料页与多题材料组页共用一套版式（上材料 / 下题目 + 中缝手柄）
         pages[position].isGroup || isSplitPage(pages[position]) -> TYPE_GROUP
@@ -237,11 +251,12 @@ class QuestionPagerAdapter(
         val inflater = LayoutInflater.from(parent.context)
         // 宽度交给 activity_exam.xml 的约束（铺满可用宽度），这里不参与列宽计算
         return when (viewType) {
+            TYPE_SUMMARY -> SummaryHolder(parent)
             TYPE_MODULE -> ModuleVH(ItemModulePageBinding.inflate(inflater, parent, false))
             TYPE_GROUP -> {
                 val b = ItemGroupPagerPageBinding.inflate(inflater, parent, false)
                 // 手柄拖拽只挂一次（重绑不重复挂），拖动时改 guideline 占比
-                attachGroupDrag(b)
+                if (!fixedMaterial) attachGroupDrag(b)
                 GroupVH(b)
             }
             else -> QuestionVH(ItemQuestionPagerPageBinding.inflate(inflater, parent, false))
@@ -249,6 +264,10 @@ class QuestionPagerAdapter(
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        if (holder is SummaryHolder) {
+            bindSummary?.invoke(holder)
+            return
+        }
         val page = pages[position]
         when {
             page.isModuleIntro -> bindModuleIntro(holder as ModuleVH, page)
@@ -262,7 +281,7 @@ class QuestionPagerAdapter(
         val ctx = holder.page.root.context
         holder.page.pageScroll.setBackgroundColor(
             ContextCompat.getColor(
-                ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg
+                ctx, if (night) R.color.fb_night_sheet_bg else if (practiceLayout) R.color.fb_page_bg else R.color.fb_sheet_bg
             )
         )
         structure.sectionAt(page.start)?.let { section ->
@@ -291,7 +310,7 @@ class QuestionPagerAdapter(
         holder.page.pageScroll.setBackgroundColor(
             ContextCompat.getColor(
                 container.context,
-                if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg
+                if (night) R.color.fb_night_sheet_bg else if (practiceLayout) R.color.fb_page_bg else R.color.fb_sheet_bg
             )
         )
 
@@ -300,6 +319,8 @@ class QuestionPagerAdapter(
             val inflater = LayoutInflater.from(container.context)
             for (qi in page.start until page.end) {
                 val card = ItemQuestionPageBinding.inflate(inflater, container, false)
+                // 保留 wrap_content，让长题自然滚动，短题分配视口剩余高度。
+                (card.root.layoutParams as LinearLayout.LayoutParams).weight = 1f
                 card.root.tag = CardHolder(qi, card)
                 container.addView(card.root)
             }
@@ -314,6 +335,7 @@ class QuestionPagerAdapter(
             val inTree = !hideMaterial && group?.isMaterialGroup == true
             QuestionCardBinder.bind(
                 b = card,
+                practice = practiceLayout,
                 // 解析页的错题解析题号不连号：调用方给映射就按原卷题号写
                 position = numberAt?.invoke(qi) ?: qi,
                 q = questions[qi],
@@ -321,9 +343,9 @@ class QuestionPagerAdapter(
                 marked = marked,
                 favorites = favorites,
                 revealAnswers = revealAnswers,
-                revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
+                compact = compact,
                 cb = cb,
                 night = night,
                 // 组页里材料只在第一题渲染一次，后面的小题接着往下排
@@ -334,7 +356,7 @@ class QuestionPagerAdapter(
                 moduleHeader = null,
                 // 组内有题与题的细线；页内最后一题下面没有下一题，不画
                 showDivider = k < count - 1,
-                rail = if (inTree && group != null) {
+                rail = if (inTree) {
                     QuestionCardBinder.RailMark(
                         above = k > 0,
                         below = k < count - 1,
@@ -343,7 +365,7 @@ class QuestionPagerAdapter(
                 } else {
                     null
                 },
-                materialLabel = if (inTree && group != null) {
+                materialLabel = if (inTree) {
                     card.root.context.getString(
                         R.string.tree_material_label, structure.materialOrdinal(group)
                     )
@@ -353,12 +375,14 @@ class QuestionPagerAdapter(
                 // 解析页：选项只读，但笔 / 标记 / 收藏照旧；统计与笔记卡只在传了才画
                 readOnly = readOnly,
                 showMarkFavorite = showMarkFavorite,
+                showQuestionMark = !practiceLayout || multiQuestionActions || page.questionCount > 1,
+                showQuestionPen = practiceLayout && (multiQuestionActions || page.questionCount > 1),
                 showInk = showInk,
                 stats = stats,
                 notes = notes,
-                teacherComments = teacherComments,
-                answerState = answerStateProvider?.invoke(questions[qi])
-
+                answerState = answerStateProvider?.invoke(questions[qi]),
+                savedResult = resultProvider?.invoke(questions[qi]),
+                snapshotCompatible = snapshotCompatible,
             )
         }
     }
@@ -385,7 +409,7 @@ class QuestionPagerAdapter(
 
         // 卷面底色 / 手柄 grip / 悬浮面板（夜间跟换；版式不动）
         b.root.setBackgroundColor(
-            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else if (practiceLayout) R.color.fb_page_bg else R.color.fb_sheet_bg)
         )
         b.groupHandleBar.setBackgroundResource(
             if (night) R.drawable.bg_fb_drag_bar_night else R.drawable.bg_fb_drag_bar
@@ -409,11 +433,25 @@ class QuestionPagerAdapter(
         )
         b.tvGroupMaterialExpand.setTextColor(metaColor)
         b.icGroupMaterialExpand.setColorFilter(metaColor)
-        // 弹出材料 = 就地左右分屏：单题 / 多题、手机 / 平板都留着这个入口——
-        // 上下分栏里材料只有半屏高，表格 / 图表想看清还是得切成左右分屏
         b.btnGroupMaterialExpand.visibility =
-            if (!hideMaterial && expandMaterial != null) View.VISIBLE else View.GONE
-        b.btnGroupMaterialExpand.setOnClickListener { expandMaterial?.invoke(questions[page.start]) }
+            if (!fixedMaterial && !hideMaterial && expandMaterial != null && (structure.groupAt(page.start)?.count ?: 0) > 1) View.VISIBLE else View.GONE
+        b.btnGroupMaterialExpand.setOnClickListener {
+            val box = b.cardContainer
+            val scroll = b.pageScroll
+            val selected = currentQuestionIndex()
+            val card = box.getChildAt(selected - page.start)
+            // 末题可能无法顶到页首。仍在视口内时保留点选题，否则跟随手动滚动。
+            val index = if (card != null && card.bottom > scroll.scrollY &&
+                card.top < scroll.scrollY + scroll.height) {
+                selected
+            } else {
+                val first = (0 until box.childCount).firstOrNull {
+                    box.getChildAt(it).bottom > scroll.scrollY
+                } ?: 0
+                page.start + first
+            }
+            expandMaterial?.invoke(questions[index])
+        }
         val groupAtPage = structure.groupAt(page.start)
         // 平板一题一页的材料页：告诉用户这是这则材料的第几题
         val splitPage = isSplitPage(page)
@@ -430,20 +468,20 @@ class QuestionPagerAdapter(
         }
 
         // 上下占比：偏好记忆（拖动结束时写回，见 attachGroupDrag）
-        applyGroupRatio(b, groupRatioPrefs(ctx).getFloat(KEY_GROUP_RATIO, RATIO_DEFAULT))
+        applyGroupRatio(b, if (fixedMaterial) RATIO_DEFAULT else groupRatioPrefs(ctx).getFloat(KEY_GROUP_RATIO, RATIO_DEFAULT))
 
         // 材料：只在这页的上区渲染一次；材料 / 夜间任一变化、或宽度在「非 0 → 不同的非 0」
         // （旋转 / 多窗口）时才重排——重排会把上区滚动位置顶回顶部，作答后的重绑不该动它。
         // 首绑时 width 还是 0，不算宽度变化，否则排版后的第一次重绑就会误重排。
         val material = questions[page.start].material
-        val identity = "${material.hashCode()}:$night"
+        val identity = "${material.hashCode()}:$night:$fontScale"
         val w = b.materialContent.width
         val old = b.materialContent.tag as? String
         val oldIdentity = old?.substringBeforeLast(':')
         val oldW = old?.substringAfterLast(':')?.toIntOrNull() ?: -1
         if (oldIdentity != identity || (w > 0 && oldW > 0 && oldW != w)) {
             b.materialContent.tag = "$identity:$w"
-            MaterialRenderer.render(ctx, b.materialContent, material, night)
+            MaterialRenderer.render(ctx, b.materialContent, material, night, fontScale)
         }
 
         // 悬浮面板里的题目卡：复用判定与普通页同款（作答重绑不丢面板内滚动位置）
@@ -453,6 +491,7 @@ class QuestionPagerAdapter(
             val inflater = LayoutInflater.from(ctx)
             for (qi in page.start until page.end) {
                 val card = ItemQuestionPageBinding.inflate(inflater, container, false)
+                (card.root.layoutParams as LinearLayout.LayoutParams).weight = 1f
                 card.root.tag = CardHolder(qi, card)
                 container.addView(card.root)
             }
@@ -462,15 +501,16 @@ class QuestionPagerAdapter(
             val card = (container.getChildAt(k).tag as CardHolder).binding
             QuestionCardBinder.bind(
                 b = card,
+                practice = practiceLayout,
                 position = numberAt?.invoke(qi) ?: qi,
                 q = questions[qi],
                 answers = answers,
                 marked = marked,
                 favorites = favorites,
                 revealAnswers = revealAnswers,
-                revealed = revealed,
                 policy = policyProvider(),
                 fontScale = fontScale,
+                compact = compact,
                 cb = cb,
                 night = night,
                 // 材料已在上区整块展示，题目卡不再重复渲染（「弹出材料」入口随之收起）
@@ -480,12 +520,14 @@ class QuestionPagerAdapter(
                 showDivider = k < page.questionCount - 1,
                 readOnly = readOnly,
                 showMarkFavorite = showMarkFavorite,
+                showQuestionMark = !practiceLayout || multiQuestionActions || page.questionCount > 1,
+                showQuestionPen = practiceLayout && (multiQuestionActions || page.questionCount > 1),
                 showInk = showInk,
                 stats = stats,
                 notes = notes,
-                teacherComments = teacherComments,
-                answerState = answerStateProvider?.invoke(questions[qi])
-
+                answerState = answerStateProvider?.invoke(questions[qi]),
+                savedResult = resultProvider?.invoke(questions[qi]),
+                snapshotCompatible = snapshotCompatible,
             )
         }
     }

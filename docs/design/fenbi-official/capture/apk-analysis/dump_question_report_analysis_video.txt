@@ -1,0 +1,30 @@
+==================== question_report_analysis_video ====================
+N: android=http://schemas.android.com/apk/res/android
+  N: app=http://schemas.android.com/apk/res-auto
+    E: com.fenbi.android.common.ui.container.FbLinearLayout
+      A: android:orientation=1
+      A: android:paddingBottom=20.000000dp
+      A: android:layout_width=-1
+      A: android:layout_height=-2
+        E: TextView
+          A: android:id=@id/exam_status_title
+          A: android:layout_width=-2
+          A: android:layout_height=-2
+          A: android:text="试卷分析" (Raw: "试卷分析")
+          A: android:drawableStart=@drawable/question_report_analysis_icon
+          A: app:layout_constraintLeft_toLeftOf=0
+          A: app:layout_constraintTop_toTopOf=0
+          A: style=@style/Text.UserReport.SectionTitle
+        E: FrameLayout
+          A: android:id=@id/analysis_video_wrapper
+          A: android:layout_width=-1
+          A: android:layout_height=-2
+          A: android:layout_marginTop=15.000000dp
+          A: android:layout_marginStart=15.000000dp
+          A: android:layout_marginEnd=15.000000dp
+        E: com.fenbi.android.question.common.view.VideoScoreBarView
+          A: android:id=@id/analysis_video_score_bar
+          A: android:layout_width=-1
+          A: android:layout_height=-2
+          A: android:layout_marginStart=15.000000dp
+          A: android:layout_marginEnd=15.000000dp

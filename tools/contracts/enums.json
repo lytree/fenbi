@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "paperProfiles": ["GENERAL", "XINGCE", "SHENLUN", "CHINESE", "MATH", "ENGLISH", "CUSTOM"],
+  "paperKinds": ["real", "mock", "section", "exercise", "other"],
+  "sessionModes": ["exam", "practice", "recite", "review"],
+  "sourceTypes": ["paper", "scope", "record_wrong", "favorite", "review_due", "manual"],
+  "presets": ["paper_exam", "paper_practice", "recite", "wrong_redo", "favorite_redo", "review_due", "custom_scope"],
+  "recordStatuses": ["ongoing", "done", "abandoned"],
+  "gradingStatuses": ["not_required", "pending_review", "complete"],
+  "answerOutcomes": ["correct", "partial", "wrong", "pending_review", "pending_key", "blank"],
+  "legacyAnswerStatuses": ["right"],
+  "reviewEventTypes": ["result", "withdrawn", "manual_override"],
+  "reviewOutcomes": ["correct", "partial", "wrong", "skipped"],
+  "reviewStates": ["active", "mastered", "suspended"],
+  "questionTypes": ["single", "multi", "uncertain", "judge", "fill", "subjective", "match", "order"],
+  "questionTypeAliases": {
+    "truefalse": "judge",
+    "true_false": "judge",
+    "判断": "judge"
+  },
+  "answerKinds": ["single", "multi", "judge", "text", "blanks", "number", "match", "order", "subjective"],
+  "orders": ["paper", "random"],
+  "feedbackModes": ["immediate", "after_confirm", "after_submit", "none"]
+}

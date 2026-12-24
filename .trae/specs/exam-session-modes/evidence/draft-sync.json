@@ -1,0 +1,22 @@
+{
+  "recordGid": "web-web-b922ce8d-0685-45ff-a13b-a43c2f24d432",
+  "clientSessionId": "web:b922ce8d-0685-45ff-a13b-a43c2f24d432",
+  "drafts": [
+    {
+      "questionGid": "q-fill",
+      "rev": 1,
+      "answerJson": {
+        "text": "鄱阳湖",
+        "blanks": [
+          "鄱阳湖"
+        ],
+        "pairs": {},
+        "order": []
+      },
+      "localUpdatedAt": 1796544546600,
+      "dirty": true
+    }
+  ],
+  "foundFillDraft": true,
+  "sameQuestionContent": true
+}

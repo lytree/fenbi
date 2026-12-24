@@ -29,6 +29,37 @@ class JudgeTest {
     )
 
     @Test
+    fun rubric_only_subjective_enters_review() {
+        val question = q(QuestionType.SUBJECTIVE, "").copy(
+            gradingJson = """{"mode":"rubric","rubric":[{"id":"p1","text":"要点","maxScore":10}]}"""
+        )
+        assertTrue(Judge.hasStandard(question))
+        val result = Judge.judge(question, "作答")
+        assertFalse(result.pending)
+        assertTrue(result.pendingReview)
+        assertFalse(Judge.hasStandard(question.copy(gradingJson = question.gradingJson.replace("10", "9"))))
+    }
+
+    @Test
+    fun correct_rate_denominator_excludes_blank_pending_and_pending_review() {
+        val base = Judge.judge(q(QuestionType.SINGLE, "B"), "B")
+        val results = listOf(
+            base.copy(correct = true, partial = false),
+            base.copy(correct = false, partial = true, userAnswer = "A"),
+            base.copy(correct = false, partial = false, userAnswer = "C"),
+            base.copy(correct = false, partial = false, userAnswer = ""),
+            base.copy(correct = false, partial = false, pending = true, userAnswer = "A"),
+            base.copy(correct = false, partial = false, pendingReview = true, userAnswer = "主观"),
+        )
+        val summary = Judge.summarize(results)
+        assertEquals(1, summary.correct)
+        assertEquals(1, summary.partial)
+        assertEquals(1, summary.wrong)
+        // 1 / (1 正确 + 1 部分 + 1 错误)；未答、缺答案、待评不进分母
+        assertEquals(1.0 / 3.0, summary.correctRate, 0.0001)
+    }
+
+    @Test
     fun choice_and_judge_history_policy_is_unchanged() {
         val single = q(QuestionType.SINGLE, "B")
         assertTrue(Judge.judge(single, "B").correct)

@@ -1,0 +1,41 @@
+{
+  "name": "@fenbi/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    },
+    "./enums.json": "./enums.json",
+    "./answer-vectors.json": "./answer-vectors.json",
+    "./attempt-package.schema.json": "./attempt-package.schema.json",
+    "./attempt-package-vectors.json": "./attempt-package-vectors.json",
+    "./review-vectors.json": "./review-vectors.json",
+    "./formula-vectors.json": "./formula-vectors.json",
+    "./qtext-vectors.json": "./qtext-vectors.json",
+    "./qtext": {
+      "types": "./qtext.d.ts",
+      "import": "./qtext.mjs"
+    },
+    "./formula": {
+      "types": "./formula.d.ts",
+      "import": "./formula.mjs"
+    },
+    "./offline": {
+      "types": "./offline.d.ts",
+      "import": "./offline.mjs"
+    },
+    "./compatibility.json": "./compatibility.json"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qbank.local/contracts/attempt-package.schema.json",
+  "title": "QBank attempt package v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schemaVersion", "submissionId", "record", "answers"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "packageType": { "const": "attempt-package" },
+    "submissionId": { "$ref": "#/$defs/nonEmptyString" },
+    "exportedAt": { "$ref": "#/$defs/epochMs" },
+    "producer": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "client": { "type": "string", "maxLength": 64 },
+        "version": { "type": "string", "maxLength": 64 },
+        "gradingVersion": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["recordGid", "status", "paperGid"],
+      "properties": {
+        "recordGid": { "$ref": "#/$defs/id" },
+        "clientSessionId": { "type": "string", "maxLength": 160 },
+        "paperGid": { "type": "string", "maxLength": 160 },
+        "paperName": { "type": "string", "maxLength": 300 },
+        "status": { "enum": ["ongoing", "done", "abandoned"] },
+        "sessionMode": { "enum": ["exam", "practice", "recite", "review"] },
+        "sourceType": { "enum": ["paper", "scope", "record_wrong", "favorite", "review_due", "manual"] },
+        "sourceKey": { "type": "string", "maxLength": 300 },
+        "preset": { "type": "string", "maxLength": 80 },
+        "scope": { "type": "string", "maxLength": 300 },
+        "startedAt": { "$ref": "#/$defs/epochMs" },
+        "submittedAt": { "$ref": "#/$defs/epochMs" },
+        "durationSec": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "contentFingerprint": { "type": "string", "maxLength": 128 },
+        "marked": {
+          "type": "array",
+          "maxItems": 20000,
+          "items": { "type": "string", "maxLength": 160 }
+        },
+        "settings": { "type": "object" },
+        "selection": { "type": "object" },
+        "clientSummary": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "score": { "type": "number", "minimum": 0 },
+            "fullScore": { "type": "number", "minimum": 0 },
+            "correctRate": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "answers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20000,
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["questionGid", "position"],
+        "properties": {
+          "questionGid": { "$ref": "#/$defs/id" },
+          "stableNo": { "type": "string", "maxLength": 80 },
+          "position": { "type": "integer", "minimum": 0, "maximum": 19999 },
+          "answerState": {
+            "type": ["object", "null"],
+            "additionalProperties": true,
+            "required": ["version", "kind", "payload"],
+            "properties": {
+              "version": { "const": 1 },
+              "kind": { "enum": ["single", "multi", "judge", "text", "blanks", "number", "match", "order", "subjective"] },
+              "payload": {
+                "type": ["string", "array", "object", "null"],
+                "items": { "type": ["string", "number", "boolean", "null"] }
+              },
+              "summary": { "type": "string", "maxLength": 200000 },
+              "updatedAt": { "$ref": "#/$defs/epochMs" },
+              "clientVersion": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "userAnswer": { "type": "string", "maxLength": 200000 },
+          "marked": { "type": "boolean" },
+          "spentSec": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "clientResult": {
+            "type": ["object", "null"],
+            "additionalProperties": true,
+            "properties": {
+              "earned": { "type": "number" },
+              "full": { "type": "number", "minimum": 0 },
+              "correct": { "type": "boolean" },
+              "partial": { "type": "boolean" },
+              "pending": { "type": "boolean" },
+              "pendingReview": { "type": "boolean" },
+              "reviewStatus": { "type": "string", "maxLength": 40 },
+              "selfEarned": { "type": ["number", "null"] },
+              "gradingVersion": { "type": "string", "maxLength": 64 }
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": ["mediaId", "sha256"],
+              "properties": {
+                "mediaId": { "type": "string", "maxLength": 160 },
+                "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+                "kind": { "type": "string", "maxLength": 40 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "questionSnapshots": {
+      "type": "array",
+      "maxItems": 20000,
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["questionGid", "content"],
+        "properties": {
+          "questionGid": { "$ref": "#/$defs/id" },
+          "fingerprint": { "type": "string", "maxLength": 128 },
+          "content": { "type": "object" }
+        }
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "bytes"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 260,
+            "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+$"
+          },
+          "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+          "bytes": { "type": "integer", "minimum": 1, "maximum": 10485760 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[A-Za-z0-9_.:-]+$" },
+    "nonEmptyString": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "epochMs": { "type": "integer", "minimum": 0 }
+  }
+}

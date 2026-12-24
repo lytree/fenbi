@@ -29,10 +29,10 @@ class QuestionListAdapter(
     private val marked: MutableSet<Long>,
     private val favorites: MutableSet<Long>,
     var revealAnswers: Boolean = false,
-    /** 练习模式：已触发即时判分的题 id（作答后立即出对错与解析） */
-    var revealed: Set<Long> = emptySet(),
     private val policyProvider: () -> Policy,
     var fontScale: Float = 1f,
+    /** 紧凑模式：收紧行距与选项留白，透传给 [QuestionCardBinder] */
+    var compact: Boolean = false,
     /** 夜间模式：透传给 [QuestionCardBinder]，切换后靠 notifyDataSetChanged 重绑生效 */
     var night: Boolean = false,
     /** 分屏右栏：材料在左栏展示，所有卡片都不再重复渲染材料 */
@@ -67,13 +67,17 @@ class QuestionListAdapter(
     /** 点卡片上的「笔」→ 进手写标注；不传时退回旧行为（打开笔记） */
     onInkClicked: (Question) -> Unit = onNoteClicked,
     onAnswerChanged: (Question) -> Unit,
+    bindExamEnd: ((ItemQuestionPageBinding, Int) -> Unit)? = null,
     onTextAnswerChanged: ((Question) -> Unit)? = null,
     onStructuredAnswerChanged: ((Question, Any, String) -> Unit)? = null,
     /** 材料卡右上角「弹出材料」 */
     onMaterialExpand: ((Question) -> Unit)? = null,
     /** 当前题的结构化草稿；未传时从 answers 旧摘要恢复。 */
     private val answerStateProvider: ((Question) -> com.lytree.qbank.data.model.AnswerState?)? = null,
+    private val resultProvider: ((Question) -> com.lytree.qbank.data.model.AnswerResult?)? = null,
+    private val snapshotCompatible: Boolean = true,
     private val onFullScreenWrite: ((Question, String) -> Unit)? = null,
+    private val practiceLayout: Boolean = false,
     private val paperTextConfig: PaperTextConfig = PaperTextConfig()
 ) : RecyclerView.Adapter<QuestionListAdapter.VH>() {
 
@@ -83,6 +87,7 @@ class QuestionListAdapter(
         onInkClicked = onInkClicked,
         onNoteClicked = onNoteClicked,
         onAnswerChanged = onAnswerChanged,
+        bindExamEnd = bindExamEnd,
         onTextAnswerChanged = onTextAnswerChanged,
         onStructuredAnswerChanged = onStructuredAnswerChanged,
         onFullScreenWrite = onFullScreenWrite,
@@ -121,7 +126,7 @@ class QuestionListAdapter(
         // 本题在卷面树上的位置：「材料组」内才有脊线，组首还多一个材料节点
         val group = structure.groupAt(position)
         val inTree = group?.isMaterialGroup == true && !hideAllMaterials
-        val rail = if (inTree && group != null) {
+        val rail = if (inTree) {
             QuestionCardBinder.RailMark(
                 above = position > group.startIndex,
                 below = position < group.endIndex - 1,
@@ -139,9 +144,9 @@ class QuestionListAdapter(
             marked = marked,
             favorites = favorites,
             revealAnswers = revealAnswers,
-            revealed = revealed,
             policy = policyProvider(),
             fontScale = fontScale,
+            compact = compact,
             cb = cb,
             night = night,
             // 资料分析常是一则材料带多题：材料只在材料组的第一题渲染一次，
@@ -158,21 +163,24 @@ class QuestionListAdapter(
                     ?.let { ModuleHeaders.headerOf(ctx, it) }
             },
             rail = rail,
-            materialLabel = if (inTree && group != null) {
+            materialLabel = if (inTree) {
                 ctx.getString(R.string.tree_material_label, structure.materialOrdinal(group))
             } else {
                 null
             },
-            materialCollapsed = inTree && group != null &&
+            materialCollapsed = inTree &&
                 position == group.startIndex && group.startIndex in collapsedGroups,
             // 解析页：选项只读，但笔 / 标记 / 收藏照旧；统计与笔记卡只在传了才画
             readOnly = readOnly,
             showMarkFavorite = showMarkFavorite,
             showInk = showInk,
+            showQuestionPen = practiceLayout,
+            practiceList = practiceLayout,
             stats = stats,
             notes = notes,
-            teacherComments = teacherComments,
-            answerState = answerStateProvider?.invoke(q)
+            answerState = answerStateProvider?.invoke(q),
+            savedResult = resultProvider?.invoke(q),
+            snapshotCompatible = snapshotCompatible,
         )
     }
 

@@ -1,60 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  导入组标题（树的第一层）：折叠箭头 + 标题 + 「N 份 · M 题 · 日期」，点一下展开 / 收起。
-  · 整行是一张描边卡：页面底 #F9FAFC 和白卡几乎同色，没这条 1dp 边框，分组头就只剩一行灰字
-  · 箭头用矢量 chevron（收起时转 -90°），比 ▾/▸ 文字三角细一档，和标题的视觉重量不打架
-  · 缺答案不混在灰字里，改成行尾橙色胶囊——待补的组扫一眼就能挑出来
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbListCardLinePressable"
-    android:layout_marginBottom="@dimen/fb_space_4"
+    android:layout_marginTop="2dp"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="@dimen/fb_space_4"
-    android:paddingTop="@dimen/fb_space_12"
-    android:paddingEnd="@dimen/fb_space_12"
-    android:paddingBottom="@dimen/fb_space_12">
+    android:minHeight="48dp" android:padding="6dp">
 
     <ImageView
         android:id="@+id/arrow"
-        android:layout_width="16dp"
-        android:layout_height="16dp"
+        android:layout_width="@dimen/fb_space_24"
+        android:layout_height="@dimen/fb_space_24"
+        app:tint="@color/fb_primary"
         android:contentDescription="@null"
         android:src="@drawable/ic_fb_chevron_down" />
 
-    <LinearLayout
+    <TextView
+        android:id="@+id/title"
+        style="@style/FbItemTitle"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/fb_space_4"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_marginStart="6dp"
+        android:maxLines="1" />
 
-        <TextView
-            android:id="@+id/title"
-            style="@style/FbItemTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/subtitle"
-            style="@style/FbItemSub"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:maxLines="1" />
-    </LinearLayout>
-
-    <!-- 整组作答：把这一组的卷子合成一张卷，直接按试卷形式答（组里只有一份卷时不出现） -->
     <TextView
-        android:id="@+id/groupAnswer"
-        style="@style/FbPill"
+        android:id="@+id/subtitle"
+        style="@style/FbItemSub"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:maxLines="1"
+        tools:text="6 份 · 53/2488 题" />
+
+
+    <ImageView
+        android:id="@+id/select"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
         android:layout_marginStart="@dimen/fb_space_8"
-        android:clickable="true"
-        android:focusable="true"
-        android:foreground="?attr/selectableItemBackground"
-        android:text="@string/tree_answer_group"
+        android:contentDescription="选择整组"
+        android:src="@drawable/ic_fb_check"
         android:visibility="gone"
         tools:visibility="visible" />
 

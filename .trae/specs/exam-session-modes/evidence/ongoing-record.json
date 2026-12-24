@@ -1,0 +1,24 @@
+{
+  "opened": {
+    "gid": "web-web-cba85ea6-e6e2-48a2-94bb-3eb4bdafd9a6",
+    "status": "ongoing",
+    "rev": 1,
+    "clientSessionId": "web:cba85ea6-e6e2-48a2-94bb-3eb4bdafd9a6",
+    "sessionMode": "practice",
+    "sourceType": "paper",
+    "preset": "paper_practice",
+    "settingsKnown": true
+  },
+  "after": {
+    "gid": "web-web-cba85ea6-e6e2-48a2-94bb-3eb4bdafd9a6",
+    "status": "done",
+    "rev": 2,
+    "clientSessionId": "web:cba85ea6-e6e2-48a2-94bb-3eb4bdafd9a6",
+    "submittedAt": 1796544448003,
+    "durationSec": 1,
+    "total": 6
+  },
+  "draftNote": [],
+  "sameGid": true,
+  "revIncreased": true
+}

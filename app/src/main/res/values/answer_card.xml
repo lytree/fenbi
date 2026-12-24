@@ -1,0 +1,17 @@
+<resources>
+    <string name="card_next_blank">下一未答</string>
+    <string name="card_continue">继续作答</string>
+    <string name="card_review">继续解析</string>
+    <string name="card_next_wrong">下一错题</string>
+    <string name="card_wrong">错题</string>
+    <string name="card_correct">答对</string>
+    <string name="card_pending">待核</string>
+    <string name="card_all">全部</string>
+    <string name="card_done">已答</string>
+    <string name="card_blank">未答</string>
+    <string name="card_marked">标记</string>
+    <string name="card_favorite">收藏</string>
+    <string name="card_stat">%1$s\n%2$d</string>
+    <string name="card_progress">答题卡  %1$d/%2$d</string>
+    <string name="card_partial">部分作答</string>
+</resources>
