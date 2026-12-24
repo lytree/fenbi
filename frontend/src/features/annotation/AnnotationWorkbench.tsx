@@ -4,6 +4,7 @@ import TeachingAids from './TeachingAids'
 import LectureStageIcon from './LectureStageIcon'
 import DesktopLectureButton from '../../components/editor/DesktopLectureButton'
 import { LectureQuickTools, LecturePageOverview, LECTURE_DOCKS, readLectureDock, saveLectureDock, type LectureDock } from './LectureQuickTools'
+import BoardRegionSelector, { type BoardRegion } from './BoardRegionSelector'
 import { downloadWhiteboardPng } from './whiteboard-export'
 import { verifiedHistorySnapshot } from './history-snapshot'
 import {
@@ -137,6 +138,7 @@ export default defineComponent({
     const focusMode = ref(true)
     const whiteboardOpen = ref(false)
     const boardPage = ref(1)
+    const boardRegionOpen=ref(false)
     let previousTool: AnnotationTool = 'browse'
     const tool = ref<AnnotationTool>('browse')
     const toggleTools = () => {
@@ -554,11 +556,11 @@ export default defineComponent({
       markChanged(true)
     }
 
-    const exportBoard = async () => {
+    const exportBoard = async (region?: BoardRegion) => {
       const state = activePage.value
       const canvas = root.value?.querySelector<HTMLCanvasElement>('.awb-whiteboard canvas')
       if (!state?.loaded || !canvas || !isWhiteboardScope(state.scope)) return
-      try { await downloadWhiteboardPng(canvas, state.doc, (paperName.value || '试卷') + ' - 白板' + boardPage.value) }
+      try { await downloadWhiteboardPng(canvas, state.doc, (paperName.value || '试卷') + ' - 白板' + boardPage.value + (region?' - 选区':''),region) }
       catch (error) { globalMessage.value = errorMessage(error) }
     }
 
@@ -815,6 +817,7 @@ export default defineComponent({
     }
 
     const onKeydown = (event: KeyboardEvent) => {
+      if(boardRegionOpen.value){if(event.key==='Escape'){event.preventDefault();boardRegionOpen.value=false}return}
       if (event.defaultPrevented || event.altKey) return
       if (pagesOpen.value) { if (event.key === 'Escape') { event.preventDefault(); pagesOpen.value = false }; return }
       if (menuOpen.value && event.key === 'Escape') { event.preventDefault(); menuOpen.value = false; return }
@@ -960,6 +963,7 @@ export default defineComponent({
       }
     }
 
+    watch([whiteboardOpen,boardPage,qIndex,stepIndex,sequence,view,tool],()=>{boardRegionOpen.value=false})
     watch([qIndex, stepIndex, sequence, view], () => {
       if (loading.value || !questions.value.length) return
       if (viewport.value) {
@@ -1229,7 +1233,7 @@ export default defineComponent({
                 onPrev={prev} onNext={next} onUndo={undo} onRedo={redo}
                 onPages={() => { pagesOpen.value = !pagesOpen.value; penSettingsOpen.value = false }} onBoard={toggleWhiteboard}
                 onPen-settings={() => { penSettingsOpen.value = !penSettingsOpen.value }} />
-              <TeachingAids embedded menuTrigger={aidsRequest.value} resetKey={[context.value?.paperGid,q.gid,view.value,stepIndex.value,whiteboardOpen.value,boardPage.value,tool.value].join("|")} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
+              <TeachingAids embedded menuTrigger={aidsRequest.value} resetKey={[context.value?.paperGid,q.gid,view.value,stepIndex.value,whiteboardOpen.value,boardPage.value,tool.value,boardRegionOpen.value].join("|")} onMenu-change={(value: boolean)=>{aidsMenuOpen.value=value}} onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
               {tool.value !== 'browse' && <div class="awb-tools" role="toolbar" aria-label="批注工具">
                 <div class="awb-tool-group">
                   {(Object.keys(TOOL_LABELS) as AnnotationTool[]).filter(item => item !== 'browse').map(item => (
@@ -1370,12 +1374,14 @@ export default defineComponent({
                       <option value="white">空白</option><option value="grid">方格</option><option value="lines">横线</option><option value="dots">点阵</option>
                     </select></label>
                     <button type="button" class="ghost sm awb-board-export" disabled={!state?.loaded} onClick={()=>void exportBoard()}>导出板书 PNG</button>
+                    <button type="button" class="ghost sm" disabled={!state?.loaded} aria-pressed={boardRegionOpen.value} onClick={()=>{boardRegionOpen.value=!boardRegionOpen.value;textEditor.value=null}}>{boardRegionOpen.value?'取消框选':'框选 PNG'}</button>
                   </div>
                   <div class="awb-whiteboard-scroll">
                     <div class={['awb-whiteboard-surface', 'board-'+boardBackground(state?.doc), `tool-${tool.value}`]} aria-label="本卷白板画布">
                       {state?.loaded && !state.doc.strokes.length && !state.doc.textNotes.length &&
                         <p class="awb-whiteboard-placeholder">使用下方标记工具在这里书写、推导或添加文字</p>}
-                      {renderAnnotationLayers(state, WHITEBOARD_HEIGHT, tool.value, true, true)}
+                      {renderAnnotationLayers(state, WHITEBOARD_HEIGHT, tool.value, !boardRegionOpen.value, true)}
+                      {boardRegionOpen.value&&<BoardRegionSelector onCancel={()=>{boardRegionOpen.value=false}} onConfirm={(region:BoardRegion)=>{boardRegionOpen.value=false;void exportBoard(region)}}/>}
                     </div>
                   </div>
                 </section>)}

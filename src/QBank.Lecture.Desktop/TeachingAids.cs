@@ -9,7 +9,7 @@ using System.Windows.Threading;
 
 namespace QBank.Lecture;
 
-public enum TeachingAidMode { None, Spotlight, Laser, Magnifier, Curtain }
+public enum TeachingAidMode { None, Spotlight, Laser, Magnifier, Curtain, RegionCapture }
 
 /// <summary>Ephemeral, native classroom presentation layer. No annotation document is read or written.</summary>
 public sealed class TeachingAidLayer : FrameworkElement
@@ -23,6 +23,19 @@ public sealed class TeachingAidLayer : FrameworkElement
     private int gesture;
     private double radius = 140, factor = 2, reveal = .4;
     private TeachingAidMode mode;
+    private Point? regionStart;
+    private Rect captureBounds=Rect.Empty;
+    internal Rect SelectedRegion => regionStart is Point start ? RegionGeometry(captureBounds,start,pointer) : Rect.Empty;
+    public event Action<Rect>? RegionReady;
+    public void SetCaptureBounds(Rect bounds){captureBounds=bounds;regionStart=null;InvalidateVisual();}
+    internal static Rect RegionGeometry(Rect bounds,Point a,Point b)
+    {
+        if(bounds.IsEmpty)return Rect.Empty;
+        return new Rect(new Point(Math.Clamp(a.X,bounds.Left,bounds.Right),Math.Clamp(a.Y,bounds.Top,bounds.Bottom)),new Point(Math.Clamp(b.X,bounds.Left,bounds.Right),Math.Clamp(b.Y,bounds.Top,bounds.Bottom)));
+    }
+    internal void BeginRegion(Point p){if(mode!=TeachingAidMode.RegionCapture||captureBounds.IsEmpty)return;regionStart=p;MovePointer(p,true);}
+    internal void CompleteRegion(Point p){if(mode!=TeachingAidMode.RegionCapture||regionStart is null)return;MovePointer(p,true);var r=SelectedRegion;regionStart=null;InvalidateVisual();if(!r.IsEmpty&&r.Width>=8&&r.Height>=8)RegionReady?.Invoke(r);}
+    private void CancelRegion(){if(mode==TeachingAidMode.RegionCapture){regionStart=null;InvalidateVisual();}}
 
     public TeachingAidLayer(FrameworkElement content)
     {
@@ -55,7 +68,7 @@ public sealed class TeachingAidLayer : FrameworkElement
     {
         mode = TeachingAidMode.None;
         IsHitTestVisible = false;
-        visible = dragging = false;
+        visible = dragging = false; regionStart=null; captureBounds=Rect.Empty;
         fade.Stop();
         trail.Clear();
         if (IsMouseCaptured) ReleaseMouseCapture();
@@ -98,7 +111,16 @@ public sealed class TeachingAidLayer : FrameworkElement
         dc.DrawRectangle(Brushes.Transparent, null, area);
         double r = Math.Max(1, Math.Min(radius, Math.Min(ActualWidth, ActualHeight) / 2));
         var center = new Point(Math.Clamp(pointer.X, 0, ActualWidth), Math.Clamp(pointer.Y, 0, ActualHeight));
-        if (mode == TeachingAidMode.Spotlight)
+        if (mode == TeachingAidMode.RegionCapture)
+        {
+            var selected=SelectedRegion;
+            var shade=new RectangleGeometry(area);
+            if(selected.IsEmpty||selected.Width<=0||selected.Height<=0)dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(105,0,0,0)),null,shade);
+            else dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(145,0,0,0)),null,new CombinedGeometry(GeometryCombineMode.Exclude,shade,new RectangleGeometry(selected)));
+            if(!captureBounds.IsEmpty)dc.DrawRectangle(null,new Pen(Brushes.Gainsboro,1),captureBounds);
+            if(!selected.IsEmpty&&selected.Width>0&&selected.Height>0)dc.DrawRectangle(null,new Pen(Brushes.White,2),selected);
+        }
+        else if (mode == TeachingAidMode.Spotlight)
         {
             if (!visible) center = new(ActualWidth / 2, ActualHeight / 2);
             var hole = new EllipseGeometry(center, r, r);
@@ -166,22 +188,22 @@ public sealed class TeachingAidLayer : FrameworkElement
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         if (e.StylusDevice is not null || e.ChangedButton != MouseButton.Left) return;
-        dragging = true; gesture++; MovePointer(e.GetPosition(this), true); CaptureMouse(); e.Handled = true;
+        dragging = true; gesture++; if(mode==TeachingAidMode.RegionCapture)BeginRegion(e.GetPosition(this));else MovePointer(e.GetPosition(this), true); CaptureMouse(); e.Handled = true;
     }
     protected override void OnMouseMove(MouseEventArgs e)
     { if (e.StylusDevice is null) { MovePointer(e.GetPosition(this), dragging); e.Handled = true; } }
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         if (e.StylusDevice is not null || !dragging) return;
-        MovePointer(e.GetPosition(this), true); dragging = false; ReleaseMouseCapture(); e.Handled = true;
+        var p=e.GetPosition(this); MovePointer(p,true); dragging=false; if(mode==TeachingAidMode.RegionCapture)CompleteRegion(p); ReleaseMouseCapture(); e.Handled=true;
     }
     protected override void OnMouseLeave(MouseEventArgs e)
     { if (mode == TeachingAidMode.Laser && !dragging) { visible = false; InvalidateVisual(); } }
-    protected override void OnLostMouseCapture(MouseEventArgs e) => dragging = false;
+    protected override void OnLostMouseCapture(MouseEventArgs e) {dragging=false;CancelRegion();}
     protected override void OnStylusDown(StylusDownEventArgs e)
     {
         if (e.StylusDevice.TabletDevice.Type != TabletDeviceType.Stylus) return;
-        dragging = true; gesture++; MovePointer(e.GetPosition(this), true); CaptureStylus(); e.Handled = true;
+        dragging = true; gesture++; if(mode==TeachingAidMode.RegionCapture)BeginRegion(e.GetPosition(this));else MovePointer(e.GetPosition(this), true); CaptureStylus(); e.Handled = true;
     }
     protected override void OnStylusMove(StylusEventArgs e)
     {
@@ -191,23 +213,23 @@ public sealed class TeachingAidLayer : FrameworkElement
     protected override void OnStylusUp(StylusEventArgs e)
     {
         if (!dragging || e.StylusDevice.TabletDevice.Type != TabletDeviceType.Stylus) return;
-        MovePointer(e.GetPosition(this), true); dragging = false; ReleaseStylusCapture(); e.Handled = true;
+        var p=e.GetPosition(this);MovePointer(p,true);dragging=false;if(mode==TeachingAidMode.RegionCapture)CompleteRegion(p);ReleaseStylusCapture();e.Handled=true;
     }
-    protected override void OnLostStylusCapture(StylusEventArgs e) => dragging = false;
+    protected override void OnLostStylusCapture(StylusEventArgs e) {dragging=false;CancelRegion();}
     protected override void OnTouchDown(TouchEventArgs e)
     {
         if (touch is not null) { e.Handled = true; return; }
-        touch = e.TouchDevice.Id; gesture++; MovePointer(e.GetTouchPoint(this).Position, true); CaptureTouch(e.TouchDevice); e.Handled = true;
+        touch = e.TouchDevice.Id; gesture++; if(mode==TeachingAidMode.RegionCapture)BeginRegion(e.GetTouchPoint(this).Position);else MovePointer(e.GetTouchPoint(this).Position, true); CaptureTouch(e.TouchDevice); e.Handled = true;
     }
     protected override void OnTouchMove(TouchEventArgs e)
     { if (touch == e.TouchDevice.Id) { MovePointer(e.GetTouchPoint(this).Position, true); e.Handled = true; } }
     protected override void OnTouchUp(TouchEventArgs e)
     {
         if (touch != e.TouchDevice.Id) return;
-        MovePointer(e.GetTouchPoint(this).Position, true); touch = null; ReleaseTouchCapture(e.TouchDevice); e.Handled = true;
+        var p=e.GetTouchPoint(this).Position;MovePointer(p,true);touch=null;if(mode==TeachingAidMode.RegionCapture)CompleteRegion(p);ReleaseTouchCapture(e.TouchDevice);e.Handled=true;
         if (mode == TeachingAidMode.Laser) { visible = false; InvalidateVisual(); }
     }
-    protected override void OnLostTouchCapture(TouchEventArgs e) { if (touch == e.TouchDevice.Id) touch = null; }
+    protected override void OnLostTouchCapture(TouchEventArgs e) { if (touch == e.TouchDevice.Id) {touch=null;CancelRegion();} }
     protected override void OnMouseWheel(MouseWheelEventArgs e) { e.Handled = true; }
 }
 
@@ -276,6 +298,38 @@ public static class NativePngExport
         {
             foreach(var ink in layers){ink.SuppressSelection=false;ink.InvalidateVisual();}
         }
+    }
+    public static BitmapSource RenderRegion(FrameworkElement source, Rect region)
+    {
+        if(region.IsEmpty || !double.IsFinite(region.X) || !double.IsFinite(region.Y) ||
+            !double.IsFinite(region.Width) || !double.IsFinite(region.Height))
+            throw new ArgumentException("无效选区");
+        region.Intersect(new Rect(0,0,source.ActualWidth,source.ActualHeight));
+        if(region.IsEmpty || region.Width<1 || region.Height<1)throw new ArgumentException("选区不在当前内容中");
+        var scale=Math.Min(1,Math.Min(8192/Math.Max(region.Width,region.Height),Math.Sqrt(12_000_000/(region.Width*region.Height))));
+        int w=Math.Max(1,(int)Math.Round(region.Width*scale)),h=Math.Max(1,(int)Math.Round(region.Height*scale));
+        var layers=Inks(source).Where(i=>!i.SuppressSelection).ToArray();
+        try
+        {
+            foreach(var ink in layers){ink.SuppressSelection=true;ink.InvalidateVisual();}
+            source.UpdateLayout();
+            var drawing=new DrawingVisual();
+            using(var dc=drawing.RenderOpen())
+            {
+                var dst=new Rect(0,0,w,h);
+                dc.DrawRectangle(Brushes.White,null,dst);
+                dc.DrawRectangle(new VisualBrush(source){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=region,
+                    ViewportUnits=BrushMappingMode.Absolute,Viewport=dst,Stretch=Stretch.Fill,TileMode=TileMode.None},null,dst);
+            }
+            var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+            bitmap.Render(drawing);bitmap.Freeze();return bitmap;
+        }
+        finally{foreach(var ink in layers){ink.SuppressSelection=false;ink.InvalidateVisual();}}
+    }
+    public static void SaveBitmap(BitmapSource bitmap,string file)
+    {
+        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream=File.Create(file);encoder.Save(stream);
     }
     private static IEnumerable<InkSurface> Inks(DependencyObject visual)
     {

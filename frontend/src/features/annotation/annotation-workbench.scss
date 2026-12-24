@@ -523,3 +523,9 @@
  .awb-stage-group > .ghost:has(.awb-stage-icon),.awb-stage-group > .primary:has(.awb-stage-icon) { flex-direction: row; min-height: 31px; gap: 3px; }
  .awb-stage-icon {width:13px;height:13px;}
 }
+
+/* Export-only whiteboard crop: no ink input or document mutation. */
+.awb-board-region{position:absolute;inset:0;z-index:12;overflow:hidden;touch-action:none;cursor:crosshair;outline:none}
+.awb-board-region-box{position:absolute;border:2px solid var(--awb-accent);box-shadow:0 0 0 200vmax var(--lecture-lens-shadow);pointer-events:none}
+.awb-board-region-actions{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center;padding:5px;border-radius:6px;background:var(--awb-panel);border:1px solid var(--awb-line);cursor:default;white-space:nowrap}
+.awb-board-region:focus-visible .awb-board-region-box{outline:2px solid var(--awb-accent);outline-offset:2px}

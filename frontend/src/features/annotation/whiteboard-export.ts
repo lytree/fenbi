@@ -1,7 +1,8 @@
+import { pixelRegion, type BoardRegion } from './BoardRegionSelector'
 import { ANNOTATION_BOARD_COLORS, boardBackground, type AnnotationDoc, WHITEBOARD_HEIGHT } from './annotation-model'
 
 /** 仅导出当前板书页的笔迹、文字与背景，不读取题库 DOM 或用户作答记录。 */
-export async function downloadWhiteboardPng(source: HTMLCanvasElement, doc: AnnotationDoc, filename: string): Promise<void> {
+export async function downloadWhiteboardPng(source: HTMLCanvasElement, doc: AnnotationDoc, filename: string, region?: BoardRegion): Promise<void> {
   const canvas = document.createElement('canvas')
   canvas.width = 1600
   canvas.height = Math.round(1600 * WHITEBOARD_HEIGHT / 1000)
@@ -48,7 +49,14 @@ export async function downloadWhiteboardPng(source: HTMLCanvasElement, doc: Anno
     const top = Math.max(0, note.y * h - lines.length * lineHeight - 3 * scale)
     for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], left, top + i * lineHeight, maxWidth)
   }
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('白板图片生成失败')), 'image/png'))
+  let output=canvas
+  if(region){
+    const crop=pixelRegion(region,w,h)
+    output=document.createElement('canvas');output.width=crop.width;output.height=crop.height
+    const target=output.getContext('2d');if(!target)throw new Error('浏览器无法裁剪白板')
+    target.drawImage(canvas,crop.x,crop.y,crop.width,crop.height,0,0,crop.width,crop.height)
+  }
+  const blob = await new Promise<Blob>((resolve, reject) => output.toBlob(b => b ? resolve(b) : reject(new Error('白板图片生成失败')), 'image/png'))
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

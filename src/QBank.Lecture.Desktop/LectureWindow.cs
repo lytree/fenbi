@@ -73,6 +73,7 @@ public sealed class LectureWindow:Window
         root.Children.Add(stage);Grid.SetRow(toolbar,1);root.Children.Add(toolbar);Content=root;
         stage.Children.Add(contentStage);
         aidLayer=new TeachingAidLayer(contentStage);
+        aidLayer.RegionReady+=SaveSelectedRegion;
         stage.Children.Add(aidLayer);stage.Children.Add(aidPanel);stage.Children.Add(countdownPanel);
         var countdownBody=new StackPanel{Width=218};
         var countdownHeader=new DockPanel();
@@ -122,8 +123,8 @@ public sealed class LectureWindow:Window
             ("聚光灯",()=>SwitchAid(TeachingAidMode.Spotlight)),("激光笔",()=>SwitchAid(TeachingAidMode.Laser)),
             ("放大镜",()=>SwitchAid(TeachingAidMode.Magnifier)),("遮幕",()=>SwitchAid(TeachingAidMode.Curtain)),("关闭课堂辅助",()=>SetTool(tool)),
             ("课堂计时",()=>SetTimerVisible(countdownPanel.Visibility!=Visibility.Visible)),
-            ("放大题面",()=>ChangeZoom(.2)),("缩小题面",()=>ChangeZoom(-.2)),("适应屏幕",()=>{autoFit=true;Fit();}),
-            ("导出当前题面/白板 PNG",ExportPng),
+            ("放大题面",()=>ChangeZoom(.2)),("缩小题面",()=>ChangeZoom(-.2)),("适应屏幕",()=>{if(aidLayer.Mode==TeachingAidMode.RegionCapture)SetTool(tool);autoFit=true;Fit();}),
+            ("区域截图 PNG（Ctrl+Shift+S）",()=>SwitchAid(TeachingAidMode.RegionCapture)),("导出当前题面/白板 PNG",ExportPng),
             ("选择笔迹 / 移动",()=>SetTool(InkTool.Select)),("复制选中笔迹",()=>Active?.CopySelection()),("删除选中笔迹",()=>Active?.DeleteSelection()),("文字",()=>SetTool(InkTool.Text)),("直线",()=>SetTool(InkTool.Line)),("箭头",()=>SetTool(InkTool.Arrow)),("矩形",()=>SetTool(InkTool.Rectangle)),("椭圆",()=>SetTool(InkTool.Ellipse)),("三角形",()=>SetTool(InkTool.Triangle)),("菱形",()=>SetTool(InkTool.Diamond)),("清空当前批注",ClearCurrent)
         ]);middle.Children.Add(aidMenuButton);
         prevButton=IconButton("‹","上一题",()=>_ = Safe(()=>Navigate(-1)));
@@ -139,7 +140,8 @@ public sealed class LectureWindow:Window
         ]));
         foreach(var button in left.Children.OfType<Button>().Concat(middle.Children.OfType<Button>()).Concat(right.Children.OfType<Button>()))
             if(button!=pageButton) AddCaption(button);
-        stage.SizeChanged+=(_,_)=>Fit();
+        stage.SizeChanged+=(_,_)=>{if(aidLayer.Mode==TeachingAidMode.RegionCapture)SetTool(tool);Fit();};
+        scroll.ScrollChanged+=(_,e)=>{if(aidLayer.Mode==TeachingAidMode.RegionCapture&&(e.HorizontalChange!=0||e.VerticalChange!=0||e.ViewportHeightChange!=0||e.ViewportWidthChange!=0))SetTool(tool);};
         timer.Tick+=async(_,_)=>{timer.Stop();await Flush();};
         Closing+=OnClosing;PreviewKeyDown+=OnKeys;
         ShowLogin();UpdateStatus();
@@ -556,11 +558,13 @@ public sealed class LectureWindow:Window
     {
         if(paper is null || busy)return;
         if(mode==TeachingAidMode.None || mode==aidLayer.Mode){SetTool(tool);return;}
+        if(mode==TeachingAidMode.RegionCapture&&ActiveExportContent is null)return;
         try{ProtectActive();}catch{status.Text="本地草稿尚未保护，无法切换授课工具";return;}CloseAid();aidLayer.Open(mode);ApplyToolProperties();
+        if(mode==TeachingAidMode.RegionCapture){var visible=CaptureBounds();if(visible.IsEmpty||visible.Width<8||visible.Height<8){SetTool(tool);status.Text="当前没有可截图区域";return;}aidLayer.SetCaptureBounds(visible);}
         if(activeToolButton is not null)activeToolButton.Background=Panel;
         aidMenuButton.Background=Accent;
         var controls=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        string name=mode switch{TeachingAidMode.Spotlight=>"聚光灯",TeachingAidMode.Laser=>"激光笔",TeachingAidMode.Magnifier=>"放大镜",_=>"遮幕"};
+        string name=mode switch{TeachingAidMode.Spotlight=>"聚光灯",TeachingAidMode.Laser=>"激光笔",TeachingAidMode.Magnifier=>"放大镜",TeachingAidMode.RegionCapture=>"拖动框选内容区域，松开保存 PNG",_=>"遮幕"};
         controls.Children.Add(Label(name+"  ·  临时演示"));
         if(mode is TeachingAidMode.Spotlight or TeachingAidMode.Magnifier)
             controls.Children.Add(AidSlider("范围",60,300,aidLayer.Radius,v=>aidLayer.Radius=v));
@@ -608,7 +612,39 @@ public sealed class LectureWindow:Window
     }
     internal void ChangeZoom(double delta)
     {
-        if(questionGrid is null)return;autoFit=false;lectureZoom=Math.Clamp(lectureZoom+delta,.28,3);Fit();
+        if(questionGrid is null)return;if(aidLayer.Mode==TeachingAidMode.RegionCapture)SetTool(tool);autoFit=false;lectureZoom=Math.Clamp(lectureZoom+delta,.28,3);Fit();
+    }
+    internal Rect CaptureBounds()
+    {
+        var source=ActiveExportContent;
+        if(source is null||source.ActualWidth<=0||source.ActualHeight<=0)return Rect.Empty;
+        var bounds=source.TransformToAncestor(contentStage).TransformBounds(new Rect(0,0,source.ActualWidth,source.ActualHeight));
+        bounds.Intersect(new Rect(0,0,contentStage.ActualWidth,contentStage.ActualHeight));
+        if(!boardOpen)
+        {
+            var viewport=scroll.TransformToAncestor(contentStage).TransformBounds(new Rect(0,0,Math.Min(scroll.ActualWidth,scroll.ViewportWidth),Math.Min(scroll.ActualHeight,scroll.ViewportHeight)));
+            bounds.Intersect(viewport);
+        }
+        return bounds;
+    }
+    internal System.Windows.Media.Imaging.BitmapSource CaptureRegion(Rect stageRegion)
+    {
+        var source=ActiveExportContent??throw new InvalidOperationException("当前没有可截图内容");
+        stageRegion.Intersect(CaptureBounds());
+        if(stageRegion.IsEmpty)throw new InvalidOperationException("选区不在当前可见内容内");
+        var inverse=source.TransformToAncestor(contentStage).Inverse??throw new InvalidOperationException("当前布局无法截图");
+        return NativePngExport.RenderRegion(source,inverse.TransformBounds(stageRegion));
+    }
+    private void SaveSelectedRegion(Rect rect)
+    {
+        try
+        {
+            var bitmap=CaptureRegion(rect);
+            SetTool(tool);
+            var dialog=new Microsoft.Win32.SaveFileDialog{Filter="PNG 图片|*.png",FileName=boardOpen?$"白板-{boardIndex}-选区.png":$"题目-{index+1}-选区.png"};
+            if(dialog.ShowDialog(this)==true){NativePngExport.SaveBitmap(bitmap,dialog.FileName);status.Text="选区 PNG 已导出";}
+        }
+        catch{SetTool(tool);status.Text="区域截图失败，请重试";}
     }
     private void ExportPng()
     {
@@ -688,7 +724,8 @@ public sealed class LectureWindow:Window
         if(e.Key==Key.Escape){if(aidLayer.Mode!=TeachingAidMode.None)SetTool(tool);else if(countdownPanel.Visibility==Visibility.Visible)SetTimerVisible(false);else if(boardOpen)_=Safe(ToggleBoard);else if(full)ToggleFull();else Close();e.Handled=true;return;}
         if((Keyboard.Modifiers&ModifierKeys.Control)!=0)
         {
-            if(e.Key==Key.Z)EditState(p=>p.Undo());else if(e.Key==Key.Y)EditState(p=>p.Redo());
+            if(e.Key==Key.S&&(Keyboard.Modifiers&ModifierKeys.Shift)!=0)SwitchAid(TeachingAidMode.RegionCapture);
+            else if(e.Key==Key.Z)EditState(p=>p.Undo());else if(e.Key==Key.Y)EditState(p=>p.Redo());
             else if(e.Key==Key.B)_=Safe(ToggleBoard);else if(e.Key==Key.P)SetTool(InkTool.Pen);
             else if(e.Key==Key.M)SetTool(InkTool.Browse);else if(e.Key==Key.R)SetTool(InkTool.Eraser);else if(e.Key==Key.D)Active?.CopySelection();
             else return;e.Handled=true;return;
