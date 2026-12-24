@@ -1,6 +1,7 @@
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue'
 import AnnotationCanvas from './annotation-canvas'
 import TeachingAids from './TeachingAids'
+import { LectureQuickTools, LecturePageOverview, LECTURE_DOCKS, readLectureDock, saveLectureDock, type LectureDock } from './LectureQuickTools'
 import { downloadWhiteboardPng } from './whiteboard-export'
 import {
   conflictDetails, errorMessage, isConflict, loadAnnotation, loadAnnotationContext,
@@ -123,6 +124,9 @@ export default defineComponent({
     const sequence = ref<'questions' | 'lesson'>('questions')
     const view = ref<ViewMode>('question')
     const catalogOpen = ref(false)
+    const pagesOpen = ref(false)
+    const penSettingsOpen = ref(false)
+    const dock = ref<LectureDock>(readLectureDock())
     const focusMode = ref(true)
     const whiteboardOpen = ref(false)
     const boardPage = ref(1)
@@ -794,6 +798,8 @@ export default defineComponent({
 
     const onKeydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey) return
+      if (pagesOpen.value) { if (event.key === 'Escape') { event.preventDefault(); pagesOpen.value = false }; return }
+      if (penSettingsOpen.value && event.key === 'Escape') { event.preventDefault(); penSettingsOpen.value = false; return }
       const target = event.target instanceof HTMLElement ? event.target : null
       const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
       const mod = event.ctrlKey || event.metaKey
@@ -1171,7 +1177,16 @@ export default defineComponent({
               )
               : null}
 
-            <main class="awb-main">
+            <main class={['awb-main', 'dock-' + dock.value]}>
+              <LectureQuickTools dock={dock.value} tool={tool.value}
+                canPrev={qIndex.value > 0 || (sequence.value === 'lesson' && stepIndex.value > 0)}
+                canNext={qIndex.value < questions.value.length - 1 || (sequence.value === 'lesson' && stepIndex.value < currentSteps.value.length - 1)}
+                canUndo={canUndo.value} canRedo={canRedo.value} pagesOpen={pagesOpen.value}
+                hasWhiteboard={!!whiteboardScope.value} whiteboardOpen={whiteboardOpen.value} penSettingsOpen={penSettingsOpen.value}
+                onTool={(value: AnnotationTool) => { tool.value = value; textEditor.value = null }}
+                onPrev={prev} onNext={next} onUndo={undo} onRedo={redo}
+                onPages={() => { pagesOpen.value = !pagesOpen.value; penSettingsOpen.value = false }} onBoard={toggleWhiteboard}
+                onPen-settings={() => { penSettingsOpen.value = !penSettingsOpen.value }} />
               <TeachingAids onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
               {tool.value !== 'browse' && <div class="awb-tools" role="toolbar" aria-label="批注工具">
                 <div class="awb-tool-group">
@@ -1324,10 +1339,29 @@ export default defineComponent({
                 </section>
                 : <button type="button" class="ghost sm awb-whiteboard-trigger" aria-expanded="false" aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}>试卷白板 ↓</button>)}
 
+              {penSettingsOpen.value && dock.value !== 'bottom' && <section class="awb-pen-settings" aria-label="快捷画笔设置">
+                <header><b>画笔设置</b><button class="ghost sm" type="button" onClick={() => {penSettingsOpen.value=false}}>关闭</button></header>
+                <div class="awb-pen-mode">
+                  {(['pen','highlighter','eraser'] as AnnotationTool[]).map(item =>
+                    <button type="button" class={['ghost sm', tool.value===item && 'on']} aria-pressed={tool.value===item}
+                      onClick={()=>{ tool.value=item; textEditor.value=null }}>{TOOL_LABELS[item]}</button>)}
+                </div>
+                <div class="awb-quick-colors" aria-label="快捷画笔颜色">
+                  {ANNOTATION_COLORS.map(item => <button key={item} type="button" class={['awb-color',color.value===item && 'on']}
+                    aria-label={'快捷颜色 '+item} aria-pressed={color.value===item} style={{'--ink-color':item}}
+                    onClick={()=>{color.value=item;if(tool.value==='browse'||tool.value==='eraser')tool.value='pen'}} />)}
+                </div>
+                <label class="awb-width">笔粗<input type="range" min="1" max="30" step="1" aria-label="快捷画笔粗细"
+                  value={strokeWidth.value} onInput={e=>{strokeWidth.value=Number((e.target as HTMLInputElement).value)}}/><span>{strokeWidth.value}px</span></label>
+              </section>}
+              {pagesOpen.value && <LecturePageOverview summaries={catalogSummaries.value} current={qIndex.value}
+                onChoose={(index: number) => { selectQuestion(index); pagesOpen.value = false }}
+                onClose={() => { pagesOpen.value = false }} />}
               <footer class="awb-footer" aria-label="讲题操作栏">
                 {focusMode.value && <a class="awb-back" href="/web/" title="返回题库编辑器">← 题库</a>}
                 <button type="button" class={['ghost sm', catalogOpen.value && 'on']} aria-expanded={catalogOpen.value}
                   onClick={() => { catalogOpen.value = !catalogOpen.value }}>目录</button>
+                <button type="button" class="ghost sm" aria-expanded={pagesOpen.value} onClick={() => { pagesOpen.value = !pagesOpen.value }}>题页总览</button>
                 <button type="button" class="ghost" onClick={prev}
                   disabled={qIndex.value === 0 && (!sequence.value || stepIndex.value <= 0)}>← 上一页</button>
                 <span>{progressText.value}</span>
@@ -1364,6 +1398,10 @@ export default defineComponent({
                 <button type="button" class="ghost sm" onClick={() => { focusMode.value = !focusMode.value }}>
                   {focusMode.value ? '退出专注' : '专注'}
                 </button>
+                <label class="awb-dock-setting">快捷栏<select aria-label="快捷栏布局" value={dock.value}
+                  onChange={e=>{dock.value=(e.target as HTMLSelectElement).value as LectureDock;penSettingsOpen.value=false;saveLectureDock(dock.value)}}>
+                  {Object.entries(LECTURE_DOCKS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+                </select></label>
                 <button type="button" class="ghost sm" onClick={() => void toggleFullscreen()}>全屏</button>
               </footer>
               <progress class="awb-progress" aria-label="讲解进度" max={totalQuestions.value} value={qIndex.value + 1} />
