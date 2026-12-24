@@ -9,7 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.ColorRes
 import androidx.core.content.ContextCompat
-import com.lytree.qbank.ui.MaterialRenderer
+import com.lytree.qbank.ui.render.MaterialRenderer
 
 /**
  * 背诵正文的富文本容器：和材料一样按块排——段落 / Markdown 表格 / 图片行，

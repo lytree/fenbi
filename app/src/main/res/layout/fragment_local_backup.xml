@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />

@@ -24,7 +24,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lytree.qbank.data.recite.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbTitleBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -18,7 +18,7 @@ import com.lytree.qbank.databinding.DialogCalcCustomBinding
 import com.lytree.qbank.databinding.DialogCalcHistoryBinding
 import com.lytree.qbank.databinding.DialogCalcResultBinding
 import com.lytree.qbank.databinding.ItemCalcHistoryBinding
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 
 /**
  * 基础计算的选择弹层：题量、自定义题型、历史记录、触控笔说明。

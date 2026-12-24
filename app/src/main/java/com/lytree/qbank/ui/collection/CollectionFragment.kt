@@ -19,7 +19,7 @@ import com.lytree.qbank.databinding.FragmentCollectionBinding
 import com.lytree.qbank.databinding.ItemReviewQuestionBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -2,9 +2,9 @@
  * 学习端数据适配器：只读记录、成绩增量、笔记与交卷幂等重试。
  * 不导入编辑器组件，也不改变现有 `server-api.ts` / `server-edit.ts`。
  */
-import { api, serverMode } from '../../api'
-import { idOfGid, loadServerSession, request, type ServerSession } from '../../server-api'
-import type { RecordDetail } from '../../api'
+import { api, serverMode } from '../../shared/api/api'
+import { idOfGid, loadServerSession, request, type ServerSession } from '../../shared/api/server-api'
+import type { RecordDetail } from '../../shared/api/api'
 import type {
   LearningAnswer, LearningChange, LearningRecord, LearningRubricItem,
 } from './learning-model'

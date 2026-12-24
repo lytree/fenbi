@@ -50,7 +50,7 @@
         android:layout_height="wrap_content">
 
         <!-- 树脊：只画线，不接收触摸（clickable=false 由代码保持默认） -->
-        <com.lytree.qbank.ui.TreeRailView
+        <com.lytree.qbank.ui.widget.TreeRailView
             android:id="@+id/treeRail"
             android:layout_width="@dimen/fb_tree_rail_w"
             android:layout_height="match_parent" />
@@ -181,7 +181,7 @@
                     android:textStyle="bold"
                     tools:text="106." />
 
-                <com.lytree.qbank.ui.WrappingRow
+                <com.lytree.qbank.ui.widget.WrappingRow
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -201,7 +201,7 @@
                     android:visibility="gone"
                     tools:visibility="visible" />
 
-                </com.lytree.qbank.ui.WrappingRow>
+                </com.lytree.qbank.ui.widget.WrappingRow>
 
                 <!-- 标记（图钉）/ 笔（手写标注，长按写笔记）/ 收藏（星） -->
                 <ImageView
@@ -320,7 +320,7 @@
                         android:textSize="@dimen/fb_text_item_sub"
                         android:textStyle="bold" />
 
-                    <com.lytree.qbank.ui.WrappingRow
+                    <com.lytree.qbank.ui.widget.WrappingRow
                         android:id="@+id/chipsBox"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"

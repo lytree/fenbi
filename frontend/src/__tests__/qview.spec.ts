@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   answerText, gridHtml, materialCardHtml, materialGroupHtml, materialHeadHtml,
   normKeys, noteActionHtml, optionListHtml, writeZoneHtml,
-} from '../qview'
+} from '../shared/render/qview'
 
 /**
  * 六种题型的共用渲染：单选圆徽标、多选/不定项方徽标、判断勾叉、

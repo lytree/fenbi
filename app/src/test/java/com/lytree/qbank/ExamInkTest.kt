@@ -1,7 +1,7 @@
 package com.lytree.qbank
 
 import android.view.MotionEvent
-import com.lytree.qbank.ui.InkOverlay
+import com.lytree.qbank.ui.annotation.InkOverlay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

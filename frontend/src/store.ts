@@ -4,9 +4,9 @@ import {
   currentSheet, focusQuestion, groupAt, loadSets, refreshGroups, resetFilters,
   showErrors, state, toast, ui,
 } from './features/editor/paper-store'
-import { api, serverMode } from './api'
-import { qtextDiagnostics } from './markdown'
-import { hasScoringBasis } from './spec'
+import { api, serverMode } from './shared/api/api'
+import { qtextDiagnostics } from './shared/render/markdown'
+import { hasScoringBasis } from './shared/domain/spec'
 
 export { state, ui } from './features/editor/paper-store'
 export {
@@ -18,10 +18,10 @@ export type { SetNode } from './features/editor/paper-store'
 import {
   loadServerSession, normalizeMediaPath, serverDeleteFile, serverFiles, serverFilePath, serverUploadFile, serverUpdatePaperMetadata,
   serverSets, serverPapers, ServerRequestError, type ServerSession,
-} from './server-api'
+} from './shared/api/server-api'
 import type {
   DedupeResponse, PublishResponse, SearchHit, SearchResponse,
-} from './api'
+} from './shared/api/api'
 import type {
   BankOverview, DifficultyFilter,
   EditorPaper, EditorView, Filter, Group, Issue, LibraryCatalog, LibraryItem,
@@ -31,16 +31,16 @@ import type {
   ReciteSubjectInfo, ResourceFile, Sheet, SubjectFilter,
   TypeFilter, WireSheet, WordItem, PaperProfile, Publication,
 } from './types'
-import { formatTime, nextUid } from './util'
-import { parsePasted } from './paste'
+import { formatTime, nextUid } from './shared/core/util'
+import { parsePasted } from './features/editor/paste'
 // Excel 解析器（含 xlsx 大依赖）仅在真正导入时动态加载，避免常驻编辑器启动内存。
 import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './features/editor/importx'
-import { typeName } from './xingce'
+import { typeName } from './shared/domain/xingce'
 import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts, lessonDraftState, getLessonDraft } from './features/lesson/lesson-draft'
 import {
   gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError,
   type SpecObject,
-} from './spec'
+} from './shared/domain/spec'
 import { hasBlockingIssues, reviewQuestions } from './features/editor/import-review'
 
 /* ------------------------------------------------------------------ 常量 */

@@ -1,17 +1,17 @@
 import {
   computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue'
-import AiExplainDialog from '../AiExplainDialog'
+import AiExplainDialog from '../grading/AiExplainDialog'
 import LearningGrading from './LearningGrading'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../../types'
 import { answerToQuestion } from '../../features/learning/learning-model'
-import { referenceAnswerFallback } from '../../spec'
-import { renderInline, renderMaterial, renderStem } from '../../markdown'
-import { theme, toggleTheme } from '../../theme'
-import { answerText, normKeys, optionListHtml } from '../../qview'
+import { referenceAnswerFallback } from '../../shared/domain/spec'
+import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
+import { theme, toggleTheme } from '../../shared/ui/theme'
+import { answerText, normKeys, optionListHtml } from '../../shared/render/qview'
 import { askText, toast, TYPE_LABEL } from '../../features/editor/paper-store'
-import { api } from '../../api'
+import { api } from '../../shared/api/api'
 import {
   appendManualAction, loadReviewData, projectReviewStates, questionGidOf, reviewUi,
   setFavoriteByGid,

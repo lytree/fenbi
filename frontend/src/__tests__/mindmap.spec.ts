@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import MindMapPane from '../components/MindMapPane'
+import MindMapPane from '../components/workspace/MindMapPane'
 import {
   addMindMapChild, addMindMapSibling, indentMindMapNode, mindMapIssue, mindMapLocate,
   mindmap, moveMindMapNode, outdentMindMapNode, removeMindMapNode, toggleMindMapTopic,

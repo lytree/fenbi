@@ -8,9 +8,9 @@
 import { reactive, ref } from 'vue'
 import type { Question } from '../../types'
 import { currentQuestions, currentSheet, openClientSet, state, toast } from '../editor/paper-store'
-import { clientApi as api, serverMode } from '../../client-api'
-import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis } from '../../spec'
-import { normKeys } from '../../qview'
+import { clientApi as api, serverMode } from '../../shared/api/client-api'
+import { responseSpecOf, specItems, specObject, splitAnswerBlanks, hasScoringBasis } from '../../shared/domain/spec'
+import { normKeys } from '../../shared/render/qview'
 import {
   canReveal, resolveSession, type SessionOverrides, type SessionPreset, type SessionSettings,
 } from './session'

@@ -11,7 +11,7 @@ import {
   type ServerPaperSummary,
   type ServerSession,
   type ServerSet,
-} from '../../server-api'
+} from '../../shared/api/server-api'
 
 export type Role = 'admin' | 'teacher' | 'student'
 

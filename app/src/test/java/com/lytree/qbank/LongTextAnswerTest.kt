@@ -6,10 +6,10 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.data.model.TaskKind
-import com.lytree.qbank.ui.LongTextAnswer
-import com.lytree.qbank.ui.LongTextRules
-import com.lytree.qbank.ui.PaperTextConfig
-import com.lytree.qbank.ui.isLongTextAnswer
+import com.lytree.qbank.ui.exam.LongTextAnswer
+import com.lytree.qbank.ui.exam.LongTextRules
+import com.lytree.qbank.ui.exam.PaperTextConfig
+import com.lytree.qbank.ui.exam.isLongTextAnswer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -23,8 +23,8 @@ import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.data.model.WordCategory
 import com.lytree.qbank.databinding.FragmentWordsBinding
-import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.widget.FbTitleBar
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.recite.RecitePage
 import kotlinx.coroutines.CancellationException

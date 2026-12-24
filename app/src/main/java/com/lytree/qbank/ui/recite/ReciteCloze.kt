@@ -11,7 +11,7 @@ import android.text.style.TypefaceSpan
 import android.text.style.UnderlineSpan
 import androidx.core.content.ContextCompat
 import com.lytree.qbank.R
-import com.lytree.qbank.ui.InlineMarkdown
+import com.lytree.qbank.ui.render.InlineMarkdown
 
 /**
  * 挖空段落的渲染：大纲页、聚焦背诵页和常识卡片流共用这一份。

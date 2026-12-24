@@ -94,7 +94,7 @@
                         android:layout_weight="1"
                         android:text="@string/calc_pen_label" />
 
-                    <com.lytree.qbank.ui.FbSwitchView
+                    <com.lytree.qbank.ui.widget.FbSwitchView
                         android:id="@+id/swPen"
                         style="@style/FbSwitch" />
                 </LinearLayout>

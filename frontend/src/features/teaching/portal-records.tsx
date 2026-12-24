@@ -3,7 +3,7 @@ import {
   errorMessage, formatDateTime, formatDuration, mergeGradedAnswers, portalApi,
   type ClassRoom, type RecordAnswer, type RecordDetail, type RecordSummary, type Student,
 } from './portal-api'
-import { renderStem } from '../../markdown'
+import { renderStem } from '../../shared/render/markdown'
 import {
   answerText, Badge, Empty, ErrorNotice, Field, Icon, Loading, Modal, PageHead, portalNotify,
 } from './portal-ui'

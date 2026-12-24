@@ -3,7 +3,7 @@ import {
   errorMessage, portalApi,
   type ImportCandidate, type ImportIssue, type ImportResult,
 } from './portal-api'
-import type { ServerLibrary, ServerPaperSummary, ServerSet } from '../../server-api'
+import type { ServerLibrary, ServerPaperSummary, ServerSet } from '../../shared/api/server-api'
 import {
   Badge, Empty, ErrorNotice, Field, Icon, Loading, Modal, PageHead, answerText,
 } from './portal-ui'

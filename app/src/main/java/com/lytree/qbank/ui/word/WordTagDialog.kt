@@ -13,7 +13,7 @@ import com.lytree.qbank.R
 import com.lytree.qbank.data.model.WordTagCount
 import com.lytree.qbank.databinding.DialogWordTagsBinding
 import com.lytree.qbank.databinding.ItemWordTagBinding
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 
 /**
  * 标签筛选弹窗：一个分类下的所有细分标签，多选，标签之间取并集。

@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { loadServerSession } from '../../server-api'
+import { loadServerSession } from '../../shared/api/server-api'
 export type EditorJobKind = 'import' | 'grading' | 'check' | 'publish' | 'workspace'
 export type EditorJobStatus = 'pending' | 'running' | 'success' | 'failed' | 'cancelled'
 export interface EditorJob {

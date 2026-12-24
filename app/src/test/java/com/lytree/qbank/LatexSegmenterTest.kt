@@ -1,7 +1,7 @@
 package com.lytree.qbank
 
-import com.lytree.qbank.ui.LatexSegment
-import com.lytree.qbank.ui.LatexSegmenter
+import com.lytree.qbank.ui.render.LatexSegment
+import com.lytree.qbank.ui.render.LatexSegmenter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

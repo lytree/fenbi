@@ -6,7 +6,7 @@
     android:background="@color/fb_page_bg"
     android:orientation="vertical">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
@@ -176,7 +176,7 @@
                     android:paddingEnd="@dimen/fb_content_padding_h"
                     android:paddingBottom="24dp" />
 
-                <com.lytree.qbank.ui.LessonInkPadView
+                <com.lytree.qbank.ui.lesson.LessonInkPadView
                     android:id="@+id/lessonInkOverlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"

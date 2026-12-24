@@ -1,5 +1,9 @@
 package com.lytree.qbank.ui
 
+import com.lytree.qbank.ui.layout.ScreenAdapt
+import com.lytree.qbank.ui.layout.applySystemBarColors
+import com.lytree.qbank.ui.layout.applySystemBarIcons
+
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity

@@ -18,8 +18,8 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.ActivityPaperDetailBinding
 import com.lytree.qbank.databinding.ItemQuestionBinding
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.MaterialRenderer
-import com.lytree.qbank.ui.applyNavBarBottomPadding
+import com.lytree.qbank.ui.render.MaterialRenderer
+import com.lytree.qbank.ui.layout.applyNavBarBottomPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -186,7 +186,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             b.stemRich.visibility = View.GONE
             b.stemRich.removeAllViews()
             b.tvStem.visibility = View.VISIBLE
-            b.tvStem.text = com.lytree.qbank.ui.InlineMarkdown.render(ctx, q.stem)
+            b.tvStem.text = com.lytree.qbank.ui.render.InlineMarkdown.render(ctx, q.stem)
         }
         b.tvOptions.text = q.options.joinToString("\n") {
             "${it.key}. ${MaterialRenderer.optionSummary(it.text)}"
@@ -261,7 +261,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
                     )
                 } else {
                     b.analysisRich.addView(
-                        com.lytree.qbank.ui.MathRenderer.buildParagraph(
+                        com.lytree.qbank.ui.render.MathRenderer.buildParagraph(
                             ctx, "解析：${q.analysis}", night = false, fontSp = 13f,
                         )
                     )

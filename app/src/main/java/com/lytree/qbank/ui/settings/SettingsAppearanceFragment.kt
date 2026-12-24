@@ -6,8 +6,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.addCallback
 import com.lytree.qbank.databinding.FragmentSettingsAppearanceBinding
-import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.ScreenAdapt
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.layout.ScreenAdapt
 
 /**
  * 外观与阅读：把答题页「更多」面板里的显示偏好提前到设置页。

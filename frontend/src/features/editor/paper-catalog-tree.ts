@@ -1,5 +1,5 @@
 
-import {setTree,type SetNode} from '../../suite-tree'
+import {setTree,type SetNode} from './suite-tree'
 import type {PaperSetInfo} from '../../types'
 
 export interface PaperCatalogNode {

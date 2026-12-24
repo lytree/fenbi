@@ -10,8 +10,8 @@
  * 未作答、待评、缺答案和背题不产生事件（Task 9 TR-9.2 / TR-9.4）。
  */
 import { reactive } from 'vue'
-import { api, serverMode } from '../../api'
-import type { RecordDetail, RecordInfo } from '../../api'
+import { api, serverMode } from '../../shared/api/api'
+import type { RecordDetail, RecordInfo } from '../../shared/api/api'
 import type { Question, Sheet } from '../../types'
 
 export const REVIEW_INTERVALS = [1, 2, 4, 7, 15, 30] as const

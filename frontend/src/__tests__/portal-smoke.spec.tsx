@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import PortalLogin from '../features/teaching/portal-login'
 import PortalRecordsPage from '../features/teaching/portal-records'
-import { saveServerSession } from '../server-api'
+import { saveServerSession } from '../shared/api/server-api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response

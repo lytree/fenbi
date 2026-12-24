@@ -8,7 +8,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
@@ -33,14 +33,14 @@
 
             <LinearLayout style="@style/FbCard">
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowServer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
 
                 <View style="@style/FbDividerInset" />
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowSync"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
@@ -63,7 +63,7 @@
 
             <LinearLayout style="@style/FbCard">
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowData"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
@@ -87,14 +87,14 @@
 
             <LinearLayout style="@style/FbCard">
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowAppearance"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
 
                 <View style="@style/FbDividerInset" />
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowPractice"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
@@ -103,7 +103,7 @@
                     android:id="@+id/reviewDivider"
                     style="@style/FbDividerInset" />
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowReview"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
@@ -120,14 +120,14 @@
 
             <LinearLayout style="@style/FbCard">
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowAi"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
 
                 <View style="@style/FbDividerInset" />
 
-                <com.lytree.qbank.ui.FbSettingRow
+                <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/rowAbout"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />

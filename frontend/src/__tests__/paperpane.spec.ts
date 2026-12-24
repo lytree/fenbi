@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import PreviewPane from '../components/PreviewPane'
+import PreviewPane from '../components/editor/PreviewPane'
 import { state } from '../store'
 
 /**

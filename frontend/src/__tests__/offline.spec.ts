@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ServerPaper } from '../server-api'
+import type { ServerPaper } from '../shared/api/server-api'
 import {
   closeOfflineDatabase, currentOfflineOwner, deleteLocalRecord, deleteOfflineDatabase,
   deletePaperContent, getLocalRecord, getPackage, listLocalRecords, listOutbox,

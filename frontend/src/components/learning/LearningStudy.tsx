@@ -5,7 +5,7 @@ import type { SessionPreset } from '../../features/exam/session'
 import type { LearningRecordSummary } from '../../features/learning/learning-api'
 import type { ReviewState } from '../../features/learning/review'
 import { learningApi } from '../../features/learning/learning-api'
-import { serverMode } from '../../api'
+import { serverMode } from '../../shared/api/api'
 import { loadQuestionSheetsForGids, toast } from '../../features/editor/paper-store'
 import {
   appendManualAction, collectReviewQuestions, loadReviewData, queryReview,
@@ -13,7 +13,7 @@ import {
 } from '../../features/learning/review'
 import { formatPercent, computeLearningStats } from '../../features/learning/learning-stats'
 import { openLearningLibrary, openLearningStudy, resolveStudyTab, type StudyTab } from '../../features/learning/learning-shell'
-import { reviewTasksEnabled } from '../../platform'
+import { reviewTasksEnabled } from '../../shared/core/platform'
 import LearningRecordsPanel from './LearningRecordsPanel'
 
 /**

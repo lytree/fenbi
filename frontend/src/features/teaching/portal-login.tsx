@@ -1,5 +1,5 @@
 import { defineComponent, ref } from 'vue'
-import { clearServerSession } from '../../server-api'
+import { clearServerSession } from '../../shared/api/server-api'
 import { errorMessage, portalLogin, type AuthResponse } from './portal-api'
 import { Icon } from './portal-ui'
 

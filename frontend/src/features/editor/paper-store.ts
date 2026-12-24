@@ -1,5 +1,5 @@
-import {setTree,type SetNode} from '../../suite-tree'
-export {setTree,type SetNode} from '../../suite-tree'
+import {setTree,type SetNode} from './suite-tree'
+export {setTree,type SetNode} from './suite-tree'
 /**
  * 试卷共享状态：编辑器与非编辑学习端共用。
  *
@@ -7,7 +7,7 @@ export {setTree,type SetNode} from '../../suite-tree'
  * 编辑器自动草稿等写流程。编辑器专属状态与动作仍在 `store.ts`，并从这里再导出。
  */
 import { reactive } from 'vue'
-import { clientApi } from '../../client-api'
+import { clientApi } from '../../shared/api/client-api'
 import { currentOfflineOwner, loadCatalog, saveCatalog } from '../learning/offline-db'
 import { offlinePaperResponse } from '../learning/offline-content'
 import type {
@@ -15,7 +15,7 @@ import type {
   PaperSetInfo, Question, QuestionType, ResourceFile, Sheet, SubjectFilter,
   TypeFilter,
 } from '../../types'
-import { nextUid } from '../../util'
+import { nextUid } from '../../shared/core/util'
 import type { ParsedSheet, BackfillPlan, ImportNote, BackfillEntry } from './importx'
 
 export const TYPE_LABEL: Record<QuestionType, string> = {

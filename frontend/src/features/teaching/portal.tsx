@@ -3,7 +3,7 @@ import {
   changeOwnPassword, errorMessage, loadMe, onUnauthorized,
   portalSession, type Session,
 } from './portal-api'
-import { clearServerSession } from '../../server-api'
+import { clearServerSession } from '../../shared/api/server-api'
 import PortalLogin from './portal-login'
 import PortalOverviewPage from './portal-overview'
 import PortalRecordsPage from './portal-records'

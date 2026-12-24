@@ -1,5 +1,7 @@
 package com.lytree.qbank.ui
 
+import com.lytree.qbank.ui.layout.applyNavBarBottomPadding
+
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment

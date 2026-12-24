@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../features/learning/learning-api', () => ({
   learningApi: { records: vi.fn().mockResolvedValue([]), record: vi.fn() },
 }))
-vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
+vi.mock('../shared/api/api', () => ({ serverMode: mocks.serverMode }))
 vi.mock('../features/editor/paper-store', () => ({
   state: { sets: [{ id: 1, title: '甲',paperCount:2,questionCount:1 }, { id: 2, title: '乙',parentId:1,paperCount:1,questionCount:1 }], paper: { id: 1, name: '测试卷', sheets: mocks.sheets } },
   openClientSet: mocks.openClientSet,

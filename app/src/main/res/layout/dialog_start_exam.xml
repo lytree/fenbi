@@ -88,7 +88,7 @@
             android:textColor="@color/fb_text_title"
             android:textSize="@dimen/fb_text_body_size" />
 
-        <com.lytree.qbank.ui.FbSwitchView
+        <com.lytree.qbank.ui.widget.FbSwitchView
             android:id="@+id/switchUnanswered"
             android:layout_width="48dp"
             android:layout_height="48dp"

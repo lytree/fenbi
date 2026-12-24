@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import LibraryTransfer from '../components/LibraryTransfer'
+import LibraryTransfer from '../components/library/LibraryTransfer'
 
 afterEach(() => vi.restoreAllMocks())
 

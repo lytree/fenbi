@@ -1,6 +1,6 @@
 package com.lytree.qbank
 
-import com.lytree.qbank.ui.InlineMarkdown
+import com.lytree.qbank.ui.render.InlineMarkdown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

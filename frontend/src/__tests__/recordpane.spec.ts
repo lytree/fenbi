@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import RecordsPane from '../components/RecordsPane'
+import RecordsPane from '../components/records/RecordsPane'
 import { state } from '../store'
 
 /**

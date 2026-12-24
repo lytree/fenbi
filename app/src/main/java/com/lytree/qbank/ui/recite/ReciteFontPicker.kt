@@ -2,7 +2,7 @@ package com.lytree.qbank.ui.recite
 
 import android.content.Context
 import com.lytree.qbank.R
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 
 /**
  * 顶栏「A小 / A中 / A大」的选字号弹层。

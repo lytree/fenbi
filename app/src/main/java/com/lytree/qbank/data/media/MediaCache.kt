@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 服务端图片（`/v1/files/{id}`）的本地缓存（docs/25 §7、Task 7）。
  *
- * 题库里的配图在服务端是媒体记录，端上必须落成真实文件才能交给 [com.lytree.qbank.ui.ImageLoader]。
+ * 题库里的配图在服务端是媒体记录，端上必须落成真实文件才能交给 [com.lytree.qbank.ui.render.ImageLoader]。
  * 这里只做三件事：按 id 下载、原子落盘、按 id 查本地文件；**不碰**用户的本地图片、
  * 作答记录或数据库，单个资源失败也不影响其他资源。
  */

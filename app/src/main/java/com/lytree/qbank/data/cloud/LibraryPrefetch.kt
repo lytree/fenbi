@@ -6,8 +6,8 @@ import com.lytree.qbank.data.formula.FormulaRepository
 import com.lytree.qbank.data.formula.FormulaRequest
 import com.lytree.qbank.data.media.MediaCache
 import com.lytree.qbank.data.media.MediaPrefs
-import com.lytree.qbank.ui.LatexSegment
-import com.lytree.qbank.ui.LatexSegmenter
+import com.lytree.qbank.ui.render.LatexSegment
+import com.lytree.qbank.ui.render.LatexSegmenter
 
 /**
  * 拉库之后的资源预取（docs/25 §7、Task 7）。

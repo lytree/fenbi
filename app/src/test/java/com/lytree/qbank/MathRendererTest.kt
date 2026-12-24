@@ -1,6 +1,6 @@
 package com.lytree.qbank
 
-import com.lytree.qbank.ui.MathRenderer
+import com.lytree.qbank.ui.render.MathRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

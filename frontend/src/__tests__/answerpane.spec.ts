@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import AnswerPane from '../components/AnswerPane'
+import AnswerPane from '../components/editor/AnswerPane'
 import { currentQuestions, state } from '../store'
 
 /**

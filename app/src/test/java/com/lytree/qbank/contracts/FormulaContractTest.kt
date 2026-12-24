@@ -3,8 +3,8 @@ package com.lytree.qbank.contracts
 import com.lytree.qbank.data.formula.FormulaAsset
 import com.lytree.qbank.data.formula.FormulaKey
 import com.lytree.qbank.data.formula.FormulaRequest
-import com.lytree.qbank.ui.LatexSegment
-import com.lytree.qbank.ui.LatexSegmenter
+import com.lytree.qbank.ui.render.LatexSegment
+import com.lytree.qbank.ui.render.LatexSegmenter
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

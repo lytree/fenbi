@@ -9,10 +9,10 @@ import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.databinding.ViewFbAnswerBlockBinding
-import com.lytree.qbank.ui.AnswerBlock
-import com.lytree.qbank.ui.AnswerDisplayPolicy
-import com.lytree.qbank.ui.WrappingRow
-import com.lytree.qbank.ui.reportWrongIndices
+import com.lytree.qbank.ui.exam.AnswerBlock
+import com.lytree.qbank.ui.widget.AnswerDisplayPolicy
+import com.lytree.qbank.ui.widget.WrappingRow
+import com.lytree.qbank.ui.record.reportWrongIndices
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith

@@ -1,4 +1,4 @@
-import { ServerRequestError, loadServerSession, request, type ServerSession } from '../../server-api'
+import { ServerRequestError, loadServerSession, request, type ServerSession } from '../../shared/api/server-api'
 import type { AnnotationConflictDetails, AnnotationDto, AnnotationScope } from './annotation-model'
 import type { LessonScript } from '../lesson/lesson'
 

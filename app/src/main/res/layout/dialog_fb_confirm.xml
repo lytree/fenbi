@@ -17,7 +17,7 @@
         tools:text="确认操作"
         tools:visibility="visible" />
 
-    <com.lytree.qbank.ui.FbDialogScrollView
+    <com.lytree.qbank.ui.widget.FbDialogScrollView
         android:id="@+id/scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -30,7 +30,7 @@
             android:textIsSelectable="true"
             tools:text="您当前还有题目未完成作答，且本系统不支持二次提交。提交后将无法补充录入剩余题目答案，确定交卷吗？" />
 
-    </com.lytree.qbank.ui.FbDialogScrollView>
+    </com.lytree.qbank.ui.widget.FbDialogScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"

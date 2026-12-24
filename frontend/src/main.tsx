@@ -1,17 +1,17 @@
 import { createApp } from 'vue'
 import App from './App'
-import FullView from './components/FullView'
-import { standalonePreview } from './components/WorkspacePage'
+import FullView from './components/layout/FullView'
+import { standalonePreview } from './components/workspace/WorkspacePage'
 import { useWorkspaces } from './features/workspace/workspaces'
-import { initTheme } from './theme'
-import { initScale } from './scale'
+import { initTheme } from './shared/ui/theme'
+import { initScale } from './shared/ui/scale'
 import PortalApp from './features/teaching/portal'
 import PortalLogin from './features/teaching/portal-login'
 import { portalSession } from './features/teaching/portal-api'
 import './features/teaching/portal.css'
-import { FULL_PANE_LABEL, readFullQuery } from './fullview'
-import { clearServerSession } from './server-api'
-import { installFormulaRuntime } from './formula-runtime'
+import { FULL_PANE_LABEL, readFullQuery } from './shared/ui/fullview'
+import { clearServerSession } from './shared/api/server-api'
+import { installFormulaRuntime } from './shared/render/formula-runtime'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
 import './features/editor/editor-v2.scss'
@@ -56,7 +56,7 @@ if ((hostedOnServer || versionView) && !signedIn) {
   createApp(standalonePreview(useWorkspaces().progressKey)).mount('#app')
 } else if (versionView) {
   document.title = '历史版本 · 题库'
-  void import('./components/VersionView').then(({ default: VersionView }) => {
+  void import('./components/system/VersionView').then(({ default: VersionView }) => {
     createApp(VersionView, { gid: params.get('paper') ?? '', id: params.get('version') ?? '' }).mount('#app')
   })
 } else if (full) {

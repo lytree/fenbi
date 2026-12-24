@@ -1,26 +1,26 @@
-import { useActionMenu } from '../action-menu'
+import { useActionMenu } from '../common/action-menu'
 import { computed, defineComponent, nextTick, onMounted, shallowRef, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type {
   LibraryCatalog, LibraryItem, MindMapCatalog, MindMapNode, MindMapTopic, ReciteCard,
   ReciteCatalog, ReciteSubjectInfo, WordItem,
 } from '../../types'
-import { api } from '../../api'
-import { renderRecite } from '../../markdown'
-import { theme } from '../../theme'
+import { api } from '../../shared/api/api'
+import { renderRecite } from '../../shared/render/markdown'
+import { theme } from '../../shared/ui/theme'
 import { paginate } from '../../features/learning/learning-stats'
 import { currentOfflineOwner, loadCatalog, saveCatalog } from '../../features/learning/offline-db'
 import { openLearningRecite, openTrainingList, type ReciteDomain } from '../../features/learning/learning-shell'
-import { trainingTitles } from '../TrainingList'
+import { trainingTitles } from '../exam/TrainingList'
 import {
   RECITE_DOMAIN_LABEL, commonCardKey, filterReciteRows, lastReciteItem, libraryItemKey,
   loadReciteProgress, reciteCounts, setReciteAction, wordKey, mindMapTopicKey,
   type ReciteFilter, type ReciteProgressData, type ReciteProgressRow,
 } from '../../features/workspace/recite-model'
-import ReciteDrill from '../ReciteDrill'
-import WorkspacePage from '../WorkspacePage'
+import ReciteDrill from '../workspace/ReciteDrill'
+import WorkspacePage from '../workspace/WorkspacePage'
 import { useWorkspaces } from '../../features/workspace/workspaces'
-import MindMapGraph from '../MindMapGraph'
+import MindMapGraph from '../workspace/MindMapGraph'
 
 type PoliticsView = 'outline' | 'mindmap'
 

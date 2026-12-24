@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
-import WordsPane from '../components/WordsPane'
+import WordsPane from '../components/workspace/WordsPane'
 import { recite } from '../store'
 
 it('分页栏独立于词条滚动区，末页仍可返回首页', async () => {

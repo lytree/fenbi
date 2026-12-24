@@ -6,7 +6,7 @@ import type {
   DeleteLearningRecordOptions, DeleteLearningRecordResult, LearningRecordSummary,
 } from '../../features/learning/learning-api'
 import { formatDuration } from '../../features/learning/learning-model'
-import { loadServerSession } from '../../server-api'
+import { loadServerSession } from '../../shared/api/server-api'
 import { learningClient, registerLearningClient } from '../../features/learning/learning-client'
 import type { RecordBackupVersion } from '../../features/learning/learning-api'
 import {
