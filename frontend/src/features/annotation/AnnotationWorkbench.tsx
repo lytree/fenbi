@@ -1,5 +1,7 @@
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue'
 import AnnotationCanvas from './annotation-canvas'
+import TeachingAids from './TeachingAids'
+import { downloadWhiteboardPng } from './whiteboard-export'
 import {
   conflictDetails, errorMessage, isConflict, loadAnnotation, loadAnnotationContext,
   loadAnnotationPaper, loadAnnotationRecord, loadAnnotationScript, saveAnnotation,
@@ -7,7 +9,7 @@ import {
 } from './annotation-api'
 import {
   ANNOTATION_COLORS, ANNOTATION_LIMITS, cloneDoc, createId, docJson, emptyDoc,
-  fallbackFingerprint, parseAnnotationDoc, scopeKey, strokeNearPoint, paperWhiteboardScope, WHITEBOARD_HEIGHT,
+  fallbackFingerprint, parseAnnotationDoc, scopeKey, strokeNearPoint, paperWhiteboardScope, WHITEBOARD_HEIGHT, WHITEBOARD_PAGES, boardBackground, type BoardBackground,
   type AnnotationDoc, type AnnotationPoint, type AnnotationScope, type AnnotationTextNote,
   type AnnotationTool,
 } from './annotation-model'
@@ -54,6 +56,7 @@ interface PickerPaper extends ServerPaperSummary {
 
 const TOOL_LABELS: Record<AnnotationTool, string> = {
   browse: '浏览',
+  select: '选择',
   pen: '画笔',
   highlighter: '荧光',
   eraser: '橡皮',
@@ -61,6 +64,8 @@ const TOOL_LABELS: Record<AnnotationTool, string> = {
   arrow: '箭头',
   rectangle: '矩形',
   ellipse: '椭圆',
+  triangle: '三角形',
+  diamond: '菱形',
   text: '文字',
 }
 
@@ -125,6 +130,7 @@ export default defineComponent({
     const catalogOpen = ref(false)
     const focusMode = ref(true)
     const whiteboardOpen = ref(false)
+    const boardPage = ref(1)
     let previousTool: AnnotationTool = 'browse'
     const footerHovered = ref(false)
     const footerTapped = ref(false)
@@ -225,9 +231,9 @@ export default defineComponent({
       return scopeFor(q, currentStep.value, stepIndex.value)
     })
 
-    const whiteboardScope = computed(() => paperWhiteboardScope(context.value?.paperGid || ''))
+    const whiteboardScope = computed(() => paperWhiteboardScope(context.value?.paperGid || '', boardPage.value))
     const currentScope = computed(() => whiteboardOpen.value ? whiteboardScope.value : questionScope.value)
-    const isWhiteboardScope = (scope: AnnotationScope) => scope.pageKey === 'paper-whiteboard:v1' && !scope.questionGid && !scope.recordGid
+    const isWhiteboardScope = (scope: AnnotationScope) => (scope.pageKey === 'paper-whiteboard:v1' || scope.pageKey.startsWith('paper-whiteboard:v1:')) && !scope.questionGid && !scope.recordGid
     const surfaceHeight = (scope: AnnotationScope) => isWhiteboardScope(scope) ? WHITEBOARD_HEIGHT : pageHeight.value
     const draftKey = (scope: AnnotationScope) => {
       // 保留旧题页草稿键；试卷白板额外绑定服务器地址，避免同名跨服务器账号串稿。
@@ -463,6 +469,15 @@ export default defineComponent({
       ensureActivePage()
     }
 
+    const switchBoardPage = (page: number) => {
+      if (!whiteboardOpen.value || !Number.isInteger(page) || page < 1 || page > WHITEBOARD_PAGES || page === boardPage.value) return
+      const state = activePage.value
+      if (state?.dirty) { writeLocalDraft(state); void savePage(state) }
+      textEditor.value = null
+      boardPage.value = page
+      ensureActivePage()
+    }
+
     const rememberHistory = (state: PageState) => {
       try {
         state.history.push(cloneDoc(state.doc))
@@ -525,14 +540,33 @@ export default defineComponent({
       if (!state || state.status === 'conflict') return
       const board = isWhiteboardScope(state.scope)
       const ok = await askConfirm(
-        board ? '清空试卷白板？' : '清空当前页？',
-        board ? '清空本卷白板的笔迹与文字，不影响任何题页批注。此操作可撤销，清空后自动保存。' : '确定清空当前页的全部笔迹和文字吗？此操作可撤销，清空后会自动保存。',
+        board ? '清空当前板书页？' : '清空当前页？',
+        board ? '清空当前板书页的笔迹与文字，不影响其他板书或题页批注。此操作可撤销，清空后自动保存。' : '确定清空当前页的全部笔迹和文字吗？此操作可撤销，清空后会自动保存。',
         '清空',
       )
       if (!ok || toRaw(activePage.value) !== toRaw(state)) return
       rememberHistory(state)
+      const background = boardBackground(state.doc)
       state.doc = emptyDoc(surfaceHeight(state.scope))
+      if (board) state.doc.boardBackground = background
       markChanged(true)
+    }
+
+    const setBoardBackground = (background: BoardBackground) => {
+      const state = activePage.value
+      if (!state?.loaded || !isWhiteboardScope(state.scope) || state.status === 'conflict' || (state.status === 'error' && !state.dirty)) return
+      if (boardBackground(state.doc) === background) return
+      beforeEdit()
+      state.doc.boardBackground = background
+      markChanged(true)
+    }
+
+    const exportBoard = async () => {
+      const state = activePage.value
+      const canvas = root.value?.querySelector<HTMLCanvasElement>('.awb-whiteboard canvas')
+      if (!state?.loaded || !canvas || !isWhiteboardScope(state.scope)) return
+      try { await downloadWhiteboardPng(canvas, state.doc, (paperName.value || '试卷') + ' - 白板' + boardPage.value) }
+      catch (error) { globalMessage.value = errorMessage(error) }
     }
 
     const saveLocalBackup = (name: string, doc: unknown) => {
@@ -1150,6 +1184,7 @@ export default defineComponent({
               : null}
 
             <main class="awb-main">
+              <TeachingAids onZoom-in={()=>changeZoom(0.15)} onZoom-out={()=>changeZoom(-0.15)} onFit={fitSlide} />
               {tool.value !== 'browse' && <div class="awb-tools" role="toolbar" aria-label="批注工具">
                 <div class="awb-tool-group">
                   {(Object.keys(TOOL_LABELS) as AnnotationTool[]).filter(item => item !== 'browse').map(item => (
@@ -1161,7 +1196,7 @@ export default defineComponent({
                       onClick={() => { tool.value = item; textEditor.value = null }}
                     >
                       <span aria-hidden="true">{{ pen: '✎', highlighter: '▰', line: '╱', arrow: '↗',
-                        rectangle: '▭', ellipse: '◯', eraser: '⌫', text: 'T', browse: '' }[item]}</span>
+                        rectangle: '▭', ellipse: '◯', triangle: '△', diamond: '◇', select: '↖', eraser: '⌫', text: 'T', browse: '' }[item]}</span>
                       {TOOL_LABELS[item]}
                     </button>
                   ))}
@@ -1280,8 +1315,19 @@ export default defineComponent({
                       : <button type="button" class="ghost sm" disabled={!state?.dirty || state.saving} onClick={saveActiveNow}>保存白板</button>}
                     <button type="button" class="ghost sm on" aria-expanded="true" aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}>收起白板 ↑</button>
                   </header>
+                  <div class="awb-board-controls" aria-label="板书页工具">
+                    <button type="button" class="ghost sm" disabled={boardPage.value===1} onClick={()=>switchBoardPage(boardPage.value-1)}>上一板</button>
+                    <label>板书页<select aria-label="板书页" value={boardPage.value} onChange={e=>switchBoardPage(Number((e.target as HTMLSelectElement).value))}>
+                      {Array.from({length:WHITEBOARD_PAGES},(_,i)=><option key={i+1} value={i+1}>第 {i+1} 页</option>)}
+                    </select></label>
+                    <button type="button" class="ghost sm" disabled={boardPage.value===WHITEBOARD_PAGES} onClick={()=>switchBoardPage(boardPage.value+1)}>下一板</button>
+                    <label>背景<select aria-label="白板背景" value={boardBackground(state?.doc)} disabled={!state?.loaded || state.status==='conflict'} onChange={e=>setBoardBackground((e.target as HTMLSelectElement).value as BoardBackground)}>
+                      <option value="white">空白</option><option value="grid">方格</option><option value="lines">横线</option><option value="dots">点阵</option>
+                    </select></label>
+                    <button type="button" class="ghost sm awb-board-export" disabled={!state?.loaded} onClick={()=>void exportBoard()}>导出板书 PNG</button>
+                  </div>
                   <div class="awb-whiteboard-scroll">
-                    <div class={['awb-whiteboard-surface', `tool-${tool.value}`]} aria-label="本卷白板画布">
+                    <div class={['awb-whiteboard-surface', 'board-'+boardBackground(state?.doc), `tool-${tool.value}`]} aria-label="本卷白板画布">
                       {state?.loaded && !state.doc.strokes.length && !state.doc.textNotes.length &&
                         <p class="awb-whiteboard-placeholder">使用下方标记工具在这里书写、推导或添加文字</p>}
                       {renderAnnotationLayers(state, WHITEBOARD_HEIGHT, tool.value, true, true)}

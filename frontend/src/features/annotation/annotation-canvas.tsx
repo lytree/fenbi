@@ -1,6 +1,6 @@
-import { defineComponent, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 import {
-  createId, normalizedPoint, shapePoints, type AnnotationDoc, type AnnotationPoint, type AnnotationTool,
+  ANNOTATION_LIMITS, createId, normalizedPoint, shapePoints, strokeNearPoint, translateStrokePoints, type AnnotationDoc, type AnnotationPoint, type AnnotationTool,
 } from './annotation-model'
 
 /**
@@ -25,6 +25,37 @@ export default defineComponent({
     let drawing = false
     let currentStrokeId = ''
     let drawingTool: AnnotationTool = 'browse'
+    const selectedId = ref('')
+    const selected = computed(() => props.tool === 'select' ? props.doc.strokes.find(s => s.id === selectedId.value) : undefined)
+    let dragOrigin: AnnotationPoint = [0, 0]
+    let dragPoints: AnnotationPoint[] = []
+    let dragChanged = false
+    const bounds = computed(() => {
+      const points = selected.value?.points
+      if (!points?.length) return null
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1])
+      return { left: Math.min(...xs) * 100 + '%', top: Math.min(...ys) * 100 + '%',
+        width: (Math.max(...xs) - Math.min(...xs)) * 100 + '%', height: (Math.max(...ys) - Math.min(...ys)) * 100 + '%' }
+    })
+    const duplicate = () => {
+      const stroke = selected.value
+      if (!stroke || props.doc.strokes.length >= ANNOTATION_LIMITS.strokes ||
+          props.doc.strokes.reduce((n, s) => n + s.points.length, 0) + stroke.points.length > ANNOTATION_LIMITS.totalPoints) return
+      emit('before-edit')
+      const id = createId('ink')
+      const dx = Math.max(...stroke.points.map(p => p[0])) > .95 ? -.025 : .025
+      const dy = Math.max(...stroke.points.map(p => p[1])) > .95 ? -.025 : .025
+      props.doc.strokes.push({ ...stroke, id, points: translateStrokePoints(stroke.points, dx, dy) })
+      selectedId.value = id
+      emit('change', true)
+    }
+    const remove = () => {
+      if (!selected.value) return
+      emit('before-edit')
+      props.doc.strokes = props.doc.strokes.filter(s => s.id !== selectedId.value)
+      selectedId.value = ''
+      emit('change', true)
+    }
 
     const redraw = () => {
       const element = canvas.value
@@ -96,6 +127,22 @@ export default defineComponent({
         return
       }
       if (props.tool === 'browse') return
+      if (props.tool === 'select') {
+        event.preventDefault()
+        event.stopPropagation()
+        const point = pointFromEvent(event)
+        const hit = [...props.doc.strokes].reverse().find(s => strokeNearPoint(s, point, props.pageHeight, 14 + s.width / 2))
+        selectedId.value = hit?.id ?? ''
+        if (!hit) return
+        activePointer = event.pointerId
+        drawingTool = 'select'
+        drawing = true
+        dragOrigin = point
+        dragPoints = hit.points.map(p => [p[0], p[1]])
+        dragChanged = false
+        ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+        return
+      }
       event.preventDefault()
       event.stopPropagation()
       activePointer = event.pointerId
@@ -126,6 +173,17 @@ export default defineComponent({
       event.preventDefault()
       event.stopPropagation()
       const point = pointFromEvent(event)
+      if (drawingTool === 'select') {
+        const stroke = selected.value
+        if (!stroke) return
+        const dx = point[0] - dragOrigin[0], dy = point[1] - dragOrigin[1]
+        if (!dragChanged && Math.hypot(dx, dy) < .0005) return
+        if (!dragChanged) { emit('before-edit'); dragChanged = true }
+        stroke.points = translateStrokePoints(dragPoints, dx, dy)
+        emit('change', false)
+        redraw()
+        return
+      }
       if (drawingTool === 'eraser') {
         emit('erase', point)
         return
@@ -149,7 +207,7 @@ export default defineComponent({
     const finish = (event: PointerEvent) => {
       if (drawing && event.type === 'pointerup' && drawingTool !== 'eraser') onPointerMove(event)
       if (event.pointerId !== activePointer) return
-      if (drawing) emit('change', true)
+      if (drawing && (drawingTool !== 'select' || dragChanged)) emit('change', true)
       drawing = false
       currentStrokeId = ''
       activePointer = null
@@ -159,6 +217,7 @@ export default defineComponent({
     }
 
     watch(() => props.doc, redraw, { deep: true })
+    watch(() => props.tool, tool => { if (tool !== 'select') selectedId.value = '' })
     watch(() => [props.pageHeight, props.zoom, props.tool], () => requestAnimationFrame(redraw))
 
     onMounted(() => {
@@ -171,6 +230,7 @@ export default defineComponent({
     onBeforeUnmount(() => observer?.disconnect())
 
     return () => (
+      <>
       <canvas
         ref={canvas}
         class={['awb-ink-canvas', `tool-${props.tool}`]}
@@ -180,6 +240,14 @@ export default defineComponent({
         onPointerup={finish}
         onPointercancel={finish}
       />
+      {selected.value && bounds.value && <>
+        <span class="awb-stroke-selection" style={bounds.value} aria-hidden="true" />
+        <div class="awb-selection-actions" role="group" aria-label="选中笔迹操作">
+          <button type="button" class="ghost sm" onClick={duplicate}>复制对象</button>
+          <button type="button" class="ghost sm danger" onClick={remove}>删除对象</button>
+        </div>
+      </>}
+      </>
     )
   },
 })

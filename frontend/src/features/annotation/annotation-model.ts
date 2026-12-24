@@ -1,6 +1,6 @@
 /** Server 私有批注的传输无关模型、定位键与几何辅助。坐标一律相对整页宽高归一化。 */
 
-export type AnnotationTool = 'browse' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'line' | 'arrow' | 'rectangle' | 'ellipse'
+export type AnnotationTool = 'browse' | 'select' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'triangle' | 'diamond'
 
 // 用普通笔迹保存图形。重复折点让画布的二次曲线平滑算法保留尖角。
 export function shapePoints(tool: AnnotationTool, start: AnnotationPoint, end: AnnotationPoint,
@@ -9,6 +9,19 @@ export function shapePoints(tool: AnnotationTool, start: AnnotationPoint, end: A
   const [u, v] = end
   if (tool === 'rectangle') {
     return [start, [u, y], [u, y], end, end, [x, v], [x, v], start]
+  }
+  if (tool === 'triangle') {
+    const top: AnnotationPoint = [(x + u) / 2, y]
+    const left: AnnotationPoint = [x, v]
+    const right: AnnotationPoint = [u, v]
+    return [top, right, right, left, left, top]
+  }
+  if (tool === 'diamond') {
+    const top: AnnotationPoint = [(x + u) / 2, y]
+    const right: AnnotationPoint = [u, (y + v) / 2]
+    const bottom: AnnotationPoint = [(x + u) / 2, v]
+    const left: AnnotationPoint = [x, (y + v) / 2]
+    return [top, right, right, bottom, bottom, left, left, top]
   }
   if (tool === 'ellipse') {
     return Array.from({ length: 65 }, (_, i) => {
@@ -75,11 +88,14 @@ export interface AnnotationScope {
 
 /** 试卷级白板不依赖题目内容版本；其坐标设计尺寸固定，账号由 API 身份隔离。 */
 export const WHITEBOARD_HEIGHT = 480
-export function paperWhiteboardScope(paperGid: string): AnnotationScope | null {
-  if (!paperGid) return null
+export const WHITEBOARD_PAGES = 12
+export type BoardBackground = 'white' | 'grid' | 'lines' | 'dots'
+export function boardBackground(doc?: AnnotationDoc | null): BoardBackground { const b = doc?.boardBackground; return b === 'grid' || b === 'lines' || b === 'dots' ? b : 'white' }
+export function paperWhiteboardScope(paperGid: string, page = 1): AnnotationScope | null {
+  if (!paperGid || !Number.isInteger(page) || page < 1 || page > WHITEBOARD_PAGES) return null
   return {
     paperGid, recordGid: '', questionGid: '',
-    pageKey: 'paper-whiteboard:v1', lessonStep: -1,
+    pageKey: page === 1 ? 'paper-whiteboard:v1' : 'paper-whiteboard:v1:' + page, lessonStep: -1,
     contentFingerprint: 'paper-whiteboard-v1',
   }
 }
@@ -293,4 +309,13 @@ export function createId(prefix: string): string {
     ? crypto.randomUUID().replace(/-/g, '')
     : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
   return `${prefix}-${random}`
+}
+
+/** 整个对象平移，超出边界时等量限制位移，避免笔迹变形。 */
+export function translateStrokePoints(points: AnnotationPoint[], dx: number, dy: number): AnnotationPoint[] {
+  if (!points.length) return []
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1])
+  const x = Math.max(-Math.min(...xs), Math.min(1 - Math.max(...xs), dx))
+  const y = Math.max(-Math.min(...ys), Math.min(1 - Math.max(...ys), dy))
+  return points.map(p => [Math.max(0, Math.min(1, p[0] + x)), Math.max(0, Math.min(1, p[1] + y))])
 }

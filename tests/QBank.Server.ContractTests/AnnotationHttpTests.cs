@@ -357,4 +357,43 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
         }));
         Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
     }
+    [Fact]
+    public async Task Paper_whiteboard_pages_and_backgrounds_are_independently_saved()
+    {
+        const string first = "paper-whiteboard:v1";
+        const string second = "paper-whiteboard:v1:2";
+        const string fingerprint = "paper-whiteboard-v1";
+        object BoardScope(string key) => new
+        {
+            paperGid = "p1", recordGid = "", questionGid = "", pageKey = key,
+            lessonStep = -1, contentFingerprint = fingerprint,
+        };
+        async Task Save(string key, string background)
+        {
+            using var response = await _client.SendAsync(Request(HttpMethod.Put, "/v1/editor/annotations", body: new
+            {
+                scope = BoardScope(key), baseRev = 0,
+                payload = new
+                {
+                    version = 1, canvas = new { version = 1, width = 1000, height = 480, transform = "normalized-v1" },
+                    boardBackground = background, strokes = Array.Empty<object>(), textNotes = Array.Empty<object>(),
+                },
+            }));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        string Route(string key) => "/v1/editor/annotations?paperGid=p1&pageKey=" + Uri.EscapeDataString(key) + "&lessonStep=-1&contentFingerprint=" + fingerprint;
+        async Task<string?> Read(string key)
+        {
+            using var response = await _client.SendAsync(Request(HttpMethod.Get, Route(key)));
+            var result = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(1, result.GetProperty("rev").GetInt32());
+            return result.GetProperty("annotation").GetProperty("payload").GetProperty("boardBackground").GetString();
+        }
+        await Save(first, "grid");
+        await Save(second, "dots");
+        Assert.Equal("grid", await Read(first));
+        Assert.Equal("dots", await Read(second));
+        using var other = await _client.SendAsync(Request(HttpMethod.Get, Route(second), _otherToken));
+        Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+    }
 }

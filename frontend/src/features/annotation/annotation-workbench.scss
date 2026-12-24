@@ -411,3 +411,38 @@
   .awb-whiteboard-scroll { padding: 4px; }
 }
 @media print { .awb-whiteboard, .awb-whiteboard-trigger { display: none !important; } }
+
+/* 讲题演示工具：辅助图层临时显示，不拦截工具栏、不写入题面。 */
+.awb-teaching-dock {position:absolute;grid-row:2;z-index:16;top:10px;left:12px;display:flex;align-items:flex-start;gap:6px;flex-direction:column;max-width:calc(100% - 24px)}
+.awb-teaching-dock > button {box-shadow:var(--shadow)}
+.awb-teaching-menu,.awb-aid-controls,.awb-aid-timer {background:var(--awb-panel);border:1px solid var(--awb-line);border-radius:9px;padding:8px;box-shadow:var(--shadow-secondary)}
+.awb-teaching-menu {display:grid;grid-template-columns:repeat(2,minmax(100px,1fr));gap:5px;max-width:260px}
+.awb-teaching-menu .ghost {justify-content:flex-start;font-size:12px;padding:6px 9px}
+.awb-aid-controls {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.awb-aid-controls label {display:flex;align-items:center;gap:4px;font-size:12px}
+.awb-aid-controls input {width:100px;accent-color:var(--awb-accent)}
+.awb-teaching-overlay {position:absolute;grid-row:2;inset:0;z-index:13;overflow:hidden;touch-action:none;cursor:crosshair}
+.awb-aid-spotlight {position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at var(--aid-x) var(--aid-y),transparent calc(var(--aid-size) - 2px),rgba(16,18,26,.78) var(--aid-size))}
+.awb-aid-laser {position:absolute;left:var(--aid-x);top:var(--aid-y);width:14px;height:14px;border-radius:50%;background:#ff344e;box-shadow:0 0 0 3px #fff,0 0 16px 5px #ff344e;transform:translate(-50%,-50%);pointer-events:none}
+.awb-aid-curtain {position:absolute;inset-inline:0;bottom:0;background:#343745;border-top:3px solid #9d92c2;display:grid;place-items:center;color:white;pointer-events:none}
+.awb-aid-timer {width:208px;display:grid;gap:8px}
+.awb-aid-timer header,.awb-timer-presets {display:flex;align-items:center;justify-content:space-between;gap:4px}
+.awb-aid-timer output {font-size:42px;line-height:1.2;text-align:center;font-variant-numeric:tabular-nums;font-weight:650;color:var(--awb-ink)}
+.awb-aid-timer output.done {color:var(--error)}
+@media(max-width:760px){.awb-teaching-dock{top:6px;left:8px}.awb-teaching-menu{grid-template-columns:1fr;max-height:50vh;overflow:auto}}
+@media print{.awb-teaching-overlay,.awb-teaching-dock{display:none!important}}
+.awb-ink-canvas.tool-select{cursor:move}
+.awb-stroke-selection{position:absolute;z-index:4;pointer-events:none;border:2px dashed var(--awb-accent);box-sizing:content-box;min-width:2px;min-height:2px;padding:4px;transform:translate(-4px,-4px);border-radius:3px}
+.awb-selection-actions{position:absolute;top:7px;left:7px;z-index:5;display:flex;gap:4px;box-shadow:var(--shadow-secondary)}
+.awb-whiteboard-surface{background-color:#fff}
+.awb-whiteboard-surface.board-grid{background-image:linear-gradient(#e4e5ea 1px,transparent 1px),linear-gradient(90deg,#e4e5ea 1px,transparent 1px);background-size:2.4cqw 2.4cqw}
+.awb-whiteboard-surface.board-lines{background-image:linear-gradient(#e4e5ea 1px,transparent 1px);background-size:100% 2.4cqw}
+.awb-whiteboard-surface.board-dots{background-image:radial-gradient(#d5d7df 1px,transparent 1px);background-size:2.4cqw 2.4cqw}
+.awb-board-controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center;flex:none;padding:6px 12px;border-bottom:1px solid var(--awb-line)}
+.awb-board-controls label{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--awb-muted)}
+.awb-board-controls select{max-width:130px;padding:4px 7px;min-height:30px;border:1px solid var(--awb-line);border-radius:6px;background:var(--awb-panel);color:var(--awb-ink)}
+.awb-board-controls .awb-board-export{margin-inline-start:auto}
+.awb-aid-magnifier {position:absolute;overflow:hidden;z-index:1;border-radius:50%;border:3px solid var(--awb-accent);background:#fff;pointer-events:none;box-shadow:0 6px 28px #0006}
+.awb-aid-magnifier > .awb-page,.awb-aid-magnifier > .awb-whiteboard-surface{max-width:none;max-height:none;container-type:normal}
+.awb-aid-magnifier .awb-selection-actions,.awb-aid-magnifier .awb-stroke-selection,.awb-aid-magnifier .awb-text-editor{display:none!important}
+.awb-aid-controls select{background:var(--awb-panel);color:var(--awb-ink);border:1px solid var(--awb-line);padding:4px 6px;border-radius:6px}
