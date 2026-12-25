@@ -23,6 +23,8 @@ internal unsafe sealed class Dispatch : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct Parameters { public Variant* values; public int* named; public uint count,namedCount; }
     [DllImport("ole32.dll",ExactSpelling=true)] private static extern int CLSIDFromProgID(char* progid,Guid* clsid);
+    [DllImport("oleaut32.dll",ExactSpelling=true)] private static extern int GetActiveObject(Guid* clsid,nint reserved,nint* result);
+    [DllImport("oleacc.dll",ExactSpelling=true)] private static extern int AccessibleObjectFromWindow(nint hwnd,uint objectId,Guid* iid,nint* result);
     [DllImport("ole32.dll",ExactSpelling=true)] private static extern int CoCreateInstance(Guid* clsid,nint outer,uint context,Guid* iid,nint* result);
     [DllImport("ole32.dll",ExactSpelling=true)] internal static extern int CoInitializeEx(nint reserved,uint mode);
     [DllImport("ole32.dll",ExactSpelling=true)] internal static extern void CoUninitialize();
@@ -34,6 +36,21 @@ internal unsafe sealed class Dispatch : IDisposable
         Guid clsid;Guid iid=IID; nint result=0;
         fixed(char* s=name) Check(CLSIDFromProgID(s,&clsid));
         Check(CoCreateInstance(&clsid,0,5,&iid,&result));return new(result);
+    }
+    // Observe a running server only. Never CoCreateInstance from the resident watcher.
+    internal static Dispatch Active(string name)
+    {
+        if(name is not ("KWPP.Application" or "PowerPoint.Application"))throw new ArgumentException("Unsupported Office host.");
+        Guid clsid;Guid iid=IID;nint unknown=0,result=0;
+        fixed(char* s=name)Check(CLSIDFromProgID(s,&clsid));
+        Check(GetActiveObject(&clsid,0,&unknown));
+        if(unknown==0)throw new InvalidOperationException("Office is not running.");
+        try{var query=(delegate* unmanaged[Stdcall]<nint,Guid*,nint*,int>)(*(nint**)unknown)[0];Check(query(unknown,&iid,&result));return new(result);}
+        finally{var release=(delegate* unmanaged[Stdcall]<nint,uint>)(*(nint**)unknown)[2];release(unknown);}
+    }
+    internal static Dispatch NativeObject(nint hwnd)
+    {
+        Guid iid=IID;nint result=0;Check(AccessibleObjectFromWindow(hwnd,0xfffffff0,&iid,&result));return new(result);
     }
     static void Check(int h) { if(h<0) throw new InvalidOperationException($"COM HRESULT 0x{h:X8}"); }
     internal object? Call(string name, params object[] args) => Invoke(name,3,args);

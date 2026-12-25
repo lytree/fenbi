@@ -4,7 +4,7 @@
 
 ## 使用与发布
 
-- 从 Web 下载 PPTX 后使用本地课件入口，或通过 Web 一次性票据交付给助手并调用 PowerPoint/WPS。
+- 从 Web 下载 PPTX，使用 PowerPoint/WPS 打开并开始放映。助手驻留托盘，只附加已运行的前台放映，不接收课件或账号。
 - 从唯一 qbank-lecture-tools-{version}-win-x64.zip 解压后运行 app/QBank.Lecture.exe，网页协议需按包内 README 显式注册。
 - tools/package/build-lecture.ps1 生成轻量包，verify-lecture.ps1 检查 SHA256、实际解压、原生 x64 PE、版本及原生烟雾测试。
 - 旧渲染回归仍可使用 tests/QBank.Lecture.Desktop.Tests，不表示旧 worker 仍发布。

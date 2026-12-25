@@ -9,6 +9,7 @@ internal static class PptWindows
 {
     private delegate bool EnumProc(IntPtr hwnd,IntPtr data);
     [DllImport("user32.dll")]private static extern bool EnumWindows(EnumProc proc,IntPtr data);
+    [DllImport("user32.dll")]private static extern bool EnumChildWindows(IntPtr parent,EnumProc proc,IntPtr data);
     [DllImport("user32.dll")]internal static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")]internal static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")]internal static extern bool IsIconic(IntPtr hwnd);
@@ -27,9 +28,10 @@ internal static class PptWindows
             if(hwnd==IntPtr.Zero||!IsWindow(hwnd))return false;
             GetWindowThreadProcessId(hwnd,out uint pid);
             using var p=Process.GetProcessById((int)pid);
-            return p.ProcessName.Equals("wpp",StringComparison.OrdinalIgnoreCase)||host=="PowerPoint.Application"&&p.ProcessName.Equals("POWERPNT",StringComparison.OrdinalIgnoreCase);
+            return p.ProcessName.Equals("wpp",StringComparison.OrdinalIgnoreCase)||p.ProcessName.Equals("wps",StringComparison.OrdinalIgnoreCase)||host=="PowerPoint.Application"&&p.ProcessName.Equals("POWERPNT",StringComparison.OrdinalIgnoreCase);
         }catch{return false;}
     }
+    internal static nint[] NativeObjectCandidates(nint foreground){var found=new List<nint>{foreground};EnumChildWindows(foreground,(h,_)=>{if(found.Count<64)found.Add(h);return found.Count<64;},0);return found.ToArray();}
     internal static HashSet<IntPtr> Visible(string host)
     {
         var handles=new HashSet<IntPtr>();
@@ -37,6 +39,7 @@ internal static class PptWindows
         return handles;
     }
     private static string ClassOf(nint hwnd){var b=new StringBuilder(256);GetClassName(hwnd,b,b.Capacity);return b.ToString();}
+    internal static bool IsLikelyShowWindow(nint hwnd)=>hwnd!=0&&IsWindow(hwnd)&&IsWindowVisible(hwnd)&&!IsIconic(hwnd)&&SizeOkay(hwnd)&&(StrictShow(ClassOf(hwnd))||ClassOf(hwnd)=="Qt5QWindowIcon");
     private static bool StrictShow(string cls)=>cls.Contains("screenClass",StringComparison.OrdinalIgnoreCase)||cls.Contains("SlideShow",StringComparison.OrdinalIgnoreCase);
     private static bool TitleMatches(nint hwnd,string path)
     {

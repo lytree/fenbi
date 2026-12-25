@@ -36,7 +36,7 @@ internal sealed unsafe class NativeTray : IDisposable
     Data Create()
     {
         Data d=new(){Size=(uint)sizeof(Data),Hwnd=hwnd,Id=1,Flags=1|2|4|0x80,CallbackMessage=Callback,Icon=icon};
-        const string label="Fenbi PPT 放映助手";
+        const string label="Fenbi PPT 批注助手";
         for(int i=0;i<label.Length;i++)d.Tip[i]=label[i];
         return d;
     }
@@ -60,8 +60,8 @@ internal sealed unsafe class NativeTray : IDisposable
     nint MakeMenu()
     {
         var menu=CreatePopupMenu();if(menu==0)return 0;
-        if(!AppendMenuW(menu,0,Open,"打开放映助手")||!AppendMenuW(menu,0,Settings,"设置…")||
-            !AppendMenuW(menu,0,Hide,"隐藏窗口")||!AppendMenuW(menu,0x800,0,null)||!AppendMenuW(menu,0,Exit,"退出助手"))
+        if(!AppendMenuW(menu,0,Open,"立即检测放映 / 恢复批注")||!AppendMenuW(menu,0,Settings,"设置…")||
+            !AppendMenuW(menu,0,Hide,"暂停自动批注")||!AppendMenuW(menu,0x800,0,null)||!AppendMenuW(menu,0,Exit,"退出助手"))
         {DestroyMenu(menu);return 0;}
         SetMenuDefaultItem(menu,Open,false);return menu;
     }

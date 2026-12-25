@@ -24,7 +24,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     readonly Dictionary<string,Control> controls=[];
     readonly Dictionary<nint,Control> handles=[];
     readonly bool rail;
-    nint font,titleFont,sectionFont;
+    nint font,titleFont,sectionFont,tooltip;
     int dpi=96,scroll,contentHeight,viewHeight,viewWidth;
     bool rendering,queued,closed;
     internal nint Handle {get;private set;}
@@ -36,8 +36,8 @@ internal sealed unsafe class NativeWindow : IDisposable
     internal Func<bool>? CloseRequested;
     internal int Width=>Math.Max(100,viewWidth*96/dpi);
     internal int Scale(int v)=>v*dpi/96;
-    internal record Item(string Key,string Kind,string Text,int X,int Y,int W,int H,Action? Click=null,Action<string>? Changed=null,bool Selected=false,bool Enabled=true,byte[]? Image=null);
-    sealed class Control(nint handle,Item item){internal nint H=handle;internal Item Item=item;internal int X=int.MinValue,Y=int.MinValue,W,Ht;internal bool Hovered;internal byte[]? Image;internal nint Bitmap;internal void Release(){if(Bitmap!=0){DeleteObject(Bitmap);Bitmap=0;}Image=null;}}
+    internal record Item(string Key,string Kind,string Text,int X,int Y,int W,int H,Action? Click=null,Action<string>? Changed=null,bool Selected=false,bool Enabled=true,byte[]? Image=null,bool IconOnly=false);
+    sealed class Control(nint handle,Item item){internal nint H=handle;internal Item Item=item;internal int X=int.MinValue,Y=int.MinValue,W,Ht;internal bool Hovered;internal nint Tip;internal string? TipText;internal byte[]? Image;internal nint Bitmap;internal void Release(){if(Bitmap!=0){DeleteObject(Bitmap);Bitmap=0;}Image=null;}}
     readonly List<Item> items=[];
     int end;
     internal NativeWindow(string title,int width,int height,bool rail=false,nint owner=0)
@@ -88,24 +88,24 @@ internal sealed unsafe class NativeWindow : IDisposable
             contentHeight=Scale(end);scroll=Math.Clamp(scroll,0,Math.Max(0,contentHeight-viewHeight));
             ScrollInfo si=new(){Size=(uint)sizeof(ScrollInfo),Mask=7,Min=0,Max=Math.Max(0,contentHeight-1),Page=(uint)Math.Max(0,viewHeight),Pos=scroll};SetScrollInfo(Handle,1,ref si,true);
             var active=items.Select(i=>i.Key).ToHashSet();
-            foreach(var key in controls.Keys.Where(k=>!active.Contains(k)).ToArray()){var c=controls[key];handles.Remove(c.H);controls.Remove(key);DestroyWindow(c.H);c.Release();}
+            foreach(var key in controls.Keys.Where(k=>!active.Contains(k)).ToArray()){var c=controls[key];RemoveTip(c);handles.Remove(c.H);controls.Remove(key);DestroyWindow(c.H);c.Release();}
             foreach(var item in items)
             {
                 bool isEdit=item.Kind is "edit" or "password";bool button=item.Kind is "button" or "accent" or "pivot" or "choice" or "danger";
                 if(!controls.TryGetValue(item.Key,out var c))
                 {
-                    bool frame=item.Kind=="fieldframe";uint style=WS_CHILD|WS_VISIBLE|(button?0x10000u|0x0Bu:isEdit?0x10000u|0x80u|(item.Kind=="password"?0x20u:0):frame?0x0400010Du:0u);
+                    bool frame=item.Kind=="fieldframe";uint style=WS_CHILD|WS_VISIBLE|(button?0x10000u|0x0Bu:isEdit?0x10000u|0x80u|(item.Kind=="password"?0x20u:0):frame?0x0400010Du:item.Kind is "counter" or "clock"?1u:0u);
                     var h=CreateWindowExW(0,button?"BUTTON":isEdit?"EDIT":"STATIC",item.Text,style,0,0,1,1,Handle,0,instance,0);
                     if(h==0)throw new InvalidOperationException("Win32 子控件创建失败");c=new Control(h,item);controls[item.Key]=c;handles[h]=c;
                     if(isEdit){SendMessageW(h,0x00C5,item.Kind=="password"?256:4096,0);SetWindowTheme(h,"Explorer",null);}
                     if(button||isEdit)SetWindowSubclass(h,(nint)(delegate* unmanaged[Stdcall]<nint,uint,nint,nint,nuint,nuint,nint>)&ControlProc,1,0);
                 }
-                var old=c.Item; c.Item=item;
+                var old=c.Item; c.Item=item;UpdateTip(c,item);
                 if(old.Text!=item.Text&&(!isEdit||TextOf(c.H)!=item.Text))SetWindowTextW(c.H,item.Text);
                 if(old.Image!=item.Image||c.Image!=item.Image){c.Release();c.Image=item.Image;if(item.Image!=null)c.Bitmap=LoadBitmap(item.Image);}
-                if(old.Selected!=item.Selected||old.Enabled!=item.Enabled||old.Text!=item.Text||old.Image!=item.Image)InvalidateRect(c.H,0,true);
+                if(old.Selected!=item.Selected||old.Enabled!=item.Enabled||old.Text!=item.Text||old.Image!=item.Image||old.IconOnly!=item.IconOnly)InvalidateRect(c.H,0,true);
                 if(IsWindowEnabled(c.H)!=item.Enabled)EnableWindow(c.H,item.Enabled);
-                var desiredFont=item.Kind=="title"?titleFont:item.Kind=="section"?sectionFont:font;if(SendMessageW(c.H,0x31,0,0)!=desiredFont)SendMessageW(c.H,0x30,desiredFont,1);
+                var desiredFont=item.Kind is "title" or "clock"?titleFont:item.Kind is "section" or "counter"?sectionFont:font;if(SendMessageW(c.H,0x31,0,0)!=desiredFont)SendMessageW(c.H,0x30,desiredFont,1);
                 if(isEdit)SendMessageW(c.H,0x00D3,3,0);int y=Scale(item.Y)-scroll;
                 int x=Scale(item.X),cw=Math.Max(1,Scale(item.W)),ch=Math.Max(1,Scale(item.H));if(c.X!=x||c.Y!=y||c.W!=cw||c.Ht!=ch){SetWindowPos(c.H,item.Kind=="fieldframe"?1:0,x,y,cw,ch,item.Kind=="fieldframe"?0x10u:0x14u);c.X=x;c.Y=y;c.W=cw;c.Ht=ch;}
                 bool visible=y+Scale(item.H)>0&&y<viewHeight;bool hasVisible=(GetWindowLongPtrW(c.H,-16).ToInt64()&WS_VISIBLE)!=0;if(visible!=hasVisible)ShowWindow(c.H,visible?4:0);
@@ -130,11 +130,26 @@ internal sealed unsafe class NativeWindow : IDisposable
         SetBkMode(d.Dc,1);SetTextColor(d.Dc,disabled?DisabledInk:accent?White:danger?0x002626B6:selected?0x00834A5B:Ink);var oldF=SelectObject(d.Dc,accent||selected?sectionFont:font);
         var rect=d.Rect;rect.L+=Scale(6);rect.R-=Scale(6);
         if(c.Bitmap!=0){nint dc=CreateCompatibleDC(d.Dc);var old=SelectObject(dc,c.Bitmap);GetObjectW(c.Bitmap,sizeof(Bitmap),out var b);int maxW=rect.R-rect.L,maxH=rect.B-rect.T-Scale(24);if(b.Width>0&&b.Height>0&&maxH>0){double f=Math.Min((double)maxW/b.Width,(double)maxH/b.Height);int w=(int)(b.Width*f),h=(int)(b.Height*f);SetStretchBltMode(d.Dc,4);StretchBlt(d.Dc,rect.L+(maxW-w)/2,rect.T+Scale(3),w,h,dc,0,0,b.Width,b.Height,0x00CC0020);}SelectObject(dc,old);DeleteDC(dc);rect.T=rect.B-Scale(22);}
-        DrawTextW(d.Dc,i.Text,-1,ref rect,0x00000001|0x00000004|0x20|0x8000|0x800);SelectObject(d.Dc,oldF);
+        if(i.IconOnly){int size=Math.Max(1,Math.Min(Scale(22),Math.Min(d.Rect.R-d.Rect.L,d.Rect.B-d.Rect.T)-Scale(10)));NativeToolIcons.Draw(d.Dc,i.Key,i.Text,selected,disabled,disabled?DisabledInk:danger?0x002626B6:selected?0x00834A5B:Ink,(d.Rect.L+d.Rect.R-size)/2,(d.Rect.T+d.Rect.B-size)/2,size);}else DrawTextW(d.Dc,i.Text,-1,ref rect,0x00000001|0x00000004|0x20|0x8000|0x800);SelectObject(d.Dc,oldF);
         if(pivot&&selected&&!disabled){var underline=d.Rect;int center=(underline.L+underline.R)/2;underline.L=center-Scale(15);underline.R=center+Scale(15);underline.T=underline.B-Scale(3);var indicator=CreateSolidBrush(Accent);FillRect(d.Dc,ref underline,indicator);DeleteObject(indicator);}
         if(choice&&selected&&!disabled){var stripe=d.Rect;stripe.L+=Scale(3);stripe.R=stripe.L+Scale(3);stripe.T+=Scale(8);stripe.B-=Scale(8);var indicator=CreateSolidBrush(Accent);FillRect(d.Dc,ref stripe,indicator);DeleteObject(indicator);}
         if((d.State&0x10)!=0){var focus=d.Rect;focus.L+=Scale(3);focus.T+=Scale(3);focus.R-=Scale(3);focus.B-=Scale(3);DrawFocusRect(d.Dc,ref focus);}
     }
+    void UpdateTip(Control c,Item i)
+    {
+        if(!i.IconOnly){RemoveTip(c);return;}
+        if(c.TipText==i.Text&&c.Tip!=0)return;
+        RemoveTip(c);
+        if(tooltip==0){tooltip=CreateWindowExW(0x08000008,"tooltips_class32","",0x80000003,0,0,0,0,Handle,0,instance,0);if(tooltip==0)return;SendMessageW(tooltip,0x0418,0,Scale(220));}
+        c.Tip=Marshal.StringToHGlobalUni(i.Text);var tool=ToolInfoFor(c);
+        if(SendMessageW(tooltip,0x0432,0,(nint)(&tool))==0){Marshal.FreeHGlobal(c.Tip);c.Tip=0;return;}
+        c.TipText=i.Text;
+    }
+    ToolInfo ToolInfoFor(Control c)=>new(){Size=(uint)sizeof(ToolInfo),Flags=0x11,Owner=Handle,Id=(nuint)c.H,Text=c.Tip};
+    void RemoveTip(Control c){if(c.Tip==0)return;if(tooltip!=0){var tool=ToolInfoFor(c);SendMessageW(tooltip,0x0433,0,(nint)(&tool));}Marshal.FreeHGlobal(c.Tip);c.Tip=0;c.TipText=null;}
+    internal bool IconTest(string key,string name)=>controls.TryGetValue(key,out var c)&&c.Item.IconOnly&&NativeToolIcons.Supports(key)&&TextOf(c.H)==name&&c.TipText==name&&c.Tip!=0;
+    internal int TipCountTest()=>tooltip==0?0:(int)SendMessageW(tooltip,0x040D,0,0);
+    [StructLayout(LayoutKind.Sequential)] struct ToolInfo{public uint Size,Flags;public nint Owner;public nuint Id;public Rect Rect;public nint Instance,Text,Param,Reserved;}
     void DrawField(ref DrawItem d,Item item)
     {
         string key=item.Key[..^6];bool focus=GetFocus()==ControlHandle(key);
@@ -187,7 +202,7 @@ internal sealed unsafe class NativeWindow : IDisposable
                 case 0x02E0: a.dpi=(int)(w&0xffff);var r=*(Rect*)l;SetWindowPos(h,0,r.L,r.T,r.R-r.L,r.B-r.T,0x14);a.Fonts();a.Refresh();return 0;
                 case 0x0024:if(!a.rail){var p=(MinMax*)l;p->MinTrack.X=a.Scale(480);p->MinTrack.Y=a.Scale(400);}return 0;
                 case 0x0010:if(a.CloseRequested?.Invoke()!=true)a.Close();return 0;
-                case 0x0002:a.closed=true;windows.Remove(h);a.Handle=0;foreach(var c in a.controls.Values)c.Release();a.controls.Clear();a.handles.Clear();if(a.font!=0)DeleteObject(a.font);if(a.titleFont!=0)DeleteObject(a.titleFont);if(a.sectionFont!=0)DeleteObject(a.sectionFont);a.Closed?.Invoke();return 0;
+                case 0x0002:a.closed=true;windows.Remove(h);foreach(var c in a.controls.Values){a.RemoveTip(c);c.Release();}if(a.tooltip!=0){DestroyWindow(a.tooltip);a.tooltip=0;}a.Handle=0;a.controls.Clear();a.handles.Clear();if(a.font!=0)DeleteObject(a.font);if(a.titleFont!=0)DeleteObject(a.titleFont);if(a.sectionFont!=0)DeleteObject(a.sectionFont);a.Closed?.Invoke();return 0;
                 case 0x0111:
                     if(!a.rendering&&a.handles.TryGetValue(l,out var ctl))
                     {int code=(int)((w.ToInt64()>>16)&0xffff);if(code==0)ctl.Item.Click?.Invoke();else if(code==0x300)ctl.Item.Changed?.Invoke(TextOf(ctl.H));}

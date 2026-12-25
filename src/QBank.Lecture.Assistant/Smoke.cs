@@ -34,55 +34,53 @@ internal static class Smoke
             if(args[0]=="--smoke-ui")
             {
                 var w=state.Main;
-                Require(w.ControlHandle("path")!=0&&w.ControlHandle("open")!=0,"real native main HWNDs",log);
-                Require(w.KindTest("local")=="pivot"&&w.KindTest("center")=="pivot"&&w.KindTest("open")=="accent","Fluent pivot and primary action roles",log);
-                Require(w.ControlHandle("path:frame")!=0&&w.KindTest("path:frame")=="fieldframe","Fluent field frame wraps real native edit",log);
-                Require(w.HoverTest("local"),"native mouse hover and leave update Fluent button state",log);
-                Require(w.EditTest("path",@"C:\synthetic\lesson.pptx")&&state.PathField.Value.EndsWith("lesson.pptx"),"native edit EN_CHANGE updates state",log);
-                w.Capture(Path.Combine(output,"local.png"));
-                Require(w.ClickTest("center")&&state.Tab.Value==1&&w.ControlHandle("origin")==0&&w.ControlHandle("login")!=0,"native button BM_CLICK switches center tab",log);
-                Require(w.MaskedTest("password"),"native password edit masks input",log);
-                var edit=w.ControlHandle("user");
-                Require(w.EditTest("user","synthetic")&&state.User.Value=="synthetic","native login field state",log);
-                w.Refresh();Require(w.ControlHandle("user")==edit,"reconciliation preserves edit HWND",log);
-                w.Capture(Path.Combine(output,"center.png"));
-                Require(w.ClickTest("local")&&state.Tab.Value==0&&state.PathField.Value.EndsWith("lesson.pptx"),"local path survives tab switch",log);
-                Require(w.ControlHandle("hostlabel")==0&&w.ControlHandle("origin")==0,"settings not in main operation panel",log);
-                Require(state.Tray!=null&&state.Tray.MenuCountTest()==5,"real native tray context menu with Settings and Exit",log);
+                Require(!w.IsVisible,"resident starts without a document launcher window",log);
+                Require(w.ControlHandle("path")==0&&w.ControlHandle("open")==0&&w.ControlHandle("login")==0&&w.ControlHandle("center")==0,"no file chooser or Web login in resident UI",log);
+                Require(!state.ProbeForeground(w.Handle,true)&&!state.Connected.Value,"non Office foreground never attaches or starts Office",log);
+                Require(state.Tray!=null&&state.Tray.MenuCountTest()==5,"real native tray menu for detect settings pause and exit",log);
                 log.Add("Shell notification icon registered="+state.Tray!.Available);
+                state.Tray.InvokeTest(NativeTray.Hide);
+                Require(state.WatchingPaused,"tray pauses automatic annotation",log);
+                state.Tray.InvokeTest(NativeTray.Open);
+                Require(!state.WatchingPaused&&(!state.Tray.Available||!w.IsVisible),"tray resumes without opening a launcher",log);
+                w.Hide();
                 state.Tray.InvokeTest(NativeTray.Settings);
                 var settings=state.SettingsWindow??throw new InvalidOperationException("settings window missing");
-                Require(settings.IsVisible&&settings.ControlHandle("origin")!=0&&settings.ControlHandle("minutes")!=0&&settings.ControlHandle("savesettings")!=0,"tray command opens native settings window",log);
-                Require(settings.KindTest("savesettings")=="accent"&&settings.KindTest("hostlabel")=="section","Fluent settings typography and primary action",log);
-                Require(settings.EditTest("minutes","0")&&settings.ClickTest("savesettings")&&state.SettingsWindow!=null&&state.SettingMessage.Value.Length>0,"invalid default timer rejected without commit",log);
-                Require(settings.EditTest("origin","https://synthetic.example")&&settings.EditTest("minutes","15")&&settings.ClickTest("savesettings")&&state.SettingsWindow==null&&state.Origin.Value=="https://synthetic.example"&&state.Minutes.Value=="15","save preferences from settings",log);
+                Require(settings.IsVisible&&settings.ControlHandle("minutes")!=0&&settings.ControlHandle("savesettings")!=0&&settings.ControlHandle("origin")==0,"tray settings contains timer without center credentials",log);
+                Require(settings.KindTest("savesettings")=="accent"&&settings.KindTest("minutes:frame")=="fieldframe","Fluent settings action and field",log);
+                Require(settings.HoverTest("cancelsettings"),"Fluent hover leave updates native button",log);
+                Require(settings.EditTest("minutes","0")&&settings.ClickTest("savesettings")&&state.SettingsWindow!=null&&state.SettingMessage.Value.Length>0,"invalid timer rejected",log);
+                Require(settings.EditTest("minutes","15")&&settings.ClickTest("savesettings")&&state.SettingsWindow==null&&state.Minutes.Value=="15","save timer in tray settings",log);
                 var profileDir=Path.Combine(output,"preferences");
                 var saved=AssistantPreferences.Load(Path.Combine(profileDir,"assistant-settings.txt"),Path.Combine(profileDir,"trusted-origin.txt"),state.Hosts);
-                Require(saved.Minutes==15&&saved.Origin=="https://synthetic.example"&&File.ReadAllLines(Path.Combine(profileDir,"assistant-settings.txt")).Length==3,"preferences only persist host origin duration",log);
+                Require(saved.Minutes==15&&File.ReadAllLines(Path.Combine(profileDir,"assistant-settings.txt")).Length==3,"preferences persisted without credentials",log);
                 state.Tray.InvokeTest(NativeTray.Settings);settings=state.SettingsWindow!;
                 settings.Capture(Path.Combine(output,"settings.png"));
-                Require(settings.EditTest("minutes","30")&&settings.ClickTest("cancelsettings")&&state.Minutes.Value=="15","cancel leaves committed preferences unchanged",log);
-                if(state.Tray.Available)
-                {
-                    w.CloseTest();
-                    Require(!w.IsVisible&&!w.IsClosed,"WM_CLOSE hides window in tray",log);
-                    w.TraySelectTest();
-                    Require(w.IsVisible&&!w.IsClosed,"tray open restores same main HWND",log);
-                }
-                else
-                {
-                    Require(w.ControlHandle("fallbacksettings")!=0,"settings fallback when Windows shell unavailable",log);
-                    Require(w.IsVisible&&!w.IsClosed,"main stays reachable without shell tray",log);
-                }
-                using var rail=new NativeWindow("测试批注",148,610,true,w.Handle);rail.Build=()=>AssistantView.Rail(state,rail,true);rail.Show();
-                Require(rail.ControlHandle("browse")!=0&&rail.ControlHandle("eraser")!=0,"real native floating toolbar controls",log);
-                using var rightRail=new NativeWindow("测试放映",148,560,true,w.Handle);rightRail.Build=()=>AssistantView.Rail(state,rightRail,false);rightRail.Show();
-                Require(rightRail.ControlHandle("minutes")==0&&rightRail.ControlHandle("timerreset")!=0,"timer configuration removed from playback rail",log);
+                Require(settings.EditTest("minutes","30")&&settings.ClickTest("cancelsettings")&&state.Minutes.Value=="15","cancel preserves original settings",log);
+                if(state.Tray.Available){w.TraySelectTest();Require(!w.IsVisible&&!w.IsClosed,"tray select does not open removed page",log);}
+                else Require(w.ControlHandle("fallbacksettings")!=0,"shell fallback remains reachable",log);
+                state.HasOverlay.Value=true;
+                using var rail=new NativeWindow("测试批注",112,400,true,w.Handle);rail.Build=()=>AssistantView.Rail(state,rail,true);rail.Show();
+                var left=new[]{("browse","浏览"),("red","红笔"),("blue","蓝笔"),("purple","紫笔"),("highlight","荧光笔"),("eraser","橡皮"),("undo","撤销"),("redo","重做"),("spot","聚光"),("laser","激光"),("curtain","遮幕"),("zoom","框选放大"),("clear","清屏"),("black","黑屏 / 恢复"),("white","白屏 / 恢复")};
+                Require(left.All(t=>rail.IconTest(t.Item1,t.Item2))&&rail.TipCountTest()==left.Length,"all annotation icons retain native button names and tooltip registration",log);
+                Require(rail.ControlHandle("railtitle")==0&&rail.ControlHandle("effects")==0&&rail.ControlHandle("railnotice")==0,"no visible annotation tool labels or section titles",log);
+                Require(rail.HoverTest("browse"),"icon hover states use real Win32 messages",log);
+                using var rightRail=new NativeWindow("测试放映",112,412,true,w.Handle);rightRail.Build=()=>AssistantView.Rail(state,rightRail,false);rightRail.Show();
+                var right=new[]{("prev","上一页"),("next","下一页"),("overview","缩略图目录"),("board","白板"),("capture","截图 PNG"),("timerreset","重置计时"),("timertoggle","开始计时"),("end","结束放映"),("detach","关闭工具")};
+                Require(right.All(t=>rightRail.IconTest(t.Item1,t.Item2))&&rightRail.TipCountTest()==right.Length,"playback icons have native accessible names and tooltips",log);
+                Require(rightRail.ControlHandle("minutes")==0&&rightRail.ControlHandle("railtitle")==0&&rightRail.ControlHandle("railnotice")==0,"only page and timer counters remain visible",log);
+                Require(rightRail.ClickTest("timertoggle")&&state.TimerRunning&&rightRail.IconTest("timertoggle","暂停计时"),"play changes into pause icon and tooltip",log);
+                Require(rightRail.ClickTest("timertoggle")&&!state.TimerRunning&&rightRail.IconTest("timertoggle","开始计时")&&rightRail.TipCountTest()==right.Length,"pause changes to play without leaking tooltip",log);
+                state.BoardVisible.Value=true;rightRail.Refresh();
+                Require(rightRail.IconTest("board","返回幻灯片")&&rightRail.IconTest("prevboard","上一板")&&rightRail.IconTest("nextboard","下一板"),"whiteboard navigation icon and dynamic tooltips",log);
+                rightRail.Capture(Path.Combine(output,"rail-board.png"));
+                state.BoardVisible.Value=false;rightRail.Refresh();
+                Require(rightRail.TipCountTest()==right.Length&&rightRail.ControlHandle("prevboard")==0,"whiteboard tooltip resources removed after returning",log);
                 rightRail.Capture(Path.Combine(output,"rail-right.png"));
                 rail.Capture(Path.Combine(output,"rail.png"));
-                using var overview=new NativeWindow("测试总览",720,620);state.Thumbs.Value=[new AssistantState.Thumb(1,File.ReadAllBytes(Path.Combine(output,"local.png")))];overview.Build=()=>AssistantView.Overview(state,overview);overview.Show();
-                Require(overview.ControlHandle("thumb:1")!=0,"native thumbnail owner-draw control",log);overview.Capture(Path.Combine(output,"overview.png"));
-                state.Tray.InvokeTest(NativeTray.Exit);Require(w.IsClosed&&!state.Tray.Available,"explicit tray exit closes main and unregisters notification icon",log);
+                using var overview=new NativeWindow("测试总览",720,620);state.Thumbs.Value=[new AssistantState.Thumb(1,File.ReadAllBytes(Path.Combine(output,"settings.png")))];overview.Build=()=>AssistantView.Overview(state,overview);overview.Show();
+                Require(overview.ControlHandle("thumb:1")!=0,"native thumbnail owner-draw control",log);
+                state.Tray.InvokeTest(NativeTray.Exit);Require(w.IsClosed&&!state.Tray.Available,"explicit tray exit unregisters notification icon",log);
             }
             else if(args[0]=="--smoke-native")
             {
@@ -134,7 +132,15 @@ internal static class Smoke
                 using var office=OfficeController.Connect("KWPP.Application",args[1],true,true);
                 Require(office.Count>1&&office.Alive,"real WPS slideshow",log);
                 office.Go(2);Require(office.Current==2,"real WPS goto",log);
-                using(var attach=OfficeController.Connect("KWPP.Application",args[1]))Require(attach.Current==2&&attach.Count==office.Count,"exact existing show attachment",log);
+                Require(office.Handle!=0&&PptWindows.IsLikelyShowWindow(office.Handle),"real WPS full-screen presentation HWND",log);
+                using(var attach=OfficeController.AttachForeground(office.Handle,["KWPP.Application","PowerPoint.Application"],log.Add))Require(attach!=null&&attach.Current==2&&attach.Count==office.Count,"running-only WPS attachment without opening a deck",log);
+                Require(state.ProbeForeground(office.Handle,true)&&state.Connected.Value&&state.HasOverlay.Value,"resident attaches actual WPS slideshow and creates independent overlay",log);
+                state.Detach();
+                Require(office.Alive&&!state.Connected.Value&&!state.ProbeForeground(office.Handle,true),"detach leaves presentation running and suppresses same show",log);
+                state.ResumeWatching();
+                Require(state.ProbeForeground(office.Handle,true)&&state.Connected.Value,"resume attaches running WPS without opening",log);
+                state.PauseWatching();
+                Require(office.Alive&&!state.Connected.Value&&state.WatchingPaused,"pause detaches overlay without ending WPS slideshow",log);
                 office.Pointer(2);office.Pointer(1);office.Blank();Require(office.State==3,"real WPS black screen",log);
                 office.Blank();Require(office.State==1,"real WPS restore",log);
                 office.ExportSlide(2,Path.Combine(output,"slide.png"),640);Require(File.Exists(Path.Combine(output,"slide.png")),"real WPS slide PNG",log);

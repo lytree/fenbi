@@ -70,6 +70,52 @@ internal sealed class OfficeController : IDisposable
         }
         finally{Dispatch.CoUninitialize();}
     }
+    internal static OfficeController? AttachForeground(nint foreground,string[] hosts,Action<string>? diagnostic=null)
+    {
+        if(!PptWindows.IsLikelyShowWindow(foreground))return null;
+        foreach(var host in hosts)
+        {
+            if(!PptWindows.IsPresentationProcess(foreground,host)){diagnostic?.Invoke(host+": foreground is not Office");continue;}diagnostic?.Invoke(host+": foreground="+foreground);
+            int hr=Dispatch.CoInitializeEx(0,2);if(hr<0)continue;
+            Dispatch? app=null,show=null;bool transferred=false;
+            try
+            {
+                try{app=Dispatch.Active(host);diagnostic?.Invoke("ROT OK");}
+                catch(Exception ex)
+                {diagnostic?.Invoke("ROT failed "+ex.Message);
+                    // PowerPoint can expose the running native object before ROT registration.
+                    foreach(var hwnd in PptWindows.NativeObjectCandidates(foreground))
+                    {
+                        try{using var item=Dispatch.NativeObject(hwnd);app=item.Object("Application");diagnostic?.Invoke("NativeOM OK");break;}catch(Exception e){diagnostic?.Invoke("NativeOM "+e.Message);}
+                    }
+                    if(app==null)continue;
+                }
+                using var windows=app.Object("SlideShowWindows");int count=windows.Number("Count");diagnostic?.Invoke("show count="+count);
+                for(int i=1;i<=count;i++)
+                {
+                    show=windows.Object("Item",i);
+                    string path=PathOf(show);
+                    // Saved local presentations only; no opening, editing or saving documents.
+                    if(!Path.IsPathFullyQualified(path)||!File.Exists(path)){show.Dispose();show=null;continue;}
+                    nint h=0;try{h=(nint)Convert.ToInt64(show.Call("HWND"));}catch{}
+                    if(!PptWindows.IsPresentationProcess(h,host))
+                    {
+                        nint appHwnd=0;try{appHwnd=(nint)Convert.ToInt64(app.Call("HWND"));}catch{}
+                        h=PptWindows.MatchExisting(host,path,appHwnd,count==1);
+                    }
+                    diagnostic?.Invoke("resolved show="+h+" expected="+foreground);if(h==foreground&&PptWindows.ClientBounds(h,out _))
+                    {
+                        using var view=show.Object("View");if(view.Number("State") is >=1 and <=4)
+                        {var result=new OfficeController(app,show,null,true,host,path,null,false);result.fallback=h;transferred=true;app=null;show=null;return result;}
+                    }
+                    show.Dispose();show=null;
+                }
+            }
+            catch(Exception e){diagnostic?.Invoke("attachment failed "+e.Message);}
+            finally{show?.Dispose();app?.Dispose();if(!transferred)Dispatch.CoUninitialize();}
+        }
+        return null;
+    }
     internal static OfficeController Connect(string host,string path,bool open=false,bool test=false)
     {
         path=Full(path);int h=Dispatch.CoInitializeEx(0,2);
@@ -86,7 +132,7 @@ internal sealed class OfficeController : IDisposable
                 prior=PptWindows.Visible(host);
                 using(var settings=deck.Object("SlideShowSettings"))
                 {
-                    if(test)settings.Put("ShowType",2);
+                    if(test)settings.Put("ShowType",1);
                     try{show=settings.Call("Run") as Dispatch;}catch{}
                 }
                 if(show!=null&&!string.Equals(PathOf(show),path,StringComparison.OrdinalIgnoreCase)){show.Dispose();show=null;}

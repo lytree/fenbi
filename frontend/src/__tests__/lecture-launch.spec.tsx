@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createLectureLaunchUri, normalizeLectureOrigin, prepareDesktopLecture } from '../features/annotation/lecture-launch'
 import DesktopLectureButton from '../components/editor/DesktopLectureButton'
 import { loadAnnotationPaper } from '../features/annotation/annotation-api'
+import { downloadPptBlob } from '../features/annotation/ppt-export'
 const api = vi.hoisted(()=>({session:vi.fn(),request:vi.fn()}))
 vi.mock('../shared/api/server-api',()=>({loadServerSession:api.session,request:api.request,ServerRequestError:Error}))
 vi.mock('../features/annotation/ppt-export',()=>({downloadPptBlob:vi.fn(),buildPaperPpt:vi.fn(async()=>new Blob(['pptx']))}))
@@ -16,11 +17,13 @@ describe('桌面讲题安全启动',()=>{
     vi.stubGlobal('crypto',{subtle:{digest:vi.fn(async()=>new Uint8Array(32).buffer)}})
   })
   afterEach(()=>vi.unstubAllGlobals())
-  it('Web 当前讲稿步骤传入一次性原生票据，并保留同一步骤的 Web 回退',async()=>{
+  it('Web 当前讲稿只下载 PPTX，保留同一步骤的 Web 回退',async()=>{
     const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1',lessonStep:2,currentDeck}})
     await w.get('button').trigger('click');await vi.dynamicImportSettled();await flushPromises()
-    expect(api.request.mock.calls[0][1]).toContain('/pptx?paperGid=p1&questionGid=q1&lessonStep=2')
-    expect(api.request.mock.calls[0][2].body).toBeInstanceOf(Blob)
+    expect(api.request).not.toHaveBeenCalled()
+    expect(w.get('a[href^="qbank-lecture:"]').attributes('href')).toBe('qbank-lecture://annotate?v=1')
+    await w.get('button.primary').trigger('click');await vi.dynamicImportSettled();await flushPromises()
+    expect(downloadPptBlob).toHaveBeenCalledWith(expect.any(Blob),'Fenbi 当前讲解')
     expect(w.get('a[href^="/web/"]').attributes('href')).toContain('step=2')
     await w.setProps({lessonStep:3})
     expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
@@ -44,16 +47,16 @@ describe('桌面讲题安全启动',()=>{
     await loadAnnotationPaper('p1')
     expect(api.request.mock.calls[0][1]).toBe('/v1/editor/papers/p1?includeDisabled=true')
   })
-  it('明确点击系统链接方可激活；失败始终保留网页讲解，切卷清除旧票据',async()=>{
+  it('明确点击系统链接只启动批注，失败保留网页讲解，切卷清除课件',async()=>{
     const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1',currentDeck}})
     await w.get('button').trigger('click');await vi.dynamicImportSettled();await flushPromises()
-    expect(w.get('a[href^="qbank-lecture:"]').attributes('href')).toContain(ticket)
+    expect(w.get('a[href^="qbank-lecture:"]').attributes('href')).toBe('qbank-lecture://annotate?v=1')
     expect(w.get('a[href^="/web/"]').attributes('href')).toContain('questionGid=q1')
     await w.setProps({paperGid:'p2',questionGid:'q2'})
     expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
-    api.request.mockRejectedValueOnce(new Error('桌面接口未部署'))
+    await w.setProps({currentDeck:async()=>{throw new Error('课件生成失败')}})
     await w.get('button').trigger('click');await vi.dynamicImportSettled();await flushPromises()
-    expect(w.text()).toContain('桌面接口未部署')
+    expect(w.text()).toContain('课件生成失败')
     expect(w.get('a[href^="/web/"]').attributes('href')).toContain('questionGid=q2')
     expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
     w.unmount()

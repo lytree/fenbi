@@ -16,7 +16,7 @@ internal static class Program
         if(args.Length==2&&args[0]=="--smoke-model")return Smoke.Model(args[1]);
         if(args.Length>=1&&args[0].StartsWith("--smoke-",StringComparison.Ordinal))
         {SmokeArgs=args;return RunWindows();}
-        try{if(args.Length>1)throw new ArgumentException();if(args.Length==1)Initial=LaunchTicket.Parse(args[0]);}
+        try{if(args.Length>1)throw new ArgumentException();if(args.Length==1&&args[0]!="qbank-lecture://annotate?v=1")Initial=LaunchTicket.Parse(args[0]);}
         catch{NativeUi.Notice("无效的讲题启动链接。请从题库重新打开。");return 2;}
         var sid=WindowsIdentity.GetCurrent().User?.Value??Environment.UserName;
         var tag=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sid)))[..20];
@@ -24,7 +24,7 @@ internal static class Program
         string pipe="QBank.Lecture."+tag;
         if(!first)
         {
-            try{using var client=new NamedPipeClientStream(".",pipe,PipeDirection.Out,PipeOptions.CurrentUserOnly);client.Connect(4000);using var writer=new StreamWriter(client,new UTF8Encoding(false)){AutoFlush=true};writer.WriteLine(args.Length==1?args[0]:"FOCUS");}
+            try{using var client=new NamedPipeClientStream(".",pipe,PipeDirection.Out,PipeOptions.CurrentUserOnly);client.Connect(4000);using var writer=new StreamWriter(client,new UTF8Encoding(false)){AutoFlush=true};writer.WriteLine(Initial!=null?args[0]:"FOCUS");}
             catch{NativeUi.Notice("现有放映助手未响应。");}
             return 0;
         }
@@ -53,12 +53,12 @@ internal static class Program
     }
     static int RunWindows()
     {
-        using var main=new NativeWindow("Fenbi PPT 放映助手",580,460);
+        using var main=new NativeWindow("Fenbi PPT 批注助手",460,240);
         using var state=new AssistantState(main,Initial,SmokeArgs!=null?Path.Combine(Path.GetFullPath(SmokeArgs[^1]),"preferences"):null);
         Ui=state;main.Build=()=>AssistantView.ControlPanel(state,main);state.InstallTray();
         main.Closed+=()=>{state.Dispose();NativeWindow.Quit();};
-        main.Show();
-        if(SmokeArgs!=null)main.Enqueue(()=>Smoke.Run(state,SmokeArgs));
+        if(SmokeArgs!=null){main.Refresh();main.Enqueue(()=>Smoke.Run(state,SmokeArgs));}
+        else{if(!state.TrayAvailable)main.Show();state.StartWatching();if(Initial!=null)main.Enqueue(()=>state.Activate(Initial));}
         return NativeWindow.Run();
     }
 }

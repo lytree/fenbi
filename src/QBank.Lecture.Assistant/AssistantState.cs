@@ -4,22 +4,18 @@ namespace QBank.Lecture.Assistant;
 internal sealed class AssistantState : IDisposable
 {
     internal readonly NativeWindow Main;
-    internal readonly State<int> Tab=new(0),PaperPage=new(0),BoardPage=new(1),OverviewPage=new(0);
-    internal readonly State<string> Host=new(""),PathField=new(""),Origin=new("http://127.0.0.1:8787"),User=new(""),Password=new(""),Notice=new("可直接打开 PPTX；题库课件统一从 Web 生成。"),Query=new(""),Selected=new(""),PageText=new("— / —"),Clock=new("05:00"),JumpText=new("1"),Minutes=new("5"),Tool=new("浏览");
-    internal readonly State<bool> Busy=new(false),Connected=new(false),Answers=new(false),Steps=new(false),OnlyTarget=new(false),BoardVisible=new(false),HasOverlay=new(false);
-    internal readonly State<PaperRow[]> Papers=new([]);
-    internal readonly State<string[]> RunningShows=new([]);
+    internal readonly State<int> BoardPage=new(1),OverviewPage=new(0);
+    internal readonly State<string> Host=new(""),Origin=new("http://127.0.0.1:8787"),Notice=new("请在 WPS 或 PowerPoint 中开始放映，助手自动附加。"),PageText=new("— / —"),Clock=new("05:00"),JumpText=new("1"),Minutes=new("5"),Tool=new("浏览");
+    internal readonly State<uint> PenColor=new(0xffdc2626);
+    internal readonly State<bool> Connected=new(false),BoardVisible=new(false),HasOverlay=new(false);
     internal readonly State<Thumb[]> Thumbs=new([]);
     internal readonly string[] Hosts;
     internal record Thumb(int Page,byte[]? Image);
     readonly string profile,preferences;
     readonly string inkRoot;
-    LaunchTicket? pending;
-    internal Target? Location {get;private set;}
-    CenterSession? center;
     OfficeController? session;
     NativeCanvas? ink,board;
-    nint target,rejectedTarget;
+    nint target,rejectedTarget,suppressedTarget;
     uint targetPid;
     NativeWindow? left,right,overview,settings;
     internal NativeTray? Tray {get;private set;}
@@ -28,46 +24,51 @@ internal sealed class AssistantState : IDisposable
     internal readonly State<string> SettingHost=new(""),SettingOrigin=new(""),SettingMinutes=new(""),SettingMessage=new("");
     System.Threading.Timer? poll;
     int tickQueued,disposed;
-    bool detaching,railVisible,userHidden;
+    bool detaching,railVisible,paused;
+    long lastProbe;
     long timerStart;
     int timerSeconds=300;
     bool timerRunning;
+    internal bool TimerRunning=>timerRunning;
+    internal bool WatchingPaused=>paused;
     internal AssistantState(NativeWindow NativeWindow,LaunchTicket? ticket,string? storageOverride=null)
     {
-        Main=NativeWindow;pending=ticket;
+        Main=NativeWindow;
         inkRoot=storageOverride??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture");
         profile=Path.Combine(inkRoot,"trusted-origin.txt");preferences=Path.Combine(inkRoot,"assistant-settings.txt");
         Hosts=OfficeController.Available();
         var saved=AssistantPreferences.Load(preferences,profile,Hosts);
         Host.Value=saved.Host;Origin.Value=saved.Origin;Minutes.Value=saved.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         timerSeconds=saved.Minutes*60;UpdateClock();
-        if(ticket!=null){Tab.Value=1;Notice.Value="已收到网页课件，请登录对应中心账号。";}
+        if(ticket!=null)Notice.Value="旧版网页链接不再传送课件；请下载 PPTX 后在 WPS 或 PowerPoint 中放映。";
     }
     internal void InstallTray()
     {
         Tray=new NativeTray(Main.Handle,TrayCommand);
         Main.MessageHook=(m,w,l)=>{
             bool handled=Tray.Handle(m,w,l);
-            if(handled&&!Tray.Available&&userHidden)ShowMain();
+            if(handled&&!Tray.Available&&!Main.IsClosed)Main.Show();
             return handled;
         };
-        Main.CloseRequested=()=>{if(!TrayAvailable)return false;HideMain();return true;};
+        Main.CloseRequested=()=>{if(!TrayAvailable)return false;Main.Hide();return true;};
     }
-    internal void ShowMain(){userHidden=false;if(!Main.IsClosed)Main.Activate();}
-    internal void HideMain()
+    internal void ResumeWatching(){paused=false;suppressedTarget=0;lastProbe=0;if(session!=null&&target==0)Detach(false);Notice.Value="请在 WPS 或 PowerPoint 中开始放映，助手自动附加。";if(!TrayAvailable&&!Main.IsClosed)Main.Activate();}
+    internal void PauseWatching(){paused=true;Detach(false);Notice.Value="已暂停自动批注。";}
+    internal void StartWatching()
     {
-        if(!TrayAvailable){Notice.Value="系统托盘不可用，无法隐藏助手。";return;}
-        userHidden=true;Main.Hide();
+        if(poll!=null)return;
+        poll=new System.Threading.Timer(_=>{if(Interlocked.Exchange(ref tickQueued,1)==0)Post(()=>{try{Tick();}finally{Interlocked.Exchange(ref tickQueued,0);}});},null,0,250);
     }
+    internal void Exit()=>TrayCommand(NativeTray.Exit);
     void TrayCommand(uint id)
     {
         switch(id)
         {
-            case NativeTray.Open:ShowMain();break;
+            case NativeTray.Open:ResumeWatching();break;
             case NativeTray.Settings:OpenSettings();break;
-            case NativeTray.Hide:HideMain();break;
+            case NativeTray.Hide:PauseWatching();break;
             case NativeTray.Exit:
-                if((Connected.Value||Busy.Value)&&!NativeUi.Confirm("退出 PPT 助手？将停止独立批注与控制，Office 文稿保持原样。"))return;
+                if(Connected.Value&&!NativeUi.Confirm("退出 PPT 助手？将停止独立批注与控制，Office 文稿保持原样。"))return;
                 Tray?.Dispose();Main.Close();break;
         }
     }
@@ -75,21 +76,17 @@ internal sealed class AssistantState : IDisposable
     {
         if(settings!=null&&!settings.IsClosed){settings.Activate();return;}
         SettingHost.Value=Host.Value;SettingOrigin.Value=Origin.Value;SettingMinutes.Value=Minutes.Value;SettingMessage.Value="";
-        var window=new NativeWindow("Fenbi · 设置",560,440);
+        var window=new NativeWindow("Fenbi · 设置",560,360);
         settings=window;window.Build=()=>AssistantView.SettingsPanel(this,window);
         window.Closed+=()=>{settings=null;};
         window.Activate();
     }
     internal void SaveSettings()
     {
-        if(Busy.Value){SettingMessage.Value="请等待当前课件接收完成。";return;}
         try
         {
             var value=AssistantPreferences.Validate(SettingHost.Value,SettingOrigin.Value,SettingMinutes.Value,Hosts);
-            if(Connected.Value&&value.Host!=Host.Value)throw new InvalidOperationException("请先结束当前放映再更换演示软件。");
             value.Save(preferences);
-            if(Origin.Value!=value.Origin){center?.Dispose();center=null;Password.Value="";}
-            if(Host.Value!=value.Host)RunningShows.Value=[];
             Host.Value=value.Host;Origin.Value=value.Origin;Minutes.Value=value.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if(!Connected.Value&&!timerRunning)TimerReset();
             Notice.Value="设置已保存。";settings?.Close();
@@ -97,62 +94,35 @@ internal sealed class AssistantState : IDisposable
         catch(Exception ex){SettingMessage.Value=ex is ArgumentException or InvalidOperationException?ex.Message:"设置保存失败，请检查本机目录。";}
     }
     internal void Post(Action a)=>Main.Post(a);
-    internal void Activate(LaunchTicket? t)
-    {
-        if(t!=null){pending=t;Tab.Value=1;Notice.Value=Connected.Value?"当前放映继续；结束后在网页课件接收新请求。":"收到网页课件；登录或使用当前账号接收。";if(!Connected.Value&&!Busy.Value&&center!=null&&LaunchTicket.ProfileFor(center.Origin)==t.Profile)Login();}
-        if(t==null||!Connected.Value)ShowMain();
-    }
+    internal void Activate(LaunchTicket? t){ResumeWatching();if(t!=null)NativeUi.Notice("请从网页下载 PPTX，使用 WPS 或 PowerPoint 打开放映。Fenbi 只负责批注。");}
     void Safe(Action action)
     {
         try{action();if(Connected.Value)Tick();}
-        catch(Exception ex){Notice.Value=ex is ArgumentException or InvalidOperationException or IOException?ex.Message:"操作失败，请检查演示软件或文件。";}
+        catch(Exception ex){Notice.Value=ex is ArgumentException or InvalidOperationException or IOException?ex.Message:"操作失败，请检查演示软件或文件。";NativeUi.Notice(Notice.Value);}
     }
-    internal async void Login()
+    // Probe only a foreground presentation; do not launch Office or open files.
+    internal bool ProbeForeground(nint foreground=0,bool force=false)
     {
-        if(Busy.Value||Connected.Value)return;
-        if(pending==null){Notice.Value="请先从网页点击 PPT 放映助手，或打开本地 PPTX。";return;}
-        Busy.Value=true;
-        string user=User.Value,pw=Password.Value,origin=Origin.Value;Password.Value="";
-        var ticket=pending;
-        CenterSession? candidate=null;
-        try
-        {
-            Uri uri=LaunchTicket.NormalizeOrigin(origin);
-            if(ticket!=null&&LaunchTicket.ProfileFor(uri)!=ticket.Profile)throw new InvalidOperationException("中心地址与票据不匹配");
-            if(center!=null&&center.Origin==uri&&pw.Length==0&&center.Token.Length>0)candidate=center;
-            else{candidate=new CenterSession(uri);await candidate.Login(user,pw).ConfigureAwait(false);}
-            pw="";
-            var file=await candidate.RedeemPptx(ticket!).ConfigureAwait(false);
-            var authenticated=candidate;candidate=null;
-            Post(()=>
-            {
-                if(center!=authenticated)center?.Dispose();
-                center=authenticated;Busy.Value=false;
-                if(pending!=ticket){Notice.Value="收到新的网页请求，请重新接收。";return;}
-                pending=null;
-                try{Directory.CreateDirectory(Path.GetDirectoryName(profile)!);File.WriteAllText(profile,uri.GetLeftPart(UriPartial.Authority));}catch{}
-                PathField.Value=file;Tab.Value=0;Notice.Value="已接收 Web 生成的 PPTX。";
-                if(Host.Value.Length>0)Connect(true);else Notice.Value="课件已接收，未检测到 PowerPoint/WPS。";
-            });
-        }
-        catch(Exception ex)
-        {if(candidate!=center)candidate?.Dispose();Post(()=>{Notice.Value=ex is InvalidOperationException or ArgumentException?ex.Message:"无法登录或兑换票据，请检查中心连接。";Busy.Value=false;});}
+        if(paused||session!=null||disposed!=0)return false;
+        long now=Stopwatch.GetTimestamp();
+        if(!force&&lastProbe!=0&&Stopwatch.GetElapsedTime(lastProbe,now).TotalMilliseconds<900)return false;
+        lastProbe=now;
+        if(suppressedTarget!=0&&!PptWindows.IsLikelyShowWindow(suppressedTarget))suppressedTarget=0;
+        if(foreground==0)foreground=NativeUi.GetForegroundWindow();
+        if(foreground==0||foreground==suppressedTarget)return false;
+        var hosts=Hosts.OrderByDescending(h=>h==Host.Value).ToArray();
+        session=OfficeController.AttachForeground(foreground,hosts);
+        if(session==null)return false;
+        Connected.Value=true;Tool.Value="Browse";Notice.Value="已连接正在放映的课件。";
+        Tick();return Connected.Value;
     }
-    internal void BrowseFile()=>Safe(()=>{var p=NativeUi.Choose(false,"pptx");if(p!=null)PathField.Value=p;});
-    internal void ListShows()=>Safe(()=>{RunningShows.Value=OfficeController.Running(Host.Value);Notice.Value=RunningShows.Value.Length==0?"没有已保存且正在放映的 PPTX。":"请选择要连接的放映。";});
-    internal void Connect(bool open)=>Safe(()=>
-    {
-        if(Connected.Value||Busy.Value)return;
-        session=OfficeController.Connect(Host.Value,PathField.Value,open);
-        Connected.Value=true;Notice.Value="已连接指定文稿，寻找可靠放映窗口。";Tab.Value=0;Tool.Value="浏览";
-        poll=new System.Threading.Timer(_=>{if(Interlocked.Exchange(ref tickQueued,1)==0)Post(()=>{try{Tick();}finally{Interlocked.Exchange(ref tickQueued,0);}});},null,0,250);
-    });
     internal void Tick()
     {
-        if(detaching||session==null)return;
+        if(detaching||disposed!=0)return;
+        if(session==null){ProbeForeground();return;}
         try
         {
-            if(!session.Alive){Detach();return;}
+            if(!session.Alive){Detach(false);return;}
             var n=session.Handle;
             if(target!=0&&(NativeUi.ProcessOf(target)!=targetPid||!PptWindows.IsWindow(target)||n!=target)){DetachCanvas();target=0;}
             if(target==0&&n!=0&&n!=rejectedTarget&&PptWindows.IsPresentationProcess(n,session.Host))
@@ -178,14 +148,14 @@ internal sealed class AssistantState : IDisposable
                 }
                 else if(railVisible){left?.Hide();right?.Hide();railVisible=false;}
             }
-            else if(!userHidden&&!Main.IsVisible&&!Main.IsClosed)Main.Show();
+            else if(!TrayAvailable&&!Main.IsVisible&&!Main.IsClosed)Main.Show();
         }
-        catch{if(session?.Alive!=true)Detach();else{rejectedTarget=target;DetachCanvas();target=0;Notice.Value="透明层定位失败；保持 Office 原生控制。";}}
+        catch{if(session?.Alive!=true)Detach(false);else{rejectedTarget=target;DetachCanvas();target=0;Notice.Value="透明层定位失败；保持 Office 原生控制。";}}
     }
     void CreateRails()
     {
-        left=new NativeWindow("Fenbi 批注",148,610,true,target);
-        right=new NativeWindow("Fenbi 翻页",148,560,true,target);
+        left=new NativeWindow("Fenbi 批注",112,400,true,target);
+        right=new NativeWindow("Fenbi 翻页",112,412,true,target);
         left.Build=()=>AssistantView.Rail(this,left,true);
         right.Build=()=>AssistantView.Rail(this,right,false);
         left.Closed+=()=>{if(!detaching)Detach();};right.Closed+=()=>{if(!detaching)Detach();};
@@ -201,15 +171,16 @@ internal sealed class AssistantState : IDisposable
         bool old=detaching;detaching=true;
         try{left?.Close();right?.Close();overview?.Close();left=right=overview=null;railVisible=false;board?.Dispose();board=null;ink?.Dispose();ink=null;BoardVisible.Value=false;HasOverlay.Value=false;}
         finally{detaching=old;}
-        if(!userHidden&&!Main.IsVisible&&!Main.IsClosed)Main.Show();
+        if(!TrayAvailable&&!Main.IsVisible&&!Main.IsClosed&&disposed==0)Main.Show();
     }
-    internal void Detach()
+    internal void Detach(bool suppress=true)
     {
         if(detaching)return;detaching=true;
-        try{poll?.Dispose();poll=null;DetachCanvas();session?.Dispose();session=null;target=0;rejectedTarget=0;Connected.Value=false;PageText.Value="— / —";Notice.Value=pending!=null?"已断开；可接收待处理网页课件。":"已断开。Office 文稿保持原样。";if(pending!=null)Tab.Value=1;if(!userHidden&&!Main.IsVisible&&!Main.IsClosed)Main.Show();}
+        if(suppress&&target!=0)suppressedTarget=target;
+        try{DetachCanvas();session?.Dispose();session=null;target=0;rejectedTarget=0;Connected.Value=false;PageText.Value="— / —";Notice.Value="已断开批注，Office 文稿保持原样。";}
         finally{detaching=false;}
     }
-    internal void End()=>Safe(()=>{if(session!=null&&NativeUi.Confirm("结束当前选中的放映？")){session.End();Detach();}});
+    internal void End()=>Safe(()=>{if(session!=null&&NativeUi.Confirm("结束当前选中的放映？")){session.End();Detach(false);}});
     internal void Navigate(int delta)=>Safe(()=>{if(session!=null)session.Go(Math.Clamp(session.Current+delta,1,session.Count));});
     internal void Jump(int page)=>Safe(()=>{session?.Go(page);overview?.Close();});
     internal void Blank(bool white=false)=>Safe(()=>session?.Blank(white));
@@ -217,9 +188,9 @@ internal sealed class AssistantState : IDisposable
     internal void Mode(InkMode mode,uint color=0xffdc2626)=>Safe(()=>
     {
         if(session==null)return;
-        if(Active is NativeCanvas canvas){session.Pointer(1);canvas.Switch(mode,color);Tool.Value=mode.ToString();}
+        if(Active is NativeCanvas canvas){session.Pointer(1);canvas.Switch(mode,color);PenColor.Value=color;Tool.Value=mode.ToString();}
         else if(mode is InkMode.Pen or InkMode.Browse or InkMode.Eraser)
-        {bool ok=session.Pointer(mode==InkMode.Pen?2:mode==InkMode.Eraser?5:1,mode==InkMode.Pen?(int)(((color>>16)&255)|((color>>8)&255)<<8|(color&255)<<16):null);Notice.Value=ok?"Office 原生画笔":"此 Office 接口不提供笔色";}
+        {bool ok=session.Pointer(mode==InkMode.Pen?2:mode==InkMode.Eraser?5:1,mode==InkMode.Pen?(int)(((color>>16)&255)|((color>>8)&255)<<8|(color&255)<<16):null);if(ok){PenColor.Value=color;Tool.Value=mode.ToString();}Notice.Value=ok?"Office 原生画笔":"此 Office 接口不提供笔色";}
         else Notice.Value="未定位到可靠放映窗口，独立工具暂不可用。";
     });
     internal void Clear()=>Safe(()=>{if(!NativeUi.Confirm("清除当前页独立墨迹？"))return;if(Active is NativeCanvas canvas)canvas.Clear();else session?.Erase();});
@@ -228,9 +199,9 @@ internal sealed class AssistantState : IDisposable
     internal void ToggleBoard()=>Safe(()=>
     {
         if(session==null||target==0)return;
-        if(BoardVisible.Value){BoardVisible.Value=false;board?.Hide();return;}
+        if(BoardVisible.Value){BoardVisible.Value=false;board?.Hide();ink?.Switch(InkMode.Browse);Tool.Value="Browse";return;}
         board??=new NativeCanvas(target,new InkBook(Path.Combine(inkRoot,"ppt-native-board"),session.DeckKey),true);
-        BoardVisible.Value=true;board.Switch(InkMode.Pen);Tool.Value="白板画笔";
+        BoardVisible.Value=true;board.Switch(InkMode.Pen);PenColor.Value=0xffdc2626;Tool.Value="Pen";
     });
     internal void BoardTurn(int d){BoardPage.Value=Math.Clamp(BoardPage.Value+d,1,12);Tick();}
     internal void Zoom()=>Safe(()=>
@@ -277,7 +248,7 @@ internal sealed class AssistantState : IDisposable
         Thumbs.Value=list.ToArray();
     }
     void UpdateClock(){int remaining=timerRunning?Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds):timerSeconds;if(remaining==0)timerRunning=false;Clock.Value=$"{remaining/60:00}:{remaining%60:00}";}
-    internal void TimerToggle(){if(timerRunning){timerSeconds=Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds);timerRunning=false;}else{if(timerSeconds==0)TimerReset();timerStart=Stopwatch.GetTimestamp();timerRunning=true;}UpdateClock();}
-    internal void TimerReset(){if(int.TryParse(Minutes.Value,out int m)&&m is >=1 and <=120){timerSeconds=m*60;timerRunning=false;UpdateClock();}else Notice.Value="请输入 1–120 分钟。";}
-    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;Tray?.Dispose();settings?.Close();Detach();center?.Dispose();}
+    internal void TimerToggle(){if(timerRunning){timerSeconds=Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds);timerRunning=false;}else{if(timerSeconds==0)TimerReset();timerStart=Stopwatch.GetTimestamp();timerRunning=true;}UpdateClock();NativeWindow.RefreshAll();}
+    internal void TimerReset(){if(int.TryParse(Minutes.Value,out int m)&&m is >=1 and <=120){timerSeconds=m*60;timerRunning=false;UpdateClock();NativeWindow.RefreshAll();}else Notice.Value="请输入 1–120 分钟。";}
+    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;poll?.Dispose();poll=null;Tray?.Dispose();settings?.Close();Detach(false);}
 }

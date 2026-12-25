@@ -22,9 +22,9 @@ if(!(Test-Path -LiteralPath (Join-Path $app 'QBank.Lecture.exe') -PathType Leaf)
 foreach($f in @('Install-Protocol.ps1','Uninstall-Protocol.ps1')) { Copy-Item -LiteralPath (Join-Path $protocol $f) -Destination $app }
 @"
 Fenbi Windows PPT 放映助手 $Version (win-x64)
-直接运行 app\QBank.Lecture.exe，连接 PowerPoint/WPS；包含 Win32 原生批注，无需 .NET 或渲染资源。
-题库课件统一在 Web 生成，可直接下载，或通过一次性票据交给助手放映。
-右键任务栏通知区域 Fenbi 图标打开设置，选择演示软件、中心地址及默认倒计时；关闭主窗隐藏到托盘，退出请从托盘菜单选择。
+运行 app\QBank.Lecture.exe 后驻留托盘；先在 PowerPoint/WPS 打开已保存的课件并开始放映，助手自动附加前台放映窗口。包含 Win32 原生批注，无需 .NET 或渲染资源。
+题库课件在 Web 生成并下载，使用 PowerPoint/WPS 打开放映。助手不打开课件、不接收账号或票据。
+右键任务栏通知区域 Fenbi 图标选择恢复、暂停、设置或退出；设置优先接口与默认倒计时。工具栏图标悬停显示名称；关闭批注不结束 Office 放映。
 网页唤起请在 app 目录显式运行 Install-Protocol.ps1；切换安装路径时先从原路径注销原关联。
 "@ | Set-Content -LiteralPath (Join-Path $folder 'README.txt') -Encoding utf8
 Compress-Archive -LiteralPath $folder -DestinationPath $zip -CompressionLevel Optimal
