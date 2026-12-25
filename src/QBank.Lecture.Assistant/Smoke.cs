@@ -9,6 +9,7 @@ internal static class Smoke
     [DllImport("user32.dll",ExactSpelling=true)]static extern nint GetWindowLongPtrW(nint h,int i);
     [DllImport("user32.dll")]static extern bool ShowWindow(nint h,int c);
     [DllImport("user32.dll")]static extern nint WindowFromPoint(Pt p);
+    [DllImport("dwmapi.dll")]static extern int DwmFlush();
     [DllImport("user32.dll")]static extern nint GetAncestor(nint h,uint f);
     [DllImport("user32.dll")]static extern bool SetWindowPos(nint h,nint z,int x,int y,int w,int height,uint f);
     static nint XY(int x,int y)=>(nint)((x&0xffff)|((y&0xffff)<<16));
@@ -51,6 +52,7 @@ internal static class Smoke
                 var primary=new[]{("prev","上一页"),("next","下一页"),("browse","浏览"),("pen","红笔"),("highlight","荧光笔"),("eraser","橡皮"),("undo","撤销"),("redo","重做"),("board","白板"),("more","更多工具"),("detach","关闭工具")};
                 Require(primary.All(t=>bar.IconTest(t.Item1,t.Item2))&&bar.TipCountTest()==primary.Length,"essential icons retain native accessible names and tooltips",log);
                 Require(bar.SingleRowTest(11)&&bar.ControlHandle("pos")!=0,"one row of 11 icons and one numeric counter without scroll",log);
+                Require(bar.TransparentStripTest(),"native layered strip uses transparent key and 205 alpha",log);
                 Require(bar.ControlHandle("clock")==0&&bar.ControlHandle("clear")==0&&bar.ControlHandle("spot")==0&&bar.ControlHandle("railtitle")==0,"secondary actions and headings not visible",log);
                 Require(bar.HoverTest("browse"),"native hover state for icon",log);
                 Require(new[]{"蓝笔","清屏","聚光","截图 PNG","结束放映","开始计时"}.All(name=>NativeToolMenu.Test(AssistantView.More(state),name)),"native More menu contains secondary actions",log);
@@ -117,8 +119,14 @@ internal static class Smoke
                 {
                     bar.Build=()=>AssistantView.Toolbar(state,bar);NativeUi.PlaceBottom(bar.Handle,r);bar.Show();NativeUi.PlaceBottom(bar.Handle,r);
                     Require(PptWindows.GetWindowRect(bar.Handle,out var br)&&br.Left>=r.Left&&br.Right<=r.Right&&br.Bottom<=r.Bottom&&Math.Abs((br.Left+br.Right)-(r.Left+r.Right))<=2,"bar bottom centered within real presentation bounds",log);
+                    DwmFlush();
                     var button=bar.ControlHandle("more");
+                    if(PptWindows.GetWindowRect(button,out var probeRect)){var target=new Pt{X=(probeRect.Left+probeRect.Right)/2,Y=(probeRect.Top+probeRect.Bottom)/2};var actual=WindowFromPoint(target);log.Add("toolbar hit="+actual+" root="+GetAncestor(actual,2)+" expected="+bar.Handle+" button="+button+" canvas="+canvas.Handle+" owner="+owner);}
                     Require(button!=0&&PptWindows.GetWindowRect(button,out var buttonRect)&&GetAncestor(WindowFromPoint(new Pt{X=(buttonRect.Left+buttonRect.Right)/2,Y=(buttonRect.Top+buttonRect.Bottom)/2}),2)==bar.Handle,"single row remains clickable above writing canvas",log);
+                    var gap=new Pt{X=(br.Left+br.Right)/2,Y=br.Top+2};
+                    var gapHit=WindowFromPoint(gap);
+                    Require(gapHit==canvas.Handle||gapHit==owner||GetAncestor(gapHit,2)==owner,"fully transparent strip margin passes input to canvas or presentation",log);
+                    bar.Capture(Path.Combine(output,"toolbar-transparent.png"));
                 }
                 SendMessageW(canvas.Handle,0x201,1,XY(30,30));SendMessageW(canvas.Handle,0x200,1,XY(90,90));SendMessageW(canvas.Handle,0x202,0,XY(140,60));
                 Require(canvas.StrokeCount==2,"native mouse messages draw independent stroke",log);
@@ -137,6 +145,7 @@ internal static class Smoke
                 using(var attach=OfficeController.AttachForeground(office.Handle,["KWPP.Application","PowerPoint.Application"],log.Add))Require(attach!=null&&attach.Current==2&&attach.Count==office.Count,"running-only WPS attachment without opening a deck",log);
                 Require(state.ProbeForeground(office.Handle,true)&&state.Connected.Value&&state.HasOverlay.Value,"resident attaches actual WPS slideshow and creates independent overlay",log);
                 var toolbar=state.ToolbarWindow??throw new InvalidOperationException("real WPS toolbar missing");toolbar.Refresh();Require(toolbar.SingleRowTest(11),"real WPS uses single row toolbar",log);
+                Require(toolbar.TransparentStripTest(),"real WPS uses translucent icon tiles and transparent background",log);
                 state.Detach();
                 Require(office.Alive&&!state.Connected.Value&&!state.ProbeForeground(office.Handle,true),"detach leaves presentation running and suppresses same show",log);
                 state.ResumeWatching();
