@@ -24,6 +24,7 @@ foreach($f in @('Install-Protocol.ps1','Uninstall-Protocol.ps1')) { Copy-Item -L
 Fenbi Windows PPT 放映助手 $Version (win-x64)
 直接运行 app\QBank.Lecture.exe，连接 PowerPoint/WPS；包含 Win32 原生批注，无需 .NET 或渲染资源。
 题库课件统一在 Web 生成，可直接下载，或通过一次性票据交给助手放映。
+右键任务栏通知区域 Fenbi 图标打开设置，选择演示软件、中心地址及默认倒计时；关闭主窗隐藏到托盘，退出请从托盘菜单选择。
 网页唤起请在 app 目录显式运行 Install-Protocol.ps1；切换安装路径时先从原路径注销原关联。
 "@ | Set-Content -LiteralPath (Join-Path $folder 'README.txt') -Encoding utf8
 Compress-Archive -LiteralPath $folder -DestinationPath $zip -CompressionLevel Optimal

@@ -31,7 +31,7 @@ function Invoke-Smoke([string]$mode,[string]$resultDir,[int]$count,[string]$hwnd
     }
 }
 Invoke-Smoke '--smoke-model' (Join-Path $out 'model') 6
-Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 9
+Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 20
 if ($CrossProcess) {
     $under = Join-Path $out 'underlay'
     $owner = Start-Process -FilePath $exe -ArgumentList @('--smoke-underlay',(Quote $under)) -WindowStyle Hidden -PassThru

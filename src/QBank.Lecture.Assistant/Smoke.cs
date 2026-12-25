@@ -37,18 +37,48 @@ internal static class Smoke
                 Require(w.ControlHandle("path")!=0&&w.ControlHandle("open")!=0,"real native main HWNDs",log);
                 Require(w.EditTest("path",@"C:\synthetic\lesson.pptx")&&state.PathField.Value.EndsWith("lesson.pptx"),"native edit EN_CHANGE updates state",log);
                 w.Capture(Path.Combine(output,"local.png"));
-                Require(w.ClickTest("center")&&state.Tab.Value==1&&w.ControlHandle("origin")!=0,"native button BM_CLICK switches center tab",log);
+                Require(w.ClickTest("center")&&state.Tab.Value==1&&w.ControlHandle("origin")==0&&w.ControlHandle("login")!=0,"native button BM_CLICK switches center tab",log);
                 Require(w.MaskedTest("password"),"native password edit masks input",log);
                 var edit=w.ControlHandle("user");
                 Require(w.EditTest("user","synthetic")&&state.User.Value=="synthetic","native login field state",log);
                 w.Refresh();Require(w.ControlHandle("user")==edit,"reconciliation preserves edit HWND",log);
                 w.Capture(Path.Combine(output,"center.png"));
                 Require(w.ClickTest("local")&&state.Tab.Value==0&&state.PathField.Value.EndsWith("lesson.pptx"),"local path survives tab switch",log);
+                Require(w.ControlHandle("hostlabel")==0&&w.ControlHandle("origin")==0,"settings not in main operation panel",log);
+                Require(state.Tray!=null&&state.Tray.MenuCountTest()==5,"real native tray context menu with Settings and Exit",log);
+                log.Add("Shell notification icon registered="+state.Tray!.Available);
+                state.Tray.InvokeTest(NativeTray.Settings);
+                var settings=state.SettingsWindow??throw new InvalidOperationException("settings window missing");
+                Require(settings.IsVisible&&settings.ControlHandle("origin")!=0&&settings.ControlHandle("minutes")!=0&&settings.ControlHandle("savesettings")!=0,"tray command opens native settings window",log);
+                Require(settings.EditTest("minutes","0")&&settings.ClickTest("savesettings")&&state.SettingsWindow!=null&&state.SettingMessage.Value.Length>0,"invalid default timer rejected without commit",log);
+                Require(settings.EditTest("origin","https://synthetic.example")&&settings.EditTest("minutes","15")&&settings.ClickTest("savesettings")&&state.SettingsWindow==null&&state.Origin.Value=="https://synthetic.example"&&state.Minutes.Value=="15","save preferences from settings",log);
+                var profileDir=Path.Combine(output,"preferences");
+                var saved=AssistantPreferences.Load(Path.Combine(profileDir,"assistant-settings.txt"),Path.Combine(profileDir,"trusted-origin.txt"),state.Hosts);
+                Require(saved.Minutes==15&&saved.Origin=="https://synthetic.example"&&File.ReadAllLines(Path.Combine(profileDir,"assistant-settings.txt")).Length==3,"preferences only persist host origin duration",log);
+                state.Tray.InvokeTest(NativeTray.Settings);settings=state.SettingsWindow!;
+                settings.Capture(Path.Combine(output,"settings.png"));
+                Require(settings.EditTest("minutes","30")&&settings.ClickTest("cancelsettings")&&state.Minutes.Value=="15","cancel leaves committed preferences unchanged",log);
+                if(state.Tray.Available)
+                {
+                    w.CloseTest();
+                    Require(!w.IsVisible&&!w.IsClosed,"WM_CLOSE hides window in tray",log);
+                    w.TraySelectTest();
+                    Require(w.IsVisible&&!w.IsClosed,"tray open restores same main HWND",log);
+                }
+                else
+                {
+                    Require(w.ControlHandle("fallbacksettings")!=0,"settings fallback when Windows shell unavailable",log);
+                    Require(w.IsVisible&&!w.IsClosed,"main stays reachable without shell tray",log);
+                }
                 using var rail=new NativeWindow("测试批注",148,610,true,w.Handle);rail.Build=()=>AssistantView.Rail(state,rail,true);rail.Show();
                 Require(rail.ControlHandle("browse")!=0&&rail.ControlHandle("eraser")!=0,"real native floating toolbar controls",log);
+                using var rightRail=new NativeWindow("测试放映",148,560,true,w.Handle);rightRail.Build=()=>AssistantView.Rail(state,rightRail,false);rightRail.Show();
+                Require(rightRail.ControlHandle("minutes")==0&&rightRail.ControlHandle("timerreset")!=0,"timer configuration removed from playback rail",log);
+                rightRail.Capture(Path.Combine(output,"rail-right.png"));
                 rail.Capture(Path.Combine(output,"rail.png"));
                 using var overview=new NativeWindow("测试总览",720,620);state.Thumbs.Value=[new AssistantState.Thumb(1,File.ReadAllBytes(Path.Combine(output,"local.png")))];overview.Build=()=>AssistantView.Overview(state,overview);overview.Show();
                 Require(overview.ControlHandle("thumb:1")!=0,"native thumbnail owner-draw control",log);overview.Capture(Path.Combine(output,"overview.png"));
+                state.Tray.InvokeTest(NativeTray.Exit);Require(w.IsClosed&&!state.Tray.Available,"explicit tray exit closes main and unregisters notification icon",log);
             }
             else if(args[0]=="--smoke-native")
             {
@@ -65,11 +95,24 @@ internal static class Smoke
                 else{ShowWindow(owner,4);SetWindowPos(owner,(nint)(-1),0,0,0,0,0x0013);}
                 Require(owner!=0&&PptWindows.ClientBounds(owner,out _),"real synthetic owner HWND",log);
                 PptWindows.ClientBounds(owner,out var r);var bounds=CanvasRect.Fit(r,16d/9);
+                // Raise only our synthetic test window and establish a real, unobstructed test point before creating the overlay.
+                // Windows Explorer (notification flyouts etc.) may cover a fixed center point on the user's live desktop.
+                SetWindowPos(owner,(nint)(-1),0,0,0,0,0x0013);
+                Thread.Sleep(100);
+                var candidates=new[]{(.5,.5),(.25,.25),(.75,.25),(.25,.75),(.75,.75)};
+                Pt pt=default;bool found=false;
+                foreach(var (x,y) in candidates)
+                {
+                    var probe=new Pt{X=bounds.X+(int)(bounds.Width*x),Y=bounds.Y+(int)(bounds.Height*y)};
+                    var below=WindowFromPoint(probe);
+                    if(below==owner||GetAncestor(below,2)==owner){pt=probe;found=true;break;}
+                }
+                if(!found)throw new InvalidOperationException("Synthetic owner has no unobstructed test point on the current desktop.");
                 using var canvas=new NativeCanvas(owner,book);canvas.Refresh(1,bounds,false);SetWindowPos(canvas.Handle,(nint)(-1),0,0,0,0,0x0013);
                 var hit=SendMessageW(canvas.Handle,0x84,0,XY(bounds.X+10,bounds.Y+10));
                 Require(hit==-1&&(GetWindowLongPtrW(canvas.Handle,-20).ToInt64()&0x80020)==0x80020,"layered browse HTTRANSPARENT + WS_EX_TRANSPARENT",log);
-                var pt=new Pt{X=bounds.X+bounds.Width/2,Y=bounds.Y+bounds.Height/2};
                 var underlying=WindowFromPoint(pt);
+                log.Add("browse hit HWND="+underlying.ToInt64()+" owner="+owner.ToInt64()+" canvas="+canvas.Handle.ToInt64()+" root="+GetAncestor(underlying,2).ToInt64());
                 Require(underlying==owner||GetAncestor(underlying,2)==owner,"actual WindowFromPoint reaches owner through browse layer",log);
                 canvas.Switch(InkMode.Pen);
                 Require((GetWindowLongPtrW(canvas.Handle,-20).ToInt64()&0x20)==0,"drawing disables click-through",log);

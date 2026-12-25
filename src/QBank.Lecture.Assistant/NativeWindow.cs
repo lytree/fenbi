@@ -32,6 +32,8 @@ internal sealed unsafe class NativeWindow : IDisposable
     internal bool IsVisible=>Handle!=0&&IsWindowVisible(Handle);
     internal Action? Build;
     internal event Action? Closed;
+    internal Func<uint,nint,nint,bool>? MessageHook;
+    internal Func<bool>? CloseRequested;
     internal int Width=>Math.Max(100,viewWidth*96/dpi);
     internal int Scale(int v)=>v*dpi/96;
     internal record Item(string Key,string Kind,string Text,int X,int Y,int W,int H,Action? Click=null,Action<string>? Changed=null,bool Selected=false,bool Enabled=true,byte[]? Image=null);
@@ -44,7 +46,8 @@ internal sealed unsafe class NativeWindow : IDisposable
         if(!registered)
         {
             InitCommonControls();
-            WndClass c=new(){Size=(uint)sizeof(WndClass),Proc=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nint,nint,nint>)&WndProc,Instance=instance,Cursor=LoadCursorW(0,(nint)32512),Background=bgBrush};
+            ExtractIconExW(Environment.ProcessPath!,0,out var icon,out var smallIcon,1);
+            WndClass c=new(){Size=(uint)sizeof(WndClass),Proc=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nint,nint,nint>)&WndProc,Instance=instance,Icon=icon,SmallIcon=smallIcon,Cursor=LoadCursorW(0,(nint)32512),Background=bgBrush};
             fixed(char* name="Fenbi.Native.Control"){c.Name=(nint)name;if(RegisterClassExW(ref c)==0)throw new InvalidOperationException("无法注册 Win32 控件窗口");}
             registered=true;
         }
@@ -64,7 +67,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     internal void Post(Action a){if(closed)return;if(GetCurrentThreadId()==uiThread){a();return;}Enqueue(a);} internal void Enqueue(Action a){if(closed)return;queue.Enqueue(a);PostMessageW(Handle,WM_APP+1,0,0);}
     internal void Show(){if(closed)return;Refresh();ShowWindow(Handle,rail?4:5);}
     internal void Hide(){if(!closed)ShowWindow(Handle,0);}
-    internal void Activate(){if(!closed){Show();SetForegroundWindow(Handle);}}
+    internal void Activate(){if(!closed){Show();ShowWindow(Handle,9);SetForegroundWindow(Handle);}}
     internal void Close(){if(!closed)DestroyWindow(Handle);}
     public void Dispose()=>Close();
     internal static void Quit()=>PostQuitMessage(0);
@@ -126,6 +129,7 @@ internal sealed unsafe class NativeWindow : IDisposable
         if(!windows.TryGetValue(h,out var a))return DefWindowProcW(h,m,w,l);
         try
         {
+            if(a.MessageHook?.Invoke(m,w,l)==true)return 0;
             switch(m)
             {
                 case WM_APP+1:while(a.queue.TryDequeue(out var action))action();return 0;
@@ -133,7 +137,7 @@ internal sealed unsafe class NativeWindow : IDisposable
                 case 0x0005:a.Refresh();return 0;
                 case 0x02E0: a.dpi=(int)(w&0xffff);var r=*(Rect*)l;SetWindowPos(h,0,r.L,r.T,r.R-r.L,r.B-r.T,0x14);a.Fonts();a.Refresh();return 0;
                 case 0x0024:if(!a.rail){var p=(MinMax*)l;p->MinTrack.X=a.Scale(480);p->MinTrack.Y=a.Scale(400);}return 0;
-                case 0x0010:a.Close();return 0;
+                case 0x0010:if(a.CloseRequested?.Invoke()!=true)a.Close();return 0;
                 case 0x0002:a.closed=true;windows.Remove(h);a.Handle=0;foreach(var c in a.controls.Values)c.Release();a.controls.Clear();a.handles.Clear();if(a.font!=0)DeleteObject(a.font);if(a.titleFont!=0)DeleteObject(a.titleFont);a.Closed?.Invoke();return 0;
                 case 0x0111:
                     if(!a.rendering&&a.handles.TryGetValue(l,out var ctl))
@@ -163,7 +167,7 @@ internal sealed unsafe class NativeWindow : IDisposable
         try{ShowWindow(Handle,4);UpdateWindow(Handle);PrintWindow(Handle,dc,0);SendMessageW(Handle,0x0317,dc,0x1e);if(GdipCreateBitmapFromHBITMAP(bitmap,0,out var image)==0){try{var png=new Guid("557cf406-1a04-11d3-9a73-0000f81ef32e");GdipSaveImageToFile(image,output,ref png,0);}finally{GdipDisposeImage(image);}}}
         finally{SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(0,screen);}
     }
-    internal nint ControlHandle(string key)=>controls.TryGetValue(key,out var c)?c.H:0; internal bool ClickTest(string key){var h=ControlHandle(key);if(h==0)return false;SendMessageW(h,0xF5,0,0);Refresh();return true;} internal bool EditTest(string key,string value){var h=ControlHandle(key);return h!=0&&SetWindowTextW(h,value);} internal bool MaskedTest(string key)=>ControlHandle(key)!=0&&(GetWindowLongPtrW(ControlHandle(key),-16).ToInt64()&0x20)!=0; internal void ResetScroll(){scroll=0;Schedule();}
+    internal nint ControlHandle(string key)=>controls.TryGetValue(key,out var c)?c.H:0; internal bool ClickTest(string key){var h=ControlHandle(key);if(h==0)return false;SendMessageW(h,0xF5,0,0);Refresh();return true;} internal bool EditTest(string key,string value){var h=ControlHandle(key);return h!=0&&SetWindowTextW(h,value);} internal bool MaskedTest(string key)=>ControlHandle(key)!=0&&(GetWindowLongPtrW(ControlHandle(key),-16).ToInt64()&0x20)!=0; internal void CloseTest()=>SendMessageW(Handle,0x10,0,0); internal void TraySelectTest()=>SendMessageW(Handle,NativeTray.Callback,0,0x203); internal void ResetScroll(){scroll=0;Schedule();}
     [StructLayout(LayoutKind.Sequential)]struct Startup{public uint Version;public nint Callback;public int SuppressThread,SuppressCodecs;}
     [StructLayout(LayoutKind.Sequential)]struct WndClass{public uint Size,Style;public nint Proc;public int ClsExtra,WndExtra;public nint Instance,Icon,Cursor,Background,Menu,Name,SmallIcon;}
     [StructLayout(LayoutKind.Sequential)]struct Rect{public int L,T,R,B;}
@@ -176,6 +180,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]static extern nint GetModuleHandleW(string? s);
     [DllImport("comctl32.dll")]static extern void InitCommonControls();
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]static extern uint ExtractIconExW(string file,int index,out nint large,out nint small,uint count);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern ushort RegisterClassExW(ref WndClass c);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,nint parent,nint menu,nint inst,nint param);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint DefWindowProcW(nint h,uint m,nint w,nint l);

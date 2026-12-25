@@ -10,3 +10,5 @@
 - 旧渲染回归仍可使用 tests/QBank.Lecture.Desktop.Tests，不表示旧 worker 仍发布。
 
 详见 [Web 统一 PPTX 与轻量放映助手](../../docs/54-Web统一PPTX与轻量放映助手.md)。
+
+通知区域设置：[Windows PPT 助手托盘与设置](../../docs/55-Windows-PPT助手托盘与设置.md)。

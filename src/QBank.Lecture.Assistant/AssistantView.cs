@@ -30,29 +30,46 @@ internal static class AssistantView
     {
         l.Text("pos",s.PageText.Value,"title",29);l.Grid(cols,34,B("prev","上一页",()=>s.Navigate(-1)),B("next","下一页",()=>s.Navigate(1)),B("overview","缩略图目录",s.Overview),B("board",s.BoardVisible.Value?"返回幻灯片":"白板",s.ToggleBoard,s.BoardVisible.Value,s.HasOverlay.Value));
         if(s.BoardVisible.Value){l.Text("boardpos",$"白板 {s.BoardPage.Value}/12");l.Row(B("prevboard","上一板",()=>s.BoardTurn(-1)),B("nextboard","下一板",()=>s.BoardTurn(1)));}
-        l.Row(B("capture","截图 PNG",s.Screenshot));l.Text("clock",s.Clock.Value,"title",30);l.Field("minutes",s.Minutes);l.Grid(cols,34,B("timerreset","设置计时",s.TimerReset),B("timertoggle","开始 / 暂停",s.TimerToggle),B("end","结束放映",s.End),B("detach","关闭工具",s.Detach));
+        l.Row(B("capture","截图 PNG",s.Screenshot));l.Text("clock",s.Clock.Value,"title",30);l.Grid(cols,34,B("timerreset","重置计时",s.TimerReset),B("timertoggle","开始 / 暂停",s.TimerToggle),B("end","结束放映",s.End),B("detach","关闭工具",s.Detach));
     }
     internal static void ControlPanel(AssistantState s,NativeWindow w)
     {
-        var l=new Layout(w);l.Text("title","Fenbi · PPT 放映助手","title",32);l.Text("desc","Windows 原生控制 · 独立墨迹 · Web 课件");
-        if(s.Connected.Value){l.Grid(3,34,Pens(s));Nav(s,l,2);l.Text("notice",s.Notice.Value,"muted",60);return;}
+        var l=new Layout(w,18);l.Text("title","Fenbi · PPT 放映助手","title",32);
+        l.Text("desc",s.Connected.Value?"正在放映 · 原生批注与控制":"打开本地课件，或接收网页生成的 PPTX。");
+        if(s.Connected.Value){l.Gap();l.Grid(3,34,Pens(s));Nav(s,l,2);l.Text("notice",s.Notice.Value,"muted",60);return;}
         l.Row(B("local","本地课件",()=>{s.Tab.Value=0;w.ResetScroll();},s.Tab.Value==0),B("center","网页课件",()=>{s.Tab.Value=1;w.ResetScroll();},s.Tab.Value==1));l.Gap();
-        l.Text("hostlabel","演示软件");l.Row(s.Hosts.Select(h=>B(h,h=="KWPP.Application"?"WPS 演示":"PowerPoint 兼容接口",()=>s.Host.Value=h,s.Host.Value==h,!s.Busy.Value)).ToArray());
-        if(s.Hosts.Length==0)l.Text("nohost","未检测到 PowerPoint / WPS");
-        l.Gap();
         if(s.Tab.Value==0)
         {
-            l.Text("pathlabel","已保存 PPTX");l.Field("path",s.PathField);
-            l.Row(B("file","浏览文件",s.BrowseFile),B("open","打开并放映",()=>s.Connect(true),true,!s.Busy.Value),B("attach","连接",()=>s.Connect(false),false,!s.Busy.Value));
-            l.Row(B("shows","列出正在放映的课件",s.ListShows));
+            l.Text("pathlabel","选择 PPTX 文件");l.Field("path",s.PathField);
+            l.Row(B("open","打开并放映",()=>s.Connect(true),true,!s.Busy.Value&&s.Host.Value.Length>0));
+            l.Row(B("file","浏览文件",s.BrowseFile),B("attach","连接现有放映",()=>s.Connect(false),false,!s.Busy.Value&&s.Host.Value.Length>0));
+            l.Row(B("shows","查找正在放映的课件",s.ListShows,false,s.Host.Value.Length>0));
             foreach(var name in s.RunningShows.Value)l.Row(B("show:"+name,Path.GetFileName(name),()=>{s.PathField.Value=name;s.Connect(false);}));
         }
         else
         {
-            l.Text("originlabel","中心地址（远程 HTTPS）");l.Field("origin",s.Origin);l.Text("userlabel","账号");l.Field("user",s.User);l.Text("passwordlabel","密码（不保存）");l.Field("password",s.Password,true);l.Row(B("login","登录并接收课件",s.Login,true,!s.Busy.Value));
-            l.Text("webhelp","在题库 Web 端生成 PPTX；此处只接收网页课件或打开本地文件。","muted",48);
+            l.Text("userlabel","中心账号");l.Field("user",s.User);
+            l.Text("passwordlabel","密码（不保存）");l.Field("password",s.Password,true);
+            l.Row(B("login","登录并接收课件",s.Login,true,!s.Busy.Value));
+            l.Text("webhelp","当前中心："+s.Origin.Value,"muted",24);
         }
-        l.Gap();l.Text("notice",s.Notice.Value,"muted",60);
+        l.Gap();
+        l.Text("hoststatus",(s.Host.Value=="KWPP.Application"?"WPS 演示":s.Host.Value.Length>0?"PowerPoint 兼容接口":"未检测到 PowerPoint / WPS")+(s.TrayAvailable?"  ·  托盘右键设置":""));
+        l.Text("notice",s.Notice.Value,"muted",42);
+        if(!s.TrayAvailable)l.Row(B("fallbacksettings","设置（托盘不可用）",s.OpenSettings));
+
+    }
+    internal static void SettingsPanel(AssistantState s,NativeWindow w)
+    {
+        var l=new Layout(w,18);l.Text("title","放映助手设置","title",32);
+        l.Text("desc","仅在托盘管理偏好，不改变当前课件。");l.Gap();
+        l.Text("hostlabel","默认演示软件");
+        l.Row(s.Hosts.Select(h=>B("settinghost:"+h,h=="KWPP.Application"?"WPS 演示":"PowerPoint 兼容接口",()=>s.SettingHost.Value=h,s.SettingHost.Value==h,!s.Busy.Value&&!s.Connected.Value)).ToArray());
+        if(s.Hosts.Length==0)l.Text("nohost","未检测到 PowerPoint / WPS");
+        l.Gap();l.Text("originlabel","题库中心地址（远程 HTTPS）");l.Field("origin",s.SettingOrigin);
+        l.Text("timerlabel","默认倒计时（分钟，1–120）");l.Field("minutes",s.SettingMinutes);
+        l.Gap();l.Row(B("cancelsettings","取消",w.Close),B("savesettings","保存设置",s.SaveSettings,true,!s.Busy.Value));
+        if(s.SettingMessage.Value.Length>0)l.Text("settingmessage",s.SettingMessage.Value,"muted",44);
     }
     internal static void Rail(AssistantState s,NativeWindow w,bool left)
     {

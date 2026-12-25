@@ -12,8 +12,8 @@ internal sealed class AssistantState : IDisposable
     internal readonly State<Thumb[]> Thumbs=new([]);
     internal readonly string[] Hosts;
     internal record Thumb(int Page,byte[]? Image);
-    readonly string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture","trusted-origin.txt");
-    readonly string inkRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture");
+    readonly string profile,preferences;
+    readonly string inkRoot;
     LaunchTicket? pending;
     internal Target? Location {get;private set;}
     CenterSession? center;
@@ -21,25 +21,86 @@ internal sealed class AssistantState : IDisposable
     NativeCanvas? ink,board;
     nint target,rejectedTarget;
     uint targetPid;
-    NativeWindow? left,right,overview;
+    NativeWindow? left,right,overview,settings;
+    internal NativeTray? Tray {get;private set;}
+    internal NativeWindow? SettingsWindow=>settings;
+    internal bool TrayAvailable=>Tray?.Available==true;
+    internal readonly State<string> SettingHost=new(""),SettingOrigin=new(""),SettingMinutes=new(""),SettingMessage=new("");
     System.Threading.Timer? poll;
     int tickQueued,disposed;
-    bool detaching,railVisible;
+    bool detaching,railVisible,userHidden;
     long timerStart;
     int timerSeconds=300;
     bool timerRunning;
-    internal AssistantState(NativeWindow NativeWindow,LaunchTicket? ticket)
+    internal AssistantState(NativeWindow NativeWindow,LaunchTicket? ticket,string? storageOverride=null)
     {
         Main=NativeWindow;pending=ticket;
-        Hosts=OfficeController.Available();Host.Value=Hosts.FirstOrDefault()??"";
-        try{if(File.Exists(profile))Origin.Value=LaunchTicket.NormalizeOrigin(File.ReadAllText(profile)).GetLeftPart(UriPartial.Authority);}catch{}
+        inkRoot=storageOverride??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture");
+        profile=Path.Combine(inkRoot,"trusted-origin.txt");preferences=Path.Combine(inkRoot,"assistant-settings.txt");
+        Hosts=OfficeController.Available();
+        var saved=AssistantPreferences.Load(preferences,profile,Hosts);
+        Host.Value=saved.Host;Origin.Value=saved.Origin;Minutes.Value=saved.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        timerSeconds=saved.Minutes*60;UpdateClock();
         if(ticket!=null){Tab.Value=1;Notice.Value="已收到网页课件，请登录对应中心账号。";}
+    }
+    internal void InstallTray()
+    {
+        Tray=new NativeTray(Main.Handle,TrayCommand);
+        Main.MessageHook=(m,w,l)=>{
+            bool handled=Tray.Handle(m,w,l);
+            if(handled&&!Tray.Available&&userHidden)ShowMain();
+            return handled;
+        };
+        Main.CloseRequested=()=>{if(!TrayAvailable)return false;HideMain();return true;};
+    }
+    internal void ShowMain(){userHidden=false;if(!Main.IsClosed)Main.Activate();}
+    internal void HideMain()
+    {
+        if(!TrayAvailable){Notice.Value="系统托盘不可用，无法隐藏助手。";return;}
+        userHidden=true;Main.Hide();
+    }
+    void TrayCommand(uint id)
+    {
+        switch(id)
+        {
+            case NativeTray.Open:ShowMain();break;
+            case NativeTray.Settings:OpenSettings();break;
+            case NativeTray.Hide:HideMain();break;
+            case NativeTray.Exit:
+                if((Connected.Value||Busy.Value)&&!NativeUi.Confirm("退出 PPT 助手？将停止独立批注与控制，Office 文稿保持原样。"))return;
+                Tray?.Dispose();Main.Close();break;
+        }
+    }
+    internal void OpenSettings()
+    {
+        if(settings!=null&&!settings.IsClosed){settings.Activate();return;}
+        SettingHost.Value=Host.Value;SettingOrigin.Value=Origin.Value;SettingMinutes.Value=Minutes.Value;SettingMessage.Value="";
+        var window=new NativeWindow("Fenbi · 设置",520,460);
+        settings=window;window.Build=()=>AssistantView.SettingsPanel(this,window);
+        window.Closed+=()=>{settings=null;};
+        window.Activate();
+    }
+    internal void SaveSettings()
+    {
+        if(Busy.Value){SettingMessage.Value="请等待当前课件接收完成。";return;}
+        try
+        {
+            var value=AssistantPreferences.Validate(SettingHost.Value,SettingOrigin.Value,SettingMinutes.Value,Hosts);
+            if(Connected.Value&&value.Host!=Host.Value)throw new InvalidOperationException("请先结束当前放映再更换演示软件。");
+            value.Save(preferences);
+            if(Origin.Value!=value.Origin){center?.Dispose();center=null;Password.Value="";}
+            if(Host.Value!=value.Host)RunningShows.Value=[];
+            Host.Value=value.Host;Origin.Value=value.Origin;Minutes.Value=value.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if(!Connected.Value&&!timerRunning)TimerReset();
+            Notice.Value="设置已保存。";settings?.Close();
+        }
+        catch(Exception ex){SettingMessage.Value=ex is ArgumentException or InvalidOperationException?ex.Message:"设置保存失败，请检查本机目录。";}
     }
     internal void Post(Action a)=>Main.Post(a);
     internal void Activate(LaunchTicket? t)
     {
         if(t!=null){pending=t;Tab.Value=1;Notice.Value=Connected.Value?"当前放映继续；结束后在网页课件接收新请求。":"收到网页课件；登录或使用当前账号接收。";if(!Connected.Value&&!Busy.Value&&center!=null&&LaunchTicket.ProfileFor(center.Origin)==t.Profile)Login();}
-        if(!Connected.Value){if(!Main.IsVisible&&!Main.IsClosed)Main.Show();Main.Activate();}
+        if(t==null||!Connected.Value)ShowMain();
     }
     void Safe(Action action)
     {
@@ -117,7 +178,7 @@ internal sealed class AssistantState : IDisposable
                 }
                 else if(railVisible){left?.Hide();right?.Hide();railVisible=false;}
             }
-            else if(!Main.IsVisible&&!Main.IsClosed)Main.Show();
+            else if(!userHidden&&!Main.IsVisible&&!Main.IsClosed)Main.Show();
         }
         catch{if(session?.Alive!=true)Detach();else{rejectedTarget=target;DetachCanvas();target=0;Notice.Value="透明层定位失败；保持 Office 原生控制。";}}
     }
@@ -140,12 +201,12 @@ internal sealed class AssistantState : IDisposable
         bool old=detaching;detaching=true;
         try{left?.Close();right?.Close();overview?.Close();left=right=overview=null;railVisible=false;board?.Dispose();board=null;ink?.Dispose();ink=null;BoardVisible.Value=false;HasOverlay.Value=false;}
         finally{detaching=old;}
-        if(!Main.IsVisible&&!Main.IsClosed)Main.Show();
+        if(!userHidden&&!Main.IsVisible&&!Main.IsClosed)Main.Show();
     }
     internal void Detach()
     {
         if(detaching)return;detaching=true;
-        try{poll?.Dispose();poll=null;DetachCanvas();session?.Dispose();session=null;target=0;rejectedTarget=0;Connected.Value=false;PageText.Value="— / —";Notice.Value=pending!=null?"已断开；可接收待处理网页课件。":"已断开。Office 文稿保持原样。";if(pending!=null)Tab.Value=1;if(!Main.IsVisible&&!Main.IsClosed)Main.Show();}
+        try{poll?.Dispose();poll=null;DetachCanvas();session?.Dispose();session=null;target=0;rejectedTarget=0;Connected.Value=false;PageText.Value="— / —";Notice.Value=pending!=null?"已断开；可接收待处理网页课件。":"已断开。Office 文稿保持原样。";if(pending!=null)Tab.Value=1;if(!userHidden&&!Main.IsVisible&&!Main.IsClosed)Main.Show();}
         finally{detaching=false;}
     }
     internal void End()=>Safe(()=>{if(session!=null&&NativeUi.Confirm("结束当前选中的放映？")){session.End();Detach();}});
@@ -218,5 +279,5 @@ internal sealed class AssistantState : IDisposable
     void UpdateClock(){int remaining=timerRunning?Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds):timerSeconds;if(remaining==0)timerRunning=false;Clock.Value=$"{remaining/60:00}:{remaining%60:00}";}
     internal void TimerToggle(){if(timerRunning){timerSeconds=Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds);timerRunning=false;}else{if(timerSeconds==0)TimerReset();timerStart=Stopwatch.GetTimestamp();timerRunning=true;}UpdateClock();}
     internal void TimerReset(){if(int.TryParse(Minutes.Value,out int m)&&m is >=1 and <=120){timerSeconds=m*60;timerRunning=false;UpdateClock();}else Notice.Value="请输入 1–120 分钟。";}
-    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;Detach();center?.Dispose();}
+    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;Tray?.Dispose();settings?.Close();Detach();center?.Dispose();}
 }
