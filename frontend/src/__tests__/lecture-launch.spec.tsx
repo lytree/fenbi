@@ -5,7 +5,9 @@ import DesktopLectureButton from '../components/editor/DesktopLectureButton'
 import { loadAnnotationPaper } from '../features/annotation/annotation-api'
 const api = vi.hoisted(()=>({session:vi.fn(),request:vi.fn()}))
 vi.mock('../shared/api/server-api',()=>({loadServerSession:api.session,request:api.request,ServerRequestError:Error}))
+vi.mock('../features/annotation/ppt-export',()=>({downloadPptBlob:vi.fn(),buildPaperPpt:vi.fn(async()=>new Blob(['pptx']))}))
 const ticket='a'.repeat(43)
+const currentDeck=async()=>new Blob(['pptx'])
 describe('桌面讲题安全启动',()=>{
   beforeEach(()=>{
     vi.clearAllMocks()
@@ -15,9 +17,10 @@ describe('桌面讲题安全启动',()=>{
   })
   afterEach(()=>vi.unstubAllGlobals())
   it('Web 当前讲稿步骤传入一次性原生票据，并保留同一步骤的 Web 回退',async()=>{
-    const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1',lessonStep:2}})
-    await w.get('button').trigger('click');await flushPromises()
-    expect(JSON.parse(api.request.mock.calls[0][2].body)).toEqual({paperGid:'p1',questionGid:'q1',lessonStep:2})
+    const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1',lessonStep:2,currentDeck}})
+    await w.get('button').trigger('click');await vi.dynamicImportSettled();await flushPromises()
+    expect(api.request.mock.calls[0][1]).toContain('/pptx?paperGid=p1&questionGid=q1&lessonStep=2')
+    expect(api.request.mock.calls[0][2].body).toBeInstanceOf(Blob)
     expect(w.get('a[href^="/web/"]').attributes('href')).toContain('step=2')
     await w.setProps({lessonStep:3})
     expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
@@ -42,14 +45,14 @@ describe('桌面讲题安全启动',()=>{
     expect(api.request.mock.calls[0][1]).toBe('/v1/editor/papers/p1?includeDisabled=true')
   })
   it('明确点击系统链接方可激活；失败始终保留网页讲解，切卷清除旧票据',async()=>{
-    const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1'}})
-    await w.get('button').trigger('click');await flushPromises()
+    const w=mount(DesktopLectureButton,{props:{paperGid:'p1',questionGid:'q1',currentDeck}})
+    await w.get('button').trigger('click');await vi.dynamicImportSettled();await flushPromises()
     expect(w.get('a[href^="qbank-lecture:"]').attributes('href')).toContain(ticket)
     expect(w.get('a[href^="/web/"]').attributes('href')).toContain('questionGid=q1')
     await w.setProps({paperGid:'p2',questionGid:'q2'})
     expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)
     api.request.mockRejectedValueOnce(new Error('桌面接口未部署'))
-    await w.get('button').trigger('click');await flushPromises()
+    await w.get('button').trigger('click');await vi.dynamicImportSettled();await flushPromises()
     expect(w.text()).toContain('桌面接口未部署')
     expect(w.get('a[href^="/web/"]').attributes('href')).toContain('questionGid=q2')
     expect(w.find('a[href^="qbank-lecture:"]').exists()).toBe(false)

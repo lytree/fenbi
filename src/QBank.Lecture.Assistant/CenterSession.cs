@@ -54,5 +54,37 @@ internal sealed class CenterSession : IDisposable
         var r=doc.RootElement;var paper=S(r,"paperGid");if(paper.Length==0)throw new InvalidDataException("定位无效");
         return new(paper,S(r,"questionGid"),r.TryGetProperty("lessonStep",out var step)&&step.TryGetInt32(out int n)?n:-1);
     }
+    internal async Task<string> RedeemPptx(LaunchTicket ticket)
+    {
+        if(ticket.Profile!=LaunchTicket.ProfileFor(Origin)||Token.Length==0)throw new InvalidOperationException("票据不属于当前可信中心");
+        using var request=new HttpRequestMessage(HttpMethod.Post,new Uri(Origin,"/v1/editor/lecture-launches/redeem-pptx"));
+        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",Token);
+        using(var ms=new MemoryStream())
+        {
+            using(var w=new Utf8JsonWriter(ms)){w.WriteStartObject();w.WriteString("ticket",ticket.Ticket);w.WriteEndObject();}
+            request.Content=new ByteArrayContent(ms.ToArray());request.Content.Headers.ContentType=new("application/json");
+        }
+        using var rsp=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        const int max=24*1024*1024;
+        if(!rsp.IsSuccessStatusCode)throw new InvalidOperationException($"课件票据兑换失败（{(int)rsp.StatusCode}），请从网页重新打开");
+        if(rsp.Content.Headers.ContentType?.MediaType!="application/vnd.openxmlformats-officedocument.presentationml.presentation"||
+            rsp.Content.Headers.ContentLength is <=0 or >max)throw new InvalidDataException("课件响应格式不符或过大");
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var src=await rsp.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+        using var body=new MemoryStream();var buffer=new byte[65536];int n;
+        while((n=await src.ReadAsync(buffer.AsMemory(),deadline.Token).ConfigureAwait(false))>0){
+            if(body.Length+n>max)throw new InvalidDataException("课件过大");body.Write(buffer,0,n);
+        }
+        body.Position=0;
+        using(var zip=new System.IO.Compression.ZipArchive(body,System.IO.Compression.ZipArchiveMode.Read,true)){
+            if(zip.GetEntry("[Content_Types].xml")==null||zip.GetEntry("ppt/presentation.xml")==null||zip.GetEntry("ppt/slides/slide1.xml")==null)
+                throw new InvalidDataException("课件格式无效");
+        }
+        string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture","web-pptx");
+        Directory.CreateDirectory(dir);
+        string file=Path.Combine(dir,"Fenbi-"+Guid.NewGuid().ToString("N")+".pptx");
+        using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)){body.Position=0;body.CopyTo(output);}
+        return file;
+    }
     public void Dispose(){Token="";http.Dispose();}
 }

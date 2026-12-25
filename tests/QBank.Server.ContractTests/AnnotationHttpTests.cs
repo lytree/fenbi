@@ -140,6 +140,58 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WebPptxTransferIsAccountBoundSingleUseAndRevalidates()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var paper = await db.Papers.SingleAsync(p => p.Gid == "p1");
+        paper.Published = true;
+        db.Questions.Add(new Question { Gid = "q1", PaperGid = "p1", Stem = "题干" });
+        await db.SaveChangesAsync();
+        const string root = "/v1/editor/lecture-launches";
+        const string mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            foreach (var name in new[] { "[Content_Types].xml", "ppt/presentation.xml", "ppt/slides/slide1.xml" })
+            {
+                using var w = new StreamWriter(zip.CreateEntry(name).Open());
+                w.Write("<test/>");
+            }
+        }
+        var bytes = buffer.ToArray();
+        async Task<HttpResponseMessage> Upload(byte[] data, string? token = null)
+        {
+            using var req = Request(HttpMethod.Post, root + "/pptx?paperGid=p1&questionGid=q1&lessonStep=0", token);
+            req.Content = new ByteArrayContent(data);
+            req.Content.Headers.ContentType = new(mime);
+            return await _client.SendAsync(req);
+        }
+        using var invalid = await Upload([1, 2, 3]);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var foreign = await Upload(bytes, _otherToken);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var created = await Upload(bytes);
+        var ticket = (await created.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ticket").GetString()!;
+        using var legacy = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, legacy.StatusCode);
+        using var wrong = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", _otherToken, new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
+        using var redeemed = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", body: new { ticket }));
+        redeemed.EnsureSuccessStatusCode();
+        Assert.Equal(mime, redeemed.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(bytes, await redeemed.Content.ReadAsByteArrayAsync());
+        using var replay = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, replay.StatusCode);
+        using var again = await Upload(bytes);
+        ticket = (await again.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ticket").GetString()!;
+        paper.Published = false; await db.SaveChangesAsync();
+        using var revoked = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+    }
+
+
+    [Fact]
     public async Task WordCanAppearInMultipleCategoriesWithoutCreatingAnotherItem()
     {
         using var scope = _host.Services.CreateScope();

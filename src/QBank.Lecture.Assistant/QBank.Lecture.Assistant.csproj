@@ -20,7 +20,6 @@
   <ItemGroup>
     <Compile Include="..\QBank.Lecture.Desktop\LaunchTicket.cs" Link="Shared\LaunchTicket.cs" />
     <Compile Include="..\QBank.Lecture.Desktop\Dpapi.cs" Link="Shared\Dpapi.cs" />
-    <Compile Include="..\QBank.Lecture.Desktop\ExportWire.cs" Link="Shared\ExportWire.cs" />
     <Compile Include="..\QBank.Lecture.Desktop\PptWindows.cs" Link="Shared\PptWindows.cs" />
   </ItemGroup>
 </Project>

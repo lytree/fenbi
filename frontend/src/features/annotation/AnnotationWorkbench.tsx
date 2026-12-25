@@ -1516,7 +1516,7 @@ export default defineComponent({
                 <button class="ghost sm" type="button" disabled={questionExportBusy.value||lessonPending.value} onClick={()=>void exportPpt('current')}>导出当前可见题页 PPT</button>
                 {!record.value&&<><button class="ghost sm" type="button" disabled={questionExportBusy.value} onClick={()=>void exportPpt('paper')}>导出整卷 PPT（仅题面）</button>
                 <button class="ghost sm" type="button" disabled={questionExportBusy.value} onClick={()=>void exportPpt('teacher')}>导出整卷 PPT（含答案解析）</button></>}
-                {!lessonPending.value&&!record.value&&context.value?.paperGid&&<DesktopLectureButton paperGid={context.value.paperGid} questionGid={q.gid} lessonStep={sequence.value==='lesson'&&step?stepIndex.value:-1}/>}
+                {!lessonPending.value&&!record.value&&context.value?.paperGid&&<DesktopLectureButton paperGid={context.value.paperGid} questionGid={q.gid} lessonStep={sequence.value==='lesson'&&step?stepIndex.value:-1} currentDeck={async signal=>{const page=pageSurface.value;if(!page||lessonPending.value||page.querySelector('.awb-page-loading'))throw new Error('题面尚未加载完成');return (await import('./ppt-export')).buildCurrentPpt(page,(paperName.value||'试卷')+' - 第'+(qIndex.value+1)+'题',signal)}}/>}
                   <button class="ghost sm" type="button" onClick={()=>{menuOpen.value=false;void toggleFullscreen()}}>全屏 / 退出全屏</button>
                   <button class="ghost sm" type="button" onClick={()=>void toggleBlackout()}>黑屏 / 恢复（F8）</button>
               </section>}

@@ -105,19 +105,20 @@ async function createDeck(title:string){
   const {default:PptxGenJS}=await import('pptxgenjs')
   const deck=new PptxGenJS();deck.layout='LAYOUT_WIDE';deck.author='Fenbi';deck.title=title;deck.subject='Fenbi 讲解课件';return deck
 }
-async function download(deck:Deck,name:string,signal?:AbortSignal){
-  abort(signal)
-  const blob=await deck.write({outputType:'blob',compression:true}) as Blob
-  abort(signal)
-  const url=URL.createObjectURL(new Blob([blob],{type:mime})),a=document.createElement('a')
+async function deckBlob(deck:Deck,signal?:AbortSignal){
+  abort(signal);const blob=await deck.write({outputType:'blob',compression:true}) as Blob;abort(signal);return new Blob([blob],{type:mime})
+}
+export function downloadPptBlob(blob:Blob,name:string){
+  const url=URL.createObjectURL(blob),a=document.createElement('a')
   a.href=url;a.download=name.replace(/[\\/:*?"<>|]/g,'_')+'.pptx';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 /** Export only the rendered, permitted page (including currently visible ink); hidden content is excluded. */
-export async function exportCurrentPpt(page:HTMLElement,title:string,signal?:AbortSignal){
-  const deck=await createDeck(title);await addPage(deck,page,title,signal);await download(deck,title,signal)
+export async function buildCurrentPpt(page:HTMLElement,title:string,signal?:AbortSignal){
+  const deck=await createDeck(title);await addPage(deck,page,title,signal);return deckBlob(deck,signal)
 }
+export async function exportCurrentPpt(page:HTMLElement,title:string,signal?:AbortSignal){downloadPptBlob(await buildCurrentPpt(page,title,signal),title)}
 /** Isolated rendering avoids switching the active question or touching annotations. Answers are opt-in. */
-export async function exportPaperPpt(root:HTMLElement,questions:AnnotationQuestion[],title:string,includeAnswers:boolean,signal?:AbortSignal,onProgress?:(n:number,total:number)=>void){
+export async function buildPaperPpt(root:HTMLElement,questions:AnnotationQuestion[],title:string,includeAnswers:boolean,signal?:AbortSignal,onProgress?:(n:number,total:number)=>void){
   const deck=await createDeck(title),host=document.createElement('div')
   const list=questions.filter(q=>!q.disabled)
   if(!list.length||list.length>PPT_MAX_SLIDES)throw new Error('没有可导出的题目，或试卷过大')
@@ -134,6 +135,10 @@ export async function exportPaperPpt(root:HTMLElement,questions:AnnotationQuesti
         await addPage(deck,page,`第 ${i+1} 题 · ${mode==='question'?'题面':mode==='answer'?'参考答案':'解析'}`,signal)
       }
     }
-    await download(deck,title,signal)
+    return await deckBlob(deck,signal)
   }finally{host.remove()}
+}
+
+export async function exportPaperPpt(root:HTMLElement,questions:AnnotationQuestion[],title:string,includeAnswers:boolean,signal?:AbortSignal,onProgress?:(n:number,total:number)=>void){
+  downloadPptBlob(await buildPaperPpt(root,questions,title,includeAnswers,signal,onProgress),title)
 }

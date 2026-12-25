@@ -5,7 +5,7 @@ internal sealed class AssistantState : IDisposable
 {
     internal readonly NativeWindow Main;
     internal readonly State<int> Tab=new(0),PaperPage=new(0),BoardPage=new(1),OverviewPage=new(0);
-    internal readonly State<string> Host=new(""),PathField=new(""),Origin=new("http://127.0.0.1:8787"),User=new(""),Password=new(""),Notice=new("可直接打开 PPTX；题库课件从中心按需导出。"),Query=new(""),Selected=new(""),PageText=new("— / —"),Clock=new("05:00"),JumpText=new("1"),Minutes=new("5"),Tool=new("浏览");
+    internal readonly State<string> Host=new(""),PathField=new(""),Origin=new("http://127.0.0.1:8787"),User=new(""),Password=new(""),Notice=new("可直接打开 PPTX；题库课件统一从 Web 生成。"),Query=new(""),Selected=new(""),PageText=new("— / —"),Clock=new("05:00"),JumpText=new("1"),Minutes=new("5"),Tool=new("浏览");
     internal readonly State<bool> Busy=new(false),Connected=new(false),Answers=new(false),Steps=new(false),OnlyTarget=new(false),BoardVisible=new(false),HasOverlay=new(false);
     internal readonly State<PaperRow[]> Papers=new([]);
     internal readonly State<string[]> RunningShows=new([]);
@@ -14,7 +14,6 @@ internal sealed class AssistantState : IDisposable
     internal record Thumb(int Page,byte[]? Image);
     readonly string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture","trusted-origin.txt");
     readonly string inkRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QBank.Lecture");
-    readonly ExportRunner exporter=new();
     LaunchTicket? pending;
     internal Target? Location {get;private set;}
     CenterSession? center;
@@ -34,12 +33,12 @@ internal sealed class AssistantState : IDisposable
         Main=NativeWindow;pending=ticket;
         Hosts=OfficeController.Available();Host.Value=Hosts.FirstOrDefault()??"";
         try{if(File.Exists(profile))Origin.Value=LaunchTicket.NormalizeOrigin(File.ReadAllText(profile)).GetLeftPart(UriPartial.Authority);}catch{}
-        if(ticket!=null){Tab.Value=1;Notice.Value="已收到网页定位，请登录对应中心账号。";}
+        if(ticket!=null){Tab.Value=1;Notice.Value="已收到网页课件，请登录对应中心账号。";}
     }
     internal void Post(Action a)=>Main.Post(a);
     internal void Activate(LaunchTicket? t)
     {
-        if(t!=null){pending=t;Tab.Value=1;Notice.Value="收到网页定位；登录或使用当前账号兑换。";if(!Connected.Value&&!Busy.Value&&center!=null&&LaunchTicket.ProfileFor(center.Origin)==t.Profile)Login();}
+        if(t!=null){pending=t;Tab.Value=1;Notice.Value=Connected.Value?"当前放映继续；结束后在网页课件接收新请求。":"收到网页课件；登录或使用当前账号接收。";if(!Connected.Value&&!Busy.Value&&center!=null&&LaunchTicket.ProfileFor(center.Origin)==t.Profile)Login();}
         if(!Connected.Value){if(!Main.IsVisible&&!Main.IsClosed)Main.Show();Main.Activate();}
     }
     void Safe(Action action)
@@ -50,6 +49,7 @@ internal sealed class AssistantState : IDisposable
     internal async void Login()
     {
         if(Busy.Value||Connected.Value)return;
+        if(pending==null){Notice.Value="请先从网页点击 PPT 放映助手，或打开本地 PPTX。";return;}
         Busy.Value=true;
         string user=User.Value,pw=Password.Value,origin=Origin.Value;Password.Value="";
         var ticket=pending;
@@ -61,42 +61,22 @@ internal sealed class AssistantState : IDisposable
             if(center!=null&&center.Origin==uri&&pw.Length==0&&center.Token.Length>0)candidate=center;
             else{candidate=new CenterSession(uri);await candidate.Login(user,pw).ConfigureAwait(false);}
             pw="";
-            Target? location=ticket!=null?await candidate.Redeem(ticket).ConfigureAwait(false):null;
-            var rows=await candidate.Papers().ConfigureAwait(false);
-            if(location!=null&&!rows.Any(p=>p.Gid==location.Paper))throw new InvalidOperationException("定位试卷不可读取");
+            var file=await candidate.RedeemPptx(ticket!).ConfigureAwait(false);
             var authenticated=candidate;candidate=null;
             Post(()=>
             {
                 if(center!=authenticated)center?.Dispose();
-                center=authenticated;Location=location;if(pending==ticket)pending=null;Papers.Value=rows;Selected.Value=location?.Paper??rows.FirstOrDefault()?.Gid??"";
-                OnlyTarget.Value=location?.Question.Length>0;Steps.Value=location?.Step>=0;PaperPage.Value=0;
+                center=authenticated;Busy.Value=false;
+                if(pending!=ticket){Notice.Value="收到新的网页请求，请重新接收。";return;}
+                pending=null;
                 try{Directory.CreateDirectory(Path.GetDirectoryName(profile)!);File.WriteAllText(profile,uri.GetLeftPart(UriPartial.Authority));}catch{}
-                Notice.Value=location!=null?"已定位试卷/题目，选择导出模式。":"已登录，请选择已发布试卷。";Busy.Value=false;
+                PathField.Value=file;Tab.Value=0;Notice.Value="已接收 Web 生成的 PPTX。";
+                if(Host.Value.Length>0)Connect(true);else Notice.Value="课件已接收，未检测到 PowerPoint/WPS。";
             });
         }
         catch(Exception ex)
         {if(candidate!=center)candidate?.Dispose();Post(()=>{Notice.Value=ex is InvalidOperationException or ArgumentException?ex.Message:"无法登录或兑换票据，请检查中心连接。";Busy.Value=false;});}
     }
-    internal void SelectPaper(string gid){Selected.Value=gid;if(Location?.Paper!=gid)OnlyTarget.Value=false;}
-    internal async void Export(bool play)
-    {
-        if(Busy.Value||Connected.Value)return;
-        var client=center;var selected=Papers.Value.FirstOrDefault(p=>p.Gid==Selected.Value);
-        if(client==null||selected==null){Notice.Value="请先登录并选择试卷";return;}
-        if(Host.Value.Length==0){Notice.Value="没有 PowerPoint/WPS，仍可使用 Web 导出。";return;}
-        string proposed=string.Concat(selected.Name.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?'_':c))+".pptx";
-        var file=NativeUi.Choose(true,"pptx",proposed);if(file==null)return;
-        string q=OnlyTarget.Value&&Location?.Paper==selected.Gid?Location.Question:"";
-        var request=new ExportRequest(client.Origin.GetLeftPart(UriPartial.Authority),client.AccountId,client.Identifier,client.Token,client.ExpiresAt,selected.Gid,q,Answers.Value,Steps.Value,Host.Value,file,File.Exists(file));
-        Busy.Value=true;Notice.Value="按需导出进程运行中…";
-        try
-        {
-            var result=await exporter.Run(request).ConfigureAwait(false);
-            Post(()=>{Busy.Value=false;Notice.Value=result.Ok?$"已生成 {result.Pages} 页 PPTX":result.Message;if(result.Ok&&play){PathField.Value=file;Connect(true);}});
-        }
-        catch(Exception ex){Post(()=>{Busy.Value=false;Notice.Value=ex is InvalidOperationException?ex.Message:"导出进程未完成，请检查安装或路径。";});}
-    }
-    internal void Cancel()=>exporter.Cancel();
     internal void BrowseFile()=>Safe(()=>{var p=NativeUi.Choose(false,"pptx");if(p!=null)PathField.Value=p;});
     internal void ListShows()=>Safe(()=>{RunningShows.Value=OfficeController.Running(Host.Value);Notice.Value=RunningShows.Value.Length==0?"没有已保存且正在放映的 PPTX。":"请选择要连接的放映。";});
     internal void Connect(bool open)=>Safe(()=>
@@ -165,7 +145,7 @@ internal sealed class AssistantState : IDisposable
     internal void Detach()
     {
         if(detaching)return;detaching=true;
-        try{poll?.Dispose();poll=null;DetachCanvas();session?.Dispose();session=null;target=0;rejectedTarget=0;Connected.Value=false;PageText.Value="— / —";Notice.Value="已断开。Office 文稿保持原样。";if(!Main.IsVisible&&!Main.IsClosed)Main.Show();}
+        try{poll?.Dispose();poll=null;DetachCanvas();session?.Dispose();session=null;target=0;rejectedTarget=0;Connected.Value=false;PageText.Value="— / —";Notice.Value=pending!=null?"已断开；可接收待处理网页课件。":"已断开。Office 文稿保持原样。";if(pending!=null)Tab.Value=1;if(!Main.IsVisible&&!Main.IsClosed)Main.Show();}
         finally{detaching=false;}
     }
     internal void End()=>Safe(()=>{if(session!=null&&NativeUi.Confirm("结束当前选中的放映？")){session.End();Detach();}});
@@ -238,5 +218,5 @@ internal sealed class AssistantState : IDisposable
     void UpdateClock(){int remaining=timerRunning?Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds):timerSeconds;if(remaining==0)timerRunning=false;Clock.Value=$"{remaining/60:00}:{remaining%60:00}";}
     internal void TimerToggle(){if(timerRunning){timerSeconds=Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds);timerRunning=false;}else{if(timerSeconds==0)TimerReset();timerStart=Stopwatch.GetTimestamp();timerRunning=true;}UpdateClock();}
     internal void TimerReset(){if(int.TryParse(Minutes.Value,out int m)&&m is >=1 and <=120){timerSeconds=m*60;timerRunning=false;UpdateClock();}else Notice.Value="请输入 1–120 分钟。";}
-    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;Detach();center?.Dispose();exporter.Dispose();}
+    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;Detach();center?.Dispose();}
 }

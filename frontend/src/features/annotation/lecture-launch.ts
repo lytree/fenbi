@@ -25,12 +25,17 @@ async function profileKey(base: string): Promise<string> {
   return btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export async function prepareDesktopLecture(target: LectureTarget): Promise<LectureLaunch> {
+export async function prepareDesktopLecture(target: LectureTarget, deck?:Blob, signal?:AbortSignal): Promise<LectureLaunch> {
   const session = loadServerSession()
   if (!session) throw new Error('请先登录中心管理账号')
   if (!target.paperGid) throw new Error('请选择已发布试卷')
   const profile = await profileKey(session.baseUrl)
-  const result = await request<{ticket: string; expiresAt: number}>(session, '/v1/editor/lecture-launches', {
+  const route = '/v1/editor/lecture-launches'
+  const query=new URLSearchParams({paperGid:target.paperGid,questionGid:target.questionGid||'',lessonStep:String(target.lessonStep??-1)})
+  if(deck&&deck.size>24*1024*1024)throw new Error('课件超过 24 MiB，请直接下载 PPTX')
+  const result = await request<{ticket: string; expiresAt: number}>(session, deck?route+'/pptx?'+query:route, deck?{
+    method:'POST',headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.presentationml.presentation'},body:deck,signal,
+  }:{
     method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({
       paperGid: target.paperGid, questionGid: target.questionGid || '', lessonStep: target.lessonStep ?? -1,
     }),

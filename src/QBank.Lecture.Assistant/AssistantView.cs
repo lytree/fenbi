@@ -34,9 +34,9 @@ internal static class AssistantView
     }
     internal static void ControlPanel(AssistantState s,NativeWindow w)
     {
-        var l=new Layout(w);l.Text("title","Fenbi · PPT 放映助手","title",32);l.Text("desc","Windows 原生控制 · 独立墨迹 · 按需导出");
+        var l=new Layout(w);l.Text("title","Fenbi · PPT 放映助手","title",32);l.Text("desc","Windows 原生控制 · 独立墨迹 · Web 课件");
         if(s.Connected.Value){l.Grid(3,34,Pens(s));Nav(s,l,2);l.Text("notice",s.Notice.Value,"muted",60);return;}
-        l.Row(B("local","本地课件",()=>{s.Tab.Value=0;w.ResetScroll();},s.Tab.Value==0),B("center","题库导出",()=>{s.Tab.Value=1;w.ResetScroll();},s.Tab.Value==1));l.Gap();
+        l.Row(B("local","本地课件",()=>{s.Tab.Value=0;w.ResetScroll();},s.Tab.Value==0),B("center","网页课件",()=>{s.Tab.Value=1;w.ResetScroll();},s.Tab.Value==1));l.Gap();
         l.Text("hostlabel","演示软件");l.Row(s.Hosts.Select(h=>B(h,h=="KWPP.Application"?"WPS 演示":"PowerPoint 兼容接口",()=>s.Host.Value=h,s.Host.Value==h,!s.Busy.Value)).ToArray());
         if(s.Hosts.Length==0)l.Text("nohost","未检测到 PowerPoint / WPS");
         l.Gap();
@@ -49,18 +49,8 @@ internal static class AssistantView
         }
         else
         {
-            l.Text("originlabel","中心地址（远程 HTTPS）");l.Field("origin",s.Origin);l.Text("userlabel","账号");l.Field("user",s.User);l.Text("passwordlabel","密码（不保存）");l.Field("password",s.Password,true);l.Row(B("login","登录 / 兑换网页定位",s.Login,true,!s.Busy.Value));
-            if(s.Papers.Value.Length>0)
-            {
-                var rows=s.Papers.Value.Where(p=>p.Name.Contains(s.Query.Value,StringComparison.OrdinalIgnoreCase)).ToArray();int group=Math.Min(s.PaperPage.Value,Math.Max(0,(rows.Length-1)/8));
-                l.Text("paperlabel","已发布试卷 · 搜索");l.Field("query",s.Query);
-                foreach(var p in rows.Skip(group*8).Take(8))l.Row(B("paper:"+p.Gid,(s.Selected.Value==p.Gid?"✓ ":"")+p.Name,()=>s.SelectPaper(p.Gid),s.Selected.Value==p.Gid));
-                l.Row(B("pgprev","上一组",()=>s.PaperPage.Value=Math.Max(0,group-1)),B("pgnext",$"下一组 · {group+1}/{Math.Max(1,(rows.Length+7)/8)}",()=>s.PaperPage.Value=Math.Min(group+1,Math.Max(0,(rows.Length-1)/8))));
-                if(s.Location?.Paper==s.Selected.Value&&s.Location.Question.Length>0)l.Row(B("target",(s.OnlyTarget.Value?"✓ ":"")+"仅导出定位题",()=>s.OnlyTarget.Value=!s.OnlyTarget.Value,s.OnlyTarget.Value));
-                l.Row(B("answers",(s.Answers.Value?"✓ ":"")+"教师版：包含参考答案解析",()=>s.Answers.Value=!s.Answers.Value,s.Answers.Value));
-                l.Row(B("steps",(s.Steps.Value?"✓ ":"")+"按可见讲稿步骤生成",()=>s.Steps.Value=!s.Steps.Value,s.Steps.Value));
-                l.Row(B("export","导出 PPTX",()=>s.Export(false),true,!s.Busy.Value),B("exportplay","导出并放映",()=>s.Export(true),false,!s.Busy.Value),B("cancel","取消导出",s.Cancel,false,s.Busy.Value));
-            }
+            l.Text("originlabel","中心地址（远程 HTTPS）");l.Field("origin",s.Origin);l.Text("userlabel","账号");l.Field("user",s.User);l.Text("passwordlabel","密码（不保存）");l.Field("password",s.Password,true);l.Row(B("login","登录并接收课件",s.Login,true,!s.Busy.Value));
+            l.Text("webhelp","在题库 Web 端生成 PPTX；此处只接收网页课件或打开本地文件。","muted",48);
         }
         l.Gap();l.Text("notice",s.Notice.Value,"muted",60);
     }

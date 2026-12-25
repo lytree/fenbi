@@ -105,14 +105,17 @@ internal static class Smoke
                 var rows=await client.Papers().ConfigureAwait(false);
                 Require(rows.Any(x=>x.Gid==paper),"NativeAOT published paper list",log);
             }
-                        else if(args[0]=="--smoke-export")
-            {
-                var request=ExportWire.ReadRequest(Console.OpenStandardInput());
-                using var runner=new ExportRunner();var result=await runner.Run(request).ConfigureAwait(false);
-                Require(result.Ok&&result.Pages>0&&File.Exists(request.Output),"actual AOT assistant launched isolated headless export worker",log);
-                log.Add("PPTX pages "+result.Pages);
-            }
-            else throw new InvalidOperationException("unknown smoke");
+                        else if(args[0]=="--smoke-web-pptx")
+              {
+                  using var reader=new BinaryReader(Console.OpenStandardInput());
+                  string origin=reader.ReadString(),id=reader.ReadString(),secret=reader.ReadString(),raw=reader.ReadString();
+                  using var client=new CenterSession(LaunchTicket.NormalizeOrigin(origin));
+                  await client.Login(id,secret).ConfigureAwait(false);
+                  var file=await client.RedeemPptx(LaunchTicket.Parse(raw)).ConfigureAwait(false);
+                  Require(File.Exists(file)&&new FileInfo(file).Length>0,"NativeAOT receives Web-generated PPTX",log);
+                  log.Add("PPTX "+file);
+              }
+              else throw new InvalidOperationException("unknown smoke");
             log.Add("PASS");
         }
         catch(Exception ex){log.Add(ex.ToString());}

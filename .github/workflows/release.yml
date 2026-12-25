@@ -755,20 +755,12 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-      - name: 安装 Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: 预取原生渲染工具
-        run: node tools/rendering/fetch-assets.mjs --rid win-x64
-      - name: 离屏导出与历史数据契约测试
-        run: dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tests.csproj -c Release
       - name: 打包独立讲题程序
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.name }}
         run: ./tools/package/build-lecture.ps1 -Version $env:RELEASE_VERSION -OutputDirectory out/lecture
-      - name: 解压验证完整包与轻量包、版本及原生烟雾测试
+      - name: 解压验证轻量包、版本及原生烟雾测试
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.name }}
@@ -844,7 +836,7 @@ jobs:
           name: qbank-lecture-${{ steps.version.outputs.name }}-win-x64
           path: out/lecture
 
-      - name: 核验下载的两个讲题包及 SHA256
+      - name: 核验下载的轻量讲题包及 SHA256
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.name }}
@@ -854,8 +846,8 @@ jobs:
           cd out/lecture
           shopt -s nullglob
           assets=(*)
-          [[ ${#assets[@]} -eq 4 ]]
-          for base in "qbank-lecture-$RELEASE_VERSION-win-x64" "qbank-lecture-tools-$RELEASE_VERSION-win-x64"; do
+          [[ ${#assets[@]} -eq 2 ]]
+          for base in "qbank-lecture-tools-$RELEASE_VERSION-win-x64"; do
             test -f "$base.zip" && test -f "$base.zip.sha256"
             read -r hash filename extra < "$base.zip.sha256"
             [[ "$hash" =~ ^[0-9a-f]{64}$ && "$filename" == "$base.zip" && -z "$extra" ]]
@@ -983,9 +975,7 @@ jobs:
            管理端 `QBank.Admin` 与 `QBank.Server` 在同一层目录，启动管理端会自动拉起同级服务端，
            用来看服务状态 / 日志 / 规模并启停服务；题库编辑仍在浏览器里走 `http://<本机地址>:8787/web/`。
 
-          `qbank-lecture-{ver}-win-x64.zip` 是 Windows PPT 放映助手完整包（C# NativeAOT + Win32 控制与批注）：
-           解压后双击 `app\\QBank.Lecture.exe`，无需安装 .NET 或 WebView2；通过 PowerPoint/WPS 真实放映；题库课件导出由按需子进程完成，需连接中心服务。
-           同版 qbank-lecture-tools-{ver}-win-x64.zip 轻量包仅含放映助手，无题面渲染组件，可在 Web 导出 PPTX。
+          `qbank-lecture-tools-{ver}-win-x64.zip` 是唯一 Windows PPT 放映助手发布包（C# NativeAOT + Win32 批注）；无需 .NET 或 WebView2，题库 PPTX 由 Web 生成并交给 PowerPoint/WPS 放映。
            网页唤起需要在 app 目录按 README 显式运行协议注册脚本，附同名 SHA256 校验文件。
 
           Linux / macOS 的 Server、桌面端、管理端包本版不再发布；Android 侧继续发布 APK。

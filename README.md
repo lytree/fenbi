@@ -110,3 +110,5 @@ powershell -ExecutionPolicy Bypass -File src/QBank.Admin/build.ps1 -SelfContaine
 ## 许可
 
 见 [LICENSE](LICENSE)。
+
+Windows PPT 放映助手：[Web 统一 PPTX 与轻量放映助手](docs/54-Web统一PPTX与轻量放映助手.md)（v1.10.8 起仅发布轻量包）。

@@ -279,34 +279,28 @@ internal static class Program
             int helper=Array.IndexOf(args,"--aot-assistant");
             if(helper>=0&&helper+1<args.Length)
             {
-                var evidence=Path.Combine(root,"native-aot-worker");Directory.CreateDirectory(evidence);
-                string targetPpt=Path.Combine(evidence,"real-worker.pptx");
-                var session=client.Session!;
-                var request=new ExportRequest(origin.GetLeftPart(UriPartial.Authority),session.AccountId,session.Identifier,session.AccessToken,session.ExpiresAt,"real-p1","real-q1",false,false,"KWPP.Application",targetPpt,false);
-                var psi=new ProcessStartInfo(args[helper+1]){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};psi.ArgumentList.Add("--smoke-export");psi.ArgumentList.Add(evidence);
+                int fixture=Array.IndexOf(args,"--web-pptx");
+                if(fixture<0||fixture+1>=args.Length)throw new InvalidOperationException("--web-pptx fixture is required for NativeAOT transfer smoke");
+                var original=File.ReadAllBytes(args[fixture+1]);
+                using var content=new ByteArrayContent(original);
+                content.Headers.ContentType=new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.presentationml.presentation");
+                using var issue=await web.PostAsync("/v1/editor/lecture-launches/pptx?paperGid=real-p1&questionGid=real-q1&lessonStep=-1",content);
+                issue.EnsureSuccessStatusCode();
+                var tokenJson=await issue.Content.ReadFromJsonAsync<JsonElement>();string token=tokenJson.GetProperty("ticket").GetString()!;
+                string evidence=Path.Combine(root,"aot-web-pptx");Directory.CreateDirectory(evidence);
+                var psi=new ProcessStartInfo(args[helper+1]){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
+                psi.ArgumentList.Add("--smoke-web-pptx");psi.ArgumentList.Add(evidence);
                 using var child=Process.Start(psi)!;
                 var outRead=child.StandardOutput.ReadToEndAsync();var errRead=child.StandardError.ReadToEndAsync();
-                ExportWire.WriteRequest(child.StandardInput.BaseStream,request);
-                using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(3));
-                try{await child.WaitForExitAsync(timeout.Token);}catch{if(!child.HasExited)child.Kill();throw;}
-                await outRead;await errRead;
-                var result=File.ReadAllText(Path.Combine(evidence,"result.txt"));
-                Assert(result.Contains("PASS actual AOT assistant")&&result.TrimEnd().EndsWith("PASS")&&File.Exists(targetPpt),"isolated real Server → NativeAOT → child worker → PPTX");
-                using var zip=System.IO.Compression.ZipFile.OpenRead(targetPpt);
-                Assert(zip.Entries.Any(e=>e.FullName.StartsWith("ppt/media/")),"isolated export embeds rendered question");
-                string centerEvidence=Path.Combine(evidence,"center");Directory.CreateDirectory(centerEvidence);
-                using var issue=await web.PostAsJsonAsync("/v1/editor/lecture-launches",new{paperGid="real-p1",questionGid="real-q1",lessonStep=-1});
-                issue.EnsureSuccessStatusCode();var tokenJson=await issue.Content.ReadFromJsonAsync<JsonElement>();string token=tokenJson.GetProperty("ticket").GetString()!;
-                var p2=new ProcessStartInfo(args[helper+1]){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};p2.ArgumentList.Add("--smoke-center");p2.ArgumentList.Add(centerEvidence);
-                using(var child2=Process.Start(p2)!)
-                {
-                    var o2=child2.StandardOutput.ReadToEndAsync();var e2=child2.StandardError.ReadToEndAsync();
-                    using(var w=new BinaryWriter(child2.StandardInput.BaseStream,Encoding.UTF8,true)){w.Write(origin.GetLeftPart(UriPartial.Authority));w.Write(admin);w.Write(pwd);w.Write("qbank-lecture://launch?v=1&profile="+LaunchTicket.ProfileFor(origin)+"&ticket="+token);w.Write("real-p1");w.Flush();}
-                    using var ct2=new CancellationTokenSource(TimeSpan.FromSeconds(60));try{await child2.WaitForExitAsync(ct2.Token);}catch{if(!child2.HasExited)child2.Kill();throw;}await o2;await e2;
-                    var centerResult=File.ReadAllText(Path.Combine(centerEvidence,"result.txt"));
-                    Assert(centerResult.Contains("PASS NativeAOT web launch ticket redemption")&&centerResult.TrimEnd().EndsWith("PASS"),"real NativeAOT login, published paper list and web launch ticket");
-                }
-                                Console.WriteLine("AOT WORKER EVIDENCE "+evidence);
+                using(var w=new BinaryWriter(child.StandardInput.BaseStream,Encoding.UTF8,true)){w.Write(origin.GetLeftPart(UriPartial.Authority));w.Write(admin);w.Write(pwd);w.Write("qbank-lecture://launch?v=1&profile="+LaunchTicket.ProfileFor(origin)+"&ticket="+token);w.Flush();}
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));try{await child.WaitForExitAsync(timeout.Token);}catch{if(!child.HasExited)child.Kill();throw;}await outRead;await errRead;
+                var result=File.ReadAllLines(Path.Combine(evidence,"result.txt"));
+                Assert(child.ExitCode==0&&result.Any(l=>l.Contains("PASS NativeAOT receives Web-generated PPTX"))&&result.Last()=="PASS","actual NativeAOT retrieves authorized Web-generated PPTX");
+                string received=result.Single(l=>l.StartsWith("PPTX "))[5..];
+                Assert(File.ReadAllBytes(received).SequenceEqual(original),"Web → isolated Server → native PPTX byte-for-byte");
+                using var replay=await web.PostAsJsonAsync("/v1/editor/lecture-launches/redeem-pptx",new{ticket=token});
+                Assert(replay.StatusCode==HttpStatusCode.NotFound,"native redemption consumes ticket");
+                Console.WriteLine("AOT WEB TRANSFER EVIDENCE "+evidence);
             }
                         var goodRecord=await client.Record("real-record");
             var historyContext=await client.HistoryContext("real-record");
