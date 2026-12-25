@@ -25,6 +25,7 @@ public sealed class CenterClient : IDisposable
         if (string.IsNullOrWhiteSpace(data.AccountId)||string.IsNullOrWhiteSpace(data.AccessToken))throw new InvalidDataException("中心登录响应缺少身份");
         Session=data;
     }
+    internal void UseSession(LoginResult session){if(string.IsNullOrWhiteSpace(session.AccountId)||string.IsNullOrWhiteSpace(session.AccessToken))throw new InvalidDataException("缺少身份");Session=session;}
     public Task<PaperList> Papers(CancellationToken ct=default) => Send<PaperList>(HttpMethod.Get,"/v1/editor/papers",null,true,ct);
     public Task<Paper> Paper(string paper,CancellationToken ct=default) => Send<Paper>(HttpMethod.Get,"/v1/editor/papers/"+Contract.Encode(paper)+"?includeDisabled=false",null,true,ct);
     public Task<AnnotationContext> Context(string paper,string question="",CancellationToken ct=default) =>

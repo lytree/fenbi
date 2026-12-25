@@ -35,7 +35,7 @@ internal static class Program
     {
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         app.Startup+=async(_,_)=>{
-            try{await Run(args);Console.WriteLine($"PASS {assertions} independent native lecture assertions");app.Shutdown(0);}
+            try{await Run(args);Console.WriteLine($"PASS {assertions} Windows PPT assistant and shared contract assertions");app.Shutdown(0);}
             catch(Exception e){Console.Error.WriteLine(e);app.Shutdown(1);}
         };
         return app.Run();
@@ -92,288 +92,72 @@ internal static class Program
         var changedStep=Scope.NativeLesson("p1","","q1",new("step","FREE",Text:"changed"),fp,"geometry");
         Assert(firstStep.PageKey==changedStep.PageKey&&firstStep.ContentFingerprint!=changedStep.ContentFingerprint,"changing lesson body creates a different ink fingerprint");
         var root=Path.Combine(Path.GetTempPath(),"qbank-lecture-test-"+Guid.NewGuid().ToString("N"));
-        var drafts=new DraftStore(root,origin,"test-account");var other=new DraftStore(root,origin,"other-account");
-        var scope=Scope.Board("p1",1);
-        var doc=AnnotationDoc.Empty(Contract.BoardHeight,true);
-        doc.TextNotes.Add(new(){Text="仅用于测试的秘密草稿",X=.3,Y=.4});
-        drafts.Save(scope,0,doc);
-        Assert(drafts.Load(scope)?.Payload.TextNotes[0].Text==doc.TextNotes[0].Text,"DPAPI 草稿重启读回");
-        Assert(!Encoding.UTF8.GetString(File.ReadAllBytes(drafts.FileFor(scope))).Contains(doc.TextNotes[0].Text),"草稿文件不含明文笔迹文字");
-        Assert(other.Load(scope)==null&&drafts.Load(Scope.Board("p2",1))==null,"账号与试卷独立草稿");
-        Assert(Enumerable.Range(1,12).Select(p=>Scope.Board("p1",p).PageKey).Distinct().Count()==12&&Scope.Board("p1",2).PageKey=="paper-whiteboard:v1:2","现有 Web 12 页白板键契约");
-        var repository=new AnnotationRepository(client,drafts);
-        var board=await repository.Open(scope,480,true);
-        Assert(board.Dirty&&board.Doc.TextNotes.Count==1,"恢复待同步的本卷白板");
-        await repository.Flush();
-        Assert(!board.Dirty&&board.Rev==1&&drafts.Load(scope)==null,"正常 rev 保存、清理已同步本机稿");
-        board.BeforeEdit();board.Doc.Strokes.Add(new(){Points=[[.2,.3],[.4,.5]]});board.Change();
-        Assert(board.Undo()&&board.Doc.Strokes.Count==0&&board.Redo()&&board.Doc.Strokes.Count==1,"笔迹独立撤销与重做");
-        repository.Persist(board);
-        fake.ForceConflict=true;await repository.Flush();fake.ForceConflict=false;
-        Assert(board.Conflict&&board.Dirty&&drafts.Load(scope)!=null,"409 保留本地冲突稿，不强制覆盖");
-        var adopted=await repository.UseServer(scope);
-        Assert(!adopted.Conflict&&adopted.Doc.Strokes.Count==0,"明确选择服务器后恢复其版本");
-        var native=Scope.Native("p1","q1","question","fp","geometry");
-        Assert(native.PageKey=="native:question:layout-v1"&&native!=scope,"原生题面 layout-v1 与共享白板分离");
-        var window=new LectureWindow();window.ShowActivated=false;window.ShowInTaskbar=false;
-        var uiClient=new CenterClient(origin,fake);await uiClient.LoginAsync("test-user","synthetic-password");
-        window.AttachAuthenticatedSession(uiClient,new DraftStore(root,origin,"window-account"));
-        window.Width=1440;window.Height=900;
-        if(args.Contains("--show")){window.WindowState=WindowState.Normal;window.Show();}
-        await window.OpenPaper("p1","q2");
-        Assert(window.WindowStyle==WindowStyle.None&&window.CurrentQuestionGid=="q2","真实 WPF 独立无边框窗口按目标题打开");
-        Assert(window.ActiveScope!.QuestionGid=="q2"&&window.ActiveScope.PageKey.EndsWith("layout-v1"),"原生题面批注 scope");
-        var catalog=Enumerable.Range(1,65).Select(n=>LectureCatalog.Summary($"题干 {n}")).ToArray();
-        Assert(LectureCatalog.PageSize==30&&LectureCatalog.Filter(catalog,"").Length==65,"题页总览每组30题");
-        Assert(LectureCatalog.Filter(catalog,"#65").SequenceEqual(new[]{64})&&LectureCatalog.Filter(catalog,"5").SequenceEqual(new[]{4}),"题号精确搜索不误匹配 15/50");
-        Assert(LectureCatalog.Filter(catalog,"题干 6").SequenceEqual(new[]{5,59,60,61,62,63,64}),"题干关键词检索");
-        Assert(LectureCatalog.Filter(catalog,"999999999999").Length==0&&LectureCatalog.Summary("  ")=="题干为空","空题干及无匹配结果");
-        var formatted=LectureCatalog.Summary("**题干** $x+1$ ![图](/v1/files/img-test)");
-        Assert(formatted.Contains("题干")&&formatted.Contains("x+1")&&formatted.Contains("［图片］")&&!formatted.Contains("/v1/files")&&!formatted.Contains("**"),"qtext 摘要不显示原始媒体路径及格式标记");
-        var overview=window.CreateOverviewDialog(_=>throw new InvalidOperationException("unexpected navigation"));
-        var overviewPanel=(DockPanel)overview.Content;
-        var queryBox=overviewPanel.Children.OfType<TextBox>().Single();
-        var overviewScroll=overviewPanel.Children.OfType<ScrollViewer>().Single();
-        var overviewCards=(System.Windows.Controls.Primitives.UniformGrid)overviewScroll.Content;
-        Assert(overviewCards.Children.Count==2&&overviewCards.Children.OfType<Button>().Last().Background is SolidColorBrush selectedCard&&selectedCard.Color==Color.FromRgb(118,100,160),"原生题页总览显示当前题号高亮");
-        queryBox.Text="#1";Assert(overviewCards.Children.Count==1,"实际 WPF 搜索控件精确缩小范围");
-        queryBox.Text="不存在的题目";Assert(overviewCards.Children.Count==0,"实际 WPF 空结果");
-        queryBox.Text="";Assert(overviewCards.Children.Count==2,"实际 WPF 清空搜索恢复目录");
-        overviewPanel.Measure(new Size(640,480));overviewPanel.Arrange(new Rect(0,0,640,480));overviewPanel.UpdateLayout();
-        var overviewBitmap=new RenderTargetBitmap(640,480,96,96,PixelFormats.Pbgra32);overviewBitmap.Render(overviewPanel);
-        NativePngExport.SaveBitmap(overviewBitmap,Path.Combine(root,"native-round9-overview.png"));
-        overview.Close();
-        var toolbar=((Grid)window.Content).Children.OfType<LectureStageDock>().Single();var buttons=toolbar.Buttons.ToArray();
-        Assert(buttons.Any(b=>Equals(b.Content,"2/2"))&&buttons.Where(b=>!Equals(b.Content,"2/2")).All(b=>b.Content is StackPanel c&&c.Children.Count==2&&System.Windows.Automation.AutomationProperties.GetName(b).Length>0),"Toolbar captions a11y with persistent page count");
-        Assert(toolbar.Children.Count==3 && toolbar.Children.OfType<Border>().All(b=>b.Background is SolidColorBrush c&&c.Color==Colors.White&&b.CornerRadius.TopLeft==10),"Three neutral rounded stage cards");
-        Assert(buttons.All(b=>b.MinWidth>=44&&b.MinHeight>=44),"44 DIP native touch targets");
-        var dockVisual=(FrameworkElement)window.Content;
-        foreach(var (w,h) in new[]{(1440,900),(960,600),(640,480)})
+        Directory.CreateDirectory(root);
+        var pptRoot=Path.Combine(root,"ppt-test");Directory.CreateDirectory(pptRoot);
+        using(var wire=new MemoryStream())
         {
-            dockVisual.Measure(new Size(w,h));dockVisual.Arrange(new Rect(0,0,w,h));dockVisual.UpdateLayout();
-            var cards=toolbar.Children.OfType<Border>().Select(b=>new Rect(b.TransformToAncestor(toolbar).Transform(new Point(0,0)),b.RenderSize)).ToArray();
-            Assert(cards.All(c=>c.Left>=-.5&&c.Right<=toolbar.ActualWidth+.5&&c.Bottom<=toolbar.ActualHeight+.5),"Dock remains in bounds at "+w);
-            Assert(!cards[0].IntersectsWith(cards[1])&&!cards[0].IntersectsWith(cards[2])&&!cards[1].IntersectsWith(cards[2]),"Stage cards never overlap at "+w);
-            if(w==1440)Assert(Math.Abs(cards[0].Top-cards[2].Top)<2,"Wide stage dock one row");
-            if(w==640)Assert(toolbar.ActualHeight<h*.32&&Math.Abs(cards[0].Top-cards[2].Top)<2,"Narrow two-row dock leaves most of the stage");
-            var shot=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);shot.Render(dockVisual);
-            var path=Path.Combine(root,$"native-stage-{w}.png");NativePngExport.SaveBitmap(shot,path);Console.WriteLine("EVIDENCE "+path);
+            var request=new ExportRequest("http://127.0.0.1:8787","fake-account","test","fake-token",0,"p1","q1",false,true,"KWPP.Application","test.pptx",false);
+            ExportWire.WriteRequest(wire,request);wire.Position=0;
+            Assert(request==ExportWire.ReadRequest(wire),"bounded worker request round trip");
+            Assert(ExportWire.ParseResult(ExportWire.Result(new(true,2,"ok"))).Pages==2,"structured worker result");
         }
-        dockVisual.Measure(new Size(1440,900));dockVisual.Arrange(new Rect(0,0,1440,900));dockVisual.UpdateLayout();
-        await window.ShowBoard(12);
-        Assert(buttons.Any(b=>b.Background is SolidColorBrush brush&&brush.Color==Color.FromRgb(118,100,160)&&System.Windows.Automation.AutomationProperties.GetName(b)=="\u753b\u7b14"),"Pen selected state stays distinct");
-        Assert(window.CurrentBoardPage==12&&window.ActiveScope==Scope.Board("p1",12),"真实视图打开第12张共享白板");
-        await window.ShowQuestion(0,"question");Assert(window.CurrentQuestionGid=="q1"&&window.CurrentBoardPage==12,"跨题切换保留本卷打开的白板");
-        Assert(window.ActiveSurface is InkSurface,"真实原生墨迹控件");
-        var visual=(FrameworkElement)window.Content;visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-        var bmp=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);bmp.Render(visual);
-        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));var result=Path.Combine(root,"native-window.png");using(var fs=File.Create(result))png.Save(fs);
-        Assert(new FileInfo(result).Length>1000,"原生窗口渲染成像（仅合成测试题）");
-        Console.WriteLine("EVIDENCE "+result);
-        await TestProjection(window,root,visual);
-        await TestTeachingAids(window,root,visual);
-        window.Close();
+                var pptContext=await client.Context("p1","q2");
+        var pptPages=await PptDeckExport.Render(client,[Q("q1",0),Q("q2",1)],pptRoot,true,false,pptContext);
+        Assert(pptPages.Count>=6&&pptPages.All(p=>new FileInfo(p.File).Length>100&&p.Width>0&&p.Height>0),"Native PPT deck pages include media and separate answer/analysis slides");
+        var slices=PptDeckExport.Slices(page);
+        Assert(slices[0].Top==0&&Math.Abs(slices.Sum(x=>x.Height)-page.Height)<.1&&slices.Zip(slices.Skip(1),(a,b)=>a.Bottom==b.Top).All(x=>x),"PPT pagination covers entire native question without gaps");
+        if(args.Contains("--ppt-office-smoke"))
+        {
+            foreach(var host in OfficePptSession.Available())
+            {
+                var path=Path.Combine(pptRoot,host+".pptx");
+                using(var office=new OfficePptSession(host))office.Export(pptPages,path);
+                using(var zip=System.IO.Compression.ZipFile.OpenRead(path))
+                {
+                    Assert(zip.Entries.Count(e=>System.Text.RegularExpressions.Regex.IsMatch(e.FullName,@"^ppt/slides/slide\d+\.xml$"))==pptPages.Count,"actual "+host+" exported valid slide count");
+                    Assert(zip.Entries.Any(e=>e.FullName.StartsWith("ppt/media/")),"actual "+host+" embedded rendered images");
+                }
+                using(var office=new OfficePptSession(host))
+                {
+                    office.OpenShow(path,true);
+                    await Task.Delay(350);
+                    Assert(office.Alive&&office.Count==pptPages.Count,"actual "+host+" started real windowed slide show");
+                    office.Go(2);Assert(office.Current==2,"actual "+host+" page navigation");
+                    using(var attached=new OfficePptSession(host))
+                    {
+                        Assert(attached.RunningShows().Contains(path,StringComparer.OrdinalIgnoreCase),"actual "+host+" enumerates running specified document");
+                        attached.Attach(path);Assert(attached.Current==2&&attached.Alive,"attach to existing exact show without launching another copy");
+                    }
+                    try{var thumbnail=Path.Combine(pptRoot,host+".png");office.ExportSlide(2,thumbnail,320);Assert(new FileInfo(thumbnail).Length>0,"actual "+host+" slide thumbnail export");}
+                    catch{Console.WriteLine("Host thumbnail export unavailable: "+host);}
+                    office.Pointer(2);
+                    Console.WriteLine("PPT native pointer color available: "+office.Color(118,100,160));
+                    office.Pointer(1);office.Erase();
+                    office.Blank();Assert(office.State==3,"actual "+host+" black screen");
+                    Reject(()=>office.Go(1),"black screen blocks helper navigation");
+                    office.Blank();Assert(office.State==1,"actual "+host+" restore");
+                    office.End();
+                }
+                Console.WriteLine("PPT EVIDENCE "+path);
+            }
+        }
+        // The old native player and its window-specific ink engine must not ship.
+        var assembly=typeof(PptDeckExport).Assembly;
+        foreach(var obsolete in new[]{"LectureWindow","LectureProjectionSurface","LectureProjectionWindow","LectureStageDock","LectureStageAppearance","LectureCatalog","InkSurface","AnnotationRepository","DraftStore","PptAssistantWindow","PptFloatingTools","PptInkOverlay","PptBoardWindow","TeachingAidLayer"})
+            Assert(assembly.GetType("QBank.Lecture."+obsolete)==null,"old desktop player type removed: "+obsolete);
+        var scope=Scope.Board("p1",12);
+        var doc=AnnotationDoc.Empty(480,true);
+        doc.Strokes.Add(new(){Points=[[.2,.3],[.4,.5]]});
+        var saved=await client.Write(scope,0,doc);
+        Assert(saved.Rev==1&&(await client.Read(scope)).Annotation!.Payload.Strokes.Count==1,"legacy server board contract remains readable and writable");
+        await RejectAsync(()=>client.Write(scope,0,doc),"legacy server board stale revision rejected");
+        Assert(Scope.Board("p1",1).PageKey=="paper-whiteboard:v1"&&Scope.Board("p1",12).PageKey=="paper-whiteboard:v1:12","shared Web board identifiers unchanged");
+        var native=Scope.Native("p1","q1","question","fp","geometry");
+        Assert(native.PageKey=="native:question:layout-v1"&&native!=scope,"historic native annotation key unchanged");
         await RealCenter(root,args);
         Console.WriteLine("测试草稿及截图目录："+root);
     }
 
-
-    private static async Task TestProjection(LectureWindow window,string root,FrameworkElement visual)
-    {
-        var fit=LectureProjectionSurface.Fit(new Size(300,200),new Size(100,100));
-        Assert(fit==new Rect(50,0,200,200),"audience projection letterboxes without distorting content");
-        var displays=LectureDisplays.List();
-        Assert(displays.Length>0&&displays.All(x=>x.Bounds.Width>0&&x.Bounds.Height>0),"Windows active monitor enumeration");
-        Console.WriteLine("ACTIVE MONITORS "+displays.Length);
-        var testDisplays=new[]{new LectureDisplay("primary",new Rect(0,0,1920,1080),true),new LectureDisplay("left",new Rect(-1280,0,1280,1024),false)};
-        Assert(LectureDisplays.Others(testDisplays,"PRIMARY").Single().Device=="left","exclude teacher display including negative coordinates");
-        Assert(LectureDisplays.Others(testDisplays,null).Length==0,"unknown teacher display fails closed");
-        var available=LectureDisplays.Other(window);
-        if(available.Length>0)
-        {
-            var target=available[0];
-            var hidden=new LectureProjectionWindow(target);
-            _=new System.Windows.Interop.WindowInteropHelper(hidden).EnsureHandle();
-            try{Assert(LectureDisplays.Place(hidden,target)&&LectureDisplays.Current(hidden)==target.Device&&LectureDisplays.Matches(hidden,target)&&!hidden.IsVisible,"actual secondary Windows HWND placement, not shown");Assert(!LectureDisplays.Matches(hidden,target with {Bounds=new Rect(target.Bounds.Left,target.Bounds.Top,target.Bounds.Width-1,target.Bounds.Height)}),"wrong-size native window fails closed");}
-            finally{hidden.InvalidateDisplay();Assert(hidden.DisplayClosing&&hidden.Surface.Frame is null,"display change invalidates projection before closing");hidden.Close();}
-        }
-        else Console.WriteLine("SKIP physical second display placement (single active monitor)");
-        var canvas=new Canvas{Width=200,Height=100,Background=Brushes.Red};
-        var blue=new Border{Width=100,Height=100,Background=Brushes.Blue};Canvas.SetLeft(blue,100);canvas.Children.Add(blue);
-        canvas.Measure(new Size(200,100));canvas.Arrange(new Rect(0,0,200,100));canvas.UpdateLayout();
-        var surface=new LectureProjectionSurface();
-        surface.Measure(new Size(300,200));surface.Arrange(new Rect(0,0,300,200));surface.UpdateLayout();
-        surface.Present(new ProjectionFrame(canvas,new Rect(100,0,100,100)));
-        byte[] Sample(FrameworkElement element,int x,int y,int w=300,int h=200)
-        {
-            element.UpdateLayout();var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bitmap.Render(element);var bytes=new byte[4];bitmap.CopyPixels(new Int32Rect(x,y,1,1),bytes,4,0);return bytes;
-        }
-        byte[] pixel=Sample(surface,150,100);Console.WriteLine("Projection sample BGRA "+string.Join(",",pixel));
-        Assert(pixel[0]>240&&pixel[2]<30&&!surface.IsHitTestVisible,"audience shows only selected visual crop; read-only");
-        var black=Sample(surface,10,100);
-        Assert(black[0]<5&&black[1]<5&&black[2]<5,"unused aspect-ratio margins black");
-        blue.Background=Brushes.Green;canvas.UpdateLayout();
-        pixel=Sample(surface,150,100);Assert(pixel[1]>100&&pixel[0]<30&&pixel[2]<30,"live visual updates reach audience without a new frame or screenshot");
-        surface.Present(null);pixel=Sample(surface,150,100);Assert(surface.Frame is null&&pixel[0]<5&&pixel[1]<5&&pixel[2]<5,"blackout removes source and renders pure black");
-        visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-        var beforePause=window.ActiveScope;
-        var beforePauseDoc=JsonSerializer.Serialize(window.ActiveSurface!.State.Doc,Contract.Json);
-        window.ToggleClassroomBlank();visual.UpdateLayout();
-        Assert(window.ClassroomBlank&&window.BuildProjectionFrame() is null,"single-screen blackout blocks projection too");
-        var paused=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);paused.Render(visual);
-        var centerPixel=new byte[4];paused.CopyPixels(new Int32Rect(720,450,1,1),centerPixel,4,0);
-        Assert(centerPixel[0]<5&&centerPixel[1]<5&&centerPixel[2]<5,"local classroom blackout covers the question and ink");
-        window.ToggleClassroomBlank();
-        Assert(!window.ClassroomBlank&&window.ActiveScope==beforePause&&JsonSerializer.Serialize(window.ActiveSurface!.State.Doc,Contract.Json)==beforePauseDoc,"restoring preserves whiteboard and annotation document");
-        var frame=window.BuildProjectionFrame();
-        Assert(frame is not null&&frame.Source is InkSurface,"current shared whiteboard is audience source");
-        var state=window.ActiveSurface!.State;state.BeforeEdit();state.Doc.Strokes.Add(new InkStroke{Id="projection-proof",Color="#DC2626",Width=18,Points=[[.2,.3],[.7,.6]]});state.Change();window.ActiveSurface.InvalidateVisual();visual.UpdateLayout();var generation=state.Generation;var before=JsonSerializer.Serialize(state.Doc,Contract.Json);
-        surface.Present(frame);surface.UpdateLayout();
-        var proof=new RenderTargetBitmap(300,200,96,96,PixelFormats.Pbgra32);proof.Render(surface);
-        NativePngExport.SaveBitmap(proof,Path.Combine(root,"projection-board.png"));
-        var boardPixels=new byte[300*200*4];proof.CopyPixels(boardPixels,300*4,0);Assert(Enumerable.Range(0,300*200).Count(i=>boardPixels[i*4+2]>160&&boardPixels[i*4+1]<100&&boardPixels[i*4]<100)>10,"audience actual whiteboard includes saved red ink");
-        Assert(generation==state.Generation&&before==JsonSerializer.Serialize(state.Doc,Contract.Json),"projection is read-only and preserves stored ink");
-        await window.ToggleBoard();visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-        var question=window.BuildProjectionFrame();
-        Assert(question is not null&&question.Source is Grid&&!ReferenceEquals(question.Source,frame!.Source),"closing board switches audience to current question");
-        window.SwitchAid(TeachingAidMode.Spotlight);
-        var spotlight=window.BuildProjectionFrame();Assert(spotlight?.Overlay is TeachingAidLayer,"safe spotlight mirrors on audience surface");
-        window.SwitchAid(TeachingAidMode.Magnifier);Assert(window.BuildProjectionFrame()?.Overlay is null,"magnifier not mirrored because it samples teacher canvas");
-        window.SwitchAid(TeachingAidMode.RegionCapture);Assert(window.BuildProjectionFrame()?.Overlay is null,"region crop control never mirrors");
-        window.SwitchAid(TeachingAidMode.None);window.SetTimerVisible(true);window.Countdown.Reset(180);
-        Assert(window.BuildProjectionFrame()?.TimerCaption=="03:00","audience receives countdown value, not teacher timer controls");
-        window.SetTimerVisible(false);Assert(window.BuildProjectionFrame()?.TimerCaption is null,"hidden timer omitted from audience");
-        surface.Present(window.BuildProjectionFrame());surface.UpdateLayout();
-        var qProof=new RenderTargetBitmap(300,200,96,96,PixelFormats.Pbgra32);qProof.Render(surface);NativePngExport.SaveBitmap(qProof,Path.Combine(root,"projection-question.png"));
-        var qPixels=new byte[300*200*4];qProof.CopyPixels(qPixels,300*4,0);Assert(Enumerable.Range(0,300*200).Count(i=>i/300>40&&i/300<150&&qPixels[i*4]<100&&qPixels[i*4+1]<100&&qPixels[i*4+2]<100)>30,"audience actual question contains rendered text, not a stale blank frame");
-        await window.ShowBoard(12);visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-        Assert(window.BuildProjectionFrame()?.Source is InkSurface,"reopening board returns audience to board");
-    }
-
-    private static async Task TestTeachingAids(LectureWindow window,string root,FrameworkElement visual)
-    {
-        var tick=TimeSpan.Zero;var countdown=new TeachingCountdown(()=>tick);
-        countdown.Reset(120);countdown.Toggle();tick+=TimeSpan.FromSeconds(1.7);
-        Assert(countdown.Display=="01:59","countdown derives remaining time from monotonic clock");
-        countdown.Toggle();tick+=TimeSpan.FromSeconds(20);
-        Assert(countdown.Display=="01:59"&&!countdown.Running,"countdown pauses without losing elapsed time");
-        countdown.Toggle();tick+=TimeSpan.FromSeconds(120);
-        Assert(countdown.Display=="00:00"&&!countdown.Running,"countdown completes without negative time");
-        countdown.Reset(99999);Assert(countdown.Duration==TimeSpan.FromHours(2),"countdown caps duration");
-
-        var region=TeachingAidLayer.RegionGeometry(new Rect(10,20,200,100),new Point(300,100),new Point(-10,10));
-        Assert(region==new Rect(10,20,200,80),"region clamps reverse drag to content bounds");
-        var captureCanvas=new Canvas{Width=200,Height=100,Background=Brushes.Red};
-        var blue=new Border{Width=100,Height=100,Background=Brushes.Blue};Canvas.SetLeft(blue,100);captureCanvas.Children.Add(blue);
-        captureCanvas.Measure(new Size(200,100));captureCanvas.Arrange(new Rect(0,0,200,100));captureCanvas.UpdateLayout();
-        var crop=NativePngExport.RenderRegion(captureCanvas,new Rect(110,10,50,40));var pixel=new byte[4];crop.CopyPixels(new Int32Rect(25,20,1,1),pixel,4,0);
-        Assert(crop.PixelWidth==50&&crop.PixelHeight==40&&pixel[0]>240&&pixel[2]<20,"native region samples selected blue content, not whole visual");
-        var leftCrop=NativePngExport.RenderRegion(captureCanvas,new Rect(-20,10,40,40));leftCrop.CopyPixels(new Int32Rect(5,20,1,1),pixel,4,0);
-        Assert(leftCrop.PixelWidth==20&&pixel[2]>240&&pixel[0]<20,"native crop clips out-of-bounds and preserves red content");
-        var lens=TeachingAidLayer.LensGeometry(new Size(400,300),new Point(5,295),140,3);
-        Assert(lens.Lens.Left>=0&&lens.Lens.Bottom<=300&&lens.Sample.Left>=0&&lens.Sample.Bottom<=300&&Math.Abs(lens.Sample.Width*3-lens.Lens.Width)<.001,"magnifier sample and lens both stay in bounds");
-        await window.ToggleBoard();
-        var ink=window.ActiveSurface!;
-        var generation=ink.State.Generation;var before=JsonSerializer.Serialize(ink.State.Doc,Contract.Json);
-        var original=window.CurrentQuestionGid;
-        window.SwitchAid(TeachingAidMode.RegionCapture);
-        Assert(window.ActiveAid==TeachingAidMode.RegionCapture&&!window.ActiveSurface!.IsHitTestVisible,"region mode disables ink input");
-        var bounds=window.CaptureBounds();
-        Assert(!bounds.IsEmpty&&bounds.Width>100&&bounds.Height>40,"question capture bounds are visible content");
-        window.AidLayer.BeginRegion(new Point(bounds.Left+5,bounds.Top+5));
-        window.AidLayer.MovePointer(new Point(bounds.Left+80,bounds.Top+35),true);
-        Assert(window.AidLayer.SelectedRegion.Width>50,"native drag selects rectangle");
-        SaveVisual("region-selection");
-        var stageCrop=new Rect(bounds.Left+10,bounds.Top+10,bounds.Width/2,bounds.Height/2);
-        var expected=window.ActiveExportContent!.TransformToVisual(window.AidLayer).Inverse!.TransformBounds(stageCrop);
-        expected.Intersect(new Rect(0,0,window.ActiveExportContent.ActualWidth,window.ActiveExportContent.ActualHeight));
-        var clipped=window.CaptureRegion(stageCrop);
-        Assert(Math.Abs(clipped.PixelWidth-expected.Width)<=1&&Math.Abs(clipped.PixelHeight-expected.Height)<=1&&clipped.PixelWidth>30&&clipped.PixelHeight>20,"stage crop maps zoomed viewport to logical content");
-        window.SwitchAid(TeachingAidMode.None);
-        Assert(generation==ink.State.Generation&&before==JsonSerializer.Serialize(ink.State.Doc,Contract.Json),"region mode exports without annotation changes");
-
-        window.SwitchAid(TeachingAidMode.Spotlight);
-        visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-        window.AidLayer.MovePointer(new Point(210,265),false);
-        Assert(window.ActiveAid==TeachingAidMode.Spotlight&&!window.ActiveSurface!.IsHitTestVisible,"spotlight disables ink without changing selection");
-        SaveVisual("spotlight");
-        window.SwitchAid(TeachingAidMode.Magnifier);
-        window.AidLayer.MovePointer(new Point(210,265),false);SaveVisual("magnifier");
-        Assert(window.ActiveAid==TeachingAidMode.Magnifier,"native visual-brush magnifier");
-        window.SwitchAid(TeachingAidMode.Curtain);window.AidLayer.MovePointer(new Point(400,window.AidLayer.ActualHeight*.7),true);
-        Assert(Math.Abs(window.AidLayer.Reveal-.7)<.001,"curtain drag changes reveal");
-        SaveVisual("curtain");
-        window.SwitchAid(TeachingAidMode.Laser);
-        window.AidLayer.MovePointer(new Point(300,150),true);window.AidLayer.MovePointer(new Point(400,190),true);
-        Assert(window.AidLayer.TrailCount==2,"native laser trail tracks two points");
-        SaveVisual("laser");
-        await Task.Delay(1000);
-        Assert(window.AidLayer.TrailCount==0,"laser fades automatically");
-        Assert(generation==ink.State.Generation&&before==JsonSerializer.Serialize(ink.State.Doc,Contract.Json),"classroom aid modes never change annotation doc");
-        window.SwitchAid(TeachingAidMode.None);
-        window.SwitchAid(TeachingAidMode.RegionCapture);
-        var questionBounds=window.CaptureBounds();
-        Assert(window.ActiveAid==TeachingAidMode.RegionCapture&&!questionBounds.IsEmpty,"question region is constrained to viewport");
-        var questionCrop=window.CaptureRegion(new Rect(questionBounds.Left+4,questionBounds.Top+4,questionBounds.Width/2,Math.Min(80,questionBounds.Height/2)));
-        Assert(questionCrop.PixelWidth>30&&questionCrop.PixelHeight>10,"native question region produces actual rendered PNG bitmap");
-        NativePngExport.SaveBitmap(questionCrop,Path.Combine(root,"question-region.png"));
-        window.SwitchAid(TeachingAidMode.None);
-        var qFile=Path.Combine(root,"question-export.png");
-        NativePngExport.Save(window.ActiveExportContent!,Contract.Width,window.ActiveSurface!.State.Height,qFile);
-        Assert(new FileInfo(qFile).Length>3000,"question PNG contains full native question and media content");
-        Console.WriteLine("EVIDENCE "+qFile);
-        await window.ShowBoard(12);
-        window.SwitchAid(TeachingAidMode.Spotlight);
-        window.Countdown.Reset(180);window.SetTimerVisible(true);window.ToggleCountdown();
-        await window.ShowQuestion(original=="q1"?1:0,"question");
-        Assert(window.ActiveAid==TeachingAidMode.None&&window.TimerVisible&&window.Countdown.Running&&window.CurrentBoardPage==12,"page change closes aid, preserves timer and board page");
-        SaveVisual("countdown");
-        window.SetTimerVisible(false);
-        Assert(!window.Countdown.Running&&!window.TimerVisible,"closing timer stops ticking");
-        Assert(window.ActiveExportContent is InkSurface,"whiteboard is the active capture visual");
-        window.SwitchAid(TeachingAidMode.RegionCapture);
-        var boardBounds=window.CaptureBounds();
-        Assert(!boardBounds.IsEmpty&&window.ActiveAid==TeachingAidMode.RegionCapture,"actual whiteboard crop is available");
-        var boardRect=new Rect(boardBounds.Left+boardBounds.Width*.2,boardBounds.Top+boardBounds.Height*.2,boardBounds.Width*.4,boardBounds.Height*.4);
-        window.AidLayer.BeginRegion(boardRect.TopLeft);window.AidLayer.MovePointer(boardRect.BottomRight,true);SaveVisual("board-region-selection");
-        var actualBoardCrop=window.CaptureRegion(boardRect);
-        var boardExpected=window.ActiveExportContent!.TransformToVisual(window.AidLayer).Inverse!.TransformBounds(boardRect);
-        Assert(Math.Abs(actualBoardCrop.PixelWidth-boardExpected.Width)<=1&&Math.Abs(actualBoardCrop.PixelHeight-boardExpected.Height)<=1,"actual whiteboard crop uses scaled board coordinates");
-        NativePngExport.SaveBitmap(actualBoardCrop,Path.Combine(root,"board-region.png"));
-        window.SwitchAid(TeachingAidMode.None);
-        var boardPng=NativePngExport.Render(window.ActiveExportContent!,Contract.Width,Contract.BoardHeight);
-        Assert(boardPng.PixelWidth==1000&&boardPng.PixelHeight==480,"whiteboard PNG has normalized canvas dimensions");
-        var boardFile=Path.Combine(root,"board-export.png");NativePngExport.Save(window.ActiveExportContent!,Contract.Width,Contract.BoardHeight,boardFile);
-        Assert(new FileInfo(boardFile).Length>1000,"whiteboard PNG encoder produces actual file");
-
-        var doc=AnnotationDoc.Empty(480,true);doc.Strokes.Add(new InkStroke{Id="stroke-1",Points=[[.2,.2],[.3,.3]]});
-        var pageState=new PageState(Scope.Board("select-test",1),480,doc,0);
-        var surface=new InkSurface(pageState,true);surface.Measure(new Size(1000,480));surface.Arrange(new Rect(0,0,1000,480));surface.SetTool(InkTool.Select);
-        Assert(surface.Begin("test",new Point(200,96))&&surface.SelectedStrokeId=="stroke-1","selection hit test finds a normalized stroke");
-        surface.Move(new Point(400,144));surface.Finish();
-        Assert(Math.Abs(pageState.Doc.Strokes[0].Points[0][0]-.4)<.0001&&Math.Abs(pageState.Doc.Strokes[0].Points[0][1]-.3)<.0001,"selection drag translates normalized points");
-        Assert(surface.CopySelection()&&pageState.Doc.Strokes.Count==2&&pageState.Doc.Strokes[0].Id!=pageState.Doc.Strokes[1].Id,"copy selection assigns distinct stroke id");
-        Assert(surface.DeleteSelection()&&pageState.Doc.Strokes.Count==1&&pageState.Undo()&&pageState.Doc.Strokes.Count==2,"selection delete is undoable");
-        var clamped=InkSurface.Translate([[.8,.5],[.9,.6]],.9,.8);
-        Assert(Math.Abs(clamped[1][0]-1)<.00001&&Math.Abs(clamped[1][1]-1)<.00001&&Math.Abs(clamped[1][0]-clamped[0][0]-.1)<.00001,"selection clamps whole stroke without distorting shape");
-        foreach(var shape in new[]{InkTool.Triangle,InkTool.Diamond})
-        {
-            surface.SetTool(shape);surface.Begin("test",new Point(100,100));surface.Move(new Point(300,300));surface.Finish();
-            var points=pageState.Doc.Strokes[^1].Points;
-            Assert(points[0].SequenceEqual(points[^1])&&points.Count==(shape==InkTool.Triangle?4:5),"closed shape "+shape);
-        }
-        pageState.Doc.Validate(480);
-        Console.WriteLine("EVIDENCE "+boardFile);
-
-        void SaveVisual(string name)
-        {
-            visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-            var bmp=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);bmp.Render(visual);
-            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));var path=Path.Combine(root,"native-"+name+".png");
-            using var fs=File.Create(path);png.Save(fs);
-            Console.WriteLine("EVIDENCE "+path);
-        }
-    }
 
     private static async Task RealCenter(string root,string[] args)
     {
@@ -468,20 +252,10 @@ internal static class Program
             var loaded=await readback.Read(board);
             Assert(save.Rev==1&&loaded.Annotation!.Payload.Strokes.Count==1,"真实批注 API 共享第12板笔迹写入读回");
             await RejectAsync(()=>other.Read(board),"真实 API 跨账号白板读取拒绝");
-            var ui=new LectureWindow();ui.ShowActivated=false;ui.ShowInTaskbar=false;
-            var uiClient=new CenterClient(origin);await uiClient.LoginAsync(admin,pwd);
-            ui.AttachAuthenticatedSession(uiClient,new DraftStore(root,origin,uiClient.Session!.AccountId));
-            await ui.OpenPaper(target.PaperGid,target.QuestionGid);
-            Assert(ui.CurrentQuestionGid=="real-q1"&&ui.ActiveScope!.QuestionGid=="real-q1","真实 Server 数据驱动原生窗口成功打开已发布问题");
-            var visual=(FrameworkElement)ui.Content;visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-            var bmp=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);bmp.Render(visual);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
-            var shot=Path.Combine(root,"real-server-native-question.png");using(var file=File.Create(shot))png.Save(file);
-            await ui.ShowBoard(12);
-            Assert(ui.ActiveSurface!.State.Doc.Strokes.Count==1,"真实中心已保存板书由原生视图读回");
-            visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-            bmp=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);bmp.Render(visual);png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));var boardShot=Path.Combine(root,"real-server-native-board.png");using(var file=File.Create(boardShot))png.Save(file);
-            Console.WriteLine("EVIDENCE "+shot);Console.WriteLine("EVIDENCE "+boardShot);
-            // Saved lecture currently binds to the revised question, but never to the historical snapshot.
+            var realDeck=Path.Combine(root,"real-ppt");Directory.CreateDirectory(realDeck);
+            var renderPages=await PptDeckExport.Render(client,[paper.Questions[0]],realDeck,false,false,ctx);
+            Assert(renderPages.Count>0&&renderPages.All(x=>File.Exists(x.File)&&x.Label.Contains("题面")),"real server published paper exports question-only PPT images");
+                        // Saved lecture currently binds to the revised question, but never to the historical snapshot.
             var script=new{version=1,questionId="real-q1",contentVersion=ctx.Fingerprints["real-q1"],updatedAt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 steps=new[]{
                     new LessonStep("stem","STEM","题目",ShowMaterial:true),
@@ -495,17 +269,46 @@ internal static class Program
             var lessonJson=await lessonIssued.Content.ReadFromJsonAsync<JsonElement>();
             var stepTicket=LaunchTicket.Parse("qbank-lecture://launch?v=1&profile="+LaunchTicket.ProfileFor(origin)+"&ticket="+lessonJson.GetProperty("ticket").GetString());
             var stepTarget=await client.Redeem(stepTicket);
-            await ui.OpenPaper(stepTarget.PaperGid,stepTarget.QuestionGid,stepTarget.LessonStep);
-            Assert(ui.CurrentStepIndex==1&&ui.CurrentStepCount==3&&ui.CurrentLessonStep!.StepId=="option_a","actual server ticket enters requested visible authored step; hidden excluded");
-            await ui.ToggleBoard();
-            var optionScope=ui.ActiveScope!;
-            Assert(optionScope.PageKey.EndsWith(":option_a")&&optionScope.RecordGid==""&&optionScope.LessonStep==-1,"native step annotation identity stable by step id");
-            await ui.Navigate(1);
-            Assert(ui.CurrentLessonStep!.StepId=="answer"&&ui.ActiveScope!=optionScope,"lesson advance changes isolated annotation page");
-            SaveLectureShot("native-authored-lesson.png");
-            await ui.Navigate(-1);
-            Assert(ui.CurrentLessonStep!.StepId=="option_a"&&ui.ActiveScope==optionScope,"previous step restores same scope");
-            var goodRecord=await client.Record("real-record");
+            Assert(stepTarget.LessonStep==1&&stepTarget.QuestionGid=="real-q1","real ticket retains requested lesson step");
+            var liveQuestion=paper.Questions[0];
+            var plan=LessonPlayback.Resolve(liveQuestion,ctx.Fingerprints["real-q1"],await client.Lesson("real-q1"));
+            Assert(plan.Saved&&plan.Steps.Select(x=>x.StepId).SequenceEqual(new[]{"stem","option_a","answer"}),"real server authored plan excludes hidden step");
+            var scriptFolder=Path.Combine(realDeck,"script");Directory.CreateDirectory(scriptFolder);
+            var scriptPages=await PptDeckExport.Render(client,[liveQuestion],scriptFolder,false,true,ctx);
+            Assert(scriptPages.Count>0&&scriptPages.All(x=>!x.Label.Contains("正确答案")&&!x.Label.Contains("隐藏步骤")),"question-only authored export excludes answer and hidden steps");
+            int helper=Array.IndexOf(args,"--aot-assistant");
+            if(helper>=0&&helper+1<args.Length)
+            {
+                var evidence=Path.Combine(root,"native-aot-worker");Directory.CreateDirectory(evidence);
+                string targetPpt=Path.Combine(evidence,"real-worker.pptx");
+                var session=client.Session!;
+                var request=new ExportRequest(origin.GetLeftPart(UriPartial.Authority),session.AccountId,session.Identifier,session.AccessToken,session.ExpiresAt,"real-p1","real-q1",false,false,"KWPP.Application",targetPpt,false);
+                var psi=new ProcessStartInfo(args[helper+1]){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};psi.ArgumentList.Add("--smoke-export");psi.ArgumentList.Add(evidence);
+                using var child=Process.Start(psi)!;
+                var outRead=child.StandardOutput.ReadToEndAsync();var errRead=child.StandardError.ReadToEndAsync();
+                ExportWire.WriteRequest(child.StandardInput.BaseStream,request);
+                using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                try{await child.WaitForExitAsync(timeout.Token);}catch{if(!child.HasExited)child.Kill();throw;}
+                await outRead;await errRead;
+                var result=File.ReadAllText(Path.Combine(evidence,"result.txt"));
+                Assert(result.Contains("PASS actual AOT assistant")&&result.TrimEnd().EndsWith("PASS")&&File.Exists(targetPpt),"isolated real Server → NativeAOT → child worker → PPTX");
+                using var zip=System.IO.Compression.ZipFile.OpenRead(targetPpt);
+                Assert(zip.Entries.Any(e=>e.FullName.StartsWith("ppt/media/")),"isolated export embeds rendered question");
+                string centerEvidence=Path.Combine(evidence,"center");Directory.CreateDirectory(centerEvidence);
+                using var issue=await web.PostAsJsonAsync("/v1/editor/lecture-launches",new{paperGid="real-p1",questionGid="real-q1",lessonStep=-1});
+                issue.EnsureSuccessStatusCode();var tokenJson=await issue.Content.ReadFromJsonAsync<JsonElement>();string token=tokenJson.GetProperty("ticket").GetString()!;
+                var p2=new ProcessStartInfo(args[helper+1]){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};p2.ArgumentList.Add("--smoke-center");p2.ArgumentList.Add(centerEvidence);
+                using(var child2=Process.Start(p2)!)
+                {
+                    var o2=child2.StandardOutput.ReadToEndAsync();var e2=child2.StandardError.ReadToEndAsync();
+                    using(var w=new BinaryWriter(child2.StandardInput.BaseStream,Encoding.UTF8,true)){w.Write(origin.GetLeftPart(UriPartial.Authority));w.Write(admin);w.Write(pwd);w.Write("qbank-lecture://launch?v=1&profile="+LaunchTicket.ProfileFor(origin)+"&ticket="+token);w.Write("real-p1");w.Flush();}
+                    using var ct2=new CancellationTokenSource(TimeSpan.FromSeconds(60));try{await child2.WaitForExitAsync(ct2.Token);}catch{if(!child2.HasExited)child2.Kill();throw;}await o2;await e2;
+                    var centerResult=File.ReadAllText(Path.Combine(centerEvidence,"result.txt"));
+                    Assert(centerResult.Contains("PASS NativeAOT web launch ticket redemption")&&centerResult.TrimEnd().EndsWith("PASS"),"real NativeAOT login, published paper list and web launch ticket");
+                }
+                                Console.WriteLine("AOT WORKER EVIDENCE "+evidence);
+            }
+                        var goodRecord=await client.Record("real-record");
             var historyContext=await client.HistoryContext("real-record");
             var frozenRows=HistoryPlayback.Questions(goodRecord,historyContext);
             Assert(frozenRows[0].History!.Verified&&frozenRows[0].Stem.Contains("FROZEN-ORIGINAL")&&frozenRows[0].Answer=="A","actual frozen question fingerprint verifies against server record detail");
@@ -517,38 +320,18 @@ internal static class Program
             Assert((await client.Records()).Records.Any(x=>x.Gid=="real-record"&&x.Finalized),"actual record list discovers completed history");
             await RejectAsync(()=>other.Record("real-record"),"foreign account cannot read record");
             await RejectAsync(()=>other.HistoryContext("real-record"),"foreign account cannot read snapshot context");
-            await ui.OpenRecord("real-record","real-q1");
-            Assert(ui.CurrentRecordGid=="real-record"&&ui.ActiveScope!.RecordGid=="real-record"&&ui.CurrentBoardPage is null,"opening history never retains paper-owned whiteboard");
-            SaveLectureShot("native-history-question.png");
-            await ui.ShowQuestion(0,"answer");
-            SaveLectureShot("native-history-answer.png");
-
-            Assert(VisualText(ui.ActiveExportContent!).Contains("历史作答")&&VisualText(ui.ActiveExportContent!).Contains("1 / 1"),"historical review renders original response and score");
-
-            await ui.ShowLesson(0,0);
-            Assert(ui.LessonNotice.Contains("历史快照默认")&&ui.CurrentLessonStep!.StepId=="stem"&&ui.ActiveScope!.RecordGid=="real-record","historical lesson derives steps from verified snapshot, not revised saved script");
-            await ui.ShowBoard(12);
+            // Preserve the shared historical API and rendering contract without the old playback window.
+            var historicalRenderer=new NativeQuestionRenderer(client);
+            var historicAnswer=await historicalRenderer.Build(frozenRows[0],"answer",1);
+            Assert(VisualText(historicAnswer.Content).Contains("历史作答")&&VisualText(historicAnswer.Content).Contains("1 / 1"),"historical rendering preserves original response and score");
             var historyScope=Scope.HistoryBoard("real-p1","real-record",12);
-            Assert(ui.ActiveScope==historyScope&&ui.ActiveSurface!.State.Doc.Strokes.Count==0,"historical board excludes stored current-paper ink");
+            Assert((await client.Read(historyScope)).Annotation is null,"historical board excludes current-paper ink");
             var historyDoc=AnnotationDoc.Empty(480,true);historyDoc.Strokes.Add(new(){Points=[[.2,.3],[.4,.5]]});
             await client.Write(historyScope,0,historyDoc);
             Assert((await client.Read(historyScope)).Annotation!.Payload.Strokes.Count==1&&(await client.Read(board)).Annotation!.Payload.Strokes.Count==1,"actual history and paper board rows independent");
             await RejectAsync(()=>other.Read(historyScope),"foreign account cannot read historical board");
-            await ui.ToggleBoard();
-            await ui.ShowQuestion(1,"question");
-            SaveLectureShot("native-history-unverified.png");
-            Assert(ui.CurrentQuestionGid=="real-q2"&&ui.ActiveSurface is null&&!VisualText(ui.ActiveExportContent!).Contains("LIVE-DO-NOT-SHOW")&&VisualText(ui.ActiveExportContent!).Contains("RECORDED-RESPONSE"),"unverifiable record shows actual response only, cannot annotate live fallback");
-
-            await ui.OpenPaper("real-p1","real-q1");
-            Assert(ui.CurrentRecordGid==""&&ui.ActiveScope!.RecordGid==""&&ui.CurrentBoardPage is null,"return to live paper restores live scope");
-            ui.Close();
-            void SaveLectureShot(string name)
-            {
-                visual.Measure(new Size(1440,900));visual.Arrange(new Rect(0,0,1440,900));visual.UpdateLayout();
-                var p=new RenderTargetBitmap(1440,900,96,96,PixelFormats.Pbgra32);p.Render(visual);
-                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(p));
-                var path=Path.Combine(root,name);using var file=File.Create(path);encoder.Save(file);Console.WriteLine("EVIDENCE "+path);
-            }
+            var unverified=await historicalRenderer.Build(frozenRows[1],"question",2);
+            Assert(!VisualText(unverified.Content).Contains("LIVE-DO-NOT-SHOW")&&VisualText(unverified.Content).Contains("RECORDED-RESPONSE"),"unverified history cannot show current question content");
             Console.WriteLine("ISOLATED HTTP PORT "+port+" (discovery disabled; temporary SQLite)");
         }
         finally
@@ -566,7 +349,7 @@ internal static class Program
     private sealed class FakeCenter:HttpMessageHandler
     {
         private readonly Dictionary<Scope,AnnotationRow> stored=new();
-        public bool Redeemed,ForceConflict;
+        public bool Redeemed;
         public int FormulaRequests,MediaRequests;
         private static HttpResponseMessage Json<T>(T data,HttpStatusCode code=HttpStatusCode.OK)=>new(code){Content=new StringContent(JsonSerializer.Serialize(data,Contract.Json),Encoding.UTF8,"application/json")};
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
@@ -599,7 +382,7 @@ internal static class Program
                 var body=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));var root=body.RootElement;
                 var s=JsonSerializer.Deserialize<Scope>(root.GetProperty("scope"),Contract.Json)!;stored.TryGetValue(s,out var before);
                 var rev=root.GetProperty("baseRev").GetInt32();
-                if(ForceConflict||rev!=(before?.Rev??0))return Json(new{error="conflict"},HttpStatusCode.Conflict);
+                if(rev!=(before?.Rev??0))return Json(new{error="conflict"},HttpStatusCode.Conflict);
                 var doc=JsonSerializer.Deserialize<AnnotationDoc>(root.GetProperty("payload"),Contract.Json)!;
                 var saved=new AnnotationRow("annotation",rev+1,doc);stored[s]=saved;return Json(new AnnotationWrite(true,saved,saved.Rev));
             }

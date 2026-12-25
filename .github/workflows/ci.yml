@@ -483,7 +483,7 @@ jobs:
           retention-days: 14
 
   lecture-desktop:
-    name: 原生独立讲题 Windows 回归
+    name: NativeAOT PPT 助手 Windows 回归
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -493,10 +493,21 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-      - name: 原生 WPF 讲题测试
+      - name: 离屏导出与历史数据契约测试
         run: dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tests.csproj -c Release
       - name: 发布独立讲题项目
-        run: dotnet publish src/QBank.Lecture.Desktop/QBank.Lecture.Desktop.csproj -c Release -r win-x64 --self-contained false -o out/lecture-desktop
+        run: dotnet publish src/QBank.Lecture.Assistant/QBank.Lecture.Assistant.csproj -c Release -r win-x64 -p:PublishProfile=WinX64Native -o out/lecture-desktop
+      - name: NativeAOT 原生墨迹与 UI 自检
+        shell: pwsh
+        run: ./tools/package/test-lecture-native.ps1 -Executable out/lecture-desktop/QBank.Lecture.exe -EvidenceDirectory out/lecture-native-evidence
+      - name: 上传原生自检证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-lecture-native-evidence-${{ github.sha }}
+          path: out/lecture-native-evidence
+          if-no-files-found: warn
+          retention-days: 14
       - name: 上传讲题工具
         uses: actions/upload-artifact@v4
         with:

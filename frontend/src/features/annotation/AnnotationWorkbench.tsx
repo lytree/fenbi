@@ -145,6 +145,7 @@ export default defineComponent({
     const boardRegionOpen=ref(false)
     const questionRegion=ref<QuestionCaptureArea|null>(null)
     const questionExportBusy=ref(false)
+    const exportStatus=ref('')
     let questionExportController:AbortController|null=null
     let previousTool: AnnotationTool = 'browse'
     const tool = ref<AnnotationTool>('browse')
@@ -584,7 +585,7 @@ export default defineComponent({
       const page=pageSurface.value
       if(!page||page.querySelector('.awb-page-loading')){globalMessage.value='题面尚未加载完成';return}
       const controller=new AbortController()
-      questionExportController=controller;questionExportBusy.value=true;questionRegion.value=null;textEditor.value=null;menuOpen.value=false;globalMessage.value=""
+      questionExportController=controller;questionExportBusy.value=true;exportStatus.value='正在生成题面 PNG';questionRegion.value=null;textEditor.value=null;menuOpen.value=false;globalMessage.value=""
       const filename=(paperName.value||'试卷')+' - 第'+(qIndex.value+1)+'题'+(region?' - 选区':'')
       let timedOut=false
       const timeout=window.setTimeout(()=>{timedOut=true;controller.abort()},45_000)
@@ -594,6 +595,21 @@ export default defineComponent({
         if(!controller.signal.aborted)globalMessage.value='题面 PNG 已导出'
       }catch(error){if(timedOut)globalMessage.value='题面截图超时，请缩小截图范围或逐步讲稿导出';else if(!controller.signal.aborted)globalMessage.value=errorMessage(error)}
       finally{window.clearTimeout(timeout);if(questionExportController===controller){questionExportController=null;questionExportBusy.value=false}}
+    }
+    const exportPpt=async(mode:'current'|'paper'|'teacher')=>{
+      if(questionExportBusy.value||lessonPending.value||!root.value||!pageSurface.value)return
+      if(mode!=='current'&&record.value){globalMessage.value='历史快照仅支持导出当前可见页';return}
+      const controller=new AbortController(),page=pageSurface.value,host=root.value
+      questionExportController=controller;questionExportBusy.value=true;exportStatus.value='正在准备 PPT';questionRegion.value=null;textEditor.value=null;menuOpen.value=false;globalMessage.value=''
+      const title=paperName.value||'试卷'
+      try{
+        await nextTick()
+        const ppt=await import('./ppt-export')
+        if(mode==='current')await ppt.exportCurrentPpt(page,title+' - 第'+(qIndex.value+1)+'题',controller.signal)
+        else await ppt.exportPaperPpt(host,questions.value,title+(mode==='teacher'?' - 教师讲解':' - 题面'),mode==='teacher',controller.signal,(n,total)=>{exportStatus.value='正在生成 PPT · '+n+'/'+total+' 题'})
+        if(!controller.signal.aborted)globalMessage.value='PPTX 已导出'
+      }catch(error){if(!controller.signal.aborted)globalMessage.value=errorMessage(error)}
+      finally{if(questionExportController===controller){questionExportController=null;questionExportBusy.value=false}}
     }
     const exportCurrent=()=>{
       if(lessonPending.value&&!whiteboardOpen.value){globalMessage.value='题面尚未加载完成';return}
@@ -1429,7 +1445,7 @@ export default defineComponent({
               </div>
 
               {questionRegion.value&&<BoardRegionSelector surfaceName="题面" class="awb-question-region" style={{position:'fixed',inset:'auto',left:questionRegion.value.left+'px',top:questionRegion.value.top+'px',width:questionRegion.value.width+'px',height:questionRegion.value.height+'px'}} onCancel={()=>{questionRegion.value=null}} onConfirm={(relative:BoardRegion)=>{const area=questionRegion.value;if(area)void exportQuestion(mapQuestionRegion(area.region,relative))}}/>}
-              {questionExportBusy.value&&<div class="awb-question-export-status" role="status">正在生成题面 PNG… <button type="button" class="ghost sm" onClick={cancelQuestionCapture}>取消</button></div>}
+              {questionExportBusy.value&&<div class="awb-question-export-status" role="status">{exportStatus.value}… <button type="button" class="ghost sm" onClick={cancelQuestionCapture}>取消</button></div>}
               {whiteboardScope.value && whiteboardOpen.value && (
                 <section class="awb-whiteboard" aria-label="试卷白板" id="awb-paper-whiteboard">
                   <header class="awb-whiteboard-head">
@@ -1497,6 +1513,9 @@ export default defineComponent({
                   onChange={e=>{dock.value=(e.target as HTMLSelectElement).value as LectureDock;penSettingsOpen.value=false;saveLectureDock(dock.value)}}>
                   {Object.entries(LECTURE_DOCKS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
                 </select></label>
+                <button class="ghost sm" type="button" disabled={questionExportBusy.value||lessonPending.value} onClick={()=>void exportPpt('current')}>导出当前可见题页 PPT</button>
+                {!record.value&&<><button class="ghost sm" type="button" disabled={questionExportBusy.value} onClick={()=>void exportPpt('paper')}>导出整卷 PPT（仅题面）</button>
+                <button class="ghost sm" type="button" disabled={questionExportBusy.value} onClick={()=>void exportPpt('teacher')}>导出整卷 PPT（含答案解析）</button></>}
                 {!lessonPending.value&&!record.value&&context.value?.paperGid&&<DesktopLectureButton paperGid={context.value.paperGid} questionGid={q.gid} lessonStep={sequence.value==='lesson'&&step?stepIndex.value:-1}/>}
                   <button class="ghost sm" type="button" onClick={()=>{menuOpen.value=false;void toggleFullscreen()}}>全屏 / 退出全屏</button>
                   <button class="ghost sm" type="button" onClick={()=>void toggleBlackout()}>黑屏 / 恢复（F8）</button>

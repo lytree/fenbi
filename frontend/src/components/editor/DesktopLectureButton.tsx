@@ -32,12 +32,12 @@ export default defineComponent({
       } finally { if(id===generation) busy.value=false }
     }
     return ()=><span class="v4-desktop-lecture">
-      <button type="button" class="v2-action" title="使用独立 Windows 桌面讲题工具" aria-expanded={open.value}
-        disabled={!p.paperGid||busy.value} onClick={()=>open.value?clear():void prepare()}>桌面讲题</button>
+      <button type="button" class="v2-action" title="使用 PowerPoint/WPS 放映助手" aria-expanded={open.value}
+        disabled={!p.paperGid||busy.value} onClick={()=>open.value?clear():void prepare()}>PPT 放映助手</button>
       {open.value&&<section class="v4-desktop-lecture-popup" role="dialog" aria-label="桌面讲题">
-        <header><b>打开原生桌面讲题</b><button type="button" aria-label="关闭桌面讲题选项" onClick={clear}>×</button></header>
-        <p>{busy.value?'正在获取启动票据…':error.value||'请在桌面讲题工具中登录相同账号。若未安装或拒绝系统提示，可继续使用网页。'}</p>
-        {launch.value&&<a class="primary" href={launch.value.uri} onClick={()=>{error.value='已请求打开系统应用，请确认系统提示。若没有打开，可继续网页或重新获取。'}}>打开桌面工具 ↗</a>}
+        <header><b>打开 PPT 放映助手</b><button type="button" aria-label="关闭桌面讲题选项" onClick={clear}>×</button></header>
+        <p>{busy.value?'正在获取启动票据…':error.value||'登录相同中心账号，导出 PPTX 并调用 PowerPoint/WPS 放映。未安装助手时仍可继续网页讲解。'}</p>
+        {launch.value&&<a class="primary" href={launch.value.uri} onClick={()=>{error.value='已请求打开系统应用，请确认系统提示。若没有打开，可继续网页或重新获取。'}}>打开 PPT 助手 ↗</a>}
         {!busy.value&&!launch.value&&<button type="button" onClick={()=>void prepare()}>重新获取票据</button>}
         <a class="v2-action" href={annotationHref({paperGid:p.paperGid,questionGid:p.questionGid,step:p.lessonStep})} target="_blank" rel="noopener noreferrer">继续网页讲解 ↗</a>
       </section>}

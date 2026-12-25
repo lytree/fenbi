@@ -11,7 +11,10 @@ using System.Windows.Media.Imaging;
 using QBank.Rendering;
 namespace QBank.Lecture;
 
-public record NativePage(FrameworkElement Content,double Height,string Geometry);
+public record NativePage(FrameworkElement Content,double Height,string Geometry)
+{
+    public bool HasMissingResources {get;init;}
+}
 public sealed class NativeQuestionRenderer(CenterClient center)
 {
     private readonly Dictionary<string,ImageSource?> media=new();
@@ -127,7 +130,7 @@ public sealed class NativeQuestionRenderer(CenterClient center)
             "|"+string.Join("|",formulaSpans.Select(x=>FormulaContract.Key(x.Tex,x.Display)+":"+Dim(formulas.GetValueOrDefault(FormulaContract.Key(x.Tex,x.Display)))))+
             "|"+height.ToString(CultureInfo.InvariantCulture);
         string hash=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(stamp)))[..20];
-        return new NativePage(panel,height,hash);
+        return new NativePage(panel,height,hash){HasMissingResources=imageSources.Any(src=>media.GetValueOrDefault(src) is null)||formulaSpans.Any(f=>formulas.GetValueOrDefault(FormulaContract.Key(f.Tex,f.Display)) is null)};
     }
     private static string Dim(ImageSource? i)=>i is null?"missing":Math.Round(i.Width,3).ToString(CultureInfo.InvariantCulture)+"x"+Math.Round(i.Height,3).ToString(CultureInfo.InvariantCulture);
     public static string QuestionType(string type)=>type switch {"single"=>"单选","multiple" or "multi"=>"多选","uncertain"=>"不定项","judge" or "truefalse"=>"判断","fill"=>"填空","subjective"=>"主观题","matching"=>"配对","ordering"=>"排序",_=>type};

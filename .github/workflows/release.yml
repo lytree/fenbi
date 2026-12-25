@@ -1,7 +1,7 @@
 name: Release
 
 # 推送 v* tag（或手动指定 tag）时：先跑 Web / MCP / Server 测试，通过后编译 release APK、
-# 只发布 Windows x64 四件套（自包含 Server 包、自包含桌面端包、桌面管理端包、独立 WPF 讲题包，均附 .sha256），
+# 只发布 Windows x64（自包含 Server / 桌面端 / 管理端，独立 Win32 PPT 放映助手完整包与轻量包，均附 .sha256），
 # 最后发布 GitHub Release。
 # 发布范围只覆盖 Windows x64 + Android；Linux / macOS 的 Server、桌面端、管理端包不再发布
 # （ci.yml 仍会编译它们，保证跨平台代码不会悄悄编译不过）。
@@ -18,7 +18,7 @@ on:
         type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -30,7 +30,39 @@ env:
   DOTNET_VERSION: '10.0.405'
 
 jobs:
+  release-source:
+    name: 验证发布标签与唯一源码提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: 检查版本标签
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - name: 检出指定标签
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          fetch-depth: 1
+      - name: 固定所有任务使用的提交
+        id: source
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   web:
+    needs: release-source
     name: Web 客户端 typecheck + 单测 + 构建
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -38,6 +70,8 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
 
       - name: 安装 pnpm
         uses: pnpm/action-setup@v4
@@ -75,12 +109,13 @@ jobs:
       - name: 上传 Web 构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: webeditor-dist-${{ github.sha }}
+          name: webeditor-dist-${{ needs.release-source.outputs.commit }}
           path: frontend/dist
           if-no-files-found: error
           retention-days: 14
 
   mcp:
+    needs: release-source
     name: MCP server typecheck + 单测
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -88,6 +123,8 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
 
       - name: 安装 pnpm
         uses: pnpm/action-setup@v4
@@ -119,18 +156,20 @@ jobs:
 
   server:
     name: Server 编译 + 发布包
-    needs: web
+    needs: [release-source, web]
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
 
       - name: 解析版本号
         id: version
         run: |
-          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          TAG='${{ needs.release-source.outputs.tag }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
@@ -146,7 +185,7 @@ jobs:
       - name: 下载 Web 构建产物
         uses: actions/download-artifact@v4
         with:
-          name: webeditor-dist-${{ github.sha }}
+          name: webeditor-dist-${{ needs.release-source.outputs.commit }}
           path: src/QBank.Server/wwwroot/editor
 
       - name: 还原依赖
@@ -165,7 +204,7 @@ jobs:
       - name: 上传 Server 发布包
         uses: actions/upload-artifact@v4
         with:
-          name: qbank-server-release-${{ github.sha }}
+          name: qbank-server-release-${{ needs.release-source.outputs.commit }}
           path: out/qbank-server-*.zip
           if-no-files-found: error
           retention-days: 14
@@ -174,7 +213,7 @@ jobs:
   # 只出 Windows x64 一档，包名形如 qbank-server-1.0.1-win-x64.zip，旁边跟一个同名 .sha256。
   bundles:
     name: Server 自包含包（${{ matrix.rid }}）
-    needs: [web, mcp, server]
+    needs: [release-source, web, mcp, server]
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -188,11 +227,13 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
 
       - name: 解析版本号
         id: version
         run: |
-          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          TAG='${{ needs.release-source.outputs.tag }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
@@ -207,7 +248,7 @@ jobs:
       - name: 下载 Web 构建产物
         uses: actions/download-artifact@v4
         with:
-          name: webeditor-dist-${{ github.sha }}
+          name: webeditor-dist-${{ needs.release-source.outputs.commit }}
           path: src/QBank.Server/wwwroot/editor
 
       # wwwroot/editor 是内容文件，会和可执行文件、托管程序集一起躺在 app/ 里。
@@ -236,7 +277,7 @@ jobs:
           {
             echo "rid=${{ matrix.rid }}"
             echo "version=$NAME"
-            echo "sha=${{ github.sha }}"
+            echo "sha=${{ needs.release-source.outputs.commit }}"
           } > "$BUNDLE/VERSION"
           if [ -f "$BUNDLE/app/QBank.Server" ]; then chmod +x "$BUNDLE/app/QBank.Server"; fi
 
@@ -289,7 +330,7 @@ jobs:
           cat > README.txt <<EOF
           ${BUNDLE}（${{ matrix.rid }}）
           =========================
-          版本：${NAME}（commit ${{ github.sha }}）
+          版本：${NAME}（commit ${{ needs.release-source.outputs.commit }}）
 
           启动：
             双击 run.bat（或直接运行 app\QBank.Server.exe）
@@ -343,7 +384,7 @@ jobs:
   # RID 只留 win-x64；Server 内容仍复用 qbank-server-*-win-x64 包。
   adminbundle:
     name: 管理端包（${{ matrix.rid }}）
-    needs: [bundles]
+    needs: [release-source, bundles]
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -357,11 +398,13 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
 
       - name: 解析版本号
         id: version
         run: |
-          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          TAG='${{ needs.release-source.outputs.tag }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
@@ -435,7 +478,7 @@ jobs:
           {
             echo "rid=${{ matrix.rid }}"
             echo "version=$NAME"
-            echo "sha=${{ github.sha }}"
+            echo "sha=${{ needs.release-source.outputs.commit }}"
           } > "$BUNDLE/VERSION"
 
       # 共享运行时只铺一次：host/ + shared/ 供三个单文件 exe 共用，包里不再各带一套。
@@ -495,7 +538,7 @@ jobs:
           cat > README.txt <<EOF
           ${BUNDLE}（${{ matrix.rid }}）
           =========================
-          版本：${NAME}（commit ${{ github.sha }}）
+          版本：${NAME}（commit ${{ needs.release-source.outputs.commit }}）
 
           启动：
             双击 run.bat（或直接双击 QBank.Admin.exe）
@@ -551,7 +594,7 @@ jobs:
   # Linux / macOS 桌面端只在 ci.yml 里做编译校验，不再产出发布包。
   desktop:
     name: 桌面端自包含包（${{ matrix.rid }}）
-    needs: [web, mcp, server]
+    needs: [release-source, web, mcp, server]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -566,12 +609,14 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
 
       - name: 解析版本号
         id: version
         shell: bash
         run: |
-          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          TAG='${{ needs.release-source.outputs.tag }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
@@ -584,7 +629,7 @@ jobs:
       - name: 下载 Web 构建产物
         uses: actions/download-artifact@v4
         with:
-          name: webeditor-dist-${{ github.sha }}
+          name: webeditor-dist-${{ needs.release-source.outputs.commit }}
           path: src/QBank.Desktop/web-dist
 
       - name: 安装 Node
@@ -622,7 +667,7 @@ jobs:
           {
             echo "version=$NAME"
             echo "rid=${{ matrix.rid }}"
-            echo "sha=${{ github.sha }}"
+            echo "sha=${{ needs.release-source.outputs.commit }}"
           } > "$BUNDLE/VERSION"
 
       - name: 校验发布包内含渲染资产
@@ -662,7 +707,7 @@ jobs:
           @"
           qbank-desktop-$env:NAME-win-x64
           ================================
-          版本：$env:NAME（commit ${{ github.sha }}）
+          版本：$env:NAME（commit ${{ needs.release-source.outputs.commit }}）
 
           启动：
             双击 app\QBank.Desktop.exe
@@ -683,7 +728,7 @@ jobs:
       - name: 上传桌面端发布包
         uses: actions/upload-artifact@v4
         with:
-          name: qbank-desktop-${{ matrix.rid }}-release-${{ github.sha }}
+          name: qbank-desktop-${{ matrix.rid }}-release-${{ needs.release-source.outputs.commit }}
           path: |
             ${{ env.BUNDLE }}.${{ matrix.archive }}
             ${{ env.BUNDLE }}.${{ matrix.archive }}.sha256
@@ -691,17 +736,20 @@ jobs:
           retention-days: 14
 
   lecture-desktop:
-    name: 独立原生讲题包（Windows x64）
+    needs: release-source
+    name: Win32 NativeAOT PPT 助手发布（Windows x64）
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-source.outputs.commit }}
       - name: 解析版本号
         id: version
         shell: bash
         run: |
-          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          TAG='${{ needs.release-source.outputs.tag }}'
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
       - name: 安装 .NET
         uses: actions/setup-dotnet@v4
@@ -713,13 +761,26 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: 预取原生渲染工具
         run: node tools/rendering/fetch-assets.mjs --rid win-x64
-      - name: 原生 WPF 讲题回归
+      - name: 离屏导出与历史数据契约测试
         run: dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tests.csproj -c Release
       - name: 打包独立讲题程序
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.name }}
         run: ./tools/package/build-lecture.ps1 -Version $env:RELEASE_VERSION -OutputDirectory out/lecture
+      - name: 解压验证完整包与轻量包、版本及原生烟雾测试
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.name }}
+        run: ./tools/package/verify-lecture.ps1 -Version $env:RELEASE_VERSION -PackageDirectory out/lecture -EvidenceDirectory out/lecture-verified
+      - name: 上传讲题包验收证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-lecture-verification-${{ steps.version.outputs.name }}-win-x64
+          path: out/lecture-verified/smoke
+          if-no-files-found: warn
+          retention-days: 14
       - name: 上传独立讲题包
         uses: actions/upload-artifact@v4
         with:
@@ -732,7 +793,7 @@ jobs:
 
   release:
     name: assembleRelease + 发布
-    needs: [web, mcp, server, bundles, desktop, adminbundle, lecture-desktop]
+    needs: [release-source, web, mcp, server, bundles, desktop, adminbundle, lecture-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -740,19 +801,20 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.release-source.outputs.commit }}
           fetch-depth: 0
 
       - name: 解析版本号
         id: version
         run: |
-          TAG='${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}'
+          TAG='${{ needs.release-source.outputs.tag }}'
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: 下载 Server 发布包
         uses: actions/download-artifact@v4
         with:
-          name: qbank-server-release-${{ github.sha }}
+          name: qbank-server-release-${{ needs.release-source.outputs.commit }}
           path: out
 
       - name: 下载各平台自包含包
@@ -765,7 +827,7 @@ jobs:
       - name: 下载桌面端发布包
         uses: actions/download-artifact@v4
         with:
-          pattern: qbank-desktop-*-release-${{ github.sha }}
+          pattern: qbank-desktop-*-release-${{ needs.release-source.outputs.commit }}
           path: out/desktop
           merge-multiple: true
 
@@ -781,6 +843,25 @@ jobs:
         with:
           name: qbank-lecture-${{ steps.version.outputs.name }}-win-x64
           path: out/lecture
+
+      - name: 核验下载的两个讲题包及 SHA256
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd out/lecture
+          shopt -s nullglob
+          assets=(*)
+          [[ ${#assets[@]} -eq 4 ]]
+          for base in "qbank-lecture-$RELEASE_VERSION-win-x64" "qbank-lecture-tools-$RELEASE_VERSION-win-x64"; do
+            test -f "$base.zip" && test -f "$base.zip.sha256"
+            read -r hash filename extra < "$base.zip.sha256"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ && "$filename" == "$base.zip" && -z "$extra" ]]
+            [[ "$(wc -l < "$base.zip.sha256")" -eq 1 ]]
+            sha256sum --check --strict "$base.zip.sha256"
+          done
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -902,8 +983,9 @@ jobs:
            管理端 `QBank.Admin` 与 `QBank.Server` 在同一层目录，启动管理端会自动拉起同级服务端，
            用来看服务状态 / 日志 / 规模并启停服务；题库编辑仍在浏览器里走 `http://<本机地址>:8787/web/`。
 
-          `qbank-lecture-{ver}-win-x64.zip` 是纯原生 WPF 独立讲题工具：
-           解压后双击 `app\\QBank.Lecture.exe`，无需安装 .NET 或 WebView2；需连接已运行的中心服务。
+          `qbank-lecture-{ver}-win-x64.zip` 是 Windows PPT 放映助手完整包（C# NativeAOT + Win32 控制与批注）：
+           解压后双击 `app\\QBank.Lecture.exe`，无需安装 .NET 或 WebView2；通过 PowerPoint/WPS 真实放映；题库课件导出由按需子进程完成，需连接中心服务。
+           同版 qbank-lecture-tools-{ver}-win-x64.zip 轻量包仅含放映助手，无题面渲染组件，可在 Web 导出 PPTX。
            网页唤起需要在 app 目录按 README 显式运行协议注册脚本，附同名 SHA256 校验文件。
 
           Linux / macOS 的 Server、桌面端、管理端包本版不再发布；Android 侧继续发布 APK。
@@ -915,6 +997,20 @@ jobs:
           print(f"已取到 {ver} 的更新说明：{len(body)} 字")
           PY
 
+      - name: 发布前确认标签仍指向原提交
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.release-source.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.release-source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          tag_ref="refs/tags/$RELEASE_TAG"
+          remote="$(git ls-remote origin "$tag_ref" "$tag_ref^{}")"
+          actual="$(printf '%s\n' "$remote" | awk -v ref="$tag_ref^{}" '$2==ref {print $1}')"
+          if [[ -z "$actual" ]]; then
+            actual="$(printf '%s\n' "$remote" | awk -v ref="$tag_ref" '$2==ref {print $1}')"
+          fi
+          [[ "$actual" == "$RELEASE_COMMIT" ]]
       - name: 发布 GitHub Release（正文取 CHANGELOG）
         if: steps.notes.outputs.has_notes == 'true'
         uses: softprops/action-gh-release@v2

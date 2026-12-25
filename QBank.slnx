@@ -5,6 +5,7 @@
     <Project Path="src/QBank.Cli/QBank.Cli.csproj" />
     <Project Path="src/QBank.Desktop/QBank.Desktop.csproj" />
     <Project Path="src/QBank.Lecture.Desktop/QBank.Lecture.Desktop.csproj" />
+    <Project Path="src/QBank.Lecture.Assistant/QBank.Lecture.Assistant.csproj" />
     <Project Path="src/QBank.Rendering/QBank.Rendering.csproj" />
     <Project Path="src/QBank.Server.Core/QBank.Server.Core.csproj" />
     <Project Path="src/QBank.Server/QBank.Server.csproj" />

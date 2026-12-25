@@ -1,0 +1,134 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Win32;
+using QBank.Lecture;
+
+namespace QBank.Lecture.Assistant;
+
+internal sealed class OfficeController : IDisposable
+{
+    readonly Dispatch app, show;
+    readonly Dispatch? ownedDeck;
+    readonly bool ownsCom,closeTest;
+    readonly HashSet<nint>? previous;
+    nint fallback;
+    bool disposed;
+    internal string Host {get;}
+    internal string PathName {get;}
+    internal string DeckKey {get;}
+    private OfficeController(Dispatch a,Dispatch s,Dispatch? deck,bool com,string host,string path,HashSet<nint>? prior,bool test)
+    {
+        app=a;show=s;ownedDeck=deck;ownsCom=com;Host=host;PathName=path;previous=prior;closeTest=test;
+        using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+        var digest=Convert.ToHexStringLower(SHA256.HashData(stream));
+        DeckKey=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()+"|"+digest)));
+        if(prior!=null)fallback=PptWindows.UniqueNew(host,prior,path);
+    }
+    internal static string[] Available()=>new[]{"KWPP.Application","PowerPoint.Application"}.Where(h=>{using var key=Registry.ClassesRoot.OpenSubKey(h+"\\CLSID");return key!=null;}).ToArray();
+    static string PathOf(Dispatch show){using var p=show.Object("Presentation");return p.Text("FullName");}
+    static Dispatch Find(Dispatch app,string path)
+    {
+        using var windows=app.Object("SlideShowWindows");int count=windows.Number("Count");
+        Dispatch? match=null;
+        try
+        {
+            for(int i=1;i<=count;i++)
+            {
+                Dispatch? s=windows.Object("Item",i);
+                try
+                {
+                    if(!string.Equals(PathOf(s),path,StringComparison.OrdinalIgnoreCase))continue;
+                    if(match!=null)throw new InvalidOperationException("同一课件存在多个放映，不能唯一连接");
+                    match=s;s=null;
+                }
+                finally{s?.Dispose();}
+            }
+            return match??throw new InvalidOperationException("没有该课件的放映窗口");
+        }
+        catch{match?.Dispose();throw;}
+    }
+    static string Full(string path)
+    {
+        if(!Path.IsPathFullyQualified(path)||!File.Exists(path)||!Path.GetExtension(path).Equals(".pptx",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("请选择存在的 PPTX 文件");
+        return Path.GetFullPath(path);
+    }
+    internal static string[] Running(string host)
+    {
+        int hr=Dispatch.CoInitializeEx(0,2);if(hr<0)throw new InvalidOperationException("Office STA unavailable");
+        try
+        {
+            using var app=Dispatch.Create(host);
+            using var windows=app.Object("SlideShowWindows");
+            var list=new List<string>();
+            for(int i=1;i<=windows.Number("Count");i++)
+            {
+                using var s=windows.Object("Item",i);
+                try{list.Add(Full(PathOf(s)));}catch{}
+            }
+            return list.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+        finally{Dispatch.CoUninitialize();}
+    }
+    internal static OfficeController Connect(string host,string path,bool open=false,bool test=false)
+    {
+        path=Full(path);int h=Dispatch.CoInitializeEx(0,2);
+        if(h<0)throw new InvalidOperationException("Office STA unavailable");
+        Dispatch? app=null,deck=null,show=null;
+        try
+        {
+            app=Dispatch.Create(host);
+            HashSet<nint>? prior=null;
+            if(open)
+            {
+                try{app.Put("Visible",-1);}catch{}
+                using(var decks=app.Object("Presentations"))deck=decks.Object("Open",path,-1,0,-1);
+                prior=PptWindows.Visible(host);
+                using(var settings=deck.Object("SlideShowSettings"))
+                {
+                    if(test)settings.Put("ShowType",2);
+                    try{show=settings.Call("Run") as Dispatch;}catch{}
+                }
+                if(show!=null&&!string.Equals(PathOf(show),path,StringComparison.OrdinalIgnoreCase)){show.Dispose();show=null;}
+                for(int i=0;show==null&&i<20;i++){try{show=Find(app,path);}catch{Thread.Sleep(100);}}
+            }
+            else show=Find(app,path);
+            return new OfficeController(app,show??throw new InvalidOperationException("放映未建立"),deck,true,host,path,prior,test);
+        }
+        catch{show?.Dispose();if(deck!=null){if(test)try{deck.Call("Close");}catch{}deck.Dispose();}app?.Dispose();Dispatch.CoUninitialize();throw;}
+    }
+    internal int Current{get{using var v=show.Object("View");try{using var slide=v.Object("Slide");return slide.Number("SlideIndex");}catch{return v.Number("CurrentShowPosition");}}}
+    internal int SlideKey{get{try{using var v=show.Object("View");using var s=v.Object("Slide");int n=s.Number("SlideID");return n>0?n:Current;}catch{return Current;}}}
+    internal int Count{get{using var p=show.Object("Presentation");using var slides=p.Object("Slides");return slides.Number("Count");}}
+    internal int State{get{using var v=show.Object("View");return v.Number("State");}}
+    internal double Aspect{get{try{using var p=show.Object("Presentation");using var ps=p.Object("PageSetup");var w=Convert.ToDouble(ps.Call("SlideWidth"));var h=Convert.ToDouble(ps.Call("SlideHeight"));return w>0&&h>0?w/h:16d/9;}catch{return 16d/9;}}}
+    internal bool Alive{get{try{return !disposed&&State is >=1 and <=4&&Current>=1&&Current<=Count;}catch{return false;}}}
+    internal nint Handle
+    {
+        get
+        {
+            try{var h=(nint)Convert.ToInt64(show.Call("HWND"));if(PptWindows.IsPresentationProcess(h,Host))return h;}catch{}
+            if(previous!=null&&!PptWindows.IsPresentationProcess(fallback,Host))fallback=PptWindows.UniqueNew(Host,previous,PathName);
+            if(PptWindows.IsPresentationProcess(fallback,Host))return fallback;
+            try{nint appHwnd=0;try{appHwnd=(nint)Convert.ToInt64(app.Call("HWND"));}catch{}using var windows=app.Object("SlideShowWindows");return PptWindows.MatchExisting(Host,PathName,appHwnd,windows.Number("Count")==1);}catch{return 0;}
+        }
+    }
+    internal void Go(int page){if(!Alive||State!=1||page<1||page>Count)throw new InvalidOperationException("请先恢复放映或检查页码");using var v=show.Object("View");v.Call("GotoSlide",page);}
+    internal bool Pointer(int mode,int? rgb=null){if(!Alive||State!=1)throw new InvalidOperationException("请先恢复放映");using var v=show.Object("View");v.Put("PointerType",mode);if(rgb==null)return true;try{using var p=v.Object("PointerColor");p.Put("RGB",rgb.Value);return true;}catch{return false;}}
+    internal void Blank(bool white=false){if(!Alive)throw new InvalidOperationException("放映已结束");using var v=show.Object("View");v.Put("State",State is 3 or 4?1:white?4:3);}
+    internal void Erase(){using var v=show.Object("View");v.Call("EraseDrawing");}
+    internal void End(){if(Alive){using var v=show.Object("View");v.Call("Exit");}}
+    internal void ExportSlide(int page,string file,int width=1600)
+    {
+        if(page<1||page>Count||width is <64 or >3000)throw new ArgumentException("无效幻灯片");
+        using var p=show.Object("Presentation");using var slides=p.Object("Slides");using var s=slides.Object("Item",page);
+        s.Call("Export",file,"PNG",width,Math.Max(1,(int)(width/Aspect)));
+        if(!File.Exists(file)||new FileInfo(file).Length<20)throw new IOException("放映软件未导出图片");
+    }
+    public void Dispose()
+    {
+        if(disposed)return;
+        if(closeTest&&ownedDeck!=null){try{End();ownedDeck.Call("Close");}catch{}}
+        disposed=true;ownedDeck?.Dispose();show.Dispose();app.Dispose();if(ownsCom)Dispatch.CoUninitialize();
+    }
+}
