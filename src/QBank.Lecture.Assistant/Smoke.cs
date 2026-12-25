@@ -52,7 +52,11 @@ internal static class Smoke
                 var primary=new[]{("prev","上一页"),("next","下一页"),("browse","浏览"),("pen","红笔"),("highlight","荧光笔"),("eraser","橡皮"),("undo","撤销"),("redo","重做"),("board","白板"),("more","更多工具"),("detach","关闭工具")};
                 Require(primary.All(t=>bar.IconTest(t.Item1,t.Item2))&&bar.TipCountTest()==primary.Length,"essential icons retain native accessible names and tooltips",log);
                 Require(bar.SingleRowTest(11)&&bar.ControlHandle("pos")!=0,"one row of 11 icons and one numeric counter without scroll",log);
-                Require(bar.TransparentStripTest(),"native layered strip uses transparent key and 205 alpha",log);
+                Require(bar.TransparentStripTest(),"native per-pixel layered strip is presented",log);
+                Require(bar.StripAlphaTest("more")==1&&bar.StripAlphaTest("prev")==1,"resting button backgrounds are visually transparent but retain input alpha",log);
+                Require(bar.PressTest("more",true)&&bar.StripAlphaTest("more")==220,"native pressed button displays translucent fill",log);
+                bar.Capture(Path.Combine(output,"toolbar-pressed.png"));
+                Require(bar.PressTest("more",false)&&bar.StripAlphaTest("more")==1,"released button restores transparent background",log);
                 Require(bar.ControlHandle("clock")==0&&bar.ControlHandle("clear")==0&&bar.ControlHandle("spot")==0&&bar.ControlHandle("railtitle")==0,"secondary actions and headings not visible",log);
                 Require(bar.HoverTest("browse"),"native hover state for icon",log);
                 Require(new[]{"蓝笔","清屏","聚光","截图 PNG","结束放映","开始计时"}.All(name=>NativeToolMenu.Test(AssistantView.More(state),name)),"native More menu contains secondary actions",log);
@@ -61,6 +65,7 @@ internal static class Smoke
                 Require(!File.Exists(Path.Combine(output,"preferences","assistant-settings.txt")),"no preferences written by menu or resident",log);
                 state.PenColor.Value=0xff2563eb;state.Tool.Value="Pen";bar.Refresh();
                 Require(bar.IconTest("pen","蓝笔")&&bar.TipCountTest()==primary.Length,"selected current pen changes icon name without extra color buttons",log);
+                Require(bar.StripAlphaTest("pen")==220&&bar.StripAlphaTest("more")==1,"only selected pen has persistent fill",log);
                 state.BoardVisible.Value=true;state.BoardPage.Value=4;bar.Refresh();
                 Require(bar.IconTest("prev","上一板")&&bar.IconTest("next","下一板")&&bar.IconTest("board","返回幻灯片")&&bar.SingleRowTest(11),"whiteboard navigation reuses row without new buttons",log);
                 Require(bar.ClickTest("next")&&state.BoardPage.Value==5,"actual native next button navigates board page",log);
@@ -126,6 +131,7 @@ internal static class Smoke
                     var gap=new Pt{X=(br.Left+br.Right)/2,Y=br.Top+2};
                     var gapHit=WindowFromPoint(gap);
                     Require(gapHit==canvas.Handle||gapHit==owner||GetAncestor(gapHit,2)==owner,"fully transparent strip margin passes input to canvas or presentation",log);
+                    Require(PptWindows.GetWindowRect(button,out var quietRect)&&bar.StripAlphaTest("more")==1&&WindowFromPoint(new Pt{X=quietRect.Left+4,Y=(quietRect.Top+quietRect.Bottom)/2})==button,"visually transparent off-glyph button area is a real input target",log);
                     bar.Capture(Path.Combine(output,"toolbar-transparent.png"));
                 }
                 SendMessageW(canvas.Handle,0x201,1,XY(30,30));SendMessageW(canvas.Handle,0x200,1,XY(90,90));SendMessageW(canvas.Handle,0x202,0,XY(140,60));
@@ -145,7 +151,7 @@ internal static class Smoke
                 using(var attach=OfficeController.AttachForeground(office.Handle,["KWPP.Application","PowerPoint.Application"],log.Add))Require(attach!=null&&attach.Current==2&&attach.Count==office.Count,"running-only WPS attachment without opening a deck",log);
                 Require(state.ProbeForeground(office.Handle,true)&&state.Connected.Value&&state.HasOverlay.Value,"resident attaches actual WPS slideshow and creates independent overlay",log);
                 var toolbar=state.ToolbarWindow??throw new InvalidOperationException("real WPS toolbar missing");toolbar.Refresh();Require(toolbar.SingleRowTest(11),"real WPS uses single row toolbar",log);
-                Require(toolbar.TransparentStripTest(),"real WPS uses translucent icon tiles and transparent background",log);
+                Require(toolbar.TransparentStripTest(),"real WPS uses transparent resting icons and per-pixel hit targets",log);
                 state.Detach();
                 Require(office.Alive&&!state.Connected.Value&&!state.ProbeForeground(office.Handle,true),"detach leaves presentation running and suppresses same show",log);
                 state.ResumeWatching();

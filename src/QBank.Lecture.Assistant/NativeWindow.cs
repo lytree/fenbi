@@ -11,17 +11,15 @@ internal sealed class State<T>(T initial)
     internal T Value {get=>value;set{if(EqualityComparer<T>.Default.Equals(this.value,value))return;this.value=value;NativeWindow.RefreshAll();}}
 }
 
-internal sealed unsafe class NativeWindow : IDisposable
+internal sealed unsafe partial class NativeWindow : IDisposable
 {
     const uint WM_APP=0x8000, WS_CHILD=0x40000000, WS_VISIBLE=0x10000000;
-    // Unpainted strip pixels are truly transparent; rounded hit targets remain translucent.
-    const uint StripKey=0x00FF00FF;
-    const byte StripAlpha=205;
+    // Per-pixel composition for the floating strip lives in NativeStrip.cs.
     const uint Bg=0x00F7F6F6, White=0x00FFFFFF, Ink=0x002B2123, Accent=0x00A06476, Border=0x00DEDBDF, Muted=0x00625D62, Tint=0x00FAECF1, Hover=0x00F0EFEF, Pressed=0x00EAE8EA, Disabled=0x00E9E7E7, DisabledInk=0x00808080, AccentHover=0x008F5669, AccentPressed=0x00774759;
     static readonly Dictionary<nint,NativeWindow> windows=[];
     static readonly uint uiThread=GetCurrentThreadId();
     static readonly nint instance=GetModuleHandleW(null);
-    static readonly nint bgBrush=CreateSolidBrush(Bg),whiteBrush=CreateSolidBrush(White),stripBrush=CreateSolidBrush(StripKey);
+    static readonly nint bgBrush=CreateSolidBrush(Bg),whiteBrush=CreateSolidBrush(White);
     static bool registered;
     readonly ConcurrentQueue<Action> queue=new();
     readonly Dictionary<string,Control> controls=[];
@@ -61,11 +59,7 @@ internal sealed unsafe class NativeWindow : IDisposable
         Handle=CreateWindowExW(ex,"Fenbi.Native.Control",title,style, unchecked((int)0x80000000),unchecked((int)0x80000000),Scale(width),Scale(height),owner,0,instance,0);
         if(Handle==0)throw new InvalidOperationException("无法创建 Win32 控制窗口");
         windows.Add(Handle,this);
-        if(strip)
-        {
-            transparentStrip=SetLayeredWindowAttributes(Handle,StripKey,StripAlpha,3);
-            if(!transparentStrip)SetWindowLongPtrW(Handle,-20,(nint)(GetWindowLongPtrW(Handle,-20).ToInt64()&~0x80000L));
-        }
+        transparentStrip=strip;
         dpi=(int)GetDpiForWindow(Handle);if(dpi<=0)dpi=96;Fonts();
         // DWM owns the native caption and Windows 11 rounded corners.
         int corner=strip?1:rail?3:2;DwmSetWindowAttribute(Handle,33,ref corner,4);
@@ -78,7 +72,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     internal static void RefreshAll(){if(GetCurrentThreadId()!=uiThread)return;foreach(var w in windows.Values.ToArray())w.Schedule();}
     void Schedule(){if(closed||queued)return;queued=true;PostMessageW(Handle,WM_APP+2,0,0);}
     internal void Post(Action a){if(closed)return;if(GetCurrentThreadId()==uiThread){a();return;}Enqueue(a);} internal void Enqueue(Action a){if(closed)return;queue.Enqueue(a);PostMessageW(Handle,WM_APP+1,0,0);}
-    internal void Show(){if(closed)return;Refresh();ShowWindow(Handle,rail?4:5);if(transparentStrip)RedrawWindow(Handle,0,0,0x185);}
+    internal void Show(){if(closed)return;Refresh();ShowWindow(Handle,rail?4:5);if(transparentStrip)RenderStrip();}
     internal void Hide(){if(!closed)ShowWindow(Handle,0);}
     internal void Activate(){if(!closed){Show();ShowWindow(Handle,9);SetForegroundWindow(Handle);}}
     internal void Close(){if(!closed)DestroyWindow(Handle);}
@@ -120,7 +114,7 @@ internal sealed unsafe class NativeWindow : IDisposable
                 bool visible=y+Scale(item.H)>0&&y<viewHeight;bool hasVisible=(GetWindowLongPtrW(c.H,-16).ToInt64()&WS_VISIBLE)!=0;if(visible!=hasVisible)ShowWindow(c.H,visible?4:0);
             }
         }
-        finally{rendering=false;if(transparentStrip)InvalidateRect(Handle,0,true);}
+        finally{rendering=false;if(transparentStrip)RenderStrip();}
     }
     static string TextOf(nint h){int n=GetWindowTextLengthW(h);var b=new StringBuilder(Math.Max(n+1,1));GetWindowTextW(h,b,b.Capacity);return b.ToString();}
     void ScrollTo(int y){int next=Math.Clamp(y,0,Math.Max(0,contentHeight-viewHeight));if(strip||next==scroll)return;scroll=next;Refresh();}
@@ -130,9 +124,9 @@ internal sealed unsafe class NativeWindow : IDisposable
         if(i.Kind=="fieldframe"){DrawField(ref d,i);return;}
         bool pivot=i.Kind=="pivot",choice=i.Kind=="choice",accent=i.Kind=="accent",danger=i.Kind=="danger";
         bool selected=i.Selected&&!accent;
-        uint fill=disabled?(accent?Disabled:transparentStrip?White:Bg):accent?(pressed?AccentPressed:c.Hovered?AccentHover:Accent):pivot?(pressed?Pressed:c.Hovered?Hover:Bg):selected?(pressed?Pressed:Tint):pressed?Pressed:c.Hovered?Hover:White;
-        uint outline=accent?fill:pivot?fill:selected?Accent:transparentStrip?fill:Border;
-        FillRect(d.Dc,ref d.Rect,transparentStrip?stripBrush:bgBrush);
+        uint fill=disabled?(accent?Disabled:Bg):accent?(pressed?AccentPressed:c.Hovered?AccentHover:Accent):pivot?(pressed?Pressed:c.Hovered?Hover:Bg):selected?(pressed?Pressed:Tint):pressed?Pressed:c.Hovered?Hover:White;
+        uint outline=accent?fill:pivot?fill:selected?Accent:Border;
+        FillRect(d.Dc,ref d.Rect,bgBrush);
         nint brush=CreateSolidBrush(fill),pen=CreatePen(0,1,outline);
         var oldB=SelectObject(d.Dc,brush);var oldP=SelectObject(d.Dc,pen);
         RoundRect(d.Dc,d.Rect.L,d.Rect.T,d.Rect.R,d.Rect.B,Scale(8),Scale(8));SelectObject(d.Dc,oldB);SelectObject(d.Dc,oldP);DeleteObject(brush);DeleteObject(pen);
@@ -158,7 +152,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     void RemoveTip(Control c){if(c.Tip==0)return;if(tooltip!=0){var tool=ToolInfoFor(c);SendMessageW(tooltip,0x0433,0,(nint)(&tool));}Marshal.FreeHGlobal(c.Tip);c.Tip=0;c.TipText=null;}
     internal bool IconTest(string key,string name)=>controls.TryGetValue(key,out var c)&&c.Item.IconOnly&&NativeToolIcons.Supports(key)&&TextOf(c.H)==name&&c.TipText==name&&c.Tip!=0;
     internal int TipCountTest()=>tooltip==0?0:(int)SendMessageW(tooltip,0x040D,0,0);
-    internal bool TransparentStripTest()=>transparentStrip&&(GetWindowLongPtrW(Handle,-20).ToInt64()&0x80000)!=0&&GetLayeredWindowAttributes(Handle,out var key,out var alpha,out var flags)&&key==StripKey&&alpha==StripAlpha&&(flags&3)==3;
+    internal bool TransparentStripTest()=>transparentStrip&&stripPresented&&(GetWindowLongPtrW(Handle,-20).ToInt64()&0x80000)!=0;
     internal bool SingleRowTest(int iconCount)=>strip&&controls.Values.Count(c=>c.Item.IconOnly)==iconCount&&controls.Values.Where(c=>c.Item.IconOnly).Select(c=>c.Y).Distinct().Count()==1&&controls.Values.All(c=>c.X>=0&&c.Y>=0&&c.X+c.W<=viewWidth&&c.Y+c.Ht<=viewHeight)&&scroll==0&&(GetWindowLongPtrW(Handle,-16).ToInt64()&0x00200000)==0;
     internal void ResizeStripTest(int width){GetWindowRect(Handle,out var r);SetWindowPos(Handle,0,r.L,r.T,Scale(width),r.B-r.T,0x14);Refresh();}
     [StructLayout(LayoutKind.Sequential)] struct ToolInfo{public uint Size,Flags;public nint Owner;public nuint Id;public Rect Rect;public nint Instance,Text,Param,Reserved;}
@@ -197,7 +191,15 @@ internal sealed unsafe class NativeWindow : IDisposable
             if(m==0x0082)RemoveWindowSubclass(h,(nint)(delegate* unmanaged[Stdcall]<nint,uint,nint,nint,nuint,nuint,nint>)&ControlProc,id);
         }
         catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
-        return DefSubclassProc(h,m,w,l);
+        var result=DefSubclassProc(h,m,w,l);
+        // Read the native BUTTON state after its own press/release processing.
+        try
+        {
+            if(m is 0x0201 or 0x0202 or 0x0007 or 0x0008 or 0x0100 or 0x0101 or 0x0215 or 0x00F3 || m==0x0200&&GetCapture()==h)
+                if(windows.TryGetValue(GetParent(h),out var active)&&active.transparentStrip&&!active.rendering)active.RenderStrip();
+        }
+        catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+        return result;
     }
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
     static nint WndProc(nint h,uint m,nint w,nint l)
@@ -211,16 +213,16 @@ internal sealed unsafe class NativeWindow : IDisposable
                 case WM_APP+1:while(a.queue.TryDequeue(out var action))action();return 0;
                 case WM_APP+2:a.queued=false;a.Refresh();return 0;
                 case 0x0005:a.Refresh();return 0;
-                case 0x0014:if(a.transparentStrip){GetClientRect(h,out var bg);FillRect(w,ref bg,stripBrush);return 1;}break;
+                case 0x0014:if(a.transparentStrip)return 1;break;
                 case 0x02E0: a.dpi=(int)(w&0xffff);var r=*(Rect*)l;SetWindowPos(h,0,r.L,r.T,r.R-r.L,r.B-r.T,0x14);a.Fonts();a.Refresh();return 0;
                 case 0x0024:if(!a.rail){var p=(MinMax*)l;p->MinTrack.X=a.Scale(480);p->MinTrack.Y=a.Scale(400);}return 0;
                 case 0x0010:if(a.CloseRequested?.Invoke()!=true)a.Close();return 0;
-                case 0x0002:a.closed=true;windows.Remove(h);foreach(var c in a.controls.Values){a.RemoveTip(c);c.Release();}if(a.tooltip!=0){DestroyWindow(a.tooltip);a.tooltip=0;}a.Handle=0;a.controls.Clear();a.handles.Clear();if(a.font!=0)DeleteObject(a.font);if(a.titleFont!=0)DeleteObject(a.titleFont);if(a.sectionFont!=0)DeleteObject(a.sectionFont);a.Closed?.Invoke();return 0;
+                case 0x0002:a.closed=true;a.ReleaseStrip();windows.Remove(h);foreach(var c in a.controls.Values){a.RemoveTip(c);c.Release();}if(a.tooltip!=0){DestroyWindow(a.tooltip);a.tooltip=0;}a.Handle=0;a.controls.Clear();a.handles.Clear();if(a.font!=0)DeleteObject(a.font);if(a.titleFont!=0)DeleteObject(a.titleFont);if(a.sectionFont!=0)DeleteObject(a.sectionFont);a.Closed?.Invoke();return 0;
                 case 0x0111:
                     if(!a.rendering&&a.handles.TryGetValue(l,out var ctl))
                     {int code=(int)((w.ToInt64()>>16)&0xffff);if(code==0)ctl.Item.Click?.Invoke();else if(code==0x300)ctl.Item.Changed?.Invoke(TextOf(ctl.H));}
                     return 0;
-                case 0x002B:a.Draw(ref *(DrawItem*)l);return 1;
+                case 0x002B:if(!a.transparentStrip)a.Draw(ref *(DrawItem*)l);return 1;
                 case 0x0133:SetTextColor(w,Ink);SetBkColor(w,White);return whiteBrush;
                 case 0x0138:SetTextColor(w,a.handles.TryGetValue(l,out var label)&&label.Item.Kind=="muted"?Muted:Ink);SetBkColor(w,Bg);return bgBrush;
                 case 0x020A:a.ScrollTo(a.scroll-(short)((w.ToInt64()>>16)&0xffff)*a.Scale(42)/120);return 0;
@@ -239,10 +241,10 @@ internal sealed unsafe class NativeWindow : IDisposable
     }
     internal void Capture(string output)
     {
+        if(transparentStrip){CaptureStrip(output);return;}
         if(!GdiReady())return;GetWindowRect(Handle,out var r);int w=r.R-r.L,h=r.B-r.T;
-        var screen=GetDC(0);var dc=CreateCompatibleDC(screen);
-        nint bits=0;var info=DibInfo.TopDown(w,h);var bitmap=transparentStrip?CreateDIBSection(dc,ref info,0,out bits,0,0):CreateCompatibleBitmap(screen,w,h);var old=SelectObject(dc,bitmap);
-        try{ShowWindow(Handle,4);UpdateWindow(Handle);PrintWindow(Handle,dc,0);SendMessageW(Handle,0x0317,dc,0x1e);nint image;int result;if(transparentStrip&&bits!=0){GdiFlush();var pixels=new Span<uint>((void*)bits,w*h);for(int i=0;i<pixels.Length;i++){uint rgb=pixels[i]&0xFFFFFF;pixels[i]=rgb==0xFF00FF?0u:rgb|((uint)StripAlpha<<24);}result=GdipCreateBitmapFromScan0(w,h,w*4,0x0026200A,bits,out image);}else result=GdipCreateBitmapFromHBITMAP(bitmap,0,out image);if(result==0){try{var png=new Guid("557cf406-1a04-11d3-9a73-0000f81ef32e");GdipSaveImageToFile(image,output,ref png,0);}finally{GdipDisposeImage(image);}}}
+        var screen=GetDC(0);var dc=CreateCompatibleDC(screen);var bitmap=CreateCompatibleBitmap(screen,w,h);var old=SelectObject(dc,bitmap);
+        try{ShowWindow(Handle,4);UpdateWindow(Handle);PrintWindow(Handle,dc,0);SendMessageW(Handle,0x0317,dc,0x1e);if(GdipCreateBitmapFromHBITMAP(bitmap,0,out var image)==0){try{var png=new Guid("557cf406-1a04-11d3-9a73-0000f81ef32e");GdipSaveImageToFile(image,output,ref png,0);}finally{GdipDisposeImage(image);}}}
         finally{SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(0,screen);}
     }
     internal nint ControlHandle(string key)=>controls.TryGetValue(key,out var c)?c.H:0; internal bool ClickTest(string key){var h=ControlHandle(key);if(h==0)return false;SendMessageW(h,0xF5,0,0);Refresh();return true;} internal bool EditTest(string key,string value){var h=ControlHandle(key);return h!=0&&SetWindowTextW(h,value);} internal bool MaskedTest(string key)=>ControlHandle(key)!=0&&(GetWindowLongPtrW(ControlHandle(key),-16).ToInt64()&0x20)!=0; internal bool HoverTest(string key){var h=ControlHandle(key);if(h==0||!handles.TryGetValue(h,out var c))return false;SendMessageW(h,0x0200,0,0);bool entered=c.Hovered;SendMessageW(h,0x02A3,0,0);return entered&&!c.Hovered;} internal string KindTest(string key)=>controls.TryGetValue(key,out var c)?c.Item.Kind:""; internal void CloseTest()=>SendMessageW(Handle,0x10,0,0); internal void TraySelectTest()=>SendMessageW(Handle,NativeTray.Callback,0,0x203); internal void ResetScroll(){scroll=0;Schedule();}
@@ -254,6 +256,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     [DllImport("comctl32.dll")]static extern nint DefSubclassProc(nint hwnd,uint message,nint w,nint l);
     [DllImport("user32.dll")]static extern nint GetParent(nint hwnd);
     [DllImport("user32.dll")]static extern nint GetFocus();
+    [DllImport("user32.dll")]static extern nint GetCapture();
     [DllImport("user32.dll")]static extern nint SetFocus(nint hwnd);
     [DllImport("user32.dll")]static extern bool TrackMouseEvent(ref MouseTracking tracking);
     [DllImport("user32.dll")]static extern int FillRect(nint dc,ref Rect rect,nint brush);
@@ -283,8 +286,6 @@ internal sealed unsafe class NativeWindow : IDisposable
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint DefWindowProcW(nint h,uint m,nint w,nint l);
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
     [DllImport("user32.dll")]static extern bool ShowWindow(nint h,int c);
-    [DllImport("user32.dll")]static extern bool SetLayeredWindowAttributes(nint h,uint key,byte alpha,uint flags);
-    [DllImport("user32.dll")]static extern bool GetLayeredWindowAttributes(nint h,out uint key,out byte alpha,out uint flags);
     [DllImport("user32.dll")]static extern bool IsWindowVisible(nint h);
     [DllImport("user32.dll")]static extern bool IsWindowEnabled(nint h);
     [DllImport("user32.dll")]static extern bool EnableWindow(nint h,bool enable);
@@ -308,8 +309,6 @@ internal sealed unsafe class NativeWindow : IDisposable
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowTextLengthW(nint h);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowTextW(nint h,StringBuilder b,int n);
     [DllImport("user32.dll")]static extern bool UpdateWindow(nint h);
-    [DllImport("user32.dll")]static extern bool RedrawWindow(nint h,nint rect,nint region,uint flags);
-    [DllImport("user32.dll",ExactSpelling=true)]static extern nint SetWindowLongPtrW(nint h,int index,nint value);
     [DllImport("user32.dll",ExactSpelling=true)]static extern nint GetWindowLongPtrW(nint h,int index);
     [DllImport("user32.dll")]static extern bool InvalidateRect(nint h,nint r,bool erase);
     [DllImport("user32.dll")]static extern int SetScrollInfo(nint h,int bar,ref ScrollInfo info,bool redraw);

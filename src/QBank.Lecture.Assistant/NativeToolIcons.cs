@@ -5,11 +5,11 @@ namespace QBank.Lecture.Assistant;
 internal static class NativeToolIcons
 {
     internal static bool Supports(string key)=>key is "more" or "pen" or "browse" or "red" or "blue" or "purple" or "highlight" or "eraser" or "undo" or "redo" or "spot" or "laser" or "curtain" or "zoom" or "clear" or "black" or "white" or "prev" or "next" or "overview" or "board" or "prevboard" or "nextboard" or "capture" or "timerreset" or "timertoggle" or "end" or "detach" or "back" or "forward" or "go";
-    internal static void Draw(nint dc,string key,string name,bool selected,bool disabled,uint color,int x,int y,int size)
+    internal static void Draw(nint dc,string key,string name,bool selected,bool disabled,uint color,int x,int y,int size,bool halo=false)
     {
-        if(!disabled)color=key switch{"red"=>0x002626DC,"blue"=>0x00EB6325,"purple"=>0x00A06476,"highlight"=>0x00009BB5,_=>color};
+        if(!disabled&&!halo)color=key switch{"red"=>0x002626DC,"blue"=>0x00EB6325,"purple"=>0x00A06476,"highlight"=>0x00009BB5,_=>color};
         int X(int v)=>x+(v*size+12)/24;int Y(int v)=>y+(v*size+12)/24;
-        int width=Math.Max(1,(size+8)/12);
+        int width=Math.Max(1,(size+8)/12)+(halo?Math.Max(2,size/9):0);
         nint pen=CreatePen(0,width,color),oldPen=SelectObject(dc,pen),oldBrush=SelectObject(dc,GetStockObject(5));
         void L(params int[] points){MoveToEx(dc,X(points[0]),Y(points[1]),0);for(int i=2;i<points.Length;i+=2)LineTo(dc,X(points[i]),Y(points[i+1]));}
         void R(int l,int t,int r,int b)=>Rectangle(dc,X(l),Y(t),X(r),Y(b));
