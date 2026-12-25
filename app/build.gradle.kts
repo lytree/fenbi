@@ -41,8 +41,8 @@ android {
         applicationId = "com.lytree.qbank"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 164
-        versionName = versionNameOverride ?: "1.10.8"
+        versionCode = versionCodeOverride ?: 165
+        versionName = versionNameOverride ?: "1.10.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 云端凭证编进 BuildConfig；空串表示未配置，运行时回落到 App 内手填的值

@@ -1,7 +1,7 @@
 name: Release
 
 # 推送 v* tag（或手动指定 tag）时：先跑 Web / MCP / Server 测试，通过后编译 release APK、
-# 只发布 Windows x64（自包含 Server / 桌面端 / 管理端，独立 Win32 PPT 放映助手完整包与轻量包，均附 .sha256），
+# 只发布 Windows x64（自包含 Server / 桌面端 / 管理端，独立 Win32 PPT 放映助手唯一轻量包，均附 .sha256），
 # 最后发布 GitHub Release。
 # 发布范围只覆盖 Windows x64 + Android；Linux / macOS 的 Server、桌面端、管理端包不再发布
 # （ci.yml 仍会编译它们，保证跨平台代码不会悄悄编译不过）。
