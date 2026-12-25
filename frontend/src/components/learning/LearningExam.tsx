@@ -20,6 +20,7 @@ import {
   questionGidOf, reviewUi, setFavorite,
 } from '../../features/learning/review'
 import { formatDuration } from '../../features/learning/learning-model'
+import { createQuestionMotion } from '../../features/learning/question-motion'
 import { theme, toggleTheme } from '../../shared/ui/theme'
 import {
   leaveLearningExam, loadSessionExtras, saveSessionExtras, submitLearningExam,
@@ -55,16 +56,29 @@ export default defineComponent({
     const saveState = ref<'saved' | 'saving' | 'error' | 'offline'>('saved')
     const lastSavedAt = ref(0)
     const column = ref<HTMLElement | null>(null)
+    const motion = createQuestionMotion()
     const heading = (i: number) => column.value?.querySelector<HTMLElement>(`[data-position="${i}"] h2`)
     let frame = 0
+    // scrollIntoView can be clamped near the end of a short material group.
+    // Its resulting scroll event must not replace the explicit target with an
+    // earlier visible card (which also interrupts rapid next/previous presses).
+    let programmaticScrollUntil = 0
+    const allowUserScroll = () => { programmaticScrollUntil = 0 }
+    const prepareQuestionScroll = () => {
+      cancelAnimationFrame(frame)
+      programmaticScrollUntil = performance.now() + 300
+    }
     function trackScroll() {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         const el = column.value
-        if (!el || document.activeElement?.matches('input,textarea')) return
+        if (!el || performance.now() < programmaticScrollUntil || document.activeElement?.matches('input,textarea')) return
         const top = el.getBoundingClientRect().top + 70
         const card = Array.from(el.querySelectorAll<HTMLElement>('[data-position]')).find(c => c.getBoundingClientRect().bottom > top)
-        if (card && Number(card.dataset.position) !== index.value) markExamPosition(Number(card.dataset.position))
+        if (card && Number(card.dataset.position) !== index.value) {
+          motion.cancel()
+          markExamPosition(Number(card.dataset.position))
+        }
       })
     }
     const dockPanel = ref<HTMLElement | null>(null)
@@ -96,6 +110,8 @@ export default defineComponent({
       return list.slice(start,end+1)
     })
     function setReadingMode(mode:'single'|'multi') {
+      motion.cancel()
+      prepareQuestionScroll()
       readingMode.value=mode
       try { localStorage.setItem('qbank.learning.exam.reading',mode) } catch { /* private storage */ }
       void nextTick(()=>heading(index.value)?.scrollIntoView?.({block:'start'}))
@@ -191,14 +207,22 @@ export default defineComponent({
       const count = questions().length
       if (!count) return
       const next = Math.max(0, Math.min(count - 1, target))
+      const play = motion.prepare(index.value, next)
+      if (focus) prepareQuestionScroll()
       markExamPosition(next)
       dockOpen.value = false
       materialOpen.value = false
       void saveNow()
-      if (focus) {
+      if (focus || play) {
         void nextTick(() => {
-          heading(next)?.focus({ preventScroll: true })
-          heading(next)?.scrollIntoView?.({ block: 'start' })
+          if (index.value !== next) return
+          const target = heading(next)
+          if (focus) {
+            prepareQuestionScroll()
+            target?.focus({ preventScroll: true })
+            target?.scrollIntoView?.({ block: 'start' })
+          }
+          play?.(target?.closest<HTMLElement>('.le-question'))
         })
       }
     }
@@ -290,9 +314,10 @@ export default defineComponent({
         r.text = key
         if (isAutoJudgedChoice(q)) {
           const result = judgeChoiceImmediately(q)
-          if (result?.correct && autoNext.value) {
+          const isSplit = () => materialMode.value === 'split' && !!q.material.trim()
+          if (result?.correct && autoNext.value && !isSplit()) {
             window.setTimeout(() => {
-              if (question.value?._uid === q._uid && exam.open && !exam.submitted && exam.position < questions().length - 1) go(exam.position + 1)
+              if (!isSplit() && question.value?._uid === q._uid && exam.open && !exam.submitted && exam.position < questions().length - 1) go(exam.position + 1)
             }, 450)
           }
         }
@@ -433,6 +458,7 @@ export default defineComponent({
       if (draftTimer) window.clearTimeout(draftTimer)
       stopWatch?.()
       cancelAnimationFrame(frame)
+      motion.cancel()
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('online', onOnline)
       document.removeEventListener('visibilitychange', onVisibility)
@@ -677,10 +703,19 @@ export default defineComponent({
 
           <div class={['le-body', q.material.trim() && 'has-material', `material-${materialMode.value}`]}
             style={{ '--le-material-width': `${materialWidth.value}%` } as Record<string, string>}>
-            <main class="le-question-column" ref={column} onScroll={trackScroll}>
+            <main class="le-question-column" ref={column} onScroll={trackScroll}
+              onPointerdown={allowUserScroll} onWheel={allowUserScroll}
+              onKeydown={e => {
+                if (!e.altKey && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) allowUserScroll()
+              }}>
               {shownQuestions.value.map(({q, i}) => {
                 const chapter = chapters.value.find(ch => ch.start === i)
-                const activate = () => { if (index.value !== i) markExamPosition(i) }
+                const activate = () => {
+                  if (index.value !== i) {
+                    motion.cancel()
+                    markExamPosition(i)
+                  }
+                }
                 return <section class="le-block" key={q._uid} data-position={i}
                   onPointerdown={activate} onFocusin={activate}>
                   {chapter && chapter.name !== '未分章' &&
@@ -707,6 +742,7 @@ export default defineComponent({
                     </button>
                     {q.material.trim() ? <button class="le-tool le-material-toggle" title="切换材料分屏"
                       onClick={() => {
+                        motion.cancel()
                         const next = materialMode.value === 'split' ? 'stack' : 'split'
                         materialMode.value = next
                         persistExtras()

@@ -6,6 +6,7 @@ import LearningGrading from './LearningGrading'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../../types'
 import { answerToQuestion } from '../../features/learning/learning-model'
+import { createQuestionMotion } from '../../features/learning/question-motion'
 import { referenceAnswerFallback } from '../../shared/domain/spec'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { theme, toggleTheme } from '../../shared/ui/theme'
@@ -47,6 +48,7 @@ export default defineComponent({
     const error = ref('')
     const filter = ref<AnswerFilter>('all')
     const position = ref(Math.max(0, props.initialPosition))
+    const motion = createQuestionMotion()
     const onlyFilteredNavigation = ref(false)
     const listOpen = ref(false)
     const displayMode=ref<'single'|'multi'>('multi')
@@ -59,7 +61,7 @@ export default defineComponent({
     const closeImage=()=>{imageZoom.value='';void nextTick(()=>zoomReturn?.focus())}
     const openImage=(e:MouseEvent)=>{const img=(e.target as HTMLElement).closest('img');if(img?.src){zoomReturn=document.activeElement instanceof HTMLElement?document.activeElement:null;imageZoom.value=img.src;void nextTick(()=>zoomClose.value?.focus())}}
     try { displayMode.value=localStorage.getItem('qbank.learning.report.reading')==='single'?'single':'multi'; const n=Number(localStorage.getItem('qbank.learning.report.font')); if([14,15,19].includes(n)) readingSize.value=n } catch { /* private storage */ }
-    function setDisplay(mode:'single'|'multi') {displayMode.value=mode;try{localStorage.setItem('qbank.learning.report.reading',mode)}catch{ /* private storage */ };void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}
+    function setDisplay(mode:'single'|'multi') {motion.cancel();displayMode.value=mode;try{localStorage.setItem('qbank.learning.report.reading',mode)}catch{ /* private storage */ };void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}
     function changeSize(n:number){readingSize.value=n;try{localStorage.setItem('qbank.learning.report.font',String(n))}catch{ /* private storage */ }}
     const syncing = ref(false)
     const lastSynced = ref(0)
@@ -117,6 +119,7 @@ export default defineComponent({
 
     const load = async (gid = props.initialGid, numericId = props.initialNumericId) => {
       if (!gid && !numericId) return
+      motion.cancel()
       loading.value = true
       error.value = ''
       try {
@@ -193,14 +196,21 @@ export default defineComponent({
 
     const go = (index: number, focus = true) => {
       if (!record.value?.answers.length) return
-      position.value = Math.max(0, Math.min(record.value.answers.length - 1, index))
+      const next = Math.max(0, Math.min(record.value.answers.length - 1, index))
+      const play = motion.prepare(position.value, next)
+      position.value = next
       listOpen.value = false
       try {
         const url = new URL(window.location.href)
         url.searchParams.set('q', String(position.value + 1))
         window.history.replaceState(null, '', url)
       } catch { /* ignore */ }
-      if (focus) void nextTick(() => currentHeading.value?.focus())
+      if (focus || play) void nextTick(() => {
+        if (position.value !== next) return
+        if (focus) currentHeading.value?.focus()
+        const target = currentHeading.value?.closest<HTMLElement>('.lr-question[aria-current="step"]')
+        play?.(target)
+      })
     }
 
     const setFilter = (value: AnswerFilter) => {
@@ -306,6 +316,7 @@ export default defineComponent({
       timer = window.setInterval(() => { void pollChanges() }, 30_000)
     })
     onBeforeUnmount(() => {
+      motion.cancel()
       window.removeEventListener('keydown', onKey)
       if (timer) window.clearInterval(timer)
     })
@@ -375,7 +386,7 @@ export default defineComponent({
             <button class="ghost" onClick={props.onBack}>‹ 返回记录</button>
             <div><h1>{r.name || r.paperName || '成绩报告'}</h1><span>{r.paperName} · {new Date(r.submittedAt || r.startedAt).toLocaleString()}</span></div>
             <div class="lr-report-actions">
-              <button class="ghost sm" onClick={()=>{splitMaterial.value=!splitMaterial.value;void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}} aria-pressed={splitMaterial.value}>{splitMaterial.value?'退出分屏':'分屏'}</button>
+              <button class="ghost sm" onClick={()=>{motion.cancel();splitMaterial.value=!splitMaterial.value;void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}} aria-pressed={splitMaterial.value}>{splitMaterial.value?'退出分屏':'分屏'}</button>
               <button class="ghost sm" onClick={exportPackage}>导出作答包</button>
               <div class="le-settings-wrap"><button class="ghost sm" aria-expanded={settingsOpen.value} onClick={()=>{settingsOpen.value=!settingsOpen.value}}>设置</button>
               {settingsOpen.value?<div class="le-settings" role="group" aria-label="解析设置">
@@ -467,7 +478,7 @@ export default defineComponent({
               <button class="primary sm" onClick={() => setFilter('all')}>查看全部题目</button>
             </div>
             <div class={['lr-content-grid',splitMaterial.value&&current.value?.material.trim()?'lr-has-split':'']}>
-            {splitMaterial.value && current.value?.material.trim() ? <aside class="lr-split-material" onClick={openImage}><header><b>材料</b><button class="ghost sm" onClick={()=>{splitMaterial.value=false}}>退出分屏</button></header><div innerHTML={renderMaterial(current.value.material)}></div></aside>:null}
+            {splitMaterial.value && current.value?.material.trim() ? <aside class="lr-split-material" onClick={openImage}><header><b>材料</b><button class="ghost sm" onClick={()=>{motion.cancel();splitMaterial.value=false}}>退出分屏</button></header><div innerHTML={renderMaterial(current.value.material)}></div></aside>:null}
             <div class="lr-content-column">
             {visibleAnswers.value.map((c,idx) => (
               <article key={c.position} class={['lr-question', 'lr-' + statusOf(c)]}

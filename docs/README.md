@@ -94,3 +94,5 @@
 - [53 · Windows 轻量 PPT 放映助手正式架构](53-Windows轻量PPT放映助手架构.md)
 
 - [讲解交换格式 V1.0（设计草案）](design/lesson-exchange/README.md)
+
+- [56 · Web 与 Android 切题动效](56-Web与Android切题动效.md)

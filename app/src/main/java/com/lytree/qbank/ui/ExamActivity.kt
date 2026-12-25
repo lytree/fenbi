@@ -16,6 +16,7 @@ import com.lytree.qbank.ui.exam.renderPracticeHeader
 import com.lytree.qbank.ui.grading.AiExplainDialog
 import com.lytree.qbank.ui.layout.ScreenAdapt
 import com.lytree.qbank.ui.layout.SplitPaneController
+import com.lytree.qbank.ui.layout.QuestionSwitchMotion
 import com.lytree.qbank.ui.layout.applySystemBarColors
 import com.lytree.qbank.ui.layout.applySystemBarIcons
 import com.lytree.qbank.ui.widget.FbDialog
@@ -221,6 +222,7 @@ class ExamActivity : AppCompatActivity() {
     /** 交卷数据库事务进行中；用于防重入，不等待 UI 线程。 */
     private var submitting = false
     private var revealAnswers = false
+    private val questionMotion = QuestionSwitchMotion { binding.inkOverlay.invalidate() }
     private var inkMode = false
     private var ignoreBackTapUntil = 0L
     /** 紧凑模式：收紧题干行距与选项留白。 */
@@ -785,6 +787,14 @@ class ExamActivity : AppCompatActivity() {
         binding.pager.offscreenPageLimit = 1
         binding.pager.adapter = pagerAdapter
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING) questionMotion.cancel()
+            }
+
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                binding.inkOverlay.invalidate()
+            }
+
             override fun onPageSelected(position: Int) {
                 // 单题模式下由翻页维护「当前题」；多题模式以列表为准，不受影响。
                 // 页码表里夹着「模块说明页」，所以要换回题号——否则说明页会被当成一道题。
@@ -807,7 +817,11 @@ class ExamActivity : AppCompatActivity() {
                 val focus = pendingPageFocus
                 if (focus >= 0 && range != null && focus in range) {
                     pendingPageFocus = -1
-                    binding.pager.post { locateInPage(focus) }
+                    binding.pager.post {
+                        if (!useList && !splitMode && currentPos == focus && binding.pager.currentItem == position) {
+                            locateInPage(focus)
+                        }
+                    }
                 }
                 syncInkQuestion()
             }
@@ -854,7 +868,11 @@ class ExamActivity : AppCompatActivity() {
 
     /** 新的手势（滚动、修改答案、打开菜单等）优先于尚未触发的自动定位。 */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelAutoNext()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            cancelAutoNext()
+            questionMotion.cancel()
+            if (::splitPane.isInitialized) splitPane.cancelQuestionMotion()
+        }
         return super.dispatchTouchEvent(event)
     }
 
@@ -1174,6 +1192,7 @@ class ExamActivity : AppCompatActivity() {
 
     /** 切换题序后原地更新共享列表，保持答案/标记/收藏按题号关联。 */
     private fun applyQuestionOrder(order: List<Question>) {
+        questionMotion.cancel()
         val currentQid = questions.getOrNull(currentPos)?.id
         questionTimer.switchTo(null)
         questions.clear()
@@ -1249,6 +1268,7 @@ class ExamActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
+                questionMotion.cancel()
                 cancelAutoNext()
                 refreshMorePanelState()
                 if (open) binding.examInfo.visibility = View.GONE
@@ -1443,6 +1463,7 @@ class ExamActivity : AppCompatActivity() {
         )
         inkToolbar.onModeChanged = { on ->
             if (inkMode && !on) ignoreBackTapUntil = android.os.SystemClock.uptimeMillis() + 450L
+            if (on) questionMotion.cancel()
             inkMode = on
             binding.btnExamBack.isEnabled = !on
             window.applySystemBarIcons(darkIcons = !on && !nightMode)
@@ -1625,7 +1646,11 @@ class ExamActivity : AppCompatActivity() {
         // 换页时把「页内落位」交给翻页回调（那时页码与视图才对得上）；同页直接滚
         pendingPageFocus = if (samePage) -1 else questionIndex
         if (!samePage) binding.pager.setCurrentItem(page, smooth)
-        binding.pager.post { locateInPage(questionIndex) }
+        binding.pager.post {
+            if (!useList && !splitMode && currentPos == questionIndex && binding.pager.currentItem == page) {
+                locateInPage(questionIndex)
+            }
+        }
     }
 
     /** 把页内某道题顶到可视区顶部（组页内切题 / 跳题用；单题页上什么也不做） */
@@ -2265,6 +2290,8 @@ class ExamActivity : AppCompatActivity() {
 
     /** 离开页面就把进度落库（交卷后不需要）。进程被杀也能从最后一次 onPause 恢复 */
     override fun onPause() {
+        questionMotion.cancel()
+        if (::splitPane.isInitialized) splitPane.cancelQuestionMotion()
         cancelAutoNext()
         super.onPause()
         // 正计时只在页面可见时刷 UI（用时按墙上时间算，回到页面会自动补齐）
@@ -2465,6 +2492,7 @@ class ExamActivity : AppCompatActivity() {
      * 多题浏览：连续滚动所有题；单题浏览：一屏一题，左右滑动切题。
      */
     private fun applyBrowseMode() {
+        questionMotion.cancel()
         val target = currentPos.coerceIn(0, (questions.size - 1).coerceAtLeast(0))
         if (pagerAdapter.multiQuestionActions != multiBrowse) {
             pagerAdapter.multiQuestionActions = multiBrowse
@@ -2488,12 +2516,29 @@ class ExamActivity : AppCompatActivity() {
     private fun jumpTo(position: Int) {
         cancelAutoNext()
         if (position !in questions.indices) return
+        val from = currentPos
+        questionMotion.cancel()
         currentPos = position
-        if (useList) {
+        if (splitMode) {
+            // A split answer never auto-advances. Explicit navigation stays within the right pane.
+            splitPane.showQuestion(position, from = from)
+        } else if (useList) {
             binding.questionList.scrollToPosition(position)
+            if (!inkMode) questionMotion.afterLayout(binding.questionList, from, position,
+                stillCurrent = { useList && !splitMode && !inkMode && currentPos == position },
+                target = { binding.questionList.findViewHolderForAdapterPosition(position)?.itemView })
         } else {
             // 材料组页一页多题：换页之后还要在页内滚到这一题
             showQuestion(position)
+            if (!inkMode) questionMotion.afterLayout(binding.pager, from, position,
+                stillCurrent = { !useList && !splitMode && !inkMode && currentPos == position },
+                target = {
+                    if (binding.pager.currentItem != pagerAdapter.pageOfQuestion(position)) null
+                    else currentPageRoot()?.let { root ->
+                        locateInPage(position)
+                        root.findViewById<View>(R.id.pageScroll)
+                    }
+                })
         }
         syncInkQuestion()
     }

@@ -45,8 +45,10 @@ class ExamAutoAdvanceUiTest {
             UiTestSync.awaitActivity(ExamActivity::class.java, "新会话作答窗口已获得焦点") { it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
             UiTestSync.await("新会话记录已建立") { onUi { (field(a, "recordId") as Long) > 0L && a.hasWindowFocus() } }
             val record = field(a, "recordId") as Long
+            val forwardAuto = watchMotion(a, a, +1)
             click("甲一")
             waitUntil("single moved to judgment question") { field(a, "currentPos") == 1 }
+            assertMotion(a, forwardAuto, "auto next enters from right")
             assertDraft(db, record, first, "A")
             click("甲二")
             waitUntil("judgment moved to multiple choice") { field(a, "currentPos") == 2 }
@@ -60,7 +62,9 @@ class ExamAutoAdvanceUiTest {
 
             // Test both an intra-material move and crossing from a shared material page
             // to the following independent question in ordinary single-question browsing.
+            val forwardJump = watchMotion(a, a, +1)
             onUi { method(a, "jumpTo", 3) }
+            assertMotion(a, forwardJump, "manual forward enters from right")
             Thread.sleep(400)
             click("甲四")
             waitUntil("within material group next question") { field(a, "currentPos") == 4 }
@@ -94,13 +98,29 @@ class ExamAutoAdvanceUiTest {
             assertEquals("left-right split retains question after selection", 3, field(a, "currentPos"))
             assertDraft(db, record, first + 3, "B")
             assertTrue(onUi { a.findViewById<View>(R.id.splitBody).visibility == View.VISIBLE })
-            onUi { (field(a, "splitPane") as SplitPaneController).showQuestion(4) }
+            val controller = field(a, "splitPane") as SplitPaneController
+            val left = a.findViewById<View>(R.id.splitMaterialScroll)
+            val leftY = onUi { left.scrollY }
+            val splitForward = watchMotion(a, controller, +1, left)
+            onUi { controller.showQuestion(4) }
             waitUntil("manual navigation in split remains available") { field(a, "currentPos") == 4 }
+            assertMotion(a, splitForward, "split right pane enters from right")
+            onUi { assertEquals("same-group jump retains material scroll", leftY, left.scrollY) }
             awaitSplitLocated(a,1)
             clickSplitOption(a,"乙五")
             Thread.sleep(800)
             assertEquals("last material item stays on same question", 4, field(a, "currentPos"))
             assertDraft(db, record, first + 4, "B")
+            val splitBack = watchMotion(a, controller, -1, left)
+            onUi { controller.showQuestion(3) }
+            assertMotion(a, splitBack, "split backwards enters from left")
+            awaitSplitLocated(a,0)
+            // Same-question navigation must not restart the animation.
+            val same = watchMotion(a, controller, +1, left)
+            onUi { controller.showQuestion(3) }
+            Thread.sleep(300)
+            stopWatch(a, same)
+            assertFalse("same-question split jump must not animate", same.observed.get())
             // The final page must not expose a whole-paper submit/card footer in split mode.
             val split = field(a, "splitPane") as SplitPaneController
             onUi { split.showQuestion(5) }
@@ -183,6 +203,111 @@ class ExamAutoAdvanceUiTest {
             db.writableDatabase.delete("papers", "id=?", arrayOf(paperId.toString()))
             db.writableDatabase.delete("questions", "id BETWEEN ? AND ?", arrayOf(first.toString(), (first + 5).toString()))
             db.close()
+        }
+    }
+
+    @Test fun reviewAnswerCardSwitchesBothDirections() {
+        val db = QBankDb(context)
+        val prefs = context.getSharedPreferences("exam_prefs", Context.MODE_PRIVATE)
+        val old = prefs.all["review_multi_browse"]
+        val t = System.currentTimeMillis()
+        var record = 0L
+        try {
+            prefs.edit().putBoolean("review_multi_browse", false).commit()
+            seed(db)
+            val results = (0..5).map { n ->
+                com.lytree.qbank.data.model.AnswerResult(
+                    question = com.lytree.qbank.data.model.Question(
+                        id = first + n, stem = "隔离解析 " + (n + 1), answer = "A", analysis = "解析", score = 1.0
+                    ),
+                    userAnswer = "A", earned = 1.0, full = 1.0, correct = true, partial = false
+                )
+            }
+            record = db.insertRecord(
+                com.lytree.qbank.data.model.ExamRecord(
+                    paperId = paperId, paperName = "隔离解析卷", mode = "exam",
+                    startedAt = t - 6000, submittedAt = t, durationSec = 6,
+                    totalCount = 6, answeredCount = 6, correctCount = 6, score = 6.0, fullScore = 6.0
+                ), results
+            )
+            val a = instrumentation.startActivitySync(Intent(context, com.lytree.qbank.ui.QuestionReviewActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(com.lytree.qbank.ui.QuestionReviewActivity.EXTRA_RECORD_ID, record)) as com.lytree.qbank.ui.QuestionReviewActivity
+            UiTestSync.awaitActivity(com.lytree.qbank.ui.QuestionReviewActivity::class.java, "解析页已显示") {
+                it.intent.getLongExtra(com.lytree.qbank.ui.QuestionReviewActivity.EXTRA_RECORD_ID, -1L) == record
+            }
+            UiTestSync.await("解析分页已完成装配") { onUi { (a.findViewById<ViewPager2>(R.id.pager).adapter?.itemCount ?: 0) >= 6 } }
+            fun jump(number: Int, direction: Int) {
+                onUi { (field(a, "cardAction") as View).performClick() }
+                val n = UiTestSync.visible(UiSelector().resourceId("com.lytree.qbank:id/tvNum").text(number.toString()), "解析答题卡第 $number 题")
+                val watch = watchMotion(a, a, direction)
+                assertTrue("点击解析题号 $number", n.click())
+                assertMotion(a, watch, "解析题号 $number 方向")
+                waitUntil("解析题号 $number 定位") { field(a, "currentPos") == number - 1 }
+            }
+            jump(3, +1)
+            jump(1, -1)
+        } finally {
+            UiTestSync.finishMatching { it is com.lytree.qbank.ui.QuestionReviewActivity &&
+                it.intent.getLongExtra(com.lytree.qbank.ui.QuestionReviewActivity.EXTRA_RECORD_ID, -1L) == record }
+            DbWrites.flush()
+            if (old is Boolean) prefs.edit().putBoolean("review_multi_browse", old).commit()
+            else prefs.edit().remove("review_multi_browse").commit()
+            if (record > 0) db.deleteRecord(record)
+            db.writableDatabase.delete("paper_questions", "paper_id=?", arrayOf(paperId.toString()))
+            db.writableDatabase.delete("papers", "id=?", arrayOf(paperId.toString()))
+            db.writableDatabase.delete("questions", "id BETWEEN ? AND ?", arrayOf(first.toString(), (first + 5).toString()))
+            db.close()
+        }
+    }
+
+    private class MotionWatch(val expectedSign: Int) {
+        val observed = java.util.concurrent.atomic.AtomicBoolean()
+        val wrong = java.util.concurrent.atomic.AtomicBoolean()
+        var target: View? = null
+        lateinit var listener: android.view.ViewTreeObserver.OnPreDrawListener
+    }
+
+    /** Observe actual rendered frames, not a guessed sleep within a 200ms transition. */
+    private fun watchMotion(a: android.app.Activity, owner: Any, sign: Int, pinned: View? = null): MotionWatch {
+        val watch = MotionWatch(sign)
+        onUi {
+            val motion = field(owner, "questionMotion")!!
+            watch.listener = android.view.ViewTreeObserver.OnPreDrawListener {
+                val target = field(motion, "active") as? View
+                if (target != null && target.alpha < 1f && kotlin.math.abs(target.translationX) > .1f) {
+                    watch.target = target
+                    val match = if (sign > 0) target.translationX > 0f else target.translationX < 0f
+                    if (match && (pinned == null || (pinned.translationX == 0f && pinned.alpha == 1f))) {
+                        watch.observed.set(true)
+                    } else watch.wrong.set(true)
+                }
+                true
+            }
+            a.window.decorView.viewTreeObserver.addOnPreDrawListener(watch.listener)
+        }
+        return watch
+    }
+
+    private fun stopWatch(a: android.app.Activity, watch: MotionWatch) {
+        onUi { a.window.decorView.viewTreeObserver.removeOnPreDrawListener(watch.listener) }
+    }
+
+    private fun assertMotion(a: android.app.Activity, watch: MotionWatch, label: String) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                UiTestSync.await(label, 2500) { watch.observed.get() }
+                assertFalse("$label: wrong direction or material moved", watch.wrong.get())
+                UiTestSync.await("$label: transforms reset", 2500) {
+                    onUi { watch.target?.let { it.alpha == 1f && it.translationX == 0f } ?: false }
+                }
+            } else {
+                // The system has disabled animators: the destination still arrives immediately.
+                Thread.sleep(250)
+                assertFalse("$label: system disabled animation", watch.observed.get())
+            }
+        } finally {
+            stopWatch(a, watch)
         }
     }
 

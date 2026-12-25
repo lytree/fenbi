@@ -96,6 +96,15 @@ class SplitPaneController(
     /** 这组第一题在整卷里的位置（0 起；右栏题号按整卷序号显示） */
     private var groupStartIndex = 0
     private var pager: ViewPager2? = null
+    private val questionMotion = QuestionSwitchMotion { inkOverlay.invalidate() }
+
+    private var motionEpoch = 0
+    private var locateEpoch = 0
+
+    fun cancelQuestionMotion() {
+        motionEpoch++
+        questionMotion.cancel()
+    }
     private var adapter: SheetAdapter? = null
 
     /** 分屏右栏的卡片索引：标记 / 收藏 / 笔记后只重绑那一张 */
@@ -162,6 +171,7 @@ class SplitPaneController(
     fun close() {
         if (!isOpen) return
         isOpen = false
+        cancelQuestionMotion()
         pendingIndex = null
         pager = null
         adapter = null
@@ -179,6 +189,7 @@ class SplitPaneController(
     }
 
     fun setPagingEnabled(enabled: Boolean) {
+        if (!enabled) cancelQuestionMotion()
         pager?.isUserInputEnabled = enabled
     }
 
@@ -191,6 +202,14 @@ class SplitPaneController(
         val adapter = SheetAdapter()
         pager.adapter = adapter
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING) cancelQuestionMotion()
+            }
+
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                inkOverlay.invalidate()
+            }
+
             override fun onPageSelected(position: Int) {
                 if (this@SplitPaneController.pager !== pager || position != pager.currentItem) return
                 val target = pages.getOrNull(position) ?: return
@@ -198,7 +217,8 @@ class SplitPaneController(
                 if (target.startIndex == groupStartIndex) return
                 applyGroup(target)
                 renderMaterial()
-                showQuestion(target.startIndex)
+                // Native ViewPager2 gesture already provides motion on the right side.
+                showQuestion(target.startIndex, animate = false)
             }
         })
 
@@ -306,10 +326,11 @@ class SplitPaneController(
      * 分屏里翻到某一题：同组滚到那张卡，跨组整页换过去（左栏材料跟着换）。
      * 收起后迟到的「自动下一题」之类的调用不会动当前题定位。
      */
-    fun showQuestion(index: Int) {
+    fun showQuestion(index: Int, animate: Boolean = true, from: Int = currentIndex()) {
         val activePager = pager ?: return
         val page = pages.indexOfFirst { it.contains(index) }
         if (page < 0) return
+        cancelQuestionMotion()
         setCurrentIndex(index)
         if (page != activePager.currentItem) {
             applyGroup(pages[page])
@@ -318,25 +339,32 @@ class SplitPaneController(
         }
         refreshProgress()
         onQuestionChanged(index)
-        locateAfterLayout(index)
+        locateAfterLayout(index, from = if (animate) from else index)
     }
 
     private var pendingIndex: Int? = null
 
-    private fun locateAfterLayout(index: Int) {
+    private fun locateAfterLayout(index: Int, from: Int = index) {
         val activePager = pager ?: return
         pendingIndex = index
+        val token = ++locateEpoch
+        val motionToken = motionEpoch
         val page = pages.indexOfFirst { it.contains(index) }
         fun attempt(remaining: Int) {
             activePager.doOnPreDraw {
-                if (pager !== activePager || pendingIndex != index) return@doOnPreDraw
-                if (activePager.currentItem != page || !scrollTo(index)) {
+                if (pager !== activePager || pendingIndex != index || token != locateEpoch) return@doOnPreDraw
+                val located = activePager.currentItem == page && scrollTo(index)
+                if (!located) {
                     if (remaining > 0) {
                         attempt(remaining - 1)
                         return@doOnPreDraw
                     }
                 }
                 pendingIndex = null
+                if (located && !inkOverlay.writeMode && currentIndex() == index && motionToken == motionEpoch) {
+                    // Animate only the question scroll pane; shared material and divider are untouched.
+                    currentScroll()?.let { questionMotion.play(it, from, index) }
+                }
                 inkOverlay.invalidate()
             }
             activePager.postInvalidateOnAnimation()
@@ -364,6 +392,7 @@ class SplitPaneController(
      */
     fun refresh() {
         if (!isOpen) return
+        cancelQuestionMotion()
         applyColors()
         adapter?.notifyDataSetChanged()
         renderMaterial()
