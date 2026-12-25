@@ -75,7 +75,7 @@ internal sealed class AssistantState : IDisposable
     {
         if(settings!=null&&!settings.IsClosed){settings.Activate();return;}
         SettingHost.Value=Host.Value;SettingOrigin.Value=Origin.Value;SettingMinutes.Value=Minutes.Value;SettingMessage.Value="";
-        var window=new NativeWindow("Fenbi · 设置",520,460);
+        var window=new NativeWindow("Fenbi · 设置",560,440);
         settings=window;window.Build=()=>AssistantView.SettingsPanel(this,window);
         window.Closed+=()=>{settings=null;};
         window.Activate();

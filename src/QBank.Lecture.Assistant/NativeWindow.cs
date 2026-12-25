@@ -14,7 +14,7 @@ internal sealed class State<T>(T initial)
 internal sealed unsafe class NativeWindow : IDisposable
 {
     const uint WM_APP=0x8000, WS_CHILD=0x40000000, WS_VISIBLE=0x10000000;
-    const uint Bg=0x00F8F5F6, White=0x00FFFFFF, Ink=0x002B2123, Accent=0x00A06476, Border=0x00E8DBDE, Muted=0x00705C62;
+    const uint Bg=0x00F7F6F6, White=0x00FFFFFF, Ink=0x002B2123, Accent=0x00A06476, Border=0x00DEDBDF, Muted=0x00625D62, Tint=0x00FAECF1, Hover=0x00F0EFEF, Pressed=0x00EAE8EA, Disabled=0x00E9E7E7, DisabledInk=0x00808080, AccentHover=0x008F5669, AccentPressed=0x00774759;
     static readonly Dictionary<nint,NativeWindow> windows=[];
     static readonly uint uiThread=GetCurrentThreadId();
     static readonly nint instance=GetModuleHandleW(null);
@@ -24,7 +24,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     readonly Dictionary<string,Control> controls=[];
     readonly Dictionary<nint,Control> handles=[];
     readonly bool rail;
-    nint font,titleFont;
+    nint font,titleFont,sectionFont;
     int dpi=96,scroll,contentHeight,viewHeight,viewWidth;
     bool rendering,queued,closed;
     internal nint Handle {get;private set;}
@@ -37,7 +37,7 @@ internal sealed unsafe class NativeWindow : IDisposable
     internal int Width=>Math.Max(100,viewWidth*96/dpi);
     internal int Scale(int v)=>v*dpi/96;
     internal record Item(string Key,string Kind,string Text,int X,int Y,int W,int H,Action? Click=null,Action<string>? Changed=null,bool Selected=false,bool Enabled=true,byte[]? Image=null);
-    sealed class Control(nint handle,Item item){internal nint H=handle;internal Item Item=item;internal int X=int.MinValue,Y=int.MinValue,W,Ht;internal byte[]? Image;internal nint Bitmap;internal void Release(){if(Bitmap!=0){DeleteObject(Bitmap);Bitmap=0;}Image=null;}}
+    sealed class Control(nint handle,Item item){internal nint H=handle;internal Item Item=item;internal int X=int.MinValue,Y=int.MinValue,W,Ht;internal bool Hovered;internal byte[]? Image;internal nint Bitmap;internal void Release(){if(Bitmap!=0){DeleteObject(Bitmap);Bitmap=0;}Image=null;}}
     readonly List<Item> items=[];
     int end;
     internal NativeWindow(string title,int width,int height,bool rail=false,nint owner=0)
@@ -58,10 +58,14 @@ internal sealed unsafe class NativeWindow : IDisposable
         if(Handle==0)throw new InvalidOperationException("无法创建 Win32 控制窗口");
         windows.Add(Handle,this);
         dpi=(int)GetDpiForWindow(Handle);if(dpi<=0)dpi=96;Fonts();
+        // DWM owns the native caption and Windows 11 rounded corners.
+        int corner=rail?3:2;DwmSetWindowAttribute(Handle,33,ref corner,4);
+        int caption=unchecked((int)Bg);DwmSetWindowAttribute(Handle,35,ref caption,4);
+        int captionText=unchecked((int)Ink);DwmSetWindowAttribute(Handle,36,ref captionText,4);
         if(!rail){GetWindowRect(Handle,out var r);int w=r.R-r.L,h=r.B-r.T;SetWindowPos(Handle,0,Math.Max(0,(GetSystemMetrics(0)-w)/2),Math.Max(0,(GetSystemMetrics(1)-h)/2),0,0,0x15);}
     }
-    void Fonts(){if(font!=0)DeleteObject(font);if(titleFont!=0)DeleteObject(titleFont);font=MakeFont(14,400);titleFont=MakeFont(22,600);}
-    nint MakeFont(int size,int weight)=>CreateFontW(-Scale(size),0,0,0,weight,0,0,0,1,0,0,5,0,"Microsoft YaHei UI");
+    void Fonts(){if(font!=0)DeleteObject(font);if(titleFont!=0)DeleteObject(titleFont);if(sectionFont!=0)DeleteObject(sectionFont);font=MakeFont(14,400);titleFont=MakeFont(24,600);sectionFont=MakeFont(14,600);}
+    nint MakeFont(int size,int weight)=>CreateFontW(-Scale(size),0,0,0,weight,0,0,0,1,0,0,5,0,"Segoe UI Variable Text");
     internal static void RefreshAll(){if(GetCurrentThreadId()!=uiThread)return;foreach(var w in windows.Values.ToArray())w.Schedule();}
     void Schedule(){if(closed||queued)return;queued=true;PostMessageW(Handle,WM_APP+2,0,0);}
     internal void Post(Action a){if(closed)return;if(GetCurrentThreadId()==uiThread){a();return;}Enqueue(a);} internal void Enqueue(Action a){if(closed)return;queue.Enqueue(a);PostMessageW(Handle,WM_APP+1,0,0);}
@@ -87,22 +91,23 @@ internal sealed unsafe class NativeWindow : IDisposable
             foreach(var key in controls.Keys.Where(k=>!active.Contains(k)).ToArray()){var c=controls[key];handles.Remove(c.H);controls.Remove(key);DestroyWindow(c.H);c.Release();}
             foreach(var item in items)
             {
-                bool isEdit=item.Kind is "edit" or "password";bool button=item.Kind=="button";
+                bool isEdit=item.Kind is "edit" or "password";bool button=item.Kind is "button" or "accent" or "pivot" or "choice" or "danger";
                 if(!controls.TryGetValue(item.Key,out var c))
                 {
-                    uint style=WS_CHILD|WS_VISIBLE|(button?0x10000u|0x0Bu:isEdit?0x10000u|0x80u|(item.Kind=="password"?0x20u:0):0u);
-                    var h=CreateWindowExW(isEdit?0x200u:0u,button?"BUTTON":isEdit?"EDIT":"STATIC",item.Text,style,0,0,1,1,Handle,0,instance,0);
+                    bool frame=item.Kind=="fieldframe";uint style=WS_CHILD|WS_VISIBLE|(button?0x10000u|0x0Bu:isEdit?0x10000u|0x80u|(item.Kind=="password"?0x20u:0):frame?0x0400010Du:0u);
+                    var h=CreateWindowExW(0,button?"BUTTON":isEdit?"EDIT":"STATIC",item.Text,style,0,0,1,1,Handle,0,instance,0);
                     if(h==0)throw new InvalidOperationException("Win32 子控件创建失败");c=new Control(h,item);controls[item.Key]=c;handles[h]=c;
-                    if(isEdit)SendMessageW(h,0x00C5,item.Kind=="password"?256:4096,0);
+                    if(isEdit){SendMessageW(h,0x00C5,item.Kind=="password"?256:4096,0);SetWindowTheme(h,"Explorer",null);}
+                    if(button||isEdit)SetWindowSubclass(h,(nint)(delegate* unmanaged[Stdcall]<nint,uint,nint,nint,nuint,nuint,nint>)&ControlProc,1,0);
                 }
                 var old=c.Item; c.Item=item;
                 if(old.Text!=item.Text&&(!isEdit||TextOf(c.H)!=item.Text))SetWindowTextW(c.H,item.Text);
                 if(old.Image!=item.Image||c.Image!=item.Image){c.Release();c.Image=item.Image;if(item.Image!=null)c.Bitmap=LoadBitmap(item.Image);}
                 if(old.Selected!=item.Selected||old.Enabled!=item.Enabled||old.Text!=item.Text||old.Image!=item.Image)InvalidateRect(c.H,0,true);
                 if(IsWindowEnabled(c.H)!=item.Enabled)EnableWindow(c.H,item.Enabled);
-                var desiredFont=item.Kind=="title"?titleFont:font;if(SendMessageW(c.H,0x31,0,0)!=desiredFont)SendMessageW(c.H,0x30,desiredFont,1);
-                int y=Scale(item.Y)-scroll;
-                int x=Scale(item.X),cw=Math.Max(1,Scale(item.W)),ch=Math.Max(1,Scale(item.H));if(c.X!=x||c.Y!=y||c.W!=cw||c.Ht!=ch){SetWindowPos(c.H,0,x,y,cw,ch,0x14);c.X=x;c.Y=y;c.W=cw;c.Ht=ch;}
+                var desiredFont=item.Kind=="title"?titleFont:item.Kind=="section"?sectionFont:font;if(SendMessageW(c.H,0x31,0,0)!=desiredFont)SendMessageW(c.H,0x30,desiredFont,1);
+                if(isEdit)SendMessageW(c.H,0x00D3,3,0);int y=Scale(item.Y)-scroll;
+                int x=Scale(item.X),cw=Math.Max(1,Scale(item.W)),ch=Math.Max(1,Scale(item.H));if(c.X!=x||c.Y!=y||c.W!=cw||c.Ht!=ch){SetWindowPos(c.H,item.Kind=="fieldframe"?1:0,x,y,cw,ch,item.Kind=="fieldframe"?0x10u:0x14u);c.X=x;c.Y=y;c.W=cw;c.Ht=ch;}
                 bool visible=y+Scale(item.H)>0&&y<viewHeight;bool hasVisible=(GetWindowLongPtrW(c.H,-16).ToInt64()&WS_VISIBLE)!=0;if(visible!=hasVisible)ShowWindow(c.H,visible?4:0);
             }
         }
@@ -113,15 +118,59 @@ internal sealed unsafe class NativeWindow : IDisposable
     void Draw(ref DrawItem d)
     {
         if(!handles.TryGetValue(d.Hwnd,out var c))return;var i=c.Item;bool disabled=(d.State&4)!=0, pressed=(d.State&1)!=0;
-        uint fill=disabled?0x00F0EDF0:i.Selected?(pressed?0x00774759:Accent):pressed?0x00F8E7EE:White;
-        nint brush=CreateSolidBrush(fill),pen=CreatePen(0,1,i.Selected?Accent:Border);
+        if(i.Kind=="fieldframe"){DrawField(ref d,i);return;}
+        bool pivot=i.Kind=="pivot",choice=i.Kind=="choice",accent=i.Kind=="accent",danger=i.Kind=="danger";
+        bool selected=i.Selected&&!accent;
+        uint fill=disabled?(accent?Disabled:Bg):accent?(pressed?AccentPressed:c.Hovered?AccentHover:Accent):pivot?(pressed?Pressed:c.Hovered?Hover:Bg):selected?(pressed?Pressed:Tint):pressed?Pressed:c.Hovered?Hover:White;
+        uint outline=accent?fill:pivot?fill:selected?Accent:Border;
+        FillRect(d.Dc,ref d.Rect,bgBrush);
+        nint brush=CreateSolidBrush(fill),pen=CreatePen(0,1,outline);
         var oldB=SelectObject(d.Dc,brush);var oldP=SelectObject(d.Dc,pen);
         RoundRect(d.Dc,d.Rect.L,d.Rect.T,d.Rect.R,d.Rect.B,Scale(8),Scale(8));SelectObject(d.Dc,oldB);SelectObject(d.Dc,oldP);DeleteObject(brush);DeleteObject(pen);
-        SetBkMode(d.Dc,1);SetTextColor(d.Dc,disabled?0x00989898:i.Selected?White:Ink);var oldF=SelectObject(d.Dc,font);
+        SetBkMode(d.Dc,1);SetTextColor(d.Dc,disabled?DisabledInk:accent?White:danger?0x002626B6:selected?0x00834A5B:Ink);var oldF=SelectObject(d.Dc,accent||selected?sectionFont:font);
         var rect=d.Rect;rect.L+=Scale(6);rect.R-=Scale(6);
         if(c.Bitmap!=0){nint dc=CreateCompatibleDC(d.Dc);var old=SelectObject(dc,c.Bitmap);GetObjectW(c.Bitmap,sizeof(Bitmap),out var b);int maxW=rect.R-rect.L,maxH=rect.B-rect.T-Scale(24);if(b.Width>0&&b.Height>0&&maxH>0){double f=Math.Min((double)maxW/b.Width,(double)maxH/b.Height);int w=(int)(b.Width*f),h=(int)(b.Height*f);SetStretchBltMode(d.Dc,4);StretchBlt(d.Dc,rect.L+(maxW-w)/2,rect.T+Scale(3),w,h,dc,0,0,b.Width,b.Height,0x00CC0020);}SelectObject(dc,old);DeleteDC(dc);rect.T=rect.B-Scale(22);}
         DrawTextW(d.Dc,i.Text,-1,ref rect,0x00000001|0x00000004|0x20|0x8000|0x800);SelectObject(d.Dc,oldF);
-        if((d.State&0x10)!=0){var focus=d.Rect;focus.L+=3;focus.T+=3;focus.R-=3;focus.B-=3;DrawFocusRect(d.Dc,ref focus);}
+        if(pivot&&selected&&!disabled){var underline=d.Rect;int center=(underline.L+underline.R)/2;underline.L=center-Scale(15);underline.R=center+Scale(15);underline.T=underline.B-Scale(3);var indicator=CreateSolidBrush(Accent);FillRect(d.Dc,ref underline,indicator);DeleteObject(indicator);}
+        if(choice&&selected&&!disabled){var stripe=d.Rect;stripe.L+=Scale(3);stripe.R=stripe.L+Scale(3);stripe.T+=Scale(8);stripe.B-=Scale(8);var indicator=CreateSolidBrush(Accent);FillRect(d.Dc,ref stripe,indicator);DeleteObject(indicator);}
+        if((d.State&0x10)!=0){var focus=d.Rect;focus.L+=Scale(3);focus.T+=Scale(3);focus.R-=Scale(3);focus.B-=Scale(3);DrawFocusRect(d.Dc,ref focus);}
+    }
+    void DrawField(ref DrawItem d,Item item)
+    {
+        string key=item.Key[..^6];bool focus=GetFocus()==ControlHandle(key);
+        int dcState=SaveDC(d.Dc);
+        // PrintWindow may print overlapping siblings in an implementation-defined order.
+        // Never paint over the actual native edit's text/caret rectangle.
+        if(dcState!=0&&controls.TryGetValue(key,out var edit)&&controls.TryGetValue(item.Key,out var frame))
+            ExcludeClipRect(d.Dc,edit.X-frame.X,edit.Y-frame.Y,edit.X-frame.X+edit.W,edit.Y-frame.Y+edit.Ht);
+        FillRect(d.Dc,ref d.Rect,bgBrush);
+        var brush=CreateSolidBrush(White);var pen=CreatePen(0,1,focus?Accent:Border);
+        var oldB=SelectObject(d.Dc,brush);var oldP=SelectObject(d.Dc,pen);
+        RoundRect(d.Dc,d.Rect.L,d.Rect.T,d.Rect.R,d.Rect.B,Scale(8),Scale(8));
+        SelectObject(d.Dc,oldB);SelectObject(d.Dc,oldP);DeleteObject(brush);DeleteObject(pen);
+        var bottom=d.Rect;bottom.L+=Scale(4);bottom.R-=Scale(4);bottom.T=bottom.B-Scale(focus?2:1);
+        brush=CreateSolidBrush(focus?Accent:0x009E989B);FillRect(d.Dc,ref bottom,brush);DeleteObject(brush);if(dcState!=0)RestoreDC(d.Dc,dcState);
+    }
+    internal void FocusField(string key){var h=ControlHandle(key);if(h!=0)SetFocus(h);}
+    [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
+    static nint ControlProc(nint h,uint m,nint w,nint l,nuint id,nuint data)
+    {
+        try
+        {
+            if(windows.TryGetValue(GetParent(h),out var win)&&win.handles.TryGetValue(h,out var c))
+            {
+                if(m is 0x0007 or 0x0008){var frame=win.ControlHandle(c.Item.Key+":frame");if(frame!=0)InvalidateRect(frame,0,false);}
+                if(m==0x0200&&!c.Hovered&&c.Item.Kind is not ("edit" or "password"))
+                {
+                    MouseTracking track=new(){Size=(uint)sizeof(MouseTracking),Flags=2,Hwnd=h};
+                    if(TrackMouseEvent(ref track)){c.Hovered=true;InvalidateRect(h,0,false);}
+                }
+                else if(m is 0x02A3 or 0x000A){c.Hovered=false;InvalidateRect(h,0,false);}
+            }
+            if(m==0x0082)RemoveWindowSubclass(h,(nint)(delegate* unmanaged[Stdcall]<nint,uint,nint,nint,nuint,nuint,nint>)&ControlProc,id);
+        }
+        catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+        return DefSubclassProc(h,m,w,l);
     }
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
     static nint WndProc(nint h,uint m,nint w,nint l)
@@ -138,7 +187,7 @@ internal sealed unsafe class NativeWindow : IDisposable
                 case 0x02E0: a.dpi=(int)(w&0xffff);var r=*(Rect*)l;SetWindowPos(h,0,r.L,r.T,r.R-r.L,r.B-r.T,0x14);a.Fonts();a.Refresh();return 0;
                 case 0x0024:if(!a.rail){var p=(MinMax*)l;p->MinTrack.X=a.Scale(480);p->MinTrack.Y=a.Scale(400);}return 0;
                 case 0x0010:if(a.CloseRequested?.Invoke()!=true)a.Close();return 0;
-                case 0x0002:a.closed=true;windows.Remove(h);a.Handle=0;foreach(var c in a.controls.Values)c.Release();a.controls.Clear();a.handles.Clear();if(a.font!=0)DeleteObject(a.font);if(a.titleFont!=0)DeleteObject(a.titleFont);a.Closed?.Invoke();return 0;
+                case 0x0002:a.closed=true;windows.Remove(h);a.Handle=0;foreach(var c in a.controls.Values)c.Release();a.controls.Clear();a.handles.Clear();if(a.font!=0)DeleteObject(a.font);if(a.titleFont!=0)DeleteObject(a.titleFont);if(a.sectionFont!=0)DeleteObject(a.sectionFont);a.Closed?.Invoke();return 0;
                 case 0x0111:
                     if(!a.rendering&&a.handles.TryGetValue(l,out var ctl))
                     {int code=(int)((w.ToInt64()>>16)&0xffff);if(code==0)ctl.Item.Click?.Invoke();else if(code==0x300)ctl.Item.Changed?.Invoke(TextOf(ctl.H));}
@@ -167,7 +216,18 @@ internal sealed unsafe class NativeWindow : IDisposable
         try{ShowWindow(Handle,4);UpdateWindow(Handle);PrintWindow(Handle,dc,0);SendMessageW(Handle,0x0317,dc,0x1e);if(GdipCreateBitmapFromHBITMAP(bitmap,0,out var image)==0){try{var png=new Guid("557cf406-1a04-11d3-9a73-0000f81ef32e");GdipSaveImageToFile(image,output,ref png,0);}finally{GdipDisposeImage(image);}}}
         finally{SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(0,screen);}
     }
-    internal nint ControlHandle(string key)=>controls.TryGetValue(key,out var c)?c.H:0; internal bool ClickTest(string key){var h=ControlHandle(key);if(h==0)return false;SendMessageW(h,0xF5,0,0);Refresh();return true;} internal bool EditTest(string key,string value){var h=ControlHandle(key);return h!=0&&SetWindowTextW(h,value);} internal bool MaskedTest(string key)=>ControlHandle(key)!=0&&(GetWindowLongPtrW(ControlHandle(key),-16).ToInt64()&0x20)!=0; internal void CloseTest()=>SendMessageW(Handle,0x10,0,0); internal void TraySelectTest()=>SendMessageW(Handle,NativeTray.Callback,0,0x203); internal void ResetScroll(){scroll=0;Schedule();}
+    internal nint ControlHandle(string key)=>controls.TryGetValue(key,out var c)?c.H:0; internal bool ClickTest(string key){var h=ControlHandle(key);if(h==0)return false;SendMessageW(h,0xF5,0,0);Refresh();return true;} internal bool EditTest(string key,string value){var h=ControlHandle(key);return h!=0&&SetWindowTextW(h,value);} internal bool MaskedTest(string key)=>ControlHandle(key)!=0&&(GetWindowLongPtrW(ControlHandle(key),-16).ToInt64()&0x20)!=0; internal bool HoverTest(string key){var h=ControlHandle(key);if(h==0||!handles.TryGetValue(h,out var c))return false;SendMessageW(h,0x0200,0,0);bool entered=c.Hovered;SendMessageW(h,0x02A3,0,0);return entered&&!c.Hovered;} internal string KindTest(string key)=>controls.TryGetValue(key,out var c)?c.Item.Kind:""; internal void CloseTest()=>SendMessageW(Handle,0x10,0,0); internal void TraySelectTest()=>SendMessageW(Handle,NativeTray.Callback,0,0x203); internal void ResetScroll(){scroll=0;Schedule();}
+    [StructLayout(LayoutKind.Sequential)]struct MouseTracking{public uint Size,Flags;public nint Hwnd;public uint HoverTime;}
+    [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(nint hwnd,int attribute,ref int value,int size);
+    [DllImport("uxtheme.dll",CharSet=CharSet.Unicode)]static extern int SetWindowTheme(nint hwnd,string? app,string? id);
+    [DllImport("comctl32.dll")]static extern bool SetWindowSubclass(nint hwnd,nint proc,nuint id,nuint data);
+    [DllImport("comctl32.dll")]static extern bool RemoveWindowSubclass(nint hwnd,nint proc,nuint id);
+    [DllImport("comctl32.dll")]static extern nint DefSubclassProc(nint hwnd,uint message,nint w,nint l);
+    [DllImport("user32.dll")]static extern nint GetParent(nint hwnd);
+    [DllImport("user32.dll")]static extern nint GetFocus();
+    [DllImport("user32.dll")]static extern nint SetFocus(nint hwnd);
+    [DllImport("user32.dll")]static extern bool TrackMouseEvent(ref MouseTracking tracking);
+    [DllImport("user32.dll")]static extern int FillRect(nint dc,ref Rect rect,nint brush);
     [StructLayout(LayoutKind.Sequential)]struct Startup{public uint Version;public nint Callback;public int SuppressThread,SuppressCodecs;}
     [StructLayout(LayoutKind.Sequential)]struct WndClass{public uint Size,Style;public nint Proc;public int ClsExtra,WndExtra;public nint Instance,Icon,Cursor,Background,Menu,Name,SmallIcon;}
     [StructLayout(LayoutKind.Sequential)]struct Rect{public int L,T,R,B;}
@@ -218,6 +278,9 @@ internal sealed unsafe class NativeWindow : IDisposable
     [DllImport("user32.dll")]static extern bool PrintWindow(nint h,nint dc,uint flags);
     [DllImport("user32.dll")]static extern nint GetDC(nint h);
     [DllImport("user32.dll")]static extern int ReleaseDC(nint h,nint dc);
+    [DllImport("gdi32.dll")]static extern int SaveDC(nint dc);
+    [DllImport("gdi32.dll")]static extern bool RestoreDC(nint dc,int pos);
+    [DllImport("gdi32.dll")]static extern int ExcludeClipRect(nint dc,int l,int t,int r,int b);
     [DllImport("gdi32.dll")]static extern nint CreateSolidBrush(uint c);
     [DllImport("gdi32.dll")]static extern nint CreatePen(int style,int width,uint color);
     [DllImport("gdi32.dll")]static extern bool DeleteObject(nint o);

@@ -35,6 +35,9 @@ internal static class Smoke
             {
                 var w=state.Main;
                 Require(w.ControlHandle("path")!=0&&w.ControlHandle("open")!=0,"real native main HWNDs",log);
+                Require(w.KindTest("local")=="pivot"&&w.KindTest("center")=="pivot"&&w.KindTest("open")=="accent","Fluent pivot and primary action roles",log);
+                Require(w.ControlHandle("path:frame")!=0&&w.KindTest("path:frame")=="fieldframe","Fluent field frame wraps real native edit",log);
+                Require(w.HoverTest("local"),"native mouse hover and leave update Fluent button state",log);
                 Require(w.EditTest("path",@"C:\synthetic\lesson.pptx")&&state.PathField.Value.EndsWith("lesson.pptx"),"native edit EN_CHANGE updates state",log);
                 w.Capture(Path.Combine(output,"local.png"));
                 Require(w.ClickTest("center")&&state.Tab.Value==1&&w.ControlHandle("origin")==0&&w.ControlHandle("login")!=0,"native button BM_CLICK switches center tab",log);
@@ -50,6 +53,7 @@ internal static class Smoke
                 state.Tray.InvokeTest(NativeTray.Settings);
                 var settings=state.SettingsWindow??throw new InvalidOperationException("settings window missing");
                 Require(settings.IsVisible&&settings.ControlHandle("origin")!=0&&settings.ControlHandle("minutes")!=0&&settings.ControlHandle("savesettings")!=0,"tray command opens native settings window",log);
+                Require(settings.KindTest("savesettings")=="accent"&&settings.KindTest("hostlabel")=="section","Fluent settings typography and primary action",log);
                 Require(settings.EditTest("minutes","0")&&settings.ClickTest("savesettings")&&state.SettingsWindow!=null&&state.SettingMessage.Value.Length>0,"invalid default timer rejected without commit",log);
                 Require(settings.EditTest("origin","https://synthetic.example")&&settings.EditTest("minutes","15")&&settings.ClickTest("savesettings")&&state.SettingsWindow==null&&state.Origin.Value=="https://synthetic.example"&&state.Minutes.Value=="15","save preferences from settings",log);
                 var profileDir=Path.Combine(output,"preferences");

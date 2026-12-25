@@ -53,7 +53,7 @@ internal static class Program
     }
     static int RunWindows()
     {
-        using var main=new NativeWindow("Fenbi PPT 放映助手",540,460);
+        using var main=new NativeWindow("Fenbi PPT 放映助手",580,460);
         using var state=new AssistantState(main,Initial,SmokeArgs!=null?Path.Combine(Path.GetFullPath(SmokeArgs[^1]),"preferences"):null);
         Ui=state;main.Build=()=>AssistantView.ControlPanel(state,main);state.InstallTray();
         main.Closed+=()=>{state.Dispose();NativeWindow.Quit();};
