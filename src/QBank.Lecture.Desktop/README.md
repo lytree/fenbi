@@ -11,4 +11,4 @@
 
 详见 [Web 统一 PPTX 与轻量放映助手](../../docs/54-Web统一PPTX与轻量放映助手.md)。
 
-通知区域设置：[Windows PPT 助手托盘与设置](../../docs/55-Windows-PPT助手托盘与设置.md)。
+通知区域及单行工具栏：[Windows PPT 助手托盘与设置](../../docs/55-Windows-PPT助手托盘与设置.md)。

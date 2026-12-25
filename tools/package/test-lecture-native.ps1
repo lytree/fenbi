@@ -31,7 +31,7 @@ function Invoke-Smoke([string]$mode,[string]$resultDir,[int]$count,[string]$hwnd
     }
 }
 Invoke-Smoke '--smoke-model' (Join-Path $out 'model') 6
-Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 25
+Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 27
 if ($CrossProcess) {
     $under = Join-Path $out 'underlay'
     $owner = Start-Process -FilePath $exe -ArgumentList @('--smoke-underlay',(Quote $under)) -WindowStyle Hidden -PassThru
@@ -42,7 +42,7 @@ if ($CrossProcess) {
         if (!(Test-Path -LiteralPath $marker)) { throw 'No synthetic owner window' }
         $value = (Get-Content -LiteralPath $marker -Raw).Trim()
         if ($value -notmatch '^[1-9][0-9]*$') { throw 'Invalid synthetic owner window handle' }
-        Invoke-Smoke '--smoke-native' (Join-Path $out 'native') 16 $value
+        Invoke-Smoke '--smoke-native' (Join-Path $out 'native') 18 $value
     } finally {
         if (Test-Path -LiteralPath $under -PathType Container) { [IO.File]::WriteAllText((Join-Path $under 'stop-underlay'),'stop') }
         if (!$owner.WaitForExit(5000)) { Stop-Process -Id $owner.Id -ErrorAction SilentlyContinue }

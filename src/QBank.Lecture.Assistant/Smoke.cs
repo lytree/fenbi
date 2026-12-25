@@ -34,53 +34,47 @@ internal static class Smoke
             if(args[0]=="--smoke-ui")
             {
                 var w=state.Main;
-                Require(!w.IsVisible,"resident starts without a document launcher window",log);
-                Require(w.ControlHandle("path")==0&&w.ControlHandle("open")==0&&w.ControlHandle("login")==0&&w.ControlHandle("center")==0,"no file chooser or Web login in resident UI",log);
+                Require(!w.IsVisible,"resident starts without a launcher or settings page",log);
+                Require(w.ControlHandle("path")==0&&w.ControlHandle("open")==0&&w.ControlHandle("login")==0&&w.ControlHandle("fallbacksettings")==0,"no file loading or settings UI",log);
                 Require(!state.ProbeForeground(w.Handle,true)&&!state.Connected.Value,"non Office foreground never attaches or starts Office",log);
-                Require(state.Tray!=null&&state.Tray.MenuCountTest()==5,"real native tray menu for detect settings pause and exit",log);
+                Require(state.Tray!=null&&state.Tray.MenuCountTest()==4,"actual tray contains resume pause exit only",log);
                 log.Add("Shell notification icon registered="+state.Tray!.Available);
                 state.Tray.InvokeTest(NativeTray.Hide);
-                Require(state.WatchingPaused,"tray pauses automatic annotation",log);
+                Require(state.WatchingPaused,"tray pauses detection",log);
                 state.Tray.InvokeTest(NativeTray.Open);
-                Require(!state.WatchingPaused&&(!state.Tray.Available||!w.IsVisible),"tray resumes without opening a launcher",log);
+                Require(!state.WatchingPaused&&(!state.Tray.Available||!w.IsVisible),"tray resumes without opening a page",log);
                 w.Hide();
-                state.Tray.InvokeTest(NativeTray.Settings);
-                var settings=state.SettingsWindow??throw new InvalidOperationException("settings window missing");
-                Require(settings.IsVisible&&settings.ControlHandle("minutes")!=0&&settings.ControlHandle("savesettings")!=0&&settings.ControlHandle("origin")==0,"tray settings contains timer without center credentials",log);
-                Require(settings.KindTest("savesettings")=="accent"&&settings.KindTest("minutes:frame")=="fieldframe","Fluent settings action and field",log);
-                Require(settings.HoverTest("cancelsettings"),"Fluent hover leave updates native button",log);
-                Require(settings.EditTest("minutes","0")&&settings.ClickTest("savesettings")&&state.SettingsWindow!=null&&state.SettingMessage.Value.Length>0,"invalid timer rejected",log);
-                Require(settings.EditTest("minutes","15")&&settings.ClickTest("savesettings")&&state.SettingsWindow==null&&state.Minutes.Value=="15","save timer in tray settings",log);
-                var profileDir=Path.Combine(output,"preferences");
-                var saved=AssistantPreferences.Load(Path.Combine(profileDir,"assistant-settings.txt"),Path.Combine(profileDir,"trusted-origin.txt"),state.Hosts);
-                Require(saved.Minutes==15&&File.ReadAllLines(Path.Combine(profileDir,"assistant-settings.txt")).Length==3,"preferences persisted without credentials",log);
-                state.Tray.InvokeTest(NativeTray.Settings);settings=state.SettingsWindow!;
-                settings.Capture(Path.Combine(output,"settings.png"));
-                Require(settings.EditTest("minutes","30")&&settings.ClickTest("cancelsettings")&&state.Minutes.Value=="15","cancel preserves original settings",log);
-                if(state.Tray.Available){w.TraySelectTest();Require(!w.IsVisible&&!w.IsClosed,"tray select does not open removed page",log);}
-                else Require(w.ControlHandle("fallbacksettings")!=0,"shell fallback remains reachable",log);
-                state.HasOverlay.Value=true;
-                using var rail=new NativeWindow("测试批注",112,400,true,w.Handle);rail.Build=()=>AssistantView.Rail(state,rail,true);rail.Show();
-                var left=new[]{("browse","浏览"),("red","红笔"),("blue","蓝笔"),("purple","紫笔"),("highlight","荧光笔"),("eraser","橡皮"),("undo","撤销"),("redo","重做"),("spot","聚光"),("laser","激光"),("curtain","遮幕"),("zoom","框选放大"),("clear","清屏"),("black","黑屏 / 恢复"),("white","白屏 / 恢复")};
-                Require(left.All(t=>rail.IconTest(t.Item1,t.Item2))&&rail.TipCountTest()==left.Length,"all annotation icons retain native button names and tooltip registration",log);
-                Require(rail.ControlHandle("railtitle")==0&&rail.ControlHandle("effects")==0&&rail.ControlHandle("railnotice")==0,"no visible annotation tool labels or section titles",log);
-                Require(rail.HoverTest("browse"),"icon hover states use real Win32 messages",log);
-                using var rightRail=new NativeWindow("测试放映",112,412,true,w.Handle);rightRail.Build=()=>AssistantView.Rail(state,rightRail,false);rightRail.Show();
-                var right=new[]{("prev","上一页"),("next","下一页"),("overview","缩略图目录"),("board","白板"),("capture","截图 PNG"),("timerreset","重置计时"),("timertoggle","开始计时"),("end","结束放映"),("detach","关闭工具")};
-                Require(right.All(t=>rightRail.IconTest(t.Item1,t.Item2))&&rightRail.TipCountTest()==right.Length,"playback icons have native accessible names and tooltips",log);
-                Require(rightRail.ControlHandle("minutes")==0&&rightRail.ControlHandle("railtitle")==0&&rightRail.ControlHandle("railnotice")==0,"only page and timer counters remain visible",log);
-                Require(rightRail.ClickTest("timertoggle")&&state.TimerRunning&&rightRail.IconTest("timertoggle","暂停计时"),"play changes into pause icon and tooltip",log);
-                Require(rightRail.ClickTest("timertoggle")&&!state.TimerRunning&&rightRail.IconTest("timertoggle","开始计时")&&rightRail.TipCountTest()==right.Length,"pause changes to play without leaking tooltip",log);
-                state.BoardVisible.Value=true;rightRail.Refresh();
-                Require(rightRail.IconTest("board","返回幻灯片")&&rightRail.IconTest("prevboard","上一板")&&rightRail.IconTest("nextboard","下一板"),"whiteboard navigation icon and dynamic tooltips",log);
-                rightRail.Capture(Path.Combine(output,"rail-board.png"));
-                state.BoardVisible.Value=false;rightRail.Refresh();
-                Require(rightRail.TipCountTest()==right.Length&&rightRail.ControlHandle("prevboard")==0,"whiteboard tooltip resources removed after returning",log);
-                rightRail.Capture(Path.Combine(output,"rail-right.png"));
-                rail.Capture(Path.Combine(output,"rail.png"));
-                using var overview=new NativeWindow("测试总览",720,620);state.Thumbs.Value=[new AssistantState.Thumb(1,File.ReadAllBytes(Path.Combine(output,"settings.png")))];overview.Build=()=>AssistantView.Overview(state,overview);overview.Show();
-                Require(overview.ControlHandle("thumb:1")!=0,"native thumbnail owner-draw control",log);
-                state.Tray.InvokeTest(NativeTray.Exit);Require(w.IsClosed&&!state.Tray.Available,"explicit tray exit unregisters notification icon",log);
+                if(state.Tray.Available){w.TraySelectTest();Require(!w.IsVisible&&!w.IsClosed,"tray select has no settings page",log);}
+                else Require(w.ControlHandle("resume")!=0&&w.ControlHandle("pause")!=0&&w.ControlHandle("exit")!=0,"shell fallback has only status controls",log);
+                state.HasOverlay.Value=true;state.PageText.Value="12 / 30";
+                using var bar=new NativeWindow("测试单行批注",520,58,true,w.Handle,strip:true);bar.Build=()=>AssistantView.Toolbar(state,bar);bar.Show();
+                var primary=new[]{("prev","上一页"),("next","下一页"),("browse","浏览"),("pen","红笔"),("highlight","荧光笔"),("eraser","橡皮"),("undo","撤销"),("redo","重做"),("board","白板"),("more","更多工具"),("detach","关闭工具")};
+                Require(primary.All(t=>bar.IconTest(t.Item1,t.Item2))&&bar.TipCountTest()==primary.Length,"essential icons retain native accessible names and tooltips",log);
+                Require(bar.SingleRowTest(11)&&bar.ControlHandle("pos")!=0,"one row of 11 icons and one numeric counter without scroll",log);
+                Require(bar.ControlHandle("clock")==0&&bar.ControlHandle("clear")==0&&bar.ControlHandle("spot")==0&&bar.ControlHandle("railtitle")==0,"secondary actions and headings not visible",log);
+                Require(bar.HoverTest("browse"),"native hover state for icon",log);
+                Require(new[]{"蓝笔","清屏","聚光","截图 PNG","结束放映","开始计时"}.All(name=>NativeToolMenu.Test(AssistantView.More(state),name)),"native More menu contains secondary actions",log);
+                Require(NativeToolMenu.Test(AssistantView.More(state),"15 分钟",true)&&state.Clock.Value=="15:00"&&state.Minutes.Value=="15","timer preset invoked through native menu route",log);
+                Require(NativeToolMenu.Test(AssistantView.More(state),"开始计时",true)&&state.TimerRunning&&NativeToolMenu.Test(AssistantView.More(state),"暂停计时",true)&&!state.TimerRunning,"timer start pause through More",log);
+                Require(!File.Exists(Path.Combine(output,"preferences","assistant-settings.txt")),"no preferences written by menu or resident",log);
+                state.PenColor.Value=0xff2563eb;state.Tool.Value="Pen";bar.Refresh();
+                Require(bar.IconTest("pen","蓝笔")&&bar.TipCountTest()==primary.Length,"selected current pen changes icon name without extra color buttons",log);
+                state.BoardVisible.Value=true;state.BoardPage.Value=4;bar.Refresh();
+                Require(bar.IconTest("prev","上一板")&&bar.IconTest("next","下一板")&&bar.IconTest("board","返回幻灯片")&&bar.SingleRowTest(11),"whiteboard navigation reuses row without new buttons",log);
+                Require(bar.ClickTest("next")&&state.BoardPage.Value==5,"actual native next button navigates board page",log);
+                bar.Capture(Path.Combine(output,"toolbar-board.png"));
+                state.BoardVisible.Value=false;state.PenColor.Value=0xffdc2626;state.Tool.Value="Browse";bar.Refresh();
+                Require(bar.IconTest("prev","上一页")&&bar.IconTest("board","白板"),"restore slide controls",log);
+                bar.Capture(Path.Combine(output,"toolbar.png"));
+                bar.ResizeStripTest(360);Require(bar.SingleRowTest(9)&&bar.IconTest("more","更多工具")&&bar.TipCountTest()==9,"medium width compacts into one row",log);bar.Capture(Path.Combine(output,"toolbar-narrow.png"));
+                bar.ResizeStripTest(250);Require(bar.SingleRowTest(6)&&bar.TipCountTest()==6,"narrow width compacts without clipping",log);
+                bar.ResizeStripTest(180);Require(bar.SingleRowTest(4)&&bar.IconTest("detach","关闭工具"),"tiny width retains pen browse more close",log);
+                bar.ResizeStripTest(118);Require(bar.SingleRowTest(3)&&bar.IconTest("more","更多工具"),"minimum useful width retains more menu",log);
+                bar.ResizeStripTest(90);Require(bar.SingleRowTest(2)&&bar.TipCountTest()==2,"extreme width has only more and close",log);
+                bar.ResizeStripTest(520);Require(bar.SingleRowTest(11)&&bar.TipCountTest()==11,"expanding restores icons without tooltip leak",log);
+                using var overview=new NativeWindow("测试总览",720,620);state.Thumbs.Value=[new AssistantState.Thumb(1,File.ReadAllBytes(Path.Combine(output,"toolbar.png")))];overview.Build=()=>AssistantView.Overview(state,overview);overview.Show();
+                Require(overview.ControlHandle("thumb:1")!=0,"native thumbnail overview remains available",log);
+                state.Tray.InvokeTest(NativeTray.Exit);Require(w.IsClosed&&!state.Tray.Available,"explicit tray exit removes notification icon",log);
             }
             else if(args[0]=="--smoke-native")
             {
@@ -119,6 +113,13 @@ internal static class Smoke
                 canvas.Switch(InkMode.Pen);
                 Require((GetWindowLongPtrW(canvas.Handle,-20).ToInt64()&0x20)==0,"drawing disables click-through",log);
                 Require(WindowFromPoint(pt)==canvas.Handle,"actual WindowFromPoint reaches ink layer in writing mode",log);
+                using(var bar=new NativeWindow("测试单行",520,58,true,owner,strip:true))
+                {
+                    bar.Build=()=>AssistantView.Toolbar(state,bar);NativeUi.PlaceBottom(bar.Handle,r);bar.Show();NativeUi.PlaceBottom(bar.Handle,r);
+                    Require(PptWindows.GetWindowRect(bar.Handle,out var br)&&br.Left>=r.Left&&br.Right<=r.Right&&br.Bottom<=r.Bottom&&Math.Abs((br.Left+br.Right)-(r.Left+r.Right))<=2,"bar bottom centered within real presentation bounds",log);
+                    var button=bar.ControlHandle("more");
+                    Require(button!=0&&PptWindows.GetWindowRect(button,out var buttonRect)&&GetAncestor(WindowFromPoint(new Pt{X=(buttonRect.Left+buttonRect.Right)/2,Y=(buttonRect.Top+buttonRect.Bottom)/2}),2)==bar.Handle,"single row remains clickable above writing canvas",log);
+                }
                 SendMessageW(canvas.Handle,0x201,1,XY(30,30));SendMessageW(canvas.Handle,0x200,1,XY(90,90));SendMessageW(canvas.Handle,0x202,0,XY(140,60));
                 Require(canvas.StrokeCount==2,"native mouse messages draw independent stroke",log);
                 canvas.SavePng(Path.Combine(output,"stroke.png"),null);
@@ -135,6 +136,7 @@ internal static class Smoke
                 Require(office.Handle!=0&&PptWindows.IsLikelyShowWindow(office.Handle),"real WPS full-screen presentation HWND",log);
                 using(var attach=OfficeController.AttachForeground(office.Handle,["KWPP.Application","PowerPoint.Application"],log.Add))Require(attach!=null&&attach.Current==2&&attach.Count==office.Count,"running-only WPS attachment without opening a deck",log);
                 Require(state.ProbeForeground(office.Handle,true)&&state.Connected.Value&&state.HasOverlay.Value,"resident attaches actual WPS slideshow and creates independent overlay",log);
+                var toolbar=state.ToolbarWindow??throw new InvalidOperationException("real WPS toolbar missing");toolbar.Refresh();Require(toolbar.SingleRowTest(11),"real WPS uses single row toolbar",log);
                 state.Detach();
                 Require(office.Alive&&!state.Connected.Value&&!state.ProbeForeground(office.Handle,true),"detach leaves presentation running and suppresses same show",log);
                 state.ResumeWatching();

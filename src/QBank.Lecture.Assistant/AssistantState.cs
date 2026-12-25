@@ -5,7 +5,7 @@ internal sealed class AssistantState : IDisposable
 {
     internal readonly NativeWindow Main;
     internal readonly State<int> BoardPage=new(1),OverviewPage=new(0);
-    internal readonly State<string> Host=new(""),Origin=new("http://127.0.0.1:8787"),Notice=new("请在 WPS 或 PowerPoint 中开始放映，助手自动附加。"),PageText=new("— / —"),Clock=new("05:00"),JumpText=new("1"),Minutes=new("5"),Tool=new("浏览");
+    internal readonly State<string> Notice=new("请在 WPS 或 PowerPoint 中开始放映，助手自动附加。"),PageText=new("— / —"),Clock=new("05:00"),JumpText=new("1"),Minutes=new("5"),Tool=new("浏览");
     internal readonly State<uint> PenColor=new(0xffdc2626);
     internal readonly State<bool> Connected=new(false),BoardVisible=new(false),HasOverlay=new(false);
     internal readonly State<Thumb[]> Thumbs=new([]);
@@ -17,11 +17,10 @@ internal sealed class AssistantState : IDisposable
     NativeCanvas? ink,board;
     nint target,rejectedTarget,suppressedTarget;
     uint targetPid;
-    NativeWindow? left,right,overview,settings;
+    NativeWindow? toolbar,overview;
     internal NativeTray? Tray {get;private set;}
-    internal NativeWindow? SettingsWindow=>settings;
+    internal NativeWindow? ToolbarWindow=>toolbar;
     internal bool TrayAvailable=>Tray?.Available==true;
-    internal readonly State<string> SettingHost=new(""),SettingOrigin=new(""),SettingMinutes=new(""),SettingMessage=new("");
     System.Threading.Timer? poll;
     int tickQueued,disposed;
     bool detaching,railVisible,paused;
@@ -38,7 +37,7 @@ internal sealed class AssistantState : IDisposable
         profile=Path.Combine(inkRoot,"trusted-origin.txt");preferences=Path.Combine(inkRoot,"assistant-settings.txt");
         Hosts=OfficeController.Available();
         var saved=AssistantPreferences.Load(preferences,profile,Hosts);
-        Host.Value=saved.Host;Origin.Value=saved.Origin;Minutes.Value=saved.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Minutes.Value=saved.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         timerSeconds=saved.Minutes*60;UpdateClock();
         if(ticket!=null)Notice.Value="旧版网页链接不再传送课件；请下载 PPTX 后在 WPS 或 PowerPoint 中放映。";
     }
@@ -65,33 +64,11 @@ internal sealed class AssistantState : IDisposable
         switch(id)
         {
             case NativeTray.Open:ResumeWatching();break;
-            case NativeTray.Settings:OpenSettings();break;
             case NativeTray.Hide:PauseWatching();break;
             case NativeTray.Exit:
                 if(Connected.Value&&!NativeUi.Confirm("退出 PPT 助手？将停止独立批注与控制，Office 文稿保持原样。"))return;
                 Tray?.Dispose();Main.Close();break;
         }
-    }
-    internal void OpenSettings()
-    {
-        if(settings!=null&&!settings.IsClosed){settings.Activate();return;}
-        SettingHost.Value=Host.Value;SettingOrigin.Value=Origin.Value;SettingMinutes.Value=Minutes.Value;SettingMessage.Value="";
-        var window=new NativeWindow("Fenbi · 设置",560,360);
-        settings=window;window.Build=()=>AssistantView.SettingsPanel(this,window);
-        window.Closed+=()=>{settings=null;};
-        window.Activate();
-    }
-    internal void SaveSettings()
-    {
-        try
-        {
-            var value=AssistantPreferences.Validate(SettingHost.Value,SettingOrigin.Value,SettingMinutes.Value,Hosts);
-            value.Save(preferences);
-            Host.Value=value.Host;Origin.Value=value.Origin;Minutes.Value=value.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if(!Connected.Value&&!timerRunning)TimerReset();
-            Notice.Value="设置已保存。";settings?.Close();
-        }
-        catch(Exception ex){SettingMessage.Value=ex is ArgumentException or InvalidOperationException?ex.Message:"设置保存失败，请检查本机目录。";}
     }
     internal void Post(Action a)=>Main.Post(a);
     internal void Activate(LaunchTicket? t){ResumeWatching();if(t!=null)NativeUi.Notice("请从网页下载 PPTX，使用 WPS 或 PowerPoint 打开放映。Fenbi 只负责批注。");}
@@ -110,7 +87,7 @@ internal sealed class AssistantState : IDisposable
         if(suppressedTarget!=0&&!PptWindows.IsLikelyShowWindow(suppressedTarget))suppressedTarget=0;
         if(foreground==0)foreground=NativeUi.GetForegroundWindow();
         if(foreground==0||foreground==suppressedTarget)return false;
-        var hosts=Hosts.OrderByDescending(h=>h==Host.Value).ToArray();
+        var hosts=Hosts;
         session=OfficeController.AttachForeground(foreground,hosts);
         if(session==null)return false;
         Connected.Value=true;Tool.Value="Browse";Notice.Value="已连接正在放映的课件。";
@@ -143,10 +120,11 @@ internal sealed class AssistantState : IDisposable
                 if(ink?.Failed==true||board?.Failed==true)Notice.Value="本机墨迹保存失败；保留内存数据，请勿关闭直到检查保存路径。";
                 if(valid)
                 {
-                    if(!railVisible){left?.Show();right?.Show();railVisible=true;}
-                    PlaceRails(rect);
+                    NativeUi.PlaceBottom(toolbar?.Handle??0,rect);
+                    if(!railVisible){toolbar?.Show();railVisible=true;}
+                    NativeUi.PlaceBottom(toolbar?.Handle??0,rect);
                 }
-                else if(railVisible){left?.Hide();right?.Hide();railVisible=false;}
+                else if(railVisible){toolbar?.Hide();railVisible=false;}
             }
             else if(!TrayAvailable&&!Main.IsVisible&&!Main.IsClosed)Main.Show();
         }
@@ -154,22 +132,15 @@ internal sealed class AssistantState : IDisposable
     }
     void CreateRails()
     {
-        left=new NativeWindow("Fenbi 批注",112,400,true,target);
-        right=new NativeWindow("Fenbi 翻页",112,412,true,target);
-        left.Build=()=>AssistantView.Rail(this,left,true);
-        right.Build=()=>AssistantView.Rail(this,right,false);
-        left.Closed+=()=>{if(!detaching)Detach();};right.Closed+=()=>{if(!detaching)Detach();};
-        left.Show();right.Show();railVisible=true;Main.Hide();
-    }
-    void PlaceRails(PptWindows.Box r)
-    {
-        NativeUi.Place(left?.Handle??0,r,false);
-        NativeUi.Place(right?.Handle??0,r,true);
+        toolbar=new NativeWindow("Fenbi 批注工具栏",520,58,true,target,strip:true);
+        toolbar.Build=()=>AssistantView.Toolbar(this,toolbar);
+        toolbar.Closed+=()=>{if(!detaching)Detach();};
+        Main.Hide();
     }
     void DetachCanvas()
     {
         bool old=detaching;detaching=true;
-        try{left?.Close();right?.Close();overview?.Close();left=right=overview=null;railVisible=false;board?.Dispose();board=null;ink?.Dispose();ink=null;BoardVisible.Value=false;HasOverlay.Value=false;}
+        try{toolbar?.Close();overview?.Close();toolbar=overview=null;railVisible=false;board?.Dispose();board=null;ink?.Dispose();ink=null;BoardVisible.Value=false;HasOverlay.Value=false;}
         finally{detaching=old;}
         if(!TrayAvailable&&!Main.IsVisible&&!Main.IsClosed&&disposed==0)Main.Show();
     }
@@ -188,9 +159,9 @@ internal sealed class AssistantState : IDisposable
     internal void Mode(InkMode mode,uint color=0xffdc2626)=>Safe(()=>
     {
         if(session==null)return;
-        if(Active is NativeCanvas canvas){session.Pointer(1);canvas.Switch(mode,color);PenColor.Value=color;Tool.Value=mode.ToString();}
+        if(Active is NativeCanvas canvas){session.Pointer(1);canvas.Switch(mode,color);if(mode==InkMode.Pen)PenColor.Value=color;Tool.Value=mode.ToString();}
         else if(mode is InkMode.Pen or InkMode.Browse or InkMode.Eraser)
-        {bool ok=session.Pointer(mode==InkMode.Pen?2:mode==InkMode.Eraser?5:1,mode==InkMode.Pen?(int)(((color>>16)&255)|((color>>8)&255)<<8|(color&255)<<16):null);if(ok){PenColor.Value=color;Tool.Value=mode.ToString();}Notice.Value=ok?"Office 原生画笔":"此 Office 接口不提供笔色";}
+        {bool ok=session.Pointer(mode==InkMode.Pen?2:mode==InkMode.Eraser?5:1,mode==InkMode.Pen?(int)(((color>>16)&255)|((color>>8)&255)<<8|(color&255)<<16):null);if(ok){if(mode==InkMode.Pen)PenColor.Value=color;Tool.Value=mode.ToString();}Notice.Value=ok?"Office 原生画笔":"此 Office 接口不提供笔色";}
         else Notice.Value="未定位到可靠放映窗口，独立工具暂不可用。";
     });
     internal void Clear()=>Safe(()=>{if(!NativeUi.Confirm("清除当前页独立墨迹？"))return;if(Active is NativeCanvas canvas)canvas.Clear();else session?.Erase();});
@@ -201,7 +172,7 @@ internal sealed class AssistantState : IDisposable
         if(session==null||target==0)return;
         if(BoardVisible.Value){BoardVisible.Value=false;board?.Hide();ink?.Switch(InkMode.Browse);Tool.Value="Browse";return;}
         board??=new NativeCanvas(target,new InkBook(Path.Combine(inkRoot,"ppt-native-board"),session.DeckKey),true);
-        BoardVisible.Value=true;board.Switch(InkMode.Pen);PenColor.Value=0xffdc2626;Tool.Value="Pen";
+        BoardVisible.Value=true;board.Switch(InkMode.Pen,PenColor.Value);Tool.Value="Pen";
     });
     internal void BoardTurn(int d){BoardPage.Value=Math.Clamp(BoardPage.Value+d,1,12);Tick();}
     internal void Zoom()=>Safe(()=>
@@ -249,6 +220,7 @@ internal sealed class AssistantState : IDisposable
     }
     void UpdateClock(){int remaining=timerRunning?Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds):timerSeconds;if(remaining==0)timerRunning=false;Clock.Value=$"{remaining/60:00}:{remaining%60:00}";}
     internal void TimerToggle(){if(timerRunning){timerSeconds=Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds);timerRunning=false;}else{if(timerSeconds==0)TimerReset();timerStart=Stopwatch.GetTimestamp();timerRunning=true;}UpdateClock();NativeWindow.RefreshAll();}
+    internal void TimerPreset(int minutes){if(minutes is <1 or >120)return;Minutes.Value=minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);TimerReset();}
     internal void TimerReset(){if(int.TryParse(Minutes.Value,out int m)&&m is >=1 and <=120){timerSeconds=m*60;timerRunning=false;UpdateClock();NativeWindow.RefreshAll();}else Notice.Value="请输入 1–120 分钟。";}
-    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;poll?.Dispose();poll=null;Tray?.Dispose();settings?.Close();Detach(false);}
+    public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;poll?.Dispose();poll=null;Tray?.Dispose();Detach(false);}
 }

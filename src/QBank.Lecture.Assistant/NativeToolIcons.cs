@@ -4,7 +4,7 @@ namespace QBank.Lecture.Assistant;
 // Original 24-unit vector icons, drawn with OS GDI. No icon font or external assets.
 internal static class NativeToolIcons
 {
-    internal static bool Supports(string key)=>key is "browse" or "red" or "blue" or "purple" or "highlight" or "eraser" or "undo" or "redo" or "spot" or "laser" or "curtain" or "zoom" or "clear" or "black" or "white" or "prev" or "next" or "overview" or "board" or "prevboard" or "nextboard" or "capture" or "timerreset" or "timertoggle" or "end" or "detach" or "back" or "forward" or "go";
+    internal static bool Supports(string key)=>key is "more" or "pen" or "browse" or "red" or "blue" or "purple" or "highlight" or "eraser" or "undo" or "redo" or "spot" or "laser" or "curtain" or "zoom" or "clear" or "black" or "white" or "prev" or "next" or "overview" or "board" or "prevboard" or "nextboard" or "capture" or "timerreset" or "timertoggle" or "end" or "detach" or "back" or "forward" or "go";
     internal static void Draw(nint dc,string key,string name,bool selected,bool disabled,uint color,int x,int y,int size)
     {
         if(!disabled)color=key switch{"red"=>0x002626DC,"blue"=>0x00EB6325,"purple"=>0x00A06476,"highlight"=>0x00009BB5,_=>color};
@@ -20,7 +20,7 @@ internal static class NativeToolIcons
             switch(key)
             {
                 case "browse":L(5,3,5,20,10,15,14,22,17,20,13,13,20,13,5,3);break;
-                case "red":case "blue":case "purple":L(5,16,16,5,20,9,9,20,4,21,5,16,9,20);L(14,7,18,11);break;
+                case "pen":case "red":case "blue":case "purple":L(5,16,16,5,20,9,9,20,4,21,5,16,9,20);L(14,7,18,11);break;
                 case "highlight":L(5,12,14,3,20,9,11,18,5,12);L(5,12,3,17,8,21,11,18);L(3,22,14,22);break;
                 case "eraser":L(4,12,13,3,21,11,12,20,8,20,3,15,4,12);L(8,8,16,16);L(12,20,22,20);break;
                 case "undo":L(10,5,4,11,10,17);L(4,11,14,11,18,12,20,15,18,19,14,20);break;
@@ -42,6 +42,7 @@ internal static class NativeToolIcons
                 case "timertoggle":if(name=="暂停计时"){Fill(7,5,10,19,color);Fill(14,5,17,19,color);}else L(7,4,19,12,7,20,7,4);break;
                 case "end":R(5,5,19,19);break;
                 case "detach":L(5,5,19,19);L(5,19,19,5);break;
+                case "more":Fill(4,10,7,13,color);Fill(11,10,14,13,color);Fill(18,10,21,13,color);break;
                 case "go":L(3,12,20,12);L(14,6,20,12,14,18);break;
             }
         }

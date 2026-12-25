@@ -23,11 +23,15 @@ internal static unsafe class NativeUi
     }
     internal static uint ProcessOf(nint target){GetWindowThreadProcessId(target,out var pid);return pid;}
     internal static void Own(nint own,nint target){if(own!=0&&target!=0)SetWindowLongPtrW(own,-8,target);}
-    internal static void Place(nint own,QBank.Lecture.PptWindows.Box r,bool right)
+    [DllImport("user32.dll")]static extern uint GetDpiForWindow(nint hwnd);
+    internal static void PlaceBottom(nint own,QBank.Lecture.PptWindows.Box r)
     {
         if(own==0||!QBank.Lecture.PptWindows.GetWindowRect(own,out var current))return;
-        int w=current.Right-current.Left,h=current.Bottom-current.Top;
-        SetWindowPos(own,0,right?r.Right-w-6:r.Left+6,r.Top+Math.Max(6,(r.Bottom-r.Top-h)/2),0,0,0x0010|0x0001|0x0004);
+        int dpi=(int)GetDpiForWindow(own);if(dpi<96)dpi=96;
+        int margin=8*dpi/96,w=Math.Max(1,Math.Min(520*dpi/96,r.Right-r.Left-2*margin)),h=Math.Min(58*dpi/96,Math.Max(1,r.Bottom-r.Top-2*margin));
+        int x=r.Left+(r.Right-r.Left-w)/2,y=r.Bottom-margin-h;
+        // Above our owned ink layer, not globally topmost; never steal focus.
+        SetWindowPos(own,0,x,y,w,h,0x0010);
     }
     internal static bool Confirm(string text,string caption="Fenbi PPT 放映助手")=>MessageBoxW(GetForegroundWindow(),text,caption,0x24|0x100)==6;
     internal static void Notice(string text)=>MessageBoxW(GetForegroundWindow(),text,"Fenbi PPT 放映助手",0x40);

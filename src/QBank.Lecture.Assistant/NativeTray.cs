@@ -6,7 +6,7 @@ namespace QBank.Lecture.Assistant;
 internal sealed unsafe class NativeTray : IDisposable
 {
     internal const uint Callback=0x801e;
-    internal const uint Open=1, Settings=2, Hide=3, Exit=4;
+    internal const uint Open=1, Hide=3, Exit=4;
     readonly nint hwnd,icon;
     readonly bool ownsIcon;
     readonly Action<uint> command;
@@ -60,7 +60,7 @@ internal sealed unsafe class NativeTray : IDisposable
     nint MakeMenu()
     {
         var menu=CreatePopupMenu();if(menu==0)return 0;
-        if(!AppendMenuW(menu,0,Open,"立即检测放映 / 恢复批注")||!AppendMenuW(menu,0,Settings,"设置…")||
+        if(!AppendMenuW(menu,0,Open,"立即检测放映 / 恢复批注")||
             !AppendMenuW(menu,0,Hide,"暂停自动批注")||!AppendMenuW(menu,0x800,0,null)||!AppendMenuW(menu,0,Exit,"退出助手"))
         {DestroyMenu(menu);return 0;}
         SetMenuDefaultItem(menu,Open,false);return menu;
