@@ -74,9 +74,15 @@ class ExamFormulaInstrumentedTest {
             Intent(ctx, ExamActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
         ) as ExamActivity
-        waitUntil(10_000) {
-            (field(activity, "recordId") as? Long)?.let { it > 0 } == true
-        }
+        // recordId is assigned before the UI pager finishes its asynchronous initialization.
+        // Wait on the main thread for both the real record AND the adapter before invoking refreshCards.
+        assertTrue("exam record and adapter must be initialized", waitUntil(15_000) {
+            var ready = false
+            instrumentation.runOnMainSync {
+                ready = ((field(activity, "recordId") as? Long)?.let { it > 0 } == true) && field(activity, "adapter") != null
+            }
+            ready
+        })
         instrumentation.runOnMainSync {
             ExamActivity::class.java.getDeclaredField("reciteMode").apply { isAccessible = true }
                 .setBoolean(activity, true)
