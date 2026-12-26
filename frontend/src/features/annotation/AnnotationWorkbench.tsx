@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue'
 import AnnotationCanvas from './annotation-canvas'
 import TeachingAids from './TeachingAids'
@@ -247,7 +248,7 @@ export default defineComponent({
 
     const readLocalDraft = (scope: AnnotationScope): { doc: AnnotationDoc; baseRev: number; savedAt: number } | null => {
       try {
-        const raw = localStorage.getItem(draftKey(scope))
+        const raw = webState.getItem(draftKey(scope))
         if (!raw) return null
         const value = JSON.parse(raw) as { doc?: unknown; baseRev?: number; savedAt?: number }
         return {
@@ -262,7 +263,7 @@ export default defineComponent({
 
     const writeLocalDraft = (state: PageState): boolean => {
       try {
-        localStorage.setItem(draftKey(state.scope), JSON.stringify({
+        webState.setItem(draftKey(state.scope), JSON.stringify({
           doc: state.doc,
           baseRev: state.rev,
           savedAt: Date.now(),
@@ -276,7 +277,7 @@ export default defineComponent({
     }
 
     const clearLocalDraft = (state: PageState) => {
-      try { localStorage.removeItem(draftKey(state.scope)) } catch { /* ignore */ }
+      try { webState.removeItem(draftKey(state.scope)) } catch { /* ignore */ }
     }
 
     const newPageState = (scope: AnnotationScope, rev = 0, doc = emptyDoc(surfaceHeight(scope))): PageState => ({

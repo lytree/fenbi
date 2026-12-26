@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { useActionMenu } from '../common/action-menu'
 import { computed, defineComponent, nextTick, onMounted, shallowRef, ref, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -10,7 +11,7 @@ import { renderRecite } from '../../shared/render/markdown'
 import { theme } from '../../shared/ui/theme'
 import { paginate } from '../../features/learning/learning-stats'
 import { currentOfflineOwner, loadCatalog, saveCatalog } from '../../features/learning/offline-db'
-import { openLearningRecite, openTrainingList, type ReciteDomain } from '../../features/learning/learning-shell'
+import { openLearningRecite, openTrainingList, openLearningContrast, type ReciteDomain } from '../../features/learning/learning-shell'
 import { trainingTitles } from '../exam/TrainingList'
 import {
   RECITE_DOMAIN_LABEL, commonCardKey, filterReciteRows, lastReciteItem, libraryItemKey,
@@ -66,6 +67,7 @@ export default defineComponent({
   props: {
     initialDomain: { type: String as PropType<ReciteDomain>, default: 'politics' },
     directoryOnly:Boolean,
+    contrastAvailable:Boolean,
       embeddedNavigation:Boolean,
     initialItem: { type: String, default: '' },
     offlineLabel: { type: String, default: '' },
@@ -100,13 +102,13 @@ export default defineComponent({
     const expanded = ref<string[]>([])
     const size = ref(18)
     try {
-      const prefs = JSON.parse(localStorage.getItem('recite.display') || '{}')
+      const prefs = JSON.parse(webState.getItem('recite.display') || '{}')
       if (Array.isArray(prefs.expanded)) expanded.value = prefs.expanded
       if ([16, 18, 20, 24].includes(prefs.size)) size.value = prefs.size
     } catch { /* 使用默认显示设置 */ }
     watch([expanded, size], () => {
       try {
-        localStorage.setItem('recite.display', JSON.stringify({ expanded: expanded.value, size: size.value }))
+        webState.setItem('recite.display', JSON.stringify({ expanded: expanded.value, size: size.value }))
       } catch { /* 本次会话仍可调整 */ }
     })
     const collectionFilter = ref('all')
@@ -577,8 +579,8 @@ export default defineComponent({
     )
 
     return () => {
-      if (workspaces.data.value) return <section class="learning-recite lrc-workspace-route">{!props.embeddedNavigation ? <div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><button class="ghost sm" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>{directoryLoading.value?"刷新中…":"刷新工作集"}</button></div> : null}<WorkspacePage store={workspaces} learning retainView={props.embeddedNavigation} /></section>
-      if(props.directoryOnly)return <section class="learning-recite lrc-directory-state"><header class="lrc-head"><div><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><h1>背诵学习</h1></div></header><div class="learning-empty small" role="status"><h2>{directoryLoading.value?"正在加载工作集":"暂时没有可用的服务器工作集"}</h2><p>{workspaces.warning.value||"联网同步服务器目录后即可学习；已有缓存的工作集可离线使用。"}</p><button class="primary" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>重新加载</button></div></section>
+      if (workspaces.data.value) return <section class="learning-recite lrc-workspace-route">{props.contrastAvailable?<div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openLearningContrast()}>实词辨析</button></div>:null}{!props.embeddedNavigation ? <div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><button class="ghost sm" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>{directoryLoading.value?"刷新中…":"刷新工作集"}</button></div> : null}<WorkspacePage store={workspaces} learning retainView={props.embeddedNavigation} /></section>
+      if(props.directoryOnly)return <section class="learning-recite lrc-directory-state"><header class="lrc-head"><div><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><h1>背诵学习</h1>{props.contrastAvailable?<button class="ghost sm" onClick={()=>openLearningContrast()}>实词辨析</button>:null}</div></header><div class="learning-empty small" role="status"><h2>{directoryLoading.value?"正在加载工作集":"暂时没有可用的服务器工作集"}</h2><p>{workspaces.warning.value||"联网同步服务器目录后即可学习；已有缓存的工作集可离线使用。"}</p><button class="primary" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>重新加载</button></div></section>
       const style = { '--recite-size': size.value + 'px' }
       if (focusKey.value) return (
         <div key="drill" class="learning-recite" style={style}>
@@ -603,7 +605,7 @@ export default defineComponent({
           <header class="lrc-head">
             <div>
               <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button>
-              <h1>{trainingTitles[domain.value]}</h1>
+              <h1>{trainingTitles[domain.value]}</h1>{domain.value==='words'&&props.contrastAvailable?<button class="ghost sm" onClick={()=>openLearningContrast()}>实词辨析</button>:null}
               <p aria-live="polite">
                 {subjectTitle(domain.value)} · 已背 {counts.value.read} / {counts.value.total} · 收藏 {counts.value.favorite}
               </p>

@@ -29,7 +29,7 @@ const TITLE = {
   version: '版本',
   resource: '资源',
   dedupe: '查重',
-  server: '服务器连接与整库迁移',
+  server: '当前服务与学习备份',
   import: '导入试卷',
   grading: '批改工作台',
   completeness: '答案与解析完整度',

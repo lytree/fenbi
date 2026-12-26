@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 
 // Keep the right pane usable at every zoom and viewport size.
@@ -25,8 +26,8 @@ export default defineComponent({
    box.style.setProperty('--wb-split-width',width+'px')
    now.value=width;max.value=splitMax(box.clientWidth)
   }
-  const save=()=>{try{localStorage.setItem(key,String(now.value))}catch{}}
-  const reset=()=>{parent()?.style.removeProperty('--wb-split-width');try{localStorage.removeItem(key)}catch{}measure()}
+  const save=()=>{try{webState.setItem(key,String(now.value))}catch{}}
+  const reset=()=>{parent()?.style.removeProperty('--wb-split-width');try{webState.removeItem(key)}catch{}measure()}
   function start(e:PointerEvent){
    const box=parent(),pane=left(),el=handle.value
    if(!box||!pane||!el||e.button!==0||drag)return
@@ -55,7 +56,7 @@ export default defineComponent({
   onMounted(()=>{
    const box=parent();if(!box)return
    handle.value?.addEventListener("lostpointercapture",lost)
-   try{const raw=localStorage.getItem(key),n=Number(raw);if(raw!==null&&Number.isFinite(n)&&n>=230&&n<=900)box.style.setProperty('--wb-split-width',n+'px')}catch{}
+   try{const raw=webState.getItem(key),n=Number(raw);if(raw!==null&&Number.isFinite(n)&&n>=230&&n<=900)box.style.setProperty('--wb-split-width',n+'px')}catch{}
    if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(measure);observer.observe(box);const pane=left();if(pane)observer.observe(pane)}
    measure()
   })

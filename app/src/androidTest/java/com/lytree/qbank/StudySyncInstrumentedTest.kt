@@ -18,6 +18,56 @@ import java.io.File
 class StudySyncInstrumentedTest {
     companion object {const val GID="497ca83e-e799-48e3-9fca-9367b439f811"}
     private val context=InstrumentationRegistry.getInstrumentation().targetContext
+    @Test fun planRoundtrip() {
+        val session=testSession()
+        runBlocking {
+            val day=CloudSync.planDay(session)
+            val plan=day.getJSONObject("plan")
+            val payload=plan.getJSONObject("payload")
+            assertEquals("M2 Web",payload.getString("examName"))
+            payload.put("examName","M2 Android")
+            val item=org.json.JSONObject().put("entity","study_plan").put("gid",plan.getString("gid"))
+                .put("baseRev",plan.getInt("rev")).put("op","upsert").put("payload",payload)
+            val batch=org.json.JSONArray().put(item)
+            val key=java.util.UUID.randomUUID().toString()
+            repeat(2) { assertEquals("applied",CloudSync.push(session,batch,key).single().status) }
+            assertEquals(plan.getInt("rev")+1,CloudSync.planDay(session).getInt("planRev"))
+        }
+    }
+    @Test fun planDeviceAndCounts() {
+        val session=testSession()
+        assumeTrue(context.packageName.endsWith(".m2verify") && CloudSync.load(context)==null)
+        runBlocking {
+            for (redo in listOf(false,true)) {
+                val gid=java.util.UUID.randomUUID().toString()
+                fun change(type:String,id:String,payload:org.json.JSONObject)=org.json.JSONObject()
+                    .put("entity",type).put("gid",id).put("op","upsert").put("baseRev",0).put("payload",payload)
+                val record=org.json.JSONObject().put("name","M2").put("paperGid","m2")
+                    .put("mode","practice").put("status","done").put("submittedAt",System.currentTimeMillis())
+                    .put("preset",if(redo)"wrong_redo" else "paper_practice")
+                val batch=org.json.JSONArray().put(change("record",gid,record))
+                repeat(if(redo)2 else 10){i->
+                    batch.put(change("record_answer","m2-$i",org.json.JSONObject().put("recordGid",gid)
+                        .put("userAnswer",if(i<8)"A" else "").put("position",i).put("pendingReview",i==0)))
+                }
+                repeat(2){assertTrue(CloudSync.push(session,batch,gid).all{it.status=="applied"})}
+            }
+            val totals=CloudSync.planDay(session).getJSONObject("counts")
+            assertEquals(8,totals.getInt("exam"))
+            assertEquals(2,totals.getInt("redo"))
+        }
+        val device=androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        CloudSync.save(context,session)
+        try {
+            androidx.test.core.app.ActivityScenario.launch(com.lytree.qbank.ui.MainActivity::class.java).use {
+                val visible=androidx.test.uiautomator.By.textContains("刷题 8/10")
+                assertTrue(device.wait(androidx.test.uiautomator.Until.hasObject(visible),15000))
+                val text=device.findObject(visible).text
+                assertTrue(text,text.contains("重练 2/2") && text.contains("继续刷题 2 题"))
+            }
+        } finally {CloudSync.clear(context)}
+    }
+
     private fun testSession():CloudSync.Session {
         val args=InstrumentationRegistry.getArguments()
         val url=args.getString("studyBaseUrl").orEmpty().trimEnd('/')

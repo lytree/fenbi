@@ -1,3 +1,4 @@
+import LearningTransfer from '../system/LearningTransfer'
 import {
   computed, defineComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
 } from 'vue'
@@ -6,7 +7,7 @@ import type {
   DeleteLearningRecordOptions, DeleteLearningRecordResult, LearningRecordSummary,
 } from '../../features/learning/learning-api'
 import { formatDuration } from '../../features/learning/learning-model'
-import { loadServerSession } from '../../shared/api/server-api'
+import { loadServerSession, request } from '../../shared/api/server-api'
 import { learningClient, registerLearningClient } from '../../features/learning/learning-client'
 import type { RecordBackupVersion } from '../../features/learning/learning-api'
 import {
@@ -82,11 +83,27 @@ export default defineComponent({
       } catch (e) { actionNote.value = e instanceof Error ? e.message : '名称登记失败' }
       finally { renameBusy.value = false }
     }
+    type Deleted={gid:string;name:string;paperName:string;deletedAt:number}
+    const deleted=ref<Deleted[]|null>(null)
+    async function recover(row?:Deleted){
+      const session=loadServerSession()
+      if(!session||backupBusy.value)return
+      backupBusy.value=true
+      try{
+        if(!row){
+          deleted.value=deleted.value?null:await request<Deleted[]>(session,'/v1/deleted-records')
+        }else if(confirm('按原交卷日期恢复为新记录？原删除标记保留，复习事件不重放。')){
+          await request(session,'/v1/deleted-records/'+encodeURIComponent(row.gid)+'/restore',{method:'POST'})
+          location.reload()
+        }
+      }catch(error){actionNote.value=String(error)}
+      finally{backupBusy.value=false}
+    }
     const versions = ref<RecordBackupVersion[] | null>(null)
     async function backup(action: 'upload' | 'list' | 'download' | 'restore', version?: RecordBackupVersion) {
       if (backupBusy.value) return
       if (action === 'restore' && version && !window.confirm(
-        `恢复 ${new Date(version.createdAt).toLocaleString()} 的 ${version.manifest.count} 条学习记录？\n将先自动备份，再替换本浏览器当前账号的记录并停止原记录的待同步操作。其他设备不受影响。`,
+        `恢复 ${new Date(version.createdAt).toLocaleString()} 的 ${version.manifest.count} 条学习记录？\n将先自动备份，再补入当前服务缺失的记录，保留已有记录和删除标记。`,
       )) return
       backupBusy.value = true
       actionNote.value = action === 'restore' ? '正在自动备份当前记录并恢复所选版本…'
@@ -270,7 +287,12 @@ export default defineComponent({
               onInput={e=>clientName.value=(e.target as HTMLInputElement).value}/>
             <button class="ghost sm" disabled={renameBusy.value || !clientName.value.trim()} onClick={()=>void saveName()}>保存名称</button>
           </div> : null}
+          <LearningTransfer library />
+          <LearningTransfer library importing />
+          <LearningTransfer legacy />
           <button class="ghost sm" disabled={backupBusy.value} onClick={() => backup('upload')}>备份全部学习记录到服务器</button>
+          <button class="ghost sm" disabled={backupBusy.value} onClick={()=>void recover()}>已删除记录</button>
+          {deleted.value?.length===0?<span>暂无可恢复记录</span>:deleted.value?.map(row=><button key={row.gid} disabled={backupBusy.value} onClick={()=>void recover(row)}>恢复 {row.name||row.paperName} · {new Date(row.deletedAt).toLocaleString()}</button>)}
           <button class="ghost sm" disabled={backupBusy.value} onClick={() => {
             if (versions.value) versions.value = null
             else void backup('list')

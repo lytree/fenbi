@@ -27,12 +27,14 @@ object StartExamDialog {
         val options: ExamSelectionOptions,
         /** true 选择正计时练习。 */
         val practice: Boolean,
+        val pace:Boolean=false,
     )
 
     fun show(
         context: Context,
         scopeName: String,
         totalCount: Int,
+        paceAvailable:Boolean=false,
         onStart: (Result) -> Unit,
     ): Dialog {
         val b = DialogStartExamBinding.inflate(LayoutInflater.from(context))
@@ -40,6 +42,7 @@ object StartExamDialog {
         dialog.setContentView(b.root)
         b.tvScope.text = "$scopeName · 共 $totalCount 题"
         b.switchUnanswered.setChecked(false)
+        b.checkPace.visibility=if(paceAvailable)android.view.View.VISIBLE else android.view.View.GONE
 
         fun styleGroup(group: android.widget.RadioGroup) {
             for (i in 0 until group.childCount) {
@@ -123,6 +126,7 @@ object StartExamDialog {
                     unansweredOnly = b.switchUnanswered.isChecked,
                 ),
                 practice = isPractice(),
+                pace=paceAvailable && b.checkPace.isChecked,
             ))
         }
 

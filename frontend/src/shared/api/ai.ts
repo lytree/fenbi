@@ -1,3 +1,4 @@
+import {webState} from './web-state'
 /**
  * Web AI：支持中心服务端统一网关与浏览器自定义 OpenAI 兼容端点。
  * 服务端模式复用云同步会话；直连密钥只存在 sessionStorage，不写入题库或 localStorage。
@@ -25,7 +26,7 @@ const DEFAULT_MODEL = 'gpt-4.1-mini'
 export function loadAiSettings(): AiSettings {
   let saved: Partial<AiSettings> = {}
   try {
-    saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') as Partial<AiSettings>
+    saved = JSON.parse(webState.getItem(SETTINGS_KEY) || '{}') as Partial<AiSettings>
   } catch {
     // 忽略损坏配置，回落到服务端模式。
   }
@@ -37,7 +38,7 @@ export function loadAiSettings(): AiSettings {
 }
 
 export function saveAiSettings(settings: AiSettings, apiKey: string): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+  webState.setItem(SETTINGS_KEY, JSON.stringify(settings))
   try {
     if (apiKey.trim()) sessionStorage.setItem(KEY_KEY, apiKey.trim())
   } catch {

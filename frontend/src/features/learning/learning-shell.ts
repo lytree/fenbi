@@ -1,7 +1,9 @@
-import { reactive } from 'vue'
+import { reactive, shallowRef } from 'vue'
+import type {Recommendation} from './daily-plan'
+import type {ContrastRecommendation} from './contrast-study'
 import { reviewTasksEnabled } from '../../shared/core/platform'
 
-export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'training' | 'recite' | 'calc'
+export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'training' | 'recite' | 'calc' | 'contrast'
 export type LearningTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
 export type StudyTab = 'overview' | 'records' | 'review'
 export function resolveStudyTab(tab: string | null): StudyTab {
@@ -39,6 +41,7 @@ function paramNumber(value: string | null): number {
 }
 
 export function readLearningRoute(search = window.location.search): void {
+  contrastRecommendation.value=undefined
   const params = new URLSearchParams(search)
   const view = params.get('view')
   const tab = params.get('tab')
@@ -67,6 +70,8 @@ export function readLearningRoute(search = window.location.search): void {
     learningRoute.view = 'training'
   } else if (view === 'recite') {
     learningRoute.view = 'recite'
+  } else if (view === 'contrast') {
+    learningRoute.view = 'contrast'
   } else if (view === 'calc') {
     learningRoute.view = 'calc'
   } else if (!view && !tab) {
@@ -95,6 +100,8 @@ export function writeLearningRoute(replace = false): void {
     params.set('view', 'recite')
     params.set('subject', learningRoute.reciteDirectory?'directory':learningRoute.reciteDomain)
     if (learningRoute.reciteItem) params.set('item', learningRoute.reciteItem)
+  } else if (learningRoute.view === 'contrast') {
+    params.set('view','contrast')
   } else if (learningRoute.view === 'calc') {
     params.set('view', 'calc')
   } else if (learningRoute.view === 'library') {
@@ -154,7 +161,23 @@ export function openLearningRecite(
   writeLearningRoute(replace)
 }
 
-/** 基础计算练习：纯本地口算，不依赖题库，切视图时清掉记录定位。 */
+export const contrastRecommendation=shallowRef<ContrastRecommendation>()
+export function openLearningContrast(recommendation?:Recommendation){
+  contrastRecommendation.value=recommendation?.groupGid&&recommendation.source&&Number.isSafeInteger(recommendation.contentRev)&&recommendation.contentHash&&
+    Number.isSafeInteger(recommendation.quantity)&&recommendation.quantity!>0&&recommendation.contrastMode==='self-assessment'
+    ? {groupGid:recommendation.groupGid,source:recommendation.source,contentRev:recommendation.contentRev!,contentHash:recommendation.contentHash,
+      quantity:recommendation.quantity!,contrastMode:recommendation.contrastMode}
+    : undefined
+  learningRoute.view='contrast';learningRoute.recordGid='';learningRoute.numericRecordId=0;writeLearningRoute()
+}
+let planCalcQuantity=0
+/** 仅当前页面的推荐量，不写业务存储；实际题型由学习者选择。 */
+export function openPlanCalc(quantity:number):void{
+  planCalcQuantity=Math.min(100,Math.max(1,Math.trunc(quantity)||1))
+  openLearningCalc()
+}
+export function takePlanCalcQuantity():number{const q=planCalcQuantity;planCalcQuantity=0;return q}
+/** 基础计算练习：不依赖题库，切视图时清掉记录定位。 */
 export function openLearningCalc(replace = false): void {
   learningRoute.view = 'calc'
   learningRoute.recordGid = ''

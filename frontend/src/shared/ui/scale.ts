@@ -1,3 +1,4 @@
+import {webState} from '../api/web-state'
 /**
  * 界面缩放：顶栏「A− / 百分比 / A+」一组钮，把整页字号连着间距、控件一起放大缩小。
  *
@@ -17,7 +18,7 @@ export const uiScale = reactive({ level: 1 })
 
 function readStored(): number | null {
   try {
-    const v = localStorage.getItem(KEY)
+    const v = webState.getItem(KEY)
     if (v === null) return null
     const n = Number(v)
     // 合法区间内的任意值都收（老版本存过不在档位表里的数也照用）
@@ -34,7 +35,7 @@ function apply(level: number, persist: boolean) {
   document.documentElement.style.setProperty('zoom', level === 1 ? '' : String(level))
   if (!persist) return
   try {
-    localStorage.setItem(KEY, String(level))
+    webState.setItem(KEY, String(level))
   } catch {
     // 存不下就只在这次会话里生效
   }

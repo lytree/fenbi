@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 /**
  * 基础计算练习（docs/18）的纯逻辑层：题型、出题、判题、评价、本地历史与导出图片。
  *
@@ -492,7 +493,7 @@ const CUSTOM_LIMIT = 8
 
 function readJson<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = webState.getItem(key)
     return raw ? JSON.parse(raw) as T : fallback
   } catch {
     return fallback
@@ -501,7 +502,7 @@ function readJson<T>(key: string, fallback: T): T {
 
 function writeJson(key: string, value: unknown): void {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    webState.setItem(key, JSON.stringify(value))
   } catch {
     /* 存储满了或隐私模式：练习本身不阻塞 */
   }
@@ -526,7 +527,7 @@ export function saveCalcSession(record: CalcSessionRecord): CalcSessionRecord[] 
 
 export function clearCalcHistory(): void {
   try {
-    localStorage.removeItem(HISTORY_KEY)
+    webState.removeItem(HISTORY_KEY)
   } catch {
     /* ignore */
   }

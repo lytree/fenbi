@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 /**
  * Web 端复习投影：与 Android `ReviewScheduler`、`tools/contracts/review-vectors.json` 同口径。
  *
@@ -161,7 +162,7 @@ function cleanData(raw: unknown): ReviewData {
 
 export function loadReviewData(): ReviewData {
   try {
-    const text = localStorage.getItem(STORAGE_KEY)
+    const text = webState.getItem(STORAGE_KEY)
     return text ? cleanData(JSON.parse(text)) : emptyReviewData()
   } catch {
     return memoryFallback ? cleanData(memoryFallback) : emptyReviewData()
@@ -171,7 +172,7 @@ export function loadReviewData(): ReviewData {
 export function saveReviewData(data: ReviewData): void {
   memoryFallback = data
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    webState.setItem(STORAGE_KEY, JSON.stringify(data))
   } catch {
     // 隐私模式 / 配额满：本次仍可用内存里的数据，刷新后需重新同步记录。
   }
@@ -181,7 +182,7 @@ export function saveReviewData(data: ReviewData): void {
 export function clearReviewStorage(): void {
   memoryFallback = null
   try {
-    localStorage.removeItem(STORAGE_KEY)
+    webState.removeItem(STORAGE_KEY)
   } catch {
     /* ignore */
   }

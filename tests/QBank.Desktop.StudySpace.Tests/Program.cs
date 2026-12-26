@@ -44,6 +44,218 @@ internal static class Program
                 RunBrowser(origin,offlineProfile,(window,browser)=>RealOfflineCenterAsync(window,browser,origin,offlineGid,offlineScreenshot),
                     browser=>SetOfflineAsync(browser,true));
             }
+            else if (args is ["--plan", var site, var directory, var mode])
+            {
+                var local = new Uri(site);
+                if (!local.IsLoopback || mode is not ("create" or "verify" or "counts")) throw new ArgumentException();
+                RunBrowser(local,directory,async (_,view) =>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(directory,"login.png"));
+                    await WaitAsync(view,"!!document.querySelector('.la-brand')",15);
+                    await view.ExecuteScriptAsync("document.querySelector('.la-brand').click()");
+                    await WaitAsync(view,"document.body.innerText.includes('今日计划') && document.body.innerText.includes('已同步')",12);
+                    if(mode=="create")
+                    {
+                        await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='设置计划').click()");
+                        await WaitAsync(view,"Array.from(document.querySelectorAll('.dp-form label')).some(l=>l.textContent.trim()==='考试名称'&&l.querySelector('input'))",5);
+                        await view.ExecuteScriptAsync("(()=>{let e=Array.from(document.querySelectorAll('.dp-form label')).find(l=>l.textContent.trim()==='考试名称').querySelector('input');e.value='M2 Web';e.dispatchEvent(new Event('input',{bubbles:true}));e.form.requestSubmit()})()");
+                    }
+                    var expected=mode=="create"?"M2 Web":"M2 Android";
+                    var counts=mode=="counts"?"刷题 8/10":"刷题 0/10";
+                    await WaitAsync(view,$"document.body.innerText.includes('{expected}') && document.body.innerText.includes('{counts}')",8);
+                    if(mode=="counts")await WaitAsync(view,"document.body.innerText.includes('重练 2/2')",5);
+                    await using var screenshot=File.Create(Path.Combine(directory,"plan-"+mode+".png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,screenshot);
+                    Check(true,"M2 learning plan "+mode);
+                });
+            }
+            else if (args is ["--calc-replay-list", var replaySite, var replayDirectory, var state, var countText])
+            {
+                var local = new Uri(replaySite);
+                if (!local.IsLoopback || state is not ("pending" or "met") || !int.TryParse(countText,out int count) || count<0)
+                    throw new ArgumentException("Only synthetic loopback replay fixtures are allowed.");
+                RunBrowser(local,replayDirectory,async (_,view) =>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(replayDirectory,"login.png"));
+                    view.Navigate(new Uri(local,"/client/?view=calc").AbsoluteUri);
+                    await WaitAsync(view,"Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='历史记录')",15);
+                    await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='历史记录').click()");
+                    await WaitAsync(view,"Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='错题与超时复盘')",15);
+                    await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='错题与超时复盘').click()");
+                    if(state=="met")
+                    {
+                        await WaitAsync(view,"Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='已达标')",10);
+                        await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='已达标').click()");
+                    }
+                    await WaitAsync(view,$"document.querySelectorAll('[data-replay-root][data-replay-state={state}]').length==={count}",15);
+                    Check(await JsBool(view,$"(()=>{{const rows=Array.from(document.querySelectorAll('[data-replay-root][data-replay-state={state}]'));return new Set(rows.map(r=>r.dataset.replayRoot)).size===rows.length&&rows.length==={count}}})()"),
+                        "M3 replay roots unique in "+state+" filter");
+                    await using var screenshot=File.Create(Path.Combine(replayDirectory,"replay-"+state+".png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,screenshot);
+                });
+            }
+
+            else if (args is ["--calc-replay-practice", var practiceSite, var practiceDirectory])
+            {
+                var local = new Uri(practiceSite);
+                if (!local.IsLoopback || local.Port!=18864) throw new ArgumentException("Synthetic M3 joint fixture only.");
+                RunBrowser(local,practiceDirectory,async (_,view) =>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(practiceDirectory,"login.png"));
+                    view.Navigate(new Uri(local,"/client/?view=calc").AbsoluteUri);
+                    async Task Click(string label)
+                    {
+                        var str=JsonSerializer.Serialize(label);
+                        await WaitAsync(view,$"Array.from(document.querySelectorAll('button')).some(b=>!b.disabled&&b.textContent.trim()==={str})",15);
+                        await view.ExecuteScriptAsync($"Array.from(document.querySelectorAll('button')).find(b=>!b.disabled&&b.textContent.trim()==={str}).click()");
+                    }
+                    await Click("历史记录");
+                    await Click("错题与超时复盘");
+                    await WaitAsync(view,"document.querySelectorAll('[data-replay-root][data-replay-state=pending]').length===3",15);
+                    Check(true,"three distinct Android root questions visible");
+                    await using(var screenshot=File.Create(Path.Combine(practiceDirectory,"m3-before-replay.png")))
+                        await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,screenshot);
+                    await Click("全选本筛选");
+                    await WaitAsync(view,"document.body.innerText.includes('已选 3 题 · 2 个来源批次')",8);
+                    await Click("开始原题重练");
+                    var seen=new HashSet<string>();
+                    async Task AnswerOne(string button)
+                    {
+                        await WaitAsync(view,"!!document.querySelector('.lc-prompt')",10);
+                        var prompt=JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync("document.querySelector('.lc-prompt').textContent.trim()"))??"";
+                        var answer=prompt switch{"39 + 58 =" => "97","40 + 58 =" => "98","41 + 58 =" => "99",_=>throw new Exception("Unexpected fixture prompt "+prompt)};
+                        Check(seen.Add(prompt),"exact original replay prompt");
+                        foreach(var digit in answer)await Click(digit.ToString());
+                        await Click(button);
+                    }
+                    await AnswerOne("确定");
+                    await AnswerOne("提交本组");
+                    await Click("下一来源批次");
+                    await AnswerOne("提交本组");
+                    await Click("返回选择");
+                    await Click("历史记录");
+                    await Click("错题与超时复盘");
+                    await Click("已达标");
+                    await WaitAsync(view,"document.querySelectorAll('[data-replay-root][data-replay-state=met]').length===3",15);
+                    Check(true,"three Android source roots now met after two real submissions");
+                    await using var image=File.Create(Path.Combine(practiceDirectory,"m3-after-replay.png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
+                });
+            }
+
+            else if (args is ["--pace-report", var paceSite, var paceDirectory, var recordGid, var moduleCountText])
+            {
+                var local=new Uri(paceSite);
+                if(!local.IsLoopback || local.Port!=18865 || recordGid.Length>160 ||
+                    !int.TryParse(moduleCountText,out int moduleCount) || moduleCount<1)
+                    throw new ArgumentException("Synthetic M4 joint fixture only.");
+                RunBrowser(local,paceDirectory,async (_,view)=>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(paceDirectory,"login.png"));
+                    view.Navigate(new Uri(local,"/client/?view=report&tab=records&record="+Uri.EscapeDataString(recordGid)).AbsoluteUri);
+                    await WaitAsync(view,"!!document.querySelector('.pace-report[aria-label=模块控时报告]')",20);
+                    await WaitAsync(view,$"document.querySelectorAll('[data-pace-module]').length==={moduleCount}",15);
+                    Check(await JsBool(view,"document.querySelector('.pace-report').innerText.includes('有效')&&document.querySelector('.pace-report').innerText.includes('导航')"),"actual pace report shows frozen active and navigation time");
+                    Check(await JsBool(view,"Array.from(document.querySelectorAll('[data-pace-module]')).every(e=>e.innerText.includes('预算')&&e.innerText.includes('实耗'))"),"module budget and duration visible");
+                    await using var image=File.Create(Path.Combine(paceDirectory,"pace-report.png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
+                });
+            }
+
+            else if (args is ["--contrast-history", var contrastSite, var contrastDirectory, var groupGid])
+            {
+                var local=new Uri(contrastSite);
+                if(!local.IsLoopback || local.Port!=18871 || !Guid.TryParse(groupGid,out _))
+                    throw new ArgumentException("Synthetic M5 joint fixture only.");
+                RunBrowser(local,contrastDirectory,async (_,view)=>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(contrastDirectory,"login.png"));
+                    view.Navigate(new Uri(local,"/client/?view=contrast").AbsoluteUri);
+                    await WaitAsync(view,"Array.from(document.querySelectorAll('button')).some(b=>!b.disabled&&b.textContent.trim()==='学习历史')",25);
+                    await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(b=>!b.disabled&&b.textContent.trim()==='学习历史').click()");
+                    var selector=JsonSerializer.Serialize("[data-contrast-stats='"+groupGid+"'][data-content-rev='3']");
+                    await WaitAsync(view,$"!!document.querySelector({selector})&&document.querySelector({selector}).dataset.completed==='4'&&document.querySelector({selector}).dataset.objectiveAnswered==='3'&&document.querySelector({selector}).dataset.objectiveCorrect==='1'",25);
+                    Check(true,"M5 frozen v3 completed 4/objective 1 of 3");
+                    Check(await JsBool(view,$"(()=>{{const rows=Array.from(document.querySelector({selector}).querySelectorAll('[data-correct-id][data-selected-id][data-count]'));return rows.length===2&&rows.every(r=>r.dataset.count==='1')&&rows[0].dataset.correctId===rows[1].dataset.selectedId&&rows[0].dataset.selectedId===rows[1].dataset.correctId}})()"),"two directed confusion pairs once each");
+                    await using(var image=File.Create(Path.Combine(contrastDirectory,"contrast-history.png")))
+                        await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
+                    await WaitAsync(view,"!!document.querySelector('[data-contrast-session]')",5);
+                    await view.ExecuteScriptAsync("document.querySelector('[data-contrast-session]').click()");
+                    await WaitAsync(view,"!!document.querySelector('[data-contrast-detail][data-content-rev=\"3\"]')",10);
+                    Check(true,"v3 frozen detail remains readable");
+                    await using var detail=File.Create(Path.Combine(contrastDirectory,"contrast-detail.png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,detail);
+                });
+            }
+
+            else if (args is ["--study-export", var exportSite, var exportDirectory, var firstRecord, var secondRecord])
+            {
+                var local=new Uri(exportSite);
+                if(!local.IsLoopback || local.Port!=18873 || firstRecord.Length>160 || secondRecord.Length>160)
+                    throw new ArgumentException("Synthetic M6 joint fixture only.");
+                RunBrowser(local,exportDirectory,async (_,view)=>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(exportDirectory,"login.png"));
+                    async Task ClickStarts(string label)
+                    {
+                        var str=JsonSerializer.Serialize(label);
+                        await WaitAsync(view,$"Array.from(document.querySelectorAll('button')).some(b=>!b.disabled&&b.textContent.trim().startsWith({str}))",25);
+                        await view.ExecuteScriptAsync($"Array.from(document.querySelectorAll('button')).find(b=>!b.disabled&&b.textContent.trim().startsWith({str})).click()");
+                    }
+                    async Task OpenReport(string gid)
+                    {
+                        view.Navigate(new Uri(local,"/client/?view=report&tab=records&record="+Uri.EscapeDataString(gid)).AbsoluteUri);
+                        var target=JsonSerializer.Serialize(gid);
+                        await WaitAsync(view,$"document.readyState==='complete'&&new URLSearchParams(location.search).get('record')==={target}&&!!document.querySelector('.lr-topbar')",20);
+                        await Task.Delay(500);
+                        await ClickStarts("学习导出");
+                        await Task.Delay(300);
+                        if(await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).some(b=>!b.disabled&&b.textContent.trim().startsWith('重新选择/生成'))")=="true") await ClickStarts("重新选择/生成");
+                        try { await ClickStarts("加入当前题"); } catch { Console.WriteLine(await view.ExecuteScriptAsync("document.body.innerText.slice(0,4000)"));await using var failed=File.Create(Path.Combine(exportDirectory,"export-failure.png"));await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,failed);throw; }
+                        await ClickStarts("确认保存选材");
+                        // Wait at least one confirmed service state read cycle before navigating to another record.
+                        await WaitAsync(view,"document.body.innerText.includes('选材与作业标识已确认保存')",15);
+                    }
+                    await OpenReport(firstRecord);
+                    await ClickStarts("关闭");
+                    await OpenReport(secondRecord);
+                    await WaitAsync(view,"document.querySelector('.study-export-panel')?.innerText.includes('已选择 2 个历史题次')===true",12);
+                    Check(true,"cross-record selection persists ordered references");
+                    await ClickStarts("预检选材");
+                    await WaitAsync(view,"document.querySelector('.study-export-panel')?.innerText.includes('预检通过')===true",12);
+                    await ClickStarts("生成 PDF");
+                    await WaitAsync(view,"document.querySelector('.study-export-panel')?.innerText.includes('已生成')===true",90);
+                    await WaitAsync(view,"!!document.querySelector('.study-export-panel img[src^=blob]')",30);
+                    Check(true,"actual PDF job and same-origin SVG preview");
+                    await using(var preview=File.Create(Path.Combine(exportDirectory,"study-export-preview.png")))
+                        await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,preview);
+                    await ClickStarts("重新选择/生成");
+                    await WaitAsync(view,"!!document.querySelector('.study-export-panel select')",10);
+                    await view.ExecuteScriptAsync("(()=>{const s=document.querySelector('.study-export-panel select');s.value='review-book';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+                    await ClickStarts("预检选材");
+                    await WaitAsync(view,"document.querySelector('.study-export-panel')?.innerText.includes('预检通过')===true",12);
+                    await ClickStarts("生成 PDF");
+                    await WaitAsync(view,"document.querySelector('.study-export-panel')?.innerText.includes('已生成')===true",90);
+                    await WaitAsync(view,"!!document.querySelector('.study-export-panel img[src^=blob]')",30);
+                    Check(true,"actual review book preview");
+                    await using(var preview=File.Create(Path.Combine(exportDirectory,"study-export-review.png")))
+                        await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,preview);
+                    view.Navigate(new Uri(local,"/client/?view=contrast").AbsoluteUri);
+                    await ClickStarts("对折记忆纸");
+                    await WaitAsync(view,"document.querySelectorAll('[data-fold-word]').length>=2",15);
+                    await view.ExecuteScriptAsync("Array.from(document.querySelectorAll('[data-fold-word]')).slice(0,2).forEach(x=>x.click())");
+                    await ClickStarts("预检与导出");
+                    await ClickStarts("预检选材");
+                    await WaitAsync(view,"document.querySelector('.study-export-panel')?.innerText.includes('预检通过')===true",12);
+                    await ClickStarts("生成 PDF");
+                    await WaitAsync(view,"document.querySelector('.study-export-panel')?.innerText.includes('已生成')===true",90);
+                    await WaitAsync(view,"!!document.querySelector('.study-export-panel img[src^=blob]')",30);
+                    Check(true,"actual fold memory sheet preview");
+                    await using var foldPreview=File.Create(Path.Combine(exportDirectory,"study-export-fold.png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,foldPreview);
+                });
+            }
+
             else if (args is ["--fixture", var root])
             {
                 Directory.CreateDirectory(root);

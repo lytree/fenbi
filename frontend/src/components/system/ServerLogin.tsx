@@ -61,7 +61,7 @@ export default defineComponent({
 
           <label class="login-field">服务地址
             <input class="field"
-              value={baseUrl.value}
+              readonly value={baseUrl.value}
               spellcheck={false}
               placeholder="http://192.168.1.10:8787"
               onInput={(e) => { baseUrl.value = (e.target as HTMLInputElement).value }}

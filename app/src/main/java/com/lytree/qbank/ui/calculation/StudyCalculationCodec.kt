@@ -14,7 +14,7 @@ import kotlin.math.roundToLong
 /** Both new Android sessions and remote Web sessions display their frozen answers; legacy data is never claimed automatically. */
 object StudyCalculationCodec {
     private fun kindKey(kind: CalculationKind) = kind.name.lowercase(Locale.ROOT).replace('_','-')
-    private fun parseKind(value: String) = runCatching {
+    internal fun parseKind(value: String) = runCatching {
         enumValueOf<CalculationKind>(value.uppercase(Locale.ROOT).replace('-','_'))
     }.getOrDefault(CalculationKind.CUSTOM_STANDARD)
 
@@ -38,11 +38,40 @@ object StudyCalculationCodec {
                         .put("prompt",q.display).put("parameters",params)
                         .put("input",if(a.skipped) JSONObject.NULL else a.userAnswer)
                         .put("correct",if(a.skipped || !a.correctKnown) JSONObject.NULL else a.isCorrect)
-                        .put("durationMs",if(a.durationKnown) a.durationMs.coerceAtLeast(0) else JSONObject.NULL).put("targetMs",q.targets?.pass?.times(1000)?.roundToLong() ?: JSONObject.NULL)
+                        .put("durationMs",if(a.durationKnown) a.durationMs.coerceAtLeast(0) else JSONObject.NULL).put("targetMs",a.targetMs ?: JSONObject.NULL)
                         .put("originItemId",JSONObject.NULL))
                 }
             })
 
+    internal fun replayQuestion(root:CalculationReplay.Root):BasicQuestion {
+        val item=root.rootItem
+        val p=item.getJSONObject("parameters")
+        val targets=p.optJSONObject("targets")?.let { TimeTargets(it.getDouble("pass"),it.getDouble("good"),it.getDouble("excellent")) }
+        val t=p.getJSONObject("tolerance")
+        return BasicQuestion(item.getString("itemId"),parseKind(p.optString("kind",root.kind)),item.getString("prompt"),p.optString("title"),
+            p.getDouble("correctValue"),p.getInt("decimals"),p.getBoolean("percentInput"),
+            if(t.optString("kind")=="percent") CalcTolerance.Percent(t.getDouble("ratio")) else CalcTolerance.Exact,targets)
+    }
+
+    /** Do not regenerate parameters, target time, prompt or source identity when redoing an original item. */
+    internal fun encodeReplay(gid:String,finishedAt:Long,group:CalculationReplay.Group,answers:List<BasicAnswerRecord>):JSONObject {
+        require(group.roots.size==answers.size)
+        val items=JSONArray()
+        group.roots.zip(answers).forEachIndexed { i,(root,a) ->
+            val frozen=JSONObject(root.rootItem.toString())
+            require(a.question.id==frozen.getString("itemId"))
+            frozen.put("originItemId",frozen.getString("itemId"))
+            frozen.put("itemId",UUID.nameUUIDFromBytes("$gid:$i".toByteArray(Charsets.UTF_8)).toString())
+            frozen.put("input",if(a.skipped)JSONObject.NULL else a.userAnswer)
+            frozen.put("correct",if(a.skipped || !a.correctKnown)JSONObject.NULL else a.isCorrect)
+            frozen.put("durationMs",if(a.durationKnown)a.durationMs.coerceAtLeast(0) else JSONObject.NULL)
+            items.put(frozen)
+        }
+        val payload=JSONObject().put("schemaVersion",1).put("finishedAt",finishedAt).put("kind",group.kind)
+            .put("mode","replay").put("ruleVersion",group.ruleVersion).put("sourceGid",group.rootGid).put("items",items)
+        require(StudyContract.validPayload(payload))
+        return payload
+    }
     fun decode(context: Context, row: StudyStore.Row): BasicSessionRecord {
         val payload=row.payload
         require(StudyContract.validPayload(payload) && !row.deleted && !payload.has("deletedAt"))
@@ -58,10 +87,10 @@ object StudyCalculationCodec {
                 val q=BasicQuestion(item.getString("itemId"),answerKind,item.getString("prompt"),p.optString("title"),
                     p.getDouble("correctValue"),p.getInt("decimals"),p.getBoolean("percentInput"),
                     if(t.optString("kind")=="percent") CalcTolerance.Percent(t.getDouble("ratio")) else CalcTolerance.Exact,targets)
-                add(BasicAnswerRecord(q,if(item.isNull("input")) context.getString(com.lytree.qbank.R.string.calc_unanswered)
-                    else item.getString("input"),item.optBoolean("correct"),item.optLong("durationMs",0L),item.isNull("input"),
+                add(BasicAnswerRecord(q,if(item.isNull("input")||item.optString("input").isBlank()) context.getString(com.lytree.qbank.R.string.calc_unanswered)
+                    else item.getString("input"),item.optBoolean("correct"),item.optLong("durationMs",0L),item.isNull("input")||item.optString("input").isBlank(),
                     !item.isNull("durationMs"),!item.isNull("correct"),
-                    p.optString("correctAnswer").takeIf { p.has("correctAnswer") }))
+                    p.optString("correctAnswer").takeIf { p.has("correctAnswer") },if(item.isNull("targetMs"))null else item.getLong("targetMs")))
             }
         }
         val title=answers.firstOrNull()?.question?.title.orEmpty().ifBlank { context.getString(kind.titleRes) }
@@ -80,7 +109,7 @@ object StudyCalculationCodec {
             totalMs<=targets.pass*1000*answered -> Evaluation.PASS
             else -> Evaluation.KEEP_GOING
         }
-        val mode=when(row.state) {
+        val mode=(if(payload.optString("mode")=="replay")"原题重练 · " else "")+when(row.state) {
             "synced" -> "已同步"
             "local-only" -> "仅本机"
             "conflict","rejected" -> "同步待处理"

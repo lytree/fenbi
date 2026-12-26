@@ -23,6 +23,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<IdempotencyKey> IdempotencyKeys => Set<IdempotencyKey>();
     public DbSet<NoteRow> Notes => Set<NoteRow>();
     public DbSet<FavoriteRow> Favorites => Set<FavoriteRow>();
+    public DbSet<WebState> WebStates => Set<WebState>();
     public DbSet<Revision> Revisions => Set<Revision>();
     public DbSet<PaperVersion> PaperVersions => Set<PaperVersion>();
     public DbSet<RecordRow> Records => Set<RecordRow>();
@@ -33,6 +34,10 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<ReviewEventRow> ReviewEvents => Set<ReviewEventRow>();
     public DbSet<CalcSessionRow> CalcSessions => Set<CalcSessionRow>();
     public DbSet<StudyPushReceipt> StudyPushReceipts => Set<StudyPushReceipt>();
+    public DbSet<PaceProfileRow> PaceProfiles => Set<PaceProfileRow>();
+    public DbSet<PaceProfileDependency> PaceProfileDependencies => Set<PaceProfileDependency>();
+    public DbSet<PaceResultRow> PaceResults => Set<PaceResultRow>();
+    public DbSet<ContrastSessionRow> ContrastSessions => Set<ContrastSessionRow>();
     public DbSet<ReviewPreferenceRow> ReviewPreferences => Set<ReviewPreferenceRow>();
     public DbSet<RecordTombstoneRow> RecordTombstones => Set<RecordTombstoneRow>();
     public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
@@ -92,6 +97,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<IdempotencyKey>().HasKey(k => new { k.AccountId, k.Key });
         model.Entity<NoteRow>().HasKey(n => new { n.AccountId, n.QuestionGid });
         model.Entity<FavoriteRow>().HasKey(f => new { f.AccountId, f.QuestionGid });
+        model.Entity<WebState>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<Revision>().HasIndex(r => new { r.AccountId, r.Entity, r.Gid, r.Rev });
         model.Entity<PaperVersion>().HasIndex(v => new { v.AccountId, v.PaperGid, v.Id });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.SubmittedAt });
@@ -107,6 +113,24 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
             .HasDatabaseName("idx_calc_sessions_finished");
         model.Entity<CalcSessionRow>().HasOne<Account>().WithMany()
             .HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<StudyRestoreGenerationRow>().HasKey(s=>s.Id);
+        model.Entity<StudyRestoreGenerationRow>().Property(s=>s.Id).ValueGeneratedNever();
+        model.Entity<StudyRestoreGenerationRow>().ToTable(t=>t.HasCheckConstraint("ck_study_restore_generation_singleton","id=1"));
+        model.Entity<PaceProfileDependency>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<PaceProfileDependency>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<PaceProfileRow>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<PaceProfileRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<PaceResultRow>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<PaceResultRow>().HasIndex(s=>new{s.AccountId,s.RecordGid}).IsUnique()
+            .HasDatabaseName("ux_pace_results_record");
+        model.Entity<PaceResultRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ContrastSessionRow>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<ContrastSessionRow>().HasIndex(s=>new{s.AccountId,s.FinishedAt})
+            .HasDatabaseName("idx_contrast_sessions_finished");
+        model.Entity<ContrastSessionRow>().HasIndex(s=>new{s.AccountId,s.Source,s.GroupGid,s.ContentRev})
+            .HasDatabaseName("idx_contrast_sessions_group");
+        model.Entity<ContrastSessionRow>().HasOne<Account>().WithMany()
+            .HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<StudyPushReceipt>().HasKey(s => new { s.AccountId, s.Key });
         model.Entity<StudyPushReceipt>().HasOne<Account>().WithMany()
             .HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);

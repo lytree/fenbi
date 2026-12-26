@@ -113,7 +113,7 @@ internal static class Program
         DatabaseSetup.Configure(options, provider, Environment.GetEnvironmentVariable("Db__ConnectionString"), path ?? "");
         await using var db = new QBankDbContext(options.Options);
         if (!await db.Accounts.AnyAsync(a => a.Id == accountId)) throw new InvalidOperationException("无此账号");
-        var imported = await ReciteMigration.ImportAsync(db, accountId);
+        var imported = await ReciteMigration.ImportAsync(db, accountId,prepareContrast:true);
         Console.WriteLine(ResultPrefix + JsonSerializer.Serialize(new { imported }));
         return 0;
     }

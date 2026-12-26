@@ -1,3 +1,4 @@
+import {webState} from '../api/web-state'
 /**
  * 明暗两套皮：白天是冷灰纸面的校样台，夜里是同一张桌子关灯后的样子。
  *
@@ -28,7 +29,7 @@ const ATMOSPHERE_KEY = 'fenbi.lan-editor.atmosphere'
 
 function readStored(): ThemeMode | null {
   try {
-    const v = localStorage.getItem(KEY)
+    const v = webState.getItem(KEY)
     return v === 'dark' || v === 'light' ? v : null
   } catch {
     // 隐私模式读不到 localStorage：当作用户没选过
@@ -38,7 +39,7 @@ function readStored(): ThemeMode | null {
 
 function readStoredAtmosphere(): Atmosphere | null {
   try {
-    const v = localStorage.getItem(ATMOSPHERE_KEY)
+    const v = webState.getItem(ATMOSPHERE_KEY)
     return v === 'mist' || v === 'dawn' || v === 'dusk' ? v : null
   } catch {
     return null
@@ -64,7 +65,7 @@ function apply(mode: ThemeMode, persist: boolean) {
   document.documentElement.dataset.theme = mode
   if (!persist) return
   try {
-    localStorage.setItem(KEY, mode)
+    webState.setItem(KEY, mode)
   } catch {
     // 存不下就只在这次会话里生效
   }
@@ -75,7 +76,7 @@ function applyAtmosphere(mode: Atmosphere, persist: boolean) {
   document.documentElement.dataset.atmosphere = mode
   if (!persist) return
   try {
-    localStorage.setItem(ATMOSPHERE_KEY, mode)
+    webState.setItem(ATMOSPHERE_KEY, mode)
   } catch {
     // 同上：存不下就只在这次会话里生效
   }

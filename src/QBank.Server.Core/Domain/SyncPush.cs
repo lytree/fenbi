@@ -32,13 +32,16 @@ public static class SyncPush
             "record" => await RecordStore.OwnsRecordAsync(db, accountId, gid),
             "record_answer" => await RecordStore.LoadAnswerAsync(db, accountId, gid) is not null,
             "record_tombstone" => await db.RecordTombstones.AnyAsync(t => t.RecordGid == gid && t.AccountId == accountId),
+            StudyContrastSessionContract.Entity => await ContrastSync.Owns(db,accountId,gid),
+            StudyPaceContract.ProfileEntity or StudyPaceContract.ResultEntity => await PaceSync.Owns(db,accountId,entity,gid),
+            DailyPlan.Entity => await db.Revisions.AnyAsync(r=>r.AccountId==accountId && r.Entity==entity && r.Gid==gid),
             StudySessionContract.Entity => await db.CalcSessions.AnyAsync(s => s.Gid == gid && s.AccountId == accountId),
             "review_event" => await db.ReviewEvents.AnyAsync(e => e.EventId == gid && e.AccountId == accountId),
             "review_preference" => await db.ReviewPreferences.AnyAsync(p => p.Key == gid && p.AccountId == accountId),
             _ => false,
         };
 
-    private static async Task<object> WithSnapshotAsync(QBankDbContext db, object value, string recordGid, string questionGid)
+    public static async Task<object> WithSnapshotAsync(QBankDbContext db, object value, string recordGid, string questionGid)
     {
         var content = await db.RecordQuestionSnapshots.AsNoTracking()
             .Where(s => s.RecordGid == recordGid && s.QuestionGid == questionGid)
@@ -55,6 +58,13 @@ public static class SyncPush
         {
             case StudySessionContract.Entity:
                 return await StudySync.LoadPayloadAsync(db, accountId, gid, rev);
+            case StudyContrastSessionContract.Entity:
+                return await ContrastSync.Load(db,accountId,gid,rev);
+            case StudyPaceContract.ProfileEntity:
+            case StudyPaceContract.ResultEntity:
+                return await PaceSync.Load(db,accountId,entity,gid,rev);
+            case DailyPlan.Entity:
+                return await DailyPlan.Load(db,accountId,gid,rev);
             case "question":
             {
                 var question = await ContentStore.LoadQuestionAsync(db, accountId, gid);
@@ -339,6 +349,13 @@ public static class SyncPush
                     !studyRev.TryGetInt32(out var studyBaseRev) || studyBaseRev < 0)
                     return PushRejected(index, "VALIDATION_FAILED", "速算场次 baseRev 无效");
                 return await StudySync.ApplyAsync(db, account, index, gid, op, studyBaseRev, payload, deviceId, now);
+            case StudyContrastSessionContract.Entity:
+                return await ContrastSync.Apply(db,account,index,gid,op,Api.Int(item,"baseRev",-1),payload,deviceId,now);
+            case StudyPaceContract.ProfileEntity:
+            case StudyPaceContract.ResultEntity:
+                return await PaceSync.Apply(db,account,index,entity,gid,op,Api.Int(item,"baseRev",-1),payload,deviceId,now);
+            case DailyPlan.Entity:
+                return await DailyPlan.Save(db,account.Id,index,gid,op,Api.Int(item,"baseRev",-1),payload,deviceId,now);
             case "question":
             {
                 var existing = await ContentStore.LoadQuestionAsync(db, account.Id, gid);
@@ -1029,6 +1046,7 @@ public static class SyncPush
 
                 Accounts.RecordChange(db, account.Id, "record", recordGid, "delete", 0, now);
                 var tombstoneChange = Accounts.RecordChange(db, account.Id, "record_tombstone", recordGid, "upsert", 1, now);
+                await PaceSync.DeleteForRecord(db,account.Id,recordGid,deviceId,now);
                 await db.SaveChangesAsync();
                 return PushApplied(index, 1, tombstoneChange.Seq);
             }

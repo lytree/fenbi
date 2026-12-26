@@ -1,3 +1,4 @@
+import {backendStorage} from '../../shared/api/web-state'
 /**
  * Web/桌面离线数据的唯一 IndexedDB 事实源。
  *
@@ -192,6 +193,7 @@ export function currentOfflineOwner(): OfflineOwner {
 }
 
 function rememberOwner(owner: OfflineOwner): void {
+  if(backendStorage())return
   try { localStorage.setItem(LAST_OWNER_KEY, JSON.stringify(owner)) } catch { /* 非关键 */ }
 }
 
@@ -210,6 +212,7 @@ export function outboxId(owner: string | OfflineOwner, id: string): string {
 let dbPromise: Promise<IDBDatabase> | null = null
 
 export function openOfflineDb(): Promise<IDBDatabase> {
+  if(backendStorage())return Promise.reject(new Error('当前学习端由后端保存数据'))
   if (dbPromise) return dbPromise
   dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -344,6 +347,7 @@ export async function listPackages(owner: string | OfflineOwner, setId?: number)
 
 export async function saveCatalog(owner: string | OfflineOwner, kind: string, items: unknown[]): Promise<void> {
   const key = typeof owner === 'string' ? owner : ownerKey(owner)
+  if(backendStorage())return
   await put('catalogs', {
     id: `${key}::${kind}`, owner: key, kind, items: cloneJson(items), updatedAt: Date.now(),
   } satisfies CatalogCache)
@@ -351,6 +355,7 @@ export async function saveCatalog(owner: string | OfflineOwner, kind: string, it
 
 export async function loadCatalog<T = unknown>(owner: string | OfflineOwner, kind: string): Promise<CatalogCache | null> {
   const key = typeof owner === 'string' ? owner : ownerKey(owner)
+  if(backendStorage())return null
   return (await get<CatalogCache>('catalogs', `${key}::${kind}`)) ?? null
 }
 

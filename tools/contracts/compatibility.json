@@ -5,7 +5,7 @@
   "minServerContractVersion": 1,
   "syncContractVersion": 2,
   "unknownFields": "preserve",
-  "studySync": {"scope":"study-v1","schemaVersions":[1],"entities":["calc_session"],"androidDbVersion":30,"previousAndroidDbVersion":29,"webOfflineDbVersion":2,"previousWebOfflineDbVersion":1,"legacyServer":"local-only","legacyClient":"exclude-before-paging"},
+  "studySync": {"scope":"study-v1","schemaVersions":[1],"entities":["calc_session"],"androidDbVersion":30,"previousAndroidDbVersion":29,"webOfflineDbVersion":2,"previousWebOfflineDbVersion":1,"legacyServer":"local-only","legacyClient":"exclude-before-paging","m2":{"entityFilter":true,"entityVersions":{"calc_session":[1],"study_plan":[1]},"unfilteredEntities":["calc_session"],"ordinaryExcludedEntities":["calc_session","study_plan"],"webBusinessStorage":"same-origin-service","legacyIndexedDb":"retain-no-auto-import"}},
   "canonicalJudgeType": "judge",
   "acceptedQuestionTypeAliases": {
     "truefalse": "judge",

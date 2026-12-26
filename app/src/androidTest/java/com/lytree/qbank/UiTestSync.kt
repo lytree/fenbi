@@ -14,6 +14,7 @@ import com.lytree.qbank.data.db.DbWrites
 /** Deterministic foreground/visible-widget waits, without dismissing or suppressing application ANRs. */
 internal object UiTestSync {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    val targetPackage get() = instrumentation.targetContext.packageName
     private val device get() = UiDevice.getInstance(instrumentation)
     const val READY_TIMEOUT = 20_000L
 

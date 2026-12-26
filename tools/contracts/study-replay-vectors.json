@@ -1,0 +1,141 @@
+{
+  "description": "M3 合成速算复盘向量；M0/M1 原契约与 frozen payload 保持不变。",
+  "cases": [
+    {
+      "id": "threshold-and-skip",
+      "items": [
+        {
+          "input": "1",
+          "correct": true,
+          "durationMs": 4999,
+          "targetMs": 5000
+        },
+        {
+          "input": "2",
+          "correct": true,
+          "durationMs": 5000,
+          "targetMs": 5000
+        },
+        {
+          "input": "3",
+          "correct": false,
+          "durationMs": 5001,
+          "targetMs": 5000
+        },
+        {
+          "input": "4",
+          "correct": true,
+          "durationMs": 5001,
+          "targetMs": 5000
+        },
+        {
+          "input": null,
+          "correct": null,
+          "durationMs": 6000,
+          "targetMs": 5000
+        }
+      ],
+      "expected": {
+        "answered": 4,
+        "graded": 4,
+        "correct": 3,
+        "timed": 4,
+        "over": 2,
+        "replayIndices": [
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "unknown-duration-and-no-target",
+      "items": [
+        {
+          "input": "1",
+          "correct": true,
+          "durationMs": null,
+          "targetMs": 5000
+        },
+        {
+          "input": "1",
+          "correct": false,
+          "durationMs": 1000,
+          "targetMs": null
+        },
+        {
+          "input": "1",
+          "correct": true,
+          "durationMs": 6000,
+          "targetMs": 0
+        },
+        {
+          "input": "",
+          "correct": null,
+          "durationMs": 4000,
+          "targetMs": 1000
+        },
+        {
+          "input": "2",
+          "correct": null,
+          "durationMs": 6000,
+          "targetMs": 5000
+        }
+      ],
+      "expected": {
+        "answered": 4,
+        "graded": 3,
+        "correct": 2,
+        "timed": 1,
+        "over": 1,
+        "replayIndices": [
+          1,
+          4
+        ]
+      }
+    }
+  ],
+  "reviewStates": [
+    {
+      "input": "1",
+      "correct": true,
+      "durationMs": 5000,
+      "targetMs": 5000,
+      "expected": "met"
+    },
+    {
+      "input": "1",
+      "correct": true,
+      "durationMs": 5001,
+      "targetMs": 5000,
+      "expected": "pending"
+    },
+    {
+      "input": "1",
+      "correct": false,
+      "durationMs": 1,
+      "targetMs": null,
+      "expected": "pending"
+    },
+    {
+      "input": "1",
+      "correct": true,
+      "durationMs": null,
+      "targetMs": 5000,
+      "expected": "unknown"
+    },
+    {
+      "input": "1",
+      "correct": true,
+      "durationMs": null,
+      "targetMs": null,
+      "expected": "met"
+    },
+    {
+      "input": null,
+      "correct": null,
+      "durationMs": 8000,
+      "targetMs": 5000,
+      "expected": "skipped"
+    }
+  ]
+}

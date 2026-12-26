@@ -36,11 +36,12 @@ class StudySyncEngine(
         val capabilities = status(session,store.cursor(owner))
         ensureCurrent()
         if(!StudyContract.supports(capabilities)) return Report(false,0,0,store.pendingCount(owner))
+        val allowReplay=capabilities.optJSONObject("studyFeatures")?.optBoolean("calcReplay")==true
         var pushed=0
         var pulled=0
         for (i in 0 until 100) {
             ensureCurrent()
-            val batch = store.nextBatch(owner) ?: break
+            val batch = store.nextBatch(owner,allowReplay) ?: break
             val outcomes = try {
                 push(session,batch.items,batch.key,deviceId)
             } catch (e: CloudSync.CloudSyncException) {
@@ -67,7 +68,7 @@ class StudySyncEngine(
             pulled+=page.changes.size
             more=page.hasMore
         }
-        check(!more && store.retryableCount(owner)==0) { "学习同步尚未完整" }
+        check(!more) { "学习同步尚未完整" }
         return Report(true,pushed,pulled,store.pendingCount(owner))
     }
 }
@@ -110,6 +111,7 @@ object StudySyncCoordinator {
                 } catch(e: CancellationException) {
                     if(!isActive) throw e
                 } catch(e:Exception) {
+                    if(e is StudyRestoreGuard.Paused)continue
                     val error=e as? CloudSync.CloudSyncException
                     if(error?.code in listOf("HTTP_401","UNAUTHORIZED","AUTH_REQUIRED") ||
                         error?.httpStatus in listOf(400,401,403,404,409,413,422)) continue
@@ -130,6 +132,7 @@ object StudySyncCoordinator {
         val owner=StudyStore.currentOwner(context)
         val store=StudyStore(QBankDb.get(context).readableDatabase)
         val pending=store.pendingCount(owner)
+        if(StudyRestoreGuard.blocked(QBankDb.get(context),owner))return StudyRestoreGuard.MESSAGE
         if(!owner.cloud) return if(CloudSync.savedIdentity(context)!=null)
             "账号身份尚未确认，速算仅存本机空间（退出登录后回看，不自动认领）" else "速算记录仅本机"
         if(CloudSync.load(context)==null) return "登录后继续同步速算 · 待处理 $pending 场"
@@ -146,7 +149,13 @@ object StudySyncCoordinator {
         val store=StudyStore(QBankDb.get(context).writableDatabase)
         try {
             val identity=LearningClientIdentity.current(context,resolved)
-            val report=StudySyncEngine(store).sync(resolved,identity.id){ CloudSync.load(context)==resolved }
+            val db=QBankDb.get(context)
+            var entityFilter=false
+            val report=StudySyncEngine(store,status={s,c->CloudSync.syncStatus(s,c).also{check(CloudSync.load(context)==resolved);StudyRestoreGuard.verify(db,owner,it);entityFilter=it.optJSONObject("studyFeatures")?.optBoolean("entityFilter")==true}},
+                pull={s,c->(if(entityFilter)CloudSync.studyEntityChanges(s,"calc_session",c) else CloudSync.changes(s,c,expand=true,scope=StudyContract.SCOPE)).also{check(CloudSync.load(context)==resolved);StudyRestoreGuard.page(db,owner,c,it)}})
+                .sync(resolved,identity.id){ CloudSync.load(context)==resolved }
+            try{PaceSyncCoordinator.sync(context,resolved)}catch(e:CancellationException){throw e}catch(_:Exception){/* independent pace sync will retry */}
+            try{ContrastSyncCoordinator.sync(context,resolved)}catch(e:CancellationException){throw e}catch(_:Exception){/* independent contrast sync will retry */}
             mutableStatus.value=Status(owner.key,when {
                 !report.supported -> "服务器暂不支持学习同步，速算记录保留本机 · 待处理 ${report.pending} 场"
                 report.pending>0 -> "速算同步有冲突或拒绝 · 待处理 ${report.pending} 场"
@@ -155,7 +164,7 @@ object StudySyncCoordinator {
             report
         } catch(e:Exception) {
             if(CloudSync.load(context)==resolved) mutableStatus.value=Status(owner.key,
-                "速算未同步，记录已保存本机 · 待处理 ${store.pendingCount(owner)} 场")
+                if(e is StudyRestoreGuard.Paused)StudyRestoreGuard.MESSAGE else "速算未同步，记录已保存本机 · 待处理 ${store.pendingCount(owner)} 场")
             throw e
         }
     }

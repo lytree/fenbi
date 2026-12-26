@@ -1,3 +1,4 @@
+import {webState} from './shared/api/web-state'
 import { computed, reactive } from 'vue'
 import {
   CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
@@ -2459,7 +2460,7 @@ function saveDraftNow() {
   if (!paper || !state.dirty) return
   const savedAt = Date.now()
   try {
-    localStorage.setItem(draftKey(paper), JSON.stringify(draftData(paper, savedAt)))
+    webState.setItem(draftKey(paper), JSON.stringify(draftData(paper, savedAt)))
     ui.draftFailed = false
     ui.draftSavedAt = savedAt
   } catch {
@@ -2492,8 +2493,8 @@ export function stopDraftAutoSave() {
 }
 
 function hideDraft(key: string) {
-  const raw = localStorage.getItem(key)
-  if (raw) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), deletedAt: Date.now() }))
+  const raw = webState.getItem(key)
+  if (raw) webState.setItem(key, JSON.stringify({ ...JSON.parse(raw), deletedAt: Date.now() }))
 }
 
 /** 发布成功、或用户明确选择丢弃时才清；草稿本身不会因为时间久了被删 */
@@ -2509,12 +2510,12 @@ export function clearDraft(paper = state.paper) {
 function readDraft(paper?: EditorPaper): (Draft & { key: string }) | null {
   try {
     const prefix = draftPrefix()
-    const keys = Object.keys(localStorage).filter(key => key.startsWith(prefix))
+    const keys = webState.keys().filter(key => key.startsWith(prefix))
     if (!keys.length && !paper) keys.push(LEGACY_DRAFT_KEY)
     let latest: (Draft & { key: string }) | null = null
     for (const key of keys) {
       try {
-        const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+        const d = JSON.parse(webState.getItem(key) || 'null') as Draft
         if (paper && (d?.source === 'local' || (paper.publishBase?.gid
             ? d?.publishBase?.gid !== paper.publishBase.gid
             : d?.setId !== paper.id || Boolean(d?.publishBase?.gid)))) continue
@@ -2536,9 +2537,9 @@ export function listEditorDrafts(): EditorDraftSummary[] {
   try {
     const prefix = draftPrefix()
     const result: EditorDraftSummary[] = []
-    for (const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix))) {
+    for (const key of webState.keys().filter(k=>k.startsWith(prefix))) {
       try {
-        const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+        const d = JSON.parse(webState.getItem(key) || 'null') as Draft
         if (!d || d.deletedAt || d.source === 'local' || typeof d.name !== 'string' || !Array.isArray(d.sheets)) continue
         result.push({key,name:d.name,setId:d.setId,sheetCount:d.sheets.length,
           questionCount:d.sheets.reduce((n,s)=>n+(s.questions?.length??0),0),savedAt:d.savedAt})
@@ -2559,7 +2560,7 @@ export async function restoreEditorDraft(key: string): Promise<boolean> {
     if (ui.draftFailed) { toast('本机草稿保存失败，请先下载草稿','err'); return false }
   }
   try {
-    const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+    const d = JSON.parse(webState.getItem(key) || 'null') as Draft
     if (!d || d.deletedAt || d.source === 'local' || !Array.isArray(d.sheets) || typeof d.name !== 'string') return false
     ++openSetGeneration
     clearAllLessonDrafts()

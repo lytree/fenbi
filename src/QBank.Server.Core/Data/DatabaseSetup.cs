@@ -31,6 +31,7 @@ public static class DatabaseSetup
     public static void Initialize(QBankDbContext db)
     {
         db.Database.EnsureCreated();
+        db.Database.ExecuteSqlRaw(StudyRestoreGeneration.Schema);
         // 两种数据库均支持幂等追加任务表，保留原有作答和成绩表。
         db.Database.ExecuteSqlRaw("""
             CREATE TABLE IF NOT EXISTS ai_grading_job_items(
@@ -52,6 +53,11 @@ public static class DatabaseSetup
             CREATE UNIQUE INDEX IF NOT EXISTS ux_learning_client_name ON learning_clients(account_id, name_key);
             """);
         db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS web_state(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                key TEXT NOT NULL, value TEXT, rev INTEGER NOT NULL,
+                PRIMARY KEY(account_id,key)
+            );
             CREATE TABLE IF NOT EXISTS calc_sessions(
                 account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
                 gid TEXT NOT NULL, rev INTEGER NOT NULL, seq BIGINT NOT NULL,
@@ -60,12 +66,49 @@ public static class DatabaseSetup
                 PRIMARY KEY(account_id, gid)
             );
             CREATE INDEX IF NOT EXISTS idx_calc_sessions_finished ON calc_sessions(account_id, finished_at);
+            CREATE INDEX IF NOT EXISTS idx_changes_study ON changes(account_id, entity, seq);
+            CREATE INDEX IF NOT EXISTS idx_revisions_study ON revisions(account_id, entity, rev DESC);
+            CREATE TABLE IF NOT EXISTS study_pace_profile_dependencies(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                gid TEXT NOT NULL,PRIMARY KEY(account_id,gid)
+            );
+            CREATE TABLE IF NOT EXISTS pace_profiles(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                gid TEXT NOT NULL, rev INTEGER NOT NULL, seq BIGINT NOT NULL,
+                updated_at BIGINT NOT NULL, deleted_at BIGINT NOT NULL,
+                payload_json TEXT NOT NULL, PRIMARY KEY(account_id,gid)
+            );
+            CREATE TABLE IF NOT EXISTS pace_results(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                gid TEXT NOT NULL, record_gid TEXT NOT NULL, rev INTEGER NOT NULL, seq BIGINT NOT NULL,
+                updated_at BIGINT NOT NULL, deleted_at BIGINT NOT NULL,
+                payload_json TEXT NOT NULL, PRIMARY KEY(account_id,gid)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_pace_results_record ON pace_results(account_id,record_gid);
+            CREATE TABLE IF NOT EXISTS contrast_sessions(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                gid TEXT NOT NULL, rev INTEGER NOT NULL, seq BIGINT NOT NULL,
+                finished_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,deleted_at BIGINT NOT NULL,
+                source TEXT NOT NULL,group_gid TEXT NOT NULL,content_rev BIGINT NOT NULL,
+                content_hash TEXT NOT NULL,payload_json TEXT NOT NULL,PRIMARY KEY(account_id,gid)
+            );
+            CREATE INDEX IF NOT EXISTS idx_contrast_sessions_finished ON contrast_sessions(account_id,finished_at);
+            CREATE INDEX IF NOT EXISTS idx_contrast_sessions_group ON contrast_sessions(account_id,source,group_gid,content_rev);
+            CREATE TABLE IF NOT EXISTS study_contrast_proof_key(
+                id INTEGER PRIMARY KEY CHECK(id=1),secret TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS study_push_receipts(
                 account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
                 key TEXT NOT NULL, request_hash TEXT NOT NULL, response_json TEXT NOT NULL,
                 created_at BIGINT NOT NULL, PRIMARY KEY(account_id,key)
             );
             """);
+        // Do not migrate legacy recite data on startup. Only provision explicit group storage
+        // when the existing workspace schema is already present.
+        var hasWorkspace=db.Database.IsSqlite()
+            ? db.Database.SqlQueryRaw<long>("SELECT COUNT(*) AS \"Value\" FROM sqlite_master WHERE type='table' AND name='recite_workspaces'").Single()>0
+            : db.Database.SqlQueryRaw<long>("SELECT COUNT(*) AS \"Value\" FROM pg_catalog.pg_class WHERE oid=to_regclass('recite_workspaces')").Single()>0;
+        if(hasWorkspace)StudyContrastGroups.EnsureSchemaAsync(db).GetAwaiter().GetResult();
         if (!db.Database.IsSqlite())
         {
             db.Database.ExecuteSqlRaw("ALTER TABLE records ADD COLUMN IF NOT EXISTS source_device_id TEXT NOT NULL DEFAULT ''");
@@ -73,11 +116,15 @@ public static class DatabaseSetup
             db.Database.ExecuteSqlRaw("""
                 CREATE OR REPLACE FUNCTION qbank_cleanup_study_account() RETURNS trigger AS $qbank$
                 BEGIN
+                    DELETE FROM contrast_sessions WHERE account_id = OLD.id;
+                    DELETE FROM study_pace_profile_dependencies WHERE account_id = OLD.id;
+                    DELETE FROM pace_profiles WHERE account_id = OLD.id;
+                    DELETE FROM pace_results WHERE account_id = OLD.id;
                     DELETE FROM calc_sessions WHERE account_id = OLD.id;
                     DELETE FROM study_push_receipts WHERE account_id = OLD.id;
-                    DELETE FROM changes WHERE account_id = OLD.id AND entity = 'calc_session';
-                    DELETE FROM revisions WHERE account_id = OLD.id AND entity = 'calc_session';
-                    DELETE FROM audit_logs WHERE account_id = OLD.id AND lower(trim(entity)) = 'calc_session';
+                    DELETE FROM changes WHERE account_id = OLD.id AND entity IN ('calc_session','study_plan','pace_profile','pace_result','contrast_session');
+                    DELETE FROM revisions WHERE account_id = OLD.id AND entity IN ('calc_session','study_plan','pace_profile','pace_result','contrast_session');
+                    DELETE FROM audit_logs WHERE account_id = OLD.id AND lower(trim(entity)) IN ('calc_session','study_plan','pace_profile','pace_result','contrast_session');
                     RETURN OLD;
                 END;
                 $qbank$ LANGUAGE plpgsql;
@@ -90,13 +137,18 @@ public static class DatabaseSetup
         db.EnsureRecordSessionColumns();
         db.EnsurePaperMetadataColumns();
         db.Database.ExecuteSqlRaw("""
-            CREATE TRIGGER IF NOT EXISTS qbank_cleanup_study_account AFTER DELETE ON accounts
+            DROP TRIGGER IF EXISTS qbank_cleanup_study_account;
+            CREATE TRIGGER qbank_cleanup_study_account AFTER DELETE ON accounts
             BEGIN
+                DELETE FROM contrast_sessions WHERE account_id = OLD.id;
+                DELETE FROM study_pace_profile_dependencies WHERE account_id = OLD.id;
+                DELETE FROM pace_profiles WHERE account_id = OLD.id;
+                DELETE FROM pace_results WHERE account_id = OLD.id;
                 DELETE FROM calc_sessions WHERE account_id = OLD.id;
                 DELETE FROM study_push_receipts WHERE account_id = OLD.id;
-                DELETE FROM changes WHERE account_id = OLD.id AND entity = 'calc_session';
-                DELETE FROM revisions WHERE account_id = OLD.id AND entity = 'calc_session';
-                DELETE FROM audit_logs WHERE account_id = OLD.id AND lower(trim(entity)) = 'calc_session';
+                DELETE FROM changes WHERE account_id = OLD.id AND entity IN ('calc_session','study_plan','pace_profile','pace_result','contrast_session');
+                DELETE FROM revisions WHERE account_id = OLD.id AND entity IN ('calc_session','study_plan','pace_profile','pace_result','contrast_session');
+                DELETE FROM audit_logs WHERE account_id = OLD.id AND lower(trim(entity)) IN ('calc_session','study_plan','pace_profile','pace_result','contrast_session');
             END;
             """);
         db.Database.ExecuteSqlRaw("PRAGMA journal_mode = WAL;");

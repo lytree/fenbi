@@ -234,6 +234,7 @@ internal class WorkspaceStudyView(
                 }
                 else -> {
                     clear()
+                    contrastEntry()
                     label("加载失败，请检查网络和服务端工作集配置")
                     button("重新连接") { load(id) }
                 }
@@ -331,10 +332,17 @@ internal class WorkspaceStudyView(
         scroll.doOnLayout { scroll.scrollTo(0, y) }
     }
 
+    var onContrast:(()->Unit)?=null
+    fun restoreAfterContrast(){visibility=VISIBLE;if(space.isEmpty())home() else showList()}
+    private fun contrastEntry(){
+        if(onContrast!=null && com.lytree.qbank.data.cloud.ContrastSyncCoordinator.canOpen(context))
+            button("实词对比辨析"){if(space.isEmpty())homeY=scroll.scrollY else listY=scroll.scrollY;onContrast?.invoke()}
+    }
     private fun home() {
         refresh.isEnabled = true
         clear()
         current = ""
+        contrastEntry()
         bar.addTextAction(if (archived) "总目录" else "归档列表") {
             if (!archived) normalY = scroll.scrollY
             archived = !archived
@@ -518,6 +526,7 @@ internal class WorkspaceStudyView(
         refresh.isEnabled = true
         current = ""
         clear()
+        contrastEntry()
         bar.addTextAction("•••") { sheet() }.contentDescription = "筛选条目"
         scope = matches(filter)
         val summary = listOf(filter.query, filter.read) + filter.flags.mapNotNull { marks[it] } +

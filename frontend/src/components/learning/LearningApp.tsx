@@ -1,3 +1,6 @@
+import {studyRecoveryMessage,STUDY_RESTORE_PAUSED} from '../../features/learning/study-recovery'
+import {studySyncState} from '../../features/learning/study-sync'
+import LearningTransfer from '../system/LearningTransfer'
 import {
   computed, defineComponent, onBeforeUnmount, onMounted, ref,
 } from 'vue'
@@ -11,31 +14,36 @@ import { readFullQuery } from '../../shared/ui/fullview'
 import { learningApi, type LearningRecordSummary } from '../../features/learning/learning-api'
 import {
   learningRoute, openLearningLibrary, openLearningReport,
-  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openLearningCalc,
+  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openLearningCalc, openLearningContrast, contrastRecommendation,
 } from '../../features/learning/learning-shell'
-import { startLearningExam } from '../../features/learning/learning-session'
+import { startLearningExam, readLastLearningSession, type LearningStartOptions } from '../../features/learning/learning-session'
+import {newSessionId,loadDraft,writeDraftPointer} from '../../features/exam/exam-draft'
+import PaceSetup from './PaceSetup'
+import {beginPace,paceCapability,releasePace,retryPaceResults,checkpointPace,type PaceInitial} from '../../features/learning/pace-learning'
 import { prepareRecordResume } from '../../features/learning/record-resume'
 import LearningLibrary from './LearningLibrary'
 import LearningStudy from './LearningStudy'
 import TrainingList from '../exam/TrainingList'
 import LearningRecite from './LearningRecite'
 import LearningCalc from './LearningCalc'
+import ContrastStudy from './ContrastStudy'
+import {contrastApi,sameOriginSession,supportsContrast} from '../../features/learning/contrast-study'
 import LearningExam from './LearningExam'
 import LearningReport from './LearningReport'
-import OfflineSyncBadge from './OfflineSyncBadge'
+
 import FullView from '../layout/FullView'
 import ClientModalHost from '../layout/ClientModalHost'
 import ServerLogin from '../system/ServerLogin'
-import { startOutboxAutoSync } from '../../features/learning/offline-sync'
-import { offlineCapabilities, registerOfflineShell } from '../../features/learning/offline-sw'
+
+
 import { loadServerSession } from '../../shared/api/server-api'
 import { registerLearningClient } from '../../features/learning/learning-client'
 import { clearServerSession } from '../../shared/api/server-api'
-import { startStudyAutoSync } from '../../features/learning/study-sync'
-import { calcStudyActive, desktopStudySpace, isLocalStudySpace, navigateCenterStudy, returnLocalStudyUrl, studyOwner, centerStudyUrl } from '../../features/learning/study-space'
-import { listStudyQueue } from '../../features/learning/study-db'
-import { listOutbox,currentOfflineOwner } from '../../features/learning/offline-db'
-import { countUnsubmittedDrafts } from '../../features/exam/exam-draft'
+
+
+
+
+
 import { initTheme, theme, toggleTheme } from '../../shared/ui/theme'
 import { reviewTasksEnabled } from '../../shared/core/platform'
 import '../../features/learning/learning-center.scss'
@@ -65,17 +73,28 @@ const ThemeIcon = () => {
 export default defineComponent({
   name: 'LearningApp',
   setup() {
+    const recoveryNotice=ref('')
+    function refreshRecovery(){const session=loadServerSession();recoveryNotice.value=session?(studyRecoveryMessage(session)||(studySyncState().message===STUDY_RESTORE_PAUSED?STUDY_RESTORE_PAUSED:'')):''}
     const ready = ref(false)
     const loadError = ref('')
     const classicQuery = ref(readClassicQuery())
     const resolvingRecord = ref(false)
+    const paceEnabled=ref(false)
+    const contrastEnabled=ref(false),contrastChecked=ref(false)
+    const paceSetup=ref<{questions:Question[];title:string;options:LearningStartOptions&{paceRequested?:boolean;durationMin?:number}}>()
+    let paceRetryTimer:number|undefined
 
     const hasSession = () => !!loadServerSession() || !serverMode()
 
     const prepare = async () => {
       if (!hasSession()) return
+      refreshRecovery()
       const namedSession = loadServerSession()
-      if (namedSession) void registerLearningClient(namedSession).catch(() => {})
+      if (namedSession) {void registerLearningClient(namedSession).catch(() => {});void paceCapability(namedSession).then(supported=>paceEnabled.value=supported)}
+      contrastEnabled.value=false;contrastChecked.value=false
+      const contrastSession=sameOriginSession()
+      if(contrastSession)void contrastApi(contrastSession).capabilities().then(c=>contrastEnabled.value=supportsContrast(c)).catch(()=>{}).finally(()=>contrastChecked.value=true)
+      else contrastChecked.value=true
       ready.value = false
       loadError.value = ''
       try {
@@ -86,6 +105,18 @@ export default defineComponent({
           const firstPlayable=(nodes:typeof visible):number|undefined=>{for(const n of nodes){if(n.set.paperCount>0)return n.set.id;const child=firstPlayable(n.children);if(child!==undefined)return child}}
           const first=firstPlayable(visible)??visible[0]?.set.id
           if(first!==undefined)await openClientSet(first)
+        }
+        if(learningRoute.view==='exam'&&!exam.open){
+          // 重载后的真实题序来自后端确认草稿，不重新抽题或用当前卷替代旧题面。
+          const last=readLastLearningSession()
+          const draft=last?.sessionId?await loadDraft(last.sessionId):null
+          if(last&&draft?.questions?.length&&draft.paperGid===last.paperGid&&draft.sheetKey===last.sheetKey){
+            startLearningExam(draft.questions,last.name,{preset:last.preset,overrides:last.overrides,sessionId:last.sessionId,resume:true,
+              paperGid:last.paperGid,paperName:last.paperName,sheetKey:last.sheetKey,scope:last.scope,sourceKey:last.sourceKey})
+          }else{
+            loadError.value='未找到已确认考试草稿，不能猜测原作答。'
+            openLearningStudy('overview',true)
+          }
         }
         if (learningRoute.view === 'report' && !learningRoute.recordGid && learningRoute.numericRecordId) {
           resolvingRecord.value = true
@@ -100,7 +131,7 @@ export default defineComponent({
       }
     }
 
-    const start = (questions: Question[], title: string, options: {
+    const startNow = (questions: Question[], title: string, options: {
       preset?: SessionPreset
       overrides?: SessionOverrides
       wrongOnly?: boolean
@@ -128,6 +159,24 @@ export default defineComponent({
       writeLearningRoute()
     }
 
+    const start=(questions:Question[],title:string,options:LearningStartOptions&{paceRequested?:boolean;durationMin?:number}={})=>{
+      if(options.paceRequested&&paceEnabled.value){paceSetup.value={questions,title,options};return}
+      releasePace()
+      startNow(questions,title,options)
+    }
+    const launchPace=async(value:PaceInitial)=>{
+      const picked=paceSetup.value
+      if(!picked)throw Error('没有已选试卷')
+      const id=newSessionId()
+      await beginPace(id,value)
+      paceSetup.value=undefined
+      startNow(picked.questions,picked.title+' · 模块控时',{...picked.options,sessionId:id,overrides:{
+        ...picked.options.overrides,timingEnabled:true,durationMin:picked.options.durationMin??0
+      }})
+      writeDraftPointer(exam.paperGid,exam.sheetKey,id)
+      await (await import('../../features/exam/exam')).persistExamDraft()
+      await checkpointPace()
+    }
     const resumeRecord = async (record: LearningRecordSummary, mode: 'resume' | 'practice') => {
       const request = await prepareRecordResume(record, mode)
       const { toast } = await import('../../features/editor/paper-store')
@@ -158,62 +207,41 @@ export default defineComponent({
       else readLearningRoute()
     }
 
-    const stopAutoSync = ref<(() => void) | null>(null)
-    const offlineNote = ref('')
-    const spaceOpen=ref(false)
-    const centerAddress=ref(desktopStudySpace()?.centerOrigin??'')
-    const spaceError=ref('')
-    const spaceBusy=ref(false)
-    const pendingSwitch=ref<number|null>(null)
-    const draftSwitch=ref<number|null>(null)
-    const localReturn=returnLocalStudyUrl()
-    let stopStudySync:(()=>void)|null=null
-    const checkSpace=async()=>{
-      spaceBusy.value=true;spaceError.value='';pendingSwitch.value=null;draftSwitch.value=null
-      try {
-        const [study,existing,drafts]=await Promise.all([listStudyQueue(studyOwner()),listOutbox(currentOfflineOwner()),countUnsubmittedDrafts()])
-        pendingSwitch.value=study.length+existing.filter(row=>row.status!=='synced').length
-        draftSwitch.value=Math.max(drafts,exam.open?1:0)+(calcStudyActive.value?1:0)
-      }catch(error){spaceError.value='未能完整检查本机待发或未提交数据：'+(error instanceof Error?error.message:'存储不可用')}
-      finally{spaceBusy.value=false}
-    }
-    const openSpace=()=>{spaceOpen.value=true;void checkSpace()}
-    const switchCenter=async()=>{
-      if(spaceBusy.value)return
-      spaceError.value=''
-      try {const url=centerStudyUrl(centerAddress.value);await navigateCenterStudy(url.origin);spaceOpen.value=false}
-      catch(error){spaceError.value=error instanceof Error?error.message:'无法打开中心学习空间'}
-    }
     const logout=async()=>{
-      await checkSpace()
-      const counts=pendingSwitch.value===null||draftSwitch.value===null?'未能完整检查待发和未提交数据':`还有 ${pendingSwitch.value} 项待发、${draftSwitch.value} 场未提交练习或草稿`
-      if(!window.confirm(counts+'。退出后仅在原学习空间恢复，确定退出登录？'))return
+      if(!window.confirm('确认退出当前服务？'))return
       clearServerSession();window.location.reload()
-    }
-    const goLocal=async()=>{
-      if(!localReturn)return
-      await checkSpace()
-      const counts=pendingSwitch.value===null||draftSwitch.value===null?'未能完整检查待发和未提交数据':`中心页面还有 ${pendingSwitch.value} 项待发、${draftSwitch.value} 场未提交练习或草稿`
-      if(window.confirm(counts+'。返回本机不迁移数据，确定打开本机学习空间？'))window.open(localReturn.href,'_blank','noopener,noreferrer')
     }
     const onOtherSession=(event:StorageEvent)=>{
       if(event.key==='qbank-server-session'&&event.oldValue!==event.newValue)window.location.reload()
+      if(event.key?.startsWith('qbank-study-recovery-v1:'))refreshRecovery()
     }
 
     onMounted(() => {
       initTheme()
       window.addEventListener('popstate', onPopState)
       if (!classicQuery.value) void prepare()
-      stopAutoSync.value = startOutboxAutoSync()
-      stopStudySync=startStudyAutoSync()
+
+
+      window.addEventListener('qbank:study-recovery-paused',refreshRecovery)
+      window.addEventListener('qbank:study-changed',refreshRecovery)
       window.addEventListener('storage',onOtherSession)
-      offlineNote.value = offlineCapabilities().reason
-      void registerOfflineShell()
+      window.addEventListener('online',retryPaceResults)
+      window.addEventListener('focus',retryPaceResults)
+      paceRetryTimer=window.setInterval(()=>void retryPaceResults(),30000)
+      void retryPaceResults()
+
+
     })
     onBeforeUnmount(() => {
       window.removeEventListener('popstate', onPopState)
-      stopAutoSync.value?.()
-      stopStudySync?.();window.removeEventListener('storage',onOtherSession)
+      window.removeEventListener('qbank:study-recovery-paused',refreshRecovery)
+      window.removeEventListener('qbank:study-changed',refreshRecovery)
+      window.removeEventListener('storage',onOtherSession)
+      window.removeEventListener('online',retryPaceResults)
+      window.removeEventListener('focus',retryPaceResults)
+      if(paceRetryTimer)window.clearInterval(paceRetryTimer)
+
+
     })
 
     if (!hasSession()) {
@@ -223,7 +251,7 @@ export default defineComponent({
     const mainSection = computed(() => {
       if (learningRoute.view === 'report' || learningRoute.view === 'study' && learningRoute.studyTab === 'records' || learningRoute.view === 'library' && learningRoute.tab === 'records') return 'records'
       if (learningRoute.view === 'study' && learningRoute.studyTab === 'review' || learningRoute.view === 'library' && ['wrong','favorites','mastered'].includes(learningRoute.tab)) return 'review'
-      if (['library','training','recite','calc','exam'].includes(learningRoute.view)) return 'practice'
+      if (['library','training','recite','calc','contrast','exam'].includes(learningRoute.view)) return 'practice'
       return 'study'
     })
     const isPractice = computed(() => mainSection.value === 'practice' && learningRoute.view !== 'exam')
@@ -249,7 +277,7 @@ export default defineComponent({
           <header class="la-topbar">
             <button class="la-brand" onClick={() => openLearningStudy('overview')} aria-label="返回学习首页">
               <span class="la-brand-mark" aria-hidden="true">Q</span>
-              <span><b>题库学习</b><small>{isLocalStudySpace()?'仅本机学习空间':'中心 Server · 我的学习记录'}</small></span>
+              <span><b>题库学习</b><small>{'当前服务'}</small></span>
             </button>
             <nav aria-label="主导航">
               <button class={mainSection.value === 'study' ? 'on' : ''} aria-current={mainSection.value === 'study'?'page':undefined} onClick={() => openLearningStudy('overview')}>学习中心</button>
@@ -258,7 +286,8 @@ export default defineComponent({
               <button class={mainSection.value === 'records' ? 'on' : ''} aria-current={mainSection.value === 'records'?'page':undefined} onClick={() => openLearningStudy('records')}>成绩</button>
             </nav>
             <div class="la-user">
-              <OfflineSyncBadge />
+              <LearningTransfer />
+
               <span>{loadServerSession()?.identifier || '本地学习者'}</span>
               <button
                 class="theme-btn"
@@ -268,19 +297,21 @@ export default defineComponent({
               >
                 <ThemeIcon />
               </button>
-              <button class="ghost sm" onClick={openSpace}>切换学习空间</button>
-              {localReturn?<button class="ghost sm" onClick={()=>void goLocal()}>返回本机</button>:null}
+
+
               {loadServerSession() ? <button class="ghost sm" onClick={()=>void logout()}>退出登录</button> : null}
             </div>
           </header>
+          {recoveryNotice.value?<div class="la-connection-warning" role="alert">{recoveryNotice.value}</div>:null}
           {loadError.value ? <div class="la-connection-warning" role="status">题库内容暂未刷新：{loadError.value}。仍可查看已加载记录或稍后重试。</div> : null}
-          {offlineNote.value ? <div class="la-connection-warning" role="status">{offlineNote.value}</div> : null}
-          {desktopStudySpace()?.previousOrigin&&desktopStudySpace()?.previousOrigin!==desktopStudySpace()?.localOrigin?<div class="la-connection-warning" role="alert">本机服务端口已改变，旧来源可能有待发记录，请恢复原端口后同步。其他来源的本机记录不会自动认领。</div>:null}
+
+
           <main class="la-main">
             {isPractice.value ? <nav class="la-context-nav" aria-label="练习栏目">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''} onClick={()=>openLearningLibrary('papers')}>试卷练习</button>
               <button class={learningRoute.view === 'recite' ? 'on' : ''} onClick={()=>openLearningReciteDirectory()}>背诵学习</button>
               <button class={learningRoute.view === 'calc' ? 'on' : ''} onClick={()=>openLearningCalc()}>计算练习</button>
+              {contrastEnabled.value?<button class={learningRoute.view==='contrast'?'on':''} onClick={()=>openLearningContrast()}>实词辨析</button>:null}
             </nav> : null}
             {isReview.value ? <nav class="la-context-nav" aria-label="复习栏目">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'wrong' ? 'on' : ''} onClick={()=>openLearningLibrary('wrong')}>错题</button>
@@ -296,6 +327,7 @@ export default defineComponent({
                 onStart={start}
                 onResumeRecord={(record) => resumeRecord(record, 'resume')}
                 onPracticeRecord={(record) => resumeRecord(record, 'practice')}
+                paceAvailable={paceEnabled.value}
                 onTabChange={openLearningLibrary}
               />
             ) : null}
@@ -314,11 +346,13 @@ export default defineComponent({
             {learningRoute.view === 'recite' ? (
               <LearningRecite key={learningRoute.reciteDirectory?"workspace-directory":"legacy-recitation"}
                 directoryOnly={learningRoute.reciteDirectory}
+                contrastAvailable={contrastEnabled.value}
                 embeddedNavigation
                 initialDomain={learningRoute.reciteDomain}
                 initialItem={learningRoute.reciteItem}
               />
             ) : null}
+            {learningRoute.view==='contrast'?(contrastEnabled.value?<ContrastStudy enabled={true} recommendation={contrastRecommendation.value}/>:<div class="learning-empty" role="status"><h2>{contrastChecked.value?'当前服务尚未开放实词辨析':'正在检查服务能力'}</h2><button class="ghost" onClick={()=>openLearningReciteDirectory()}>返回背诵目录</button></div>):null}
             {learningRoute.view === 'calc' ? (
               <LearningCalc embeddedNavigation />
             ) : null}
@@ -336,17 +370,8 @@ export default defineComponent({
             ) : null}
           </main>
           <ClientModalHost />
-          {spaceOpen.value?<div class="lc-mask" role="presentation"><section class="lc-modal" role="dialog" aria-modal="true" aria-label="切换学习空间">
-            <header class="lc-modal-head"><h2>切换学习空间</h2><button class="lc-x" aria-label="关闭" onClick={()=>{spaceOpen.value=false}}>×</button></header>
-            <div class="lc-modal-body">
-              <p>当前：{isLocalStudySpace()?'仅本机':'中心账号'}，{loadServerSession()?.identifier||'本地学习者'}</p>
-              {spaceBusy.value?<p role="status">正在检查待同步数据和未提交草稿…</p>:<p>待同步 {pendingSwitch.value===null?'未知':pendingSwitch.value} 项，未提交练习和本来源草稿 {draftSwitch.value===null?'未知':draftSwitch.value} 场。原数据保留在原空间，不会自动合库。</p>}
-              {desktopStudySpace()?.previousOrigin&&desktopStudySpace()?.previousOrigin!==desktopStudySpace()?.localOrigin?<p role="alert">本机服务端口已改变。旧来源可能有尚未上传的记录，请恢复原端口后同步；不会自动认领其他来源的数据。</p>:null}
-              <label class="lc-field"><span class="lc-field-label">中心服务地址</span><input class="lc-input" value={centerAddress.value} placeholder="https://server.example" onInput={e=>{centerAddress.value=(e.target as HTMLInputElement).value}} /></label>
-              <p class="lc-hint">使用中心自己的登录页，不传递本机凭据。中心不可用时可关闭窗口返回本机。</p>
-              {spaceError.value?<p role="alert">{spaceError.value}</p>:null}
-            </div><footer class="lc-modal-actions"><button class="ghost" onClick={()=>{spaceOpen.value=false}}>取消</button><button class="primary" disabled={spaceBusy.value||!centerAddress.value.trim()} onClick={()=>void switchCenter()}>{spaceBusy.value?'检查中…':'打开中心学习空间'}</button></footer>
-          </section></div>:null}
+          {paceSetup.value?<PaceSetup questions={paceSetup.value.questions} title={paceSetup.value.title} durationMin={paceSetup.value.options.durationMin} onStart={launchPace} onCancel={()=>paceSetup.value=undefined}/>:null}
+
           {learningRoute.view === 'exam' || exam.open ? (
             <LearningExam onExit={() => {
               exam.open = false

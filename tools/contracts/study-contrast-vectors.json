@@ -1,0 +1,2656 @@
+{
+  "description": "Synthetic M5 v3 to v4. Placeholder proof hashes only test shape/stats; real HMAC verification is server-generated independently in fixture.",
+  "cases": [
+    {
+      "id": "v3-four-active-one-unanswered",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": true
+    },
+    {
+      "id": "v4-member-b-removed",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000100,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 4,
+        "contentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000020",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1020,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000120",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-c",
+                  "text": "丙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000021",
+            "wordId": "word-c",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "丙词",
+              "reveal": {
+                "wordId": "word-c",
+                "sourceItemId": "item-c",
+                "word": "丙词",
+                "meaning": "丙的含义",
+                "comparison": "",
+                "collocation": "",
+                "example": null
+              },
+              "value": "known",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": true
+    },
+    {
+      "id": "legacy-self-only",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "legacy",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 0,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000030",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "known",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": true
+    },
+    {
+      "id": "tombstone",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "deletedAt": 1798230001000
+      },
+      "shapeValid": true,
+      "valid": true
+    },
+    {
+      "id": "duplicate-item-gid",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.itemId"
+    },
+    {
+      "id": "duplicate-option-id-different-text",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-a",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.snapshot.options"
+    },
+    {
+      "id": "duplicate-option-text",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "甲词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.snapshot.options"
+    },
+    {
+      "id": "outside-selected-id",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-c",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.selectedId"
+    },
+    {
+      "id": "correct-not-in-options",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-c",
+            "mode": "choice",
+            "correctId": "word-c",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-c",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.correctId"
+    },
+    {
+      "id": "contradictory-correct-id",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.correctId"
+    },
+    {
+      "id": "answer-leak-in-stem",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选甲词吗？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.snapshot.stem"
+    },
+    {
+      "id": "missing-proof",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": false,
+      "valid": false,
+      "error": "items.snapshot.proof"
+    },
+    {
+      "id": "invalid-confirmation-hash",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "not-a-hash",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": false,
+      "valid": false,
+      "error": "items.snapshot.confirmationHash"
+    },
+    {
+      "id": "mere-reveal-not-assessment",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "revealed",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": false,
+      "valid": false,
+      "error": "items.snapshot.value"
+    },
+    {
+      "id": "self-with-objective-answer",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": "word-a",
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": false,
+      "valid": false,
+      "error": "items.correctId/selectedId"
+    },
+    {
+      "id": "self-mismatched-member",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-b",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.snapshot.reveal"
+    },
+    {
+      "id": "legacy-objective-not-supported",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "legacy",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": false,
+      "valid": false,
+      "error": "items.mode"
+    },
+    {
+      "id": "snapshot-cross-group",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798230000000,
+        "source": "workspace",
+        "groupGid": "12345678-1234-4234-9234-000000000001",
+        "contentRev": 3,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "itemId": "12345678-1234-4234-9234-000000000010",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-b",
+            "durationMs": 1010,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000110",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析",
+              "groupGid": "12345678-1234-4234-9234-000000000002"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000011",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": "word-a",
+            "durationMs": 1011,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000111",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000012",
+            "wordId": "word-a",
+            "mode": "choice",
+            "correctId": "word-a",
+            "selectedId": "word-a",
+            "durationMs": 1012,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000112",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000013",
+            "wordId": "word-a",
+            "mode": "self-assessment",
+            "correctId": null,
+            "selectedId": null,
+            "durationMs": null,
+            "snapshot": {
+              "word": "甲词",
+              "reveal": {
+                "wordId": "word-a",
+                "sourceItemId": "item-a",
+                "word": "甲词",
+                "meaning": "甲的含义",
+                "comparison": "侧重甲",
+                "collocation": "甲搭配",
+                "example": "甲例"
+              },
+              "value": "unsure",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          {
+            "itemId": "12345678-1234-4234-9234-000000000014",
+            "wordId": "word-b",
+            "mode": "choice",
+            "correctId": "word-b",
+            "selectedId": null,
+            "durationMs": 1014,
+            "snapshot": {
+              "choiceId": "12345678-1234-4234-9234-000000000114",
+              "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ]
+      },
+      "shapeValid": true,
+      "valid": false,
+      "error": "items.snapshot.scope"
+    },
+    {
+      "id": "tombstone-extra",
+      "entity": "contrast_session",
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "deletedAt": 1798230000000,
+        "items": []
+      },
+      "shapeValid": false,
+      "valid": false,
+      "error": "deletedAt"
+    }
+  ],
+  "scenario": {
+    "spaceKey": "fixture-space",
+    "sessions": [
+      {
+        "gid": "12345678-1234-4234-9234-000000000050",
+        "payload": {
+          "schemaVersion": 1,
+          "finishedAt": 1798230000000,
+          "source": "workspace",
+          "groupGid": "12345678-1234-4234-9234-000000000001",
+          "contentRev": 3,
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "items": [
+            {
+              "itemId": "12345678-1234-4234-9234-000000000010",
+              "wordId": "word-a",
+              "mode": "choice",
+              "correctId": "word-a",
+              "selectedId": "word-b",
+              "durationMs": 1010,
+              "snapshot": {
+                "choiceId": "12345678-1234-4234-9234-000000000110",
+                "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "stem": "应选择哪个词？",
+                "options": [
+                  {
+                    "wordId": "word-a",
+                    "text": "甲词"
+                  },
+                  {
+                    "wordId": "word-b",
+                    "text": "乙词"
+                  }
+                ],
+                "correctId": "word-a",
+                "explanation": "人工确认的合成解析"
+              }
+            },
+            {
+              "itemId": "12345678-1234-4234-9234-000000000011",
+              "wordId": "word-b",
+              "mode": "choice",
+              "correctId": "word-b",
+              "selectedId": "word-a",
+              "durationMs": 1011,
+              "snapshot": {
+                "choiceId": "12345678-1234-4234-9234-000000000111",
+                "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "stem": "应选择哪个词？",
+                "options": [
+                  {
+                    "wordId": "word-a",
+                    "text": "甲词"
+                  },
+                  {
+                    "wordId": "word-b",
+                    "text": "乙词"
+                  }
+                ],
+                "correctId": "word-b",
+                "explanation": "人工确认的合成解析"
+              }
+            },
+            {
+              "itemId": "12345678-1234-4234-9234-000000000012",
+              "wordId": "word-a",
+              "mode": "choice",
+              "correctId": "word-a",
+              "selectedId": "word-a",
+              "durationMs": 1012,
+              "snapshot": {
+                "choiceId": "12345678-1234-4234-9234-000000000112",
+                "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "stem": "应选择哪个词？",
+                "options": [
+                  {
+                    "wordId": "word-a",
+                    "text": "甲词"
+                  },
+                  {
+                    "wordId": "word-b",
+                    "text": "乙词"
+                  }
+                ],
+                "correctId": "word-a",
+                "explanation": "人工确认的合成解析"
+              }
+            },
+            {
+              "itemId": "12345678-1234-4234-9234-000000000013",
+              "wordId": "word-a",
+              "mode": "self-assessment",
+              "correctId": null,
+              "selectedId": null,
+              "durationMs": null,
+              "snapshot": {
+                "word": "甲词",
+                "reveal": {
+                  "wordId": "word-a",
+                  "sourceItemId": "item-a",
+                  "word": "甲词",
+                  "meaning": "甲的含义",
+                  "comparison": "侧重甲",
+                  "collocation": "甲搭配",
+                  "example": "甲例"
+                },
+                "value": "unsure",
+                "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            },
+            {
+              "itemId": "12345678-1234-4234-9234-000000000014",
+              "wordId": "word-b",
+              "mode": "choice",
+              "correctId": "word-b",
+              "selectedId": null,
+              "durationMs": 1014,
+              "snapshot": {
+                "choiceId": "12345678-1234-4234-9234-000000000114",
+                "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "stem": "应选择哪个词？",
+                "options": [
+                  {
+                    "wordId": "word-a",
+                    "text": "甲词"
+                  },
+                  {
+                    "wordId": "word-b",
+                    "text": "乙词"
+                  }
+                ],
+                "correctId": "word-b",
+                "explanation": "人工确认的合成解析"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "gid": "12345678-1234-4234-9234-000000000051",
+        "payload": {
+          "schemaVersion": 1,
+          "finishedAt": 1798230000100,
+          "source": "workspace",
+          "groupGid": "12345678-1234-4234-9234-000000000001",
+          "contentRev": 4,
+          "contentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "items": [
+            {
+              "itemId": "12345678-1234-4234-9234-000000000020",
+              "wordId": "word-a",
+              "mode": "choice",
+              "correctId": "word-a",
+              "selectedId": "word-a",
+              "durationMs": 1020,
+              "snapshot": {
+                "choiceId": "12345678-1234-4234-9234-000000000120",
+                "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "stem": "应选择哪个词？",
+                "options": [
+                  {
+                    "wordId": "word-a",
+                    "text": "甲词"
+                  },
+                  {
+                    "wordId": "word-c",
+                    "text": "丙词"
+                  }
+                ],
+                "correctId": "word-a",
+                "explanation": "人工确认的合成解析"
+              }
+            },
+            {
+              "itemId": "12345678-1234-4234-9234-000000000021",
+              "wordId": "word-c",
+              "mode": "self-assessment",
+              "correctId": null,
+              "selectedId": null,
+              "durationMs": null,
+              "snapshot": {
+                "word": "丙词",
+                "reveal": {
+                  "wordId": "word-c",
+                  "sourceItemId": "item-c",
+                  "word": "丙词",
+                  "meaning": "丙的含义",
+                  "comparison": "",
+                  "collocation": "",
+                  "example": null
+                },
+                "value": "known",
+                "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "expectedV3": {
+      "completed": 4,
+      "objectiveAnswered": 3,
+      "objectiveCorrect": 1,
+      "choicesSkipped": 1,
+      "known": 0,
+      "unsure": 1,
+      "directions": [
+        {
+          "correctId": "word-a",
+          "selectedId": "word-b",
+          "count": 1
+        },
+        {
+          "correctId": "word-b",
+          "selectedId": "word-a",
+          "count": 1
+        }
+      ]
+    },
+    "expectedV4": {
+      "completed": 2,
+      "objectiveAnswered": 1,
+      "objectiveCorrect": 1,
+      "choicesSkipped": 0,
+      "known": 1,
+      "unsure": 0,
+      "directions": []
+    },
+    "deletedSession": {
+      "gid": "12345678-1234-4234-9234-000000000050",
+      "payload": {
+        "schemaVersion": 1,
+        "deletedAt": 1798230000200
+      }
+    }
+  },
+  "catalog": {
+    "source": "workspace",
+    "contentRev": 3,
+    "status": "ready",
+    "groups": [
+      {
+        "group": {
+          "groupGid": "12345678-1234-4234-9234-000000000001",
+          "contentRev": 3,
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "source": "workspace",
+          "library": "合成词库",
+          "path": [
+            "辨析",
+            "合成组"
+          ],
+          "members": [
+            {
+              "wordId": "word-a",
+              "sourceItemId": "item-a",
+              "word": "甲词",
+              "meaning": "甲的含义",
+              "comparison": "侧重甲",
+              "collocation": "甲搭配",
+              "example": "甲例"
+            },
+            {
+              "wordId": "word-b",
+              "sourceItemId": "item-b",
+              "word": "乙词",
+              "meaning": "乙的含义",
+              "comparison": "侧重乙",
+              "collocation": "乙搭配",
+              "example": null
+            }
+          ]
+        },
+        "questions": [
+          {
+            "choiceId": "12345678-1234-4234-9234-000000000110",
+            "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "snapshot": {
+              "groupGid": "12345678-1234-4234-9234-000000000001",
+              "contentRev": 3,
+              "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "source": "workspace",
+              "wordId": "word-a",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "choiceId": "12345678-1234-4234-9234-000000000111",
+            "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "snapshot": {
+              "groupGid": "12345678-1234-4234-9234-000000000001",
+              "contentRev": 3,
+              "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "source": "workspace",
+              "wordId": "word-b",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-b",
+              "explanation": "人工确认的合成解析"
+            }
+          },
+          {
+            "choiceId": "12345678-1234-4234-9234-000000000112",
+            "confirmationHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "proof": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "snapshot": {
+              "groupGid": "12345678-1234-4234-9234-000000000001",
+              "contentRev": 3,
+              "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "source": "workspace",
+              "wordId": "word-a",
+              "stem": "应选择哪个词？",
+              "options": [
+                {
+                  "wordId": "word-a",
+                  "text": "甲词"
+                },
+                {
+                  "wordId": "word-b",
+                  "text": "乙词"
+                }
+              ],
+              "correctId": "word-a",
+              "explanation": "人工确认的合成解析"
+            }
+          }
+        ],
+        "explicit": true,
+        "memberProofs": {
+          "word-a": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "word-b": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    ],
+    "unmappedCount": 0
+  }
+}

@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 /**
  * 背诵学习端的稳定条目 ID 与本地进度映射。
  *
@@ -130,7 +131,7 @@ export function cleanReciteProgress(raw: unknown): ReciteProgressData {
 
 export function loadReciteProgress(): ReciteProgressData {
   try {
-    const text = localStorage.getItem(STORAGE_KEY)
+    const text = webState.getItem(STORAGE_KEY)
     return text ? cleanReciteProgress(JSON.parse(text)) : emptyReciteProgress()
   } catch {
     return memoryFallback ? cleanReciteProgress(memoryFallback) : emptyReciteProgress()
@@ -140,7 +141,7 @@ export function loadReciteProgress(): ReciteProgressData {
 export function saveReciteProgress(data: ReciteProgressData): void {
   memoryFallback = data
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    webState.setItem(STORAGE_KEY, JSON.stringify(data))
   } catch {
     // 隐私模式 / 配额满时保留内存进度；刷新后需重新积累，不假装已同步。
   }
@@ -148,7 +149,7 @@ export function saveReciteProgress(data: ReciteProgressData): void {
 
 export function clearReciteProgress(): void {
   memoryFallback = null
-  try { localStorage.removeItem(STORAGE_KEY) } catch { /* ignore */ }
+  try { webState.removeItem(STORAGE_KEY) } catch { /* ignore */ }
 }
 
 /**

@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 /**
  * Web 端在线练习：作答状态、判分与记录生成。
  *
@@ -64,7 +65,7 @@ const AUTO_NEXT_KEY = 'qbank.exam.auto-next'
 
 function readAutoNextPreference(): boolean {
   try {
-    return localStorage.getItem(AUTO_NEXT_KEY) !== '0'
+    return webState.getItem(AUTO_NEXT_KEY) !== '0'
   } catch {
     return true
   }
@@ -76,7 +77,7 @@ export const autoNext = ref(readAutoNextPreference())
 export function setAutoNext(value: boolean): void {
   autoNext.value = value
   try {
-    localStorage.setItem(AUTO_NEXT_KEY, value ? '1' : '0')
+    webState.setItem(AUTO_NEXT_KEY, value ? '1' : '0')
   } catch {
     // 存储不可用只影响下次打开，本次会话仍按用户选择执行。
   }
@@ -262,8 +263,8 @@ export function startExam(
   } = {},
 ) {
   try {
-    localStorage.setItem('qbank-last-exam-gids', JSON.stringify(questions.map(questionGidOf).filter(Boolean)))
-    localStorage.setItem('qbank-last-exam-name', title)
+    webState.setItem('qbank-last-exam-gids', JSON.stringify(questions.map(questionGidOf).filter(Boolean)))
+    webState.setItem('qbank-last-exam-name', title)
   } catch {
     // 隐私模式下仅不保留「当前试卷」筛选，不影响开考。
   }
@@ -592,10 +593,10 @@ function todayAnswerKey(): string {
 function countAnsweredForToday(): void {
   try {
     const key = todayAnswerKey()
-    const raw = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, number>
+    const raw = JSON.parse(webState.getItem(key) || '{}') as Record<string, number>
     // 草稿按会话保存「已作答题数」；更新而不是累加，避免每次输入都重复计数。
     raw[exam.sessionId] = activeExamQuestions().filter((q) => isAnswered(q, responseOf(q))).length
-    localStorage.setItem(key, JSON.stringify(raw))
+    webState.setItem(key, JSON.stringify(raw))
     window.dispatchEvent(new CustomEvent('qbank:today-answers-changed'))
   } catch {
     // 统计失败不影响答题与草稿。
@@ -607,10 +608,10 @@ function forgetAnsweredForToday(): void {
   if (!exam.sessionId) return
   try {
     const key = todayAnswerKey()
-    const raw = JSON.parse(localStorage.getItem(key) || '{}') as Record<string, number>
+    const raw = JSON.parse(webState.getItem(key) || '{}') as Record<string, number>
     if (exam.sessionId in raw) {
       delete raw[exam.sessionId]
-      localStorage.setItem(key, JSON.stringify(raw))
+      webState.setItem(key, JSON.stringify(raw))
     }
     window.dispatchEvent(new CustomEvent('qbank:today-answers-changed'))
   } catch {

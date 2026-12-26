@@ -1,6 +1,6 @@
 import { defineComponent, ref } from 'vue'
 import { closeTool } from '../../store'
-import LibraryTransfer from '../library/LibraryTransfer'
+import LearningTransfer from './LearningTransfer'
 import { clearServerSession, loadServerSession, serverLogin } from '../../shared/api/server-api'
 
 /**
@@ -108,7 +108,9 @@ export default defineComponent({
                 <button class="ghost sm" onClick={() => closeTool()}>关闭</button>
               </div>
 
-              <LibraryTransfer session={session.value} />
+              <LearningTransfer importing />
+              <LearningTransfer library />
+              <LearningTransfer importing library />
             </>
           )}
 

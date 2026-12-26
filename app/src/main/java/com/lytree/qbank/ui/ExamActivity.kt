@@ -9,6 +9,13 @@ import com.lytree.qbank.ui.exam.PaperTextConfig
 import com.lytree.qbank.ui.exam.QuestionCardBinder
 import com.lytree.qbank.ui.exam.QuestionListAdapter
 import com.lytree.qbank.ui.exam.QuestionPagerAdapter
+import com.lytree.qbank.ui.exam.PaceExamController
+import com.lytree.qbank.ui.exam.PaceSetupDialog
+import com.lytree.qbank.engine.PaceExamFocus
+import com.lytree.qbank.engine.PaceExamCheckpoint
+import com.lytree.qbank.data.db.PaceStore
+import com.lytree.qbank.data.db.StudyStore
+import com.lytree.qbank.data.cloud.PaceSyncCoordinator
 import com.lytree.qbank.ui.exam.QuestionTimer
 import com.lytree.qbank.ui.exam.configurePracticeInk
 import com.lytree.qbank.ui.exam.isLongTextAnswer
@@ -95,6 +102,7 @@ class ExamActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PAPER_ID = "paper_id"
+        const val EXTRA_PACE_CONFIGURE="pace_configure"
         const val EXTRA_PAPER_NAME = "paper_name"
 
         /**
@@ -183,6 +191,8 @@ class ExamActivity : AppCompatActivity() {
     private var displayTitle = ""
     /** 每题用时：切题时把上一题的秒数累加进库 */
     private lateinit var questionTimer: QuestionTimer
+    private var paceController:PaceExamController?=null
+    private var paceVisible=false
     /** 判题规则：进页面时随启动批量读一起取回，卡片渲染与交卷判分都用它（不再每次绑定查库） */
     private var judgePolicy: Policy = Policy.DEFAULT
     private var paperTextConfig = PaperTextConfig()
@@ -649,6 +659,24 @@ class ExamActivity : AppCompatActivity() {
             paperConfigJson = data.paperConfigJson
             paperTextConfig = PaperTextConfig.fromJson(data.paperConfigJson)
             questionTimer = QuestionTimer(db).apply { bindRecord(recordId) }
+            val paceOwner=StudyStore.currentOwner(this@ExamActivity)
+            val paceRequested=!reciteMode && recordId>0 && intent.getBooleanExtra(EXTRA_PACE_CONFIGURE,false) && PaceSyncCoordinator.available(this@ExamActivity)
+            val savedPace=withContext(Dispatchers.IO){
+                if(recordId>0)PaceStore(db.readableDatabase).draft(paceOwner.key,recordId)?.checkpoint else null
+            }
+            if(savedPace!=null && !savedPace.finished) {
+                val currentByGid=withContext(Dispatchers.IO){questions.associateBy{db.gidOf("question",it.id)?:it.gid}}
+                val frozen=savedPace.config.questions.mapNotNull{currentByGid[it.questionGid]}
+                if(frozen.size!=questions.size || frozen.distinctBy{it.id}.size!=frozen.size){
+                    Toast.makeText(this@ExamActivity,"控时题序已变化，请保留原草稿并检查试卷",Toast.LENGTH_LONG).show()
+                    finish();return@launch
+                }
+                questions.clear();questions.addAll(frozen);paperOrder=frozen.toList();structure=PaperStructure(questions)
+                paceController=PaceExamController.restored(savedPace,paceOwner.key,recordId,PaceStore(db.writableDatabase),
+                    ::paceStorageWarning,::paceNotice,::renderPace)
+                questionTimer.setEnabled(false)
+            } else if(paceRequested) questionTimer.setEnabled(false)
+
 
             val qids = questions.map { it.id }.toHashSet()
             favorites.addAll(data.favorites.filter { it in qids })
@@ -671,8 +699,9 @@ class ExamActivity : AppCompatActivity() {
             updateHeader()
             // 有未交卷进度先问「继续 / 重新开始」，再起倒计时（剩余时间要从上次退出的地方接）
             // 背题不读写作答记录，不弹续做。
+            fun beginExam(){
             when {
-                hasDrafts -> {
+                hasDrafts || paceController!=null -> {
                     currentPos = lastSavedPosition(data.lastPosition)
                     applyBrowseMode()
                     syncInkQuestion()
@@ -683,6 +712,36 @@ class ExamActivity : AppCompatActivity() {
                 data.settings.createsRecord && !explicitNewSelection -> maybeResume(data.progress)
                 else -> startTimer()
             }
+                syncInkQuestion()
+                if(paceController!=null) {
+                    binding.switchRandomOrder.isEnabled=false
+                    paceController?.visible(paceVisible)
+                }
+            }
+            if(paceRequested && paceController==null) {
+                val prepared=withContext(Dispatchers.IO) {
+                    questions.map{db.gidOf("question",it.id)?:it.gid}.let{it to PaceStore(db.readableDatabase).profiles(paceOwner.key)}
+                }
+                if(prepared.first.any{it.isBlank()} || prepared.first.distinct().size!=questions.size){
+                    questionTimer.setEnabled(true);paceNotice("当前题序缺少唯一稳定题目标识，控时未开启");beginExam()
+                }else PaceSetupDialog.show(this@ExamActivity,prepared.first,prepared.second,
+                    if(countUpTimer||durationMin<=0)null else durationMin*60){ config->
+                    lifecycleScope.launch {
+                        if(config==null)questionTimer.setEnabled(true)
+                        else {
+                            try {
+                                val frozen=withContext(Dispatchers.IO){db.freezePaceSelection(recordId,questions.map{it.id})}
+                                check(frozen==config.questions.map{it.questionGid})
+                                val controller=PaceExamController.new(config,paceOwner.key,recordId,PaceStore(db.writableDatabase),::paceStorageWarning,::paceNotice,::renderPace)
+                                withContext(Dispatchers.IO){controller.persistBeforeSubmit()}
+                                paceController=controller
+                                paperOrder=questions.toList()
+                            }catch(e:Exception){paceStorageWarning();questionTimer.setEnabled(true)}
+                        }
+                        beginExam()
+                    }
+                }
+            } else beginExam()
         }
     }
 
@@ -1192,6 +1251,7 @@ class ExamActivity : AppCompatActivity() {
 
     /** 切换题序后原地更新共享列表，保持答案/标记/收藏按题号关联。 */
     private fun applyQuestionOrder(order: List<Question>) {
+        if(paceController!=null){paceNotice("模块控时已冻结题序");return}
         questionMotion.cancel()
         val currentQid = questions.getOrNull(currentPos)?.id
         questionTimer.switchTo(null)
@@ -1679,6 +1739,28 @@ class ExamActivity : AppCompatActivity() {
      *
      * 工具条上的「标记」跟随当前题。
      */
+    private fun paceStorageWarning(){Toast.makeText(this,"控时检查点保存失败，正在保留本机计时；请检查存储",Toast.LENGTH_LONG).show()}
+    private fun paceNotice(message:String){Toast.makeText(this,message,Toast.LENGTH_SHORT).show()}
+    private fun renderPace(c:PaceExamCheckpoint) {
+        if(isFinishing||isDestroyed)return
+        binding.tvPace.visibility=View.VISIBLE
+        val focus=c.focus
+        val section=(focus as? PaceExamFocus.Question)?.let{p->c.config.questions.getOrNull(p.position)?.sectionKey}
+            ?.let{key->c.config.template.sections.firstOrNull{it.key==key}}
+        binding.tvPace.text=if(section==null)"控时 · 答题卡/导航 ${c.navigationMs/1000} 秒"
+            else {
+                val remain=section.budgetSec*1000L-(c.sectionTotals()[section.key]?:0L)
+                "${section.name} · 模块${if(remain<0)"超时" else "剩余"} ${kotlin.math.abs(remain)/1000} 秒"
+            }
+    }
+    override fun onStart(){
+        super.onStart();paceVisible=true;paceController?.visible(true)
+    }
+    override fun onStop(){
+        paceVisible=false;paceController?.visible(false)
+        if(paceController!=null)DbWrites.flush()
+        super.onStop()
+    }
     private fun syncInkQuestion() {
         if (!::inkToolbar.isInitialized) return   // onCreate 期间滚动回调可能先到
         // 单题浏览停在「模块说明页」时，这一页上没有题目——不绑任何笔迹
@@ -1692,6 +1774,7 @@ class ExamActivity : AppCompatActivity() {
         binding.inkOverlay.bindQuestion(inkQ?.id ?: 0L)
         // 每题用时：换题就把表拨到当前题（说明页 / 无题时不计时），上一题的秒数同时落库
         if (::questionTimer.isInitialized) questionTimer.switchTo(if (inlineAnswerCard?.isShowing == true) null else inkQ?.id)
+        paceController?.focus(if(inkQ==null||inlineAnswerCard?.isShowing==true)PaceExamFocus.Navigation else PaceExamFocus.Question(currentPos))
     }
 
     /** 工具栏覆盖等高标题栏，点笔只切换笔迹归属，保留卷面位置。 */
@@ -2733,6 +2816,7 @@ class ExamActivity : AppCompatActivity() {
             if (::pagerAdapter.isInitialized) syncInkQuestion()
         }.also { inlineAnswerCard = it }
         if (::questionTimer.isInitialized) questionTimer.switchTo(null)
+        paceController?.focus(PaceExamFocus.Navigation)
         card.show(states, questions.indices.filter { questions[it].id in marked }.toSet(),
             questions.indices.filter { questions[it].id in favorites }.toSet(), groupLabels(), currentPos, nightMode,
             onJump = { jump -> if (jump in questions.indices) { if (splitMode) closeSplit(); jumpTo(jump) } },
@@ -2897,6 +2981,7 @@ class ExamActivity : AppCompatActivity() {
         val submitStartedAt = System.currentTimeMillis()
         // 收表：把当前题的秒数结算掉，之后的时间不再算进任何一题
         if (::questionTimer.isInitialized) questionTimer.stop()
+        paceController?.pauseForSubmit()
         timer?.cancel()
         uiHandler.removeCallbacks(countUpTick)
         // 交卷前先把节流中的笔迹写出去：交卷事务里不含笔迹，
@@ -2908,7 +2993,7 @@ class ExamActivity : AppCompatActivity() {
         }
 
         val policy = judgePolicy
-        val submissionQuestions = paperOrder.takeIf { it.size == questions.size } ?: questions
+        val submissionQuestions = if(paceController!=null)questions.toList() else paperOrder.takeIf { it.size == questions.size } ?: questions
         val answerStatesSnapshot = answerStates.toMap()
         val results = submissionQuestions.map { q ->
             Judge.judge(q, answers[q.id] ?: "", policy, answerStatesSnapshot[q.id])
@@ -2950,6 +3035,7 @@ class ExamActivity : AppCompatActivity() {
                 val rid = withContext(Dispatchers.IO) {
                     // 队列里排着的每题用时 / 作答进度先落完，交卷事务才读得到「最后一次切题」的结果
                     DbWrites.flush()
+                    paceController?.persistBeforeSubmit()?.let{ c->db.replacePaceQuestionSeconds(recordIdSnapshot,submissionQuestions.mapIndexed{i,q->q.id to c.itemTimes.getValue(i)}.toMap()) }
                     db.finishSubmission(
                         paperIdSnapshot,
                         recordIdSnapshot,
@@ -2985,6 +3071,7 @@ class ExamActivity : AppCompatActivity() {
         // 计时接回去：倒计时按剩余时间重挂（到点自动交卷继续有效），每题用时也续上，
         // 否则失败后用户只能干等手动重试
         resumeTimersAfterFailure(submitStartedAt)
+        paceController?.visible(paceVisible)
         // 记录页的「答了几题 / 已用多久」跟着回滚后的实际状态刷新
         syncLiveRecord()
         android.util.Log.e("ExamActivity", "交卷失败，已整体回滚，可重试", e)
@@ -2999,6 +3086,8 @@ class ExamActivity : AppCompatActivity() {
     }
 
     private fun onSubmissionSaved(rid: Long) {
+        paceController?.finished()
+        if(paceController!=null)com.lytree.qbank.data.cloud.RecordSyncCoordinator.request(this)
         submitting = false
         if (isFinishing || isDestroyed) return
         // 只有交卷事务成功后才清除随机题序与阅读位置；失败重试仍能恢复同一顺序。

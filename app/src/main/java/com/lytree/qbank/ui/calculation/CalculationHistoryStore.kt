@@ -26,13 +26,41 @@ class CalculationHistoryStore(private val context: Context) {
         return legacy + current
     }
 
+    internal data class LegacyPreview(val entry:LegacyCalculationImport.Entry,val claimed:Boolean)
+    internal data class ImportReport(val added:Int,val skipped:Int,val failed:Int)
+
+    internal fun replayRoots()=CalculationReplay.roots(studyStore().rows(owner()))
+
+    private fun installation():String=synchronized(CalculationHistoryStore::class.java) {
+        val p=context.getSharedPreferences("study_install",Context.MODE_PRIVATE)
+        p.getString("id",null) ?: java.util.UUID.randomUUID().toString().also { check(p.edit().putString("id",it).commit()) }
+    }
+    internal fun previewLegacy():List<LegacyPreview> {
+        val raw=prefs.getString(KEY_RECORDS,null) ?: return emptyList()
+        val store=studyStore()
+        return LegacyCalculationImport.scan(raw,installation()).map{LegacyPreview(it,it.sourceKey.isNotBlank() && store.legacyClaimOwner(it.sourceKey)!=null)}
+    }
+    internal fun claimLegacy(expectedOwner:com.lytree.qbank.data.db.StudyStore.Owner,selected:Set<String>,keepImporting:()->Boolean={true}):ImportReport {
+        val verified=previewLegacy()
+        val store=studyStore()
+        var added=0;var skipped=0;var failed=0
+        for(preview in verified.filter{it.entry.sourceKey in selected}) {
+            if(!keepImporting() || owner()!=expectedOwner){failed++;continue}
+            val e=preview.entry
+            if(preview.claimed||e.payload==null){skipped++;continue}
+            try{if(store.claimLegacy(expectedOwner,e.sourceKey,e.gid,e.payload))added++ else skipped++}catch(_:Exception){failed++}
+        }
+        com.lytree.qbank.data.cloud.StudySyncCoordinator.request(context)
+        return ImportReport(added,skipped,failed)
+    }
+    internal fun currentOwner()=owner()
     fun statusText(): String {
-        val legacy = loadLegacy()
+        val legacy = previewLegacy()
         return com.lytree.qbank.data.cloud.StudySyncCoordinator.display(context) +
-            if (legacy.isEmpty()) "" else " · 旧版未认领 ${legacy.size} 场（${legacy.count { it.answers.isEmpty() }} 场缺逐题明细）"
+            if(legacy.isEmpty()) "" else " · 旧版 ${legacy.count{!it.claimed}} 场待处理，${legacy.count{it.claimed}} 场已认领"
     }
 
-    fun hasLegacy(): Boolean = loadLegacy().isNotEmpty()
+    fun hasLegacy(): Boolean = prefs.getString(KEY_RECORDS,null)?.let { it.isNotBlank() && it!="[]" }?:false
 
     fun deleteSession(gid: String): Boolean {
         val result = studyStore().requestDelete(owner(), gid, System.currentTimeMillis())
@@ -160,7 +188,12 @@ class CalculationHistoryStore(private val context: Context) {
                     question = question,
                     userAnswer = item.optString("userAnswer"),
                     isCorrect = item.optBoolean("isCorrect", false),
-                    durationMs = item.optLong("questionTime", 0L)
+                    durationMs = item.optLong("questionTime", 0L),
+                    skipped = item.has("userAnswer") && (item.isNull("userAnswer") || item.optString("userAnswer").isBlank()),
+                    durationKnown = item.opt("questionTime") is Number,
+                    correctKnown = item.opt("isCorrect") is Boolean,
+                    correctDisplay = item.optString("correctAnswer").ifBlank { "未知" },
+                    targetMs = if(item.isNull("targetMs"))null else item.optLong("targetMs")
                 )
             )
         }

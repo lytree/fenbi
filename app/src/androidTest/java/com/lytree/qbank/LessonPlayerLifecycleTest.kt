@@ -66,19 +66,19 @@ class LessonPlayerLifecycleTest {
                 .putExtra(LessonPlayerActivity.EXTRA_ALLOW_ANSWERS, true)
         )
         waitForText("3/8")
-        assertTrue("应恢复第 3 步", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition").textContains("3/8")).exists())
-        assertTrue("应显示书签星标", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/btnBookmark").text("★")).exists())
+        assertTrue("应恢复第 3 步", device.findObject(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition").textContains("3/8")).exists())
+        assertTrue("应显示书签星标", device.findObject(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnBookmark").text("★")).exists())
 
         device.setOrientationLeft()
         Thread.sleep(1800)
         waitForText("3/8")
-        assertTrue("旋转后仍停留第 3 步", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition").textContains("3/8")).exists())
+        assertTrue("旋转后仍停留第 3 步", device.findObject(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition").textContains("3/8")).exists())
 
-        val next = device.findObject(UiSelector().resourceId("com.lytree.qbank:id/btnNext"))
+        val next = device.findObject(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnNext"))
         assertTrue(next.exists())
         assertTrue("下一步点击", next.click())
         waitForText("4/8")
-        assertTrue("下一步到 4/8", device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition").textContains("4/8")).exists())
+        assertTrue("下一步到 4/8", device.findObject(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition").textContains("4/8")).exists())
         device.pressHome()
         UiTestSync.await("后台 onPause 保存第 4 步") { db.getLessonState(session, qid)?.currentStepId == "s4" }
 
@@ -98,6 +98,6 @@ class LessonPlayerLifecycleTest {
         UiTestSync.awaitActivity(LessonPlayerActivity::class.java, "讲解窗口已获得焦点") {
             it.intent.getLongExtra(LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid
         }
-        UiTestSync.text(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition"), prefix)
+        UiTestSync.text(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition"), prefix)
     }
 }

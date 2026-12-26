@@ -68,6 +68,9 @@ export interface LearningAnswer {
   /** 旧记录没有快照时为 false；不能把当前题面冒充历史题面。 */
   hasSnapshot: boolean
   snapshotFingerprint: string
+  snapshotSourceQuestionRev?: number
+  currentQuestionRev?: number
+  currentQuestionFingerprint?: string
   contentFingerprint?: string
 }
 

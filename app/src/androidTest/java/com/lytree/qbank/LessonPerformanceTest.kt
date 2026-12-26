@@ -93,7 +93,7 @@ class LessonPerformanceTest {
                 .putExtra(com.lytree.qbank.ui.LessonPlayerActivity.EXTRA_ALLOW_ANSWERS, true)
         )
         val activity = UiTestSync.awaitActivity(com.lytree.qbank.ui.LessonPlayerActivity::class.java, "百步讲解已获得焦点") { it.intent.getLongExtra(com.lytree.qbank.ui.LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid }
-        UiTestSync.text(androidx.test.uiautomator.UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition"), "1/100")
+        UiTestSync.text(androidx.test.uiautomator.UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition"), "1/100")
         val next = activity.findViewById<android.widget.Button>(R.id.btnNext)
         val position = activity.findViewById<android.widget.TextView>(R.id.tvStepPosition)
         val times = LongArray(60)
@@ -141,7 +141,7 @@ class LessonPerformanceTest {
         val deadline = System.currentTimeMillis() + 2500
         while (System.currentTimeMillis() < deadline) {
             val text = device.findObject(
-                androidx.test.uiautomator.UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition")
+                androidx.test.uiautomator.UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition")
             ).text
             if (text?.startsWith("$index/100") == true) return
             Thread.sleep(16)

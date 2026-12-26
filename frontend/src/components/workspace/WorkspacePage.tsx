@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { EditorActions } from '../editor/EditorV2Header'
 import { beginEditorJob, updateEditorJob } from '../../features/editor/editor-jobs'
 import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, WorkbenchRow, type CatalogRow } from '../layout/WorkbenchParts'
@@ -6,6 +7,9 @@ import { nativeEditing, useActionMenu, type Action } from '../common/action-menu
 import Questions from './WorkspaceQuestions'
 import WorkspaceEntryList from './WorkspaceEntryList'
 import WorkspaceImport from './WorkspaceImport'
+import ContrastGroupEditor from './ContrastGroupEditor'
+import {sameOriginSession} from '../../features/learning/contrast-study'
+import {contrastEditorApi} from '../../features/workspace/contrast-editor'
 import { fields } from '../../features/workspace/workspace-import'
 import { grow, growAll } from '../../shared/core/util'
 import { nextTick, watch, computed, defineComponent, h, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
@@ -391,6 +395,17 @@ export default defineComponent({
     })
     const spaceId = ref(props.learning||props.editorV2?'':data.value.spaces[0]?.id)
     const space = computed(() => data.value.spaces.find(w => w.id === spaceId.value))
+    const contrastSupported=ref(false),contrastOpen=ref(false),contrastDialog=ref<HTMLDialogElement>()
+    const contrastAvailable=computed(()=>!props.learning&&contrastSupported.value&&space.value?.kind==='words'&&!space.value.archived)
+    onMounted(async()=>{if(props.learning)return;const session=sameOriginSession();if(session)try{contrastSupported.value=await contrastEditorApi(session).capabilities()}catch{/* 旧服或未确认能力不开放 */}})
+    watch(spaceId,()=>{contrastDialog.value?.close();contrastOpen.value=false})
+    async function openContrastEditor(){if(!contrastAvailable.value||!canLeave())return;contrastOpen.value=true;await nextTick();contrastDialog.value?.showModal()}
+    function contrastEditorDialog(){
+      return h('dialog',{ref:contrastDialog,class:'ws-contrast-dialog','aria-label':'实词辨析组',onClose:()=>contrastOpen.value=false},contrastOpen.value&&contrastAvailable.value&&space.value?[
+        h('header',{class:'ws-contrast-dialog-head'},[h('strong','实词辨析组'),h('button',{onClick:()=>contrastDialog.value?.close()},'关闭')]),
+        h(ContrastGroupEditor,{key:space.value.id,enabled:true,workspaceId:space.value.id})
+      ]:[])
+    }
     const directory = ref(''), query = ref(''), tagIds = ref<string[]>([]), selected = ref('')
     const draft = ref<Entry>(), links = ref<string[]>([]), linkQuery = ref('')
     watch(editBody, () => growAll(editBody.value), { flush: 'post' })
@@ -398,17 +413,17 @@ export default defineComponent({
     const name = ref(''), icon = ref(''), kind = ref<Kind>('words')
     const color = ref(getComputedStyle(document.documentElement).getPropertyValue('--primary').trim())
     const state = ref<State>({ favorites: [], mastered: [], review: [], last: '' })
-    try { Object.assign(state.value, JSON.parse(localStorage.getItem(store.progressKey) || '{}')) } catch { /* 空白记录 */ }
+    try { Object.assign(state.value, JSON.parse(webState.getItem(store.progressKey) || '{}')) } catch { /* 空白记录 */ }
     function remember() {
       if (!props.learning) return
-      try { localStorage.setItem(store.progressKey, JSON.stringify(state.value)) } catch { error.value = '本机记录保存失败' }
+      try { webState.setItem(store.progressKey, JSON.stringify(state.value)) } catch { error.value = '本机记录保存失败' }
     }
     const filter = ref<'favorites' | 'review' | 'mastered' | ''>('')
     const folders = computed(() => data.value.folders.filter(f => f.workspaceId === spaceId.value))
     const tags = computed(() => data.value.tags.filter(t => t.workspaceId === spaceId.value))
     const storageKey = store.progressKey + ':drafts'
     const drafts = ref<Record<string,WorkspaceDraft>>({})
-    if (!props.learning) try { drafts.value = JSON.parse(localStorage.getItem(storageKey) || '{}') }
+    if (!props.learning) try { drafts.value = JSON.parse(webState.getItem(storageKey) || '{}') }
     catch { error.value = '本机草稿读取失败' }
     const newEntry = ref('')
     const savedAt = ref(0)
@@ -419,7 +434,7 @@ export default defineComponent({
     const published = (id: string) => data.value.items.find(i => i.id === id)
     function writeDrafts(next: Record<string,WorkspaceDraft>) {
       try {
-        localStorage.setItem(storageKey, JSON.stringify(next))
+        webState.setItem(storageKey, JSON.stringify(next))
         drafts.value = next
         return true
       } catch { error.value = '本机草稿写入失败'; return false }
@@ -1235,6 +1250,7 @@ export default defineComponent({
       return true
     }
     function entryControls(){if(props.learning)return h('div',{class:'ws-tools ws-learn-tools'},[h('span',items.value.length+' 条'),h('input',{placeholder:'搜索当前工作集','aria-label':'搜索当前工作集',value:query.value,onInput:(e:Event)=>query.value=(e.target as HTMLInputElement).value}),h('button',{onClick:openLearnFilters},'筛选 ⋯ '+(directory.value||tagIds.value.length||filter.value?' · 已设置':''))]);return <div class="ws-tools">{!props.editorV2&&<h3>条目 · {items.value.length}</h3>}{props.editorV2&&<button class="v2-cat-trigger" onClick={()=>{categoryQuery.value='';categoryDialog.value?.showModal()}}>分类：{folders.value.find(f=>f.id===directory.value)?.name||'全部分类'} ▾</button>}<input placeholder="搜索当前工作集" v-model={query.value}/>
+        {contrastAvailable.value&&<button disabled={busy.value} onClick={()=>void openContrastEditor()}>实词辨析组</button>}
         {!props.learning && <button disabled={busy.value || !folders.value.length} aria-label="条目列表操作" onClick={e => entryMenu(e)}>更多 ⋯</button>}
         {!props.learning && <button class={['ws-tag-trigger', tagIds.value.length && 'active']} disabled={!space.value}
           onClick={() => { tagQuery.value = ''; showTags.value = true; tagLibrary.value?.showModal() }}>
@@ -1354,6 +1370,7 @@ export default defineComponent({
       if(!props.editorV2) return<div ref={learnRoot} class={['workspace-page', props.learning && 'ws-learn']}
       onContextmenu={e => { if (!props.learning && !nativeEditing(e)) e.preventDefault() }}>
       {context.render()}
+      {contrastEditorDialog()}
         <dialog ref={deletion} aria-label="确认删除工作集">
           <h3>删除「{target.value?.name}」？</h3>
           <p>将永久删除当前账号下该工作集的目录、条目、自定义题、标签、关联和云端草稿。同步后各设备不再显示该集。本机记录和其他设备离线文件不会被远程擦除。其他工作集与题库保留。</p>
@@ -1412,6 +1429,7 @@ export default defineComponent({
      return <div class={['workspace-page', props.learning ? 'ws-learn' : 'v2-ws-page']}
       onContextmenu={e => { if (!props.learning && !nativeEditing(e)) e.preventDefault() }}>
       {context.render()}
+      {contrastEditorDialog()}
         <dialog ref={deletion} aria-label="确认删除工作集">
           <h3>删除「{target.value?.name}」？</h3>
           <p>将永久删除当前账号下该工作集的目录、条目、自定义题、标签、关联和云端草稿。同步后各设备不再显示该集。本机记录和其他设备离线文件不会被远程擦除。其他工作集与题库保留。</p>

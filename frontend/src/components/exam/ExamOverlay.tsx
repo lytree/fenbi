@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   activeExamQuestions, autoNext, batchQuestions, canShowAnswer, closeExam, confirmBatch,
@@ -50,11 +51,11 @@ export default defineComponent({
     const chapterStarts = computed(() => new Map(chapters.value.map(ch => [ch.start, ch])))
 
     const aiQuestion = ref<Question | null>(null)
-    const compact = ref(localStorage.getItem('qbank-exam-compact') === '1')
+    const compact = ref(webState.getItem('qbank-exam-compact') === '1')
 
     const toggleCompact = () => {
       compact.value = !compact.value
-      localStorage.setItem('qbank-exam-compact', compact.value ? '1' : '0')
+      webState.setItem('qbank-exam-compact', compact.value ? '1' : '0')
     }
 
     const isFavorite = (q: Question) => {

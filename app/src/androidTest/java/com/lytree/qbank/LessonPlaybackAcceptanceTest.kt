@@ -188,7 +188,7 @@ class LessonPlaybackAcceptanceTest {
 
     private fun waitForPosition(text: String) {
         currentLessonActivity()
-        UiTestSync.text(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition"), text)
+        UiTestSync.text(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition"), text)
     }
 
     private fun waitForText(text: String) {

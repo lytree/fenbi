@@ -89,48 +89,13 @@ describe('LearningLibrary 离线试卷下载', () => {
     wrapper.unmount()
   })
 
-  it('单卷下载只入队该卷，并带上本地卷 id 与版本', async () => {
+  it('学习端不显示浏览器离线下载，也不读取本机题包', async () => {
     const wrapper = mountLibrary()
     await flushPromises()
-
-    const button = wrapper.findAll('button').find((b) => b.text() === '离线下载')!
-    await button.trigger('click')
-    await flushPromises()
-
-    expect(mocks.enqueuePaperDownload).toHaveBeenCalledWith('pg-1', expect.objectContaining({
-      setId: 7,
-      title: '行测卷',
-    }))
-    expect(wrapper.text()).toContain('已加入「行测卷」的离线下载队列')
-    wrapper.unmount()
-  })
-
-  it('分组下载覆盖组内所有服务端试卷，而不是只下当前卷', async () => {
-    const wrapper = mountLibrary()
-    await flushPromises()
-
-    await wrapper.findAll('button').find((b) => b.text() === '下载本组')!.trigger('click')
-    await flushPromises()
-
-    const [papers, opts] = mocks.enqueueGroupDownload.mock.calls[0]
-    expect(papers.map((paper: { gid: string }) => paper.gid)).toEqual(['pg-1', 'pg-2'])
-    expect(opts).toMatchObject({ setId: 7, setTitle: '测试卷' })
-    expect(wrapper.text()).toContain('已加入 2 份试卷的下载队列')
-    wrapper.unmount()
-  })
-
-  it('已下载的卷显示版本号；远端内容版本更高时提示更新', async () => {
-    mocks.installedPackages.mockResolvedValue([{
-      id: 'owner::paper::pg-1', owner: 'owner', scope: 'paper', gid: 'pg-1', title: '行测卷',
-      manifest: { schemaVersion: 1, contractVersion: 1, owner: 'owner', scope: 'paper', gid: 'pg-1', contentRev: 1, resources: [], installedAt: 1 },
-      status: 'downloaded', progress: { loaded: 1, total: 1 }, attempts: 1, createdAt: 1, updatedAt: 1,
-    }])
-    const wrapper = mountLibrary()
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('已下载 v1 · 有新版本')
-    expect(wrapper.text()).toContain('更新')
-    expect(wrapper.text()).toContain('删除')
+    expect(wrapper.text()).not.toMatch(/离线下载|下载本组|已离线|已下载/)
+    expect(mocks.installedPackages).not.toHaveBeenCalled()
+    expect(mocks.enqueuePaperDownload).not.toHaveBeenCalled()
+    expect(mocks.enqueueGroupDownload).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

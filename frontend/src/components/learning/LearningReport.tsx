@@ -1,3 +1,11 @@
+import {observeStudyGeneration} from '../../features/learning/study-recovery'
+import {webState,flushWebState} from '../../shared/api/web-state'
+import StudyExportPanel from './StudyExportPanel'
+import {makeStudyExportRequest,type StudyExportRef} from '../../features/learning/study-export-client'
+import {loadServerSession,request} from '../../shared/api/server-api'
+import {activeStudyRequest,studyOwner} from '../../features/learning/study-space'
+import PaceReportPanel from './PaceReportPanel'
+import {loadPaceResult,type PaceResult,type PaceVersion} from '../../features/learning/pace-learning'
 import {
   computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue'
@@ -60,15 +68,77 @@ export default defineComponent({
     let zoomReturn:HTMLElement|null=null
     const closeImage=()=>{imageZoom.value='';void nextTick(()=>zoomReturn?.focus())}
     const openImage=(e:MouseEvent)=>{const img=(e.target as HTMLElement).closest('img');if(img?.src){zoomReturn=document.activeElement instanceof HTMLElement?document.activeElement:null;imageZoom.value=img.src;void nextTick(()=>zoomClose.value?.focus())}}
-    try { displayMode.value=localStorage.getItem('qbank.learning.report.reading')==='single'?'single':'multi'; const n=Number(localStorage.getItem('qbank.learning.report.font')); if([14,15,19].includes(n)) readingSize.value=n } catch { /* private storage */ }
-    function setDisplay(mode:'single'|'multi') {motion.cancel();displayMode.value=mode;try{localStorage.setItem('qbank.learning.report.reading',mode)}catch{ /* private storage */ };void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}
-    function changeSize(n:number){readingSize.value=n;try{localStorage.setItem('qbank.learning.report.font',String(n))}catch{ /* private storage */ }}
+    try { displayMode.value=webState.getItem('qbank.learning.report.reading')==='single'?'single':'multi'; const n=Number(webState.getItem('qbank.learning.report.font')); if([14,15,19].includes(n)) readingSize.value=n } catch { /* private storage */ }
+    function setDisplay(mode:'single'|'multi') {motion.cancel();displayMode.value=mode;try{webState.setItem('qbank.learning.report.reading',mode)}catch{ /* private storage */ };void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}
+    function changeSize(n:number){readingSize.value=n;try{webState.setItem('qbank.learning.report.font',String(n))}catch{ /* private storage */ }}
     const syncing = ref(false)
     const lastSynced = ref(0)
     const noteSaving = ref(false)
     let timer: number | undefined
     let cursor = '0'
 
+    const exportSupported=ref(false),exportOpen=ref(false),exportNotice=ref('')
+    const exportSelection=ref<{reference:StudyExportRef;title:string}[]>([])
+    const exportJobId=ref('')
+    const exportSession=loadServerSession(),exportOwner=exportSession?studyOwner(exportSession):''
+    const exportActive=()=>!!exportSession&&activeStudyRequest(exportSession,exportOwner)
+    const exportRefs=computed(()=>exportSelection.value.map(x=>x.reference))
+    async function initStudyExport(){
+      if(!exportSession?.accountId)return
+      try{
+        const capabilities=await request<{studyFeatures?:{studyExports?:boolean}}>(exportSession,'/v1/sync/status')
+        if(exportActive())observeStudyGeneration(exportSession,capabilities)
+        if(!exportActive()||!capabilities.studyFeatures?.studyExports)return
+        exportSupported.value=true
+        const saved=JSON.parse(webState.getItem('study-export-selection-v1')||'[]')
+        if(Array.isArray(saved)&&saved.length){
+          const refs=makeStudyExportRequest('redo-paper',saved.map(x=>x.reference)).refs
+          exportSelection.value=refs.map((reference,i)=>({reference,title:String(saved[i].title||reference.recordGid).slice(0,200)}))
+        }
+        exportJobId.value=webState.getItem('study-export-job-v1')||''
+      }catch{
+        exportNotice.value='选材尚未完整读取，请检查服务或重新打开报告。'
+      }
+    }
+    async function persistStudyExport(){
+      if(!exportSupported.value||!exportActive())return
+      try{
+        webState.setItem('study-export-selection-v1',JSON.stringify(exportSelection.value))
+        if(exportJobId.value)webState.setItem('study-export-job-v1',exportJobId.value)
+        else webState.removeItem('study-export-job-v1')
+        await flushWebState()
+        if(exportActive())exportNotice.value='选材与作业标识已确认保存。本次跨卷选材 '+exportSelection.value.length+' 项。'
+      }catch{exportNotice.value='选材或作业标识尚未确认保存，离开页面前请重试。'}
+    }
+    function addStudyAnswers(answers:LearningAnswer[],allowFallback=false){
+      const source=record.value;if(!source||!exportActive()||!exportSupported.value)return
+      let added=0,missing=0
+      for(const a of answers){
+        if(exportSelection.value.length>=1000)break
+        let contentRev=a.snapshotSourceQuestionRev,fingerprint=a.snapshotFingerprint,useCurrentIfMissing=false
+        if(!a.hasSnapshot||contentRev===undefined||!fingerprint){
+          if(!allowFallback||a.currentQuestionRev===undefined||!a.currentQuestionFingerprint){missing++;continue}
+          if(!window.confirm('第 '+a.no+' 题无完整历史快照。明确使用当前题面（不保证与原卷相同）？')){missing++;continue}
+          contentRev=a.currentQuestionRev;fingerprint=a.currentQuestionFingerprint;useCurrentIfMissing=true
+        }
+        const reference:StudyExportRef={recordGid:source.gid,recordRev:source.rev,position:a.position,
+          questionGid:a.gid,contentRev,snapshotFingerprint:fingerprint,useCurrentIfMissing}
+        try{makeStudyExportRequest('redo-paper',[reference])}catch{missing++;continue}
+        const existing=exportSelection.value.findIndex(x=>x.reference.recordGid===reference.recordGid&&x.reference.position===reference.position)
+        if(existing>=0){
+          const old=exportSelection.value[existing]!.reference
+          if(JSON.stringify(old)!==JSON.stringify(reference)&&window.confirm('该题次已有不同的选材版本。是否替换选材引用？不会修改原记录。'))exportSelection.value[existing]={reference,title:source.name||source.paperName}
+          continue
+        }
+        exportSelection.value.push({reference,title:source.name||source.paperName});added++
+      }
+      exportNotice.value='已加入 '+added+' 项'+(missing?'，另 '+missing+' 项缺少可用历史快照，请逐题核对':'')
+      exportOpen.value=true;void persistStudyExport()
+    }
+
+    const paceResult=ref<PaceVersion<PaceResult>|null>(null)
+    const pacePending=ref('')
+    async function refreshPace(gid:string){try{const result=await loadPaceResult(gid);if(record.value?.gid===gid){paceResult.value=result.result;pacePending.value=result.pending}}catch{/* ordinary report remains usable */}}
     const summary = computed(() => record.value ? summarizeLearningRecord(record.value) : null)
     const modules = computed(() => record.value ? moduleStatistics(record.value) : [])
     const favoriteSet = computed(() => new Set(reviewUi.favoriteGids))
@@ -125,6 +195,7 @@ export default defineComponent({
       try {
         const value = gid ? await learningApi.record(gid) : await learningApi.recordByNumericId(numericId)
         record.value = value
+        paceResult.value=null;pacePending.value='';void refreshPace(value.gid)
         if (gid) cursor = String(value.rev > 0 ? 0 : 0)
         const wanted = Math.max(0, props.initialPosition)
         position.value = Math.min(wanted, Math.max(0, value.answers.length - 1))
@@ -148,9 +219,11 @@ export default defineComponent({
         if (related) {
           const latest = await learningApi.record(record.value.gid)
           record.value = latest
+          void refreshPace(latest.gid)
           lastSynced.value = Date.now()
           window.dispatchEvent(new CustomEvent('qbank:review-changed'))
         }
+        if(pacePending.value&&record.value)void refreshPace(record.value.gid)
         if (page.hasMore) window.setTimeout(() => { void pollChanges() }, 0)
       } catch {
         // 保留上次权威成绩；界面显示“待同步”，下个周期重试。
@@ -312,6 +385,7 @@ export default defineComponent({
 
     onMounted(() => {
       window.addEventListener('keydown', onKey)
+      void initStudyExport()
       void load().then(() => pollChanges())
       timer = window.setInterval(() => { void pollChanges() }, 30_000)
     })
@@ -388,6 +462,7 @@ export default defineComponent({
             <div class="lr-report-actions">
               <button class="ghost sm" onClick={()=>{motion.cancel();splitMaterial.value=!splitMaterial.value;void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}} aria-pressed={splitMaterial.value}>{splitMaterial.value?'退出分屏':'分屏'}</button>
               <button class="ghost sm" onClick={exportPackage}>导出作答包</button>
+                {exportSupported.value?<button class="ghost sm" onClick={()=>{exportOpen.value=true}}>学习导出{exportSelection.value.length?' ('+exportSelection.value.length+')':''}</button>:null}
               <div class="le-settings-wrap"><button class="ghost sm" aria-expanded={settingsOpen.value} onClick={()=>{settingsOpen.value=!settingsOpen.value}}>设置</button>
               {settingsOpen.value?<div class="le-settings" role="group" aria-label="解析设置">
                 <div><b>字号</b><span>{[14,15,19].map(n=><button class={readingSize.value===n?'on':''} onClick={()=>changeSize(n)}>{n===14?'小':n===15?'中':'大'}</button>)}</span></div>
@@ -420,6 +495,8 @@ export default defineComponent({
           {s.pendingKey > 0 ? <div class="lr-notice is-warning">有 {s.pendingKey} 道题缺少可用标准答案或题目版本快照；保留原答案与原客户端结果，需人工核对，未按新答案直接判错。</div> : null}
           {r.summaryStale ? <div class="lr-notice is-warning">逐题成绩已更新，记录汇总正在刷新；请稍后重新读取总分。</div> : null}
 
+          {pacePending.value?<p class="lr-notice" role="status">{pacePending.value}</p>:null}
+          {paceResult.value?<PaceReportPanel payload={paceResult.value.payload} record={r}/>:null}
           {modules.value.length > 1 ? (
             <section class="lr-modules">
               <h2>模块统计</h2>
@@ -532,6 +609,21 @@ export default defineComponent({
               </button>
               <button class="primary" onClick={() => step(1)}>下一题 ›</button>
             </nav>
+            {exportOpen.value&&exportSupported.value&&exportActive()?<div class="le-zoom study-export-overlay" role="dialog" aria-modal="true" aria-label="学习导出选材">
+              <section class="study-export-dialog">
+                <div class="lr-report-actions"><button onClick={()=>addStudyAnswers(record.value?.answers.filter(a=>['wrong','partial'].includes(statusOf(a)))??[])}>加入本卷错题/部分分</button>
+                  <button disabled={!current.value} onClick={()=>current.value&&addStudyAnswers([current.value],true)}>加入当前题</button>
+                  <button disabled={!exportSelection.value.length} onClick={()=>{exportSelection.value=[];void persistStudyExport()}}>清空选材</button>
+                  <button onClick={()=>void persistStudyExport()}>确认保存选材</button></div>
+                <p>{exportNotice.value||'可在不同试卷的成绩报告加入题次，保持所选次序。'}</p>
+                <ol>{exportSelection.value.map((x,i)=><li key={x.reference.recordGid+':'+x.reference.position}>
+                  {x.title||x.reference.recordGid} · 第 {x.reference.position+1} 题{x.reference.useCurrentIfMissing?'（明确当前题）':''}
+                  <button aria-label={'移除第 '+(i+1)+' 项'} onClick={()=>{exportSelection.value.splice(i,1);void persistStudyExport()}}>移除</button>
+                </li>)}</ol>
+                <StudyExportPanel enabled refs={exportRefs.value} resumeJobId={exportJobId.value} onJob={(id:string|null)=>{exportJobId.value=id||'';void persistStudyExport()}} onClose={()=>{exportOpen.value=false}}/>
+              </section>
+            </div>:null}
+
             {imageZoom.value ? <div class="le-zoom" role="dialog" aria-modal="true" aria-label="图片放大" onClick={e=>{if(e.target===e.currentTarget)closeImage()}}><button ref={zoomClose} class="icon-btn" aria-label="关闭图片放大" onClick={closeImage}>×</button><img src={imageZoom.value} alt="原图" /></div>:null}
             {explain.value && <AiExplainDialog question={explain.value} onClose={() => { explain.value = null }} />}
           </section>

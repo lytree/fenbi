@@ -27,8 +27,13 @@ class StudyStore(private val sql: SQLiteDatabase) {
                 batch_id TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'pending', error_code TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY(owner,gid))""")
             db.execSQL("""CREATE TABLE IF NOT EXISTS study_cursors(owner TEXT PRIMARY KEY, cursor INTEGER NOT NULL)""")
+            createLegacySchema(db)
         }
 
+        fun createLegacySchema(db: SQLiteDatabase) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS study_legacy_imports(
+                source_key TEXT PRIMARY KEY, owner TEXT NOT NULL, gid TEXT NOT NULL)""")
+        }
         fun cloudOwner(session: CloudSync.Session) = Owner("cloud:${session.baseUrl.trimEnd('/')}\n${requireNotNull(session.accountId).also { require(it.isNotBlank()) }}", true)
 
         @Synchronized fun currentOwner(context: Context): Owner {
@@ -56,7 +61,9 @@ class StudyStore(private val sql: SQLiteDatabase) {
     }
 
     /** One atomic SQLite commit of the immutable completed result and its durable outbox. */
-    fun complete(owner: Owner, gid: String, payload: JSONObject) = transaction {
+    fun complete(owner: Owner, gid: String, payload: JSONObject) = transaction { completeInTx(owner,gid,payload) }
+
+    private fun completeInTx(owner:Owner,gid:String,payload:JSONObject) {
         require(StudyContract.isGid(gid) && StudyContract.validPayload(payload) && !payload.has("deletedAt"))
         val old = row(owner, gid)
         if (old != null) {
@@ -67,6 +74,18 @@ class StudyStore(private val sql: SQLiteDatabase) {
         }
     }
 
+    fun legacyClaimOwner(sourceKey:String):String?=sql.rawQuery("SELECT owner FROM study_legacy_imports WHERE source_key=?",arrayOf(sourceKey))
+        .use{ if(it.moveToFirst())it.getString(0) else null }
+
+    /** Record the installation-specific source mapping and result together. Repeat/interrupted imports never duplicate a session. */
+    fun claimLegacy(owner:Owner,sourceKey:String,gid:String,payload:JSONObject):Boolean=transaction {
+        if(legacyClaimOwner(sourceKey)!=null)return@transaction false
+        completeInTx(owner,gid,payload)
+        sql.insertOrThrow("study_legacy_imports",null,ContentValues().apply{
+            put("source_key",sourceKey);put("owner",owner.key);put("gid",gid)
+        })
+        true
+    }
     fun requestDelete(owner: Owner, gid: String, now: Long): Boolean = transaction {
         val old = row(owner, gid) ?: return@transaction false
         if (old.deleted) return@transaction false
@@ -111,24 +130,52 @@ class StudyStore(private val sql: SQLiteDatabase) {
     fun cursor(owner: Owner): Long = sql.rawQuery("SELECT cursor FROM study_cursors WHERE owner=?",arrayOf(owner.key))
         .use { if(it.moveToFirst()) it.getLong(0) else 0L }
 
-    /** Batch membership, ordering, payload and idempotency key survive process death and lost responses. */
-    fun nextBatch(owner: Owner): Batch? = transaction {
+    /** Preserve all already-issued batches exactly. New replay batches wait for an acknowledged root
+     * and explicit server capability; ordinary sessions and tombstones remain independently retryable. */
+    fun nextBatch(owner: Owner, allowReplay:Boolean=true): Batch? = transaction {
         require(owner.cloud)
-        val existing = sql.rawQuery("SELECT batch_id FROM study_outbox WHERE owner=? AND state='pending' AND batch_id<>'' ORDER BY batch_id LIMIT 1",
-            arrayOf(owner.key)).use { if(it.moveToFirst()) it.getString(0) else null }
-        val batch = existing ?: UUID.randomUUID().toString().also { key ->
-            sql.execSQL("""UPDATE study_outbox SET batch_id=? WHERE owner=? AND gid IN
-                (SELECT gid FROM study_outbox WHERE owner=? AND state='pending' AND batch_id='' ORDER BY gid LIMIT 20)""",
-                arrayOf(key,owner.key,owner.key))
+        data class Pending(val gid:String,val payload:JSONObject,val rev:Int,val batch:String)
+        fun Pending.replay()=payload.optString("mode")=="replay" && !payload.has("deletedAt")
+        val pending=sql.rawQuery("SELECT gid,payload,base_rev,batch_id FROM study_outbox WHERE owner=? AND state='pending' ORDER BY gid",
+            arrayOf(owner.key)).use { c -> buildList {
+                while(c.moveToNext())add(Pending(c.getString(0),JSONObject(c.getString(1)),c.getInt(2),c.getString(3)))
+            }}
+        val existing=pending.filter{it.batch.isNotEmpty()}.groupBy{it.batch}.entries.sortedBy{it.key}.firstOrNull{
+            allowReplay || it.value.none{p->p.replay()}
         }
-        val items = sql.rawQuery("SELECT gid,payload,base_rev FROM study_outbox WHERE owner=? AND batch_id=? AND state='pending' ORDER BY gid",
-            arrayOf(owner.key,batch)).use { c ->
-            JSONArray().apply { while(c.moveToNext()) put(JSONObject().put("entity",StudyContract.ENTITY)
-                .put("gid",c.getString(0)).put("op","upsert").put("baseRev",c.getInt(2)).put("payload",JSONObject(c.getString(1)))) }
+        val batchId=existing?.key?:UUID.randomUUID().toString()
+        val selected=existing?.value?:run {
+            val eligible=ArrayList<Pending>()
+            var replayBatch:Boolean?=null
+            for(p in pending) {
+                if(p.batch.isNotBlank())continue
+                val replay=p.replay()
+                if(replay&&!allowReplay)continue
+                if(replay) {
+                    val source=row(owner,p.payload.optString("sourceGid"))
+                    if(source==null || source.deleted || source.state in setOf("rejected","conflict")) {
+                        val reason=if(source?.deleted==true)"SOURCE_DELETED" else if(source==null)"SOURCE_MISSING" else "SOURCE_UNCONFIRMED"
+                        sql.execSQL("UPDATE study_outbox SET state='rejected',error_code=? WHERE owner=? AND gid=?",arrayOf(reason,owner.key,p.gid))
+                        sql.execSQL("UPDATE study_sessions SET state='rejected' WHERE owner=? AND gid=?",arrayOf(owner.key,p.gid))
+                        continue
+                    }
+                    if(source.rev<=0 || source.state!="synced")continue
+                }
+                if(replayBatch!=null && replayBatch!=replay)continue
+                replayBatch=replay
+                eligible.add(p)
+                if(eligible.size==20)break
+            }
+            for(p in eligible)sql.execSQL("UPDATE study_outbox SET batch_id=? WHERE owner=? AND gid=?",arrayOf(batchId,owner.key,p.gid))
+            eligible
         }
-        if(items.length()==0) null else Batch(batch,items)
+        if(selected.isEmpty())return@transaction null
+        val items=JSONArray().apply {
+            for(p in selected)put(JSONObject().put("entity",StudyContract.ENTITY)
+                .put("gid",p.gid).put("op","upsert").put("baseRev",p.rev).put("payload",p.payload))
+        }
+        Batch(batchId,items)
     }
-
     /** Permanent HTTP rejection: retain exact original batch id/payload for diagnostics, stop retries. */
     fun rejectBatch(owner: Owner, batch: Batch, error: String) = transaction {
         sql.execSQL("UPDATE study_outbox SET state='rejected',error_code=? WHERE owner=? AND batch_id=?",

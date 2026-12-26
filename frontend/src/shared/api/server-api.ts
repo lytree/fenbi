@@ -303,6 +303,11 @@ export function idOfGid(gid: string): number {
   return ((h >>> 0) % 1_000_000_000) + 1
 }
 
+let serviceOrigin:string|undefined
+export function bindCurrentService(){
+  serviceOrigin=window.location.origin
+}
+
 const SESSION_KEY = 'qbank-server-session'
 
 export function normalizeBaseUrl(raw: string): string {
@@ -323,6 +328,7 @@ export function loadServerSession(): ServerSession | null {
     if (!raw) return null
     const session = JSON.parse(raw) as ServerSession
     if (!session?.baseUrl || !session?.token) return null
+    if (serviceOrigin && session.baseUrl !== serviceOrigin) return null
     if (session.expiresAt && session.expiresAt < Date.now()) return null
     return session
   } catch {
@@ -363,10 +369,12 @@ export class ServerRequestError extends Error {
 }
 
 export async function request<T>(session: ServerSession, path: string, init?: RequestInit): Promise<T> {
+  if((serviceOrigin && session.baseUrl!==serviceOrigin) || !path.startsWith("/"))throw new Error("仅允许访问当前服务")
   let response: Response
   try {
     response = await fetch(`${session.baseUrl}${path}`, {
       ...init,
+      redirect:'error',
       headers: {
         accept: 'application/json',
         authorization: `Bearer ${session.token}`,
@@ -401,6 +409,7 @@ export async function request<T>(session: ServerSession, path: string, init?: Re
 
 export async function serverLogin(baseUrl: string, identifier: string, password: string): Promise<ServerSession> {
   const base = normalizeBaseUrl(baseUrl)
+  if(serviceOrigin && base!==serviceOrigin)throw new Error('仅允许登录当前服务')
   if (!base) throw new Error('服务地址不对，例：http://192.168.1.10:8787')
   let response: Response
   try {

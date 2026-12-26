@@ -1,3 +1,4 @@
+import {webState,backendStorage,flushWebState} from '../../shared/api/web-state'
 /**
  * Web 会话草稿：IndexedDB 按 `clientSessionId` 保存结构化答案与位置。
  *
@@ -49,7 +50,7 @@ export function draftPointerKey(paperGid: string, sheetKey: string): string {
 
 export function readDraftPointer(paperGid: string, sheetKey: string): string {
   try {
-    return localStorage.getItem(draftPointerKey(paperGid, sheetKey)) ?? ''
+    return webState.getItem(draftPointerKey(paperGid, sheetKey)) ?? ''
   } catch {
     return ''
   }
@@ -57,7 +58,7 @@ export function readDraftPointer(paperGid: string, sheetKey: string): string {
 
 export function writeDraftPointer(paperGid: string, sheetKey: string, sessionId: string): void {
   try {
-    localStorage.setItem(draftPointerKey(paperGid, sheetKey), sessionId)
+    webState.setItem(draftPointerKey(paperGid, sheetKey), sessionId)
   } catch {
     // 指针写不了不影响本次作答；IndexedDB 保存失败会单独提示。
   }
@@ -65,7 +66,7 @@ export function writeDraftPointer(paperGid: string, sheetKey: string, sessionId:
 
 export function clearDraftPointer(paperGid: string, sheetKey: string): void {
   try {
-    localStorage.removeItem(draftPointerKey(paperGid, sheetKey))
+    webState.removeItem(draftPointerKey(paperGid, sheetKey))
   } catch {
     /* ignore */
   }
@@ -89,6 +90,10 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 export async function saveDraft(draft: ExamDraft): Promise<void> {
+  if(backendStorage()){
+    webState.setItem('exam:'+draft.sessionId,JSON.stringify(draft))
+    return flushWebState()
+  }
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
@@ -102,6 +107,7 @@ export async function saveDraft(draft: ExamDraft): Promise<void> {
 
 export async function loadDraft(sessionId: string): Promise<ExamDraft | null> {
   if (!sessionId) return null
+  if(backendStorage())return JSON.parse(webState.getItem('exam:'+sessionId)||'null')
   const db = await openDb()
   return new Promise<ExamDraft | null>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly')
@@ -113,6 +119,7 @@ export async function loadDraft(sessionId: string): Promise<ExamDraft | null> {
 
 export async function deleteDraft(sessionId: string): Promise<void> {
   if (!sessionId) return
+  if(backendStorage()){webState.removeItem('exam:'+sessionId);return flushWebState()}
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
@@ -129,6 +136,7 @@ export async function deleteDraft(sessionId: string): Promise<void> {
 
 /** 旧草稿尚无账号分区，此处仅显示当前来源未完成草稿的数量，不读取内容到 UI。 */
 export async function countUnsubmittedDrafts():Promise<number>{
+  if(backendStorage())return webState.keys().filter(k=>k.startsWith('exam:')).length
   const db=await openDb()
   try {
     return await new Promise<number>((resolve,reject)=>{

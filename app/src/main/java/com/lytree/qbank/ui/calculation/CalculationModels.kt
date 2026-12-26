@@ -125,7 +125,8 @@ data class BasicAnswerRecord(
     val skipped: Boolean = false,
     val durationKnown: Boolean = true,
     val correctKnown: Boolean = true,
-    val correctDisplay: String? = null
+    val correctDisplay: String? = null,
+    val targetMs: Long? = question.targets?.pass?.times(1000)?.let { Math.round(it) }
 )
 
 /** 一次基础计算练习记录 */

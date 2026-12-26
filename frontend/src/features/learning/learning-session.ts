@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 /**
  * 新学习壳的答题会话编排。
  *
@@ -21,6 +22,8 @@ import { learningApi } from './learning-api'
 import { recordExamResults } from './review'
 import { questionGidOf, reviewDedupeKey } from './review'
 import type { OutboxSeed } from './offline-db'
+import {paceRuntime,freezePaceSubmission,paceParentConfirmed} from './pace-learning'
+import type {ExamDraft} from '../exam/exam-draft'
 
 export interface LearningStartOptions {
   preset?: SessionPreset
@@ -50,6 +53,7 @@ export interface LastLearningSession {
   sourceKey: string
   gids: string[]
   savedAt: number
+  overrides?: SessionOverrides
 }
 
 export interface LearningSessionExtras {
@@ -82,7 +86,7 @@ export function loadSessionExtras(sessionId: string): LearningSessionExtras {
   const fallback: LearningSessionExtras = { marked: [], materialMode: 'stack', materialWidth: 42 }
   if (!sessionId) return fallback
   try {
-    const raw = JSON.parse(localStorage.getItem(extrasKey(sessionId)) || 'null') as Partial<LearningSessionExtras> | null
+    const raw = JSON.parse(webState.getItem(extrasKey(sessionId)) || 'null') as Partial<LearningSessionExtras> | null
     if (!raw || typeof raw !== 'object') return fallback
     return {
       marked: Array.isArray(raw.marked)
@@ -100,7 +104,7 @@ export function loadSessionExtras(sessionId: string): LearningSessionExtras {
 export function saveSessionExtras(extras: LearningSessionExtras): void {
   if (!exam.sessionId) return
   try {
-    localStorage.setItem(extrasKey(exam.sessionId), JSON.stringify(extras))
+    webState.setItem(extrasKey(exam.sessionId), JSON.stringify(extras))
   } catch {
     // 标记是辅助状态；IndexedDB 草稿失败会单独提示，这里不阻塞作答。
   }
@@ -108,16 +112,16 @@ export function saveSessionExtras(extras: LearningSessionExtras): void {
 
 export function clearSessionExtras(sessionId: string): void {
   if (!sessionId) return
-  try { localStorage.removeItem(extrasKey(sessionId)) } catch { /* ignore */ }
+  try { webState.removeItem(extrasKey(sessionId)) } catch { /* ignore */ }
 }
 
 export function saveLastLearningSession(session: Omit<LastLearningSession, 'version' | 'savedAt'>): void {
   try {
     const value: LastLearningSession = { ...session, version: 1, savedAt: Date.now() }
-    localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(value))
+    webState.setItem(LAST_SESSION_KEY, JSON.stringify(value))
     // 保留旧键，供尚未迁移的 Classic 页面和测试读取。
-    localStorage.setItem('qbank-last-exam-gids', JSON.stringify(session.gids))
-    localStorage.setItem('qbank-last-exam-name', session.name)
+    webState.setItem('qbank-last-exam-gids', JSON.stringify(session.gids))
+    webState.setItem('qbank-last-exam-name', session.name)
   } catch { /* 隐私模式不影响开考 */ }
 }
 
@@ -129,7 +133,7 @@ export async function hasLearningDraft(sessionId: string): Promise<boolean> {
 
 export function readLastLearningSession(): LastLearningSession | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(LAST_SESSION_KEY) || 'null') as Partial<LastLearningSession> | null
+    const raw = JSON.parse(webState.getItem(LAST_SESSION_KEY) || 'null') as Partial<LastLearningSession> | null
     if (raw && Array.isArray(raw.gids)) {
       return {
         version: 1,
@@ -142,17 +146,17 @@ export function readLastLearningSession(): LastLearningSession | null {
         scope: String(raw.scope || ''),
         sourceKey: String(raw.sourceKey || ''),
         gids: raw.gids.filter((gid): gid is string => typeof gid === 'string' && !!gid),
-        savedAt: Number(raw.savedAt || 0),
+        savedAt: Number(raw.savedAt || 0), overrides:raw.overrides,
       }
     }
-    const gids = JSON.parse(localStorage.getItem('qbank-last-exam-gids') || '[]') as unknown
+    const gids = JSON.parse(webState.getItem('qbank-last-exam-gids') || '[]') as unknown
     if (!Array.isArray(gids)) return null
     const valid = gids.filter((gid): gid is string => typeof gid === 'string' && !!gid)
     if (!valid.length) return null
     return {
       version: 1,
       sessionId: '',
-      name: localStorage.getItem('qbank-last-exam-name') || '',
+      name: webState.getItem('qbank-last-exam-name') || '',
       paperGid: '', paperName: '', sheetKey: '',
       preset: 'paper_practice', scope: '', sourceKey: '', gids: valid, savedAt: 0,
     }
@@ -233,7 +237,7 @@ export function startLearningExam(questions: Question[], title: string, options:
     preset,
     scope: options.scope ?? '',
     sourceKey,
-    gids: questions.map(questionGidOf).filter(Boolean),
+    gids: questions.map(questionGidOf).filter(Boolean),overrides:options.overrides,
   })
 }
 
@@ -269,11 +273,11 @@ export function draftMatchesQuestions(
 }
 
 /** 恢复答案/位置/有效用时；标记与材料偏好由组件从 extras 恢复。 */
-export async function restoreLearningDraft(): Promise<boolean> {
+export async function restoreLearningDraft(confirmedDraft?:ExamDraft): Promise<boolean> {
   if (!exam.sessionId) return false
   const sessionId = exam.sessionId
   try {
-    const draft = await loadDraft(sessionId)
+    const draft = confirmedDraft??await loadDraft(sessionId)
     if (!draft || draft.paperGid !== exam.paperGid || draft.sheetKey !== exam.sheetKey) return false
     if (!draftMatchesQuestions(draft, exam.questions)) return false
     for (const q of exam.questions) {
@@ -310,7 +314,12 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
 
   if (!exam.submitted) {
     // 必须在置 submitted 前落盘：persistExamDraft 会拒绝已交卷会话。
-    await persistExamDraft()
+    const draftSaved=await persistExamDraft()
+    if(paceRuntime.enabled){
+      if(!draftSaved){learningSubmit.error='控时考试草稿尚未确认，请重试';return ''}
+      try{await freezePaceSubmission(exam.sessionId,exam.recordGid||`web-${exam.sessionId.replace(/[^A-Za-z0-9_-]/g,'-')}`)}
+      catch(error){learningSubmit.error='控时结果尚未确认：'+String(error);return ''}
+    }
     const judged = judgeExam()
     exam.results = judged.results
     exam.summary = judged.summary
@@ -456,6 +465,10 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
     learningSubmit.replayed = saved.replayed
     learningSubmit.queued = !!saved.queued
     if (saved.queued) exam.remoteNote = '成绩已保存在本机，联网后会自动补传。'
+    if(paceRuntime.enabled&&!saved.queued){
+      const paceConfirmed=await paceParentConfirmed(sessionId,saved.recordGid)
+      if(!paceConfirmed)exam.remoteNote='成绩已交，控时待同步'
+    }
 
     if (exam.settings.writesReview) {
       recordExamResults(

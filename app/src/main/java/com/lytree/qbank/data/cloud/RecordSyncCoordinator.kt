@@ -83,6 +83,7 @@ object RecordSyncCoordinator {
             }
             check(CloudSync.load(context) == session) { "登录已变更，已停止同步" }
             val report = SyncEngine(db, identity.id).sync(session, pushOnly)
+            if(PaceSyncCoordinator.available(context))try{PaceSyncCoordinator.sync(context,session)}catch(e:CancellationException){throw e}catch(_:Exception){/* existing records remain confirmed; pace stays queued */}
             val pending = db.pendingRecordSyncCount()
             mutableStatus.value = if (report.errors.isEmpty() && pending == 0)
                 "已同步到服务器 · 本次上行 ${report.pushed} 项"

@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 // watch 用于记录页/首页在复习面板已打开时再次指定「错题本 / 收藏夹」。
 import { clientApi as api, serverMode } from '../../shared/api/client-api'
@@ -101,7 +102,7 @@ export default defineComponent({
 
     function loadLastExamGids(): string[] {
       try {
-        return JSON.parse(localStorage.getItem('qbank-last-exam-gids') || '[]') as string[]
+        return JSON.parse(webState.getItem('qbank-last-exam-gids') || '[]') as string[]
       } catch {
         return []
       }
@@ -125,7 +126,7 @@ export default defineComponent({
     const weakTabLabel = computed(() => `薄弱 ${counts.value.weak}`)
     const favoriteTabLabel = computed(() => `收藏 ${counts.value.favorite}`)
     const currentPaperName = computed(() => examPaperName.value || '最近开考')
-    const examPaperName = ref(localStorage.getItem('qbank-last-exam-name') || '')
+    const examPaperName = ref(webState.getItem('qbank-last-exam-name') || '')
 
     /**
      * 服务端模式优先拉复习事件（跨端权威）；服务端还没有事件时，

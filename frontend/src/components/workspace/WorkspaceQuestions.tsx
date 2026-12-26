@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { defineComponent, ref, type PropType } from 'vue'
 import type { CustomQuestion as Question, Entry } from '../../features/workspace/workspaces'
 
@@ -26,7 +27,7 @@ export default defineComponent({
         type: 'single', stem: '', options: ['', '', '', ''], answer: '', explanation: '',
       }
       else if (p.progress) {
-        try { pick.value = localStorage.getItem(record(q)) ?? '' } catch { message.value = '无法读取本机记录' }
+        try { pick.value = webState.getItem(record(q)) ?? '' } catch { message.value = '无法读取本机记录' }
       }
       if (!dialog.value?.open) dialog.value?.showModal()
     }
@@ -86,7 +87,7 @@ export default defineComponent({
         <button disabled={!index.value} onClick={() => start(index.value-1)}>上一题</button>
         <button class="accent" disabled={!pick.value} onClick={() => {
           checked.value = true
-          if (p.progress) try { localStorage.setItem(record(q), pick.value) } catch { message.value = '本机记录保存失败' }
+          if (p.progress) try { webState.setItem(record(q), pick.value) } catch { message.value = '本机记录保存失败' }
         }}>核对答案</button>
         <button disabled={index.value+1 >= questions().length} onClick={() => start(index.value+1)}>下一题</button>
         <button onClick={() => dialog.value?.close()}>返回正文</button>

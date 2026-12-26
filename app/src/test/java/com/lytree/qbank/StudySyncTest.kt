@@ -42,7 +42,7 @@ class StudySyncTest {
             legacy.execSQL("INSERT INTO records VALUES(1,'old')")
             helper.onUpgrade(legacy,29,30)
             helper.onUpgrade(legacy,29,30)
-            assertEquals(30,QBankDb.DB_VERSION)
+            assertEquals(33, QBankDb.DB_VERSION)
             assertEquals("old",legacy.rawQuery("SELECT name FROM records WHERE id=1",null).use { it.moveToFirst();it.getString(0) })
             val store=StudyStore(legacy)
             val gid=newGid()

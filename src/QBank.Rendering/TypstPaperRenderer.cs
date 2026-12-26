@@ -58,10 +58,11 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
         }
 
         await _concurrency.WaitAsync(cancellationToken);
-        var work = Path.Combine(artifactDirectory, "work-" + Guid.NewGuid().ToString("N"));
+        string? work = null;
         try
         {
-            Directory.CreateDirectory(work);
+            work = CreateWorkingDirectory(_options.CacheDirectory);
+            var workPdf = Path.Combine(work, "paper.pdf");
             var formulaRequests = model.Formulas
                 .Select(f => new FormulaRequest(f.Tex, f.Display, FormulaThemes.Light)).ToList();
             var rendered = await _formulas.RenderAsync(accountId, formulaRequests, cancellationToken);
@@ -86,11 +87,11 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
             {
                 "compile", "--root", work,
                 "--font-path", fonts ?? Path.Combine(work, "fonts"),
-                Path.Combine(work, "paper.typ"), pdfPath,
+                Path.Combine(work, "paper.typ"), workPdf,
             };
             var run = await _process.RunAsync(_executable, arguments, work, null,
                 _options.TypstTimeoutSeconds, cancellationToken);
-            if (run.ExitCode != 0 || !File.Exists(pdfPath))
+            if (run.ExitCode != 0 || !File.Exists(workPdf))
                 throw new RenderingException("整卷排版失败", run.StandardError);
 
             var svgPattern = Path.Combine(work, "page-{p}.svg");
@@ -106,6 +107,9 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
                 .OrderBy(PageNumber).ToList();
             var pagesDirectory = Path.Combine(artifactDirectory, "pages");
             Directory.CreateDirectory(pagesDirectory);
+            // Native renderer only sees the short work path; managed IO moves finished
+            // artifacts back into the same account-scoped cache and original fingerprint key.
+            File.Move(workPdf, pdfPath, overwrite: true);
             var pagePaths = new List<string>();
             for (var i = 0; i < pages.Count; i++)
             {
@@ -122,13 +126,12 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
                 CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             };
             await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(finalManifest, JsonOptions), cancellationToken);
-            TryDeleteDirectory(work);
             return new PaperArtifact(fingerprint, mode, artifactDirectory, pdfPath, pagePaths, pages.Count);
         }
         finally
         {
             _concurrency.Release();
-            TryDeleteDirectory(work);
+            if (work is not null) TryDeleteDirectory(work);
         }
     }
 
@@ -318,9 +321,44 @@ public sealed class TypstPaperRenderer : IPaperLayoutRenderer
         catch { return null; }
     }
 
+    private static string CreateWorkingDirectory(string cacheRoot)
+    {
+        // CreateProcess on Windows rejects long current directories even with long-path
+        // aware managed file IO; nested account/fingerprint/study job paths may exceed MAX_PATH.
+        // Keep a unique private workspace directly beneath the cache root where possible.
+        var root = Path.GetFullPath(cacheRoot);
+        var leaf = "w-" + Guid.NewGuid().ToString("N");
+        if (OperatingSystem.IsWindows() && Path.Combine(root, leaf).Length > 220)
+            root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "QBank.PaperWork"));
+        var path = Path.Combine(root, leaf);
+        if (OperatingSystem.IsWindows() && path.Length > 220)
+            throw new IOException("Renderer working directory exceeds Windows safe path length");
+        RejectDirectoryLinks(root);
+        Directory.CreateDirectory(root);
+        RejectDirectoryLinks(root);
+        if (Directory.Exists(path) || File.Exists(path)) throw new IOException("Renderer working directory already exists");
+        Directory.CreateDirectory(path);
+        RejectDirectoryLinks(path);
+        return path;
+    }
+
+    private static void RejectDirectoryLinks(string path)
+    {
+        for (var entry=new DirectoryInfo(path);entry is not null;entry=entry.Parent)
+            if (entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Renderer workspace cannot use a directory link");
+    }
+
+    private static bool SafeTree(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint)!=0) return false;
+        if (!Directory.Exists(path)) return true;
+        return Directory.EnumerateFileSystemEntries(path).All(SafeTree);
+    }
+
     private static void TryDeleteDirectory(string path)
     {
-        try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch { }
+        try { if (Directory.Exists(path) && SafeTree(path)) Directory.Delete(path, true); } catch { }
     }
 
     private sealed class ArtifactManifest

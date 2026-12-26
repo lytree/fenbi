@@ -7,6 +7,8 @@ namespace QBank.Server.Domain;
 
 public static class StudySync
 {
+    public static readonly string[] Entities=[StudySessionContract.Entity,DailyPlan.Entity,StudyPaceContract.ProfileEntity,StudyPaceContract.ResultEntity,StudyContrastSessionContract.Entity];
+    public static bool IsEntity(string entity)=>Entities.Contains(entity,StringComparer.Ordinal);
     /// <summary>同账号学习写入串行化，避免 PG 较早序号在较晚事务提交而被拉取游标跳过。</summary>
     public static async Task LockOwnerAsync(QBankDbContext db, string accountId)
     {
@@ -67,6 +69,9 @@ public static class StudySync
                 return SyncPush.PushConflict(index, 0);
             // 重练源必须为同账号已经同步的场次，否则禁止越权引用。
             var sourceGid = StudySessionContract.ReadOptionalGid(payload, "sourceGid");
+            var strictReplay = Api.Text(payload,"mode") == "replay";
+            if(strictReplay && sourceGid is null)
+                return SyncPush.PushRejected(index,"VALIDATION_FAILED","原题重练必须指定根场次");
             var origins = payload.GetProperty("items").EnumerateArray()
                 .Select(i => StudySessionContract.ReadOptionalGid(i, "originItemId")).Where(id => id is not null).ToArray();
             if (sourceGid is not null)
@@ -75,6 +80,8 @@ public static class StudySync
                     r.AccountId == account.Id && r.Gid == sourceGid && r.DeletedAt == 0);
                 if (source is null) return SyncPush.PushRejected(index, "NOT_FOUND", "找不到重练来源");
                 using var sourceDoc = JsonDocument.Parse(source.PayloadJson);
+                if(strictReplay && !StudyCalculationReview.IsFrozenReplay(sourceDoc.RootElement,payload))
+                    return SyncPush.PushRejected(index,"VALIDATION_FAILED","重练题次必须与根题冻结快照一致");
                 var sourceItems = sourceDoc.RootElement.GetProperty("items").EnumerateArray()
                     .Select(i => i.GetProperty("itemId").GetString()!.ToLowerInvariant()).ToHashSet();
                 if (origins.Any(origin => !sourceItems.Contains(origin!)))

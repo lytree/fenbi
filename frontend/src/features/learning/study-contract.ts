@@ -1,3 +1,4 @@
+import { replayStats, answered as hasAnswer } from '@fenbi/contracts/calc-replay'
 import type { CalcQuestion, CalcSessionRecord, CalcTolerance, TimeTargets, CalculationKindId } from '../exam/calc'
 import { evaluateSession, kindTitle, nowText } from '../exam/calc'
 
@@ -100,15 +101,13 @@ export function freezeStudyItem(question: CalcQuestion, input: string, correct: 
 
 /** 仅根据冻结事实展示历史；未作答与未知时长不重新判题。 */
 export function calcHistoryRow(gid: string, p: CalcSessionPayload): CalcSessionRecord {
-  const answered = p.items.filter(i=>i.input !== null).length
-  const graded = p.items.filter(i=>i.input!==null&&i.correct!==null).length
-  const correct = p.items.filter(i=>i.input!==null&&i.correct === true).length
+  const {answered,graded,correct}=replayStats(p.items)
   const known = p.items.every(i=>i.durationMs!==null)
   const totalMs=p.items.reduce((n,i)=>n+(i.durationMs??0),0)
   const timeSeconds = Math.floor(totalMs/1000)
   const kind = p.kind as CalculationKindId
   const targets = p.items[0]?.parameters.targets ?? undefined
-  const gradeAvailable=known&&answered===p.items.length&&graded===answered&&!!targets
+  const gradeAvailable=p.mode!=='replay'&&known&&answered===p.items.length&&graded===answered&&!!targets
   return {
     id: gid, finishedAt: nowText(new Date(p.finishedAt)), kind,
     title: p.items[0]?.parameters.title || kindTitle(kind),
@@ -116,9 +115,9 @@ export function calcHistoryRow(gid: string, p: CalcSessionPayload): CalcSessionR
     studyTotal:p.items.length,studyGraded:graded,studyDurationKnown:known,studyGradeAvailable:gradeAvailable,
     evaluation: gradeAvailable ? evaluateSession(correct,answered,totalMs/1000,targets) : 'keep-going',
     answers: p.items.map(i=>({
-      display:i.prompt, userAnswer:i.input??'未作答', correctAnswer:i.parameters.correctAnswer??i.parameters.correctValue.toFixed(i.parameters.decimals),
+      display:i.prompt, userAnswer:hasAnswer(i)?i.input!:'未作答', correctAnswer:i.parameters.correctAnswer??i.parameters.correctValue.toFixed(i.parameters.decimals),
       isCorrect:i.correct === true, durationMs:i.durationMs ?? 0,
-      studyResult:i.input===null?'unanswered':i.correct===null?'unknown':i.correct?'correct':'wrong',
+      studyResult:!hasAnswer(i)?'unanswered':i.correct===null?'unknown':i.correct?'correct':'wrong',
     })),
   }
 }

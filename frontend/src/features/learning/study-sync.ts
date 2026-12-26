@@ -2,7 +2,8 @@ import { reactive } from 'vue'
 import { loadServerSession, request, type ServerSession } from '../../shared/api/server-api'
 import { learningClientHeaders } from './learning-client'
 import { activeStudyRequest, studyOwner, studySessionIdentity } from './study-space'
-import { acquireStudyLease, applyStudyPage, applyStudyResult, listStudyQueue, releaseStudyLease, renewStudyLease, retryStudyLater, studyCursor, type StudyChange, type StudyPushResult } from './study-db'
+import { acquireStudyLease, confirmStudyRestore, applyStudyPage, applyStudyResult, listStudyQueue, releaseStudyLease, renewStudyLease, retryStudyLater, studyCursor, type StudyChange, type StudyPushResult } from './study-db'
+import { STUDY_RESTORE_PAUSED } from './study-recovery'
 import { STUDY_ENTITY, STUDY_SCOPE, STUDY_SCHEMA_VERSION } from './study-contract'
 
 export interface StudySyncSummary {
@@ -32,8 +33,8 @@ export async function refreshStudySummary(owner=studyOwner()):Promise<void>{
 export function emitStudyChanged():void{
   if(typeof window!=='undefined')window.dispatchEvent(new Event('qbank:study-changed'))
 }
-type StatusResponse={studyFeatures?:{scope?:string;schemaVersions?:number[];entities?:string[]}}
-type ChangesResponse={changes:StudyChange[];nextCursor:string;hasMore:boolean}
+type StatusResponse={studyFeatures?:{scope?:string;schemaVersions?:number[];entities?:string[];entityFilter?:boolean;restoreGeneration?:string;entityHeads?:Record<string,string>}}
+type ChangesResponse={changes:StudyChange[];nextCursor:string;hasMore:boolean;restoreGeneration?:string;headCursor?:string;cursorAhead?:boolean;resetRequired?:boolean}
 const active=new Map<string,Promise<void>>()
 const lastUnsupported=new Map<string,number>()
 const authBlocked=new Map<string,string>()
@@ -88,10 +89,17 @@ async function runStudySync(owner:string,session:ServerSession|null,force:boolea
       return
     }
     lastUnsupported.delete(owner);state.capability='supported'
+    const f=status.studyFeatures
+    if(!await confirmStudyRestore(owner,lease,f?.restoreGeneration,f?.entityHeads?.[STUDY_ENTITY])){state.message=STUDY_RESTORE_PAUSED;return}
     // 单项作为固定批次，批次键和完整原请求一起落盘。拒绝项不阻塞其他项。
     for(const item of await listStudyQueue(owner)){
       if(item.state!=='pending'||(!force&&item.nextAttemptAt>Date.now()))continue
       await renew()
+      if(f?.restoreGeneration){
+        const latest=(await timedRequest<StatusResponse>(session,'/v1/sync/status')).studyFeatures
+        await renew()
+        if(!await confirmStudyRestore(owner,lease,latest?.restoreGeneration,latest?.entityHeads?.[STUDY_ENTITY])){state.message=STUDY_RESTORE_PAUSED;return}
+      }
       try{
         const response=await timedRequest<{results?:StudyPushResult[]}>(session,'/v1/sync/push',{
           method:'POST',headers:{'content-type':'application/json',...learningClientHeaders(session),'Idempotency-Key':item.idempotencyKey},
@@ -118,8 +126,9 @@ async function runStudySync(owner:string,session:ServerSession|null,force:boolea
     let cursor=await studyCursor(owner)
     for(let n=0;n<200;n++){
       await renew()
-      const page=await timedRequest<ChangesResponse>(session,'/v1/sync/changes?scope='+STUDY_SCOPE+'&expand=true&limit=200&cursor='+encodeURIComponent(cursor))
+      const page=await timedRequest<ChangesResponse>(session,'/v1/sync/changes?scope='+STUDY_SCOPE+(f?.entityFilter===true?'&entity='+STUDY_ENTITY:'')+'&expand=true&limit=200&cursor='+encodeURIComponent(cursor))
       await renew()
+      if(!await confirmStudyRestore(owner,lease,page?.restoreGeneration??f?.restoreGeneration,page?.headCursor,page?.cursorAhead===true||page?.resetRequired===true)){state.message=STUDY_RESTORE_PAUSED;return}
       if(!Array.isArray(page?.changes)||typeof page.nextCursor!=='string'||typeof page.hasMore!=='boolean'||(page.hasMore&&page.nextCursor===cursor))throw new Error('学习增量响应不完整')
       await applyStudyPage(owner,lease,cursor,page.changes,page.nextCursor)
       cursor=page.nextCursor

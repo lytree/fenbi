@@ -27,6 +27,9 @@ public static class ReciteContent
     private static readonly Lazy<JsonObject> CommonAsset = new(() => LoadJson("recite_common.json"));
     private static readonly Lazy<JsonObject> MindMapAsset = new(() => LoadJson("recite_mindmap.json"));
     private static readonly Lazy<JsonArray> WordsAsset = new(BuildWords);
+    // JsonNode can have only one parent. Cache the entire read-only document wrapper,
+    // not a fresh object that would attempt to reparent the cached array on every read.
+    private static readonly Lazy<JsonObject> WordsReadOnlyDocument = new(() => new JsonObject { ["words"] = WordsAsset.Value });
     private static readonly Lazy<Dictionary<char, string>> PinyinAsset = new(LoadPinyin);
 
     /* ------------------------------------------------------------------ 资产读取 */
@@ -71,7 +74,7 @@ public static class ReciteContent
         SubjectLibrary => SafeAsset(LibraryAsset, EmptyLibrary),
         SubjectCommon => SafeAsset(CommonAsset, EmptyCommon),
         SubjectMindMap => SafeAsset(MindMapAsset, EmptyMindMap),
-        SubjectWords => new JsonObject { ["words"] = SafeAsset(WordsAsset, () => new JsonArray()) },
+        SubjectWords => SafeAsset(WordsReadOnlyDocument, () => new JsonObject { ["words"] = new JsonArray() }),
         _ => new JsonObject(),
     };
 

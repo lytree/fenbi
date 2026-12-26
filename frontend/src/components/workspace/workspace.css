@@ -338,3 +338,7 @@
 
 @media(min-width:801px){.ws-learn .v4-learn-list-wrap .ws-list,.ws-learn .v4-learn-directory>.ws-learn-directory{max-height:max(180px,calc(100dvh - 385px))}}
 @media(max-width:800px){.ws-learn .v4-learn-list-wrap .ws-list{max-height:max(150px,calc(100dvh - 415px))}}
+
+.ws-contrast-dialog {width:min(1050px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:16px;overflow:auto;}
+.ws-contrast-dialog-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;}
+@media(max-width:560px){.ws-contrast-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:8px;}}

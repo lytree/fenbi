@@ -36,12 +36,13 @@ export interface StudyChange {
   op: string
   payload: unknown
 }
-interface Meta { id: string; cursor?: string; lease?: string; expiresAt?: number }
+interface Meta { id: string; cursor?: string; lease?: string; expiresAt?: number; generation?: string; blocked?: boolean }
 export interface StudyPushResult { index: number; status: string; rev?: number; serverRev?: number; error?: {code?: string;message?: string} }
 
 const idFor = (owner: string, gid: string) => JSON.stringify([owner, gid.toLowerCase()])
 const cursorKey = (owner: string) => JSON.stringify([owner, 'cursor'])
 const leaseKey = (owner: string) => JSON.stringify([owner, 'lease'])
+const restoreKey = (owner:string) => JSON.stringify([owner,'restore:calc_session'])
 const stores = ['studySessions','studyOutbox','studyMeta']
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve,reject)=>{ r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error) })
@@ -154,6 +155,25 @@ export async function studyCursor(owner:string):Promise<string> {
   return transaction(['studyMeta'],'readonly',async tx=>(await req<Meta|undefined>(tx.objectStore('studyMeta').get(cursorKey(owner))))?.cursor??'0')
 }
 
+/** Same existing metadata store, independently keyed by owner and entity. Sticky restore pause. */
+export async function confirmStudyRestore(owner:string,lease:string,generation:unknown,head?:unknown,reset=false):Promise<boolean>{
+  return transaction(['studyMeta'],'readwrite',async tx=>{
+    await enforceLease(tx,owner,lease)
+    const meta=tx.objectStore('studyMeta'),id=restoreKey(owner)
+    const old=await req<Meta|undefined>(meta.get(id))
+    if(old?.blocked)return false
+    const marker=typeof generation==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(generation)?generation.toLowerCase():undefined
+    const cursor=(await req<Meta|undefined>(meta.get(cursorKey(owner))))?.cursor??'0'
+    let ahead=false
+    if(head!==undefined)try{ahead=cursorOf(cursor)>cursorOf(head)}catch{ahead=true}
+    if(reset||ahead||old?.generation&&old.generation!==marker||generation!==undefined&&!marker){
+      meta.put({id,generation:old?.generation??marker,blocked:true} satisfies Meta)
+      return false
+    }
+    if(marker&&!old)meta.put({id,generation:marker} satisfies Meta)
+    return true
+  })
+}
 function cursorOf(value:unknown):bigint {
   if((typeof value==='number'&&!Number.isSafeInteger(value))||!/^\d+$/.test(String(value)))throw new Error('无效学习游标')
   return BigInt(String(value))

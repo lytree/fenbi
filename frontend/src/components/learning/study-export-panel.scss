@@ -1,0 +1,21 @@
+.study-export-overlay.le-zoom {
+  display:flex;align-items:flex-start;justify-content:center;padding:clamp(8px,2vw,24px);overflow:auto;cursor:default;
+}
+.study-export-dialog {
+  box-sizing:border-box;width:min(900px,100%);min-width:0;margin:0 auto;padding:clamp(12px,2vw,20px);
+  background:var(--surface-2,#fff);color:var(--text,#23212b);border:1px solid var(--border);border-radius:16px;
+}
+.study-export-dialog .lr-report-actions,.study-export-toolbar {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px
+}
+.study-export-dialog ol {padding-left:1.5em;overflow-wrap:anywhere}
+.study-export-dialog li {padding-block:4px}
+.study-export-panel {
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
+  >header {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-block:12px 8px}
+  >header h2 {margin:0}
+  .study-export-toolbar {margin-block:8px}
+  .study-export-toolbar p {margin:0}
+  img {box-sizing:border-box;max-width:100%;height:auto;display:block;margin:8px auto}
+}
+.study-export-dialog .study-export-panel img {max-width:100%;max-height:70dvh;object-fit:contain}

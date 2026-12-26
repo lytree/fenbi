@@ -1,0 +1,248 @@
+{
+  "legacyCapability": {
+    "scope": "study-v1",
+    "schemaVersions": [
+      1
+    ],
+    "entities": [
+      "calc_session"
+    ]
+  },
+  "capability": {
+    "scope": "study-v1",
+    "schemaVersions": [
+      1
+    ],
+    "entities": [
+      "calc_session",
+      "study_plan"
+    ],
+    "entityFilter": true,
+    "entityVersions": {
+      "calc_session": [
+        1
+      ],
+      "study_plan": [
+        1
+      ]
+    }
+  },
+  "changes": {
+    "unfiltered": [
+      "calc_session"
+    ],
+    "filteredPlan": [
+      "study_plan"
+    ],
+    "ordinaryExcluded": [
+      "calc_session",
+      "study_plan"
+    ]
+  },
+  "plans": [
+    {
+      "id": "default",
+      "valid": true,
+      "payload": {
+        "schemaVersion": 1,
+        "enabled": true,
+        "zoneId": "Asia/Shanghai",
+        "effectiveDay": "2026-12-26",
+        "examName": "模拟",
+        "examDate": "",
+        "weekdayTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "weekendTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        }
+      }
+    },
+    {
+      "id": "preserved-other-targets",
+      "valid": true,
+      "payload": {
+        "schemaVersion": 1,
+        "enabled": true,
+        "zoneId": "Asia/Shanghai",
+        "effectiveDay": "2026-12-26",
+        "examName": "模拟",
+        "examDate": "",
+        "weekdayTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 4,
+          "contrast": 3
+        },
+        "weekendTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "futurePolicy": "preserve"
+      }
+    },
+    {
+      "id": "invalid-negative",
+      "valid": false,
+      "payload": {
+        "schemaVersion": 1,
+        "enabled": true,
+        "zoneId": "Asia/Shanghai",
+        "effectiveDay": "2026-12-26",
+        "examName": "模拟",
+        "examDate": "",
+        "weekdayTargets": {
+          "exam": -1,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "weekendTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        }
+      }
+    },
+    {
+      "id": "invalid-fraction",
+      "valid": false,
+      "payload": {
+        "schemaVersion": 1,
+        "enabled": true,
+        "zoneId": "Asia/Shanghai",
+        "effectiveDay": "2026-12-26",
+        "examName": "模拟",
+        "examDate": "",
+        "weekdayTargets": {
+          "exam": 1.5,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "weekendTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        }
+      }
+    },
+    {
+      "id": "invalid-max",
+      "valid": false,
+      "payload": {
+        "schemaVersion": 1,
+        "enabled": true,
+        "zoneId": "Asia/Shanghai",
+        "effectiveDay": "2026-12-26",
+        "examName": "模拟",
+        "examDate": "",
+        "weekdayTargets": {
+          "exam": 10000,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "weekendTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        }
+      }
+    },
+    {
+      "id": "invalid-date",
+      "valid": false,
+      "payload": {
+        "schemaVersion": 1,
+        "enabled": true,
+        "zoneId": "Asia/Shanghai",
+        "effectiveDay": "2026-02-30",
+        "examName": "模拟",
+        "examDate": "",
+        "weekdayTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "weekendTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        }
+      }
+    },
+    {
+      "id": "invalid-future-policy",
+      "valid": false,
+      "payload": {
+        "schemaVersion": 1,
+        "enabled": true,
+        "zoneId": "Asia/Shanghai",
+        "effectiveDay": "2026-12-26",
+        "examName": "模拟",
+        "examDate": "",
+        "weekdayTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "weekendTargets": {
+          "exam": 10,
+          "redo": 2,
+          "calc": 0,
+          "contrast": 0
+        },
+        "futurePolicy": "silent"
+      }
+    }
+  ],
+  "counting": {
+    "targets": {
+      "exam": 10,
+      "redo": 2
+    },
+    "contributions": [
+      {
+        "gid": "fixture-exam",
+        "entity": "record",
+        "rev": 1,
+        "task": "exam",
+        "count": 8
+      },
+      {
+        "gid": "fixture-redo",
+        "entity": "record",
+        "rev": 1,
+        "task": "redo",
+        "count": 2
+      }
+    ],
+    "expected": {
+      "counts": {
+        "exam": 8,
+        "redo": 2
+      },
+      "done": 1,
+      "active": 2,
+      "recommendation": {
+        "task": "exam",
+        "remaining": 2
+      }
+    }
+  }
+}

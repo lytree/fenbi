@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type { Question } from '../../types'
@@ -12,8 +13,9 @@ import {
   refreshReviewUi, syncReviewFromServer,
 } from '../../features/learning/review'
 import { formatPercent, computeLearningStats } from '../../features/learning/learning-stats'
-import { openLearningLibrary, openLearningStudy, resolveStudyTab, type StudyTab } from '../../features/learning/learning-shell'
+import { openLearningLibrary, openLearningStudy, openPlanCalc, openLearningContrast, resolveStudyTab, type StudyTab } from '../../features/learning/learning-shell'
 import { reviewTasksEnabled } from '../../shared/core/platform'
+import DailyPlan from './DailyPlan'
 import LearningRecordsPanel from './LearningRecordsPanel'
 
 /**
@@ -81,6 +83,7 @@ export default defineComponent({
       paperGid?: string; paperName?: string; sheetKey?: string; scope?: string; sourceKey?: string
     } | null>(readLocalLastExam())
 
+    const planDraft = ref(false)
     const stats = computed(() => {
       void reviewVersion.value
       return computeLearningStats(records.value, loadReviewData(), Date.now())
@@ -260,6 +263,12 @@ export default defineComponent({
     const onRecordsChanged = () => { void loadRecords() }
 
     onMounted(() => {
+      const last = lastExam.value
+      if(last?.sessionId && last.name.startsWith('今日计划')) {
+        void import('../../features/learning/learning-session').then(async m=>{
+          planDraft.value=await m.hasLearningDraft(last.sessionId!)
+        })
+      }
       refreshReviewUi()
       void loadRecords()
       if (tab.value !== 'records') void syncReview()
@@ -328,6 +337,15 @@ export default defineComponent({
 
           {tab.value === 'overview' ? (
             <section class="ls-overview" aria-label="今日概览">
+              <DailyPlan draft={planDraft.value} starting={starting.value} start={async task=>{
+                if(planDraft.value) return continueLast()
+                if(task.task==='calc')return openPlanCalc(task.quantity??task.remaining)
+                if(task.task==='contrast')return openLearningContrast(task)
+                if(!task.gids.length) return openLearningLibrary('papers')
+                const redo=task.task==='redo'
+                await startRows(task.gids,redo?'今日计划 · 错题重练':'今日计划 · 刷题',
+                  redo?'wrong_redo':'paper_practice',{paperGid:task.paperGid})
+              }}/>
               <div class="ls-section-label"><h2>今日学习</h2><span>{s.todayAnswered?"继续保持学习节奏":"开启今天的练习"}</span></div>
               <div class="ls-stat-grid">
                 <StatCard label="今日已练" value={String(s.todayAnswered)} hint="题" accent />
@@ -478,7 +496,7 @@ function readLocalLastExam(): {
   paperGid?: string; paperName?: string; sheetKey?: string; scope?: string; sourceKey?: string
 } | null {
   try {
-    const structured = JSON.parse(localStorage.getItem('qbank-last-learning-session') || 'null') as {
+    const structured = JSON.parse(webState.getItem('qbank-last-learning-session') || 'null') as {
       gids?: unknown; name?: unknown; sessionId?: unknown; preset?: unknown
       paperGid?: unknown; paperName?: unknown; sheetKey?: unknown; scope?: unknown; sourceKey?: unknown
     } | null
@@ -495,12 +513,12 @@ function readLocalLastExam(): {
         sourceKey: typeof structured.sourceKey === 'string' ? structured.sourceKey : '',
       }
     }
-    const gids = JSON.parse(localStorage.getItem('qbank-last-exam-gids') || '[]') as unknown
+    const gids = JSON.parse(webState.getItem('qbank-last-exam-gids') || '[]') as unknown
     if (!Array.isArray(gids)) return null
     const valid = gids.filter((gid): gid is string => typeof gid === 'string' && !!gid)
     return valid.length ? {
       gids: valid,
-      name: localStorage.getItem('qbank-last-exam-name') || '',
+      name: webState.getItem('qbank-last-exam-name') || '',
     } : null
   } catch {
     return null

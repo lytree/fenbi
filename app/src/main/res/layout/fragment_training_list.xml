@@ -26,6 +26,15 @@
 
             </LinearLayout>
 
+            <LinearLayout android:id="@+id/contrastCard" style="@style/FbCard"
+                android:visibility="gone"
+                android:layout_marginTop="@dimen/fb_space_8"
+                android:paddingVertical="2dp">
+                <com.lytree.qbank.ui.widget.FbSettingRow
+                    android:id="@+id/contrast"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
             <LinearLayout style="@style/FbCard"
                 android:layout_marginTop="@dimen/fb_space_8"
                 android:paddingVertical="2dp">

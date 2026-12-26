@@ -134,6 +134,6 @@ class DraftStrictModeTest {
     }
 
     private companion object {
-        const val PKG = "com.lytree.qbank"
+        val PKG get() = UiTestSync.targetPackage
     }
 }

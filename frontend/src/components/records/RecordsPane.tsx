@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { useActionMenu } from '../common/action-menu'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -95,7 +96,7 @@ export default defineComponent({
       const dayKey = `qbank-today-answers:${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
       let draftAnswered = 0
       try {
-        const local = JSON.parse(localStorage.getItem(dayKey) || '{}') as Record<string, number>
+        const local = JSON.parse(webState.getItem(dayKey) || '{}') as Record<string, number>
         draftAnswered = Object.values(local).reduce((sum, n) => sum + (Number(n) || 0), 0)
       } catch { /* 忽略损坏的本地统计 */ }
       return {

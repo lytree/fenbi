@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fenbi.local/contracts/study-transfer-v1.schema.json",
+  "title": "Optional M7 personal learning-package study segment (not registered)",
+  "description": "Personal package copies active facts/history only. Operational sync state and tombstones are not portable. Payload entity schemas and dependencies require semantic validation.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "enum": [
+              "study_plan",
+              "pace_profile",
+              "calc_session",
+              "pace_result",
+              "contrast_session"
+            ]
+          },
+          "gid": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "not": {
+              "const": "00000000-0000-0000-0000-000000000000"
+            }
+          },
+          "sourceRev": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "const": 1
+              }
+            },
+            "required": [
+              "schemaVersion"
+            ],
+            "not": {
+              "required": [
+                "deletedAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "entity",
+          "gid",
+          "sourceRev",
+          "payload"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "entity": {
+                  "enum": [
+                    "calc_session",
+                    "pace_result",
+                    "contrast_session"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "sourceRev": {
+                  "const": 1
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "items"
+  ],
+  "additionalProperties": false
+}

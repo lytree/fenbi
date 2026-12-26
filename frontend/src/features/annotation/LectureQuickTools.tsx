@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import type { AnnotationTool } from './annotation-model'
 
@@ -9,14 +10,14 @@ const keys = Object.keys(LECTURE_DOCKS) as LectureDock[]
 const storageKey = 'fenbi.lecture.dock.v2'
 export function readLectureDock(): LectureDock {
   try {
-    const value = localStorage.getItem(storageKey) as LectureDock
+    const value = webState.getItem(storageKey) as LectureDock
     if (keys.includes(value)) return value
   } catch { /* layout preference is optional */ }
   return 'bottom'
 }
 export function saveLectureDock(value: LectureDock) {
   if (!keys.includes(value)) return
-  try { localStorage.setItem(storageKey, value) } catch { /* no annotation write */ }
+  try { webState.setItem(storageKey, value) } catch { /* no annotation write */ }
 }
 
 const quickTools: { id: AnnotationTool; icon: string; label: string }[] = [

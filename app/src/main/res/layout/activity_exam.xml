@@ -205,6 +205,20 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- 横屏多题的题卡边距随窗口方向重算。 -->
+    <TextView
+        android:id="@+id/tvPace"
+        android:layout_width="0dp"
+        android:layout_height="28dp"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="@color/fb_text_secondary"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/examInfo"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/questionList"
         android:layout_width="0dp"
@@ -215,7 +229,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo" />
+        app:layout_constraintTop_toBottomOf="@id/tvPace" />
 
     <!-- ===== 单题浏览：左右滑动切题（宽度规则同上，同样不设上限） ===== -->
     <androidx.viewpager2.widget.ViewPager2
@@ -226,7 +240,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo" />
+        app:layout_constraintTop_toBottomOf="@id/tvPace" />
 
     <!-- ===== 弹出材料：就地左右分屏（左材料 / 右整组题，中间手柄可左右拖动） =====
          对齐粉笔资料分析：弹出材料不是另开一页，而是把当前这组题的版式就地切成左右两栏，
@@ -240,7 +254,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo">
+        app:layout_constraintTop_toBottomOf="@id/tvPace">
 
         <!-- 左栏：材料，可收起（weight 1000 = 与右栏按比例分） -->
         <LinearLayout
@@ -360,7 +374,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo" />
+        app:layout_constraintTop_toBottomOf="@id/tvPace" />
 
     <!-- ===== 更多面板（字号 / 日夜 / 浏览模式） ===== -->
     <!-- 面板内容随触控热区变大后可能超过小屏高度：外层用滚动容器兜底，
@@ -380,7 +394,7 @@
         app:layout_constraintVertical_bias="0"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo"
+        app:layout_constraintTop_toBottomOf="@id/tvPace"
         tools:visibility="visible">
 
     <LinearLayout

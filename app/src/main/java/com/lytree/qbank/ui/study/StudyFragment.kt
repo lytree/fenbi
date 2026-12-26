@@ -131,6 +131,20 @@ class StudyFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle("学习中心")
+        binding.overviewBox.addView(PlanView(requireContext(), viewLifecycleOwner.lifecycleScope) { action ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                val draft=withContext(Dispatchers.IO) { action.draftId?.let(db::recordById) }
+                if(action.contrastCount>0)parentFragmentManager.beginTransaction().replace(R.id.container,com.lytree.qbank.ui.recite.ReciteHubFragment.newPlanContrast(action.contrastCount,action.contrastGroupGid)).addToBackStack(null).commit()
+                else if(action.calcCount>0)parentFragmentManager.beginTransaction().replace(R.id.container,com.lytree.qbank.ui.recite.ReciteHubFragment.newPlanCalculation(action.calcCount)).addToBackStack(null).commit()
+                else if(draft!=null && !draft.isDone)openRecord(draft)
+                else if(action.ids.isEmpty()) (activity as? MainActivity)?.openPlanPapers()
+                else startActivity(Intent(requireContext(), ExamActivity::class.java).apply {
+                    putExtra(ExamActivity.EXTRA_QUESTION_IDS,action.ids.toLongArray())
+                    putExtra(ExamActivity.EXTRA_PAPER_NAME,if(action.redo)"今日计划 · 错题重练" else "今日计划 · 刷题")
+                    putExtra(ExamActivity.EXTRA_SESSION_PRESET,(if(action.redo)SessionPreset.WRONG_REDO else SessionPreset.PAPER_PRACTICE).code)
+                })
+            }
+        }, 0)
         binding.sectionSeg.visibility = View.VISIBLE
         binding.titleBar.addTextAction("学习记录") { openHistory() }
         reviewSettingsAction = binding.titleBar.addTextAction("复习偏好") { openSettings() }
@@ -177,6 +191,14 @@ class StudyFragment : Fragment(), Refreshable {
         })
 
         switchSection(section)
+        viewLifecycleOwner.lifecycleScope.launch {
+            if(com.lytree.qbank.ui.paper.StudyExportHost.capability(requireContext())&&_binding!=null){
+                exportAction=binding.titleBar.addTextAction("错题导出"){
+                    val ids=db.wrongQuestionIds(db.reviewPreference("includePartialWrong","1")=="1")
+                    com.lytree.qbank.ui.paper.StudyExportHost.openWrong(requireContext(),viewLifecycleOwner.lifecycleScope,ids)
+                }.apply{visibility=if(section==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE}
+            }
+        }
     }
 
     override fun onDestroyView() {
@@ -185,6 +207,7 @@ class StudyFragment : Fragment(), Refreshable {
         refreshJob = null
         loadMoreJob = null
         loadingMore = false
+        exportAction=null
         _binding = null
         super.onDestroyView()
     }
@@ -192,6 +215,7 @@ class StudyFragment : Fragment(), Refreshable {
     override fun refresh() {
         val currentBinding = _binding ?: return
         // Capture resource configuration before leaving the attached main-thread view.
+        (currentBinding.overviewBox.getChildAt(0) as? PlanView)?.refresh()
         val headerQuery = StudyHeaderQuery(db, resources.getBoolean(R.bool.review_tasks_enabled))
         refreshJob?.cancel()
         loadMoreJob?.cancel()
@@ -260,10 +284,12 @@ class StudyFragment : Fragment(), Refreshable {
         switchSection(Section.REVIEW)
     }
 
+    private var exportAction:TextView?=null
     private fun switchSection(next: Section) {
         if (section != next) recordsLoaded = 0
         loadingMore = false
         section = next
+        exportAction?.visibility=if(next==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE
         val review = next == Section.REVIEW
         binding.overviewBox.visibility = if (next == Section.OVERVIEW) View.VISIBLE else View.GONE
         styleSegments()
@@ -307,6 +333,7 @@ class StudyFragment : Fragment(), Refreshable {
     private fun switchReviewMode(next: String) {
         if (reviewMode == next && section == Section.REVIEW) return
         reviewMode = next
+        exportAction?.visibility=if(section==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE
         binding.btnStart.visibility = if (reviewMode in START_MODES) View.VISIBLE else View.GONE
         styleReviewTabs()
         binding.list.scrollToPosition(0)

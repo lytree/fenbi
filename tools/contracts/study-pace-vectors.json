@@ -1,0 +1,104 @@
+{
+  "scenario": {
+    "description": "A 600, B 2000, A 600, navigation 800, background 10000. Restore from monotonic origin 42.",
+    "steps": [
+      {
+        "target": 0,
+        "at": 0
+      },
+      {
+        "target": 1,
+        "at": 600
+      },
+      {
+        "target": 0,
+        "at": 2600
+      },
+      {
+        "target": "navigation",
+        "at": 3200
+      },
+      {
+        "target": null,
+        "at": 4000
+      },
+      {
+        "target": null,
+        "at": 14000
+      }
+    ],
+    "expected": {
+      "itemTimes": {
+        "0": 1200,
+        "1": 2000
+      },
+      "navigationMs": 800,
+      "activeMs": 4000
+    },
+    "map": [
+      {
+        "position": 0,
+        "sectionKey": "A"
+      },
+      {
+        "position": 1,
+        "sectionKey": "B"
+      }
+    ],
+    "sections": [
+      {
+        "key": "A"
+      },
+      {
+        "key": "B"
+      }
+    ],
+    "sectionTotals": {
+      "A": 1200,
+      "B": 2000
+    }
+  },
+  "threshold": [
+    {
+      "durationMs": 5000,
+      "budgetSec": 20,
+      "count": 4,
+      "expected": false
+    },
+    {
+      "durationMs": 5001,
+      "budgetSec": 20,
+      "count": 4,
+      "expected": true
+    },
+    {
+      "durationMs": null,
+      "budgetSec": 20,
+      "count": 4,
+      "expected": null
+    }
+  ],
+  "warning": [
+    {
+      "previous": 15000,
+      "remaining": 9000,
+      "budgetSec": 20,
+      "warningSec": 10,
+      "expected": "warning"
+    },
+    {
+      "previous": 15000,
+      "remaining": -50,
+      "budgetSec": 20,
+      "warningSec": 10,
+      "expected": "zero"
+    },
+    {
+      "previous": 15000,
+      "remaining": 9000,
+      "budgetSec": 20,
+      "warningSec": 20,
+      "expected": null
+    }
+  ]
+}

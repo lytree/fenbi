@@ -64,6 +64,10 @@ class CalculationFragment : Fragment(), RecitePage {
         var sessionGid = ""
         var finishedAt = 0L
         var studyOwner: com.lytree.qbank.data.db.StudyStore.Owner? = null
+        internal var replayGroups:List<CalculationReplay.Group> = emptyList()
+        internal var replayIndex=0
+        var planStarted=false
+        var plannedCount=0
     }
 
     private val state by lazy { ViewModelProvider(this)[PracticeState::class.java] }
@@ -118,6 +122,8 @@ class CalculationFragment : Fragment(), RecitePage {
         renderSetup()
         if (state.questions.isEmpty()) {
             showScreen(Screen.SETUP)
+            val planned=arguments?.getInt("plan_count",0)?:0
+            if(planned>0 && !state.planStarted) { state.planStarted=true; state.plannedCount=planned.coerceIn(1,100); start() }
         } else {
             showScreen(Screen.PRACTICE)
             renderQuestion()
@@ -149,7 +155,7 @@ class CalculationFragment : Fragment(), RecitePage {
         renderKindGrid()
         s.btnStart.setOnClickListener { start() }
         s.btnExport.setOnClickListener { export() }
-        s.btnHistory.setOnClickListener { CalcDialogs.showHistory(requireContext(), historyStore) }
+        s.btnHistory.setOnClickListener { CalcDialogs.showHistory(requireContext(), historyStore,::startReplay) }
     }
 
     private fun renderSetup() {
@@ -233,29 +239,59 @@ class CalculationFragment : Fragment(), RecitePage {
     }
 
     private fun currentCount(): Int =
-        if (state.sessionSize == SessionSize.CUSTOM) state.customCount else state.sessionSize.fixedCount
+        if(state.plannedCount>0)state.plannedCount else if (state.sessionSize == SessionSize.CUSTOM) state.customCount else state.sessionSize.fixedCount
 
     private fun start() {
-        val kind = state.basicKind
-        val count = currentCount()
-        val list = generator.generate(kind, count, state.customSpec)
+        state.replayGroups=emptyList()
+        state.replayIndex=0
+        val kind=state.basicKind
+        val count=currentCount()
+        begin(generator.generate(kind,count,state.customSpec))
+    }
+
+    private fun startReplay(groups:List<CalculationReplay.Group>) {
+        if(groups.isEmpty())return
+        state.replayGroups=groups
+        state.replayIndex=0
+        state.plannedCount=0
+        startReplayGroup()
+    }
+
+    private fun startReplayGroup() {
+        val group=state.replayGroups.getOrNull(state.replayIndex) ?: return resetToSetup()
+        val store=com.lytree.qbank.data.db.StudyStore(com.lytree.qbank.data.db.QBankDb.get(requireContext()).readableDatabase)
+        val owner=com.lytree.qbank.data.db.StudyStore.currentOwner(requireContext())
+        if(state.studyOwner!=null && state.studyOwner!=owner || store.row(owner,group.rootGid)?.deleted!=false) {
+            toast("原题来源已删除或账号已切换，不再创建重练")
+            resetToSetup()
+            return
+        }
+        state.basicKind=StudyCalculationCodec.parseKind(group.kind)
+        begin(group.roots.map(StudyCalculationCodec::replayQuestion))
+    }
+
+    private fun restartCurrent() {
+        if(state.replayGroups.isNotEmpty())startReplayGroup() else start()
+    }
+
+    private fun begin(list:List<BasicQuestion>) {
+        if(list.isEmpty())return
         stopTicker()
-        state.completed = false
-        state.sessionGid = java.util.UUID.randomUUID().toString()
-        state.finishedAt = 0L
-        state.studyOwner = com.lytree.qbank.data.db.StudyStore.currentOwner(requireContext())
+        state.completed=false
+        state.sessionGid=java.util.UUID.randomUUID().toString()
+        state.finishedAt=0L
+        state.studyOwner=com.lytree.qbank.data.db.StudyStore.currentOwner(requireContext())
         state.questions.clear()
         state.questions.addAll(list)
         state.answers.clear()
-        state.index = 0
-        state.input = StringBuilder()
-        state.accumulatedMs = 0L
-        state.questionStartedAt = SystemClock.elapsedRealtime()
+        state.index=0
+        state.input=StringBuilder()
+        state.accumulatedMs=0L
+        state.questionStartedAt=SystemClock.elapsedRealtime()
         showScreen(Screen.PRACTICE)
         renderQuestion()
         startTicker()
     }
-
     // ---------------------------------------------------------------- 导出图片
 
     private fun export() {
@@ -377,6 +413,7 @@ class CalculationFragment : Fragment(), RecitePage {
         val p = binding.practiceView
         sharedBar?.setTitle(if (q.kind.isCustom) q.title else getString(q.kind.titleRes))
         p.tvProgress.text = getString(R.string.calc_progress_fmt, state.index + 1, state.questions.size)
+        if(state.replayGroups.isNotEmpty())p.tvProgress.append(" · 原题重练 ${state.replayIndex+1}/${state.replayGroups.size} 组")
         p.tvPrompt.text = q.display
         p.tvTolerance.text = toleranceLabel(q.tolerance)
         p.tvTolerance.visibility = View.VISIBLE
@@ -386,6 +423,7 @@ class CalculationFragment : Fragment(), RecitePage {
         setAnnotateMode(false)
 
         val targets = q.targets
+        val replayRoot=state.replayGroups.getOrNull(state.replayIndex)?.roots?.getOrNull(state.index)
         p.tvTargets.visibility = if (targets != null && !q.percentInput) View.VISIBLE else View.GONE
         if (targets != null) {
             val count = state.questions.size
@@ -395,6 +433,10 @@ class CalculationFragment : Fragment(), RecitePage {
                 formatSeconds(targets.good * count),
                 formatSeconds(targets.excellent * count)
             )
+        }
+        if(replayRoot!=null) {
+            p.tvTargets.visibility=View.VISIBLE
+            p.tvTargets.text=replayRoot.rootItem.optLong("targetMs",0).takeIf{it>0}?.let{"原题限时 $it ms"}?:"原题未设限"
         }
         p.tvHint.visibility = if (q.percentInput) View.VISIBLE else View.GONE
         if (q.percentInput) p.tvHint.text = getString(R.string.calc_targets_percent)
@@ -427,7 +469,9 @@ class CalculationFragment : Fragment(), RecitePage {
                 isCorrect = CalculationJudge.judge(raw, q),
                 durationMs = duration,
                 skipped = skip,
-                correctKnown = !skip
+                correctKnown = !skip,
+                correctDisplay = state.replayGroups.getOrNull(state.replayIndex)?.roots?.getOrNull(state.index)?.rootItem?.getJSONObject("parameters")?.optString("correctAnswer")?.takeIf{it.isNotBlank()},
+                targetMs = state.replayGroups.getOrNull(state.replayIndex)?.roots?.getOrNull(state.index)?.rootItem?.let{if(it.isNull("targetMs"))null else it.getLong("targetMs")} ?: if(state.replayGroups.isEmpty())q.targets?.pass?.times(1000)?.let{Math.round(it)} else null
             )
         )
         advance()
@@ -446,21 +490,23 @@ class CalculationFragment : Fragment(), RecitePage {
 
     private fun finish() {
         stopTicker()
-        val answered = state.answers.size
-        val correct = state.answers.count { it.isCorrect }
+        val answered = state.answers.count{!it.skipped}
+        val correct = state.answers.count { !it.skipped && it.isCorrect }
         val totalMs = state.answers.sumOf { it.durationMs }
         val totalSeconds = totalMs / 1000
         val kind = state.basicKind
         val title = if (kind.isCustom) state.customTitle.ifBlank { getString(kind.titleRes) } else getString(kind.titleRes)
-        val evaluation = evaluateSession(correct, answered, totalSeconds, timeTargetsOf(kind))
+        val replayGroup=state.replayGroups.getOrNull(state.replayIndex)
+        val targets=if(state.answers.all{it.question.targets==state.answers.firstOrNull()?.question?.targets})state.answers.firstOrNull()?.question?.targets else null
+        val evaluation=if(answered!=state.answers.size || replayGroup!=null)Evaluation.KEEP_GOING else evaluateSession(correct,answered,totalSeconds,targets)
         val wrong = answered - correct
 
         if (!state.completed) {
             if(state.finishedAt == 0L) state.finishedAt = System.currentTimeMillis()
             val context = requireContext()
             val owner = checkNotNull(state.studyOwner)
-            val payload = StudyCalculationCodec.encode(state.sessionGid, state.finishedAt, kind, title,
-                state.sessionSize.name.lowercase(Locale.ROOT), state.answers.toList())
+            val payload=if(replayGroup!=null) StudyCalculationCodec.encodeReplay(state.sessionGid,state.finishedAt,replayGroup,state.answers.toList())
+                else StudyCalculationCodec.encode(state.sessionGid,state.finishedAt,kind,title,state.sessionSize.name.lowercase(Locale.ROOT),state.answers.toList())
             try {
                 com.lytree.qbank.data.db.StudyStore(com.lytree.qbank.data.db.QBankDb.get(context).writableDatabase)
                     .complete(owner, state.sessionGid, payload)
@@ -479,8 +525,12 @@ class CalculationFragment : Fragment(), RecitePage {
             wrong = wrong,
             timeSeconds = totalSeconds,
             evaluation = evaluation,
-            onAgain = { if (_binding != null) start() },
-            onBack = { if (_binding != null) resetToSetup() }
+            onAgain = { if (_binding != null) {
+                if(replayGroup!=null){ if(state.replayIndex<state.replayGroups.lastIndex)state.replayIndex++;startReplayGroup() }
+                else if(state.plannedCount>0)resetToSetup() else start()
+            } },
+            onBack = { if (_binding != null) resetToSetup() },
+            againLabel = if(replayGroup!=null){ if(state.replayIndex<state.replayGroups.lastIndex)"继续下一组" else "再次重练原题" } else if(state.plannedCount>0)"返回训练设置" else null
         )
     }
 
@@ -511,6 +561,7 @@ class CalculationFragment : Fragment(), RecitePage {
     private fun resetToSetup() {
         stopTicker()
         state.completed = false
+        state.replayGroups=emptyList();state.replayIndex=0;state.plannedCount=0
         state.sessionGid = ""
         state.finishedAt = 0L
         state.studyOwner = null
@@ -573,7 +624,7 @@ class CalculationFragment : Fragment(), RecitePage {
             val kind = state.basicKind
             bar.setTitle(if (kind.isCustom) state.customTitle.ifBlank { getString(kind.titleRes) } else getString(kind.titleRes))
             bar.addTextAction(getString(R.string.calc_restart)) {
-                confirmChange(R.string.calc_restart_confirm, R.string.calc_restart, ::start)
+                confirmChange(R.string.calc_restart_confirm, R.string.calc_restart, ::restartCurrent)
             }
             bar.addTextAction(getString(R.string.calc_exit)) { exitPractice() }
         }

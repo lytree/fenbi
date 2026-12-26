@@ -81,7 +81,7 @@ class ExamAutoAdvanceUiTest {
 
             onUi { method(a, "jumpTo", 3) }
             Thread.sleep(500)
-            val expand = device.findObject(UiSelector().resourceId("com.lytree.qbank:id/btnMaterialExpand").clickable(true))
+            val expand = device.findObject(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnMaterialExpand").clickable(true))
             if (expand.waitForExists(3000)) expand.click()
             else {
                 // This viewport can collapse the shared group affordance; use its exact controller entry.
@@ -183,8 +183,8 @@ class ExamAutoAdvanceUiTest {
             assertDraft(db, record, first + 5, "A")
             // Normal single-question mode submits from its separate answer-card/summary entry.
             // Do not mistake an off-screen, recycled footer for the active question view.
-            assertTrue("normal answer card remains available", UiTestSync.visible(UiSelector().resourceId("com.lytree.qbank:id/btnCard"), "normal answer card").click())
-            UiTestSync.visible(UiSelector().resourceId("com.lytree.qbank:id/btnSubmit"), "normal answer-card submit button")
+            assertTrue("normal answer card remains available", UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnCard"), "normal answer card").click())
+            UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnSubmit"), "normal answer-card submit button")
         } finally {
             activity?.let { UiTestSync.finishMatching { candidate -> candidate is ExamActivity && candidate.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId } }
             DbWrites.flush()
@@ -252,7 +252,7 @@ class ExamAutoAdvanceUiTest {
             }
             fun jump(number: Int, direction: Int) {
                 onUi { (field(a, "cardAction") as View).performClick() }
-                val n = UiTestSync.visible(UiSelector().resourceId("com.lytree.qbank:id/tvNum").text(number.toString()), "解析答题卡第 $number 题")
+                val n = UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvNum").text(number.toString()), "解析答题卡第 $number 题")
                 val watch = watchMotion(a, a, direction)
                 assertTrue("点击解析题号 $number", n.click())
                 assertMotion(a, watch, "解析题号 $number 方向")
@@ -438,7 +438,7 @@ class ExamAutoAdvanceUiTest {
 
     /** Right split pane is independently scrollable. Real phone-width layouts can put the last option below the fold. */
     private fun clickSplitOption(a: ExamActivity, text: String) {
-        val node = device.findObject(UiSelector().text(text).packageName("com.lytree.qbank"))
+        val node = device.findObject(UiSelector().text(text).packageName(UiTestSync.targetPackage))
         repeat(4) {
             if (node.waitForExists(1000)) {
                 assertTrue("分屏选项实际点击: $text", node.click())
@@ -491,7 +491,7 @@ class ExamAutoAdvanceUiTest {
     }
 
     private fun click(text: String) {
-        val node = UiTestSync.visible(UiSelector().text(text).packageName("com.lytree.qbank"), "选项可见: $text")
+        val node = UiTestSync.visible(UiSelector().text(text).packageName(UiTestSync.targetPackage), "选项可见: $text")
         assertTrue("选项实际点击: $text", node.click())
     }
 

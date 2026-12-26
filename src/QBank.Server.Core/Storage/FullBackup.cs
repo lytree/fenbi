@@ -82,6 +82,13 @@ public static class FullBackup
                         throw new InvalidDataException($"媒体校验失败 {file.StoragePath}");
                 }
             }
+            // Rotate only the verified restoration target, not the source or personal transfer.
+            var writable = new DbContextOptionsBuilder<QBankDbContext>();
+            if(sqlite)writable.UseSqlite(new SqliteConnectionStringBuilder
+                {DataSource=database,Mode=SqliteOpenMode.ReadWrite,Pooling=false}.ToString());
+            else writable.UseNpgsql(connection);
+            await using(var restored=new QBankDbContext(writable.Options))
+                await StudyRestoreGeneration.RotateAfterVerifiedRestoreAsync(restored);
             Directory.Move(work.FullName, target);
         }
         finally

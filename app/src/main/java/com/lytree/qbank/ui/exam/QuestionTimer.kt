@@ -20,6 +20,8 @@ class QuestionTimer(private val db: QBankDb) {
 
     /** 秒数挂在哪条记录上（草稿记录一进卷就有，交卷后转正仍是同一个 id） */
     private var recordId = 0L
+    private var enabled=true
+    fun setEnabled(value:Boolean){ if(!value)stop();enabled=value }
 
     /** 正在计时的题；0 表示没在计时（单题浏览停在模块说明页、页面已不可见等） */
     private var currentId = 0L
@@ -40,6 +42,7 @@ class QuestionTimer(private val db: QBankDb) {
      * 同一道题重复调用没有副作用：不会清零，也不会重复计秒。
      */
     fun switchTo(questionId: Long?) {
+        if(!enabled)return
         val target = questionId ?: 0L
         if (target == currentId) return
         accumulate()
@@ -55,7 +58,7 @@ class QuestionTimer(private val db: QBankDb) {
      * 弹窗里补答案回来），此时仍然在给同一道题计时。
      */
     fun accumulate() {
-        if (currentId <= 0L || sinceAt <= 0L) return
+        if (!enabled || currentId <= 0L || sinceAt <= 0L) return
         val now = System.currentTimeMillis()
         val sec = ((now - sinceAt) / 1000).toInt()
         if (sec > 0) {
@@ -93,7 +96,7 @@ class QuestionTimer(private val db: QBankDb) {
     /** 当前题已计时的秒数（含正在走的一段，界面上要实时显示时用） */
     fun currentSeconds(): Int {
         val base = pending[currentId] ?: 0
-        if (currentId <= 0L || sinceAt <= 0L) return base
+        if (!enabled || currentId <= 0L || sinceAt <= 0L) return base
         return base + ((System.currentTimeMillis() - sinceAt) / 1000).toInt()
     }
 }

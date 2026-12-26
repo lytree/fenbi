@@ -72,6 +72,13 @@ public static class WebClientApp
         // 与中心服务端一致的 CORS 与统一异常出口。
         app.Use(async (ctx, next) =>
         {
+            if(ctx.Request.Path=="/v1/library-package" &&
+                ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)
+                limit.MaxRequestBodySize=1024L*1024*1024+10485760;
+            await next();
+        });
+        app.Use(async (ctx, next) =>
+        {
             ctx.Response.Headers["access-control-allow-origin"] = "*";
             ctx.Response.Headers["access-control-allow-headers"] = "authorization, content-type, x-qbank-manifest, x-qbank-device, idempotency-key";
             ctx.Response.Headers["access-control-allow-methods"] = "GET, POST, PUT, DELETE, OPTIONS";
@@ -127,8 +134,7 @@ public static class WebClientApp
         // 仅本地 Web / 桌面宿主提供回环自动会话；中心 Server 不映射。
         app.MapLocalSessionEndpoints();
 
-        // 本机 → 中心服务端的显式快照上传（可选能力）。
-        app.MapRemoteSyncEndpoints();
+
 
         // 客户端 / 编辑器路由别名：/v1/client/** 与 /v1/editor/**。
         app.MapRoleAliases();

@@ -317,3 +317,55 @@
  .learning-home-v2 .v4-calc-setup>.lc-card{grid-column:auto!important;grid-row:auto!important}
  .learning-home-v2 .v4-calc-setup>.lc-card:nth-child(3){position:sticky;bottom:62px;z-index:5;box-shadow:var(--shadow)}
 }
+
+/* M2 plan: the editor and conflict diff stay within the learner card at all widths. */
+.dp-card { align-items:flex-start; min-width:0; flex-wrap:wrap; gap:12px; overflow-wrap:anywhere }
+.dp-card .dp-summary { min-width:0; max-width:100%; flex:1 1 220px }
+.dp-card .dp-summary small { display:block; color:var(--text-secondary); margin:4px 0 }
+.dp-card .dp-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0 }
+.dp-card .dp-actions button { min-height:36px; height:auto; white-space:normal; line-height:1.4 }
+.dp-card .dp-form, .dp-card .dp-conflict { width:100%; min-width:0; box-sizing:border-box }
+.dp-form fieldset { padding:0; border:0; margin:0 0 12px; min-width:0 }
+.dp-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:10px; margin:12px 0 }
+.dp-fields label,.dp-targets label { display:grid; gap:5px; min-width:0; font-size:13px }
+.dp-fields input,.dp-targets input { min-width:0; width:100%; box-sizing:border-box; border:1px solid var(--border-secondary); border-radius:6px; background:var(--bg-container); color:var(--text); min-height:36px; padding:6px 8px }
+.dp-form .dp-targets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; border:1px solid var(--border-secondary); border-radius:7px; padding:10px }
+.dp-form .dp-future { display:flex; flex-wrap:wrap; gap:12px; border:1px solid var(--border-secondary); border-radius:7px; padding:10px }
+.dp-toggle,.dp-future label { display:flex; align-items:center; gap:6px; font-size:13px }
+.dp-conflict h3 { color:var(--text); font-size:15px; margin:0 }
+.dp-conflict dl { margin:8px 0; padding:10px; background:var(--bg-sunken); border-radius:7px; font-size:13px }
+.dp-conflict dt { font-weight:650; color:var(--text) }
+.dp-conflict dd { margin:2px 0 10px; color:var(--text-secondary) }
+.dp-card :is(button,input):focus-visible { outline:2px solid var(--primary); outline-offset:2px }
+
+/* Frozen calculation replay review: compact, touch usable and keyboard accessible. */
+.lc-replay-view,.lc-legacy-preview { min-width:0; overflow-wrap:anywhere; }
+.lc-replay-tabs,.lc-replay-selection { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; }
+.lc-replay-tabs button[aria-pressed=true] { background:var(--primary-bg); border-color:var(--primary-border); color:var(--primary); font-weight:650; }
+.lc-replay-row { border:1px solid var(--border-secondary); border-radius:8px; padding:10px; margin:8px 0; min-width:0; }
+.lc-replay-select { display:flex; flex-wrap:wrap; align-items:center; gap:8px; cursor:pointer; }
+.lc-replay-select b { flex:1; min-width:0; }
+.lc-replay-state { color:var(--primary); font-size:12px; }
+.lc-replay-row p { color:var(--text-secondary); margin:8px 0; font-size:12px; }
+.lc-replay-row dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 10px; margin:0; }
+.lc-replay-row dt { color:var(--text-secondary); }
+.lc-replay-row dd { margin:0; color:var(--text); }
+.lc-legacy-preview { padding:10px; border:1px solid var(--border-secondary); border-radius:8px; }
+.lc-legacy-preview ul,.lc-legacy-preview ol { padding-inline-start:22px; }
+.lc-replay-view :is(button,input):focus-visible,.lc-legacy-preview button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+@media(max-width:460px){ .lc-replay-selection { align-items:stretch } .lc-replay-selection span { flex-basis:100% } }
+
+/* M4 controlled exam and report. Keep ordinary exam styling untouched. */
+.pace-setup label { display:flex; flex-direction:column; min-width:0; gap:5px; margin:8px 0; font-size:13px }
+.pace-setup input,.pace-setup select { width:100%; min-width:0; background:var(--bg-container); color:var(--text); border:1px solid var(--border-secondary); border-radius:6px; padding:7px; box-sizing:border-box }
+.pace-section { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); gap:8px; border:1px solid var(--border-secondary); border-radius:8px; margin:10px 0; min-width:0; padding:10px }
+.pace-section legend { font-weight:650 }
+.pace-conflict { border:1px solid var(--border-secondary); border-radius:8px; margin:8px 0; padding:8px }
+.pace-live { flex:none; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px; background:var(--primary-bg); border-block-end:1px solid var(--primary-border); color:var(--text); padding:6px 10px; font-size:13px; min-width:0 }
+.pace-blocker { position:fixed; z-index:9999; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:10px; text-align:center; background:var(--bg-container); padding:20px; color:var(--text); }
+.pace-report .pace-quadrants { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 10px; padding:6px; margin:0; font-size:13px }
+.pace-report .pace-quadrants dd { margin:0; overflow-wrap:anywhere }
+.pace-report .pace-quadrants dt { color:var(--text-secondary) }
+
+.lc-replay-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
+.lc-replay-tools button { min-height:32px; height:auto; width:auto; }

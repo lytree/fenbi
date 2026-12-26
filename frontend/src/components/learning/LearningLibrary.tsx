@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import {
   computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
 } from 'vue'
@@ -6,13 +7,7 @@ import { reviewTasksEnabled } from '../../shared/core/platform'
 import { paperCatalogTree } from '../../features/editor/paper-catalog-tree'
 import type { Question, Sheet } from '../../types'
 import { askConfirm, openClientSet, loadQuestionSheetsForGids, state, toast } from '../../features/editor/paper-store'
-import {
-  cancelDownload, downloadTaskOf, enqueueGroupDownload, enqueuePaperDownload,
-  installedPackages, offlineDownloads, removeDownloadedPaper, removalImpact, retryDownload,
-} from '../../features/learning/offline-content'
-import { currentOfflineOwner, packageId } from '../../features/learning/offline-db'
-import type { OfflinePackage } from '../../features/learning/offline-db'
-import { hasContentUpdate } from '@fenbi/contracts/offline'
+import { currentOfflineOwner } from '../../features/learning/offline-db'
 import type { SessionPreset } from '../../features/exam/session'
 import {
   appendManualAction, collectReviewQuestions, loadReviewData, projectReviewStates,
@@ -43,6 +38,7 @@ export default defineComponent({
   props: {
     initialTab: { type: String as PropType<LibraryTab>, default: 'papers' },
     embeddedNavigation: Boolean,
+    paceAvailable:Boolean,
     onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
@@ -55,6 +51,8 @@ export default defineComponent({
         sheetKey?: string
         sessionId?: string
         resume?: boolean
+        paceRequested?:boolean
+        durationMin?:number
       }) => void>,
       required: true,
     },
@@ -81,8 +79,8 @@ export default defineComponent({
     const timeFilter = ref('all')
     const pendingOnly = ref(false)
     const filterOpen=ref(false), paperView=ref<"list"|"card">("list"), paperStatus=ref("all")
-    try{if(localStorage.getItem("fenbi.paper.view")==="card")paperView.value="card"}catch{}
-    const setPaperView=(value:"list"|"card")=>{paperView.value=value;try{localStorage.setItem("fenbi.paper.view",value)}catch{}}
+    try{if(webState.getItem("fenbi.paper.view")==="card")paperView.value="card"}catch{}
+    const setPaperView=(value:"list"|"card")=>{paperView.value=value;try{webState.setItem("fenbi.paper.view",value)}catch{}}
     const typeName:Record<string,string>={single:"单选",multi:"多选",uncertain:"不定项",truefalse:"判断",fill:"填空",subjective:"主观",match:"配对",order:"排序"}
     const clearReviewFilters=()=>{search.value="";paperFilter.value=typeFilter.value=timeFilter.value="all";masteryFilter.value="open";pendingOnly.value=false}
     const reviewVersion = ref(0)
@@ -99,107 +97,16 @@ export default defineComponent({
     const groupDialog=ref<HTMLDialogElement>()
     const groupRows=computed(()=>paperCatalogTree(state.sets,false,groupQuery.value,groupCollapsed.value,true))
     const paperRecord=(sheet:Sheet)=>sheet.serverGid?records.value.filter(r=>r.paperGid===sheet.serverGid&&(r.status==="ongoing"||r.status==="done")).sort((a,b)=>(a.status==="ongoing"?0:1)-(b.status==="ongoing"?0:1)||b.updatedAt-a.updatedAt)[0]:undefined
-    const practiceSheets=computed(()=>sheets.value.map((sheet,index)=>({sheet,index})).filter(({sheet})=>sheet.name.toLocaleLowerCase().includes(paperSearch.value.trim().toLocaleLowerCase())&&(paperStatus.value==="all"||paperStatus.value==="local"&&installedOf(sheet)?.status==="downloaded"||paperStatus.value===paperRecord(sheet)?.status)))
+    const practiceSheets=computed(()=>sheets.value.map((sheet,index)=>({sheet,index})).filter(({sheet})=>sheet.name.toLocaleLowerCase().includes(paperSearch.value.trim().toLocaleLowerCase())&&(paperStatus.value==="all"||paperStatus.value===paperRecord(sheet)?.status)))
     function toggleGroup(id:number){const next=new Set(groupCollapsed.value);next.has(id)?next.delete(id):next.add(id);groupCollapsed.value=next}
     function openGroups(){groupQuery.value='';groupDialog.value?.showModal()}
     async function changeSet(id:number){
       if(switching.value)return
       if(state.paper?.id===id){groupDialog.value?.close();return}
       switching.value=true
-      try{if(await openClientSet(id)){paperSearch.value='';offlineMsg.value='';groupDialog.value?.close()}}
+      try{if(await openClientSet(id)){paperSearch.value='';groupDialog.value?.close()}}
       catch(error){toast(error instanceof Error?error.message:'题库切换失败','err')}
       finally{switching.value=false}
-    }
-
-    /* ------------------------------------------------------------ 离线试卷下载 */
-    const installed = ref<Record<string, OfflinePackage>>({})
-    const offlineMsg = ref('')
-
-    const offlineTaskOf = (sheet: Sheet) => {
-      if (!sheet.serverGid) return undefined
-      return downloadTaskOf(packageId(currentOfflineOwner(), 'paper', sheet.serverGid))
-    }
-    const installedOf = (sheet: Sheet) =>
-      sheet.serverGid ? installed.value[sheet.serverGid] : undefined
-    const updateAvailable = (sheet: Sheet) => {
-      const pkg = installedOf(sheet)
-      return !!pkg && hasContentUpdate(
-        { contentRev: Number(sheet.contentRev || 0) },
-        { contentRev: pkg.manifest.contentRev },
-      )
-    }
-    const loadInstalled = async () => {
-      if (!serverMode()) { installed.value = {}; return }
-      try {
-        const list = await installedPackages()
-        installed.value = Object.fromEntries(
-          list.filter((pkg) => pkg.scope === 'paper').map((pkg) => [pkg.gid, pkg]),
-        )
-      } catch {
-        // 离线库不可用不应阻塞在线练习
-      }
-    }
-    const downloadPaper = async (sheet: Sheet) => {
-      if (!sheet.serverGid) { toast('这份卷来自本地文件，无需下载', 'err'); return }
-      try {
-        await enqueuePaperDownload(sheet.serverGid, {
-          setId: sheet.id,
-          setTitle: state.paper?.name,
-          title: sheet.name,
-          force: updateAvailable(sheet),
-        })
-        offlineMsg.value = `已加入「${sheet.name}」的离线下载队列`
-      } catch (e) {
-        offlineMsg.value = e instanceof Error ? e.message : '下载失败'
-      }
-    }
-    const downloadGroup = async () => {
-      const papers = sheets.value.filter((sheet) => sheet.serverGid)
-        .map((sheet) => ({
-          gid: sheet.serverGid!,
-          title: sheet.name,
-          version: { contentRev: Number(sheet.contentRev || 0) },
-        }))
-      if (!papers.length) { toast('当前分组没有可下载的服务端试卷', 'err'); return }
-      try {
-        await enqueueGroupDownload(papers, {
-          setId: sheets.value[0]?.id,
-          setTitle: state.paper?.name,
-        })
-        offlineMsg.value = `已加入 ${papers.length} 份试卷的下载队列`
-      } catch (e) {
-        offlineMsg.value = e instanceof Error ? e.message : '下载失败'
-      }
-    }
-    const cancelPaper = (sheet: Sheet) => {
-      const task = offlineTaskOf(sheet)
-      if (task) cancelDownload(task.key)
-    }
-    const retryPaper = async (sheet: Sheet) => {
-      const task = offlineTaskOf(sheet)
-      if (task) await retryDownload(task.key)
-    }
-    const deletePaper = async (sheet: Sheet) => {
-      if (!sheet.serverGid) return
-      try {
-        const impact = await removalImpact(sheet.serverGid)
-        const hint = impact.pendingOutbox > 0
-          ? `本卷有 ${impact.pendingOutbox} 项未同步学习数据；只删除下载内容不会删除它们。`
-          : '成绩、草稿、收藏和复习记录都会保留。'
-        const ok = await askConfirm(`删除「${sheet.name}」的离线内容？`, hint, '删除离线内容')
-        if (!ok) return
-        const { pendingOutbox } = await removeDownloadedPaper(sheet.serverGid)
-        await loadInstalled()
-        offlineMsg.value = pendingOutbox > 0
-          ? `已删除下载内容；${pendingOutbox} 项未同步学习数据仍保留`
-          : '已删除下载内容，学习记录仍保留'
-      } catch (e) {
-        offlineMsg.value = e instanceof Error ? e.message : '删除失败'
-      }
-    }
-    const offlineBusy = (sheet: Sheet) => {
-      const task = offlineTaskOf(sheet)
-      return !!task && ['queued', 'downloading', 'verifying', 'installing'].includes(task.status)
     }
 
     const reviewRows = computed(() => {
@@ -397,13 +304,14 @@ export default defineComponent({
     }
     watch(() => props.initialTab, switchTab)
 
-    const startPaper = (index: number, preset: 'paper_practice' | 'paper_exam') => {
+    const startPaper = (index: number, preset: 'paper_practice' | 'paper_exam', paceRequested=false) => {
       const sheet = sheets.value[index]
       const questions = sheet.questions.filter(q => !q.disabled)
       if (!questions.length) return
       state.sheet = index
       props.onStart(questions, `${sheet.name} · ${preset === 'paper_exam' ? '考试' : '练习'}`, {
         preset, paperGid: sheet.serverGid, paperName: sheet.name, sheetKey: String(sheet.id ?? sheet.serverGid ?? sheet.name),
+        ...(paceRequested?{paceRequested:true,durationMin:sheet.durationMin??0}:{})
       })
     }
 
@@ -475,7 +383,6 @@ export default defineComponent({
       restoreView()
       refreshReviewUi()
       void refreshReview()
-      void loadInstalled()
       window.addEventListener('qbank:review-changed', onReviewChanged)
       window.addEventListener('qbank:records-changed', onRecordsChanged)
     })
@@ -490,18 +397,6 @@ export default defineComponent({
       pendingQuestions.value = []
       if (enabled) void refreshReview()
     })
-
-    watch(() => state.paper, () => void loadInstalled())
-
-    // 下载完成/失败后刷新已安装列表；只观察状态字符串，避免任务进度频繁触发。
-    watch(
-      () => offlineDownloads.tasks.map((task) => `${task.key}:${task.status}`).join('|'),
-      () => {
-        if (offlineDownloads.tasks.some((task) => task.status === 'downloaded')) {
-          void loadInstalled()
-        }
-      },
-    )
 
     const FilterBar = ({ showMastery = false }: { showMastery?: boolean }) => (
       <div class={["ll-filters v4-learning-filter",filterOpen.value&&"v4-filter-open"]}>
@@ -562,7 +457,7 @@ export default defineComponent({
             <header class="ll-section-head ll-group-summary">
               <div class="ll-group-current"><span class="ll-kicker">当前套卷</span><h2>{state.paper?.name||'请选择套卷'}</h2><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
               <div class="ll-section-actions">
-                {serverMode()?<button class="ghost" disabled={!sheets.value.length} onClick={()=>void downloadGroup()}>下载本组</button>:null}
+
                 <button class="ll-group-trigger" aria-label="选择题库组" disabled={!state.sets.length||switching.value} onClick={openGroups}>{switching.value?'切换中…':'选择套卷'} ▾</button>
               </div>
             </header>
@@ -574,8 +469,7 @@ export default defineComponent({
                 h('button',{class:'ll-group-pick','aria-current':state.paper?.id===n.set.id?'true':undefined,disabled:switching.value||(!n.set.paperCount&&n.hasChildren),onClick:()=>void changeSet(n.set.id)},[h('b',n.set.title),h('small',(n.set.paperCount??0)+' 份试卷 · '+(n.set.questionCount??0)+' 题')])
               ]))}{!groupRows.value.rows.length&&<p class="ll-no-results">暂无匹配套卷</p>}</div>
             </dialog>
-            <div class="ll-paper-tools"><b>试卷列表 <small>{practiceSheets.value.length} / {sheets.value.length}</small></b><input type="search" aria-label="搜索当前套卷试卷" placeholder="搜索本组试卷名称" v-model={paperSearch.value}/><select aria-label="按练习状态筛选" v-model={paperStatus.value}><option value="all">全部状态</option><option value="ongoing">进行中</option><option value="done">已完成</option><option value="local">已离线</option></select><button class="ghost" aria-pressed={paperView.value==="card"} onClick={()=>setPaperView(paperView.value==="card"?"list":"card")}>{paperView.value==="card"?"切换列表":"切换卡片"}</button></div>
-            {offlineMsg.value ? <div class="ll-offline-note" role="status">{offlineMsg.value}</div> : null}
+            <div class="ll-paper-tools"><b>试卷列表 <small>{practiceSheets.value.length} / {sheets.value.length}</small></b><input type="search" aria-label="搜索当前套卷试卷" placeholder="搜索本组试卷名称" v-model={paperSearch.value}/><select aria-label="按练习状态筛选" v-model={paperStatus.value}><option value="all">全部状态</option><option value="ongoing">进行中</option><option value="done">已完成</option></select><button class="ghost" aria-pressed={paperView.value==="card"} onClick={()=>setPaperView(paperView.value==="card"?"list":"card")}>{paperView.value==="card"?"切换列表":"切换卡片"}</button></div>
             {!sheets.value.length ? <div class="learning-empty">这个题库组还没有试卷，请在题库管理中导入或发布。</div> : null}
             {sheets.value.length&&!practiceSheets.value.length?<div class="learning-empty small">未找到符合搜索条件的试卷。</div>:null}
             <div class={["ll-paper-grid",paperView.value==="list"&&"v4-paper-list"]}>
@@ -590,42 +484,8 @@ export default defineComponent({
                     <div class="ll-paper-actions">
                       <button class="primary" disabled={!count} onClick={() => ongoing&&record&&props.onResumeRecord?void props.onResumeRecord(record):startPaper(i, 'paper_practice')}>{ongoing&&props.onResumeRecord?"继续作答":"开始练习"}</button>
                       <button class="ghost" disabled={!count} onClick={() => startPaper(i, 'paper_exam')}>模拟考试</button>
-                      {serverMode() && sheet.serverGid ? (() => {
-                        const task = offlineTaskOf(sheet)
-                        const pkg = installedOf(sheet)
-                        if (offlineBusy(sheet) && task) {
-                          const percent = task.total > 0 ? Math.round((task.loaded / task.total) * 100) : 0
-                          return (
-                            <span class="ll-offline-state" role="status">
-                              {task.status === 'queued' ? '排队中' : task.status === 'installing' ? '安装中' : `下载中 ${percent}%`}
-                              <button class="ghost sm" onClick={() => cancelPaper(sheet)}>取消</button>
-                            </span>
-                          )
-                        }
-                        if (task?.status === 'failed') {
-                          return (
-                            <span class="ll-offline-state is-error">
-                              {task.error || '下载失败'}
-                              <button class="ghost sm" onClick={() => void retryPaper(sheet)}>重试</button>
-                            </span>
-                          )
-                        }
-                        if (pkg?.status === 'downloaded') {
-                          return updateAvailable(sheet) ? (
-                            <span class="ll-offline-state is-update">
-                              已下载 v{pkg.manifest.contentRev} · 有新版本
-                              <button class="ghost sm" onClick={() => void downloadPaper(sheet)}>更新</button>
-                              <button class="ghost sm" onClick={() => void deletePaper(sheet)}>删除</button>
-                            </span>
-                          ) : (
-                            <span class="ll-offline-state is-ok">
-                              已离线 v{pkg.manifest.contentRev}
-                              <button class="ghost sm" onClick={() => void deletePaper(sheet)}>删除</button>
-                            </span>
-                          )
-                        }
-                        return <button class="ghost" onClick={() => void downloadPaper(sheet)}>离线下载</button>
-                      })() : null}
+                      {props.paceAvailable?<button class="ghost" disabled={!count} onClick={()=>startPaper(i,'paper_exam',true)}>模块控时</button>:null}
+
                     </div>
                   </article>
                 )

@@ -1,3 +1,4 @@
+import {backendStorage} from '../../shared/api/web-state'
 /**
  * 学习端数据适配器：只读记录、成绩增量、笔记与交卷幂等重试。
  * 不导入编辑器组件，也不改变现有 `server-api.ts` / `server-edit.ts`。
@@ -147,6 +148,9 @@ export function normalizeLearningAnswer(rawValue: unknown, index = 0): LearningA
     aiSuggestion: raw.aiSuggestionJson ?? raw.aiSuggestion,
     hasSnapshot,
     snapshotFingerprint,
+    snapshotSourceQuestionRev: raw.snapshotSourceQuestionRev==null?undefined:num(raw.snapshotSourceQuestionRev),
+    currentQuestionRev: raw.currentQuestionRev==null?undefined:num(raw.currentQuestionRev),
+    currentQuestionFingerprint: str(raw.currentQuestionFingerprint),
     contentFingerprint: str(raw.contentFingerprint),
   }
 }
@@ -225,7 +229,7 @@ function session(): ServerSession {
 }
 
 function hasIndexedDb(): boolean {
-  return typeof indexedDB !== 'undefined'
+  return !backendStorage() && typeof indexedDB !== 'undefined'
 }
 
 function offlineOwner(): OfflineOwner {
@@ -335,7 +339,7 @@ async function remoteRecordSummaries(
 async function remoteRecord(s: ServerSession, gid: string): Promise<LearningRecord> {
   const raw = await request<unknown>(s, `/v1/records/${encodeURIComponent(gid)}`)
   const record = normalizeLearningRecord(raw)
-  if (record.gid) void cacheRemoteRecord(offlineOwner(), raw as Record<string, unknown>).catch(() => {})
+  if (!backendStorage() && record.gid) void cacheRemoteRecord(offlineOwner(), raw as Record<string, unknown>).catch(() => {})
   return record
 }
 
@@ -393,7 +397,7 @@ export async function uploadRecordBackup() {
 }
 
 export async function restoreRecordBackup(version: RecordBackupVersion) {
-  if (!hasIndexedDb()) throw new Error('浏览器本地存储不可用，无法恢复')
+  if (!backendStorage() && !hasIndexedDb()) throw new Error('浏览器本地存储不可用，无法恢复')
   const s = session()
   const owner = offlineOwner()
   const data = await request<Raw>(
@@ -402,6 +406,16 @@ export async function restoreRecordBackup(version: RecordBackupVersion) {
   const records = readRecordBackup(data, version.id, version.manifest.count)
   const safety = await captureRecords(s, owner, true)
   if (session().token !== s.token) throw new Error('登录会话已变更，恢复已停止')
+  if(backendStorage()){
+    const items=records.flatMap(record=>[
+      {entity:'record',gid:record.gid,payload:portableRecord(record)},
+      ...record.answers.map(a=>({entity:'record_answer',gid:a.questionGid,payload:{...a,recordGid:record.gid}})),
+    ])
+    const result=await request<{addedRecords:number}>(s,'/v1/learning-package?apply=true',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({format:'qbank-learning-v1',items}),
+    })
+    return {...safety.saved,restoredCount:result.addedRecords}
+  }
   await replaceLocalRecords(owner, records, safety.local, safety.hidden, safety.remoteGids)
   return { ...safety.saved, restoredCount: records.length }
 }
@@ -721,6 +735,9 @@ export const learningApi = {
         })
       }
 
+      if(backendStorage())for(const event of input.outbox??[]){
+        if(event.entity==='review_event')items.push({entity:event.entity,gid:event.gid,op:'upsert',baseRev:0,payload:event.payload})
+      }
       try {
         const response = await fetch(`${s.baseUrl}/v1/sync/push`, {
           method: 'POST',

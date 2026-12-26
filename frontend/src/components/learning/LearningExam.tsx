@@ -1,3 +1,4 @@
+import {webState} from '../../shared/api/web-state'
 import {
   computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue'
@@ -22,6 +23,7 @@ import {
 import { formatDuration } from '../../features/learning/learning-model'
 import { createQuestionMotion } from '../../features/learning/question-motion'
 import { theme, toggleTheme } from '../../shared/ui/theme'
+import {paceRuntime,restorePace,paceBlocksAnswers,transitionPace,checkpointPace,tickPace,takeoverPace,releasePace} from '../../features/learning/pace-learning'
 import {
   leaveLearningExam, loadSessionExtras, saveSessionExtras, submitLearningExam,
   learningSubmit,
@@ -40,10 +42,17 @@ export default defineComponent({
   setup(props) {
     const now = ref(Date.now())
     const dockOpen = ref(false)
+    const paceKnown=!!webState.getItem('pace:'+exam.sessionId)
+    const loadingPace=ref(paceKnown)
+    const pacePaused=ref(false)
+    const paceSubmitting=ref(false)
+    const blocked=()=>loadingPace.value||paceBlocksAnswers()
+    let paceInterval:number|undefined
+    let paceTickInterval:number|undefined
     const readingMode = ref<'single'|'multi'>('multi')
     const fontSize = ref(15)
     const settingsOpen = ref(false)
-    try { readingMode.value = localStorage.getItem('qbank.learning.exam.reading') === 'single' ? 'single' : 'multi'; const size = Number(localStorage.getItem('qbank.learning.exam.font')); if ([14,15,19].includes(size)) fontSize.value = size } catch { /* private storage */ }
+    try { readingMode.value = webState.getItem('qbank.learning.exam.reading') === 'single' ? 'single' : 'multi'; const size = Number(webState.getItem('qbank.learning.exam.font')); if ([14,15,19].includes(size)) fontSize.value = size } catch { /* private storage */ }
     const materialOpen = ref(false)
     const zoomSrc = ref('')
     const dockModule = ref('all')
@@ -113,12 +122,12 @@ export default defineComponent({
       motion.cancel()
       prepareQuestionScroll()
       readingMode.value=mode
-      try { localStorage.setItem('qbank.learning.exam.reading',mode) } catch { /* private storage */ }
+      try { webState.setItem('qbank.learning.exam.reading',mode) } catch { /* private storage */ }
       void nextTick(()=>heading(index.value)?.scrollIntoView?.({block:'start'}))
     }
     function setFontSize(size:number) {
       fontSize.value=size
-      try { localStorage.setItem('qbank.learning.exam.font',String(size)) } catch { /* private storage */ }
+      try { webState.setItem('qbank.learning.exam.font',String(size)) } catch { /* private storage */ }
     }
 
     const modules = computed(() => {
@@ -184,6 +193,7 @@ export default defineComponent({
     })
 
     const scheduleSave = () => {
+      if(blocked())return
       if (!exam.open || exam.submitted) return
       saveGeneration++
       saveState.value = 'saving'
@@ -192,6 +202,7 @@ export default defineComponent({
     }
 
     const saveNow = async () => {
+      if(blocked())return
       if (draftTimer) { window.clearTimeout(draftTimer); draftTimer = undefined }
       if (!exam.open || exam.submitted) return
       const generation = ++saveGeneration
@@ -201,9 +212,11 @@ export default defineComponent({
       if (saved) lastSavedAt.value = Date.now()
       saveState.value = saved ? navigator.onLine ? 'saved' : 'offline' : 'error'
       persistExtras()
+      if(paceRuntime.enabled)void checkpointPace()
     }
 
     const go = (target: number, focus = true) => {
+      if(blocked())return
       const count = questions().length
       if (!count) return
       const next = Math.max(0, Math.min(count - 1, target))
@@ -303,7 +316,7 @@ export default defineComponent({
     }
 
     const pickOption = (q: Question, key: string) => {
-      if (exam.submitted || exam.confirmed[q._uid]) return
+      if (blocked()||exam.submitted || exam.confirmed[q._uid]) return
       const r = responseOf(q)
       if (q.type === 'multi' || q.type === 'uncertain') {
         const keys = new Set(r.text.split(',').filter(Boolean))
@@ -368,7 +381,7 @@ export default defineComponent({
     }
 
     const doSubmit = async (automatic = false) => {
-      if (learningSubmit.busy || (learningSubmit.saved && learningSubmit.recordGid)) return
+      if (blocked()||paceSubmitting.value||learningSubmit.busy || (learningSubmit.saved && learningSubmit.recordGid)) return
       if (!exam.submitted && !automatic) {
         const blank = questions().filter((q) => !isAnswered(q, responseOf(q))).length
         if (blank > 0) {
@@ -380,15 +393,21 @@ export default defineComponent({
           if (!ok) return
         }
       }
-      const gid = await submitLearningExam(marked.value)
+      if(paceRuntime.enabled){paceSubmitting.value=true;transitionPace(null)}
+      let gid=''
+      try{gid=await submitLearningExam(marked.value)}finally{paceSubmitting.value=false}
       if (gid) props.onSubmitted(gid)
+      else if(paceRuntime.enabled&&!exam.submitted)updatePaceTarget()
     }
 
     const exit = async () => {
+      if(blocked()){props.onExit();return}
       if (!exam.submitted) {
         const ok = await askConfirm('退出并保存草稿？', '答案、标记、当前题和计时起点会保留；下次从同一试卷入口继续。', '保存并退出')
         if (!ok) return
-        if (!await leaveLearningExam()) { saveState.value = 'error'; return }
+        if(paceRuntime.enabled)transitionPace(null)
+        if (!await leaveLearningExam()) { saveState.value = 'error';updatePaceTarget();return }
+        if(paceRuntime.enabled&&!await checkpointPace()){saveState.value='error';updatePaceTarget();return}
       }
       persistExtras()
       props.onExit()
@@ -422,11 +441,31 @@ export default defineComponent({
       }
     }
 
-    const onOnline = () => { if (!exam.submitted) scheduleSave() }
-    const onVisibility = () => { if (document.visibilityState === 'hidden' && !exam.submitted) void saveNow() }
+    function updatePaceTarget(){
+      if(!paceRuntime.enabled||blocked())return
+      transitionPace(document.visibilityState==='hidden'||pacePaused.value||paceSubmitting.value||exam.submitted?null:dockOpen.value?'navigation':index.value)
+      tickPace(index.value)
+    }
+    function togglePacePause(){pacePaused.value=!pacePaused.value;updatePaceTarget();void saveNow()}
+    async function takePace(){
+      if(!window.confirm('接管本场考试并读取服务端最新确认草稿？其他页面将失去控时写入权限，未确认本页编辑不会自动合并。'))return
+      loadingPace.value=true
+      try{
+        const draft=await takeoverPace()
+        if(draft&&await (await import('../../features/learning/learning-session')).restoreLearningDraft(draft)){
+          loadingPace.value=false;go(exam.position,false);updatePaceTarget()
+        }
+      }finally{loadingPace.value=false;updatePaceTarget()}
+    }
+    const onOnline = () => { if (!exam.submitted) scheduleSave();if(paceRuntime.enabled)void checkpointPace() }
+    const onVisibility = () => {
+      if(paceRuntime.enabled){updatePaceTarget();void checkpointPace()}
+      if (document.visibilityState === 'hidden' && !exam.submitted) void saveNow()
+    }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if(paceRuntime.enabled&&!exam.submitted){transitionPace(null);void checkpointPace()}
       if (exam.open && !exam.submitted && exam.settings.createsRecord &&
-          (saveState.value === 'saving' || saveState.value === 'error' || !!draftTimer)) {
+          (saveState.value === 'saving' || saveState.value === 'error' || !!draftTimer || (paceRuntime.enabled&&paceRuntime.status==='unconfirmed'))) {
         event.preventDefault()
         event.returnValue = ''
       }
@@ -440,7 +479,7 @@ export default defineComponent({
       if (index.value) void nextTick(() => heading(index.value)?.scrollIntoView?.({ block: 'start' }))
       clock = window.setInterval(() => {
         now.value = Date.now()
-        if (remaining.value === 0 && !autoSubmitted && !exam.submitted) {
+        if (remaining.value === 0 && !autoSubmitted && !exam.submitted&&!blocked()) {
           autoSubmitted = true
           void doSubmit(true)
         }
@@ -450,10 +489,19 @@ export default defineComponent({
       document.addEventListener('visibilitychange', onVisibility)
       window.addEventListener('beforeunload', onBeforeUnload)
       const restored = await (await import('../../features/learning/learning-session')).restoreLearningDraft()
-      if (restored) go(exam.position, false)
+      try{await restorePace(exam.sessionId,questions().map(questionGidOf),paceKnown)}finally{loadingPace.value=false}
+      if (restored&&!blocked()) go(exam.position, false)
+      updatePaceTarget()
+      if(paceRuntime.enabled){
+        paceInterval=window.setInterval(()=>{if(document.visibilityState!=='hidden'&&!blocked()&&!exam.submitted)void saveNow()},5000)
+        paceTickInterval=window.setInterval(updatePaceTarget,250)
+      }
     })
 
     onBeforeUnmount(() => {
+      if(paceInterval)window.clearInterval(paceInterval)
+      if(paceTickInterval)window.clearInterval(paceTickInterval)
+      if(paceRuntime.enabled){transitionPace(null);releasePace()}
       if (clock) window.clearInterval(clock)
       if (draftTimer) window.clearTimeout(draftTimer)
       stopWatch?.()
@@ -466,7 +514,8 @@ export default defineComponent({
     })
 
     watch(() => exam.answers, scheduleSave, { deep: true })
-    watch(() => exam.position, () => persistExtras())
+    watch(() => exam.position, () => {if(!blocked())persistExtras()})
+    watch([index,dockOpen],()=>{updatePaceTarget();if(paceRuntime.enabled)void checkpointPace()},{flush:'sync'})
 
     const glyph = (q: Question, key: string) => q.type === 'truefalse'
       ? key === 'A' ? '✓' : key === 'B' ? '✗' : key
@@ -474,7 +523,7 @@ export default defineComponent({
 
     const AnswerInput = ({ q }: { q: Question }) => {
       const r = responseOf(q)
-      const locked = exam.submitted || !!exam.confirmed[q._uid]
+      const locked = blocked()||pacePaused.value||exam.submitted || !!exam.confirmed[q._uid]
       if (['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)) {
         const selected = new Set(r.text.split(',').filter(Boolean))
         const multi = q.type === 'multi' || q.type === 'uncertain'
@@ -687,6 +736,18 @@ export default defineComponent({
               </button>
             </div>
           </header>
+          {paceRuntime.enabled?<section class="pace-live" aria-label="模块控时">
+            <span><b>{paceRuntime.sectionName||'控时'}</b> · 剩余 {paceRuntime.remainingMs<0?'−':''}{formatDuration(Math.ceil(Math.abs(paceRuntime.remainingMs)/1000))}</span>
+            <span>有效 {(paceRuntime.activeMs/1000).toFixed(1)} 秒 · 导航 {(paceRuntime.navigationMs/1000).toFixed(1)} 秒</span>
+            <button class="ghost sm" disabled={blocked()} onClick={togglePacePause}>{pacePaused.value?'恢复控时':'暂停控时'}</button>
+            {paceRuntime.warning?<span role="status">{paceRuntime.warning}</span>:null}
+            {paceRuntime.error?<span role="alert">{paceRuntime.error}</span>:null}
+            {blocked()?<div class="pace-blocker" role="alertdialog" aria-label="控时接管">
+              <p>{loadingPace.value?'正在读取已确认控时检查点':'本页没有控时写入权限，请接管或返回题库。'}</p>
+              <button disabled={loadingPace.value} onClick={()=>void takePace()}>接管此场考试</button>
+              <button onClick={props.onExit}>返回题库</button>
+            </div>:null}
+          </section>:null}
 
           {exam.draftError || learningSubmit.error ? (
             <div class="le-alert is-error" role="alert">

@@ -162,6 +162,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV28PaperOrder(db)
         createV29History(db)
         StudyStore.createSchema(db)
+        PaceStore.createSchema(db)
+        ContrastStore.createSchema(db)
     }
 
     /**
@@ -294,6 +296,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 28) createV28PaperOrder(db)
         if (oldVersion < 29) createV29History(db)
         if (oldVersion < 30 && newVersion >= 30) StudyStore.createSchema(db)
+        if (oldVersion < 31 && newVersion >= 31) StudyStore.createLegacySchema(db)
+        if (oldVersion < 32 && newVersion >= 32) PaceStore.createSchema(db)
+        if (oldVersion < 33 && newVersion >= 33) ContrastStore.createSchema(db)
     }
 
     private fun createV29History(db: SQLiteDatabase) {
@@ -4259,6 +4264,43 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     }
 
     /** 会话 id：旧草稿为空时返回空串，调用方回退到旧 key。 */
+    /** Controlled sessions freeze the exact displayed order in ordinary selection metadata.
+     * Existing draft fields and other ordinary records remain untouched. */
+    fun freezePaceSelection(recordId:Long,questionIds:List<Long>):List<String> {
+        require(canWriteDraft(recordId) && questionIds.distinct().size==questionIds.size)
+        val gids=questionIds.map { ensureGid("question",it) }
+        require(gids.all{it.isNotBlank()})
+        val sql=writableDatabase
+        sql.beginTransaction()
+        try {
+            val existing=sql.rawQuery("SELECT selection_json FROM records WHERE id=?",arrayOf(recordId.toString()))
+                .use { c->if(c.moveToFirst())c.getString(0) else "{}" }
+            val selected=runCatching{JSONObject(existing)}.getOrDefault(JSONObject())
+            selected.put("questionGids",org.json.JSONArray(gids)).put("count",gids.size)
+            sql.execSQL("UPDATE records SET selection_json=? WHERE id=?",arrayOf(selected.toString(),recordId))
+            questionIds.forEachIndexed { pos,qid->
+                sql.execSQL("UPDATE session_items SET position=? WHERE record_id=? AND question_id=?",arrayOf(pos,recordId,qid))
+                appendChange(sql,"record_item",recordId,"","upsert",0,refId=qid)
+            }
+            appendChange(sql,"record",recordId,"","upsert",0)
+            sql.setTransactionSuccessful()
+        } finally {sql.endTransaction()}
+        return gids
+    }
+
+    fun replacePaceQuestionSeconds(recordId:Long,times:Map<Long,Long>) {
+        val sql=writableDatabase
+        sql.beginTransaction()
+        try{
+            for((qid,ms) in times) {
+                sql.insertWithOnConflict("record_question_times",null,ContentValues().apply{
+                    put("record_id",recordId);put("question_id",qid);put("seconds",(ms/1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                    put("updated_at",System.currentTimeMillis())
+                },SQLiteDatabase.CONFLICT_REPLACE).also{check(it!=-1L)}
+            }
+            sql.setTransactionSuccessful()
+        }finally{sql.endTransaction()}
+    }
     fun recordClientSessionId(recordId: Long): String {
         if (recordId <= 0L) return ""
         return readableDatabase.rawQuery(
@@ -6801,7 +6843,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v28：`papers.sort_order` 保存目录中的工作表次序，NULL 表示尚未刷新目录。
          */
-        const val DB_VERSION = 30
+        const val DB_VERSION = 33
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

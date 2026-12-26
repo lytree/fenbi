@@ -71,6 +71,10 @@ object CloudSync {
         val changes: List<Change>,
         val nextCursor: Long,
         val hasMore: Boolean,
+        val headCursor:Long?=null,
+        val cursorAhead:Boolean=false,
+        val resetRequired:Boolean=false,
+        val restoreGeneration:String?=null,
     )
 
     /** 一页轻量目录版本；不含题目正文。 */
@@ -326,6 +330,10 @@ object CloudSync {
             changes = list,
             nextCursor = json.optString("nextCursor").toLongOrNull() ?: cursor,
             hasMore = json.optBoolean("hasMore", false),
+            headCursor=json.optString("headCursor").toLongOrNull(),
+            cursorAhead=json.optBoolean("cursorAhead"),
+            resetRequired=json.optBoolean("resetRequired"),
+            restoreGeneration=json.optString("restoreGeneration").takeIf{it.isNotBlank()},
         )
     }
 
@@ -642,6 +650,40 @@ object CloudSync {
         } finally {
             conn.disconnect()
         }
+    }
+
+    suspend fun planChanges(session: Session, cursor:Long): ChangesPage=studyEntityChanges(session,"study_plan",cursor)
+    suspend fun studyEntityChanges(session:Session,entity:String,cursor:Long):ChangesPage=withContext(Dispatchers.IO){
+        require(entity in setOf("calc_session","study_plan","pace_profile","pace_result","contrast_session"))
+        val page=getJson("${session.baseUrl}/v1/sync/changes?scope=study-v1&entity=$entity&expand=true&limit=200&cursor=$cursor",session.token)
+        val changes=page.getJSONArray("changes")
+        ChangesPage((0 until changes.length()).map { i ->
+            val row=changes.getJSONObject(i)
+            Change(row.getLong("seq"),row.getString("entity"),row.getString("gid"),row.getString("op"),
+                row.getInt("rev"),row.getLong("updatedAt"),row.getJSONObject("payload"))
+        },page.getLong("nextCursor"),page.getBoolean("hasMore"),page.optString("headCursor").toLongOrNull(),page.optBoolean("cursorAhead"),page.optBoolean("resetRequired"),page.optString("restoreGeneration").takeIf{it.isNotBlank()})
+    }
+
+    suspend fun planCursor(session: Session, from:Long):Long {
+        var cursor=from
+        repeat(100) {
+            val page=planChanges(session,cursor)
+            for(change in page.changes) check(change.entity=="study_plan" && change.payload?.getInt("schemaVersion")==1)
+            if(!page.hasMore)return page.nextCursor
+            check(page.nextCursor>cursor)
+            cursor=page.nextCursor
+        }
+        return cursor
+    }
+    suspend fun studyExportRecord(session:Session,gid:String):JSONObject=withContext(Dispatchers.IO){
+        require(gid.isNotBlank()&&gid.length<=256)
+        getJson("${session.baseUrl}/v1/records/"+java.net.URLEncoder.encode(gid,"UTF-8"),session.token)
+    }
+    suspend fun contrastGroups(session:Session):JSONObject=withContext(Dispatchers.IO){
+        getJson("${session.baseUrl}/v1/study/contrast/groups",session.token)
+    }
+    suspend fun planDay(session: Session) = withContext(Dispatchers.IO) {
+        getJson("${session.baseUrl}/v1/study/days", session.token).getJSONArray("days").getJSONObject(0)
     }
 
     private fun getJson(url: String, token: String): JSONObject {
