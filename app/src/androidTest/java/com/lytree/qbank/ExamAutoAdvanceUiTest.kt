@@ -45,6 +45,7 @@ class ExamAutoAdvanceUiTest {
             UiTestSync.awaitActivity(ExamActivity::class.java, "新会话作答窗口已获得焦点") { it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
             UiTestSync.await("新会话记录已建立") { onUi { (field(a, "recordId") as Long) > 0L && a.hasWindowFocus() } }
             val record = field(a, "recordId") as Long
+            captureSplitEvidence("reference-answer-single")
             val forwardAuto = watchMotion(a, a, +1)
             click("甲一")
             waitUntil("single moved to judgment question") { field(a, "currentPos") == 1 }
@@ -75,6 +76,7 @@ class ExamAutoAdvanceUiTest {
 
             onUi { method(a, "setBrowseMode", true); method(a, "jumpTo", 0) }
             Thread.sleep(500)
+            captureSplitEvidence("reference-answer-list")
             click("乙一")
             waitUntil("ordinary list advances") { field(a, "currentPos") == 1 }
             assertDraft(db, record, first, "B")
@@ -93,6 +95,7 @@ class ExamAutoAdvanceUiTest {
             }
             waitUntil("left-right split visible") { onUi { a.findViewById<View>(R.id.splitBody).visibility == View.VISIBLE } }
             assertTrue("split contains multiple questions", (field(a, "splitPane") as SplitPaneController).groupSize >= 2)
+            captureSplitEvidence("reference-answer-split")
             clickSplitOption(a,"乙四")
             Thread.sleep(800)
             assertEquals("left-right split retains question after selection", 3, field(a, "currentPos"))
@@ -185,6 +188,7 @@ class ExamAutoAdvanceUiTest {
             // Do not mistake an off-screen, recycled footer for the active question view.
             assertTrue("normal answer card remains available", UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnCard"), "normal answer card").click())
             UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnSubmit"), "normal answer-card submit button")
+            captureSplitEvidence("reference-answer-card")
         } finally {
             activity?.let { UiTestSync.finishMatching { candidate -> candidate is ExamActivity && candidate.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId } }
             DbWrites.flush()
@@ -250,9 +254,11 @@ class ExamAutoAdvanceUiTest {
                 val adapter = a.findViewById<ViewPager2>(R.id.pager).adapter as com.lytree.qbank.ui.exam.QuestionPagerAdapter
                 android.util.Log.i("ExamMotionQA", "review pages=${adapter.itemCount}, mapping=${(0..5).map(adapter::pageOfQuestion)}")
             }
+            captureSplitEvidence("reference-review-single")
             fun jump(number: Int, direction: Int) {
                 onUi { (field(a, "cardAction") as View).performClick() }
                 val n = UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvNum").text(number.toString()), "解析答题卡第 $number 题")
+                if (number == 3) captureSplitEvidence("reference-review-card")
                 val watch = watchMotion(a, a, direction)
                 assertTrue("点击解析题号 $number", n.click())
                 assertMotion(a, watch, "解析题号 $number 方向")
@@ -316,6 +322,7 @@ class ExamAutoAdvanceUiTest {
             UiTestSync.await("右侧答案卡和笔记完成布局") { onUi {
                 activeCard()?.let { it.answerBlock.root.width > 0 && it.noteCard.width > 0 } == true
             } }
+            captureSplitEvidence("reference-review-split")
             onUi {
                 val b = activeCard()!!
                 val result = b.answerBlock.root

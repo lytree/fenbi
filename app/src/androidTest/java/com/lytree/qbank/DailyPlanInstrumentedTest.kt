@@ -8,8 +8,6 @@ import androidx.test.uiautomator.UiSelector
 import com.lytree.qbank.data.cloud.*
 import com.lytree.qbank.data.db.*
 import com.lytree.qbank.ui.MainActivity
-import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.ReportActivity
 import com.lytree.qbank.ui.study.PlanState
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -35,52 +33,26 @@ class DailyPlanInstrumentedTest {
         "examName":"$name","weekdayTargets":{"exam":$target,"redo":0,"calc":0,"contrast":0},
         "weekendTargets":{"exam":$target,"redo":0,"calc":0,"contrast":0}
     }""")
-    @Test fun realPlanRecommendationStartsAndSubmitsPartialPaperThenRefreshes() {
+    private fun assertPlanAbsent() {
+        UiTestSync.visible(UiSelector().resourceId(context.packageName+":id/ovToday"),"保留今日学习统计")
+        assertFalse(device.findObject(UiSelector().textContains("今日计划")).exists())
+        assertFalse(device.findObject(UiSelector().textContains("继续刷题")).exists())
+    }
+    @Test fun retiredPlanDoesNotAppearAndLocalDraftRemains() {
         qa()
-        val id=9_987_990_000L
         val db=QBankDb.get(context)
-        val sql=db.writableDatabase
-        assertEquals(0,db.countRecords())
-        sql.execSQL("INSERT INTO papers(id,name,created_at,duration_min,mode,profile) VALUES(?,'M2 QA synthetic',?,0,'exam','GENERAL')",arrayOf(id,System.currentTimeMillis()))
-        repeat(3){ i ->
-            val q=id+100+i
-            sql.execSQL("INSERT INTO questions(id,type,stem,material,options,answer,analysis,score) VALUES(?,'single',?,'',?,'A','解析',1)",
-                arrayOf(q,"M2 QA question $i","""[{"key":"A","text":"甲计划$i"},{"key":"B","text":"乙计划$i"}]"""))
-            sql.execSQL("INSERT INTO paper_questions(paper_id,question_id,position) VALUES(?,?,?)",arrayOf(id,q,i))
-        }
         val owner=StudyStore.currentOwner(context)
+        val key="study_plan:"+owner.key
         val state=PlanState(null)
         state.putDraft(null,payload(),false)
-        db.setSyncState("study_plan:"+owner.key,state.serialize())
+        val raw=state.serialize()
+        db.setSyncState(key,raw)
         ActivityScenario.launch(MainActivity::class.java).use {
-            val plan=UiTestSync.visible(UiSelector().textContains("刷题 0/3"),"今日计划初始零计数")
-            assertTrue(plan.text.contains("继续刷题 3 题"))
-            assertTrue(plan.click())
-            val activity=UiTestSync.awaitActivity(ExamActivity::class.java,"从计划推荐进入真实答题")
-            assertTrue(UiTestSync.visible(UiSelector().text("甲计划0"),"第一题选项").click())
-            assertTrue(UiTestSync.visible(UiSelector().text("甲计划1"),"第二题选项").click())
-            UiTestSync.visible(UiSelector().text("甲计划2"),"第三题未答")
-            // Summary card is partly recycled by the pager on this viewport; open the real answer-card action.
-            UiTestSync.main { assertTrue(activity.findViewById<android.view.View>(R.id.btnCard).performClick()) }
-            UiTestSync.await("答题卡交卷") { UiTestSync.main { android.view.inspector.WindowInspector.getGlobalWindowViews().any { w -> w.findViewById<android.view.View>(R.id.btnSubmit)?.isShown==true } } }
-            UiTestSync.main { assertTrue(android.view.inspector.WindowInspector.getGlobalWindowViews().mapNotNull{w->w.findViewById<android.view.View>(R.id.btnSubmit)}.first{v->v.isShown}.performClick()) }
-            UiTestSync.visible(UiSelector().text("确认交卷"),"确认交卷")
-            assertTrue(UiTestSync.visible(UiSelector().text("仍然交卷").clickable(true),"保留空答交卷").click())
-            UiTestSync.awaitActivity(ReportActivity::class.java,"交卷后报告")
-            val record=db.listRecords().single { r->r.isDone }
-            assertEquals(2,record.answeredCount)
-            assertEquals("paper_practice",record.preset)
-            device.pressBack()
-            UiTestSync.awaitActivity(MainActivity::class.java,"返回学习中心")
-            val updated=UiTestSync.visible(UiSelector().textContains("刷题 2/3"),"实际作答计数刷新")
-            assertTrue(updated.text.contains("继续刷题 1 题"))
-            assertEquals(2,db.listRecords().single { r->r.isDone }.answeredCount)
-            // Delete the precise synthetic record and refresh; it must be removed from daily count.
-            db.deleteRecord(record.id)
+            assertPlanAbsent()
             it.onActivity { a-> a.supportFragmentManager.fragments.filterIsInstance<com.lytree.qbank.ui.Refreshable>().forEach { f->f.refresh() } }
-            UiTestSync.visible(UiSelector().textContains("刷题 0/3"),"删除后计划回算")
-            android.util.Log.i("StudyM2","real recommendation -> UI 2 answered, 1 blank -> submit -> 2/3, deletion -> 0/3")
+            assertPlanAbsent()
         }
+        assertEquals(raw,db.syncState(key))
     }
 
     @Test fun oldServerPreservesQueuedPlanWithoutSendingNewEntity() {
@@ -101,7 +73,7 @@ class DailyPlanInstrumentedTest {
         CloudSync.save(context,session)
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
-                UiTestSync.visible(UiSelector().textContains("旧服务 · 本机暂存"),"M1 兼容状态")
+                assertPlanAbsent()
             }
             val reopened=PlanState(db.syncState(key))
             assertEquals(pending,reopened.pending)
@@ -110,7 +82,7 @@ class DailyPlanInstrumentedTest {
             android.util.Log.i("StudyM2","M1 center: durable plan pending, no filtered requests, cursor=0")
         } finally {CloudSync.clear(context)}
     }
-    @Test fun newServerPlanLostResponseAndAndroidCounts() {
+    @Test fun retiredPlanDoesNotReplayLegacyPendingBatch() {
         qa()
         val args=InstrumentationRegistry.getArguments()
         val url=args.getString("studyBaseUrl") ?: error("QA center URL required")
@@ -128,7 +100,7 @@ class DailyPlanInstrumentedTest {
         db.setSyncState(key,state.serialize())
         runBlocking {
             assertEquals("applied",CloudSync.push(session,state.batch(),state.pending!!).single().status)
-            // Intentionally discard receipt. The real PlanView must resend the exact durable key and body.
+            // Intentionally discard receipt. The retired UI must not replay or clear the durable batch.
             assertEquals(original.getInt("rev")+1,CloudSync.planDay(session).getInt("planRev"))
             for (redo in listOf(false,true)) {
                 val gid=UUID.randomUUID().toString()
@@ -148,15 +120,14 @@ class DailyPlanInstrumentedTest {
         CloudSync.save(context,session)
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
-                val visible=UiTestSync.visible(UiSelector().textContains("刷题 8/10"),"Android 端核账")
-                val text=visible.text
-                assertTrue(text,text.contains("重练 2/2") && text.contains("继续刷题 2 题"))
-                assertTrue(text,text.contains("M2 Android"))
-                val confirmed=PlanState(db.syncState(key))
-                assertNull(confirmed.pending)
-                assertTrue(confirmed.cursor>0)
-                assertEquals(original.getInt("rev")+1,confirmed.latest!!.getInt("rev"))
-                android.util.Log.i("StudyM2","Android replay durable state once; 8/10+2/2, complete 1/2, remaining 2, rev=${confirmed.latest!!.getInt("rev")}")
+                assertPlanAbsent()
+                val archived=PlanState(db.syncState(key))
+                assertEquals(state.pending,archived.pending)
+                assertEquals(state.batch().toString(),archived.batch().toString())
+                val readback=runBlocking { CloudSync.planDay(session) }
+                assertEquals(original.getInt("rev")+1,readback.getInt("planRev"))
+                assertEquals(8,readback.getJSONObject("counts").getInt("exam"))
+                assertEquals(2,readback.getJSONObject("counts").getInt("redo"))
             }
         } finally {CloudSync.clear(context)}
     }

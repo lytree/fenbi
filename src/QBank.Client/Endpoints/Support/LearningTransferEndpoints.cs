@@ -199,13 +199,14 @@ public static class LearningTransferEndpoints
                 try{parsed=StudyTransfer.Read(root,items);}
                 catch(InvalidDataException ex){return Api.Error(400,"INVALID_STUDY_SEGMENT",ex.Message);}
             }
-            // A disabled plan/replay must not be smuggled through either transfer format.
+            // Archived plans may migrate by default after the active UI retires.
+            // Explicit rollback gates still reject an entire affected package.
             // Reject the complete package before transaction; the user's file remains intact.
             var legacyPlan=items.EnumerateArray().Any(i=>Api.Text(i,"entity").Trim().ToLowerInvariant()==DailyPlan.Entity);
             var legacyReplay=items.EnumerateArray().Any(StudyFeatureGates.IsReplay);
             var segmentPlan=parsed?.Entries.Any(e=>e.Entity==DailyPlan.Entity)==true;
             var segmentReplay=parsed?.Entries.Any(e=>e.Entity==StudySessionContract.Entity&&Api.Text(e.Payload,"mode")=="replay"&&!e.Payload.TryGetProperty("deletedAt",out _))==true;
-            if(StudyFeatureGates.Reject(request.HttpContext,legacyPlan||segmentPlan,legacyReplay||segmentReplay) is {} featureError)return featureError;
+            if(StudyFeatureGates.RejectTransfer(request.HttpContext,legacyPlan||segmentPlan,legacyReplay||segmentReplay) is {} featureError)return featureError;
             var accepted=new HashSet<string>(StringComparer.Ordinal);
             var blockedRecords=new HashSet<string>(StringComparer.Ordinal);
             var pending=new List<StudyTransfer.Issue>();var conflicts=new List<StudyTransfer.Issue>();

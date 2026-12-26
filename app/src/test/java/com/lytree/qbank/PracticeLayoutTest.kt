@@ -239,4 +239,32 @@ class PracticeLayoutTest {
         assertEquals(Color.WHITE, second.tvKey.currentTextColor)
         assertEquals(originalFlags, second.tvText.paintFlags)
     }
+
+    @Test @Config(qualifiers = "sw600dp-land")
+    fun flatOptionSurfaceRetainsAllSemanticStates() {
+        val b=card(true)
+        val first=b.optionsBox.getChildAt(0).tag as ItemOptionBinding
+        val second=b.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        fun neutralRow(item: ItemOptionBinding) {
+            val bg=item.root.background as android.graphics.drawable.RippleDrawable
+            assertEquals(1,bg.numberOfLayers) // mask only, no resting background fill
+        }
+        neutralRow(first);neutralRow(second)
+        first.root.performClick()
+        neutralRow(first);assertTrue(first.root.isSelected)
+        assertEquals("已选",androidx.core.view.ViewCompat.getStateDescription(first.root))
+        second.root.performClick()
+        assertFalse(first.root.isSelected);assertTrue(second.root.isSelected)
+        val review=card(true,"B")
+        val correct=review.optionsBox.getChildAt(0).tag as ItemOptionBinding
+        val wrong=review.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        neutralRow(correct);neutralRow(wrong)
+        assertEquals("正确答案",androidx.core.view.ViewCompat.getStateDescription(correct.root))
+        assertEquals("已选，错误答案",androidx.core.view.ViewCompat.getStateDescription(wrong.root))
+        assertFalse(correct.root.isClickable)
+        QuestionCardBinder.applyOptionState(first, false, true, true)
+        neutralRow(first)
+        assertEquals("已排除",androidx.core.view.ViewCompat.getStateDescription(first.root))
+        assertEquals(View.VISIBLE,first.ivCross.visibility)
+    }
 }

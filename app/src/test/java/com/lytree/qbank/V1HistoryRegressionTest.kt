@@ -15,6 +15,7 @@ import com.lytree.qbank.ui.annotation.InkOverlay
 import com.lytree.qbank.ui.study.StudyHeaderQuery
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,12 +29,19 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 class V1HistoryRegressionTest {
     private val context = RuntimeEnvironment.getApplication()
-    private val db = QBankDb(context)
+    private lateinit var db: QBankDb
+
+    @Before
+    fun openDatabase() {
+        // Each Robolectric test gets a new SQLite sandbox even when the SDK is shared.
+        QBankDb.closeInstance()
+        db = QBankDb.get(context)
+    }
 
     @After
     fun closeDatabase() {
         DbWrites.flush()
-        db.close()
+        QBankDb.closeInstance()
     }
 
     @Test

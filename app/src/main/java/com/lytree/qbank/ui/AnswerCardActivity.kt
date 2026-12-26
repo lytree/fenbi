@@ -209,7 +209,7 @@ internal fun ActivityAnswerCardBinding.configureCardGrid(adapter: CardAdapter, n
     val ctx = root.context
     adapter.night = night
     cardStats.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_text_secondary))
-    list.setBackgroundColor(ctx.getColor(if (night) R.color.fb_night_bg else R.color.fb_page_bg))
+    list.setBackgroundColor(ctx.getColor(if (night) R.color.fb_night_card else R.color.fb_card_bg))
     val resources = root.resources
     val density = resources.displayMetrics.density
     val cell = if (adapter.summary) (resources.getDimension(R.dimen.fb_card_num_size) / density).toInt() + 10 else 60

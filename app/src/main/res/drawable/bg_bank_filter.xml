@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <layer-list>
+            <item android:width="76dp" android:height="32dp" android:gravity="center">
+                <shape><solid android:color="@color/fb_primary_soft"/><corners android:radius="@dimen/fb_radius_pill"/></shape>
+            </item>
+        </layer-list>
+    </item>
+    <item android:drawable="@android:color/transparent"/>
+</selector>

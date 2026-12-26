@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/fb_ripple">
+    <item>
+        <layer-list>
+            <item><shape><solid android:color="@color/fb_card_bg"/></shape></item>
+            <item android:height="1dp" android:gravity="bottom"><shape><solid android:color="@color/fb_divider"/></shape></item>
+        </layer-list>
+    </item>
+</ripple>

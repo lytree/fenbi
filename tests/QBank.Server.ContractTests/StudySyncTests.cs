@@ -400,6 +400,10 @@ public sealed class StudySyncTests
         Assert.True(Guid.TryParseExact(originalGeneration,"D",out _));
         Assert.Equal(originalGeneration,(await b.GetFromJsonAsync<JsonElement>("/v1/sync/status")).GetProperty("studyFeatures").GetProperty("restoreGeneration").GetString());
         Assert.Equal("0",status.GetProperty("studyFeatures").GetProperty("entityHeads").GetProperty("study_plan").GetString());
+        Assert.False(status.GetProperty("studyFeatures").GetProperty("entityVersions").TryGetProperty("study_plan",out _));
+        Assert.True(status.GetProperty("studyFeatures").GetProperty("calcReplay").GetBoolean());
+        // Existing plan contract scenarios deliberately opt in to exercise old-client compatibility.
+        app.Configuration["Study:EnableDailyPlan"]="true";
         Assert.False(status.GetProperty("studyFeatures").GetProperty("studyExports").GetBoolean());
         Assert.Empty(status.GetProperty("studyFeatures").GetProperty("studyExportTemplates").EnumerateArray());
         app.Configuration["Study:EnableStudyExports"]="true";
@@ -1294,6 +1298,15 @@ public sealed class StudySyncTests
         var gatedDelete=PaceItem("calc_session",gateReplay["gid"]!.GetValue<string>(),1,Tombstone());
         Assert.Equal("applied",Status(ResultsOf(await Push(gateClient,"a08-keep-delete",gatedDelete))[0]));
         app.Configuration["Study:EnableDailyPlan"]="true";app.Configuration["Study:EnableCalcReplay"]="true";
+        // The default retired plan gate must not block restoration of a historical package.
+        app.Configuration["Study:EnableDailyPlan"]=null;
+        var retired=(await gateClient.GetFromJsonAsync<JsonElement>("/v1/sync/status")).GetProperty("studyFeatures");
+        Assert.False(retired.GetProperty("entityVersions").TryGetProperty("study_plan",out _));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await Push(gateClient,"retired-new-plan",gatePlan)).Status);
+        Assert.Equal(gatePlanReceipt,await Push(gateClient,"a08-plan",gatePlan));
+        (await gateClient.PostAsJsonAsync(packagePath+"?apply=true",legacyPlanPackage)).EnsureSuccessStatusCode();
+        Assert.Single((await gateClient.GetFromJsonAsync<JsonElement>(planPath)).GetProperty("changes").EnumerateArray());
+        app.Configuration["Study:EnableDailyPlan"]="true";
         // J01 same-account API simulation (three separate device headers; not a physical UI test).
         string j01Token;
         var j01Questions=Enumerable.Range(1,10).Select(i=>"j01-q"+i).ToArray();

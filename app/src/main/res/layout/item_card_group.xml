@@ -6,9 +6,9 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingStart="@dimen/fb_space_4"
-    android:paddingTop="@dimen/fb_space_12"
+    android:paddingTop="@dimen/fb_space_16"
     android:paddingEnd="@dimen/fb_space_4"
-    android:paddingBottom="@dimen/fb_space_4"
+    android:paddingBottom="@dimen/fb_space_8"
     android:textColor="@color/fb_text_group"
     android:textSize="@dimen/fb_text_group"
     tools:text="政治理论" />

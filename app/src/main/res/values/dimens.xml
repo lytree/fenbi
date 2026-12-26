@@ -137,7 +137,7 @@
     <dimen name="fb_type_tag_radius">3dp</dimen>
 
     <!-- 选项圆形徽标（32dp，只比字母大一圈） -->
-    <dimen name="fb_option_circle">32dp</dimen>
+    <dimen name="fb_option_circle">34dp</dimen>
     <dimen name="fb_option_circle_text_size">15sp</dimen>
     <dimen name="fb_option_row_padding_v">11dp</dimen>
     <dimen name="fb_option_row_padding_start">16dp</dimen>

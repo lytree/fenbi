@@ -103,7 +103,7 @@ internal class InlineAnswerCard(
         binding.tvCardTitle.setTextColor(c.getColor(if (night) R.color.fb_night_text else R.color.fb_text_title))
         binding.btnClose.setColorFilter(c.getColor(if (night) R.color.fb_night_icon else R.color.fb_icon))
         binding.cardStats.setTextColor(c.getColor(if (night) R.color.fb_night_text_body else R.color.fb_text_secondary))
-        binding.list.setBackgroundColor(c.getColor(if (night) R.color.fb_night_bg else R.color.fb_page_bg))
+        binding.list.setBackgroundColor(c.getColor(if (night) R.color.fb_night_card else R.color.fb_card_bg))
         binding.btnSubmit.backgroundTintList = null
         binding.btnSubmit.setBackgroundResource(if (night) R.drawable.bg_fb_submit_wide_night else R.drawable.bg_fb_submit_wide)
         if (!night) binding.btnSubmit.backgroundTintList = android.content.res.ColorStateList.valueOf(c.getColor(R.color.fb_primary_solid))

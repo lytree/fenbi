@@ -119,7 +119,7 @@
     <color name="fb_circle_crossed_fill">#DAD6E3</color>
     <color name="fb_circle_crossed_text">#8E95A5</color>
     <!-- 选项正文（比题干略柔） -->
-    <color name="fb_option_text">#625E70</color>
+    <color name="fb_option_text">@color/fb_text_body</color>
     <!-- 模块说明卡（资料分析 / 常识判断这类模块头） -->
     <color name="fb_module_bg">#EEEDF3</color>
     <color name="fb_module_title">#23212B</color>

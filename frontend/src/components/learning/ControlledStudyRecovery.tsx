@@ -3,7 +3,7 @@ import {loadServerSession} from '../../shared/api/server-api'
 import {ControlledStudyRecovery,type RecoveryInspection} from '../../features/learning/controlled-recovery'
 import {RECOVERY_ENTITIES} from '../../features/learning/study-recovery'
 import './controlled-study-recovery.scss'
-const labels={calc_session:'速算场次',study_plan:'今日计划',pace_profile:'控时模板',pace_result:'控时结果',contrast_session:'实词辨析'}
+const labels={calc_session:'速算场次',study_plan:'旧计划存档',pace_profile:'控时模板',pace_result:'控时结果',contrast_session:'实词辨析'}
 const receiptLabels:Record<string,string>={matched:'存在原回执（仍需人工核对）',missing:'缺少回执',mismatch:'请求摘要不匹配',generation_changed:'代际已变化'}
 export default defineComponent({
   emits:['close','recovered'],

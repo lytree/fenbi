@@ -1306,14 +1306,14 @@ object QuestionCardBinder {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
             if (practice) {
                 val density = ctx.resources.displayMetrics.density
-                val size = (34 * density * fontScale.coerceAtLeast(1f)).toInt()
+                val size = (ctx.resources.getDimension(R.dimen.fb_option_circle) * fontScale.coerceAtLeast(1f)).toInt()
                 item.tvKey.layoutParams = item.tvKey.layoutParams.apply {
                     width = size
                     height = size
                 }
                 val pad = (8 * density).toInt()
                 item.root.setPadding(pad, pad, item.root.paddingRight, pad)
-                (item.root.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin = pad
+                (item.root.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin = 0
                 item.root.minimumHeight = ((if (compact) 48 else 60) * density).toInt()
             }
             if (compact) {
@@ -1700,20 +1700,25 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
+        // Reference reading surface: a neutral open row, selection/marking belongs to the circular
+        // option key. A full-row ripple preserves the original click hit target without colored blocks.
         val density = ctx.resources.displayMetrics.density
-        item.root.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 9 * density
-            val fill = when {
-                selected && night -> R.color.fb_night_primary_bg
-                selected -> R.color.fb_primary_bg
-                night -> R.color.fb_night_card_num_blank_bg
-                else -> R.color.fb_fill
-            }
-            setColor(ctx.getColor(fill))
-            if (selected && reveal == Reveal.NONE) {
-                setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_primary else R.color.fb_primary))
-            }
+        val mask = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 8 * density
+            setColor(ctx.getColor(if (night) R.color.fb_night_card else R.color.fb_card_bg))
         }
+        item.root.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ctx.getColor(if (night) R.color.fb_night_ripple else R.color.fb_ripple)),
+            null, mask
+        )
+        item.root.isSelected = selected
+        androidx.core.view.ViewCompat.setStateDescription(item.root, when {
+            reveal == Reveal.RIGHT -> if (selected) "已选，正确答案" else "正确答案"
+            reveal == Reveal.WRONG -> "已选，错误答案"
+            crossed -> "已排除"
+            selected -> "已选"
+            else -> "未选"
+        })
         val flags = item.tvText.paintFlags
         item.tvText.paintFlags = if (crossed) flags or Paint.STRIKE_THRU_TEXT_FLAG
             else flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()

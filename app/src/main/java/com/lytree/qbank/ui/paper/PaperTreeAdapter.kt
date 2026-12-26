@@ -40,7 +40,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             val tile get() = depth == 0 && collapsed
         }
 
-        /** 一份卷：点整行 = 整卷作答；点行尾箭头 = 展开层级 */
+        /** 一份卷：点整行 = 整卷作答；点左侧箭头 = 展开层级 */
         data class Row(
             val paper: Paper,
             val archived: Boolean,
@@ -83,10 +83,10 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
     var onToggleSet: ((PaperSet, Boolean) -> Unit)? = null
     var onSetLongClick: ((PaperSet) -> Unit)? = null
 
-    /** 点了试卷行尾的箭头：展开 / 收起这份卷的大类 */
+    /** 点了试卷左侧的箭头：展开 / 收起这份卷的大类 */
     var onTogglePaper: ((Paper, Boolean) -> Unit)? = null
 
-    /** 点了某个大类行尾的箭头：展开 / 收起这一类的材料（参数是 sectionKey） */
+    /** 点了某个大类左侧的箭头：展开 / 收起这一类的材料（参数是 sectionKey） */
     var onToggleSection: ((String) -> Unit)? = null
 
     /** 点了大类 / 材料行：按范围开练（题目页自己算标题） */
@@ -258,7 +258,8 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
     private fun bindHeader(holder: SetVH, node: Node.Header) {
         val set = node.set
         // chevron 往右指 = 展开，往「下」指 = 收起，靠旋转同一个图标，不用备两张图
-        holder.binding.arrow.rotation = if (node.collapsed) -90f else 0f
+        holder.binding.arrow.rotation = if (node.collapsed) 0f else 180f
+        holder.binding.arrow.contentDescription = if (node.collapsed) "展开套卷" else "收起套卷"
         // 多选 / 下载按整棵子树算
         val groupPapers = subtreePapers(set)
         val groupGids = groupPapers.map { it.gid }.filter { it.isNotBlank() }
@@ -283,8 +284,13 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             if (set.children.isNotEmpty()) add(set.children.size.toString() + " 个子套卷")
             if (groupPapers.isEmpty()) add("暂无试卷") else add("${groupPapers.size} 份试卷")
             if (count > 0) add(if (ready < online.size) "本地 $count 题" else "$count 题")
-            if (answered > 0) add("已练 $answered/$count")
+            if (count > 0) add("已练 $answered/$count")
         }.joinToString(" · ")
+        holder.binding.progress.apply {
+            visibility = if (count > 0) View.VISIBLE else View.GONE
+            max = count.coerceAtLeast(1)
+            progress = answered.coerceIn(0, max)
+        }
         holder.binding.missing.text = "缺 $missing"
         holder.binding.missing.contentDescription = "缺 $missing 个答案"
         holder.binding.missing.visibility = if (missing > 0) View.VISIBLE else View.GONE
@@ -296,6 +302,9 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             else -> 0.25f
         }
         holder.binding.root.setOnClickListener {
+            if (selecting) onToggleSetSelect?.invoke(set) else onToggleSet?.invoke(set, !node.collapsed)
+        }
+        holder.binding.arrow.setOnClickListener {
             if (selecting) onToggleSetSelect?.invoke(set) else onToggleSet?.invoke(set, !node.collapsed)
         }
         holder.binding.root.setOnLongClickListener {
@@ -321,21 +330,23 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
             setOnClickListener { if (record != null) onRecord?.invoke(record) else onPaperClick?.invoke(p) }
         }
         val task = downloads[p.gid]
-        val wide = columns == 1 && holder.itemView.resources.configuration.screenWidthDp >= 600
-        holder.binding.subtitle.visibility = if (wide) View.VISIBLE else View.GONE
-        holder.binding.subtitle.text = buildString {
-            val count = if (p.questionCount > 0) p.questionCount else p.questions.size
-            append(p.sourceKind.label)
-            if (count > 0 || p.isLocallyUsable) append(" · $count 题")
-            if (p.examYear.isNotBlank()) append(" · ${p.examYear}")
-            if (p.examRegion.isNotBlank()) append(" · ${p.examRegion}")
-            if (p.totalScore > 0) append(" · 总分 ${formatScore(p.totalScore)}")
-            if (p.durationMin > 0) append(" · 限时 ${p.durationMin} 分钟")
-            if (node.moduleCount > 1) append(" · ${node.moduleCount} 个模块")
-            if (p.displayContentRev > 0) append(" · v${p.displayContentRev}")
-            // 导入生成的卷子占绝大多数，不必每题都挂个「导入」；
-            // 只标注历史遗留的组卷来源，方便区分。
-            if (p.mode.isNotBlank() && p.mode != QBankDb.MODE_IMPORT) append(" · ${p.mode}")
+        val count = if (p.questionCount > 0) p.questionCount else p.questions.size
+        val answered = (record?.answeredCount ?: 0).coerceIn(0, count.coerceAtLeast(0))
+        holder.binding.subtitle.visibility = View.VISIBLE
+        holder.binding.subtitle.text = buildList {
+            add(p.sourceKind.label)
+            if (count > 0 || p.isLocallyUsable) add("$count 题")
+            if (p.examYear.isNotBlank()) add(p.examYear)
+            if (p.examRegion.isNotBlank()) add(p.examRegion)
+            if (p.isLocallyUsable && count > 0) add("已练 $answered/$count")
+            if (p.durationMin > 0) add("限时 ${p.durationMin} 分钟")
+            if (node.moduleCount > 1) add("${node.moduleCount} 个模块")
+            if (p.displayContentRev > 0) add("v${p.displayContentRev}")
+        }.joinToString(" · ")
+        holder.binding.progress.apply {
+            visibility = if (p.isLocallyUsable && count > 0) View.VISIBLE else View.GONE
+            max = count.coerceAtLeast(1)
+            progress = answered
         }
         // 还缺标准答案的卷子标出来（长按试卷可以补答案）
         holder.binding.missing.text = "缺 ${p.missingAnswers} 答案"
@@ -356,10 +367,12 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         }
         holder.binding.profileAction.text = p.profile.label
         holder.binding.profileAction.contentDescription = "修改《${p.name}》卷型，当前${p.profile.label}"
+        holder.binding.profileAction.visibility = if (selecting) View.GONE else View.VISIBLE
         holder.binding.profileAction.setOnClickListener { onProfileClick?.invoke(p) }
-        // 行尾箭头只管「展开层级」，点整行才是整卷开练
-        holder.binding.expand.rotation = if (node.expanded) 90f else 0f
-        holder.binding.expand.visibility = if (p.isLocallyUsable) View.VISIBLE else View.GONE
+        // 左侧独立箭头只管展开，点整行仍按原逻辑开卷。
+        holder.binding.expand.rotation = if (node.expanded) 180f else 0f
+        holder.binding.expand.contentDescription = if (node.expanded) "收起试卷层级" else "展开试卷层级"
+        holder.binding.expand.visibility = if (p.isLocallyUsable && !selecting) View.VISIBLE else View.GONE
         holder.binding.expand.setOnClickListener { onTogglePaper?.invoke(p, !node.expanded) }
     }
 
@@ -395,7 +408,8 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         b.title.setTextColor(ContextCompat.getColor(ctx, R.color.fb_text_title))
         b.count.text = ctx.getString(R.string.tree_count, node.count)
         b.chevron.visibility = if (node.expandable) View.VISIBLE else View.INVISIBLE
-        b.chevron.rotation = if (node.expanded) 90f else 0f
+        b.chevron.rotation = if (node.expanded) 180f else 0f
+        b.chevron.contentDescription = if (node.expanded) "收起材料" else "展开材料"
         b.chevron.setOnClickListener { onToggleSection?.invoke(node.sectionKey) }
         bindScope(b, node.paperId, node.scopeKey)
         indent(b.root, node.depth + LEVEL_SECTION)
