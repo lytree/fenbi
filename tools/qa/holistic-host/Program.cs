@@ -25,6 +25,7 @@ var builder=WebApplication.CreateBuilder();
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command",LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(x=>x.Listen(IPAddress.Loopback,port));
 builder.Configuration["Training:EnablePrivateAnswerPages"]="true";
+builder.Configuration["Training:EnablePrivateAnswerPackages"]="true";
 builder.Configuration["AI:BaseUrl"]=origin+"/__qa";
 builder.Configuration["AI:ApiKey"]="synthetic-not-an-api-key";
 builder.Configuration["AI:Model"]="fenbi-synthetic-local";
@@ -67,6 +68,13 @@ app.MapPost("/__qa/chat/completions",async(HttpRequest request)=>{
     return Results.Json(new {choices=new[]{new {message=new {content=JsonSerializer.Serialize(feedback)}}}});
 });
 app.MapGet("/__qa/evidence",()=>Results.Json(new{calls,images}));
+// Fault injection only in this isolated synthetic Kestrel harness: preserve immutable metadata, remove test BLOB.
+app.MapPost("/__qa/fault-missing-blob/{recordGid}/{questionGid}",async(HttpRequest req,QBankDbContext db,string recordGid,string questionGid)=>{
+ if(req.Headers["X-QA-Only"]!="synthetic-private-package")return Results.BadRequest();
+ var record=await db.Records.SingleOrDefaultAsync(r=>r.Gid==recordGid&&r.Status=="done");if(record is null)return Results.NotFound();
+ var rows=await db.PrivateAnswerPages.Where(x=>x.RecordGid==recordGid&&x.QuestionGid==questionGid&&x.RemovedAt==0).ToListAsync();if(rows.Count!=1)return Results.BadRequest();
+ rows[0].Original=Array.Empty<byte>();await db.SaveChangesAsync();return Results.Json(new{count=rows.Count});
+});
 app.MapGet("/healthz",()=>Results.Json(new{ok=true,app="qbank",name="Fenbi isolated holistic QA",version="0.0.0"}));
 app.UseWebEditor(web);
 app.MapClientEndpoints();app.MapEditorEndpoints();app.MapRoleAliases();

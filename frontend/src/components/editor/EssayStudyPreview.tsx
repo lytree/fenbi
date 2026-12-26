@@ -1,6 +1,8 @@
 // QA-only material-study panel; no ordinary learning route imports this component.
-import { defineComponent, ref } from 'vue'
-import { loadServerSession, request } from '../../shared/api/server-api'
+import { defineComponent, ref, type PropType } from 'vue'
+import { loadServerSession } from '../../shared/api/server-api'
+import {essayRequest,type EssayAccess} from '../../features/learning/essay-client'
+import {askConfirm} from '../../features/editor/paper-store'
 type Ref={materialGid:string;paragraphId:string}
 type Selection={reference:Ref;tag:string;note:string}
 type Outline={id:string;title:string;text:string;references:Ref[]}
@@ -11,11 +13,11 @@ type Preview={targetService:string;model:string;configured:boolean;fingerprint:s
 const same=(a:Ref,b:Ref)=>a.materialGid===b.materialGid&&a.paragraphId===b.paragraphId
 const val=(e:Event)=>(e.target as HTMLInputElement).value
 export default defineComponent({
- name:'EssayStudyPreview',props:{recordGid:{type:String,required:true},questionGid:{type:String,required:true}},
+ name:'EssayStudyPreview',props:{recordGid:{type:String,required:true},questionGid:{type:String,required:true},access:{type:String as PropType<EssayAccess>,default:"editor"}},
  setup(p){
   const state=ref<Loaded|null>(null),dirty=ref(false),busy=ref(false),error=ref(''),notice=ref(''),preview=ref<Preview|null>(null)
   const api=<T,>(suffix='',method?:string,body?:unknown)=>{const session=loadServerSession();if(!session)throw Error('请先登录测试服务')
-   return request<T>(session,'/v1/editor/essay-attempts/'+encodeURIComponent(p.recordGid)+'/study/'+encodeURIComponent(p.questionGid)+suffix,
+   return essayRequest<T>(session,p.access,'/'+encodeURIComponent(p.recordGid)+'/study/'+encodeURIComponent(p.questionGid)+suffix,
     method?{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined)}
   const op=async(fn:()=>Promise<void>)=>{if(busy.value)return;busy.value=true;error.value='';notice.value=''
    try{await fn()}catch(e){error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false}}
@@ -29,7 +31,7 @@ export default defineComponent({
    preview.value=await api<Preview>('/ai-preview','POST',{schemaVersion:1,configRevision:s.configRevision,baseRev:s.revision,action:'outline_review'})})
   const dispatch=()=>void op(async()=>{
    const s=state.value,v=preview.value;if(!s||dirty.value||!v?.dispatchEnabled||!v.previewToken)return
-   if(!window.confirm('确认仅将所列材料段落、人工笔记和提纲发送至 '+v.targetService+' / '+v.model+' 获取建议？'))return
+   if(!await askConfirm('确认获取材料建议','仅将所列材料段落、人工笔记和提纲发送至 '+v.targetService+' / '+v.model+'，不含作答或评分参考。','确认发送'))return
    preview.value=null
    const result=await api<{suggestions:string[]}>('/ai-dispatch','POST',{schemaVersion:1,configRevision:s.configRevision,baseRev:s.revision,action:'outline_review',previewToken:v.previewToken,confirmed:true})
    suggestions.value=result.suggestions
@@ -40,7 +42,7 @@ export default defineComponent({
   const move=(i:number,step:number)=>{const a=state.value?.document.selections;if(!a||i+step<0||i+step>=a.length)return;const prev=a[i];a[i]=a[i+step];a[i+step]=prev;change()}
   return()=>{const s=state.value
    return <section class="essay-study-qa spec-section" aria-label="人工材料拆解">
-   <b>人工材料拆解与提纲 · 隔离验证</b>
+   <b>人工材料拆解与提纲{p.access==="editor"?" · 隔离验证":""}</b>
    <p class="mini-hint">严格整卷模拟交卷前服务器拒绝；练习按已冻结材料操作，笔记不计分。</p>
    {error.value?<p role="alert">{error.value}</p>:null}{notice.value?<p role="status">{notice.value}</p>:null}
    {!s?<button class="ghost sm" disabled={busy.value} onClick={load}>读取材料</button>:<>

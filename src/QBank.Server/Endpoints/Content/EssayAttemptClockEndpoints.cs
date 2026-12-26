@@ -13,10 +13,10 @@ public static class EssayAttemptClockEndpoints
     private const string Root = "/v1/editor/essay-attempts";
     private sealed record SourceQuestion(string Gid, int Rev, int Position, string Type, double Score, string Stem);
 
-    public static IEndpointRouteBuilder MapEssayAttemptClockEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapEssayAttemptClockEndpoints(this IEndpointRouteBuilder app,string routePattern=Root)
     {
-        app.MapGet(Root+"/catalog",Catalog);
-        app.MapPost(Root, async (HttpContext context, QBankDbContext db, IConfiguration configuration) =>
+        app.MapGet(routePattern+"/catalog",Catalog);
+        app.MapPost(routePattern, async (HttpContext context, QBankDbContext db, IConfiguration configuration) =>
         {
             var owner = await Api.Auth(context.Request, db, Api.Now());
             if (owner is null) return Api.Unauthorized();
@@ -61,7 +61,7 @@ public static class EssayAttemptClockEndpoints
                     else if (EssayAttemptClock.LockIfNeeded(existing, retryNow)) await db.SaveChangesAsync();
                     var summary=await EssayAttemptSubmission.SummaryAsync(db,existing);
                     await tx.CommitAsync();
-                    return Result(existing,retryNow,EssayAttemptSubmission.Enabled(configuration),summary);
+                    return Result(existing,retryNow,EssayAttemptSubmission.Enabled(configuration),summary,EssayLearningEndpoints.IsClient(context));
                 }
                 var paper = await ContentStore.LoadPaperAsync(db, owner.Id, paperGid);
                 if (paper is null) return Missing();
@@ -141,19 +141,19 @@ public static class EssayAttemptClockEndpoints
                 }
                 await db.SaveChangesAsync();
                 await tx.CommitAsync();
-                return Result(attempt, now, EssayAttemptSubmission.Enabled(configuration),await EssayAttemptSubmission.SummaryAsync(db,attempt));
+                return Result(attempt, now, EssayAttemptSubmission.Enabled(configuration),await EssayAttemptSubmission.SummaryAsync(db,attempt),EssayLearningEndpoints.IsClient(context));
             }
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
             catch (Exception e) when (Concurrent(e)) { return Conflict(); }
         });
 
-        app.MapGet(Root + "/{recordGid}", (HttpContext ctx, QBankDbContext db, IConfiguration conf, string recordGid) =>
+        app.MapGet(routePattern + "/{recordGid}", (HttpContext ctx, QBankDbContext db, IConfiguration conf, string recordGid) =>
             Status(ctx, db, conf, recordGid, false));
-        app.MapPost(Root + "/{recordGid}/lock", (HttpContext ctx, QBankDbContext db, IConfiguration conf, string recordGid) =>
+        app.MapPost(routePattern + "/{recordGid}/lock", (HttpContext ctx, QBankDbContext db, IConfiguration conf, string recordGid) =>
             Status(ctx, db, conf, recordGid, true));
-        app.MapEssayAttemptSubmissionEndpoints();
-        app.MapEssayStudyPreviewEndpoints();
-        app.MapEssayRecitationPreviewEndpoints();
+        app.MapEssayAttemptSubmissionEndpoints(routePattern+"/{recordGid}");
+        app.MapEssayStudyPreviewEndpoints(routePattern+"/{recordGid}/study/{questionGid}");
+        app.MapEssayRecitationPreviewEndpoints(routePattern+"/{recordGid}/recitation/{questionGid}");
         return app;
     }
 
@@ -192,7 +192,7 @@ public static class EssayAttemptClockEndpoints
             select new{a.RecordGid,a.PaperGid,name=r.PaperName,a.Mode,a.State,a.StartedAt,a.DeadlineAt,a.ConfigRevision,a.Revision})
             .Take(100).ToListAsync();
         var now=Now(context);
-        return Results.Json(new{papers,attempts,serverNow=now,learningEnabled=false},JsonSerializerOptions.Web);
+        return Results.Json(new{papers,attempts,serverNow=now,learningEnabled=EssayLearningEndpoints.IsClient(context)},JsonSerializerOptions.Web);
     }
 
     private static async Task<IResult> Status(HttpContext context, QBankDbContext db, IConfiguration configuration, string recordGid, bool manual)
@@ -213,19 +213,19 @@ public static class EssayAttemptClockEndpoints
             else if (EssayAttemptClock.LockIfNeeded(attempt, now, manual)) await db.SaveChangesAsync();
             var summary=await EssayAttemptSubmission.SummaryAsync(db,attempt);
             await tx.CommitAsync();
-            return Result(attempt,now,EssayAttemptSubmission.Enabled(configuration),summary);
+            return Result(attempt,now,EssayAttemptSubmission.Enabled(configuration),summary,EssayLearningEndpoints.IsClient(context));
         }
         catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
         catch (Exception e) when (Concurrent(e)) { return Conflict(); }
     }
-    internal static object Describe(EssayAttemptRow a,long now,bool submissionEnabled,IReadOnlyList<EssayAttemptSubmission.AnswerSummary>? answers=null) => new
+    internal static object Describe(EssayAttemptRow a,long now,bool submissionEnabled,IReadOnlyList<EssayAttemptSubmission.AnswerSummary>? answers=null,bool learningEnabled=false) => new
     {
         a.RecordGid, a.PaperGid, a.ConfigRevision, a.ConfigHash, a.Mode, a.StartedAt, a.DeadlineAt,
         a.State, a.LockedAt, a.LockReason, a.Revision, serverNow = now,
         canReceive = a.State == EssayAttemptClock.Active && now >= a.StartedAt && C.CanReceive(a.Mode, false, now, a.DeadlineAt),
-        submissionEnabled, learningEnabled = false, submitted = a.State == EssayAttemptSubmission.Submitted, answers,
+        submissionEnabled, learningEnabled, submitted = a.State == EssayAttemptSubmission.Submitted, answers,
     };
-    private static IResult Result(EssayAttemptRow a,long now,bool submissionEnabled,IReadOnlyList<EssayAttemptSubmission.AnswerSummary>? answers=null)=>Results.Json(Describe(a,now,submissionEnabled,answers),JsonSerializerOptions.Web);
+    private static IResult Result(EssayAttemptRow a,long now,bool submissionEnabled,IReadOnlyList<EssayAttemptSubmission.AnswerSummary>? answers=null,bool learningEnabled=false)=>Results.Json(Describe(a,now,submissionEnabled,answers,learningEnabled),JsonSerializerOptions.Web);
     internal static long Now(HttpContext context) => (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
     private static bool Enabled(IConfiguration c) => c.GetValue<bool>("Training:EnableEssayAttemptClock");
     private static IResult Disabled() => Api.Error(503, "ESSAY_ATTEMPT_CLOCK_DISABLED", "申论尝试时钟尚未开放");

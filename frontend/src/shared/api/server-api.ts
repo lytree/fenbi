@@ -876,7 +876,7 @@ export interface PrivateAnswerManifest {
   revision:number;expectedPages:number;missingPages:number[]|number;frozenAt:number;frozenAnswerRev:number;answerFingerprint:string;questionFingerprint:string;pages:PrivateAnswerPage[]
 }
 function privatePagesPath(r:string,q:string){return '/v1/records/'+encodeURIComponent(r)+'/questions/'+encodeURIComponent(q)+'/private-pages'}
-export interface PrivateAnswerCapability {enabled:boolean;maxPageBytes:number;maxPagesPerAttempt:number;maxBytesPerAttempt:number;sessionModes:string[];timed:boolean}
+export interface PrivateAnswerCapability {enabled:boolean;maxPageBytes:number;maxPagesPerAttempt:number;maxBytesPerAttempt:number;sessionModes:string[];timed:boolean;authoritativeSnapshotVersion?:number;privateSnapshotVersion?:number}
 export async function privateAnswerStatus(session:ServerSession):Promise<PrivateAnswerCapability> {
   return request(session,'/v1/private-answer-pages/status',{cache:'no-store'})
 }

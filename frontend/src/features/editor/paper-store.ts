@@ -151,6 +151,7 @@ export function askText(opts: {
 }
 
 export function askConfirm(title: string, message: string, okText = '确定'): Promise<boolean> {
+  if (ui.modal) return Promise.resolve(false)
   return new Promise((resolve) => {
     ui.modal = { kind: 'confirm', title, message, okText, resolve }
   })

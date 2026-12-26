@@ -1,0 +1,17 @@
+import {beforeEach,describe,it,expect,vi} from 'vitest'
+import {mount,flushPromises} from '@vue/test-utils'
+const m=vi.hoisted(()=>({refresh:vi.fn(),upload:vi.fn(),ensure:vi.fn()}))
+vi.mock('../features/exam/exam',async()=>{const {reactive}=await import('vue');return {exam:reactive({sessionId:'sid-a'})}})
+vi.mock('../features/learning/private-answer-session',async()=>{const {reactive}=await import('vue');const state=reactive({generation:1,sid:'sid-a',enabled:true,hydrated:false,busy:false,manifests:{} as Record<string,unknown>});return {privatePageSession:state,privatePractice:()=>true,receivePrivatePages:m.upload,refreshPrivatePageSession:m.refresh,ensurePrivateQuestionRecord:m.ensure}})
+import {exam} from '../features/exam/exam'
+import {privatePageSession} from '../features/learning/private-answer-session'
+import PrivatePageUploader from '../components/learning/PrivatePageUploader'
+import type {Question} from '../types'
+const question={type:'subjective',serverGid:'q'} as Question
+const manifest={revision:2,expectedPages:1,missingPages:[],pages:[{pageId:'p',order:1,byteLength:385}]}
+describe('private paper resume after recovered checkpoint unlock',()=>{
+ beforeEach(()=>{vi.clearAllMocks();exam.sessionId='sid-a';Object.assign(privatePageSession,{generation:1,sid:'sid-a',enabled:true,hydrated:false,busy:false,manifests:{}});m.refresh.mockImplementation(async()=>{privatePageSession.manifests.q=manifest as any;privatePageSession.hydrated=true})})
+ it('mount locked then unlock automatically verifies once and displays previously collected page, never uploads',async()=>{const w=mount(PrivatePageUploader,{props:{question,disabled:true}});await flushPromises();expect(m.refresh).not.toHaveBeenCalled();await w.setProps({disabled:false});await flushPromises();expect(m.refresh).toHaveBeenCalledTimes(1);expect(w.text()).toContain('已接收 1 / 1 页');expect(m.upload).not.toHaveBeenCalled();await w.setProps({disabled:true});await w.setProps({disabled:false});await flushPromises();expect(m.refresh).toHaveBeenCalledTimes(1);w.unmount()})
+ it('failed auto read does not loop; explicit manual retry remains possible',async()=>{m.refresh.mockRejectedValueOnce(Error('synthetic offline'));const w=mount(PrivatePageUploader,{props:{question,disabled:false}});await flushPromises();expect(m.refresh).toHaveBeenCalledTimes(1);expect(w.text()).toContain('synthetic offline');await w.setProps({disabled:true});await w.setProps({disabled:false});await flushPromises();expect(m.refresh).toHaveBeenCalledTimes(1);await w.findAll('button').find(b=>b.text()==='核对收件状态')!.trigger('click');await flushPromises();expect(m.refresh).toHaveBeenCalledTimes(2);expect(w.text()).toContain('已接收 1 / 1 页');w.unmount()})
+ it('never hydrates mismatched SID before correct session, new generation triggers one fresh check',async()=>{exam.sessionId='other';const w=mount(PrivatePageUploader,{props:{question,disabled:false}});await flushPromises();expect(m.refresh).not.toHaveBeenCalled();Object.assign(privatePageSession,{sid:'other',generation:2});await flushPromises();expect(m.refresh).toHaveBeenCalledTimes(1);Object.assign(privatePageSession,{generation:3,hydrated:false,manifests:{}});await flushPromises();expect(m.refresh).toHaveBeenCalledTimes(2);expect(m.upload).not.toHaveBeenCalled();w.unmount()})
+})

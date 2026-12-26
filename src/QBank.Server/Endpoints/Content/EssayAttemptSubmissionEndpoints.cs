@@ -10,9 +10,9 @@ namespace QBank.Server.Endpoints.Content;
 public static class EssayAttemptSubmissionEndpoints
 {
     private const string Root="/v1/editor/essay-attempts/{recordGid}";
-    public static IEndpointRouteBuilder MapEssayAttemptSubmissionEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapEssayAttemptSubmissionEndpoints(this IEndpointRouteBuilder app,string routePattern=Root)
     {
-        app.MapGet(Root+"/drafts",async(HttpContext context,QBankDbContext db,string recordGid,IConfiguration configuration)=>
+        app.MapGet(routePattern+"/drafts",async(HttpContext context,QBankDbContext db,string recordGid,IConfiguration configuration)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!EssayAttemptSubmission.Enabled(configuration))return Disabled();
@@ -29,12 +29,12 @@ public static class EssayAttemptSubmissionEndpoints
                 var summary=await EssayAttemptSubmission.SummaryAsync(db,row);
                 var questions=await QuestionViews(db,row);
                 await tx.CommitAsync();
-                return Results.Json(new{attempt=EssayAttemptClockEndpoints.Describe(row,now,true,summary),drafts,questions},JsonSerializerOptions.Web);
+                return Results.Json(new{attempt=EssayAttemptClockEndpoints.Describe(row,now,true,summary,EssayLearningEndpoints.IsClient(context)),drafts,questions},JsonSerializerOptions.Web);
             }
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
             catch(Exception e)when(EssayAttemptClockEndpoints.Concurrent(e)){return Conflict();}
         });
-        app.MapPut(Root+"/drafts/{questionGid}",async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration configuration)=>
+        app.MapPut(routePattern+"/drafts/{questionGid}",async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration configuration)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!EssayAttemptSubmission.Enabled(configuration))return Disabled();
@@ -70,7 +70,7 @@ public static class EssayAttemptSubmissionEndpoints
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
             catch(Exception e)when(EssayAttemptClockEndpoints.Concurrent(e)){return Conflict();}
         });
-        app.MapPost(Root+"/submit",async(HttpContext context,QBankDbContext db,string recordGid,IConfiguration configuration)=>
+        app.MapPost(routePattern+"/submit",async(HttpContext context,QBankDbContext db,string recordGid,IConfiguration configuration)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!EssayAttemptSubmission.Enabled(configuration))return Disabled();
@@ -91,7 +91,7 @@ public static class EssayAttemptSubmissionEndpoints
                 }
                 var summary=await EssayAttemptSubmission.SummaryAsync(db,row);
                 await tx.CommitAsync();
-                return Results.Json(EssayAttemptClockEndpoints.Describe(row,now,true,summary),JsonSerializerOptions.Web);
+                return Results.Json(EssayAttemptClockEndpoints.Describe(row,now,true,summary,EssayLearningEndpoints.IsClient(context)),JsonSerializerOptions.Web);
             }
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
             catch(Exception e)when(EssayAttemptClockEndpoints.Concurrent(e)){return Conflict();}

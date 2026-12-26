@@ -74,8 +74,19 @@ public sealed class VisualSceneReviewTests
         owner.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
         other.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",otherToken);
         string Route(string r)=>"/v1/records/"+r+"/questions/q1/visual-scene/cube-net";
+        using(var disabled=await owner.GetAsync("/v1/visual-scene-review/status"))
+        {
+            disabled.EnsureSuccessStatusCode();Assert.True(disabled.Headers.CacheControl!.NoStore);
+            Assert.False((await disabled.Content.ReadFromJsonAsync<JsonObject>())!["enabled"]!.GetValue<bool>());
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync("/v1/visual-scene-review/status")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await owner.GetAsync(Route("done"))).StatusCode);
         app.Configuration["Training:EnableVisualSceneReview"]="true";
+        using(var enabled=await owner.GetAsync("/v1/visual-scene-review/status"))
+        {
+            var cap=(await enabled.Content.ReadFromJsonAsync<JsonObject>())!;
+            Assert.True(cap["enabled"]!.GetValue<bool>());Assert.Equal("cube-net",cap["kinds"]![0]!.GetValue<string>());
+        }
         Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(Route("done"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(Route("done"))).StatusCode);
         foreach(var r in new[]{"active","missing","mismatch","late","draft","tampered"})
@@ -85,6 +96,9 @@ public sealed class VisualSceneReviewTests
         var result=JsonNode.Parse(body)!;Assert.Equal(1,result["sceneRevision"]!.GetValue<int>());
         Assert.Equal(oldHash,result["snapshotHash"]!.GetValue<string>());Assert.Equal(rev,result["questionRev"]!.GetValue<int>());
         Assert.False(result["answerEditable"]!.GetValue<bool>());
+        Assert.Equal(submitted,result["recordSubmittedAt"]!.GetValue<long>());
+        Assert.Equal(submitted-100,result["snapshotFrozenAt"]!.GetValue<long>());
+        Assert.Equal(RecordEvidence.SnapshotSchemaVersion,result["snapshotSchemaVersion"]!.GetValue<int>());
         using(var scope=app.Services.CreateScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();

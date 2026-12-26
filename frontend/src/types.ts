@@ -72,6 +72,9 @@ export interface Question {
   id?: number
   /** 服务端题目 gid：交卷写记录、读讲解脚本时用 */
   serverGid?: string
+  /** Verified download provenance; absent on legacy/local questions, never inferred. */
+  serverQuestionRev?: number
+  serverQuestionPaperGid?: string
 }
 
 /** Web 端的一张工作表 = App 里的一份卷 */

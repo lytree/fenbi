@@ -1,3 +1,4 @@
+import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
 import {completedPrivateRecent} from '../../features/learning/private-answer-recent'
 import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -372,6 +373,7 @@ export default defineComponent({
             </section>
           ) : null}
 
+          {tab.value==='records'&&<PrivateRecordTransferPanel mode="import" onImported={()=>void loadRecords()}/>}
           {tab.value === 'records' ? (
             <LearningRecordsPanel retainView={props.embeddedNavigation}
               records={records.value}

@@ -269,7 +269,7 @@ public static class RecordEndpoints
                 rev = record.Rev,
                 updatedAt = record.UpdatedAt,
                 answers = rows,
-                items = items.Select(RecordStore.ToDto).ToList(),
+                items = items.Select(i=>PrivateAnswerSourceEvidence.ItemDto(i,snapshots.GetValueOrDefault(i.QuestionGid))).ToList(),
                 drafts = drafts.Select(RecordStore.ToDto).ToList(),
             });
         });

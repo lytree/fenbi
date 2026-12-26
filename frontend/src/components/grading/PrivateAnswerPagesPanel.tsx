@@ -1,3 +1,5 @@
+import PrivateAnswerTransferPanel from './PrivateAnswerTransferPanel'
+import PrivateAnswerPackagePanel from './PrivateAnswerPackagePanel'
 import {defineComponent,onBeforeUnmount,ref,watch,type PropType} from 'vue'
 import {loadServerSession,privateAnswerManifest,privateAnswerBlob,type PrivateAnswerManifest,type PrivateAnswerPage} from '../../shared/api/server-api'
 
@@ -44,6 +46,8 @@ export default defineComponent({
         <div class="ge-actions">{manifest.value.pages.map((page,i)=><button key={page.pageId} aria-label={'查看原稿第 '+(i+1)+' 页'} aria-pressed={selected.value?.pageId===page.pageId} onClick={()=>void open(page)}>第 {i+1} 页</button>)}</div>
         {url.value&&<img class="ge-private-image" src={url.value} alt={'私有原稿第 '+(manifest.value.pages.findIndex(x=>x.pageId===selected.value?.pageId)+1)+' 页'} />}
       </>}
+      <PrivateAnswerPackagePanel recordGid={p.recordGid} questionGid={p.questionGid} hasFrozenPages={!!manifest.value?.frozenAt&&!!manifest.value?.pages.length} onRestored={()=>void load()}/>
+      <PrivateAnswerTransferPanel recordGid={p.recordGid} questionGid={p.questionGid} hasFrozenPages={!!manifest.value?.frozenAt&&!!manifest.value?.pages.length} onImported={()=>void load()}/>
       {loading.value&&<p role="status">正在读取私有原稿…</p>}{error.value&&<p class="ge-error" role="alert">{error.value}</p>}
     </section>
   }

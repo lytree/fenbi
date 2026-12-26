@@ -4663,6 +4663,8 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
 /* 确认 / 报错的正文 */
 .confirm-text {
+  overflow-wrap:anywhere;
+  max-inline-size:100%;
   font-size: 14px;
   line-height: 1.5715;
   color: var(--text);

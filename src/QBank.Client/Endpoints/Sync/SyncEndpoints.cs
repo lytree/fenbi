@@ -34,7 +34,7 @@ public static class SyncEndpoints
             var contrastWrite=entities.Contains(StudyContrastSessionContract.Entity,StringComparer.Ordinal);
             // Parent deletion uses the same owner lock as pace result creation, even on the legacy stream.
             // Original attachment receipts and final answer/item writes share the owner transaction lock.
-            var ownerLock=study||entities.Any(e=>e is "record_tombstone" or "record" or "record_answer" or "record_item" or "draft_answer");
+            var ownerLock=study||entities.Any(e=>e is "record_tombstone" or "record" or "record_answer" or "record_item" or "draft_answer" or "review_event");
             // 响应丢失后客户端可重发同一批次。按账号隔离重放结果，避免重复应用已提交的写入。
             var key = request.Headers["Idempotency-Key"].ToString().Trim();
             if (study && key.Length > 200)
@@ -77,11 +77,15 @@ public static class SyncEndpoints
                 // A rejected gate is not receipted. Clients can retry the identical batch after re-enabling.
                 if(paceWrite&&!PaceEnabled(request))return Api.Error(503,"FEATURE_DISABLED","模块控时暂未开放");
                 if(contrastWrite&&!ContrastSync.Enabled(request.HttpContext))return Api.Error(503,"FEATURE_DISABLED","实词辨析暂未开放");
+                var privateSnapshotEnabled=bool.TryParse(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Training:EnablePrivateAnswerPages"],out var privatePagesEnabled)&&privatePagesEnabled;
+                if(!privateSnapshotEnabled&&items.EnumerateArray().Any(i=>Api.Text(i,"entity")=="record_item"&&
+                    i.TryGetProperty("payload",out var p)&&p.ValueKind==JsonValueKind.Object&&p.TryGetProperty("privateSnapshotVersion",out _)))
+                    return Api.Error(503,"FEATURE_DISABLED","私有权威题面冻结尚未启用");
                 var index = 0;
                 var deviceId = request.Headers["x-qbank-device"].ToString();
                 foreach (var item in items.EnumerateArray())
                 {
-                    var result = await SyncPush.ApplyPushItemAsync(db, account, index++, item, deviceId, Api.Now());
+                    var result = await SyncPush.ApplyPushItemAsync(db, account, index++, item, deviceId, Api.Now(),privateSnapshotEnabled);
                     results.Add(result);
                     var auditEntity = Api.Text(item, "entity");
                     var auditGid = Api.Text(item, "gid");

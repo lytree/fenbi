@@ -4,11 +4,11 @@ import {loadServerSession,request,privateAnswerStatus,privateAnswerManifest,uplo
 import {assertStudyRecovery,recoveryWitness} from './study-recovery'
 import type {Question} from '../../types'
 
-type Item={questionGid:string;position:number;contentFingerprint:string;rev:number}
+type Item={recordGid?:string;questionGid:string;position:number;sourcePaperGid?:string;sourceScopeKey?:string;contentFingerprint:string;rev:number;privateSnapshotVersion?:number;sourceQuestionRev?:number}
 type RemoteRecord={gid:string;paperGid:string;clientSessionId:string;status:string;sourceKey?:string;rev:number;settingsJson?:unknown;selectionJson?:unknown;items?:Item[]}
-export const privatePageSession=reactive({sid:'',enabled:false,busy:false,manifests:{} as Record<string,PrivateAnswerManifest>,hydrated:false})
+export const privatePageSession=reactive({sid:'',generation:0,enabled:false,busy:false,manifests:{} as Record<string,PrivateAnswerManifest>,hydrated:false})
 export const privatePractice=()=>privatePageSession.enabled&&privatePageSession.sid===exam.sessionId&&exam.preset==='paper_practice'&&exam.settings.mode==='practice'&&!exam.settings.timingEnabled&&exam.settings.createsRecord
-export function resetPrivatePageSession(sid:string,enabled=false){privatePageSession.sid=sid;privatePageSession.enabled=enabled;privatePageSession.busy=false;privatePageSession.manifests={};privatePageSession.hydrated=false}
+export function resetPrivatePageSession(sid:string,enabled=false){privatePageSession.sid=sid;privatePageSession.generation++;privatePageSession.enabled=enabled;privatePageSession.busy=false;privatePageSession.manifests={};privatePageSession.hydrated=false}
 export function privatePageCount(q:Question):number{return privatePageSession.sid===exam.sessionId&&q.serverGid?privatePageSession.manifests[q.serverGid]?.pages.length??0:0}
 export function privateRecordGid(sid:string):string{return 'web-'+sid.replace(/[^A-Za-z0-9_-]/g,'-')}
 async function sha(buffer:BufferSource):Promise<string>{
@@ -27,14 +27,31 @@ async function readRecord(session:ServerSession,gid:string):Promise<RemoteRecord
 function requireRecord(row:RemoteRecord,sid:string){
   const settings=typeof row.settingsJson==='string'?JSON.parse(row.settingsJson):row.settingsJson
   const selection=typeof row.selectionJson==='string'?JSON.parse(row.selectionJson):row.selectionJson
-  if(row.status!=='ongoing'||row.clientSessionId!==sid||row.paperGid!==exam.paperGid||row.sourceKey!=='private-paper'||settings?.timingEnabled!==false||
+  if(row.gid!==privateRecordGid(sid)||row.status!=='ongoing'||row.clientSessionId!==sid||row.paperGid!==exam.paperGid||row.sourceKey!=='private-paper'||settings?.timingEnabled!==false||
       JSON.stringify(selection?.questionGids)!==JSON.stringify(exam.questions.map(q=>q.serverGid)))throw Error('已有记录并非本次非计时纸质练习，不能绑定原稿')
 }
 async function pushOne(s:ServerSession,key:string,item:unknown){
-  const response=await request<{results:Array<{status:string;error?:{message?:string}}> }>(s,'/v1/sync/push',{
+  const response=await request<{results:Array<{status:string;index?:number;rev?:number;value?:Item;error?:{message?:string}}> }>(s,'/v1/sync/push',{
     method:'POST',headers:{'content-type':'application/json','x-qbank-device':'web','Idempotency-Key':key},body:JSON.stringify({items:[item]})})
   const result=response.results?.[0]
   if(!result||!['applied','merged'].includes(result.status))throw Error(result?.error?.message||'原稿会话同步未确认，刷新后再试')
+  if(result.index!==undefined&&result.index!==0)throw Error('原稿回执与请求不匹配')
+  return result
+}
+/** A version is accepted only if explicitly advertised; old servers remain legacy. */
+export function snapshotCapability(c:{authoritativeSnapshotVersion?:number;privateSnapshotVersion?:number}):boolean{
+  const a=c.authoritativeSnapshotVersion,b=c.privateSnapshotVersion
+  if(a===undefined&&b===undefined)return false
+  if((a!==undefined&&a!==2)||(b!==undefined&&b!==2))throw Error('服务端原稿冻结协议版本不匹配，请更新客户端')
+  return true
+}
+export function downloadRevision(q:Question,paperGid:string):number{
+  if(!Number.isSafeInteger(q.serverQuestionRev)||q.serverQuestionRev!<=0||q.serverQuestionPaperGid!==paperGid||!q.serverGid)throw Error('缺少该题真实下载版本，请重新下载试卷后开始纸质练习；不会生成无法验证的迁移证据')
+  return q.serverQuestionRev!
+}
+export function verifyCanonicalPrivateItem(x:Item|undefined,r:string,q:string,position:number,paper:string,sourceRev:number):Item{
+  if(!x||x.recordGid!==r||x.questionGid!==q||x.position!==position||x.sourcePaperGid!==paper||x.sourceScopeKey!=='private-paper'||x.privateSnapshotVersion!==2||x.sourceQuestionRev!==sourceRev||!Number.isSafeInteger(x.rev)||x.rev<=0||!(/^[0-9a-f]{64}$/).test(x.contentFingerprint))throw Error('权威原稿冻结元数据未确认，不能挂接原稿')
+  return x
 }
 /** Explicit non-timed private practice only. Never fabricate a record for the normal exam path. */
 export async function ensurePrivateQuestionRecord(q:Question):Promise<{session:ServerSession;recordGid:string;manifest:PrivateAnswerManifest}>{
@@ -49,7 +66,9 @@ export async function ensurePrivateQuestionRecord(q:Question):Promise<{session:S
   const gid=privateRecordGid(sid),qgid=q.serverGid,position=exam.questions.findIndex(x=>x.serverGid===qgid)
   if(position<0)throw Error('原始题集已变化')
   const content=snapshot(q),fp=await sha(new TextEncoder().encode(JSON.stringify(content)))
+  const v2=snapshotCapability(capability)
   let record=await readRecord(s,gid);check(s,sid)
+  if(!record&&v2)downloadRevision(q,exam.paperGid)
   if(!record){
     const selection={questionGids:exam.questions.map(x=>x.serverGid)}
     const recordPayload={paperGid:exam.paperGid,paperName:exam.paperName,name:exam.title,mode:'practice',status:'ongoing',scope:'paper',startedAt:exam.startedAt,submittedAt:0,durationSec:0,score:0,fullScore:exam.questions.reduce((n,x)=>n+scoreOf(x),0),correctRate:0,
@@ -60,13 +79,31 @@ export async function ensurePrivateQuestionRecord(q:Question):Promise<{session:S
   if(!record)throw Error('记录尚未确认创建')
   requireRecord(record,sid)
   const existing=record.items?.find(x=>x.questionGid===qgid)
-  if(existing&&(existing.position!==position||existing.contentFingerprint!==fp))throw Error('原稿题次或题面版本已变化，当前不允许继续关联')
-  if(!existing){
-    await pushOne(s,'web-private-item:'+gid+':'+qgid,{entity:'record_item',gid:gid+':'+qgid,op:'upsert',baseRev:0,payload:{recordGid:gid,questionGid:qgid,position,sourcePaperGid:exam.paperGid,sourcePaperNameSnapshot:exam.paperName,sourceSubjectSnapshot:q.subject,sourceScopeKey:'private-paper',contentFingerprint:fp,questionSnapshot:content}})
-    check(s,sid);record=await readRecord(s,gid)
-    if(!record)throw Error('原稿记录尚未确认')
+  const authoritative=existing?existing.privateSnapshotVersion===2:v2
+  if(existing&&existing.privateSnapshotVersion!==undefined&&existing.privateSnapshotVersion!==0&&existing.privateSnapshotVersion!==2)throw Error('当前原稿冻结版本不受支持，请更新客户端')
+  if(authoritative){
+    if(!v2)throw Error('当前服务未确认支持权威原稿冻结，请更新服务后再继续')
+    const sourceRev=downloadRevision(q,exam.paperGid)
+    if(existing)verifyCanonicalPrivateItem(existing,gid,qgid,position,exam.paperGid,sourceRev)
+    const itemPayload={recordGid:gid,questionGid:qgid,position,sourcePaperGid:exam.paperGid,sourcePaperNameSnapshot:exam.paperName,sourceSubjectSnapshot:q.subject,sourceScopeKey:'private-paper',contentFingerprint:fp,questionSnapshot:content,privateSnapshotVersion:2,sourceQuestionRev:sourceRev}
+    // An exact opt-in re-acknowledgement validates historical semantics; the server merges without modifying frozen evidence.
+    const receipt=await pushOne(s,'web-private-item-v2:'+gid+':'+qgid,{entity:'record_item',gid:gid+':'+qgid,op:'upsert',baseRev:0,payload:itemPayload})
+    check(s,sid);const canonical=verifyCanonicalPrivateItem(receipt.value,gid,qgid,position,exam.paperGid,sourceRev)
+    if(existing&&canonical.contentFingerprint!==existing.contentFingerprint)throw Error('权威原稿冻结回执与既有快照不一致')
+    record=await readRecord(s,gid);check(s,sid);if(!record)throw Error('原稿记录尚未确认')
     requireRecord(record,sid)
-    if(!record.items?.some(x=>x.questionGid===qgid&&x.position===position&&x.contentFingerprint===fp))throw Error('历史题面快照尚未确认')
+    const verified=verifyCanonicalPrivateItem(record.items?.find(x=>x.questionGid===qgid),gid,qgid,position,exam.paperGid,sourceRev)
+    if(verified.contentFingerprint!==canonical.contentFingerprint||verified.rev!==canonical.rev||receipt.rev!==canonical.rev)throw Error('权威原稿回执与实际冻结元数据不一致')
+  }else{
+    // Legacy completed / created items remain exactly as originally stored. Never upgrade their evidence.
+    if(existing&&(existing.position!==position||existing.contentFingerprint!==fp))throw Error('原稿定位的题面版本已变化，请先恢复原试题版本')
+    if(!existing){
+      await pushOne(s,'web-private-item:'+gid+':'+qgid,{entity:'record_item',gid:gid+':'+qgid,op:'upsert',baseRev:0,payload:{recordGid:gid,questionGid:qgid,position,sourcePaperGid:exam.paperGid,sourcePaperNameSnapshot:exam.paperName,sourceSubjectSnapshot:q.subject,sourceScopeKey:'private-paper',contentFingerprint:fp,questionSnapshot:content}})
+      check(s,sid);record=await readRecord(s,gid)
+      if(!record)throw Error('原稿记录尚未确认')
+      requireRecord(record,sid)
+      if(!record.items?.some(x=>x.questionGid===qgid&&x.position===position&&x.contentFingerprint===fp))throw Error('历史题面快照尚未确认')
+    }
   }
   check(s,sid)
   const m=await privateAnswerManifest(s,gid,qgid);check(s,sid)
@@ -84,9 +121,11 @@ export async function refreshPrivatePageSession(){
   check(s,sid)
   if(!record){privatePageSession.manifests={};privatePageSession.hydrated=true;return}
   requireRecord(record,sid)
-  const known=new Set((record.items??[]).map(x=>x.questionGid))
+  const known=new Map((record.items??[]).map(x=>[x.questionGid,x]))
   const manifests:Record<string,PrivateAnswerManifest>={}
   for(const q of exam.questions.filter(x=>x.type==='subjective'&&x.serverGid&&known.has(x.serverGid))){
+    const item=known.get(q.serverGid!)!
+    if(item.privateSnapshotVersion===2)verifyCanonicalPrivateItem(item,gid,q.serverGid!,exam.questions.findIndex(x=>x.serverGid===q.serverGid),exam.paperGid,downloadRevision(q,exam.paperGid))
     const m=await privateAnswerManifest(s,gid,q.serverGid!);check(s,sid);manifests[q.serverGid!]=m
   }
   privatePageSession.manifests=manifests;privatePageSession.hydrated=true

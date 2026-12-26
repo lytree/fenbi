@@ -3,7 +3,7 @@ import type {Recommendation} from './daily-plan'
 import type {ContrastRecommendation} from './contrast-study'
 import { reviewTasksEnabled } from '../../shared/core/platform'
 
-export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'training' | 'recite' | 'calc' | 'contrast'
+export type LearningView = 'library' | 'exam' | 'report' | 'study' | 'training' | 'recite' | 'calc' | 'contrast' | 'essay'
 export type LearningTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
 export type StudyTab = 'overview' | 'records' | 'review'
 export function resolveStudyTab(tab: string | null): StudyTab {
@@ -70,6 +70,8 @@ export function readLearningRoute(search = window.location.search): void {
     learningRoute.view = 'training'
   } else if (view === 'recite') {
     learningRoute.view = 'recite'
+  } else if (view === 'essay') {
+    learningRoute.view = 'essay'
   } else if (view === 'contrast') {
     learningRoute.view = 'contrast'
   } else if (view === 'calc') {
@@ -100,6 +102,9 @@ export function writeLearningRoute(replace = false): void {
     params.set('view', 'recite')
     params.set('subject', learningRoute.reciteDirectory?'directory':learningRoute.reciteDomain)
     if (learningRoute.reciteItem) params.set('item', learningRoute.reciteItem)
+  } else if (learningRoute.view === 'essay') {
+    params.set('view','essay')
+    if(learningRoute.recordGid)params.set('record',learningRoute.recordGid)
   } else if (learningRoute.view === 'contrast') {
     params.set('view','contrast')
   } else if (learningRoute.view === 'calc') {
@@ -191,6 +196,13 @@ export function openLearningReciteDirectory(replace=false):void {
   learningRoute.reciteDirectory=true
   learningRoute.reciteItem=''
   learningRoute.recordGid=''
+  learningRoute.numericRecordId=0
+  writeLearningRoute(replace)
+}
+
+export function openLearningEssay(recordGid='',replace=false):void {
+  learningRoute.view='essay'
+  learningRoute.recordGid=recordGid
   learningRoute.numericRecordId=0
   writeLearningRoute(replace)
 }

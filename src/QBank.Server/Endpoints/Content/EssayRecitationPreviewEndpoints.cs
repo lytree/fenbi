@@ -63,9 +63,9 @@ public static class EssayRecitationPreviewEndpoints
     }
     private static object Dto(EssayRecitationCardRow c)=>new{c.Gid,c.RecordGid,c.QuestionGid,c.ConfigRevision,c.SourceKind,
         c.SourceRef,c.SourceRevision,c.SourceHash,c.Kind,c.Excerpt,c.Note,c.Queued,c.NextReviewAt,c.ReviewCount,c.Revision,c.CreatedAt,c.UpdatedAt};
-    public static IEndpointRouteBuilder MapEssayRecitationPreviewEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapEssayRecitationPreviewEndpoints(this IEndpointRouteBuilder app,string routePattern=Root)
     {
-        app.MapGet(Root,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
+        app.MapGet(routePattern,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();context.Response.Headers.CacheControl="no-store";
@@ -96,10 +96,10 @@ public static class EssayRecitationPreviewEndpoints
                             }
                     }
                 }
-                return Results.Json(new{cards=cards.Select(Dto),sources,configRevision=scope.Attempt.ConfigRevision,serverNow=EssayAttemptClockEndpoints.Now(context),learningEnabled=false},JsonSerializerOptions.Web);
+                return Results.Json(new{cards=cards.Select(Dto),sources,configRevision=scope.Attempt.ConfigRevision,serverNow=EssayAttemptClockEndpoints.Now(context),learningEnabled=EssayLearningEndpoints.IsClient(context)},JsonSerializerOptions.Web);
             }catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
         });
-        app.MapPost(Root,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
+        app.MapPost(routePattern,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();context.Response.Headers.CacheControl="no-store";
@@ -127,7 +127,7 @@ public static class EssayRecitationPreviewEndpoints
                 db.EssayRecitationCards.Add(card);await db.SaveChangesAsync();await tx.CommitAsync();return Results.Json(Dto(card),JsonSerializerOptions.Web);
             }catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}catch(Exception e)when(EssayAttemptClockEndpoints.Concurrent(e)){return Conflict();}
         });
-        app.MapPost(Root+"/{gid}/action",async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,string gid,IConfiguration config)=>
+        app.MapPost(routePattern+"/{gid}/action",async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,string gid,IConfiguration config)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();context.Response.Headers.CacheControl="no-store";

@@ -95,7 +95,7 @@ public sealed class PrivateAnswerPagesHttpTests
             var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();
             if(pg)await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
             else await db.Database.EnsureCreatedAsync();
-            await db.Database.ExecuteSqlRawAsync("DROP TABLE private_answer_pages; DROP TABLE private_answer_page_sets;");
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE private_answer_transfer_receipts; DROP TABLE private_answer_pages; DROP TABLE private_answer_page_sets;");
             DatabaseSetup.Initialize(db);if(!pg)db.EnsureExtraSchema();
             db.Accounts.AddRange(new Account{Id="owner",Identifier="private-owner"},new Account{Id="other",Identifier="private-other"});
             db.LearningClients.Add(new(){AccountId="owner",ClientId="target",Name="synthetic target",NameKey="synthetic target",Platform="web"});

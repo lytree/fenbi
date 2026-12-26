@@ -67,6 +67,8 @@ public static class AiGradingJobs
         MapScope(app,"/v1/editor/essay-attempts/grading/jobs",true);
         return app;
     }
+    public static IEndpointRouteBuilder MapEssayLearningGradingJobs(this IEndpointRouteBuilder app,string path)
+    { MapScope(app,path,true); return app; }
     private static bool ScopeEnabled(HttpRequest request,bool essay)
     {
         if(!essay)return true;

@@ -1,3 +1,4 @@
+import {confirmGradingAction} from '../../features/editor/grading-confirmation'
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import {
   loadServerSession, serverConfirmGrade, serverGradingQueue, serverGradingRecord,
@@ -167,7 +168,8 @@ export default defineComponent({
         const preview = await serverPreviewGrade(auth,target.recordGid,target.questionGid,rev,options)
         const prompt=gradeDispatchConfirmation(preview,[{recordGid:target.recordGid,questionGid:target.questionGid,baseRev:rev}],options.includeMaterial,selected,false)
         if (target!==current.value || baseRev.value!==rev || loadServerSession()?.token!==auth.token || loadServerSession()?.baseUrl!==auth.baseUrl) throw new Error('作答或账号已变化，请重新预览。')
-        if (!window.confirm(prompt)) return
+        if (!await confirmGradingAction(prompt,'AI 外发授权','授权本次')) return
+        if(target!==current.value||baseRev.value!==rev||loadServerSession()?.token!==auth.token||loadServerSession()?.baseUrl!==auth.baseUrl)throw Error('确认期间记录或账号变化，请重新预览')
         const res = await serverSuggestGrade(auth,target.recordGid,target.questionGid,rev,{...options,previewToken:preview.previewToken})
         const updated = res.answer as unknown as GradingQueueItem
         if (target !== current.value) { await load(); return }
@@ -194,7 +196,8 @@ export default defineComponent({
         const preview=await serverPreviewAiJob(auth,requestItems,options)
         const prompt=gradeDispatchConfirmation(preview,requestItems,options.includeMaterial,selected,true)
         if(loadServerSession()?.token!==auth.token||loadServerSession()?.baseUrl!==auth.baseUrl) throw new Error('账号已变化，请重新预览。')
-        if(!window.confirm(prompt))return
+        if(!await confirmGradingAction(prompt,'批量外发授权','授权本次'))return
+        if(loadServerSession()?.token!==auth.token||loadServerSession()?.baseUrl!==auth.baseUrl||requestItems.some(x=>!items.value.some(y=>y.recordGid===x.recordGid&&y.questionGid===x.questionGid&&y.rev===x.baseRev)))throw Error('确认期间批量范围变化，请重新预览')
         const job=await serverCreateAiJob(auth,requestItems,{...options,previewToken:preview.previewToken})
         jobsRefresh.value++
         notice.value='已加入服务器任务：'+job.total+' 道，跳过 '+job.skipped+' 道。离开页面后继续运行。'
@@ -211,7 +214,7 @@ export default defineComponent({
       })
       if(!scope.length){error.value='当前页没有可直接确认的有效建议（含未保存评分草稿的题需逐题核对）';return}
       const skipped=items.value.length-scope.length
-      if(!window.confirm('确认当前页 '+scope.length+' 道建议为正式成绩？\n'+scope.map(x=>'第 '+(x.item.position+1)+' 题 '+x.score+'/'+x.item.full).join('\n')+'\n跳过 '+skipped+' 道：无有效建议、已确认或有草稿。'))return
+      if(!await confirmGradingAction('确认当前页 '+scope.length+' 道建议为正式成绩？\n'+scope.map(x=>'第 '+(x.item.position+1)+' 题 '+x.score+'/'+x.item.full).join('\n')+'\n跳过 '+skipped+' 道：无有效建议、已确认或有草稿。'))return
       saving.value=true;error.value=''
       let ok=0;const failed:string[]=[]
       try{

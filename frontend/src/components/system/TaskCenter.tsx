@@ -1,3 +1,4 @@
+import {confirmGradingAction} from '../../features/editor/grading-confirmation'
 import { computed, defineComponent, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, type CatalogRow } from '../layout/WorkbenchParts'
 import ImportPane from '../editor/ImportPane'
@@ -34,7 +35,8 @@ export default defineComponent({
    }
    const act=async(j:AiJob,action:'cancel'|'retry')=>{
       const s=loadServerSession();if(!s||serverBusy.value)return
-      if(action==='cancel'&&!window.confirm('取消尚未开始的题目？已生成的结果不会撤销。'))return
+      if(action==='cancel'&&!await confirmGradingAction('取消尚未开始的题目？已生成的结果不会撤销。'))return
+      if(serverBusy.value||loadServerSession()?.token!==s.token||loadServerSession()?.baseUrl!==s.baseUrl)return
       serverBusy.value=true
       try{if(action==='cancel')await serverAiJobAction(s,j.jobId,'cancel');else await retryGradeJob(s,j);await load()}
       catch(e){serverError.value=e instanceof Error?e.message:'操作结果未确认，请刷新核对'}

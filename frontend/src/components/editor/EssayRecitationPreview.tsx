@@ -1,17 +1,18 @@
 // Private S5 QA only; no ordinary recitation or learning imports.
-import { computed, defineComponent, ref } from 'vue'
-import { loadServerSession, request } from '../../shared/api/server-api'
+import { computed, defineComponent, ref, type PropType } from 'vue'
+import { loadServerSession } from '../../shared/api/server-api'
+import {essayRequest,type EssayAccess} from '../../features/learning/essay-client'
 type Source={sourceKind:string;sourceRevision:number;materialGid?:string;paragraphId?:string;field?:string;index?:number;title:string;text:string}
 type Card={gid:string;sourceKind:string;kind:string;excerpt:string;note:string;queued:boolean;nextReviewAt:number;reviewCount:number;revision:number}
 type State={cards:Card[];sources:Source[];configRevision:number;serverNow:number}
 export default defineComponent({
- name:'EssayRecitationPreview',props:{recordGid:{type:String,required:true},questionGid:{type:String,required:true}},
+ name:'EssayRecitationPreview',props:{recordGid:{type:String,required:true},questionGid:{type:String,required:true},access:{type:String as PropType<EssayAccess>,default:"editor"}},
  setup(p){
   const state=ref<State|null>(null),selected=ref(0),kind=ref('phrase'),excerpt=ref(''),note=ref(''),error=ref(''),notice=ref(''),busy=ref(false)
   const revealed=ref<string[]>([])
   const source=computed(()=>state.value?.sources[selected.value])
   const api=<T,>(suffix='',method?:string,body?:unknown)=>{const s=loadServerSession();if(!s)throw Error('请先登录测试服务')
-   return request<T>(s,'/v1/editor/essay-attempts/'+encodeURIComponent(p.recordGid)+'/recitation/'+encodeURIComponent(p.questionGid)+suffix,
+   return essayRequest<T>(s,p.access,'/'+encodeURIComponent(p.recordGid)+'/recitation/'+encodeURIComponent(p.questionGid)+suffix,
     method?{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined)}
   const reload=async()=>{state.value=await api<State>();if(selected.value>=state.value.sources.length)selected.value=0}
   const run=async(fn:()=>Promise<void>)=>{if(busy.value)return;busy.value=true;error.value='';notice.value=''
@@ -23,7 +24,7 @@ export default defineComponent({
    revealed.value=revealed.value.filter(x=>x!==c.gid);await reload();notice.value='复习状态已更新。'})
   return()=>{const s=state.value,src=source.value
    return <section class="essay-study-qa spec-section" aria-label="论点金句摘录">
-    <b>论点金句与背诵复习 · 隔离验证</b>
+    <b>论点金句与背诵复习{p.access==="editor"?" · 隔离验证":""}</b>
     <p class="mini-hint">只有交卷后的固定来源支持人工摘录；独立复习队列不自动写入公共背诵工作集。</p>
     {error.value?<p role="alert">{error.value}</p>:null}{notice.value?<p role="status">{notice.value}</p>:null}
     {!s?<button class="ghost sm" disabled={busy.value} onClick={()=>void run(reload)}>读取摘录来源</button>:<>

@@ -8,6 +8,13 @@ public static class VisualSceneReviewEndpoints
 {
     public static IEndpointRouteBuilder MapVisualSceneReviewEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/v1/visual-scene-review/status",async(HttpContext ctx,QBankDbContext db,IConfiguration config)=>
+        {
+            ctx.Response.Headers.CacheControl="private, no-store";
+            if(await Api.Auth(ctx.Request,db,Api.Now()) is null)return Api.Unauthorized();
+            var enabled=config.GetValue<bool>("Training:EnableVisualSceneReview");
+            return Results.Json(new{enabled,schemaVersion=1,kinds=enabled?new[]{"cube-net"}:Array.Empty<string>()},JsonSerializerOptions.Web);
+        });
         app.MapGet("/v1/records/{recordGid}/questions/{questionGid}/visual-scene/cube-net",async(
             HttpContext ctx,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
@@ -33,6 +40,7 @@ public static class VisualSceneReviewEndpoints
                 !Valid(scene.SnapshotJson,questionGid,evidence.SourceQuestionRev,scene.Revision))return Missing();
             return Results.Json(new {schemaVersion=1,kind="cube-net",recordGid,questionGid,position=answer.Position,
                 questionRev=evidence.SourceQuestionRev,questionFingerprint=evidence.ContentFingerprint,sceneRevision=scene.Revision,
+                recordSubmittedAt=record.SubmittedAt,snapshotFrozenAt=evidence.FrozenAt,snapshotSchemaVersion=evidence.SchemaVersion,
                 scene.PublishedAt,scene.SnapshotHash,sceneJson=scene.SnapshotJson,answerEditable=false},JsonSerializerOptions.Web);
         });
         return app;

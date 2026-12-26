@@ -12,9 +12,9 @@ public static class EssayStudyPreviewEndpoints
 {
     private const string Root="/v1/editor/essay-attempts/{recordGid}/study/{questionGid}";
 
-    public static IEndpointRouteBuilder MapEssayStudyPreviewEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapEssayStudyPreviewEndpoints(this IEndpointRouteBuilder app,string routePattern=Root)
     {
-        app.MapGet(Root,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
+        app.MapGet(routePattern,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();
@@ -36,7 +36,7 @@ public static class EssayStudyPreviewEndpoints
             }
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
         });
-        app.MapPut(Root,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
+        app.MapPut(routePattern,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();
@@ -74,7 +74,7 @@ public static class EssayStudyPreviewEndpoints
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
             catch(Exception e)when(EssayAttemptClockEndpoints.Concurrent(e)){return Conflict();}
         });
-        app.MapPost(Root+"/ai-preview",async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
+        app.MapPost(routePattern+"/ai-preview",async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
             var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();
@@ -123,7 +123,7 @@ public static class EssayStudyPreviewEndpoints
             }
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
         });
-        app.MapPost(Root+"/ai-dispatch",DispatchAsync);
+        app.MapPost(routePattern+"/ai-dispatch",DispatchAsync);
         return app;
     }
     private static bool AiEnabled(IConfiguration c)=>Enabled(c)&&c.GetValue<bool>("Training:EnableEssayStudyAiDispatch");

@@ -38,6 +38,12 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.lytree.qbank.R
 import com.lytree.qbank.ui.review.OriginalImageReview
+import com.lytree.qbank.ui.review.VisualCubeContract
+import com.lytree.qbank.ui.review.VisualCubeTransport
+import com.lytree.qbank.ui.review.VisualCubeReviewDialog
+import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.engine.LessonScripts
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.data.model.PaperStructure
@@ -107,6 +113,10 @@ class QuestionReviewActivity : AppCompatActivity() {
     private lateinit var cardAction: ImageView
     private var recordId = 0L
     private var record: ExamRecord? = null
+    private var cubeLoading = false
+    private var cubeProbe = 0L
+    private var cubeDialog: android.app.Dialog? = null
+    private var cubeSession: CloudSync.Session? = null
     private var numbers: List<Int> = emptyList()
 
     /** 这次翻的题（卷面顺序）；[numbers] 是它们在原卷里的题号下标 */
@@ -366,6 +376,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             questions.getOrNull(currentPos)?.let { AiExplainDialog.show(this, it) }
         }
         binding.btnVisualReview.setOnClickListener { openOriginalReview() }
+        binding.btnCubeReview.setOnClickListener { openCubeReview() }
         cardAction = binding.titleBar.addIconAction(R.drawable.ic_fb_card, getString(R.string.action_answer_card)) {
             openReviewCard()
         }
@@ -380,6 +391,66 @@ class QuestionReviewActivity : AppCompatActivity() {
         applyNightMode()
     }
 
+    /** Local record lookup is read-only; never substitute a current bank question. */
+    private fun cubeBinding(source: ExamRecord,position: Int,q: Question,session: CloudSync.Session): VisualCubeContract.Binding? {
+        if(q.type!=QuestionType.SINGLE||q.disabled||session.accountId.isNullOrBlank()||CloudSync.load(this)!=session||
+            db.syncState("recordSyncOwner")!=session.baseUrl+"\n"+session.identifier)return null
+        val latest=db.getRecord(source.id)?:return null
+        if(!OriginalImageReview.allowed(latest)||db.canWriteDraft(source.id)||latest.gid!=source.gid||
+            latest.submittedAt!=source.submittedAt||latest.contentFingerprint!=source.contentFingerprint||
+            latest.results.getOrNull(position)?.question!=q)return null
+        if(db.sessionQuestions(source.id).none{it.id==q.id&&it==q})return null
+        val bound=VisualCubeContract.Binding(latest.gid,q.gid,position,latest.submittedAt,LessonScripts.contentFingerprint(q))
+        return bound.takeIf(VisualCubeContract::validBinding)
+    }
+
+    /** Default hidden; only show after the current centre explicitly advertises schema/kind. */
+    private fun probeCubeCapability() {
+        val ticket=++cubeProbe
+        binding.btnCubeReview.visibility=View.GONE
+        val source=record?:return;val at=currentPos;val position=numbers.getOrNull(at)?:return
+        val q=questions.getOrNull(at)?:return
+        val session=CloudSync.load(this)?:return
+        if(!OriginalImageReview.allowed(source)||q.type!=QuestionType.SINGLE||session.accountId.isNullOrBlank())return
+        lifecycleScope.launch {
+            val allowed=withContext(Dispatchers.IO){cubeBinding(source,position,q,session)!=null}&&VisualCubeTransport.capability(this@QuestionReviewActivity,session)
+            if(isFinishing||isDestroyed||cubeProbe!=ticket||binding.morePanel.visibility!=View.VISIBLE||
+                currentPos!=at||record?.id!=source.id||CloudSync.load(this@QuestionReviewActivity)!=session)return@launch
+            binding.btnCubeReview.visibility=if(allowed)View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun openCubeReview() {
+        if(cubeLoading||cubeDialog?.isShowing==true)return
+        binding.morePanel.visibility=View.GONE
+        val source=record?:return;val at=currentPos;val position=numbers.getOrNull(at)?:return
+        val q=questions.getOrNull(at)?:return
+        val session=CloudSync.load(this)?:return
+        cubeLoading=true
+        lifecycleScope.launch {
+            try {
+                val bound=withContext(Dispatchers.IO){cubeBinding(source,position,q,session)}
+                val scene=if(bound!=null&&VisualCubeTransport.capability(this@QuestionReviewActivity,session))
+                    VisualCubeTransport.fetch(this@QuestionReviewActivity,session,bound) else null
+                val unchanged=withContext(Dispatchers.IO){bound!=null&&cubeBinding(source,position,q,session)==bound}
+                if(isFinishing||isDestroyed||currentPos!=at||record?.id!=source.id||CloudSync.load(this@QuestionReviewActivity)!=session)return@launch
+                if(scene==null||!unchanged){
+                    Toast.makeText(this@QuestionReviewActivity,"当前历史题面没有可用空间场景，请查看普通解析。",Toast.LENGTH_SHORT).show();return@launch
+                }
+                cubeSession=session
+                cubeDialog=VisualCubeReviewDialog.show(this@QuestionReviewActivity,position+1,scene,night)
+            }finally{cubeLoading=false}
+        }
+    }
+
+    override fun onResume(){
+        super.onResume()
+        if(cubeDialog?.isShowing==true&&CloudSync.load(this)!=cubeSession){cubeDialog?.dismiss();cubeDialog=null;cubeSession=null}
+    }
+    override fun onDestroy(){
+        cubeDialog?.dismiss();cubeDialog=null;cubeSession=null
+        super.onDestroy()
+    }
     /** Only the submitted record's own frozen question may enter the isolated image tool. */
     private fun openOriginalReview() {
         binding.morePanel.visibility = View.GONE
@@ -714,6 +785,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun toggleMorePanel() {
         binding.morePanel.visibility =
             if (binding.morePanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        if(binding.morePanel.visibility==View.VISIBLE)probeCubeCapability() else {cubeProbe++;binding.btnCubeReview.visibility=View.GONE}
     }
 
     /** 字号：写回与答题页共用的档位，三套容器（列表 / 分页 / 分屏）一起重绑 */

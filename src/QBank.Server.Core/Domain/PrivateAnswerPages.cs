@@ -36,7 +36,7 @@ public static class PrivateAnswerPages
     public static string AnswerFingerprint(RecordAnswerRow answer)=>Fingerprint(
         JsonSerializer.SerializeToUtf8Bytes(new {answer.UserAnswer,answer.AnswerStateJson},JsonSerializerOptions.Web));
 
-    private static string SnapshotFingerprint(RecordQuestionSnapshotRow snapshot)=>Fingerprint(
+    internal static string SnapshotFingerprint(RecordQuestionSnapshotRow snapshot)=>Fingerprint(
         System.Text.Encoding.UTF8.GetBytes(snapshot.ContentJson));
     private static PrivatePageException Missing()=>new(404,"NOT_FOUND","找不到该题作答原稿");
     private static PrivatePageException Conflict(string message)=>new(409,"PRIVATE_PAGES_CONFLICT",message);
@@ -63,7 +63,7 @@ public static class PrivateAnswerPages
     private static async Task<bool> CanReceiveAsync(QBankDbContext db,string owner,RecordRow record,long receivedAt)=>
         await EssayAttemptClock.CanReceiveAsync(db,owner,record.Gid,receivedAt)??AllowsImageReceipt(record);
 
-    private static async Task<(RecordRow Record,RecordQuestionSnapshotRow Snapshot)> Resolve(QBankDbContext db,
+    internal static async Task<(RecordRow Record,RecordQuestionSnapshotRow Snapshot)> Resolve(QBankDbContext db,
         string owner,string recordGid,string questionGid,CancellationToken ct)
     {
         var record=await db.Records.AsNoTracking().SingleOrDefaultAsync(r=>r.AccountId==owner&&r.Gid==recordGid,ct)

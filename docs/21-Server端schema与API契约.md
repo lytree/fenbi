@@ -529,3 +529,38 @@ avahi-browse -rt _qbank._tcp     # Linux
 - `POST /v1/sync/push` 仍使用 results 按 index 返回，固定批次使用持久的 `Idempotency-Key` 及设备标识。学习批次以账号隔离，复用键但改变包返回 `IDEMPOTENCY_KEY_REUSED`；同 gid 同内容返回原修订和序号，异内容返回 `IMMUTABLE_SESSION`；墓碑拦截旧创建 `STUDY_SESSION_DELETED`。无效字段为 `VALIDATION_FAILED`，陈旧版本 conflict。
 - `calc_session` payload 见 [JSON Schema](../tools/contracts/study-v1.schema.json) 与 [合成向量](../tools/contracts/study-vectors.json)。创建 baseRev=0，删除 op=upsert、payload 仅 schemaVersion 和 deletedAt，必须使用确认 rev。学习记录、变化、修订及收据均按当前认证账号隔离。
 - `/v1/client/local-session` 本机宿主返回 accountId 和稳定 localSpaceId；中心端不注册此路由。计划、控时、辨析目前为保留合同，M1 不宣告支持，日汇总和导出作业不在此阶段上线。
+
+### 2026-12-27 修订余项：学习端专用申论与跨中心签名原稿
+
+以下均默认关闭，必须显式配置及按实际隔离验收开放，不使用正式数据测试。旧普通记录、通用同步、公开媒体和旧导入接口不因此获得新权限。
+
+**S6 专用学习端**
+
+- `GET /v1/client/essay-capabilities`：账号鉴权、no-store，`schemaVersion=1`、`scope=essay-training-v1`、`enabled`、`serverAuthority`，practice/simulation/privatePages/study/grading/recitation/statistics/studyAi 能力。旧服务器缺失或总门禁/任一基础子门禁关闭时，学习入口失败关闭。
+- `Training:EnableEssayLearning` 默认 false；还明确要求 `EnableEssayConfigurationStorage`、`EnablePrivateAnswerPages`、`EnableEssayAttemptClock`、`EnableEssaySubmissionPreview`、`EnableEssayCatalogPreview`、`EnableEssayStudyPreview`、`EnableEssayGradingPreview`、`EnableEssayRecitationPreview` 同时开启。学习辅助 AI 另需 `EnableEssayStudyAiDispatch`，不因此默认外发或强制配置模型。
+- `/v1/client/essay-attempts/...` 是显式专用路由组，复用 S2/S3/S4/S5 的所属账号、冻结配置、期限、原稿、修订、授权与候选范围校验；不是通用 editor 别名。总开关关停时禁止新的学习端预览/写入/入队，S4 子门禁关停才停止已明确授权的专用评分工作器。旧记录/同步路径不得读取 managed essay 私有内容。
+- `GET /v1/client/essay-attempts/statistics` 返回 `schemaVersion`、`serverNow`、`modes[{mode,attempts,submitted,active}]` 与 `summary[{mode,questions,pending,confirmed,confirmedScore,confirmedFull,full}]`。仅确认的人评分计入 confirmedScore，不把建议分计入。
+- Web 与本机桌面共享学习前端，但当前正式 Wails 只使用内嵌本机 SQLite；不得将不同中心误认成同一个数据源或自动转发本机凭据。
+
+**签名原稿交换 v2（先恢复既有可信冻结记录）**
+
+- `Training:EnablePrivateAnswerTransfers=false` 默认，同时要求私有原稿开关开启。GET `/v1/private-answer-transfers/status` 提供能力与限制；POST `/v1/private-answer-transfers/export/{recordGid}/{questionGid}`，JSON `{targetCenterId,targetAccountId}`；返回专用 ZIP 与完整 `X-Private-Package-Sha256`。POST `/preview` 和 `/import` 仅接受 raw application/zip，确认导入必须提供预检中的两个 SHA256：`X-Private-Package-Sha256` 与 `X-Private-Transfer-Commitment`，以及服务端 `X-Private-Transfer-Preview: previewToken`。HMAC票据绑定当前属主、包SHA、承诺、随机nonce与10min有效期，重启失效；`previewExpiresAt` 为 UTC 毫秒，`pages` 返回已验签的 pageId/order/sha256/contentType/byteLength/receivedAt。不自动重试、不仅核对文件名。已消费票据仅允许全部原图存在且严格一致的幂等读取，缺图须重新预检；未过期已用票据满1024个时429，不提前驱逐。GET `/provenance/{recordGid}/{questionGid}` 属主可读、no-store，停用交换后保留来源记录。
+- 源/目标各自配置唯一 `Training:PrivateOriginalTransfer:CenterId`；源私钥 PEM 仅从安全服务配置获取（例如环境 secret `Training__PrivateOriginalTransfer__SigningPrivateKeyPem`），不写入仓库、日志或 ZIP。源 `Outgoing` 指定 SourceAccountId/TargetCenterId/TargetAccountId 精确映射，目标 `Incoming` 指定 SourceCenterId/SourceAccountId/TargetAccountId/SourcePublicKeyPem 独立可信公钥。目标不可从收到的包配置或信任密钥；通过独立可信渠道核对指纹。签名覆盖源/目标身份、冻结记录/题面/答案承诺、页序、时间及原始字节SHA256。
+- 仅适用于目标已具备同一冻结记录身份、题面及答案指纹、已确认成绩或受到保护的待评状态。已有目标承诺时，仅补齐严格一致的缺失原图字节；缺承诺时必须经过可信签名并重新核验全部依赖。无效签名、错误目标/源映射、不同历史版本、冲突、部分或篡改包一律失败关闭；来源凭证单独保存，不误把源收件时间当作目标本地期限，不改变人工确认分或复核历史。重复原样可幂等，不允许把导入历史再次签发成另一来源。
+- 本阶段**不等于空中心完整迁移**：需要冻结记录/题面、申论配置、原稿、成绩和复核历史的一体化可信包及目标依赖验证。旧普通学习备份/导入保护仍有效。在此之前不允许为迁移绕过保护或丢失原稿。同源 Web / 原生客户端优先，不扩大不必要的 CORS 授权。
+**G7 专用本地模型候选**
+
+- `Training:EnableVisualModelCandidates=false` 默认；单独 `Training:VisualModel:Endpoint`、`Training:VisualModel:Model`、可选 ApiKey。绝不复用或回退普通批改配置，只接受字面 `http://127.0.0.1:<port>`（port≥1024、`/v1/chat/completions` 或 `/chat/completions`），无代理、自动重定向、查询或凭据拼入 URL；单次20秒、128KiB 的响应上限。
+- `GET /v1/editor/questions/{gid}/scene/model/info`，`POST .../preview`（questionRev/solidKind/scale），返回实际目标/模型/合成参数、授权token；`POST .../dispatch` 必须使用同范围未消费token，校验owner、源题修订/指纹、目标、模型、参数和配置，事务核销后才调用；模型失败或未知结果不自动重试，版本/配置变更不返回候选。
+- 发送仅包含体型及尺度的合成建模指令，不发送题干、答案、材料、题目GID或账号。模型输出必须符合严格有限点坐标、三角面白名单；返回 `candidateOnly=true,publishAllowed=false,requiresHumanReview=true`，无保存/发布副作用。实际双库假模型与独立 Edge 验收确认取消0、明确授权1、重放拒绝、非法输出拒绝，真实外部模型未启用。
+**普通完整答卷联合签名迁移 v3 / 权威来源快照 v2**
+
+- 独立 Training:EnablePrivateRecordTransfers=false，须同时启用 EnablePrivateAnswerTransfers 和 EnablePrivateAnswerPages。GET /v1/private-record-transfers/status，POST /v1/private-record-transfers/export/{recordGid} JSON {targetCenterId,targetAccountId}，POST /v1/private-record-transfers/preview 与 /import raw application/zip。沿用之前明确预检的三确认字段（整包SHA、签名承诺SHA、短效预检票据），目标记录无或精确已迁入才可继续。预检同时给出 record/paper GID、题数/页数、逐页哈希及源目标身份、公钥指纹、正式 score/fullScore/待评题数、是否已导入。
+- 窄协议只支持普通纯主观、不计时、完整纸卷（≤10题、≤40页），目标已拥有严格匹配的已发布可下载纸卷、全部历史题和题Rev/满分；源签名覆盖整份记录、题项/题面快照、答案、当前可信人工修订证明或待评0分状态、全部冻结原稿manifest/顺序/逐页原SHA。签名凭证与原日期保留，不伪造本地历史审核事件、不自动评分；单事务新建完整记录、题面/答案/原稿及来源凭证，发布常规同步变更供目标端读取。不同源目标、公钥、来源Revision、题纸卷内容、整包、墓碑/孤儿/已有不同记录、计时/复杂rubric/AI建议/媒体/managed essay等拒绝；不把其他卷或缺页结果悄悄忽略。该协议不支持导入没有匹配题库的完全空中心，也不承诺迁移所有题型。
+- 新 online P2 GET /v1/private-answer-pages/status 提供 privateSnapshotVersion:2（authoritativeSnapshotVersion 同义）；新普通未完成 private-paper 的 record_item 同步可显式送 privateSnapshotVersion:2,sourceQuestionRev:<真实下载题Rev> 及已有题面内容。仅在开关启用、属主/题卷/题真实Rev/核心语义/有序选择与上传内容一致时，从真实服务题冻结规范 question DTO 和来源Rev，回执 result.value / GET record.items 提供规范 contentFingerprint、privateSnapshotVersion、sourceQuestionRev；GET record 还区分 item/answer.snapshotFingerprint 的语义指纹和 answer.snapshotContentDigest/manifest.questionFingerprint 的完整快照字节摘要，两者不可混淆。旧服务无能力与旧源Rev0保持原有安全作答，版本不可猜测，不合并到新记录证据，不改历史；新端缺真实下载源Rev失败关闭/提示重新下载。旧备份路径不能绕过 opt-in 门禁。
+- Web 最新权威 producer 从真实下载题 DTO 保留题Rev/所属卷，新 capability 高可信冻结才用，旧路径不擅自升级。Android 旧下载模型没有持久化真实题Rev，暂不生成该声明；后续需新 schema 和下载/会话快照的原子证据存储，不使用 sync Rev/paper contentRev 代替。
+
+**G6/G7 静态网格独立人工复核与冻结**
+
+- Training:EnableVisualSceneStorage 和 Training:EnableVisualMeshSceneStorage 均需显式 true，默认false。沿用私有场景 /v1/editor/questions/{gid}/scene/static-mesh/draft、/publish；独立 POST /v1/editor/questions/{gid}/scene/static-mesh/review，明确 schemaVersion/baseQuestionRev/baseQuestionFingerprint/baseDraftRev/meshHash/reviewNote/confirmed。
+- 新草稿/任何人工修改均未复核；服务器仅在 owner、准确题版/草稿CAS和网格SHA一致时生成独立人工复核信息并递增修订，且新保存使旧复核失效。复核后才能另行明确冻结，历史不可修改；伪造 review/data、外部资源、非法网格拒绝，已冻结旧版不被当前题更新覆盖。模型候选依然不自动存储或发布；静态网格学习端尚不开放。

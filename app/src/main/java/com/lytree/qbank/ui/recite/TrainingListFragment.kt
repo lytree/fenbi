@@ -47,5 +47,16 @@ class TrainingListFragment : Fragment(R.layout.fragment_training_list) {
             }
         }
         binding.calc.entry(ReciteSection.CALC, R.string.recite_tab_calc, R.string.training_calc_desc)
+        binding.essay.setTitle("申论专用训练")
+        binding.essay.setSummary("专项练习、严格模拟、中心收件与复核")
+        binding.essay.showOpenLabel()
+        binding.essay.setOnClickListener { startActivity(android.content.Intent(requireContext(),com.lytree.qbank.ui.essay.EssayLearningActivity::class.java)) }
+        if(resources.getBoolean(R.bool.essay_native_learning_enabled)||(com.lytree.qbank.BuildConfig.DEBUG&&requireContext().packageName.endsWith(".bankqa"))){
+            val context=requireContext();val session=CloudSync.load(context)
+            if(session!=null)viewLifecycleOwner.lifecycleScope.launch{
+                val enabled=EssayLearningClient(context).capability(session)
+                if(isAdded&&CloudSync.load(context)==session)binding.essayCard.visibility=if(enabled)View.VISIBLE else View.GONE
+            }
+        }
     }
 }

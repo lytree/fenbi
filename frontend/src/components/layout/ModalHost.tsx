@@ -1,3 +1,4 @@
+import {useConfirmationFocus} from '../../shared/ui/confirmation-focus'
 import { defineComponent, nextTick, ref, watch } from 'vue'
 import { closeModal, closeTool, confirmImport, ui } from '../../store'
 import ImportReview from '../editor/ImportReview'
@@ -12,6 +13,8 @@ export default defineComponent({
   name: 'ModalHost',
   setup() {
     const draft = ref('')
+    const dialogRef=ref<HTMLElement|null>(null)
+    const trapConfirmation=useConfirmationFocus(dialogRef,()=>ui.modal?.kind==='confirm')
     const inputRef = ref<HTMLInputElement | null>(null)
     const areaRef = ref<HTMLTextAreaElement | null>(null)
     const qtextRef = ref<QTextFieldHandle | null>(null)
@@ -62,6 +65,7 @@ export default defineComponent({
     }
 
     const onKeydown = (e: KeyboardEvent) => {
+      if(trapConfirmation(e))return
       const m = ui.modal
       if (!m) return
       if (e.key === 'Escape') {
@@ -75,7 +79,7 @@ export default defineComponent({
       // Buttons have native keyboard activation; don't also run the dialog shortcut.
       if (target?.closest('button')) return
       const singleLine = m.kind === 'text' && (m.rows ?? 1) <= 1
-      if (e.key === 'Enter' && (singleLine || e.ctrlKey || e.metaKey)) {
+      if (e.key === 'Enter' && m.kind!=='confirm' && (singleLine || e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         ok()
       }
@@ -88,13 +92,13 @@ export default defineComponent({
 
       return (
         <div class="modal-mask" onClick={(e) => { if (e.target === e.currentTarget) cancel() }}>
-          <div class={['modal', m.kind === 'import' && 'modal-wide', m.qtext && 'modal-qtext']} role={m.qtext ? 'dialog' : undefined} aria-label={m.qtext ? m.title : undefined} aria-modal={m.qtext ? 'true' : undefined} onKeydown={onKeydown}>
+          <div ref={dialogRef} class={['modal', m.kind === 'import' && 'modal-wide', m.qtext && 'modal-qtext']} role="dialog" aria-label={m.title} aria-modal="true" aria-describedby={m.kind==="confirm"?"editor-confirm-message":undefined} onKeydown={onKeydown}>
             <h3>{m.title}</h3>
 
             {m.kind === 'confirm'
                 ? (
                 <div class="mbody">
-                  <div class="confirm-text">{m.message}</div>
+                  <div id="editor-confirm-message" class="confirm-text" tabindex={0}>{m.message}</div>
                 </div>
               )
               : m.kind === 'errors'
@@ -165,7 +169,7 @@ export default defineComponent({
                 ? <button class="primary" onClick={ok}>知道了</button>
                 : (
                   <>
-                    <button class="ghost" onClick={cancel}>取消</button>
+                    <button class="ghost" data-confirm-cancel={m.kind==="confirm"?"":undefined} onClick={cancel}>取消</button>
                     <button class="primary" disabled={!!m.qtext?.required && !draft.value.trim()} onClick={ok}>{m.okText ?? '确定'}</button>
                   </>
                 )}

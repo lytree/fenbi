@@ -51,6 +51,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<LessonAnnotationRow> LessonAnnotations => Set<LessonAnnotationRow>();
     public DbSet<PrivateAnswerPageSetRow> PrivateAnswerPageSets => Set<PrivateAnswerPageSetRow>();
     public DbSet<PrivateAnswerPageRow> PrivateAnswerPages => Set<PrivateAnswerPageRow>();
+    public DbSet<PrivateAnswerTransferReceiptRow> PrivateAnswerTransferReceipts => Set<PrivateAnswerTransferReceiptRow>();
     public DbSet<EssayConfigurationDraftRow> EssayConfigurationDrafts => Set<EssayConfigurationDraftRow>();
     public DbSet<EssayConfigurationVersionRow> EssayConfigurationVersions => Set<EssayConfigurationVersionRow>();
     public DbSet<EssayAttemptRow> EssayAttempts => Set<EssayAttemptRow>();
@@ -130,6 +131,9 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
             .HasForeignKey(s=>s.RecordGid).OnDelete(DeleteBehavior.Cascade);
         model.Entity<PrivateAnswerPageRow>().HasKey(p=>new{p.AccountId,p.RecordGid,p.QuestionGid,p.PageId});
         model.Entity<PrivateAnswerPageRow>().HasOne<PrivateAnswerPageSetRow>().WithMany()
+            .HasForeignKey(p=>new{p.AccountId,p.RecordGid,p.QuestionGid}).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<PrivateAnswerTransferReceiptRow>().HasKey(p=>new{p.AccountId,p.RecordGid,p.QuestionGid});
+        model.Entity<PrivateAnswerTransferReceiptRow>().HasOne<PrivateAnswerPageSetRow>().WithMany()
             .HasForeignKey(p=>new{p.AccountId,p.RecordGid,p.QuestionGid}).OnDelete(DeleteBehavior.Cascade);
         model.Entity<RecordAnswerRow>().HasKey(a => new { a.RecordGid, a.QuestionGid });
         model.Entity<AiGradingJobItem>().HasIndex(a => new { a.AccountId, a.JobId });

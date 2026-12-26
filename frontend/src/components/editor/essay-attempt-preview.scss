@@ -16,3 +16,11 @@
 .essay-study-qa button[aria-pressed="true"] { border:1px solid var(--primary-border);color:var(--primary);background:var(--primary-bg); }
 .essay-study-actions { display:flex; flex-wrap:wrap; gap:8px;justify-content:flex-end; }
 @media(max-width:720px){.essay-study-qa .essay-study-grid{grid-template-columns:minmax(0,1fr)}}
+.essay-conflict { padding:12px;background:var(--bg-layout);border:1px solid var(--border);border-radius:var(--radius); }
+.essay-conflict pre { white-space:pre-wrap;overflow-wrap:anywhere; }
+.essay-stats > div { display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr)); }
+.essay-stats article { min-width:0;background:var(--bg-container);border:1px solid var(--border);border-radius:var(--radius);padding:12px; }
+.essay-attempt-preview .field { max-width:100%;min-width:0; }
+.essay-attempt-preview input[type=file] { max-width:100%; }
+.essay-attempt-preview .spec-section { min-width:0;overflow-wrap:anywhere; }
+@media(max-width:720px){.essay-attempt-preview{padding:12px}.essay-stats > div{grid-template-columns:minmax(0,1fr)}.essay-attempt-preview .field{font-size:16px}}

@@ -39,4 +39,20 @@ describe('G6 offline local mesh import preflight',()=>{
   expect(parseGlbMesh(glb(undefined,true)).mesh).toBeNull()
   expect(parseGlbMesh(glb().subarray(0,-1)).mesh).toBeNull()
  })
+
+ it('triangulates convex OBJ quads with relative indices, optional normals/UVs and labels, but not concave or nonplanar polygons',()=>{
+  const q='o quad\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\ns 1\nf -4/1/1 -3/2/1 -2/3/1 -1/4/1'
+  expect(parseObjMesh(text(q)).mesh?.triangles).toEqual([[0,1,2],[0,2,3]])
+  expect(parseObjMesh(text(q.replace('v 1 1 0','v .2 .2 0'))).mesh).toBeNull()
+  expect(parseObjMesh(text(q.replace('v 1 1 0','v 1 1 1'))).mesh).toBeNull()
+  expect(parseObjMesh(text(q.replace('-4/1/1','-5/1/1'))).mesh).toBeNull()
+ })
+ it('accepts bounded translated static GLB nodes and multiple primitives, but rejects unreferenced data and transforms',()=>{
+  const translated=parseGlbMesh(glb(j=>{j.nodes=[{mesh:0,translation:[1,2,3]}]}))
+  expect(translated.mesh?.vertices[0]).toEqual([1,2,3])
+  expect(parseGlbMesh(glb(j=>{j.nodes=[{mesh:0,rotation:[0,0,0,1]}]})).mesh).toBeNull()
+  const multi=parseGlbMesh(glb(j=>{j.meshes=[{primitives:[{attributes:{POSITION:0},indices:1},{attributes:{POSITION:0},indices:1}]}]}))
+  expect(multi.mesh?.triangles.length).toBe(2)
+  expect(parseGlbMesh(glb(j=>{j.accessors=[...(j.accessors as unknown[]),{bufferView:0,componentType:5126,count:3,type:'VEC3'}]})).mesh).toBeNull()
+ })
 })

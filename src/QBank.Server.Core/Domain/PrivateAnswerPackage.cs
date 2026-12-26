@@ -36,10 +36,15 @@ public static class PrivateAnswerPackage
         var frozen=await PrivateAnswerPages.GetFrozenManifestAsync(db,owner,recordGid,questionGid,ct);
         if(frozen is null||frozen.Pages.Count==0)throw Conflict();
         var content=await PrivateAnswerPages.LoadFrozenContentAsync(db,owner,recordGid,questionGid,frozen,ct)??throw Conflict();
+        var manifest=JsonSerializer.SerializeToUtf8Bytes(new PrivateAnswerArchive(SchemaVersion,ArchiveType,owner,recordGid,questionGid,frozen),Json);
+        return await CreateAsync(manifest,content,ct);
+    }
+
+    internal static async Task<byte[]> CreateAsync(byte[] manifest,IReadOnlyList<PrivateAnswerPageContent> content,CancellationToken ct)
+    {
         using var output=new MemoryStream();
         using(var zip=new ZipArchive(output,ZipArchiveMode.Create,true))
         {
-            var manifest=JsonSerializer.SerializeToUtf8Bytes(new PrivateAnswerArchive(SchemaVersion,ArchiveType,owner,recordGid,questionGid,frozen),Json);
             if(manifest.Length>MaxManifestBytes)throw Invalid();
             await Write(zip,"manifest.json",manifest,ct);
             foreach(var page in content)await Write(zip,EntryName(page.Metadata.Order),page.Bytes,ct);
@@ -111,7 +116,14 @@ public static class PrivateAnswerPackage
         return count;
     }
 
-    public static async Task<Parsed> ParseAsync(byte[] bytes,string owner,CancellationToken ct)
+    public static Task<Parsed> ParseAsync(byte[] bytes,string owner,CancellationToken ct)=>ParseAsync(bytes,manifest=>
+    {
+        var archive=JsonSerializer.Deserialize<PrivateAnswerArchive>(manifest,Json)??throw Invalid();
+        if(archive.AccountId!=owner)throw new PrivatePageException(403,"PRIVATE_PACKAGE_ACCOUNT_MISMATCH","交换包不属于当前账号");
+        return archive;
+    },ct);
+
+    internal static async Task<Parsed> ParseAsync(byte[] bytes,Func<byte[],PrivateAnswerArchive> authenticate,CancellationToken ct)
     {
         var count=StrictEntryCount(bytes);
         try
@@ -123,9 +135,8 @@ public static class PrivateAnswerPackage
             var manifestBytes=await Read(manifestEntry,MaxManifestBytes,ct);
             using(var document=JsonDocument.Parse(manifestBytes,new(){MaxDepth=16}))
                 CheckUniqueProperties(document.RootElement);
-            var archive=JsonSerializer.Deserialize<PrivateAnswerArchive>(manifestBytes,Json)??throw Invalid();
+            var archive=authenticate(manifestBytes);
             if(archive.SchemaVersion!=SchemaVersion||archive.ArchiveType!=ArchiveType||!ValidId(archive.RecordGid)||!ValidId(archive.QuestionGid))throw Invalid();
-            if(archive.AccountId!=owner)throw new PrivatePageException(403,"PRIVATE_PACKAGE_ACCOUNT_MISMATCH","交换包不属于当前账号");
             var m=archive.Frozen;
             if(m is null||m.Revision<=0||m.FrozenAt<=0||m.FrozenAnswerRev<=0||!ValidHash(m.AnswerFingerprint)||!ValidHash(m.QuestionFingerprint)||
                m.ExpectedPages is <1 or >PrivateAnswerPages.MaxPagesPerAttempt||m.Pages is null||m.MissingPages is null||
@@ -155,9 +166,9 @@ public static class PrivateAnswerPackage
         catch(OverflowException){throw Invalid();}
     }
 
-    private static bool ValidId(string? id)=>id is {Length:>0 and <=160}&&id.All(c=>!char.IsControl(c));
-    private static bool ValidHash(string? value)=>value is {Length:64}&&value.All(char.IsAsciiHexDigitLower);
-    private static void CheckUniqueProperties(JsonElement node)
+    internal static bool ValidId(string? id)=>id is {Length:>0 and <=160}&&id.All(c=>!char.IsControl(c));
+    internal static bool ValidHash(string? value)=>value is {Length:64}&&value.All(char.IsAsciiHexDigitLower);
+    internal static void CheckUniqueProperties(JsonElement node)
     {
         if(node.ValueKind==JsonValueKind.Array){foreach(var child in node.EnumerateArray())CheckUniqueProperties(child);return;}
         if(node.ValueKind!=JsonValueKind.Object)return;

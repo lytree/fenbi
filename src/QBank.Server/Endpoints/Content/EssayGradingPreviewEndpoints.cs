@@ -11,9 +11,9 @@ public static class EssayGradingPreviewEndpoints
     private static bool Enabled(IConfiguration c)=>EssayAttemptSubmission.Enabled(c)&&c.GetValue<bool>("Training:EnableEssayGradingPreview");
     private static IResult Disabled()=>Api.Error(503,"ESSAY_GRADING_DISABLED","申论专用复核预览尚未开放");
 
-    public static IEndpointRouteBuilder MapEssayGradingPreviewEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapEssayGradingPreviewEndpoints(this IEndpointRouteBuilder app,string routePattern=Root)
     {
-        app.MapGet(Root,async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
+        app.MapGet(routePattern,async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
             var account=await Api.Auth(request,db,Api.Now());if(account is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();
@@ -24,13 +24,13 @@ public static class EssayGradingPreviewEndpoints
             var resolved=await EssayGradingPreparation.BuildAsync(db,account.Id,recordGid,questionGid,answer.UserAnswer,AiHolisticReport.DefaultMode,null,null,request.HttpContext.RequestAborted);
             if(resolved is null)return Api.Error(409,"ESSAY_CONFIG_CONFLICT","申论尝试尚未完成交卷或冻结配置校验失败");
             return Results.Json(new{answer=RecordStore.ToDto(answer),referenceAnswer=resolved.ReferenceAnswer,referenceRubric=Api.ParseJson(resolved.Rubric,null),
-                binding=resolved.EssayBinding,previewOnly=true,learningEnabled=false},JsonSerializerOptions.Web);
+                binding=resolved.EssayBinding,previewOnly=!EssayLearningEndpoints.IsClient(request.HttpContext),learningEnabled=EssayLearningEndpoints.IsClient(request.HttpContext)},JsonSerializerOptions.Web);
         });
-        app.MapPost(Root+"/suggest/preview",(HttpRequest r,QBankDbContext db,string recordGid,string questionGid,IConfiguration c)=>
+        app.MapPost(routePattern+"/suggest/preview",(HttpRequest r,QBankDbContext db,string recordGid,string questionGid,IConfiguration c)=>
             AiGradingActions.SingleAsync(r,db,recordGid,questionGid,true,true));
-        app.MapPost(Root+"/suggest",(HttpRequest r,QBankDbContext db,string recordGid,string questionGid,IConfiguration c)=>
+        app.MapPost(routePattern+"/suggest",(HttpRequest r,QBankDbContext db,string recordGid,string questionGid,IConfiguration c)=>
             AiGradingActions.SingleAsync(r,db,recordGid,questionGid,false,true));
-        app.MapPost(Root+"/confirm",async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
+        app.MapPost(routePattern+"/confirm",async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>
         {
             var account=await Api.Auth(request,db,Api.Now());if(account is null)return Api.Unauthorized();
             if(!Enabled(config))return Disabled();

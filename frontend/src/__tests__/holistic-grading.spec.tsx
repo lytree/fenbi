@@ -1,5 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {mount,flushPromises} from '@vue/test-utils'
+const modal=vi.hoisted(()=>vi.fn())
+vi.mock('../features/editor/grading-confirmation',()=>({confirmGradingAction:modal}))
 const api=vi.hoisted(()=>({preview:vi.fn(),suggest:vi.fn(),confirm:vi.fn(),jobPreview:vi.fn(),job:vi.fn(),jobs:vi.fn()}))
 vi.mock('../shared/api/server-api',()=>({
   loadServerSession:()=>({baseUrl:'http://isolated',identifier:'qa',accountId:'account-a',token:'qa-token'}),
@@ -48,7 +50,7 @@ describe('整题判卷与逐次授权',()=>{
     expect(wrapper.text()).toContain('16 / 20');expect(wrapper.text()).toContain('示范答案（AI 生成，非官方答案）');expect(wrapper.text()).toContain('原文定位')
   })
   it('单题先预览，取消不外发；确认后仅发 token，AI 16 可人工改18且不传分项',async()=>{
-    const confirm=vi.spyOn(window,'confirm').mockReturnValue(false)
+    const confirm=modal.mockReturnValue(false)
     const w=mount(LearningGrading,{props:{answer:ans(),recordGid:'r1',onRefresh:vi.fn(async()=>{}),onRetry:vi.fn()}})
     const btn=()=>w.findAll('button').find(b=>b.text()==='批改本题')!
     await btn().trigger('click');await flushPromises()
@@ -72,7 +74,7 @@ describe('整题判卷与逐次授权',()=>{
     expect(()=>gradeDispatchConfirmation({...p,previewToken:''},items,true,'',true)).toThrow('外发预览')
   })
   it('整卷仅确认有效待评建议，跳过已确认、无建议；部分失败不自动重发',async()=>{
-    const confirm=vi.spyOn(window,'confirm').mockReturnValue(true)
+    const confirm=modal.mockReturnValue(true)
     const record={gid:'r1',status:'done',answers:[ans({aiSuggestion:suggestion}),ans({gid:'q2',no:2,rev:2,aiSuggestion:suggestion}),ans({gid:'q3',no:3}),ans({gid:'q4',no:4,reviewStatus:'confirmed',aiSuggestion:suggestion})]} as LearningRecord
     api.confirm.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('REVISION_CONFLICT'))
     const w=mount(LearningGradingBatch,{props:{record,onRefresh:vi.fn(async()=>{})}})

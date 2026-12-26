@@ -116,6 +116,19 @@ public static class DatabaseSetup
                   REFERENCES private_answer_page_sets(account_id,record_gid,question_gid) ON DELETE CASCADE
             );
             """.Replace("PRIVATE_BINARY_TYPE", privateBinaryType));
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS private_answer_transfer_receipts(
+                account_id TEXT NOT NULL, record_gid TEXT NOT NULL, question_gid TEXT NOT NULL,
+                source_center_id TEXT NOT NULL, source_account_id TEXT NOT NULL,
+                source_key_fingerprint TEXT NOT NULL, target_center_id TEXT NOT NULL,
+                commitment_fingerprint TEXT NOT NULL, package_sha256 TEXT NOT NULL,
+                signed_payload_base64 TEXT NOT NULL, signature_base64 TEXT NOT NULL,
+                public_key_pem TEXT NOT NULL, introduced_commitment INTEGER NOT NULL, imported_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id, record_gid, question_gid),
+                FOREIGN KEY(account_id,record_gid,question_gid)
+                  REFERENCES private_answer_page_sets(account_id,record_gid,question_gid) ON DELETE CASCADE
+            );
+            """);
         // S1 private editor-only essay drafts and immutable snapshots, both providers.
         db.Database.ExecuteSqlRaw("""
             CREATE TABLE IF NOT EXISTS essay_configuration_drafts(

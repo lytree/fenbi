@@ -1,3 +1,4 @@
+import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
 import {observeStudyGeneration} from '../../features/learning/study-recovery'
 import {webState,flushWebState} from '../../shared/api/web-state'
 import StudyExportPanel from './StudyExportPanel'
@@ -496,6 +497,7 @@ export default defineComponent({
 
           {s.pendingReview > 0 ? <div class="lr-notice" role="status">还有 {s.pendingReview} 道主观题待人工评分；这些题没有按错误或 0 分定案，教师确认后这里会自动更新。</div> : null}
           {s.pendingReview > 0 && <LearningGradingBatch key={r.gid} record={r} onRefresh={async()=>{const pos=position.value;await refresh();position.value=pos}}/>}
+          {r.sourceKey==='private-paper'&&r.status==='done'&&<PrivateRecordTransferPanel key={'record-transfer:'+r.gid} mode="export" record={r}/>}
           {s.pendingKey > 0 ? <div class="lr-notice is-warning">有 {s.pendingKey} 道题缺少可用标准答案或题目版本快照；保留原答案与原客户端结果，需人工核对，未按新答案直接判错。</div> : null}
           {r.summaryStale ? <div class="lr-notice is-warning">逐题成绩已更新，记录汇总正在刷新；请稍后重新读取总分。</div> : null}
 

@@ -15,7 +15,7 @@ import { readFullQuery } from '../../shared/ui/fullview'
 import { learningApi, type LearningRecordSummary } from '../../features/learning/learning-api'
 import {
   learningRoute, openLearningLibrary, openLearningReport,
-  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openLearningCalc, openLearningContrast, contrastRecommendation,
+  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openLearningCalc, openLearningContrast, contrastRecommendation, openLearningEssay,
 } from '../../features/learning/learning-shell'
 import { startLearningExam, readLastLearningSession, type LearningStartOptions } from '../../features/learning/learning-session'
 import {newSessionId,loadDraft,writeDraftPointer} from '../../features/exam/exam-draft'
@@ -30,6 +30,8 @@ import LearningCalc from './LearningCalc'
 import ContrastStudy from './ContrastStudy'
 import {contrastApi,sameOriginSession,supportsContrast} from '../../features/learning/contrast-study'
 import LearningExam from './LearningExam'
+import EssayCatalogPreview from '../editor/EssayCatalogPreview'
+import {essayCapability} from '../../features/learning/essay-client'
 import LearningReport from './LearningReport'
 
 import FullView from '../layout/FullView'
@@ -82,6 +84,7 @@ export default defineComponent({
     const resolvingRecord = ref(false)
     const paceEnabled=ref(false)
     const contrastEnabled=ref(false),contrastChecked=ref(false)
+    const essayEnabled=ref(false),essayChecked=ref(false)
     const paceSetup=ref<{questions:Question[];title:string;options:LearningStartOptions&{paceRequested?:boolean;durationMin?:number}}>()
     let paceRetryTimer:number|undefined
 
@@ -92,6 +95,9 @@ export default defineComponent({
       refreshRecovery()
       const namedSession = loadServerSession()
       if (namedSession) {void registerLearningClient(namedSession).catch(() => {});void paceCapability(namedSession).then(supported=>paceEnabled.value=supported)}
+      essayEnabled.value=false;essayChecked.value=false
+      if(namedSession)void essayCapability(namedSession).then(c=>{if(loadServerSession()?.token===namedSession.token)essayEnabled.value=!!c}).finally(()=>essayChecked.value=true)
+      else essayChecked.value=true
       contrastEnabled.value=false;contrastChecked.value=false
       const contrastSession=sameOriginSession()
       if(contrastSession)void contrastApi(contrastSession).capabilities().then(c=>contrastEnabled.value=supportsContrast(c)).catch(()=>{}).finally(()=>contrastChecked.value=true)
@@ -252,7 +258,7 @@ export default defineComponent({
     const mainSection = computed(() => {
       if (learningRoute.view === 'report' || learningRoute.view === 'study' && learningRoute.studyTab === 'records' || learningRoute.view === 'library' && learningRoute.tab === 'records') return 'records'
       if (learningRoute.view === 'study' && learningRoute.studyTab === 'review' || learningRoute.view === 'library' && ['wrong','favorites','mastered'].includes(learningRoute.tab)) return 'review'
-      if (['library','training','recite','calc','contrast','exam'].includes(learningRoute.view)) return 'practice'
+      if (['library','training','recite','calc','contrast','exam','essay'].includes(learningRoute.view)) return 'practice'
       return 'study'
     })
     const isPractice = computed(() => mainSection.value === 'practice' && learningRoute.view !== 'exam')
@@ -314,6 +320,7 @@ export default defineComponent({
               <button class={learningRoute.view === 'recite' ? 'on' : ''} onClick={()=>openLearningReciteDirectory()}>背诵学习</button>
               <button class={learningRoute.view === 'calc' ? 'on' : ''} onClick={()=>openLearningCalc()}>计算练习</button>
               {contrastEnabled.value?<button class={learningRoute.view==='contrast'?'on':''} onClick={()=>openLearningContrast()}>实词辨析</button>:null}
+              {essayEnabled.value?<button class={learningRoute.view==='essay'?'on':''} onClick={()=>openLearningEssay()}>申论训练</button>:null}
             </nav> : null}
             {isReview.value ? <nav class="la-context-nav" aria-label="复习栏目">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'wrong' ? 'on' : ''} onClick={()=>openLearningLibrary('wrong')}>错题</button>
@@ -355,6 +362,7 @@ export default defineComponent({
               />
             ) : null}
             {learningRoute.view==='contrast'?(contrastEnabled.value?<ContrastStudy enabled={true} recommendation={contrastRecommendation.value}/>:<div class="learning-empty" role="status"><h2>{contrastChecked.value?'当前服务尚未开放实词辨析':'正在检查服务能力'}</h2><button class="ghost" onClick={()=>openLearningReciteDirectory()}>返回背诵目录</button></div>):null}
+            {learningRoute.view==='essay'?(essayEnabled.value?<EssayCatalogPreview access="client" initialRecordGid={learningRoute.recordGid} onRecordChange={(id:string)=>openLearningEssay(id)}/>:<div class="learning-empty" role="status"><h2>{essayChecked.value?'当前服务尚未开放申论训练':'正在检查申论服务能力'}</h2><button class="ghost" onClick={()=>openLearningLibrary('papers')}>返回练习</button></div>):null}
             {learningRoute.view === 'calc' ? (
               <LearningCalc embeddedNavigation />
             ) : null}

@@ -28,6 +28,8 @@ public static class ClientEndpointCatalog
         app.MapVisualSceneReviewEndpoints();
         app.MapPrivateAnswerPageEndpoints();
         app.MapPrivateAnswerPackageEndpoints();
+        app.MapPrivateAnswerTransferEndpoints();
+        app.MapPrivateAnswerRecordTransferEndpoints();
         app.MapRecordBackupEndpoints();
         app.MapReviewEndpoints();
         app.MapSyncEndpoints();

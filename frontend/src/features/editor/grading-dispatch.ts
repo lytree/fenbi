@@ -1,3 +1,4 @@
+import {confirmGradingAction} from './grading-confirmation'
 import { isGradeReportMode, REPORT_MODE_LABEL, type GradeReportMode } from './grading-evidence'
 import { loadServerSession,serverPreviewAiJob,serverCreateAiJob,type AiJob,type ServerSession,type GradeBatchItem,type GradeDispatchPreview } from '../../shared/api/server-api'
 
@@ -59,7 +60,7 @@ export function gradeDispatchConfirmation(
 }
 
 /** Retry only known unsuccessful immutable versions via a fresh authorization. */
-export async function retryGradeJob(auth:ServerSession,job:AiJob,confirm:(message:string)=>boolean=window.confirm.bind(window)):Promise<number>{
+export async function retryGradeJob(auth:ServerSession,job:AiJob,confirm:(message:string)=>boolean|Promise<boolean>=confirmGradingAction):Promise<number>{
   const rows=job.items.filter(x=>['failed','interrupted'].includes(x.state))
   const eligible=rows.filter(x=>Number.isInteger(x.baseRev)&&x.baseRev!>0&&isGradeReportMode(x.reportMode)&&(typeof x.includeMaterial==='boolean'||x.includeMaterial===0||x.includeMaterial===1))
   if(!eligible.length)throw new Error('旧任务或已改变的作答版本，请逐题重新预览批改。')
@@ -71,7 +72,8 @@ export async function retryGradeJob(auth:ServerSession,job:AiJob,confirm:(messag
     const preview=await serverPreviewAiJob(auth,items,options)
     const prompt=gradeDispatchConfirmation(preview,items,options.includeMaterial,options.reportMode,true)
     if(loadServerSession()?.token!==auth.token||loadServerSession()?.baseUrl!==auth.baseUrl)throw new Error('账号已变化，请重新预览。')
-    if(!confirm(prompt))continue
+    if(!await confirm(prompt))continue
+    if(loadServerSession()?.token!==auth.token||loadServerSession()?.baseUrl!==auth.baseUrl)throw new Error('账号已变化，请重新预览')
     await serverCreateAiJob(auth,items,{...options,previewToken:preview.previewToken})
   }
   return rows.length-eligible.length

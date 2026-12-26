@@ -305,6 +305,7 @@ export async function restoreLearningDraft(confirmedDraft?:ExamDraft): Promise<b
 
 
 function contentFingerprint(): string {
+  if(privatePractice())return exam.paperGid+':private-paper:'+exam.questions.map(questionGidOf).filter(Boolean).join(',')
   if (sessionContentFingerprint) return sessionContentFingerprint
   const sheet = currentSheet() as { contentRev?: number } | null
   const gids = exam.questions.map(questionGidOf).filter(Boolean).join(',')

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using System.Security.Cryptography;
 using Npgsql;
 using QBank.Server.Data;
 using QBank.Server.Data.Entities;
@@ -18,7 +20,7 @@ public sealed class PrivateOriginalFullBackupTests
         using var data=bitmap.Encode(SKEncodedImageFormat.Png,100);
         return data.ToArray();
     }
-    private static async Task<(byte[][] Originals,string Token,string Generation)> Seed(QBankDbContext db)
+    private static async Task<(byte[][] Originals,string Token,string Generation,PrivateAnswerTransferReceiptRow Provenance,int AnswerRev,int RecordRev)> Seed(QBankDbContext db)
     {
         DatabaseSetup.Initialize(db);
         db.Accounts.Add(new Account{Id="owner",Identifier="synthetic-backup"});
@@ -51,9 +53,41 @@ public sealed class PrivateOriginalFullBackupTests
         var result=await GradingService.ConfirmManualAsync(db,"owner","record","question",18,"合成复核",null,row.Rev,"owner",now+4);
         Assert.Null(result.Error);Assert.Equal(18,result.Answer!.Earned);
         var token=(await AiGradingAuthorization.IssueAsync(db,"owner","record-grading","old-authorization",now+5))!;
-        return (images,token,await StudyRestoreGeneration.LoadAsync(db));
+        // Real signed, pinned-key package restoration into an existing trusted commitment. The generated private
+        // key lives only in this fixture's memory; the backup contains signature/payload/public key and no secret.
+        using var signingKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        const string config="Training:PrivateOriginalTransfer:";
+        var sourceConfig=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            [config+"CenterId"]="backup-source",
+            [config+"SigningPrivateKeyPem"]=signingKey.ExportPkcs8PrivateKeyPem(),
+            [config+"Outgoing:0:SourceAccountId"]="owner",
+            [config+"Outgoing:0:TargetCenterId"]="backup-target",
+            [config+"Outgoing:0:TargetAccountId"]="owner"
+        }).Build();
+        var targetConfig=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            [config+"CenterId"]="backup-target",
+            [config+"Incoming:0:SourceCenterId"]="backup-source",
+            [config+"Incoming:0:SourceAccountId"]="owner",
+            [config+"Incoming:0:TargetAccountId"]="owner",
+            [config+"Incoming:0:SourcePublicKeyPem"]=signingKey.ExportSubjectPublicKeyInfoPem()
+        }).Build();
+        await using(var transferTx=await db.Database.BeginTransactionAsync())
+        {
+            await StudySync.LockOwnerAsync(db,"owner");
+            var zip=await PrivateAnswerTransfer.ExportAsync(db,sourceConfig,"owner","record","question","backup-target","owner",now+6,default);
+            var parsed=await PrivateAnswerTransfer.ParseAsync(zip,targetConfig,"owner",now+7,default);
+            var restore=await PrivateAnswerTransfer.ImportAsync(db,targetConfig,"owner",parsed,true,now+8,default);
+            Assert.Equal(2,restore.ExistingPages);Assert.False(restore.IntroducesCommitment);
+            await transferTx.CommitAsync();
+        }
+        var receipt=await db.PrivateAnswerTransferReceipts.AsNoTracking().SingleAsync();
+        var finalAnswer=await db.RecordAnswers.AsNoTracking().SingleAsync();
+        var finalRecord=await db.Records.AsNoTracking().SingleAsync();
+        return (images,token,await StudyRestoreGeneration.LoadAsync(db),receipt,finalAnswer.Rev,finalRecord.Rev);
     }
-    private static async Task Verify(QBankDbContext db,(byte[][] Originals,string Token,string Generation) expected)
+    private static async Task Verify(QBankDbContext db,(byte[][] Originals,string Token,string Generation,PrivateAnswerTransferReceiptRow Provenance,int AnswerRev,int RecordRev) expected)
     {
         Assert.NotEqual(expected.Generation,await StudyRestoreGeneration.LoadAsync(db));
         Assert.False(await AiGradingAuthorization.ConsumeAsync(db,"owner","record-grading","old-authorization",expected.Token,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
@@ -65,6 +99,30 @@ public sealed class PrivateOriginalFullBackupTests
         Assert.Equal(expected.Originals[0],originals![0].Bytes);Assert.Equal(expected.Originals[1],originals[1].Bytes);
         Assert.Equal(18,(await db.RecordAnswers.SingleAsync()).Earned);
         Assert.Equal(18,(await db.Records.SingleAsync()).Score);
+        Assert.Equal(expected.AnswerRev,(await db.RecordAnswers.SingleAsync()).Rev);
+        Assert.Equal(expected.RecordRev,(await db.Records.SingleAsync()).Rev);
+        var restoredOrigin=await db.PrivateAnswerTransferReceipts.AsNoTracking().SingleAsync();
+        var originalOrigin=expected.Provenance;
+        Assert.Equal(originalOrigin.AccountId,restoredOrigin.AccountId);
+        Assert.Equal(originalOrigin.RecordGid,restoredOrigin.RecordGid);
+        Assert.Equal(originalOrigin.QuestionGid,restoredOrigin.QuestionGid);
+        Assert.Equal(originalOrigin.SourceCenterId,restoredOrigin.SourceCenterId);
+        Assert.Equal(originalOrigin.SourceAccountId,restoredOrigin.SourceAccountId);
+        Assert.Equal(originalOrigin.SourceKeyFingerprint,restoredOrigin.SourceKeyFingerprint);
+        Assert.Equal(originalOrigin.TargetCenterId,restoredOrigin.TargetCenterId);
+        Assert.Equal(originalOrigin.CommitmentFingerprint,restoredOrigin.CommitmentFingerprint);
+        Assert.Equal(originalOrigin.PackageSha256,restoredOrigin.PackageSha256);
+        Assert.Equal(originalOrigin.ImportedAt,restoredOrigin.ImportedAt);
+        Assert.Equal(originalOrigin.IntroducedCommitment,restoredOrigin.IntroducedCommitment);
+        Assert.Equal(originalOrigin.SignedPayloadBase64,restoredOrigin.SignedPayloadBase64);
+        Assert.Equal(originalOrigin.SignatureBase64,restoredOrigin.SignatureBase64);
+        Assert.Equal(originalOrigin.PublicKeyPem,restoredOrigin.PublicKeyPem);
+        Assert.DoesNotContain("PRIVATE KEY",restoredOrigin.PublicKeyPem);
+        using var originKey=ECDsa.Create();
+        originKey.ImportFromPem(restoredOrigin.PublicKeyPem);
+        Assert.Equal(restoredOrigin.SourceKeyFingerprint,PrivateAnswerPages.Fingerprint(originKey.ExportSubjectPublicKeyInfo()));
+        Assert.True(originKey.VerifyData(Convert.FromBase64String(restoredOrigin.SignedPayloadBase64),
+            Convert.FromBase64String(restoredOrigin.SignatureBase64),HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
         Assert.Empty(await db.MediaFiles.ToListAsync());
     }
 
@@ -76,7 +134,7 @@ public sealed class PrivateOriginalFullBackupTests
         {
             QBankDbContext Open(string path)=>new(new DbContextOptionsBuilder<QBankDbContext>().UseSqlite($"Data Source={path};Pooling=False").Options);
             var archive=Path.Combine(temp.FullName,"system.zip");
-            (byte[][] Originals,string Token,string Generation) expected;
+            (byte[][] Originals,string Token,string Generation,PrivateAnswerTransferReceiptRow Provenance,int AnswerRev,int RecordRev) expected;
             await using(var source=Open(Path.Combine(temp.FullName,"source.sqlite")))
             {expected=await Seed(source);await FullBackup.CreateAsync(source,temp.FullName,archive,"");}
             var destination=Path.Combine(temp.FullName,"restored");
@@ -103,7 +161,7 @@ public sealed class PrivateOriginalFullBackupTests
             string Conn(string database)=>new NpgsqlConnectionStringBuilder(admin.ConnectionString){Database=database,SearchPath="public",Pooling=false}.ConnectionString;
             QBankDbContext Open(string database)=>new(new DbContextOptionsBuilder<QBankDbContext>().UseNpgsql(Conn(database)).Options);
             var archive=Path.Combine(temp.FullName,"system.zip");
-            (byte[][] Originals,string Token,string Generation) expected;
+            (byte[][] Originals,string Token,string Generation,PrivateAnswerTransferReceiptRow Provenance,int AnswerRev,int RecordRev) expected;
             await using(var source=Open(sourceName))
             {expected=await Seed(source);await FullBackup.CreateAsync(source,temp.FullName,archive,Environment.GetEnvironmentVariable("QBANK_STUDY_TEST_PG_DUMP")!);}
             await FullBackup.RestoreAsync(archive,Path.Combine(temp.FullName,"restored"),"postgresql",Conn(targetName),Environment.GetEnvironmentVariable("QBANK_STUDY_TEST_PG_RESTORE")!);

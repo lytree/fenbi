@@ -20,6 +20,7 @@ builder.Services.AddDbContextPool<QBankDbContext>(
     poolSize: 8);
 builder.Services.AddSingleton(_ => new MediaStore(mediaPath));
 builder.Services.AddHttpClient("grading-ai").ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
+builder.Services.AddHttpClient("visual-model", client=>client.Timeout=TimeSpan.FromSeconds(20)).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
 builder.Services.AddHostedService<AiGradingWorker>();
 builder.Services.AddHostedService<EssayAttemptExpiryWorker>();
 // 题库导入 / 媒体上传不限制 multipart 体积（请求体上限在下面一并放开）。

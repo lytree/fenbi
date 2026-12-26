@@ -1,0 +1,308 @@
+package com.lytree.qbank.ui.essay
+
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.ContextThemeWrapper
+import android.view.View
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
+import com.lytree.qbank.R
+import com.lytree.qbank.data.ai.AiSuggestion
+import com.lytree.qbank.data.cloud.*
+import com.lytree.qbank.databinding.ActivityEssayLearningBinding
+import com.lytree.qbank.engine.EssayTrainingPolicy
+import com.lytree.qbank.ui.layout.applyNavBarBottomPadding
+import com.lytree.qbank.ui.render.MaterialRenderer
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.widget.FbSettingRow
+import kotlinx.coroutines.*
+import java.util.Locale
+import java.util.UUID
+
+/** Dedicated personal S6 text training. Ordinary exam and private-paper records are never written here. */
+class EssayLearningActivity:AppCompatActivity(){
+    private lateinit var b:ActivityEssayLearningBinding
+    private val api by lazy{EssayLearningClient(this)}
+    private lateinit var session:CloudSync.Session
+    private lateinit var journal:EssayLocalJournal
+    private var catalog:EssayLearningClient.Catalog?=null
+    private var snapshot:EssayLearningClient.Snapshot?=null
+    private var gid=""
+    private var selected=""
+    private var busy=false
+    private var polling=false
+    private var online=false
+    private var applying=false
+    private var showingCatalog=true
+    private var rendered=""
+    private var navKey=""
+    private var reviewed=""
+    private var initialized=false
+    private val local=linkedMapOf<String,EssayLocalJournal.LocalDraft>()
+    private val persisted=linkedMapOf<String,EssayLocalJournal.LocalDraft>()
+    private val storageLock=Any()
+    private val handler=Handler(Looper.getMainLooper())
+    private val storeRunnable=Runnable{persistCurrentMessage()}
+    companion object{const val RECORD="essay_record_gid"}
+    override fun onCreate(state:Bundle?){
+        super.onCreate(state)
+        b=ActivityEssayLearningBinding.inflate(layoutInflater);setContentView(b.root);b.bottomBar.applyNavBarBottomPadding()
+        b.titleBar.setTitle("申论专用训练");b.titleBar.onBack={back()}
+        onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){override fun handleOnBackPressed(){back()}})
+        b.answer.filters=arrayOf(android.text.InputFilter.LengthFilter(120000))
+        b.answer.doAfterTextChanged{value->
+            val s=snapshot?:return@doAfterTextChanged
+            if(applying||!s.attempt.canEdit()||selected.isBlank())return@doAfterTextChanged
+            val d=s.drafts[selected]
+            val base=local[selected]?:EssayLocalJournal.LocalDraft("",s.attempt.revision,d?.revision?:0)
+            local[selected]=base.copy(text=value?.toString().orEmpty())
+            b.receipt.text="本机未收文字；加密草稿保存中"
+            handler.removeCallbacks(storeRunnable);handler.postDelayed(storeRunnable,250)
+            updateWordCount();updateControls()
+        }
+        b.save.setOnClickListener{saveDraft()};b.submit.setOnClickListener{submitAttempt()}
+        b.resolveConflict.setOnClickListener{resolveConflict()};b.discardDraft.setOnClickListener{discardDraft()}
+        b.review.setOnClickListener{readReview()};b.refresh.setOnClickListener{if(showingCatalog)loadCatalog()else lifecycleScope.launch{refreshSnapshot(true)}}
+        val active=CloudSync.load(this)
+        if(active==null||active.accountId.isNullOrBlank()){status("请连接并登录中心后使用申论专用训练",true);b.refresh.isEnabled=false;return}
+        session=active;journal=EssayLocalJournal(this,session);initialized=true
+        gid=state?.getString(RECORD)?:intent.getStringExtra(RECORD).orEmpty();selected=state?.getString("question").orEmpty()
+        if(gid.isBlank())loadCatalog()else openAttempt(gid)
+        lifecycleScope.launch{
+            while(isActive){delay(250);if(!showingCatalog)updateControls()}
+        }
+        lifecycleScope.launch{
+            while(isActive){delay(2000);if(!showingCatalog&&snapshot?.attempt?.submitted!=true)refreshSnapshot(false)}
+        }
+    }
+    override fun onSaveInstanceState(out:Bundle){out.putString(RECORD,gid);out.putString("question",selected);super.onSaveInstanceState(out)}
+    override fun onPause(){super.onPause();handler.removeCallbacks(storeRunnable);persistCurrentMessage()}
+    override fun onDestroy(){handler.removeCallbacks(storeRunnable);super.onDestroy()}
+    private fun status(text:String,error:Boolean=false){b.status.text=text;b.status.setTextColor(getColor(if(error)R.color.fb_danger else R.color.fb_text_secondary))}
+    private fun checkOwner()=initialized&&CloudSync.load(this)==session
+    private fun run(label:String,work:suspend()->Unit){
+        if(busy||!checkOwner())return
+        busy=true;status(label);updateControls()
+        lifecycleScope.launch{
+            try{work()}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){status(e.message?:"中心操作未确认",true)}
+            finally{busy=false;updateControls()}
+        }
+    }
+    private fun loadCatalog(){
+        showingCatalog=true;gid="";snapshot=null;selected="";local.clear();persisted.clear();rendered="";reviewed=""
+        b.titleBar.setTitle("申论专用训练");b.titleBar.setTimer(null);b.catalog.visibility=View.VISIBLE;b.attempt.visibility=View.GONE
+        run("正在读取中心申论目录…"){
+            catalog=api.catalog(session)
+            val stat=runCatching{api.statistics(session)}.getOrNull()
+            val pending=withContext(Dispatchers.IO){journal.pendingStart()}
+            renderCatalog(stat,pending)
+            online=true;status("专用训练由中心收件及计时；普通题库记录不参与")
+        }
+    }
+    private fun renderCatalog(stat:org.json.JSONObject?,pending:EssayLearningClient.Start?){
+        b.catalog.removeAllViews()
+        fun section(text:String){b.catalog.addView(TextView(this).apply{this.text=text;setTextColor(getColor(R.color.fb_text_title));textSize=16f;setTypeface(typeface,android.graphics.Typeface.BOLD);setPadding(0,dp(16),0,dp(6))})}
+        fun row(title:String,summary:String,action:()->Unit){b.catalog.addView(FbSettingRow(this).apply{setTitle(title);setSummary(summary);showOpenLabel();setOnClickListener{if(!busy)action()}})}
+        if(stat!=null){
+            section("独立申论统计")
+            val modes=stat.optJSONArray("modes")
+            if(modes!=null)for(i in 0 until modes.length()){
+                val m=modes.getJSONObject(i)
+                b.catalog.addView(TextView(this).apply{text=(if(m.optString("mode")=="simulation")"严格模拟" else "专项练习")+"："+m.optInt("submitted")+"/"+m.optInt("attempts")+" 已交卷，进行中 "+m.optInt("active");setTextColor(getColor(R.color.fb_text_secondary))})
+            }
+        }
+        if(pending!=null)row("核对上次未确认启动","使用同一启动标识，不会重复建卷"){start(pending)}
+        section("已发布申论试卷")
+        val papers=catalog?.papers.orEmpty()
+        if(papers.isEmpty())b.catalog.addView(TextView(this).apply{text="暂无已发布申论配置";setTextColor(getColor(R.color.fb_text_secondary))})
+        papers.forEach{p->row(p.name,p.questions.size.toString()+" 题 · 严格模拟 "+p.durationMinutes+" 分钟"){chooseMode(p)}}
+        section("专用尝试 / 跨端续做")
+        catalog?.attempts.orEmpty().forEach{a->row(a.name,(if(a.mode=="simulation")"严格模拟" else "专项练习")+" · "+when(a.state){"submitted"->"已交卷 / 复核";"active"->"进行中";else->"等待冻结"}){openAttempt(a.gid)}}
+    }
+    private fun chooseMode(p:EssayLearningClient.Paper){
+        FbDialog.list(this,p.name,arrayOf("专项练习（不限时）","严格模拟（整卷，中心计时）")){i->
+            if(i==0){
+                val options=arrayOf("整卷练习")+p.questions.map{"第 "+(it.position+1)+" 题 · "+it.full/100.0+" 分"}.toTypedArray()
+                FbDialog.list(this,"选择练习题集",options){n->
+                    val ids=if(n==0)p.questions.map{it.gid}else listOf(p.questions[n-1].gid)
+                    start(EssayLearningClient.Start(p.gid,p.revision,UUID.randomUUID().toString(),"practice",ids))
+                }
+            }else FbDialog.confirm(this,"严格模拟由中心立即开始计时，截止不会延长。仅服务器已收文字计入答卷，本机未收文字不自动补传。",okText="确认开始",cancelText="取消",onOk={
+                start(EssayLearningClient.Start(p.gid,p.revision,UUID.randomUUID().toString(),"simulation",emptyList()))
+            })
+        }
+    }
+    private fun start(request:EssayLearningClient.Start)=run("中心正在开始专用尝试…"){
+        withContext(Dispatchers.IO){journal.preserveStart(request)}
+        val a=api.start(session,request)
+        withContext(Dispatchers.IO){journal.clearStart(request)}
+        busy=false;openAttempt(a.gid)
+    }
+    private fun openAttempt(id:String){
+        showingCatalog=false;gid=id;snapshot=null;online=false;rendered="";reviewed="";local.clear();persisted.clear();selected=""
+        b.catalog.visibility=View.GONE;b.attempt.visibility=View.VISIBLE
+        b.titleBar.setTitle("申论答题卡")
+        lifecycleScope.launch{refreshSnapshot(true)}
+    }
+    private suspend fun refreshSnapshot(manual:Boolean){
+        if(gid.isBlank()||showingCatalog||busy||polling||!checkOwner())return
+        val id=gid;polling=true
+        if(manual)status("正在核对中心答卷…")
+        try{
+            val next=api.snapshot(session,id)
+            if(gid!=id||showingCatalog)return
+            val saved=withContext(Dispatchers.IO){next.questions.associate{q->q.gid to journal.draft(id,q.gid)}}
+            if(gid!=id||showingCatalog)return
+            next.questions.forEach{q->
+                val previous=local[q.gid]?:saved[q.gid]
+                saved[q.gid]?.let{persisted[q.gid]=it}
+                val remote=next.drafts[q.gid]
+                if(previous!=null&&remote!=null&&remote.revision==previous.draftRev+1&&remote.text==previous.text){
+                    local.remove(q.gid);persisted.remove(q.gid);withContext(Dispatchers.IO){journal.clearIf(id,q.gid,previous)}
+                }else if(previous!=null)local[q.gid]=previous
+            }
+            snapshot=next;online=true
+            if(next.questions.none{it.gid==selected})selected=next.questions.first().gid
+            renderAttempt()
+            if(manual||next.attempt.submitted)status(if(next.attempt.submitted)"中心已冻结；仅服务器已收文字和原稿计入答卷" else "以中心收件与截止为准")
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){
+            online=false
+            if(e is EssayLearningClient.Failure&&e.status in listOf(401,403,404,503)){snapshot=null;b.material.removeAllViews();b.stem.removeAllViews();applying=true;b.answer.setText("");applying=false}
+            status("中心未核对；未收文字保留、不自动发送："+(e.message?:"请重新连接"),true)
+        }finally{polling=false;updateControls()}
+    }
+    private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+    private fun currentQuestion()=snapshot?.questions?.firstOrNull{it.gid==selected}
+    private fun renderAttempt(){
+        val s=snapshot?:return;val q=currentQuestion()?:return
+        b.progress.text=(if(s.attempt.mode=="simulation")"严格模拟" else "专项练习（不限时）")+" · 第 "+(q.position+1)+"/"+s.questions.size+" 题"
+        val navState=s.questions.joinToString(","){it.gid}+":"+selected
+        if(navKey!=navState){navKey=navState;b.nav.removeAllViews()
+        s.questions.forEach{item->
+            val nav=MaterialButton(ContextThemeWrapper(this,R.style.FbGhostButton)).apply{
+                text=(item.position+1).toString();isSelected=item.gid==selected;contentDescription="第 "+(item.position+1)+" 题"
+                setOnClickListener{if(!busy){persistCurrentMessage();selected=item.gid;rendered="";reviewed="";renderAttempt()}}
+            };b.nav.addView(nav,android.widget.LinearLayout.LayoutParams(dp(52),dp(48)))
+        }}
+        if(rendered!=q.gid){
+            rendered=q.gid;b.material.removeAllViews();b.stem.removeAllViews()
+            if(q.material.isNotBlank())MaterialRenderer.render(this,b.material,q.material,false)
+            MaterialRenderer.renderStemRich(this,b.stem,q.stem,false)
+            b.questionLabel.text="第 "+(q.position+1)+" 题 · "+q.full/100.0+" 分"
+            b.reviewContent.text="";b.reviewContent.visibility=View.GONE
+        }
+        val remote=s.drafts[q.gid];val own=local[q.gid]
+        val text=if(s.attempt.submitted)remote?.text.orEmpty()else own?.text?:remote?.text.orEmpty()
+        if(b.answer.text.toString()!=text){applying=true;b.answer.setText(text);applying=false}
+        updateWordCount();updateControls()
+    }
+    private fun updateWordCount(){val q=currentQuestion()?:return;b.wordCount.text="建议字数 "+q.minWords+"–"+q.maxWords+" · 当前 "+EssayTrainingPolicy.countWords(b.answer.text.toString())}
+    private fun conflict():Boolean{
+        val s=snapshot?:return false;val draft=local[selected]?:return false;val remote=s.drafts[selected]
+        return draft.attemptRev!=s.attempt.revision||draft.draftRev!=(remote?.revision?:0)
+    }
+    private fun updateControls(){
+        val active=checkOwner();if(initialized&&!active){snapshot=null;local.clear();persisted.clear();b.catalog.removeAllViews();b.material.removeAllViews();b.stem.removeAllViews();b.reviewContent.text="";b.summary.text="";applying=true;b.answer.setText("");applying=false;status("账号已切换；已隐藏原答卷",true)}
+        val s=snapshot;val can=active&&!busy&&s?.attempt?.canEdit()==true
+        b.refresh.isEnabled=active&&!busy&&!polling
+        if(showingCatalog){b.submit.visibility=View.GONE;return}
+        val a=s?.attempt
+        if(a!=null&&a.mode=="simulation"){
+            val secs=(a.remaining()+999)/1000
+            b.clock.text=if(a.submitted)"中心已冻结" else String.format(Locale.CHINA,"%02d:%02d",secs/60,secs%60)
+            if(!a.submitted&&secs==0L)status("中心截止时间已到；未收文字不能再提交，等待冻结确认")
+        }else b.clock.text=when{a==null->"中心时钟未确认";a.submitted->"中心已冻结";else->"不限时"}
+        b.answer.isEnabled=can
+        val own=local[selected];val remote=s?.drafts?.get(selected);val collided=conflict()
+        b.save.isEnabled=can&&online&&!polling&&own!=null&&!collided
+        b.save.visibility=if(a?.submitted==true)View.GONE else View.VISIBLE
+        b.receipt.text=when{
+            a==null->"中心未核对"
+            own!=null->(if(persisted[selected]==own)"本机草稿已加密保留，未获中心收件" else "本机未收文字，正在保存本机草稿")+"；中心已收版本 "+(remote?.revision?:0)
+            remote!=null->"中心已收文字 · 版本 "+remote.revision
+            else->"中心尚未收到文字"
+        }
+        b.conflictText.visibility=if((collided||a?.submitted==true)&&own!=null)View.VISIBLE else View.GONE
+        if(own!=null&&b.conflictText.visibility==View.VISIBLE)b.conflictText.text=if(a?.submitted==true)
+            "本机未收文字（不计分）：\n"+own.text else "另一端文字已变化；本机草稿仍保留。\n服务器已收文字：\n"+remote?.text.orEmpty()
+        b.resolveConflict.visibility=if(collided&&a?.submitted!=true)View.VISIBLE else View.GONE
+        b.resolveConflict.isEnabled=can&&online&&collided
+        b.discardDraft.visibility=if(own!=null)View.VISIBLE else View.GONE
+        b.discardDraft.isEnabled=!busy&&active
+        b.submit.visibility=if(a?.submitted==false)View.VISIBLE else View.GONE
+        b.submit.isEnabled=can&&online&&!polling&&local.isEmpty()
+        b.summary.visibility=if(a?.submitted==true)View.VISIBLE else View.GONE
+        if(a?.submitted==true)b.summary.text=a.answers.joinToString("\n"){item->
+            val pos=s.questions.indexOfFirst{it.gid==item.gid}+1
+            "第 "+pos+" 题："+(if(item.pending)"待复核" else if(item.hasText||item.validPages>0)"已收答卷" else "未作答")+" · 原稿 "+item.validPages+"/"+item.expectedPages+" 页"+if(item.missing.isEmpty())"" else "；缺 "+item.missing.joinToString("、")
+        }
+        b.review.visibility=if(a?.submitted==true)View.VISIBLE else View.GONE
+        b.review.isEnabled=!busy&&online&&active
+    }
+    private fun persistCurrentMessage(){
+        if(!initialized||gid.isBlank()||selected.isBlank())return
+        val d=local[selected]?:return
+        try{synchronized(storageLock){journal.save(gid,selected,d)};persisted[selected]=d;b.receipt.text="本机草稿已加密保留，未获中心收件"}
+        catch(e:Exception){status("本机草稿保存未确认："+(e.message?:"请勿离开"),true)}
+    }
+    private fun saveDraft(){
+        val s=snapshot?:return;val q=selected;val d=local[q]?:return
+        if(!s.attempt.canEdit()||!online||conflict())return
+        handler.removeCallbacks(storeRunnable);persistCurrentMessage()
+        run("等待中心文字收件…"){
+            val receipt=api.save(session,gid,q,d.attemptRev,d.draftRev,d.text)
+            withContext(Dispatchers.IO){journal.clearIf(gid,q,d)}
+            local.remove(q);persisted.remove(q)
+            // Receipt was exact for this revision; don't expose stale local text while loading next snapshot.
+            status("中心已确认文字收件 · 版本 "+receipt.revision)
+            busy=false;refreshSnapshot(true)
+        }
+    }
+    private fun resolveConflict(){
+        val s=snapshot?:return;val q=selected;val d=local[q]?:return
+        if(!conflict()||!s.attempt.canEdit())return
+        FbDialog.confirm(this,"服务器已收文字已展示。保留本机草稿并绑定当前服务器版本？之后仍需明确保存。",okText="保留并重新核对",cancelText="取消",onOk={
+            val next=d.copy(attemptRev=s.attempt.revision,draftRev=s.drafts[q]?.revision?:0)
+            local[q]=next;persistCurrentMessage();updateControls();status("已重新绑定草稿；未发送")
+        })
+    }
+    private fun discardDraft(){
+        val q=selected;val d=local[q]?:return
+        FbDialog.confirm(this,"仅清除本机尚未收件文字？中心已收文字不会修改。",okText="确认清除",cancelText="取消",onOk={
+            handler.removeCallbacks(storeRunnable)
+            run("清除本机副本…"){withContext(Dispatchers.IO){journal.clearIf(gid,q,d)};local.remove(q);persisted.remove(q);renderAttempt();status("仅清除本机未收文字")}
+        })
+    }
+    private fun submitAttempt(){
+        val s=snapshot?:return;if(!s.attempt.canEdit()||local.isNotEmpty())return
+        FbDialog.confirm(this,"确认交卷并冻结中心已收文字和原稿？未获收件的文字不会计入。",okText="确认交卷",cancelText="取消",onOk={
+            run("正在等待中心冻结确认…"){api.submit(session,gid,s.attempt.revision);busy=false;refreshSnapshot(true)}
+        })
+    }
+    private fun readReview(){
+        if(snapshot?.attempt?.submitted!=true)return
+        val q=selected
+        run("读取中心本题冻结复核…"){
+            val r=api.review(session,gid,q);if(q!=selected)return@run
+            val ai=r.suggestion?.let{runCatching{AiSuggestion.fromStoredJson(it)}.getOrNull()}
+            b.reviewContent.visibility=View.VISIBLE
+            b.reviewContent.text=(if(r.status=="confirmed")"中心人工确认： " else "暂计（尚待人工复核）： ")+r.earned+"/"+r.full+" 分"+
+                (ai?.let{"\nAI整题建议（仅参考）： "+it.suggestedScore+"/"+it.fullScore+"\n"+it.reason}.orEmpty())+
+                "\n中心已收文字：\n"+r.answer.ifBlank{"（无文字）"}+"\n参考答案：\n"+r.reference.ifBlank{"（未提供）"}
+            reviewed=q;status("中心复核只读，不修改成绩")
+        }
+    }
+    private fun back(){
+        handler.removeCallbacks(storeRunnable);persistCurrentMessage()
+        if(showingCatalog){finish();return}
+        loadCatalog()
+    }
+}

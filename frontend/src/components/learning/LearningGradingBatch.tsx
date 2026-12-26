@@ -1,3 +1,4 @@
+import {confirmGradingAction} from '../../features/editor/grading-confirmation'
 import {computed,defineComponent,ref,type PropType} from 'vue'
 import type {LearningRecord} from '../../features/learning/learning-model'
 import {gradeSuggestion,REPORT_MODE_LABEL} from '../../features/editor/grading-evidence'
@@ -28,7 +29,8 @@ export default defineComponent({
         const preview=await serverPreviewAiJob(session,items,options)
         const prompt=gradeDispatchConfirmation(preview,items,options.includeMaterial,selected,true)
         if(!active()||p.record.gid!==record||JSON.stringify(toGrade.value.map(a=>({recordGid:record,questionGid:a.gid,baseRev:a.rev})))!==JSON.stringify(items))throw new Error('答卷或账号已更新，请重新预览。')
-        if(!window.confirm(prompt))return
+        if(!await confirmGradingAction(prompt,'批量外发授权','授权本次'))return
+        if(!active()||p.record.gid!==record||JSON.stringify(toGrade.value.map(a=>({recordGid:record,questionGid:a.gid,baseRev:a.rev})))!==JSON.stringify(items))throw Error('确认期间批量范围变化，请重新预览')
         const job=await serverCreateAiJob(session,items,{...options,previewToken:preview.previewToken})
         jobsRefresh.value++;notice.value='已入队 '+job.total+' 道，跳过 '+job.skipped+' 道。'
       }catch(e){error.value=e instanceof Error?e.message:'批量初评失败'}
@@ -37,7 +39,7 @@ export default defineComponent({
     const confirm=async()=>{
       if(!session||busy.value||!active()||!toConfirm.value.length)return
       const r=p.record.gid,scope=toConfirm.value.slice(),skipped=pending.value.length-scope.length
-      if(!window.confirm('确认 '+scope.length+' 道 AI 建议为正式成绩？\n'+scope.map(x=>'第 '+x.answer.no+' 题 '+x.score+'/'+x.answer.full).join('\n')+'\n跳过 '+skipped+' 道无有效建议的待评题；已经确认的题不重复提交。'))return
+      if(!await confirmGradingAction('确认 '+scope.length+' 道 AI 建议为正式成绩？\n'+scope.map(x=>'第 '+x.answer.no+' 题 '+x.score+'/'+x.answer.full).join('\n')+'\n跳过 '+skipped+' 道无有效建议的待评题；已经确认的题不重复提交。'))return
       busy.value=true;notice.value='';error.value=''
       let ok=0; const failures:string[]=[]
       try{

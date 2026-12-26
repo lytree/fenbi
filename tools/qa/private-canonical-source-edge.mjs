@@ -1,0 +1,41 @@
+// Actual Edge browser with production static client and isolated holistic-host synthetic center.
+// Requires a pending one-page synthetic answer in the QA host; never run against formal service.
+// No formal service or real AI requests. Usage: node tools/qa/holistic-grading-edge.mjs
+import {spawn} from 'node:child_process'
+import {mkdtempSync,existsSync,readFileSync,writeFileSync,mkdirSync,unlinkSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+import assert from 'node:assert/strict'
+const root=resolve(fileURLToPath(new URL('../../',import.meta.url)))
+const frontend=join(root,'frontend')
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+const dir=mkdtempSync(join(tmpdir(),'FenbiHolisticEdge-'))
+const ep=process.env.EDGE_BINARY||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+assert(existsSync(ep))
+const origin='http://127.0.0.1:38625';const qaRoot=resolve(process.argv[2]||'');assert(qaRoot.includes('FenbiHolisticHost-'));const login=await(await fetch(origin+'/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({identifier:'qa-holistic',password:'qa-holistic-private-2026!'})})).json();const session={...login,token:login.accessToken,baseUrl:origin,identifier:'qa-holistic'};assert(session.token);const profile=join(dir,'profile');mkdirSync(profile);let proc,socket;try{
+ proc=spawn(ep,['--headless=new','--window-size=1280,900','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-sync','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{windowsHide:true,stdio:'ignore'})
+ const pf=join(profile,'DevToolsActivePort');for(let i=0;i<100&&!existsSync(pf);i++)await sleep(100)
+ const dp=Number(readFileSync(pf,'utf8').split(/\r?\n/)[0])
+ const tab=(await(await fetch('http://127.0.0.1:'+dp+'/json/list')).json()).find(x=>x.type==='page')
+ socket=new WebSocket(tab.webSocketDebuggerUrl)
+ let id=0,dialogAccept=false;const pending=new Map(),errors=[],net=[],dialogs=[]
+ socket.addEventListener('message',event=>{
+   const m=JSON.parse(event.data)
+   if(m.id){const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}}
+   if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text)
+   if(m.method==='Network.requestWillBeSent')net.push(m.params.request.url)
+   if(m.method==='Page.javascriptDialogOpening'){dialogs.push(m.params.message);void cdp('Page.handleJavaScriptDialog',{accept:dialogAccept})}
+ })
+ await new Promise((ok,no)=>{socket.addEventListener('open',ok,{once:true});socket.addEventListener('error',no,{once:true})})
+ const cdp=(method,params={})=>new Promise((resolve,reject)=>{const k=++id;pending.set(k,{resolve,reject});socket.send(JSON.stringify({id:k,method,params}))})
+ const ev=async(expression)=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value}
+ const until=async (x)=>{for(let i=0;i<200;i++){if(await ev(x).catch(()=>false))return;await sleep(80)}throw Error('timed out: '+x+' / '+await ev('document.body?.innerText'))}
+ const click=async label=>ev(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`)
+ await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable')
+ const clickFocus=async label=>ev(`(()=>{const b=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('missing '+${JSON.stringify(label)});b.focus();b.click()})()`);
+ const modal=()=>until("!!document.querySelector('.modal [data-confirm-cancel]')"),cancel=async()=>{await modal();assert.equal(await ev("document.activeElement?.getAttribute('data-confirm-cancel')"),'');await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});await until("!document.querySelector('.modal [data-confirm-cancel]')")},accept=async()=>{await modal();await ev("document.querySelector('.modal .mfoot button.primary').click()");await until("!document.querySelector('.modal [data-confirm-cancel]')")};
+ const api=async(path,opts={})=>{const r=await fetch(origin+path,{...opts,headers:{Authorization:'Bearer '+session.token,...opts.headers}});if(!r.ok)throw Error(path+' '+r.status);return r.json()};const fileInput=async(selector,path)=>{const d=await cdp('DOM.getDocument');const f=await cdp('DOM.querySelector',{nodeId:d.root.nodeId,selector});assert(f.nodeId);await cdp('DOM.setFileInputFiles',{nodeId:f.nodeId,files:[path]})};
+ await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(origin)})localStorage.setItem('qbank-server-session',${JSON.stringify(JSON.stringify(session))})`});await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dir});await cdp('Page.navigate',{url:origin+'/client/'});await until("document.body.innerText.includes('\u524d\u5f80\u7ec3\u4e60')");await clickFocus('\u524d\u5f80\u7ec3\u4e60');await until("document.body.innerText.includes('\u7eb8\u8d28\u7b54\u5377\u7ec3\u4e60')");await clickFocus('\u7eb8\u8d28\u7b54\u5377\u7ec3\u4e60\uff08\u4e0d\u9650\u65f6\uff09');await until("!!document.querySelector('input[aria-label=\u9009\u62e9\u7eb8\u8d28\u7b54\u5377\u56fe\u7247]:not(:disabled)')");await fileInput('input[aria-label=\u9009\u62e9\u7eb8\u8d28\u7b54\u5377\u56fe\u7247]',join(qaRoot,'synthetic-answer.png'));await until("document.body.innerText.includes('1 / 1 \u9875')");await clickFocus('\u4ea4\u5377');await until("document.body.innerText.includes('\u6279\u6539\u672c\u9898')");const rows=await api('/v1/records');const r=rows.records.find(x=>x.status==='done').gid;console.log('submitted',r);
+ const capability=await api('/v1/private-answer-pages/status');assert.equal(capability.authoritativeSnapshotVersion,2);const record=await api('/v1/records/'+r),item=record.items[0],answer=record.answers[0],manifest=await api('/v1/records/'+r+'/questions/qa-question/private-pages');assert.equal(item.privateSnapshotVersion,2);assert(item.sourceQuestionRev>0);assert.equal(item.recordGid,r);assert.equal(item.questionGid,'qa-question');assert.equal(item.sourcePaperGid,'qa-paper');assert.equal(item.position,0);assert(/^[a-f0-9]{64}$/.test(item.contentFingerprint));assert.equal(answer.snapshotSourceQuestionRev,item.sourceQuestionRev);assert.equal(answer.snapshotFingerprint,item.contentFingerprint);const strict=await api('/v1/records/'+r+'?snapshotOnly=true');assert.equal(manifest.questionFingerprint,strict.answers[0].snapshotContentDigest);assert.equal(strict.answers[0].snapshotFingerprint,item.contentFingerprint);assert.equal(record.contentFingerprint,'qa-paper:private-paper:qa-question');assert.deepEqual(record.selectionJson,{questionGids:['qa-question']});assert.equal(record.sourceKey,'private-paper');assert.equal(record.status,'done');assert.equal(record.gradingStatus,'pending_review');assert.equal(answer.privatePageCount,1);assert.equal(manifest.pages.length,1);assert(manifest.frozenAnswerRev>0);assert.equal((await api('/__qa/evidence')).calls,0);assert.equal(errors.length,0,errors.join('\n'));assert.equal(dialogs.length,0);assert(net.every(u=>u.startsWith(origin+'/')||u.startsWith('data:')||u.startsWith('blob:')||u==='about:blank'));writeFileSync(join(dir,'canonical-source.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));console.log(JSON.stringify({pass:true,recordGid:r,recordFingerprint:record.contentFingerprint,canonical:item.contentFingerprint,sourceQuestionRev:item.sourceQuestionRev,privateSnapshotVersion:item.privateSnapshotVersion,pageSha:manifest.pages[0].sha256,frozenAnswerRev:manifest.frozenAnswerRev,score:record.score,full:record.fullScore,models:0,errors:0,screenshot:join(dir,'canonical-source.png')}));await cdp('Browser.close').catch(()=>{})
+}finally{socket?.close();if(proc&&!proc.killed)proc.kill()}

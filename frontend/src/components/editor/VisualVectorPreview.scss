@@ -6,3 +6,25 @@
 .vector-preview-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .vector-preview-toolbar button{min-height:40px}
 @media(max-width:680px){.vector-preview-grid{grid-template-columns:1fr}}
+
+/* Shared visual QA tools use the existing workbench typography, button and surface tokens. */
+.vector-preview-dialog{overflow-wrap:anywhere}
+.vector-preview-dialog .wb-panel-body{min-width:0;overflow:visible}
+.vector-preview-dialog .wb-panel-head{flex-wrap:wrap}
+.vector-preview-toolbar button[aria-pressed=true]{background:var(--primary-bg);border-color:var(--primary);color:var(--primary)}
+.vector-preview-dialog input,.vector-preview-dialog select,.vector-preview-dialog textarea{max-width:100%;box-sizing:border-box}
+.vector-preview-dialog input[type=range],.vector-preview-dialog input[type=checkbox]{accent-color:var(--primary)}
+.visual-plane-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.visual-plane-fields label,.visual-camera-fields label,.visual-local-file,.visual-candidate{display:grid;gap:6px}
+.visual-plane-fields input,.visual-camera-fields input{width:100%;min-width:0}
+.visual-camera-fields{display:grid;gap:8px;margin:12px 0}
+.visual-three-views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.visual-orthographic-view{text-align:center;min-width:0;font-size:.8rem}
+.visual-candidate{margin-top:12px}
+@media(max-width:680px){
+ .vector-preview-dialog{padding:12px;max-height:92dvh;max-width:calc(100vw - 16px)}
+ .vector-preview-dialog textarea,.vector-preview-dialog input,.vector-preview-dialog select{font-size:16px}
+ .vector-preview-dialog header h2{font-size:1.15rem}
+ .visual-plane-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.visual-scene-storage-area{display:block;width:100%;box-sizing:border-box}

@@ -1,3 +1,4 @@
+import {confirmGradingAction} from '../../features/editor/grading-confirmation'
 import { computed, defineComponent, ref, type PropType } from 'vue'
 import type { LearningAnswer } from '../../features/learning/learning-model'
 import { gradeSuggestion, REPORT_MODE_LABEL } from '../../features/editor/grading-evidence'
@@ -33,7 +34,8 @@ export default defineComponent({
         const preview=await serverPreviewGrade(auth,r,q,rev,options,true)
         const prompt=gradeDispatchConfirmation(preview,[{recordGid:r,questionGid:q,baseRev:rev}],options.includeMaterial,selected,false)
         if(p.recordGid!==r||p.answer.gid!==q||p.answer.rev!==rev||!p.answer.pendingReview||!currentSession()) throw new Error('作答或账号已变化，请重新预览。')
-        if (!window.confirm(prompt)) return
+        if (!await confirmGradingAction(prompt,'AI 外发授权','授权本次')) return
+        if(p.recordGid!==r||p.answer.gid!==q||p.answer.rev!==rev||!p.answer.pendingReview||!currentSession()) throw new Error('确认期间记录或账号变化，请重新预览')
         await learnerSuggestGrade(auth,r,q,rev,{...options,previewToken:preview.previewToken})
         await p.onRefresh()
       }
@@ -41,16 +43,16 @@ export default defineComponent({
       finally{busy.value=false}
     }
     const confirm=async()=>{
-      if(!session.value || busy.value || !reviewing.value)return
-      if(draftRev.value!==p.answer.rev||!currentSession()){error.value='成绩或账号已更新，请取消并重新核对';return}
-      const value=Number(score.value)
-      if(!score.value.trim()||!validReportScore(value,p.answer.full)){
-        error.value='请完整填写有效得分（零分需明确填写 0）';return
-      }
-      if(!window.confirm('确认采用人工核对分 '+value+' / '+p.answer.full+'？该成绩将写入记录。'))return
+      const auth=session.value;if(!auth||busy.value||!reviewing.value)return
+      const r=p.recordGid,q=p.answer.gid,rev=draftRev.value,value=Number(score.value),manualComment=comment.value
+      if(rev!==p.answer.rev||!currentSession()){error.value='成绩或账号已更新，请取得新版本后核对';return}
+      if(!score.value.trim()||!validReportScore(value,p.answer.full)){error.value='输入有效分数，零分也要明确填写 0';return}
       busy.value=true;error.value=''
-      try{await learnerConfirmGrade(session.value,p.recordGid,p.answer.gid,{score:value,comment:comment.value,baseRev:draftRev.value});reviewing.value=false;await p.onRefresh()}
-      catch(e){error.value=e instanceof Error?e.message:'确认失败，请刷新后核对'}finally{busy.value=false}
+      try{
+        if(!await confirmGradingAction('确认采用人工核对分 '+value+' / '+p.answer.full+'？该成绩将写入记录。','确认最终成绩','确认成绩'))return
+        if(p.recordGid!==r||p.answer.gid!==q||p.answer.rev!==rev||!currentSession()||session.value?.token!==auth.token)throw Error('确认期间记录或账号变化，请重新核对')
+        await learnerConfirmGrade(auth,r,q,{score:value,comment:manualComment,baseRev:rev});reviewing.value=false;await p.onRefresh()
+      }catch(e){error.value=e instanceof Error?e.message:'确认失败，请刷新后核对'}finally{busy.value=false}
     }
     return ()=> <div class="ge-learning">
       {p.answer.type==="subjective"&&session.value&&<PrivateAnswerPagesPanel recordGid={p.recordGid} questionGid={p.answer.gid} answerRev={p.answer.rev} onManifest={m=>frozenPages.value=m?.frozenAt?m.pages.length:0}/>}

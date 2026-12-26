@@ -7,10 +7,12 @@ public static class PrivateAnswerPackageEndpoints
 {
     private const string Route="/v1/private-answer-packages";
     private const string MediaType="application/zip";
-    private static readonly SemaphoreSlim PackageSlots=new(1,1);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IServiceProvider,SemaphoreSlim> PackageSlotsByHost=new();
+    internal static SemaphoreSlim GetPackageSlots(IEndpointRouteBuilder app)=>PackageSlotsByHost.GetValue(app.ServiceProvider,_=>new(1,1));
 
     public static IEndpointRouteBuilder MapPrivateAnswerPackageEndpoints(this IEndpointRouteBuilder app)
     {
+        var slots=GetPackageSlots(app);
         app.MapGet(Route+"/status",async(HttpRequest request,QBankDbContext db)=>
         {
             PrivateHeaders(request);
@@ -24,7 +26,7 @@ public static class PrivateAnswerPackageEndpoints
             var (owner,error)=await Authorize(request,db);
             if(error is not null)return error;
             var ct=request.HttpContext.RequestAborted;
-            if(!await PackageSlots.WaitAsync(0,ct))return Busy();
+            if(!await slots.WaitAsync(0,ct))return Busy();
             try
             {
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
@@ -36,14 +38,14 @@ public static class PrivateAnswerPackageEndpoints
             }
             catch(PrivatePageException e){return Failure(e);}
             catch(DbUpdateException){return Conflict();}
-            finally{PackageSlots.Release();}
+            finally{slots.Release();}
         });
-        app.MapPost(Route+"/preview",(HttpRequest request,QBankDbContext db)=>Import(request,db,false));
-        app.MapPost(Route+"/import",(HttpRequest request,QBankDbContext db)=>Import(request,db,true));
+        app.MapPost(Route+"/preview",(HttpRequest request,QBankDbContext db)=>Import(request,db,false,slots));
+        app.MapPost(Route+"/import",(HttpRequest request,QBankDbContext db)=>Import(request,db,true,slots));
         return app;
     }
 
-    private static async Task<IResult> Import(HttpRequest request,QBankDbContext db,bool commit)
+    private static async Task<IResult> Import(HttpRequest request,QBankDbContext db,bool commit,SemaphoreSlim slots)
     {
         var (owner,error)=await Authorize(request,db);
         if(error is not null)return error;
@@ -52,7 +54,7 @@ public static class PrivateAnswerPackageEndpoints
         if(commit&&(!request.Headers.TryGetValue("X-Private-Package-Sha256",out var sha)||sha.Count!=1||
             sha.ToString().Length!=64||!sha.ToString().All(char.IsAsciiHexDigitLower)))
             return Api.Error(400,"PRIVATE_PACKAGE_PREVIEW_REQUIRED","导入需要明确确认预检的包 SHA256");
-        if(!await PackageSlots.WaitAsync(0,ct))return Busy();
+        if(!await slots.WaitAsync(0,ct))return Busy();
         try
         {
             if(request.ContentLength>PrivateAnswerPackage.MaxArchiveBytes)return TooLarge();
@@ -81,7 +83,7 @@ public static class PrivateAnswerPackageEndpoints
         catch(EndOfStreamException){return Api.Error(400,"PRIVATE_PACKAGE_INVALID","交换包截断");}
         catch(BadHttpRequestException e) when(e.StatusCode==413){return TooLarge();}
         catch(DbUpdateException){return Conflict();}
-        finally{PackageSlots.Release();}
+        finally{slots.Release();}
     }
     private static void PrivateHeaders(HttpRequest request)
     {
