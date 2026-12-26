@@ -31,6 +31,11 @@ import { offlineCapabilities, registerOfflineShell } from '../../features/learni
 import { loadServerSession } from '../../shared/api/server-api'
 import { registerLearningClient } from '../../features/learning/learning-client'
 import { clearServerSession } from '../../shared/api/server-api'
+import { startStudyAutoSync } from '../../features/learning/study-sync'
+import { calcStudyActive, desktopStudySpace, isLocalStudySpace, navigateCenterStudy, returnLocalStudyUrl, studyOwner, centerStudyUrl } from '../../features/learning/study-space'
+import { listStudyQueue } from '../../features/learning/study-db'
+import { listOutbox,currentOfflineOwner } from '../../features/learning/offline-db'
+import { countUnsubmittedDrafts } from '../../features/exam/exam-draft'
 import { initTheme, theme, toggleTheme } from '../../shared/ui/theme'
 import { reviewTasksEnabled } from '../../shared/core/platform'
 import '../../features/learning/learning-center.scss'
@@ -155,18 +160,60 @@ export default defineComponent({
 
     const stopAutoSync = ref<(() => void) | null>(null)
     const offlineNote = ref('')
+    const spaceOpen=ref(false)
+    const centerAddress=ref(desktopStudySpace()?.centerOrigin??'')
+    const spaceError=ref('')
+    const spaceBusy=ref(false)
+    const pendingSwitch=ref<number|null>(null)
+    const draftSwitch=ref<number|null>(null)
+    const localReturn=returnLocalStudyUrl()
+    let stopStudySync:(()=>void)|null=null
+    const checkSpace=async()=>{
+      spaceBusy.value=true;spaceError.value='';pendingSwitch.value=null;draftSwitch.value=null
+      try {
+        const [study,existing,drafts]=await Promise.all([listStudyQueue(studyOwner()),listOutbox(currentOfflineOwner()),countUnsubmittedDrafts()])
+        pendingSwitch.value=study.length+existing.filter(row=>row.status!=='synced').length
+        draftSwitch.value=Math.max(drafts,exam.open?1:0)+(calcStudyActive.value?1:0)
+      }catch(error){spaceError.value='未能完整检查本机待发或未提交数据：'+(error instanceof Error?error.message:'存储不可用')}
+      finally{spaceBusy.value=false}
+    }
+    const openSpace=()=>{spaceOpen.value=true;void checkSpace()}
+    const switchCenter=async()=>{
+      if(spaceBusy.value)return
+      spaceError.value=''
+      try {const url=centerStudyUrl(centerAddress.value);await navigateCenterStudy(url.origin);spaceOpen.value=false}
+      catch(error){spaceError.value=error instanceof Error?error.message:'无法打开中心学习空间'}
+    }
+    const logout=async()=>{
+      await checkSpace()
+      const counts=pendingSwitch.value===null||draftSwitch.value===null?'未能完整检查待发和未提交数据':`还有 ${pendingSwitch.value} 项待发、${draftSwitch.value} 场未提交练习或草稿`
+      if(!window.confirm(counts+'。退出后仅在原学习空间恢复，确定退出登录？'))return
+      clearServerSession();window.location.reload()
+    }
+    const goLocal=async()=>{
+      if(!localReturn)return
+      await checkSpace()
+      const counts=pendingSwitch.value===null||draftSwitch.value===null?'未能完整检查待发和未提交数据':`中心页面还有 ${pendingSwitch.value} 项待发、${draftSwitch.value} 场未提交练习或草稿`
+      if(window.confirm(counts+'。返回本机不迁移数据，确定打开本机学习空间？'))window.open(localReturn.href,'_blank','noopener,noreferrer')
+    }
+    const onOtherSession=(event:StorageEvent)=>{
+      if(event.key==='qbank-server-session'&&event.oldValue!==event.newValue)window.location.reload()
+    }
 
     onMounted(() => {
       initTheme()
       window.addEventListener('popstate', onPopState)
       if (!classicQuery.value) void prepare()
       stopAutoSync.value = startOutboxAutoSync()
+      stopStudySync=startStudyAutoSync()
+      window.addEventListener('storage',onOtherSession)
       offlineNote.value = offlineCapabilities().reason
       void registerOfflineShell()
     })
     onBeforeUnmount(() => {
       window.removeEventListener('popstate', onPopState)
       stopAutoSync.value?.()
+      stopStudySync?.();window.removeEventListener('storage',onOtherSession)
     })
 
     if (!hasSession()) {
@@ -202,7 +249,7 @@ export default defineComponent({
           <header class="la-topbar">
             <button class="la-brand" onClick={() => openLearningStudy('overview')} aria-label="返回学习首页">
               <span class="la-brand-mark" aria-hidden="true">Q</span>
-              <span><b>题库学习</b><small>{serverMode() ? '中心 Server · 我的学习记录' : '本机学习空间'}</small></span>
+              <span><b>题库学习</b><small>{isLocalStudySpace()?'仅本机学习空间':'中心 Server · 我的学习记录'}</small></span>
             </button>
             <nav aria-label="主导航">
               <button class={mainSection.value === 'study' ? 'on' : ''} aria-current={mainSection.value === 'study'?'page':undefined} onClick={() => openLearningStudy('overview')}>学习中心</button>
@@ -221,14 +268,14 @@ export default defineComponent({
               >
                 <ThemeIcon />
               </button>
-              {loadServerSession() ? <button class="ghost sm" onClick={() => {
-                clearServerSession()
-                window.location.reload()
-              }}>退出登录</button> : null}
+              <button class="ghost sm" onClick={openSpace}>切换学习空间</button>
+              {localReturn?<button class="ghost sm" onClick={()=>void goLocal()}>返回本机</button>:null}
+              {loadServerSession() ? <button class="ghost sm" onClick={()=>void logout()}>退出登录</button> : null}
             </div>
           </header>
           {loadError.value ? <div class="la-connection-warning" role="status">题库内容暂未刷新：{loadError.value}。仍可查看已加载记录或稍后重试。</div> : null}
           {offlineNote.value ? <div class="la-connection-warning" role="status">{offlineNote.value}</div> : null}
+          {desktopStudySpace()?.previousOrigin&&desktopStudySpace()?.previousOrigin!==desktopStudySpace()?.localOrigin?<div class="la-connection-warning" role="alert">本机服务端口已改变，旧来源可能有待发记录，请恢复原端口后同步。其他来源的本机记录不会自动认领。</div>:null}
           <main class="la-main">
             {isPractice.value ? <nav class="la-context-nav" aria-label="练习栏目">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''} onClick={()=>openLearningLibrary('papers')}>试卷练习</button>
@@ -289,6 +336,17 @@ export default defineComponent({
             ) : null}
           </main>
           <ClientModalHost />
+          {spaceOpen.value?<div class="lc-mask" role="presentation"><section class="lc-modal" role="dialog" aria-modal="true" aria-label="切换学习空间">
+            <header class="lc-modal-head"><h2>切换学习空间</h2><button class="lc-x" aria-label="关闭" onClick={()=>{spaceOpen.value=false}}>×</button></header>
+            <div class="lc-modal-body">
+              <p>当前：{isLocalStudySpace()?'仅本机':'中心账号'}，{loadServerSession()?.identifier||'本地学习者'}</p>
+              {spaceBusy.value?<p role="status">正在检查待同步数据和未提交草稿…</p>:<p>待同步 {pendingSwitch.value===null?'未知':pendingSwitch.value} 项，未提交练习和本来源草稿 {draftSwitch.value===null?'未知':draftSwitch.value} 场。原数据保留在原空间，不会自动合库。</p>}
+              {desktopStudySpace()?.previousOrigin&&desktopStudySpace()?.previousOrigin!==desktopStudySpace()?.localOrigin?<p role="alert">本机服务端口已改变。旧来源可能有尚未上传的记录，请恢复原端口后同步；不会自动认领其他来源的数据。</p>:null}
+              <label class="lc-field"><span class="lc-field-label">中心服务地址</span><input class="lc-input" value={centerAddress.value} placeholder="https://server.example" onInput={e=>{centerAddress.value=(e.target as HTMLInputElement).value}} /></label>
+              <p class="lc-hint">使用中心自己的登录页，不传递本机凭据。中心不可用时可关闭窗口返回本机。</p>
+              {spaceError.value?<p role="alert">{spaceError.value}</p>:null}
+            </div><footer class="lc-modal-actions"><button class="ghost" onClick={()=>{spaceOpen.value=false}}>取消</button><button class="primary" disabled={spaceBusy.value||!centerAddress.value.trim()} onClick={()=>void switchCenter()}>{spaceBusy.value?'检查中…':'打开中心学习空间'}</button></footer>
+          </section></div>:null}
           {learningRoute.view === 'exam' || exam.open ? (
             <LearningExam onExit={() => {
               exam.open = false

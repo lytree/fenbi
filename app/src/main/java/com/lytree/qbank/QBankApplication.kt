@@ -23,6 +23,7 @@ class QBankApplication : Application() {
         super.onCreate()
         SettingsExamPrefs.applyTheme(this)
         com.lytree.qbank.data.cloud.RecordSyncCoordinator.start(this)
+        com.lytree.qbank.data.cloud.StudySyncCoordinator.start(this)
     }
 
     override fun onTrimMemory(level: Int) {

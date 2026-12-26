@@ -61,6 +61,9 @@ class CalculationFragment : Fragment(), RecitePage {
         var accumulatedMs = 0L
         var questionStartedAt = 0L
         var completed = false
+        var sessionGid = ""
+        var finishedAt = 0L
+        var studyOwner: com.lytree.qbank.data.db.StudyStore.Owner? = null
     }
 
     private val state by lazy { ViewModelProvider(this)[PracticeState::class.java] }
@@ -238,6 +241,9 @@ class CalculationFragment : Fragment(), RecitePage {
         val list = generator.generate(kind, count, state.customSpec)
         stopTicker()
         state.completed = false
+        state.sessionGid = java.util.UUID.randomUUID().toString()
+        state.finishedAt = 0L
+        state.studyOwner = com.lytree.qbank.data.db.StudyStore.currentOwner(requireContext())
         state.questions.clear()
         state.questions.addAll(list)
         state.answers.clear()
@@ -408,6 +414,7 @@ class CalculationFragment : Fragment(), RecitePage {
     }
 
     private fun submit(skip: Boolean = false) {
+        if (state.answers.size > state.index) { finish(); return }
         if (!skip && state.input.none { it.isDigit() }) return
         val q = state.questions.getOrNull(state.index) ?: return
         val duration = SystemClock.elapsedRealtime() - state.questionStartedAt
@@ -418,7 +425,9 @@ class CalculationFragment : Fragment(), RecitePage {
                 question = q,
                 userAnswer = if (raw.isBlank()) getString(R.string.calc_unanswered) else raw,
                 isCorrect = CalculationJudge.judge(raw, q),
-                durationMs = duration
+                durationMs = duration,
+                skipped = skip,
+                correctKnown = !skip
             )
         )
         advance()
@@ -447,21 +456,20 @@ class CalculationFragment : Fragment(), RecitePage {
         val wrong = answered - correct
 
         if (!state.completed) {
-            historyStore.append(
-                BasicSessionRecord(
-                    finishedAt = CalculationHistoryStore.nowText(),
-                    kind = kind,
-                    title = title,
-                    answered = answered,
-                    correct = correct,
-                    accuracy = if (answered > 0) Math.round(correct * 100.0 / answered).toInt() else 0,
-                    timeSeconds = totalSeconds,
-                    evaluation = evaluation,
-                    mode = "",
-                    answers = state.answers.toList()
-                )
-            )
+            if(state.finishedAt == 0L) state.finishedAt = System.currentTimeMillis()
+            val context = requireContext()
+            val owner = checkNotNull(state.studyOwner)
+            val payload = StudyCalculationCodec.encode(state.sessionGid, state.finishedAt, kind, title,
+                state.sessionSize.name.lowercase(Locale.ROOT), state.answers.toList())
+            try {
+                com.lytree.qbank.data.db.StudyStore(com.lytree.qbank.data.db.QBankDb.get(context).writableDatabase)
+                    .complete(owner, state.sessionGid, payload)
+            } catch (_: Exception) {
+                toast("速算未保存，请重试提交。结果仍在本机当前页面。")
+                return
+            }
             state.completed = true
+            com.lytree.qbank.data.cloud.StudySyncCoordinator.request(context)
         }
 
         CalcDialogs.showResult(
@@ -503,6 +511,9 @@ class CalculationFragment : Fragment(), RecitePage {
     private fun resetToSetup() {
         stopTicker()
         state.completed = false
+        state.sessionGid = ""
+        state.finishedAt = 0L
+        state.studyOwner = null
         state.questions.clear()
         state.answers.clear()
         state.index = 0

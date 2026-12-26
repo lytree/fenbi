@@ -51,14 +51,54 @@ public static class DatabaseSetup
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ux_learning_client_name ON learning_clients(account_id, name_key);
             """);
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS calc_sessions(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                gid TEXT NOT NULL, rev INTEGER NOT NULL, seq BIGINT NOT NULL,
+                finished_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, deleted_at BIGINT NOT NULL,
+                source_device_id TEXT NOT NULL, payload_json TEXT NOT NULL,
+                PRIMARY KEY(account_id, gid)
+            );
+            CREATE INDEX IF NOT EXISTS idx_calc_sessions_finished ON calc_sessions(account_id, finished_at);
+            CREATE TABLE IF NOT EXISTS study_push_receipts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                key TEXT NOT NULL, request_hash TEXT NOT NULL, response_json TEXT NOT NULL,
+                created_at BIGINT NOT NULL, PRIMARY KEY(account_id,key)
+            );
+            """);
         if (!db.Database.IsSqlite())
         {
             db.Database.ExecuteSqlRaw("ALTER TABLE records ADD COLUMN IF NOT EXISTS source_device_id TEXT NOT NULL DEFAULT ''");
+            // 新实体专属清理：原成绩等其他实体的账号删除语义不变。
+            db.Database.ExecuteSqlRaw("""
+                CREATE OR REPLACE FUNCTION qbank_cleanup_study_account() RETURNS trigger AS $qbank$
+                BEGIN
+                    DELETE FROM calc_sessions WHERE account_id = OLD.id;
+                    DELETE FROM study_push_receipts WHERE account_id = OLD.id;
+                    DELETE FROM changes WHERE account_id = OLD.id AND entity = 'calc_session';
+                    DELETE FROM revisions WHERE account_id = OLD.id AND entity = 'calc_session';
+                    DELETE FROM audit_logs WHERE account_id = OLD.id AND lower(trim(entity)) = 'calc_session';
+                    RETURN OLD;
+                END;
+                $qbank$ LANGUAGE plpgsql;
+                CREATE OR REPLACE TRIGGER qbank_cleanup_study_account
+                AFTER DELETE ON accounts FOR EACH ROW EXECUTE FUNCTION qbank_cleanup_study_account();
+                """);
             return;
         }
         db.EnsureExtraSchema();
         db.EnsureRecordSessionColumns();
         db.EnsurePaperMetadataColumns();
+        db.Database.ExecuteSqlRaw("""
+            CREATE TRIGGER IF NOT EXISTS qbank_cleanup_study_account AFTER DELETE ON accounts
+            BEGIN
+                DELETE FROM calc_sessions WHERE account_id = OLD.id;
+                DELETE FROM study_push_receipts WHERE account_id = OLD.id;
+                DELETE FROM changes WHERE account_id = OLD.id AND entity = 'calc_session';
+                DELETE FROM revisions WHERE account_id = OLD.id AND entity = 'calc_session';
+                DELETE FROM audit_logs WHERE account_id = OLD.id AND lower(trim(entity)) = 'calc_session';
+            END;
+            """);
         db.Database.ExecuteSqlRaw("PRAGMA journal_mode = WAL;");
     }
 }

@@ -9,6 +9,8 @@ import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.data.backup.RecordBackup
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.cloud.RecordSyncCoordinator
+import com.lytree.qbank.data.cloud.StudySyncCoordinator
+import kotlinx.coroutines.flow.combine
 import com.lytree.qbank.data.cloud.LearningClientIdentity
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.formula.FormulaStore
@@ -54,9 +56,10 @@ class SettingsSyncFragment : SettingsTaskFragment() {
         binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
         binding.btnSyncRecords.setOnClickListener { syncRecords() }
         viewLifecycleOwner.lifecycleScope.launch {
-            RecordSyncCoordinator.status.collect { text ->
+            combine(RecordSyncCoordinator.status, StudySyncCoordinator.status) { record, _ -> record }.collect { text ->
                 _binding?.tvRecordSyncStatus?.text = if (CloudSync.load(requireContext()) == null)
-                    "登录后自动同步作答记录" else text
+                    "登录后自动同步作答记录\n" + StudySyncCoordinator.display(requireContext())
+                else text + "\n" + StudySyncCoordinator.display(requireContext())
             }
         }
         binding.btnBackupRecords.setOnClickListener { backupRecords() }
@@ -233,14 +236,22 @@ class SettingsSyncFragment : SettingsTaskFragment() {
     private fun syncRecords() {
         val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
         runTask("正在同步作答记录…") {
+            val context = requireContext().applicationContext
+            withContext(Dispatchers.IO) { runCatching { StudySyncCoordinator.sync(context, session) } }
             val report = withContext(Dispatchers.IO) {
-                RecordSyncCoordinator.sync(requireContext().applicationContext, session)
+                runCatching { RecordSyncCoordinator.sync(context, session) }
             }
+            if (report.isFailure) {
+                withContext(Dispatchers.Main) { toast("作答记录未完成；" + StudySyncCoordinator.display(context)) }
+                return@runTask
+            }
+            val result = report.getOrThrow()
             val text = buildString {
-                append("同步完成：上行 ${report.pushed} 条")
-                if (report.conflicts > 0) append("，冲突 ${report.conflicts} 条")
-                if (report.pulled > 0) append("，拉取 ${report.pulled} 条")
-                if (report.errors.isNotEmpty()) append("；${report.errors.first()}")
+                append("同步完成：上行 ${result.pushed} 条")
+                if (result.conflicts > 0) append("，冲突 ${result.conflicts} 条")
+                if (result.pulled > 0) append("，拉取 ${result.pulled} 条")
+                if (result.errors.isNotEmpty()) append("；${result.errors.first()}")
+                append("；" + StudySyncCoordinator.display(context))
             }
             withContext(Dispatchers.Main) { toast(text) }
         }

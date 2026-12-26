@@ -3,6 +3,7 @@ import LearningApp from './components/learning/LearningApp'
 import ServerLogin from './components/system/ServerLogin'
 import { loadServerSession } from './shared/api/server-api'
 import { ensureClientSession } from './shared/api/local-session'
+import { detectDesktopStudySpace } from './features/learning/study-space'
 import { installFormulaRuntime } from './shared/render/formula-runtime'
 import { markClientEnd } from './shared/core/platform'
 import { initTheme } from './shared/ui/theme'
@@ -21,6 +22,7 @@ markClientEnd()
  * 本机 QBank.Web/Desktop 先尝试回环自动登录；中心 Server 显示账号登录。
  */
 async function bootstrap() {
+  await detectDesktopStudySpace()
   const session = await ensureClientSession()
   if (!session && !loadServerSession()) {
     document.title = '登录 · 题库学习端'

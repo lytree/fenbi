@@ -1,0 +1,976 @@
+{
+  "schemaVersion": 1,
+  "scope": "study-v1",
+  "description": "M0 固定合成样例；M1 只启用 calc_session。M2–M6 向量为未来行为约束，不代表已上线。",
+  "capability": {
+    "scope": "study-v1",
+    "schemaVersions": [
+      1
+    ],
+    "entities": [
+      "calc_session"
+    ]
+  },
+  "sessions": [
+    {
+      "id": "valid_calc",
+      "valid": true,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100002",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 5000,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100003",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "94",
+            "correct": false,
+            "durationMs": 5001,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid_tombstone",
+      "valid": true,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "deletedAt": 1798301101000
+      }
+    },
+    {
+      "id": "valid_unknown_extension",
+      "valid": true,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100002",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 5000,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100003",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "94",
+            "correct": false,
+            "durationMs": 5001,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ],
+        "futureExtension": {
+          "keep": true
+        }
+      }
+    },
+    {
+      "id": "bad_schema_version",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 2,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100002",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 5000,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100003",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "94",
+            "correct": false,
+            "durationMs": 5001,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "bad_duration",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": -1,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "bad_item_id",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "duplicate",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "bad_parameters",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {},
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "bad_time_fraction",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000.5,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100002",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 5000,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100003",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "94",
+            "correct": false,
+            "durationMs": 5001,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid_fractional_targets",
+      "valid": true,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 2.8,
+                "good": 2.2,
+                "excellent": 1.8
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 2800,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid_optional_ids_and_unknown_duration",
+      "valid": true,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": null,
+            "correct": null,
+            "durationMs": null,
+            "targetMs": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "bad_zero_uuid",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "00000000-0000-0000-0000-000000000000",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "bad_tombstone_mixed",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100002",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 5000,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100003",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "94",
+            "correct": false,
+            "durationMs": 5001,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ],
+        "deletedAt": 1798301101000
+      }
+    },
+    {
+      "id": "bad_whitespace",
+      "valid": false,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "   ",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100002",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 5000,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100003",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "94",
+            "correct": false,
+            "durationMs": 5001,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid_skipped_ungraded_history",
+      "valid": true,
+      "gid": "497ca83e-e799-48e3-9fca-9367b439f811",
+      "payload": {
+        "schemaVersion": 1,
+        "finishedAt": 1798301100000,
+        "kind": "two-digit-add-sub",
+        "mode": "fast",
+        "ruleVersion": "calc-v1",
+        "sourceGid": null,
+        "items": [
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100001",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "95",
+            "correct": true,
+            "durationMs": 4999,
+            "targetMs": 5000,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100002",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": null,
+            "correct": null,
+            "durationMs": null,
+            "targetMs": null,
+            "originItemId": null
+          },
+          {
+            "itemId": "6dd14f00-76b2-44c3-b151-23e8b8100003",
+            "prompt": "37 + 58 =",
+            "parameters": {
+              "correctValue": 95,
+              "decimals": 0,
+              "percentInput": false,
+              "tolerance": {
+                "kind": "exact"
+              },
+              "targets": {
+                "pass": 5,
+                "good": 4,
+                "excellent": 3
+              },
+              "title": "两位数加减",
+              "correctAnswer": "95"
+            },
+            "input": "94",
+            "correct": null,
+            "durationMs": 5001,
+            "targetMs": 5000,
+            "originItemId": null
+          }
+        ]
+      }
+    }
+  ],
+  "rules": {
+    "timeout": [
+      {
+        "durationMs": 4999,
+        "targetMs": 5000,
+        "over": false
+      },
+      {
+        "durationMs": 5000,
+        "targetMs": 5000,
+        "over": false
+      },
+      {
+        "durationMs": 5001,
+        "targetMs": 5000,
+        "over": true
+      },
+      {
+        "durationMs": null,
+        "targetMs": 5000,
+        "over": false
+      },
+      {
+        "durationMs": 5001,
+        "targetMs": 0,
+        "over": false
+      }
+    ],
+    "day": [
+      {
+        "finishedAt": 1798301100000,
+        "zoneId": "Asia/Shanghai",
+        "day": "2026-12-27"
+      },
+      {
+        "finishedAt": 1798300740000,
+        "zoneId": "Asia/Shanghai",
+        "day": "2026-12-26"
+      }
+    ],
+    "pace": [
+      {
+        "segments": [
+          {
+            "question": 1,
+            "module": "A",
+            "durationMs": 600
+          },
+          {
+            "question": 2,
+            "module": "B",
+            "durationMs": 2000
+          },
+          {
+            "question": 1,
+            "module": "A",
+            "durationMs": 600
+          }
+        ],
+        "expected": {
+          "A": 1200,
+          "B": 2000,
+          "activeMs": 3200
+        }
+      }
+    ],
+    "contrast": [
+      {
+        "groupGid": "91dcae51-f022-4dc9-af42-d0b607ace321",
+        "contentRev": 3,
+        "answerId": "word-a",
+        "selectedId": "word-b",
+        "expected": {
+          "correct": false,
+          "confusionKey": "word-a→word-b",
+          "snapshotRev": 3
+        }
+      }
+    ],
+    "push": [
+      {
+        "case": "same-account identical payload retry",
+        "expected": "applied",
+        "sameRevSeq": true
+      },
+      {
+        "case": "same-account different payload same gid",
+        "expected": "rejected",
+        "code": "IMMUTABLE_SESSION"
+      },
+      {
+        "case": "stale create after delete",
+        "expected": "rejected",
+        "code": "STUDY_SESSION_DELETED"
+      },
+      {
+        "case": "stale delete",
+        "expected": "conflict"
+      },
+      {
+        "case": "delete missing",
+        "expected": "rejected",
+        "code": "NOT_FOUND"
+      }
+    ],
+    "history": [
+      {
+        "sessionId": "valid_skipped_ungraded_history",
+        "expected": {
+          "items": 3,
+          "answered": 2,
+          "graded": 1,
+          "correct": 1,
+          "accuracy": 100,
+          "durationKnown": false,
+          "gradeAvailable": false
+        }
+      }
+    ]
+  }
+}

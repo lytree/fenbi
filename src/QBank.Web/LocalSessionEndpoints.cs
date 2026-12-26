@@ -38,6 +38,8 @@ public static class LocalSessionEndpoints
                 accessToken = issued.AccessToken,
                 expiresAt = issued.ExpiresAt,
                 identifier = account.Identifier,
+                localSpaceId = account.Id,
+                accountId = account.Id,
             });
         });
 

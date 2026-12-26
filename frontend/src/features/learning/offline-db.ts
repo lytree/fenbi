@@ -12,9 +12,10 @@ import {
 import type { OfflineManifest, OfflineResource, ContentVersion } from '@fenbi/contracts/offline'
 
 export const OFFLINE_DB_NAME = 'qbank-offline'
-export const OFFLINE_DB_VERSION = 1
+export const OFFLINE_DB_VERSION = 2
 export const OFFLINE_STORES = [
   'packages', 'media', 'staging', 'catalogs', 'records', 'outbox', 'tombstones',
+  'studySessions', 'studyOutbox', 'studyMeta',
 ] as const
 
 export type OfflineScope = 'paper' | 'recite'
@@ -210,7 +211,7 @@ let dbPromise: Promise<IDBDatabase> | null = null
 
 export function openOfflineDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise
-  dbPromise = new Promise((resolve, reject) => {
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new OfflineDataError('storage_failure', '当前环境不支持 IndexedDB'))
       return
@@ -251,11 +252,24 @@ export function openOfflineDb(): Promise<IDBDatabase> {
         store.createIndex('owner', 'owner')
         store.createIndex('gid', 'gid')
       }
+      for (const name of ['studySessions', 'studyOutbox']) {
+        if (!db.objectStoreNames.contains(name)) {
+          const store = db.createObjectStore(name, { keyPath: 'id' })
+          store.createIndex('owner', 'owner')
+        }
+      }
+      if (!db.objectStoreNames.contains('studyMeta')) db.createObjectStore('studyMeta', { keyPath:'id' })
     }
-    req.onsuccess = () => resolve(req.result)
+    let blocked = false
+    req.onsuccess = () => {
+      const db = req.result
+      if (blocked) { db.close(); return }
+      db.onversionchange = () => { db.close(); dbPromise = null }
+      resolve(db)
+    }
     req.onerror = () => reject(new OfflineDataError('storage_failure', '打开离线数据库失败'))
-    req.onblocked = () => reject(new OfflineDataError('storage_failure', '离线数据库被其他标签页占用'))
-  })
+    req.onblocked = () => { blocked = true; reject(new OfflineDataError('storage_failure', '离线数据库被其他标签页占用，请关闭旧标签页后重试')) }
+  }).catch(error => { dbPromise = null; throw error })
   return dbPromise
 }
 

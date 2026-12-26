@@ -134,6 +134,7 @@ class SettingsServerFragment : SettingsTaskFragment() {
             toast("服务地址、账号、密码都要填")
             return
         }
+        val startLogin = {
         runTask("正在登录…") {
             val session = CloudSync.login(requireContext(), base, identifier, password)
             binding.etPassword.setText("")
@@ -142,12 +143,27 @@ class SettingsServerFragment : SettingsTaskFragment() {
                 toast("已登录：${session.identifier}")
             }
         }
+        }
+        val context = requireContext()
+        val currentOwner = com.lytree.qbank.data.db.StudyStore.currentOwner(context)
+        val pending = com.lytree.qbank.data.db.StudyStore(com.lytree.qbank.data.db.QBankDb.get(context).readableDatabase).pendingCount(currentOwner)
+        val prior = CloudSync.savedIdentity(context)
+        if (pending > 0 && prior != null && (prior.first != CloudSync.normalizeBaseUrl(base) || prior.second != identifier))
+            FbDialog.confirm(context, "切换账号将保留旧空间的 $pending 场待同步速算，不会上传到新账号。是否继续？", onOk = startLogin)
+        else startLogin()
     }
 
     private fun logout() {
-        CloudSync.clear(requireContext())
-        renderSession()
-        toast("已退出登录，本地数据不受影响")
+        val context = requireContext()
+        val owner = com.lytree.qbank.data.db.StudyStore.currentOwner(context)
+        val pending = com.lytree.qbank.data.db.StudyStore(com.lytree.qbank.data.db.QBankDb.get(context).readableDatabase).pendingCount(owner)
+        val proceed = {
+            CloudSync.clear(context)
+            renderSession()
+            toast("已退出登录，本地数据不受影响")
+        }
+        if (pending == 0) proceed()
+        else FbDialog.confirm(context, "当前空间还有 $pending 场速算待同步。退出后保留，须重新登录相同账号继续同步。", onOk = proceed)
     }
 
     private fun renameLearningClient() {

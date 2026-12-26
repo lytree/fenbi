@@ -1,9 +1,9 @@
-import { computed, defineComponent, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   CALCULATION_KINDS, CUSTOM_COUNT_MAX, CUSTOM_COUNT_MIN, DEFAULT_POWER_SPEC, DEFAULT_STANDARD_SPEC,
   EVALUATION_LABEL, KEYBOARD_LABEL, MAX_EXPORT, SESSION_SIZE_COUNT, clearCalcHistory, correctText,
   describeSpec, downloadCalcSheet, evaluateSession, formatHms, generateQuestions, judge,
-  kindTitle, loadCalcHistory, saveCalcSession, timeTargetsOf,
+  kindTitle, loadCalcHistory, timeTargetsOf,
 } from '../../features/exam/calc'
 import type {
   CalculationKind, CalculationKindId, CalcQuestion, CalcSessionRecord, CustomSpec,
@@ -11,15 +11,17 @@ import type {
 } from '../../features/exam/calc'
 import CalcCustomDialog from './CalcCustomDialog'
 import { openTrainingList } from '../../features/learning/learning-shell'
+import { calcHistoryRow, freezeStudyItem, studyUuid, isDeleted, type CalcSessionPayload, type StudyItem } from '../../features/learning/study-contract'
+import { deleteStudySession, listStudyQueue, listStudySessions, saveStudySession, type StudyRow } from '../../features/learning/study-db'
+import { calcStudyActive, isLocalStudySpace, studyOwner, studySessionIdentity, unverifiedStudyOwner } from '../../features/learning/study-space'
+import { emitStudyChanged, studySyncState, syncStudy } from '../../features/learning/study-sync'
 
 const trimSeconds = (value: number) => value.toFixed(1).replace(/\.0$/, '')
 
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 /**
- * 学习端「基础计算」：17 个预设题型 + 自定义标准/幂运算，纯本地练习。
- *
- * 不调服务端接口；历史与自定义配置存 localStorage，刷新 / 分享用 `?view=calc`。
+ * 学习端「基础计算」：完成场次原子保存到当前学习空间，与只读旧历史分开。
  */
 export default defineComponent({
   name: 'LearningCalc',
@@ -50,6 +52,24 @@ export default defineComponent({
     const customInitial = ref<CustomSpec>(DEFAULT_STANDARD_SPEC)
     const historyOpen = ref(false)
     const historyRows = ref<CalcSessionRecord[]>([])
+    const studyRows = ref<StudyRow[]>([])
+    const legacyCount=ref(0)
+    const unverifiedCount=ref(0)
+    const legacyMissing=ref(0)
+    const legacyView=ref(false)
+    const historyPending=ref(false)
+    const historyError=ref('')
+    const issueList=ref<{gid:string;state:string;error?:string}[]>([])
+    const historyOwner=studyOwner()
+    const syncState=studySyncState(historyOwner)
+    const saving=ref(false)
+    const saveError=ref('')
+    let finishedPayload:CalcSessionPayload|null=null
+    let practiceGid=''
+    let practiceOwner=''
+    let practiceEnqueue=false
+    const frozenItems:StudyItem[]=[]
+    let disposed=false
     const expanded = ref<string[]>([])
     const exportOpen = ref(false)
     const exitOpen = ref(false)
@@ -143,10 +163,40 @@ export default defineComponent({
       customOpen.value = false
     }
 
+    const refreshHistory=async()=>{
+      const owner=studyOwner()
+      if(disposed||owner!==historyOwner||!historyOpen.value||legacyView.value)return
+      try {
+        const unverified=unverifiedStudyOwner()
+        const [rows,queue,unknownRows]=await Promise.all([listStudySessions(owner),listStudyQueue(owner),unverified?listStudySessions(unverified):Promise.resolve([])])
+        if(disposed||owner!==studyOwner()||legacyView.value||!historyOpen.value)return
+        studyRows.value=rows;unverifiedCount.value=unknownRows.length
+        historyRows.value=rows.filter(r=>!isDeleted(r.payload)).map(r=>calcHistoryRow(r.gid,r.payload as CalcSessionPayload))
+        issueList.value=queue.filter(q=>q.state!=='pending').map(q=>({gid:q.gid,state:q.state,error:q.error}))
+      }catch(error){historyError.value=error instanceof Error?error.message:'读取历史失败'}
+    }
+    const refreshHistoryAndSync=async(force=false)=>{
+      historyPending.value=true;historyError.value=''
+      try {await refreshHistory(); await syncStudy({force});await refreshHistory()}
+      finally {historyPending.value=false}
+    }
     const openHistory = () => {
-      historyRows.value = loadCalcHistory()
-      expanded.value = []
-      historyOpen.value = true
+      const old=loadCalcHistory()
+      legacyCount.value=old.length
+      legacyMissing.value=old.filter(r=>!r.answers?.length||!Number.isFinite(Date.parse(r.finishedAt))).length
+      historyRows.value=[];studyRows.value=[];legacyView.value=false
+      expanded.value=[];historyOpen.value=true
+      void refreshHistoryAndSync()
+    }
+    const showLegacy=()=>{
+      if(!isLocalStudySpace())return
+      legacyView.value=true;expanded.value=[];historyRows.value=loadCalcHistory().map(row=>({...row,answers:Array.isArray(row.answers)?row.answers:[]}))
+    }
+    const showSpaceHistory=()=>{legacyView.value=false;expanded.value=[];historyRows.value=[];void refreshHistoryAndSync()}
+    const removeStudy=async(gid:string)=>{
+      if(studyOwner()!==historyOwner||!window.confirm('删除此场练习？已同步记录的删除也会同步到同一学习空间。'))return
+      try {await deleteStudySession(historyOwner,gid);await refreshHistoryAndSync(true)}
+      catch(error){historyError.value=error instanceof Error?error.message:'删除失败'}
     }
 
     const toggleExpanded = (id: string) => {
@@ -156,8 +206,8 @@ export default defineComponent({
     }
 
     const clearHistory = () => {
-      clearCalcHistory()
-      historyRows.value = []
+      if(!legacyView.value||!window.confirm('只删除本浏览器尚未认领的旧记录，确定继续？'))return
+      clearCalcHistory();legacyCount.value=0;legacyMissing.value=0;historyRows.value=[]
     }
 
     const confirmExport = () => {
@@ -206,7 +256,9 @@ export default defineComponent({
       }
       stopTicker()
       resetAnnotation()
-      questions.value = generateQuestions(item.id, currentCount.value, customSpec.value)
+      practiceGid=studyUuid();practiceOwner=studyOwner();practiceEnqueue=!!studySessionIdentity()?.accountId
+      finishedPayload=null;frozenItems.length=0;saveError.value='';calcStudyActive.value=true
+      questions.value = generateQuestions(item.id, currentCount.value, customSpec.value).map(q=>({...q,id:studyUuid()}))
       answers.value = []
       index.value = 0
       input.value = ''
@@ -237,10 +289,11 @@ export default defineComponent({
     /** 整组作答：提交只记答案并进入下一题，对错留到本组结束统一公布 */
     const submit = () => {
       const question = currentQuestion.value
-      if (!question) return
-      const duration = nowMs() - questionStartedAt
+      if (!question||saving.value||resultOpen.value) return
+      const duration = Math.max(0,Math.round(nowMs() - questionStartedAt))
       accumulated += duration
       const raw = input.value
+      frozenItems.push(freezeStudyItem(question,raw,judge(raw,question),duration,correctText(question)))
       answers.value = [
         ...answers.value,
         {
@@ -269,28 +322,29 @@ export default defineComponent({
       const answered = answers.value.length
       const totalMs = answers.value.reduce((sum, item) => sum + item.durationMs, 0)
       const seconds = Math.floor(totalMs / 1000)
-      const evaluation = evaluateSession(correct, answered, seconds, timeTargetsOf(kindId.value ?? 'two-digit-add-sub'))
+      const evaluation = evaluateSession(correct, answered, totalMs/1000, timeTargetsOf(kindId.value ?? 'two-digit-add-sub'))
       elapsedForResult.value = seconds
       result.value = { correct, wrong: answered - correct, time: seconds, evaluation }
       resultOpen.value = true
 
-      const item = kind.value
-      const record: CalcSessionRecord = {
-        id: `calc-${Date.now()}`,
-        finishedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
-        kind: item?.id ?? 'two-digit-add-sub',
-        title: item?.custom ? (customTitle.value || item.title) : (item?.title ?? kindTitle('two-digit-add-sub')),
-        answered,
-        correct,
-        accuracy: answered ? Math.round((correct * 100) / answered) : 0,
-        timeSeconds: seconds,
-        evaluation,
-        answers: [...answers.value],
-      }
-      historyRows.value = saveCalcSession(record)
+      finishedPayload={schemaVersion:1,finishedAt:Date.now(),kind:kindId.value??'two-digit-add-sub',mode:sessionSize.value,ruleVersion:'calc-v1',sourceGid:null,items:JSON.parse(JSON.stringify(frozenItems))}
+      void persistFinished()
     }
 
+    const persistFinished=async()=>{
+      if(!finishedPayload||saving.value)return
+      saving.value=true;saveError.value=''
+      try {
+        await saveStudySession(practiceOwner,practiceGid,finishedPayload,practiceEnqueue)
+        calcStudyActive.value=false
+        finishedPayload=null;emitStudyChanged()
+        if(studyOwner()===practiceOwner){window.dispatchEvent(new Event('qbank:study-completed'));void syncStudy()}
+      }catch(error){saveError.value=error instanceof Error?error.message:'未能保存，请重试'}
+      finally{saving.value=false}
+    }
     const resetToSetup = () => {
+      if(saving.value||saveError.value)return
+      calcStudyActive.value=false
       stopTicker()
       resetAnnotation()
       questions.value = []
@@ -303,6 +357,7 @@ export default defineComponent({
     }
 
     const restart = () => {
+      if(saving.value||saveError.value)return
       resultOpen.value = false
       startPractice()
     }
@@ -409,7 +464,12 @@ export default defineComponent({
       lastPoint = null
     }
 
+    const onStudyChanged=()=>{void refreshHistory()}
+    const beforeUnload=(event:BeforeUnloadEvent)=>{if(calcStudyActive.value){event.preventDefault();event.returnValue=''}}
+    onMounted(()=>{window.addEventListener('qbank:study-changed',onStudyChanged);window.addEventListener('beforeunload',beforeUnload)})
     onBeforeUnmount(() => {
+      disposed=true;calcStudyActive.value=false
+      window.removeEventListener('qbank:study-changed',onStudyChanged);window.removeEventListener('beforeunload',beforeUnload)
       stopTicker()
       if (noticeTimer) window.clearTimeout(noticeTimer)
     })
@@ -459,7 +519,7 @@ export default defineComponent({
         </section>
 
         <p class="lc-hint">
-          数字键盘逐题作答，整组答完再统一判对错；可以在题面上手写打草稿。自定义题型不支持导出图片，历史记录只保存在本机浏览器。
+          数字键盘逐题作答，整组答完再统一判对错；可以在题面上手写打草稿。自定义题型不支持导出图片，完成记录先保存在当前学习空间，支持同一中心账号跨端回看；旧记录不自动认领。
         </p>
       </>
     )
@@ -537,7 +597,7 @@ export default defineComponent({
           <div>
             {screen.value === 'setup' && !props.embeddedNavigation ? <button class="ghost sm" onClick={() => openTrainingList(true)}>‹ 返回专项训练</button> : null}
             <h1>计算练习</h1>
-            <p>17 个预设题型 + 自定义，整组作答后统一判题；纯本地练习，不上传作答数据。</p>
+            <p>17 个预设题型 + 自定义，整组作答后统一判题；完成后先保存本机，再同步至当前学习空间。</p>
           </div>
           {screen.value === 'practice'
             ? <button class="ghost" onClick={askExit}>退出练习</button>
@@ -614,18 +674,27 @@ export default defineComponent({
               <header class="lc-modal-head">
                 <h2>历史记录</h2>
                 <div class="lc-modal-head-actions">
-                  {historyRows.value.length ? <button class="ghost sm" onClick={clearHistory}>清除记录</button> : null}
+                  {legacyView.value&&historyRows.value.length ? <button class="ghost sm" onClick={clearHistory}>清除旧记录</button> : null}
                   <button class="lc-x" aria-label="关闭" onClick={() => { historyOpen.value = false }}>×</button>
                 </div>
               </header>
               <div class="lc-modal-body">
+                {legacyView.value?<p role="status">未认领的旧历史（仅本机，不同步） <button class="ghost sm" onClick={showSpaceHistory}>返回当前空间</button></p>:<>
+                  <p role="status">{isLocalStudySpace()?'仅本机学习空间':'中心账号学习空间'} · {syncState.busy?'同步中':syncState.message||'尚未同步完整'}{syncState.lastSyncAt?` · 最近同步 ${new Date(syncState.lastSyncAt).toLocaleTimeString()}`:''}{syncState.pending? ` · ${syncState.pending} 场待同步`:''}{syncState.conflicts+syncState.rejected? ` · ${syncState.conflicts+syncState.rejected} 场待处理`:''}</p>
+                  <button class="ghost sm" disabled={historyPending.value||syncState.busy} onClick={()=>void refreshHistoryAndSync(true)}>同步历史</button>
+                  {unverifiedCount.value?<p class="lc-hint">此前账号身份未确认时保存了 {unverifiedCount.value} 场本机记录，保留原分区，不自动认领或上传。</p>:null}
+                  {legacyCount.value?<p class="lc-hint">本机旧历史 {legacyCount.value} 场（{legacyMissing.value} 场明细或日期缺失），不归属于当前账号，不自动导入。{isLocalStudySpace()?<button class="ghost sm" onClick={showLegacy}>查看旧历史</button>:null}</p>:null}
+                  {issueList.value.length?<ul>{issueList.value.map(issue=><li key={issue.gid}>场次 {issue.gid.slice(-8)} · {issue.state==='conflict'?'冲突':'拒绝'} · {issue.error}</li>)}</ul>:null}
+                </>}
+                {historyError.value?<p role="alert">{historyError.value} <button class="ghost sm" onClick={()=>void refreshHistoryAndSync(true)}>重试读取</button></p>:null}
                 {historyRows.value.length ? historyRows.value.map((row) => (
-                  <article class="lc-history" key={row.id}>
+                  <article class="lc-history" key={row.id} data-study-gid={legacyView.value?undefined:row.id}>
                     <div class="lc-history-head">
                       <b>{row.title}</b>
-                      <span class={['lc-eval', `is-${row.evaluation}`]}>{EVALUATION_LABEL[row.evaluation]}</span>
+                      <span class={['lc-eval', `is-${row.evaluation}`]}>{row.studyGradeAvailable===false?'未评级':EVALUATION_LABEL[row.evaluation]}</span>
                     </div>
-                    <p>{row.finishedAt} · {row.answered}题 · 正确率{row.accuracy}% · 用时{formatHms(row.timeSeconds)}</p>
+                    <p>{row.finishedAt} · {row.studyTotal!==undefined&&row.studyTotal!==row.answered?`${row.answered}/${row.studyTotal}题已答`:`${row.answered}题`} · 正确率{row.studyGraded===0?'未评':`${row.accuracy}%`} · 用时{row.studyDurationKnown===false?'未知':formatHms(row.timeSeconds)}</p>
+                    {!legacyView.value?<><span>{studyRows.value.find(r=>r.gid===row.id)?.state==='synced'?'已同步':studyRows.value.find(r=>r.gid===row.id)?.state==='local-only'?'仅本机':'待同步或确认'}</span> <button class="ghost sm" onClick={()=>void removeStudy(row.id)}>删除此场</button></>:null}
                     {row.answers.length ? (
                       <>
                         <button class="ghost sm" onClick={() => toggleExpanded(row.id)}>
@@ -634,11 +703,11 @@ export default defineComponent({
                         {expanded.value.includes(row.id) ? (
                           <ol class="lc-detail">
                             {row.answers.map((answer, answerIndex) => (
-                              <li class={answer.isCorrect ? 'is-right' : 'is-wrong'} key={`${row.id}-${answerIndex}`}>
+                              <li class={answer.studyResult==='unknown'||answer.studyResult==='unanswered'?'':answer.isCorrect ? 'is-right' : 'is-wrong'} key={`${row.id}-${answerIndex}`}>
                                 <span>{answerIndex + 1}. {answer.display}</span>
                                 <span>你的答案：{answer.userAnswer}</span>
                                 <span>正确答案：{answer.correctAnswer}</span>
-                                <span>{answer.isCorrect ? '正确' : '错误'}</span>
+                                <span>{answer.studyResult==='unanswered'?'未作答':answer.studyResult==='unknown'?'未判定':answer.isCorrect ? '正确' : '错误'}</span>
                               </li>
                             ))}
                           </ol>
@@ -691,8 +760,9 @@ export default defineComponent({
                 ) : null}
               </div>
               <footer class="lc-modal-actions">
-                <button class="ghost" onClick={resetToSetup}>返回选择</button>
-                <button class="primary" onClick={restart}>再来一组</button>
+                {saving.value?<p role="status">正在保存本机记录…</p>:saveError.value?<><p role="alert">保存失败：{saveError.value}</p><button class="primary" onClick={()=>void persistFinished()}>重试保存</button></>:<p role="status">已保存当前学习空间</p>}
+                <button class="ghost" disabled={saving.value||!!saveError.value} onClick={resetToSetup}>返回选择</button>
+                <button class="primary" disabled={saving.value||!!saveError.value} onClick={restart}>再来一组</button>
               </footer>
             </div>
           </div>

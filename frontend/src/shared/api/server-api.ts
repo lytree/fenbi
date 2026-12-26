@@ -14,6 +14,9 @@ import type {
 export interface ServerSession {
   baseUrl: string
   identifier: string
+  accountId?: string
+  localSpaceId?: string
+  unverifiedStudyId?: string
   token: string
   expiresAt: number
 }
@@ -417,6 +420,7 @@ export async function serverLogin(baseUrl: string, identifier: string, password:
   const session: ServerSession = {
     baseUrl: base,
     identifier: body.identifier || identifier.trim(),
+    accountId: body.accountId,
     token: body.accessToken,
     expiresAt: body.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
   }

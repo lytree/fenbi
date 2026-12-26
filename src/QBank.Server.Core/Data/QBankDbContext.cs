@@ -31,6 +31,8 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<RecordItemRow> RecordItems => Set<RecordItemRow>();
     public DbSet<DraftAnswerRow> DraftAnswers => Set<DraftAnswerRow>();
     public DbSet<ReviewEventRow> ReviewEvents => Set<ReviewEventRow>();
+    public DbSet<CalcSessionRow> CalcSessions => Set<CalcSessionRow>();
+    public DbSet<StudyPushReceipt> StudyPushReceipts => Set<StudyPushReceipt>();
     public DbSet<ReviewPreferenceRow> ReviewPreferences => Set<ReviewPreferenceRow>();
     public DbSet<RecordTombstoneRow> RecordTombstones => Set<RecordTombstoneRow>();
     public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
@@ -100,6 +102,14 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<RecordItemRow>().HasKey(i => new { i.RecordGid, i.QuestionGid });
         model.Entity<RecordItemRow>().HasIndex(i => new { i.RecordGid, i.Position });
         model.Entity<DraftAnswerRow>().HasKey(d => new { d.RecordGid, d.QuestionGid });
+        model.Entity<CalcSessionRow>().HasKey(s => new { s.AccountId, s.Gid });
+        model.Entity<CalcSessionRow>().HasIndex(s => new { s.AccountId, s.FinishedAt })
+            .HasDatabaseName("idx_calc_sessions_finished");
+        model.Entity<CalcSessionRow>().HasOne<Account>().WithMany()
+            .HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<StudyPushReceipt>().HasKey(s => new { s.AccountId, s.Key });
+        model.Entity<StudyPushReceipt>().HasOne<Account>().WithMany()
+            .HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<ReviewEventRow>().HasIndex(e => new { e.AccountId, e.AccountSeq });
         model.Entity<ReviewEventRow>().HasIndex(e => new { e.AccountId, e.DedupeKey }).IsUnique();
         model.Entity<ReviewPreferenceRow>().HasKey(p => new { p.AccountId, p.Key });

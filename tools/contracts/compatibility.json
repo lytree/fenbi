@@ -5,6 +5,7 @@
   "minServerContractVersion": 1,
   "syncContractVersion": 2,
   "unknownFields": "preserve",
+  "studySync": {"scope":"study-v1","schemaVersions":[1],"entities":["calc_session"],"androidDbVersion":30,"previousAndroidDbVersion":29,"webOfflineDbVersion":2,"previousWebOfflineDbVersion":1,"legacyServer":"local-only","legacyClient":"exclude-before-paging"},
   "canonicalJudgeType": "judge",
   "acceptedQuestionTypeAliases": {
     "truefalse": "judge",

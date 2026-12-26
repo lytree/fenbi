@@ -121,7 +121,11 @@ data class BasicAnswerRecord(
     val question: BasicQuestion,
     val userAnswer: String,
     val isCorrect: Boolean,
-    val durationMs: Long
+    val durationMs: Long,
+    val skipped: Boolean = false,
+    val durationKnown: Boolean = true,
+    val correctKnown: Boolean = true,
+    val correctDisplay: String? = null
 )
 
 /** 一次基础计算练习记录 */
@@ -135,7 +139,12 @@ data class BasicSessionRecord(
     val timeSeconds: Long,
     val evaluation: Evaluation,
     val mode: String,
-    val answers: List<BasicAnswerRecord>
+    val answers: List<BasicAnswerRecord>,
+    val studyGid: String? = null,
+    val studyState: String = "legacy",
+    val accuracyKnown: Boolean = true,
+    val durationKnown: Boolean = true,
+    val gradeAvailable: Boolean = true
 )
 
 /** 按题型取评价阈值（秒/题） */

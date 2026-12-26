@@ -32,6 +32,7 @@ public static class SyncPush
             "record" => await RecordStore.OwnsRecordAsync(db, accountId, gid),
             "record_answer" => await RecordStore.LoadAnswerAsync(db, accountId, gid) is not null,
             "record_tombstone" => await db.RecordTombstones.AnyAsync(t => t.RecordGid == gid && t.AccountId == accountId),
+            StudySessionContract.Entity => await db.CalcSessions.AnyAsync(s => s.Gid == gid && s.AccountId == accountId),
             "review_event" => await db.ReviewEvents.AnyAsync(e => e.EventId == gid && e.AccountId == accountId),
             "review_preference" => await db.ReviewPreferences.AnyAsync(p => p.Key == gid && p.AccountId == accountId),
             _ => false,
@@ -48,10 +49,12 @@ public static class SyncPush
         return payload;
     }
 
-    public static async Task<object?> LoadChangePayloadAsync(QBankDbContext db, string accountId, string entity, string gid)
+    public static async Task<object?> LoadChangePayloadAsync(QBankDbContext db, string accountId, string entity, string gid, int? rev = null)
     {
         switch (entity)
         {
+            case StudySessionContract.Entity:
+                return await StudySync.LoadPayloadAsync(db, accountId, gid, rev);
             case "question":
             {
                 var question = await ContentStore.LoadQuestionAsync(db, accountId, gid);
@@ -331,6 +334,11 @@ public static class SyncPush
 
         switch (entity)
         {
+            case StudySessionContract.Entity:
+                if (!item.TryGetProperty("baseRev", out var studyRev) || studyRev.ValueKind != JsonValueKind.Number ||
+                    !studyRev.TryGetInt32(out var studyBaseRev) || studyBaseRev < 0)
+                    return PushRejected(index, "VALIDATION_FAILED", "速算场次 baseRev 无效");
+                return await StudySync.ApplyAsync(db, account, index, gid, op, studyBaseRev, payload, deviceId, now);
             case "question":
             {
                 var existing = await ContentStore.LoadQuestionAsync(db, account.Id, gid);

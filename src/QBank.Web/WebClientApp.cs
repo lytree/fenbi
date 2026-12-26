@@ -73,7 +73,7 @@ public static class WebClientApp
         app.Use(async (ctx, next) =>
         {
             ctx.Response.Headers["access-control-allow-origin"] = "*";
-            ctx.Response.Headers["access-control-allow-headers"] = "authorization, content-type, x-qbank-manifest, x-qbank-device";
+            ctx.Response.Headers["access-control-allow-headers"] = "authorization, content-type, x-qbank-manifest, x-qbank-device, idempotency-key";
             ctx.Response.Headers["access-control-allow-methods"] = "GET, POST, PUT, DELETE, OPTIONS";
             if (HttpMethods.IsOptions(ctx.Request.Method))
             {

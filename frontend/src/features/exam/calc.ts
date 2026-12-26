@@ -143,6 +143,8 @@ export interface CalcAnswerRecord {
   correctAnswer: string
   isCorrect: boolean
   durationMs: number
+  /** 来自跨端事实，旧记录可缺失；未知不显示为错误。 */
+  studyResult?: 'correct' | 'wrong' | 'unanswered' | 'unknown'
 }
 
 export interface CalcSessionRecord {
@@ -156,6 +158,11 @@ export interface CalcSessionRecord {
   timeSeconds: number
   evaluation: Evaluation
   answers: CalcAnswerRecord[]
+  /** 已冻结的场次总数/判分数，旧记录缺失时沿用原展示。 */
+  studyTotal?: number
+  studyGraded?: number
+  studyDurationKnown?: boolean
+  studyGradeAvailable?: boolean
 }
 
 const EXACT: CalcTolerance = { kind: 'exact' }

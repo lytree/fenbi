@@ -155,6 +155,21 @@ jobs:
     needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # 学习同步仅使用此作业的合成数据库，并为每次测试创建随机 schema。
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fenbi_study_test
+          POSTGRES_PASSWORD: fenbi_ci_synthetic
+          POSTGRES_DB: fenbi_study_qa
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U fenbi_study_test -d fenbi_study_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
 
     steps:
       - name: 检出代码
@@ -205,6 +220,7 @@ jobs:
       - name: 运行共享契约测试
         env:
           QBANK_REQUIRE_RENDERING: '1'
+          QBANK_STUDY_TEST_POSTGRES: 'Host=127.0.0.1;Port=55432;Database=fenbi_study_qa;Username=fenbi_study_test;Password=fenbi_ci_synthetic;Pooling=false'
         run: dotnet test tests/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）

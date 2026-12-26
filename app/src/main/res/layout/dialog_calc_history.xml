@@ -18,8 +18,21 @@
         <TextView
             android:id="@+id/btnClear"
             style="@style/FbTextButton"
-            android:text="@string/calc_history_clear" />
+            android:text="清除旧历史" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvSync"
+        style="@style/FbCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        android:id="@+id/btnSync"
+        style="@style/FbTextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="刷新同步" />
 
     <ScrollView
         android:id="@+id/scroll"

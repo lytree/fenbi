@@ -126,3 +126,18 @@ export async function deleteDraft(sessionId: string): Promise<void> {
     tx.onerror = () => reject(tx.error ?? new Error('删除草稿失败'))
   }).finally(() => db.close())
 }
+
+/** 旧草稿尚无账号分区，此处仅显示当前来源未完成草稿的数量，不读取内容到 UI。 */
+export async function countUnsubmittedDrafts():Promise<number>{
+  const db=await openDb()
+  try {
+    return await new Promise<number>((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readonly'), req=tx.objectStore(STORE).openCursor()
+      let count=0
+      req.onsuccess=()=>{const cursor=req.result;if(!cursor)return;if(!cursor.value?.deletedAt)count++;cursor.continue()}
+      tx.oncomplete=()=>resolve(count)
+      tx.onerror=()=>reject(tx.error??new Error('无法读取待提交草稿数'))
+      tx.onabort=()=>reject(tx.error??new Error('草稿检查中止'))
+    })
+  }finally{db.close()}
+}

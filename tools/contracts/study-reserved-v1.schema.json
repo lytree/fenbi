@@ -1,0 +1,416 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fenbi.local/contracts/study-reserved-v1.schema.json",
+  "title": "Reserved design contracts for M2–M6; NOT supported by M1 server",
+  "description": "字段形状初步冻结，未来阶段实现前补齐所有权、索引、语义及迁移验收；不能用于 M1 上行。",
+  "type": "object",
+  "required": [
+    "entity",
+    "gid",
+    "payload"
+  ],
+  "properties": {
+    "entity": {
+      "enum": [
+        "study_plan",
+        "pace_profile",
+        "pace_result",
+        "contrast_session"
+      ]
+    },
+    "gid": {
+      "$ref": "study-v1.schema.json#/$defs/uuid"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "entity": {
+            "const": "study_plan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/plan"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity": {
+            "const": "pace_profile"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/profile"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity": {
+            "const": "pace_result"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/paceResult"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity": {
+            "const": "contrast_session"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/contrastSession"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "plan": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "enabled",
+        "zoneId",
+        "effectiveDay",
+        "weekdayTargets",
+        "weekendTargets"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "zoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "examName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "examDate": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effectiveDay": {
+          "type": "string",
+          "format": "date"
+        },
+        "weekdayTargets": {
+          "type": "object",
+          "required": [
+            "exam",
+            "calc",
+            "contrast",
+            "redo"
+          ],
+          "properties": {
+            "exam": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "calc": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "contrast": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "redo": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        },
+        "weekendTargets": {
+          "type": "object",
+          "required": [
+            "exam",
+            "calc",
+            "contrast",
+            "redo"
+          ],
+          "properties": {
+            "exam": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "calc": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "contrast": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "redo": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "name",
+        "sections",
+        "warningSec"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "warningSec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "name",
+              "budgetSec"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "budgetSec": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "paceResult": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "profileSnapshot",
+        "questionMap",
+        "activeMs",
+        "navigationMs",
+        "itemTimes"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "profileSnapshot": {
+          "$ref": "#/$defs/profile"
+        },
+        "questionMap": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "position",
+              "questionGid",
+              "sectionKey"
+            ],
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "questionGid": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "sectionKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            }
+          }
+        },
+        "activeMs": {
+          "$ref": "study-v1.schema.json#/$defs/duration"
+        },
+        "navigationMs": {
+          "$ref": "study-v1.schema.json#/$defs/duration"
+        },
+        "itemTimes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "position",
+              "questionGid",
+              "durationMs"
+            ],
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "questionGid": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "durationMs": {
+                "$ref": "study-v1.schema.json#/$defs/duration"
+              }
+            }
+          }
+        }
+      }
+    },
+    "contrastSession": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "finishedAt",
+        "source",
+        "groupGid",
+        "contentRev",
+        "items"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "finishedAt": {
+          "$ref": "study-v1.schema.json#/$defs/timestamp"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "groupGid": {
+          "$ref": "study-v1.schema.json#/$defs/uuid"
+        },
+        "contentRev": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "itemId",
+              "wordId",
+              "mode",
+              "correctId",
+              "selectedId",
+              "durationMs",
+              "snapshot"
+            ],
+            "properties": {
+              "itemId": {
+                "$ref": "study-v1.schema.json#/$defs/uuid"
+              },
+              "wordId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "mode": {
+                "enum": [
+                  "choice",
+                  "self-assessment"
+                ]
+              },
+              "correctId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "selectedId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "durationMs": {
+                "$ref": "study-v1.schema.json#/$defs/duration"
+              },
+              "snapshot": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

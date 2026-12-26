@@ -2,6 +2,9 @@ package com.lytree.qbank.ui.calculation
 
 import android.app.Dialog
 import android.content.Context
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.text.Editable
@@ -380,9 +383,10 @@ object CalcDialogs {
 
         fun render() {
             val records = store.load()
+            b.tvSync.text = store.statusText()
             b.listContainer.removeAllViews()
             b.tvEmpty.visibility = if (records.isEmpty()) View.VISIBLE else View.GONE
-            b.btnClear.visibility = if (records.isEmpty()) View.INVISIBLE else View.VISIBLE
+            b.btnClear.visibility = if (!store.hasLegacy()) View.INVISIBLE else View.VISIBLE
 
             records.asReversed().forEach { record ->
                 val item = ItemCalcHistoryBinding.inflate(
@@ -391,7 +395,7 @@ object CalcDialogs {
                     false
                 )
                 item.tvTitle.text = record.title
-                item.tvEval.text = context.getString(record.evaluation.labelRes)
+                item.tvEval.text = if(record.gradeAvailable) context.getString(record.evaluation.labelRes) else "未评级"
                 item.tvEval.setTextColor(
                     ContextCompat.getColor(
                         context,
@@ -402,13 +406,10 @@ object CalcDialogs {
                         }
                     )
                 )
-                val meta = context.getString(
-                    R.string.calc_history_meta_fmt,
-                    record.finishedAt,
-                    record.answered,
-                    record.accuracy,
-                    formatHms(record.timeSeconds)
-                )
+                val timeText = if(record.durationKnown) formatHms(record.timeSeconds) else "未知"
+                val meta = if(record.accuracyKnown) context.getString(
+                    R.string.calc_history_meta_fmt, record.finishedAt,record.answered,record.accuracy,timeText
+                ) else "${record.finishedAt} · ${record.answered}题 · 正确率未评 · 用时$timeText"
                 item.tvMeta.text = if (record.mode.isBlank()) meta else "$meta · ${record.mode}"
 
                 item.detailContainer.removeAllViews()
@@ -424,20 +425,20 @@ object CalcDialogs {
                             append(
                                 context.getString(
                                     R.string.calc_correct_answer_fmt,
-                                    CalculationJudge.correctText(answer.question)
+                                    answer.correctDisplay ?: CalculationJudge.correctText(answer.question)
                                 )
                             )
                             append("  ")
                             append(
                                 context.getString(
-                                    if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
+                                    if (answer.skipped) R.string.calc_unanswered else if (!answer.correctKnown) R.string.calc_ungraded_label else if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
                                 )
                             )
                         }
                         setTextColor(
                             ContextCompat.getColor(
                                 context,
-                                if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
+                                if (!answer.correctKnown) R.color.fb_text_meta else if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
                             )
                         )
                         setPadding(0, dp(context, 2), 0, dp(context, 2))
@@ -454,15 +455,29 @@ object CalcDialogs {
                         if (expand) R.string.calc_history_collapse else R.string.calc_history_expand
                     )
                 }
+                record.studyGid?.let { gid ->
+                    item.btnDelete.visibility = View.VISIBLE
+                    item.btnDelete.setOnClickListener {
+                        FbDialog.confirm(context, "删除这场速算？已同步记录会从当前中心账号各端移除。", okText = "删除",
+                            destructive = true, onOk = {
+                                if (store.deleteSession(gid)) render()
+                                else android.widget.Toast.makeText(context,"等待这场记录确认同步后再删除",android.widget.Toast.LENGTH_SHORT).show()
+                            })
+                    }
+                }
                 b.listContainer.addView(item.root)
             }
         }
 
+        b.btnSync.setOnClickListener {
+            com.lytree.qbank.data.cloud.StudySyncCoordinator.request(context)
+            render()
+        }
         b.btnClear.setOnClickListener {
             FbDialog.confirm(
                 context = context,
-                message = context.getString(R.string.calc_history_clear_confirm),
-                okText = context.getString(R.string.calc_history_clear),
+                message = "仅清除未认领的旧版历史？新速算记录不受影响。",
+                okText = "清除旧历史",
                 onOk = {
                     store.clear()
                     render()
@@ -473,6 +488,13 @@ object CalcDialogs {
 
         render()
         dialog.show()
+        com.lytree.qbank.data.cloud.StudySyncCoordinator.request(context)
+        // Observe only this open dialog and only the current owner via store.load().
+        val historyScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+        historyScope.launch {
+            com.lytree.qbank.data.cloud.StudySyncCoordinator.status.collect { if(dialog.isShowing) render() }
+        }
+        dialog.setOnDismissListener { historyScope.cancel() }
         limitHeight(context, b.scroll)
     }
 
@@ -542,20 +564,20 @@ object CalcDialogs {
                 append(
                     context.getString(
                         R.string.calc_correct_answer_fmt,
-                        CalculationJudge.correctText(answer.question)
+                        answer.correctDisplay ?: CalculationJudge.correctText(answer.question)
                     )
                 )
                 append("  ")
                 append(
                     context.getString(
-                        if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
+                        if (answer.skipped) R.string.calc_unanswered else if (!answer.correctKnown) R.string.calc_ungraded_label else if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
                     )
                 )
             }
             setTextColor(
                 ContextCompat.getColor(
                     context,
-                    if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
+                    if (!answer.correctKnown) R.color.fb_text_meta else if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
                 )
             )
             setPadding(0, dp(context, 2), 0, dp(context, 2))

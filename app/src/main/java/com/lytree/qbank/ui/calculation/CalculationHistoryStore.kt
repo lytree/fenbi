@@ -13,11 +13,37 @@ import java.util.Locale
  * 与小程序一致：整串 JSON 存在本地，累计题数或记录条数达到 1500 时裁剪——
  * 首次触发先摘掉最旧 3 条的逐题明细，之后每第 10 次保存按题数从旧到新裁。
  */
-class CalculationHistoryStore(context: Context) {
+class CalculationHistoryStore(private val context: Context) {
+    private fun studyStore() = com.lytree.qbank.data.db.StudyStore(
+        com.lytree.qbank.data.db.QBankDb.get(context).writableDatabase)
+    private fun owner() = com.lytree.qbank.data.db.StudyStore.currentOwner(context)
+
+    fun load(): List<BasicSessionRecord> {
+        val legacy = loadLegacy().map { it.copy(mode = "旧版历史 · 未认领") }
+        val current = studyStore().rows(owner()).mapNotNull {
+            runCatching { StudyCalculationCodec.decode(context, it) }.getOrNull()
+        }
+        return legacy + current
+    }
+
+    fun statusText(): String {
+        val legacy = loadLegacy()
+        return com.lytree.qbank.data.cloud.StudySyncCoordinator.display(context) +
+            if (legacy.isEmpty()) "" else " · 旧版未认领 ${legacy.size} 场（${legacy.count { it.answers.isEmpty() }} 场缺逐题明细）"
+    }
+
+    fun hasLegacy(): Boolean = loadLegacy().isNotEmpty()
+
+    fun deleteSession(gid: String): Boolean {
+        val result = studyStore().requestDelete(owner(), gid, System.currentTimeMillis())
+        if (result) com.lytree.qbank.data.cloud.StudySyncCoordinator.request(context)
+        return result
+    }
+
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun load(): List<BasicSessionRecord> {
+    private fun loadLegacy(): List<BasicSessionRecord> {
         val raw = prefs.getString(KEY_RECORDS, null) ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
@@ -39,7 +65,7 @@ class CalculationHistoryStore(context: Context) {
 
     /** 追加一条记录并按口径裁剪 */
     fun append(record: BasicSessionRecord) {
-        val list = load().toMutableList()
+        val list = loadLegacy().toMutableList()
         list.add(record)
 
         var saveCount = prefs.getInt(KEY_SAVE_COUNT, 0) + 1

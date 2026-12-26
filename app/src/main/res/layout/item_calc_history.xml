@@ -39,6 +39,14 @@
         android:layout_marginTop="@dimen/fb_space_4"
         android:text="@string/calc_history_expand" />
 
+    <TextView
+        android:id="@+id/btnDelete"
+        style="@style/FbTextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="删除这场"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/detailContainer"
         android:layout_width="match_parent"

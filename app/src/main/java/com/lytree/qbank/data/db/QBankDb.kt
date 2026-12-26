@@ -161,6 +161,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         createV27LocalArchive(db)
         createV28PaperOrder(db)
         createV29History(db)
+        StudyStore.createSchema(db)
     }
 
     /**
@@ -292,6 +293,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 27) createV27LocalArchive(db)
         if (oldVersion < 28) createV28PaperOrder(db)
         if (oldVersion < 29) createV29History(db)
+        if (oldVersion < 30 && newVersion >= 30) StudyStore.createSchema(db)
     }
 
     private fun createV29History(db: SQLiteDatabase) {
@@ -6799,7 +6801,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v28：`papers.sort_order` 保存目录中的工作表次序，NULL 表示尚未刷新目录。
          */
-        const val DB_VERSION = 29
+        const val DB_VERSION = 30
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

@@ -1,5 +1,9 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import 'fake-indexeddb/auto'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { closeOfflineDatabase, deleteOfflineDatabase } from '../features/learning/offline-db'
+import { listStudySessions } from '../features/learning/study-db'
+import { studyOwner } from '../features/learning/study-space'
 import type { VueWrapper } from '@vue/test-utils'
 import LearningCalc from '../components/learning/LearningCalc'
 import { CALCULATION_KINDS } from '../features/exam/calc'
@@ -39,9 +43,11 @@ describe('学习端基础计算', () => {
     })
   })
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await deleteOfflineDatabase()
     localStorage.clear()
   })
+  afterEach(async()=>{await closeOfflineDatabase()})
 
   it('列出全部预设题型与两个自定义入口', () => {
     const wrapper = mount(LearningCalc)
@@ -79,6 +85,12 @@ describe('学习端基础计算', () => {
 
     expect(wrapper.find('[aria-label="练习结果"]').exists()).toBe(true)
     expect(wrapper.find('.lc-result-line').text()).toContain('共答对了：10')
+    await vi.waitFor(async()=>{
+      expect(wrapper.text()).toContain('已保存当前学习空间')
+      const records=await listStudySessions(studyOwner())
+      expect(records).toHaveLength(1)
+      expect(records[0].payload).toMatchObject({schemaVersion:1,kind:'two-digit-add-sub'})
+    })
     wrapper.unmount()
   })
 

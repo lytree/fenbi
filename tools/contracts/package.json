@@ -29,6 +29,9 @@
       "types": "./offline.d.ts",
       "import": "./offline.mjs"
     },
+    "./study-v1.schema.json": "./study-v1.schema.json",
+    "./study-reserved-v1.schema.json": "./study-reserved-v1.schema.json",
+    "./study-vectors.json": "./study-vectors.json",
     "./compatibility.json": "./compatibility.json"
   },
   "scripts": {

@@ -105,8 +105,8 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_29() {
-        assertEquals("v29 history snapshots and soft deletion", 29, QBankDb.DB_VERSION)
+    fun db_version_is_30() {
+        assertEquals("v30 study sync additive schema", 30, QBankDb.DB_VERSION)
     }
 
     @Test

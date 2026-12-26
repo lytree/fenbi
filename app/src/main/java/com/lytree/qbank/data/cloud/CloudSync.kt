@@ -29,6 +29,7 @@ object CloudSync {
     private const val PREFS = "qbank-cloud"
     private const val KEY_BASE = "baseUrl"
     private const val KEY_ID = "identifier"
+    private const val KEY_ACCOUNT_ID = "accountId"
     private const val KEY_TOKEN = "token"
     private const val KEY_EXPIRES = "expiresAt"
 
@@ -40,6 +41,7 @@ object CloudSync {
         val identifier: String,
         val token: String,
         val expiresAt: Long,
+        val accountId: String? = null,
     )
 
     data class Snapshot(
@@ -52,7 +54,7 @@ object CloudSync {
         val questions: Int,
     )
 
-    class CloudSyncException(message: String, val code: String? = null) : Exception(message)
+    class CloudSyncException(message: String, val code: String? = null, val httpStatus: Int? = null) : Exception(message)
 
     /** 服务端变更流里的一条（docs/21 6.1）；payload 只有 expand=true 时才内联。 */
     data class Change(
@@ -110,26 +112,54 @@ object CloudSync {
     // ---------------------------------------------------------------- 本地会话
 
     fun load(context: Context): Session? {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val base = p.getString(KEY_BASE, null) ?: return null
-        val id = p.getString(KEY_ID, null) ?: return null
-        val token = p.getString(KEY_TOKEN, null) ?: return null
-        val expires = p.getLong(KEY_EXPIRES, 0L)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+        val base = p[KEY_BASE] as? String ?: return null
+        val id = p[KEY_ID] as? String ?: return null
+        val token = p[KEY_TOKEN] as? String ?: return null
+        val expires = p[KEY_EXPIRES] as? Long ?: 0L
         if (token.isBlank() || expires in 1..System.currentTimeMillis()) return null
-        return Session(base, id, token, expires)
+        return Session(base,id,token,expires,(p[KEY_ACCOUNT_ID] as? String)?.takeIf { it.isNotBlank() })
     }
 
-    fun save(context: Context, session: Session) {
+    /** Identity only; an expired account remains the owner of offline sessions until explicit logout. */
+    data class SavedStudyIdentity(val baseUrl: String, val identifier: String, val accountId: String?)
+    internal fun savedStudyIdentity(context: Context): SavedStudyIdentity? {
+        val snapshot = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+        val base = snapshot[KEY_BASE] as? String ?: return null
+        val id = snapshot[KEY_ID] as? String ?: return null
+        return SavedStudyIdentity(base,id,(snapshot[KEY_ACCOUNT_ID] as? String)?.takeIf { it.isNotBlank() })
+    }
+    internal fun savedIdentity(context: Context): Pair<String, String>? =
+        savedStudyIdentity(context)?.let { it.baseUrl to it.identifier }
+
+    /** Resolve pre-M1 saved sessions only from authenticated /me. No inferred identity and no migration of unclaimed local rows. */
+    suspend fun resolveStudyAccount(context: Context, session: Session): Session = withContext(Dispatchers.IO) {
+        if (!session.accountId.isNullOrBlank()) return@withContext session
+        val me = getJson("${session.baseUrl}/v1/me", session.token)
+        val id = me.optString("accountId").takeIf { it.isNotBlank() }
+            ?: throw CloudSyncException("服务器未提供稳定账号标识，学习记录暂留本机")
+        synchronized(this@CloudSync) {
+            check(load(context) == session) { "登录已变更" }
+            check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ACCOUNT_ID,id).commit())
+        }
+        val resolved = session.copy(accountId=id)
+        RecordSyncCoordinator.request(context)
+        resolved
+    }
+
+    @Synchronized fun save(context: Context, session: Session) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_BASE, session.baseUrl)
             .putString(KEY_ID, session.identifier)
+            .putString(KEY_ACCOUNT_ID, session.accountId)
             .putString(KEY_TOKEN, session.token)
             .putLong(KEY_EXPIRES, session.expiresAt)
             .apply()
         RecordSyncCoordinator.request(context)
+        StudySyncCoordinator.request(context)
     }
 
-    fun clear(context: Context) {
+    @Synchronized fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -168,6 +198,7 @@ object CloudSync {
                     identifier = json.optString("identifier", identifier.trim()),
                     token = json.getString("accessToken"),
                     expiresAt = json.optLong("expiresAt", System.currentTimeMillis() + 24 * 60 * 60 * 1000),
+                    accountId = json.optString("accountId").takeIf { it.isNotBlank() },
                 )
                 save(context, session)
                 session
@@ -273,9 +304,10 @@ object CloudSync {
         cursor: Long,
         limit: Int = 200,
         expand: Boolean = false,
+        scope: String? = null,
     ): ChangesPage = withContext(Dispatchers.IO) {
         val url = "${session.baseUrl}/v1/sync/changes?cursor=$cursor&limit=$limit" +
-            if (expand) "&expand=1" else ""
+            (if (expand) "&expand=true" else "") + (if(scope == StudyContract.SCOPE) "&scope=${StudyContract.SCOPE}" else "")
         val json = getJson(url, session.token)
         val array = json.optJSONArray("changes") ?: JSONArray()
         val list = (0 until array.length()).mapNotNull { i ->
@@ -677,7 +709,8 @@ object CloudSync {
                 message?.takeIf { it.isNotBlank() } ?: "服务端返回 $code",
                 code = runCatching {
                     JSONObject(text).optJSONObject("error")?.optString("code")
-                }.getOrNull(),
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP_$code",
+                httpStatus = code,
             )
         }
         return text
