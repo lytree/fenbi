@@ -11,13 +11,13 @@ internal object StudyRestoreGuard {
     data class Decision(val generation:String?,val blocked:Boolean)
     fun assess(old:String?,blocked:Boolean,status:JSONObject,cursors:Map<String,Long>):Decision {
         if(blocked)return Decision(old,true)
-        val features=status.optJSONObject("studyFeatures")?:return Decision(old,false)
+        val features=status.optJSONObject("studyFeatures")?:return Decision(old,old!=null)
         val generation=features.optString("restoreGeneration").takeIf{it.isNotBlank()}
         val heads=features.optJSONObject("entityHeads")
         val ahead=heads!=null&&cursors.any{(type,cursor)->
             heads.optString(type).toLongOrNull()?.let{it<cursor}==true
         }
-        return Decision(old?:generation,ahead||(old!=null&&generation!=null&&old!=generation))
+        return Decision(old?:generation,ahead||(old!=null&&old!=generation))
     }
     @Synchronized fun verify(db:QBankDb,owner:StudyStore.Owner,status:JSONObject) {
         if(!owner.cloud)return
@@ -39,7 +39,7 @@ internal object StudyRestoreGuard {
         val key=owner.key
         val generation=db.syncState("study_generation:$key")
         if(blocked(db,owner)||page.resetRequired||page.cursorAhead||page.headCursor?.let{it<from}==true||
-            (generation!=null&&page.restoreGeneration!=null&&page.restoreGeneration!=generation)){
+            (generation!=null&&page.restoreGeneration!=generation)){
             db.setSyncState("study_restore_pause:$key","true");throw Paused()
         }
         if(generation==null&&page.restoreGeneration!=null)db.setSyncState("study_generation:$key",page.restoreGeneration)

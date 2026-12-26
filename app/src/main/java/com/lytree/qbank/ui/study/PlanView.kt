@@ -66,6 +66,7 @@ internal class PlanView(context: Context, private val scope: CoroutineScope, val
                         } else {
                             val pending=state.pending
                             if(pending!=null && state.issue.isBlank() && state.remote==null){
+                                StudyWriteGate.local(context,session)
                                 val r=CloudSync.push(session,state.batch(),pending).single()
                                 active(session)
                                 state.acknowledge(r)
@@ -205,6 +206,7 @@ internal class PlanView(context: Context, private val scope: CoroutineScope, val
                 }
                 val remote=state.remote
                 edit.text=when{
+                    StudyRestoreGuard.blocked(db,owner)->"恢复核对"
                     remote!=null -> "处理冲突"
                     state.issue.isNotBlank()->"修改待处理"
                     state.pending!=null->"重试同步"
@@ -212,6 +214,7 @@ internal class PlanView(context: Context, private val scope: CoroutineScope, val
                 }
                 edit.setOnClickListener {
                     if(owner!=StudyStore.currentOwner(context)){refresh();return@setOnClickListener}
+                    if(StudyRestoreGuard.blocked(db,owner)){StudyRecoveryDialog.open(context,scope){refresh()};return@setOnClickListener}
                     if(remote!=null){
                         val localDraft=state.draft?.getJSONObject("payload") ?: JSONObject()
                         val remoteData=remote.getJSONObject("payload")

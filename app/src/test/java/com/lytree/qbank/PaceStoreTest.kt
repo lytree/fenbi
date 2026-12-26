@@ -56,4 +56,23 @@ class PaceStoreTest {
             assertEquals(0L,store.cursor("B",PaceStore.PROFILE));assertEquals(1,store.profiles("A").size)
         }
     }
+    @Test fun permanentRejectionAndParentDeletionAreNotShownAsPending(){
+        SQLiteDatabase.create(null).use{sql->
+            PaceStore.createSchema(sql);val s=PaceStore(sql)
+            val timer=PaceExamTimer.start(config(),{1000L})
+            assertTrue(timer.persistCheckpoint(1,true){s.saveCheckpoint("A",7,it)} is PaceCheckpointSave.Saved)
+            val first=s.prepareResult("A",7,"parent")!!
+            s.outcome("A",first,CloudSync.PushOutcome(0,"rejected",error=JSONObject().put("code","PARENT_NOT_READY")))
+            assertTrue(PaceStore.reportStatus(false,s.draft("A",7),false).contains("继续重试"))
+            val second=s.prepareResult("A",7,"parent")!!
+            assertNotEquals(first.key,second.key)
+            s.outcome("A",second,CloudSync.PushOutcome(0,"rejected",error=JSONObject().put("code","VALIDATION_FAILED")))
+            val rejected=s.draft("A",7)!!
+            assertTrue(PaceStore.reportStatus(false,rejected,false).contains("VALIDATION_FAILED"))
+            assertTrue(s.pending("A").isEmpty());assertNull(s.prepareResult("A",7,"parent"))
+            s.parentDeleted("A",7)
+            assertTrue(PaceStore.reportStatus(false,s.draft("A",7),true).contains("父记录已删除"))
+            assertTrue(s.pending("A").isEmpty())
+        }
+    }
 }

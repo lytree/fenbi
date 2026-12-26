@@ -55,6 +55,20 @@ public sealed class StudyHistoryPerformanceTests(ITestOutputHelper output)
             var path=Path.Combine(temp.FullName,"qa.sqlite");
             await Run("sqlite",o=>o.UseSqlite($"Data Source={path};Pooling=False"),false);
             output.WriteLine($"Database file MiB={Mb(new FileInfo(path).Length)}");
+            // Explicit opt-in fixture for separate loopback browser/device benchmarks.
+            var fixtureRoot=Environment.GetEnvironmentVariable("QBANK_STUDY_PERF_EXPORT_ROOT");
+            if(!string.IsNullOrWhiteSpace(fixtureRoot))
+            {
+                var root=Path.GetFullPath(fixtureRoot);
+                var tempRoot=Path.GetFullPath(Path.GetTempPath());
+                if(!root.StartsWith(tempRoot,StringComparison.OrdinalIgnoreCase)||
+                   !Path.GetFileName(root).StartsWith("FenbiM7QA-",StringComparison.Ordinal)||
+                   !Directory.Exists(root)||
+                   (File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0||
+                   string.IsNullOrEmpty(Environment.GetEnvironmentVariable("QBANK_STUDY_PERF_QA_PASSWORD")))
+                    throw new InvalidOperationException("Only an explicit synthetic temporary fixture is allowed");
+                File.Copy(path,Path.Combine(root,"perf-fixture.sqlite"),false);
+            }
         }
         finally{temp.Delete(true);}
     }
@@ -103,7 +117,8 @@ public sealed class StudyHistoryPerformanceTests(ITestOutputHelper output)
             if(pg)await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
             else await db.Database.EnsureCreatedAsync();
             DatabaseSetup.Initialize(db);
-            db.Accounts.Add(new Account{Id=Owner,Identifier=Owner});
+            var qaPassword=Environment.GetEnvironmentVariable("QBANK_STUDY_PERF_QA_PASSWORD");
+            db.Accounts.Add(new Account{Id=Owner,Identifier=Owner,PasswordHash=string.IsNullOrEmpty(qaPassword)?"":Accounts.HashPassword(qaPassword)});
             var legacy="""{"words":[{"id":1,"text":"甲词","category":"word","tag":"对比辨析·性能","meaning":"甲义"},{"id":2,"text":"乙词","category":"word","tag":"对比辨析·性能","meaning":"乙义"}]}""";
             db.ReciteDocs.Add(new ReciteDocRow{AccountId=Owner,Subject="words",PayloadJson=legacy,Rev=1});
             await db.SaveChangesAsync();

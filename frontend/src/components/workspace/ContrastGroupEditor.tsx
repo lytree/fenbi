@@ -1,3 +1,4 @@
+import {registerRecoveryPending} from '../../features/learning/study-recovery'
 import {defineComponent,onMounted,onUnmounted,ref,shallowRef} from 'vue'
 import {studyUuid} from '../../features/learning/study-contract'
 import {sameOriginSession} from '../../features/learning/contrast-study'
@@ -6,6 +7,7 @@ import {ContrastEditorDraft,contrastEditorApi,type ContrastEditorApi,type Contra
 import '../learning/contrast-study.scss'
 
 const drafts=new Map<string,ContrastEditorDraft>()
+registerRecoveryPending(owner=>[...drafts].filter(([key,d])=>JSON.parse(key)[0]===owner&&(d.dirty||d.pendingBody)).length)
 let guarded=false
 function guard(){
   if(guarded)return;guarded=true

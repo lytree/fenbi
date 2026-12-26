@@ -56,10 +56,14 @@ class StudyExportHttpTransport(
     }
     override suspend fun submit(body:String,idempotencyKey:String):StudyExportJob=withContext(Dispatchers.IO){
         require(idempotencyKey.isNotBlank()&&idempotencyKey.length<=200&&idempotencyKey.none{it=='\r'||it=='\n'})
+        try{StudyWriteGate.verify(app,session)}catch(_:StudyRestoreGuard.Paused){throw StudyExportFailure("STUDY_RESTORE_PAUSED")}
         parseJob(send("/v1/study/exports","POST",body,idempotencyKey))
     }
     override suspend fun status(jobId:String):StudyExportJob=withContext(Dispatchers.IO){parseJob(send(path(jobId),"GET"))}
-    override suspend fun cancel(jobId:String):StudyExportJob=withContext(Dispatchers.IO){parseJob(send(path(jobId,"/cancel"),"POST"))}
+    override suspend fun cancel(jobId:String):StudyExportJob=withContext(Dispatchers.IO){
+        try{StudyWriteGate.verify(app,session)}catch(_:StudyRestoreGuard.Paused){throw StudyExportFailure("STUDY_RESTORE_PAUSED")}
+        parseJob(send(path(jobId,"/cancel"),"POST"))
+    }
 
     override suspend fun pdf(jobId:String):File=withContext(Dispatchers.IO){
         val directory=File(app.cacheDir,"print/study/${studyExportHash(owner.key)}")

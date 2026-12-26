@@ -9,6 +9,15 @@ public static class LearningTransferEndpoints
     static string CopyId(string gid)=>new Guid(System.Security.Cryptography.SHA256.HashData(
         System.Text.Encoding.UTF8.GetBytes("qbank-restore:"+gid)).AsSpan(0,16)).ToString();
     const string Format="qbank-learning-v1";
+    sealed class TransferSizeException:Exception {}
+    sealed class TransferContentException:Exception {}
+    static object WithSnapshot(object value,string? content)
+    {
+        if(content is null)return value;
+        var payload=JsonSerializer.SerializeToNode(value)!.AsObject();
+        payload["questionSnapshot"]=JsonNode.Parse(content);
+        return payload;
+    }
     static JsonElement Projection(string entity,object value,bool enhanced)
     {
         var node=JsonSerializer.SerializeToNode(value,JsonSerializerOptions.Web)!.AsObject();
@@ -59,54 +68,114 @@ public static class LearningTransferEndpoints
             if(account is null)return Api.Unauthorized();
             request.HttpContext.Response.Headers.CacheControl="private, no-store";
             var enhanced=StudyTransfer.Enabled(request.HttpContext);
-            var owner=account.Id;var items=new List<object>();var unsafeContent=false;
-            void Add(string entity,string gid,object payload)
-            {
-                var p=Projection(entity,payload,enhanced);
-                if(enhanced&&(!StudyTransfer.Portable(p)||!StudyTransfer.UniqueFields(p))){unsafeContent=true;return;}
-                items.Add(new{entity,gid,payload=p});
-            }
-            await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var owner=account.Id;var ct=request.HttpContext.RequestAborted;
+            IResult TooLarge(string limit)=>Api.Error(413,"TOO_LARGE",$"学习包超过单次{limit}限制；不会拆散记录与依赖。请保留完整原始数据，不能部分迁移。");
+            await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
             var records=db.Records.AsNoTracking().Where(r=>r.AccountId==owner);
-            foreach(var row in await records.ToListAsync())Add("record",row.Gid,RecordStore.ToDto(row));
-            foreach(var row in await db.RecordAnswers.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid)).ToListAsync())
-                Add("record_answer",row.QuestionGid,await SyncPush.WithSnapshotAsync(db,RecordStore.ToDto(row),row.RecordGid,row.QuestionGid));
-            foreach(var row in await db.RecordItems.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid)).ToListAsync())
-                Add("record_item",$"{row.RecordGid}:{row.QuestionGid}",await SyncPush.WithSnapshotAsync(db,RecordStore.ToDto(row),row.RecordGid,row.QuestionGid));
-            foreach(var row in await db.DraftAnswers.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid)).ToListAsync())
-                Add("draft_answer",$"{row.RecordGid}:{row.QuestionGid}",RecordStore.ToDto(row));
-            foreach(var row in await db.Notes.AsNoTracking().Where(x=>x.AccountId==owner).ToListAsync())
-                Add("note",row.QuestionGid,new{row.Text});
-            foreach(var row in await db.Favorites.AsNoTracking().Where(x=>x.AccountId==owner).ToListAsync())
-                Add("favorite",row.QuestionGid,new{value=row.Value!=0});
-            // Deleted parents are not portable; their result/withdraw events aren't exported as live facts.
-            var review=await db.ReviewEvents.AsNoTracking().Where(x=>x.AccountId==owner &&
-                (!enhanced||x.RecordGid==SessionContract.ManualRecordGid||records.Any(r=>r.Gid==x.RecordGid)))
-                .OrderBy(x=>x.AccountSeq).ToListAsync();
-            foreach(var row in review)
-                if(!enhanced||row.RecordGid==SessionContract.ManualRecordGid||await records.AnyAsync(r=>r.Gid==row.RecordGid))
-                    Add("review_event",row.EventId,RecordStore.ToDto(row));
-            var plan=await db.Revisions.AsNoTracking().Where(x=>x.AccountId==owner&&x.Entity==DailyPlan.Entity)
-                .OrderByDescending(x=>x.Rev).FirstOrDefaultAsync();
-            if(plan!=null)Add(DailyPlan.Entity,plan.Gid,JsonSerializer.Deserialize<JsonElement>(plan.PayloadJson));
-            foreach(var row in await db.CalcSessions.AsNoTracking().Where(x=>x.AccountId==owner&&x.DeletedAt==0).OrderBy(x=>x.Seq).ToListAsync())
-                Add("calc_session",row.Gid,JsonSerializer.Deserialize<JsonElement>(row.PayloadJson));
-            foreach(var row in await db.WebStates.AsNoTracking().Where(x=>x.AccountId==owner&&x.Value!=null&&x.Key.StartsWith("learn:")).ToListAsync())
-                if(StudyTransfer.SafeWebState(row.Key,row.Value))Add("web_state",row.Key,new{row.Value});
+            var answers=db.RecordAnswers.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid));
+            var recordItems=db.RecordItems.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid));
+            var drafts=db.DraftAnswers.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid));
+            var notes=db.Notes.AsNoTracking().Where(x=>x.AccountId==owner);
+            var favorites=db.Favorites.AsNoTracking().Where(x=>x.AccountId==owner);
+            // Deleted parents are not portable; retain exactly the existing legacy behavior.
+            var review=db.ReviewEvents.AsNoTracking().Where(x=>x.AccountId==owner&&
+                (!enhanced||x.RecordGid==SessionContract.ManualRecordGid||records.Any(r=>r.Gid==x.RecordGid)));
+            var plans=db.Revisions.AsNoTracking().Where(x=>x.AccountId==owner&&x.Entity==DailyPlan.Entity);
+            var calc=db.CalcSessions.AsNoTracking().Where(x=>x.AccountId==owner&&x.DeletedAt==0);
+            var web=db.WebStates.AsNoTracking().Where(x=>x.AccountId==owner&&x.Value!=null&&x.Key.StartsWith("learn:"));
             StudyTransfer.Segment? study=null;
             if(enhanced)
             {
-                if(unsafeContent)return Api.Error(400,"NONPORTABLE_CONTENT","学习数据包含不支持迁移的结构或同步内部字段");
+                // Compute the cheap, exact compatible-projection count before materializing DTOs or snapshots.
+                // The independent authoritative study+parent limit is kept unchanged.
+                var parentCount=await records.LongCountAsync(ct);
+                long count=parentCount;
+                foreach(var n in new Func<Task<long>>[]{
+                    ()=>answers.LongCountAsync(ct),()=>recordItems.LongCountAsync(ct),()=>drafts.LongCountAsync(ct),
+                    ()=>notes.LongCountAsync(ct),()=>favorites.LongCountAsync(ct),()=>review.LongCountAsync(ct),
+                    async()=>await plans.AnyAsync(ct)?1L:0L,()=>calc.LongCountAsync(ct)})
+                {
+                    if(count>StudyTransfer.MaxEntries)return TooLarge("10,000 条");
+                    count+=await n();
+                }
+                if(count>StudyTransfer.MaxEntries)return TooLarge("10,000 条");
+                await foreach(var row in web.Select(x=>new{x.Key,x.Value}).AsAsyncEnumerable().WithCancellation(ct))
+                    if(StudyTransfer.SafeWebState(row.Key,row.Value)&&++count>StudyTransfer.MaxEntries)return TooLarge("10,000 条");
+                // Lower bound before StudyTransfer builds the authoritative segment (profile histories can add more).
+                var studyLowerBound=parentCount+await plans.LongCountAsync(ct)+await calc.LongCountAsync(ct)+
+                    await db.PaceResults.LongCountAsync(x=>x.AccountId==owner&&x.DeletedAt==0,ct)+
+                    await db.ContrastSessions.LongCountAsync(x=>x.AccountId==owner&&x.DeletedAt==0,ct);
+                if(studyLowerBound>StudyTransfer.MaxEntries)return TooLarge("10,000 条");
                 try{study=await StudyTransfer.Export(db,owner);}
-                catch(InvalidDataException){return Api.Error(400,"NONPORTABLE_CONTENT","学习数据包含不支持迁移的结构或超出条数上限");}
-                if(items.Count>StudyTransfer.MaxEntries||study.Items.Count+await records.CountAsync()>StudyTransfer.MaxEntries)return Api.Error(413,"TOO_LARGE","学习包条数超过单次限制");
+                catch(StudyTransfer.EntryLimitException){return TooLarge("10,000 条");}
+                catch(InvalidDataException){return Api.Error(400,"NONPORTABLE_CONTENT","学习数据包含不支持迁移的结构；完整数据保留，不能部分迁移");}
+                if(study.Items.Count+parentCount>StudyTransfer.MaxEntries)return TooLarge("10,000 条");
             }
-            await tx.CommitAsync();
-            var bytes=enhanced?JsonSerializer.SerializeToUtf8Bytes(new{format=Format,items,study},JsonSerializerOptions.Web):
-                JsonSerializer.SerializeToUtf8Bytes(new{format=Format,items},JsonSerializerOptions.Web);
-            if(bytes.Length>=Api.MaxJsonBytes)return Api.Error(413,"TOO_LARGE","学习包超过单次导入限制");
-            return Results.File(bytes,"application/json","qbank-learning.json");
+            // Accumulate only a bounded serialized package, not a second list of every projected payload.
+            // Nothing is written to the HTTP response until the entire package is complete and validated.
+            using var output=new MemoryStream();
+            using var writer=new Utf8JsonWriter(output);
+            void Budget()
+            {
+                if(writer.BytesCommitted+writer.BytesPending>=Api.MaxJsonBytes)throw new TransferSizeException();
+                writer.Flush();
+            }
+            void Add(string entity,string gid,object payload)
+            {
+                var p=Projection(entity,payload,enhanced);
+                if(enhanced&&(!StudyTransfer.Portable(p)||!StudyTransfer.UniqueFields(p)))throw new TransferContentException();
+                JsonSerializer.Serialize(writer,new{entity,gid,payload=p},JsonSerializerOptions.Web);
+                Budget();
+            }
+            try
+            {
+                writer.WriteStartObject();writer.WriteString("format",Format);writer.WriteStartArray("items");
+                await foreach(var row in records.AsAsyncEnumerable().WithCancellation(ct))Add("record",row.Gid,RecordStore.ToDto(row));
+                // One LEFT JOIN per child entity; preserve an absent snapshot and the exact record/question pair.
+                var answerSnapshots=from row in answers
+                    join snapshot in db.RecordQuestionSnapshots.AsNoTracking()
+                    on new{row.RecordGid,row.QuestionGid} equals new{snapshot.RecordGid,snapshot.QuestionGid} into snapshots
+                    from snapshot in snapshots.DefaultIfEmpty()
+                    select new{Row=row,Content=snapshot==null?null:snapshot.ContentJson};
+                await foreach(var entry in answerSnapshots.AsAsyncEnumerable().WithCancellation(ct))
+                    Add("record_answer",entry.Row.QuestionGid,WithSnapshot(RecordStore.ToDto(entry.Row),entry.Content));
+                var itemSnapshots=from row in recordItems
+                    join snapshot in db.RecordQuestionSnapshots.AsNoTracking()
+                    on new{row.RecordGid,row.QuestionGid} equals new{snapshot.RecordGid,snapshot.QuestionGid} into snapshots
+                    from snapshot in snapshots.DefaultIfEmpty()
+                    select new{Row=row,Content=snapshot==null?null:snapshot.ContentJson};
+                await foreach(var entry in itemSnapshots.AsAsyncEnumerable().WithCancellation(ct))
+                    Add("record_item",$"{entry.Row.RecordGid}:{entry.Row.QuestionGid}",WithSnapshot(RecordStore.ToDto(entry.Row),entry.Content));
+                await foreach(var row in drafts.AsAsyncEnumerable().WithCancellation(ct))
+                    Add("draft_answer",$"{row.RecordGid}:{row.QuestionGid}",RecordStore.ToDto(row));
+                await foreach(var row in notes.AsAsyncEnumerable().WithCancellation(ct))
+                    Add("note",row.QuestionGid,new{row.Text});
+                await foreach(var row in favorites.AsAsyncEnumerable().WithCancellation(ct))
+                    Add("favorite",row.QuestionGid,new{value=row.Value!=0});
+                // Parent filter already evaluated in SQL in the same serializable snapshot.
+                await foreach(var row in review.OrderBy(x=>x.AccountSeq).AsAsyncEnumerable().WithCancellation(ct))
+                    Add("review_event",row.EventId,RecordStore.ToDto(row));
+                var plan=await plans.OrderByDescending(x=>x.Rev).FirstOrDefaultAsync(ct);
+                if(plan!=null)Add(DailyPlan.Entity,plan.Gid,JsonSerializer.Deserialize<JsonElement>(plan.PayloadJson));
+                await foreach(var row in calc.OrderBy(x=>x.Seq).AsAsyncEnumerable().WithCancellation(ct))
+                    Add("calc_session",row.Gid,JsonSerializer.Deserialize<JsonElement>(row.PayloadJson));
+                await foreach(var row in web.AsAsyncEnumerable().WithCancellation(ct))
+                    if(StudyTransfer.SafeWebState(row.Key,row.Value))Add("web_state",row.Key,new{row.Value});
+                writer.WriteEndArray();
+                if(study is not null)
+                {
+                    writer.WriteStartObject("study");writer.WriteNumber("schemaVersion",study.SchemaVersion);writer.WriteStartArray("items");
+                    foreach(var entry in study.Items){JsonSerializer.Serialize(writer,entry,JsonSerializerOptions.Web);Budget();}
+                    writer.WriteEndArray();writer.WriteEndObject();
+                }
+                writer.WriteEndObject();Budget();
+            }
+            catch(TransferSizeException){return TooLarge("25 MiB");}
+            catch(TransferContentException){return Api.Error(400,"NONPORTABLE_CONTENT","学习数据包含不支持迁移的结构或同步内部字段");}
+            await tx.CommitAsync(ct);
+            return Results.File(output.ToArray(),"application/json","qbank-learning.json");
         });
+
         app.MapPost("/v1/learning-package",async (HttpRequest request,QBankDbContext db,bool? apply)=>{
             var account=await Api.Auth(request,db,Api.Now());
             if(account is null)return Api.Unauthorized();
@@ -130,6 +199,13 @@ public static class LearningTransferEndpoints
                 try{parsed=StudyTransfer.Read(root,items);}
                 catch(InvalidDataException ex){return Api.Error(400,"INVALID_STUDY_SEGMENT",ex.Message);}
             }
+            // A disabled plan/replay must not be smuggled through either transfer format.
+            // Reject the complete package before transaction; the user's file remains intact.
+            var legacyPlan=items.EnumerateArray().Any(i=>Api.Text(i,"entity").Trim().ToLowerInvariant()==DailyPlan.Entity);
+            var legacyReplay=items.EnumerateArray().Any(StudyFeatureGates.IsReplay);
+            var segmentPlan=parsed?.Entries.Any(e=>e.Entity==DailyPlan.Entity)==true;
+            var segmentReplay=parsed?.Entries.Any(e=>e.Entity==StudySessionContract.Entity&&Api.Text(e.Payload,"mode")=="replay"&&!e.Payload.TryGetProperty("deletedAt",out _))==true;
+            if(StudyFeatureGates.Reject(request.HttpContext,legacyPlan||segmentPlan,legacyReplay||segmentReplay) is {} featureError)return featureError;
             var accepted=new HashSet<string>(StringComparer.Ordinal);
             var blockedRecords=new HashSet<string>(StringComparer.Ordinal);
             var pending=new List<StudyTransfer.Issue>();var conflicts=new List<StudyTransfer.Issue>();
@@ -138,6 +214,19 @@ public static class LearningTransferEndpoints
             await StudySync.LockOwnerAsync(db,account.Id);
             // Parent records must precede children even if the source reordered JSON items.
             var ordered=enhanced?items.EnumerateArray().OrderBy(i=>Api.Text(i,"entity")=="record"?0:1).ToArray():items.EnumerateArray().ToArray();
+            // Existing parent/tombstone facts are read in bounded batches, not one lookup per imported record.
+            // Only identifiers present in this package are read; legacy behavior remains unchanged.
+            var sourceParents=ordered.Where(i=>Api.Text(i,"entity")=="record").Select(i=>Api.Text(i,"gid")).ToHashSet(StringComparer.Ordinal);
+            var targetParents=new Dictionary<string,RecordRow>(StringComparer.Ordinal);
+            var targetTombs=new HashSet<string>(StringComparer.Ordinal);
+            if(enhanced)
+                foreach(var chunk in sourceParents.Chunk(500))
+                {
+                    foreach(var row in await db.Records.IgnoreQueryFilters().AsNoTracking().Where(r=>chunk.Contains(r.Gid)).ToListAsync())
+                        targetParents[row.Gid]=row;
+                    foreach(var gid in await db.RecordTombstones.AsNoTracking().Where(t=>chunk.Contains(t.RecordGid)).Select(t=>t.RecordGid).ToListAsync())
+                        targetTombs.Add(gid);
+                }
             foreach(var item in ordered)
             {
                 var entity=Api.Text(item,"entity");
@@ -148,8 +237,10 @@ public static class LearningTransferEndpoints
                 {skipped++;continue;}
                 if(enhanced&&entity=="record")
                 {
-                    var target=await db.Records.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(r=>r.Gid==gid);
-                    var tomb=await db.RecordTombstones.AsNoTracking().AnyAsync(t=>t.RecordGid==gid);
+                    // Re-read only a repeated identifier inserted earlier in this same transaction.
+                    var target=accepted.Contains(gid)?await db.Records.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(r=>r.Gid==gid):
+                        targetParents.GetValueOrDefault(gid);
+                    var tomb=targetTombs.Contains(gid);
                     if(target!=null||tomb)
                     {
                         if(tomb||target==null||target.AccountId!=account.Id||!ParentMatches(target,p))
@@ -163,9 +254,15 @@ public static class LearningTransferEndpoints
                 if(enhanced&&entity is "record_answer" or "record_item" or "draft_answer" or "review_event"&&
                     blockedRecords.Contains(Api.Text(p,"recordGid")))
                 {pending.Add(new(entity,gid,1,"PARENT_RECORD_CONFLICT"));continue;}
+                if(enhanced&&entity is "record_answer" or "record_item" or "draft_answer" or "review_event")
+                {
+                    var parent=Api.Text(p,"recordGid");
+                    if(!(entity=="review_event"&&parent==SessionContract.ManualRecordGid)&&!sourceParents.Contains(parent))
+                    {pending.Add(new(entity,gid,1,"PARENT_RECORD_MISSING"));continue;}
+                }
                 var exists=entity switch
                 {
-                    "record"=>await db.Records.AnyAsync(r=>r.Gid==gid)||await db.RecordTombstones.AnyAsync(r=>r.RecordGid==gid),
+                    "record"=>enhanced?false:await db.Records.AnyAsync(r=>r.Gid==gid)||await db.RecordTombstones.AnyAsync(r=>r.RecordGid==gid),
                     "record_answer" or "record_item" or "draft_answer"=>!accepted.Contains(Api.Text(p,"recordGid")),
                     "note"=>await db.Notes.AnyAsync(n=>n.AccountId==account.Id&&n.QuestionGid==gid),
                     "favorite"=>await db.Favorites.AnyAsync(n=>n.AccountId==account.Id&&n.QuestionGid==gid),

@@ -653,15 +653,29 @@ object CloudSync {
     }
 
     suspend fun planChanges(session: Session, cursor:Long): ChangesPage=studyEntityChanges(session,"study_plan",cursor)
-    suspend fun studyEntityChanges(session:Session,entity:String,cursor:Long):ChangesPage=withContext(Dispatchers.IO){
+    suspend fun studyEntityChanges(session:Session,entity:String,cursor:Long,recoveryGeneration:String?=null,recoveryHead:Long?=null):ChangesPage=withContext(Dispatchers.IO){
         require(entity in setOf("calc_session","study_plan","pace_profile","pace_result","contrast_session"))
-        val page=getJson("${session.baseUrl}/v1/sync/changes?scope=study-v1&entity=$entity&expand=true&limit=200&cursor=$cursor",session.token)
+        require((recoveryGeneration==null)==(recoveryHead==null))
+        val recovery=if(recoveryGeneration!=null){require(StudyContract.isGid(recoveryGeneration)&&recoveryHead!!>=0);"&recoveryGeneration=$recoveryGeneration&recoveryHead=$recoveryHead"}else ""
+        val page=getJson("${session.baseUrl}/v1/sync/changes?scope=study-v1&entity=$entity&expand=true&limit=200&cursor=$cursor$recovery",session.token)
         val changes=page.getJSONArray("changes")
         ChangesPage((0 until changes.length()).map { i ->
             val row=changes.getJSONObject(i)
             Change(row.getLong("seq"),row.getString("entity"),row.getString("gid"),row.getString("op"),
                 row.getInt("rev"),row.getLong("updatedAt"),row.getJSONObject("payload"))
         },page.getLong("nextCursor"),page.getBoolean("hasMore"),page.optString("headCursor").toLongOrNull(),page.optBoolean("cursorAhead"),page.optBoolean("resetRequired"),page.optString("restoreGeneration").takeIf{it.isNotBlank()})
+    }
+
+    suspend fun recoveryReceipt(session:Session,generation:String,key:String,requestHash:String):JSONObject=withContext(Dispatchers.IO){
+        require(StudyContract.isGid(generation)&&key.isNotBlank()&&key.length<=200&&requestHash.matches(Regex("[a-f0-9]{64}")))
+        val conn=open("${session.baseUrl}/v1/sync/recovery/receipt","POST",session.token)
+        try {
+            conn.doOutput=true
+            conn.setRequestProperty("content-type","application/json; charset=utf-8")
+            val body=JSONObject().put("generation",generation).put("key",key).put("requestHash",requestHash).toString()
+            conn.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}
+            JSONObject(readText(conn))
+        }finally{conn.disconnect()}
     }
 
     suspend fun planCursor(session: Session, from:Long):Long {

@@ -33,6 +33,10 @@ export interface ExamDraft {
   questionGids?: string[]
   questions?: Question[]
   /** 最后一次确认仍在作答的时间，恢复时排除离开页面的间隔。 */
+  submissionFrozen?:boolean
+  frozenMarked?:number[]
+  paceWriterId?: string
+  paceTakeoverVersion?: number
   activeAt?: number
   elapsedSec?: number
 }
@@ -89,10 +93,15 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
+const paceLeases=new Map<string,{paceWriterId:string;paceTakeoverVersion:number}>()
+export function setExamPaceLease(sessionId:string,writerId:string,version:number){paceLeases.set(sessionId,{paceWriterId:writerId,paceTakeoverVersion:version})}
+export function examPaceLease(sessionId:string){return paceLeases.get(sessionId)}
 export async function saveDraft(draft: ExamDraft): Promise<void> {
+  const lease=examPaceLease(draft.sessionId)
+  if(lease)draft={...draft,...lease}
   if(backendStorage()){
     webState.setItem('exam:'+draft.sessionId,JSON.stringify(draft))
-    return flushWebState()
+    return flushWebState('exam:'+draft.sessionId)
   }
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
@@ -119,7 +128,7 @@ export async function loadDraft(sessionId: string): Promise<ExamDraft | null> {
 
 export async function deleteDraft(sessionId: string): Promise<void> {
   if (!sessionId) return
-  if(backendStorage()){webState.removeItem('exam:'+sessionId);return flushWebState()}
+  if(backendStorage()){webState.removeItem('exam:'+sessionId);return flushWebState('exam:'+sessionId)}
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')

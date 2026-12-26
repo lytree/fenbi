@@ -63,6 +63,17 @@ class ContrastStore(private val sql:SQLiteDatabase) {
     fun rows(owner:StudyStore.Owner):List<Row> = sql.rawQuery(
         "SELECT gid,payload,rev,state,deleted,updated_at FROM contrast_sessions WHERE owner=? AND entity=? AND deleted=0 ORDER BY updated_at,gid",
         arrayOf(owner.key,ENTITY)).use { c->buildList { while(c.moveToNext()) add(read(c)) } }
+    fun rowsInFinishedRange(owner:StudyStore.Owner,min:Long,max:Long,fresh:Boolean):List<Row> = try {
+        sql.rawQuery("""SELECT gid,payload,rev,state,deleted,updated_at FROM contrast_sessions
+            WHERE owner=? AND entity=? AND deleted=0 AND state IN ('pending','synced','local-only')
+            AND (CAST(? AS INTEGER)=0 OR state<>'synced')
+            AND CAST(json_extract(payload,'$.finishedAt') AS INTEGER)>=CAST(? AS INTEGER)
+            AND CAST(json_extract(payload,'$.finishedAt') AS INTEGER)<CAST(? AS INTEGER)
+            ORDER BY updated_at,gid""",arrayOf(owner.key,ENTITY,if(fresh)"1"else"0",min.toString(),max.toString()))
+            .use{c->buildList{while(c.moveToNext())add(read(c))}}
+    }catch(_:android.database.sqlite.SQLiteException){
+        rows(owner).filter{it.state in setOf("pending","synced","local-only")&&(!fresh||it.state!="synced")&&it.payload.getLong("finishedAt") in min until max}
+    }
     fun history(owner:StudyStore.Owner):List<ContrastStoredSession> = rows(owner).map { ContrastStoredSession(owner.key,it.gid,it.payloadJson) }
     fun pendingCount(owner:StudyStore.Owner):Int=sql.rawQuery("SELECT COUNT(*) FROM contrast_outbox WHERE owner=? AND entity=?",
         arrayOf(owner.key,ENTITY)).use{it.moveToFirst();it.getInt(0)}

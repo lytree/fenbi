@@ -370,6 +370,15 @@ export class ServerRequestError extends Error {
 
 export async function request<T>(session: ServerSession, path: string, init?: RequestInit): Promise<T> {
   if((serviceOrigin && session.baseUrl!==serviceOrigin) || !path.startsWith("/"))throw new Error("仅允许访问当前服务")
+  let recoveryComplete:((body:unknown,httpStatus?:number)=>void)|undefined
+  if(session.accountId&&init?.method?.toUpperCase()==='POST'&&path.startsWith('/v1/study/exports/')&&path.endsWith('/cancel')){
+    const recovery=await import('../../features/learning/study-recovery')
+    if(recovery.recoveryWitness(session))await recovery.assertStudyRecovery(session)
+  }
+  if(session.accountId&&init?.method?.toUpperCase()==='POST'&&typeof init.body==='string'&&(path==="/v1/sync/push"||path==="/v1/study/exports"||path==="/v1/web-state"||path==="/v1/editor/study/contrast/save"||path==="/v1/learning-package?apply=true"||path.startsWith("/v1/study/exports/"))){
+    const recovery=await import('../../features/learning/study-recovery')
+    recoveryComplete=await recovery.beginTrackedStudyWrite(session,path,init)
+  }
   let response: Response
   try {
     response = await fetch(`${session.baseUrl}${path}`, {
@@ -392,6 +401,7 @@ export async function request<T>(session: ServerSession, path: string, init?: Re
     body = null
   }
   if (!response.ok) {
+    recoveryComplete?.(body,response.status)
     const apiError = (body as {
       error?: { message?: string; code?: string; details?: unknown }
     } | null)?.error
@@ -404,6 +414,8 @@ export async function request<T>(session: ServerSession, path: string, init?: Re
       apiError?.details,
     )
   }
+  if(path==="/v1/sync/status"&&session.accountId){const recovery=await import('../../features/learning/study-recovery');recovery.observeStudyGeneration(session,body)}
+  recoveryComplete?.(body)
   return body as T
 }
 

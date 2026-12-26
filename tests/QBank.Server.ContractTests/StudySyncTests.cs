@@ -1,4 +1,6 @@
 using System.Net;
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
@@ -33,6 +35,28 @@ public sealed class StudyPostgresFactAttribute : FactAttribute
 
 public sealed class StudySyncTests
 {
+    // Pause a real PG repeatable-read page at its exact historical-revision query, then
+    // commit an independent writer before the recovery page performs its fresh head check.
+    sealed class RecoveryRevisionBarrier : DbCommandInterceptor
+    {
+        int armed;
+        TaskCompletionSource reached=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Reached=>reached.Task;
+        public void Arm(){reached=new(TaskCreationOptions.RunContinuationsAsynchronously);release=new(TaskCreationOptions.RunContinuationsAsynchronously);Volatile.Write(ref armed,1);}
+        public void Release()=>release.TrySetResult();
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,CancellationToken cancellationToken=default)
+        {
+            if(command.CommandText.Contains("revisions",StringComparison.OrdinalIgnoreCase)&&
+               command.CommandText.Contains("payload_json",StringComparison.OrdinalIgnoreCase)&&Interlocked.CompareExchange(ref armed,0,1)==1)
+            {
+                reached.TrySetResult();
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(30),cancellationToken);
+            }
+            return result;
+        }
+    }
     [Fact]
     public void Zone_switch_uses_old_midnight_including_short_day()
     {
@@ -306,7 +330,8 @@ public sealed class StudySyncTests
         builder.Configuration["Study:EnablePaceControl"]="false";
         builder.Configuration["Study:EnableContrast"]="false";
         builder.Configuration["Study:EnableStudyTransfer"]="false";
-        builder.Services.AddDbContext<QBankDbContext>(configure);
+        var recoveryBarrier=new RecoveryRevisionBarrier();
+        builder.Services.AddDbContext<QBankDbContext>(o=>{configure(o);o.AddInterceptors(recoveryBarrier);});
         await using var app = builder.Build();
         app.MapSyncEndpoints();
         app.MapStudyContrastLearningReads(StudyContrastKeyStore.LoadAsync);
@@ -410,6 +435,47 @@ public sealed class StudySyncTests
         var createdPlan=await Push(a,"plan1",schedule);
         Assert.Equal("applied",Status(ResultsOf(createdPlan)[0]));
         Assert.Equal(createdPlan,await Push(a,"plan1",schedule));
+        // M7 controlled recovery is read-only and independent of the personal transfer gate.
+        const string receiptPath="/v1/sync/recovery/receipt";
+        var fixedPlanRaw=new JsonArray(schedule.DeepClone()).ToJsonString();
+        string HashRaw(string raw)=>Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+        var planReceipt=new{generation=originalGeneration,key="plan1",requestHash=HashRaw(fixedPlanRaw)};
+        Assert.False(status.GetProperty("studyFeatures").GetProperty("controlledRecovery").GetBoolean());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await a.PostAsJsonAsync(receiptPath,planReceipt)).StatusCode);
+        app.Configuration["Study:EnableControlledRecovery"]="true";
+        Assert.True((await a.GetFromJsonAsync<JsonElement>("/v1/sync/status")).GetProperty("studyFeatures").GetProperty("controlledRecovery").GetBoolean());
+        async Task<JsonElement> Receipt(HttpClient client,object body)
+        {
+            using var reply=await client.PostAsJsonAsync(receiptPath,body);reply.EnsureSuccessStatusCode();
+            Assert.Contains("no-store",reply.Headers.CacheControl!.ToString());
+            return await reply.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        using(var recoveryScope=app.Services.CreateScope())
+        {
+            var db=recoveryScope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            var receiptCount=await db.StudyPushReceipts.CountAsync();
+            var changeCount=await db.Changes.CountAsync();
+            var revisionCount=await db.Revisions.CountAsync();
+            var auditCount=await db.AuditLogs.CountAsync();
+            var match=await Receipt(aOther,planReceipt);
+            Assert.Equal("matched",match.GetProperty("status").GetString());
+            Assert.True(JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(createdPlan.Text),match.GetProperty("response")));
+            Assert.Equal(originalGeneration,match.GetProperty("restoreGeneration").GetString());
+            var receiptMismatch=await Receipt(a,planReceipt with{requestHash=HashRaw(fixedPlanRaw.Insert(1," "))});
+            Assert.Equal("mismatch",receiptMismatch.GetProperty("status").GetString());Assert.False(receiptMismatch.TryGetProperty("response",out _));
+            var foreign=await Receipt(b,planReceipt);
+            Assert.Equal("missing",foreign.GetProperty("status").GetString());Assert.False(foreign.TryGetProperty("response",out _));
+            var missing=await Receipt(a,planReceipt with{key="not-there"});
+            Assert.Equal("missing",missing.GetProperty("status").GetString());Assert.False(missing.TryGetProperty("response",out _));
+            var wrongGeneration=await Receipt(a,planReceipt with{generation=Guid.NewGuid().ToString()});
+            Assert.Equal("generation_changed",wrongGeneration.GetProperty("status").GetString());Assert.False(wrongGeneration.TryGetProperty("response",out _));
+            Assert.Equal(HttpStatusCode.BadRequest,(await a.PostAsJsonAsync(receiptPath,planReceipt with{requestHash="bad"})).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest,(await a.PostAsJsonAsync(receiptPath,planReceipt with{key=" plan1"})).StatusCode);
+            using var anonymous=app.GetTestClient();
+            Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PostAsJsonAsync(receiptPath,planReceipt)).StatusCode);
+            Assert.Equal(receiptCount,await db.StudyPushReceipts.CountAsync());Assert.Equal(changeCount,await db.Changes.CountAsync());
+            Assert.Equal(revisionCount,await db.Revisions.CountAsync());Assert.Equal(auditCount,await db.AuditLogs.CountAsync());
+        }
         Assert.Equal("conflict",Status(ResultsOf(await Push(aOther,"plan2",schedule))[0]));
         using (var scope = app.Services.CreateScope())
         {
@@ -1121,6 +1187,188 @@ public sealed class StudySyncTests
         var reexport=JsonNode.Parse(await d.GetStringAsync(packagePath))!;
         Assert.Single(reexport["study"]!["items"]!.AsArray(),i=>i!["entity"]!.GetValue<string>()=="pace_profile"&&
             i["gid"]!.GetValue<string>()==profileGid&&i["payload"]!["_transferDependencyOnly"]!.GetValue<bool>());
+        // A04: real HTTP edits which previously collapsed a UTC->Shanghai->UTC reservation
+        // at the same upcoming midnight and moved a completed historical record to tomorrow.
+        string clockToken,gateToken;
+        var utcToday=DateOnly.FromDateTime(DateTime.UtcNow);
+        var utcTomorrow=utcToday.AddDays(1);var utcYesterday=utcToday.AddDays(-1);
+        string DayText(DateOnly day)=>day.ToString("yyyy-MM-dd");
+        long Stamp(DateOnly day,int hour=0)=>new DateTimeOffset(day.ToDateTime(new TimeOnly(hour,0)),TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var clockBoundary=Stamp(utcTomorrow);
+        using(var clockScope=app.Services.CreateScope())
+        {
+            var db=clockScope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            db.Accounts.AddRange(new Account{Id="clock-audit",Identifier="clock-audit"},new Account{Id="gate-audit",Identifier="gate-audit"});
+            await db.SaveChangesAsync();
+            clockToken=(await Accounts.IssueTokenAsync(db,"clock-audit",1000,253402300799999L-1000)).AccessToken;
+            gateToken=(await Accounts.IssueTokenAsync(db,"gate-audit",1000,253402300799999L-1000)).AccessToken;
+            db.Records.Add(new RecordRow{Gid="clock-yesterday",AccountId="clock-audit",Status="done",SubmittedAt=Stamp(utcYesterday,20)});
+            db.RecordAnswers.Add(new RecordAnswerRow{RecordGid="clock-yesterday",QuestionGid="clock-question",Position=0,UserAnswer="A"});
+            await db.SaveChangesAsync();
+        }
+        using var clockClient=app.GetTestClient();using var gateClient=app.GetTestClient();
+        clockClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",clockToken);
+        gateClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",gateToken);
+        var clockGid=Guid.NewGuid().ToString();
+        JsonObject ClockPlan(DateOnly day,string zone,string? policy=null,int exam=10)
+        {
+            var p=JsonNode.Parse("""{"schemaVersion":1,"enabled":true,"weekdayTargets":{"exam":10,"redo":0,"calc":0,"contrast":0},"weekendTargets":{"exam":10,"redo":0,"calc":0,"contrast":0}}""")!.AsObject();
+            p["zoneId"]=zone;p["effectiveDay"]=DayText(day);p["weekdayTargets"]!["exam"]=exam;p["weekendTargets"]!["exam"]=exam;
+            if(policy!=null)p["futurePolicy"]=policy;
+            // Untrusted clock/timeline must never be accepted from a normal client.
+            p["clockZoneId"]="America/New_York";
+            return p;
+        }
+        async Task<JsonElement> ClockDays(DateOnly from,DateOnly to)=>(await clockClient.GetFromJsonAsync<JsonElement>(
+            "/v1/study/days?from="+DayText(from)+"&to="+DayText(to))).GetProperty("days");
+        Assert.Equal("applied",Status(ResultsOf(await Push(clockClient,"a04-first",PaceItem("study_plan",clockGid,0,ClockPlan(utcYesterday,"UTC"))))[0]));
+        Assert.Equal(1,(await ClockDays(utcYesterday,utcToday))[0].GetProperty("counts").GetProperty("exam").GetInt32());
+        Assert.Equal("applied",Status(ResultsOf(await Push(clockClient,"a04-future-utc",PaceItem("study_plan",clockGid,1,ClockPlan(utcTomorrow,"UTC"))))[0]));
+        Assert.Equal("applied",Status(ResultsOf(await Push(clockClient,"a04-today-shanghai",PaceItem("study_plan",clockGid,2,ClockPlan(utcToday,"Asia/Shanghai","preserve"))))[0]));
+        var clockPreserve=await ClockDays(utcYesterday,utcToday);
+        Assert.Equal(1,clockPreserve[0].GetProperty("counts").GetProperty("exam").GetInt32());
+        Assert.Equal(0,clockPreserve[1].GetProperty("counts").GetProperty("exam").GetInt32());
+        var preservePayload=clockPreserve[1].GetProperty("latestPlan").GetProperty("payload");
+        Assert.Equal("Asia/Shanghai",preservePayload.GetProperty("zoneId").GetString());
+        Assert.Equal("UTC",preservePayload.GetProperty("clockZoneId").GetString());
+        Assert.Equal("UTC",DailyPlan.ZoneAt(preservePayload,Stamp(utcYesterday,20)).Id);
+        Assert.Equal("UTC",DailyPlan.ZoneAt(preservePayload,clockBoundary-1).Id);
+        Assert.Equal("UTC",DailyPlan.ZoneAt(preservePayload,clockBoundary).Id);
+        Assert.Equal("UTC",DailyPlan.ZoneAt(preservePayload,clockBoundary+1).Id);
+        Assert.All(preservePayload.GetProperty("zoneChanges").EnumerateArray(),z=>Assert.Equal(z.GetProperty("from").GetString(),z.GetProperty("to").GetString()));
+        Assert.Equal("applied",Status(ResultsOf(await Push(clockClient,"a04-target-only",PaceItem("study_plan",clockGid,3,ClockPlan(utcToday,"Asia/Shanghai","preserve",12))))[0]));
+        var targetOnly=await ClockDays(utcYesterday,utcToday);
+        Assert.Equal(1,targetOnly[0].GetProperty("counts").GetProperty("exam").GetInt32());
+        Assert.Equal(0,targetOnly[1].GetProperty("counts").GetProperty("exam").GetInt32());
+        Assert.Equal("applied",Status(ResultsOf(await Push(clockClient,"a04-replace",PaceItem("study_plan",clockGid,4,ClockPlan(utcToday,"Asia/Shanghai","replace",13))))[0]));
+        var repl=await ClockDays(utcYesterday,utcTomorrow);
+        var replacePayload=repl[1].GetProperty("latestPlan").GetProperty("payload");
+        Assert.Equal(6,repl[1].GetProperty("latestPlan").GetProperty("rev").GetInt32());
+        Assert.Equal("UTC",DailyPlan.ZoneAt(replacePayload,clockBoundary-1).Id);
+        Assert.Equal("Asia/Shanghai",DailyPlan.ZoneAt(replacePayload,clockBoundary).Id);
+        Assert.Equal("Asia/Shanghai",DailyPlan.ZoneAt(replacePayload,clockBoundary+1).Id);
+        Assert.Equal(1,repl[0].GetProperty("counts").GetProperty("exam").GetInt32());
+        Assert.Equal("applied",Status(ResultsOf(await Push(clockClient,"a04-cancel",PaceItem("study_plan",clockGid,6,ClockPlan(utcToday,"UTC","replace",14))))[0]));
+        var canceled=await ClockDays(utcYesterday,utcTomorrow);
+        var canceledPayload=canceled[1].GetProperty("latestPlan").GetProperty("payload");
+        Assert.Equal("UTC",DailyPlan.ZoneAt(canceledPayload,clockBoundary-1).Id);
+        Assert.Equal("UTC",DailyPlan.ZoneAt(canceledPayload,clockBoundary).Id);
+        Assert.Equal("UTC",DailyPlan.ZoneAt(canceledPayload,clockBoundary+1).Id);
+        Assert.Equal(1,canceled[0].GetProperty("counts").GetProperty("exam").GetInt32());
+        Assert.Equal(0,canceled[1].GetProperty("counts").GetProperty("exam").GetInt32());
+
+        // A08 independent rollback gates. Old M1 root sessions and completed exact receipts
+        // keep working; disabled new writes (including complete packages) never leave a receipt.
+        var gateGid=Guid.NewGuid().ToString();var gatePlan=PaceItem("study_plan",gateGid,0,ClockPlan(utcToday,"UTC"));
+        app.Configuration["Study:EnableDailyPlan"]="false";app.Configuration["Study:EnableCalcReplay"]="false";
+        var gated=(await gateClient.GetFromJsonAsync<JsonElement>("/v1/sync/status")).GetProperty("studyFeatures");
+        Assert.False(gated.GetProperty("entityVersions").TryGetProperty("study_plan",out _));
+        Assert.True(gated.GetProperty("entityVersions").TryGetProperty("calc_session",out _));
+        Assert.False(gated.GetProperty("calcReplay").GetBoolean());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await Push(gateClient,"a08-plan",gatePlan)).Status);
+        var gateRootGid=Guid.NewGuid().ToString();
+        var gateRoot=r1.DeepClone().AsObject();gateRoot.Remove("sourceGid");gateRoot["items"]=new JsonArray(r1["items"]![0]!.DeepClone());
+        Assert.Equal("applied",Status(ResultsOf(await Push(gateClient,"a08-m1",Item(gateRootGid,gateRoot)))[0]));
+        var gateReplay=PaceItem("calc_session",Guid.NewGuid().ToString(),0,Replay(gateRootGid,gateRoot,1,gateRoot["items"]![0]!));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await Push(gateClient,"a08-replay",gateReplay)).Status);
+        Assert.False(await resultDb.StudyPushReceipts.AnyAsync(r=>r.AccountId=="gate-audit"&&(r.Key=="a08-plan"||r.Key=="a08-replay")));
+        app.Configuration["Study:EnableDailyPlan"]="true";app.Configuration["Study:EnableCalcReplay"]="true";
+        var gatePlanReceipt=await Push(gateClient,"a08-plan",gatePlan);Assert.Equal("applied",Status(ResultsOf(gatePlanReceipt)[0]));
+        var gateReplayReceipt=await Push(gateClient,"a08-replay",gateReplay);Assert.Equal("applied",Status(ResultsOf(gateReplayReceipt)[0]));
+        Assert.Equal(2,await resultDb.StudyPushReceipts.CountAsync(r=>r.AccountId=="gate-audit"&&(r.Key=="a08-plan"||r.Key=="a08-replay")));
+        var gateEnhanced=await gateClient.GetFromJsonAsync<JsonElement>(packagePath);
+        app.Configuration["Study:EnableDailyPlan"]="false";app.Configuration["Study:EnableCalcReplay"]="false";
+        Assert.Equal(gatePlanReceipt,await Push(gateClient,"a08-plan",gatePlan));Assert.Equal(gateReplayReceipt,await Push(gateClient,"a08-replay",gateReplay));
+        Assert.Single((await gateClient.GetFromJsonAsync<JsonElement>(planPath)).GetProperty("changes").EnumerateArray());
+        Assert.Equal(2,(await gateClient.GetFromJsonAsync<JsonElement>("/v1/study/calculations")).GetArrayLength());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await gateClient.PostAsJsonAsync(packagePath+"?apply=true",gateEnhanced)).StatusCode);
+        var legacyPlanPackage=new JsonObject{["format"]="qbank-learning-v1",["items"]=new JsonArray(new JsonObject{
+            ["entity"]="study_plan",["gid"]=gateGid,["payload"]=ClockPlan(utcToday,"UTC")})};
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await gateClient.PostAsJsonAsync(packagePath+"?apply=true",legacyPlanPackage)).StatusCode);
+        var legacyReplayPackage=new JsonObject{["format"]="qbank-learning-v1",["items"]=new JsonArray(new JsonObject{
+            ["entity"]="calc_session",["gid"]=gateReplay["gid"]!.DeepClone(),["payload"]=gateReplay["payload"]!.DeepClone()})};
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await gateClient.PostAsJsonAsync(packagePath+"?apply=true",legacyReplayPackage)).StatusCode);
+        var legacyM1Package=new JsonObject{["format"]="qbank-learning-v1",["items"]=new JsonArray(new JsonObject{
+            ["entity"]="calc_session",["gid"]=Guid.NewGuid().ToString(),["payload"]=gateRoot.DeepClone()})};
+        (await gateClient.PostAsJsonAsync(packagePath+"?apply=true",legacyM1Package)).EnsureSuccessStatusCode();
+        var gatedDelete=PaceItem("calc_session",gateReplay["gid"]!.GetValue<string>(),1,Tombstone());
+        Assert.Equal("applied",Status(ResultsOf(await Push(gateClient,"a08-keep-delete",gatedDelete))[0]));
+        app.Configuration["Study:EnableDailyPlan"]="true";app.Configuration["Study:EnableCalcReplay"]="true";
+        // J01 same-account API simulation (three separate device headers; not a physical UI test).
+        string j01Token;
+        var j01Questions=Enumerable.Range(1,10).Select(i=>"j01-q"+i).ToArray();
+        using(var j01Scope=app.Services.CreateScope())
+        {
+            var db=j01Scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            db.Accounts.Add(new Account{Id="j01",Identifier="j01-synthetic"});
+            db.Libraries.Add(new Library{Gid="j01-library",AccountId="j01",Name="J01 synthetic"});
+            db.PaperSets.Add(new PaperSet{Gid="j01-set",LibraryGid="j01-library",Title="J01 synthetic"});
+            db.Papers.Add(new Paper{Gid="j01-paper",SetGid="j01-set",Name="J01 synthetic",Published=true,AllowDownload=true});
+            db.Questions.AddRange(j01Questions.Select((q,i)=>new Question{Gid=q,PaperGid="j01-paper",Position=i,Stem="J01 synthetic",Answer="A",OptionsJson="""["A","B"]"""}));
+            db.ReciteDocs.Add(new ReciteDocRow{AccountId="j01",Subject="words",PayloadJson=legacyWords,Rev=3});
+            await db.SaveChangesAsync();
+            j01Token=(await Accounts.IssueTokenAsync(db,"j01",1000,253402300799999L-1000)).AccessToken;
+        }
+        using var j01Web=app.GetTestClient();using var j01Android=app.GetTestClient();using var j01Desktop=app.GetTestClient();
+        foreach(var (client,device) in new[]{(j01Web,"web"),(j01Android,"android"),(j01Desktop,"desktop")})
+        {
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",j01Token);
+            client.DefaultRequestHeaders.Add("x-qbank-device",device);
+        }
+        app.Configuration["Study:EnableContrast"]="true";
+        var j01Time=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var j01Date=DateOnly.FromDateTime(DateTime.UtcNow);
+        var j01Day=j01Date.ToString("yyyy-MM-dd");
+        var j01Plan=JsonNode.Parse("""{"schemaVersion":1,"zoneId":"Etc/UTC","enabled":true,"weekdayTargets":{"exam":10,"redo":2,"calc":4,"contrast":4},"weekendTargets":{"exam":10,"redo":2,"calc":4,"contrast":4}}""")!.AsObject();
+        j01Plan["effectiveDay"]=j01Day;
+        Assert.Equal("applied",Status(ResultsOf(await Push(j01Web,"j01-plan",PaceItem("study_plan",Guid.NewGuid().ToString(),0,j01Plan)))[0]));
+        async Task J01Record(string key,string preset,string[] questionIds)
+        {
+            var recordGid="j01-"+key;
+            var header=parentRecord.DeepClone().AsObject();
+            header["gid"]=recordGid;header["payload"]!["paperGid"]="j01-paper";
+            header["payload"]!["preset"]=preset;header["payload"]!["submittedAt"]=j01Time;
+            header["payload"]!["selection"]=new JsonObject{["questionGids"]=new JsonArray(questionIds.Select(q=>(JsonNode?)JsonValue.Create(q)).ToArray())};
+            Assert.Equal("applied",Status(ResultsOf(await Push(j01Android,"j01-record-"+key,header))[0]));
+            var answers=questionIds.Select((qid,i)=>PaceItem("record_answer",qid,0,new JsonObject{
+                ["recordGid"]=recordGid,["position"]=i,["userAnswer"]="A",["correct"]=true,["earned"]=1,["full"]=1})).ToArray();
+            var result=await Push(j01Android,"j01-answers-"+key,answers);
+            Assert.All(ResultsOf(result).EnumerateArray(),r=>Assert.Equal("applied",Status(r)));
+        }
+        await J01Record("exam8","",j01Questions.Take(8).ToArray());
+        await J01Record("redo2","wrong_redo",j01Questions.Take(2).ToArray());
+        var j01Calc=r1.DeepClone().AsObject();j01Calc["finishedAt"]=j01Time;
+        j01Calc["items"]=new JsonArray(j01Calc["items"]!.AsArray().Take(4).Select(i=>i!.DeepClone()).ToArray());
+        Assert.Equal("applied",Status(ResultsOf(await Push(j01Web,"j01-calc4",Item(Guid.NewGuid().ToString(),j01Calc)))[0]));
+        var j01Catalog=JsonNode.Parse(await j01Desktop.GetStringAsync(contrastGroups))!;
+        var j01Group=j01Catalog["groups"]!.AsArray().First()!;
+        for(var n=0;n<2;n++)
+        {
+            var p=ContrastPayload(j01Group,SelfItem(j01Group,0,"known"),SelfItem(j01Group,1,"unsure"));
+            p["finishedAt"]=j01Time;
+            Assert.Equal("applied",Status(ResultsOf(await Push(j01Desktop,"j01-contrast-"+n,
+                PaceItem("contrast_session",Guid.NewGuid().ToString(),0,p)))[0]));
+        }
+        async Task<JsonElement> J01Read(HttpClient client,string day)=>(await client.GetFromJsonAsync<JsonElement>("/v1/study/days?from="+day+"&to="+day)).GetProperty("days")[0];
+        foreach(var client in new[]{j01Web,j01Android,j01Desktop})
+        {
+            var progress=await J01Read(client,j01Day);var counts=progress.GetProperty("counts");
+            Assert.Equal(8,counts.GetProperty("exam").GetInt32());Assert.Equal(4,counts.GetProperty("calc").GetInt32());
+            Assert.Equal(4,counts.GetProperty("contrast").GetInt32());Assert.Equal(2,counts.GetProperty("redo").GetInt32());
+            Assert.Equal(3,progress.GetProperty("done").GetInt32());Assert.Equal(4,progress.GetProperty("active").GetInt32());
+            Assert.Equal("exam",progress.GetProperty("recommendation").GetProperty("task").GetString());
+            Assert.Equal(2,progress.GetProperty("recommendation").GetProperty("quantity").GetInt32());
+        }
+        await J01Record("exam2","",j01Questions.Skip(8).ToArray());
+        foreach(var client in new[]{j01Web,j01Android,j01Desktop})
+        {
+            var progress=await J01Read(client,j01Day);
+            Assert.Equal(10,progress.GetProperty("counts").GetProperty("exam").GetInt32());
+            Assert.Equal(4,progress.GetProperty("done").GetInt32());
+            var nextDay=await J01Read(client,j01Date.AddDays(1).ToString("yyyy-MM-dd"));
+            Assert.Equal(0,nextDay.GetProperty("done").GetInt32());
+            Assert.All(nextDay.GetProperty("counts").EnumerateObject(),p=>Assert.Equal(0,p.Value.GetInt32()));
+        }
         // J03: every newly introduced stream has >=201 actual commits, with exact expanded
         // revisions on a replayed second page and a final tombstone. Ordinary parent writes
         // occur first; subsequent study-only writes cannot advance either old cursor.
@@ -1193,6 +1441,81 @@ public sealed class StudySyncTests
             var other=await a.GetFromJsonAsync<JsonElement>(path+seqs[^1]);
             Assert.True(other.GetProperty("resetRequired").GetBoolean());Assert.Empty(other.GetProperty("changes").EnumerateArray());
         }
+        // All five actual entity streams recover from zero against one captured generation/heads.
+        var recoveryStart=(await c.GetFromJsonAsync<JsonElement>("/v1/sync/status")).GetProperty("studyFeatures");
+        var recoveryHeads=recoveryStart.GetProperty("entityHeads");
+        var recoveryGeneration=recoveryStart.GetProperty("restoreGeneration").GetString();
+        string RecoveryPage(string entity,string cursor="0")=>$"/v1/sync/changes?scope=study-v1&entity={entity}&expand=true&limit=200&cursor={cursor}&recoveryGeneration={recoveryGeneration}&recoveryHead={recoveryHeads.GetProperty(entity).GetString()}";
+        app.Configuration["Study:EnableControlledRecovery"]="false";
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await c.GetAsync(RecoveryPage("calc_session"))).StatusCode);
+        app.Configuration["Study:EnableControlledRecovery"]="true";
+        Assert.Equal(HttpStatusCode.BadRequest,(await c.GetAsync("/v1/sync/changes?scope=study-v1&entity=calc_session&expand=true&recoveryGeneration="+recoveryGeneration)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await c.GetAsync(RecoveryPage("calc_session").Replace("expand=true","expand=false"))).StatusCode);
+        foreach(var entity in StudySync.Entities)
+        {
+            var cursor="0";var rowsSeen=new List<long>();var pages=0;JsonElement page;
+            do
+            {
+                using var response=await c.GetAsync(RecoveryPage(entity,cursor));response.EnsureSuccessStatusCode();
+                Assert.Contains("no-store",response.Headers.CacheControl!.ToString());
+                page=await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(recoveryGeneration,page.GetProperty("restoreGeneration").GetString());
+                Assert.Equal(recoveryHeads.GetProperty(entity).GetString(),page.GetProperty("headCursor").GetString());
+                Assert.False(page.GetProperty("resetRequired").GetBoolean());
+                foreach(var row in page.GetProperty("changes").EnumerateArray())
+                {
+                    Assert.Equal(entity,row.GetProperty("entity").GetString());
+                    Assert.Equal(JsonValueKind.Object,row.GetProperty("payload").ValueKind);
+                    rowsSeen.Add(row.GetProperty("seq").GetInt64());
+                }
+                cursor=page.GetProperty("nextCursor").GetString()!;pages++;
+            }while(page.GetProperty("hasMore").GetBoolean());
+            Assert.Equal(recoveryHeads.GetProperty(entity).GetString(),cursor);
+            Assert.Equal(await resultDb.Changes.CountAsync(r=>r.AccountId=="c"&&r.Entity==entity),rowsSeen.Count);
+            Assert.Equal(rowsSeen.Order(),rowsSeen);Assert.Equal(rowsSeen.Count,rowsSeen.Distinct().Count());Assert.True(pages>=1);
+        }
+        var recoveryEnd=(await c.GetFromJsonAsync<JsonElement>("/v1/sync/status")).GetProperty("studyFeatures");
+        Assert.True(JsonElement.DeepEquals(recoveryHeads,recoveryEnd.GetProperty("entityHeads")));
+        Assert.Equal(recoveryGeneration,recoveryEnd.GetProperty("restoreGeneration").GetString());
+        // A subsequent actual write makes the old captured head unusable; do not return partial data.
+        var newRecoveryCalc=Payload();newRecoveryCalc.Remove("sourceGid");newRecoveryCalc["finishedAt"]=t;
+        if(pg)
+        {
+            recoveryBarrier.Arm();
+            var pendingPage=c.GetAsync(RecoveryPage("calc_session"));
+            try
+            {
+                await recoveryBarrier.Reached.WaitAsync(TimeSpan.FromSeconds(20));
+                Assert.Equal("applied",Status(ResultsOf(await Push(c,"recovery-head-changed",Item(Guid.NewGuid().ToString(),newRecoveryCalc)))[0]));
+            }
+            finally{recoveryBarrier.Release();}
+            using var concurrentPage=await pendingPage;
+            Assert.Equal(HttpStatusCode.Conflict,concurrentPage.StatusCode);
+            var concurrentBody=await concurrentPage.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("head_changed",concurrentBody.GetProperty("status").GetString());Assert.False(concurrentBody.TryGetProperty("changes",out _));
+        }
+        else Assert.Equal("applied",Status(ResultsOf(await Push(c,"recovery-head-changed",Item(Guid.NewGuid().ToString(),newRecoveryCalc)))[0]));
+        using(var headChanged=await c.GetAsync(RecoveryPage("calc_session")))
+        {
+            Assert.Equal(HttpStatusCode.Conflict,headChanged.StatusCode);
+            var body=await headChanged.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("head_changed",body.GetProperty("status").GetString());Assert.False(body.TryGetProperty("changes",out _));
+        }
+        // The marker is rotated only here on the synthetic isolated restore target; the old
+        // request detects generation change even when another entity's head is unchanged.
+        var newGeneration=await StudyRestoreGeneration.RotateAfterVerifiedRestoreAsync(resultDb);
+        Assert.NotEqual(recoveryGeneration,newGeneration);
+        using(var generationChanged=await c.GetAsync(RecoveryPage("study_plan")))
+        {
+            Assert.Equal(HttpStatusCode.Conflict,generationChanged.StatusCode);
+            var body=await generationChanged.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("generation_changed",body.GetProperty("status").GetString());Assert.False(body.TryGetProperty("changes",out _));
+        }
+        var oldReceipt=await Receipt(a,planReceipt);
+        Assert.Equal("generation_changed",oldReceipt.GetProperty("status").GetString());Assert.False(oldReceipt.TryGetProperty("response",out _));
+        var restoredReceipt=await Receipt(a,planReceipt with{generation=newGeneration});
+        Assert.Equal("matched",restoredReceipt.GetProperty("status").GetString());
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(createdPlan.Text),restoredReceipt.GetProperty("response")));
         await resultDb.Database.ExecuteSqlRawAsync("DELETE FROM accounts WHERE id='c'");
         Assert.Empty(await resultDb.ContrastSessions.Where(r=>r.AccountId=="c").ToListAsync());
         Assert.Empty(await resultDb.Revisions.Where(r=>r.AccountId=="c"&&r.Entity=="contrast_session").ToListAsync());

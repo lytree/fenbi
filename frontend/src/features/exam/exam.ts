@@ -630,7 +630,7 @@ export function currentExamElapsedSec(now = Date.now()): number {
   return Math.max(0, exam.elapsedSec + Math.round((now - activeStart) / 1000))
 }
 
-function draftSnapshot(): ExamDraft {
+export function draftSnapshot(): ExamDraft {
   return {
     sessionId: exam.sessionId,
     paperGid: exam.paperGid,
@@ -651,12 +651,12 @@ function draftSnapshot(): ExamDraft {
 // FIFO writes prevent an older async snapshot from replacing a newer answer.
 let draftWriteTail: Promise<unknown> = Promise.resolve()
 /** 保存浏览器草稿；失败时不静默丢失，把原因放到 exam.draftError。 */
-export async function persistExamDraft(): Promise<boolean> {
+export async function persistExamDraft(fixed?:ExamDraft): Promise<boolean> {
   if (!exam.open || exam.submitted || !exam.sessionId) return true
   if (!exam.settings.createsRecord) return true
   try {
     countAnsweredForToday()
-    const snapshot = draftSnapshot()
+    const snapshot = fixed??draftSnapshot()
     const write = draftWriteTail.catch(() => undefined).then(() => saveDraft(snapshot))
     draftWriteTail = write
     await write

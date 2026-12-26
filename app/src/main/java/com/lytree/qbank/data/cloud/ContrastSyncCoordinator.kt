@@ -29,6 +29,7 @@ object ContrastSyncCoordinator {
             try {
                 val result=ContrastSyncEngine(ContrastStore(db.writableDatabase),
                     status={s,c->CloudSync.syncStatus(s,c).also{check(CloudSync.load(context)==session);StudyRestoreGuard.verify(db,owner,it)}},
+                    push={s,items,key,device->StudyWriteGate.local(context,s);CloudSync.push(s,items,key,device)},
                     pull={s,c->CloudSync.studyEntityChanges(s,ContrastWireContract.ENTITY,c).also{check(CloudSync.load(context)==session);StudyRestoreGuard.page(db,owner,c,it)}}).sync(session,
                     LearningClientIdentity.current(context,session).id){CloudSync.load(context)==session}
                 check(CloudSync.load(context)==session)

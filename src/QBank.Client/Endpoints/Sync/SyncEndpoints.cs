@@ -12,6 +12,7 @@ public static class SyncEndpoints
     static bool PaceEnabled(HttpRequest request)=>bool.TryParse(request.HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Study:EnablePaceControl"],out var enabled)&&enabled;
     public static IEndpointRouteBuilder MapSyncEndpoints(this IEndpointRouteBuilder app)
     {
+        StudyControlledRecovery.MapReceipt(app);
         // ---------------------------------------------------------------- 同步上行
 
         app.MapPost("/v1/sync/push", async (HttpRequest request, QBankDbContext db) =>
@@ -32,7 +33,7 @@ public static class SyncEndpoints
             var paceWrite=entities.Any(PaceSync.IsEntity);
             var contrastWrite=entities.Contains(StudyContrastSessionContract.Entity,StringComparer.Ordinal);
             // Parent deletion uses the same owner lock as pace result creation, even on the legacy stream.
-            var ownerLock=study||entities.Contains("record_tombstone",StringComparer.Ordinal);
+            var ownerLock=study||entities.Contains("record_tombstone",StringComparer.Ordinal)||entities.Contains("record",StringComparer.Ordinal);
             // 响应丢失后客户端可重发同一批次。按账号隔离重放结果，避免重复应用已提交的写入。
             var key = request.Headers["Idempotency-Key"].ToString().Trim();
             if (study && key.Length > 200)
@@ -67,6 +68,11 @@ public static class SyncEndpoints
                         }
                     }
                 }
+                // Lease and independent rollback gates run after exact receipt replay, before any mutation.
+                var leaseError=await PaceSubmissionLease.ValidateAsync(db,account.Id,items);
+                if(leaseError!=null)return leaseError;
+                var featureError=StudyFeatureGates.Reject(request.HttpContext,entities.Contains(DailyPlan.Entity,StringComparer.Ordinal),items.EnumerateArray().Any(StudyFeatureGates.IsReplay));
+                if(featureError!=null)return featureError;
                 // A rejected gate is not receipted. Clients can retry the identical batch after re-enabling.
                 if(paceWrite&&!PaceEnabled(request))return Api.Error(503,"FEATURE_DISABLED","模块控时暂未开放");
                 if(contrastWrite&&!ContrastSync.Enabled(request.HttpContext))return Api.Error(503,"FEATURE_DISABLED","实词辨析暂未开放");
@@ -130,19 +136,42 @@ public static class SyncEndpoints
                 (!study && request.Query.ContainsKey("entity")))
                 return Api.Error(400,"VALIDATION_FAILED","无效的学习实体");
             var from = cursor ?? 0;
+            var recovery=request.Query.ContainsKey("recoveryGeneration")||request.Query.ContainsKey("recoveryHead");
+            string? expectedGeneration=null;long expectedHead=0;
+            if(recovery)
+            {
+                request.HttpContext.Response.Headers.CacheControl="private, no-store";
+                if(!StudyControlledRecovery.Enabled(request.HttpContext))return StudyControlledRecovery.Disabled();
+                expectedGeneration=request.Query["recoveryGeneration"].FirstOrDefault();
+                if(!study||!request.Query.ContainsKey("entity")||expand!=true||from<0||
+                   request.Query["recoveryGeneration"].Count!=1||!StudyControlledRecovery.IsGeneration(expectedGeneration)||
+                   request.Query["recoveryHead"].Count!=1||!StudyControlledRecovery.TryCursor(request.Query["recoveryHead"].FirstOrDefault(),out expectedHead)||
+                   from>expectedHead)
+                    return Api.Error(400,"VALIDATION_FAILED","受控恢复分页参数无效");
+            }
+            await using var recoverySnapshot=recovery?await StudyControlledRecovery.Snapshot(db,request.HttpContext.RequestAborted):null;
             var explicitStudy=study && request.Query.ContainsKey("entity");
             long head=0;string? generation=null;
             if(explicitStudy)
             {
-                generation=await StudyRestoreGeneration.LoadAsync(db);
-                head=await db.Changes.Where(c=>c.AccountId==account.Id&&c.Entity==selected).MaxAsync(c=>(long?)c.Seq)??0;
+                if(recovery)
+                {
+                    var stamp=await StudyControlledRecovery.ReadStamp(db,account.Id,selected,request.HttpContext.RequestAborted);
+                    if(StudyControlledRecovery.Changed(stamp,expectedGeneration!,expectedHead) is {} changed)return changed;
+                    generation=stamp.Generation;head=stamp.Head;
+                }
+                else
+                {
+                    generation=await StudyRestoreGeneration.LoadAsync(db);
+                    head=await db.Changes.Where(c=>c.AccountId==account.Id&&c.Entity==selected).MaxAsync(c=>(long?)c.Seq)??0;
+                }
                 if(from>head)return Results.Json(new{changes=Array.Empty<object>(),nextCursor=from.ToString(),hasMore=false,
                     headCursor=head.ToString(),cursorAhead=true,resetRequired=true,restoreGeneration=generation},Api.PushJson);
             }
             var take = Math.Clamp(limit ?? 200, 1, 500);
             var papers = db.VisiblePapers(request);
             var rows = await db.Changes.AsNoTracking()
-                .Where(c => c.AccountId == account.Id && c.Seq > from)
+                .Where(c => c.AccountId == account.Id && c.Seq > from && (!recovery || c.Seq <= expectedHead))
                 // 原通道永不消费新增实体。独立学习游标不跳过原成绩或题库变更。
                 .Where(c => study ? c.Entity == selected : !StudySync.Entities.Contains(c.Entity))
                 .Where(c => c.Op == "delete" ||
@@ -172,6 +201,8 @@ public static class SyncEndpoints
                         studyPayloads.Add(key,JsonSerializer.Deserialize<JsonElement>(revision.PayloadJson));
                 }
             }
+            if(recovery&&rows.Any(row=>!studyPayloads.ContainsKey((row.Gid,row.Rev))))
+                return Results.Json(new{status="history_incomplete",restoreGeneration=generation,headCursor=head.ToString()},Api.PushJson,statusCode:409);
             var changes = new List<object>();
             foreach (var change in rows)
             {
@@ -191,6 +222,16 @@ public static class SyncEndpoints
             }
             // 游标只推进到本页实际返回的最后一项。满页时还需再查一次，下一页可能为空。
             var next = rows.Count > 0 ? rows[^1].Seq : from;
+            if(recoverySnapshot is not null)
+            {
+                // Exact historical payloads were read inside repeatable snapshot. Recheck against a
+                // fresh snapshot before returning; callers must also compare all heads at the end.
+                await recoverySnapshot.CommitAsync(request.HttpContext.RequestAborted);
+                await using var check=await StudyControlledRecovery.Snapshot(db,request.HttpContext.RequestAborted);
+                var final=await StudyControlledRecovery.ReadStamp(db,account.Id,selected,request.HttpContext.RequestAborted);
+                await check.CommitAsync(request.HttpContext.RequestAborted);
+                if(StudyControlledRecovery.Changed(final,expectedGeneration!,expectedHead) is {} changed)return changed;
+            }
             if(explicitStudy)return Results.Json(new{changes,nextCursor=next.ToString(),hasMore=rows.Count==take,
                 headCursor=Math.Max(head,next).ToString(),cursorAhead=false,resetRequired=false,restoreGeneration=generation},Api.PushJson);
             return Results.Json(new { changes, nextCursor = next.ToString(), hasMore = rows.Count == take }, Api.PushJson);
@@ -230,14 +271,21 @@ public static class SyncEndpoints
             var contrast=ContrastSync.Enabled(request.HttpContext);
             var exports=request.HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Study:EnableStudyExports");
             string[] exportTemplates=!exports?[]:contrast?["redo-paper","review-book","fold-memorization"]:["redo-paper","review-book"];
-            var versions=new Dictionary<string,int[]> { [StudySessionContract.Entity]=[1], [DailyPlan.Entity]=[1] };
+            var plan=StudyFeatureGates.Plan(request.HttpContext);var replay=StudyFeatureGates.Replay(request.HttpContext);
+            var versions=new Dictionary<string,int[]> { [StudySessionContract.Entity]=[1] };
+            if(plan)versions[DailyPlan.Entity]=[1];
             if(pace){versions[StudyPaceContract.ProfileEntity]=[1];versions[StudyPaceContract.ResultEntity]=[1];}
             if(contrast)versions[StudyContrastSessionContract.Entity]=[1];
             var restoreGeneration=await StudyRestoreGeneration.LoadAsync(db);
+            var controlledRecovery=StudyControlledRecovery.Enabled(request.HttpContext);
+            await using var statusSnapshot=controlledRecovery?await StudyControlledRecovery.Snapshot(db,request.HttpContext.RequestAborted):null;
+            if(statusSnapshot is not null)restoreGeneration=await StudyRestoreGeneration.ReadAsync(db,request.HttpContext.RequestAborted)
+                ??throw new InvalidDataException("Missing restore generation");
             var heads=StudySync.Entities.ToDictionary(entity=>entity,_=>"0");
             foreach(var row in await db.Changes.Where(c=>c.AccountId==account.Id&&StudySync.Entities.Contains(c.Entity))
                 .GroupBy(c=>c.Entity).Select(g=>new{Entity=g.Key,Seq=g.Max(c=>c.Seq)}).ToListAsync())
                 heads[row.Entity]=row.Seq.ToString();
+            if(statusSnapshot is not null)await statusSnapshot.CommitAsync(request.HttpContext.RequestAborted);
             return Results.Json(new
             {
                 latestSeq = latest,
@@ -249,10 +297,10 @@ public static class SyncEndpoints
                 {
                     scope = StudySessionContract.Scope,
                     schemaVersions = new[] { StudySessionContract.SchemaVersion },
-                    calcReplay = true,
+                    calcReplay = replay,
                     paceControl=pace,contrastStudy=contrast,
                     studyExports=exports,studyExportTemplates=exportTemplates,
-                    studyTransfer=StudyTransfer.Enabled(request.HttpContext),restoreGeneration,entityHeads=heads,
+                    studyTransfer=StudyTransfer.Enabled(request.HttpContext),controlledRecovery,restoreGeneration,entityHeads=heads,
                     entityFilter=true, entities=versions.Keys.ToArray(), entityVersions=versions,
                 },
             }, Api.PushJson);

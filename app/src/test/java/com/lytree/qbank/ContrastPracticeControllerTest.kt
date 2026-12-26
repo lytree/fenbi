@@ -209,4 +209,41 @@ class ContrastPracticeControllerTest {
         assertNull(retryContrastCompletion("other",generated){fail("wrong owner");ContrastSaveResult.SAVED})
         assertEquals(ContrastSaveResult.SAVED,retryContrastCompletion(OWNER,generated){ assertEquals(generated,it);ContrastSaveResult.SAVED })
     }
+    @Test fun largeAsciiAndChineseGroupsPreflightAndSplitWithoutLosingItems() {
+        for(meaning in listOf("a".repeat(14000),"汉".repeat(5000))){
+            val raw=catalog("legacy")
+            val wrapper=raw.getJSONArray("groups").getJSONObject(0)
+            val members=JSONArray();val proofs=JSONObject()
+            repeat(80){n->
+                val id="w$n"
+                members.put(JSONObject().put("wordId",id).put("sourceItemId","src-$id").put("word","合成词$n")
+                    .put("meaning",meaning).put("comparison","").put("collocation","").put("example",JSONObject.NULL))
+                proofs.put(id,"f".repeat(64))
+            }
+            wrapper.getJSONObject("group").put("members",members)
+            wrapper.put("memberProofs",proofs).put("questions",JSONArray())
+            val group=ContrastCatalogCodec.decode(raw).groups.single()
+            val first=ContrastPracticeController(OWNER,group,{1000L},{1798301101000L})
+            assertTrue(first.needsSplit());assertTrue(first.estimatedGroupBytes()>1_048_576)
+            var index=0
+            while(index<80&&first.fitsSelf("w$index")){
+                val id="w$index";first.beginSelf(id);first.reveal(id)
+                assertTrue(first.assess(id,ContrastAssessment.UNSURE));index++
+            }
+            assertTrue(index in 1..79)
+            val one=first.prepareCompletion(OWNER)!!
+            assertTrue(one.payloadJson.toByteArray(Charsets.UTF_8).size<=1_048_576)
+            assertEquals(one,first.prepareCompletion(OWNER))
+            val second=ContrastPracticeController(OWNER,group,{1000L},{1798301101001L})
+            for(i in index until 80){
+                val id="w$i";assertTrue(second.fitsSelf(id));second.beginSelf(id);second.reveal(id)
+                assertTrue(second.assess(id,ContrastAssessment.UNSURE))
+            }
+            val two=second.prepareCompletion(OWNER)!!
+            assertTrue(two.payloadJson.toByteArray(Charsets.UTF_8).size<=1_048_576)
+            assertEquals(80,first.summary().planCount+second.summary().planCount)
+            assertNotEquals(one.gid,two.gid)
+            assertEquals(JSONObject(one.payloadJson).getString("contentHash"),JSONObject(two.payloadJson).getString("contentHash"))
+        }
+    }
 }

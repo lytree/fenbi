@@ -152,6 +152,7 @@ object StudySyncCoordinator {
             val db=QBankDb.get(context)
             var entityFilter=false
             val report=StudySyncEngine(store,status={s,c->CloudSync.syncStatus(s,c).also{check(CloudSync.load(context)==resolved);StudyRestoreGuard.verify(db,owner,it);entityFilter=it.optJSONObject("studyFeatures")?.optBoolean("entityFilter")==true}},
+                push={s,items,key,device->StudyWriteGate.local(context,s);CloudSync.push(s,items,key,device)},
                 pull={s,c->(if(entityFilter)CloudSync.studyEntityChanges(s,"calc_session",c) else CloudSync.changes(s,c,expand=true,scope=StudyContract.SCOPE)).also{check(CloudSync.load(context)==resolved);StudyRestoreGuard.page(db,owner,c,it)}})
                 .sync(resolved,identity.id){ CloudSync.load(context)==resolved }
             try{PaceSyncCoordinator.sync(context,resolved)}catch(e:CancellationException){throw e}catch(_:Exception){/* independent pace sync will retry */}

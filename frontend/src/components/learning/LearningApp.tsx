@@ -1,3 +1,4 @@
+import ControlledStudyRecovery from './ControlledStudyRecovery'
 import {studyRecoveryMessage,STUDY_RESTORE_PAUSED} from '../../features/learning/study-recovery'
 import {studySyncState} from '../../features/learning/study-sync'
 import LearningTransfer from '../system/LearningTransfer'
@@ -73,7 +74,7 @@ const ThemeIcon = () => {
 export default defineComponent({
   name: 'LearningApp',
   setup() {
-    const recoveryNotice=ref('')
+    const recoveryNotice=ref(''),controlledRecoveryOpen=ref(false)
     function refreshRecovery(){const session=loadServerSession();recoveryNotice.value=session?(studyRecoveryMessage(session)||(studySyncState().message===STUDY_RESTORE_PAUSED?STUDY_RESTORE_PAUSED:'')):''}
     const ready = ref(false)
     const loadError = ref('')
@@ -302,7 +303,8 @@ export default defineComponent({
               {loadServerSession() ? <button class="ghost sm" onClick={()=>void logout()}>退出登录</button> : null}
             </div>
           </header>
-          {recoveryNotice.value?<div class="la-connection-warning" role="alert">{recoveryNotice.value}</div>:null}
+          {recoveryNotice.value?<div class="la-connection-warning" role="alert">{recoveryNotice.value} <button onClick={()=>controlledRecoveryOpen.value=true}>受控恢复</button></div>:null}
+          {controlledRecoveryOpen.value?<ControlledStudyRecovery onClose={()=>controlledRecoveryOpen.value=false} onRecovered={()=>{refreshRecovery();window.location.reload()}}/>:null}
           {loadError.value ? <div class="la-connection-warning" role="status">题库内容暂未刷新：{loadError.value}。仍可查看已加载记录或稍后重试。</div> : null}
 
 

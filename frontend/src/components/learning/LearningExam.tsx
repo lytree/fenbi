@@ -1,8 +1,8 @@
 import {webState} from '../../shared/api/web-state'
 import {
-  computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch,
+  computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch,
 } from 'vue'
-import type { PropType } from 'vue'
+import type { PropType, VNode } from 'vue'
 import {
   activeExamQuestions, autoNext, canShowAnswer, confirmQuestion, currentExamElapsedSec, exam,
   expectedBlankCount, isAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
@@ -23,7 +23,7 @@ import {
 import { formatDuration } from '../../features/learning/learning-model'
 import { createQuestionMotion } from '../../features/learning/question-motion'
 import { theme, toggleTheme } from '../../shared/ui/theme'
-import {paceRuntime,restorePace,paceBlocksAnswers,transitionPace,checkpointPace,tickPace,takeoverPace,releasePace} from '../../features/learning/pace-learning'
+import {paceRuntime,restorePace,paceBlocksAnswers,transitionPace,checkpointPace,tickPace,takeoverPace,releasePace,readConfirmedPaceDraft} from '../../features/learning/pace-learning'
 import {
   leaveLearningExam, loadSessionExtras, saveSessionExtras, submitLearningExam,
   learningSubmit,
@@ -43,10 +43,12 @@ export default defineComponent({
     const now = ref(Date.now())
     const dockOpen = ref(false)
     const paceKnown=!!webState.getItem('pace:'+exam.sessionId)
-    const loadingPace=ref(paceKnown)
+    const loadingPace=ref(true)
     const pacePaused=ref(false)
     const paceSubmitting=ref(false)
     const blocked=()=>loadingPace.value||paceBlocksAnswers()
+    const deadlineReached=()=>exam.settings.timingEnabled&&exam.settings.durationMin>0&&(Date.now()-(exam.activeStartedAt||exam.startedAt))>=Math.max(0,(exam.settings.durationMin*60-exam.elapsedSec)*1000)
+    const editsLocked=()=>blocked()||learningSubmit.frozen||paceSubmitting.value||deadlineReached()
     let paceInterval:number|undefined
     let paceTickInterval:number|undefined
     const readingMode = ref<'single'|'multi'>('multi')
@@ -98,6 +100,7 @@ export default defineComponent({
     const zoomReturnFocus = ref<HTMLElement | null>(null)
     const noteSaving = ref(false)
     let clock: number | undefined
+    let deadlineTimer:number|undefined
     let draftTimer: number | undefined
     let saveGeneration = 0
     let stopWatch: (() => void) | undefined
@@ -193,7 +196,7 @@ export default defineComponent({
     })
 
     const scheduleSave = () => {
-      if(blocked())return
+      if(editsLocked())return
       if (!exam.open || exam.submitted) return
       saveGeneration++
       saveState.value = 'saving'
@@ -202,7 +205,7 @@ export default defineComponent({
     }
 
     const saveNow = async () => {
-      if(blocked())return
+      if(editsLocked())return
       if (draftTimer) { window.clearTimeout(draftTimer); draftTimer = undefined }
       if (!exam.open || exam.submitted) return
       const generation = ++saveGeneration
@@ -212,11 +215,11 @@ export default defineComponent({
       if (saved) lastSavedAt.value = Date.now()
       saveState.value = saved ? navigator.onLine ? 'saved' : 'offline' : 'error'
       persistExtras()
-      if(paceRuntime.enabled)void checkpointPace()
+      if(paceRuntime.enabled&&!learningSubmit.frozen)void checkpointPace()
     }
 
     const go = (target: number, focus = true) => {
-      if(blocked())return
+      if(editsLocked())return
       const count = questions().length
       if (!count) return
       const next = Math.max(0, Math.min(count - 1, target))
@@ -316,7 +319,7 @@ export default defineComponent({
     }
 
     const pickOption = (q: Question, key: string) => {
-      if (blocked()||exam.submitted || exam.confirmed[q._uid]) return
+      if (editsLocked()||exam.submitted || exam.confirmed[q._uid]) return
       const r = responseOf(q)
       if (q.type === 'multi' || q.type === 'uncertain') {
         const keys = new Set(r.text.split(',').filter(Boolean))
@@ -382,7 +385,8 @@ export default defineComponent({
 
     const doSubmit = async (automatic = false) => {
       if (blocked()||paceSubmitting.value||learningSubmit.busy || (learningSubmit.saved && learningSubmit.recordGid)) return
-      if (!exam.submitted && !automatic) {
+      automatic=automatic||deadlineReached()
+      if (!exam.submitted && !learningSubmit.frozen && !automatic) {
         const blank = questions().filter((q) => !isAnswered(q, responseOf(q))).length
         if (blank > 0) {
           const ok = await askConfirm(
@@ -393,15 +397,17 @@ export default defineComponent({
           if (!ok) return
         }
       }
-      if(paceRuntime.enabled){paceSubmitting.value=true;transitionPace(null)}
+      paceSubmitting.value=true
+      if(paceRuntime.enabled)transitionPace(null)
       let gid=''
       try{gid=await submitLearningExam(marked.value)}finally{paceSubmitting.value=false}
       if (gid) props.onSubmitted(gid)
-      else if(paceRuntime.enabled&&!exam.submitted)updatePaceTarget()
+      else if(paceRuntime.enabled&&!exam.submitted&&!learningSubmit.frozen)updatePaceTarget()
     }
 
     const exit = async () => {
       if(blocked()){props.onExit();return}
+      if(learningSubmit.frozen&&!learningSubmit.saved){learningSubmit.error='交卷快照已冻结，请重试提交原成绩';return}
       if (!exam.submitted) {
         const ok = await askConfirm('退出并保存草稿？', '答案、标记、当前题和计时起点会保留；下次从同一试卷入口继续。', '保存并退出')
         if (!ok) return
@@ -443,7 +449,7 @@ export default defineComponent({
 
     function updatePaceTarget(){
       if(!paceRuntime.enabled||blocked())return
-      transitionPace(document.visibilityState==='hidden'||pacePaused.value||paceSubmitting.value||exam.submitted?null:dockOpen.value?'navigation':index.value)
+      transitionPace(document.visibilityState==='hidden'||pacePaused.value||paceSubmitting.value||learningSubmit.frozen||exam.submitted?null:dockOpen.value?'navigation':index.value)
       tickPace(index.value)
     }
     function togglePacePause(){pacePaused.value=!pacePaused.value;updatePaceTarget();void saveNow()}
@@ -457,13 +463,13 @@ export default defineComponent({
         }
       }finally{loadingPace.value=false;updatePaceTarget()}
     }
-    const onOnline = () => { if (!exam.submitted) scheduleSave();if(paceRuntime.enabled)void checkpointPace() }
+    const onOnline = () => { if (!exam.submitted) scheduleSave();if(paceRuntime.enabled&&!learningSubmit.frozen)void checkpointPace() }
     const onVisibility = () => {
-      if(paceRuntime.enabled){updatePaceTarget();void checkpointPace()}
-      if (document.visibilityState === 'hidden' && !exam.submitted) void saveNow()
+      if(paceRuntime.enabled&&!learningSubmit.frozen){updatePaceTarget();void checkpointPace()}
+      if (document.visibilityState === 'hidden' && !exam.submitted&&!learningSubmit.frozen) void saveNow()
     }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if(paceRuntime.enabled&&!exam.submitted){transitionPace(null);void checkpointPace()}
+      if(paceRuntime.enabled&&!exam.submitted&&!learningSubmit.frozen){transitionPace(null);void checkpointPace()}
       if (exam.open && !exam.submitted && exam.settings.createsRecord &&
           (saveState.value === 'saving' || saveState.value === 'error' || !!draftTimer || (paceRuntime.enabled&&paceRuntime.status==='unconfirmed'))) {
         event.preventDefault()
@@ -479,7 +485,7 @@ export default defineComponent({
       if (index.value) void nextTick(() => heading(index.value)?.scrollIntoView?.({ block: 'start' }))
       clock = window.setInterval(() => {
         now.value = Date.now()
-        if (remaining.value === 0 && !autoSubmitted && !exam.submitted&&!blocked()) {
+        if (deadlineReached() && !autoSubmitted && !exam.submitted&&!blocked()) {
           autoSubmitted = true
           void doSubmit(true)
         }
@@ -488,12 +494,23 @@ export default defineComponent({
       window.addEventListener('online', onOnline)
       document.addEventListener('visibilitychange', onVisibility)
       window.addEventListener('beforeunload', onBeforeUnload)
-      const restored = await (await import('../../features/learning/learning-session')).restoreLearningDraft()
-      try{await restorePace(exam.sessionId,questions().map(questionGidOf),paceKnown)}finally{loadingPace.value=false}
+      let restored=false
+      try{
+        const controlled=await restorePace(exam.sessionId,questions().map(questionGidOf),paceKnown)
+        const {restoreLearningDraft}=await import('../../features/learning/learning-session')
+        if(controlled){
+          const draft=await readConfirmedPaceDraft()
+          if(draft)restored=await restoreLearningDraft(draft)
+        }else restored=await restoreLearningDraft()
+      }finally{loadingPace.value=false}
       if (restored&&!blocked()) go(exam.position, false)
       updatePaceTarget()
+      if(exam.settings.timingEnabled&&exam.settings.durationMin>0&&!learningSubmit.frozen){
+        const ms=Math.max(0,(exam.settings.durationMin*60-exam.elapsedSec)*1000-(Date.now()-(exam.activeStartedAt||exam.startedAt)))
+        deadlineTimer=window.setTimeout(()=>{if(!blocked()&&!exam.submitted&&!autoSubmitted){autoSubmitted=true;void doSubmit(true)}},ms)
+      }
       if(paceRuntime.enabled){
-        paceInterval=window.setInterval(()=>{if(document.visibilityState!=='hidden'&&!blocked()&&!exam.submitted)void saveNow()},5000)
+        paceInterval=window.setInterval(()=>{if(document.visibilityState!=='hidden'&&!editsLocked()&&!exam.submitted)void saveNow()},5000)
         paceTickInterval=window.setInterval(updatePaceTarget,250)
       }
     })
@@ -502,6 +519,7 @@ export default defineComponent({
       if(paceInterval)window.clearInterval(paceInterval)
       if(paceTickInterval)window.clearInterval(paceTickInterval)
       if(paceRuntime.enabled){transitionPace(null);releasePace()}
+      if(deadlineTimer!==undefined)window.clearTimeout(deadlineTimer)
       if (clock) window.clearInterval(clock)
       if (draftTimer) window.clearTimeout(draftTimer)
       stopWatch?.()
@@ -515,7 +533,7 @@ export default defineComponent({
 
     watch(() => exam.answers, scheduleSave, { deep: true })
     watch(() => exam.position, () => {if(!blocked())persistExtras()})
-    watch([index,dockOpen],()=>{updatePaceTarget();if(paceRuntime.enabled)void checkpointPace()},{flush:'sync'})
+    watch([index,dockOpen],()=>{updatePaceTarget();if(paceRuntime.enabled&&!learningSubmit.frozen)void checkpointPace()},{flush:'sync'})
 
     const glyph = (q: Question, key: string) => q.type === 'truefalse'
       ? key === 'A' ? '✓' : key === 'B' ? '✗' : key
@@ -523,7 +541,7 @@ export default defineComponent({
 
     const AnswerInput = ({ q }: { q: Question }) => {
       const r = responseOf(q)
-      const locked = blocked()||pacePaused.value||exam.submitted || !!exam.confirmed[q._uid]
+      const locked = editsLocked()||pacePaused.value||exam.submitted || !!exam.confirmed[q._uid]
       if (['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)) {
         const selected = new Set(r.text.split(',').filter(Boolean))
         const multi = q.type === 'multi' || q.type === 'uncertain'
@@ -698,7 +716,7 @@ export default defineComponent({
           : saveState.value === 'offline'
             ? '离线，答案已暂存本机'
             : lastSavedAt.value ? '草稿已保存到本机' : '答案自动保存'
-      return (
+      const view = (
         <div class={['learning-exam paper-theme', `reading-${readingMode.value}`]} style={{'--le-reading-size':`${fontSize.value}px`} as Record<string,string>} role="dialog" aria-modal="true" aria-label={exam.title}>
           <header class="le-header">
             <div class="le-head-left">
@@ -749,19 +767,11 @@ export default defineComponent({
             </div>:null}
           </section>:null}
 
-          {exam.draftError || learningSubmit.error ? (
-            <div class="le-alert is-error" role="alert">
-              <span>{learningSubmit.error || exam.draftError}</span>
-              {exam.submitted ? <button class="ghost sm" disabled={learningSubmit.busy} onClick={() => void doSubmit()}>重试提交</button> :
-                <button class="ghost sm" onClick={() => void saveNow()}>重试保存</button>}
-            </div>
-          ) : null}
-          {exam.submitted && !learningSubmit.error ? (
-            <div class="le-alert" role="status">
-              已交卷。{exam.summary?.pendingReview ? `${exam.summary.pendingReview} 题待人工评分，当前成绩为 provisional。` : '正在打开成绩报告…'}
-            </div>
-          ) : null}
-
+          {h('div',{class:'le-alert is-error',role:'alert',style:{display:exam.draftError||learningSubmit.error?undefined:'none'}},[
+            h('span',learningSubmit.error||exam.draftError),
+            h('button',{class:'ghost sm',disabled:learningSubmit.busy,onClick:()=>void ((exam.submitted||learningSubmit.frozen)?doSubmit():saveNow())},(exam.submitted||learningSubmit.frozen)?'重试提交':'重试保存')
+          ])}
+          {h('div',{class:'le-alert',role:'status',style:{display:exam.submitted&&!learningSubmit.error?undefined:'none'}},'已交卷。'+(exam.summary?.pendingReview?`${exam.summary.pendingReview} 题待人工评分，当前成绩为 provisional。`:'正在打开成绩报告…'))}
           <div class={['le-body', q.material.trim() && 'has-material', `material-${materialMode.value}`]}
             style={{ '--le-material-width': `${materialWidth.value}%` } as Record<string, string>}>
             <main class="le-question-column" ref={column} onScroll={trackScroll}
@@ -813,7 +823,7 @@ export default defineComponent({
                   </div>
                 </div>
                 <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
-                {!((exam.submitted || canShowAnswer(q)) && ['single','multi','uncertain','truefalse'].includes(q.type)) ? <AnswerInput q={q} /> : null}
+                {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && ['single','multi','uncertain','truefalse'].includes(q.type))?[h(AnswerInput,{q})]:[])}
                 {q.note ? <div class="le-note"><b>我的笔记</b><p>{q.note}</p></div> : null}
                 {!exam.submitted && needsQuestionConfirmation(q)
                   ? <div class="le-confirm">
@@ -821,7 +831,7 @@ export default defineComponent({
                       <span>确认后显示答案与解析；考试模式不显示此操作。</span>
                     </div>
                   : null}
-                {exam.submitted || canShowAnswer(q) ? <Solution q={q} /> : null}
+                {h('div',{style:{display:'contents'}},exam.submitted||canShowAnswer(q)?[h(Solution,{q})]:[])}
               </article>
                 </section>
               })}
@@ -979,6 +989,10 @@ export default defineComponent({
           ) : null}
         </div>
       )
+      // A frozen submission changes several conditional fragments together. Disable
+      // block-child shortcuts for this terminal state so Vue diffs the actual DOM anchors.
+      if(learningSubmit.frozen||exam.submitted){const vnode=view as unknown as VNode & {dynamicChildren:VNode[]|null};vnode.patchFlag=-2;vnode.dynamicChildren=null}
+      return view
     }
   },
 })

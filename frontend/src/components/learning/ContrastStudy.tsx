@@ -1,6 +1,7 @@
+import {registerRecoveryPending} from '../../features/learning/study-recovery'
 import { defineComponent, computed, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
 import {
-  ContrastRound, contrastApi, historySummary, sameOriginSession, supportsContrast, type ContrastApi,
+  ContrastRound, contrastApi, historySummary, planContrastBatches, type ContrastBatch, sameOriginSession, supportsContrast, type ContrastApi,
   type ContrastCatalog, type ContrastHistoryRow, type ContrastMode, type SignedGroup,type ContrastRecommendation,
 } from '../../features/learning/contrast-study'
 import {studyOwner} from '../../features/learning/study-space'
@@ -9,6 +10,7 @@ import FoldStudySelection from './FoldStudySelection'
 import {supportsStudyExports} from '../../features/learning/study-export-client'
 
 const retainedRounds=new Map<string,ContrastRound>()
+registerRecoveryPending(owner=>{const r=retainedRounds.get(owner);return r&&(r.responses.length||r.submission)?1:0})
 let guarded=false
 function guard(){
   if(guarded)return
@@ -33,6 +35,14 @@ export default defineComponent({
     const exportsSupported=ref(false), supported=ref(false), busy=ref(false), notice=ref(''), error=ref(false), catalog=ref<ContrastCatalog>()
     const view=ref<'catalog'|'compare'|'round'|'history'|'detail'|'fold'>('catalog')
     const foldFrom=ref<'catalog'|'compare'>('catalog')
+    const split=ref<{mode:ContrastMode;groupGid:string;hash:string;rev:number;quantity?:number;batches:ContrastBatch[]}>()
+    function requireSplit(group:SignedGroup,mode:ContrastMode,quantity?:number){
+      const batches=planContrastBatches(group,mode,quantity)
+      if(batches.length<=1)return false
+      split.value={mode,groupGid:group.group.groupGid,hash:group.group.contentHash,rev:group.group.contentRev,quantity,batches}
+      view.value='compare';report('词组超出单场 1 MiB 或 1000 项限制，请明确选择下列不重叠的分场范围。',true)
+      return true
+    }
     const chosen=ref<SignedGroup>(), round=shallowRef<ContrastRound>(), update=ref(0)
     const history=ref<ContrastHistoryRow[]>([]), detail=ref<ContrastHistoryRow>()
     const report=(message:string,isError=false)=>{if(identity()){notice.value=message;error.value=isError}}
@@ -61,6 +71,8 @@ export default defineComponent({
           const g=catalog.value.groups.find(x=>x.group.groupGid===recommendation.groupGid&&x.group.source===recommendation.source&&
             x.group.contentRev===recommendation.contentRev&&x.group.contentHash===recommendation.contentHash)
           if(!g||recommendation.contrastMode!=='self-assessment'){report('推荐词组的版本已变化，请重新选择。',true);return}
+          chosen.value=g
+          if(requireSplit(g,'self-assessment',recommendation.quantity))return
           const next=new ContrastRound(g,'self-assessment',now(),undefined,recommendation.quantity)
           chosen.value=g;retainedRounds.set(owner,next);round.value=next;guard();tick();view.value='round';report('')
         }else report(catalog.value?.groups.length?'':'当前来源尚无已配置的辨析词组')
@@ -69,7 +81,7 @@ export default defineComponent({
     }
     onMounted(()=>void load(true))
     onUnmounted(()=>{disposed=true})
-    async function begin(mode:ContrastMode) {
+    async function begin(mode:ContrastMode,range?:ContrastBatch) {
       if(!canUse()||busy.value||!chosen.value||!api)return
       if(retainedRounds.has(owner)){round.value=retainedRounds.get(owner);view.value='round';return}
       const selected=chosen.value.group
@@ -83,7 +95,13 @@ export default defineComponent({
         if(!group){view.value='catalog';chosen.value=undefined;report('当前词组已移除，可在历史中继续回看旧快照。',true);return}
         chosen.value=group
         if(mode!=='self-assessment'&&group.questions.length===0){report('此组暂无人工确认的选词题，可以先自评。',true);return}
-        const next=new ContrastRound(group,mode,now())
+        const plan=split.value
+        if(range&&(!plan||plan.mode!==mode||plan.groupGid!==group.group.groupGid||plan.hash!==group.group.contentHash||plan.rev!==group.group.contentRev)){
+          split.value=undefined;report('词组内容版本已变化，请重新选择练习范围。',true);return
+        }
+        if(!range&&requireSplit(group,mode))return
+        const next=new ContrastRound(group,mode,now(),undefined,range?plan?.quantity:undefined,range)
+        split.value=undefined
         retainedRounds.set(owner,next);round.value=next;guard();tick();view.value='round';report('')
       }catch(e){report(e instanceof Error?e.message:'无法开始辨析',true)}
       finally{busy.value=false}
@@ -159,7 +177,7 @@ export default defineComponent({
           <div class="contrast-cards">
             {catalog.value.groups.map(g=><article class="contrast-card" key={g.group.groupGid} data-contrast-group={g.group.groupGid} data-content-rev={g.group.contentRev} data-source={g.group.source}>{title(g)}<p>{g.group.members.map(m=>m.word).join('、')}</p>
               <span class="contrast-tag">{g.questions.length?g.questions.length+' 道已确认选词题':'对照与自评'}</span>
-              <button disabled={busy.value} class="primary" onClick={()=>{chosen.value=g;view.value='compare';report('')}}>查看词组</button>
+              <button disabled={busy.value} class="primary" onClick={()=>{chosen.value=g;split.value=undefined;view.value='compare';report('')}}>查看词组</button>
             </article>)}
             {!catalog.value.groups.length?<p>暂无当前来源的辨析词组。请先在工作集配置成员，或连接包含词组的中心。</p>:null}
           </div>
@@ -167,6 +185,7 @@ export default defineComponent({
         {supported.value&&view.value==='compare'&&group?<div>{title(group)}
           <div class="contrast-compare">{group.group.members.map(m=><article key={m.wordId} class="contrast-card">{memberInfo(m)}</article>)}</div>
           <p>只对照浏览不会计为学习结果。选择或自评后提交才记录。</p>
+          {split.value&&split.value.groupGid===group.group.groupGid?<section aria-label="选择本次分场范围" class="contrast-card"><h4>选择本次练习范围 · {split.value.mode==="self-assessment"?"揭示自评":split.value.mode==="choice"?"选词练习":"混合练习"}</h4><p>范围序号按当前版本练习顺序，互不重叠。每次只提交一个范围。</p>{split.value.batches.map((batch,index)=><button key={batch.start} disabled={busy.value} data-contrast-batch={index+1} onClick={()=>void begin(split.value!.mode,batch)}>第 {index+1} 场 · 第 {batch.start+1}–{batch.end} 项 · 约 {Math.ceil(batch.bytes/1024)} KiB</button>)}</section>:null}
           <div class="contrast-actions"><button class="primary" disabled={busy.value} onClick={()=>void begin('self-assessment')}>揭示自评</button>
             {group.questions.length?<><button disabled={busy.value} onClick={()=>void begin('choice')}>选词练习</button><button disabled={busy.value} onClick={()=>void begin('mixed')}>混合练习</button></>:null}
             {exportsSupported.value?<button onClick={()=>{foldFrom.value='compare';view.value='fold'}}>对折记忆纸</button>:null}

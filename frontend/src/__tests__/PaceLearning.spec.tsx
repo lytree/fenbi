@@ -3,10 +3,11 @@ import {mount,flushPromises} from '@vue/test-utils'
 import type {Question} from '../types'
 import type {ServerSession} from '../shared/api/server-api'
 import PaceSetup,{mapPaceRanges,type EditSection} from '../components/learning/PaceSetup'
-import {beginPace,transitionPace,checkpointPace,freezePaceSubmission,paceParentConfirmed,retryPaceResults,releasePace,paceRuntime} from '../features/learning/pace-learning'
+import {beginPace,transitionPace,checkpointPace,freezePaceSubmission,paceParentConfirmed,retryPaceResults,releasePace,paceRuntime,restorePace,readConfirmedPaceDraft,takeoverPace} from '../features/learning/pace-learning'
 import {paceReportOf} from '../components/learning/PaceReportPanel'
 import type {LearningRecord} from '../features/learning/learning-model'
-const {request,load}=vi.hoisted(()=>({request:vi.fn(),load:vi.fn()}))
+const {request,load,adopt}=vi.hoisted(()=>({request:vi.fn(),load:vi.fn(),adopt:vi.fn(async()=>{})}))
+vi.mock('../shared/api/web-state',async original=>({...await original<typeof import('../shared/api/web-state')>(),adoptConfirmedExamDraft:adopt}))
 vi.mock('../shared/api/server-api',async original=>({...await original<typeof import('../shared/api/server-api')>(),request,loadServerSession:load}))
 const session:ServerSession={baseUrl:'http://pace.test',identifier:'qa',accountId:'account-qa',token:'qa',expiresAt:Date.now()+3600000}
 const cap={studyFeatures:{scope:'study-v1',entityFilter:true,paceControl:true,entityVersions:{pace_profile:[1],pace_result:[1]}}}
@@ -21,6 +22,17 @@ beforeEach(()=>{
   request.mockReset().mockImplementation((_s,path,init)=>{
     if(path==='/v1/sync/status')return Promise.resolve(cap)
     if(path==='/v1/study/pace-profiles')return Promise.resolve(profiles)
+    if(path.startsWith('/v1/web-state?prefix='))return Promise.resolve([...state.values()].filter(r=>r.key.startsWith(decodeURIComponent(path.split('=')[1]))))
+    if(path.startsWith('/v1/web-state?key='))return Promise.resolve([...state.values()].filter(r=>r.key===decodeURIComponent(path.split('=')[1])))
+    if(path==='/v1/web-state/pace-takeover'){
+      const p=JSON.parse(init.body),draftKey='learn:exam:'+p.sessionId,paceKey='learn:pace:'+p.sessionId
+      const d=state.get(draftKey)!,c=state.get(paceKey)!
+      if(d.rev!==p.baseRev||c.rev!==p.paceBaseRev)return Promise.reject({status:409})
+      const frozen=JSON.parse(c.value!),version=(frozen.takeoverVersion??0)+1
+      const draft={key:draftKey,rev:d.rev+1,value:JSON.stringify({...JSON.parse(d.value!),paceWriterId:p.writerId,paceTakeoverVersion:version})}
+      const pace={key:paceKey,rev:c.rev+1,value:JSON.stringify({...frozen,writerId:p.writerId,takeoverVersion:version,draftVersion:draft.rev})}
+      state.set(draftKey,draft);state.set(paceKey,pace);return Promise.resolve({draft,pace})
+    }
     if(path==='/v1/web-state'){
       if(!init?.method)return Promise.resolve([...state.values()])
       const p=JSON.parse(init.body),old=state.get(p.key)
@@ -81,5 +93,35 @@ describe('M4 Web controlled exam',()=>{
     await retryPaceResults()
     expect(pushes).toHaveLength(2);expect(pushes[1]).toEqual(pushes[0])
     expect(JSON.parse(state.get('learn:pace-submit:web:test')!.value!).state).toBe('done')
+  })
+  it('same-page resume restores authoritative checkpoint despite missing startup cached marker',async()=>{
+    await beginPace('web:resume',{profileSnapshot:profile,questionMap:mapPaceRanges(sections,qs)})
+    transitionPace(0);time=2200;transitionPace(null)
+    expect(await checkpointPace()).toBe(true)
+    releasePace();time=9000
+    expect(await restorePace('web:resume',['q1','q2','q1'],false)).toBe(true)
+    expect(paceRuntime.status).toBe('ready')
+    expect(paceRuntime.activeMs).toBe(2200)
+    await releasePace()
+    expect(await restorePace('web:ordinary',['q1'],false)).toBe(false)
+  })
+  it('different tab sees readonly; takeover uses exact server revisions and adopts latest confirmed answers in one call',async()=>{
+    const id='web:move',key='learn:pace:'+id,draftKey='learn:exam:'+id
+    await beginPace(id,{profileSnapshot:profile,questionMap:mapPaceRanges(sections,qs)})
+    const row=state.get(key)!
+    state.set(key,{key,rev:2,value:JSON.stringify({...JSON.parse(row.value!),writerId:'other-tab',takeoverVersion:2,draftVersion:4})})
+    state.set(draftKey,{key:draftKey,rev:4,value:JSON.stringify({sessionId:id,questionGids:['q1','q2','q1'],answers:{1:{text:'B'}},paceWriterId:'other-tab',paceTakeoverVersion:2})})
+    releasePace()
+    expect(await restorePace(id,['q1','q2','q1'],false)).toBe(true)
+    expect(paceRuntime.status).toBe('readonly')
+    expect((await readConfirmedPaceDraft())?.answers[1].text).toBe('B')
+    const moved=await takeoverPace()
+    expect(moved?.answers[1].text).toBe('B')
+    expect(moved?.paceTakeoverVersion).toBe(3)
+    expect(paceRuntime.status).toBe('ready')
+    expect(adopt).toHaveBeenCalledWith(session,'exam:'+id,state.get(draftKey)!.value,5)
+    const calls=request.mock.calls.filter(x=>x[1]==='/v1/web-state/pace-takeover')
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(calls[0][2].body)).toMatchObject({sessionId:id,baseRev:4,paceBaseRev:2})
   })
 })

@@ -26,6 +26,7 @@ public static class StudyTransfer
     }
     public sealed record Parsed(IReadOnlyList<Entry> Entries,int ProjectionDuplicates,int SourceDuplicates);
     public const int MaxEntries=10000;
+    public sealed class EntryLimitException():Exception("学习包 study 条目超出单次导出上限") {}
     static readonly HashSet<string> Nonportable=new(StringComparer.Ordinal){
         "token","accesstoken","refreshtoken","bearertoken","authtoken","sessiontoken","authorization","password","passwordhash",
         "credential","credentials","lease","devicelease","pagelease","synclease","outbox","syncoutbox","pendingpush",
@@ -33,7 +34,7 @@ public static class StudyTransfer
         "idempotencykey","idempotencyreceipt","idempotencyreceipts","receipt","receipts","pdf","pdfdata","pdfbytes","pdfpath","pdfurl","artifactpath",
         "downloadtoken","accesskey","apikey","secretkey","sessioncookie","cookie","tokenhash","devicetoken","lastcursor","syncreceipt",
         "pdfbase64","pdfblob","pdffile","pdfbuffer","queue","pendingitems",
-        "restoregeneration","entityheads","headcursor","resetrequired","cursorahead"
+        "restoregeneration","entityheads","headcursor","resetrequired","cursorahead","recoverygeneration","recoveryhead","controlledrecovery"
     };
     public static bool Enabled(HttpContext context)=>bool.TryParse(context.RequestServices.GetRequiredService<IConfiguration>()
         ["Study:EnableStudyTransfer"],out var enabled)&&enabled;
@@ -104,6 +105,8 @@ public static class StudyTransfer
            normalized.Contains("apikey",StringComparison.Ordinal)||normalized.Contains("credential",StringComparison.Ordinal)||
            normalized.Contains("cursor",StringComparison.Ordinal)||normalized.Contains("restoregeneration",StringComparison.Ordinal)||
            normalized.Contains("entityheads",StringComparison.Ordinal)||normalized.Contains("resetrequired",StringComparison.Ordinal)||
+           normalized.Contains("controlledrecovery",StringComparison.Ordinal)||normalized.Contains("studyrecovery",StringComparison.Ordinal)||
+           normalized.Contains("recoverygeneration",StringComparison.Ordinal)||normalized.Contains("recoveryhead",StringComparison.Ordinal)||
            normalized=="qbankaisettings")return false;
         var trimmed=text.TrimStart();
         if(trimmed.StartsWith('{')||trimmed.StartsWith('['))
@@ -198,9 +201,14 @@ public static class StudyTransfer
     public static async Task<Segment> Export(QBankDbContext db,string owner)
     {
         var entries=new List<Entry>();
-        foreach(var r in await db.Revisions.AsNoTracking().Where(r=>r.AccountId==owner&&r.Entity==DailyPlan.Entity)
-            .OrderBy(r=>r.Rev).ToListAsync())
-            entries.Add(new(r.Entity,r.Gid,r.Rev,Parse(r.PayloadJson)));
+        void AddEntry(Entry entry)
+        {
+            if(entries.Count>=MaxEntries)throw new EntryLimitException();
+            entries.Add(entry);
+        }
+        await foreach(var r in db.Revisions.AsNoTracking().Where(r=>r.AccountId==owner&&r.Entity==DailyPlan.Entity)
+            .OrderBy(r=>r.Rev).AsAsyncEnumerable())
+            AddEntry(new(r.Entity,r.Gid,r.Rev,Parse(r.PayloadJson)));
         var results=await db.PaceResults.AsNoTracking().Where(r=>r.AccountId==owner&&r.DeletedAt==0).ToListAsync();
         // A deleted/missing current profile can still have an exact historical reference in a completed result.
         // Export only the dependency history, not a deletion signal or an active template.
@@ -219,21 +227,22 @@ public static class StudyTransfer
         var gids=required.Keys.ToArray();
         if(gids.Length>0)
         {
-            var histories=await db.Revisions.AsNoTracking().Where(r=>r.AccountId==owner&&r.Entity==StudyPaceContract.ProfileEntity&&gids.Contains(r.Gid))
-                .OrderBy(r=>r.Gid).ThenBy(r=>r.Rev).ToListAsync();
-            foreach(var row in histories.Where(r=>r.Rev<=required[r.Gid]))
+            var histories=db.Revisions.AsNoTracking().Where(r=>r.AccountId==owner&&r.Entity==StudyPaceContract.ProfileEntity&&gids.Contains(r.Gid))
+                .OrderBy(r=>r.Gid).ThenBy(r=>r.Rev).AsAsyncEnumerable();
+            await foreach(var row in histories)
             {
+                if(row.Rev>required[row.Gid])continue;
                 var p=Parse(row.PayloadJson);
                 if(p.TryGetProperty("deletedAt",out _))continue;
-                entries.Add(new(row.Entity,row.Gid,row.Rev,active.Contains(row.Gid)?p:MarkDependency(p)));
+                AddEntry(new(row.Entity,row.Gid,row.Rev,active.Contains(row.Gid)?p:MarkDependency(p)));
             }
         }
-        foreach(var row in await db.CalcSessions.AsNoTracking().Where(r=>r.AccountId==owner&&r.DeletedAt==0)
-                    .OrderBy(r=>r.Seq).ToListAsync())entries.Add(new(StudySessionContract.Entity,row.Gid,row.Rev,Parse(row.PayloadJson)));
-        foreach(var row in results.OrderBy(r=>r.Seq))entries.Add(new(StudyPaceContract.ResultEntity,row.Gid,row.Rev,Parse(row.PayloadJson)));
-        foreach(var row in await db.ContrastSessions.AsNoTracking().Where(r=>r.AccountId==owner&&r.DeletedAt==0)
-                    .OrderBy(r=>r.Seq).ToListAsync())entries.Add(new(StudyContrastSessionContract.Entity,row.Gid,row.Rev,Parse(row.PayloadJson)));
-        if(entries.Count>MaxEntries||entries.Any(e=>!Valid(e)))throw new InvalidDataException("学习包含不可便携字段或超出条数上限");
+        await foreach(var row in db.CalcSessions.AsNoTracking().Where(r=>r.AccountId==owner&&r.DeletedAt==0)
+                    .OrderBy(r=>r.Seq).AsAsyncEnumerable())AddEntry(new(StudySessionContract.Entity,row.Gid,row.Rev,Parse(row.PayloadJson)));
+        foreach(var row in results.OrderBy(r=>r.Seq))AddEntry(new(StudyPaceContract.ResultEntity,row.Gid,row.Rev,Parse(row.PayloadJson)));
+        await foreach(var row in db.ContrastSessions.AsNoTracking().Where(r=>r.AccountId==owner&&r.DeletedAt==0)
+                    .OrderBy(r=>r.Seq).AsAsyncEnumerable())AddEntry(new(StudyContrastSessionContract.Entity,row.Gid,row.Rev,Parse(row.PayloadJson)));
+        if(entries.Any(e=>!Valid(e)))throw new InvalidDataException("学习包含不可便携字段");
         return new(1,entries);
     }
 

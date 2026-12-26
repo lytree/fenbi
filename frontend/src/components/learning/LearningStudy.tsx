@@ -2,7 +2,7 @@ import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type { Question } from '../../types'
-import type { SessionPreset } from '../../features/exam/session'
+import type { SessionPreset, SessionOverrides } from '../../features/exam/session'
 import type { LearningRecordSummary } from '../../features/learning/learning-api'
 import type { ReviewState } from '../../features/learning/review'
 import { learningApi } from '../../features/learning/learning-api'
@@ -33,6 +33,7 @@ export default defineComponent({
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
         preset?: SessionPreset
+        overrides?: SessionOverrides
         wrongOnly?: boolean
         scope?: string
         sourceKey?: string
@@ -79,7 +80,7 @@ export default defineComponent({
     const actionNote = ref('')
     const pendingOnly = ref(props.initialPendingOnly)
     const lastExam = ref<{
-      gids: string[]; name: string; preset?: SessionPreset; sessionId?: string
+      gids: string[]; name: string; preset?: SessionPreset; sessionId?: string; overrides?: SessionOverrides
       paperGid?: string; paperName?: string; sheetKey?: string; scope?: string; sourceKey?: string
     } | null>(readLocalLastExam())
 
@@ -164,6 +165,7 @@ export default defineComponent({
         sheetKey?: string
         scope?: string
         sourceKey?: string
+        overrides?: SessionOverrides
       } = {},
       savedQuestions?: Question[],
     ) => {
@@ -185,6 +187,7 @@ export default defineComponent({
           sourceKey: options.sourceKey ?? options.scope ?? options.singleGid,
           sessionId: options.sessionId,
           resume: options.resume,
+          overrides: options.overrides,
           paperGid: options.paperGid,
           paperName: options.paperName,
           sheetKey: options.sheetKey,
@@ -207,6 +210,7 @@ export default defineComponent({
       await startRows(last.gids, `${last.name || '上次练习'} · 继续`, last.preset || 'paper_practice', {
         sessionId: last.sessionId || undefined,
         resume: true,
+        overrides: last.overrides,
         paperGid: last.paperGid || undefined,
         paperName: last.paperName || undefined,
         sheetKey: last.sheetKey || undefined,

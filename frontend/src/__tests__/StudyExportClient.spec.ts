@@ -52,3 +52,26 @@ describe('M6 fold export uses exact same-origin fixed references',()=>{
   expect(state.call).not.toHaveBeenCalled()
  })
 })
+
+describe('A14 explicit pre-accept rejection vs unknown transport outcome',()=>{
+ const rejection=(status:number,code:string)=>Object.assign(Error(code),{status,code})
+ it.each([[503,'RENDERER_UNAVAILABLE'],[429,'QUEUE_LIMIT'],[422,'PRECHECK_FAILED'],[422,'MEDIA_UNAVAILABLE']])('releases fixed request after known rejection %s %s',async(status,code)=>{
+  state.active=true;state.call.mockReset()
+  const c=new StudyExportClient(session),r=makeStudyExportRequest('redo-paper',[row])
+  state.call.mockRejectedValueOnce(rejection(Number(status),String(code))).mockResolvedValueOnce({jobId:'497ca83e-e799-48e3-9fca-9367b439f811',status:'queued'})
+  await expect(c.create(r)).rejects.toThrow(String(code));expect(c.pending).toBe(false)
+  await c.create(makeStudyExportRequest('review-book',[row]))
+  expect(state.call.mock.calls[0][2].headers['Idempotency-Key']).not.toBe(state.call.mock.calls[1][2].headers['Idempotency-Key'])
+ })
+ it('unknown 503, generic 429 and disabled after lost receipt do not release the same fixed request',async()=>{
+  state.active=true;state.call.mockReset()
+  const c=new StudyExportClient(session),r=makeStudyExportRequest('redo-paper',[row])
+  state.call.mockRejectedValueOnce(Error('lost receipt')).mockRejectedValueOnce(rejection(503,'EXPORT_STORAGE_UNAVAILABLE'))
+   .mockRejectedValueOnce(rejection(429,'UNKNOWN')).mockRejectedValueOnce(rejection(503,'FEATURE_DISABLED'))
+   .mockResolvedValueOnce({jobId:'497ca83e-e799-48e3-9fca-9367b439f811',status:'ready'})
+  for(let i=0;i<4;i++){await expect(c.create(r)).rejects.toThrow();expect(c.pending).toBe(true)}
+  await expect(c.create(makeStudyExportRequest('review-book',[row]))).rejects.toThrow('尚未确认')
+  await c.create(r);expect(c.pending).toBe(false)
+  expect(state.call.mock.calls.every(x=>x[2].headers['Idempotency-Key']===state.call.mock.calls[0][2].headers['Idempotency-Key'])).toBe(true)
+ })
+})

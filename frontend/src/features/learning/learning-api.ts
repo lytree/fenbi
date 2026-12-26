@@ -1,3 +1,4 @@
+import {beginTrackedStudyWrite} from './study-recovery'
 import {backendStorage} from '../../shared/api/web-state'
 /**
  * 学习端数据适配器：只读记录、成绩增量、笔记与交卷幂等重试。
@@ -739,7 +740,7 @@ export const learningApi = {
         if(event.entity==='review_event')items.push({entity:event.entity,gid:event.gid,op:'upsert',baseRev:0,payload:event.payload})
       }
       try {
-        const response = await fetch(`${s.baseUrl}/v1/sync/push`, {
+        const init:RequestInit = {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -749,12 +750,16 @@ export const learningApi = {
             'Idempotency-Key': input.idempotencyKey || `web-submit:${recordGid}:${baseRev}`,
           },
           body: JSON.stringify({ items }),
-        })
+        }
+        const tracked=await beginTrackedStudyWrite(s,'/v1/sync/push',init)
+        const response=await fetch(`${s.baseUrl}/v1/sync/push`,init)
         const body = await response.json().catch(() => null) as {
           results?: PushResult[]
           error?: { message?: string }
         } | null
-        if (!response.ok) throw new Error(body?.error?.message || `交卷失败（${response.status}）`)
+        if (!response.ok)tracked?.(body,response.status)
+  if (!response.ok) throw new Error(body?.error?.message || `交卷失败（${response.status}）`)
+        tracked?.(body)
         const results = body?.results ?? []
         const rejected = results.find((r) => r.status === 'rejected')
         if (rejected) throw new Error(rejected.error?.message || '服务端拒绝了本次交卷')
@@ -844,7 +849,7 @@ interface PushResult {
 
 async function pushItems(items: PushItem[]): Promise<PushResult[]> {
   const s = session()
-  const response = await fetch(`${s.baseUrl}/v1/sync/push`, {
+  const init:RequestInit = {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -852,12 +857,16 @@ async function pushItems(items: PushItem[]): Promise<PushResult[]> {
       authorization: `Bearer ${s.token}`,
     },
     body: JSON.stringify({ items }),
-  })
+  }
+  const tracked=await beginTrackedStudyWrite(s,'/v1/sync/push',init)
+  const response=await fetch(`${s.baseUrl}/v1/sync/push`,init)
   const body = await response.json().catch(() => null) as {
     results?: PushResult[]
     error?: { message?: string }
   } | null
+  if (!response.ok)tracked?.(body,response.status)
   if (!response.ok) throw new Error(body?.error?.message || `保存失败（${response.status}）`)
+  tracked?.(body)
   return body?.results ?? []
 }
 

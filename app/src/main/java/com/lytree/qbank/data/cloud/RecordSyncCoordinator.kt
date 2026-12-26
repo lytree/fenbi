@@ -22,6 +22,7 @@ object RecordSyncCoordinator {
     suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
     suspend fun rename(context: Context, session: CloudSync.Session, name: String): String = exclusive {
         check(CloudSync.load(context) == session) { "登录已变更" }
+        StudyWriteGate.verify(context,session)
         val identity = LearningClientIdentity.current(context, session)
         val value = CloudSync.registerLearningClient(session, identity.id, name)
         check(CloudSync.load(context) == session) { "登录已变更" }
@@ -46,7 +47,8 @@ object RecordSyncCoordinator {
                         if (CloudSync.load(app) == session) signals.trySend(Unit)
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) {
+                catch (e: Exception) {
+                    if(e is StudyRestoreGuard.Paused)continue
                     delay(30000)
                     if (CloudSync.load(app) == session) signals.trySend(Unit)
                 }
@@ -74,6 +76,7 @@ object RecordSyncCoordinator {
             // another account just because the user changed login. Migration is explicit.
             val prior = db.syncState("recordSyncOwner")
             check(prior == null || prior == owner) { "本机记录已绑定其他服务器或账号，请使用备份迁移，未自动上传" }
+            StudyWriteGate.verify(context,session)
             db.setSyncState("recordSyncOwner", owner)
             val identity = LearningClientIdentity.current(context, session)
             try { CloudSync.registerLearningClient(session, identity.id, identity.name) }
@@ -82,7 +85,10 @@ object RecordSyncCoordinator {
                 // Older servers still support record sync without client naming.
             }
             check(CloudSync.load(context) == session) { "登录已变更，已停止同步" }
-            val report = SyncEngine(db, identity.id).sync(session, pushOnly)
+            val report = SyncEngine(db, identity.id,pushTransport={s,items,key,device->
+                StudyWriteGate.local(context,s)
+                CloudSync.push(s,items,key,device)
+            }).sync(session, pushOnly)
             if(PaceSyncCoordinator.available(context))try{PaceSyncCoordinator.sync(context,session)}catch(e:CancellationException){throw e}catch(_:Exception){/* existing records remain confirmed; pace stays queued */}
             val pending = db.pendingRecordSyncCount()
             mutableStatus.value = if (report.errors.isEmpty() && pending == 0)

@@ -13,7 +13,8 @@ export default defineComponent({
       if(!session||busy.value||(!file&&props.importing&&!props.legacy))return
       busy.value=true
       try{
-        await flushWebState()
+        // Export is a protection path and must not depend on successful ordinary writes.
+        if(file||props.legacy)await flushWebState()
         const path=props.library?'/v1/library-package':'/v1/learning-package'
         if(file||props.legacy){
           const body=props.legacy?await (await import('../../features/learning/legacy-migration')).legacyPackage(session)

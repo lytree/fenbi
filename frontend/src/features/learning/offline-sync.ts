@@ -1,3 +1,4 @@
+import {studyRecoveryMessage,assertStudyRecovery,recoveryWitness} from './study-recovery'
 /**
  * 离线 outbox 补传：成绩、逐题答案、复习事件和删除 tombstone 共用一条队列。
  *
@@ -88,6 +89,7 @@ export async function flushOutbox(
     await refreshOfflineSyncSummary(key)
     return result
   }
+  if(studyRecoveryMessage(session)){offlineSyncState.lastError=studyRecoveryMessage(session);return result}
   offlineSyncState.busy = true
   offlineSyncState.lastError = ''
   try {
@@ -99,6 +101,7 @@ export async function flushOutbox(
       .sort((a, b) => a.createdAt - b.createdAt)
       .slice(0, opts.limit ?? 50)
     for (const item of rows) {
+      if(recoveryWitness(session)){try{await assertStudyRecovery(session)}catch(error){offlineSyncState.lastError=String(error);break}}
       result.attempted += 1
       try {
         if (item.kind === 'record_submit') {
@@ -173,6 +176,7 @@ export async function flushOutbox(
           result.failed += 1
         }
       } catch (error) {
+        if(studyRecoveryMessage(session)){offlineSyncState.lastError=studyRecoveryMessage(session);break}
         await markFailure(item, error)
         if (failureStatus(item, error) === 'conflict') result.conflicts += 1
         else result.failed += 1

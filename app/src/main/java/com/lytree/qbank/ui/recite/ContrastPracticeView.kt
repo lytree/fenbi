@@ -125,6 +125,23 @@ class ContrastPracticeView(
         finish.isEnabled=active&&!busy&&!controller.isCompleted()&&controller.itemCount()>0
     }
 
+    private var budgetMessage:String?=null
+    private fun chooseStart(count:Int,open:(Int)->Unit){
+        if(!controller.needsSplit()){open(0);return}
+        val input=android.widget.EditText(context).apply{inputType=2;setText("1");hint="起始序号 1–$count"}
+        val dlg=android.app.AlertDialog.Builder(context).setTitle("词组较长，请分场练习")
+            .setMessage("从指定序号开始，接近单场大小限制时先保存，下一场仍用同一词组版本。").setView(input)
+            .setNegativeButton("取消",null).setPositiveButton("开始",null).show()
+        dlg.getButton(-1).setOnClickListener{
+            val n=input.text.toString().toIntOrNull()
+            if(n==null||n !in 1..count){input.error="请输入有效序号";return@setOnClickListener}
+            dlg.dismiss();open(n-1)
+        }
+    }
+    private fun budgetStop(){
+        budgetMessage="本次已接近 1 MiB 单场上限，请完成保存；下次从未练序号继续。"
+        overview()
+    }
     private fun overview() {
         if(!checkOwner())return
         controller.browse()
@@ -133,10 +150,12 @@ class ContrastPracticeView(
         paragraph(group.path.joinToString(" / "))
         paragraph("${group.members.size} 个词 · 版本 ${group.contentRev}")
         if(limitReached())paragraph("本次计划目标已达到，请完成保存或返回。")
+        if(controller.needsSplit())paragraph("本组完整练习约 ${controller.estimatedGroupBytes()/1024} KiB，超过单场限制，请按序号分场；原版本不变。")
+        budgetMessage?.let{paragraph(it)}
         if(!controller.isFrozen()&&!limitReached()) {
             val hasSelf=group.members.any { controller.canAssess(it.wordId) }
-            action(if(hasSelf)"遮挡自评" else "遮挡阅读（仅回看）") { selfPrompt(0) }
-            if(group.choices.isNotEmpty())action("确认选词 · ${group.choices.size} 题") { choicePrompt(0) }
+            action(if(hasSelf)"遮挡自评" else "遮挡阅读（仅回看）") { chooseStart(group.members.size,::selfPrompt) }
+            if(group.choices.isNotEmpty())action("确认选词 · ${group.choices.size} 题") { chooseStart(group.choices.size,::choicePrompt) }
             else paragraph("尚无人工确认的选词题，可对照阅读、自评。")
             action("易混错例") { mistakes() }
         }
@@ -148,6 +167,7 @@ class ContrastPracticeView(
     private fun selfPrompt(index:Int) {
         if(controller.isFrozen()||limitReached())return overview()
         if(index !in group.members.indices)return overview()
+        if(!controller.fitsSelf(group.members[index].wordId))return budgetStop()
         val m=controller.beginSelf(group.members[index].wordId)
         column.removeAllViews()
         paragraph("遮挡学习 ${index+1}/${group.members.size}",true)
@@ -183,6 +203,7 @@ class ContrastPracticeView(
 
     private fun choicePrompt(index:Int) {
         if(controller.isFrozen()||limitReached()||index !in group.choices.indices)return overview()
+        if(!controller.fitsChoice(group.choices[index].choiceId))return budgetStop()
         val q=controller.beginChoice(group.choices[index].choiceId)?:return overview()
         column.removeAllViews()
         paragraph("确认选词 ${index+1}/${group.choices.size}",true)

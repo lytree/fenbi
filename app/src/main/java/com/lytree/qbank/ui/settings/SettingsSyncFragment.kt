@@ -108,6 +108,7 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                         try {
                             RecordBackup.write(db, file)
                             val identity = LearningClientIdentity.current(requireContext().applicationContext, session)
+                            com.lytree.qbank.data.cloud.StudyWriteGate.verify(requireContext().applicationContext,session)
                             CloudSync.registerLearningClient(session, identity.id, identity.name)
                             CloudSync.uploadRecords(session, file, identity.id)
                         } finally {
@@ -176,7 +177,8 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                             try {
                                 RecordBackup.write(db, safety, beforeRestore = true)
                                 val identity = LearningClientIdentity.current(context, session)
-                                CloudSync.registerLearningClient(session, identity.id, identity.name)
+                                com.lytree.qbank.data.cloud.StudyWriteGate.verify(requireContext().applicationContext,session)
+                            CloudSync.registerLearningClient(session, identity.id, identity.name)
                                 val saved = CloudSync.uploadRecords(session, safety, identity.id).getString("id")
                                 check(saved.isNotBlank() && CloudSync.load(context) == session) { "未确认自动备份或账号已变更" }
                                 withContext(Dispatchers.Main) { report(0.8f, "正在恢复学习记录…") }

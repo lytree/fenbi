@@ -1,7 +1,7 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest'
 import {mount,flushPromises,type VueWrapper} from '@vue/test-utils'
 import vectors from '../../../tools/contracts/study-contrast-vectors.json'
-import {assertSignedGroup,assertContrastCatalog,ContrastRound,historySummary,supportsContrast,type ContrastHistoryRow,type ContrastCatalog} from '../features/learning/contrast-study'
+import {assertSignedGroup,assertContrastCatalog,ContrastRound,historySummary,supportsContrast,planContrastBatches,CONTRAST_PAYLOAD_LIMIT,type ContrastHistoryRow,type ContrastCatalog} from '../features/learning/contrast-study'
 import {ContrastEditorDraft,validateDefinition,type ContrastEditorCatalog,type ContrastPreview} from '../features/workspace/contrast-editor'
 import ContrastStudy from '../components/learning/ContrastStudy'
 import ContrastGroupEditor from '../components/workspace/ContrastGroupEditor'
@@ -271,5 +271,60 @@ describe('M6 fold route is available only on negotiated capability',()=>{
   await button(wrapper,'查看词组')
   await button(wrapper,'对折记忆纸')
   expect(wrapper.find('[data-fold-word="word-a"]').exists()).toBe(true)
+ })
+})
+
+describe('A13 exact UTF-8 contrast budget and explicit disjoint rounds',()=>{
+ function longGroup(text:string,n=80){
+  const g=clone(group());g.group.source='legacy';g.questions=[];g.memberProofs={}
+  const base=g.group.members[0]
+  g.group.members=Array.from({length:n},(_,i)=>{
+    const id='long-'+i;g.memberProofs[id]='a'.repeat(64)
+    return {...base,wordId:id,sourceItemId:'source-'+i,word:'词'+i,meaning:text,comparison:'',collocation:'',example:null}
+  })
+  return g
+ }
+ it.each(['A'.repeat(14000),'汉'.repeat(14000)])('preflights actual encoded UTF-8, never counts a task twice across batches',text=>{
+  const g=longGroup(text),batches=planContrastBatches(g,'self-assessment')
+  expect(batches.length).toBeGreaterThan(1)
+  expect(()=>new ContrastRound(g,'self-assessment',0,nextId)).toThrow('1 MiB')
+  expect(()=>new ContrastRound(g,'self-assessment',0,nextId,undefined,{start:1,end:2})).toThrow('范围')
+  const all:string[]=[]
+  for(const b of batches){
+   expect(b.bytes).toBeLessThanOrEqual(CONTRAST_PAYLOAD_LIMIT)
+   const r=new ContrastRound(g,'self-assessment',0,nextId,undefined,b)
+   while(!r.done){r.reveal();r.assess('unsure',0);r.next(1)}
+   const s=r.prepare(time)!
+   expect(new TextEncoder().encode(JSON.stringify(s.payload)).length).toBeLessThanOrEqual(b.bytes)
+   expect(r.prepare(time+1)).toEqual(s)
+   all.push(...s.payload.items.map(x=>x.wordId))
+  }
+  expect(all).toEqual(g.group.members.map(x=>x.wordId));expect(new Set(all).size).toBe(g.group.members.length)
+ })
+ it('accepts a worst-case budget exactly 1 MiB but one extra byte requires another explicit batch',()=>{
+  const g=longGroup('A'.repeat(12000),80)
+  const original=planContrastBatches(g,'self-assessment');expect(original).toHaveLength(1)
+  let remaining=CONTRAST_PAYLOAD_LIMIT-original[0].bytes
+  for(const m of g.group.members){const add=Math.min(remaining,16000-m.meaning.length);m.meaning+='A'.repeat(add);remaining-=add;if(!remaining)break}
+  expect(remaining).toBe(0)
+  const exact=planContrastBatches(g,'self-assessment');expect(exact).toHaveLength(1);expect(exact[0].bytes).toBe(CONTRAST_PAYLOAD_LIMIT)
+  g.group.members[g.group.members.length-1].meaning+='A'
+  expect(planContrastBatches(g,'self-assessment')).toHaveLength(2)
+ })
+ it('real Vue cannot start oversized catalog without explicit batch choice',async()=>{
+  const g=longGroup('汉'.repeat(14000))
+  request.mockImplementation(async(_s,path)=>{
+   if(path==='/v1/sync/status')return cap
+   if(path==='/v1/study/contrast/groups')return {source:'legacy',contentRev:3,status:'ready',groups:[g],unmappedCount:0}
+   throw Error(path)
+  })
+  wrapper=mount(ContrastStudy,{props:{enabled:true}});await flushPromises()
+  await button(wrapper,'查看词组');await button(wrapper,'揭示自评')
+  expect(wrapper.findAll('[data-contrast-batch]').length).toBeGreaterThan(1)
+  expect(calls('/v1/sync/push')).toHaveLength(0)
+  await wrapper.get('[data-contrast-batch="2"]').trigger('click');await flushPromises()
+  expect(wrapper.text()).toContain('进度 1/')
+  expect(wrapper.text()).not.toContain('选择本次练习范围')
+  await button(wrapper,'退出本页练习')
  })
 })

@@ -12,6 +12,7 @@ export interface PaceDraftSnapshot {
   sessionId:string
   draftVersion:number
   writerId:string
+  takeoverVersion?:number
   profileSnapshot:FrozenPaceProfile
   questionMap:PacePosition[]
   checkpoint:PaceCheckpoint
@@ -40,7 +41,7 @@ export function servicePaceCheckpointStore(session:ServerSession,sessionId:strin
   return {
     async read(){
       active()
-      const rows=await request<{key:string;rev:number;value:string|null}[]>(session,'/v1/web-state')
+      const rows=await request<{key:string;rev:number;value:string|null}[]>(session,'/v1/web-state?key='+encodeURIComponent(key))
       active()
       const row=rows.find(r=>r.key===key)
       if(!row||row.value===null)return null
@@ -93,15 +94,15 @@ export class PaceCheckpointController {
       this.record=clone(remote)
       this.timer=new PaceTimer(remote.value.checkpoint)
       if(remote.value.writerId!==this.writerId&&!takeover){this.status='readonly';return}
-      if(remote.value.draftVersion>initial.draftVersion || (remote.value.draftVersion<initial.draftVersion&&!takeover)){this.status='readonly';throw new Error('考试草稿版本已变化，请重新加载')}
+      if(remote.value.draftVersion>initial.draftVersion){this.status='readonly';throw new Error('考试草稿版本已变化，请重新加载')}
       // Restore the remote frozen mapping; never replace it with today's template on takeover.
       if(JSON.stringify(remote.value.questionMap)!==JSON.stringify(initial.questionMap)){
         this.status='readonly';throw new Error('考试题序已变化，不能接管这个检查点')
       }
-      if(remote.value.writerId===this.writerId&&remote.value.draftVersion===initial.draftVersion){this.status='ready';return}
+      if(remote.value.writerId===this.writerId){this.status='ready';return}
       this.pending={baseRev:remote.rev,value:{...clone(remote.value),writerId:this.writerId,draftVersion:initial.draftVersion}}
     }else{
-      const value:PaceDraftSnapshot={...clone(initial),schemaVersion:1,sessionId:this.sessionId,writerId:this.writerId}
+      const value:PaceDraftSnapshot={...clone(initial),schemaVersion:1,sessionId:this.sessionId,writerId:this.writerId,takeoverVersion:1}
       validateDraft(value,this.sessionId)
       this.timer=new PaceTimer(value.checkpoint)
       this.pending={baseRev:0,value}

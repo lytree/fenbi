@@ -183,6 +183,24 @@ class ContrastPracticeController(
     @Synchronized fun itemCount()=items.size
     fun canAssess(wordId:String)=memberIds.containsKey(wordId)&&group.memberProofs[wordId]?.let(::contrastHash)==true
 
+    private fun estimateItem(wordId:String,mode:String,correctId:String?,selectedId:String?,snapshot:JSONObject):Int =
+        JSONObject().put("itemId","12345678-1234-4234-9234-000000000001").put("wordId",wordId).put("mode",mode)
+            .put("correctId",correctId?:JSONObject.NULL).put("selectedId",selectedId?:JSONObject.NULL)
+            .put("durationMs",CONTRAST_MAX_SAFE).put("snapshot",snapshot).toString().toByteArray(Charsets.UTF_8).size+1
+    fun estimateSelf(wordId:String):Int {
+        val m=memberIds.getValue(wordId);val proof=group.memberProofs[wordId]?:return 0
+        val snapshot=scopeSnapshot(wordId).put("word",m.word).put("reveal",m.revealJson()).put("value","unsure").put("proof",proof)
+        return estimateItem(wordId,"self-assessment",null,null,snapshot)
+    }
+    fun estimateChoice(choiceId:String):Int {
+        val c=choiceIds.getValue(choiceId)
+        return c.options.maxOf{estimateItem(c.correctId,"choice",c.correctId,it.wordId,c.frozenSnapshot())}
+    }
+    private val estimatedBytes by lazy {4096L+group.members.sumOf{estimateSelf(it.wordId).toLong()}+group.choices.sumOf{estimateChoice(it.choiceId).toLong()}}
+    fun estimatedGroupBytes():Long=estimatedBytes
+    fun needsSplit():Boolean=estimatedGroupBytes()>1_048_576L||group.members.count{canAssess(it.wordId)}+group.choices.size>1000
+    @Synchronized fun fitsSelf(wordId:String):Boolean=estimateSelf(wordId)==0||items.size<1000&&itemBytes.toLong()+estimateSelf(wordId)+4096<=1_048_576L
+    @Synchronized fun fitsChoice(choiceId:String):Boolean=items.size<1000&&itemBytes.toLong()+estimateChoice(choiceId)+4096<=1_048_576L
     @Synchronized fun browse() {
         prompt=null; elapsedAt=null // browsing and reveal-only never become items
     }

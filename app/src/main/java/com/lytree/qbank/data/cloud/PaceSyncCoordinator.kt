@@ -45,6 +45,7 @@ object PaceSyncCoordinator {
                     val prepared=store.prepareResult(owner.key,d.recordId,gid)?:continue
                     val item=JSONObject().put("entity",PaceStore.RESULT).put("gid",prepared.checkpoint.resultGid)
                         .put("op","upsert").put("baseRev",0).put("payload",prepared.payload)
+                    StudyWriteGate.local(context,session)
                     val result=CloudSync.push(session,JSONArray().put(item),prepared.key,
                         LearningClientIdentity.current(context,session).id).single()
                     active()

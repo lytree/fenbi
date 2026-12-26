@@ -1,10 +1,10 @@
-import {assertStudyRecovery,observeStudyGeneration,studyRecoveryMessage} from './study-recovery'
+import {assertStudyRecovery,observeStudyGeneration,studyRecoveryMessage,registerRecoveryPending} from './study-recovery'
 import {reactive} from 'vue'
 import {loadServerSession,request,type ServerSession} from '../../shared/api/server-api'
 import {activeStudyRequest,studyOwner} from './study-space'
 import {studyUuid} from './study-contract'
 import {adoptConfirmedExamDraft} from '../../shared/api/web-state'
-import type {ExamDraft} from '../exam/exam-draft'
+import {setExamPaceLease,type ExamDraft} from '../exam/exam-draft'
 import {PaceCheckpointController,servicePaceCheckpointStore,type FrozenPaceProfile,type PacePosition,type PaceDraftSnapshot} from './pace-checkpoint'
 import {paceSectionTotals,type PaceCheckpoint,type PaceTarget} from '@fenbi/contracts/pace-timer'
 
@@ -34,8 +34,8 @@ export async function getPaceProfiles(session:ServerSession):Promise<PaceVersion
   return rows
 }
 type StateRow={key:string;rev:number;value:string|null}
-async function serviceRows(session:ServerSession):Promise<StateRow[]>{
-  const owner=studyOwner(session),rows=await request<StateRow[]>(session,'/v1/web-state')
+async function serviceRows(session:ServerSession,key?:string,prefix?:string):Promise<StateRow[]>{
+  const owner=studyOwner(session),rows=await request<StateRow[]>(session,'/v1/web-state'+(key?'?key='+encodeURIComponent(key):prefix?'?prefix='+encodeURIComponent(prefix):''))
   if(!activeStudyRequest(session,owner)||!Array.isArray(rows))throw Error('学习空间已切换或后端读取未确认')
   return rows
 }
@@ -48,7 +48,7 @@ async function saveServiceRow(session:ServerSession,key:string,rev:number,value:
   return r.rev
 }
 async function confirmedDraftRev(session:ServerSession,id:string):Promise<number>{
-  return (await serviceRows(session)).find(r=>r.key==='learn:exam:'+id)?.rev??0
+  return (await serviceRows(session,'learn:exam:'+id)).find(r=>r.key==='learn:exam:'+id)?.rev??0
 }
 
 export const paceRuntime=reactive({
@@ -61,20 +61,28 @@ let checkpointTail:Promise<unknown>=Promise.resolve()
 let previousRemaining:Record<string,number>={}
 let pendingFreeze:Promise<Journal>|null=null
 let freezeCandidate:Journal|null=null
+registerRecoveryPending(owner=>current?.owner===owner&&paceRuntime.enabled?1:0)
 function refreshState(){
   if(!current){paceRuntime.enabled=false;paceRuntime.status='closed';return}
   const controller=current.controller
   paceRuntime.enabled=true;paceRuntime.status=controller.status;paceRuntime.error=controller.error||paceRuntime.error
   const frozen=controller.current?.value??current.initial
+  if(controller.status==='ready'||controller.status==='unconfirmed'){
+    const lease=controller.current?.value
+    if(lease)setExamPaceLease(current.id,lease.writerId,lease.takeoverVersion??0)
+  }
   paceRuntime.profile=frozen.profileSnapshot;paceRuntime.map=frozen.questionMap
   let snap
   try{snap=controller.snapshot()}catch{if(!activeStudyRequest(current.session,current.owner)){paceRuntime.status='conflict';paceRuntime.error='学习空间已切换'};return}
   if(snap){paceRuntime.activeMs=snap.activeMs;paceRuntime.navigationMs=snap.navigationMs;paceRuntime.itemTimes={...snap.itemTimes}}
 }
 function resetState(){Object.assign(paceRuntime,{enabled:false,status:'closed',error:'',profile:null,map:[],activeMs:0,navigationMs:0,itemTimes:{},remainingMs:0,sectionName:'',warning:''});previousRemaining={};pendingFreeze=null;freezeCandidate=null}
+const tabWriters=new Map<string,string>()
 function makeController(id:string,session:ServerSession,initial:Omit<PaceDraftSnapshot,'schemaVersion'|'sessionId'|'writerId'>){
   const owner=studyOwner(session),store=servicePaceCheckpointStore(session,id)
-  current={id,session,owner,initial,controller:new PaceCheckpointController(store,id,studyUuid(),()=>performance.now(),()=>activeStudyRequest(session,owner))}
+  const key=owner+":"+id,writer=tabWriters.get(key)??studyUuid()
+  tabWriters.set(key,writer)
+  current={id,session,owner,initial,controller:new PaceCheckpointController(store,id,writer,()=>performance.now(),()=>activeStudyRequest(session,owner))}
   return current
 }
 export async function beginPace(id:string,value:PaceInitial):Promise<void>{
@@ -89,13 +97,18 @@ export async function beginPace(id:string,value:PaceInitial):Promise<void>{
 /** 仅有明确存量控时检查点才恢复，不因连接失败给普通考试添加新计时器。 */
 export async function restorePace(id:string,questionGids:string[],known:boolean):Promise<boolean>{
   if(current?.id===id){refreshState();return true}
-  if(!known)return false
+
   const session=loadServerSession()
-  if(!session?.accountId){paceRuntime.enabled=true;paceRuntime.status='conflict';paceRuntime.error='原控时学习空间不可用';return true}
+  if(!session?.accountId){if(!known)return false;paceRuntime.enabled=true;paceRuntime.status='conflict';paceRuntime.error='原控时学习空间不可用';return true}
   releasePace();resetState();paceRuntime.enabled=true
   try{
     const saved=await servicePaceCheckpointStore(session,id).read()
-    if(!saved)throw Error('原控时检查点缺失，不能猜测时长')
+    if(!saved){
+      const row=(await serviceRows(session,'learn:exam:'+id)).find(r=>r.key==='learn:exam:'+id)
+      const draft=row?.value?JSON.parse(row.value) as ExamDraft:null
+      if(!known&&!draft?.paceWriterId){resetState();return false}
+      throw Error('原控时检查点缺失，不能猜测时长')
+    }
     if(saved.value.questionMap.length!==questionGids.length||saved.value.questionMap.some((row,i)=>row.position!==i||row.questionGid!==questionGids[i]))throw Error('原考试题序已变化，无法恢复控时')
     const actualRev=await confirmedDraftRev(session,id)
     const initial={...saved.value,draftVersion:actualRev}
@@ -105,18 +118,41 @@ export async function restorePace(id:string,questionGids:string[],known:boolean)
   }catch(error){paceRuntime.status='conflict';paceRuntime.error=String(error)}
   return true
 }
+/** Read the authoritative same-owner draft, not the stale startup cache. */
+export async function readConfirmedPaceDraft():Promise<ExamDraft|null>{
+  const c=current
+  if(!c)return null
+  try{
+    const row=(await serviceRows(c.session,'learn:exam:'+c.id)).find(r=>r.key==='learn:exam:'+c.id)
+    if(!row?.value)return null
+    const draft=JSON.parse(row.value) as ExamDraft
+    if(draft.sessionId!==c.id)throw Error('原考试草稿身份变化')
+    if(c.controller.status==='ready'){
+      await adoptConfirmedExamDraft(c.session,'exam:'+c.id,row.value,row.rev)
+    }
+    return draft
+  }catch(e){paceRuntime.status='conflict';paceRuntime.error=String(e);return null}
+}
 export async function takeoverPace():Promise<ExamDraft|null>{
   if(!current)return null
   const c=current
   try{
-    const draft=(await serviceRows(c.session)).find(r=>r.key==='learn:exam:'+c.id)
+    const draft=(await serviceRows(c.session,'learn:exam:'+c.id)).find(r=>r.key==='learn:exam:'+c.id)
     if(!draft?.value)throw Error('已确认的考试草稿不存在')
     const value=JSON.parse(draft.value) as ExamDraft
     if(value.sessionId!==c.id||!value.questionGids||value.questionGids.length!==c.initial.questionMap.length||value.questionGids.some((g,i)=>g!==c.initial.questionMap[i].questionGid))throw Error('已确认草稿题序有变化')
-    c.initial.draftVersion=draft.rev
-    await c.controller.open(c.initial,true)
-    await adoptConfirmedExamDraft(c.session,'exam:'+c.id,draft.value,draft.rev)
-    paceRuntime.error='';refreshState();return value
+    const pace=await servicePaceCheckpointStore(c.session,c.id).read()
+    if(!pace)throw Error('原控时检查点缺失')
+    await assertStudyRecovery(c.session)
+    const result=await request<{draft:StateRow;pace:StateRow}>(c.session,'/v1/web-state/pace-takeover',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:c.id,baseRev:draft.rev,paceBaseRev:pace.rev,writerId:c.controller.writerId})
+    })
+    if(!activeStudyRequest(c.session,c.owner)||!result.draft.value||!result.pace.value)throw Error('接管未确认')
+    const moved=JSON.parse(result.pace.value) as PaceDraftSnapshot
+    c.initial={...moved,draftVersion:result.draft.rev}
+    await c.controller.open(c.initial)
+    await adoptConfirmedExamDraft(c.session,'exam:'+c.id,result.draft.value,result.draft.rev)
+    paceRuntime.error='';refreshState();return JSON.parse(result.draft.value) as ExamDraft
   }catch(e){paceRuntime.error=String(e);refreshState();return null}
 }
 export const paceBlocksAnswers=()=>paceRuntime.enabled&&(paceRuntime.status==='readonly'||paceRuntime.status==='conflict'||paceRuntime.status==='closed')
@@ -159,7 +195,7 @@ export function checkpointPace():Promise<boolean>{
   return task
 }
 type Journal={
-  schemaVersion:1;sessionId:string;gid:string;recordCandidate:string;recordGid?:string;
+  schemaVersion:1;sessionId:string;writerId:string;takeoverVersion:number;gid:string;recordCandidate:string;recordGid?:string;
   idempotencyKey:string;payload:Omit<PaceResult,'recordGid'>;state:'waiting'|'pending'|'done'|'rejected';error?:string;newKeyOnReady?:boolean
 }
 const journalKey=(sessionId:string)=>'learn:pace-submit:'+sessionId
@@ -167,7 +203,7 @@ function readJournal(row:StateRow):Journal|null{
   try{const j=JSON.parse(row.value||'null') as Journal;return j?.schemaVersion===1&&j.gid&&j.sessionId&&j.idempotencyKey&&j.payload?j:null}catch{return null}
 }
 async function getJournal(session:ServerSession,id:string){
-  const row=(await serviceRows(session)).find(r=>r.key===journalKey(id))
+  const row=(await serviceRows(session,journalKey(id))).find(r=>r.key===journalKey(id))
   return row?{row,journal:readJournal(row)}:null
 }
 /** 成绩提交之前确认不可变计时结果和固定 UUID 的依赖日志。 */
@@ -176,6 +212,7 @@ export async function freezePaceSubmission(sessionId:string,recordCandidate:stri
   if(!c||c.id!==sessionId){if(paceRuntime.enabled)throw Error('控时检查点尚未恢复');return null}
   if(paceBlocksAnswers())throw Error('控时未拥有写入权限')
   if(pendingFreeze)return pendingFreeze
+  c.controller.transition(null)
   const task=(async()=>{
     const old=await getJournal(c.session,sessionId)
     if(old?.journal)return old.journal
@@ -183,7 +220,8 @@ export async function freezePaceSubmission(sessionId:string,recordCandidate:stri
     if(!await checkpointPace())throw Error('控时检查点尚未确认')
     const rev=await confirmedDraftRev(c.session,sessionId)
     const result=await c.controller.finish(rev)
-    const journal:Journal={schemaVersion:1,sessionId,gid:studyUuid(),recordCandidate,idempotencyKey:studyUuid(),
+    const lease=c.controller.current!.value
+    const journal:Journal={schemaVersion:1,sessionId,writerId:lease.writerId,takeoverVersion:lease.takeoverVersion??0,gid:studyUuid(),recordCandidate,idempotencyKey:studyUuid(),
       payload:{schemaVersion:1,...result},state:'waiting'}
     // 避免回执丢失后重新生成 id：内存保留原始对象，服务器也可按 key 回读。
     freezeCandidate=journal
@@ -245,7 +283,7 @@ export async function retryPaceResults(){
   if(syncBusy||!session?.accountId)return
   syncBusy=true
   try{
-    const rows=(await serviceRows(session)).filter(r=>r.key.startsWith('learn:pace-submit:')&&r.value)
+    const rows=(await serviceRows(session,undefined,'learn:pace-submit:')).filter(r=>r.key.startsWith('learn:pace-submit:')&&r.value)
     if(!rows.length||!await paceCapability(session))return
     for(const row of rows){
       const j=readJournal(row)
@@ -265,6 +303,6 @@ export async function loadPaceResult(recordGid:string):Promise<{result:PaceVersi
   const rows=await request<PaceVersion<PaceResult>[]>(session,'/v1/study/pace-results?recordGid='+encodeURIComponent(recordGid))
   if(!activeStudyRequest(session,owner))return {result:null,pending:''}
   if(rows.length)return {result:rows[0],pending:''}
-  const journal=(await serviceRows(session)).filter(r=>r.key.startsWith('learn:pace-submit:')).map(readJournal).find(r=>r?.recordGid===recordGid||r?.recordCandidate===recordGid)
+  const journal=(await serviceRows(session,undefined,'learn:pace-submit:')).filter(r=>r.key.startsWith('learn:pace-submit:')).map(readJournal).find(r=>r?.recordGid===recordGid||r?.recordCandidate===recordGid)
   return {result:null,pending:journal&&journal.state!=='done'&&studyRecoveryMessage(session)?studyRecoveryMessage(session):journal?.state==='rejected'?'控时结果需处理：'+(journal.error||'被拒绝'):journal&&journal.state!=='done'?'成绩已交，控时待同步':''}
 }

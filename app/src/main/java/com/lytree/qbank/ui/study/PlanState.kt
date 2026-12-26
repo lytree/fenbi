@@ -175,7 +175,7 @@ internal class PlanState(raw: String?) {
                 if(instant<change.getLong("at"))return ZoneId.of(change.getString("from"))
             }
             return ZoneId.of(changes.optJSONObject(changes.length()-1)?.optString("to")?.takeIf { it.isNotBlank() }
-                ?: payload.optString("zoneId",ZoneId.systemDefault().id))
+                ?: payload.optString("clockZoneId").takeIf { it.isNotBlank() } ?: payload.optString("zoneId",ZoneId.systemDefault().id))
         }
 
         fun dateAt(payload: JSONObject?, instant: Long): LocalDate =

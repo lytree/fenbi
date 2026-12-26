@@ -1,7 +1,7 @@
 import {assertStudyRecovery,observeStudyGeneration} from '../../features/learning/study-recovery'
 import {backendStorage} from '../../shared/api/web-state'
 import {request,loadServerSession,type ServerSession} from '../../shared/api/server-api'
-import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import {
   CALCULATION_KINDS, CUSTOM_COUNT_MAX, CUSTOM_COUNT_MIN, DEFAULT_POWER_SPEC, DEFAULT_STANDARD_SPEC,
   EVALUATION_LABEL, KEYBOARD_LABEL, MAX_EXPORT, SESSION_SIZE_COUNT, clearCalcHistory, correctText,
@@ -19,10 +19,12 @@ import { calcHistoryRow, freezeStudyItem, studyUuid, isDeleted, assertStudyPaylo
 import { deleteStudySession, listStudyQueue, listStudySessions, saveStudySession, type StudyRow } from '../../features/learning/study-db'
 import { calcStudyActive, activeStudyRequest, isLocalStudySpace, studyOwner, studySessionIdentity, unverifiedStudyOwner } from '../../features/learning/study-space'
 import { emitStudyChanged, studySyncState, syncStudy } from '../../features/learning/study-sync'
+import {freezeCalcWrite,pendingCalcRun,keepCalcRun,dropCalcRun,pendingCalcDeletions,keepCalcDeletion,dropCalcDeletion,type CalcPendingRun,type CalcPendingDeletion,type FrozenCalcWrite} from '../../features/learning/calc-pending-memory'
 import { reviewedRoots, createReplayBatches, replayQuestion, replayResult, replayStats, replayState, graded, overTarget, durationLabel, targetLabel, previewLegacyCalc, type ReplayBatch, type LegacyCalcPreview } from '../../features/learning/calc-replay-web'
 
 const trimSeconds = (value: number) => value.toFixed(1).replace(/\.0$/, '')
 
+const HISTORY_PAGE_SIZE=50
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 /**
@@ -59,7 +61,12 @@ export default defineComponent({
     const customInitial = ref<CustomSpec>(DEFAULT_STANDARD_SPEC)
     const historyOpen = ref(false)
     const historyRows = ref<CalcSessionRecord[]>([])
+    const historyPage=ref(1)
+    const historyPageCount=computed(()=>Math.max(1,Math.ceil(historyRows.value.length/HISTORY_PAGE_SIZE)))
+    const currentHistoryPage=computed(()=>Math.min(historyPage.value,historyPageCount.value))
+    const visibleHistoryRows=computed(()=>historyRows.value.slice((currentHistoryPage.value-1)*HISTORY_PAGE_SIZE,currentHistoryPage.value*HISTORY_PAGE_SIZE))
     const studyRows = ref<StudyRow[]>([])
+    const studyRowsByGid=computed(()=>new Map(studyRows.value.map(row=>[row.gid,row])))
     const legacyCount=ref(0)
     const unverifiedCount=ref(0)
     const legacyMissing=ref(0)
@@ -81,11 +88,17 @@ export default defineComponent({
     const issueList=ref<{gid:string;state:string;error?:string}[]>([])
     const historyOwner=studyOwner()
     const syncState=studySyncState(historyOwner)
-    const saving=ref(false)
-    const saveError=ref('')
-    let finishedPayload:CalcSessionPayload|null=null
+    const pendingRun=shallowRef<CalcPendingRun>()
+    const saving=computed(()=>pendingRun.value?.saving??false)
+    const saveError=computed(()=>pendingRun.value?.error??'')
+    const pendingDeletes=computed(()=>pendingCalcDeletions(historyOwner))
     let practiceGid=''
     let practiceOwner=''
+    function releaseRun(){
+      const run=pendingRun.value
+      if(run)dropCalcRun(run.owner,run)
+      pendingRun.value=undefined
+    }
     let practiceEnqueue=false
     const frozenItems:StudyItem[]=[]
     let disposed=false
@@ -208,9 +221,9 @@ export default defineComponent({
       }
       throw Error('旧服务历史尚未读取完整')
     }
-    const writeSession=async(gid:string,payload:unknown,baseRev=0)=>{
+    const writeSession=async(wire:FrozenCalcWrite)=>{
+      const {payload,owner,key,body}=wire
       const session=loadServerSession()
-      const owner=practiceGid===gid?practiceOwner:historyOwner
       if(!session?.accountId||!activeStudyRequest(session,owner))throw new Error('学习空间已切换，结果保留在原页面')
       const status=await request<CalcFeatures>(session,'/v1/sync/status')
       if(!activeStudyRequest(session,owner))throw new Error('学习空间已切换，结果尚未上传')
@@ -218,8 +231,8 @@ export default defineComponent({
       if(!supportsCalc(status))throw Error('当前服务不支持速算同步；可导出保留本次结果')
       if((payload as CalcSessionPayload).mode==='replay'&&!status.studyFeatures?.calcReplay)throw Error('当前服务不支持原题重练；可导出保留本次结果')
       const result=await request<{results:{status:string;error?:{message:string}}[]}>(session,'/v1/sync/push',{
-        method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':'calc:'+gid+':'+baseRev},
-        body:JSON.stringify({items:[{entity:'calc_session',gid,op:'upsert',baseRev,payload}]})
+        method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
+        body
       })
       if(!activeStudyRequest(session,owner))throw new Error('学习空间已切换，保存尚未确认')
       if(result.results[0]?.status!=='applied')throw new Error(result.results[0]?.error?.message||'保存未确认')
@@ -261,19 +274,41 @@ export default defineComponent({
       const old=loadCalcHistory()
       legacyCount.value=old.length
       legacyMissing.value=old.filter(r=>!r.answers?.length||!Number.isFinite(Date.parse(r.finishedAt))).length
-      historyRows.value=[];studyRows.value=[];legacyView.value=false;replayView.value=false;legacyPreview.value=undefined;claimReport.value='';replaySelected.value=[]
+      historyPage.value=1;historyRows.value=[];studyRows.value=[];legacyView.value=false;replayView.value=false;legacyPreview.value=undefined;claimReport.value='';replaySelected.value=[]
       expanded.value=[];historyOpen.value=true
       void refreshHistoryAndSync()
     }
     const showLegacy=()=>{
       if(!isLocalStudySpace())return
-      legacyView.value=true;expanded.value=[];historyRows.value=loadCalcHistory().map(row=>({...row,answers:Array.isArray(row.answers)?row.answers:[]}))
+      legacyView.value=true;historyPage.value=1;expanded.value=[];historyRows.value=loadCalcHistory().map(row=>({...row,answers:Array.isArray(row.answers)?row.answers:[]}))
     }
-    const showSpaceHistory=()=>{legacyView.value=false;replayView.value=false;legacyPreview.value=undefined;expanded.value=[];historyRows.value=[];void refreshHistoryAndSync()}
+    const showSpaceHistory=()=>{historyPage.value=1;legacyView.value=false;replayView.value=false;legacyPreview.value=undefined;expanded.value=[];historyRows.value=[];void refreshHistoryAndSync()}
+    const retryDelete=async(item:CalcPendingDeletion)=>{
+      if(item.wire.owner!==historyOwner||studyOwner()!==historyOwner||item.saving)return
+      item.saving=true;item.error='';historyError.value=''
+      try{
+        await writeSession(item.wire)
+        dropCalcDeletion(item);emitStudyChanged()
+        if(!disposed)await refreshHistoryAndSync(true)
+      }catch(error){item.error=error instanceof Error?error.message:'删除确认失败';historyError.value=item.error}
+      finally{item.saving=false}
+    }
     const removeStudy=async(gid:string)=>{
-      if(studyOwner()!==historyOwner||!window.confirm('删除此场练习？已同步记录的删除也会同步到同一学习空间。'))return
-      try {if(backendStorage())await writeSession(gid,{schemaVersion:1,deletedAt:Date.now()},studyRows.value.find(r=>r.gid===gid)!.rev);else await deleteStudySession(historyOwner,gid);await refreshHistoryAndSync(true)}
-      catch(error){historyError.value=error instanceof Error?error.message:'删除失败'}
+      if(studyOwner()!==historyOwner)return
+      const pending=pendingDeletes.value.find(x=>x.wire.gid===gid)
+      if(pending){await retryDelete(pending);return}
+      if(!window.confirm('删除此场练习？已同步记录的删除也会同步到同一学习空间。'))return
+      try{
+        if(backendStorage()){
+          const row=studyRowsByGid.value.get(gid)
+          if(!row)throw Error('记录版本不可用，请重试读取')
+          await retryDelete(keepCalcDeletion(historyOwner,gid,row.rev))
+        }else{await deleteStudySession(historyOwner,gid);await refreshHistoryAndSync(true)}
+      }catch(error){historyError.value=error instanceof Error?error.message:'删除失败'}
+    }
+    function abandonDeletion(item:CalcPendingDeletion){
+      if(item.saving||studyOwner()!==item.wire.owner)return
+      if(window.confirm('删除结果尚未确认，服务端可能已经删除。放弃本页面的重试请求？'))dropCalcDeletion(item)
     }
 
     const scanLegacy=async()=>{
@@ -319,6 +354,12 @@ export default defineComponent({
     const toggleReplay=(key:string,checked:boolean)=>{
       replaySelected.value=checked?[...new Set([...replaySelected.value,key])]:replaySelected.value.filter(x=>x!==key)
     }
+    function setHistoryPage(page:number){
+      if(!Number.isFinite(page))return
+      historyPage.value=Math.max(1,Math.min(historyPageCount.value,Math.trunc(page)))
+      expanded.value=[]
+    }
+
     const toggleExpanded = (id: string) => {
       expanded.value = expanded.value.includes(id)
         ? expanded.value.filter((item) => item !== id)
@@ -327,7 +368,7 @@ export default defineComponent({
 
     const clearHistory = () => {
       if(!legacyView.value||!window.confirm('只删除本浏览器尚未认领的旧记录，确定继续？'))return
-      clearCalcHistory();legacyCount.value=0;legacyMissing.value=0;historyRows.value=[]
+      clearCalcHistory();legacyCount.value=0;legacyMissing.value=0;historyPage.value=1;historyRows.value=[]
     }
 
     const confirmExport = () => {
@@ -369,6 +410,8 @@ export default defineComponent({
     }
 
     const startPractice = () => {
+      if(pendingRun.value&&!pendingRun.value.confirmed)return
+      releaseRun()
       activeReplay.value=undefined;replayQueue.value=[];replayTotal.value=0
       const item = kind.value
       if (!item) {
@@ -378,7 +421,7 @@ export default defineComponent({
       stopTicker()
       resetAnnotation()
       practiceGid=studyUuid();practiceOwner=studyOwner();practiceEnqueue=!!studySessionIdentity()?.accountId
-      finishedPayload=null;frozenItems.length=0;saveError.value='';calcStudyActive.value=true
+      frozenItems.length=0;calcStudyActive.value=true
       questions.value = generateQuestions(item.id, currentCount.value, customSpec.value).map(q=>({...q,id:studyUuid()}))
       beginPrepared()
     }
@@ -397,12 +440,14 @@ export default defineComponent({
     }
 
     function startReplayBatch(batch:ReplayBatch){
+      if(pendingRun.value&&!pendingRun.value.confirmed)return
+      releaseRun()
       historyOpen.value=false;resultOpen.value=false
       activeReplay.value=batch
       kindId.value=batch.kind
       stopTicker();resetAnnotation()
       practiceGid=studyUuid();practiceOwner=studyOwner();practiceEnqueue=!!studySessionIdentity()?.accountId
-      finishedPayload=null;frozenItems.length=0;saveError.value='';calcStudyActive.value=true
+      frozenItems.length=0;calcStudyActive.value=true
       questions.value=batch.items.map(item=>replayQuestion(item,batch.kind))
       beginPrepared()
     }
@@ -474,36 +519,51 @@ export default defineComponent({
       result.value = { correct, wrong: answered - correct, time: seconds, evaluation }
       resultOpen.value = true
 
-      finishedPayload={schemaVersion:1,finishedAt:Date.now(),kind:activeReplay.value?.kind??kindId.value??'two-digit-add-sub',mode:activeReplay.value?'replay':sessionSize.value,ruleVersion:activeReplay.value?.ruleVersion??'calc-v1',sourceGid:activeReplay.value?.rootGid??null,items:JSON.parse(JSON.stringify(frozenItems))}
+      const payload:CalcSessionPayload={schemaVersion:1,finishedAt:Date.now(),kind:activeReplay.value?.kind??kindId.value??'two-digit-add-sub',mode:activeReplay.value?'replay':sessionSize.value,ruleVersion:activeReplay.value?.ruleVersion??'calc-v1',sourceGid:activeReplay.value?.rootGid??null,items:JSON.parse(JSON.stringify(frozenItems))}
+      pendingRun.value=keepCalcRun({owner:practiceOwner,gid:practiceGid,payload,wire:freezeCalcWrite(practiceOwner,practiceGid,payload),enqueue:practiceEnqueue,
+        questions:questions.value,answers:answers.value,result:result.value,kind:kindId.value,size:sessionSize.value,customCount:customCount.value,
+        customSpec:customSpec.value,customTitle:customTitle.value,keyboardMode:keyboardMode.value,
+        activeReplay:activeReplay.value,replayQueue:replayQueue.value,replayTotal:replayTotal.value,saving:false,error:'',confirmed:false})
       void persistFinished()
     }
 
     const persistFinished=async()=>{
-      if(!finishedPayload||saving.value)return
-      if(studyOwner()!==practiceOwner){saveError.value='学习空间已切换；结果未上传，保留在原页面';return}
-      saving.value=true;saveError.value=''
+      const run=pendingRun.value
+      if(!run||run.confirmed||run.saving)return
+      if(studyOwner()!==run.owner){run.error='学习空间已切换；结果未上传，保留在原页面';return}
+      run.saving=true;run.error=''
       try {
-        if(backendStorage())await writeSession(practiceGid,finishedPayload)
-        else await saveStudySession(practiceOwner,practiceGid,finishedPayload,practiceEnqueue)
-        calcStudyActive.value=false
-        finishedPayload=null;emitStudyChanged()
-        if(!backendStorage()&&studyOwner()===practiceOwner){window.dispatchEvent(new Event('qbank:study-completed'));void syncStudy()}
-      }catch(error){saveError.value=error instanceof Error?error.message:'未能保存，请重试'}
-      finally{saving.value=false}
+        if(backendStorage())await writeSession(run.wire)
+        else await saveStudySession(run.owner,run.gid,run.payload,run.enqueue)
+        run.confirmed=true;emitStudyChanged()
+        if(studyOwner()===run.owner)calcStudyActive.value=false
+        if(disposed&&!run.replayQueue.length)dropCalcRun(run.owner,run)
+        if(!backendStorage()&&studyOwner()===run.owner){window.dispatchEvent(new Event('qbank:study-completed'));void syncStudy()}
+      }catch(error){run.error=error instanceof Error?error.message:'未能保存，请重试'}
+      finally{run.saving=false}
+    }
+    function downloadPending(data:unknown,name:string){
+      const file=new Blob([JSON.stringify(data,null,2)],{type:'application/json'})
+      const url=URL.createObjectURL(file),link=document.createElement('a')
+      link.href=url;link.download=name;link.click()
+      window.setTimeout(()=>URL.revokeObjectURL(url),60000)
     }
     function exportPendingReplay(){
-      if(!finishedPayload)return
-      const file=new Blob([JSON.stringify({format:'qbank-learning-v1',items:[{entity:'calc_session',gid:practiceGid,payload:finishedPayload}]},null,2)],{type:'application/json'})
-      const url=URL.createObjectURL(file),link=document.createElement('a')
-      link.href=url;link.download='qbank-calc-unconfirmed-'+practiceGid+'.json';link.click()
-      window.setTimeout(()=>URL.revokeObjectURL(url),60000)
+      const run=pendingRun.value
+      if(!run||run.confirmed||studyOwner()!==run.owner)return
+      downloadPending({format:'qbank-learning-v1',items:[{entity:'calc_session',gid:run.gid,payload:run.payload}]},'qbank-calc-unconfirmed-'+run.gid+'.json')
+    }
+    function exportPendingDeletion(item:CalcPendingDeletion){
+      if(studyOwner()!==item.wire.owner)return
+      downloadPending({idempotencyKey:item.wire.key,body:item.wire.body},'qbank-calc-delete-unconfirmed-'+item.wire.gid+'.json')
     }
     function leaveUnconfirmed(){
       if(!window.confirm('结果尚未获得服务确认，离开后不会自动重试。建议先导出未确认结果；仍要离开吗？'))return
-      finishedPayload=null;saveError.value='';resetToSetup()
+      releaseRun();resetToSetup()
     }
     const resetToSetup = () => {
       if(saving.value||saveError.value)return
+      releaseRun()
       calcStudyActive.value=false
       activeReplay.value=undefined;replayQueue.value=[];replayTotal.value=0
       stopTicker()
@@ -628,9 +688,26 @@ export default defineComponent({
 
     const onStudyChanged=()=>{void refreshHistory()}
     const beforeUnload=(event:BeforeUnloadEvent)=>{if(calcStudyActive.value){event.preventDefault();event.returnValue=''}}
-    onMounted(()=>{window.addEventListener('qbank:study-changed',onStudyChanged);window.addEventListener('beforeunload',beforeUnload)})
+    function restoreRun(){
+      const run=pendingCalcRun(historyOwner)
+      if(!run)return
+      if(run.confirmed&&!run.replayQueue.length){dropCalcRun(historyOwner,run);return}
+      pendingRun.value=run
+      practiceGid=run.gid;practiceOwner=run.owner;practiceEnqueue=run.enqueue
+      kindId.value=run.kind;sessionSize.value=run.size;customCount.value=run.customCount;customSpec.value=run.customSpec
+      customTitle.value=run.customTitle;keyboardMode.value=run.keyboardMode
+      questions.value=run.questions;answers.value=run.answers
+      frozenItems.push(...run.payload.items)
+      activeReplay.value=run.activeReplay;replayQueue.value=[...run.replayQueue];replayTotal.value=run.replayTotal
+      index.value=Math.max(0,run.questions.length-1);input.value=''
+      result.value=run.result;elapsedForResult.value=run.result.time;timerText.value=formatHms(run.result.time)
+      screen.value='practice';resultOpen.value=true;calcStudyActive.value=!run.confirmed
+    }
+    onMounted(()=>{restoreRun();window.addEventListener('qbank:study-changed',onStudyChanged);window.addEventListener('beforeunload',beforeUnload)})
     onBeforeUnmount(() => {
       disposed=true;calcStudyActive.value=false
+      const run=pendingRun.value
+      if(run?.confirmed&&!run.replayQueue.length)dropCalcRun(run.owner,run)
       window.removeEventListener('qbank:study-changed',onStudyChanged);window.removeEventListener('beforeunload',beforeUnload)
       stopTicker()
       if (noticeTimer) window.clearTimeout(noticeTimer)
@@ -850,6 +927,9 @@ export default defineComponent({
                   {legacyCount.value?<p class="lc-hint">本机旧历史 {legacyCount.value} 场（{legacyMissing.value} 场明细或日期缺失），不归属于当前账号，不自动导入。{isLocalStudySpace()?<button class="ghost sm" onClick={showLegacy}>查看旧历史</button>:null}</p>:null}
                   {issueList.value.length?<ul>{issueList.value.map(issue=><li key={issue.gid}>场次 {issue.gid.slice(-8)} · {issue.state==='conflict'?'冲突':'拒绝'} · {issue.error}</li>)}</ul>:null}
                 </>}
+                {!legacyView.value&&pendingDeletes.value.length?<section aria-label="待确认删除">
+                  {pendingDeletes.value.map(item=><p key={item.wire.gid} role="status">删除尚未确认{item.error?'：'+item.error:''} <button class="ghost sm" disabled={item.saving} onClick={()=>void retryDelete(item)}>重试删除</button> <button class="ghost sm" onClick={()=>exportPendingDeletion(item)}>导出删除请求</button> <button class="ghost sm" disabled={item.saving} onClick={()=>abandonDeletion(item)}>放弃重试</button></p>)}
+                </section>:null}
                 {historyError.value?<p role="alert">{historyError.value} <button class="ghost sm" onClick={()=>void refreshHistoryAndSync(true)}>重试读取</button></p>:null}
                 {legacyPreview.value?<section class="lc-legacy-preview" aria-label="旧速算认领预览">
                   <h3>旧速算记录预览</h3>
@@ -869,20 +949,20 @@ export default defineComponent({
                 </section>:null}
                 {replayView.value?<CalcReplayReview roots={filteredRoots.value} filter={replayFilter.value} selected={replaySelected.value}
                   batchCount={createReplayBatches(studyRows.value,new Set(replaySelected.value)).length} choose={toggleReplay} filterChange={v=>replayFilter.value=v} launch={launchReplay}/>:null}
-                {!replayView.value&&!legacyPreview.value&&(historyRows.value.length ? historyRows.value.map((row) => (
+                {!replayView.value&&!legacyPreview.value&&(historyRows.value.length ? visibleHistoryRows.value.map((row) => (
                   <article class="lc-history" key={row.id} data-study-gid={legacyView.value?undefined:row.id}>
                     <div class="lc-history-head">
                       <b>{row.title}</b>
                       <span class={['lc-eval', `is-${row.evaluation}`]}>{row.studyGradeAvailable===false?'未评级':EVALUATION_LABEL[row.evaluation]}</span>
                     </div>
                     {!legacyView.value?(()=>{
-                      const p=studyRows.value.find(r=>r.gid===row.id)?.payload
+                      const p=studyRowsByGid.value.get(row.id)?.payload
                       if(!p||isDeleted(p))return null
                       const s=replayStats(p.items)
                       return <p>已判 {s.graded} · 超时 {s.over}/{s.timed} · {p.sourceGid?'原题重练':'原场'}{p.sourceGid?' · 来源 '+p.sourceGid.slice(-8):''}</p>
                     })():null}
                     <p>{row.finishedAt} · {row.studyTotal!==undefined&&row.studyTotal!==row.answered?`${row.answered}/${row.studyTotal}题已答`:`${row.answered}题`} · 正确率{row.studyGraded===0?'未评':`${row.accuracy}%`} · 用时{row.studyDurationKnown===false?'未知':formatHms(row.timeSeconds)}</p>
-                    {!legacyView.value?<><span>{studyRows.value.find(r=>r.gid===row.id)?.state==='synced'?'已同步':studyRows.value.find(r=>r.gid===row.id)?.state==='local-only'?'仅本机':'待同步或确认'}</span> <button class="ghost sm" onClick={()=>void removeStudy(row.id)}>删除此场</button></>:null}
+                    {!legacyView.value?<><span>{studyRowsByGid.value.get(row.id)?.state==='synced'?'已同步':studyRowsByGid.value.get(row.id)?.state==='local-only'?'仅本机':'待同步或确认'}</span> <button class="ghost sm" onClick={()=>void removeStudy(row.id)}>删除此场</button></>:null}
                     {row.answers.length ? (
                       <>
                         <button class="ghost sm" onClick={() => toggleExpanded(row.id)}>
@@ -897,7 +977,7 @@ export default defineComponent({
                                 <span>正确答案：{answer.correctAnswer}</span>
                                 <span>{answer.studyResult==='unanswered'?'未作答':answer.studyResult==='unknown'?'未判定':answer.isCorrect ? '正确' : '错误'}</span>
                                 {!legacyView.value?(()=>{
-                                  const p=studyRows.value.find(r=>r.gid===row.id)?.payload
+                                  const p=studyRowsByGid.value.get(row.id)?.payload
                                   if(!p||isDeleted(p))return null
                                   const item=p.items[answerIndex]
                                   return item?<span>{durationLabel(item.durationMs)} / 目标 {targetLabel(item.targetMs)}{overTarget(item)?' · 超时':''}</span>:null
@@ -912,6 +992,13 @@ export default defineComponent({
                 )) : <p class="lc-empty">暂无数据</p>)}
               </div>
               <footer class="lc-modal-actions">
+                {!replayView.value&&!legacyPreview.value&&historyRows.value.length?<nav class="lc-replay-tools" aria-label="历史分页">
+                  <span>共 {historyRows.value.length} 场 · 第 {currentHistoryPage.value}/{historyPageCount.value} 页 · 每页 {HISTORY_PAGE_SIZE} 场</span>
+                  <button class="ghost sm" disabled={currentHistoryPage.value<=1} onClick={()=>setHistoryPage(currentHistoryPage.value-1)}>上一页</button>
+                  <label>跳转 <input type="number" aria-label="历史页码" style={{width:'6ch'}} min="1" max={historyPageCount.value} value={currentHistoryPage.value}
+                    onChange={e=>setHistoryPage(Number((e.target as HTMLInputElement).value))}/></label>
+                  <button class="ghost sm" disabled={currentHistoryPage.value>=historyPageCount.value} onClick={()=>setHistoryPage(currentHistoryPage.value+1)}>下一页</button>
+                </nav>:null}
                 <button class="ghost" onClick={() => { historyOpen.value = false }}>关闭</button>
               </footer>
             </div>
@@ -956,7 +1043,7 @@ export default defineComponent({
                 ) : null}
               </div>
               <footer class="lc-modal-actions">
-                {saving.value?<p role="status">正在保存本机记录…</p>:saveError.value?<><p role="alert">保存尚未确认：{saveError.value}</p><button class="primary" onClick={()=>void persistFinished()}>重试保存</button>
+                {saving.value?<p role="status">正在保存本机记录…</p>:saveError.value?<><p role="alert">保存尚未确认：{saveError.value}</p><p>本页内存保留原场次，站内切换可恢复；刷新或关闭前请先导出。</p><button class="primary" onClick={()=>void persistFinished()}>重试保存</button>
                 <button class="ghost" onClick={exportPendingReplay}>导出未确认结果</button>
                 <button class="ghost" onClick={leaveUnconfirmed}>结束未确认练习</button></>:<p role="status">已保存当前学习空间</p>}
                 <button class="ghost" disabled={saving.value||!!saveError.value} onClick={()=>{if(!replayQueue.value.length||window.confirm('尚有 '+replayQueue.value.length+' 个来源批次未练习，结束本次重练？'))resetToSetup()}}>返回选择</button>

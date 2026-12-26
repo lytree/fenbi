@@ -76,6 +76,7 @@ export class StudyExportClient {
     await assertStudyRecovery(this.session)
     const body=JSON.stringify(value)
     if(this.fixed&&this.fixed.body!==body)throw Error('之前的作业创建尚未确认，请先重试原请求')
+    const retrying=!!this.fixed
     this.fixed??={body,key:studyUuid()}
     try{
       const result=await request<StudyExportJob>(this.session,'/v1/study/exports',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':this.fixed.key},body:this.fixed.body})
@@ -83,10 +84,15 @@ export class StudyExportClient {
       jobPath(result.jobId);this.fixed=null
       return result
     }catch(e){
-      // 400/422 explicitly rejected the request, no job was accepted. Unknown/503/transport/401
-      // are not proof that no work was accepted. Keep the same fixed body/key for retry.
-      const status=(e as {status?:number})?.status
-      if(status===400||status===422)this.fixed=null
+      // These specific server outcomes happen AFTER the receipt lookup. Generic HTTP status,
+      // proxy/network failures, and storage errors do not prove absence of an accepted job.
+      const {status,code}=e as {status?:number;code?:string}
+      const rejectedAfterReplay=(status===503&&code==='RENDERER_UNAVAILABLE')||
+        (status===429&&code==='QUEUE_LIMIT')||(status===422&&['PRECHECK_FAILED','MEDIA_UNAVAILABLE'].includes(code||''))
+      // Feature/validation checks happen before receipt lookup: after a lost response, they cannot
+      // disprove prior acceptance. Only release those on the initial attempt.
+      const initialRejection=!retrying&&((status===400&&code==='VALIDATION_FAILED')||(status===503&&code==='FEATURE_DISABLED'))
+      if(rejectedAfterReplay||initialRejection)this.fixed=null
       throw e
     }
   }

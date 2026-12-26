@@ -108,6 +108,52 @@ export function historySummary(rows:ContrastHistoryRow[],spaceKey:string){
 type Task={kind:'self';member:ContrastMember}|{kind:'choice';choice:SignedChoice}
 export interface ContrastRecommendation {groupGid:string;source:ContrastSource;contentRev:number;contentHash:string;quantity:number;contrastMode:'self-assessment'}
 export type ContrastMode='self-assessment'|'choice'|'mixed'
+export const CONTRAST_PAYLOAD_LIMIT=1_048_576
+const bytes=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length
+const MAX_UTC=253_402_300_799_999
+function tasksFor(group:SignedGroup,mode:ContrastMode):Task[]{
+  const tasks:Task[]=[]
+  if(mode!=='choice')tasks.push(...group.group.members.map(member=>({kind:'self' as const,member})))
+  if(mode!=='self-assessment')tasks.push(...group.questions.map(choice=>({kind:'choice' as const,choice})))
+  return tasks
+}
+function envelope(group:SignedGroup,items:ContrastItem[],finishedAt:number){
+  const {source,groupGid,contentRev,contentHash}=group.group
+  return {schemaVersion:1 as const,finishedAt,source,groupGid,contentRev,contentHash,items}
+}
+const MAX_ID='ffffffff-ffff-ffff-ffff-ffffffffffff'
+function worstItem(group:SignedGroup,task:Task):ContrastItem{
+  if(task.kind==='self'){
+    const m=task.member
+    return {itemId:MAX_ID,wordId:m.wordId,mode:'self-assessment',correctId:null,selectedId:null,durationMs:Number.MAX_SAFE_INTEGER,
+      snapshot:{word:m.word,reveal:copy(m),value:'unsure',proof:group.memberProofs[m.wordId]}}
+  }
+  const {choiceId,confirmationHash,proof,snapshot}=task.choice
+  const selectedId=snapshot.options.reduce<string|null>((best,o)=>bytes(o.wordId)>bytes(best)?o.wordId:best,null)
+  return {itemId:MAX_ID,wordId:snapshot.wordId,mode:'choice',correctId:snapshot.correctId,selectedId,durationMs:Number.MAX_SAFE_INTEGER,
+    snapshot:{...copy(snapshot),choiceId,confirmationHash,proof}}
+}
+export interface ContrastBatch {start:number;end:number;bytes:number}
+/** Contiguous, disjoint task slices. Budget includes the real payload JSON structure, escaping and UTF-8 bytes. */
+export function planContrastBatches(group:SignedGroup,mode:ContrastMode,quantity?:number):ContrastBatch[]{
+  const tasks=tasksFor(group,mode)
+  if(quantity!==undefined){
+    if(mode!=='self-assessment'||!int(quantity,1)||quantity>tasks.length||quantity>1000)throw Error('推荐数量已变化，请重新选择词组')
+    tasks.splice(quantity)
+  }
+  const base=bytes(envelope(group,[],MAX_UTC)),batches:ContrastBatch[]=[]
+  let start=0,total=base
+  tasks.forEach((task,index)=>{
+    const size=bytes(worstItem(group,task))
+    if(base+size>CONTRAST_PAYLOAD_LIMIT)throw Error('单项内容已超出 1 MiB，请先缩小词条内容')
+    if(index-start>=1000||total+size+(index===start?0:1)>CONTRAST_PAYLOAD_LIMIT){
+      batches.push({start,end:index,bytes:total});start=index;total=base
+    }
+    total+=size+(index===start?0:1)
+  })
+  if(tasks.length>start)batches.push({start,end:tasks.length,bytes:total})
+  return batches
+}
 export interface PendingContrastSubmission { gid:string;key:string;body:string;payload:ContrastSession }
 export class ContrastRound {
   readonly gid:string
@@ -121,16 +167,19 @@ export class ContrastRound {
   revealed=false
   answered=false
   private started=0
-  constructor(group:SignedGroup,mode:ContrastMode,now:number,id:()=>string=studyUuid,quantity?:number){
+  constructor(group:SignedGroup,mode:ContrastMode,now:number,id:()=>string=studyUuid,quantity?:number,range?:Pick<ContrastBatch,'start'|'end'>){
     this.group=assertSignedGroup(group);this.gid=id();this.id=id;this.mode=mode
     if(!uuid(this.gid))throw Error('无效场次标识')
-    this.tasks=[]
-    if(mode!=='choice')this.tasks.push(...this.group.group.members.map(member=>({kind:'self' as const,member})))
-    if(mode!=='self-assessment')this.tasks.push(...this.group.questions.map(choice=>({kind:'choice' as const,choice})))
+    this.tasks=tasksFor(this.group,mode)
     if(quantity!==undefined){
       if(mode!=='self-assessment'||!int(quantity,1)||quantity>this.tasks.length||quantity>1000)throw Error('推荐数量已变化，请重新选择词组')
       this.tasks.splice(quantity)
     }
+    const batches=planContrastBatches(this.group,mode,quantity)
+    if(range){
+      if(!batches.some(b=>b.start===range.start&&b.end===range.end))throw Error('分场范围已变化，请重新选择')
+      this.tasks.splice(range.end);this.tasks.splice(0,range.start)
+    }else if(batches.length>1)throw Error('词组超出 1 MiB 或 1000 项，请缩小范围或按同一版本分场练习')
     if(!this.tasks.length||this.tasks.length>1000)throw Error('当前组没有可练习内容或超出场次限制')
     this.started=now
   }
@@ -169,6 +218,7 @@ export class ContrastRound {
     if(!this.items.length)return null
     const {source,groupGid,contentRev,contentHash}=this.group.group
     const payload:ContrastSession=assertContrastHistoryPayload({schemaVersion:1,finishedAt,source,groupGid,contentRev,contentHash,items:copy(this.items)})
+    if(bytes(payload)>CONTRAST_PAYLOAD_LIMIT)throw Error('冻结场次超过 1 MiB，未发送或记录，请缩小范围后重练')
     const body=JSON.stringify({items:[{entity:'contrast_session',gid:this.gid,op:'upsert',baseRev:0,payload}]})
     this.prepared={gid:this.gid,key:this.id(),body,payload}
     return copy(this.prepared)

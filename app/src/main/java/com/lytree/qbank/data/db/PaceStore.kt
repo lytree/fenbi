@@ -12,7 +12,7 @@ import java.util.UUID
 class PaceStore(private val sql:SQLiteDatabase) {
     data class Remote(val gid:String,val rev:Int,val payload:JSONObject)
     data class Draft(val recordId:Long,val checkpoint:PaceExamCheckpoint,val state:String,
-        val key:String,val recordGid:String,val payload:JSONObject?)
+        val key:String,val recordGid:String,val payload:JSONObject?,val error:String="")
     companion object {
         fun createSchema(db:SQLiteDatabase) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS pace_drafts(owner TEXT NOT NULL,record_id INTEGER NOT NULL,
@@ -26,6 +26,13 @@ class PaceStore(private val sql:SQLiteDatabase) {
             db.execSQL("CREATE TABLE IF NOT EXISTS pace_cursors(owner TEXT NOT NULL,entity TEXT NOT NULL,cursor INTEGER NOT NULL,PRIMARY KEY(owner,entity))")
         }
         const val PROFILE="pace_profile";const val RESULT="pace_result"
+        fun reportStatus(remote:Boolean,local:Draft?,tombstone:Boolean):String=when {
+            tombstone||local?.error=="PARENT_DELETED"->"父记录已删除 · 控时结果不再同步"
+            remote||local?.state=="synced"->"已同步"
+            local?.state=="rejected"->"控时同步被拒绝（${local.error.ifBlank{"未知原因"}}）；不会自动重试，请核对原场次"
+            local?.error=="PARENT_NOT_READY"->"等待父记录同步 · 将继续重试"
+            else->"控时待同步"
+        }
         fun supported(cap:JSONObject):Boolean {
             val f=cap.optJSONObject("studyFeatures")?:return false
             return f.optBoolean("paceControl") && f.optBoolean("entityFilter") &&
@@ -44,10 +51,10 @@ class PaceStore(private val sql:SQLiteDatabase) {
         try{val result=block();sql.setTransactionSuccessful();return result}finally{sql.endTransaction()}
     }
     private fun readDraft(c:android.database.Cursor)=Draft(c.getLong(0),PaceExamCheckpointCodec.decode(c.getString(1)),c.getString(2),
-        c.getString(3),c.getString(4),c.getString(5)?.let(::JSONObject))
-    fun draft(owner:String,rid:Long):Draft?=sql.rawQuery("SELECT record_id,checkpoint,state,batch_key,record_gid,payload FROM pace_drafts WHERE owner=? AND record_id=?",
+        c.getString(3),c.getString(4),c.getString(5)?.let(::JSONObject),c.getString(6))
+    fun draft(owner:String,rid:Long):Draft?=sql.rawQuery("SELECT record_id,checkpoint,state,batch_key,record_gid,payload,error FROM pace_drafts WHERE owner=? AND record_id=?",
         arrayOf(owner,rid.toString())).use{if(it.moveToFirst())readDraft(it) else null}
-    fun pending(owner:String):List<Draft> = sql.rawQuery("SELECT record_id,checkpoint,state,batch_key,record_gid,payload FROM pace_drafts WHERE owner=? AND state IN ('draft','pending')",
+    fun pending(owner:String):List<Draft> = sql.rawQuery("SELECT record_id,checkpoint,state,batch_key,record_gid,payload,error FROM pace_drafts WHERE owner=? AND state IN ('draft','pending')",
         arrayOf(owner)).use{c->buildList{while(c.moveToNext())add(readDraft(c))}}
     fun saveCheckpoint(owner:String,rid:Long,c:PaceExamCheckpoint):Boolean=tx{
         require(rid>0)

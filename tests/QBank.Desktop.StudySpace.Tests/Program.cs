@@ -188,6 +188,138 @@ internal static class Program
                 });
             }
 
+            else if (args is ["--controlled-recovery", var restoreSite, var restoreDirectory])
+            {
+                var local=new Uri(restoreSite);
+                if(!local.IsLoopback || local.Port!=18880 || !Path.GetFullPath(restoreDirectory).Contains("FenbiM7QA-",StringComparison.Ordinal))
+                    throw new ArgumentException("Synthetic controlled recovery fixture only");
+                RunBrowser(local,restoreDirectory,async (_,view)=>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(restoreDirectory,"login.png"));
+                    view.Settings.AreDefaultScriptDialogsEnabled=false;bool confirmed=false;
+                    view.ScriptDialogOpening+=(_,e)=>{Console.WriteLine("QA confirmation dialog="+e.Kind);if(e.Kind==CoreWebView2ScriptDialogKind.Confirm&&e.Message.Contains("独立保护备份")){confirmed=true;e.Accept();}};
+                    await view.CallDevToolsProtocolMethodAsync("Page.enable","{}");
+                    var dialogReceiver=view.GetDevToolsProtocolEventReceiver("Page.javascriptDialogOpening");
+                    dialogReceiver.DevToolsProtocolEventReceived+=async (_,e)=>{using var data=JsonDocument.Parse(e.ParameterObjectAsJson);if(data.RootElement.TryGetProperty("message",out var message)&&message.GetString()?.Contains("独立保护备份")==true){confirmed=true;try{await view.CallDevToolsProtocolMethodAsync("Page.handleJavaScriptDialog","{\"accept\":true}");}catch(InvalidOperationException){}}};
+                    await WaitAsync(view,"Object.keys(localStorage).some(k=>k.startsWith('qbank-study-recovery-v1:'))",30);
+                    var old=Guid.NewGuid().ToString();
+                    await view.ExecuteScriptAsync($"(()=>{{const k=Object.keys(localStorage).find(x=>x.startsWith('qbank-study-recovery-v1:'));localStorage.setItem(k,JSON.stringify({{generation:'{old}'}}))}})()");
+                    view.Reload();
+                    await WaitAsync(view,"document.body.innerText.includes('中心已恢复备份或同步代际无法确认')",30);
+                    int writes=0;
+                    view.WebResourceRequested+=(_,e)=>{if(e.Request.Method is "POST" or "PUT" or "DELETE" && Uri.TryCreate(e.Request.Uri,UriKind.Absolute,out var u) &&
+                        u.IsLoopback&&u.Port==18880&&u.AbsolutePath.StartsWith("/v1/")&&u.AbsolutePath!="/v1/sync/recovery/receipt"&&
+                        !u.AbsolutePath.StartsWith("/v1/learning-clients/",StringComparison.Ordinal)) {writes++;Console.WriteLine("Unexpected learning write: "+e.Request.Method+" "+u.AbsolutePath);}};
+                    async Task Click(string label)
+                    {
+                        var encoded=JsonSerializer.Serialize(label);
+                        await WaitAsync(view,$"Array.from(document.querySelectorAll('button')).some(b=>!b.disabled&&b.textContent.trim()==={encoded})",30);
+                        using var rect=JsonDocument.Parse(await view.ExecuteScriptAsync($"(()=>{{const b=Array.from(document.querySelectorAll('button')).find(b=>!b.disabled&&b.textContent.trim()==={encoded});b.scrollIntoView({{block:'center'}});const r=b.getBoundingClientRect();return {{x:r.x+r.width/2,y:r.y+r.height/2}}}})()"));
+                        var x=rect.RootElement.GetProperty("x").GetDouble();var y=rect.RootElement.GetProperty("y").GetDouble();
+                        await view.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type="mousePressed",x,y,button="left",clickCount=1}));
+                        await view.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(new{type="mouseReleased",x,y,button="left",clickCount=1}));
+                    }
+                    await Click("受控恢复");await Click("取消／保持暂停");
+                    Check(await JsBool(view,"document.body.innerText.includes('中心已恢复备份或同步代际无法确认')"),"cancel retains sticky pause");
+                    await Click("受控恢复");
+                    await view.ExecuteScriptAsync("document.querySelector('.controlled-recovery input[type=checkbox]').click()");
+                    await Click("检查恢复代际和待发");
+                    await WaitAsync(view,"document.body.innerText.includes('0 个固定请求')",30);
+                    var save=Path.Combine(restoreDirectory,"recovery-protection.json");
+                    bool cancelFirst=true;var cancelled=new TaskCompletionSource<bool>();var downloaded=new TaskCompletionSource<bool>();
+                    view.DownloadStarting+=(_,e)=>{
+                        if(!StudySpaceState.SameOrigin(local,e.DownloadOperation.Uri)){e.Cancel=true;return;}
+                        Console.WriteLine("QA download start cancel="+cancelFirst+" source="+new Uri(e.DownloadOperation.Uri).Scheme);if(cancelFirst){e.Cancel=true;e.Handled=true;cancelFirst=false;cancelled.TrySetResult(true);return;}
+                        e.ResultFilePath=save;e.Handled=true;
+                        e.DownloadOperation.StateChanged+=(_,_)=>{
+                            Console.WriteLine("QA download state="+e.DownloadOperation.State);if(e.DownloadOperation.State==CoreWebView2DownloadState.Completed)downloaded.TrySetResult(true);
+                            else if(e.DownloadOperation.State==CoreWebView2DownloadState.Interrupted)downloaded.TrySetResult(false);
+                        };
+                    };
+                    await Click("下载独立保护备份");Check(await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(15))&&!File.Exists(save),"actual WebView2 canceled protection download");
+                    await Click("下载独立保护备份");Check(await downloaded.Task.WaitAsync(TimeSpan.FromSeconds(30))&&File.Exists(save),"actual WebView2 saved same-origin protection file");
+                    using(var pack=JsonDocument.Parse(await File.ReadAllBytesAsync(save)))Check(pack.RootElement.GetProperty("format").GetString()=="qbank-controlled-recovery-v1","downloaded real protection format");
+                    using var doc=JsonDocument.Parse(await view.CallDevToolsProtocolMethodAsync("DOM.getDocument","{}"));
+                    int docId=doc.RootElement.GetProperty("root").GetProperty("nodeId").GetInt32();
+                    using var query=JsonDocument.Parse(await view.CallDevToolsProtocolMethodAsync("DOM.querySelector",JsonSerializer.Serialize(new{nodeId=docId,selector=".controlled-recovery input[type=file]"})));
+                    var nodeId=query.RootElement.GetProperty("nodeId").GetInt32();Check(nodeId>0,"native file input located");
+                    await view.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles",JsonSerializer.Serialize(new{nodeId,files=new[]{save}}));
+                    await WaitAsync(view,"document.body.innerText.includes('保护文件完整性已核对')",30);
+                    await Click("从0预览五类学习流");await WaitAsync(view,"document.body.innerText.includes('五类学习流从0完整核对')",30);
+                    Check(await JsBool(view,"document.querySelectorAll('.controlled-recovery tbody tr').length===5"),"actual five stable recovery streams");
+
+                    await Click("明确确认并解除写入暂停");
+                    await WaitAsync(view,"!!document.querySelector('.dp-card')&&!document.body.innerText.includes('中心已恢复备份或同步代际无法确认')",60);
+                    Console.WriteLine($"QA confirmed={confirmed} learningWrites={writes}");Check(confirmed&&writes==0,"explicit confirmation, zero business writes (device registry metadata excluded)");
+                    await using var screenshot=File.Create(Path.Combine(restoreDirectory,"recovery-result.png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,screenshot);
+                });
+            }
+            else if (args is ["--history-perf", var benchSite, var benchDirectory, var benchLabel])
+            {
+                var local=new Uri(benchSite);
+                if(!local.IsLoopback || local.Port is not (18877 or 18878) || benchLabel is not ("m1" or "candidate" or "candidate-paged") ||
+                    !Path.GetFullPath(benchDirectory).Contains("FenbiM7QA-",StringComparison.Ordinal))
+                    throw new ArgumentException("Synthetic history benchmark only");
+                RunBrowser(local,benchDirectory,async (_,view)=>
+                {
+                    await RealCenterAsync(view,local,Guid.Empty.ToString(),Path.Combine(benchDirectory,"login.png"));
+                    await view.CallDevToolsProtocolMethodAsync("Performance.enable","{}");
+                    var measures=new List<object>();
+                    async Task FastWait(string predicate,int seconds=180)
+                    {
+                        var timer=Stopwatch.StartNew();
+                        while(timer.Elapsed.TotalSeconds<seconds){if(await JsBool(view,predicate))return;await Task.Delay(50);}
+                        throw new TimeoutException("Synthetic benchmark failed: "+predicate);
+                    }
+                    async Task Measure(string name,Func<Task> action,string predicate)
+                    {
+                        var sw=Stopwatch.StartNew();await action();await FastWait(predicate);sw.Stop();
+                        // DOM commit is measured, not display refresh/vsync. Sample runtime and host after timing.
+                        using var m=JsonDocument.Parse(await view.CallDevToolsProtocolMethodAsync("Performance.getMetrics","{}"));
+                        double Metric(string key)=>m.RootElement.GetProperty("metrics").EnumerateArray().Where(v=>v.GetProperty("name").GetString()==key).Select(v=>v.GetProperty("value").GetDouble()).FirstOrDefault();
+                        using var host=Process.GetCurrentProcess();host.Refresh();
+                        var row=new{name,ms=Math.Round(sw.Elapsed.TotalMilliseconds,1),jsHeapMiB=Math.Round(Metric("JSHeapUsedSize")/1048576,2),domNodes=Metric("Nodes"),hostWorkingMiB=Math.Round(host.WorkingSet64/1048576d,2)};
+                        measures.Add(row);Console.WriteLine(JsonSerializer.Serialize(row));
+                        await File.WriteAllTextAsync(Path.Combine(benchDirectory,"history-perf.json"),JsonSerializer.Serialize(measures,new JsonSerializerOptions{WriteIndented=true}));
+                    }
+                    async Task Click(string label)
+                    {
+                        var str=JsonSerializer.Serialize(label);
+                        await FastWait($"Array.from(document.querySelectorAll('button')).some(b=>!b.disabled&&b.textContent.trim()==={str})",30);
+                        await view.ExecuteScriptAsync($"Array.from(document.querySelectorAll('button')).find(b=>!b.disabled&&b.textContent.trim()==={str}).click()");
+                    }
+                    view.Navigate(new Uri(local,"/client/?view=calc").AbsoluteUri);
+                    await FastWait("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='历史记录')",30);
+                    var exact=benchLabel=="candidate-paged"?"document.querySelectorAll('.lc-history[data-study-gid]').length===50&&document.body.innerText.includes('共 5000 场')":"document.querySelectorAll('.lc-history[data-study-gid]').length===5000";
+                    await Measure("history-first-open",()=>Click("历史记录"),exact);
+                    if(benchLabel=="candidate-paged")
+                    {
+                        Check(await JsBool(view,"new Set(Array.from(document.querySelectorAll('.lc-history[data-study-gid]')).map(x=>x.dataset.studyGid)).size===50&&document.body.innerText.includes('共 5000 场')"),"5000 total and 50 distinct first-page rows");
+                        await Measure("history-next-page",()=>Click("下一页"),"document.querySelector('[aria-label=历史页码]').value==='2'&&document.querySelectorAll('.lc-history[data-study-gid]').length===50");
+                        await Measure("history-last-page",async()=>{await view.ExecuteScriptAsync("(()=>{const e=document.querySelector('[aria-label=历史页码]');e.value='100';e.dispatchEvent(new Event('change',{bubbles:true}))})()");},"document.querySelector('[aria-label=历史页码]').value==='100'&&document.querySelectorAll('.lc-history[data-study-gid]').length===50");
+                    }
+                    else Check(await JsBool(view,"new Set(Array.from(document.querySelectorAll('.lc-history[data-study-gid]')).map(x=>x.dataset.studyGid)).size===5000"),"5000 distinct actual history rows");
+                    for(var i=1;i<=5;i++)
+                    {
+                        await view.ExecuteScriptAsync("document.querySelector('[aria-label=历史记录] .lc-x').click()");
+                        await FastWait("!document.querySelector('[aria-label=历史记录]')",10);
+                        await Measure("history-warm-"+i,()=>Click("历史记录"),exact);
+                    }
+                    await view.ExecuteScriptAsync("document.querySelector('[aria-label=历史记录] .lc-x').click()");
+                    await Measure("records-open",()=>{view.Navigate(new Uri(local,"/client/?view=study&st=records").AbsoluteUri);return Task.CompletedTask;},"!!document.querySelector('.ls-record')&&!!document.querySelector('select[aria-label=按时间筛选成绩]')");
+                    await FastWait("!document.body.innerText.includes('记录尚未全部加载')",120);
+                    for(var i=1;i<=5;i++)
+                    {
+                        var value=i%2==1?"30d":"all";var str=JsonSerializer.Serialize(value);
+                        await Measure("records-filter-"+value+"-"+i,async()=>{await view.ExecuteScriptAsync($"(()=>{{const s=document.querySelector('select[aria-label=按时间筛选成绩]');s.value={str};s.dispatchEvent(new Event('change',{{bubbles:true}}))}})()");},$"document.querySelector('select[aria-label=按时间筛选成绩]').value==={str}&&!!document.querySelector('.ls-record')");
+                    }
+                    if(benchLabel!="m1")await Measure("candidate-today-open",()=>{view.Navigate(new Uri(local,"/client/?view=study").AbsoluteUri);return Task.CompletedTask;},"!!document.querySelector('.dp-card')&&document.body.innerText.includes('今日计划')");
+                    await using var image=File.Create(Path.Combine(benchDirectory,"history-perf.png"));
+                    await view.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
+                    Check(true,"real WebView2 browser benchmark complete");
+                });
+            }
             else if (args is ["--study-export", var exportSite, var exportDirectory, var firstRecord, var secondRecord])
             {
                 var local=new Uri(exportSite);

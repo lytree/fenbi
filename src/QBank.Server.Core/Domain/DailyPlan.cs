@@ -17,9 +17,19 @@ public static class DailyPlan
         return row==null ? null : Read(row);
     }
     static string ZoneId(JsonElement plan) => Api.Text(plan, "zoneId");
+    // The requested plan zone is not necessarily the actual clock. Older plans derive
+    // their initial clock from the first transition (or their original zone).
+    static string ClockZoneId(JsonElement plan)
+    {
+        if(plan.TryGetProperty("clockZoneId",out var clock)&&clock.ValueKind==JsonValueKind.String)
+            return clock.GetString()!;
+        if(plan.TryGetProperty("zoneChanges",out var changes)&&changes.ValueKind==JsonValueKind.Array&&changes.GetArrayLength()>0)
+            return Api.Text(changes[0],"from",ZoneId(plan));
+        return ZoneId(plan);
+    }
     static string ZoneAtId(JsonElement plan, long instant)
     {
-        var id=ZoneId(plan);
+        var id=ClockZoneId(plan);
         if(plan.TryGetProperty("zoneChanges",out var array) && array.ValueKind==JsonValueKind.Array)
         {
             var changes=array.EnumerateArray().ToArray();
@@ -70,22 +80,27 @@ public static class DailyPlan
             }
         }
         var today=LocalDay(now,TimeZoneInfo.FindSystemTimeZoneById(current));
-        foreach(var (day,zone) in scheduled.OrderBy(s=>s.day))
+        var tomorrow=today.AddDays(1);
+        // Today and an explicit tomorrow revision take effect at the same old-clock midnight.
+        // Resolve the plan for that boundary before generating any clock transition.
+        var boundaries=scheduled.OrderBy(s=>s.day)
+            .GroupBy(s=>s.day<=today?tomorrow:s.day)
+            .OrderBy(g=>g.Key).Select(g=>(day:g.Key,zone:g.Last().zone));
+        var historicalCount=changes.Count;
+        foreach(var (day,zone) in boundaries)
         {
             if(zone==current)continue;
-            var start=Midnight(day<=today?today.AddDays(1):day,TimeZoneInfo.FindSystemTimeZoneById(current));
-            // A current and tomorrow version can request different zones at the same boundary.
-            // Preserve the actual old zone and replace only that not-yet-effective transition.
-            if(changes.Count>0 && changes[^1] is JsonObject last && last["at"]!.GetValue<long>()>=start)
+            var start=Midnight(day,TimeZoneInfo.FindSystemTimeZoneById(current));
+            // Large timezone jumps may map a later local day onto the same instant.
+            // Replace only unswitched reservations, never a completed clock transition.
+            while(changes.Count>historicalCount&&changes[^1] is JsonObject last&&last["at"]!.GetValue<long>()>=start)
             {
                 start=last["at"]!.GetValue<long>();
-                if(start<=now)start=Midnight(today.AddDays(1),TimeZoneInfo.FindSystemTimeZoneById(current));
-                else
-                {
-                    current=last["from"]!.GetValue<string>();
-                    changes.RemoveAt(changes.Count-1);
-                }
+                current=last["from"]!.GetValue<string>();
+                changes.RemoveAt(changes.Count-1);
             }
+            if(start<=now)start=Midnight(LocalDay(now,TimeZoneInfo.FindSystemTimeZoneById(current)).AddDays(1),
+                TimeZoneInfo.FindSystemTimeZoneById(current));
             if(zone!=current)changes.Add(new JsonObject{["at"]=start,["from"]=current,["to"]=zone});
             current=zone;
         }
@@ -105,20 +120,24 @@ public static class DailyPlan
         }
         return JsonSerializer.SerializeToElement(merged);
     }
-    static JsonElement WithTimeline(JsonElement plan,JsonArray timeline)
+    static JsonElement WithTimeline(JsonElement plan,JsonArray timeline,string clockZone,long now)
     {
         var payload=JsonNode.Parse(plan.GetRawText())!.AsObject();
         payload.Remove("zoneChanges");
         payload.Remove("futurePolicy");
+        payload["clockZoneId"]=clockZone;
         if(timeline.Count>0)payload["zoneChanges"]=timeline.DeepClone();
+        else if(ZoneId(plan)!=clockZone)
+            // Compatibility anchor: old v1 readers know only zoneChanges; from=to is not a switch.
+            payload["zoneChanges"]=new JsonArray(new JsonObject{["at"]=Math.Max(1,now),["from"]=clockZone,["to"]=clockZone});
         return JsonSerializer.SerializeToElement(payload);
     }
     public static JsonElement WithZoneHistory(JsonElement next,JsonElement? previous,long now)
     {
-        if(previous is null)return WithTimeline(next,new JsonArray());
+        if(previous is null)return WithTimeline(next,new JsonArray(),ZoneId(next),now);
         var zone=ZoneAt(previous.Value,now);
         var today=LocalDay(now,zone);
-        return WithTimeline(next,ZoneTimeline(previous,ZoneId(next),now,new[]{(today,ZoneId(next))}));
+        return WithTimeline(next,ZoneTimeline(previous,ZoneId(next),now,new[]{(today,ZoneId(next))}),ClockZoneId(previous.Value),now);
     }
 
     static bool Integer(JsonElement p,int min,int max) =>
@@ -164,6 +183,8 @@ public static class DailyPlan
             !OptionalText(p,"examName",200)||!OptionalText(p,"examDate",10)||
             (Api.Text(p,"examDate") is {Length:>0} date&&!Date(date,out _))||
             !Targets(p,"weekdayTargets")||!Targets(p,"weekendTargets")||p.TryGetProperty("futurePolicy",out _))return false;
+        if(p.TryGetProperty("clockZoneId",out var clock)&&
+           (clock.ValueKind!=JsonValueKind.String||!ValidZone(clock.GetString()!)))return false;
         if(!p.TryGetProperty("zoneChanges",out var changes))return true;
         if(changes.ValueKind!=JsonValueKind.Array)return false;
         var list=changes.EnumerateArray().ToArray();
@@ -178,7 +199,8 @@ public static class DailyPlan
             long at=(long)number;
             var from=Api.Text(change,"from");
             var to=Api.Text(change,"to",i+1<list.Length&&list[i+1].ValueKind==JsonValueKind.Object?Api.Text(list[i+1],"from"):ZoneId(p));
-            if(!ValidZone(from)||!ValidZone(to)||priorTo!=null&&from!=priorTo)return false;
+            if(!ValidZone(from)||!ValidZone(to)||priorTo!=null&&from!=priorTo||
+               i==0&&p.TryGetProperty("clockZoneId",out var initialClock)&&from!=initialClock.GetString())return false;
             last=at;priorTo=to;
         }
         return true;
@@ -245,7 +267,7 @@ public static class DailyPlan
         long seq=0;
         foreach(var write in writes)
         {
-            var payload=WithTimeline(write,timeline);
+            var payload=WithTimeline(write,timeline,last.Rev==0?ZoneId(p):ClockZoneId(last.p),now);
             rev++;
             SyncPush.RecordRevision(db,owner,Entity,gid,rev,payload,device,now);
             var change=Accounts.RecordChange(db,owner,Entity,gid,"upsert",rev,now);

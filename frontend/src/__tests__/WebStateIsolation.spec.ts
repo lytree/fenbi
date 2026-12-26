@@ -1,6 +1,7 @@
 import {describe,it,expect,vi} from 'vitest'
 const control=vi.hoisted(()=>({current:null as any,call:vi.fn()}))
 vi.mock('../shared/api/server-api',()=>({
+  normalizeBaseUrl:(s:string)=>s,
   loadServerSession:()=>control.current,
   request:(...args:unknown[])=>control.call(...args)
 }))

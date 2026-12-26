@@ -11,6 +11,8 @@ import type {CalcSessionPayload,StudyItem} from '../features/learning/study-cont
 import {studyUuid} from '../features/learning/study-contract'
 import vectors from '../../../tools/contracts/study-replay-vectors.json'
 import LearningCalc from '../components/learning/LearningCalc'
+import {pendingCalcCount,pendingCalcRun,dropCalcRun,pendingCalcDeletions,dropCalcDeletion} from '../features/learning/calc-pending-memory'
+import {recoveryLocalPending} from '../features/learning/study-recovery'
 const {request,load}=vi.hoisted(()=>({request:vi.fn(),load:vi.fn()}))
 vi.mock('../shared/api/server-api',async orig=>({...await orig<typeof import('../shared/api/server-api')>(),request,loadServerSession:load}))
 vi.mock('../shared/api/web-state',async orig=>({...await orig<typeof import('../shared/api/web-state')>(),backendStorage:()=>true}))
@@ -50,7 +52,7 @@ beforeEach(async()=>{
     throw Error(path)
   })
 })
-afterEach(async()=>{wrapper?.unmount();wrapper=undefined;await closeOfflineDatabase();localStorage.clear()})
+afterEach(async()=>{wrapper?.unmount();wrapper=undefined;const owner=studyOwner(session),run=pendingCalcRun(owner);if(run)dropCalcRun(owner,run);pendingCalcDeletions(owner).forEach(dropCalcDeletion);vi.restoreAllMocks();await closeOfflineDatabase();localStorage.clear()})
 describe('M3 calculation review contract and flow',()=>{
   it('threshold / skip / ungraded vectors use shared implementation',()=>{
     for(const test of vectors.cases)expect(replayStats(test.items)).toEqual(test.expected)
@@ -164,6 +166,128 @@ describe('M3 calculation review contract and flow',()=>{
     const sent=request.mock.calls.filter(c=>c[1]==='/v1/sync/push')
     expect(sent).toHaveLength(2);expect(sent[1][2].body).toBe(sent[0][2].body)
     expect(sent[1][2].headers['Idempotency-Key']).toBe(sent[0][2].headers['Idempotency-Key'])
+  })
+
+  it('5000 old-M1 sessions use 50 visible rows, stable full total and no requests on page navigation',async()=>{
+    const old={studyFeatures:{scope:'study-v1',schemaVersions:[1],entities:['calc_session']}}
+    rows=Array.from({length:5000},(_,i)=>row([frozen(true,1000)],null,1700000000000+i))
+    request.mockImplementation((_s,path)=>{
+      if(path==='/v1/sync/status')return Promise.resolve(old)
+      if(path==='/v1/study/calculations')return Promise.reject({status:404})
+      if(path.startsWith('/v1/sync/changes?')){
+        const cursor=Number(new URL(path,'http://study.test').searchParams.get('cursor'))
+        const next=Math.min(cursor+200,rows.length)
+        return Promise.resolve({changes:rows.slice(cursor,next).map((r,i)=>({...r,entity:'calc_session',seq:cursor+i+1})),
+          nextCursor:String(next),hasMore:next<rows.length})
+      }
+      throw Error(path)
+    })
+    const w=open();await click(w,'历史记录')
+    await vi.waitFor(()=>expect(w.get('[aria-label="历史分页"]').text()).toContain('共 5000 场'),{timeout:15000})
+    expect(w.findAll('[data-study-gid]')).toHaveLength(50)
+    expect(w.get('[data-study-gid]').attributes('data-study-gid')).toBe(rows[4999].gid)
+    expect(request.mock.calls.filter(c=>c[1].startsWith('/v1/sync/changes?'))).toHaveLength(25)
+    const fetched=request.mock.calls.length
+    await click(w,'下一页')
+    expect(w.get('[aria-label="历史分页"]').text()).toContain('第 2/100 页')
+    expect(w.findAll('[data-study-gid]')).toHaveLength(50)
+    const onSecond=w.get('[data-study-gid]')
+    expect(onSecond.attributes('data-study-gid')).toBe(rows[4949].gid)
+    await onSecond.findAll('button').find(b=>b.text()==='展开明细')!.trigger('click')
+    expect(onSecond.get('.lc-detail').text()).toContain('37 + 58')
+    await w.get('[aria-label="历史页码"]').setValue('100');await flushPromises()
+    expect(w.get('[aria-label="历史分页"]').text()).toContain('第 100/100 页')
+    expect(w.findAll('[data-study-gid]')).toHaveLength(50)
+    expect(w.findAll('[data-study-gid]').at(-1)!.attributes('data-study-gid')).toBe(rows[0].gid)
+    expect(w.find('.lc-detail').exists()).toBe(false)
+    expect(request.mock.calls).toHaveLength(fetched)
+    expect(w.text()).not.toContain('错题与超时复盘')
+  },20000)
+
+  it('A05 keeps the original frozen request and remaining batches across route remount, owner switch and lost receipt',async()=>{
+    const oldImpl=request.getMockImplementation()!,owner=studyOwner(session)
+    const firstRoot=rows[0].gid,secondRoot=rows[1].gid
+    let writes=0
+    request.mockImplementation((...args)=>{
+      if(args[1]==='/v1/sync/push'&&++writes===1){
+        void oldImpl(...args) // server applied the first request, but acknowledgement was lost
+        return Promise.reject(new Error('模拟断网，回执丢失'))
+      }
+      return oldImpl(...args)
+    })
+    let w=open();await click(w,'历史记录');await click(w,'错题与超时复盘')
+    await click(w,'全选本筛选');await click(w,'开始原题重练')
+    for(let i=0;i<2;i++){await click(w,'9');await click(w,'5');await click(w,i===1?'提交本组':'确定')}
+    expect(w.text()).toContain('模拟断网')
+    expect(pendingCalcCount(owner)).toBe(1);expect(recoveryLocalPending(session)).toBe(1)
+    const first=request.mock.calls.find(c=>c[1]==='/v1/sync/push')![2]
+    const frozen=JSON.parse(first.body).items[0]
+    expect(frozen.payload.sourceGid).toBe(firstRoot)
+    w.unmount();wrapper=undefined
+    // Browser back / menu unmount does not remove the global page-close guard.
+    const leave=new Event('beforeunload',{cancelable:true});window.dispatchEvent(leave);expect(leave.defaultPrevented).toBe(true)
+    const originalSession=session
+    const foreign={...session,accountId:'foreign-account',identifier:'foreign',token:'foreign-token'}
+    localStorage.setItem('qbank-server-session',JSON.stringify(foreign));load.mockReturnValue(foreign)
+    w=open();expect(w.find('[aria-label="练习结果"]').exists()).toBe(false);expect(pendingCalcCount(studyOwner(foreign))).toBe(0)
+    w.unmount();wrapper=undefined
+    localStorage.setItem('qbank-server-session',JSON.stringify(originalSession));load.mockReturnValue(originalSession)
+    w=open();await flushPromises()
+    expect(w.text()).toContain('保存尚未确认');expect(w.text()).toContain('剩余来源批次 1')
+    expect(w.text()).toContain('导出未确认结果')
+    await click(w,'重试保存')
+    const retry=request.mock.calls.filter(c=>c[1]==='/v1/sync/push')[1][2]
+    expect(retry.body).toBe(first.body);expect(retry.headers['Idempotency-Key']).toBe(first.headers['Idempotency-Key'])
+    expect(rows.filter(r=>r.gid===frozen.gid)).toHaveLength(1)
+    expect(pendingCalcCount(owner)).toBe(0)
+    expect(w.text()).toContain('已保存当前学习空间')
+    await click(w,'下一来源批次')
+    await click(w,'9');await click(w,'5');await click(w,'提交本组')
+    const second=JSON.parse(request.mock.calls.filter(c=>c[1]==='/v1/sync/push')[2][2].body).items[0]
+    expect(second.payload.sourceGid).toBe(secondRoot)
+    expect(second.gid).not.toBe(frozen.gid)
+    expect((await indexedDB.databases()).some(x=>x.name==='qbank-offline')).toBe(false)
+    // No business payload or fixed key was persisted in browser storage in server mode.
+    expect(Object.values(localStorage).some(v=>v.includes(frozen.gid)||v.includes(first.body))).toBe(false)
+  })
+
+  it('A10 committed tombstone with lost receipt retries frozen deletedAt/baseRev/key after history disappears',async()=>{
+    vi.spyOn(window,'confirm').mockReturnValue(true)
+    const oldImpl=request.getMockImplementation()!,owner=studyOwner(session)
+    const victim=rows[0];let writes=0,tombstones=0
+    const serverReceipts=new Map<string,string>()
+    request.mockImplementation((...args)=>{
+      if(args[1]==='/v1/sync/push'){
+        const body=args[2].body,key=args[2].headers['Idempotency-Key']
+        const item=JSON.parse(body).items[0]
+        writes++
+        if(serverReceipts.has(key)){
+          expect(serverReceipts.get(key)).toBe(body)
+          return Promise.resolve({results:[{index:0,status:'applied',rev:2}]})
+        }
+        expect(item.gid).toBe(victim.gid);expect(item.baseRev).toBe(victim.rev)
+        expect(item.payload.deletedAt).toBeGreaterThan(0)
+        serverReceipts.set(key,body);tombstones++
+        rows=rows.filter(r=>r.gid!==victim.gid)
+        return Promise.reject(new Error('删除已提交但回执丢失'))
+      }
+      return oldImpl(...args)
+    })
+    let w=open();await click(w,'历史记录')
+    const firstRow=w.get('[data-study-gid="'+victim.gid+'"]')
+    await firstRow.findAll('button').find(b=>b.text()==='删除此场')!.trigger('click');await flushPromises()
+    expect(w.text()).toContain('删除尚未确认')
+    expect(pendingCalcCount(owner)).toBe(1)
+    const first=request.mock.calls.find(c=>c[1]==='/v1/sync/push')![2]
+    w.unmount();wrapper=undefined
+    w=open();await click(w,'历史记录')
+    expect(w.find('[data-study-gid="'+victim.gid+'"]').exists()).toBe(false)
+    expect(w.find('[aria-label="待确认删除"]').exists()).toBe(true)
+    await click(w,'重试删除')
+    const retry=request.mock.calls.filter(c=>c[1]==='/v1/sync/push')[1][2]
+    expect(retry.body).toBe(first.body);expect(retry.headers['Idempotency-Key']).toBe(first.headers['Idempotency-Key'])
+    expect(writes).toBe(2);expect(tombstones).toBe(1);expect(pendingCalcCount(owner)).toBe(0)
+    expect(w.find('[aria-label="待确认删除"]').exists()).toBe(false)
   })
 
   it('legacy preview isolates account and tombstone, preserves original gid and only reviews incomplete localStorage history',async()=>{

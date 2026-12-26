@@ -3,7 +3,7 @@ import { loadServerSession, request, type ServerSession } from '../../shared/api
 import { learningClientHeaders } from './learning-client'
 import { activeStudyRequest, studyOwner, studySessionIdentity } from './study-space'
 import { acquireStudyLease, confirmStudyRestore, applyStudyPage, applyStudyResult, listStudyQueue, releaseStudyLease, renewStudyLease, retryStudyLater, studyCursor, type StudyChange, type StudyPushResult } from './study-db'
-import { STUDY_RESTORE_PAUSED } from './study-recovery'
+import { STUDY_RESTORE_PAUSED,studyRecoveryMessage } from './study-recovery'
 import { STUDY_ENTITY, STUDY_SCOPE, STUDY_SCHEMA_VERSION } from './study-contract'
 
 export interface StudySyncSummary {
@@ -89,6 +89,7 @@ async function runStudySync(owner:string,session:ServerSession|null,force:boolea
       return
     }
     lastUnsupported.delete(owner);state.capability='supported'
+    if(studyRecoveryMessage(session)){state.message=STUDY_RESTORE_PAUSED;return}
     const f=status.studyFeatures
     if(!await confirmStudyRestore(owner,lease,f?.restoreGeneration,f?.entityHeads?.[STUDY_ENTITY])){state.message=STUDY_RESTORE_PAUSED;return}
     // 单项作为固定批次，批次键和完整原请求一起落盘。拒绝项不阻塞其他项。
@@ -112,6 +113,7 @@ async function runStudySync(owner:string,session:ServerSession|null,force:boolea
         await applyStudyResult(owner,lease,item,result)
       }catch(error){
         await renew()
+        if(studyRecoveryMessage(session)){state.message=STUDY_RESTORE_PAUSED;return}
         const details=error as {status?:number;code?:string}
         const code=details?.status
         if(code&&code>=400&&code<500&&![401,408,429].includes(code)) {

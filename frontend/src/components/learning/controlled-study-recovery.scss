@@ -1,0 +1,10 @@
+.controlled-recovery {position:fixed;inset:0;z-index:180;display:flex;justify-content:center;align-items:flex-start;background:var(--bg-mask);overflow:auto;padding:clamp(8px,2vw,24px)}
+.controlled-recovery-card {width:min(760px,100%);min-width:0;box-sizing:border-box;padding:18px;background:var(--bg-container);color:var(--text);border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere}
+.controlled-recovery-card header,.controlled-recovery-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.controlled-recovery-card header {justify-content:space-between}
+.controlled-recovery-card h2 {margin:0}
+.controlled-recovery-actions {margin:12px 0}
+.controlled-recovery-summary {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px}
+.controlled-recovery-summary dd {margin:0}
+.controlled-recovery-card table {width:100%;border-collapse:collapse}
+.controlled-recovery-card th,.controlled-recovery-card td {text-align:left;padding:6px;border-bottom:1px solid var(--border)}

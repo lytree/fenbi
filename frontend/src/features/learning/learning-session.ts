@@ -9,7 +9,7 @@ import {webState} from '../../shared/api/web-state'
 import { reactive } from 'vue'
 import {
   currentExamElapsedSec, exam, expectedBlankCount, judgeExam, isAnswered, userAnswerText, normalizedSubmissionResponse,
-  persistExamDraft, scoreOf,
+  persistExamDraft, draftSnapshot, scoreOf,
 } from '../exam/exam'
 import type { ExamResponse } from '../exam/exam'
 import { currentSheet } from '../editor/paper-store'
@@ -22,8 +22,8 @@ import { learningApi } from './learning-api'
 import { recordExamResults } from './review'
 import { questionGidOf, reviewDedupeKey } from './review'
 import type { OutboxSeed } from './offline-db'
-import {paceRuntime,freezePaceSubmission,paceParentConfirmed} from './pace-learning'
-import type {ExamDraft} from '../exam/exam-draft'
+import {paceRuntime,freezePaceSubmission,paceParentConfirmed,transitionPace} from './pace-learning'
+import {examPaceLease,type ExamDraft} from '../exam/exam-draft'
 
 export interface LearningStartOptions {
   preset?: SessionPreset
@@ -68,7 +68,10 @@ let sessionPaperGid = ''
 let sessionSourceKey = ''
 let sessionContentFingerprint = ''
 
+let frozenDraft:ExamDraft|undefined
+let frozenMarked:number[]=[]
 export const learningSubmit = reactive({
+  frozen:false,
   busy: false,
   error: '',
   saved: false,
@@ -221,6 +224,7 @@ export function startLearningExam(questions: Question[], title: string, options:
   exam.saveError = ''
   exam.results = []
   exam.summary = null
+  frozenDraft=undefined;frozenMarked=[];learningSubmit.frozen=false
   learningSubmit.busy = false
   learningSubmit.error = ''
   learningSubmit.saved = false
@@ -288,6 +292,7 @@ export async function restoreLearningDraft(confirmedDraft?:ExamDraft): Promise<b
     exam.startedAt = draft.startedAt || exam.startedAt
     exam.elapsedSec = Math.max(0, Number(draft.elapsedSec || 0))
     exam.activeStartedAt = Date.now()
+    if(draft.submissionFrozen){frozenDraft=draft;frozenMarked=draft.frozenMarked??[];learningSubmit.frozen=true}
     exam.durationSec = exam.elapsedSec
     return true
   } catch {
@@ -307,23 +312,44 @@ function contentFingerprint(): string {
  * 正式交卷。重复调用共享同一个 busy 闸门；网络失败后允许用同一 recordGid 重试。
  * 成功返回 recordGid，失败返回空串并把原因放在 learningSubmit.error。
  */
-export async function submitLearningExam(marked: number[] = []): Promise<string> {
+let submitTask:Promise<string>|undefined
+export function submitLearningExam(marked: number[] = []): Promise<string> {
+  if(submitTask)return submitTask
+  const task=submitLearningExamOnce(marked)
+  submitTask=task
+  void task.finally(()=>{if(submitTask===task)submitTask=undefined}).catch(()=>{})
+  return task
+}
+async function submitLearningExamOnce(marked: number[]): Promise<string> {
   if (learningSubmit.busy) return learningSubmit.recordGid
   if (learningSubmit.saved && learningSubmit.recordGid) return learningSubmit.recordGid
   if (exam.settings.mode === 'recite') return ''
 
   if (!exam.submitted) {
     // 必须在置 submitted 前落盘：persistExamDraft 会拒绝已交卷会话。
-    const draftSaved=await persistExamDraft()
+    if(!frozenDraft){
+      transitionPace(null)
+      frozenDraft=draftSnapshot()
+      if(exam.settings.timingEnabled&&exam.settings.durationMin>0)
+        frozenDraft.elapsedSec=Math.min(frozenDraft.elapsedSec??0,exam.settings.durationMin*60)
+      frozenMarked=[...marked]
+      frozenDraft.submissionFrozen=true;frozenDraft.frozenMarked=frozenMarked
+      learningSubmit.frozen=true
+    }
+    const draftSaved=await persistExamDraft(frozenDraft)
     if(paceRuntime.enabled){
       if(!draftSaved){learningSubmit.error='控时考试草稿尚未确认，请重试';return ''}
       try{await freezePaceSubmission(exam.sessionId,exam.recordGid||`web-${exam.sessionId.replace(/[^A-Za-z0-9_-]/g,'-')}`)}
       catch(error){learningSubmit.error='控时结果尚未确认：'+String(error);return ''}
     }
+    if(frozenDraft){
+      exam.answers=JSON.parse(JSON.stringify(frozenDraft.answers)) as Record<number,ExamResponse>
+      exam.position=frozenDraft.position
+    }
     const judged = judgeExam()
     exam.results = judged.results
     exam.summary = judged.summary
-    exam.durationSec = Math.max(1, currentExamElapsedSec())
+    exam.durationSec = Math.max(1,frozenDraft?.elapsedSec??currentExamElapsedSec())
     exam.submitted = true
   }
 
@@ -341,13 +367,15 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
 
   const sessionId = exam.sessionId
   const recordGid = exam.recordGid || `web-${sessionId.replace(/[^A-Za-z0-9_-]/g, '-')}`
-  const now = Date.now()
+  const now = frozenDraft?.updatedAt??Date.now()
+  marked=frozenMarked
   const summary = exam.summary
   const pending = (summary?.pendingReview ?? 0) + (summary?.pending ?? 0)
   const selection = { questionGids: exam.questions.map(questionGidOf) }
   const session = {
     schemaVersion: 1,
     clientSessionId: sessionId,
+    ...examPaceLease(sessionId),
     sessionMode: exam.settings.mode,
     sourceType: exam.settings.sourceType,
     preset: exam.preset,
@@ -492,12 +520,17 @@ export async function submitLearningExam(marked: number[] = []): Promise<string>
       window.dispatchEvent(new CustomEvent('qbank:review-changed'))
     }
     // 只清草稿正文；extras 也一并移除。recordGid 已保存在学习状态与服务端。
-    await clearDraftPointer(exam.paperGid, exam.sheetKey)
-    await import('../exam/exam-draft').then(({ deleteDraft }) => deleteDraft(sessionId))
-    clearSessionExtras(sessionId)
+    try{
+      await clearDraftPointer(exam.paperGid, exam.sheetKey)
+      await import('../exam/exam-draft').then(({ deleteDraft }) => deleteDraft(sessionId))
+      clearSessionExtras(sessionId)
+    }catch{
+      exam.remoteNote='成绩已确认，旧草稿清理待重试；无需重新交卷。'
+    }
     window.dispatchEvent(new CustomEvent('qbank:records-changed'))
     return saved.recordGid
   } catch (error) {
+    if(learningSubmit.saved&&learningSubmit.recordGid){exam.remoteNote='成绩已确认，后续清理待重试；无需重新交卷。';return learningSubmit.recordGid}
     const message = error instanceof Error ? error.message : '交卷失败，请重试'
     learningSubmit.error = `${message}。答案和当前题仍保留在本机，请稍后重试。`
     exam.saveError = learningSubmit.error

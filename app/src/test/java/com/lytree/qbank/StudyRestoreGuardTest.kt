@@ -11,7 +11,8 @@ class StudyRestoreGuardTest {
     @Test fun firstGenerationAndLegacyCompatibility(){
         val a=StudyRestoreGuard.assess(null,false,cap("a","3"),mapOf("calc_session" to 3L))
         assertEquals("a",a.generation);assertFalse(a.blocked)
-        assertFalse(StudyRestoreGuard.assess("a",false,JSONObject(),mapOf("calc_session" to 3L)).blocked)
+        assertTrue(StudyRestoreGuard.assess("a",false,JSONObject(),mapOf("calc_session" to 3L)).blocked)
+        assertFalse(StudyRestoreGuard.assess(null,false,JSONObject(),mapOf("calc_session" to 3L)).blocked)
     }
     @Test fun rollbackAndRestorationRemainPaused(){
         val map=mapOf("calc_session" to 4L)

@@ -1,4 +1,4 @@
-import {assertStudyRecovery,observeStudyGeneration} from '../../features/learning/study-recovery'
+import {assertStudyRecovery,observeStudyGeneration,registerRecoveryPending} from '../../features/learning/study-recovery'
 import { defineComponent, h, reactive, ref, onMounted, onUnmounted, type PropType } from 'vue'
 import {loadServerSession,request,type ServerSession} from '../../shared/api/server-api'
 import {studyOwner,activeStudyRequest} from '../../features/learning/study-space'
@@ -10,6 +10,7 @@ export type { Recommendation } from '../../features/learning/daily-plan'
 type Draft = {payload:Plan; gid:string; base?:PlanVersion; original?:PlanVersion; remote?:PlanVersion; policy?:FuturePolicy; retry?:{body:string;key:string}; saving:boolean}
 type PushReply = {results?:{index:number;status:string;rev?:number;serverPayload?:{gid:string;payload:Plan};serverRev?:number;error?:{message?:string;code?:string}}[]}
 const drafts = reactive(new Map<string,Draft>())
+registerRecoveryPending(owner=>drafts.has(owner)?1:0)
 // 切换学习栏目时保留当前页内存中的草稿；不会把业务数据写进浏览器存储。
 let guarded=false
 function guardUnsavedDrafts(){

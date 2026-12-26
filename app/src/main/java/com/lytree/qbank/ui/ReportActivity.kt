@@ -321,9 +321,10 @@ class ReportActivity : AppCompatActivity() {
                     if(gid.isBlank())return@runCatching null
                     val store=com.lytree.qbank.data.db.PaceStore(db.readableDatabase)
                     val local=store.draft(owner.key,record.id)
-                    if(store.resultDeleted(owner.key,gid))return@runCatching null
+                    val tombstone=store.resultDeleted(owner.key,gid)
+                    if(tombstone||local?.error=="PARENT_DELETED")return@runCatching null to com.lytree.qbank.data.db.PaceStore.reportStatus(false,local,tombstone)
                     val remote=store.result(owner.key,gid)
-                    val payload=remote?:local?.takeIf{record.isDone}?.let{
+                    val payload=remote?:local?.takeIf{record.isDone && (it.state!="synced"||db.syncState("study_recovery_cutover:"+owner.key)==null)}?.let{
                         com.lytree.qbank.engine.PaceExamCheckpointCodec.resultPayload(it.checkpoint.copy(finished=true,wasActive=false),gid)
                     }?:return@runCatching null
                     val byQuestion=record.results.associateBy{it.question.id}
@@ -336,7 +337,7 @@ class ReportActivity : AppCompatActivity() {
                     }
                     val report=com.lytree.qbank.engine.PaceExamReportRules.build(payload,
                         com.lytree.qbank.engine.PaceReportParent(gid,answers=answers))?:return@runCatching null
-                    report to (if(remote!=null||local?.state=="synced")"已同步" else "控时待同步")
+                    report to com.lytree.qbank.data.db.PaceStore.reportStatus(remote!=null,local,false)
                 }.getOrNull()
             }?:return@launch
             if(isFinishing||isDestroyed||owner!=com.lytree.qbank.data.db.StudyStore.currentOwner(this@ReportActivity))return@launch
@@ -344,8 +345,9 @@ class ReportActivity : AppCompatActivity() {
             fun ms(value:Long?)=value?.let{"${it/1000.0} 秒"}?:"未知"
             fun positions(list:List<Int>)=if(list.isEmpty())"无" else list.joinToString(","){(it+1).toString()}
             val message=buildString {
-                append("$status · 总活动 ${ms(report.activeMs)}，导航 ${ms(report.navigationMs)}\n")
-                for(s in report.sections){
+                append(status)
+                if(report!=null)append(" · 总活动 ${ms(report.activeMs)}，导航 ${ms(report.navigationMs)}\n")
+                for(s in report?.sections.orEmpty()){
                     append("\n${s.name} · ${s.questionCount} 题\n预算 ${ms(s.budgetMs)}  实耗 ${ms(s.actualMs)}  余额 ${ms(s.remainingMs)}\n")
                     append("正确/达标：${positions(s.correctNormal)}\n正确/超时：${positions(s.correctOvertime)}\n")
                     append("错误/达标：${positions(s.wrongNormal)}\n错误/超时：${positions(s.wrongOvertime)}\n")

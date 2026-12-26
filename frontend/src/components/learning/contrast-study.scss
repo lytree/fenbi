@@ -24,9 +24,9 @@
 .contrast-definition strong {font-size:20px; color:var(--ink-deep)}
 .contrast-tag {color:var(--primary);background:var(--primary-bg);border-radius:var(--radius,8px);padding:3px 8px;width:fit-content;font-size:12px}
 .contrast-status {color:var(--text-secondary)}
-.contrast-error {color:var(--error-text,#b52f4d)}
-.contrast-good {color:var(--success-text,#27856c)}
-.contrast-bad {color:var(--error-text,#b52f4d)}
+.contrast-error {color:var(--error-text)}
+.contrast-good {color:var(--success-text)}
+.contrast-bad {color:var(--error-text)}
 .contrast-options,.contrast-history-list {display:grid;gap:8px;grid-template-columns:1fr; margin:8px 0}
 .contrast-options button,.contrast-history-list button {min-width:0;text-align:left;overflow-wrap:anywhere}
 .contrast-answer-line {display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}

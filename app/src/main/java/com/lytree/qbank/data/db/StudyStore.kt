@@ -127,6 +127,18 @@ class StudyStore(private val sql: SQLiteDatabase) {
         "SELECT COUNT(*) FROM study_outbox WHERE owner=? AND state='pending'",arrayOf(owner.key)
     ).use { it.moveToFirst(); it.getInt(0) }
 
+    /** SQLite prefilters the broad time window; caller evaluates the original historical zone timeline exactly.
+     * Legacy SQLite builds without JSON1 fall back to the existing full query (not a time approximation). */
+    fun rowsInFinishedRange(owner:Owner,min:Long,max:Long,fresh:Boolean):List<Row> = try {
+        sql.rawQuery("""SELECT gid,payload,rev,state,deleted FROM study_sessions
+            WHERE owner=? AND deleted=0 AND (CAST(? AS INTEGER)=0 OR state<>'synced')
+            AND CAST(json_extract(payload,'$.finishedAt') AS INTEGER)>=CAST(? AS INTEGER)
+            AND CAST(json_extract(payload,'$.finishedAt') AS INTEGER)<CAST(? AS INTEGER)
+            ORDER BY updated_at,gid""",arrayOf(owner.key,if(fresh)"1"else"0",min.toString(),max.toString()))
+            .use{c->buildList{while(c.moveToNext())add(Row(c.getString(0),JSONObject(c.getString(1)),c.getInt(2),c.getString(3),false))}}
+    } catch(_:android.database.sqlite.SQLiteException) {
+        rows(owner).filter{(!fresh||it.state!="synced")&&it.payload.getLong("finishedAt") in min until max}
+    }
     fun cursor(owner: Owner): Long = sql.rawQuery("SELECT cursor FROM study_cursors WHERE owner=?",arrayOf(owner.key))
         .use { if(it.moveToFirst()) it.getLong(0) else 0L }
 

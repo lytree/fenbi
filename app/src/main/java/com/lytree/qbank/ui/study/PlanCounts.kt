@@ -58,7 +58,9 @@ internal object PlanCounts {
     }
 
     fun calcLocal(db:QBankDb,owner:com.lytree.qbank.data.db.StudyStore.Owner,day:LocalDate,timeline:JSONObject?,fresh:Boolean):Local {
-        val rows=com.lytree.qbank.data.db.StudyStore(db.readableDatabase).rows(owner).filter {
+        val min=day.minusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val max=day.plusDays(3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val rows=com.lytree.qbank.data.db.StudyStore(db.readableDatabase).rowsInFinishedRange(owner,min,max,fresh).filter {
             PlanState.dateAt(timeline,it.payload.getLong("finishedAt"))==day && !(fresh&&it.state=="synced")
         }.map {
             val items=it.payload.getJSONArray("items")
@@ -72,7 +74,9 @@ internal object PlanCounts {
         return Local(rows,deleted,!fresh||rows.isNotEmpty())
     }
     fun contrastLocal(db:QBankDb,owner:com.lytree.qbank.data.db.StudyStore.Owner,day:LocalDate,timeline:JSONObject?,fresh:Boolean):Local {
-        val rows=com.lytree.qbank.data.db.ContrastStore(db.readableDatabase).rows(owner).filter {
+        val min=day.minusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val max=day.plusDays(3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val rows=com.lytree.qbank.data.db.ContrastStore(db.readableDatabase).rowsInFinishedRange(owner,min,max,fresh).filter {
             it.state in setOf("pending","synced","local-only") && PlanState.dateAt(timeline,it.payload.getLong("finishedAt"))==day && !(fresh&&it.state=="synced")
         }.map { Contribution("contrast:"+it.gid,"contrast",com.lytree.qbank.engine.ContrastPracticeStatistics.summarize(it.payload).planCount) }
         val deleted=db.readableDatabase.rawQuery("SELECT gid FROM contrast_sessions WHERE owner=? AND deleted=1",arrayOf(owner.key)).use{c->buildSet{while(c.moveToNext())add("contrast:"+c.getString(0))}}
@@ -82,7 +86,7 @@ internal object PlanCounts {
         """SELECT t.seconds FROM record_question_times t JOIN active_records r ON t.record_id=r.id
             JOIN record_answers a ON a.record_id=t.record_id AND a.question_id=t.question_id
             WHERE r.status='done' AND t.seconds>0 AND IFNULL(TRIM(a.user_answer),'')<>''
-            AND (CASE WHEN r.preset='wrong_redo' OR (IFNULL(r.preset,'')='' AND r.source_type='record_wrong') THEN 1 ELSE 0 END)=?
+            AND (CASE WHEN r.preset='wrong_redo' OR (IFNULL(r.preset,'')='' AND r.source_type='record_wrong') THEN 1 ELSE 0 END)=CAST(? AS INTEGER)
             ORDER BY r.submitted_at DESC,t.updated_at DESC,t.question_id LIMIT 20""",arrayOf(if(redo)"1" else "0")
     ).use { c -> buildList { while(c.moveToNext())add(c.getInt(0)) } }
     fun confirmed(summary:JSONObject?):List<Contribution> {

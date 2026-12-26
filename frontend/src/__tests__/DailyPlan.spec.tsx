@@ -61,10 +61,11 @@ describe('M2 Web plan capability / versions',()=>{
     expect(validPlan({...version(1).payload,zoneId:'Invalid/Zone'})).toBe(false)
     expect(validPlan({...version(1).payload,effectiveDay:'2026-02-30'})).toBe(false)
     expect(validPlan({...version(1).payload,weekdayTargets:{exam:-1,redo:3,calc:0,contrast:0}})).toBe(false)
-    const body=JSON.parse(planDraftBody(GID,1,{...version(1).payload,extraHint:'retain',zoneChanges:[]},'preserve')).items[0]
+    const body=JSON.parse(planDraftBody(GID,1,{...version(1).payload,extraHint:'retain',zoneChanges:[],clockZoneId:'UTC'},'preserve')).items[0]
     expect(body.payload.weekdayTargets).toMatchObject({calc:4,contrast:5,futureTask:6})
     expect(body.payload.extraHint).toBe('retain')
     expect(body.payload.zoneChanges).toBeUndefined()
+    expect(body.payload.clockZoneId).toBeUndefined()
     expect(body.payload.futurePolicy).toBe('preserve')
   })
   it('old server: no daily read or push and no editor',async()=>{

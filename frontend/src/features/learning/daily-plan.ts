@@ -49,6 +49,7 @@ export function planDraftBody(gid:string,baseRev:number,plan:Plan,policy?:Future
   const payload=clonePlan(plan)
   delete payload.futurePolicy
   delete payload.zoneChanges // 由服务端管理时区历史
+  delete payload.clockZoneId // 实际历史时区基准也只由服务端生成
   if(policy)payload.futurePolicy=policy
   return JSON.stringify({items:[{entity:'study_plan',op:'upsert',baseRev,gid,payload}]})
 }

@@ -244,6 +244,7 @@ class StudyExportView(
         "MEDIA_UNAVAILABLE"->"引用图片缺失或不可用"
         "RENDER_PROJECTION_INVALID"->"选材无法安全排版"
         "RENDERER_UNAVAILABLE"->"服务端排版工具不可用"
+        "STUDY_RESTORE_PAUSED"->"学习同步已暂停；已保留原导出选材，请先恢复核对。"
         "FEATURE_DISABLED"->"当前服务暂不支持学习导出"
         "TEMPLATE_NOT_READY"->"该模板尚未开放"
         "PRECHECK_REQUIRED"->"请先完成预检"
