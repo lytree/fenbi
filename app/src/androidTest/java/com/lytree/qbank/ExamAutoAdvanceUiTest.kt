@@ -236,7 +236,20 @@ class ExamAutoAdvanceUiTest {
             UiTestSync.awaitActivity(com.lytree.qbank.ui.QuestionReviewActivity::class.java, "解析页已显示") {
                 it.intent.getLongExtra(com.lytree.qbank.ui.QuestionReviewActivity.EXTRA_RECORD_ID, -1L) == record
             }
-            UiTestSync.await("解析分页已完成装配") { onUi { (a.findViewById<ViewPager2>(R.id.pager).adapter?.itemCount ?: 0) >= 6 } }
+            // 手机上共享材料 Q4/Q5 会合页，不能把题数误当 pager 页数。
+            // 真正验收每个题号是否有有效页映射，后续仍执行真实答题卡双向点击。
+            UiTestSync.await("解析分页已完成装配") { onUi {
+                val pager = a.findViewById<ViewPager2>(R.id.pager)
+                val adapter = pager.adapter as? com.lytree.qbank.ui.exam.QuestionPagerAdapter
+                pager.isShown && pager.isLaidOut && adapter != null && (0..5).all { index ->
+                    val page = adapter.pageOfQuestion(index)
+                    page in 0 until adapter.itemCount && adapter.questionsOfPage(page)?.contains(index) == true
+                }
+            } }
+            onUi {
+                val adapter = a.findViewById<ViewPager2>(R.id.pager).adapter as com.lytree.qbank.ui.exam.QuestionPagerAdapter
+                android.util.Log.i("ExamMotionQA", "review pages=${adapter.itemCount}, mapping=${(0..5).map(adapter::pageOfQuestion)}")
+            }
             fun jump(number: Int, direction: Int) {
                 onUi { (field(a, "cardAction") as View).performClick() }
                 val n = UiTestSync.visible(UiSelector().resourceId("com.lytree.qbank:id/tvNum").text(number.toString()), "解析答题卡第 $number 题")
@@ -261,6 +274,94 @@ class ExamAutoAdvanceUiTest {
         }
     }
 
+    @Test fun splitReviewResultAndNoteExpandWithoutChangingMaterialPane() {
+        val db = QBankDb(context)
+        val prefs = context.getSharedPreferences("exam_prefs", Context.MODE_PRIVATE)
+        val old = prefs.all["review_multi_browse"]
+        val ratio = prefs.all["split_material_ratio"]
+        var record = 0L
+        try {
+            prefs.edit().putBoolean("review_multi_browse", false).putFloat("split_material_ratio", .5f).commit()
+            seed(db)
+            val results = (0..5).map { n ->
+                val q = db.getQuestion(first + n) ?: error("synthetic question not found")
+                com.lytree.qbank.data.model.AnswerResult(q, "B", 0.0, 1.0, false, false)
+            }
+            val t = System.currentTimeMillis()
+            record = db.insertRecord(com.lytree.qbank.data.model.ExamRecord(
+                paperId = paperId, paperName = "隔离分屏解析卷", mode = "exam",
+                startedAt = t - 53000, submittedAt = t, durationSec = 53,
+                totalCount = 6, answeredCount = 6, correctCount = 0, score = 0.0, fullScore = 6.0
+            ), results)
+            db.addQuestionTime(record, first + 3, 53)
+            val a = instrumentation.startActivitySync(Intent(context, com.lytree.qbank.ui.QuestionReviewActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(com.lytree.qbank.ui.QuestionReviewActivity.EXTRA_RECORD_ID, record)) as com.lytree.qbank.ui.QuestionReviewActivity
+            UiTestSync.awaitActivity(com.lytree.qbank.ui.QuestionReviewActivity::class.java, "分屏解析页已显示") {
+                it.intent.getLongExtra(com.lytree.qbank.ui.QuestionReviewActivity.EXTRA_RECORD_ID, -1L) == record
+            }
+            UiTestSync.await("解析题目已加载") { onUi {
+                (field(a, "questions") as List<*>).size == 6 && field(a, "policy") != null
+            } }
+            val split = field(a, "splitPane") as SplitPaneController
+            onUi {
+                val q = (field(a, "questions") as List<*>)[3] as com.lytree.qbank.data.model.Question
+                assertTrue("打开同材料多题的实际分屏", split.open(q))
+            }
+            fun activeCard(): com.lytree.qbank.databinding.ItemQuestionPageBinding? {
+                @Suppress("UNCHECKED_CAST")
+                val cards = field(split, "cards") as Map<Long, com.lytree.qbank.databinding.ItemQuestionPageBinding>
+                return cards[first + 3]
+            }
+            UiTestSync.await("右侧答案卡和笔记完成布局") { onUi {
+                activeCard()?.let { it.answerBlock.root.width > 0 && it.noteCard.width > 0 } == true
+            } }
+            onUi {
+                val b = activeCard()!!
+                val result = b.answerBlock.root
+                val note = b.noteCard
+                val pane = a.findViewById<View>(R.id.splitQuestionPane)
+                val body = a.findViewById<View>(R.id.splitBody)
+                val left = a.findViewById<View>(R.id.splitLeftPane)
+                val res = a.resources
+                val rail = res.getDimensionPixelSize(R.dimen.fb_tree_rail_w)
+                val gutter = res.getDimensionPixelSize(R.dimen.fb_space_12)
+                val oldInset = res.getDimensionPixelSize(R.dimen.fb_content_padding_h)
+                assertTrue("原左右分屏比例不变", kotlin.math.abs(left.width.toFloat() / body.width - .5f) < .05f)
+                assertEquals("右栏外侧留白缩至 12dp", pane.width - 2*gutter, b.root.width)
+                assertEquals("答案卡左右对称", b.root.width - 2*rail, result.width)
+                assertTrue("答案卡较原双层边距确实扩大", result.width > pane.width - 4*oldInset)
+                assertEquals("与笔记卡等宽", result.width, note.width)
+                assertEquals(result.left, note.left)
+                assertEquals(View.VISIBLE, b.answerBlock.statsRow.visibility)
+                assertEquals("53秒", b.answerBlock.tvStatTime.text.toString())
+                assertEquals("A", b.answerBlock.summary.tvCorrectValue.text.toString())
+                assertEquals("B", b.answerBlock.summary.tvMineValue.text.toString())
+                assertEquals(b.answerBlock.summary.correctGroup.top, b.answerBlock.summary.mineGroup.top)
+                val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }
+                    .invoke(split) as androidx.core.widget.NestedScrollView
+                val target = IntArray(2); val sc = IntArray(2)
+                result.getLocationOnScreen(target); scroll.getLocationOnScreen(sc)
+                scroll.scrollTo(0, (scroll.scrollY + target[1] - sc[1] - gutter).coerceAtLeast(0))
+            }
+            captureSplitEvidence("review-wide-result")
+            onUi { split.close() }
+            UiTestSync.await("收起分屏仍可正常复习") { onUi { !split.isOpen && a.findViewById<View>(R.id.splitBody).visibility == View.GONE } }
+        } finally {
+            UiTestSync.finishMatching { it is com.lytree.qbank.ui.QuestionReviewActivity &&
+                it.intent.getLongExtra(com.lytree.qbank.ui.QuestionReviewActivity.EXTRA_RECORD_ID, -1L) == record }
+            DbWrites.flush()
+            val editor = prefs.edit()
+            if (old is Boolean) editor.putBoolean("review_multi_browse", old) else editor.remove("review_multi_browse")
+            if (ratio is Float) editor.putFloat("split_material_ratio", ratio) else editor.remove("split_material_ratio")
+            editor.commit()
+            if (record > 0) db.deleteRecord(record)
+            db.writableDatabase.delete("paper_questions", "paper_id=?", arrayOf(paperId.toString()))
+            db.writableDatabase.delete("papers", "id=?", arrayOf(paperId.toString()))
+            db.writableDatabase.delete("questions", "id BETWEEN ? AND ?", arrayOf(first.toString(), (first + 5).toString()))
+            db.close()
+        }
+    }
     private class MotionWatch(val expectedSign: Int) {
         val observed = java.util.concurrent.atomic.AtomicBoolean()
         val wrong = java.util.concurrent.atomic.AtomicBoolean()

@@ -192,6 +192,8 @@ object QuestionCardBinder {
         savedResult: com.lytree.qbank.data.model.AnswerResult? = null,
         /** 旧记录没有冻结题干时显示兼容性提示。 */
         snapshotCompatible: Boolean = true,
+        /** 左右分屏解析专用：答案、统计、考点和笔记扩宽至题号行的左右边界。 */
+        wideSplitReview: Boolean = false,
     ) {
         val ctx = b.root.context
         val res = ctx.resources
@@ -449,6 +451,20 @@ object QuestionCardBinder {
             b.optionsBox.addView(structured)
         } else {
             buildOptions(b, q, answers, fontScale, cb, night, revealNow, readOnly, compact, practice)
+        }
+
+        // 左右分屏已经有独立的外侧留白；解析块再套一层整屏平板 40dp
+        // 会浪费右栏宽度。复用题卡时显式还原常规边距，避免污染答题/单题页。
+        val wide = wideSplitReview && readOnly && revealNow
+        val resultStart = if (wide) 0 else res.getDimensionPixelSize(R.dimen.fb_tree_content_pad_start)
+        val resultEnd = res.getDimensionPixelSize(if (wide) R.dimen.fb_tree_rail_w else R.dimen.fb_content_padding_h)
+        for (section in listOf(b.answerBlock.root, b.metaBox, b.noteCard)) {
+            val lp = section.layoutParams as android.view.ViewGroup.MarginLayoutParams
+            if (lp.marginStart != resultStart || lp.marginEnd != resultEnd) {
+                lp.marginStart = resultStart
+                lp.marginEnd = resultEnd
+                section.layoutParams = lp
+            }
         }
 
         // 交卷后或只读复习时展示解析。

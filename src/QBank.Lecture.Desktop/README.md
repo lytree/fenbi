@@ -9,6 +9,6 @@
 - tools/package/build-lecture.ps1 生成轻量包，verify-lecture.ps1 检查 SHA256、实际解压、原生 x64 PE、版本及原生烟雾测试。
 - 旧渲染回归仍可使用 tests/QBank.Lecture.Desktop.Tests，不表示旧 worker 仍发布。
 
-详见 [Web 统一 PPTX 与轻量放映助手](../../docs/54-Web统一PPTX与轻量放映助手.md)。
+当前使用指南：[Windows 独立放映批注会话](../../docs/57-Windows独立放映批注会话.md)。本场墨迹只在内存保留，结束静默清除；关闭浮栏/暂停可核对同一场恢复，手动截图留存。
 
 通知区域及单行工具栏：[Windows PPT 助手托盘与设置](../../docs/55-Windows-PPT助手托盘与设置.md)。

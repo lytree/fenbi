@@ -78,7 +78,9 @@ class SplitPaneController(
          * 答题页的分屏挂在根布局上，得自己让；解析页的 `content` 已经整块让过一次，
          * 再让一次就会在材料底部多出一截空白。
          */
-        val materialPadNavBar: Boolean = true
+        val materialPadNavBar: Boolean = true,
+        /** 独立题目列的外侧间距，解析页可使用更紧凑的分屏专用值。 */
+        val questionGutterPx: Int? = null
     )
 
     private companion object {
@@ -238,7 +240,7 @@ class SplitPaneController(
         override fun getItemCount(): Int = pages.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SheetHolder {
-            val hPad = ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h)
+            val hPad = views.questionGutterPx ?: ctx.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h)
             val topPad = ctx.resources.getDimensionPixelSize(R.dimen.fb_space_8)
             val bottomPad = ctx.resources.getDimensionPixelSize(R.dimen.fb_space_24)
             val page = NestedScrollView(parent.context).apply {

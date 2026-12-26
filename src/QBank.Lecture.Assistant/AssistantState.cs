@@ -7,6 +7,12 @@ internal sealed class AssistantState : IDisposable
     internal readonly State<int> BoardPage=new(1),OverviewPage=new(0);
     internal readonly State<string> Notice=new("请在 WPS 或 PowerPoint 中开始放映，助手自动附加。"),PageText=new("— / —"),Clock=new("05:00"),JumpText=new("1"),Minutes=new("5"),Tool=new("浏览");
     internal readonly State<uint> PenColor=new(0xffdc2626);
+    internal readonly State<int> PenThickness=new(1),HighlighterThickness=new(1);
+    internal readonly State<bool> ClockEnded=new(false);
+    internal bool CanUndo=>Active?.CanUndo==true;
+    internal bool CanRedo=>Active?.CanRedo==true;
+    internal NativeCanvas? ActiveCanvas=>Active;
+    internal bool HasSession=>session!=null;
     internal readonly State<bool> Connected=new(false),BoardVisible=new(false),HasOverlay=new(false);
     internal readonly State<Thumb[]> Thumbs=new([]);
     internal readonly string[] Hosts;
@@ -15,9 +21,16 @@ internal sealed class AssistantState : IDisposable
     readonly string inkRoot;
     OfficeController? session;
     NativeCanvas? ink,board;
-    nint target,rejectedTarget,suppressedTarget;
+    // Books belong to the observed slideshow, not to a window or a file path.
+    InkBook? slideBook,boardBook;
+    nint target,rejectedTarget,sessionWindow;
+    uint sessionPid;
+    bool suppressed;
     uint targetPid;
-    NativeWindow? toolbar,overview;
+    NativeWindow? toolbar,overview,hint;
+    long hintUntil;
+    int lastSlideKey;
+    bool wasUndo,wasRedo;
     internal NativeTray? Tray {get;private set;}
     internal NativeWindow? ToolbarWindow=>toolbar;
     internal bool TrayAvailable=>Tray?.Available==true;
@@ -51,8 +64,8 @@ internal sealed class AssistantState : IDisposable
         };
         Main.CloseRequested=()=>{if(!TrayAvailable)return false;Main.Hide();return true;};
     }
-    internal void ResumeWatching(){paused=false;suppressedTarget=0;lastProbe=0;if(session!=null&&target==0)Detach(false);Notice.Value="请在 WPS 或 PowerPoint 中开始放映，助手自动附加。";if(!TrayAvailable&&!Main.IsClosed)Main.Activate();}
-    internal void PauseWatching(){paused=true;Detach(false);Notice.Value="已暂停自动批注。";}
+    internal void ResumeWatching(){paused=false;suppressed=false;rejectedTarget=0;lastProbe=0;Notice.Value="请在 WPS 或 PowerPoint 中开始放映，助手自动附加。";if(session!=null)Tick();if(!TrayAvailable&&!Main.IsClosed&&!Connected.Value)Main.Activate();}
+    internal void PauseWatching(){paused=true;SuspendCanvas();Notice.Value="已暂停自动批注，本次放映笔迹仍保留。";}
     internal void StartWatching()
     {
         if(poll!=null)return;
@@ -75,61 +88,124 @@ internal sealed class AssistantState : IDisposable
     void Safe(Action action)
     {
         try{action();if(Connected.Value)Tick();}
-        catch(Exception ex){Notice.Value=ex is ArgumentException or InvalidOperationException or IOException?ex.Message:"操作失败，请检查演示软件或文件。";NativeUi.Notice(Notice.Value);}
+        catch(Exception ex){ShowHint(ex is ArgumentException or InvalidOperationException or IOException?ex.Message:"操作失败，请检查演示软件或文件。");}
     }
     // Probe only a foreground presentation; do not launch Office or open files.
     internal bool ProbeForeground(nint foreground=0,bool force=false)
     {
-        if(paused||session!=null||disposed!=0)return false;
+        if(paused||suppressed||disposed!=0)return false;
+        if(session!=null)
+        {
+            if(force)Tick();
+            if(session!=null){if(force&&!Connected.Value&&!paused&&!suppressed)TryReconcile(foreground,true);return Connected.Value;}
+        }
         long now=Stopwatch.GetTimestamp();
         if(!force&&lastProbe!=0&&Stopwatch.GetElapsedTime(lastProbe,now).TotalMilliseconds<900)return false;
         lastProbe=now;
-        if(suppressedTarget!=0&&!PptWindows.IsLikelyShowWindow(suppressedTarget))suppressedTarget=0;
         if(foreground==0)foreground=NativeUi.GetForegroundWindow();
-        if(foreground==0||foreground==suppressedTarget)return false;
-        var hosts=Hosts;
-        session=OfficeController.AttachForeground(foreground,hosts);
-        if(session==null)return false;
-        Connected.Value=true;Tool.Value="Browse";Notice.Value="已连接正在放映的课件。";
+        if(foreground==0)return false;
+        var attached=OfficeController.AttachForeground(foreground,Hosts);
+        if(attached==null)return false;
+        Adopt(attached,foreground);
         Tick();return Connected.Value;
+    }
+    void Adopt(OfficeController attached,nint foreground)
+    {
+        session=attached;sessionWindow=foreground;sessionPid=NativeUi.ProcessOf(foreground);
+        slideBook=new();boardBook=new();lastSlideKey=0;
+        PenColor.Value=0xffdc2626;PenThickness.Value=HighlighterThickness.Value=1;
+        BoardPage.Value=1;TimerReset();Tool.Value="Browse";
+        Notice.Value="已连接正在放映的课件。";
+    }
+    // A fresh, independently verified show can disambiguate a COM disconnect.
+    // Preserve the old books only for an exact COM identity match; if the original
+    // HWND vanished and the foreground is a new verified show, begin empty.
+    void TryReconcile(nint foreground=0,bool force=false)
+    {
+        var previous=session;
+        if(previous==null||paused||suppressed)return;
+        long now=Stopwatch.GetTimestamp();
+        if(!force&&lastProbe!=0&&Stopwatch.GetElapsedTime(lastProbe,now).TotalMilliseconds<900)return;
+        if(foreground==0)foreground=NativeUi.GetForegroundWindow();
+        if(!PptWindows.IsLikelyShowWindow(foreground))return;
+        lastProbe=now;
+        var current=OfficeController.AttachForeground(foreground,Hosts);
+        if(current==null)return;
+        var same=previous.SameShow(current);
+        bool originalGone=!PptWindows.IsWindow(sessionWindow)||NativeUi.ProcessOf(sessionWindow)!=sessionPid;
+        if(same==true)
+        {
+            SuspendCanvas();previous.Dispose();session=current;sessionWindow=foreground;sessionPid=NativeUi.ProcessOf(foreground);rejectedTarget=0;
+            Tick();return;
+        }
+        if(originalGone||same==false&&foreground==sessionWindow)
+        {
+            ReleaseSession();Adopt(current,foreground);Tick();return;
+        }
+        current.Dispose();
     }
     internal void Tick()
     {
         if(detaching||disposed!=0)return;
+        if(hint!=null&&Environment.TickCount64>=hintUntil)CloseHint();
         if(session==null){ProbeForeground();return;}
+        UpdateClock();
+        var presence=session.InspectPresence(sessionWindow,sessionPid,!Connected.Value&&!paused&&!suppressed,out var verifiedWindow);
+        if(presence==ShowPresence.Ended){ReleaseSession();return;}
+        if(presence==ShowPresence.Uncertain)
+        {
+            SuspendUncertain();
+            TryReconcile();
+            return;
+        }
+        if(verifiedWindow!=0&&verifiedWindow!=sessionWindow){SuspendCanvas();sessionWindow=verifiedWindow;rejectedTarget=0;}
+        if(paused||suppressed)return;
         try
         {
-            if(!session.Alive){Detach(false);return;}
-            var n=session.Handle;
-            if(target!=0&&(NativeUi.ProcessOf(target)!=targetPid||!PptWindows.IsWindow(target)||n!=target)){DetachCanvas();target=0;}
+            var n=sessionWindow;
+            if(target!=0&&(NativeUi.ProcessOf(target)!=targetPid||!PptWindows.IsWindow(target)||n!=target)){SuspendCanvas();}
             if(target==0&&n!=0&&n!=rejectedTarget&&PptWindows.IsPresentationProcess(n,session.Host))
             {
                 target=n;targetPid=NativeUi.ProcessOf(n);
-                try{ink=new NativeCanvas(target,new InkBook(Path.Combine(inkRoot,"ppt-native-ink"),session.DeckKey));HasOverlay.Value=true;CreateRails();Notice.Value="独立 Win32 墨迹层已连接。";}
-                catch{rejectedTarget=n;DetachCanvas();target=0;Notice.Value="独立墨迹层不可用，使用 Office 原生画笔。";}
+                try
+                {
+                    ink=new NativeCanvas(target,slideBook!,capacityNotice:ShowHint,changed:SyncCanvas);
+                    ink.SetPenStyle(PenColor.Value,WidthFor(InkMode.Pen));
+                    HasOverlay.Value=true;CreateRails();Connected.Value=true;Notice.Value="独立 Win32 墨迹层已连接。";
+                }
+                catch{rejectedTarget=n;SuspendCanvas();Notice.Value="独立墨迹层不可用，Office 原生控制不受影响。";}
             }
             PageText.Value=$"{session.Current} / {session.Count}";
-            UpdateClock();
             if(target!=0)
             {
                 bool valid=PptWindows.ClientBounds(target,out var rect)&&NativeUi.Relevant(target);
                 bool blank=session.State is 3 or 4;
+                int slideKey=session.SlideKey;
+                if(lastSlideKey!=0&&lastSlideKey!=slideKey)toolbar?.DismissPenPanel(false);
+                lastSlideKey=slideKey;
                 var fit=valid?CanvasRect.Fit(rect,session.Aspect):default;
-                ink?.Refresh(session.SlideKey,fit,!valid||blank||BoardVisible.Value);
+                ink?.Refresh(slideKey,fit,!valid||blank||BoardVisible.Value);
                 board?.Refresh(BoardPage.Value,fit,!valid||blank||!BoardVisible.Value);
-                if(ink?.Failed==true||board?.Failed==true)Notice.Value="本机墨迹保存失败；保留内存数据，请勿关闭直到检查保存路径。";
+                SyncCanvas();
                 if(valid)
                 {
-                    NativeUi.PlaceBottom(toolbar?.Handle??0,rect);
+                    NativeUi.PlaceBottom(toolbar?.Handle??0,rect,Active?.Handle??0);
                     if(!railVisible){toolbar?.Show();railVisible=true;}
-                    NativeUi.PlaceBottom(toolbar?.Handle??0,rect);
+                    NativeUi.PlaceBottom(toolbar?.Handle??0,rect,Active?.Handle??0);
                 }
-                else if(railVisible){toolbar?.Hide();railVisible=false;}
+                else if(railVisible){toolbar?.Hide();CloseHint();railVisible=false;}
             }
             else if(!TrayAvailable&&!Main.IsVisible&&!Main.IsClosed)Main.Show();
         }
-        catch{if(session?.Alive!=true)Detach(false);else{rejectedTarget=target;DetachCanvas();target=0;Notice.Value="透明层定位失败；保持 Office 原生控制。";}}
+        catch
+        {
+            // No destructive action on a single failed COM/window query.
+            if(target!=0)SuspendCanvas();
+            Notice.Value="暂时无法连接放映，已保留本场笔迹。";
+        }
     }
+    void SuspendUncertain(){if(target!=0)SuspendCanvas();Notice.Value="暂时无法确认放映身份，保留本场笔迹，等待重新连接。";}
+    internal void TestTemporaryDisconnect()=>SuspendUncertain();
     void CreateRails()
     {
         toolbar=new NativeWindow("Fenbi 批注工具栏",520,58,true,target,strip:true);
@@ -137,62 +213,140 @@ internal sealed class AssistantState : IDisposable
         toolbar.Closed+=()=>{if(!detaching)Detach();};
         Main.Hide();
     }
-    void DetachCanvas()
+    void CloseHint(){hint?.Close();hint=null;}
+    void ShowHint(string text)
+    {
+        Notice.Value=text;
+        if(toolbar==null||!railVisible||!NativeUi.Relevant(target))return;
+        CloseHint();
+        hint=new NativeWindow("Fenbi 提示",268,52,true,target);
+        var current=hint;
+        current.Build=()=>current.Add(new("hint","muted",text,10,9,current.Width-20,36));
+        NativeUi.PlaceHint(current.Handle,toolbar.Handle);
+        current.Show();NativeUi.PlaceHint(current.Handle,toolbar.Handle);
+        hintUntil=Environment.TickCount64+3200;
+    }
+    void SyncCanvas()
+    {
+        Tool.Value=(Active?.Mode??InkMode.Browse).ToString();
+        bool undo=CanUndo,redo=CanRedo;
+        if(undo!=wasUndo||redo!=wasRedo){wasUndo=undo;wasRedo=redo;NativeWindow.RefreshAll();}
+    }
+    void SuspendCanvas()
     {
         bool old=detaching;detaching=true;
-        try{toolbar?.Close();overview?.Close();toolbar=overview=null;railVisible=false;board?.Dispose();board=null;ink?.Dispose();ink=null;BoardVisible.Value=false;HasOverlay.Value=false;}
+        try
+        {
+            CloseHint();toolbar?.DismissPenPanel(false);toolbar?.Close();overview?.Close();toolbar=overview=null;railVisible=false;
+            board?.Dispose();board=null;ink?.Dispose();ink=null;
+            target=0;Connected.Value=false;BoardVisible.Value=false;HasOverlay.Value=false;Tool.Value="Browse";wasUndo=wasRedo=false;
+        }
         finally{detaching=old;}
         if(!TrayAvailable&&!Main.IsVisible&&!Main.IsClosed&&disposed==0)Main.Show();
     }
+    // Closing the toolbar is not ending the slideshow. Retain the books and
+    // original COM identity; monitor the show while paused/suppressed.
     internal void Detach(bool suppress=true)
     {
-        if(detaching)return;detaching=true;
-        if(suppress&&target!=0)suppressedTarget=target;
-        try{DetachCanvas();session?.Dispose();session=null;target=0;rejectedTarget=0;Connected.Value=false;PageText.Value="— / —";Notice.Value="已断开批注，Office 文稿保持原样。";}
+        if(detaching)return;
+        if(suppress){suppressed=true;SuspendCanvas();Notice.Value="已关闭批注浮栏，本次放映内容仍保留。";}
+        else ReleaseSession();
+    }
+    void ReleaseSession()
+    {
+        if(detaching)return;
+        detaching=true;
+        try
+        {
+            SuspendCanvas();slideBook?.Clear();boardBook?.Clear();slideBook=boardBook=null;
+            session?.Dispose();session=null;sessionWindow=0;sessionPid=0;rejectedTarget=0;suppressed=false;lastSlideKey=0;
+            BoardPage.Value=1;PageText.Value="— / —";TimerReset();
+            Notice.Value=paused?"已暂停自动批注。":"请在 WPS 或 PowerPoint 中开始放映，助手自动附加。";
+        }
         finally{detaching=false;}
     }
-    internal void End()=>Safe(()=>{if(session!=null&&NativeUi.Confirm("结束当前选中的放映？")){session.End();Detach(false);}});
-    internal void Navigate(int delta)=>Safe(()=>{if(session!=null)session.Go(Math.Clamp(session.Current+delta,1,session.Count));});
+    internal void End()=>Safe(()=>
+    {
+        var candidate=session;if(candidate==null)return;
+        EndSelected(candidate,NativeUi.Confirm("结束当前选中的放映？"));
+    });
+    void EndSelected(OfficeController? candidate,bool confirmed)
+    {
+        if(confirmed&&candidate!=null&&session==candidate&&candidate.Presence(sessionWindow,sessionPid,true)==ShowPresence.Active&&candidate.End())Tick();
+    }
+    internal void TestEnd(bool confirmed)=>EndSelected(session,confirmed);
+    internal void Navigate(int delta)=>Safe(()=>{if(session!=null){int current=session.Current,next=Math.Clamp(current+delta,1,session.Count);if(next!=current)session.Go(next);}});
     internal void Jump(int page)=>Safe(()=>{session?.Go(page);overview?.Close();});
     internal void Blank(bool white=false)=>Safe(()=>session?.Blank(white));
     NativeCanvas? Active=>BoardVisible.Value?board:ink;
-    internal void Mode(InkMode mode,uint color=0xffdc2626)=>Safe(()=>
+    internal float WidthFor(InkMode mode)=>mode==InkMode.Highlighter
+        ? new float[]{.015f,.025f,.04f}[HighlighterThickness.Value]
+        : new float[]{.003f,.006f,.012f}[PenThickness.Value];
+    internal void SelectPen(InkMode mode){if(mode is InkMode.Pen or InkMode.Highlighter)Mode(mode);}
+    internal void SetPenColor(uint color)
     {
-        if(session==null)return;
-        if(Active is NativeCanvas canvas){session.Pointer(1);canvas.Switch(mode,color);if(mode==InkMode.Pen)PenColor.Value=color;Tool.Value=mode.ToString();}
-        else if(mode is InkMode.Pen or InkMode.Browse or InkMode.Eraser)
-        {bool ok=session.Pointer(mode==InkMode.Pen?2:mode==InkMode.Eraser?5:1,mode==InkMode.Pen?(int)(((color>>16)&255)|((color>>8)&255)<<8|(color&255)<<16):null);if(ok){if(mode==InkMode.Pen)PenColor.Value=color;Tool.Value=mode.ToString();}Notice.Value=ok?"Office 原生画笔":"此 Office 接口不提供笔色";}
-        else Notice.Value="未定位到可靠放映窗口，独立工具暂不可用。";
+        if(color is not (0xffdc2626 or 0xff2563eb or 0xff7664a0))return;
+        PenColor.Value=color;if(Active?.Mode==InkMode.Pen)Active.SetPenStyle(color,WidthFor(InkMode.Pen));
+    }
+    internal void SetPenThickness(InkMode mode,int value)
+    {
+        if(value is <0 or >2||mode is not (InkMode.Pen or InkMode.Highlighter))return;
+        if(mode==InkMode.Pen)PenThickness.Value=value;else HighlighterThickness.Value=value;
+        if(Active?.Mode==mode)Active.SetPenStyle(mode==InkMode.Pen?PenColor.Value:0xffffd54f,WidthFor(mode));
+    }
+    internal void Mode(InkMode mode,uint? color=null)=>Safe(()=>
+    {
+        if(session==null||Active is not NativeCanvas canvas)return;
+        if(mode==InkMode.Pen&&color.HasValue)SetPenColor(color.Value);
+        try{session.Pointer(1);}catch{ /* Independent Win32 ink does not depend on Office pointer COM. */ }
+        canvas.Switch(mode,mode==InkMode.Pen?PenColor.Value:mode==InkMode.Highlighter?0xffffd54f:0xffdc2626,WidthFor(mode));
+        SyncCanvas();
     });
-    internal void Clear()=>Safe(()=>{if(!NativeUi.Confirm("清除当前页独立墨迹？"))return;if(Active is NativeCanvas canvas)canvas.Clear();else session?.Erase();});
-    internal void Undo()=>Safe(()=>Active?.Undo());
-    internal void Redo()=>Safe(()=>Active?.Redo());
+    internal void Clear()=>Safe(()=>
+    {
+        var canvas=Active;if(canvas==null||!HasOverlay.Value||canvas.CurrentPage<=0)return;
+        int key=canvas.CurrentPage;string page=BoardVisible.Value?$"白板 {BoardPage.Value}":$"幻灯片 {session?.Current}";
+        ClearSelected(canvas,key,NativeUi.Confirm($"清除 {page} 的独立批注？"));
+    });
+    void ClearSelected(NativeCanvas? canvas,int key,bool confirmed)
+    {if(confirmed&&canvas!=null&&Active==canvas&&canvas.CurrentPage==key&&HasOverlay.Value)canvas.Clear();}
+    internal void TestClear(bool confirmed)=>ClearSelected(Active,Active?.CurrentPage??0,confirmed);
+    internal void Undo()=>Safe(()=>{if(CanUndo)Active?.Undo();});
+    internal void Redo()=>Safe(()=>{if(CanRedo)Active?.Redo();});
     internal void ToggleBoard()=>Safe(()=>
     {
-        if(session==null||target==0)return;
-        if(BoardVisible.Value){BoardVisible.Value=false;board?.Hide();ink?.Switch(InkMode.Browse);Tool.Value="Browse";return;}
-        board??=new NativeCanvas(target,new InkBook(Path.Combine(inkRoot,"ppt-native-board"),session.DeckKey),true);
-        BoardVisible.Value=true;board.Switch(InkMode.Pen,PenColor.Value);Tool.Value="Pen";
+        if(session==null||target==0||ink==null)return;
+        toolbar?.DismissPenPanel(false);
+        if(BoardVisible.Value){BoardVisible.Value=false;board?.Hide();ink.Switch(InkMode.Browse);SyncCanvas();return;}
+        board??=new NativeCanvas(target,boardBook!,true,ShowHint,SyncCanvas);
+        BoardVisible.Value=true;board.Switch(InkMode.Pen,PenColor.Value,WidthFor(InkMode.Pen));SyncCanvas();
     });
-    internal void BoardTurn(int d){BoardPage.Value=Math.Clamp(BoardPage.Value+d,1,12);Tick();}
+    internal void BoardTurn(int d){toolbar?.DismissPenPanel(false);BoardPage.Value=Math.Clamp(BoardPage.Value+d,1,12);Tick();}
     internal void Zoom()=>Safe(()=>
     {
         if(session==null||ink==null||BoardVisible.Value)return;
         string temp=Path.Combine(Path.GetTempPath(),"fenbi-zoom-"+Guid.NewGuid().ToString("N")+".png");
-        try{session.ExportSlide(session.Current,temp,2000);ink.Zoom(temp);Tool.Value="框选放大";}catch{try{File.Delete(temp);}catch{}throw;}
+        try{session.ExportSlide(session.Current,temp,2000);ink.Zoom(temp);SyncCanvas();}catch{try{File.Delete(temp);}catch{}throw;}
     });
-    internal void Screenshot()=>Safe(()=>
+    internal void Screenshot()=>SaveScreenshot(null,false);
+    internal void TestScreenshot(string? path)=>SaveScreenshot(path,true);
+    void SaveScreenshot(string? testPath,bool useTestPath)=>Safe(()=>
     {
-        if(session==null)return;
-        var file=NativeUi.Choose(true,"png",BoardVisible.Value?$"白板-{BoardPage.Value}.png":$"幻灯片-{session.Current}.png");
+        var original=session;var canvas=Active;if(original==null||canvas==null||!HasOverlay.Value)return;
+        bool isBoard=BoardVisible.Value;int page=isBoard?BoardPage.Value:original.Current,key=canvas.CurrentPage;
+        var file=useTestPath?testPath:NativeUi.Choose(true,"png",isBoard?$"白板-{page}.png":$"幻灯片-{page}.png");
         if(file==null)return;
+        file=ValidatePngTarget(file,original.PathName);
+        if(session!=original||Active!=canvas||canvas.CurrentPage!=key||BoardVisible.Value!=isBoard)
+            throw new InvalidOperationException("截图期间已切换页面，请重新截图。");
         string temp=Path.Combine(Path.GetTempPath(),"fenbi-slide-"+Guid.NewGuid().ToString("N")+".png");
         string final=Path.Combine(Path.GetDirectoryName(file)!,".fenbi-"+Guid.NewGuid().ToString("N")+".png");
         try
         {
-            if(BoardVisible.Value&&board!=null)board.SavePng(final,null);
-            else{session.ExportSlide(session.Current,temp);if(ink!=null)ink.SavePng(final,temp);else File.Copy(temp,final);}
-            File.Move(final,file,true);Notice.Value=ink==null?"已导出原稿图片（不含 Office 临时墨迹）":"已导出当前页及独立笔迹";
+            if(isBoard)canvas.SavePng(final,null);
+            else{original.ExportSlide(page,temp);canvas.SavePng(final,temp);}
+            if(session!=original||Active!=canvas||canvas.CurrentPage!=key)throw new InvalidOperationException("截图期间放映已变化。");
+            File.Move(final,file,true);Notice.Value="已导出当前页及独立笔迹";
         }
         finally{try{File.Delete(temp);File.Delete(final);}catch{}}
     });
@@ -218,9 +372,30 @@ internal sealed class AssistantState : IDisposable
         }
         Thumbs.Value=list.ToArray();
     }
-    void UpdateClock(){int remaining=timerRunning?Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds):timerSeconds;if(remaining==0)timerRunning=false;Clock.Value=$"{remaining/60:00}:{remaining%60:00}";}
-    internal void TimerToggle(){if(timerRunning){timerSeconds=Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds);timerRunning=false;}else{if(timerSeconds==0)TimerReset();timerStart=Stopwatch.GetTimestamp();timerRunning=true;}UpdateClock();NativeWindow.RefreshAll();}
+    internal static string ValidatePngTarget(string file,string deck)
+    {
+        var path=Path.GetFullPath(file);
+        if(string.Equals(path,Path.GetFullPath(deck),StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("不能覆盖原课件。");
+        if(!string.Equals(Path.GetExtension(path),".png",StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("截图仅允许保存为 PNG 图片。");
+        return path;
+    }
+    void UpdateClock()
+    {
+        int remaining=timerRunning?Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds):timerSeconds;
+        if(timerRunning&&remaining==0){timerSeconds=0;timerRunning=false;ClockEnded.Value=true;ShowHint("倒计时已结束 · 00:00");}
+        Clock.Value=$"{remaining/60:00}:{remaining%60:00}";
+    }
+    internal void TimerToggle()
+    {
+        UpdateClock();
+        if(timerRunning){timerSeconds=Math.Max(0,timerSeconds-(int)Stopwatch.GetElapsedTime(timerStart).TotalSeconds);timerRunning=false;}
+        else{if(timerSeconds==0)TimerReset();timerStart=Stopwatch.GetTimestamp();timerRunning=true;ClockEnded.Value=false;}
+        UpdateClock();NativeWindow.RefreshAll();
+    }
     internal void TimerPreset(int minutes){if(minutes is <1 or >120)return;Minutes.Value=minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);TimerReset();}
-    internal void TimerReset(){if(int.TryParse(Minutes.Value,out int m)&&m is >=1 and <=120){timerSeconds=m*60;timerRunning=false;UpdateClock();NativeWindow.RefreshAll();}else Notice.Value="请输入 1–120 分钟。";}
+    internal void TimerReset(){if(int.TryParse(Minutes.Value,out int m)&&m is >=1 and <=120){timerSeconds=m*60;timerRunning=false;ClockEnded.Value=false;UpdateClock();NativeWindow.RefreshAll();}else Notice.Value="请输入 1–120 分钟。";}
+    internal void TestExpireTimer(){timerSeconds=1;timerStart=Stopwatch.GetTimestamp()-2*Stopwatch.Frequency;timerRunning=true;UpdateClock();}
     public void Dispose(){if(Interlocked.Exchange(ref disposed,1)!=0)return;poll?.Dispose();poll=null;Tray?.Dispose();Detach(false);}
 }

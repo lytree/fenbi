@@ -1,68 +1,86 @@
-using QBank.Lecture;
 namespace QBank.Lecture.Assistant;
-internal record InkPoint(float X,float Y,float Pressure=1);
-internal sealed record InkStroke(uint Argb,float Width, List<InkPoint> Points);
 
-/// <summary>New versioned native strokes. Old .isf.enc and server annotations are never opened or replaced.</summary>
-internal sealed class InkBook(string root,string fingerprint)
+internal record InkPoint(float X,float Y,float Pressure=1);
+internal sealed record InkStroke(uint Argb,float Width,List<InkPoint> Points);
+
+/// <summary>One live presentation's ink. No filesystem reads or writes, including legacy ink.</summary>
+internal sealed class InkBook
 {
     readonly Dictionary<int,InkPage> pages=new();
-    readonly LinkedList<int> recency=new();
-    readonly string folder=Path.Combine(root,fingerprint.Length==64&&fingerprint.All(Uri.IsHexDigit)?fingerprint:throw new ArgumentException("Invalid fingerprint"));
-    internal const int MaxStrokes=500,MaxPoints=40000;
+    // Keep all currently drawn pages, but bound the retained undo/redo references across the entire book.
+    readonly LinkedList<History> history=new();
+    int historyPoints;
+    internal const int MaxStrokes=500,MaxPoints=40000,MaxPageHistory=25,MaxHistoryEntries=256,MaxHistoryPoints=1_000_000;
+    internal int PageCount=>pages.Count;
+    internal int HistoryCount=>history.Count;
+    internal int HistoryPoints=>historyPoints;
     internal InkPage Page(int id)
     {
         if(id<=0)throw new ArgumentOutOfRangeException(nameof(id));
-        recency.Remove(id);recency.AddFirst(id);
-        if(pages.TryGetValue(id,out var page))return page;
-        page=new InkPage(Path.Combine(folder,id+".native-ink-v2.enc"));pages[id]=page;
-        foreach(int old in recency.Reverse().ToArray()){if(pages.Count<=8)break;if(old!=id&&pages[old] is {Dirty:false,Failed:false}){pages.Remove(old);recency.Remove(old);}}
+        if(!pages.TryGetValue(id,out var page))pages[id]=page=new InkPage(this);
         return page;
     }
-    internal void Flush(){foreach(var p in pages.Values)p.Save();}
-    internal bool Failed=>pages.Values.Any(p=>p.Failed);
-}
-internal sealed class InkPage
-{
-    readonly string file;
-    internal readonly List<InkStroke> Strokes=[];
-    readonly Stack<List<InkStroke>> undo=new(),redo=new();
-    internal bool Failed {get;private set;}
-    internal bool Dirty {get;private set;}
-    readonly bool corrupt;
-    internal InkPage(string path)
+    internal void Clear()
     {
-        file=path;
-        if(!File.Exists(path))return;
-        try
-        {
-            if(new FileInfo(path).Length>8_000_000)throw new InvalidDataException();
-            using var r=new BinaryReader(new MemoryStream(Dpapi.Unprotect(File.ReadAllBytes(path))));
-            if(r.ReadInt32()!=0x324B4E49)throw new InvalidDataException();
-            int n=r.ReadInt32(),total=0;
-            if(n<0||n>InkBook.MaxStrokes)throw new InvalidDataException();
-            for(int i=0;i<n;i++)
-            {
-                uint color=r.ReadUInt32();float width=r.ReadSingle();int count=r.ReadInt32();
-                if(!float.IsFinite(width)||width<=0||width>.06f||count<1||count>InkBook.MaxPoints-total)throw new InvalidDataException();
-                var points=new List<InkPoint>(count);
-                for(int j=0;j<count;j++){var p=new InkPoint(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());if(!Valid(p))throw new InvalidDataException();points.Add(p);}
-                total+=count;Strokes.Add(new(color,width,points));
-            }
-            if(r.BaseStream.Position!=r.BaseStream.Length)throw new InvalidDataException();
-        }
-        catch{Strokes.Clear();corrupt=true;Failed=true;}
+        foreach(var page in pages.Values)page.Reset();
+        pages.Clear();
     }
+
+    // Snapshots reference immutable-by-convention strokes, not additional copies of their point arrays.
+    // Charging the full point count per snapshot conservatively bounds even histories with no sharing.
+    internal sealed class History(List<InkStroke> snapshot,LinkedList<History> stack)
+    {
+        internal readonly List<InkStroke> Snapshot=snapshot;
+        internal readonly LinkedList<History> Stack=stack;
+        internal readonly int Points=snapshot.Sum(s=>s.Points.Count);
+        internal LinkedListNode<History>? StackNode,GlobalNode;
+    }
+    internal void Push(LinkedList<History> stack,List<InkStroke> strokes)
+    {
+        var entry=new History([..strokes],stack);
+        entry.StackNode=stack.AddLast(entry);
+        entry.GlobalNode=history.AddLast(entry);
+        historyPoints+=entry.Points;
+        while(stack.Count>MaxPageHistory)Drop(stack.First!.Value);
+        while(history.Count>MaxHistoryEntries||historyPoints>MaxHistoryPoints)Drop(history.First!.Value);
+    }
+    internal void Drop(History entry)
+    {
+        if(entry.GlobalNode==null)return;
+        entry.Stack.Remove(entry.StackNode!);
+        history.Remove(entry.GlobalNode);
+        historyPoints-=entry.Points;
+        entry.StackNode=entry.GlobalNode=null;
+    }
+    internal void DropAll(LinkedList<History> stack)
+    {
+        while(stack.First is { } first)Drop(first.Value);
+    }
+}
+
+internal sealed class InkPage(InkBook book)
+{
+    readonly List<InkStroke> strokes=[];
+    readonly LinkedList<InkBook.History> undo=new(),redo=new();
+    int points;
+    bool erasing,eraseRemembered;
+    internal IReadOnlyList<InkStroke> Strokes=>strokes;
+    internal bool CanUndo=>undo.Count>0;
+    internal bool CanRedo=>redo.Count>0;
+    internal int PointCount=>points;
     static bool Valid(InkPoint p)=>float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Pressure)&&p.X is >=0 and <=1&&p.Y is >=0 and <=1&&p.Pressure is >=0 and <=1;
     void Remember()
     {
-        undo.Push([..Strokes]);redo.Clear();
-        if(undo.Count>25){var keep=undo.Take(25).Reverse().ToArray();undo.Clear();foreach(var x in keep)undo.Push(x);}
+        book.DropAll(redo);
+        book.Push(undo,strokes);
     }
     internal bool Add(InkStroke stroke)
     {
-        if(stroke.Points.Count<1||!stroke.Points.All(Valid)||Strokes.Count>=InkBook.MaxStrokes||Strokes.Sum(s=>s.Points.Count)+stroke.Points.Count>InkBook.MaxPoints)return false;
-        Remember();Strokes.Add(stroke with{Points=[..stroke.Points]});Dirty=true;Save();return true;
+        if(!float.IsFinite(stroke.Width)||stroke.Width<=0||stroke.Width>.06f||
+            stroke.Points.Count<1||stroke.Points.Count>InkBook.MaxPoints-points||strokes.Count>=InkBook.MaxStrokes||!stroke.Points.All(Valid))return false;
+        EndErase();Remember();
+        strokes.Add(stroke with{Points=[..stroke.Points]});points+=stroke.Points.Count;
+        return true;
     }
     static float Distance(InkPoint p,InkPoint a,InkPoint b,float aspect)
     {
@@ -70,26 +88,48 @@ internal sealed class InkPage
         float t=Math.Clamp((x*dx+y*dy)/Math.Max(.0000001f,dx*dx+dy*dy),0,1);
         return MathF.Sqrt((x-t*dx)*(x-t*dx)+(y-t*dy)*(y-t*dy));
     }
+    static bool Hit(InkStroke stroke,InkPoint p,float aspect)
+    {
+        float radius=.035f+stroke.Width/2;
+        if(stroke.Points.Count==1)return Distance(p,stroke.Points[0],stroke.Points[0],aspect)<radius;
+        for(int i=1;i<stroke.Points.Count;i++)if(Distance(p,stroke.Points[i-1],stroke.Points[i],aspect)<radius)return true;
+        return false;
+    }
+    internal void BeginErase(){erasing=true;eraseRemembered=false;}
+    internal void EndErase(){erasing=eraseRemembered=false;}
     internal bool Erase(InkPoint p,float aspect)
     {
-        var hit=Strokes.LastOrDefault(s=>s.Points.Count==1?Distance(p,s.Points[0],s.Points[0],aspect)<.035f:s.Points.Zip(s.Points.Skip(1),(a,b)=>Distance(p,a,b,aspect)).Any(d=>d<.035f+s.Width/2));
-        if(hit is null)return false;Remember();Strokes.Remove(hit);Dirty=true;Save();return true;
+        if(!Valid(p)||!float.IsFinite(aspect)||aspect<=0)return false;
+        // The first actual hit starts one history operation. Empty gestures leave history unchanged.
+        if(!strokes.Any(s=>Hit(s,p,aspect)))return false;
+        if(!erasing||!eraseRemembered){Remember();eraseRemembered=erasing;}
+        for(int i=strokes.Count-1;i>=0;i--)
+            if(Hit(strokes[i],p,aspect)){points-=strokes[i].Points.Count;strokes.RemoveAt(i);}
+        return true;
     }
-    internal void Clear(){if(Strokes.Count==0)return;Remember();Strokes.Clear();Dirty=true;Save();}
-    internal void Undo(){if(undo.TryPop(out var prev)){redo.Push([..Strokes]);Strokes.Clear();Strokes.AddRange(prev);Dirty=true;Save();}}
-    internal void Redo(){if(redo.TryPop(out var next)){undo.Push([..Strokes]);Strokes.Clear();Strokes.AddRange(next);Dirty=true;Save();}}
-    internal void Save()
+    internal void Clear(){EndErase();if(strokes.Count==0)return;Remember();strokes.Clear();points=0;}
+    internal void Undo()
     {
-        if(!Dirty||corrupt)return;
-        string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            using var ms=new MemoryStream();using(var w=new BinaryWriter(ms,System.Text.Encoding.UTF8,true))
-            {w.Write(0x324B4E49);w.Write(Strokes.Count);foreach(var s in Strokes){w.Write(s.Argb);w.Write(s.Width);w.Write(s.Points.Count);foreach(var p in s.Points){w.Write(p.X);w.Write(p.Y);w.Write(p.Pressure);}}}
-            File.WriteAllBytes(temp,Dpapi.Protect(ms.ToArray()));File.Move(temp,file,true);Dirty=false;Failed=false;
-        }
-        catch{Failed=true;}
-        finally{try{if(File.Exists(temp))File.Delete(temp);}catch{}}
+        EndErase();
+        if(undo.Last is not { } last)return;
+        var previous=last.Value.Snapshot;
+        book.Drop(last.Value);book.Push(redo,strokes);
+        Restore(previous);
+    }
+    internal void Redo()
+    {
+        EndErase();
+        if(redo.Last is not { } last)return;
+        var next=last.Value.Snapshot;
+        book.Drop(last.Value);book.Push(undo,strokes);
+        Restore(next);
+    }
+    void Restore(List<InkStroke> snapshot)
+    {
+        strokes.Clear();strokes.AddRange(snapshot);points=strokes.Sum(s=>s.Points.Count);
+    }
+    internal void Reset()
+    {
+        EndErase();book.DropAll(undo);book.DropAll(redo);strokes.Clear();points=0;
     }
 }

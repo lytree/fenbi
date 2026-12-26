@@ -567,7 +567,8 @@ class QuestionReviewActivity : AppCompatActivity() {
                 handleBar = binding.splitHandleBar,
                 questionPane = binding.splitQuestionPane,
                 // content 整块已经让过底部导航条（见 onCreate），材料别再让一次
-                materialPadNavBar = false
+                materialPadNavBar = false,
+                questionGutterPx = resources.getDimensionPixelSize(R.dimen.fb_space_12)
             ),
             questions = { questions },
             structure = { paper },
@@ -652,6 +653,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             answerState = resultsByQuestion[q.id]?.answerState,
             savedResult = resultsByQuestion[q.id],
             snapshotCompatible = snapshotCompatible,
+            wideSplitReview = true,
         )
     }
 

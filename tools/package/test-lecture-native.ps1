@@ -30,8 +30,8 @@ function Invoke-Smoke([string]$mode,[string]$resultDir,[int]$count,[string]$hwnd
         $process.Dispose()
     }
 }
-Invoke-Smoke '--smoke-model' (Join-Path $out 'model') 6
-Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 32
+Invoke-Smoke '--smoke-model' (Join-Path $out 'model') 19
+Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 40
 # Verify the actual premultiplied DIB submitted to UpdateLayeredWindow.
 # Gaps are alpha 0, resting hit targets alpha 1, active fill 220, glyphs 255.
 Add-Type -AssemblyName System.Drawing
@@ -56,7 +56,7 @@ if ($CrossProcess) {
         if (!(Test-Path -LiteralPath $marker)) { throw 'No synthetic owner window' }
         $value = (Get-Content -LiteralPath $marker -Raw).Trim()
         if ($value -notmatch '^[1-9][0-9]*$') { throw 'Invalid synthetic owner window handle' }
-        Invoke-Smoke '--smoke-native' (Join-Path $out 'native') 20 $value
+        Invoke-Smoke '--smoke-native' (Join-Path $out 'native') 24 $value
     } finally {
         if (Test-Path -LiteralPath $under -PathType Container) { [IO.File]::WriteAllText((Join-Path $under 'stop-underlay'),'stop') }
         if (!$owner.WaitForExit(5000)) { Stop-Process -Id $owner.Id -ErrorAction SilentlyContinue }

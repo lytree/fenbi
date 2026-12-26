@@ -75,6 +75,20 @@ internal sealed unsafe partial class NativeWindow
                     // A thin light halo keeps the glyph readable on both dark and light slides.
                     if(!active)NativeToolIcons.Draw(stripDC,key,i.Text,false,!i.Enabled,White,x,y,size,halo:true);
                     NativeToolIcons.Draw(stripDC,key,i.Text,i.Selected,!i.Enabled,!i.Enabled?DisabledInk:i.Selected?0x00834A5B:Ink,x,y,size);
+                    if(i.SampleColor is uint sample&&i.Enabled)
+                    {
+                        // Current ink color is independent from the glyph/highlight and is visible
+                        // against either dark or light slides; no alpha is added to group gaps.
+                        int center=(r.L+r.R)/2,length=Math.Max(2,Math.Min(Scale(14),c.W-Scale(8)));
+                        int bottom=r.B-Scale(3),thick=Math.Max(2,Scale(3));
+                        var box=new Rect{L=center-length/2-1,T=bottom-thick-1,R=center+(length+1)/2+1,B=bottom+1};
+                        if(box.L>=r.L&&box.R<=r.R&&box.T>=r.T)
+                        {
+                            FillRect(stripDC,ref box,whiteBrush);
+                            box.L++;box.R--;box.T++;box.B--;
+                            var sampleBrush=CreateSolidBrush(Rgb(sample));FillRect(stripDC,ref box,sampleBrush);DeleteObject(sampleBrush);
+                        }
+                    }
                     bool keyboardFocus=GetFocus()==c.H&&(SendMessageW(c.H,0x0129,0,0).ToInt64()&1)==0;
                     if(keyboardFocus)
                     {

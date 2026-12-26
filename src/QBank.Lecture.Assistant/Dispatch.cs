@@ -56,6 +56,23 @@ internal unsafe sealed class Dispatch : IDisposable
     internal object? Call(string name, params object[] args) => Invoke(name,3,args);
     internal void Put(string name,object value) => Invoke(name,4,[value]);
     internal Dispatch Object(string name,params object[] args) => Call(name,args) as Dispatch??throw new InvalidOperationException(name+": COM object unavailable.");
+    // COM defines identity by the controlling IUnknown, not a transient IDispatch wrapper.
+    internal bool SameIdentity(Dispatch other)
+    {
+        if(ptr==0||other.ptr==0)return false;
+        Guid iid=new("00000000-0000-0000-C000-000000000046");nint a=0,b=0;
+        try
+        {
+            var qa=(delegate* unmanaged[Stdcall]<nint,Guid*,nint*,int>)(*(nint**)ptr)[0];
+            var qb=(delegate* unmanaged[Stdcall]<nint,Guid*,nint*,int>)(*(nint**)other.ptr)[0];
+            Check(qa(ptr,&iid,&a));Check(qb(other.ptr,&iid,&b));return a!=0&&a==b;
+        }
+        finally
+        {
+            if(a!=0)((delegate* unmanaged[Stdcall]<nint,uint>)(*(nint**)a)[2])(a);
+            if(b!=0)((delegate* unmanaged[Stdcall]<nint,uint>)(*(nint**)b)[2])(b);
+        }
+    }
     internal int Number(string name) => Convert.ToInt32(Call(name));
     internal string Text(string name) => Call(name) as string??"";
     private object? Invoke(string name,ushort flags,object[] args)

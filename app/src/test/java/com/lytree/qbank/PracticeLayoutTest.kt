@@ -48,8 +48,8 @@ class PracticeLayoutTest {
         }
     }
 
-    private fun card(list: Boolean, reviewAnswer: String? = null): ItemQuestionPageBinding {
-        val b = ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+    private fun card(list: Boolean, reviewAnswer: String? = null, wideSplitReview: Boolean = false, existing: ItemQuestionPageBinding? = null): ItemQuestionPageBinding {
+        val b = existing ?: ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
         val question = Question(id = 42, stem = "选择", answer = "A",
             options = listOf(Option("A", "甲"), Option("B", "乙")))
         val review = reviewAnswer != null
@@ -64,10 +64,43 @@ class PracticeLayoutTest {
                     earned = if (it == "A") 1.0 else 0.0, full = 1.0, partial = false)
             },
             practiceList = list, practice = true, showQuestionMark = list, showQuestionPen = list,
+            wideSplitReview = wideSplitReview,
             cb = QuestionCardBinder.Callbacks(onMarkToggle = {}, onFavoriteToggle = {},
                 onInkClicked = {}, onNoteClicked = {}, onAnswerChanged = {})
         )
         return b
+    }
+
+    @Test @Config(qualifiers = "sw720dp-land")
+    fun splitReviewResultAndNoteUseWiderSymmetricBoundsAndResetWhenRebound() {
+        val width = 680
+        fun measure(b: ItemQuestionPageBinding) {
+            b.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            b.root.layout(0, 0, b.root.measuredWidth, b.root.measuredHeight)
+        }
+        val b = card(false, "B")
+        measure(b)
+        val ordinary = b.answerBlock.root.width
+        val options = b.optionsBox.width
+        val noteOrdinary = b.noteCard.width
+        card(false, "B", wideSplitReview = true, existing = b)
+        measure(b)
+        val rail = context.resources.getDimensionPixelSize(R.dimen.fb_tree_rail_w)
+        val result = b.answerBlock.root
+        assertEquals(0, result.left)
+        assertEquals(width - 2 * rail, result.width)
+        assertTrue(result.width > ordinary)
+        assertEquals(result.width, b.noteCard.width)
+        assertEquals(result.left, b.noteCard.left)
+        assertEquals(options, b.optionsBox.width)
+        assertEquals(b.answerBlock.summary.correctGroup.top, b.answerBlock.summary.mineGroup.top)
+        assertEquals(View.VISIBLE, b.answerBlock.summary.mineGroup.visibility)
+        card(false, "B", existing = b)
+        measure(b)
+        assertEquals(ordinary, result.width)
+        assertEquals(noteOrdinary, b.noteCard.width)
+        assertEquals(options, b.optionsBox.width)
     }
 
     @Test @Config(qualifiers = "land")

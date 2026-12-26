@@ -26,6 +26,8 @@ internal unsafe sealed class NativeCanvas : IDisposable
     readonly InkBook book;
     readonly nint owner;
     readonly bool board;
+    readonly Action<string>? capacityNotice;
+    readonly Action? changed;
     nint hwnd,dc,dib,previousBitmap,bits,bitmap,graphics,zoomImage;
     string? zoomFile;
     int width,height,slide;
@@ -36,12 +38,19 @@ internal unsafe sealed class NativeCanvas : IDisposable
     InkPoint cursor=new(.5f,.5f);
     InkPoint? regionStart,regionEnd;
     List<InkPoint>? stroke;
+    float strokeWidth;
+    uint strokeArgb;
+    bool strokeOverflow,erased;
+    int strokeLimit;
     readonly List<(InkPoint P,long At)> trail=[];
     uint color=0xffdc2626;
+    float widthRatio=.006f;
     InkMode mode;
     internal nint Handle=>hwnd;
     internal InkMode Mode=>mode;
-    internal bool Failed=>book.Failed;
+    internal bool CanUndo=>slide>0&&book.Page(slide).CanUndo;
+    internal bool CanRedo=>slide>0&&book.Page(slide).CanRedo;
+    internal float WidthRatio=>widthRatio;
     internal int CurrentPage=>slide;
     internal bool Visible=>visible;
     internal int StrokeCount=>slide>0?book.Page(slide).Strokes.Count:0;
@@ -54,9 +63,9 @@ internal unsafe sealed class NativeCanvas : IDisposable
         fixed(char* name="Fenbi.NativeInk.v2"){cls.ClassName=(nint)name;atom=RegisterClassExW(ref cls);}
         if(atom==0)throw new InvalidOperationException("无法注册原生墨迹窗口");
     }
-    internal NativeCanvas(nint target,InkBook book,bool board=false)
+    internal NativeCanvas(nint target,InkBook book,bool board=false,Action<string>? capacityNotice=null,Action? changed=null)
     {
-        Init();this.owner=target;this.book=book;this.board=board;
+        Init();this.owner=target;this.book=book;this.board=board;this.capacityNotice=capacityNotice;this.changed=changed;
         if(target==0||!PptWindows.IsWindow(target))throw new InvalidOperationException("放映窗口已结束");
         hwnd=CreateWindowExW(Layered|ToolWindow|NoActivate|Transparent,(nint)atom,board?"Fenbi 原生白板":"Fenbi 原生墨迹",0x80000000,0,0,1,1,target,0,GetModuleHandleW(null),0);
         if(hwnd==0)throw new InvalidOperationException("无法创建原生墨迹层");
@@ -68,24 +77,37 @@ internal unsafe sealed class NativeCanvas : IDisposable
         bool pageChanged=page!=slide;
         if(pageChanged)
         {
-            if(slide>0){Finish();book.Page(slide).Save();}
+            if(slide>0)EndPointer();
             slide=page;ClearTransient();if(mode is InkMode.Region or InkMode.Zoom or InkMode.Laser or InkMode.Spotlight or InkMode.Curtain)mode=InkMode.Browse;
         }
-        if(hide||page<=0||next.Width<1||next.Height<1||!PptWindows.IsWindow(owner)){Hide();return;}
-        if((long)next.Width*next.Height>10_000_000){Hide();return;}
+        if(hide||page<=0||next.Width<1||next.Height<1||!PptWindows.IsWindow(owner)){Hide();if(pageChanged)NotifyChanged();return;}
+        if((long)next.Width*next.Height>10_000_000){Hide();if(pageChanged)NotifyChanged();return;}
         bool redraw=next!=bounds||!visible||pageChanged;
         bounds=next;
         if(width!=next.Width||height!=next.Height){Resize(next.Width,next.Height);redraw=true;}
         ApplyMode();
         if(redraw){Draw();ShowWindow(hwnd,4);visible=true;}
         else if(mode==InkMode.Laser&&trail.Count>0){trail.RemoveAll(t=>Environment.TickCount64-t.At>900);Draw();}
+        if(pageChanged)NotifyChanged();
     }
-    internal void Hide(){if(!visible)return;Finish();if(GetCapture()==hwnd)ReleaseCapture();pointer=0;ShowWindow(hwnd,0);visible=false;}
-    internal void Switch(InkMode next,uint argb=0xffdc2626)
+    internal void Hide(){if(!visible)return;EndPointer();ShowWindow(hwnd,0);visible=false;}
+    void EndPointer(){Finish();pointer=0;if(GetCapture()==hwnd)ReleaseCapture();}
+    internal void Switch(InkMode next,uint argb=0xffdc2626,float? widthRatio=null)
     {
         if(disposed)return;
-        Finish();ClearTransient();color=argb;mode=next;ApplyMode();if(visible)Draw();
+        EndPointer();ClearTransient();
+        if(next is InkMode.Pen or InkMode.Highlighter)SetPenStyle(argb,widthRatio??(next==InkMode.Highlighter?.025f:.006f));
+        var old=mode;mode=next;ApplyMode();if(visible)Draw();
+        if(old!=mode)NotifyChanged();
     }
+    internal void SetPenStyle(uint argb,float widthRatio)
+    {
+        if(!float.IsFinite(widthRatio)||widthRatio<=0||widthRatio>.06f)throw new ArgumentOutOfRangeException(nameof(widthRatio));
+        color=argb|0xff000000;
+        this.widthRatio=widthRatio;
+        // The in-flight stroke retains the style captured when the pointer went down.
+    }
+    void NotifyChanged(){if(!disposed)changed?.Invoke();}
     void ApplyMode()
     {
         long style=GetWindowLongPtrW(hwnd,-20).ToInt64();
@@ -105,9 +127,9 @@ internal unsafe sealed class NativeCanvas : IDisposable
         if(GdipLoadImageFromFile(exclusiveTemp,out zoomImage)!=0){Switch(InkMode.Browse);throw new IOException("无法读取幻灯片图像");}
         zoomFile=exclusiveTemp;
     }
-    internal void Clear(){if(slide>0){book.Page(slide).Clear();Draw();}}
-    internal void Undo(){if(slide>0){book.Page(slide).Undo();Draw();}}
-    internal void Redo(){if(slide>0){book.Page(slide).Redo();Draw();}}
+    internal void Clear(){if(slide>0){Finish();var page=book.Page(slide);if(page.Strokes.Count>0){page.Clear();Draw();NotifyChanged();}}}
+    internal void Undo(){if(slide>0){Finish();var page=book.Page(slide);if(page.CanUndo){page.Undo();Draw();NotifyChanged();}}}
+    internal void Redo(){if(slide>0){Finish();var page=book.Page(slide);if(page.CanRedo){page.Redo();Draw();NotifyChanged();}}}
     void Resize(int w,int h)
     {
         ReleaseBuffer();width=w;height=h;dc=CreateCompatibleDC(0);
@@ -141,7 +163,7 @@ internal unsafe sealed class NativeCanvas : IDisposable
     static void RenderStroke(nint g,InkStroke s,int w,int h)
     {
         float px=s.Width*h;
-        if(s.Points.Count==1){var p=s.Points[0];Fill(g,s.Argb,p.X*w-px/2,p.Y*h-px/2,px,px,true);return;}
+        if(s.Points.Count==1){var p=s.Points[0];if((s.Argb>>24)==255)px*=.35f+.65f*p.Pressure;Fill(g,s.Argb,p.X*w-px/2,p.Y*h-px/2,px,px,true);return;}
         // Stroke alpha is composed once per polyline for an even highlighter, not compounded at every sample.
         if((s.Argb>>24)==255&&s.Points.Any(p=>p.Pressure<.99f)){for(int i=1;i<s.Points.Count;i++){var a=s.Points[i-1];var b=s.Points[i];float pressure=.35f+.65f*(a.Pressure+b.Pressure)/2;Line(g,s.Argb,px*pressure,a.X*w,a.Y*h,b.X*w,b.Y*h);}return;}
         var points=System.Buffers.ArrayPool<FPoint>.Shared.Rent(s.Points.Count);
@@ -165,7 +187,7 @@ internal unsafe sealed class NativeCanvas : IDisposable
         else
         {
             foreach(var s in book.Page(slide).Strokes)RenderStroke(graphics,s,width,height);
-            if(stroke is {Count:>0})RenderStroke(graphics,new(mode==InkMode.Highlighter?(color&0xffffff)|0x65000000:color,mode==InkMode.Highlighter?.025f:.006f,stroke),width,height);
+            if(stroke is {Count:>0})RenderStroke(graphics,new(strokeArgb,strokeWidth,stroke),width,height);
             float cx=cursor.X*width,cy=cursor.Y*height;
             if(mode==InkMode.Spotlight)
             {
@@ -193,6 +215,7 @@ internal unsafe sealed class NativeCanvas : IDisposable
     internal void SavePng(string output,string? slideFile)
     {
         if(slide<=0)throw new InvalidOperationException("没有当前页");
+        Finish();if(visible)Draw();
         nint img=0,bmp=0,g=0;
         int w=1600,h=Math.Max(1,(int)(1600d*height/Math.Max(1,width)));
         try
@@ -210,20 +233,31 @@ internal unsafe sealed class NativeCanvas : IDisposable
     void Input(int kind,int x,int y,float pressure=1)
     {
         if(slide<=0||mode==InkMode.Browse)return;
-        if(kind==1&&!drawing&&mode is InkMode.Pen or InkMode.Highlighter or InkMode.Eraser)return;
+        if(kind==1&&!drawing&&(mode is InkMode.Pen or InkMode.Highlighter or InkMode.Eraser))return;
         cursor=PointAt(x,y,pressure);
         if(kind==0)
         {
+            if(drawing)Finish();
             drawing=true;
-            if(mode is InkMode.Pen or InkMode.Highlighter)stroke=[cursor];
+            if(mode is InkMode.Pen or InkMode.Highlighter)
+            {
+                stroke=[cursor];strokeArgb=mode==InkMode.Highlighter?(color&0xffffff)|0x65000000:color;strokeWidth=widthRatio;
+                strokeLimit=InkBook.MaxPoints-book.Page(slide).PointCount;
+                strokeOverflow=strokeLimit<1;
+            }
+            else if(mode==InkMode.Eraser){book.Page(slide).BeginErase();erased=false;}
             else if(mode==InkMode.Region)regionStart=regionEnd=cursor;
             else if(mode==InkMode.Zoom){Switch(InkMode.Browse);return;}
             else if(mode==InkMode.Laser)trail.Clear();
         }
         if(drawing)
         {
-            if(stroke!=null&&stroke.Count<3000&&(stroke.Count==0||Math.Abs(stroke[^1].X-cursor.X)+Math.Abs(stroke[^1].Y-cursor.Y)>.0007))stroke.Add(cursor);
-            if(mode==InkMode.Eraser)book.Page(slide).Erase(cursor,width/(float)Math.Max(1,height));
+            if(stroke!=null&&(Math.Abs(stroke[^1].X-cursor.X)+Math.Abs(stroke[^1].Y-cursor.Y)>.0007))
+            {
+                if(stroke.Count<strokeLimit)stroke.Add(cursor);
+                else strokeOverflow=true;
+            }
+            if(mode==InkMode.Eraser)erased|=book.Page(slide).Erase(cursor,width/(float)Math.Max(1,height));
             if(mode==InkMode.Curtain)curtain=cursor.Y;
             if(mode==InkMode.Region)regionEnd=cursor;
             if(mode==InkMode.Laser){trail.Add((cursor,Environment.TickCount64));if(trail.Count>100)trail.RemoveAt(0);}
@@ -235,9 +269,16 @@ internal unsafe sealed class NativeCanvas : IDisposable
     {
         if(!drawing&&stroke==null)return;
         drawing=false;
-        if(stroke is {Count:>0}&&slide>0)book.Page(slide).Add(new(mode==InkMode.Highlighter?(color&0xffffff)|0x65000000:color,mode==InkMode.Highlighter?.025f:.006f,stroke));
-        stroke=null;
-        if(mode==InkMode.Region&&regionStart is InkPoint a&&regionEnd is InkPoint b&&Math.Abs(a.X-b.X)>.02&&Math.Abs(a.Y-b.Y)>.02&&zoomImage!=0)mode=InkMode.Zoom;
+        bool notify=false;
+        if(stroke is {Count:>0}&&slide>0)
+        {
+            notify=!strokeOverflow&&book.Page(slide).Add(new(strokeArgb,strokeWidth,stroke));
+            if(!notify&&!disposed)capacityNotice?.Invoke("本页笔迹已达容量上限，该笔未记录。");
+        }
+        stroke=null;strokeOverflow=false;
+        if(mode==InkMode.Eraser&&slide>0){book.Page(slide).EndErase();notify|=erased;erased=false;}
+        if(mode==InkMode.Region&&regionStart is InkPoint a&&regionEnd is InkPoint b&&Math.Abs(a.X-b.X)>.02&&Math.Abs(a.Y-b.Y)>.02&&zoomImage!=0){mode=InkMode.Zoom;notify=true;}
+        if(notify)NotifyChanged();
     }
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
     static nint WndProc(nint h,uint msg,nint wp,nint lp)
@@ -269,13 +310,13 @@ internal unsafe sealed class NativeCanvas : IDisposable
                 if(msg==0x202)ReleaseCapture();
                 return 0;
             }
-            if(msg is 0x215 or 0x24c or 0x1f){self.Finish();self.pointer=0;return 0;}
+            if(msg is 0x215 or 0x24c or 0x1f){self.Finish();self.pointer=0;if(self.visible)self.Draw();return 0;}
         }catch{try{self.Hide();}catch{}}
         return DefWindowProcW(h,msg,wp,lp);
     }
     public void Dispose()
     {
-        if(disposed)return;disposed=true;Finish();book.Flush();ClearTransient();instances.Remove(hwnd);
+        if(disposed)return;disposed=true;EndPointer();ClearTransient();instances.Remove(hwnd);
         if(hwnd!=0){DestroyWindow(hwnd);hwnd=0;}ReleaseBuffer();
     }
     [StructLayout(LayoutKind.Sequential)] struct WndClass{public uint Size,Style;public nint Proc;public int ClsExtra,WndExtra;public nint Instance,Icon,Cursor,Background,MenuName,ClassName,SmallIcon;}

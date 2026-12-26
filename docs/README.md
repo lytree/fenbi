@@ -96,3 +96,5 @@
 - [讲解交换格式 V1.0（设计草案）](design/lesson-exchange/README.md)
 
 - [56 · Web 与 Android 切题动效](56-Web与Android切题动效.md)
+- [57 · Windows 独立放映批注会话（当前指南）](57-Windows独立放映批注会话.md)
+- [58 · Android 左右分屏解析区扩宽](58-Android分屏解析区扩宽.md)
