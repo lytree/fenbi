@@ -1,0 +1,134 @@
+import { defineComponent } from 'vue'
+import QuestionCard from './QuestionCard'
+import QTextField from '../common/QTextField'
+import type { Group } from '../../types'
+import {
+  addQuestionToGroup, currentQuestions, focusQuestion, groupAt, refreshGroups,
+  setGroupMaterial, state, visibleIndexes,
+} from '../../store'
+
+/**
+ * 材料模式：以「一片材料 → 多道小题」为单位编辑，而不是按题平铺。
+ *
+ * 数据口径不变：材料仍然逐行复制到组内每道题（App 靠连续且相同的 material 派生材料组），
+ * 这里只是把「改材料」和「改小题」放在同一个块里，省得在列表里上下翻找组头。
+ * 独立题（没有材料）照常夹在卷面顺序里，不会被藏起来。
+ */
+export default defineComponent({
+  name: 'MaterialList',
+  setup() {
+    /** 材料正文以题上的实际值为准：连续输入时分组还没重算，组快照里的 material 是旧的 */
+    const materialText = (g: Group) => currentQuestions()[g.start]?.material ?? g.material
+
+    /** 加完小题滚到那张卡：组里题一多，新题会落在块底部、看不见 */
+    const addSub = (start: number) => {
+      const q = addQuestionToGroup(start)
+      if (!q) return
+      const at = currentQuestions().findIndex((x) => x._uid === q._uid)
+      if (at >= 0) focusQuestion(at)
+    }
+
+    return () => {
+      if (!state.paper) return null
+      const qs = currentQuestions()
+      if (!qs.length) {
+        return (
+          <div class="pv-empty" style="padding:48px 10px">
+            这份卷还没有题目。<br />
+            点右上「＋ 新题」，或者用「批量粘贴」把一段题目贴进来。
+          </div>
+        )
+      }
+
+      const indexes = visibleIndexes()
+      if (!indexes.length) {
+        return <div class="pv-empty" style="padding:40px 10px">没有符合筛选条件的题目</div>
+      }
+
+      const nodes: any[] = [
+        <div class="mat-hint">
+          按材料成块编辑：上方改材料（组内小题自动同步），下方加 / 改小题。发布时材料仍写进每道小题。
+        </div>,
+      ]
+      const done = new Set<number>()
+      let materialNo = 0
+
+      for (const i of indexes) {
+        if (done.has(i)) continue
+        const g = groupAt(state.groups, i)
+
+        if (!g) {
+          done.add(i)
+          nodes.push(
+            <section class="mat-solo" key={`solo-${qs[i]._uid}`}>
+              <div class="mb-head">
+                <span class="ms-no">独立题目</span>
+                <span class="mb-meta">第 {i + 1} 题 · 无材料</span>
+              </div>
+              <QuestionCard question={qs[i]} index={i} group={null} />
+            </section>,
+          )
+          continue
+        }
+
+        materialNo += 1
+        const members = indexes.filter((x) => x >= g.start && x <= g.end)
+        members.forEach((x) => done.add(x))
+
+        nodes.push(
+          <section class="mat-block" data-material-start={g.start} key={`mat-${g.start}`}>
+            <div class="mb-head">
+              <span class="mb-no">材料 {materialNo}</span>
+              <span class="mb-meta">
+                第 {g.start + 1}–{g.end + 1} 题 · {g.end - g.start + 1} 题共用
+              </span>
+              {members.length < g.end - g.start + 1
+                ? <span class="mb-meta sift">筛出 {members.length} 题</span>
+                : null}
+              <span class="grow"></span>
+              <button
+                class="primary sm"
+                title="在这则材料的末尾加一道小题，材料自动共用"
+                onClick={() => addSub(g.start)}
+              >
+                ＋ 加小题
+              </button>
+            </div>
+
+            {/* 材料正文与它带的小题整体右缩一级、共用左侧一道脊线：
+                材料标签是父节点（一级），正文和子题是二级，缩进把归属关系画出来 */}
+            <div class="mb-nest">
+              <QTextField
+                modelValue={materialText(g)}
+                profile="block"
+                rows={6}
+                inputClass="mb-text"
+                previewClass="mb-preview"
+                legacyPreviewToggle
+                ariaLabel={`第 ${g.start + 1} 题组材料`}
+                dataField={`material-${g.start}`}
+                placeholder="材料正文：支持公式、表格、标题、列表和图片，截图可直接粘贴"
+                onUpdate:modelValue={(value: string) => {
+                  // 先只改题上的文本；分组等失焦再重算，避免删空时整块消失
+                  setGroupMaterial(g.start, value, false)
+                }}
+                onBlur={() => refreshGroups()}
+              />
+
+              <div class="mb-subhead">
+                <span class="t">小题 {members.length} 道</span>
+                <span class="mini-hint">材料只在这里维护，发布时写进组内每道小题</span>
+              </div>
+
+              {members.map((x) => (
+                <QuestionCard key={qs[x]._uid} question={qs[x]} index={x} group={g} />
+              ))}
+            </div>
+          </section>,
+        )
+      }
+
+      return nodes
+    }
+  },
+})

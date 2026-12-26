@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import CompletenessPane from '../components/CompletenessPane'
+import CompletenessPane from '../components/editor/CompletenessPane'
 
 const api = vi.hoisted(() => ({
   libraries: vi.fn(),
@@ -12,8 +12,8 @@ const api = vi.hoisted(() => ({
   batch: vi.fn(),
 }))
 
-vi.mock('../server-api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../server-api')>()
+vi.mock('../shared/api/server-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../shared/api/server-api')>()
   return {
     ...actual,
     loadServerSession: () => ({ baseUrl: 'http://localhost', token: 't', identifier: 'editor' }),

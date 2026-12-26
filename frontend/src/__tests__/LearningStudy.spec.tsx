@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import * as platform from '../platform'
+import * as platform from '../shared/core/platform'
 import type { Question, Sheet } from '../types'
-import type { LearningRecordSummary } from '../learning-api'
+import type { LearningRecordSummary } from '../features/learning/learning-api'
 
 const mocks = vi.hoisted(() => ({
   records: vi.fn(),
@@ -13,20 +13,20 @@ const mocks = vi.hoisted(() => ({
   serverMode: vi.fn(() => false),
 }))
 
-vi.mock('../learning-api', () => ({ learningApi: { records: mocks.records, record: mocks.record } }))
-vi.mock('../api', () => ({ serverMode: mocks.serverMode }))
-vi.mock('../paper-store', () => ({
+vi.mock('../features/learning/learning-api', () => ({ learningApi: { records: mocks.records, record: mocks.record } }))
+vi.mock('../shared/api/api', () => ({ serverMode: mocks.serverMode }))
+vi.mock('../features/editor/paper-store', () => ({
   loadQuestionSheetsForGids: mocks.loadSheets,
   toast: vi.fn(),
 }))
-vi.mock('../attempt-package', () => ({ downloadAttemptPackage: mocks.download }))
-vi.mock('../review', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../review')>()
+vi.mock('../features/exam/attempt-package', () => ({ downloadAttemptPackage: mocks.download }))
+vi.mock('../features/learning/review', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/learning/review')>()
   return { ...actual, syncReviewFromServer: mocks.syncReview }
 })
 
-import LearningStudy from '../components/LearningStudy'
-import { emptyReviewData, saveReviewData } from '../review'
+import LearningStudy from '../components/learning/LearningStudy'
+import { emptyReviewData, saveReviewData } from '../features/learning/review'
 
 const NOW = new Date(2026, 11, 10, 12, 0, 0).getTime()
 

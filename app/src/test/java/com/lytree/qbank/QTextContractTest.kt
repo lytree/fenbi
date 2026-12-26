@@ -1,6 +1,6 @@
 package com.lytree.qbank
 
-import com.lytree.qbank.ui.QTextParser
+import com.lytree.qbank.ui.render.QTextParser
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clientApi } from '../client-api'
+import { clientApi } from '../shared/api/client-api'
 import { moveSheet, reorderSets, state, ui } from '../store'
 import type { PaperSetInfo } from '../types'
 

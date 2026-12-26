@@ -8,7 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.InkOverlay
+import com.lytree.qbank.ui.annotation.InkOverlay
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -213,7 +213,7 @@ class InkPersistenceTest {
 
     private fun inkRows(recordId: Long, targetId: Long): Int =
         db.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM record_inks WHERE record_id = ? AND kind = ? AND target_id = ?",
+            "SELECT COUNT(*) FROM record_inks WHERE deleted_at = 0 AND record_id = ? AND kind = ? AND target_id = ?",
             arrayOf(recordId.toString(), QBankDb.INK_KIND_QUESTION, targetId.toString())
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 

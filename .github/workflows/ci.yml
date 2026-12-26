@@ -79,6 +79,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
+      - name: 检查项目目录和当前文档链接
+        run: node tools/check-project-layout.mjs
+
       - name: 安装依赖
         working-directory: frontend
         run: pnpm install --frozen-lockfile
@@ -152,6 +155,21 @@ jobs:
     needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # 学习同步仅使用此作业的合成数据库，并为每次测试创建随机 schema。
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fenbi_study_test
+          POSTGRES_PASSWORD: fenbi_ci_synthetic
+          POSTGRES_DB: fenbi_study_qa
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U fenbi_study_test -d fenbi_study_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
 
     steps:
       - name: 检出代码
@@ -202,6 +220,7 @@ jobs:
       - name: 运行共享契约测试
         env:
           QBANK_REQUIRE_RENDERING: '1'
+          QBANK_STUDY_TEST_POSTGRES: 'Host=127.0.0.1;Port=55432;Database=fenbi_study_qa;Username=fenbi_study_test;Password=fenbi_ci_synthetic;Pooling=false'
         run: dotnet test tests/QBank.Server.ContractTests/QBank.Server.ContractTests.csproj --nologo -p:RenderingRid=linux-x64
 
       # 顺带验证发布路径可用（wwwroot/editor 会被一起打进去）
@@ -479,6 +498,40 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  lecture-desktop:
+    name: NativeAOT PPT 助手 Windows 回归
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 安装 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: 离屏导出与历史数据契约测试
+        run: dotnet run --project tests/QBank.Lecture.Desktop.Tests/QBank.Lecture.Desktop.Tests.csproj -c Release
+      - name: 发布独立讲题项目
+        run: dotnet publish src/QBank.Lecture.Assistant/QBank.Lecture.Assistant.csproj -c Release -r win-x64 -p:PublishProfile=WinX64Native -o out/lecture-desktop
+      - name: NativeAOT 原生墨迹与 UI 自检
+        shell: pwsh
+        run: ./tools/package/test-lecture-native.ps1 -Executable out/lecture-desktop/QBank.Lecture.exe -EvidenceDirectory out/lecture-native-evidence
+      - name: 上传原生自检证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-lecture-native-evidence-${{ github.sha }}
+          path: out/lecture-native-evidence
+          if-no-files-found: warn
+          retention-days: 14
+      - name: 上传讲题工具
+        uses: actions/upload-artifact@v4
+        with:
+          name: qbank-lecture-windows-${{ github.sha }}
+          path: out/lecture-desktop
+          if-no-files-found: error
+          retention-days: 14
+
   admin:
     name: 桌面管理端 + 服务端同目录构建（Windows）
     runs-on: windows-latest
@@ -555,6 +608,17 @@ jobs:
 
       - name: 编译 debug APK
         run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: 缓存已校验的 Robolectric SDK35 镜像
+        if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-12650502-i7
+          key: robolectric-sdk35-15-robolectric-12650502-i7-sha512-v1
+
+      - name: 预取并校验 Robolectric 镜像
+        if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
+        run: bash tools/ci/prepare-robolectric.sh
 
       - name: 单元测试
         if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
@@ -635,16 +699,27 @@ jobs:
       - name: 赋执行权限
         run: chmod +x gradlew
 
-      - name: 仪器测试（API 34 模拟器）
+      # Compile before booting Android to avoid stressing the launcher during a cold Gradle build.
+      - name: 预构建仪器测试 APK
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: 仪器测试（API 34 AOSP 模拟器）
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          # The app uses local data and standard Android APIs; CI #341 showed a Pixel Launcher ANR covering test activities.
+          target: default
           arch: x86_64
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+          script: |
+            adb wait-for-device
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb shell svc power stayon true
+            adb shell getprop ro.build.version.sdk
+            bash tools/ci/android-instrumentation.sh
 
       - name: 上传仪器测试报告
         if: always()
@@ -654,5 +729,6 @@ jobs:
           path: |
             app/build/outputs/androidTest-results/connected
             app/build/reports/androidTests/connected
+            app/build/ci-android-diagnostics
           if-no-files-found: ignore
           retention-days: 7

@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { judgeOne,newResponse } from '../exam'
+import { judgeOne,newResponse } from '../features/exam/exam'
 import { blankQuestion } from '../store'
-import { gradeSuggestion } from '../grading-evidence'
-import { scoringBasisLabel, referenceAnswerFallback } from '../spec'
+import { gradeSuggestion } from '../features/editor/grading-evidence'
+import { scoringBasisLabel, referenceAnswerFallback } from '../shared/domain/spec'
 describe('跨端评分审计回归',()=>{
   it('多选少选默认不得分',()=>{
     const q=blankQuestion('multi');q.answer='A,C';q.score=4;

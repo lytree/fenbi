@@ -205,6 +205,20 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- 横屏多题的题卡边距随窗口方向重算。 -->
+    <TextView
+        android:id="@+id/tvPace"
+        android:layout_width="0dp"
+        android:layout_height="28dp"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="@color/fb_text_secondary"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/examInfo"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/questionList"
         android:layout_width="0dp"
@@ -215,7 +229,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo" />
+        app:layout_constraintTop_toBottomOf="@id/tvPace" />
 
     <!-- ===== 单题浏览：左右滑动切题（宽度规则同上，同样不设上限） ===== -->
     <androidx.viewpager2.widget.ViewPager2
@@ -226,7 +240,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo" />
+        app:layout_constraintTop_toBottomOf="@id/tvPace" />
 
     <!-- ===== 弹出材料：就地左右分屏（左材料 / 右整组题，中间手柄可左右拖动） =====
          对齐粉笔资料分析：弹出材料不是另开一页，而是把当前这组题的版式就地切成左右两栏，
@@ -240,7 +254,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo">
+        app:layout_constraintTop_toBottomOf="@id/tvPace">
 
         <!-- 左栏：材料，可收起（weight 1000 = 与右栏按比例分） -->
         <LinearLayout
@@ -353,14 +367,14 @@
 
     <!-- ===== 遮盖层（可写） =====
          写画模式打开时才铺遮盖纸、拦触摸、画笔迹；退出（确认）后笔迹不再显示在题目上 -->
-    <com.lytree.qbank.ui.InkOverlay
+    <com.lytree.qbank.ui.annotation.InkOverlay
         android:id="@+id/inkOverlay"
         android:layout_width="0dp"
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo" />
+        app:layout_constraintTop_toBottomOf="@id/tvPace" />
 
     <!-- ===== 更多面板（字号 / 日夜 / 浏览模式） ===== -->
     <!-- 面板内容随触控热区变大后可能超过小屏高度：外层用滚动容器兜底，
@@ -380,7 +394,7 @@
         app:layout_constraintVertical_bias="0"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/examInfo"
+        app:layout_constraintTop_toBottomOf="@id/tvPace"
         tools:visibility="visible">
 
     <LinearLayout
@@ -475,10 +489,10 @@
                 style="@style/FbCaption"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="自动展示下一题"
+                android:text="答完自动下一题（单选／判断）"
                 android:textColor="@color/fb_text_primary" />
 
-            <com.lytree.qbank.ui.FbSwitchView
+            <com.lytree.qbank.ui.widget.FbSwitchView
                 android:id="@+id/switchAutoNext"
                 style="@style/FbSwitch" />
         </LinearLayout>
@@ -517,7 +531,7 @@
                     android:text="@string/more_ink_mode"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchInkMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -539,7 +553,7 @@
                     android:text="@string/more_practice_mode"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchPracticeMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -561,7 +575,7 @@
                     android:text="紧凑模式"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchCompactMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -583,7 +597,7 @@
                     android:text="背题模式（只看答案）"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchReciteMode"
                     style="@style/FbSwitch" />
             </LinearLayout>
@@ -605,7 +619,7 @@
                     android:text="随机题序：打乱大题/材料组，组内小题不变；续做保持本题序"
                     android:textColor="@color/fb_text_primary" />
 
-                <com.lytree.qbank.ui.FbSwitchView
+                <com.lytree.qbank.ui.widget.FbSwitchView
                     android:id="@+id/switchRandomOrder"
                     style="@style/FbSwitch" />
             </LinearLayout>

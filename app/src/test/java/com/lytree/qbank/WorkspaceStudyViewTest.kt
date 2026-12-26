@@ -5,9 +5,9 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import androidx.core.view.descendants
-import com.lytree.qbank.data.ReciteOffline
+import com.lytree.qbank.data.recite.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbTitleBar
 import com.lytree.qbank.ui.recite.WorkspaceStudyView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -24,14 +24,14 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lytree.qbank.R
-import com.lytree.qbank.data.ReciteRepository
+import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.data.model.ReciteCard
 import com.lytree.qbank.data.model.ReciteCatalog
 import com.lytree.qbank.data.model.ReciteCategory
 import com.lytree.qbank.data.model.ReciteSubject
 import com.lytree.qbank.databinding.FragmentReciteBinding
-import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.widget.FbTitleBar
 import java.text.Collator
 import java.util.Locale
 import kotlin.math.abs

@@ -16,6 +16,8 @@ import java.util.UUID
 class SyncEngine(
     private val db: QBankDb,
     private val deviceId: String = "",
+    private val pushTransport: suspend (CloudSync.Session, JSONArray, String, String) -> List<CloudSync.PushOutcome> =
+        { session, items, key, device -> CloudSync.push(session, items, key, device) },
 ) {
     data class Report(
         val pushed: Int,
@@ -30,13 +32,14 @@ class SyncEngine(
         "review_event", "review_preference", "record_tombstone",
     )
 
-    suspend fun sync(session: CloudSync.Session): Report {
+    suspend fun sync(session: CloudSync.Session, pushOnly: Boolean = false): Report {
         db.ensureSyncSchema()
         // 收藏 / 笔记已改为纯本地，清掉旧版本可能留下的待上行记录
         db.purgePendingChanges(listOf("note", "favorite"))
         val errors = ArrayList<String>()
+        db.prepareRecordSyncQueue()
         val pushResult = pushPending(session, errors)
-        val pullResult = pullChanges(session, errors)
+        val pullResult = if (pushOnly || errors.isNotEmpty()) 0 else pullChanges(session, errors)
         return Report(
             pushed = pushResult.first,
             pulled = pullResult,
@@ -56,86 +59,122 @@ class SyncEngine(
         var conflicts = 0
         var guard = 0
         while (guard++ < 100) {
-            val pending = db.pendingChanges(200, pushable)
+            // The server requires the parent record before any item, draft or answer.
+            // Separate requests also allow a merged parent gid to be applied before building children.
+            val parents = db.pendingChanges(200, listOf("record"))
+            val pending = parents.ifEmpty { db.pendingChanges(200, pushable.filter { it != "record" }) }
             if (pending.isEmpty()) break
-            // 同一实体同一 gid 只上行最后一次；记录逐题再按本地记录 id 区分
             val groups = pending.groupBy {
-                Triple(it.entity, it.gid, if (it.entity == "record_answer") it.localId else 0L)
+                Triple(it.entity, it.localId, if (it.entity in listOf("record_answer", "record_item", "draft_answer")) it.refId else 0L)
+                    .let { key -> if (it.entity in listOf("record", "record_answer", "record_item", "draft_answer")) key
+                    else Triple(it.entity + ":" + it.gid, it.localId, 0L) }
             }
             val items = JSONArray()
             val groupList = ArrayList<List<SyncChange>>()
+            val revKeys = ArrayList<String>()
             groups.values.forEach { group ->
-                if (group.isEmpty()) return@forEach
                 val change = group.last()
                 val item = buildItem(change)
                 if (item == null) {
-                    db.markChangesPushed(group.map { it.id })
-                    errors.add("${change.entity} ${change.gid}：本地数据缺失，已跳过")
+                    // A deleted record or closed draft has no payload; its tombstone/answer is a separate change.
+                    if (change.entity in listOf("record", "record_answer", "record_item") &&
+                        db.recordById(change.localId) != null) {
+                        errors.add("${change.entity} ${change.gid}: 本地载荷缺失，保留待同步")
+                    } else {
+                        db.markChangesPushed(group.map { it.id })
+                    }
                     return@forEach
                 }
                 items.put(item)
                 groupList.add(group)
+                revKeys.add(revisionKey(change, item.getJSONObject("payload")))
             }
-            if (items.length() == 0) break
-
+            if (items.length() == 0) { if (errors.isNotEmpty()) break else continue }
             val outcomes = try {
-                CloudSync.push(session, items, UUID.randomUUID().toString(), deviceId)
+                pushTransport(session, items, UUID.randomUUID().toString(), deviceId)
             } catch (e: Exception) {
-                errors.add("上行失败：${e.message ?: e.javaClass.simpleName}")
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                errors.add("上行失败： ${e.message ?: e.javaClass.simpleName}")
                 break
             }
-            outcomes.forEachIndexed { index, outcome ->
-                val group = groupList.getOrNull(index) ?: return@forEachIndexed
+            val results = outcomes.associateBy { it.index }
+            var retry = false
+            groupList.forEachIndexed { index, group ->
                 val change = group.last()
-                when (outcome.status) {
+                val key = revKeys[index]
+                val outcome = results[index]
+                when (outcome?.status) {
                     "applied", "merged" -> {
                         db.markChangesPushed(group.map { it.id })
-                        db.setSyncRev(change.entity, change.gid, outcome.rev)
+                        db.setSyncRev(change.entity, key, outcome.rev)
                         if (change.entity == "record") {
                             val serverGid = outcome.value?.optString("recordGid").orEmpty()
                             if (serverGid.isNotBlank() && serverGid != change.gid) {
                                 db.remapRecordGid(change.localId, serverGid)
+                                db.setSyncRev("record", serverGid, outcome.rev)
                             }
                         }
                         pushed++
                     }
                     "conflict" -> {
-                        if (change.entity == "draft_answer") {
-                            // 跨设备同题草稿冲突：本机是用户刚输入的内容，不能静默丢。
-                            // 采用服务端 rev 作为新基线、保留 dirty，下次同步用本机值覆盖；
-                            // 本机/云端内容都由服务端 drafts[] 可查，设置页会显示冲突条数。
-                            db.setSyncRev(change.entity, change.gid, outcome.serverRev)
-                            errors.add("草稿 ${change.gid}：云端版本较新，已保留本机，将在下次同步覆盖")
-                        } else {
-                            // 记录/答案冲突立即合并服务端成绩；不能只记 rev 后把本地变更标记完成。
-                            if (change.entity == "record_answer") {
-                                outcome.serverPayload?.let { applyRemote(cloudChange(change, it, outcome.serverRev)) }
-                            } else if (change.entity == "record") {
-                                outcome.serverPayload?.let { applyRemote(cloudChange(change, it, outcome.serverRev)) }
-                            }
-                            // 内容实体冲突仍以服务端为准，避免误覆盖其他设备的结构化编辑。
-                            db.markChangesPushed(group.map { it.id })
-                            db.setSyncRev(change.entity, change.gid, outcome.serverRev)
-                        }
                         conflicts++
+
+                        val server = outcome.serverPayload
+                        val local = items.getJSONObject(index).getJSONObject("payload")
+                        if (change.entity == "record" && server != null &&
+                            local.optString("clientSessionId").isNotBlank() &&
+                            local.optString("clientSessionId") == server.optString("clientSessionId") &&
+                            local.optString("status") == "done" && server.optString("status") == "ongoing") {
+                            // A response may have been lost while posting the ongoing header. Keep the submitted version.
+                            db.setSyncRev(change.entity, key, outcome.serverRev)
+                            retry = true
+                        } else if (outcome.serverRev == 0 && server == null) {
+                            // A stale legacy base revision must not silently discard an uncreated row.
+                            db.setSyncRev(change.entity, key, outcome.serverRev)
+                            retry = true
+                        } else if (change.entity == "record_answer" && server != null &&
+                            server.optString("userAnswer") == local.optString("userAnswer")) {
+                            db.setSyncRev(change.entity, key, outcome.serverRev)
+                            applyRemote(cloudChange(change, server, outcome.serverRev))
+                            db.markChangesPushed(group.map { it.id })
+                        } else if (change.entity == "record" && server != null &&
+                            local.optString("clientSessionId") == server.optString("clientSessionId") &&
+                            local.optString("status") == server.optString("status") &&
+                            local.optLong("submittedAt") == server.optLong("submittedAt")) {
+                            db.setSyncRev(change.entity, key, outcome.serverRev)
+                            applyRemote(cloudChange(change, server, outcome.serverRev))
+                            db.markChangesPushed(group.map { it.id })
+                        } else if (change.entity == "record_item" && server != null && server.optInt("position") == local.optInt("position")) {
+                            db.setSyncRev(change.entity, key, outcome.serverRev)
+                            db.markChangesPushed(group.map { it.id })
+                        } else {
+                            errors.add("${change.entity} ${change.gid}: 修订冲突，已保留本地记录")
+                        }
                     }
                     else -> {
-                        db.markChangesPushed(group.map { it.id })
-                        val message = outcome.error?.optString("message").orEmpty()
-                        errors.add("${change.entity} ${change.gid}：${message.ifBlank { outcome.status }}")
+                        // A rejected or 服务端未确认 is not a successful upload.
+                        errors.add("${change.entity} ${change.gid}: ${outcome?.error?.optString("message").orEmpty().ifBlank { outcome?.status ?: "服务端未确认" }}")
                     }
                 }
             }
+            if (errors.isNotEmpty()) break
+            if (retry && pushed == 0 && guard >= 2) { errors.add("同步待重试，已保留本地数据"); break }
         }
         return pushed to conflicts
     }
 
+    private fun revisionKey(change: SyncChange, payload: JSONObject): String =
+        when (change.entity) {
+            "record_answer", "record_item", "draft_answer" ->
+                "${payload.optString("recordGid")}:${payload.optString("questionGid")}"
+            "record" -> db.gidOf("record", change.localId) ?: change.gid
+            else -> change.gid
+        }
     private fun buildItem(change: SyncChange): JSONObject? {
         val item = JSONObject()
             .put("entity", change.entity)
             .put("gid", change.gid)
             .put("op", change.op)
-            .put("baseRev", db.syncRevOf(change.entity, change.gid))
             .put("clientUpdatedAt", change.updatedAt)
         val payload = when (change.entity) {
             "record" -> recordPayload(change.localId) ?: return null
@@ -147,6 +186,13 @@ class SyncEngine(
             "record_tombstone" -> db.tombstoneJson(change.gid) ?: return null
             else -> return null
         }
+        val key = revisionKey(change, payload)
+        item.put("baseRev", db.syncRevOf(change.entity, key))
+        item.put("gid", when (change.entity) {
+            "record_answer" -> payload.optString("questionGid")
+            "record", "record_item", "draft_answer" -> key
+            else -> change.gid
+        })
         return item.put("payload", payload)
     }
 

@@ -80,6 +80,7 @@ object RecordBackup {
                 require(json.peek() == JsonToken.END_DOCUMENT)
             }
             db.purgePendingChanges(listOf("record", "record_answer", "record_item", "draft_answer", "record_tombstone"))
+            db.setSyncState("recordSyncRepairV2", "1")
             sql.setTransactionSuccessful()
         } finally {
             sql.endTransaction()

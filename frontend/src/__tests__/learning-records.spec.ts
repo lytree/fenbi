@@ -1,11 +1,11 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { learningApi, normalizeLearningRecordSummary, restoreRecordBackup, uploadRecordBackup } from '../learning-api'
-import { prepareRecordResume } from '../record-resume'
-import { deleteDraft, loadDraft, saveDraft } from '../exam-draft'
+import { learningApi, normalizeLearningRecordSummary, restoreRecordBackup, uploadRecordBackup } from '../features/learning/learning-api'
+import { prepareRecordResume } from '../features/learning/record-resume'
+import { deleteDraft, loadDraft, saveDraft } from '../features/exam/exam-draft'
 import {
   closeOfflineDatabase, deleteOfflineDatabase, getLocalRecord, listTombstones,
-} from '../offline-db'
+} from '../features/learning/offline-db'
 
 const SESSION_KEY = 'qbank-server-session'
 const session = {

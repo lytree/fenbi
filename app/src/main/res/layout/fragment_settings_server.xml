@@ -7,7 +7,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
@@ -128,6 +128,17 @@
                     android:layout_width="wrap_content"
                     android:layout_marginTop="@dimen/fb_space_4"
                     android:text="退出登录" />
+                <TextView
+                    android:id="@+id/tvLearningClient"
+                    style="@style/FbRowSub"
+                    android:layout_marginTop="@dimen/fb_space_12"
+                    android:text="@string/learning_client_name" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRenameLearningClient"
+                    style="@style/FbTextButton"
+                    android:layout_width="wrap_content"
+                    android:text="@string/learning_client_rename" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

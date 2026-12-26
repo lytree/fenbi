@@ -13,9 +13,9 @@ import com.lytree.qbank.data.ai.AiSettingsStore
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.databinding.FragmentSettingsBinding
-import com.lytree.qbank.ui.AiSettingsDialog
+import com.lytree.qbank.ui.settings.AiSettingsDialog
 import com.lytree.qbank.ui.Refreshable
-import com.lytree.qbank.ui.ScreenAdapt
+import com.lytree.qbank.ui.layout.ScreenAdapt
 import com.lytree.qbank.ui.review.ReviewSettingsFragment
 
 /**

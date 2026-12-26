@@ -1,8 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
-import { serverLogin } from '../server-api'
-import { useWorkspaces } from '../workspaces'
-import WorkspacePage from '../components/WorkspacePage'
+import { serverLogin } from '../shared/api/server-api'
+import { useWorkspaces } from '../features/workspace/workspaces'
+import WorkspacePage from '../components/workspace/WorkspacePage'
 
 // Opt in only for the disposable local database used for emulator verification.
 it.skipIf(!process.env.RECITE_TEST_PASSWORD)('编辑保存后，独立学习会话可增量获取并揭示新释义', async () => {

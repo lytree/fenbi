@@ -35,5 +35,11 @@
     <ProjectReference Include="..\..\src\QBank.Server\QBank.Server.csproj" />
   </ItemGroup>
 
+  <!-- Test the actual Admin parser without starting Avalonia or adding a desktop runtime dependency. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\QBank.Admin\Services\LogBus.cs" Link="Admin\LogBus.cs" />
+    <Compile Include="..\..\src\QBank.Admin\Services\ServerLogParser.cs" Link="Admin\ServerLogParser.cs" />
+  </ItemGroup>
+
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>

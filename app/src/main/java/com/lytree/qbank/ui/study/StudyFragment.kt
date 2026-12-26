@@ -25,7 +25,7 @@ import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.databinding.FragmentStudyBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.record.RecordAdapter
@@ -62,7 +62,6 @@ class StudyFragment : Fragment(), Refreshable {
     private enum class Section { OVERVIEW, REVIEW, RECORDS, PENDING }
 
     private var section = Section.OVERVIEW
-    private val reviewTasksEnabled by lazy { resources.getBoolean(R.bool.review_tasks_enabled) }
     private var reviewMode = "due"
     /** 只按试卷筛选；时间范围固定为「今天」，过往记录去「学习记录」页看 */
     private var recordFilter = StudyRecordFilter()
@@ -83,18 +82,13 @@ class StudyFragment : Fragment(), Refreshable {
 
     /** 列表刷新任务：连续刷新时取消上一次，避免旧结果后到覆盖新结果 */
     private var refreshJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     /** 练习记录已经装进列表的条数（= 下一页的 offset） */
     private var recordsLoaded = 0
     /** 库里一共多少条：判断还有没有下一页 */
     private var recordsTotal = 0
     private var loadingMore = false
-
-    private data class HeaderData(
-        val overview: StudyOverview,
-        val pendingCount: Int,
-        val dueCount: Int,
-    )
 
     private var recordFilterAction: TextView? = null
     private var reviewSettingsAction: TextView? = null
@@ -107,9 +101,11 @@ class StudyFragment : Fragment(), Refreshable {
         val pending = pendingPackage
         pendingPackage = null
         if (uri != null && pending != null) {
+            val resolver = context?.contentResolver ?: return@registerForActivityResult
+            if (_binding == null) return@registerForActivityResult
             viewLifecycleOwner.lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    AttemptPackageSaver.write(requireContext().contentResolver, uri, pending.json).isSuccess
+                    AttemptPackageSaver.write(resolver, uri, pending.json).isSuccess
                 }
                 if (_binding != null) {
                     Toast.makeText(
@@ -135,6 +131,20 @@ class StudyFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle("学习中心")
+        binding.overviewBox.addView(PlanView(requireContext(), viewLifecycleOwner.lifecycleScope) { action ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                val draft=withContext(Dispatchers.IO) { action.draftId?.let(db::recordById) }
+                if(action.contrastCount>0)parentFragmentManager.beginTransaction().replace(R.id.container,com.lytree.qbank.ui.recite.ReciteHubFragment.newPlanContrast(action.contrastCount,action.contrastGroupGid)).addToBackStack(null).commit()
+                else if(action.calcCount>0)parentFragmentManager.beginTransaction().replace(R.id.container,com.lytree.qbank.ui.recite.ReciteHubFragment.newPlanCalculation(action.calcCount)).addToBackStack(null).commit()
+                else if(draft!=null && !draft.isDone)openRecord(draft)
+                else if(action.ids.isEmpty()) (activity as? MainActivity)?.openPlanPapers()
+                else startActivity(Intent(requireContext(), ExamActivity::class.java).apply {
+                    putExtra(ExamActivity.EXTRA_QUESTION_IDS,action.ids.toLongArray())
+                    putExtra(ExamActivity.EXTRA_PAPER_NAME,if(action.redo)"今日计划 · 错题重练" else "今日计划 · 刷题")
+                    putExtra(ExamActivity.EXTRA_SESSION_PRESET,(if(action.redo)SessionPreset.WRONG_REDO else SessionPreset.PAPER_PRACTICE).code)
+                })
+            }
+        }, 0)
         binding.sectionSeg.visibility = View.VISIBLE
         binding.titleBar.addTextAction("学习记录") { openHistory() }
         reviewSettingsAction = binding.titleBar.addTextAction("复习偏好") { openSettings() }
@@ -181,18 +191,39 @@ class StudyFragment : Fragment(), Refreshable {
         })
 
         switchSection(section)
+        viewLifecycleOwner.lifecycleScope.launch {
+            if(com.lytree.qbank.ui.paper.StudyExportHost.capability(requireContext())&&_binding!=null){
+                exportAction=binding.titleBar.addTextAction("错题导出"){
+                    val ids=db.wrongQuestionIds(db.reviewPreference("includePartialWrong","1")=="1")
+                    com.lytree.qbank.ui.paper.StudyExportHost.openWrong(requireContext(),viewLifecycleOwner.lifecycleScope,ids)
+                }.apply{visibility=if(section==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE}
+            }
+        }
     }
 
     override fun onDestroyView() {
+        refreshJob?.cancel()
+        loadMoreJob?.cancel()
+        refreshJob = null
+        loadMoreJob = null
+        loadingMore = false
+        exportAction=null
         _binding = null
         super.onDestroyView()
     }
 
     override fun refresh() {
-        if (_binding == null) return
+        val currentBinding = _binding ?: return
+        // Capture resource configuration before leaving the attached main-thread view.
+        (currentBinding.overviewBox.getChildAt(0) as? PlanView)?.refresh()
+        val headerQuery = StudyHeaderQuery(db, resources.getBoolean(R.bool.review_tasks_enabled))
         refreshJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        loadingMore = false
         refreshJob = viewLifecycleOwner.lifecycleScope.launch {
-            val header = withContext(Dispatchers.IO) { loadHeader() }
+            val header = withContext(Dispatchers.IO) { headerQuery.load() }
+            if (_binding !== currentBinding) return@launch
             bindHeader(header)
             if (section == Section.REVIEW) {
                 val target = reviewMode
@@ -253,10 +284,12 @@ class StudyFragment : Fragment(), Refreshable {
         switchSection(Section.REVIEW)
     }
 
+    private var exportAction:TextView?=null
     private fun switchSection(next: Section) {
         if (section != next) recordsLoaded = 0
         loadingMore = false
         section = next
+        exportAction?.visibility=if(next==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE
         val review = next == Section.REVIEW
         binding.overviewBox.visibility = if (next == Section.OVERVIEW) View.VISIBLE else View.GONE
         styleSegments()
@@ -300,6 +333,7 @@ class StudyFragment : Fragment(), Refreshable {
     private fun switchReviewMode(next: String) {
         if (reviewMode == next && section == Section.REVIEW) return
         reviewMode = next
+        exportAction?.visibility=if(section==Section.REVIEW&&reviewMode=="weak")View.VISIBLE else View.GONE
         binding.btnStart.visibility = if (reviewMode in START_MODES) View.VISIBLE else View.GONE
         styleReviewTabs()
         binding.list.scrollToPosition(0)
@@ -615,14 +649,15 @@ class StudyFragment : Fragment(), Refreshable {
 
     /** 取下一页：接在已加载的条数后面，取完了把 hasMore 交回适配器决定尾部写什么 */
     private fun loadMore() {
-        if (_binding == null || section == Section.REVIEW) return
-        if (loadingMore || recordsLoaded >= recordsTotal) return
+        val currentBinding = _binding ?: return
+        if (section == Section.REVIEW) return
+        if (refreshJob?.isActive == true || loadingMore || recordsLoaded >= recordsTotal) return
         val sectionAtStart = section
         val filterAtStart = recordFilter
         val offset = recordsLoaded
         loadingMore = true
         recordAdapter.setLoading(true)
-        viewLifecycleOwner.lifecycleScope.launch {
+        loadMoreJob = viewLifecycleOwner.lifecycleScope.launch {
             val more = withContext(Dispatchers.IO) {
                 if (sectionAtStart == Section.PENDING) {
                     db.studyPendingGradingRecords(RecordAdapter.PAGE_SIZE, offset)
@@ -631,7 +666,7 @@ class StudyFragment : Fragment(), Refreshable {
                 }
             }
             loadingMore = false
-            if (_binding == null || section != sectionAtStart) return@launch
+            if (_binding !== currentBinding || section != sectionAtStart) return@launch
             if (sectionAtStart == Section.RECORDS && recordFilter != filterAtStart) return@launch
             recordsLoaded += more.size
             // 取到空页（这期间记录被删了）也算到底：否则 recordsLoaded 不动会一直请求同一页
@@ -641,14 +676,8 @@ class StudyFragment : Fragment(), Refreshable {
 
     // ---------------------------------------------------------------- 公共
 
-    private fun loadHeader(): HeaderData = HeaderData(
-        overview = db.studyOverview(),
-        pendingCount = db.studyPendingGradingCount(),
-        dueCount = if (reviewTasksEnabled) db.reviewQuestionIds("due").size else 0,
-    )
-
     /** 首屏只呈现与下一步行动有关的数据；累计值放在摘要，避免六宫格挤占列表。 */
-    private fun bindHeader(header: HeaderData) {
+    private fun bindHeader(header: StudyHeaderData) {
         val overview = header.overview
         val todayRate = if (overview.todayGraded > 0) {
             overview.todayCorrect.toDouble() / overview.todayGraded

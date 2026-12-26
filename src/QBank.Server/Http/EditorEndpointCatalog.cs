@@ -19,6 +19,7 @@ public static class EditorEndpointCatalog
         app.MapQuestionEndpoints();
         app.MapPaperCompletenessEndpoints();
         app.MapAnnotationEndpoints();
+        app.MapLectureLaunchEndpoints();
         app.MapLessonEndpoints();
 
         app.MapDedupeEndpoints();
@@ -26,6 +27,8 @@ public static class EditorEndpointCatalog
         app.MapAttemptImportEndpoints();
         app.MapGradingEndpoints();
         app.MapReciteEndpoints();
+        // V1 personal editor owner scope; never mapped by the local learning-only host.
+        app.MapStudyContrastEditor(StudyContrastKeyStore.LoadAsync,(ctx,owner)=>ContrastSync.Enabled(ctx)&&owner.Id.Length>0);
 
         app.MapAuditEndpoints();
         app.MapMcpEndpoints();

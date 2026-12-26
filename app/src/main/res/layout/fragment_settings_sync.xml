@@ -6,7 +6,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
@@ -76,7 +76,13 @@
                     style="@style/FbGhostButton"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/fb_space_8"
-                    android:text="同步作答记录到服务器" />
+                    android:text="立即同步作答记录" />
+
+                <TextView
+                    android:id="@+id/tvRecordSyncStatus"
+                    style="@style/FbRowSub"
+                    android:layout_marginTop="@dimen/fb_space_8"
+                    android:text="登录后自动同步作答记录" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBackupRecords"
@@ -113,7 +119,7 @@
                         android:layout_weight="1"
                         android:text="仅 Wi-Fi 预取配图" />
 
-                    <com.lytree.qbank.ui.FbSwitchView
+                    <com.lytree.qbank.ui.widget.FbSwitchView
                         android:id="@+id/swWifiOnlyImages"
                         style="@style/FbSwitch" />
                 </LinearLayout>

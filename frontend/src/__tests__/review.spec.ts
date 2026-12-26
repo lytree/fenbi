@@ -6,8 +6,8 @@ import {
   reviewDedupeKey, setFavoriteByGid, setIncludePartialWrong, syncReviewFromRecords,
   syncReviewFromServer, withdrawRecord,
   type ReviewEvent, type ReviewState,
-} from '../review'
-import type { RecordDetail, RecordInfo } from '../api'
+} from '../features/learning/review'
+import type { RecordDetail, RecordInfo } from '../shared/api/api'
 
 const baseState = (box: number, status: ReviewState['status'], dueAt: number): ReviewState => ({
   questionGid: 'q',

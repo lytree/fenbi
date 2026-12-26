@@ -1,6 +1,7 @@
 package com.lytree.qbank.ui.study
 
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.db.StudyOverview
 import com.lytree.qbank.data.model.ExamRecord
 import java.time.LocalDate
 import java.time.ZoneId
@@ -218,3 +219,14 @@ internal fun QBankDb.studyDaySummaries(): List<StudyDaySummary> = StudyCenterQue
 
 internal fun QBankDb.studyDayRecords(date: LocalDate): List<ExamRecord> =
     StudyCenterQueries.dayRecords(this, date)
+
+/** A header request keeps only the database and an immutable resource flag, never a Fragment. */
+internal class StudyHeaderQuery(private val db: QBankDb, private val reviewTasksEnabled: Boolean) {
+    fun load(): StudyHeaderData = StudyHeaderData(
+        overview = db.studyOverview(),
+        pendingCount = db.studyPendingGradingCount(),
+        dueCount = if (reviewTasksEnabled) db.reviewQuestionIds("due").size else 0,
+    )
+}
+
+internal data class StudyHeaderData(val overview: StudyOverview, val pendingCount: Int, val dueCount: Int)

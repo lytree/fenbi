@@ -1,11 +1,12 @@
 
 import {describe,it,expect,vi} from 'vitest'
 import { mount } from '@vue/test-utils'
-import { planMaterialLinks } from '../editor-material-links'
-import { beginEditorJob,updateEditorJob,visibleEditorJobs } from '../editor-jobs'
-import { WorkbenchCatalog } from '../components/WorkbenchParts'
-import { blankQuestion } from '../store'
-import { saveServerSession } from '../server-api'
+import { planMaterialLinks } from '../features/editor/editor-material-links'
+import { beginEditorJob,updateEditorJob,visibleEditorJobs } from '../features/editor/editor-jobs'
+import { WorkbenchCatalog } from '../components/layout/WorkbenchParts'
+import { blankQuestion, state } from '../store'
+import { EditorHeader, PaperContext } from '../components/editor/EditorV2Header'
+import { saveServerSession } from '../shared/api/server-api'
 
 describe('V3 材料关系',()=>{
  it('验证题序连续及其他材料，不改变题干或原关系',()=>{
@@ -42,5 +43,46 @@ describe('V3 目录与真实作业',()=>{
    login('editor-v3-B')
    expect(visibleEditorJobs().some(j=>j.id===id)).toBe(false)
    localStorage.clear()
+ })
+})
+
+describe('编辑端学习入口',()=>{
+ it('从全局标题栏在新标签打开同源学习端，不改变待发布编辑状态',()=>{
+   const previous=state.dirty
+   state.dirty=true
+   const wrapper=mount(EditorHeader)
+   try {
+     const link=wrapper.get('a.v4-learning-link')
+     expect(link.text()).toContain('打开学习端')
+     expect(link.attributes('href')).toBe('/client/')
+     expect(link.attributes('target')).toBe('_blank')
+     expect(link.attributes('rel')).toContain('noopener')
+     expect(state.dirty).toBe(true)
+   } finally {wrapper.unmount();state.dirty=previous}
+ })
+})
+describe('讲题工作台入口',()=>{
+ it('不再显示全局讲题选择器入口，保留学习端',()=>{
+   const wrapper=mount(EditorHeader)
+   try {
+     expect(wrapper.find('a[title="选择试卷或作答记录进入讲题工作台"]').exists()).toBe(false)
+     expect(wrapper.get('a[href="/client/"]').attributes('target')).toBe('_blank')
+   } finally {wrapper.unmount()}
+ })
+ it('当前卷入口随工作表切换，未发布新卷禁用且不影响草稿',async()=>{
+   const previous={paper:state.paper,sheet:state.sheet,dirty:state.dirty}
+   state.paper={id:1,name:'测试套卷',sheets:[{name:'卷一',serverGid:'paper-1',questions:[]},{name:'卷二',serverGid:'paper-2',questions:[]},{name:'新卷',questions:[]}]}
+   state.sheet=0;state.dirty=true
+   const wrapper=mount(PaperContext,{props:{onBack:vi.fn(),onPreview:vi.fn()}})
+   try {
+     expect(wrapper.get('a.v4-lecture-link').attributes('href')).toBe('/web/?annotation=1&paperGid=paper-1')
+     expect(wrapper.get('a.v4-lecture-link').attributes('target')).toBe('_blank')
+     state.sheet=1;await wrapper.vm.$nextTick()
+     expect(wrapper.get('a.v4-lecture-link').attributes('href')).toBe('/web/?annotation=1&paperGid=paper-2')
+     state.sheet=2;await wrapper.vm.$nextTick()
+     expect(wrapper.find('a.v4-lecture-link').exists()).toBe(false)
+     expect(wrapper.get('button[title="请先发布当前试卷"]').attributes('disabled')).toBeDefined()
+     expect(state.dirty).toBe(true)
+   } finally {wrapper.unmount();Object.assign(state,previous)}
  })
 })

@@ -18,9 +18,38 @@
         <TextView
             android:id="@+id/btnClear"
             style="@style/FbTextButton"
-            android:text="@string/calc_history_clear" />
+            android:text="清除旧历史" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/tvSync"
+        style="@style/FbCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        android:id="@+id/btnSync"
+        style="@style/FbTextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="刷新同步" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/btnReplay"
+            style="@style/FbTextButton"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="错题/超时复盘" />
+        <TextView
+            android:id="@+id/btnClaim"
+            style="@style/FbTextButton"
+            android:layout_width="wrap_content"
+            android:text="认领旧记录" />
+    </LinearLayout>
     <ScrollView
         android:id="@+id/scroll"
         android:layout_width="match_parent"

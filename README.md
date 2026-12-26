@@ -1,6 +1,8 @@
-# QBank 自定义试卷
+# QBank · V1.X · 个人学习版
 
-用浏览器导入、编辑和发布试卷，在电脑或 Android 手机上答题、查看成绩和复盘错题。单机使用时，Web 客户端把数据保存在本机 SQLite。多设备使用时，由中心服务端管理题库、账号、同步和备份。
+个人题库编辑、Android 与 Web/桌面学习、同账号记录同步和备份迁移；不包含教师、班级、学生账号业务。
+
+[分支维护](docs/34-分支与模块维护.md) · [代码结构](docs/07-代码结构.md)
 
 [快速开始](docs/01-快速开始.md) · [示例试卷](assets/samples/行测基础示例.xlsx) · [空白模板](assets/templates/试卷模板.xlsx) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)
 
@@ -108,3 +110,5 @@ powershell -ExecutionPolicy Bypass -File src/QBank.Admin/build.ps1 -SelfContaine
 ## 许可
 
 见 [LICENSE](LICENSE)。
+
+Windows PPT 放映助手：[当前使用指南 · Web 下载 / Office 独立放映 / 本场批注](docs/57-Windows独立放映批注会话.md)（仅 Windows x64 轻量包）。

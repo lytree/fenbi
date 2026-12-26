@@ -105,8 +105,33 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_27() {
-        assertEquals("v27 本机归档与服务端归档独立保存", 27, QBankDb.DB_VERSION)
+    fun db_version_is_33() {
+        assertEquals("v33 study sync, pace and contrast additive schema", 33, QBankDb.DB_VERSION)
+    }
+
+    @Test
+    fun upgrade_30_to_33_keeps_confirmed_history_and_fixed_outbox() {
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE study_sessions(owner TEXT NOT NULL,gid TEXT NOT NULL,payload TEXT NOT NULL,rev INTEGER NOT NULL,updated_at INTEGER NOT NULL,deleted INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL,PRIMARY KEY(owner,gid))")
+            db.execSQL("CREATE TABLE study_outbox(owner TEXT NOT NULL,gid TEXT NOT NULL,payload TEXT NOT NULL,base_rev INTEGER NOT NULL,batch_id TEXT NOT NULL DEFAULT '',state TEXT NOT NULL DEFAULT 'pending',error_code TEXT NOT NULL DEFAULT '',PRIMARY KEY(owner,gid))")
+            db.execSQL("CREATE TABLE study_cursors(owner TEXT PRIMARY KEY,cursor INTEGER NOT NULL)")
+            val payload = """{"schemaVersion":1,"items":[]}"""
+            db.execSQL("INSERT INTO study_sessions VALUES('qa','old-confirmed',?,7,123,0,'confirmed')", arrayOf(payload))
+            db.execSQL("INSERT INTO study_outbox VALUES('qa','pending',?,2,'fixed-key','pending','')", arrayOf(payload))
+            db.execSQL("INSERT INTO study_cursors VALUES('qa',42)")
+            db.version = 30
+            QBankDb.get(ctx).onUpgrade(db, 30, QBankDb.DB_VERSION)
+            db.rawQuery("SELECT payload,rev,state FROM study_sessions WHERE owner='qa' AND gid='old-confirmed'", null).use { c ->
+                assertTrue(c.moveToFirst()); assertEquals(payload,c.getString(0)); assertEquals(7,c.getInt(1)); assertEquals("confirmed",c.getString(2))
+            }
+            db.rawQuery("SELECT payload,base_rev,batch_id,state FROM study_outbox WHERE owner='qa' AND gid='pending'", null).use { c ->
+                assertTrue(c.moveToFirst()); assertEquals(payload,c.getString(0)); assertEquals(2,c.getInt(1)); assertEquals("fixed-key",c.getString(2)); assertEquals("pending",c.getString(3))
+            }
+            db.rawQuery("SELECT cursor FROM study_cursors WHERE owner='qa'", null).use { c -> assertTrue(c.moveToFirst()); assertEquals(42L,c.getLong(0)) }
+            listOf("study_legacy_imports", "pace_drafts", "pace_entities", "pace_cursors", "contrast_sessions", "contrast_outbox", "contrast_cursors", "contrast_conflicts").forEach { table ->
+                db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(table)).use { c -> assertTrue("missing additive table: $table",c.moveToFirst()) }
+            }
+        }
     }
 
     @Test

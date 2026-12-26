@@ -1,27 +1,28 @@
+import {webState} from './shared/api/web-state'
 import { computed, reactive } from 'vue'
 import {
   CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
   currentSheet, focusQuestion, groupAt, loadSets, refreshGroups, resetFilters,
   showErrors, state, toast, ui,
-} from './paper-store'
-import { api, serverMode } from './api'
-import { qtextDiagnostics } from './markdown'
-import { hasScoringBasis } from './spec'
+} from './features/editor/paper-store'
+import { api, serverMode } from './shared/api/api'
+import { qtextDiagnostics } from './shared/render/markdown'
+import { hasScoringBasis } from './shared/domain/spec'
 
-export { state, ui } from './paper-store'
+export { state, ui } from './features/editor/paper-store'
 export {
   CHOICE, LETTERS, askConfirm, askText, clearSelection, closeModal, currentQuestions,
   currentSheet, editNote, focusQuestion, groupAt, groupsOf, loadSets, refreshGroups,
   reorderSets, resetFilters, setTree, showErrors, toast,
-} from './paper-store'
-export type { SetNode } from './paper-store'
+} from './features/editor/paper-store'
+export type { SetNode } from './features/editor/paper-store'
 import {
   loadServerSession, normalizeMediaPath, serverDeleteFile, serverFiles, serverFilePath, serverUploadFile, serverUpdatePaperMetadata,
   serverSets, serverPapers, ServerRequestError, type ServerSession,
-} from './server-api'
+} from './shared/api/server-api'
 import type {
   DedupeResponse, PublishResponse, SearchHit, SearchResponse,
-} from './api'
+} from './shared/api/api'
 import type {
   BankOverview, DifficultyFilter,
   EditorPaper, EditorView, Filter, Group, Issue, LibraryCatalog, LibraryItem,
@@ -31,22 +32,22 @@ import type {
   ReciteSubjectInfo, ResourceFile, Sheet, SubjectFilter,
   TypeFilter, WireSheet, WordItem, PaperProfile, Publication,
 } from './types'
-import { formatTime, nextUid } from './util'
-import { parsePasted } from './paste'
+import { formatTime, nextUid } from './shared/core/util'
+import { parsePasted } from './features/editor/paste'
 // Excel 解析器（含 xlsx 大依赖）仅在真正导入时动态加载，避免常驻编辑器启动内存。
-import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './importx'
-import { typeName } from './xingce'
-import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts, lessonDraftState, getLessonDraft } from './lesson-draft'
+import type { BackfillEntry, BackfillPlan, ImportNote, ParsedSheet } from './features/editor/importx'
+import { typeName } from './shared/domain/xingce'
+import { clearAllLessonDrafts, clearLessonDraft, hasUnsavedLessonDrafts, lessonDraftState, getLessonDraft } from './features/lesson/lesson-draft'
 import {
   gradingSpecOf, gradingSpecIssues, responseSpecIssues, responseSpecOf, specSyntaxError,
   type SpecObject,
-} from './spec'
-import { hasBlockingIssues, reviewQuestions } from './import-review'
+} from './shared/domain/spec'
+import { hasBlockingIssues, reviewQuestions } from './features/editor/import-review'
 
 /* ------------------------------------------------------------------ 常量 */
 
-export { TYPE_LABEL, TYPE_SHORT, PROFILE_LABEL } from './paper-store'
-export type { ModalState, ImportPreview } from './paper-store'
+export { TYPE_LABEL, TYPE_SHORT, PROFILE_LABEL } from './features/editor/paper-store'
+export type { ModalState, ImportPreview } from './features/editor/paper-store'
 
 /* ------------------------------------------------------------------ 全库检索 / 查重 */
 
@@ -358,7 +359,7 @@ export async function setSetArchived(id: number, archived: boolean): Promise<boo
 
 let openSetGeneration = 0
 
-export async function openSet(id: number, opts: { force?: boolean; canApply?: () => boolean } = {}): Promise<boolean> {
+export async function openSet(id: number, opts: { force?: boolean; canApply?: () => boolean; onlineOnly?: boolean } = {}): Promise<boolean> {
   const generation = ++openSetGeneration
   const previous = state.paper
   const owner = draftPrefix()
@@ -388,8 +389,8 @@ export async function openSet(id: number, opts: { force?: boolean; canApply?: ()
     return true
   }
   if (!canApply()) return false
-  const { loadPaperIntoState } = await import('./paper-store')
-  if (!await loadPaperIntoState(id, { canApply })) return false
+  const { loadPaperIntoState } = await import('./features/editor/paper-store')
+  if (!await loadPaperIntoState(id, { canApply, onlineOnly: opts.onlineOnly })) return false
   if (state.paper) state.paper.draftOwner = owner
   clearAllLessonDrafts()
   window.clearTimeout(draftTimer)
@@ -1261,7 +1262,7 @@ export async function moveSheetToSet(index: number, targetId: number): Promise<b
   ui.busy = true
   let moved = false
   try {
-    const { moveServerPaper } = await import('./server-edit')
+    const { moveServerPaper } = await import('./features/editor/server-edit')
     await moveServerPaper(gid, base.rev, targetId)
     moved = true
     await loadSets()
@@ -1641,7 +1642,7 @@ export async function handleImportFiles(files: FileList | null): Promise<void> {
 
   ui.busy = true
   try {
-    const parserReady = import('./importx')
+    const parserReady = import('./features/editor/importx')
     const data = await file.arrayBuffer()
     const { parseWorkbook, matchBackfill } = await parserReady
     const result = parseWorkbook(data, fileName.replace(/\.xlsx$/i, ''))
@@ -2459,7 +2460,7 @@ function saveDraftNow() {
   if (!paper || !state.dirty) return
   const savedAt = Date.now()
   try {
-    localStorage.setItem(draftKey(paper), JSON.stringify(draftData(paper, savedAt)))
+    webState.setItem(draftKey(paper), JSON.stringify(draftData(paper, savedAt)))
     ui.draftFailed = false
     ui.draftSavedAt = savedAt
   } catch {
@@ -2492,8 +2493,8 @@ export function stopDraftAutoSave() {
 }
 
 function hideDraft(key: string) {
-  const raw = localStorage.getItem(key)
-  if (raw) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), deletedAt: Date.now() }))
+  const raw = webState.getItem(key)
+  if (raw) webState.setItem(key, JSON.stringify({ ...JSON.parse(raw), deletedAt: Date.now() }))
 }
 
 /** 发布成功、或用户明确选择丢弃时才清；草稿本身不会因为时间久了被删 */
@@ -2509,12 +2510,12 @@ export function clearDraft(paper = state.paper) {
 function readDraft(paper?: EditorPaper): (Draft & { key: string }) | null {
   try {
     const prefix = draftPrefix()
-    const keys = Object.keys(localStorage).filter(key => key.startsWith(prefix))
+    const keys = webState.keys().filter(key => key.startsWith(prefix))
     if (!keys.length && !paper) keys.push(LEGACY_DRAFT_KEY)
     let latest: (Draft & { key: string }) | null = null
     for (const key of keys) {
       try {
-        const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+        const d = JSON.parse(webState.getItem(key) || 'null') as Draft
         if (paper && (d?.source === 'local' || (paper.publishBase?.gid
             ? d?.publishBase?.gid !== paper.publishBase.gid
             : d?.setId !== paper.id || Boolean(d?.publishBase?.gid)))) continue
@@ -2536,9 +2537,9 @@ export function listEditorDrafts(): EditorDraftSummary[] {
   try {
     const prefix = draftPrefix()
     const result: EditorDraftSummary[] = []
-    for (const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix))) {
+    for (const key of webState.keys().filter(k=>k.startsWith(prefix))) {
       try {
-        const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+        const d = JSON.parse(webState.getItem(key) || 'null') as Draft
         if (!d || d.deletedAt || d.source === 'local' || typeof d.name !== 'string' || !Array.isArray(d.sheets)) continue
         result.push({key,name:d.name,setId:d.setId,sheetCount:d.sheets.length,
           questionCount:d.sheets.reduce((n,s)=>n+(s.questions?.length??0),0),savedAt:d.savedAt})
@@ -2559,7 +2560,7 @@ export async function restoreEditorDraft(key: string): Promise<boolean> {
     if (ui.draftFailed) { toast('本机草稿保存失败，请先下载草稿','err'); return false }
   }
   try {
-    const d = JSON.parse(localStorage.getItem(key) || 'null') as Draft
+    const d = JSON.parse(webState.getItem(key) || 'null') as Draft
     if (!d || d.deletedAt || d.source === 'local' || !Array.isArray(d.sheets) || typeof d.name !== 'string') return false
     ++openSetGeneration
     clearAllLessonDrafts()
@@ -2581,8 +2582,9 @@ export function hasDraft(): boolean {
  * 只在「上次退出时还有没发布的改动」时才有草稿；恢复出来的内容照旧按未发布处理，
  * 点「发布到题库」才算落库。草稿没有过期时间，隔几天回来一样能捡。
  */
-export async function maybeRestoreDraft(): Promise<boolean> {
-  const d = readDraft()
+export async function maybeRestoreDraft(paper?: EditorPaper): Promise<boolean> {
+  const owner = draftPrefix(), current = state.paper
+  const d = readDraft(paper)
   if (!d) return false
   // 本地试卷包模式已经删了：它留下的草稿没有落库对象，读到就丢掉
   if (d.source === 'local') return false
@@ -2597,8 +2599,8 @@ export async function maybeRestoreDraft(): Promise<boolean> {
       : `本地存着一份 ${when} 的未发布改动：「${d.name}」共 ${d.sheets.length} 卷。取消将保留草稿，之后可打开原组继续。`),
     '接着改',
   )
-  if (!ok) return false
-  applyDraft(d)
+  if (!ok || owner !== draftPrefix() || current !== state.paper) return false
+  applyDraft(d, paper?.id)
   return true
 }
 

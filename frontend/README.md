@@ -1,83 +1,18 @@
-# Web 编辑器与学习端
+# Web 编辑与学习端 · V1.X · 个人学习版
 
-Web 客户端前端源码：**Vue 3 + TSX，禁模板**（仓库里没有 `.vue` 文件，
-所有组件都是 `defineComponent` + 渲染函数/JSX）。
-
-[编辑器](src/main.tsx) 和 [学习端](src/client-main.tsx) 共用一份 [Vite 构建配置](vite.config.ts)。默认输出到 `frontend/dist/`，中心服务使用 `src/QBank.Server/wwwroot/editor/`。运行与部署命令见 [项目首页](../README.md#从源码启动)。
-
-[api.ts](src/api.ts) 根据已保存的服务端会话选择请求分支。旧 `/api` 分支仍在代码中，当前 Android 不再托管它。调试时先检查会话和请求地址。作答草稿、补传和批改冲突见 [评分与同步](../docs/30-评分与同步.md)。
-
-编译器用 [**vue-jsx**](https://vuejsx.dev/)（Rust / Oxc，Vite 插件 `vue-jsx/vite`），
-不是官方的 Babel 版 `@vitejs/plugin-vue-jsx`：同样的 TSX，构建快一个量级，
-默认输出普通 Virtual DOM 代码（Vapor 需要 Vue 3.6+，这里没开）。
-配套要两处配置，缺一个就编不过：
-
-- `vite.config.ts` → `plugins: [vueJsx()]`，来源是 `vue-jsx/vite`
-- `tsconfig.json` → `"jsx": "preserve"` + `"jsxImportSource": "vue-jsx"`（这个包里没有全局 JSX 命名空间，
-  所以 `jsxImportSource` 不能省）
+个人题库编辑、Android 与 Web/桌面学习、同账号记录同步和备份迁移；不包含教师、班级、学生账号业务。
 
 ## 构建入口与源码结构
 
-Vite 从 `index.html` 和 `client.html` 构建编辑器与学习端。两个服务都从 `/web/assets/` 加载共享资源。
+`src/main.tsx`（/web/）默认编辑器；`src/client-main.tsx`（/client/）学习入口。两入口共同使用 shared/api/server-api、shared/ui/theme、styles、types 等基础模块。
 
-```
-frontend/
-  index.html              # 编辑器 /web/
-  client.html             # 学习端 /client/
-  vite.config.ts          # base=/web/、outDir 默认 dist（可用 WEB_OUT_DIR 覆盖）
-  src/
-    main.tsx              # createApp（按 ?view= 决定挂编辑器还是整页视图）
-    App.tsx               # 模式切换（题库 / 背诵）+ 三栏布局 + 快捷键 + 文件选择器
-    store.ts              # 全部状态与动作（响应式单例，没有 Pinia）；背诵 / 词条状态也在里面
-    api.ts                # 双模式数据层：服务器模式走 server-api / server-edit，局域网模式走 /api/*
-    server-api.ts         # 服务端 /v1 接口与会话：登录、图片上传、文件列表
-    server-edit.ts        # 服务端编辑：发布、笔记、讲解脚本、检索查重、作答记录
-    fullview.ts           # 整页查看的地址约定：?view=preview|answer|records + setId/sheet/recordId
-    paste.ts              # 批量粘贴文本 → 题目
-    markdown.ts           # 预览用的 Markdown 子集（表格/图片）
-    qview.ts              # 三页共用的题型渲染：单选圆 / 多选方 / 判断勾叉 / 填空主观作答区 + 宫格条
-    splitpane.ts          # 三页共用的资料分屏：左材料 + 右题号页签 + 小题流（页签跟滚动、拖把手改宽度）
-    images.ts             # 插图、粘贴截图
-    spec.ts               # responseSpec / gradingSpec 结构化作答与评分规格
-    importx.ts            # Excel / CSV 导入
-    import-review.ts      # 导入预览：异常归类与就地修复
-    lesson.ts             # 讲解脚本模型
-    lesson-draft.ts       # 讲解脚本默认草稿
-    xingce.ts             # 行测卷型配置
-    mindmap/              # 导图渲染（tree 布局 + markmap）
-    types.ts              # 与 Server 契约（docs/21）对应的 JSON 约定
-    theme.ts              # 明暗主题：data-theme + localStorage + 跟系统
-    scale.ts              # 界面缩放：CSS zoom 顶栏五档（A−/A+），档位记 localStorage
-    styles.scss           # 「淡紫瓷面」皮肤：一套令牌 + 明 / 暗两套值（[data-theme="dark"]）
-    components/           # TopBar（模式切换 + 缩放 + 明暗）/ Sidebar / SheetBar / QuestionList /
-                          # GroupBoard / MaterialList / QuestionCard / SpecEditor / PaperConfig /
-                          # PreviewPane / PaperDock / AnswerPane / RecordsPane / FullView / IssuePane /
-                          # VersionPane / ResourcePane / SearchResults / DedupePane / ImportReview /
-                          # ServerLogin / ServerPane / ToolDialog / ModalHost / Toast /
-                          # WorkspacePage / WorkspaceEntryList / WorkspaceImport
-    __tests__/            # vitest + jsdom：App.spec（编辑器主链路）/ fullview.spec（整页查看）等
-```
+- [src/features/](src/features/README.md)：annotation、exam、learning、editor、lesson、workspace，按业务归档模型、API、状态、样式。
+- [src/components/](src/components/README.md)：editor、exam、learning、grading、records、library、workspace、lesson、system、layout、common 聚合页面组件。
+- [src/shared/](src/shared/README.md)：API、公共渲染、主题与视图状态、领域规范及工具。
+- src/__tests/：集中回归；特性内 *.spec.ts(x) 仍由 Vitest 自动发现。
+- dist/：生成物，中心 Server 构建可写入 ../src/QBank.Server/wwwroot/editor/；不在生成文件中维护源码。
 
-**整页查看**：卷面预览 / 答案解析 / 记录在右栏挤得慌（卷面预览已从右栏撤掉，只剩答案解析 / 记录），所以另有一个整页版。同一个 bundle、
-同一个 store，`main.tsx` 读 `?view=preview|answer|records` 决定挂 `App` 还是 `FullView`；
-Query 只带 `view / setId / sheet / recordId`，切页与换卷会 `replaceState` 写回地址，
-刷新和分享都落在原地。答案解析与记录两页共用 `.pv-head / .pv-q / .pv-opt / .sol-box` 这套骨架，
-记录页不再自带固定色（以前是粉笔蓝，夜里整页发白）。
-「卷面预览」是照粉笔**试卷作答页**（`spa.fenbi.com/ti/exam/exercise/…`）另起的一层皮（`.paper` 作用域）：
-章卡 + 白题卡 + 底部答题卡，资料题走 `.pp-split`（左「材料」白卡 + 右题号页签 + 小题流）。
-题型仍然同源（都走 `qview.ts`），别把两套卡片的骨架混着改。
-「答案解析」整页里，资料题与另外两页是**同一块左右分屏**：700 高大卡、左「材料」白卡（自己滚）、
-中间可拖把手、右边题号页签 + 这一组的小题连着排（`.pp-split`，点页签滚过去、滚动时页签跟着亮）。
-结构与交互都在 `src/splitpane.ts`，**卷面预览 / 答案解析 / 练习记录三页共用一份**，
-别在某一页里另起一套。「练习记录」的详情也是这块，只是小题左沿多一条对错色条。
-**底部那条答题卡（`PaperDock`）三页都有**：卷面预览写 `0/N` + 缺答案提示，解析页写 `N 题`，
-记录页按对错给格子上色；收起时是一整条按钮（撑满整行），展开时题号板朝上长、标签留在最底下。
-
-「背诵」使用新版工作集（`WorkspacePage`）。账号需先完成工作集迁移。旧管理入口已移除，历史数据和迁移接口保留。
-
-题库和背诵支持按显示状态筛选，可多选或全选当前筛选结果。题库的显示状态在发布后同步。删除已发布题会停用该题并保留作答记录，删除未发布新题会将其移除。
-
-背诵条目可在发布草稿后切换显示状态。隐藏和恢复直接写入服务端，学习端同步后生效。删除条目会一并删除其草稿、自定义题和关联，无法撤销。
+完整分层见 [07 代码结构](../docs/07-代码结构.md)；编辑、练习、预览、解析的行为规范见 [19 Web 端功能](../docs/19-Web端功能设计.md)，不要在页面内重造一套题型渲染。
 
 ## 常用命令
 

@@ -1,4 +1,4 @@
-@use './lesson-deck.scss';
+@use './features/lesson/lesson-deck.scss';
 
 // =============================================================================
 // 题库编辑器 · 雾白紫（Mist White & Violet V2）
@@ -93,6 +93,23 @@ $shadow-tertiary: 0 12px 28px -18px rgba(59, 51, 85, .22), 0 4px 12px -8px rgba(
 }
 
 :root {
+  // Fixed presentation paper/stage tokens intentionally independent of editor theme.
+  --lecture-stage: #f2d8d3;
+  --lecture-stage-end: #f9e9db;
+  --lecture-canvas: #e8f4f8;
+  --lecture-canvas-end: #f6fbfc;
+  --lecture-frame-line: #cbdfe5;
+  --lecture-frame-shadow: #57434014;
+  --lecture-blackout: #000;
+  --lecture-spotlight-mask: rgba(16,18,26,.78);
+  --lecture-laser: #ff344e;
+  --lecture-paper: #ffffff;
+  --lecture-curtain: #343745;
+  --lecture-curtain-edge: #9d92c2;
+  --lecture-grid: #e4e5ea;
+  --lecture-dots: #d5d7df;
+  --lecture-lens-shadow: #0006;
+  --lecture-overview-shade: #18152280;
   color-scheme: light;
   font-family: $font;
 
@@ -3073,39 +3090,6 @@ body.pane-dragging {
 
 /* 页签条：14px 标签 + 选中项下方 2px 主色 ink bar。
    「收起」按钮单独拎出来钉在右侧，页签再多也不会被挤到滚动区外 */
-.trial-tools, .trial-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 12px;
-  font-size: 13px;
-
-  .seg { margin-left: auto; }
-}
-
-.trial-pane {
-  background: var(--bg-layout);
-  padding: 12px;
-
-  .pv-q { max-width: 375px; margin: 0 auto; overflow-wrap: anywhere; }
-  &.wide .pv-q { max-width: 736px; }
-  .pv-tagrow button { margin-left: auto; }
-  details { margin: 10px 0; }
-  summary { color: var(--primary); cursor: pointer; }
-  .trial-actions { padding: 14px 0; }
-  .mini-hint { display: block; margin-top: 12px; }
-}
-
-.trial-result {
-  background: var(--bg-layout);
-  padding: 12px;
-  border-radius: var(--radius);
-  line-height: 1.7;
-  strong { color: var(--primary); }
-  > div { margin-top: 8px; }
-}
-
 .preview > .paper-print-entry {
   display: flex;
   flex-wrap: wrap;
@@ -4667,6 +4651,14 @@ body.split-dragging { cursor: col-resize; user-select: none; }
       font-size: 12px;
     }
   }
+}
+
+/* Shared material uses the same qtext editor as the question stem,
+   with room for the code and rendered material side by side. */
+.modal.modal-qtext {
+  width: min(960px, 100%);
+  .qtext-input, .qtext-preview { min-height: min(30vh, 220px); }
+  .qtext-preview { max-height: 400px; }
 }
 
 /* 确认 / 报错的正文 */

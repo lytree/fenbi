@@ -1,44 +1,54 @@
-import { useActionMenu, nativeEditing, suppressContext, type Action } from './components/action-menu'
+import { useActionMenu, nativeEditing, suppressContext, type Action } from './components/common/action-menu'
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { EditorHeader, PaperContext, EditorActions, PaperLibrary, reviewPaperPublish, reviewWorkspacePublish } from './components/EditorV2Header'
-import FocusedQuestionEditor from './components/FocusedQuestionEditor'
-import TaskCenter from './components/TaskCenter'
-import WorkspacePage from './components/WorkspacePage'
-import { useWorkspaces, type WorkspaceActions } from './workspaces'
-import Sidebar from './components/Sidebar'
-import { showHome } from './home-view'
-import QuestionList from './components/QuestionList'
-import GroupBoard from './components/GroupBoard'
-import AnswerPane from './components/AnswerPane'
-import PreviewPane from './components/PreviewPane'
-import TrialPane from './components/TrialPane'
-import RecordsPane from './components/RecordsPane'
-import ToolDialog from './components/ToolDialog'
-import ModalHost from './components/ModalHost'
-import Toast from './components/Toast'
-import SearchResults from './components/SearchResults'
-import LessonPlayer from './components/LessonPlayer'
-import AnnotationWorkbench from './AnnotationWorkbench'
-import { readAnnotationQuery } from './annotation-route'
+import { EditorHeader, PaperContext, EditorActions, PaperLibrary, reviewPaperPublish, reviewWorkspacePublish } from './components/editor/EditorV2Header'
+import FocusedQuestionEditor from './components/editor/FocusedQuestionEditor'
+import TaskCenter from './components/system/TaskCenter'
+import WorkspacePage from './components/workspace/WorkspacePage'
+import { useWorkspaces, type WorkspaceActions } from './features/workspace/workspaces'
+import Sidebar from './components/layout/Sidebar'
+import { showHome } from './shared/ui/home-view'
+import QuestionList from './components/editor/QuestionList'
+import GroupBoard from './components/editor/GroupBoard'
+import AnswerPane from './components/editor/AnswerPane'
+import PreviewPane from './components/editor/PreviewPane'
+import RecordsPane from './components/records/RecordsPane'
+import ToolDialog from './components/layout/ToolDialog'
+import ModalHost from './components/layout/ModalHost'
+import Toast from './components/common/Toast'
+import SearchResults from './components/library/SearchResults'
+import LessonPlayer from './components/lesson/LessonPlayer'
+import AnnotationWorkbench from './features/annotation/AnnotationWorkbench'
+import { readAnnotationQuery } from './features/annotation/annotation-route'
 import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, addQuestionToGroup, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
   handleImportFiles, library, level1Options, level2Options, loadSets, maybeRestoreDraft, openPasteDialog,
   mindmap, openSet, openTool, publish, recite, resetFilters,
   moveQuestion, duplicateQuestion, disableQuestion, selectMany, toggleSelected, isSelected, setQuestionVisibility, disableSelected, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
-  stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes, updateQuestion,
+  stopDraftAutoSave, switchMode, switchSheet, toast, typeCounts, ui, visibleIndexes, updateQuestion,
 } from './store'
-import { isFullPane, openFullPage } from './fullview'
-import type { FullPane } from './fullview'
+import { isFullPane, openFullPage } from './shared/ui/fullview'
+import type { FullPane } from './shared/ui/fullview'
 import type { QuestionType } from './types'
-import { handleFileInput } from './images'
-import { initTheme } from './theme'
-import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './scale'
-import { hasUnsavedLessonDrafts } from './lesson-draft'
+import { handleFileInput } from './shared/render/images'
+import { initTheme } from './shared/ui/theme'
+import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from './shared/ui/scale'
+import { hasUnsavedLessonDrafts } from './features/lesson/lesson-draft'
+import {
+  editorNavigationOwner, isPaperNavigation, navigableSet, paperIdentity, readNavigation,
+  selectedQuestion, selectedSheetIndex, stableIdentity, writeNavigation, type PaperNavigation,
+} from './features/editor/editor-navigation'
 
 export default defineComponent({
   name: 'App',
   setup() {
+    // 旧独立选择页已取消：历史裸入口恢复到题库，不进入讲题工作台。
+    const entryParams = new URLSearchParams(window.location.search)
+    if (entryParams.get('annotation') === '1' && !readAnnotationQuery()) {
+      window.history.replaceState(window.history.state, '', '/web/')
+    }
+    const navigationOwner = editorNavigationOwner()
+    let navigationReady = false
     const workspaces = useWorkspaces()
     const context = useActionMenu()
     function questionMenu(e: MouseEvent) {
@@ -163,7 +173,6 @@ export default defineComponent({
     /** 拖过左侧分隔条后按像素记住预览宽度；没拖过就交给 CSS 的 clamp 自适应 */
     const PREVIEW_MIN = 280
     const previewW = ref<number | null>(null)
-    const wideTrial = ref(false)
 
     const onSplitDown = (e: PointerEvent) => {
       if (e.button !== 0) return
@@ -198,6 +207,7 @@ export default defineComponent({
       initScale()
       window.addEventListener('keydown', onKeydown)
       window.addEventListener('beforeunload', onBeforeUnload)
+      window.addEventListener('pagehide', persistNavigation)
       window.addEventListener('resize', syncViewport)
       window.addEventListener('resize', keepFocusedVisible)
       window.visualViewport?.addEventListener('resize', keepFocusedVisible)
@@ -205,8 +215,9 @@ export default defineComponent({
       syncViewport()
       // 停手 700ms 存一次之外，每 30 秒再兜一次底；关页面时立刻落盘
       startDraftAutoSave()
+      let freshCatalog = false
       try {
-        await loadSets()
+        freshCatalog = await loadSets()
       } catch {
         showErrors(
           '连不上题库',
@@ -216,10 +227,60 @@ export default defineComponent({
         return
       }
       try {
-        // 上次还有没发布的改动就问一句要不要接着改；不然就从手机上当前内容打开
+        const saved = readNavigation<PaperNavigation>(navigationOwner, 'paper')
+        if (isPaperNavigation(saved)) {
+          // Only hints; first reload the authoritative suite, then resolve stable sheet/question IDs.
+          showHome.value = true
+          if (!freshCatalog) {
+            toast('暂时无法确认上次打开的试卷，请联网后刷新恢复', 'err')
+            return
+          }
+          const target = navigableSet(state.sets, saved.set)
+          if (target && await openSet(target.id, { force: true, onlineOnly: true, canApply: () => editorNavigationOwner() === navigationOwner })) {
+            if (!saved.home && state.paper) await maybeRestoreDraft(state.paper)
+            const sheet = state.paper ? selectedSheetIndex(state.paper, saved) : -1
+            if (sheet >= 0) {
+              switchSheet(sheet)
+              state.view = saved.view
+              tableMode.value = !!saved.table
+              continuousMode.value = !!saved.continuous
+              state.filter = saved.filter
+              state.typeFilter = saved.typeFilter === 'all' || Object.prototype.hasOwnProperty.call(TYPE_SHORT, saved.typeFilter) ? saved.typeFilter : 'all'
+              state.subjectFilter = saved.subjectFilter
+              state.subTopicFilter = saved.subTopicFilter
+              state.visibilityFilter = saved.visibilityFilter
+              state.difficultyFilter = saved.difficultyFilter
+              state.query = queryInput.value = saved.query
+              const focused = selectedQuestion(currentSheet(), saved)
+              state.focused = focused?._uid ?? null
+              state.expanded = focused ? [focused._uid] : []
+              if (saved.question && !focused && !saved.home) toast('上次选中的题目已不可用，已清除原定位', 'err')
+              searchUi.type = saved.searchType
+              searchUi.missing = saved.searchMissing
+              searchUi.includeDisabled = !!saved.searchDisabled
+              setSearchScope(saved.scope)
+              scheduleSearch(0)
+              showHome.value = saved.home
+            } else {
+              // Do not leave the first unrelated sheet silently selected behind the catalogue.
+              // A user-confirmed local draft must remain available and must not be discarded.
+              if (!state.dirty) {
+                state.paper = null
+                state.sheet = 0
+                state.focused = null
+                state.expanded = []
+                state.selected = []
+                state.groups = []
+              }
+              if (!saved.home) toast('上次打开的工作表已不可用，请重新选择', 'err')
+            }
+          } else if (!saved.home && saved.set) toast('上次打开的套卷已不可用，请重新选择', 'err')
+          else if (!saved.home && !saved.set && await maybeRestoreDraft()) showHome.value = false
+          return
+        }
+        // No navigation hint: retain the existing startup/draft-confirmation flow.
         const restored = await maybeRestoreDraft()
         if (restored) return
-        // 自动打开的「第一组」跳过归档的：归档组不在编辑列表里，打开它只会让人以为点错了
         const first = state.sets.find((s) => s.id > 0 && !s.archived)
         if (first) await openSet(first.id, { force: true })
       } catch (e) {
@@ -230,6 +291,8 @@ export default defineComponent({
           '打不开题库',
           `${msg}\n\n如果是连不上：确认服务端已登录，或手机上的局域网编辑器还开着。`,
         )
+      } finally {
+        navigationReady = freshCatalog
       }
     })
 
@@ -241,14 +304,17 @@ export default defineComponent({
       window.visualViewport?.removeEventListener('resize', keepFocusedVisible)
       document.removeEventListener('visibilitychange', onVisibility)
       stopDraftAutoSave()
+      window.removeEventListener('pagehide', persistNavigation)
+      window.clearTimeout(queryTimer)
     })
 
     const onVisibility = () => {
       // 切到后台（合盖子、切标签页）时手机可能被系统杀掉，先把草稿落地
-      if (document.visibilityState === 'hidden') flushDraft()
+      if (document.visibilityState === 'hidden') { persistNavigation(); flushDraft() }
     }
 
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      persistNavigation()
       if (!state.dirty && !recite.dirty && !mindmap.dirty && !library.dirty && !hasUnsavedLessonDrafts()) return
       // 背诵词库 / 讲解脚本的改动没有题目草稿兜底，只能靠浏览器自己的离开确认提醒一句
       flushDraft()
@@ -273,7 +339,12 @@ export default defineComponent({
       }
       if (mod && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
-        if (state.paper) addQuestion()
+        if (state.paper && !ui.modal?.qtext) addQuestion()
+        return
+      }
+      if (e.key === 'Escape' && ui.modal?.qtext && ui.tool === 'resource') {
+        e.preventDefault()
+        closeTool()
         return
       }
       if (e.key === 'Escape' && ui.modal) {
@@ -311,6 +382,23 @@ export default defineComponent({
     // 搜索防抖：过滤一次要扫整卷（逐题算校验），按字实时过滤在千题规模下会明显掉帧
     const queryInput = ref(state.query)
     let queryTimer: number | undefined
+    const navigationSnapshot = (): PaperNavigation => ({
+      home: showHome.value,
+      set: paperIdentity(state.paper, state.sets),
+      sheet: stableIdentity(currentSheet()),
+      question: stableIdentity(currentQuestions().find(q => q._uid === state.focused)),
+      query: queryInput.value, filter: state.filter, typeFilter: state.typeFilter,
+      subjectFilter: state.subjectFilter, subTopicFilter: state.subTopicFilter,
+      visibilityFilter: state.visibilityFilter, difficultyFilter: state.difficultyFilter,
+      view: state.view, table: tableMode.value, continuous: continuousMode.value,
+      scope: searchUi.scope, searchType: searchUi.type, searchMissing: searchUi.missing,
+      searchDisabled: searchUi.includeDisabled,
+    })
+    const persistNavigation = () => {
+      if (navigationReady && state.mode === 'paper' && !readAnnotationQuery())
+        writeNavigation(navigationOwner, 'paper', navigationSnapshot())
+    }
+    watch(navigationSnapshot, persistNavigation, { flush: 'post' })
     const onQueryInput = (e: Event) => {
       const v = (e.target as HTMLInputElement).value
       queryInput.value = v
@@ -360,9 +448,7 @@ export default defineComponent({
             previewHidden.value && !paneWide() && 'no-preview',
             sidebarOpen && 'sets-open',
           ]}
-          style={state.mode === 'paper' && state.pane === 'trial' && wideTrial.value
-            ? { '--preview-w': 'clamp(560px, 55vw, 760px)' }
-            : previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
+          style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
           {sidebarOpen
@@ -638,7 +724,7 @@ export default defineComponent({
           {state.mode === 'paper' && !showHome.value && (!previewHidden.value || paneWide())
             ? (
               <aside class={['preview', paneWide() && 'workspace', previewSize.value!=='auto'&&!paneWide()&&'wb-preview-size']} style={previewSize.value!=='auto'&&!paneWide()?{'--wb-preview-target':previewSize.value+'px'}:undefined}>
-                {paneWide() || (state.pane === 'trial' && wideTrial.value)
+                {paneWide()
                   ? null
                   : <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>}
                 <div class="ptabs-wrap">
@@ -654,9 +740,6 @@ export default defineComponent({
                       onClick={() => { state.pane = 'preview' }}
                     >
                       卷面预览
-                    </button>
-                    <button class={['ptab', state.pane === 'trial' && 'active']} onClick={() => { state.pane = 'trial' }}>
-                      试答
                     </button>
                   </div>
                   {!paneWide()&&<div class="wb-preview-controls"><span>{state.dirty?'本机草稿':'当前卷面'}</span><select aria-label="预览容器宽度" value={previewSize.value} onChange={e=>previewSize.value=(e.target as HTMLSelectElement).value}>{['auto','320','390','768','1024','1440'].map(n=><option value={n}>{n==='auto'?'自动宽度':n+' px'}</option>)}</select></div>}
@@ -682,7 +765,6 @@ export default defineComponent({
                 {state.pane === 'answer'
                   ? <AnswerPane />
                   : state.pane === 'preview' ? <PreviewPane embedded />
-                  : state.pane === 'trial' ? <TrialPane wide={wideTrial.value} onWidth={v => { wideTrial.value = v }} />
                   : state.pane === 'records' ? <RecordsPane /> : null}
               </aside>
             )

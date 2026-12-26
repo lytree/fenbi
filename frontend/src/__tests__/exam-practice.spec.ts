@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   canShowAnswer, closeExam, confirmQuestion, exam, judgeChoiceImmediately, needsQuestionConfirmation,
   responseOf, selectSheetQuestions, startConfiguredExam, startExam, displayOrder, isAnswered, judgeOne, userAnswerText, normalizedSubmissionResponse, newResponse, fillAnswerText,
-} from '../exam'
+} from '../features/exam/exam'
 import { blankQuestion, state } from '../store'
 import type { Question } from '../types'
 

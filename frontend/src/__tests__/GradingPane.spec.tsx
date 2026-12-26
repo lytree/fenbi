@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
   attempt: vi.fn(),
 }))
 
-vi.mock('../server-api', () => ({
+vi.mock('../shared/api/server-api', () => ({
   loadServerSession: () => ({ baseUrl: 'http://localhost', token: 'test', identifier: 'teacher' }),
   serverGradingQueue: api.queue,
   serverGradingRecord: api.detail,
@@ -20,7 +20,7 @@ vi.mock('../server-api', () => ({
   serverConfirmAttempt: api.attempt,
 }))
 
-import GradingPane from '../components/GradingPane'
+import GradingPane from '../components/grading/GradingPane'
 
 describe('GradingPane 旧记录证据与已确认成绩', () => {
   beforeEach(() => {

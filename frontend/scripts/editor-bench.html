@@ -11,8 +11,8 @@
   <script type="module">
     import { createApp, nextTick, watch } from 'vue'
     import App from '../src/App'
-    import { api } from '../src/api'
-    import { clientApi } from '../src/client-api'
+    import { api } from '../src/shared/api/api'
+    import { clientApi } from '../src/shared/api/client-api'
     import { state, blankQuestion } from '../src/store'
     import 'katex/dist/katex.min.css'
     import '../src/styles.scss'
@@ -38,7 +38,7 @@
     clientApi.paper = async () => ({ id: 1, title, questionCount: count, missingAnswers: 0, sheets: [{ ...sheet, questions }] })
     api.versions = async () => ({ versions: [] })
     api.publish = async () => { throw Error('测试样卷不发布') }
-    state.pane = ['trial', 'preview', 'answer'].includes(params.get('pane')) ? params.get('pane') : 'trial'
+    state.pane = ['preview', 'answer'].includes(params.get('pane')) ? params.get('pane') : 'preview'
     const output = document.getElementById('timings')
     output.value = `本机样卷 · ${count} 题`
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve))

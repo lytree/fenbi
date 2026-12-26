@@ -9,4 +9,5 @@
     <cache-path name="backups" path="backups/" />
     <cache-path name="exports" path="exports/" />
     <cache-path name="print" path="print/" />
+    <files-path name="study-recovery" path="study-recovery/" />
 </paths>

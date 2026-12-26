@@ -10,7 +10,7 @@
 
 [服务端读接口](../src/QBank.Server/Endpoints/Content/WorkspaceEndpoints.cs) 用 `after` 表示客户端已有的游标。未启用工作集的账号返回 404。游标相等时只返回 `cursor`。游标为正且小于服务端当前值时，返回变更条目和 `removed` 列表。其他情况按完整快照返回，`since` 为 0。
 
-[网页端](../frontend/src/workspaces.ts) 只合并与本地版本匹配的增量，也会忽略低于当前版本的响应。恢复较早的数据库后，如果界面仍显示旧缓存，请先用独立浏览器配置核对服务端内容，保留原草稿再处理缓存。
+[网页端](../frontend/src/features/workspace/workspaces.ts) 只合并与本地版本匹配的增量，也会忽略低于当前版本的响应。恢复较早的数据库后，如果界面仍显示旧缓存，请先用独立浏览器配置核对服务端内容，保留原草稿再处理缓存。
 
 ## 切换前
 

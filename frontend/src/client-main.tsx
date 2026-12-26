@@ -1,18 +1,18 @@
 import { createApp } from 'vue'
-import LearningApp from './components/LearningApp'
-import ServerLogin from './components/ServerLogin'
-import { loadServerSession } from './server-api'
-import { ensureClientSession } from './local-session'
-import { installFormulaRuntime } from './formula-runtime'
-import { markClientEnd } from './platform'
-import { initTheme } from './theme'
+import {initWebState} from './shared/api/web-state'
+import ServerLogin from './components/system/ServerLogin'
+import { bindCurrentService, loadServerSession } from './shared/api/server-api'
+import { ensureClientSession } from './shared/api/local-session'
+import { installFormulaRuntime } from './shared/render/formula-runtime'
+import { markClientEnd } from './shared/core/platform'
+import { initTheme } from './shared/ui/theme'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
-import './learning.scss'
-import './learning-redesign.scss'
+import './features/learning/learning.scss'
+import './features/learning/learning-redesign.scss'
 
+bindCurrentService()
 installFormulaRuntime()
-initTheme()
 // 学习端（桌面端壳与远程 /client/ 共用）：讲解只留在 Server 端编辑器，这里先关掉。
 markClientEnd()
 
@@ -21,6 +21,10 @@ markClientEnd()
  * 本机 QBank.Web/Desktop 先尝试回环自动登录；中心 Server 显示账号登录。
  */
 async function bootstrap() {
+  if('serviceWorker' in navigator){
+    const worker=await navigator.serviceWorker.getRegistration().catch(()=>undefined)
+    if(worker && worker.active?.scriptURL===worker.scope+'sw.js')await worker.unregister().catch(()=>false)
+  }
   const session = await ensureClientSession()
   if (!session && !loadServerSession()) {
     document.title = '登录 · 题库学习端'
@@ -28,6 +32,9 @@ async function bootstrap() {
     return
   }
 
+  await initWebState(session||loadServerSession()!,false)
+  const {default:LearningApp}=await import('./components/learning/LearningApp')
+  initTheme()
   document.title = '题库学习端 · 练习、报告与错题'
   createApp(LearningApp).mount('#app')
 }

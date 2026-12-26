@@ -495,3 +495,11 @@ avahi-browse -rt _qbank._tcp     # Linux
 - 服务端须监听 `0.0.0.0`（只听 `127.0.0.1` 时手机连不上，启动日志会告警）。
 - 防火墙放行 **UDP 48787**（广播）、**UDP 5353**（mDNS 组播）、**TCP 8787**。
 - 实现：服务端 `src/QBank.Server/Http/DiscoveryService.cs`（UDP）与 `src/QBank.Server/Http/MdnsAdvertiserService.cs`（mDNS），共用 `DiscoveryEndpoints` 解析监听端口；安卓端 `data/cloud/ServerDiscovery.kt`（设置页「自动发现局域网服务器」）。
+
+## M1 个人学习独立同步（V1.X）
+
+- `GET /v1/sync/status` 新增 `studyFeatures: {scope:"study-v1", schemaVersions:[1], entities:["calc_session"]}`。无此字段的旧服务继续支持旧接口，新学习数据本机保留。
+- `GET /v1/sync/changes?scope=study-v1&expand=true&limit=200&cursor=0` 在分页前过滤学习实体，`nextCursor` 独立；不传 scope 的旧通道看不到学习实体，旧状态的 latestSeq 同样排除新增实体。
+- `POST /v1/sync/push` 仍使用 results 按 index 返回，固定批次使用持久的 `Idempotency-Key` 及设备标识。学习批次以账号隔离，复用键但改变包返回 `IDEMPOTENCY_KEY_REUSED`；同 gid 同内容返回原修订和序号，异内容返回 `IMMUTABLE_SESSION`；墓碑拦截旧创建 `STUDY_SESSION_DELETED`。无效字段为 `VALIDATION_FAILED`，陈旧版本 conflict。
+- `calc_session` payload 见 [JSON Schema](../tools/contracts/study-v1.schema.json) 与 [合成向量](../tools/contracts/study-vectors.json)。创建 baseRev=0，删除 op=upsert、payload 仅 schemaVersion 和 deletedAt，必须使用确认 rev。学习记录、变化、修订及收据均按当前认证账号隔离。
+- `/v1/client/local-session` 本机宿主返回 accountId 和稳定 localSpaceId；中心端不注册此路由。计划、控时、辨析目前为保留合同，M1 不宣告支持，日汇总和导出作业不在此阶段上线。

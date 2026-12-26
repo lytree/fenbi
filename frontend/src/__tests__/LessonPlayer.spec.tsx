@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import LessonPlayer from '../components/LessonPlayer'
-import { closeLesson, lessonPlayer, openLessonDeck, openLesson } from '../lesson-player'
-import { defaultLessonSteps, type LessonScript } from '../lesson'
-import type { LessonTarget } from '../lesson-deck'
-import { clientEnd } from '../platform'
+import LessonPlayer from '../components/lesson/LessonPlayer'
+import { closeLesson, lessonPlayer, openLessonDeck, openLesson } from '../features/lesson/lesson-player'
+import { defaultLessonSteps, type LessonScript } from '../features/lesson/lesson'
+import type { LessonTarget } from '../features/lesson/lesson-deck'
+import { clientEnd } from '../shared/core/platform'
 
 function target(id: number, stem: string): LessonTarget {
   return {

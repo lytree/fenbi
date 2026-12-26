@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gradeSuggestion, rubricRows } from '../grading-evidence'
+import { gradeSuggestion, rubricRows } from '../features/editor/grading-evidence'
 describe('AI grading evidence compatibility',()=>{
   it('rejects legacy suggestions including old stored Android output',()=>{
     expect(gradeSuggestion({score:3,rubricHits:['a']})).toBeNull()

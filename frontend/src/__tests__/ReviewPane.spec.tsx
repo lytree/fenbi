@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ReviewPane from '../components/ReviewPane'
+import ReviewPane from '../components/records/ReviewPane'
 import { state } from '../store'
-import { closeExam, exam } from '../exam'
+import { closeExam, exam } from '../features/exam/exam'
 import {
   clearReviewStorage, loadReviewData, projectReviewStates, queryReview,
   recordExamResults, setFavoriteByGid,
-} from '../review'
+} from '../features/learning/review'
 
 const RECORD = {
   id: 7,

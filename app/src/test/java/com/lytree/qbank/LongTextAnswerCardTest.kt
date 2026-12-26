@@ -11,7 +11,7 @@ import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
 import com.lytree.qbank.engine.Policy
-import com.lytree.qbank.ui.QuestionCardBinder
+import com.lytree.qbank.ui.exam.QuestionCardBinder
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

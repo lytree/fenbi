@@ -1,5 +1,10 @@
 package com.lytree.qbank.ui
 
+import com.lytree.qbank.ui.exam.AnswerImportUi
+import com.lytree.qbank.ui.layout.ScreenAdapt
+import com.lytree.qbank.ui.record.reportWrongIndices
+import com.lytree.qbank.ui.widget.FbDialog
+
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
@@ -305,7 +310,66 @@ class ReportActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(intent, "导出记录"))
     }
 
+    private var paceAction:android.widget.TextView?=null
+    private fun attachPaceReport(record:ExamRecord) {
+        paceAction?.visibility=android.view.View.GONE
+        lifecycleScope.launch {
+            val owner=com.lytree.qbank.data.db.StudyStore.currentOwner(this@ReportActivity)
+            val data=withContext(Dispatchers.IO) {
+                runCatching {
+                    val gid=db.gidOf("record",record.id)?:record.gid
+                    if(gid.isBlank())return@runCatching null
+                    val store=com.lytree.qbank.data.db.PaceStore(db.readableDatabase)
+                    val local=store.draft(owner.key,record.id)
+                    val tombstone=store.resultDeleted(owner.key,gid)
+                    if(tombstone||local?.error=="PARENT_DELETED")return@runCatching null to com.lytree.qbank.data.db.PaceStore.reportStatus(false,local,tombstone)
+                    val remote=store.result(owner.key,gid)
+                    val payload=remote?:local?.takeIf{record.isDone && (it.state!="synced"||db.syncState("study_recovery_cutover:"+owner.key)==null)}?.let{
+                        com.lytree.qbank.engine.PaceExamCheckpointCodec.resultPayload(it.checkpoint.copy(finished=true,wasActive=false),gid)
+                    }?:return@runCatching null
+                    val byQuestion=record.results.associateBy{it.question.id}
+                    val answers=db.listSessionItems(record.id).mapNotNull{item->
+                        val a=byQuestion[item.questionId]?:return@mapNotNull null
+                        val qgid=db.gidOf("question",item.questionId)?:a.question.gid
+                        if(qgid.isBlank())return@mapNotNull null
+                        com.lytree.qbank.engine.PaceLatestAnswer(item.position,qgid,a.userAnswer.isNotBlank(),
+                            a.correct,a.partial,a.pending,a.pendingReview,a.answerRev)
+                    }
+                    val report=com.lytree.qbank.engine.PaceExamReportRules.build(payload,
+                        com.lytree.qbank.engine.PaceReportParent(gid,answers=answers))?:return@runCatching null
+                    report to com.lytree.qbank.data.db.PaceStore.reportStatus(remote!=null,local,false)
+                }.getOrNull()
+            }?:return@launch
+            if(isFinishing||isDestroyed||owner!=com.lytree.qbank.data.db.StudyStore.currentOwner(this@ReportActivity))return@launch
+            val (report,status)=data
+            fun ms(value:Long?)=value?.let{"${it/1000.0} 秒"}?:"未知"
+            fun positions(list:List<Int>)=if(list.isEmpty())"无" else list.joinToString(","){(it+1).toString()}
+            val message=buildString {
+                append(status)
+                if(report!=null)append(" · 总活动 ${ms(report.activeMs)}，导航 ${ms(report.navigationMs)}\n")
+                for(s in report?.sections.orEmpty()){
+                    append("\n${s.name} · ${s.questionCount} 题\n预算 ${ms(s.budgetMs)}  实耗 ${ms(s.actualMs)}  余额 ${ms(s.remainingMs)}\n")
+                    append("正确/达标：${positions(s.correctNormal)}\n正确/超时：${positions(s.correctOvertime)}\n")
+                    append("错误/达标：${positions(s.wrongNormal)}\n错误/超时：${positions(s.wrongOvertime)}\n")
+                    append("未答 ${positions(s.unanswered)}；待评 ${positions(s.pending)}；部分分 ${positions(s.partial)}；未知 ${positions(s.unknownTime+s.missingAnswer)}\n")
+                }
+            }
+            val click={_:android.view.View -> android.app.AlertDialog.Builder(this@ReportActivity).setTitle("模块控时报告").setMessage(message).setPositiveButton("关闭",null).show();Unit}
+            val existing=paceAction
+            if(existing?.parent==null)paceAction=binding.titleBar.addTextAction("控时报告"){click(binding.titleBar)}
+            else{existing.visibility=android.view.View.VISIBLE;existing.setOnClickListener(click)}
+        }
+    }
     private fun renderReport(record: ExamRecord) {
+        attachPaceReport(record)
+        lifecycleScope.launch {
+            if(com.lytree.qbank.ui.paper.StudyExportHost.capability(this@ReportActivity) && !isDestroyed && !isFinishing){
+                val gid=withContext(Dispatchers.IO){db.gidOf("record",recordId)}
+                if(!gid.isNullOrBlank())binding.titleBar.addTextAction("学习导出"){
+                    com.lytree.qbank.ui.paper.StudyExportHost.openRecord(this@ReportActivity,lifecycleScope,gid)
+                }
+            }
+        }
         // 补答案仍是报告页的主入口：试卷先导入、答案后补，补完按记录里的作答重判，不用重做
         binding.titleBar.addTextAction(getString(R.string.action_answer_fix)) {
             pickAnswerEntry(record)

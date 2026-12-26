@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canReveal, resolveSession, type SessionPreset } from '../session'
+import { canReveal, resolveSession, type SessionPreset } from '../features/exam/session'
 
 describe('Web 开考策略（TR-6.1）', () => {
   const presets: SessionPreset[] = [

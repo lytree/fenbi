@@ -4,8 +4,8 @@ import {
   buildCalcSheet, clearCalcHistory, correctText, evaluateSession, formatHms,
   generateQuestions, judge, loadCalcHistory, loadCustomHistory, saveCalcSession, saveCustomHistory,
   timeTargetsOf,
-} from '../calc'
-import type { CalculationKindId, CalcQuestion, CalcSessionRecord } from '../calc'
+} from '../features/exam/calc'
+import type { CalculationKindId, CalcQuestion, CalcSessionRecord } from '../features/exam/calc'
 
 const PRESETS = CALCULATION_KINDS.filter((item) => !item.custom).map((item) => item.id)
 

@@ -1,8 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import WorkbenchSplitter, { clampSplit, splitMax } from '../components/WorkbenchSplitter'
-import TrainingList from '../components/TrainingList'
+import WorkbenchSplitter, { clampSplit, splitMax } from '../components/layout/WorkbenchSplitter'
+import TrainingList from '../components/exam/TrainingList'
 
 const key='fenbi.workbench.split.test'
 const host=defineComponent({setup:()=>()=>h('div',[h('section'),h(WorkbenchSplitter,{storageKey:'test'}),h('article')])})

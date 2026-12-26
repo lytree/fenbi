@@ -10,8 +10,9 @@ const { api } = vi.hoisted(() => ({
 }))
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import LearningReport from '../components/LearningReport'
-import type { LearningAnswer, LearningRecord } from '../learning-model'
+import LearningReport from '../components/learning/LearningReport'
+import type { LearningAnswer, LearningRecord } from '../features/learning/learning-model'
+import { probeQuestionMotion } from './question-motion-probe'
 
 const record = {
   gid: 'record-1', clientSessionId: 'session', paperGid: 'paper-1', paperName: '测试卷',
@@ -33,9 +34,9 @@ function answer(position: number, correct: boolean): LearningAnswer {
   }
 }
 
-vi.mock('../learning-api', () => ({ learningApi: api }))
-vi.mock('../review', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../review')>()
+vi.mock('../features/learning/learning-api', () => ({ learningApi: api }))
+vi.mock('../features/learning/review', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/learning/review')>()
   return {
     ...actual,
     loadReviewData: vi.fn(async () => {}),
@@ -66,6 +67,36 @@ describe('LearningReport 连续复盘导航', () => {
     return wrapper
   }
 
+  it('显式题号/上一题导航有方向动效，分屏同材料保持节点与滚动，重复题号不播放', async () => {
+    const probe = probeQuestionMotion()
+    const prior = localStorage.getItem('qbank.learning.report.reading')
+    try {
+      localStorage.setItem('qbank.learning.report.reading', 'single')
+      const w = await mountReport()
+      record.answers[0].material = '材料甲'
+      record.answers[1].material = '材料甲'
+      expect(probe.calls).toHaveLength(0)
+      await w.findAll('.lr-report-actions button').find(b => b.text() === '分屏')!.trigger('click')
+      const material = w.get('.lr-split-material').element as HTMLElement
+      material.scrollTop = 72
+      await w.get('.lr-bottom-nav > button:last-child').trigger('click')
+      expect(probe.calls[0].frames[0].transform).toBe('translateX(12px)')
+      expect(probe.calls[0].target).toBe(w.get('.lr-question[aria-current="step"]').element)
+      expect(w.get('.lr-split-material').element).toBe(material)
+      expect(material.scrollTop).toBe(72)
+      await w.get('.lr-bottom-position').trigger('click')
+      await w.get('#lr-question-grid [aria-current="step"]').trigger('click')
+      expect(probe.calls).toHaveLength(1)
+      await w.get('.lr-bottom-nav > button:first-child').trigger('click')
+      expect(probe.calls[0].cancel).toHaveBeenCalledOnce()
+      expect(probe.calls[1].frames[0].transform).toBe('translateX(-12px)')
+      expect(material.scrollTop).toBe(72)
+    } finally {
+      if (prior === null) localStorage.removeItem('qbank.learning.report.reading')
+      else localStorage.setItem('qbank.learning.report.reading', prior)
+      probe.restore()
+    }
+  })
   it('筛选后显示结果位置，并只在筛选集合内前后跳转', async () => {
     const w = await mountReport()
     expect(w.get('.lr-position').text()).toContain('第 1 题，共 3 题')

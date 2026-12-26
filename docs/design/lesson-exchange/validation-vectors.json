@@ -1,0 +1,288 @@
+[
+  {
+    "id": "single",
+    "source": "single",
+    "errors": []
+  },
+  {
+    "id": "paper_order",
+    "source": "paper",
+    "errors": []
+  },
+  {
+    "id": "embedded_image",
+    "source": "image",
+    "errors": []
+  },
+  {
+    "id": "unsupported_version",
+    "source": "single",
+    "changes": [
+      {
+        "path": "schemaVersion",
+        "value": 2
+      }
+    ],
+    "errors": [
+      "SCHEMA_INVALID"
+    ]
+  },
+  {
+    "id": "private_state_rejected",
+    "source": "single",
+    "changes": [
+      {
+        "path": "bookmarks",
+        "value": [
+          "stem"
+        ]
+      }
+    ],
+    "errors": [
+      "SCHEMA_INVALID"
+    ]
+  },
+  {
+    "id": "batch_single_scope",
+    "source": "paper",
+    "changes": [
+      {
+        "path": "scope",
+        "value": {
+          "kind": "question",
+          "questionGid": "11111111-1111-4111-8111-111111111111"
+        }
+      }
+    ],
+    "errors": [
+      "SCHEMA_INVALID"
+    ]
+  },
+  {
+    "id": "unknown_step_type",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.steps.0.type",
+        "value": "EXEC"
+      }
+    ],
+    "errors": [
+      "SCHEMA_INVALID"
+    ]
+  },
+  {
+    "id": "empty_option_key",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.steps.2.optionKey",
+        "value": ""
+      }
+    ],
+    "errors": [
+      "SCHEMA_INVALID"
+    ]
+  },
+  {
+    "id": "duplicate_step",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.steps.2.stepId",
+        "value": "stem"
+      }
+    ],
+    "errors": [
+      "STEP_DUPLICATE"
+    ]
+  },
+  {
+    "id": "duplicate_question",
+    "source": "paper",
+    "changes": [
+      {
+        "path": "lessons.1",
+        "copy": "lessons.0"
+      }
+    ],
+    "errors": [
+      "QUESTION_DUPLICATE"
+    ]
+  },
+  {
+    "id": "wrong_scope",
+    "source": "single",
+    "changes": [
+      {
+        "path": "scope.questionGid",
+        "value": "22222222-2222-4222-8222-222222222222"
+      }
+    ],
+    "errors": [
+      "QUESTION_SCOPE"
+    ]
+  },
+  {
+    "id": "wrong_paper",
+    "source": "paper",
+    "changes": [
+      {
+        "path": "scope.paperGid",
+        "value": "99999999-9999-4999-8999-999999999999"
+      }
+    ],
+    "errors": [
+      "PAPER_SCOPE"
+    ]
+  },
+  {
+    "id": "unknown_question",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.questionGid",
+        "value": "99999999-9999-4999-8999-999999999999"
+      }
+    ],
+    "errors": [
+      "UNKNOWN_QUESTION"
+    ]
+  },
+  {
+    "id": "stale_content",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.contentVersion",
+        "value": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ],
+    "errors": [
+      "CONTENT_MISMATCH"
+    ]
+  },
+  {
+    "id": "placeholder_fingerprint",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.contentVersion",
+        "value": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "errors": [
+      "PLACEHOLDER_FINGERPRINT"
+    ]
+  },
+  {
+    "id": "invalid_option_reference",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.steps.2.optionKey",
+        "value": "Z"
+      }
+    ],
+    "errors": [
+      "OPTION_REF"
+    ]
+  },
+  {
+    "id": "remote_image_rejected",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.steps.1.text",
+        "value": "![外部图](https://invalid.example/image.png)"
+      }
+    ],
+    "errors": [
+      "IMAGE_REF_INVALID"
+    ]
+  },
+  {
+    "id": "undeclared_asset",
+    "source": "image",
+    "changes": [
+      {
+        "path": "assets",
+        "value": []
+      }
+    ],
+    "errors": [
+      "ASSET_UNKNOWN"
+    ]
+  },
+  {
+    "id": "wrong_asset_digest_path",
+    "source": "image",
+    "changes": [
+      {
+        "path": "assets.0.path",
+        "value": "assets/1111111111111111111111111111111111111111111111111111111111111111.png"
+      }
+    ],
+    "errors": [
+      "ASSET_PATH"
+    ]
+  },
+  {
+    "id": "wrong_asset_size",
+    "source": "image",
+    "changes": [
+      {
+        "path": "assets.0.byteLength",
+        "value": 1
+      }
+    ],
+    "errors": [
+      "ASSET_BYTES"
+    ]
+  },
+  {
+    "id": "json_cannot_carry_asset",
+    "source": "image",
+    "mode": "json",
+    "errors": [
+      "ASSETS_IN_JSON"
+    ]
+  },
+  {
+    "id": "unreferenced_asset",
+    "source": "image",
+    "changes": [
+      {
+        "path": "lessons.0.steps.1.text",
+        "value": "无图片"
+      }
+    ],
+    "errors": [
+      "ASSET_UNUSED"
+    ]
+  },
+  {
+    "id": "hidden_only_preserved",
+    "source": "single",
+    "changes": [
+      {
+        "path": "lessons.0.steps",
+        "value": [
+          {
+            "stepId": "hidden",
+            "type": "FREE",
+            "title": "备用",
+            "text": "原文",
+            "optionKey": "",
+            "showAnswer": false,
+            "showMaterial": false,
+            "isKeyPoint": false,
+            "hidden": true,
+            "script": "仅存档"
+          }
+        ]
+      }
+    ],
+    "errors": []
+  }
+]

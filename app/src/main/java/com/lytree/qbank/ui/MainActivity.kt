@@ -1,5 +1,7 @@
 package com.lytree.qbank.ui
 
+import com.lytree.qbank.ui.layout.applyNavBarBottomPadding
+
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
@@ -50,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun openReview(mode: String = "due") = navigate(R.id.nav_records, reviewMode = mode)
+    fun openPlanPapers() = navigate(R.id.nav_papers)
     fun openScores(pending: Boolean = false) = navigate(R.id.nav_records, pending = pending, scores = true)
 
     private fun syncSelection() {

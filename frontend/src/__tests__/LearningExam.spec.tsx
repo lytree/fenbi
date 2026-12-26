@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import LearningExam from '../components/LearningExam'
-import { closeExam, exam, responseOf, startExam } from '../exam'
+import LearningExam from '../components/learning/LearningExam'
+import { closeExam, exam, responseOf, setAutoNext, autoNext, startExam } from '../features/exam/exam'
 import { blankQuestion } from '../store'
 import type { Question } from '../types'
+import { probeQuestionMotion } from './question-motion-probe'
 
-vi.mock('../learning-session', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../learning-session')>()
+vi.mock('../features/learning/learning-session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/learning/learning-session')>()
   return { ...actual, restoreLearningDraft: vi.fn(async () => false) }
 })
-vi.mock('../client-api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../client-api')>()
+vi.mock('../shared/api/client-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../shared/api/client-api')>()
   return { ...actual, clientApi: { ...actual.clientApi, getQuestionNote: vi.fn(async () => ({ note: '' })) } }
 })
 
@@ -59,6 +60,108 @@ describe('LearningExam 常驻导航与答题卡', () => {
     return wrapper
   }
 
+  it('显式单题前后切换有方向动效；同题、初次加载和被动选中不触发', async () => {
+    const probe = probeQuestionMotion()
+    try {
+      localStorage.setItem('qbank.learning.exam.reading', 'single')
+      const w = await mountExam()
+      expect(probe.calls).toHaveLength(0)
+      await w.get('.le-footer-next').trigger('click')
+      expect(probe.calls).toHaveLength(1)
+      expect(probe.calls[0].target).toBe(w.get('.le-question').element)
+      expect(probe.calls[0].frames[0]).toEqual({ transform: 'translateX(12px)', opacity: 0.65 })
+      expect(probe.calls[0].options).toEqual({ duration: 200, easing: 'ease-out' })
+      await w.get('.le-footer-prev').trigger('click')
+      expect(probe.calls[0].cancel).toHaveBeenCalledOnce()
+      expect(probe.calls[1].frames[0].transform).toBe('translateX(-12px)')
+      await w.get('.le-dock-open').trigger('click')
+      await w.get('.le-cell[aria-current="step"]').trigger('click')
+      await w.get('.le-block').trigger('pointerdown')
+      expect(probe.calls).toHaveLength(2)
+    } finally { probe.restore() }
+  })
+
+  it('共享材料分屏不自动跳题，手动导航只动画新题并保持材料滚动位置', async () => {
+    const probe = probeQuestionMotion()
+    const prior = autoNext.value
+    try {
+      closeExam(false)
+      startExam([question(1, '共享材料'), question(2, '共享材料'), question(3)], '材料动画', {
+        preset: 'paper_practice',
+        overrides: { feedback: 'immediate', showAnalysis: 'immediate' },
+      })
+      setAutoNext(true)
+      const w = await mountExam()
+      if (!w.find('.le-material-column').exists()) await w.get('.le-block[data-position="0"] .le-material-toggle').trigger('click')
+      const material = w.get('.le-material-column .le-material-body').element as HTMLElement
+      material.scrollTop = 68
+      vi.useFakeTimers()
+      await w.findAll('.le-block')[0].findAll('.le-option')[1].trigger('click')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(exam.position).toBe(0)
+      expect(probe.calls).toHaveLength(0)
+      await w.get('.le-footer-next').trigger('click')
+      expect(exam.position).toBe(1)
+      expect(probe.calls).toHaveLength(1)
+      expect(probe.calls[0].target).toBe(w.get('.le-block[data-position="1"] .le-question').element)
+      expect(w.get('.le-material-column .le-material-body').element).toBe(material)
+      expect(material.scrollTop).toBe(68)
+      expect(responseOf(exam.questions[0]).text).toBe('B')
+    } finally { vi.useRealTimers(); setAutoNext(prior); probe.restore() }
+  })
+
+  it('程序滚动到短题组末尾不会回写旧题号，下一次真实滚动仍可更新题号', async () => {
+    const w = await mountExam()
+    const column = w.get('.le-question-column')
+    const first = w.get('.le-block[data-position="0"]').element
+    vi.spyOn(first, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, top: 0, left: 0, bottom: 120, right: 100, width: 100, height: 120, toJSON: () => ({}),
+    })
+    let callback: FrameRequestCallback | undefined
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { callback = cb; return 5 })
+    await w.get('.le-footer-next').trigger('click')
+    expect(exam.position).toBe(1)
+    await column.trigger('scroll')
+    callback?.(0)
+    expect(exam.position).toBe(1)
+    await w.get('.le-footer-next').trigger('click')
+    expect(exam.position).toBe(2)
+    await column.trigger('wheel')
+    await column.trigger('scroll')
+    callback?.(0)
+    expect(exam.position).toBe(0)
+  })
+
+  it('非分屏的即时答对自动下一题也带方向动效', async () => {
+    const probe = probeQuestionMotion()
+    const prior = autoNext.value
+    try {
+      closeExam(false)
+      startExam([question(1), question(2)], '自动翻题动画', {
+        preset: 'paper_practice',
+        overrides: { feedback: 'immediate', showAnalysis: 'immediate' },
+      })
+      setAutoNext(true)
+      localStorage.setItem('qbank.learning.exam.reading', 'single')
+      const w = await mountExam()
+      vi.useFakeTimers()
+      await w.findAll('.le-option')[1].trigger('click')
+      await vi.advanceTimersByTimeAsync(500)
+      await nextTick()
+      expect(exam.position).toBe(1)
+      expect(probe.calls).toHaveLength(1)
+      expect(probe.calls[0].frames[0].transform).toBe('translateX(12px)')
+    } finally { vi.useRealTimers(); setAutoNext(prior); probe.restore() }
+  })
+  it('系统减少动态效果开启时仍正常导航且不播放动画', async () => {
+    const probe = probeQuestionMotion(true)
+    try {
+      const w = await mountExam()
+      await w.get('.le-footer-next').trigger('click')
+      expect(exam.position).toBe(1)
+      expect(probe.calls).toHaveLength(0)
+    } finally { probe.restore() }
+  })
   it('固定底栏可连续翻题，首尾禁用且末题显示交卷', async () => {
     const w = await mountExam()
     const prev = w.get('.le-footer-prev')

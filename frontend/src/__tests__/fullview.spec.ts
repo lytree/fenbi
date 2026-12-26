@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import FullView from '../components/FullView'
-import { fullUrl, readFullQuery } from '../fullview'
+import FullView from '../components/layout/FullView'
+import { fullUrl, readFullQuery } from '../shared/ui/fullview'
 import { state } from '../store'
 
 /**
@@ -161,7 +161,7 @@ describe('单独查看页 · 地址约定', () => {
 
 describe('单独查看页 · 整页壳', () => {
   it('学习首页显示全部栏目，旧卷面链接回到练习', async () => {
-    const { default: LearningApp } = await import('../components/LearningApp')
+    const { default: LearningApp } = await import('../components/learning/LearningApp')
     window.history.replaceState(null, '', '/client/?view=preview')
     const wrapper = mount(LearningApp, { attachTo: document.body })
     await flushPromises()

@@ -21,16 +21,16 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.R
-import com.lytree.qbank.data.ReciteLibraryRepository
-import com.lytree.qbank.data.ReciteRepository
+import com.lytree.qbank.data.recite.ReciteLibraryRepository
+import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.data.model.LibraryItem
 import com.lytree.qbank.data.model.ReciteLibrary
 import com.lytree.qbank.databinding.FragmentReciteOutlineBinding
 import com.lytree.qbank.databinding.ItemOutlineLineBinding
 import com.lytree.qbank.databinding.ItemOutlineSourceBinding
 import com.lytree.qbank.databinding.ItemOutlineTagBinding
-import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.FbTitleBar
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.widget.FbTitleBar
 import kotlinx.coroutines.launch
 
 /**

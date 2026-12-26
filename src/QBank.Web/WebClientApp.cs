@@ -15,6 +15,7 @@ public static class WebClientApp
     public static WebApplication Build(string[] args, IDictionary<string, string?>? overrides = null)
     {
         var builder = WebApplication.CreateBuilder(args);
+        StructuredLogging.Configure(builder.Logging);
         if (overrides is { Count: > 0 })
         {
             builder.Configuration.AddInMemoryCollection(overrides);
@@ -56,14 +57,14 @@ public static class WebClientApp
                 .GetAwaiter().GetResult();
             if (bootstrap is { } created)
             {
-                Console.WriteLine($"[qbank-web] 已创建本地管理员 {created.Identifier}");
+                app.Logger.LogInformation(new EventId(1002, "BootstrapAdminCreated"), "已创建本地初始化管理员");
                 if (created.Generated)
                 {
                     Console.WriteLine($"[qbank-web] 初始密码：{created.Password}（仅本次打印，请立即配置 QBANK_ADMIN_PASSWORD）");
                     var credentialFile = Path.Combine(Path.GetDirectoryName(dbPath) ?? root, "local-admin.txt");
                     File.WriteAllText(credentialFile,
                         $"identifier={created.Identifier}\npassword={created.Password}\n");
-                    Console.WriteLine($"[qbank-web] 已写入 {credentialFile}");
+                    app.Logger.LogInformation("已写入本地初始化凭据文件");
                 }
             }
         }
@@ -71,8 +72,15 @@ public static class WebClientApp
         // 与中心服务端一致的 CORS 与统一异常出口。
         app.Use(async (ctx, next) =>
         {
+            if(ctx.Request.Path=="/v1/library-package" &&
+                ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit)
+                limit.MaxRequestBodySize=1024L*1024*1024+10485760;
+            await next();
+        });
+        app.Use(async (ctx, next) =>
+        {
             ctx.Response.Headers["access-control-allow-origin"] = "*";
-            ctx.Response.Headers["access-control-allow-headers"] = "authorization, content-type, x-qbank-manifest, x-qbank-device";
+            ctx.Response.Headers["access-control-allow-headers"] = "authorization, content-type, x-qbank-manifest, x-qbank-device, idempotency-key";
             ctx.Response.Headers["access-control-allow-methods"] = "GET, POST, PUT, DELETE, OPTIONS";
             if (HttpMethods.IsOptions(ctx.Request.Method))
             {
@@ -81,6 +89,7 @@ public static class WebClientApp
             }
             await next();
         });
+        app.UseMiddleware<StructuredRequestLogMiddleware>();
         app.UseMiddleware<UnifiedExceptionMiddleware>();
 
         // 与中心 Server 同一口径：本地宿主也报告渲染可用性，缺工具时公式/导出降级但题库照常。
@@ -125,8 +134,7 @@ public static class WebClientApp
         // 仅本地 Web / 桌面宿主提供回环自动会话；中心 Server 不映射。
         app.MapLocalSessionEndpoints();
 
-        // 本机 → 中心服务端的显式快照上传（可选能力）。
-        app.MapRemoteSyncEndpoints();
+
 
         // 客户端 / 编辑器路由别名：/v1/client/** 与 /v1/editor/**。
         app.MapRoleAliases();

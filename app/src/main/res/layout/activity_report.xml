@@ -9,7 +9,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     style="@style/FbPage">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
@@ -42,7 +42,7 @@
             <LinearLayout
                 style="@style/FbCard"
                 android:layout_marginBottom="@dimen/fb_card_gap_v">
-                <com.lytree.qbank.ui.ReportScoreArc
+                <com.lytree.qbank.ui.record.ReportScoreArc
                     android:id="@+id/scoreArc"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />

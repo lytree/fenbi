@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { saveServerRecord, type ServerRecordInput } from '../server-edit'
+import { saveServerRecord, type ServerRecordInput } from '../features/editor/server-edit'
 
 const record: ServerRecordInput = {
   paperGid: 'paper-1',

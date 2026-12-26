@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { plain, renderMaterial, renderRecite, renderStem } from '../markdown'
+import { plain, renderMaterial, renderRecite, renderStem } from '../shared/render/markdown'
 
 /**
  * 材料预览的渲染口径。

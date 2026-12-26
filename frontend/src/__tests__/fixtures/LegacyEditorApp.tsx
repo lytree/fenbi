@@ -1,28 +1,27 @@
 // Compatibility characterization fixture from prior released editor. Not part of production entry.
-import { useActionMenu, nativeEditing, suppressContext, type Action } from '../../components/action-menu'
+import { useActionMenu, nativeEditing, suppressContext, type Action } from '../../components/common/action-menu'
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import TopBar from '../../components/TopBar'
-import WorkspacePage from '../../components/WorkspacePage'
-import { useWorkspaces, type WorkspaceActions } from '../../workspaces'
-import Rail from '../../components/Rail'
-import Sidebar from '../../components/Sidebar'
-import SheetBar from '../../components/SheetBar'
-import EditorStats from '../../components/EditorStats'
-import { showHome } from '../../home-view'
-import QuestionList from '../../components/QuestionList'
-import MaterialList from '../../components/MaterialList'
-import GroupBoard from '../../components/GroupBoard'
-import AnswerPane from '../../components/AnswerPane'
-import PreviewPane from '../../components/PreviewPane'
-import TrialPane from '../../components/TrialPane'
-import RecordsPane from '../../components/RecordsPane'
-import ToolDialog from '../../components/ToolDialog'
-import ModalHost from '../../components/ModalHost'
-import Toast from '../../components/Toast'
-import SearchResults from '../../components/SearchResults'
-import LessonPlayer from '../../components/LessonPlayer'
-import AnnotationWorkbench from '../../AnnotationWorkbench'
-import { readAnnotationQuery } from '../../annotation-route'
+import TopBar from '../../components/layout/TopBar'
+import WorkspacePage from '../../components/workspace/WorkspacePage'
+import { useWorkspaces, type WorkspaceActions } from '../../features/workspace/workspaces'
+import Rail from '../../components/layout/Rail'
+import Sidebar from '../../components/layout/Sidebar'
+import SheetBar from '../../components/layout/SheetBar'
+import EditorStats from '../../components/editor/EditorStats'
+import { showHome } from '../../shared/ui/home-view'
+import QuestionList from '../../components/editor/QuestionList'
+import MaterialList from '../../components/editor/MaterialList'
+import GroupBoard from '../../components/editor/GroupBoard'
+import AnswerPane from '../../components/editor/AnswerPane'
+import PreviewPane from '../../components/editor/PreviewPane'
+import RecordsPane from '../../components/records/RecordsPane'
+import ToolDialog from '../../components/layout/ToolDialog'
+import ModalHost from '../../components/layout/ModalHost'
+import Toast from '../../components/common/Toast'
+import SearchResults from '../../components/library/SearchResults'
+import LessonPlayer from '../../components/lesson/LessonPlayer'
+import AnnotationWorkbench from '../../features/annotation/AnnotationWorkbench'
+import { readAnnotationQuery } from '../../features/annotation/annotation-route'
 import {
   DIFFICULTY_LEVELS, TYPE_SHORT, addQuestion, addQuestionToGroup, bankOverview, closeModal, closeTool,
   currentQuestions, currentSheet, difficultyCounts, filtersActive, flushDraft,
@@ -31,13 +30,13 @@ import {
   moveQuestion, duplicateQuestion, disableQuestion, selectMany, toggleSelected, isSelected, setQuestionVisibility, disableSelected, scheduleSearch, searchUi, setSearchScope, showErrors, startDraftAutoSave, state,
   stopDraftAutoSave, switchMode, toast, typeCounts, ui, visibleIndexes, updateQuestion,
 } from '../../store'
-import { isFullPane, openFullPage } from '../../fullview'
-import type { FullPane } from '../../fullview'
+import { isFullPane, openFullPage } from '../../shared/ui/fullview'
+import type { FullPane } from '../../shared/ui/fullview'
 import type { QuestionType } from '../../types'
-import { handleFileInput } from '../../images'
-import { initTheme } from '../../theme'
-import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from '../../scale'
-import { hasUnsavedLessonDrafts } from '../../lesson-draft'
+import { handleFileInput } from '../../shared/render/images'
+import { initTheme } from '../../shared/ui/theme'
+import { initScale, resetScale, scalePercent, zoomIn, zoomOut } from '../../shared/ui/scale'
+import { hasUnsavedLessonDrafts } from '../../features/lesson/lesson-draft'
 
 export default defineComponent({
   name: 'App',
@@ -157,7 +156,6 @@ export default defineComponent({
     /** 拖过左侧分隔条后按像素记住预览宽度；没拖过就交给 CSS 的 clamp 自适应 */
     const PREVIEW_MIN = 280
     const previewW = ref<number | null>(null)
-    const wideTrial = ref(false)
 
     const onSplitDown = (e: PointerEvent) => {
       if (e.button !== 0) return
@@ -357,9 +355,7 @@ export default defineComponent({
             previewHidden.value && !paneWide() && 'no-preview',
             sidebarOpen && 'sets-open',
           ]}
-          style={state.mode === 'paper' && state.pane === 'trial' && wideTrial.value
-            ? { '--preview-w': 'clamp(560px, 55vw, 760px)' }
-            : previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
+          style={previewW.value === null ? undefined : { '--preview-w': `${previewW.value}px` }}
         >
           {/* 套卷抽屉打开时，下面垫一层可点的雾面遮罩 */}
           {sidebarOpen
@@ -655,7 +651,7 @@ export default defineComponent({
           {state.mode === 'paper' && !showHome.value && (!previewHidden.value || paneWide())
             ? (
               <aside class={['preview', paneWide() && 'workspace']}>
-                {paneWide() || (state.pane === 'trial' && wideTrial.value)
+                {paneWide()
                   ? null
                   : <div class="pane-split" title="拖动调整预览宽度" onPointerdown={onSplitDown}></div>}
                 <div class="ptabs-wrap">
@@ -671,9 +667,6 @@ export default defineComponent({
                       onClick={() => { state.pane = 'preview' }}
                     >
                       卷面预览
-                    </button>
-                    <button class={['ptab', state.pane === 'trial' && 'active']} onClick={() => { state.pane = 'trial' }}>
-                      试答
                     </button>
                   </div>
                   {/* 窄栏里整卷过一遍太憋屈：这三页都能整页铺开看（新标签页，只读） */}
@@ -700,7 +693,6 @@ export default defineComponent({
                 {state.pane === 'answer'
                   ? <AnswerPane />
                   : state.pane === 'preview' ? <PreviewPane embedded />
-                  : state.pane === 'trial' ? <TrialPane wide={wideTrial.value} onWidth={v => { wideTrial.value = v }} />
                   : state.pane === 'records' ? <RecordsPane /> : null}
               </aside>
             )

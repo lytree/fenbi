@@ -21,7 +21,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-    <com.lytree.qbank.ui.FbTitleBar
+    <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
@@ -169,7 +169,7 @@
         </LinearLayout>
 
         <!-- 遮盖层（可写）：笔迹按「本条记录 + 题目」存取，答题时画的圈回来看解析还在 -->
-        <com.lytree.qbank.ui.InkOverlay
+        <com.lytree.qbank.ui.annotation.InkOverlay
             android:id="@+id/inkOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />

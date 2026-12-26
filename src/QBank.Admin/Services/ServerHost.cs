@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace QBank.Admin.Services;
@@ -48,10 +47,6 @@ public sealed class ServerHost : IDisposable
 
     /// <summary>环境变量覆盖 CLI 路径。</summary>
     private const string CliPathEnvVar = "QBANK_CLI_EXE";
-
-    /// <summary>服务端建号时打印的初始密码行，例：<c>[qbank] 初始密码：Ab3d...（仅本次打印…）</c>。</summary>
-    private static readonly Regex BootstrapPasswordPattern =
-        new(@"初始密码：\s*(?<pwd>[^\s（(]+)", RegexOptions.Compiled);
 
     private readonly LogBus _log;
     private readonly AdminSettings _settings;
@@ -365,9 +360,11 @@ public sealed class ServerHost : IDisposable
             if (!string.IsNullOrWhiteSpace(_settings.AdminPassword))
                 psi.Environment["QBANK_ADMIN_PASSWORD"] = _settings.AdminPassword;
 
+            var stdoutParser = new ServerLogParser();
+            var stderrParser = new ServerLogParser(stderr: true);
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            proc.OutputDataReceived += (_, e) => OnServerOutput(e.Data);
-            proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) _log.Error(LogSources.Server, e.Data); };
+            proc.OutputDataReceived += (_, e) => OnServerOutput(e.Data, stdoutParser);
+            proc.ErrorDataReceived += (_, e) => OnServerOutput(e.Data, stderrParser);
             proc.Exited += (_, _) => OnProcessExited(proc);
 
             if (!proc.Start())
@@ -463,16 +460,17 @@ public sealed class ServerHost : IDisposable
     }
 
     /// <summary>处理子进程的一行输出：进日志总线，并顺手捞初始密码。</summary>
-    private void OnServerOutput(string? line)
+    private void OnServerOutput(string? line, ServerLogParser parser)
     {
         if (line is null) return;
-        _log.Info(LogSources.Server, line);
-
-        var match = BootstrapPasswordPattern.Match(line);
-        if (!match.Success) return;
-
-        var password = match.Groups["pwd"].Value.Trim();
-        if (password.Length == 0) return;
+        var password = ServerLogParser.BootstrapSecret(line);
+        if (password is null)
+        {
+            if (parser.Parse(line) is { } evt) _log.Emit(evt);
+            return;
+        }
+        // One-time console hand-off, not an ordinary log entry or export.
+        parser.Reset();
 
         _settings.AdminPassword = password;
         try { _settings.Save(); } catch { /* 存不下也不影响展示 */ }

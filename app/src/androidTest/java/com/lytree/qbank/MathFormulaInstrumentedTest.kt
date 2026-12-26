@@ -16,8 +16,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lytree.qbank.ui.MainActivity
-import com.lytree.qbank.ui.MathRenderer
-import com.lytree.qbank.ui.MaterialRenderer
+import com.lytree.qbank.ui.render.MathRenderer
+import com.lytree.qbank.ui.render.MaterialRenderer
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

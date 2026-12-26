@@ -1,0 +1,457 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fenbi.local/contracts/study-contrast-v1.schema.json",
+  "title": "Fenbi M5 contrast_session v1 (opt-in; not M1 compatible capability)",
+  "type": "object",
+  "required": [
+    "entity",
+    "gid",
+    "payload"
+  ],
+  "properties": {
+    "entity": {
+      "const": "contrast_session"
+    },
+    "gid": {
+      "$ref": "#/$defs/uuid"
+    },
+    "payload": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/session"
+        },
+        {
+          "$ref": "#/$defs/tombstone"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "wordId": {
+      "type": "string",
+      "maxLength": 160,
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "source": {
+      "enum": [
+        "legacy",
+        "workspace"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 253402300799999
+    },
+    "duration": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "reveal": {
+      "type": "object",
+      "required": [
+        "wordId",
+        "sourceItemId",
+        "word",
+        "meaning",
+        "comparison",
+        "collocation"
+      ],
+      "properties": {
+        "wordId": {
+          "$ref": "#/$defs/wordId"
+        },
+        "sourceItemId": {
+          "$ref": "#/$defs/wordId"
+        },
+        "word": {
+          "type": "string",
+          "maxLength": 1024,
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "meaning": {
+          "type": "string",
+          "maxLength": 16000,
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "comparison": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "collocation": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "example": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 16000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "choiceSnapshot": {
+      "type": "object",
+      "required": [
+        "choiceId",
+        "confirmationHash",
+        "proof",
+        "stem",
+        "options",
+        "correctId",
+        "explanation"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "groupGid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "contentRev": {
+          "$ref": "#/$defs/revision"
+        },
+        "contentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "wordId": {
+          "$ref": "#/$defs/wordId"
+        },
+        "choiceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "confirmationHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "proof": {
+          "$ref": "#/$defs/hash"
+        },
+        "stem": {
+          "type": "string",
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": [
+              "wordId",
+              "text"
+            ],
+            "properties": {
+              "wordId": {
+                "$ref": "#/$defs/wordId"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          }
+        },
+        "correctId": {
+          "$ref": "#/$defs/wordId"
+        },
+        "explanation": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "value"
+            ]
+          },
+          {
+            "required": [
+              "reveal"
+            ]
+          }
+        ]
+      }
+    },
+    "selfSnapshot": {
+      "type": "object",
+      "required": [
+        "word",
+        "reveal",
+        "value",
+        "proof"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "groupGid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "contentRev": {
+          "$ref": "#/$defs/revision"
+        },
+        "contentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "wordId": {
+          "$ref": "#/$defs/wordId"
+        },
+        "proof": {
+          "$ref": "#/$defs/hash"
+        },
+        "word": {
+          "type": "string",
+          "maxLength": 1024,
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "reveal": {
+          "$ref": "#/$defs/reveal"
+        },
+        "value": {
+          "enum": [
+            "known",
+            "unsure"
+          ]
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "options"
+            ]
+          },
+          {
+            "required": [
+              "correctId"
+            ]
+          },
+          {
+            "required": [
+              "confirmationHash"
+            ]
+          },
+          {
+            "required": [
+              "choiceId"
+            ]
+          },
+          {
+            "required": [
+              "stem"
+            ]
+          }
+        ]
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "finishedAt",
+        "source",
+        "groupGid",
+        "contentRev",
+        "contentHash",
+        "items"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "groupGid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "contentRev": {
+          "$ref": "#/$defs/revision"
+        },
+        "contentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "legacy"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "const": "self-assessment"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "not": {
+        "required": [
+          "deletedAt"
+        ]
+      }
+    },
+    "tombstone": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "deletedAt"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "deletedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      },
+      "additionalProperties": false
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "itemId",
+        "wordId",
+        "mode",
+        "correctId",
+        "selectedId",
+        "durationMs",
+        "snapshot"
+      ],
+      "properties": {
+        "itemId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "wordId": {
+          "$ref": "#/$defs/wordId"
+        },
+        "mode": {
+          "enum": [
+            "choice",
+            "self-assessment"
+          ]
+        },
+        "correctId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wordId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selectedId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wordId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationMs": {
+          "$ref": "#/$defs/duration"
+        },
+        "snapshot": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "choice"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "correctId": {
+                "$ref": "#/$defs/wordId"
+              },
+              "snapshot": {
+                "$ref": "#/$defs/choiceSnapshot"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "correctId": {
+                "type": "null"
+              },
+              "selectedId": {
+                "type": "null"
+              },
+              "snapshot": {
+                "$ref": "#/$defs/selfSnapshot"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

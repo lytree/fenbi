@@ -1,6 +1,6 @@
 package com.lytree.qbank
 
-import com.lytree.qbank.ui.LessonInkPadView
+import com.lytree.qbank.ui.lesson.LessonInkPadView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

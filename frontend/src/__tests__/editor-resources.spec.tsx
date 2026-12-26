@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import * as server from '../server-api'
-import { renderStem } from '../markdown'
+import * as server from '../shared/api/server-api'
+import { renderStem } from '../shared/render/markdown'
 import { closeModal, closeTool, loadSets, moveSheetToSet, state, ui } from '../store'
-import { loadPaperIntoState } from '../paper-store'
-import QTextField from '../components/QTextField'
-import ResourcePane from '../components/ResourcePane'
-import VersionView from '../components/VersionView'
-import VersionPane from '../components/VersionPane'
+import { loadPaperIntoState } from '../features/editor/paper-store'
+import QTextField from '../components/common/QTextField'
+import ResourcePane from '../components/library/ResourcePane'
+import VersionView from '../components/system/VersionView'
+import VersionPane from '../components/system/VersionPane'
 
 beforeEach(() => {
   server.saveServerSession({

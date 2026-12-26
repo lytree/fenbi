@@ -12,7 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.lytree.qbank.R
-import com.lytree.qbank.data.BuiltinWords
+import com.lytree.qbank.data.recite.BuiltinWords
 import com.lytree.qbank.data.backup.BackupManager
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.importer.WordFormat
@@ -21,9 +21,9 @@ import com.lytree.qbank.data.importer.WordOutcome
 import com.lytree.qbank.data.model.Word
 import com.lytree.qbank.databinding.ActivityWordImportBinding
 import com.lytree.qbank.databinding.ItemWordImportBinding
-import com.lytree.qbank.ui.FbDialog
-import com.lytree.qbank.ui.IssueAdapter
-import com.lytree.qbank.ui.applyNavBarBottomPadding
+import com.lytree.qbank.ui.widget.FbDialog
+import com.lytree.qbank.ui.paper.IssueAdapter
+import com.lytree.qbank.ui.layout.applyNavBarBottomPadding
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

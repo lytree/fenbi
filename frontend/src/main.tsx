@@ -1,19 +1,19 @@
 import { createApp } from 'vue'
-import App from './App'
-import FullView from './components/FullView'
-import { standalonePreview } from './components/WorkspacePage'
-import { useWorkspaces } from './workspaces'
-import { initTheme } from './theme'
-import { initScale } from './scale'
-import ServerLogin from './components/ServerLogin'
-import { FULL_PANE_LABEL, readFullQuery } from './fullview'
-import { loadServerSession } from './server-api'
-import { installFormulaRuntime } from './formula-runtime'
+import {initWebState} from './shared/api/web-state'
+import FullView from './components/layout/FullView'
+import { standalonePreview } from './components/workspace/WorkspacePage'
+import { useWorkspaces } from './features/workspace/workspaces'
+import { initTheme } from './shared/ui/theme'
+import { initScale } from './shared/ui/scale'
+import ServerLogin from './components/system/ServerLogin'
+import { FULL_PANE_LABEL, readFullQuery } from './shared/ui/fullview'
+import { bindCurrentService, loadServerSession } from './shared/api/server-api'
+import { installFormulaRuntime } from './shared/render/formula-runtime'
 import 'katex/dist/katex.min.css'
 import './styles.scss'
-import './editor-v2.scss'
-import './workbench-unified.scss'
-import './editor-v3.scss'
+import './features/editor/editor-v2.scss'
+import './features/editor/workbench-unified.scss'
+import './features/editor/editor-v3.scss'
 
 
 /**
@@ -24,15 +24,17 @@ import './editor-v3.scss'
  * 由中心服务端托管（/web）且还没有登录会话时，先挂登录页；
  * 登录成功会写入 localStorage 并整页刷新，之后才进编辑器。
  */
+bindCurrentService()
 installFormulaRuntime()
 
-const hostedOnServer = window.location.pathname.startsWith('/web')
+async function bootstrap(){
 const signedIn = loadServerSession() !== null
 const full = readFullQuery()
 const params = new URLSearchParams(window.location.search)
 const versionView = params.get('view') === 'version'
 
-if ((hostedOnServer || versionView) && !signedIn) {
+if(signedIn)await initWebState(loadServerSession()!,true)
+if (!signedIn) {
   document.title = '登录 · 题库编辑器'
   createApp(ServerLogin).mount('#app')
 } else if (params.get('view') === 'recite-preview') {
@@ -42,12 +44,15 @@ if ((hostedOnServer || versionView) && !signedIn) {
   createApp(standalonePreview(useWorkspaces().progressKey)).mount('#app')
 } else if (versionView) {
   document.title = '历史版本 · 题库'
-  void import('./components/VersionView').then(({ default: VersionView }) => {
+  void import('./components/system/VersionView').then(({ default: VersionView }) => {
     createApp(VersionView, { gid: params.get('paper') ?? '', id: params.get('version') ?? '' }).mount('#app')
   })
 } else if (full) {
   document.title = `${FULL_PANE_LABEL[full.pane]} · 题库`
   createApp(FullView, { query: full }).mount('#app')
 } else {
+  const {default:App}=await import('./App')
   createApp(App).mount('#app')
 }
+}
+void bootstrap()

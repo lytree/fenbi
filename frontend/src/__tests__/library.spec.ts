@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../api'
+import { api } from '../shared/api/api'
 import { mount } from '@vue/test-utils'
-import RecitePreview from '../components/RecitePreview'
-import LibraryPane from '../components/LibraryPane'
+import RecitePreview from '../components/workspace/RecitePreview'
+import LibraryPane from '../components/library/LibraryPane'
 import {
   LIBRARY_PAGE, library, libraryBlankCount, libraryGroups, libraryItemIssue, libraryPreviewItem,
   libraryShown, libraryShowMore, libraryVisibleItems, moveLibraryItemToTag, recite,

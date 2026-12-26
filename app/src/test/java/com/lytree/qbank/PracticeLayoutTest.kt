@@ -13,9 +13,9 @@ import com.lytree.qbank.databinding.ItemOptionBinding
 import com.lytree.qbank.databinding.ItemGroupPagerPageBinding
 import com.lytree.qbank.databinding.ItemQuestionPageBinding
 import com.lytree.qbank.engine.Policy
-import com.lytree.qbank.ui.QuestionCardBinder
-import com.lytree.qbank.ui.configurePracticeInk
-import com.lytree.qbank.ui.renderPracticeHeader
+import com.lytree.qbank.ui.exam.QuestionCardBinder
+import com.lytree.qbank.ui.exam.configurePracticeInk
+import com.lytree.qbank.ui.exam.renderPracticeHeader
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,8 +48,8 @@ class PracticeLayoutTest {
         }
     }
 
-    private fun card(list: Boolean, reviewAnswer: String? = null): ItemQuestionPageBinding {
-        val b = ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+    private fun card(list: Boolean, reviewAnswer: String? = null, wideSplitReview: Boolean = false, existing: ItemQuestionPageBinding? = null): ItemQuestionPageBinding {
+        val b = existing ?: ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
         val question = Question(id = 42, stem = "选择", answer = "A",
             options = listOf(Option("A", "甲"), Option("B", "乙")))
         val review = reviewAnswer != null
@@ -64,10 +64,43 @@ class PracticeLayoutTest {
                     earned = if (it == "A") 1.0 else 0.0, full = 1.0, partial = false)
             },
             practiceList = list, practice = true, showQuestionMark = list, showQuestionPen = list,
+            wideSplitReview = wideSplitReview,
             cb = QuestionCardBinder.Callbacks(onMarkToggle = {}, onFavoriteToggle = {},
                 onInkClicked = {}, onNoteClicked = {}, onAnswerChanged = {})
         )
         return b
+    }
+
+    @Test @Config(qualifiers = "sw720dp-land")
+    fun splitReviewResultAndNoteUseWiderSymmetricBoundsAndResetWhenRebound() {
+        val width = 680
+        fun measure(b: ItemQuestionPageBinding) {
+            b.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            b.root.layout(0, 0, b.root.measuredWidth, b.root.measuredHeight)
+        }
+        val b = card(false, "B")
+        measure(b)
+        val ordinary = b.answerBlock.root.width
+        val options = b.optionsBox.width
+        val noteOrdinary = b.noteCard.width
+        card(false, "B", wideSplitReview = true, existing = b)
+        measure(b)
+        val rail = context.resources.getDimensionPixelSize(R.dimen.fb_tree_rail_w)
+        val result = b.answerBlock.root
+        assertEquals(0, result.left)
+        assertEquals(width - 2 * rail, result.width)
+        assertTrue(result.width > ordinary)
+        assertEquals(result.width, b.noteCard.width)
+        assertEquals(result.left, b.noteCard.left)
+        assertEquals(options, b.optionsBox.width)
+        assertEquals(b.answerBlock.summary.correctGroup.top, b.answerBlock.summary.mineGroup.top)
+        assertEquals(View.VISIBLE, b.answerBlock.summary.mineGroup.visibility)
+        card(false, "B", existing = b)
+        measure(b)
+        assertEquals(ordinary, result.width)
+        assertEquals(noteOrdinary, b.noteCard.width)
+        assertEquals(options, b.optionsBox.width)
     }
 
     @Test @Config(qualifiers = "land")
@@ -105,20 +138,82 @@ class PracticeLayoutTest {
     }
 
     @Test @Config(qualifiers = "sw600dp-land")
-    fun materialBelowQuestionAndOptionsHaveInsets() {
+    fun materialAboveQuestionAndOptionsHaveInsets() {
         val group = ItemGroupPagerPageBinding.inflate(inflater)
         val width = 1200
         val height = 800
         group.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
         group.root.layout(0, 0, width, height)
-        assertTrue(group.questionPane.bottom <= group.groupHandle.top)
-        assertTrue(group.groupHandle.bottom <= group.materialHeader.top)
+        assertTrue(group.materialScroll.bottom <= group.groupHandle.top)
+        assertTrue(group.groupHandle.bottom <= group.questionPane.top)
         assertTrue(group.materialHeader.bottom <= group.materialScroll.top)
         val card = card(false)
         val margins = card.optionsBox.layoutParams as android.view.ViewGroup.MarginLayoutParams
         assertEquals(context.resources.getDimensionPixelSize(R.dimen.fb_tree_option_pad_start), margins.marginStart)
         assertEquals(context.resources.getDimensionPixelSize(R.dimen.fb_content_padding_h), margins.marginEnd)
         assertEquals(context.resources.getDimensionPixelSize(R.dimen.fb_space_12), margins.bottomMargin)
+    }
+    @Test @Config(qualifiers = "port")
+    fun phoneSharedMaterialRemainsAboveAllChildQuestions() {
+        verifySharedMaterialPager(tablet = false, readOnly = false)
+        verifySharedMaterialPager(tablet = false, readOnly = true)
+    }
+
+    @Test @Config(qualifiers = "sw600dp-land")
+    fun tabletSharedMaterialRemainsAboveEachChildQuestion() {
+        verifySharedMaterialPager(tablet = true, readOnly = false)
+        verifySharedMaterialPager(tablet = true, readOnly = true)
+    }
+
+    private fun verifySharedMaterialPager(tablet: Boolean, readOnly: Boolean) {
+        val questions = (1L..3L).map { id ->
+            Question(id = id, stem = "Question $id", material = "Shared material",
+                answer = "A", options = listOf(Option("A", "Alpha"), Option("B", "Beta")))
+        } + Question(id = 4, stem = "Independent question")
+        val prefs = context.getSharedPreferences("exam_prefs", 0)
+        prefs.edit().putFloat("group_split_ratio", 0.35f).commit()
+        val adapter = com.lytree.qbank.ui.exam.QuestionPagerAdapter(
+            questions = questions, answers = mutableMapOf(), marked = mutableSetOf(),
+            favorites = mutableSetOf(), policyProvider = { Policy.DEFAULT },
+            fixedMaterial = !tablet, tabletSplit = tablet, readOnly = readOnly,
+            onMarkToggle = {}, onFavoriteToggle = {}, onNoteClicked = {}, onAnswerChanged = {}
+        )
+        assertEquals(if (tablet) 4 else 2, adapter.itemCount)
+        assertEquals(if (tablet) 2 else 0, adapter.pageOfQuestion(2))
+        assertEquals(if (tablet) 3 else 1, adapter.pageOfQuestion(3))
+        val parent = androidx.recyclerview.widget.RecyclerView(context).apply {
+            layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
+        }
+        val positions = if (tablet) 0..2 else 0..0
+        for (position in positions) {
+            val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(position))
+                as com.lytree.qbank.ui.exam.QuestionPagerAdapter.GroupVH
+            adapter.onBindViewHolder(holder, position)
+            val b = holder.page
+            val width = if (tablet) 1200 else 420
+            val height = if (tablet) 800 else 900
+            b.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            b.root.layout(0, 0, width, height)
+            assertEquals(0, b.materialHeader.top)
+            assertTrue(b.materialHeader.bottom <= b.materialScroll.top)
+            assertTrue(b.materialScroll.height > 0)
+            assertTrue(b.materialScroll.bottom <= b.groupHandle.top)
+            assertTrue(b.groupHandle.bottom <= b.questionPane.top)
+            assertEquals(height, b.questionPane.bottom)
+            assertEquals(if (tablet) 0.35f else 0.51f,
+                (b.groupGuideline.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams).guidePercent, 0.001f)
+            assertEquals(if (tablet) 1 else 3, b.cardContainer.childCount)
+            assertTrue(b.materialContent.childCount > 0)
+            for (index in 0 until b.cardContainer.childCount) {
+                val card = ItemQuestionPageBinding.bind(b.cardContainer.getChildAt(index))
+                assertEquals(View.GONE, card.materialBox.visibility)
+                assertEquals(0, card.materialContent.childCount)
+            }
+        }
+        val independent = adapter.onCreateViewHolder(parent, adapter.getItemViewType(adapter.pageOfQuestion(3)))
+        assertTrue(independent is com.lytree.qbank.ui.exam.QuestionPagerAdapter.QuestionVH)
+        prefs.edit().remove("group_split_ratio").commit()
     }
     @Test @Config(qualifiers = "port")
     fun portraitSelectionResetsPreviousRow() {

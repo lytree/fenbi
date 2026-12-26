@@ -48,12 +48,13 @@ public static class ReciteMigration
         """;
 
     public static async Task<bool> ImportAsync(QBankDbContext db, string accountId,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default,bool prepareContrast=false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
         await using var transaction = await db.Database.BeginTransactionAsync(
             System.Data.IsolationLevel.Serializable, cancellation);
         await db.Database.ExecuteSqlRawAsync(Schema, cancellation);
+        if(prepareContrast)await StudyContrastGroups.EnsureSchemaAsync(db,cancellation);
         var connection = db.Database.GetDbConnection();
         await using var check = connection.CreateCommand();
         check.Transaction = transaction.GetDbTransaction();

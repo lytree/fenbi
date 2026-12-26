@@ -8,7 +8,10 @@ import androidx.activity.addCallback
 import androidx.lifecycle.lifecycleScope
 import com.lytree.qbank.data.backup.RecordBackup
 import com.lytree.qbank.data.cloud.CloudSync
-import com.lytree.qbank.data.cloud.SyncEngine
+import com.lytree.qbank.data.cloud.RecordSyncCoordinator
+import com.lytree.qbank.data.cloud.StudySyncCoordinator
+import kotlinx.coroutines.flow.combine
+import com.lytree.qbank.data.cloud.LearningClientIdentity
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.formula.FormulaStore
 import com.lytree.qbank.data.media.MediaCache
@@ -16,11 +19,11 @@ import com.lytree.qbank.data.media.MediaPrefs
 import com.lytree.qbank.data.offline.DownloadTask
 import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentSettingsSyncBinding
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import java.util.Locale
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 
 /**
@@ -52,6 +55,13 @@ class SettingsSyncFragment : SettingsTaskFragment() {
 
         binding.btnSyncLibrary.setOnClickListener { syncLibrary() }
         binding.btnSyncRecords.setOnClickListener { syncRecords() }
+        viewLifecycleOwner.lifecycleScope.launch {
+            combine(RecordSyncCoordinator.status, StudySyncCoordinator.status) { record, _ -> record }.collect { text ->
+                _binding?.tvRecordSyncStatus?.text = if (CloudSync.load(requireContext()) == null)
+                    "登录后自动同步作答记录\n" + StudySyncCoordinator.display(requireContext())
+                else text + "\n" + StudySyncCoordinator.display(requireContext())
+            }
+        }
         binding.btnBackupRecords.setOnClickListener { backupRecords() }
         binding.btnRecordVersions.setOnClickListener { showRecordVersions() }
         binding.swWifiOnlyImages.setChecked(
@@ -97,7 +107,10 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                         val file = java.io.File.createTempFile("records-", ".json", cache)
                         try {
                             RecordBackup.write(db, file)
-                            CloudSync.uploadRecords(session, file)
+                            val identity = LearningClientIdentity.current(requireContext().applicationContext, session)
+                            com.lytree.qbank.data.cloud.StudyWriteGate.verify(requireContext().applicationContext,session)
+                            CloudSync.registerLearningClient(session, identity.id, identity.name)
+                            CloudSync.uploadRecords(session, file, identity.id)
                         } finally {
                             file.delete()
                         }
@@ -112,7 +125,17 @@ class SettingsSyncFragment : SettingsTaskFragment() {
     private fun showRecordVersions() {
         val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
         runTask("正在读取备份版本…") {
-            val rows = withContext(Dispatchers.IO) { CloudSync.recordVersions(session) }
+            val identity = LearningClientIdentity.current(requireContext().applicationContext, session)
+            val rows = withContext(Dispatchers.IO) {
+                val all = CloudSync.recordVersions(session)
+                org.json.JSONArray().apply {
+                    for (i in 0 until all.length()) {
+                        val row = all.getJSONObject(i)
+                        val target = row.getJSONObject("manifest").optString("targetClientId")
+                        if (target.isBlank() || target == identity.id) put(row)
+                    }
+                }
+            }
             withContext(Dispatchers.Main) {
                 if (rows.length() == 0) return@withContext toast("暂无学习记录备份")
                 val format = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
@@ -120,8 +143,9 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                     val row = rows.getJSONObject(i)
                     val meta = row.getJSONObject("manifest")
                     val time = format.format(java.util.Date(row.getLong("createdAt")))
-                    val kind = if (meta.optBoolean("beforeRestore")) "恢复前自动备份" else "手动备份"
-                    "$time · ${meta.getString("source")} · ${meta.getInt("count")} 条\n$kind · ${row.getString("id").takeLast(8)} · 点击恢复"
+                    val kind = if (meta.has("migrationFrom")) "待恢复迁移备份" else if (meta.optBoolean("beforeRestore")) "恢复前自动备份" else "手动备份"
+                    val source = meta.optString("clientName").ifBlank { meta.getString("source") }
+                    "$time · $source · ${meta.getInt("count")} 条\n$kind · ${row.getString("id").takeLast(8)} · 点击恢复"
                 }
                 android.app.AlertDialog.Builder(requireContext()).setTitle("选择要恢复的学习记录版本")
                     .setItems(labels) { _, index ->
@@ -142,7 +166,7 @@ class SettingsSyncFragment : SettingsTaskFragment() {
             .setNegativeButton("取消", null)
             .setPositiveButton("备份并恢复") { _, _ ->
                 runTask("正在下载并校验备份…") { report ->
-                    val version = withContext(Dispatchers.IO) {
+                    val version = withContext(Dispatchers.IO) { RecordSyncCoordinator.exclusive {
                         check(CloudSync.load(context) == session) { "登录会话已变更，请重新选择版本" }
                         val target = java.io.File.createTempFile("restore-", ".json", context.cacheDir)
                         try {
@@ -152,7 +176,10 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                             val safety = java.io.File.createTempFile("safety-", ".json", context.cacheDir)
                             try {
                                 RecordBackup.write(db, safety, beforeRestore = true)
-                                val saved = CloudSync.uploadRecords(session, safety).getString("id")
+                                val identity = LearningClientIdentity.current(context, session)
+                                com.lytree.qbank.data.cloud.StudyWriteGate.verify(requireContext().applicationContext,session)
+                            CloudSync.registerLearningClient(session, identity.id, identity.name)
+                                val saved = CloudSync.uploadRecords(session, safety, identity.id).getString("id")
                                 check(saved.isNotBlank() && CloudSync.load(context) == session) { "未确认自动备份或账号已变更" }
                                 withContext(Dispatchers.Main) { report(0.8f, "正在恢复学习记录…") }
                                 RecordBackup.restore(db, target, count, safety)
@@ -163,6 +190,7 @@ class SettingsSyncFragment : SettingsTaskFragment() {
                         } finally {
                             target.delete()
                         }
+                    }
                     }
                     toast("已恢复 $count 条，恢复前自动备份版本 ${version.takeLast(8)}")
                 }
@@ -210,28 +238,28 @@ class SettingsSyncFragment : SettingsTaskFragment() {
     private fun syncRecords() {
         val session = CloudSync.load(requireContext()) ?: return toast("请先登录")
         runTask("正在同步作答记录…") {
+            val context = requireContext().applicationContext
+            withContext(Dispatchers.IO) { runCatching { StudySyncCoordinator.sync(context, session) } }
             val report = withContext(Dispatchers.IO) {
-                SyncEngine(db, serverDeviceId()).sync(session)
+                runCatching { RecordSyncCoordinator.sync(context, session) }
             }
+            if (report.isFailure) {
+                withContext(Dispatchers.Main) { toast("作答记录未完成；" + StudySyncCoordinator.display(context)) }
+                return@runTask
+            }
+            val result = report.getOrThrow()
             val text = buildString {
-                append("同步完成：上行 ${report.pushed} 条")
-                if (report.conflicts > 0) append("，冲突 ${report.conflicts} 条")
-                if (report.pulled > 0) append("，拉取 ${report.pulled} 条")
-                if (report.errors.isNotEmpty()) append("；${report.errors.first()}")
+                append("同步完成：上行 ${result.pushed} 条")
+                if (result.conflicts > 0) append("，冲突 ${result.conflicts} 条")
+                if (result.pulled > 0) append("，拉取 ${result.pulled} 条")
+                if (result.errors.isNotEmpty()) append("；${result.errors.first()}")
+                append("；" + StudySyncCoordinator.display(context))
             }
             withContext(Dispatchers.Main) { toast(text) }
         }
     }
 
     /** 设备标识：首次同步时生成并固定下来，服务端用它标记变更来源。 */
-    private fun serverDeviceId(): String {
-        val prefs = requireContext().getSharedPreferences("qbank-cloud", android.content.Context.MODE_PRIVATE)
-        prefs.getString("deviceId", null)?.let { return it }
-        val id = UUID.randomUUID().toString()
-        prefs.edit().putString("deviceId", id).apply()
-        return id
-    }
-
     // ---------------------------------------------------------------- 离线资源缓存
 
     /**

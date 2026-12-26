@@ -2,9 +2,9 @@ import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { expect, it } from 'vitest'
 
-import TopBar from '../components/TopBar'
+import TopBar from '../components/layout/TopBar'
 import { editorUi, state } from '../store'
-import { showHome } from '../home-view'
+import { showHome } from '../shared/ui/home-view'
 import type { PaperSetInfo } from '../types'
 
 it('标题返回主页', async () => {

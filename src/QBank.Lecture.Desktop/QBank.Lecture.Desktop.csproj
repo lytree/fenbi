@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>QBank.Lecture.Export</AssemblyName>
+    <Product>Fenbi PPTX 导出组件</Product>
+    <Description>Fenbi 按需离屏 PPTX 导出进程</Description>
+    <RootNamespace>QBank.Lecture</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\QBank.Rendering\QBank.Rendering.csproj" />
+  </ItemGroup>
+</Project>

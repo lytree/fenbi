@@ -23,6 +23,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<IdempotencyKey> IdempotencyKeys => Set<IdempotencyKey>();
     public DbSet<NoteRow> Notes => Set<NoteRow>();
     public DbSet<FavoriteRow> Favorites => Set<FavoriteRow>();
+    public DbSet<WebState> WebStates => Set<WebState>();
     public DbSet<Revision> Revisions => Set<Revision>();
     public DbSet<PaperVersion> PaperVersions => Set<PaperVersion>();
     public DbSet<RecordRow> Records => Set<RecordRow>();
@@ -31,11 +32,18 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<RecordItemRow> RecordItems => Set<RecordItemRow>();
     public DbSet<DraftAnswerRow> DraftAnswers => Set<DraftAnswerRow>();
     public DbSet<ReviewEventRow> ReviewEvents => Set<ReviewEventRow>();
+    public DbSet<CalcSessionRow> CalcSessions => Set<CalcSessionRow>();
+    public DbSet<StudyPushReceipt> StudyPushReceipts => Set<StudyPushReceipt>();
+    public DbSet<PaceProfileRow> PaceProfiles => Set<PaceProfileRow>();
+    public DbSet<PaceProfileDependency> PaceProfileDependencies => Set<PaceProfileDependency>();
+    public DbSet<PaceResultRow> PaceResults => Set<PaceResultRow>();
+    public DbSet<ContrastSessionRow> ContrastSessions => Set<ContrastSessionRow>();
     public DbSet<ReviewPreferenceRow> ReviewPreferences => Set<ReviewPreferenceRow>();
     public DbSet<RecordTombstoneRow> RecordTombstones => Set<RecordTombstoneRow>();
     public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
     public DbSet<ImportRow> Imports => Set<ImportRow>();
     public DbSet<DeviceRow> Devices => Set<DeviceRow>();
+    public DbSet<LearningClientRow> LearningClients => Set<LearningClientRow>();
     public DbSet<ReciteDocRow> ReciteDocs => Set<ReciteDocRow>();
     public DbSet<RecordQuestionSnapshotRow> RecordQuestionSnapshots => Set<RecordQuestionSnapshotRow>();
     public DbSet<GradingRevisionRow> GradingRevisions => Set<GradingRevisionRow>();
@@ -89,6 +97,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<IdempotencyKey>().HasKey(k => new { k.AccountId, k.Key });
         model.Entity<NoteRow>().HasKey(n => new { n.AccountId, n.QuestionGid });
         model.Entity<FavoriteRow>().HasKey(f => new { f.AccountId, f.QuestionGid });
+        model.Entity<WebState>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<Revision>().HasIndex(r => new { r.AccountId, r.Entity, r.Gid, r.Rev });
         model.Entity<PaperVersion>().HasIndex(v => new { v.AccountId, v.PaperGid, v.Id });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.SubmittedAt });
@@ -99,6 +108,32 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<RecordItemRow>().HasKey(i => new { i.RecordGid, i.QuestionGid });
         model.Entity<RecordItemRow>().HasIndex(i => new { i.RecordGid, i.Position });
         model.Entity<DraftAnswerRow>().HasKey(d => new { d.RecordGid, d.QuestionGid });
+        model.Entity<CalcSessionRow>().HasKey(s => new { s.AccountId, s.Gid });
+        model.Entity<CalcSessionRow>().HasIndex(s => new { s.AccountId, s.FinishedAt })
+            .HasDatabaseName("idx_calc_sessions_finished");
+        model.Entity<CalcSessionRow>().HasOne<Account>().WithMany()
+            .HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<StudyRestoreGenerationRow>().HasKey(s=>s.Id);
+        model.Entity<StudyRestoreGenerationRow>().Property(s=>s.Id).ValueGeneratedNever();
+        model.Entity<StudyRestoreGenerationRow>().ToTable(t=>t.HasCheckConstraint("ck_study_restore_generation_singleton","id=1"));
+        model.Entity<PaceProfileDependency>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<PaceProfileDependency>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<PaceProfileRow>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<PaceProfileRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<PaceResultRow>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<PaceResultRow>().HasIndex(s=>new{s.AccountId,s.RecordGid}).IsUnique()
+            .HasDatabaseName("ux_pace_results_record");
+        model.Entity<PaceResultRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ContrastSessionRow>().HasKey(s=>new{s.AccountId,s.Gid});
+        model.Entity<ContrastSessionRow>().HasIndex(s=>new{s.AccountId,s.FinishedAt})
+            .HasDatabaseName("idx_contrast_sessions_finished");
+        model.Entity<ContrastSessionRow>().HasIndex(s=>new{s.AccountId,s.Source,s.GroupGid,s.ContentRev})
+            .HasDatabaseName("idx_contrast_sessions_group");
+        model.Entity<ContrastSessionRow>().HasOne<Account>().WithMany()
+            .HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<StudyPushReceipt>().HasKey(s => new { s.AccountId, s.Key });
+        model.Entity<StudyPushReceipt>().HasOne<Account>().WithMany()
+            .HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<ReviewEventRow>().HasIndex(e => new { e.AccountId, e.AccountSeq });
         model.Entity<ReviewEventRow>().HasIndex(e => new { e.AccountId, e.DedupeKey }).IsUnique();
         model.Entity<ReviewPreferenceRow>().HasKey(p => new { p.AccountId, p.Key });
@@ -106,6 +141,9 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<AuditLogRow>().HasIndex(a => new { a.AccountId, a.Id });
         model.Entity<ImportRow>().HasIndex(i => new { i.AccountId, i.CreatedAt });
         model.Entity<DeviceRow>().HasIndex(d => new { d.AccountId, d.CreatedAt });
+        model.Entity<LearningClientRow>().HasKey(d => new { d.AccountId, d.ClientId });
+        model.Entity<LearningClientRow>().HasIndex(d => new { d.AccountId, d.NameKey }).IsUnique()
+            .HasDatabaseName("ux_learning_client_name");
         model.Entity<ReciteDocRow>().HasKey(d => new { d.AccountId, d.Subject });
         model.Entity<RecordQuestionSnapshotRow>().HasKey(s => new { s.RecordGid, s.QuestionGid });
         model.Entity<RecordQuestionSnapshotRow>().HasIndex(s => new { s.RecordGid, s.Position });
@@ -441,6 +479,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
 
             var columns = new (string Name, string Ddl)[]
             {
+                ("source_device_id", "TEXT NOT NULL DEFAULT ''"),
                 ("client_session_id", "TEXT NOT NULL DEFAULT ''"),
                 ("session_mode", "TEXT NOT NULL DEFAULT ''"),
                 ("source_type", "TEXT NOT NULL DEFAULT ''"),

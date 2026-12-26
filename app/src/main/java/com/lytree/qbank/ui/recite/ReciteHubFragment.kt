@@ -9,7 +9,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import com.lytree.qbank.data.ReciteOffline
+import com.lytree.qbank.data.recite.ReciteOffline
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.R
 import com.lytree.qbank.data.model.ReciteSubject
@@ -29,6 +29,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     private var drillActive = false
     private lateinit var backCallback: OnBackPressedCallback
     private var workspaces: WorkspaceStudyView? = null
+    private var contrastHub: ContrastHubView? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -55,6 +56,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
 
+        if(arguments?.getBoolean("contrast_mode")==true){openContrast(arguments?.getInt("contrast_count")?.takeIf{it>0},arguments?.getString("contrast_group"));return}
         val context = requireContext().applicationContext
         val session = CloudSync.load(context)
         if (section == ReciteSection.CALC || session == null) {
@@ -63,6 +65,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         }
         val study = WorkspaceStudyView(requireContext(), session, binding.titleBar, viewLifecycleOwner.lifecycleScope)
         workspaces = study
+        study.onContrast={openContrast()}
         childFragmentManager.fragments.forEach { it.view?.visibility = View.GONE }
         binding.reciteContent.addView(study)
         binding.titleBar.showBack(true)
@@ -73,7 +76,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
 
     override fun onResume() {
         super.onResume()
-        workspaces?.checkAccount()
+        if(contrastHub!=null)contrastHub?.checkAccount() else workspaces?.checkAccount()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -140,7 +143,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     private fun createPage(tag: String): Fragment = when (tag) {
         TAG_OUTLINE -> ReciteOutlineFragment()
         TAG_MINDMAP -> MindMapFragment()
-        TAG_CALC -> CalculationFragment()
+        TAG_CALC -> CalculationFragment().apply { arguments=Bundle().apply { putInt("plan_count",this@ReciteHubFragment.arguments?.getInt("plan_count",0)?:0) } }
         TAG_COMMON -> ReciteFragment.newInstance(ReciteSubject.COMMON)
         else -> WordListFragment()
     }
@@ -174,6 +177,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
                     .setItems(names.toTypedArray()) { _, index -> selectSection(choices[index]) }.show()
             }
         }
+        if(section!=ReciteSection.CALC&&!drillActive&&com.lytree.qbank.data.cloud.ContrastSyncCoordinator.canOpen(requireContext()))binding.titleBar.addTextAction("实词对比辨析"){openContrast()}
         if (page is MindMapFragment && ReciteOffline.cached(requireContext(), "library") != null) {
             binding.titleBar.addTextAction(getString(R.string.title_recite_politics)) {
                 outlineActive = true
@@ -183,7 +187,21 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
         }
     }
 
+    private fun openContrast(limit:Int?=null,group:String?=null) {
+        if(contrastHub!=null)return
+        workspaces?.visibility=View.GONE
+        childFragmentManager.fragments.forEach{it.view?.visibility=View.GONE}
+        backCallback.isEnabled=true
+        val hub=ContrastHubView(requireContext(),binding.titleBar,viewLifecycleOwner.lifecycleScope,exit={
+            contrastHub?.let{binding.reciteContent.removeView(it)};contrastHub=null
+            if(arguments?.getBoolean("contrast_mode")==true)parentFragmentManager.popBackStack()
+            else if(workspaces!=null)workspaces?.restoreAfterContrast()
+            else {childFragmentManager.fragments.filter{!it.isHidden}.forEach{it.view?.visibility=View.VISIBLE};applyCurrentPage()}
+        },planLimit=limit,preferredGroup=group)
+        contrastHub=hub;binding.reciteContent.addView(hub)
+    }
     private fun navigateBack() {
+        contrastHub?.let{it.back();return}
         if (workspaces != null) {
             if (workspaces?.back() != true) parentFragmentManager.popBackStack()
             return
@@ -207,6 +225,7 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
     override fun refresh() = Unit
 
     override fun onDestroyView() {
+        contrastHub = null
         workspaces = null
         super.onDestroyView()
         _binding = null
@@ -217,6 +236,9 @@ class ReciteHubFragment : Fragment(), ReciteHost, Refreshable {
             arguments = Bundle().apply { putString(KEY_SECTION, section.name) }
         }
 
+        fun newPlanCalculation(count:Int)=newInstance(ReciteSection.CALC).apply{requireArguments().putInt("plan_count",count.coerceIn(1,100))}
+        fun newContrast()=newInstance(ReciteSection.WORDS).apply{requireArguments().putBoolean("contrast_mode",true)}
+        fun newPlanContrast(count:Int,group:String?)=newInstance(ReciteSection.WORDS).apply{requireArguments().apply{putBoolean("contrast_mode",true);putInt("contrast_count",count.coerceIn(1,1000));putString("contrast_group",group)}}
         private const val KEY_OUTLINE = "recite_outline_active"
         private const val TAG_OUTLINE = "recite_outline"
         private const val TAG_CALC = "recite_calc"

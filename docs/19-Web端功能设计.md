@@ -4,10 +4,10 @@
 
 | 操作 | 入口 | 核对内容 |
 |---|---|---|
-| 导入试卷 | [预览](../frontend/src/import-review.ts) · [导入端点](../src/QBank.Server/Endpoints/Content/ImportEndpoints.cs) | 先确认解析状态，再检查候选题、异常行和提交结果。 |
-| 修改并发布 | [编辑请求](../frontend/src/server-edit.ts) · [卷面状态](../frontend/src/paper-store.ts) | 核对目标试卷与修订号，发布后重新打开检查。 |
-| 练习和续答 | [学习会话](../frontend/src/learning-session.ts) · [浏览器草稿](../frontend/src/exam-draft.ts) | 用同一会话检查本地保存和恢复。 |
-| 主观题批改 | [批改面板](../frontend/src/components/GradingPane.tsx) | 对照[评分与同步](30-评分与同步.md)检查版本冲突。 |
+| 导入试卷 | [预览](../frontend/src/features/editor/import-review.ts) · [导入端点](../src/QBank.Server/Endpoints/Content/ImportEndpoints.cs) | 先确认解析状态，再检查候选题、异常行和提交结果。 |
+| 修改并发布 | [编辑请求](../frontend/src/features/editor/server-edit.ts) · [卷面状态](../frontend/src/features/editor/paper-store.ts) | 核对目标试卷与修订号，发布后重新打开检查。 |
+| 练习和续答 | [学习会话](../frontend/src/features/learning/learning-session.ts) · [浏览器草稿](../frontend/src/features/exam/exam-draft.ts) | 用同一会话检查本地保存和恢复。 |
+| 主观题批改 | [批改面板](../frontend/src/components/grading/GradingPane.tsx) | 对照[评分与同步](30-评分与同步.md)检查版本冲突。 |
 | 背诵 | [工作集迁移](recite-workspace-migration.md) | 核对账号使用的接口版本。 |
 
 中心服务提供 `/web/` 编辑器、`/client/` 学习端和 [MCP 网关](13-MCP接入.md)。下文保留最初的设计和验收计划，手机端 `/api` 和手机确认队列已下线。

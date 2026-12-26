@@ -9,10 +9,9 @@ import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.databinding.ViewFbAnswerBlockBinding
-import com.lytree.qbank.ui.AnswerBlock
-import com.lytree.qbank.ui.AnswerDisplayPolicy
-import com.lytree.qbank.ui.WrappingRow
-import com.lytree.qbank.ui.reportWrongIndices
+import com.lytree.qbank.ui.exam.AnswerBlock
+import com.lytree.qbank.ui.widget.WrappingRow
+import com.lytree.qbank.ui.record.reportWrongIndices
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,25 +22,47 @@ import org.robolectric.RuntimeEnvironment
 class FenbiResponsiveAnswerTest {
     private val context = RuntimeEnvironment.getApplication().apply { setTheme(R.style.Theme_QBank) }
 
-    @Test fun longResponsesStackAndAllLayoutTypesRemainReadable() {
-        assertFalse(AnswerDisplayPolicy.stackAnswers(true, "A", "B", 1f))
-        assertTrue(AnswerDisplayPolicy.stackAnswers(true, "A", "B", 1.5f))
-        assertTrue(AnswerDisplayPolicy.stackAnswers(true, "A,B,C,D,E,F", "B", 1f))
-        for (type in QuestionType.entries) {
-            assertEquals(!type.hasOptions, AnswerDisplayPolicy.stackAnswers(type.hasOptions, "A", "B", 1f))
-        }
+    @Test fun longResponsesRemainOnOneScrollableRowWithoutTruncation() {
         val b = ViewFbAnswerBlockBinding.inflate(LayoutInflater.from(context))
-        val q = Question(type = QuestionType.SUBJECTIVE, answer = "参考答案".repeat(40), analysis = "完整解析")
-        AnswerBlock.bind(b, q, "本次长文".repeat(50), savedResult = AnswerResult(q, "文本", 0.0, 10.0, false, false, pendingReview = true))
-        assertEquals(LinearLayout.VERTICAL, b.summary.answerColumns.orientation)
-        assertEquals(View.VISIBLE, b.summary.mineGroup.visibility)
-        assertTrue(b.summary.tvResult.text.toString().contains("待人工评分"))
+        val correct = "参考答案第一行\n第二行".repeat(12)
+        val mine = "本次长文".repeat(35)
+        val q = Question(type = QuestionType.SUBJECTIVE, answer = correct, analysis = "完整解析")
+        AnswerBlock.bind(b, q, mine, fontScale = 1.5f,
+            savedResult = AnswerResult(q, mine, 0.0, 10.0, false, false, pendingReview = true))
+        val s = b.summary
+        fun layout(width: Int) {
+            s.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            s.root.layout(0, 0, s.root.measuredWidth, s.root.measuredHeight)
+        }
+        layout(280)
+        assertEquals(LinearLayout.HORIZONTAL, s.answerColumns.orientation)
+        assertEquals(LinearLayout.HORIZONTAL, s.correctGroup.orientation)
+        assertEquals(LinearLayout.HORIZONTAL, s.mineGroup.orientation)
+        assertEquals(View.VISIBLE, s.mineGroup.visibility)
+        assertEquals(1, s.tvCorrectValue.maxLines)
+        assertEquals(1, s.tvMineValue.maxLines)
+        assertEquals(1, s.tvCorrectValue.lineCount)
+        assertEquals(1, s.tvMineValue.lineCount)
+        assertEquals(correct, s.tvCorrectValue.text.toString())
+        assertEquals(mine, s.tvMineValue.text.toString())
+        assertTrue(s.answerColumns.width > s.answerRowScroll.width)
+        assertTrue(s.answerRowScroll.canScrollHorizontally(1))
+        assertTrue(s.tvResult.text.toString().contains("待人工评分"))
+        s.answerRowScroll.scrollTo(s.answerColumns.width, 0)
+        assertTrue(s.answerRowScroll.scrollX > 0)
         val short = Question(type = QuestionType.SINGLE, answer = "B", analysis = "解析")
-        AnswerBlock.bind(b, short, "B", savedResult = AnswerResult(short, "B", 1.0, 1.0, true, false))
-        assertEquals(LinearLayout.HORIZONTAL, b.summary.answerColumns.orientation)
-        assertEquals(View.GONE, b.summary.mineGroup.visibility)
         AnswerBlock.bind(b, short, "A", savedResult = AnswerResult(short, "A", 0.0, 1.0, false, false))
-        assertEquals(View.VISIBLE, b.summary.mineGroup.visibility)
+        layout(400)
+        assertEquals(LinearLayout.HORIZONTAL, s.answerColumns.orientation)
+        assertEquals(View.VISIBLE, s.mineGroup.visibility)
+        assertEquals("B", s.tvCorrectValue.text.toString())
+        assertEquals("A", s.tvMineValue.text.toString())
+        assertEquals(0, s.answerRowScroll.scrollX)
+        assertFalse(s.answerRowScroll.canScrollHorizontally(1))
+        assertEquals(s.correctGroup.top, s.mineGroup.top)
+        AnswerBlock.bind(b, short, "B", savedResult = AnswerResult(short, "B", 1.0, 1.0, true, false))
+        assertEquals(View.GONE, s.mineGroup.visibility)
     }
 
     @Test fun solutionPanelActuallyCollapsesAndFontSizeIsApplied() {

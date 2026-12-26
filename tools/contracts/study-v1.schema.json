@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fenbi.local/contracts/study-v1.schema.json",
+  "title": "Fenbi M0/M1 calc_session payload; M2–M6 reserved",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/session"
+    },
+    {
+      "$ref": "#/$defs/tombstone"
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 253402300799999
+    },
+    "duration": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "tolerance": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "exact"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ratio"
+          ],
+          "properties": {
+            "kind": {
+              "const": "percent"
+            },
+            "ratio": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    },
+    "targets": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "pass",
+            "good",
+            "excellent"
+          ],
+          "properties": {
+            "pass": {
+              "type": "number",
+              "minimum": 0
+            },
+            "good": {
+              "type": "number",
+              "minimum": 0
+            },
+            "excellent": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "correctValue",
+        "decimals",
+        "percentInput",
+        "tolerance",
+        "targets"
+      ],
+      "properties": {
+        "correctValue": {
+          "type": "number"
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "percentInput": {
+          "type": "boolean"
+        },
+        "tolerance": {
+          "$ref": "#/$defs/tolerance"
+        },
+        "targets": {
+          "$ref": "#/$defs/targets"
+        },
+        "title": {
+          "type": "string"
+        },
+        "correctAnswer": {
+          "type": "string"
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "itemId",
+        "prompt",
+        "parameters",
+        "input",
+        "correct",
+        "durationMs",
+        "targetMs"
+      ],
+      "properties": {
+        "itemId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000,
+          "pattern": "\\S"
+        },
+        "parameters": {
+          "$ref": "#/$defs/parameters"
+        },
+        "input": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16000
+        },
+        "correct": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "durationMs": {
+          "$ref": "#/$defs/duration"
+        },
+        "targetMs": {
+          "$ref": "#/$defs/duration"
+        },
+        "originItemId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "finishedAt",
+        "kind",
+        "mode",
+        "ruleVersion",
+        "items"
+      ],
+      "not": {
+        "required": [
+          "deletedAt"
+        ]
+      },
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        },
+        "ruleVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        },
+        "sourceGid": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        }
+      }
+    },
+    "tombstone": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "deletedAt"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "deletedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

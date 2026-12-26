@@ -38,6 +38,7 @@ class LessonPlaybackAcceptanceTest {
 
     @After
     fun tearDown() {
+        UiTestSync.finishMatching { it is LessonPlayerActivity && it.intent.getLongExtra(LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid }
         device.setOrientationNatural()
         device.unfreezeRotation()
         db.writableDatabase.execSQL("DELETE FROM lesson_inks WHERE question_id=?", arrayOf(qid.toString()))
@@ -63,6 +64,7 @@ class LessonPlaybackAcceptanceTest {
                 .putExtra(LessonPlayerActivity.EXTRA_RECORD_ID, recordId)
                 .putExtra(LessonPlayerActivity.EXTRA_ALLOW_ANSWERS, true)
         ) as LessonPlayerActivity
+        UiTestSync.awaitActivity(LessonPlayerActivity::class.java, "八步讲解已获得焦点") { it.intent.getLongExtra(LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid }
         waitForPosition("1/8")
         assertFalse(
             "手机竖屏不应出现原文/提词版式入口",
@@ -102,7 +104,7 @@ class LessonPlaybackAcceptanceTest {
         device.setOrientationLeft()
         device.waitForIdle()
         waitForPosition("7/8")
-        val rotatedActivity = currentLessonActivity(activity)
+        val rotatedActivity = currentLessonActivity()
         val layoutButton = rotatedActivity.findViewById<TextView>(R.id.btnLayoutMode)
         assertTrue("横屏应出现原文/提词版式入口", layoutButton.isShown)
         instrumentation.runOnMainSync { layoutButton.performClick() }
@@ -136,7 +138,7 @@ class LessonPlaybackAcceptanceTest {
         )
         device.waitForIdle()
         waitForPosition("8/8")
-        val resumed = currentLessonActivity(activity)
+        val resumed = currentLessonActivity()
         clickView(resumed, R.id.btnNext)
         instrumentation.waitForIdleSync()
         assertTrue("完成应退出播放器", resumed.isFinishing || resumed.isDestroyed)
@@ -179,35 +181,24 @@ class LessonPlaybackAcceptanceTest {
     }
 
     private fun clickView(activity: Activity, id: Int) {
-        instrumentation.runOnMainSync { activity.findViewById<android.view.View>(id).performClick() }
+        assertTrue("可点击讲解控件 $id", UiTestSync.main { activity.findViewById<android.view.View>(id).performClick() })
         instrumentation.waitForIdleSync()
         Thread.sleep(250)
     }
 
     private fun waitForPosition(text: String) {
-        val deadline = System.currentTimeMillis() + 6000
-        while (System.currentTimeMillis() < deadline) {
-            val node = device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition"))
-            if (node.exists() && node.text?.contains(text) == true) return
-            Thread.sleep(100)
-        }
-        throw AssertionError("应到达 $text，实际 ${device.findObject(UiSelector().resourceId("com.lytree.qbank:id/tvStepPosition")).text}")
+        currentLessonActivity()
+        UiTestSync.text(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvStepPosition"), text)
     }
 
     private fun waitForText(text: String) {
-        assertTrue("应出现文本：$text", device.findObject(UiSelector().textContains(text)).waitForExists(4000))
+        UiTestSync.visible(UiSelector().textContains(text), "应出现文本：$text")
     }
 
-    private fun currentLessonActivity(fallback: LessonPlayerActivity): LessonPlayerActivity {
-        if (!fallback.isDestroyed) return fallback
-        var current: LessonPlayerActivity? = null
-        instrumentation.runOnMainSync {
-            current = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                .filterIsInstance<LessonPlayerActivity>().firstOrNull()
+    private fun currentLessonActivity(): LessonPlayerActivity =
+        UiTestSync.awaitActivity(LessonPlayerActivity::class.java, "当前讲解窗口已获得焦点") {
+            it.intent.getLongExtra(LessonPlayerActivity.EXTRA_QUESTION_ID, -1L) == qid
         }
-        return current ?: fallback
-    }
 
     private fun resourcesName(id: Int): String = try {
         if (id == android.view.View.NO_ID) "NO_ID" else ctx.resources.getResourceEntryName(id)
@@ -262,9 +253,10 @@ class LessonPlaybackAcceptanceTest {
                     for (i in 0 until view.childCount) visit(view.getChildAt(i))
                 }
             }
-            roots.filterIsInstance<android.view.View>()
-                .filter { it.isShown && it.windowToken != null }
-                .forEach(::visit)
+            val focused = roots.filterIsInstance<android.view.View>()
+                .filter { it.isShown && it.windowToken != null && it.hasWindowFocus() }
+            if (focused.isEmpty()) failures += "没有获得焦点的可见窗口"
+            focused.forEach(::visit)
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }

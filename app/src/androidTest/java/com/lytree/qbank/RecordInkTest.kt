@@ -147,7 +147,7 @@ class RecordInkTest {
 
     private fun inkRows(recordId: Long, kind: String, targetId: Long): Int {
         db.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM record_inks WHERE record_id = ? AND kind = ? AND target_id = ?",
+            "SELECT COUNT(*) FROM record_inks WHERE deleted_at = 0 AND record_id = ? AND kind = ? AND target_id = ?",
             arrayOf(recordId.toString(), kind, targetId.toString())
         ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
     }

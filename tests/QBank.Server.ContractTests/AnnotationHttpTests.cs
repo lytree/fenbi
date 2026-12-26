@@ -81,6 +81,117 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task DesktopLectureTicketIsAccountBoundSingleUseAndNotCredential()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var paper = await db.Papers.SingleAsync(p => p.Gid == "p1");
+        paper.Published = true;
+        db.Questions.Add(new Question { Gid = "q1", PaperGid = "p1", Stem = "题干" });
+        await db.SaveChangesAsync();
+        const string root = "/v1/editor/lecture-launches";
+        using var noAuth = await _client.PostAsJsonAsync(root, new { paperGid = "p1" });
+        Assert.Equal(HttpStatusCode.Unauthorized, noAuth.StatusCode);
+        using var foreign = await _client.SendAsync(Request(HttpMethod.Post, root, _otherToken, new { paperGid = "p1" }));
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var created = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1", questionGid = "q1", lessonStep = 2 }));
+        var payload = await created.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        var ticket = payload.GetProperty("ticket").GetString()!;
+        Assert.Equal(43, ticket.Length);
+        Assert.False(payload.TryGetProperty("accessToken", out _));
+        Assert.InRange(payload.GetProperty("expiresAt").GetInt64() - Api.Now(), 1, 90_000);
+        using var wrongAccount = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", _otherToken, new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, wrongAccount.StatusCode);
+        using var redeemed = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        var result = await redeemed.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("p1", result.GetProperty("paperGid").GetString());
+        Assert.Equal("q1", result.GetProperty("questionGid").GetString());
+        Assert.Equal(2, result.GetProperty("lessonStep").GetInt32());
+        Assert.False(result.TryGetProperty("accessToken", out _));
+        using var replay = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, replay.StatusCode);
+    }
+
+    [Fact]
+    public async Task DesktopLectureTicketRejectsUnpublishedWrongQuestionAndRevalidatesAfterIssue()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        const string root = "/v1/editor/lecture-launches";
+        var paper = await db.Papers.SingleAsync(p => p.Gid == "p1");
+        paper.Published = false;
+        await db.SaveChangesAsync();
+        using var draft = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1" }));
+        Assert.Equal(HttpStatusCode.NotFound, draft.StatusCode);
+        paper.Published = true;
+        db.Papers.Add(new Paper { Gid = "p2", SetGid = "s1", Name = "另一卷", Published = true });
+        db.Questions.Add(new Question { Gid = "q2", PaperGid = "p2", Stem = "另一卷题" });
+        await db.SaveChangesAsync();
+        using var mismatch = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1", questionGid = "q2" }));
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+        using var issued = await _client.SendAsync(Request(HttpMethod.Post, root, body: new { paperGid = "p1" }));
+        var ticket = (await issued.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ticket").GetString()!;
+        paper.Published = false;
+        await db.SaveChangesAsync();
+        using var invalidated = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, invalidated.StatusCode);
+        using var malformed = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket = "file:///C:/" }));
+        Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+    }
+
+    [Fact]
+    public async Task WebPptxTransferIsAccountBoundSingleUseAndRevalidates()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var paper = await db.Papers.SingleAsync(p => p.Gid == "p1");
+        paper.Published = true;
+        db.Questions.Add(new Question { Gid = "q1", PaperGid = "p1", Stem = "题干" });
+        await db.SaveChangesAsync();
+        const string root = "/v1/editor/lecture-launches";
+        const string mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            foreach (var name in new[] { "[Content_Types].xml", "ppt/presentation.xml", "ppt/slides/slide1.xml" })
+            {
+                using var w = new StreamWriter(zip.CreateEntry(name).Open());
+                w.Write("<test/>");
+            }
+        }
+        var bytes = buffer.ToArray();
+        async Task<HttpResponseMessage> Upload(byte[] data, string? token = null)
+        {
+            using var req = Request(HttpMethod.Post, root + "/pptx?paperGid=p1&questionGid=q1&lessonStep=0", token);
+            req.Content = new ByteArrayContent(data);
+            req.Content.Headers.ContentType = new(mime);
+            return await _client.SendAsync(req);
+        }
+        using var invalid = await Upload([1, 2, 3]);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var foreign = await Upload(bytes, _otherToken);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var created = await Upload(bytes);
+        var ticket = (await created.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ticket").GetString()!;
+        using var legacy = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, legacy.StatusCode);
+        using var wrong = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", _otherToken, new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
+        using var redeemed = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", body: new { ticket }));
+        redeemed.EnsureSuccessStatusCode();
+        Assert.Equal(mime, redeemed.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(bytes, await redeemed.Content.ReadAsByteArrayAsync());
+        using var replay = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, replay.StatusCode);
+        using var again = await Upload(bytes);
+        ticket = (await again.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ticket").GetString()!;
+        paper.Published = false; await db.SaveChangesAsync();
+        using var revoked = await _client.SendAsync(Request(HttpMethod.Post, root + "/redeem-pptx", body: new { ticket }));
+        Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+    }
+
+
+    [Fact]
     public async Task WordCanAppearInMultipleCategoriesWithoutCreatingAnotherItem()
     {
         using var scope = _host.Services.CreateScope();
@@ -356,5 +467,44 @@ public sealed class AnnotationHttpTests : IAsyncLifetime
             payload = new { version = 1, strokes = Array.Empty<object>(), textNotes = Array.Empty<object>() },
         }));
         Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+    }
+    [Fact]
+    public async Task Paper_whiteboard_pages_and_backgrounds_are_independently_saved()
+    {
+        const string first = "paper-whiteboard:v1";
+        const string second = "paper-whiteboard:v1:2";
+        const string fingerprint = "paper-whiteboard-v1";
+        object BoardScope(string key) => new
+        {
+            paperGid = "p1", recordGid = "", questionGid = "", pageKey = key,
+            lessonStep = -1, contentFingerprint = fingerprint,
+        };
+        async Task Save(string key, string background)
+        {
+            using var response = await _client.SendAsync(Request(HttpMethod.Put, "/v1/editor/annotations", body: new
+            {
+                scope = BoardScope(key), baseRev = 0,
+                payload = new
+                {
+                    version = 1, canvas = new { version = 1, width = 1000, height = 480, transform = "normalized-v1" },
+                    boardBackground = background, strokes = Array.Empty<object>(), textNotes = Array.Empty<object>(),
+                },
+            }));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        string Route(string key) => "/v1/editor/annotations?paperGid=p1&pageKey=" + Uri.EscapeDataString(key) + "&lessonStep=-1&contentFingerprint=" + fingerprint;
+        async Task<string?> Read(string key)
+        {
+            using var response = await _client.SendAsync(Request(HttpMethod.Get, Route(key)));
+            var result = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(1, result.GetProperty("rev").GetInt32());
+            return result.GetProperty("annotation").GetProperty("payload").GetProperty("boardBackground").GetString();
+        }
+        await Save(first, "grid");
+        await Save(second, "dots");
+        Assert.Equal("grid", await Read(first));
+        Assert.Equal("dots", await Read(second));
+        using var other = await _client.SendAsync(Request(HttpMethod.Get, Route(second), _otherToken));
+        Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
     }
 }

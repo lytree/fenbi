@@ -2,6 +2,9 @@ package com.lytree.qbank.ui.calculation
 
 import android.app.Dialog
 import android.content.Context
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.text.Editable
@@ -18,7 +21,7 @@ import com.lytree.qbank.databinding.DialogCalcCustomBinding
 import com.lytree.qbank.databinding.DialogCalcHistoryBinding
 import com.lytree.qbank.databinding.DialogCalcResultBinding
 import com.lytree.qbank.databinding.ItemCalcHistoryBinding
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 
 /**
  * 基础计算的选择弹层：题量、自定义题型、历史记录、触控笔说明。
@@ -374,15 +377,17 @@ object CalcDialogs {
 
     // ---------------------------------------------------------------- 历史记录
 
-    fun showHistory(context: Context, store: CalculationHistoryStore) {
+    internal fun showHistory(context: Context, store: CalculationHistoryStore, onReplay:(List<CalculationReplay.Group>)->Unit) {
         val b = DialogCalcHistoryBinding.inflate(android.view.LayoutInflater.from(context))
         val dialog = prepare(context, b.root, 360)
 
         fun render() {
             val records = store.load()
+            b.tvSync.text = store.statusText()
             b.listContainer.removeAllViews()
             b.tvEmpty.visibility = if (records.isEmpty()) View.VISIBLE else View.GONE
-            b.btnClear.visibility = if (records.isEmpty()) View.INVISIBLE else View.VISIBLE
+            b.btnClear.visibility = if (!store.hasLegacy()) View.INVISIBLE else View.VISIBLE
+            b.btnClaim.visibility=if(store.hasLegacy())View.VISIBLE else View.GONE
 
             records.asReversed().forEach { record ->
                 val item = ItemCalcHistoryBinding.inflate(
@@ -391,7 +396,7 @@ object CalcDialogs {
                     false
                 )
                 item.tvTitle.text = record.title
-                item.tvEval.text = context.getString(record.evaluation.labelRes)
+                item.tvEval.text = if(record.gradeAvailable) context.getString(record.evaluation.labelRes) else "未评级"
                 item.tvEval.setTextColor(
                     ContextCompat.getColor(
                         context,
@@ -402,13 +407,10 @@ object CalcDialogs {
                         }
                     )
                 )
-                val meta = context.getString(
-                    R.string.calc_history_meta_fmt,
-                    record.finishedAt,
-                    record.answered,
-                    record.accuracy,
-                    formatHms(record.timeSeconds)
-                )
+                val timeText = if(record.durationKnown) formatHms(record.timeSeconds) else "未知"
+                val meta = if(record.accuracyKnown) context.getString(
+                    R.string.calc_history_meta_fmt, record.finishedAt,record.answered,record.accuracy,timeText
+                ) else "${record.finishedAt} · ${record.answered}题 · 正确率未评 · 用时$timeText"
                 item.tvMeta.text = if (record.mode.isBlank()) meta else "$meta · ${record.mode}"
 
                 item.detailContainer.removeAllViews()
@@ -418,26 +420,27 @@ object CalcDialogs {
                             append(context.getString(R.string.calc_question_no_fmt, index + 1))
                             append(' ')
                             append(answer.question.display)
+                            append(" · "+(if(answer.durationKnown)"${answer.durationMs} ms" else "用时未知")+" / "+(answer.targetMs?.takeIf{it>0}?.let{"${it} ms"}?:"未设限"))
                             append("  ")
                             append(context.getString(R.string.calc_your_answer_fmt, answer.userAnswer))
                             append("  ")
                             append(
                                 context.getString(
                                     R.string.calc_correct_answer_fmt,
-                                    CalculationJudge.correctText(answer.question)
+                                    answer.correctDisplay ?: CalculationJudge.correctText(answer.question)
                                 )
                             )
                             append("  ")
                             append(
                                 context.getString(
-                                    if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
+                                    if (answer.skipped) R.string.calc_unanswered else if (!answer.correctKnown) R.string.calc_ungraded_label else if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
                                 )
                             )
                         }
                         setTextColor(
                             ContextCompat.getColor(
                                 context,
-                                if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
+                                if (!answer.correctKnown) R.color.fb_text_meta else if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
                             )
                         )
                         setPadding(0, dp(context, 2), 0, dp(context, 2))
@@ -454,15 +457,33 @@ object CalcDialogs {
                         if (expand) R.string.calc_history_collapse else R.string.calc_history_expand
                     )
                 }
+                record.studyGid?.let { gid ->
+                    item.btnDelete.visibility = View.VISIBLE
+                    item.btnDelete.setOnClickListener {
+                        FbDialog.confirm(context, "删除这场速算？已同步记录会从当前中心账号各端移除。", okText = "删除",
+                            destructive = true, onOk = {
+                                if (store.deleteSession(gid)) render()
+                                else android.widget.Toast.makeText(context,"等待这场记录确认同步后再删除",android.widget.Toast.LENGTH_SHORT).show()
+                            })
+                    }
+                }
                 b.listContainer.addView(item.root)
             }
         }
 
+        b.btnReplay.setOnClickListener {
+            showReplay(context,store) { groups -> dialog.dismiss();onReplay(groups) }
+        }
+        b.btnClaim.setOnClickListener { showLegacyPreview(context,store) { if(dialog.isShowing)render() } }
+        b.btnSync.setOnClickListener {
+            com.lytree.qbank.data.cloud.StudySyncCoordinator.request(context)
+            render()
+        }
         b.btnClear.setOnClickListener {
             FbDialog.confirm(
                 context = context,
-                message = context.getString(R.string.calc_history_clear_confirm),
-                okText = context.getString(R.string.calc_history_clear),
+                message = "仅清除未认领的旧版历史？新速算记录不受影响。",
+                okText = "清除旧历史",
                 onOk = {
                     store.clear()
                     render()
@@ -473,9 +494,86 @@ object CalcDialogs {
 
         render()
         dialog.show()
+        com.lytree.qbank.data.cloud.StudySyncCoordinator.request(context)
+        // Observe only this open dialog and only the current owner via store.load().
+        val historyScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+        historyScope.launch {
+            com.lytree.qbank.data.cloud.StudySyncCoordinator.status.collect { if(dialog.isShowing) render() }
+        }
+        dialog.setOnDismissListener { historyScope.cancel() }
         limitHeight(context, b.scroll)
     }
 
+    private fun showReplay(context:Context,store:CalculationHistoryStore,onReplay:(List<CalculationReplay.Group>)->Unit) {
+        val owner=store.currentOwner()
+        val roots=store.replayRoots()
+        val filters=arrayOf("待复盘/未判定","错题","超时","已达标")
+        android.app.AlertDialog.Builder(context).setTitle("速算复盘 · 根题去重")
+            .setItems(filters){_,index->
+                if(owner!=store.currentOwner())return@setItems
+                val list=when(index){
+                    0->roots.filter{it.state!="met"}
+                    1->roots.filter{it.wrongEver}
+                    2->roots.filter{it.overEver}
+                    else->roots.filter{it.state=="met"}
+                }
+                if(list.isEmpty()){FbDialog.alert(context,"当前筛选没有题目");return@setItems}
+                val checked=BooleanArray(list.size){true}
+                fun time(item:org.json.JSONObject)=if(item.isNull("durationMs"))"未知" else "${item.getLong("durationMs")} ms"
+                fun limit(item:org.json.JSONObject)=if(item.isNull("targetMs")||item.optLong("targetMs")<=0)"未设限" else "${item.getLong("targetMs")} ms"
+                val rows=list.map{r->
+                    val label=when(r.state){"met"->"已达标";"pending"->"待复盘";else->"未判定"}
+                    "${r.rootItem.getString("prompt")}  · $label\n原答 ${r.rootItem.optString("input")} / ${time(r.rootItem)}；最近 ${time(r.latest)}；限 ${limit(r.rootItem)} · ${r.attempts} 次"
+                }.toTypedArray()
+                val selection=android.app.AlertDialog.Builder(context).setTitle("${filters[index]} · ${list.size} 题")
+                    .setMultiChoiceItems(rows,checked){_,i,v->checked[i]=v}
+                    .setNegativeButton("返回",null).setPositiveButton("重练选中",null).show()
+                selection.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                    if(owner!=store.currentOwner()){selection.dismiss();return@setOnClickListener}
+                    val current=store.replayRoots().associateBy{it.key}
+                    val chosen=list.filterIndexed{i,_->checked[i]}.mapNotNull{current[it.key]}
+                    if(chosen.isEmpty()){android.widget.Toast.makeText(context,"请至少选择一道现有原题",android.widget.Toast.LENGTH_SHORT).show();return@setOnClickListener}
+                    val groups=CalculationReplay.groups(chosen)
+                    selection.dismiss()
+                    FbDialog.confirm(context,"将按 ${groups.size} 个原场次分批重练 ${chosen.size} 题，题面、容差和时间目标均使用原冻结值。",
+                        okText="开始原题重练",onOk={if(owner==store.currentOwner())onReplay(groups)})
+                }
+            }.setNegativeButton("关闭",null).show()
+    }
+
+    private fun showLegacyPreview(context:Context,store:CalculationHistoryStore,refresh:()->Unit) {
+        val owner=store.currentOwner()
+        val previews=store.previewLegacy()
+        val selectable=previews.filter{!it.claimed && it.entry.category==LegacyCalculationImport.Category.REPLAYABLE}
+        val readOnly=previews.count{it.entry.category==LegacyCalculationImport.Category.READ_ONLY}
+        val invalid=previews.count{it.entry.category==LegacyCalculationImport.Category.INVALID}
+        val claimed=previews.count{it.claimed}
+        val scope=if(owner.cloud)"当前登录账号" else "仅本机空间"
+        val report="目标：$scope\n可复盘 ${selectable.size}；仅回看 $readOnly；不可解析 $invalid；已认领 $claimed。\n原始历史不会删除；旧题缺失原时间或冻结参数不会补造。"
+        val failures=previews.filter{it.entry.payload==null}.take(8).joinToString("\n"){"${it.entry.title}：${it.entry.reason}"}
+        if(selectable.isEmpty()){FbDialog.alert(context,report+"\n"+failures,title="旧历史预览");return}
+        val checked=BooleanArray(selectable.size){true}
+        android.app.AlertDialog.Builder(context).setTitle("确认认领 · $scope")
+            .setMultiChoiceItems(selectable.map{it.entry.title+" · "+it.entry.payload!!.getJSONArray("items").length()+" 题"}.toTypedArray(),checked){_,i,v->checked[i]=v}
+            .setPositiveButton("下一步"){_,_->
+                val selected=selectable.filterIndexed{i,_->checked[i]}.map{it.entry.sourceKey}.toSet()
+                if(selected.isEmpty())return@setPositiveButton
+                FbDialog.confirm(context,report+"\n选中 ${selected.size} 场。\n"+failures,okText="确认认领",onOk={
+                    val running=java.util.concurrent.atomic.AtomicBoolean(true)
+                    val progress=android.app.AlertDialog.Builder(context).setMessage("正在逐条核验与认领，可中断后重新认领").setCancelable(false)
+                        .setNegativeButton("停止导入"){_,_->running.set(false)}.show()
+                    val scopeJob=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main+kotlinx.coroutines.SupervisorJob())
+                    scopeJob.launch {
+                        try {
+                            val r=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){store.claimLegacy(owner,selected){running.get()}}
+                            progress.dismiss()
+                            FbDialog.alert(context,"新增 ${r.added} 场，跳过 ${r.skipped} 场，未完成/失败 ${r.failed} 场。原始数据保留，可再次认领。",title="认领结果")
+                            refresh()
+                        } finally {scopeJob.cancel()}
+                    }
+                })
+            }.setNegativeButton("取消",null).show()
+    }
     // ---------------------------------------------------------------- 练习结果
 
     /** 整组答完后统一公布对错：汇总 + 逐题明细，按钮决定再来一组还是回选题页 */
@@ -487,7 +585,8 @@ object CalcDialogs {
         timeSeconds: Long,
         evaluation: Evaluation,
         onAgain: () -> Unit,
-        onBack: () -> Unit
+        onBack: () -> Unit,
+        againLabel:String?=null
     ) {
         val b = DialogCalcResultBinding.inflate(android.view.LayoutInflater.from(context))
         val dialog = prepare(context, b.root, 360)
@@ -521,6 +620,7 @@ object CalcDialogs {
             dialog.dismiss()
             onBack()
         }
+        if(againLabel!=null)b.btnAgain.text=againLabel
         b.btnAgain.setOnClickListener {
             dialog.dismiss()
             onAgain()
@@ -536,26 +636,27 @@ object CalcDialogs {
                 append(context.getString(R.string.calc_question_no_fmt, index + 1))
                 append(' ')
                 append(answer.question.display)
+                append(" · "+(if(answer.durationKnown)"${answer.durationMs} ms" else "用时未知")+" / "+(answer.targetMs?.takeIf{it>0}?.let{"${it} ms"}?:"未设限"))
                 append("  ")
                 append(context.getString(R.string.calc_your_answer_fmt, answer.userAnswer))
                 append("  ")
                 append(
                     context.getString(
                         R.string.calc_correct_answer_fmt,
-                        CalculationJudge.correctText(answer.question)
+                        answer.correctDisplay ?: CalculationJudge.correctText(answer.question)
                     )
                 )
                 append("  ")
                 append(
                     context.getString(
-                        if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
+                        if (answer.skipped) R.string.calc_unanswered else if (!answer.correctKnown) R.string.calc_ungraded_label else if (answer.isCorrect) R.string.calc_correct_label else R.string.calc_wrong_label
                     )
                 )
             }
             setTextColor(
                 ContextCompat.getColor(
                     context,
-                    if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
+                    if (!answer.correctKnown) R.color.fb_text_meta else if (answer.isCorrect) R.color.fb_success else R.color.fb_danger
                 )
             )
             setPadding(0, dp(context, 2), 0, dp(context, 2))

@@ -84,7 +84,7 @@
         errorLine1="            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/ScreenAdapt.kt"
+            file="src/main/java/com/lytree/qbank/ui/layout/ScreenAdapt.kt"
             line="32"
             column="13"/>
     </issue>
@@ -95,7 +95,7 @@
         errorLine1="                    if (a.targetId != 0L) (missing ?: ArrayList&lt;Anchor>(4)).add(a)"
         errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/InkOverlay.kt"
+            file="src/main/java/com/lytree/qbank/ui/annotation/InkOverlay.kt"
             line="515"
             column="55"/>
     </issue>
@@ -106,7 +106,7 @@
         errorLine1="        val spots = ArrayList&lt;Pair&lt;Float, Boolean>>(nodes.size)"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/TreeRailView.kt"
+            file="src/main/java/com/lytree/qbank/ui/widget/TreeRailView.kt"
             line="113"
             column="21"/>
     </issue>
@@ -304,7 +304,7 @@
         errorLine1="        notifyDataSetChanged()"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/QuestionListAdapter.kt"
+            file="src/main/java/com/lytree/qbank/ui/exam/QuestionListAdapter.kt"
             line="96"
             column="9"/>
     </issue>
@@ -315,7 +315,7 @@
         errorLine1="        notifyDataSetChanged()"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/QuestionPagerAdapter.kt"
+            file="src/main/java/com/lytree/qbank/ui/exam/QuestionPagerAdapter.kt"
             line="170"
             column="9"/>
     </issue>
@@ -436,7 +436,7 @@
         errorLine1="        adapter?.notifyDataSetChanged()"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/SplitPaneController.kt"
+            file="src/main/java/com/lytree/qbank/ui/layout/SplitPaneController.kt"
             line="332"
             column="9"/>
     </issue>
@@ -2328,7 +2328,7 @@
         errorLine1="        b.groupHandle.setOnTouchListener { v, ev ->"
         errorLine2="        ^">
         <location
-            file="src/main/java/com/lytree/qbank/ui/QuestionPagerAdapter.kt"
+            file="src/main/java/com/lytree/qbank/ui/exam/QuestionPagerAdapter.kt"
             line="491"
             column="9"/>
     </issue>
@@ -2438,7 +2438,7 @@
         errorLine1="            b.tvResult.text = &quot;部分得分 &quot; +"
         errorLine2="                              ^">
         <location
-            file="src/main/java/com/lytree/qbank/ui/AnswerBlock.kt"
+            file="src/main/java/com/lytree/qbank/ui/exam/AnswerBlock.kt"
             line="147"
             column="31"/>
     </issue>
@@ -2449,7 +2449,7 @@
         errorLine1="                &quot;${QuestionCardBinder.fmtScore(r.earned)}/${QuestionCardBinder.fmtScore(r.full)}&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/AnswerBlock.kt"
+            file="src/main/java/com/lytree/qbank/ui/exam/AnswerBlock.kt"
             line="148"
             column="17"/>
     </issue>
@@ -2647,7 +2647,7 @@
         errorLine1="        b.tvIndex.text = &quot;${position + 1}.&quot;"
         errorLine2="                         ~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/QuestionCardBinder.kt"
+            file="src/main/java/com/lytree/qbank/ui/exam/QuestionCardBinder.kt"
             line="199"
             column="26"/>
     </issue>
@@ -2658,7 +2658,7 @@
         errorLine1="        b.tvIndex.text = &quot;${position + 1}.&quot;"
         errorLine2="                            ~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/lytree/qbank/ui/QuestionCardBinder.kt"
+            file="src/main/java/com/lytree/qbank/ui/exam/QuestionCardBinder.kt"
             line="199"
             column="29"/>
     </issue>

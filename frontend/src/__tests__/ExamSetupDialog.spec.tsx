@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ExamSetupDialog from '../components/ExamSetupDialog'
-import ExamOverlay from '../components/ExamOverlay'
+import ExamSetupDialog from '../components/exam/ExamSetupDialog'
+import ExamOverlay from '../components/exam/ExamOverlay'
 import {
   autoNext, closeExam, closeExamSetup, exam, examSetup, openExamSetup, setAutoNext, startExam,
-} from '../exam'
+} from '../features/exam/exam'
 import { blankQuestion, state } from '../store'
 import type { Question } from '../types'
 

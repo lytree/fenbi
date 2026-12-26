@@ -1,0 +1,105 @@
+{
+  "format": "fenbi.lesson.exchange",
+  "schemaVersion": 1,
+  "packageId": "66666666-6666-4666-8666-666666666666",
+  "exportedAt": 1798151400000,
+  "title": "合成带图讲稿",
+  "contentFormat": "qtext-v1",
+  "producer": {
+    "client": "web",
+    "version": "1.10.5"
+  },
+  "scope": {
+    "kind": "question",
+    "questionGid": "11111111-1111-4111-8111-111111111111"
+  },
+  "lessons": [
+    {
+      "scriptVersion": 1,
+      "questionGid": "11111111-1111-4111-8111-111111111111",
+      "contentVersion": "158cad77ae7ff269e02ef75ca4179b7f65d17d2eb24ca02b061d8e2cab59b06b",
+      "steps": [
+        {
+          "stepId": "stem",
+          "type": "STEM",
+          "title": "阅读题目",
+          "text": "",
+          "optionKey": "",
+          "showAnswer": false,
+          "showMaterial": true,
+          "isKeyPoint": false,
+          "hidden": false,
+          "script": "先让学习者独立读题。"
+        },
+        {
+          "stepId": "method",
+          "type": "CONDITION",
+          "title": "确定运算",
+          "text": "将两个加数相加：$2+3$。\n\n![两个加数的示意图](asset:sha256:a5aea9a170be89cd4191d298bb3f084d3a91811c2eea7d16beded2ab6d7893cb)",
+          "optionKey": "",
+          "showAnswer": false,
+          "showMaterial": false,
+          "isKeyPoint": true,
+          "hidden": false,
+          "script": ""
+        },
+        {
+          "stepId": "option-a",
+          "type": "OPTION",
+          "title": "讨论选项 A",
+          "text": "按运算结果核对选项。",
+          "optionKey": "A",
+          "showAnswer": false,
+          "showMaterial": false,
+          "isKeyPoint": false,
+          "hidden": false,
+          "script": ""
+        },
+        {
+          "stepId": "answer",
+          "type": "ANSWER",
+          "title": "揭示答案",
+          "text": "",
+          "optionKey": "",
+          "showAnswer": true,
+          "showMaterial": false,
+          "isKeyPoint": false,
+          "hidden": false,
+          "script": ""
+        },
+        {
+          "stepId": "analysis",
+          "type": "ANALYSIS",
+          "title": "总结方法",
+          "text": "先识别运算类型，再计算。",
+          "optionKey": "",
+          "showAnswer": true,
+          "showMaterial": false,
+          "isKeyPoint": true,
+          "hidden": false,
+          "script": ""
+        },
+        {
+          "stepId": "spare",
+          "type": "FREE",
+          "title": "备用讲稿",
+          "text": "课堂时间充足时补充练习。",
+          "optionKey": "",
+          "showAnswer": false,
+          "showMaterial": false,
+          "isKeyPoint": false,
+          "hidden": true,
+          "script": ""
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "sha256": "a5aea9a170be89cd4191d298bb3f084d3a91811c2eea7d16beded2ab6d7893cb",
+      "mime": "image/png",
+      "byteLength": 1600,
+      "path": "assets/a5aea9a170be89cd4191d298bb3f084d3a91811c2eea7d16beded2ab6d7893cb.png"
+    }
+  ]
+}

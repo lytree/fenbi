@@ -1,9 +1,27 @@
 package com.lytree.qbank.ui
 
+import com.lytree.qbank.ui.annotation.InkOverlay
+import com.lytree.qbank.ui.annotation.InkToolbarController
+import com.lytree.qbank.ui.annotation.openNoteEditor
+import com.lytree.qbank.ui.exam.InlineAnswerCard
+import com.lytree.qbank.ui.exam.QuestionCardBinder
+import com.lytree.qbank.ui.exam.QuestionListAdapter
+import com.lytree.qbank.ui.exam.QuestionPagerAdapter
+import com.lytree.qbank.ui.exam.QuestionStats
+import com.lytree.qbank.ui.exam.configurePracticeTools
+import com.lytree.qbank.ui.grading.AiExplainDialog
+import com.lytree.qbank.ui.layout.ScreenAdapt
+import com.lytree.qbank.ui.layout.SplitPaneController
+import com.lytree.qbank.ui.layout.QuestionSwitchMotion
+import com.lytree.qbank.ui.layout.applyNavBarBottomPadding
+import com.lytree.qbank.ui.layout.applySystemBarColors
+import com.lytree.qbank.ui.layout.applySystemBarIcons
+
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import com.lytree.qbank.ui.settings.SettingsExamPrefs
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -104,6 +122,7 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** 当前正看着的题在 [questions] 里的下标（多题取首个可见项，单题取当前页首题） */
     private var currentPos = 0
+    private val questionMotion = QuestionSwitchMotion { binding.inkOverlay.invalidate() }
 
     private var inlineAnswerCard: InlineAnswerCard? = null
 
@@ -132,12 +151,17 @@ class QuestionReviewActivity : AppCompatActivity() {
             splitPane.showQuestion(index)
             return
         }
-        locateQuestion(index)
+        locateQuestion(index, animate = true)
     }
 
-    private fun locateQuestion(index: Int) {
+    private fun locateQuestion(index: Int, animate: Boolean = false) {
+        val from = currentPos
+        questionMotion.cancel()
         if (useList) {
             (binding.questionList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index, 0)
+            if (animate && !binding.inkOverlay.writeMode) questionMotion.afterLayout(binding.questionList, from, index,
+                stillCurrent = { useList && !splitPane.isOpen && currentPos == index && !binding.inkOverlay.writeMode },
+                target = { binding.questionList.findViewHolderForAdapterPosition(index)?.itemView })
         } else {
             val page = pagerAdapter?.pageOfQuestion(index) ?: return
             binding.pager.setCurrentItem(page, false)
@@ -149,6 +173,12 @@ class QuestionReviewActivity : AppCompatActivity() {
                     .firstOrNull { (it.tag as? QuestionPagerAdapter.CardHolder)?.index == index }
                 if (card != null) root.findViewById<View>(R.id.pageScroll)?.scrollTo(0, card.top)
             }
+            if (animate && !binding.inkOverlay.writeMode) questionMotion.afterLayout(binding.pager, from, index,
+                stillCurrent = { !useList && !splitPane.isOpen && currentPos == index && !binding.inkOverlay.writeMode },
+                target = {
+                    if (binding.pager.currentItem != page) null
+                    else currentPageRoot()?.findViewById<View>(R.id.pageScroll)
+                })
         }
         currentPos = index
         syncChrome()
@@ -221,7 +251,17 @@ class QuestionReviewActivity : AppCompatActivity() {
      * 退回时把还没落库的笔迹写出去——写画本来就是「抬笔即存」，再刷一次更稳。
      * 收藏的结果码在点星那一刻就给（见 [toggleFavorite]），不等到这里。
      */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            questionMotion.cancel()
+            if (::splitPane.isInitialized) splitPane.cancelQuestionMotion()
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onPause() {
+        questionMotion.cancel()
+        if (::splitPane.isInitialized) splitPane.cancelQuestionMotion()
         super.onPause()
         if (::inkToolbar.isInitialized) binding.inkOverlay.flush()
     }
@@ -435,6 +475,14 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.pager.offscreenPageLimit = 1
         binding.pager.adapter = pagerAdapter
         binding.pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING) questionMotion.cancel()
+            }
+
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                binding.inkOverlay.invalidate()
+            }
+
             override fun onPageSelected(position: Int) {
                 if (useList || splitPane.isOpen) return
                 if (pagerAdapter.questionsOfPage(position)?.contains(currentPos) != true) {
@@ -519,7 +567,8 @@ class QuestionReviewActivity : AppCompatActivity() {
                 handleBar = binding.splitHandleBar,
                 questionPane = binding.splitQuestionPane,
                 // content 整块已经让过底部导航条（见 onCreate），材料别再让一次
-                materialPadNavBar = false
+                materialPadNavBar = false,
+                questionGutterPx = resources.getDimensionPixelSize(R.dimen.fb_space_12)
             ),
             questions = { questions },
             structure = { paper },
@@ -536,6 +585,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             bindCard = { card, q, index, isLast -> bindSplitCard(card, q, index, isLast) },
             onOpenFullMaterial = { material -> openMaterialFullPage(material) },
             onVisibilityChanged = { open ->
+                questionMotion.cancel()
                 // 分屏是「只看材料 + 这组题」的专注版式：右上角动作（答题卡 / 更多）
                 // 整块收起，宽度让给卷面；收起分屏再放回来
                 binding.titleBar.showActions(!open)
@@ -603,6 +653,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             answerState = resultsByQuestion[q.id]?.answerState,
             savedResult = resultsByQuestion[q.id],
             snapshotCompatible = snapshotCompatible,
+            wideSplitReview = true,
         )
     }
 
@@ -810,6 +861,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             styleInkButton = { }
         )
         inkToolbar.onModeChanged = { on ->
+            if (on) questionMotion.cancel()
             splitPane.setPagingEnabled(!on)
             window.applySystemBarIcons(darkIcons = !on && !night)
             // 进写画时把笔迹绑到当前题：撤销 / 清空 / 落库都落到它身上

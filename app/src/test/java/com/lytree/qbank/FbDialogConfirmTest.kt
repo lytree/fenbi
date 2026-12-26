@@ -4,8 +4,8 @@ import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import com.lytree.qbank.R
-import com.lytree.qbank.ui.FbDialogScrollView
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialogScrollView
+import com.lytree.qbank.ui.widget.FbDialog
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

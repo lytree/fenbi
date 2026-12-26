@@ -1,0 +1,337 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qbank.local/design/lesson-exchange-v1.schema.json",
+  "title": "Fenbi lesson exchange v1 (design draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schemaVersion",
+    "packageId",
+    "exportedAt",
+    "contentFormat",
+    "scope",
+    "lessons",
+    "assets"
+  ],
+  "properties": {
+    "format": {
+      "const": "fenbi.lesson.exchange"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "packageId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "exportedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "UTC Unix milliseconds, informational only"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "contentFormat": {
+      "const": "qtext-v1"
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "client",
+        "version"
+      ],
+      "properties": {
+        "client": {
+          "enum": [
+            "web",
+            "desktop",
+            "android",
+            "server",
+            "other"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "questionGid"
+          ],
+          "properties": {
+            "kind": {
+              "const": "question"
+            },
+            "questionGid": {
+              "$ref": "#/$defs/gid"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "paperGid"
+          ],
+          "properties": {
+            "kind": {
+              "const": "paper"
+            },
+            "paperGid": {
+              "$ref": "#/$defs/gid"
+            }
+          }
+        }
+      ]
+    },
+    "lessons": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/lesson"
+      }
+    },
+    "assets": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/asset"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "properties": {
+              "kind": {
+                "const": "question"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "lessons": {
+            "maxItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "gid": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,160}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "lesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scriptVersion",
+        "questionGid",
+        "contentVersion",
+        "steps"
+      ],
+      "properties": {
+        "scriptVersion": {
+          "const": 1
+        },
+        "questionGid": {
+          "$ref": "#/$defs/gid"
+        },
+        "contentVersion": {
+          "$ref": "#/$defs/sha256"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stepId",
+        "type",
+        "title",
+        "text",
+        "optionKey",
+        "showAnswer",
+        "showMaterial",
+        "isKeyPoint",
+        "hidden",
+        "script"
+      ],
+      "properties": {
+        "stepId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "type": {
+          "enum": [
+            "STEM",
+            "CONDITION",
+            "OPTION",
+            "ANSWER",
+            "ANALYSIS",
+            "KEY_POINT",
+            "FREE"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "optionKey": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "showAnswer": {
+          "type": "boolean"
+        },
+        "showMaterial": {
+          "type": "boolean"
+        },
+        "isKeyPoint": {
+          "type": "boolean"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "script": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OPTION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "optionKey": {
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "mime",
+        "byteLength",
+        "path"
+      ],
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "mime": {
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
+        },
+        "byteLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20971520
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^assets/[0-9a-f]{64}\\.(png|jpg|webp)$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mime": {
+                "const": "image/png"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "path": {
+                "pattern": "\\.png$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mime": {
+                "const": "image/jpeg"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "path": {
+                "pattern": "\\.jpg$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mime": {
+                "const": "image/webp"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "path": {
+                "pattern": "\\.webp$"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

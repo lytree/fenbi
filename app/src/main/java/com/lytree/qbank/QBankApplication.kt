@@ -3,12 +3,12 @@ package com.lytree.qbank
 import android.app.Application
 import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.content.ComponentCallbacks2
-import com.lytree.qbank.data.MindMapRepository
-import com.lytree.qbank.data.ReciteLibraryRepository
-import com.lytree.qbank.data.ReciteRepository
+import com.lytree.qbank.data.recite.MindMapRepository
+import com.lytree.qbank.data.recite.ReciteLibraryRepository
+import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.data.formula.FormulaStore
-import com.lytree.qbank.ui.ImageLoader
-import com.lytree.qbank.ui.SvgPictureCache
+import com.lytree.qbank.ui.render.ImageLoader
+import com.lytree.qbank.ui.render.SvgPictureCache
 
 /**
  * 统一响应系统内存压力。
@@ -22,6 +22,8 @@ class QBankApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         SettingsExamPrefs.applyTheme(this)
+        com.lytree.qbank.data.cloud.RecordSyncCoordinator.start(this)
+        com.lytree.qbank.data.cloud.StudySyncCoordinator.start(this)
     }
 
     override fun onTrimMemory(level: Int) {

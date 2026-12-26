@@ -26,7 +26,7 @@ import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentListBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
-import com.lytree.qbank.ui.FbDialog
+import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
 import com.lytree.qbank.ui.settings.SettingsFragment
@@ -466,11 +466,11 @@ class PaperListFragment : Fragment(), Refreshable {
                 }
             }
             if (_binding == null || !isAdded) return@launch
-            com.lytree.qbank.ui.StartExamDialog.show(
-                requireContext(), name, total,
+            com.lytree.qbank.ui.exam.StartExamDialog.show(
+                requireContext(), name, total, com.lytree.qbank.data.cloud.PaceSyncCoordinator.available(requireContext()),
             ) { result ->
                 val options = if (order == "random") result.options.copy(randomOrder = true) else result.options
-                launchExam(paperId, name, scopeKey, order, options, result.practice)
+                launchExam(paperId, name, scopeKey, order, options, result.practice,result.pace)
             }
         }
     }
@@ -483,6 +483,7 @@ class PaperListFragment : Fragment(), Refreshable {
         selection: com.lytree.qbank.engine.ExamSelectionOptions?,
         /** true = 练习模式（正计时 + 即时判分）；false = 考试模式（倒计时） */
         practice: Boolean = false,
+        pace:Boolean=false,
     ) {
         // 错题本 / 收藏夹的「当前试卷」筛选靠它：真实试卷才记，整组虚拟卷（负数）不记。
         if (paperId > 0) {
@@ -494,6 +495,7 @@ class PaperListFragment : Fragment(), Refreshable {
             // 卷名不带范围，范围单独带：答题页自己拼「卷名 · 资料分析」
             putExtra(ExamActivity.EXTRA_PAPER_NAME, name)
             putExtra(ExamActivity.EXTRA_SCOPE_KEY, scopeKey)
+            putExtra(ExamActivity.EXTRA_PACE_CONFIGURE,pace)
             // 开考弹窗选的模式落到会话模板：练习走正计时，考试走倒计时
             putExtra(
                 ExamActivity.EXTRA_SESSION_PRESET,

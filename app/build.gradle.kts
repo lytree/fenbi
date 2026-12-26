@@ -41,8 +41,8 @@ android {
         applicationId = "com.lytree.qbank"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 158
-        versionName = versionNameOverride ?: "1.10.2"
+        versionCode = versionCodeOverride ?: 168
+        versionName = versionNameOverride ?: "1.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 云端凭证编进 BuildConfig；空串表示未配置，运行时回落到 App 内手填的值
@@ -57,6 +57,9 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
             test.systemProperty("qbank.workspaceRoot", rootProject.projectDir.absolutePath)
+            // Robolectric 默认 repo1 在 CI 共享出口发生 HTTP 429；使用 Maven Central 官方规范主机。
+            test.systemProperty("robolectric.dependency.repo.url",
+                providers.systemProperty("robolectric.dependency.repo.url").orElse("https://repo.maven.apache.org/maven2").get())
         }
     }
 

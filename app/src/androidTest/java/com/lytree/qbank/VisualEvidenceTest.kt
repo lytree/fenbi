@@ -88,8 +88,10 @@ class VisualEvidenceTest {
                 val question = group.findViewById<View>(R.id.questionPane)
                 val divider = group.findViewById<View>(R.id.groupHandle)
                 val material = group.findViewById<View>(R.id.materialHeader)
-                assertTrue(question.bottom <= divider.top)
-                assertTrue(divider.bottom <= material.top)
+                val materialScroll = group.findViewById<View>(R.id.materialScroll)
+                assertTrue(material.bottom <= materialScroll.top)
+                assertTrue(materialScroll.bottom <= divider.top)
+                assertTrue(divider.bottom <= question.top)
             }
             val favorite = activity.findViewById<View>(R.id.btnFavoriteTop)
             if (favorite.isShown) {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
 import { mount } from '@vue/test-utils'
-import ImportReview from '../components/ImportReview'
+import ImportReview from '../components/editor/ImportReview'
 import type { ImportPreview } from '../store'
 import type { Question } from '../types'
-import type { BackfillPlan } from '../importx'
+import type { BackfillPlan } from '../features/editor/importx'
 
 let uid = 0
 function q(partial: Partial<Question> = {}): Question {

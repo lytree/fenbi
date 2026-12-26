@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SCALE_LEVELS, initScale, resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../scale'
+import { SCALE_LEVELS, initScale, resetScale, scalePercent, uiScale, zoomIn, zoomOut } from '../shared/ui/scale'
 
 describe('界面缩放', () => {
   beforeEach(() => {

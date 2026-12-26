@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fenbi.local/contracts/study-pace-v1.schema.json",
+  "title": "Fenbi M4 pace_profile and pace_result contract (not advertised until M4 integration)",
+  "description": "Structure only: semantic checks are shared with StudyPaceContract. Do not advertise M4 on M2/M3 hosts; no automatic grade changes.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "const": "pace_profile"
+        },
+        "gid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/profile"
+            },
+            {
+              "$ref": "#/$defs/tombstone"
+            }
+          ]
+        }
+      },
+      "required": [
+        "entity",
+        "gid",
+        "payload"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "const": "pace_result"
+        },
+        "gid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/result"
+            },
+            {
+              "$ref": "#/$defs/tombstone"
+            }
+          ]
+        }
+      },
+      "required": [
+        "entity",
+        "gid",
+        "payload"
+      ]
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "\\S"
+    },
+    "duration": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "tombstone": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "deletedAt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 253402300799999
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "deletedAt"
+      ],
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/text"
+              },
+              "name": {
+                "$ref": "#/$defs/text"
+              },
+              "budgetSec": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "budgetSec"
+            ]
+          }
+        },
+        "warningSec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "name",
+        "sections",
+        "warningSec"
+      ],
+      "not": {
+        "required": [
+          "deletedAt"
+        ]
+      },
+      "description": "Unique section keys; warningSec >= budget disables that module's pre-warning, not zero warning. Optional unknown extensions are retained."
+    },
+    "snapshot": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/$defs/profile"
+        }
+      ],
+      "properties": {
+        "profileGid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "profileRev": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "dependentRequired": {
+        "profileGid": [
+          "profileRev"
+        ],
+        "profileRev": [
+          "profileGid"
+        ]
+      },
+      "description": "Immutable profile at start, optionally including both source template UUID and revision. Never replace by current template."
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "recordGid": {
+          "$ref": "#/$defs/text"
+        },
+        "profileSnapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "questionMap": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999
+              },
+              "questionGid": {
+                "$ref": "#/$defs/text"
+              },
+              "sectionKey": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "required": [
+              "position",
+              "questionGid",
+              "sectionKey"
+            ]
+          }
+        },
+        "activeMs": {
+          "$ref": "#/$defs/duration"
+        },
+        "navigationMs": {
+          "$ref": "#/$defs/duration"
+        },
+        "itemTimes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999
+              },
+              "questionGid": {
+                "$ref": "#/$defs/text"
+              },
+              "durationMs": {
+                "$ref": "#/$defs/duration"
+              }
+            },
+            "required": [
+              "position",
+              "questionGid",
+              "durationMs"
+            ]
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "recordGid",
+        "profileSnapshot",
+        "questionMap",
+        "activeMs",
+        "navigationMs",
+        "itemTimes"
+      ],
+      "not": {
+        "required": [
+          "deletedAt"
+        ]
+      },
+      "description": "Server checks independent result UUID, parent account/status/position+questionGid, exact contiguous zero-based questionMap coverage, all modules used, itemTimes one-to-one with map. Full timing must conserve total milliseconds; partial historical timing retains null and known totals cannot undercut known sum. Result is immutable. No grading happens here."
+    }
+  }
+}

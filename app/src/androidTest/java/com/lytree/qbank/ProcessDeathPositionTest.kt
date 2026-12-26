@@ -88,7 +88,7 @@ class ProcessDeathPositionTest {
             Intent(ctx, ExamActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(ExamActivity.EXTRA_PAPER_ID, paperId)
         ) as ExamActivity
-        val ok = device.findObject(UiSelector().resourceId("com.lytree.qbank:id/btnOk"))
+        val ok = device.findObject(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnOk"))
         assertTrue("应显示继续答题对话框", ok.waitForExists(6000))
         ok.click()
         waitUntil(8000) { runOnUi { field(activity, "currentPos") as Int } == 2 }

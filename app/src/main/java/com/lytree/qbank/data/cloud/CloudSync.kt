@@ -29,6 +29,7 @@ object CloudSync {
     private const val PREFS = "qbank-cloud"
     private const val KEY_BASE = "baseUrl"
     private const val KEY_ID = "identifier"
+    private const val KEY_ACCOUNT_ID = "accountId"
     private const val KEY_TOKEN = "token"
     private const val KEY_EXPIRES = "expiresAt"
 
@@ -40,6 +41,7 @@ object CloudSync {
         val identifier: String,
         val token: String,
         val expiresAt: Long,
+        val accountId: String? = null,
     )
 
     data class Snapshot(
@@ -52,7 +54,7 @@ object CloudSync {
         val questions: Int,
     )
 
-    class CloudSyncException(message: String, val code: String? = null) : Exception(message)
+    class CloudSyncException(message: String, val code: String? = null, val httpStatus: Int? = null) : Exception(message)
 
     /** 服务端变更流里的一条（docs/21 6.1）；payload 只有 expand=true 时才内联。 */
     data class Change(
@@ -69,6 +71,10 @@ object CloudSync {
         val changes: List<Change>,
         val nextCursor: Long,
         val hasMore: Boolean,
+        val headCursor:Long?=null,
+        val cursorAhead:Boolean=false,
+        val resetRequired:Boolean=false,
+        val restoreGeneration:String?=null,
     )
 
     /** 一页轻量目录版本；不含题目正文。 */
@@ -110,25 +116,54 @@ object CloudSync {
     // ---------------------------------------------------------------- 本地会话
 
     fun load(context: Context): Session? {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val base = p.getString(KEY_BASE, null) ?: return null
-        val id = p.getString(KEY_ID, null) ?: return null
-        val token = p.getString(KEY_TOKEN, null) ?: return null
-        val expires = p.getLong(KEY_EXPIRES, 0L)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+        val base = p[KEY_BASE] as? String ?: return null
+        val id = p[KEY_ID] as? String ?: return null
+        val token = p[KEY_TOKEN] as? String ?: return null
+        val expires = p[KEY_EXPIRES] as? Long ?: 0L
         if (token.isBlank() || expires in 1..System.currentTimeMillis()) return null
-        return Session(base, id, token, expires)
+        return Session(base,id,token,expires,(p[KEY_ACCOUNT_ID] as? String)?.takeIf { it.isNotBlank() })
     }
 
-    fun save(context: Context, session: Session) {
+    /** Identity only; an expired account remains the owner of offline sessions until explicit logout. */
+    data class SavedStudyIdentity(val baseUrl: String, val identifier: String, val accountId: String?)
+    internal fun savedStudyIdentity(context: Context): SavedStudyIdentity? {
+        val snapshot = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+        val base = snapshot[KEY_BASE] as? String ?: return null
+        val id = snapshot[KEY_ID] as? String ?: return null
+        return SavedStudyIdentity(base,id,(snapshot[KEY_ACCOUNT_ID] as? String)?.takeIf { it.isNotBlank() })
+    }
+    internal fun savedIdentity(context: Context): Pair<String, String>? =
+        savedStudyIdentity(context)?.let { it.baseUrl to it.identifier }
+
+    /** Resolve pre-M1 saved sessions only from authenticated /me. No inferred identity and no migration of unclaimed local rows. */
+    suspend fun resolveStudyAccount(context: Context, session: Session): Session = withContext(Dispatchers.IO) {
+        if (!session.accountId.isNullOrBlank()) return@withContext session
+        val me = getJson("${session.baseUrl}/v1/me", session.token)
+        val id = me.optString("accountId").takeIf { it.isNotBlank() }
+            ?: throw CloudSyncException("服务器未提供稳定账号标识，学习记录暂留本机")
+        synchronized(this@CloudSync) {
+            check(load(context) == session) { "登录已变更" }
+            check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ACCOUNT_ID,id).commit())
+        }
+        val resolved = session.copy(accountId=id)
+        RecordSyncCoordinator.request(context)
+        resolved
+    }
+
+    @Synchronized fun save(context: Context, session: Session) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_BASE, session.baseUrl)
             .putString(KEY_ID, session.identifier)
+            .putString(KEY_ACCOUNT_ID, session.accountId)
             .putString(KEY_TOKEN, session.token)
             .putLong(KEY_EXPIRES, session.expiresAt)
             .apply()
+        RecordSyncCoordinator.request(context)
+        StudySyncCoordinator.request(context)
     }
 
-    fun clear(context: Context) {
+    @Synchronized fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -167,6 +202,7 @@ object CloudSync {
                     identifier = json.optString("identifier", identifier.trim()),
                     token = json.getString("accessToken"),
                     expiresAt = json.optLong("expiresAt", System.currentTimeMillis() + 24 * 60 * 60 * 1000),
+                    accountId = json.optString("accountId").takeIf { it.isNotBlank() },
                 )
                 save(context, session)
                 session
@@ -272,9 +308,10 @@ object CloudSync {
         cursor: Long,
         limit: Int = 200,
         expand: Boolean = false,
+        scope: String? = null,
     ): ChangesPage = withContext(Dispatchers.IO) {
         val url = "${session.baseUrl}/v1/sync/changes?cursor=$cursor&limit=$limit" +
-            if (expand) "&expand=1" else ""
+            (if (expand) "&expand=true" else "") + (if(scope == StudyContract.SCOPE) "&scope=${StudyContract.SCOPE}" else "")
         val json = getJson(url, session.token)
         val array = json.optJSONArray("changes") ?: JSONArray()
         val list = (0 until array.length()).mapNotNull { i ->
@@ -293,6 +330,10 @@ object CloudSync {
             changes = list,
             nextCursor = json.optString("nextCursor").toLongOrNull() ?: cursor,
             hasMore = json.optBoolean("hasMore", false),
+            headCursor=json.optString("headCursor").toLongOrNull(),
+            cursorAhead=json.optBoolean("cursorAhead"),
+            resetRequired=json.optBoolean("resetRequired"),
+            restoreGeneration=json.optString("restoreGeneration").takeIf{it.isNotBlank()},
         )
     }
 
@@ -585,17 +626,78 @@ object CloudSync {
         }
     }
 
-    fun uploadRecords(session: Session, file: File): JSONObject {
+    suspend fun registerLearningClient(session: Session, id: String, name: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val conn = open("${session.baseUrl}/v1/learning-clients/$id", "PUT", session.token)
+            try {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(JSONObject().put("name", name).put("platform", "android")
+                    .toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode == 404) throw CloudSyncException("Server does not support client names", "HTTP_404")
+                JSONObject(readText(conn))
+            } finally { conn.disconnect() }
+        }
+    fun uploadRecords(session: Session, file: File, clientId: String = ""): JSONObject {
         val conn = open("${session.baseUrl}/v1/record-backups", "POST", session.token)
         try {
             conn.doOutput = true
             conn.setFixedLengthStreamingMode(file.length())
+            if (clientId.isNotBlank()) conn.setRequestProperty("x-qbank-device", clientId)
             conn.setRequestProperty("Content-Type", "application/json")
             file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it) } }
             return JSONObject(readText(conn))
         } finally {
             conn.disconnect()
         }
+    }
+
+    suspend fun planChanges(session: Session, cursor:Long): ChangesPage=studyEntityChanges(session,"study_plan",cursor)
+    suspend fun studyEntityChanges(session:Session,entity:String,cursor:Long,recoveryGeneration:String?=null,recoveryHead:Long?=null):ChangesPage=withContext(Dispatchers.IO){
+        require(entity in setOf("calc_session","study_plan","pace_profile","pace_result","contrast_session"))
+        require((recoveryGeneration==null)==(recoveryHead==null))
+        val recovery=if(recoveryGeneration!=null){require(StudyContract.isGid(recoveryGeneration)&&recoveryHead!!>=0);"&recoveryGeneration=$recoveryGeneration&recoveryHead=$recoveryHead"}else ""
+        val page=getJson("${session.baseUrl}/v1/sync/changes?scope=study-v1&entity=$entity&expand=true&limit=200&cursor=$cursor$recovery",session.token)
+        val changes=page.getJSONArray("changes")
+        ChangesPage((0 until changes.length()).map { i ->
+            val row=changes.getJSONObject(i)
+            Change(row.getLong("seq"),row.getString("entity"),row.getString("gid"),row.getString("op"),
+                row.getInt("rev"),row.getLong("updatedAt"),row.getJSONObject("payload"))
+        },page.getLong("nextCursor"),page.getBoolean("hasMore"),page.optString("headCursor").toLongOrNull(),page.optBoolean("cursorAhead"),page.optBoolean("resetRequired"),page.optString("restoreGeneration").takeIf{it.isNotBlank()})
+    }
+
+    suspend fun recoveryReceipt(session:Session,generation:String,key:String,requestHash:String):JSONObject=withContext(Dispatchers.IO){
+        require(StudyContract.isGid(generation)&&key.isNotBlank()&&key.length<=200&&requestHash.matches(Regex("[a-f0-9]{64}")))
+        val conn=open("${session.baseUrl}/v1/sync/recovery/receipt","POST",session.token)
+        try {
+            conn.doOutput=true
+            conn.setRequestProperty("content-type","application/json; charset=utf-8")
+            val body=JSONObject().put("generation",generation).put("key",key).put("requestHash",requestHash).toString()
+            conn.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}
+            JSONObject(readText(conn))
+        }finally{conn.disconnect()}
+    }
+
+    suspend fun planCursor(session: Session, from:Long):Long {
+        var cursor=from
+        repeat(100) {
+            val page=planChanges(session,cursor)
+            for(change in page.changes) check(change.entity=="study_plan" && change.payload?.getInt("schemaVersion")==1)
+            if(!page.hasMore)return page.nextCursor
+            check(page.nextCursor>cursor)
+            cursor=page.nextCursor
+        }
+        return cursor
+    }
+    suspend fun studyExportRecord(session:Session,gid:String):JSONObject=withContext(Dispatchers.IO){
+        require(gid.isNotBlank()&&gid.length<=256)
+        getJson("${session.baseUrl}/v1/records/"+java.net.URLEncoder.encode(gid,"UTF-8"),session.token)
+    }
+    suspend fun contrastGroups(session:Session):JSONObject=withContext(Dispatchers.IO){
+        getJson("${session.baseUrl}/v1/study/contrast/groups",session.token)
+    }
+    suspend fun planDay(session: Session) = withContext(Dispatchers.IO) {
+        getJson("${session.baseUrl}/v1/study/days", session.token).getJSONArray("days").getJSONObject(0)
     }
 
     private fun getJson(url: String, token: String): JSONObject {
@@ -663,7 +765,8 @@ object CloudSync {
                 message?.takeIf { it.isNotBlank() } ?: "服务端返回 $code",
                 code = runCatching {
                     JSONObject(text).optJSONObject("error")?.optString("code")
-                }.getOrNull(),
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP_$code",
+                httpStatus = code,
             )
         }
         return text
