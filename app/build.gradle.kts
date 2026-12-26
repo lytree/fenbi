@@ -116,6 +116,8 @@ android {
 
     // 政治页只使用导图，大纲库仍供 Web 和服务端使用。
     sourceSets["main"].assets.srcDir("../assets/shared")
+    // P0 visual feasibility fixture is instrumented-test-only (never in production APK).
+    sourceSets["androidTest"].assets.srcDir("../tools/experiments/visual-review-p0/assets")
     androidResources.ignoreAssetsPatterns.add("recite_library.json")
 
     buildFeatures {

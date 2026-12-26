@@ -1,0 +1,293 @@
+{
+  "schemaVersion": 1,
+  "configuration": {
+    "gid": "qa-essay-paper",
+    "revision": 1,
+    "durationMinutes": 150,
+    "materials": [
+      {
+        "gid": "m1",
+        "revision": 1,
+        "title": "原创合成材料1",
+        "paragraphIds": [
+          "p1",
+          "p2"
+        ]
+      },
+      {
+        "gid": "m2",
+        "revision": 1,
+        "title": "原创合成材料2",
+        "paragraphIds": [
+          "p1",
+          "p2"
+        ]
+      },
+      {
+        "gid": "m3",
+        "revision": 1,
+        "title": "原创合成材料3",
+        "paragraphIds": [
+          "p1",
+          "p2"
+        ]
+      },
+      {
+        "gid": "m4",
+        "revision": 1,
+        "title": "原创合成材料4",
+        "paragraphIds": [
+          "p1",
+          "p2"
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "gid": "q1",
+        "revision": 1,
+        "kind": "summary",
+        "materialGids": [
+          "m1",
+          "m3"
+        ],
+        "minWords": 0,
+        "maxWords": 250,
+        "fullCentipoints": 2000,
+        "rubric": [
+          {
+            "id": "p1",
+            "text": "采分要点",
+            "maxCentipoints": 2000
+          }
+        ],
+        "referenceAnswers": [
+          "合成参考"
+        ]
+      },
+      {
+        "gid": "q2",
+        "revision": 1,
+        "kind": "countermeasure",
+        "materialGids": [
+          "m3",
+          "m4"
+        ],
+        "minWords": 0,
+        "maxWords": 300,
+        "fullCentipoints": 2000,
+        "rubric": [
+          {
+            "id": "p1",
+            "text": "采分要点",
+            "maxCentipoints": 2000
+          }
+        ],
+        "referenceAnswers": [
+          "合成参考"
+        ]
+      },
+      {
+        "gid": "q3",
+        "revision": 1,
+        "kind": "analysis",
+        "materialGids": [
+          "m2"
+        ],
+        "minWords": 0,
+        "maxWords": 400,
+        "fullCentipoints": 2000,
+        "rubric": [
+          {
+            "id": "p1",
+            "text": "采分要点",
+            "maxCentipoints": 2000
+          }
+        ],
+        "referenceAnswers": [
+          "合成参考"
+        ]
+      },
+      {
+        "gid": "q4",
+        "revision": 1,
+        "kind": "essay",
+        "materialGids": [
+          "m1"
+        ],
+        "minWords": 800,
+        "maxWords": 1200,
+        "fullCentipoints": 4000,
+        "rubric": [
+          {
+            "id": "p1",
+            "text": "采分要点",
+            "maxCentipoints": 4000
+          }
+        ],
+        "referenceAnswers": [
+          "合成参考"
+        ]
+      }
+    ]
+  },
+  "wordCounts": [
+    {
+      "text": "甲， A😀\r\n1\t",
+      "expected": 5
+    },
+    {
+      "text": "        　",
+      "expected": 0
+    },
+    {
+      "text": "﻿​甲",
+      "expected": 3
+    },
+    {
+      "text": "𠮷 é",
+      "expected": 3
+    },
+    {
+      "text": "",
+      "expected": 0
+    }
+  ],
+  "receipt": [
+    {
+      "mode": "simulation",
+      "submitted": false,
+      "now": 999,
+      "deadline": 1000,
+      "expected": true
+    },
+    {
+      "mode": "simulation",
+      "submitted": false,
+      "now": 1000,
+      "deadline": 1000,
+      "expected": false
+    },
+    {
+      "mode": "simulation",
+      "submitted": false,
+      "now": 1001,
+      "deadline": 1000,
+      "expected": false
+    },
+    {
+      "mode": "simulation",
+      "submitted": true,
+      "now": 999,
+      "deadline": 1000,
+      "expected": false
+    },
+    {
+      "mode": "practice",
+      "submitted": false,
+      "now": 1001,
+      "deadline": 0,
+      "expected": true
+    },
+    {
+      "mode": "practice",
+      "submitted": true,
+      "now": 0,
+      "deadline": 0,
+      "expected": false
+    },
+    {
+      "mode": "invalid",
+      "submitted": false,
+      "now": 0,
+      "deadline": 1000,
+      "expected": false
+    }
+  ],
+  "tools": [
+    {
+      "mode": "simulation",
+      "submitted": false,
+      "expected": false
+    },
+    {
+      "mode": "simulation",
+      "submitted": true,
+      "expected": true
+    },
+    {
+      "mode": "practice",
+      "submitted": false,
+      "expected": true
+    },
+    {
+      "mode": "practice",
+      "submitted": true,
+      "expected": true
+    },
+    {
+      "mode": "invalid",
+      "submitted": true,
+      "expected": false
+    }
+  ],
+  "grade": [
+    {
+      "submitted": true,
+      "text": " ",
+      "frozenPageCount": 0,
+      "expected": false
+    },
+    {
+      "submitted": true,
+      "text": "",
+      "frozenPageCount": 3,
+      "expected": true
+    },
+    {
+      "submitted": true,
+      "text": "内容",
+      "frozenPageCount": 0,
+      "expected": true
+    },
+    {
+      "submitted": false,
+      "text": "内容",
+      "frozenPageCount": 3,
+      "expected": false
+    },
+    {
+      "submitted": true,
+      "text": " ",
+      "frozenPageCount": 0,
+      "expected": false
+    }
+  ],
+  "materialDefaults": [
+    {
+      "qid": "q1",
+      "expected": [
+        "m1",
+        "m3"
+      ]
+    },
+    {
+      "qid": "q3",
+      "expected": [
+        "m1",
+        "m2",
+        "m3",
+        "m4"
+      ]
+    },
+    {
+      "qid": "q4",
+      "expected": [
+        "m1",
+        "m2",
+        "m3",
+        "m4"
+      ]
+    }
+  ]
+}

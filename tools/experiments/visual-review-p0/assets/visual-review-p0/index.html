@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<title>空间训练 · 离线可行性样机</title>
+<link rel="stylesheet" href="player.css">
+<script defer src="scene.js"></script>
+<script defer src="fixture.js"></script>
+<script defer src="player.js"></script>
+</head>
+<body>
+<main>
+<header><p class="badge">P0 · 原创合成题</p><h1>正方体展开与折叠</h1><p>独立离线复盘样机，不连接服务器，不读写作答或成绩。</p></header>
+<div class="viewer" role="region" aria-label="折纸盒观察区域">
+  <svg id="stage" viewBox="0 0 640 420" role="img" aria-label="六面正方体方向图" tabindex="0"></svg>
+  <p id="status" role="status">正在加载合成场景</p>
+</div>
+<div class="controls">
+  <label for="fold">折叠进度 <output id="fold-out" for="fold">0%</output></label>
+  <input id="fold" type="range" min="0" max="100" step="1" value="0">
+  <div class="actions">
+    <button id="open" type="button">展开</button><button id="close" type="button">折叠</button>
+    <button id="left" type="button" aria-label="向左旋转">← 旋转</button>
+    <button id="right" type="button" aria-label="向右旋转">旋转 →</button>
+    <button id="top" type="button">俯视</button><button id="front" type="button">正视</button>
+    <button id="reset" type="button">复位</button>
+  </div>
+  <fieldset><legend>选中面</legend><div class="actions" id="faces"></div></fieldset>
+  <p class="hint">可拖动图形调整观察角度，或用方向键及按钮控制。箭头为场景内生方向符号，折叠与观察操作均不会计入评分。</p>
+</div>
+</main>
+</body>
+</html>

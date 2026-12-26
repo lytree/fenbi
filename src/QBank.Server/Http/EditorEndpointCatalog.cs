@@ -18,6 +18,7 @@ public static class EditorEndpointCatalog
         app.MapPaperVersionEndpoints();
         app.MapQuestionEndpoints();
         app.MapPaperCompletenessEndpoints();
+        app.MapEssayConfigurationEndpoints();
         app.MapAnnotationEndpoints();
         app.MapLectureLaunchEndpoints();
         app.MapLessonEndpoints();
