@@ -609,6 +609,17 @@ jobs:
       - name: 编译 debug APK
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
+      - name: 缓存已校验的 Robolectric SDK35 镜像
+        if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-12650502-i7
+          key: robolectric-sdk35-15-robolectric-12650502-i7-sha512-v1
+
+      - name: 预取并校验 Robolectric 镜像
+        if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
+        run: bash tools/ci/prepare-robolectric.sh
+
       - name: 单元测试
         if: ${{ !contains(fromJSON('["V0.X","V2.X"]'), github.ref_name) }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
