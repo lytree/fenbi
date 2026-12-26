@@ -267,4 +267,44 @@ class PracticeLayoutTest {
         assertEquals("已排除",androidx.core.view.ViewCompat.getStateDescription(first.root))
         assertEquals(View.VISIBLE,first.ivCross.visibility)
     }
+    @Test
+    fun multiChoiceBadgeIsSquareInAllStatesAndSingleResetsToCircle() {
+        val item = ItemOptionBinding.inflate(inflater, LinearLayout(context), false)
+        for (night in listOf(false, true)) {
+            for (reveal in QuestionCardBinder.Reveal.entries) {
+                QuestionCardBinder.applyOptionState(item, selected = true, crossed = false, night = night, reveal = reveal, multiChoice = true)
+                val shape = item.tvKey.background as GradientDrawable
+                assertEquals(GradientDrawable.RECTANGLE, shape.shape)
+                assertTrue(shape.cornerRadius > 0f)
+                QuestionCardBinder.applyOptionState(item, selected = false, crossed = false, night = night, reveal = reveal)
+                assertEquals(GradientDrawable.OVAL, (item.tvKey.background as GradientDrawable).shape)
+            }
+            QuestionCardBinder.applyOptionState(item, selected = false, crossed = true, night = night, multiChoice = true)
+            assertEquals(GradientDrawable.RECTANGLE, (item.tvKey.background as GradientDrawable).shape)
+        }
+    }
+
+    @Test
+    fun judgeGlyphsKeepOriginalAnswerKeyAfterSelection() {
+        val b = ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+        val q = Question(id=425, type=com.lytree.qbank.data.model.QuestionType.TRUE_FALSE, stem="判断", answer="A",
+            options=listOf(Option("A","正确"),Option("B","错误")))
+        val answers = mutableMapOf<Long,String>()
+        QuestionCardBinder.bind(b=b, position=0, q=q, answers=answers, marked=emptySet(), favorites=emptySet(),
+            revealAnswers=false, policy=Policy.DEFAULT, fontScale=1f, practice=true,
+            cb=QuestionCardBinder.Callbacks(onMarkToggle={},onFavoriteToggle={},onInkClicked={},onNoteClicked={},onAnswerChanged={}))
+        val first=b.optionsBox.getChildAt(0).tag as ItemOptionBinding
+        val second=b.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        assertEquals("✓",first.tvKey.text.toString()); assertEquals("×",second.tvKey.text.toString())
+        first.root.performClick(); assertEquals("A",answers[425L]); assertTrue(first.root.isSelected)
+        second.root.performClick(); assertEquals("B",answers[425L]); assertTrue(second.root.isSelected); assertFalse(first.root.isSelected)
+        val review=ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+        QuestionCardBinder.bind(b=review,position=0,q=q,answers=answers,marked=emptySet(),favorites=emptySet(),
+            revealAnswers=true,policy=Policy.DEFAULT,fontScale=1f,readOnly=true,practice=true,
+            cb=QuestionCardBinder.Callbacks(onMarkToggle={},onFavoriteToggle={},onInkClicked={},onNoteClicked={},onAnswerChanged={}))
+        assertEquals("✓",review.answerBlock.summary.tvCorrectValue.text.toString())
+        assertEquals("×",review.answerBlock.summary.tvMineValue.text.toString())
+        assertEquals("B",answers[425L])
+    }
+
 }

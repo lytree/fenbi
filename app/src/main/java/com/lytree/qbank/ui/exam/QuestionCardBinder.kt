@@ -7,6 +7,7 @@ import com.lytree.qbank.ui.render.MathRenderer
 import com.lytree.qbank.ui.widget.TreeRailView
 
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -515,6 +516,8 @@ object QuestionCardBinder {
 
     /** 配对/排序正确答案显示为正文；无法映射时保留原答案，不影响判分。 */
     private fun structuredCorrectDisplay(q: Question): String? {
+        if (q.type == QuestionType.FILL) return fillSummary(q, q.answer, null)
+        if (q.type == QuestionType.TRUE_FALSE) return judgeDisplay(q, q.answer)
         if (q.type != QuestionType.MATCH && q.type != QuestionType.ORDER) return null
         val spec = ResponseSpec.fromJson(q.responseJson)
         return if (q.type == QuestionType.MATCH) {
@@ -531,6 +534,8 @@ object QuestionCardBinder {
     }
 
     private fun structuredUserDisplay(q: Question, raw: String, state: AnswerState?): String? {
+        if (q.type == QuestionType.FILL) return fillSummary(q, raw, state)
+        if (q.type == QuestionType.TRUE_FALSE) return judgeDisplay(q, raw)
         if (q.type != QuestionType.MATCH && q.type != QuestionType.ORDER) return null
         val spec = ResponseSpec.fromJson(q.responseJson)
         return if (q.type == QuestionType.MATCH) {
@@ -546,6 +551,21 @@ object QuestionCardBinder {
             val texts = spec?.fragments?.associate { it.id to it.text }.orEmpty()
             if (ids.isEmpty()) "" else ids.mapIndexed { i, id -> "${i + 1}. ${texts[id] ?: id}" }.joinToString("\n")
         }
+    }
+
+    /** 只格式化显示，不改变存储分隔符或 Judge 输入。 */
+    private fun fillSummary(q: Question, raw: String, state: AnswerState?): String? {
+        val count = ResponseSpec.fromJson(q.responseJson)?.expectedCount?.takeIf { it > 0 }
+            ?: q.answer.split("||").size
+        if (count <= 1 || raw.isBlank()) return null
+        val structured = (state?.payload as? List<*>)?.map { it?.toString().orEmpty() }
+        val values = when {
+            structured != null && structured.size == count -> structured
+            raw.contains("||") -> raw.split("||")
+            else -> raw.split('|', '；', ';', '\n')
+        }
+        if (values.size != count) return null
+        return values.mapIndexed { i, value -> "${i + 1}. ${value.trim().ifBlank { "未答" }}" }.joinToString("　")
     }
 
     // ---------------- 解析态附加块：考点 / 来源 / 笔记 ----------------
@@ -1322,7 +1342,7 @@ object QuestionCardBinder {
                     item.root.paddingLeft, pad, item.root.paddingRight, pad
                 )
             }
-            item.tvKey.text = opt.key
+            bindOptionKey(item, q, opt)
             item.tvKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
             val key = opt.key.uppercase()
 
@@ -1336,7 +1356,8 @@ object QuestionCardBinder {
                     revealNow && correctKeys.isNotEmpty() && key in correctKeys -> Reveal.RIGHT
                     revealNow && key in wrongSelected -> Reveal.WRONG
                     else -> Reveal.NONE
-                }
+                },
+                multiChoice = isMultiChoice(q)
             )
 
             /** 图上长按 = 整行长按（翻转排除态 → 撤答案 → 重画），两条路径别分叉 */
@@ -1475,7 +1496,7 @@ object QuestionCardBinder {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(0, (4 * dm.density).toInt(), 0, (2 * dm.density).toInt())
             }
-            item.tvKey.text = opt.key
+            bindOptionKey(item, q, opt)
             item.tvKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
             item.tvKey.layoutParams = LinearLayout.LayoutParams(circle, circle).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -1504,7 +1525,8 @@ object QuestionCardBinder {
                 selectedProvider().contains(key),
                 OptionCross.isCrossed(q.id, key),
                 night,
-                revealFor?.invoke(key) ?: Reveal.NONE
+                revealFor?.invoke(key) ?: Reveal.NONE,
+                multiChoice = isMultiChoice(q)
             )
 
             /** 图上长按 = 整行长按（翻转排除态 → 交给调用方撤答案 → 重画） */
@@ -1678,7 +1700,8 @@ object QuestionCardBinder {
         selected: Boolean,
         crossed: Boolean,
         night: Boolean = false,
-        reveal: Reveal = Reveal.NONE
+        reveal: Reveal = Reveal.NONE,
+        multiChoice: Boolean = false
     ) {
         val ctx = item.root.context
         val gray = ContextCompat.getColor(
@@ -1700,7 +1723,13 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
-        // Reference reading surface: a neutral open row, selection/marking belongs to the circular
+        // 多选采用圆角方形徽标：单选、判断仍为圆形，所有颜色和状态逻辑不变。
+        (item.tvKey.background?.mutate() as? GradientDrawable)?.let { badge ->
+            badge.shape = if (multiChoice) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            badge.cornerRadius = if (multiChoice) 6f * ctx.resources.displayMetrics.density else 0f
+            item.tvKey.background = badge
+        }
+        // Reference reading surface: a neutral open row, selection/marking belongs to the
         // option key. A full-row ripple preserves the original click hit target without colored blocks.
         val density = ctx.resources.displayMetrics.density
         val mask = android.graphics.drawable.GradientDrawable().apply {
@@ -1743,13 +1772,13 @@ object QuestionCardBinder {
             val child = b.optionsBox.getChildAt(i)
             if (child.tag is ItemOptionBinding) {
                 // 单列：child 本身就是选项行
-                applyState(child.tag as ItemOptionBinding, q.id, selected, night)
+                applyState(child.tag as ItemOptionBinding, q.id, selected, night, isMultiChoice(q))
             } else if (child is ViewGroup) {
                 // 横排容器：两列老版式，或「图选项一行」（见 [buildImageOptionsRow]）；
                 // 逐个刷新（占位 View 没 tag 会跳过）
                 for (j in 0 until child.childCount) {
                     val inner = child.getChildAt(j)
-                    (inner.tag as? ItemOptionBinding)?.let { applyState(it, q.id, selected, night) }
+                    (inner.tag as? ItemOptionBinding)?.let { applyState(it, q.id, selected, night, isMultiChoice(q)) }
                 }
             }
         }
@@ -1759,11 +1788,32 @@ object QuestionCardBinder {
         item: ItemOptionBinding,
         questionId: Long,
         selected: Set<String>,
-        night: Boolean
+        night: Boolean,
+        multiChoice: Boolean
     ) {
-        val key = item.tvKey.text.toString().uppercase()
-        applyOptionState(item, selected.contains(key), OptionCross.isCrossed(questionId, key), night)
+        val key = (item.tvKey.tag as? String ?: item.tvKey.text.toString()).uppercase()
+        applyOptionState(item, selected.contains(key), OptionCross.isCrossed(questionId, key), night, multiChoice = multiChoice)
     }
+
+    private fun judgeGlyph(text: String): String? = when (Judge.normalizeText(text)) {
+        "正确", "对", "t", "true", "yes", "y", "√", "✓" -> "✓"
+        "错误", "错", "f", "false", "no", "n", "×", "✗" -> "×"
+        else -> null
+    }
+
+    private fun judgeDisplay(q: Question, raw: String): String? {
+        if (raw.isBlank()) return null
+        val option = q.options.firstOrNull { it.key.equals(raw.trim(), ignoreCase = true) }
+        return judgeGlyph(option?.text ?: raw)
+    }
+
+    /** 判断题只替换显示标识，原 A/B 或其他 key 保留给作答与同步。 */
+    private fun bindOptionKey(item: ItemOptionBinding, q: Question, opt: com.lytree.qbank.data.model.Option) {
+        item.tvKey.tag = opt.key
+        item.tvKey.text = if (q.type == QuestionType.TRUE_FALSE) judgeGlyph(opt.text) ?: opt.key else opt.key
+    }
+
+    private fun isMultiChoice(q: Question): Boolean = q.type == QuestionType.MULTI || q.type == QuestionType.UNCERTAIN
 
     /** `"A,C"` / `"a，c"` / `"A C"` 统一解成大写键集合 */
     fun parseKeys(raw: String?): MutableSet<String> =
@@ -1783,6 +1833,16 @@ object QuestionCardBinder {
     ) {
         val ctx = item.root.context
         when {
+            reveal == Reveal.RIGHT && !selected -> {
+                // 实采解析：漏选的正确项为绿描边，已选正确项为绿色实心。
+                val color = ctx.getColor(if (night) R.color.fb_night_success else R.color.right)
+                item.tvKey.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(android.graphics.Color.TRANSPARENT)
+                    setStroke(ctx.resources.displayMetrics.density.toInt().coerceAtLeast(1), color)
+                }
+                item.tvKey.setTextColor(color)
+            }
             reveal == Reveal.RIGHT -> {
                 item.tvKey.setBackgroundResource(
                     if (night) R.drawable.bg_fb_circle_right_night else R.drawable.bg_fb_circle_right
