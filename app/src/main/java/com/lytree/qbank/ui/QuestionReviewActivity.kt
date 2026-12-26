@@ -37,6 +37,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.lytree.qbank.R
+import com.lytree.qbank.ui.review.OriginalImageReview
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.data.model.PaperStructure
@@ -364,6 +365,7 @@ class QuestionReviewActivity : AppCompatActivity() {
             binding.morePanel.visibility = View.GONE
             questions.getOrNull(currentPos)?.let { AiExplainDialog.show(this, it) }
         }
+        binding.btnVisualReview.setOnClickListener { openOriginalReview() }
         cardAction = binding.titleBar.addIconAction(R.drawable.ic_fb_card, getString(R.string.action_answer_card)) {
             openReviewCard()
         }
@@ -376,6 +378,35 @@ class QuestionReviewActivity : AppCompatActivity() {
         setupInk()
         applyMode()
         applyNightMode()
+    }
+
+    /** Only the submitted record's own frozen question may enter the isolated image tool. */
+    private fun openOriginalReview() {
+        binding.morePanel.visibility = View.GONE
+        val source = record ?: return
+        val at = currentPos
+        val position = numbers.getOrNull(at) ?: return
+        val q = questions.getOrNull(at) ?: return
+        val unavailable = "未确认历史原图版本，请保留普通解析。"
+        if (!OriginalImageReview.allowed(source)) {
+            Toast.makeText(this, unavailable, Toast.LENGTH_SHORT).show(); return
+        }
+        lifecycleScope.launch {
+            val frozen = withContext(Dispatchers.IO) {
+                val latest = db.getRecord(source.id) ?: return@withContext null
+                if (!OriginalImageReview.allowed(latest) || db.canWriteDraft(source.id) ||
+                    latest.gid != source.gid || latest.contentFingerprint != source.contentFingerprint ||
+                    latest.results.getOrNull(position)?.question != q) return@withContext null
+                db.sessionQuestions(source.id).firstOrNull { it.id == q.id && it == q }
+            }
+            if (isFinishing || isDestroyed || currentPos != at || record?.id != source.id) return@launch
+            if (frozen == null) { Toast.makeText(this@QuestionReviewActivity, unavailable, Toast.LENGTH_SHORT).show(); return@launch }
+            val sources = OriginalImageReview.sources(frozen)
+            if (sources.list.isEmpty()) {
+                Toast.makeText(this@QuestionReviewActivity, if (sources.missing) "历史题图资源不可验证，不使用当前图替代。" else "本题没有可信题图。", Toast.LENGTH_SHORT).show(); return@launch
+            }
+            OriginalImageReview.show(this@QuestionReviewActivity, position + 1, sources, night)
+        }
     }
 
     /** 多题连续卷面：与答题页同一个列表适配器，只读 + 答案解析 */
@@ -714,6 +745,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         binding.titleBar.applyNightMode(night)
         cardAction.setColorFilter(color(R.color.fb_night_icon, R.color.fb_icon))
         binding.btnReviewAi.setTextColor(color(R.color.practice_night_blue, R.color.practice_blue))
+        binding.btnVisualReview.setTextColor(color(R.color.practice_night_blue, R.color.practice_blue))
         binding.questionList.setBackgroundColor(color(R.color.practice_night_page, R.color.fb_page_bg))
         binding.content.setBackgroundColor(color(R.color.fb_night_sheet_bg, R.color.fb_sheet_bg))
 

@@ -11,6 +11,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <!-- Private original image decoding, no ImageSharp vulnerable versions or paid runtime license. -->
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
     <!--
       Microsoft.EntityFrameworkCore.Sqlite 10.0.0 → Microsoft.Data.Sqlite → SQLitePCLRaw.bundle_e_sqlite3
       会带进 lib.e_sqlite3 2.1.11，该版本有高危公告 GHSA-2m69-gcr7-jv3q（NU1903，桌面端与各服务端包都会刷屏）。

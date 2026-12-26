@@ -1,0 +1,11 @@
+<Project>
+  <!-- Native Skia debug symbols are not needed by published runtime packages.
+       Keep platform native libraries and all other project/dependency symbols. -->
+  <Target Name="QBankExcludeSkiaNativeSymbols" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <_SkiaNativeDebugSymbols Include="@(ResolvedFileToPublish)"
+          Condition="'%(ResolvedFileToPublish.Filename)' == 'libSkiaSharp' and '%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+      <ResolvedFileToPublish Remove="@(_SkiaNativeDebugSymbols)" />
+    </ItemGroup>
+  </Target>
+</Project>

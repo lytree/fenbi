@@ -64,7 +64,7 @@ export function buildAttemptPackage(record: RecordDetailLike, now = Date.now(), 
     packageType: 'attempt-package',
     submissionId,
     exportedAt: now,
-    producer: { client, version: '1.0', gradingVersion: 'csharp-judge-1' },
+    producer: { client, version: '1.0', gradingVersion: 'csharp-judge-2' },
     record: {
       recordGid: record.gid,
       clientSessionId: record.clientSessionId || '',

@@ -30,6 +30,12 @@ object RecordLauncher {
             })
             return
         }
+        if(record.scope=="private-paper") {
+            if(record.isOngoing) context.startActivity(Intent(context,com.lytree.qbank.ui.paper.PrivatePaperPracticeActivity::class.java)
+                .putExtra(com.lytree.qbank.ui.paper.PrivatePaperPracticeActivity.RECORD,record.id))
+            else alertIfAlive(context,"该纸质答卷已经中断，不允许转换为普通计时答卷。")
+            return
+        }
         scope.launch {
             val exists = withContext(Dispatchers.IO) {
                 db.sessionQuestions(record.id).isNotEmpty() ||

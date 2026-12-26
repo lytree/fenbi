@@ -239,7 +239,8 @@ class AiGradingClientTest {
         fullScore = 20.0,
         referenceAnswer = "参考答案",
         scoringPoints = listOf("要点"),
-        rubric = listOf(com.lytree.qbank.data.model.RubricDimension("p1","要点",20.0))
+        rubric = listOf(com.lytree.qbank.data.model.RubricDimension("p1","要点",20.0)),
+        requestVersion = 2
     )
 
     private fun suggestionJson(): String = JSONObject().apply {

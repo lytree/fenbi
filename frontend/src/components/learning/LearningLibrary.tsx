@@ -17,6 +17,9 @@ import {
 import { learningApi, type DeleteLearningRecordOptions, type LearningRecordSummary } from '../../features/learning/learning-api'
 import { serverMode } from '../../shared/api/api'
 import LearningRecordsPanel from './LearningRecordsPanel'
+import LearningGradeSettings from './LearningGradeSettings'
+import {loadServerSession,privateAnswerStatus} from '../../shared/api/server-api'
+import type {SessionOverrides} from '../../features/exam/session'
 
 type LibraryTab = 'papers' | 'records' | 'wrong' | 'favorites' | 'mastered'
 const libraryViews=new Map<string,{search:string;paperFilter:string;typeFilter:string;mastery:string;time:string;pending:boolean;paperSearch:string;paperStatus:string;scroll:number;setId:number|undefined}>()
@@ -43,6 +46,7 @@ export default defineComponent({
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
         preset?: SessionPreset
+        overrides?: SessionOverrides
         wrongOnly?: boolean
         scope?: string
         sourceKey?: string
@@ -68,6 +72,7 @@ export default defineComponent({
   },
   setup(props) {
     const tab = ref<LibraryTab>(props.initialTab)
+    const privatePracticeAvailable=ref(false)
     const records = ref<LearningRecordSummary[]>([])
     const loading = ref(false)
     const error = ref('')
@@ -304,14 +309,15 @@ export default defineComponent({
     }
     watch(() => props.initialTab, switchTab)
 
-    const startPaper = (index: number, preset: 'paper_practice' | 'paper_exam', paceRequested=false) => {
+    const startPaper = (index: number, preset: 'paper_practice' | 'paper_exam', paceRequested=false, privatePaper=false) => {
       const sheet = sheets.value[index]
       const questions = sheet.questions.filter(q => !q.disabled)
       if (!questions.length) return
       state.sheet = index
       props.onStart(questions, `${sheet.name} · ${preset === 'paper_exam' ? '考试' : '练习'}`, {
         preset, paperGid: sheet.serverGid, paperName: sheet.name, sheetKey: String(sheet.id ?? sheet.serverGid ?? sheet.name),
-        ...(paceRequested?{paceRequested:true,durationMin:sheet.durationMin??0}:{})
+        ...(paceRequested?{paceRequested:true,durationMin:sheet.durationMin??0}:{}),
+        ...(privatePaper?{sourceKey:'private-paper',scope:'private-paper',overrides:{timingEnabled:false,durationMin:0}}:{})
       })
     }
 
@@ -380,6 +386,7 @@ export default defineComponent({
     const onRecordsChanged = () => { void refreshReview() }
 
     onMounted(() => {
+      const auth=loadServerSession();if(auth)void privateAnswerStatus(auth).then(x=>privatePracticeAvailable.value=!!x.enabled&&x.sessionModes.includes('practice')).catch(()=>{})
       restoreView()
       refreshReviewUi()
       void refreshReview()
@@ -457,6 +464,7 @@ export default defineComponent({
             <header class="ll-section-head ll-group-summary">
               <div class="ll-group-current"><span class="ll-kicker">当前套卷</span><h2>{state.paper?.name||'请选择套卷'}</h2><p>{sheets.value.length} 份试卷 · {availableQuestions.value.length} 道当前可作答题</p></div>
               <div class="ll-section-actions">
+                <LearningGradeSettings subjects={availableQuestions.value.map(q=>q.subject)}/>
 
                 <button class="ll-group-trigger" aria-label="选择题库组" disabled={!state.sets.length||switching.value} onClick={openGroups}>{switching.value?'切换中…':'选择套卷'} ▾</button>
               </div>
@@ -484,6 +492,7 @@ export default defineComponent({
                     <div class="ll-paper-actions">
                       <button class="primary" disabled={!count} onClick={() => ongoing&&record&&props.onResumeRecord?void props.onResumeRecord(record):startPaper(i, 'paper_practice')}>{ongoing&&props.onResumeRecord?"继续作答":"开始练习"}</button>
                       <button class="ghost" disabled={!count} onClick={() => startPaper(i, 'paper_exam')}>模拟考试</button>
+                      {privatePracticeAvailable.value&&!ongoing&&!!sheet.serverGid&&sheet.questions.some(q=>!q.disabled&&q.type==="subjective")&&<button class="ghost" onClick={()=>startPaper(i,"paper_practice",false,true)}>纸质答卷练习（不限时）</button>}
                       {props.paceAvailable?<button class="ghost" disabled={!count} onClick={()=>startPaper(i,'paper_exam',true)}>模块控时</button>:null}
 
                     </div>

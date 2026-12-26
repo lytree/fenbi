@@ -20,6 +20,7 @@ public static class EssayConfigurationEndpoints
             if (account is null) return Api.Unauthorized();
             if (!configuration.GetValue<bool>("Training:EnableEssayConfigurationPreview"))
                 return Api.Error(503, "ESSAY_PREVIEW_DISABLED", "申论配置预检尚未开放");
+            context.Response.Headers.CacheControl = "no-store";
             var paper = await ContentStore.LoadPaperAsync(db, account.Id, paperGid);
             if (paper is null) return Api.Error(404, "NOT_FOUND", "找不到试卷");
             var body = await Api.ReadJson(request, MaxConfigurationBytes);

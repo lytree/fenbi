@@ -46,8 +46,15 @@ public sealed class EssayTrainingP0Tests
         Assert.Empty(C.Validate(paper));
         var invalid = paper.Questions[0] with { Kind = "", MaterialGids = ["missing"], Rubric = [], MaxWords = 0 };
         var issues = C.Validate(paper with { Questions = [invalid, .. paper.Questions.Skip(1)] });
-        Assert.Equal(new[] { "kind", "materialGids", "wordLimit", "rubric" }, issues.Select(x => x.Field));
+        Assert.Equal(new[] { "kind", "materialGids", "wordLimit" }, issues.Select(x => x.Field));
         Assert.All(issues, x => Assert.Equal("q1", x.QuestionGid));
+        // Optional references and scoring points independently accept absence and empty collections.
+        foreach (var rubric in new C.Point[]?[] { null, [], paper.Questions[0].Rubric })
+        foreach (var references in new string[]?[] { null, [], paper.Questions[0].ReferenceAnswers })
+            Assert.Empty(C.Validate(paper with { Questions = [paper.Questions[0] with { Rubric = rubric, ReferenceAnswers = references }, ..paper.Questions.Skip(1)] }));
+        Assert.Contains(C.Validate(paper with { Questions = [paper.Questions[0] with { Rubric = [new("p", "wrong score", 2001)] }, ..paper.Questions.Skip(1)] }), i => i.Field == "rubric");
+        Assert.Contains(C.Validate(paper with { Questions = [paper.Questions[0] with { ReferenceAnswers = [" "] }, ..paper.Questions.Skip(1)] }), i => i.Field == "referenceAnswers");
+        Assert.Empty(C.Validate(paper with { Questions = [paper.Questions[0] with { Rubric = [new("partial", "reference only", 1000)] }, ..paper.Questions.Skip(1)] }));
         Assert.Equal(new[] { "m1", "m3" }, C.DefaultGradeMaterials(paper, paper.Questions[0]));
         Assert.Equal(new[] { "m1", "m2", "m3", "m4" }, C.DefaultGradeMaterials(paper, paper.Questions[3]));
         Assert.Equal(new[] { "m1" }, paper.Questions[3].MaterialGids);

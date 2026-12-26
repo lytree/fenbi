@@ -364,6 +364,32 @@
 
 AI 使用管理员环境变量 `QBANK_AI_BASE_URL`、`QBANK_AI_MODEL`、`QBANK_AI_API_KEY`、可选 `QBANK_AI_TIMEOUT_SECONDS`，走 OpenAI 兼容 `/chat/completions`。未配置返回 503 `AI_NOT_CONFIGURED`，上游失败/超时/非法 JSON/越界分返回 502 `AI_UNAVAILABLE`，均可直接人工评分。密钥不回读，上游响应、地址和堆栈不进入客户端错误体。
 
+#### 主观题整体评分接口演进
+
+以下为[全科主观题批改方案](30-评分与同步.md#全科主观题批改方案) 的拟议变更。上文的接口和错误码仍描述当前实现。
+
+| 环节 | 新流程的兼容要求 |
+|---|---|
+| 完整性与预检 | 主观题缺少参考答案或量表不能阻止保存、发布、训练或批改。保留分值、题型、材料引用及答卷归属校验。有效图片可独立构成作答。 |
+| 请求建议 | 沿用 `suggest` 及学习端对应入口。明确区分整题建议和历史逐点格式。按答卷版本读取题面、作答和有序私有附件，核对外发授权、模型能力及本次报告档位。 |
+| 持久化 | 保存实际档位、整题建议分、理由及相应报告字段，校验建议分在零至满分之间。不得按分项求和替换模型总分，不以缺少量表为由拒绝请求。 |
+| 人工确认 | `confirm` 和学习端自评按整题确认分及修订号提交，不要求分项得分。人工直接评分无需 AI 报告。新建议不得覆盖已确认分。历史量表数据按原格式读取。 |
+| 批量与同步 | 逐题保存任务状态和失败原因。重复提交、超时后查询与用户主动重试分开处理。已成功题不重复调用。冲突返回最新修订供复核，旧端缺字段不得清空图片或报告。 |
+
+申论专项原型的照片收件与授权验证范围见 [62 号实施记录](62-第五六阶段申论训练与图推空间实施记录.md)。现有试卷媒体、公开资源和作答包导入规则不授予原稿读取权限。
+
+#### 整题评分与私有原稿开发接口（默认门禁）
+
+2026-12-27 开发实现，验收状态见 30、62；本轮未发布。普通主观题新建议为 schemaVersion=3 / kind=holistic，suggestedScore 是整题模型建议，advisoryOnly=true；旧 schemaVersion=2 逐点报告保留。答卷 revision/已确认分不由建议覆盖。
+
+- 编辑端 POST /v1/grading/records/{recordGid}/questions/{questionGid}/suggest/preview 与 /suggest；学习端 POST /v1/records/{recordGid}/questions/{questionGid}/ai-suggestion/preview 与 /ai-suggestion。同一输入 baseRev、includeMaterial、reportMode，预览返回目标服务/模型、实际档位、材料数、原稿页数/顺序、历史题面来源、有效期和一次性 previewToken。用户确认后才原样携带 token 发起。改变答卷、材料、模型或档位须重新确认。
+- Android 本机未同步文字快照：POST /v1/ai/grade/preview 与 /v1/ai/grade，提交 recordGid、questionGid、baseRev、text、request.requestVersion=3 和 reportMode；后者携带预览 token。旧未授权 V2 请求明确拒绝；中心已绑定原稿时禁止文字代理忽略原图。/v1/ai/status 暴露 holisticGradePreview、gradingConfigured、gradingModel、supportsImages，不回读密钥。
+- 批量 POST /v2/grading/jobs/preview、/v2/grading/jobs；items 按题包含 recordGid、questionGid、baseRev、可选 reportMode。预览不调用模型；精确重放只查询同一任务；重复/已成功题不重发，失败项重新预览后另批提交。旧 /retry 不再无授权重发。已恢复数据库或服务重启后旧授权失效、旧 queued/running 任务转 interrupted。人工确认使用当前 revision，409 返回最新结果。
+- 可选评分本地优先配置 AI:Grading:Local:BaseUrl、ApiKey、Model、SupportsImages。未配置则使用已有评分网关，明确配置但不完整时不切换外部。视觉支持默认 false，接口不跟随到未经确认的重定向地址；缺页、不可读、模型不接受图像、超时、非法分数均返回固定错误，不截断原稿、不降级文字。
+- 私有原稿 Training:EnablePrivateAnswerPages 默认关闭；/v1/private-answer-pages/status 返回能力/配额；已验证无计时 ongoing 记录、已冻结题目及归属方可通过 /v1/records/{recordGid}/questions/{questionGid}/private-pages 查询/上传原稿（PUT /{pageId}?baseRev=&order=&expectedPages=，raw PNG/JPEG），DELETE /{pageId}?baseRev=、PUT /order；GET /{pageId} 验证归属、冻结承诺和 SHA，no-store。旧计时记录无权威截止时钟不能收图。申论专用 S2 时钟只在默认关闭的专门 QA 入口验证。原稿存私有 BLOB/BYTEA，非普通题库文件接口。
+- 专用 ZIP v1 Training:EnablePrivateAnswerPackages 默认关闭；GET /v1/private-answer-packages/status；POST /v1/private-answer-packages/export/{recordGid}/{questionGid}；POST /v1/private-answer-packages/preview 与 /import（raw application/zip，import 需 X-Private-Package-Sha256 确认）。只恢复同账号已有完全一致可信冻结页承诺的缺失字节；正常内容不覆盖、重复幂等、整批原子校验。跨账号ID映射及缺可信承诺的整历史迁移尚不允许，旧普通包显式拒绝而非悄悄丢原稿。
+- S1/S2/S3/S4 与 G2/G3 的新 /v1/editor/essay-attempts、/v1/editor/papers/{paperGid}/essay、/v1/editor/questions/{gid}/scene 路径为兼容隔离 QA/editor 功能，配置开关默认关闭，不生成普通学习端别名、不自动开放训练。具体实现与验收见62。
+
 ### 10.1 会话与复习端点
 
 - `GET /v1/records/{recordGid}` 额外返回会话头（`clientSessionId/sessionMode/sourceType/preset/gradingStatus/settingsJson/selectionJson/contentFingerprint/lastPosition`）、`items[]`（按 position）与 `drafts[]`。

@@ -20,7 +20,7 @@ public static class GradingEndpoints
             var skip = Math.Max(offset ?? 0, 0);
             var query = from a in db.RecordAnswers.AsNoTracking()
                         join r in db.Records.AsNoTracking() on a.RecordGid equals r.Gid
-                        where r.AccountId == account.Id && r.Status == "done"
+                        where r.AccountId == account.Id && r.Status == "done" && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid)
                         select new { a, r };
             if (!string.IsNullOrWhiteSpace(paperGid))
                 query = query.Where(x => x.r.PaperGid == paperGid);
@@ -92,7 +92,7 @@ public static class GradingEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var record = await db.Records.AsNoTracking().FirstOrDefaultAsync(r =>
-                r.Gid == recordGid && r.AccountId == account.Id);
+                r.Gid == recordGid && r.AccountId == account.Id && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid));
             if (record is null) return Api.Error(404, "NOT_FOUND", "找不到记录");
             var answers = await db.RecordAnswers.AsNoTracking().Where(a => a.RecordGid == recordGid)
                 .OrderBy(a => a.Position).ToListAsync();
@@ -127,38 +127,22 @@ public static class GradingEndpoints
                     pendingReviews = result.PendingReviews,
                 }, JsonSerializerOptions.Web);
             }
+            catch (InvalidOperationException ex) when (ex.Message == "ESSAY_SPECIALIZED_REQUIRED")
+            {
+                return Api.Error(409,"ESSAY_SPECIALIZED_REQUIRED","申论专用冻结配置评分入口尚未开放");
+            }
             catch (InvalidOperationException ex) when (ex.Message == "RECORD_NOT_FOUND")
             {
                 return Api.Error(404, "NOT_FOUND", "找不到记录");
             }
         });
 
-        app.MapPost("/v1/grading/records/{recordGid}/questions/{questionGid}/suggest", async (
-            HttpRequest request, QBankDbContext db, string recordGid, string questionGid,
-            IHttpClientFactory httpFactory) =>
-        {
-            var account = await Api.Auth(request, db, Api.Now());
-            if (account is null) return Api.Unauthorized();
-            var body = await Api.ReadJson(request, 64 * 1024);
-            if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
-            var expectedRev = Api.Int(body.Value, "baseRev");
-            var grader = AiGatewaySettings.CreateGrader(httpFactory.CreateClient("grading-ai"), request.HttpContext.RequestServices.GetRequiredService<IConfiguration>());
-            var now = Api.Now();
-            var (answer, error) = await GradingService.SuggestAiAsync(
-                db, account.Id, recordGid, questionGid, expectedRev, grader,
-                account.Id, now, request.HttpContext.RequestAborted,
-                body.Value.TryGetProperty("includeMaterial", out var include) && include.ValueKind == JsonValueKind.True);
-            if (error == "REV_CONFLICT")
-                return Api.Error(409, "REVISION_CONFLICT", "题目已更新，请刷新后重试");
-            if (error == "AI_RUBRIC_REQUIRED")
-                return Api.Error(400,"AI_RUBRIC_REQUIRED","请先配置完整评分细则，或直接人工评分");
-            if (error == "AI_NOT_CONFIGURED")
-                return Api.Error(503, "AI_NOT_CONFIGURED", "尚未配置 Server AI，请直接人工评分");
-            if (error == "AI_UNAVAILABLE")
-                return Api.Error(502, "AI_UNAVAILABLE", "AI 暂时不可用或返回无效建议，请直接人工评分");
-            if (error is not null) return Api.Error(400, "AI_SUGGESTION_FAILED", error);
-            return Results.Json(new { answer = RecordStore.ToDto(answer!) }, JsonSerializerOptions.Web);
-        });
+        app.MapPost("/v1/grading/records/{recordGid}/questions/{questionGid}/suggest/preview",
+            (HttpRequest request,QBankDbContext db,string recordGid,string questionGid)=>
+                AiGradingActions.SingleAsync(request,db,recordGid,questionGid,true));
+        app.MapPost("/v1/grading/records/{recordGid}/questions/{questionGid}/suggest",
+            (HttpRequest request,QBankDbContext db,string recordGid,string questionGid)=>
+                AiGradingActions.SingleAsync(request,db,recordGid,questionGid,false));
 
         app.MapPost("/v1/grading/records/{recordGid}/questions/{questionGid}/confirm", async (
             HttpRequest request, QBankDbContext db, string recordGid, string questionGid) =>
@@ -169,6 +153,7 @@ public static class GradingEndpoints
             if (body is null) return Api.Error(400, "BAD_JSON", "请求不是合法 JSON");
             var score = Api.Number(body.Value, "score", double.NaN);
             var expectedRev = Api.Int(body.Value, "baseRev");
+            if(expectedRev<=0)return Api.Error(400,"BAD_REQUEST","缺少评分版本");
             var comment = Api.Text(body.Value, "comment");
             var rubric = Api.JsonText(body.Value, "rubricScoresJson", "rubricScores");
             var now = Api.Now();

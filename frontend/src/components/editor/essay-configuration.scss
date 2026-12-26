@@ -1,0 +1,43 @@
+/* Editor-private essay configuration uses existing mist-violet semantic colors. */
+.drawer.essay-config-drawer { width: min(640px, 94vw); }
+.essay-configuration {
+  background: var(--bg-container);
+}
+.essay-configuration fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.essay-configuration legend {
+  font-weight: 600;
+  color: var(--text);
+  padding: 8px 0;
+}
+.essay-configuration .spec-section {
+  background: var(--bg-sunken);
+}
+.essay-configuration .spec-grid-row > .spec-field {
+  flex: 1 1 140px;
+}
+.essay-configuration p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.essay-configuration .essay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  border-top: 1px solid var(--border-secondary);
+  padding-top: 10px;
+}
+.essay-configuration .essay-actions .ghost:first-child {
+  margin-right: auto;
+}
+.essay-configuration button:disabled { cursor: not-allowed; }
+.drawer.essay-config-drawer .drawer-foot > button { flex: 0 0 auto; white-space: nowrap; }

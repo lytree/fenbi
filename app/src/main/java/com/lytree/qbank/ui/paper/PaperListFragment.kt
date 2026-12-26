@@ -603,6 +603,19 @@ class PaperListFragment : Fragment(), Refreshable {
      * 安卓端只有考试一种开考口径，练习 / 背题模板入口已下线。
      */
     private fun showPaperMetaActions(paper: Paper) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val privateAvailable=withContext(Dispatchers.IO) {
+                val context=requireContext();val s=CloudSync.load(context)
+                if(s==null||!paper.isLocallyUsable||paper.gid.isBlank()) false else runCatching {
+                    val full=db.getPaper(paper.id)
+                    full!=null && full.questions.isNotEmpty() && full.questions.all { it.type==com.lytree.qbank.data.model.QuestionType.SUBJECTIVE && it.gid.isNotBlank() && it.score>0 } &&
+                        com.lytree.qbank.data.ai.PrivatePaperPracticeClient(context).capability(s).pages>0
+                }.getOrDefault(false)
+            }
+            if(isAdded && _binding!=null) showPaperMetaActions(paper,privateAvailable)
+        }
+    }
+    private fun showPaperMetaActions(paper:Paper,privateAvailable:Boolean) {
         val actions = arrayOf(
             "随机顺序开考（打乱大题 / 材料组）",
             "打印版（A4 / PDF）",
@@ -611,7 +624,7 @@ class PaperListFragment : Fragment(), Refreshable {
             "改来源卷种（${paper.sourceKind.label}）",
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
-        )
+        ) + if(privateAvailable) arrayOf("纸质答卷练习（不限时）") else emptyArray()
         FbDialog.list(requireContext(), title = paper.name, items = actions) { index ->
             when (index) {
                 0 -> startExam(paper.id, paper.name, order = "random")
@@ -642,6 +655,7 @@ class PaperListFragment : Fragment(), Refreshable {
                     multiline = false,
                     onOk = { text -> updatePaperMeta(paper.id, examRegion = text) },
                 )
+                7 -> if(privateAvailable) startActivity(Intent(requireContext(),PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.PAPER,paper.id))
             }
         }
     }

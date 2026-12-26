@@ -3,6 +3,7 @@ package com.lytree.qbank.engine
 import com.lytree.qbank.data.ai.AiException
 import com.lytree.qbank.data.ai.AiGradingRequest
 import com.lytree.qbank.data.ai.AiSuggestion
+import com.lytree.qbank.data.ai.AiReportMode
 import com.lytree.qbank.data.model.AnswerResult
 import com.lytree.qbank.data.model.GradingSpec
 import com.lytree.qbank.data.model.ResponseSpec
@@ -24,18 +25,30 @@ object AiBatchPlanner {
         val requestCount: Int get() = items.size
     }
 
-    fun plan(results: List<AnswerResult>, includeSharedMaterial: Boolean): Plan {
+    fun plan(results: List<AnswerResult>, includeSharedMaterial: Boolean, mode: AiReportMode = AiReportMode.STANDARD, modeFor: (AnswerResult) -> AiReportMode = { mode }): Plan {
         val items = ArrayList<Item>()
         val skipped = ArrayList<Pair<Long, String>>()
-        results.filter { it.pendingReview && (it.aiSuggestionJson.isNullOrBlank() || runCatching { AiSuggestion.fromStoredJson(it.aiSuggestionJson!!) }.isFailure) }.forEach { result ->
+        results.filter { result ->
+            (result.pendingReview || result.pending) && result.reviewStatus != "confirmed" &&
+                (result.aiSuggestionJson.isNullOrBlank() || runCatching {
+                    val existing = AiSuggestion.fromStoredJson(result.aiSuggestionJson!!)
+                    existing.fullScore != result.full ||
+                        (existing.holistic != null && existing.answerFingerprint != AiSuggestion.answerFingerprint(result.userAnswer))
+                }.getOrDefault(true))
+        }.forEach { result ->
             val q = result.question
+            if (!GradingWorkspace.needsReview(result)) {
+                skipped += q.id to "未作答或无有效原稿"
+                return@forEach
+            }
             val request = try {
                 AiGradingRequest.fromQuestion(
                     question = q,
                     userAnswer = result.userAnswer,
                     gradingSpec = GradingSpec.fromJson(q.gradingJson),
                     responseSpec = ResponseSpec.fromJson(q.responseJson),
-                    includeSharedMaterial = includeSharedMaterial
+                    includeSharedMaterial = includeSharedMaterial,
+                    reportMode = modeFor(result)
                 ).copy(fullScore = result.full).also { it.validate() }
             } catch (e: AiException) {
                 skipped += q.id to (e.message ?: "缺少可评分内容")
@@ -50,7 +63,7 @@ object AiBatchPlanner {
     }
 }
 
-/** 一次只执行一个请求；失败即停止，取消后不再发送下一题，已保存建议不回滚。 */
+/** 一次只执行一个请求；独立记录失败项、不自动重试，取消后不再发送下一题。 */
 class AiBatchRunner(
     private val coroutineContext: CoroutineContext,
     private val request: suspend (AiGradingRequest) -> AiSuggestion,
@@ -59,7 +72,8 @@ class AiBatchRunner(
     data class Report(
         val succeeded: Int,
         val failedQuestionId: Long?,
-        val error: AiException?
+        val error: AiException?,
+        val failures: List<Pair<Long, AiException?>> = emptyList()
     ) {
         val stopped: Boolean get() = failedQuestionId != null
     }
@@ -69,7 +83,8 @@ class AiBatchRunner(
         onProgress: suspend (done: Int, total: Int, questionId: Long) -> Unit = { _, _, _ -> }
     ): Report {
         var done = 0
-        plan.items.forEachIndexed { index, item ->
+        val failures = mutableListOf<Pair<Long, AiException?>>()
+        plan.items.forEach { item ->
             coroutineContext.ensureActive()
             try {
                 val suggestion = request(item.request)
@@ -80,11 +95,11 @@ class AiBatchRunner(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AiException) {
-                return Report(done, item.result.question.id, e)
+                failures += item.result.question.id to e
             } catch (e: Exception) {
-                return Report(done, item.result.question.id, null)
+                failures += item.result.question.id to null
             }
         }
-        return Report(done, null, null)
+        return Report(done, failures.firstOrNull()?.first, failures.firstOrNull()?.second, failures)
     }
 }

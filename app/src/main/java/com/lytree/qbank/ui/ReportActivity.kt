@@ -375,7 +375,7 @@ class ReportActivity : AppCompatActivity() {
             pickAnswerEntry(record)
         }
         val pending = record.pendingCount
-        val pendingReview = record.results.count { it.pendingReview }
+        val pendingReview = record.results.count(GradingWorkspace::needsReview)
         val confirmed = record.results.count {
             it.reviewStatus == com.lytree.qbank.data.model.ReviewStatus.CONFIRMED.code
         }
@@ -519,7 +519,7 @@ class ReportActivity : AppCompatActivity() {
     private fun updateOverviewHint(record: ExamRecord) {
         binding.tvSheetTitle.contentDescription = "答题卡筛选：当前${filterLabel()}"
         // 提示条保留待评快捷入口；筛选状态与数量另行显示，不改变成绩统计分母。
-        val pendingReview = record.results.count { it.pendingReview }
+        val pendingReview = record.results.count(GradingWorkspace::needsReview)
         binding.tvOverviewHint.text = buildString {
             if (overviewFilter != FILTER_ALL) {
                 append("当前筛选：${filterLabel()}，仅影响下方题格与解析范围；点“答题卡”可切换。")

@@ -113,6 +113,88 @@ class SyncGradingMergeTest {
         assertFalse(partial.pending)
     }
 
+
+    @Test
+    fun explicitConfirmationRequiresCurrentLocalRevisionAndPreservesOriginal() {
+        assertTrue(apply(rev = 8, answer = "服务端原始作答", earned = 12.5, source = "human"))
+        db.writableDatabase.execSQL("UPDATE record_answers SET answer_rev=9,self_earned=12.5,grading_source='local_confirmed' WHERE record_id=20 AND question_id=10")
+        assertFalse(db.applyRemoteRecordAnswer("record-20","question-10",earned=16.0,reviewStatus="confirmed",
+            selfEarned=16.0,rev=10,gradingSource="human"))
+        // Ordinary sync must not decide a conflict or advance a dirty local baseline.
+        assertEquals(12.5, answerRow().earned, 0.0)
+        assertEquals(8, answerRow().serverRev)
+        fun resolve(localRev: Int) = db.applyRemoteRecordAnswer(
+            recordGid = "record-20", questionGid = "question-10", userAnswer = "不得覆盖原文",
+            earned = 18.0, reviewStatus = ReviewStatus.CONFIRMED.code, selfEarned = 18.0,
+            rev = 11, gradingSource = "human", confirmedLocalRev = localRev
+        )
+        assertFalse(resolve(8))
+        assertEquals(8, answerRow().serverRev)
+        assertEquals(12.5, answerRow().earned, 0.0)
+        assertTrue(resolve(9))
+        assertEquals(18.0, answerRow().earned, 0.0)
+        assertEquals("服务端原始作答", answerRow().userAnswer)
+        assertEquals("original-state", answerRow().answerJson)
+        assertEquals(11, answerRow().serverRev)
+        val header = org.json.JSONObject().put("gid","record-20").put("status","done").put("rev",20)
+            .put("score",18).put("fullScore",20).put("gradingStatus","complete").put("gradingSource","human")
+            .put("answers", org.json.JSONArray().put(org.json.JSONObject().put("questionGid","question-10").put("rev",11)
+                .put("earned",18).put("selfEarned",18).put("pending",false).put("pendingReview",false)))
+        assertTrue(db.mirrorRemoteGradingHeader(20, header))
+        assertEquals(18.0, db.getRecord(20)!!.score, 0.0)
+        header.getJSONArray("answers").getJSONObject(0).put("rev",10)
+        header.put("score",12)
+        assertFalse(db.mirrorRemoteGradingHeader(20,header))
+        assertEquals(18.0, db.getRecord(20)!!.score,0.0)
+    }
+
+
+    @Test
+    fun cleanConfirmedAndPendingServerRowsAcceptNewerAuthoritativeGradesButNotLateAiReversion() {
+        val gid = "record-20"; val qid = "question-10"
+        assertTrue(db.applyRemoteRecordAnswer(gid,qid,userAnswer="原始作答",earned=0.0,full=20.0,
+            pendingReview=true,reviewStatus="pending_review",rev=3,gradingSource="server_auto"))
+        val report = org.json.JSONObject().put("schemaVersion",3).put("kind","holistic").put("reportMode","simple")
+            .put("suggestedScore",16).put("fullScore",20).put("reason","合成").put("model","mock")
+            .put("requestedAt",1).put("respondedAt",2).put("advisoryOnly",true)
+            .put("answerFingerprint",com.lytree.qbank.data.ai.AiSuggestion.answerFingerprint("原始作答")).toString()
+        assertTrue(db.applyRemoteRecordAnswer(gid,qid,earned=0.0,pendingReview=true,reviewStatus="pending_review",
+            aiSuggestionJson=report,rev=4,gradingSource="server_auto"))
+        assertEquals(report, db.getRecord(20)!!.results.single().aiSuggestionJson)
+        assertTrue(db.applyRemoteRecordAnswer(gid,qid,earned=18.0,pendingReview=false,reviewStatus="confirmed",
+            selfEarned=18.0,rev=5,gradingSource="human"))
+        assertEquals(18.0,db.getRecord(20)!!.results.single().selfEarned!!,0.0)
+        assertTrue(db.applyRemoteRecordAnswer(gid,qid,earned=17.0,pendingReview=false,reviewStatus="confirmed",
+            selfEarned=17.0,rev=6,gradingSource="human"))
+        assertEquals(17.0,db.getRecord(20)!!.results.single().selfEarned!!,0.0)
+        assertFalse(db.applyRemoteRecordAnswer(gid,qid,earned=0.0,pendingReview=true,reviewStatus="pending_review",
+            aiSuggestionJson=report,rev=7,gradingSource="server_auto"))
+        val retained = db.getRecord(20)!!.results.single()
+        assertEquals(17.0,retained.selfEarned!!,0.0)
+        assertEquals(6,retained.serverRev)
+        assertEquals("原始作答",retained.userAnswer)
+        assertEquals(report,retained.aiSuggestionJson)
+    }
+
+    @Test
+    fun exactLocalAcknowledgementMakesRevisionCleanButNewDraftStillBlocksRemote() {
+        apply(3,"原始作答",0.0,"local")
+        db.writableDatabase.execSQL("UPDATE record_answers SET answer_rev=12 WHERE record_id=20 AND question_id=10")
+        assertTrue(db.hasUnsyncedAnswerRevision(20,10,12,3))
+        db.acknowledgeRecordAnswer(20,10,11)
+        assertTrue(db.hasUnsyncedAnswerRevision(20,10,12,3))
+        db.acknowledgeRecordAnswer(20,10,12)
+        assertFalse(db.hasUnsyncedAnswerRevision(20,10,12,3))
+        assertTrue(db.applyRemoteRecordAnswer("record-20","question-10",earned=16.0,full=20.0,reviewStatus="confirmed",selfEarned=16.0,rev=4,gradingSource="human"))
+        assertEquals(16.0,answerRow().earned,0.0)
+        assertEquals(4,answerRow().serverRev)
+        assertFalse(db.hasUnsyncedAnswerRevision(20,10,12,4))
+        db.writableDatabase.execSQL("UPDATE record_answers SET answer_rev=13 WHERE record_id=20 AND question_id=10")
+        assertFalse(db.applyRemoteRecordAnswer("record-20","question-10",earned=18.0,full=20.0,reviewStatus="confirmed",selfEarned=18.0,rev=5,gradingSource="human"))
+        assertEquals(16.0,answerRow().earned,0.0)
+        assertEquals(4,answerRow().serverRev)
+    }
+
     private fun apply(
         rev: Int,
         answer: String,

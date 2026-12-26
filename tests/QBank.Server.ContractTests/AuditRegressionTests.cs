@@ -16,9 +16,11 @@ public sealed class AuditRegressionTests
         Assert.True(result.PendingReview);
     }
     [Fact]
-    public void BadRubricIsNotAStandard()
+    public void ReferenceRubricIsOptionalForHolisticReview()
     {
-        Assert.False(ServerGradingEngine.HasScoringBasis("subjective", "", "", """{"rubric":[{"id":"p1","text":"要点","maxScore":9}]}""", 10));
+        Assert.True(ServerGradingEngine.HasScoringBasis("subjective", "", "", """{"rubric":[{"id":"p1","text":"要点","maxScore":9}]}""", 10));
+        Assert.False(ServerGradingEngine.HasScoringBasis("subjective", "", "", "", 0));
+        Assert.False(ServerGradingEngine.HasScoringBasis("single", "", "", "", 10));
     }
     [Fact]
     public void MalformedStoredAdviceCannotBlockNewJob()
@@ -39,5 +41,27 @@ public sealed class AuditRegressionTests
         using var http = new HttpClient();
         Assert.True(AiGatewaySettings.CreateGrader(http, config).IsConfigured);
         Assert.Equal("mock", AiGatewaySettings.Load(config)!.Model);
+    }
+    [Fact]
+    public void Explicit_local_grading_backend_is_preferred_and_never_silently_fails_over()
+    {
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
+            ["AI:BaseUrl"]="https://external.invalid/v1",["AI:ApiKey"]="test-only",["AI:Model"]="external",
+            ["AI:Grading:Local:BaseUrl"]="http://127.0.0.1:1/v1",["AI:Grading:Local:ApiKey"]="test-local",
+            ["AI:Grading:Local:Model"]="local",["AI:Grading:Local:SupportsImages"]="true"
+        }).Build();
+        Assert.Equal("external",AiGatewaySettings.Load(cfg)!.Model);
+        Assert.Equal("local",AiGatewaySettings.LoadGrading(cfg)!.Model);
+        Assert.True(AiGatewaySettings.LoadGrading(cfg)!.SupportsImages);
+        cfg["AI:Grading:Local:ApiKey"]="";
+        Assert.Null(AiGatewaySettings.LoadGrading(cfg));
+    }
+    [Fact]
+    public void Legacy_keyword_auto_setting_cannot_authoritatively_score_new_subjective_answer()
+    {
+        var grade=ServerGradingEngine.Grade(new GradingInput{QuestionType="subjective",Score=20,Answer="要点",
+            Keywords="要点",GradingJson="""{"mode":"auto","keywordHintsOnly":false}""",UserAnswer="要点"},
+            new GradingPolicy{SubjectivePartial=true});
+        Assert.True(grade.PendingReview);Assert.Equal(0,grade.Earned);Assert.False(grade.Correct);
     }
 }

@@ -267,6 +267,10 @@
                 android:id="@+id/btnReviewAi"
                 style="@style/PracticeAiButton"
                 android:text="AI 解析" />
+            <TextView
+                android:id="@+id/btnVisualReview"
+                style="@style/PracticeAiButton"
+                android:text="原图复盘" />
         </LinearLayout>
     </FrameLayout>
 

@@ -59,15 +59,13 @@ class GradingWorkspaceTest {
         )
         val result = subjective(2).copy(question = q)
         val draft = GradingDraft.from(result)
-        assertTrue(draft.isRubric)
+        assertTrue(!draft.isRubric)
         assertNotNull(draft.validationError())
-        val partial = draft.copy(dimensionTexts = mapOf("a" to "2"))
-        assertNotNull(partial.validationError())
-        val valid = draft.copy(dimensionTexts = mapOf("a" to "2", "b" to "5.5"))
+        val valid = draft.copy(scoreText = "7.5")
         assertNull(valid.validationError())
         assertEquals(7.5, valid.total(), 0.0001)
-        assertEquals(mapOf("a" to 2.0, "b" to 5.5), valid.rubricScores())
-        assertNotNull(valid.copy(dimensionTexts = mapOf("a" to "4", "b" to "5")).validationError())
+        assertNull(valid.rubricScores())
+        assertNotNull(valid.copy(scoreText = "10.01").validationError())
     }
 
     @Test

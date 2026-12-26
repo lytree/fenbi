@@ -289,7 +289,7 @@ object Normalizer {
         // 答案。允许缺省——「先导入试卷、做完再补答案」是真实使用场景，
         // 这类题以空答案入库，交卷后显示为「待补答案」而不是判错。
         val answerRaw = raw.get(Field.ANSWER)
-        if (answerRaw.isEmpty()) {
+        if (answerRaw.isEmpty() && effectiveType != QuestionType.SUBJECTIVE) {
             issues.add(
                 ImportIssue(raw.rowNo, ImportIssue.Level.WARN, "缺少答案，已按「待补答案」导入")
             )

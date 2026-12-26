@@ -342,6 +342,16 @@ public static class SyncPush
             return PushRejected(index, "VALIDATION_FAILED", $"未知操作：{op}");
         }
 
+        // S2 attempts have a dedicated server-authoritative clock and will have a dedicated final submission.
+        // An old synchronization write must never bypass that clock or fabricate their result.
+        if(entity is "record" or "record_answer" or "record_item" or "draft_answer" or "record_tombstone")
+        {
+            var attemptRecord=entity=="record"?gid:Api.Text(payload,"recordGid",
+                entity=="record_tombstone"?gid:SplitPair(gid)?.Record??"");
+            if(attemptRecord.Length>0&&await EssayAttemptClock.IsManagedAsync(db,account.Id,attemptRecord))
+                return PushRejected(index,"ESSAY_ATTEMPT_MANAGED","申论专用会话不可通过旧同步接口提交或修改");
+        }
+
         switch (entity)
         {
             case StudySessionContract.Entity:
@@ -720,12 +730,17 @@ public static class SyncPush
                 {
                     return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 }
+                if (!await PrivateAnswerPages.MayApplyRecordAsync(db, account.Id, existing, payload, now))
+                    return PushRejected(index, "PRIVATE_PAGES_LOCKED", "已收取原稿，不能重开或改变会话类型/计时");
+                if(existing.Status==SessionContract.RecordStatusDone && await PrivateAnswerPages.HasCollectionAsync(db,account.Id,gid))
+                    return new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing));
                 if (existing.SourceDeviceId.Length == 0 && await db.LearningClients.AnyAsync(c => c.AccountId == account.Id && c.ClientId == deviceId))
                     existing.SourceDeviceId = deviceId;
                 RecordStore.ApplyRecord(existing, payload, now);
                 existing.Rev += 1;
                 if (existing.Status == SessionContract.RecordStatusDone)
                 {
+                    await PrivateAnswerPages.FreezeRecordAsync(db, account.Id, existing, now, deviceId);
                     await db.DraftAnswers.Where(d => d.RecordGid == gid)
                         .ExecuteUpdateAsync(u => u.SetProperty(d => d.DeletedAt, now));
                 }
@@ -745,6 +760,13 @@ public static class SyncPush
                 }
                 var existing = await db.RecordAnswers
                     .FirstOrDefaultAsync(a => a.RecordGid == recordGid && a.QuestionGid == gid);
+                // Once the private original is bound, legacy answer upserts must not replace it or its report.
+                if (existing is not null && await PrivateAnswerPages.IsBoundAsync(db, account.Id, recordGid, gid))
+                {
+                    if (PrivateAnswerPages.SameBoundAnswer(existing,payload))
+                        return new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing));
+                    return PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
+                }
                 if (existing is null)
                 {
                     if (baseRev != 0) return PushConflict(index, 0);
@@ -753,6 +775,7 @@ public static class SyncPush
                     db.RecordAnswers.Add(answer);
                     await RecordEvidence.FreezeSyncedQuestionAsync(db, account.Id, recordGid, gid,
                         answer.Position, payload, now);
+                    await PrivateAnswerPages.BindSyncedAnswerAsync(db,account.Id,answer,now,deviceId);
                     var change = Accounts.RecordChange(db, account.Id, "record_answer", $"{recordGid}:{gid}", "upsert", 1, now);
                     RecordRevision(db, account.Id, "record_answer", gid, 1, RecordStore.ToDto(answer), deviceId, now);
                     await db.SaveChangesAsync();
@@ -761,6 +784,7 @@ public static class SyncPush
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 RecordStore.ApplyAnswer(existing, payload, now);
                 existing.Rev += 1;
+                await PrivateAnswerPages.BindSyncedAnswerAsync(db,account.Id,existing,now,deviceId);
                 var answerChange = Accounts.RecordChange(db, account.Id, "record_answer", $"{recordGid}:{gid}", "upsert", existing.Rev, now);
                 RecordRevision(db, account.Id, "record_answer", gid, existing.Rev, RecordStore.ToDto(existing), deviceId, now);
                 await db.SaveChangesAsync();
@@ -800,6 +824,10 @@ public static class SyncPush
                     await db.SaveChangesAsync();
                     return PushApplied(index, 1, change.Seq);
                 }
+                if(await PrivateAnswerPages.HasQuestionCollectionAsync(db,account.Id,recordGid,questionGid))
+                    return Api.Int(payload,"position",existing.Position)==existing.Position
+                        ? new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing))
+                        : PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 ApplyRecordItem(existing, payload, now);
                 existing.Rev += 1;
@@ -1047,6 +1075,8 @@ public static class SyncPush
                 Accounts.RecordChange(db, account.Id, "record", recordGid, "delete", 0, now);
                 var tombstoneChange = Accounts.RecordChange(db, account.Id, "record_tombstone", recordGid, "upsert", 1, now);
                 await PaceSync.DeleteForRecord(db,account.Id,recordGid,deviceId,now);
+                // Record tombstones are reversible. Keep private originals hidden by owner/record
+                // guards; the legacy restore endpoint rejects creating an image-less copy.
                 await db.SaveChangesAsync();
                 return PushApplied(index, 1, tombstoneChange.Seq);
             }

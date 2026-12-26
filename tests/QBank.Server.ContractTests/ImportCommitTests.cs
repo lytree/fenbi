@@ -212,7 +212,9 @@ public sealed class ImportCommitTests
         Assert.False(report.AutoGradable);
         Assert.True(report.AnalysisMissing);
         Assert.True(report.RubricMissing);
-        Assert.Contains(report.Issues, i => i.Code == "MISSING_RUBRIC");
+        Assert.DoesNotContain(report.Issues, i => i.Code == "MISSING_RUBRIC");
+        subjective.Answer = "";
+        Assert.True(QuestionCompleteness.Evaluate(subjective).AnswerReady);
 
         var invalid = new Question
         {

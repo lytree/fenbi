@@ -158,8 +158,8 @@ object DisciplineSpecValidator {
             it.code == o.optString("mode") || it.name.equals(o.optString("mode"), true)
         } ?: throw IllegalArgumentException("gradingSpec.mode 非法：${o.optString("mode")}")
         if (mode == GradingMode.RUBRIC) {
-            val arr = o.optJSONArray("rubric") ?: throw IllegalArgumentException("RUBRIC 必须包含 rubric 数组")
-            if (arr.length() == 0) throw IllegalArgumentException("评分量表不能为空")
+            val arr = o.optJSONArray("rubric") ?: if (!o.has("rubric") || o.isNull("rubric")) return GradingSpec.fromJson(o.toString()) else throw IllegalArgumentException("rubric 必须是数组")
+            if (arr.length() == 0) return GradingSpec.fromJson(o.toString())
             val ids = HashSet<String>()
             var total = 0.0
             for (i in 0 until arr.length()) {

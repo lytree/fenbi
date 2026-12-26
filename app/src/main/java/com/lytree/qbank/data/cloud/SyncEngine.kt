@@ -105,6 +105,7 @@ class SyncEngine(
                 val outcome = results[index]
                 when (outcome?.status) {
                     "applied", "merged" -> {
+                        if(change.entity == "record_answer") db.acknowledgeRecordAnswer(change.localId,change.refId,items.getJSONObject(index).getJSONObject("payload").optInt("rev"))
                         db.markChangesPushed(group.map { it.id })
                         db.setSyncRev(change.entity, key, outcome.rev)
                         if (change.entity == "record") {
@@ -134,16 +135,19 @@ class SyncEngine(
                             retry = true
                         } else if (change.entity == "record_answer" && server != null &&
                             server.optString("userAnswer") == local.optString("userAnswer")) {
-                            db.setSyncRev(change.entity, key, outcome.serverRev)
-                            applyRemote(cloudChange(change, server, outcome.serverRev))
-                            db.markChangesPushed(group.map { it.id })
+                            // Same text does not authorize overwriting conflicting human scores or reports.
+                            if(applyRemote(cloudChange(change, server, outcome.serverRev))) {
+                                db.setSyncRev(change.entity,key,outcome.serverRev)
+                                db.markChangesPushed(group.map { it.id })
+                            } else errors.add("record_answer $key: 评分修订冲突，已保留原基准，请人工核对")
                         } else if (change.entity == "record" && server != null &&
                             local.optString("clientSessionId") == server.optString("clientSessionId") &&
                             local.optString("status") == server.optString("status") &&
                             local.optLong("submittedAt") == server.optLong("submittedAt")) {
-                            db.setSyncRev(change.entity, key, outcome.serverRev)
-                            applyRemote(cloudChange(change, server, outcome.serverRev))
-                            db.markChangesPushed(group.map { it.id })
+                            if(applyRemote(cloudChange(change,server,outcome.serverRev))) {
+                                db.setSyncRev(change.entity,key,outcome.serverRev)
+                                db.markChangesPushed(group.map { it.id })
+                            } else errors.add("record $key: 评分修订冲突，已保留原基准")
                         } else if (change.entity == "record_item" && server != null && server.optInt("position") == local.optInt("position")) {
                             db.setSyncRev(change.entity, key, outcome.serverRev)
                             db.markChangesPushed(group.map { it.id })
@@ -306,8 +310,12 @@ class SyncEngine(
                 break
             }
             page.changes.forEach { change ->
-                if (applyRemote(change)) pulled++
-                db.setSyncRev(change.entity, change.gid, change.rev)
+                val accepted=applyRemote(change)
+                if(accepted) pulled++
+                if(accepted || change.entity !in setOf("record","record_answer")) {
+                    // Never regress a transport base when replaying stale changes.
+                    if(change.rev > db.syncRevOf(change.entity,change.gid)) db.setSyncRev(change.entity,change.gid,change.rev)
+                } else errors.add("${change.entity} ${change.gid}: 本机修订未覆盖，请人工核对")
             }
             // 整页处理完再推进游标。中途写库失败时，下次仍能从上一页的边界重新拉取。
             cursor = page.nextCursor

@@ -73,6 +73,20 @@
       "expected": {"status": "pending_review", "correct": false, "partial": false, "pending": false, "pendingReview": true, "earned": 0}
     },
     {
+      "id": "subjective_without_reference_pending_review",
+      "question": {"type": "subjective", "answer": "", "score": 20},
+      "response": {"text": "考生作答", "kind": "subjective", "payload": "考生作答"},
+      "policy": {"matchPartial": false, "orderPartial": false},
+      "expected": {"status": "pending_review", "correct": false, "partial": false, "pending": false, "pendingReview": true, "earned": 0}
+    },
+    {
+      "id": "subjective_without_reference_blank",
+      "question": {"type": "subjective", "answer": "", "score": 20},
+      "response": {"text": "", "kind": "subjective", "payload": ""},
+      "policy": {"matchPartial": false, "orderPartial": false},
+      "expected": {"status": "blank", "correct": false, "partial": false, "pending": false, "pendingReview": false, "earned": 0}
+    },
+    {
       "id": "missing_answer_pending_key",
       "question": {"type": "single", "answer": "", "score": 2},
       "response": {"text": "A", "kind": "single", "payload": "A"},

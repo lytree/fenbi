@@ -1,0 +1,151 @@
+{
+  "scene": {
+    "schemaVersion": 1,
+    "kind": "vector2d",
+    "sceneId": "manual-vector",
+    "questionGid": "q1",
+    "questionRev": 1,
+    "sceneRev": 1,
+    "assetHashes": [],
+    "layers": [
+      {
+        "id": "base",
+        "z": 0
+      },
+      {
+        "id": "foreground",
+        "z": 1
+      }
+    ],
+    "elements": [
+      {
+        "id": "line",
+        "kind": "line",
+        "layerId": "foreground",
+        "center": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "points": [
+          {
+            "x": 0.2,
+            "y": 0.4
+          },
+          {
+            "x": 0.6,
+            "y": 0.8
+          }
+        ],
+        "allowedOperations": [
+          "rotate",
+          "mirrorX",
+          "mirrorY",
+          "translate"
+        ]
+      },
+      {
+        "id": "point",
+        "kind": "point",
+        "layerId": "base",
+        "center": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "points": [
+          {
+            "x": 0.4,
+            "y": 0.5
+          }
+        ],
+        "allowedOperations": [
+          "rotate",
+          "mirrorX",
+          "mirrorY",
+          "translate"
+        ]
+      }
+    ],
+    "groups": [
+      {
+        "id": "group",
+        "center": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "elementIds": [
+          "line",
+          "point"
+        ],
+        "allowedOperations": [
+          "rotate",
+          "mirrorX",
+          "mirrorY",
+          "translate"
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "id": "mirror",
+        "label": "水平翻转",
+        "targetType": "group",
+        "targetId": "group",
+        "operation": "mirrorX",
+        "quarterTurns": 0,
+        "dx": 0,
+        "dy": 0
+      },
+      {
+        "id": "rotate",
+        "label": "旋转 90°",
+        "targetType": "group",
+        "targetId": "group",
+        "operation": "rotate",
+        "quarterTurns": 1,
+        "dx": 0,
+        "dy": 0
+      }
+    ]
+  },
+  "frames": [
+    {
+      "index": 0,
+      "line": [
+        {
+          "x": 0.2,
+          "y": 0.4
+        },
+        {
+          "x": 0.6,
+          "y": 0.8
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "line": [
+        {
+          "x": 0.8,
+          "y": 0.4
+        },
+        {
+          "x": 0.4,
+          "y": 0.8
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "line": [
+        {
+          "x": 0.6,
+          "y": 0.8
+        },
+        {
+          "x": 0.2,
+          "y": 0.4
+        }
+      ]
+    }
+  ]
+}

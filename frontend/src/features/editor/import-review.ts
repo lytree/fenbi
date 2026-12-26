@@ -137,7 +137,7 @@ export function reviewQuestion(q: Question, sheetName = ''): QuestionReview {
     })
   }
 
-  if (!answer) {
+  if (!answer && q.type !== 'subjective') {
     issues.push({ code: 'no-answer', severity: 'warn', message: '缺答案（导入后按「待补答案」处理）' })
   }
 

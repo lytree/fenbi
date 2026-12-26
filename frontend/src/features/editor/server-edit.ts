@@ -204,7 +204,7 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
     paperRev.set(summary.gid, detail.rev)
     for (const q of detail.questions) questionRev.set(q.gid, q.rev ?? 0)
     questionCount += detail.questions.filter((q) => !q.disabled).length
-    missing += detail.questions.filter((q) => !q.disabled && !q.answer.trim()).length
+    missing += detail.questions.filter((q) => !q.disabled && q.type !== 'subjective' && !q.answer.trim()).length
     sheets.push({
       id: idOfGid(summary.gid),
       name: detail.name,

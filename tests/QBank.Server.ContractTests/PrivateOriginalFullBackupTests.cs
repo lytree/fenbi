@@ -1,0 +1,119 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using QBank.Server.Data;
+using QBank.Server.Data.Entities;
+using QBank.Server.Domain;
+using QBank.Server.Grading;
+using QBank.Server.Storage;
+using SkiaSharp;
+using Xunit;
+
+namespace QBank.Server.ContractTests;
+
+public sealed class PrivateOriginalFullBackupTests
+{
+    private static byte[] Image(SKColor color)
+    {
+        using var bitmap=new SKBitmap(32,32);bitmap.Erase(color);
+        using var data=bitmap.Encode(SKEncodedImageFormat.Png,100);
+        return data.ToArray();
+    }
+    private static async Task<(byte[][] Originals,string Token,string Generation)> Seed(QBankDbContext db)
+    {
+        DatabaseSetup.Initialize(db);
+        db.Accounts.Add(new Account{Id="owner",Identifier="synthetic-backup"});
+        db.Records.Add(new RecordRow{Gid="record",AccountId="owner",PaperGid="paper",Status="ongoing",SessionMode="practice",
+            Rev=1,SettingsJson="""{"timingEnabled":false}""",FullScore=20});
+        var q=new Question{Gid="question",PaperGid="paper",Type="subjective",Score=20,Stem="合成答题"};
+        db.RecordItems.Add(new RecordItemRow{RecordGid="record",QuestionGid=q.Gid,Position=0});
+        await RecordEvidence.FreezeQuestionAsync(db,"record",q,0,10);
+        db.RecordAnswers.Add(new RecordAnswerRow{RecordGid="record",QuestionGid=q.Gid,Position=0,Full=20,Rev=1});
+        await db.SaveChangesAsync();
+        var images=new[]{Image(SKColors.Blue),Image(SKColors.Red)};
+        var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await using(var tx=await db.Database.BeginTransactionAsync())
+        {
+            await StudySync.LockOwnerAsync(db,"owner");
+            var revision=0;
+            for(int i=0;i<images.Length;i++)
+            {
+                Assert.True(await PrivateAnswerImage.ValidateAsync(images[i],"image/png",default));
+                var manifest=await PrivateAnswerPages.UploadAsync(db,"owner","record","question",$"page-{i+1}",revision,i+1,images.Length,"image/png",images[i],now+i);
+                revision=manifest.Revision;
+                await db.SaveChangesAsync();
+            }
+            var record=await db.Records.SingleAsync();record.Status="done";record.SubmittedAt=now+3;
+            await PrivateAnswerPages.FreezeRecordAsync(db,"owner",record,now+3,"qa");
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        var row=await db.RecordAnswers.SingleAsync();
+        var result=await GradingService.ConfirmManualAsync(db,"owner","record","question",18,"合成复核",null,row.Rev,"owner",now+4);
+        Assert.Null(result.Error);Assert.Equal(18,result.Answer!.Earned);
+        var token=(await AiGradingAuthorization.IssueAsync(db,"owner","record-grading","old-authorization",now+5))!;
+        return (images,token,await StudyRestoreGeneration.LoadAsync(db));
+    }
+    private static async Task Verify(QBankDbContext db,(byte[][] Originals,string Token,string Generation) expected)
+    {
+        Assert.NotEqual(expected.Generation,await StudyRestoreGeneration.LoadAsync(db));
+        Assert.False(await AiGradingAuthorization.ConsumeAsync(db,"owner","record-grading","old-authorization",expected.Token,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        var manifest=await PrivateAnswerPages.GetFrozenManifestAsync(db,"owner","record","question");
+        Assert.NotNull(manifest);Assert.Equal(new[]{1,2},manifest!.Pages.Select(p=>p.Order));
+        Assert.Empty(manifest.MissingPages);
+        var originals=await PrivateAnswerPages.LoadFrozenContentAsync(db,"owner","record","question",manifest);
+        Assert.NotNull(originals);
+        Assert.Equal(expected.Originals[0],originals![0].Bytes);Assert.Equal(expected.Originals[1],originals[1].Bytes);
+        Assert.Equal(18,(await db.RecordAnswers.SingleAsync()).Earned);
+        Assert.Equal(18,(await db.Records.SingleAsync()).Score);
+        Assert.Empty(await db.MediaFiles.ToListAsync());
+    }
+
+    [Fact]
+    public async Task SQLite_system_backup_preserves_ordered_private_originals_and_revokes_old_grant()
+    {
+        var temp=Directory.CreateTempSubdirectory("qbank-private-backup-");
+        try
+        {
+            QBankDbContext Open(string path)=>new(new DbContextOptionsBuilder<QBankDbContext>().UseSqlite($"Data Source={path};Pooling=False").Options);
+            var archive=Path.Combine(temp.FullName,"system.zip");
+            (byte[][] Originals,string Token,string Generation) expected;
+            await using(var source=Open(Path.Combine(temp.FullName,"source.sqlite")))
+            {expected=await Seed(source);await FullBackup.CreateAsync(source,temp.FullName,archive,"");}
+            var destination=Path.Combine(temp.FullName,"restored");
+            await FullBackup.RestoreAsync(archive,destination,"sqlite");
+            await using var restored=Open(Path.Combine(destination,"qbank.sqlite"));await Verify(restored,expected);
+        }
+        finally{temp.Delete(true);}
+    }
+
+    [StudyPgPhysicalBackupFact]
+    public async Task Postgres_system_backup_preserves_ordered_private_originals_and_revokes_old_grant()
+    {
+        var admin=new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("QBANK_STUDY_TEST_POSTGRES")){Pooling=false};
+        Assert.True(admin.Host is "127.0.0.1" or "localhost");
+        var sourceName="privateqa_src_"+Guid.NewGuid().ToString("N");var targetName="privateqa_dst_"+Guid.NewGuid().ToString("N");
+        var temp=Directory.CreateTempSubdirectory("qbank-private-pg-backup-");
+        await using var control=new NpgsqlConnection(admin.ConnectionString);await control.OpenAsync();
+        async Task Exec(string sql){await using var cmd=new NpgsqlCommand(sql,control);await cmd.ExecuteNonQueryAsync();}
+        bool sourceCreated=false,targetCreated=false;
+        try
+        {
+            await Exec($"CREATE DATABASE {sourceName} TEMPLATE template0");sourceCreated=true;
+            await Exec($"CREATE DATABASE {targetName} TEMPLATE template0");targetCreated=true;
+            string Conn(string database)=>new NpgsqlConnectionStringBuilder(admin.ConnectionString){Database=database,SearchPath="public",Pooling=false}.ConnectionString;
+            QBankDbContext Open(string database)=>new(new DbContextOptionsBuilder<QBankDbContext>().UseNpgsql(Conn(database)).Options);
+            var archive=Path.Combine(temp.FullName,"system.zip");
+            (byte[][] Originals,string Token,string Generation) expected;
+            await using(var source=Open(sourceName))
+            {expected=await Seed(source);await FullBackup.CreateAsync(source,temp.FullName,archive,Environment.GetEnvironmentVariable("QBANK_STUDY_TEST_PG_DUMP")!);}
+            await FullBackup.RestoreAsync(archive,Path.Combine(temp.FullName,"restored"),"postgresql",Conn(targetName),Environment.GetEnvironmentVariable("QBANK_STUDY_TEST_PG_RESTORE")!);
+            await using var restored=Open(targetName);await Verify(restored,expected);
+        }
+        finally
+        {
+            if(targetCreated)await Exec($"DROP DATABASE {targetName} WITH (FORCE)");
+            if(sourceCreated)await Exec($"DROP DATABASE {sourceName} WITH (FORCE)");
+            temp.Delete(true);
+        }
+    }
+}

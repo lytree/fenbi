@@ -53,7 +53,7 @@ class AiGradingClient(
             val body = connection.inputStream?.use { it.readBytes().toString(Charsets.UTF_8) }
                 ?: throw AiInvalidResponse("AI 服务返回空响应")
             currentCoroutineContext().ensureActive()
-            parseResponse(body, request, requestedAt)
+            parseResponse(body, request, requestedAt).copy(model = settings.model.trim())
         } catch (e: AiException) {
             throw e
         } catch (e: SocketTimeoutException) {

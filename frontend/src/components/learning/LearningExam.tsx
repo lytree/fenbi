@@ -5,7 +5,7 @@ import {
 import type { PropType, VNode } from 'vue'
 import {
   activeExamQuestions, autoNext, canShowAnswer, confirmQuestion, currentExamElapsedSec, exam,
-  expectedBlankCount, isAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
+  expectedBlankCount, isAnswered as isTextAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
   matchItems, needsQuestionConfirmation, orderItems, displayOrder, fillAnswerText, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../../features/exam/exam'
@@ -21,6 +21,8 @@ import {
   questionGidOf, reviewUi, setFavorite,
 } from '../../features/learning/review'
 import { formatDuration } from '../../features/learning/learning-model'
+import {privatePractice,privatePageCount,privatePageSession,refreshPrivatePageSession} from '../../features/learning/private-answer-session'
+import PrivatePageUploader from './PrivatePageUploader'
 import { createQuestionMotion } from '../../features/learning/question-motion'
 import { theme, toggleTheme } from '../../shared/ui/theme'
 import {paceRuntime,restorePace,paceBlocksAnswers,transitionPace,checkpointPace,tickPace,takeoverPace,releasePace,readConfirmedPaceDraft} from '../../features/learning/pace-learning'
@@ -46,6 +48,7 @@ export default defineComponent({
     const loadingPace=ref(true)
     const pacePaused=ref(false)
     const paceSubmitting=ref(false)
+    const isAnswered=(q:Question,r:ReturnType<typeof responseOf>)=>isTextAnswered(q,r)||privatePractice()&&privatePageCount(q)>0
     const blocked=()=>loadingPace.value||paceBlocksAnswers()
     const deadlineReached=()=>exam.settings.timingEnabled&&exam.settings.durationMin>0&&(Date.now()-(exam.activeStartedAt||exam.startedAt))>=Math.max(0,(exam.settings.durationMin*60-exam.elapsedSec)*1000)
     const editsLocked=()=>blocked()||learningSubmit.frozen||paceSubmitting.value||deadlineReached()
@@ -384,8 +387,9 @@ export default defineComponent({
     }
 
     const doSubmit = async (automatic = false) => {
-      if (blocked()||paceSubmitting.value||learningSubmit.busy || (learningSubmit.saved && learningSubmit.recordGid)) return
+      if (blocked()||privatePageSession.busy||paceSubmitting.value||learningSubmit.busy || (learningSubmit.saved && learningSubmit.recordGid)) return
       automatic=automatic||deadlineReached()
+      if(privatePractice()&&!exam.submitted&&!learningSubmit.frozen){privatePageSession.busy=true;try{await refreshPrivatePageSession()}catch(e){learningSubmit.error=e instanceof Error?e.message:'原稿未核对';return}finally{privatePageSession.busy=false}}
       if (!exam.submitted && !learningSubmit.frozen && !automatic) {
         const blank = questions().filter((q) => !isAnswered(q, responseOf(q))).length
         if (blank > 0) {
@@ -406,6 +410,7 @@ export default defineComponent({
     }
 
     const exit = async () => {
+      if(privatePageSession.busy){learningSubmit.error='正在收取私有原稿，请等待确认再退出';return}
       if(blocked()){props.onExit();return}
       if(learningSubmit.frozen&&!learningSubmit.saved){learningSubmit.error='交卷快照已冻结，请重试提交原成绩';return}
       if (!exam.submitted) {
@@ -654,7 +659,7 @@ export default defineComponent({
             placeholder="在这里作答。交卷后主观题进入待人工评分，不会按 0 分定案。"
             onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()}
           ></textarea>
-          <span class="le-count" aria-live="polite">{r.text.trim().length} 字{limits?` · ${limits}`:""}</span>
+          {q.type==="subjective"&&privatePractice()&&<PrivatePageUploader key={q.serverGid} question={q} disabled={locked}/>}<span class="le-count" aria-live="polite">{r.text.trim().length} 字{limits?` · ${limits}`:""}</span>
         </div>
       )
     }
@@ -825,7 +830,7 @@ export default defineComponent({
                 <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
                 {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && ['single','multi','uncertain','truefalse'].includes(q.type))?[h(AnswerInput,{q})]:[])}
                 {q.note ? <div class="le-note"><b>我的笔记</b><p>{q.note}</p></div> : null}
-                {!exam.submitted && needsQuestionConfirmation(q)
+                {!exam.submitted && !(privatePractice()&&q.type==='subjective') && needsQuestionConfirmation(q)
                   ? <div class="le-confirm">
                       <button class="primary" onClick={() => doConfirm(q)}>确认本题</button>
                       <span>确认后显示答案与解析；考试模式不显示此操作。</span>

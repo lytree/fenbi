@@ -65,6 +65,19 @@
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
             },
             "uniqueItems": true
+          },
+          "paragraphs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "text"],
+              "properties": {
+                "id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"},
+                "text": {"type":"string","minLength":1}
+              }
+            }
           }
         }
       }
@@ -83,9 +96,7 @@
           "materialGids",
           "minWords",
           "maxWords",
-          "fullCentipoints",
-          "rubric",
-          "referenceAnswers"
+          "fullCentipoints"
         ],
         "properties": {
           "gid": {
@@ -136,7 +147,6 @@
           },
           "rubric": {
             "type": "array",
-            "minItems": 1,
             "maxItems": 80,
             "items": {
               "type": "object",
@@ -166,7 +176,6 @@
           },
           "referenceAnswers": {
             "type": "array",
-            "minItems": 1,
             "items": {
               "type": "string",
               "minLength": 1

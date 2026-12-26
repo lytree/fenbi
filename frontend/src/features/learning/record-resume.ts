@@ -95,8 +95,9 @@ export async function prepareRecordResume(
       ...paperContext,
       sessionId: localDraft ? sessionId : undefined,
       resume: localDraft,
+      ...(localDraft&&detail.sourceKey==='private-paper'?{overrides:{timingEnabled:false,durationMin:0}}:{}),
       scope: localDraft ? undefined : `record-retry:${record.gid}`,
-      sourceKey: localDraft ? undefined : `record-retry:${record.gid}`,
+      sourceKey: localDraft ? (detail.sourceKey === 'private-paper' ? 'private-paper' : undefined) : `record-retry:${record.gid}`,
     },
     needsFreshPractice: !localDraft,
   }

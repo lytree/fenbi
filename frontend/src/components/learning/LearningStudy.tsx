@@ -1,3 +1,4 @@
+import {completedPrivateRecent} from '../../features/learning/private-answer-recent'
 import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -106,6 +107,8 @@ export default defineComponent({
         const rows = await learningApi.records()
         records.value = [...rows].sort((a, b) => (b.submittedAt || b.startedAt) - (a.submittedAt || a.startedAt))
         incomplete.value = !!rows.incomplete
+        const cleared=completedPrivateRecent(rows)
+        if(cleared&&lastExam.value?.sessionId===cleared)lastExam.value=readLocalLastExam()
       } catch (e) {
         error.value = e instanceof Error ? e.message : '读取学习记录失败'
       } finally {

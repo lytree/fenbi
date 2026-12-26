@@ -10,21 +10,22 @@ export const canUseStudyTools = (mode, submitted) => mode === 'practice' || (mod
 export const canGrade = (submitted, text, frozenPageCount) => submitted && (countWords(text ?? '') > 0 || frozenPageCount > 0);
 export const defaultGradeMaterials = (paper, question) => ['analysis','essay'].includes(question.kind)
   ? paper.materials.map(m => m.gid) : [...question.materialGids];
-// Cross-field checks beyond JSON Schema, including link closure and exact score sums.
+// Cross-field checks beyond JSON Schema, including link closure and optional reference point bounds.
 export function validateConfiguration(paper) {
   const issues=[];
   const unique = values => new Set(values).size === values.length;
   const materials=paper.materials ?? [], questions=paper.questions ?? [];
   if(!unique(materials.map(m=>m.gid))) issues.push({questionGid:null,field:'materials'});
   if(materials.some(m=>countWords(m.title)===0)) issues.push({questionGid:null,field:'materials'});
+  if(materials.some(m=>m.paragraphs && (m.paragraphs.length!==m.paragraphIds.length || m.paragraphs.some((p,i)=>p.id!==m.paragraphIds[i]||countWords(p.text)===0)))) issues.push({questionGid:null,field:'materials'});
   if(!unique(questions.map(q=>q.gid))) issues.push({questionGid:null,field:'questions'});
   const known=new Set(materials.map(m=>m.gid));
   for(const q of questions) {
     const add=field=>issues.push({questionGid:q.gid,field});
     if(q.materialGids.some(id=>!known.has(id))) add('materialGids');
     if(q.minWords>q.maxWords) add('wordLimit');
-    if(q.rubric.some(p=>countWords(p.text)===0)||!unique(q.rubric.map(p=>p.id))||q.rubric.reduce((s,p)=>s+p.maxCentipoints,0)!==q.fullCentipoints) add('rubric');
-    if(q.referenceAnswers.some(s=>countWords(s)===0)) add('referenceAnswers');
+    if(q.rubric?.length&&(q.rubric.some(p=>countWords(p.text)===0)||!unique(q.rubric.map(p=>p.id))||q.rubric.reduce((s,p)=>s+p.maxCentipoints,0)>q.fullCentipoints)) add('rubric');
+    if(q.referenceAnswers?.some(s=>countWords(s)===0)) add('referenceAnswers');
   }
   return issues;
 }

@@ -25,6 +25,9 @@ public static class ClientEndpointCatalog
         app.MapLearningTransfer();
         app.MapLibraryPackage();
         app.MapRecordEndpoints();
+        app.MapVisualSceneReviewEndpoints();
+        app.MapPrivateAnswerPageEndpoints();
+        app.MapPrivateAnswerPackageEndpoints();
         app.MapRecordBackupEndpoints();
         app.MapReviewEndpoints();
         app.MapSyncEndpoints();

@@ -16,6 +16,7 @@ public static class AiRubricEvidence
 
     public static bool IsCurrentSuggestion(string? json, string? sourceAnswer = null, double? expectedFull = null)
     {
+        if (AiHolisticReport.IsCurrentSuggestion(json, sourceAnswer, expectedFull)) return true;
         if (string.IsNullOrWhiteSpace(json)) return false;
         try
         {

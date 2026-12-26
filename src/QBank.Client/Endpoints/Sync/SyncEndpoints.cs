@@ -33,7 +33,8 @@ public static class SyncEndpoints
             var paceWrite=entities.Any(PaceSync.IsEntity);
             var contrastWrite=entities.Contains(StudyContrastSessionContract.Entity,StringComparer.Ordinal);
             // Parent deletion uses the same owner lock as pace result creation, even on the legacy stream.
-            var ownerLock=study||entities.Contains("record_tombstone",StringComparer.Ordinal)||entities.Contains("record",StringComparer.Ordinal);
+            // Original attachment receipts and final answer/item writes share the owner transaction lock.
+            var ownerLock=study||entities.Any(e=>e is "record_tombstone" or "record" or "record_answer" or "record_item" or "draft_answer");
             // 响应丢失后客户端可重发同一批次。按账号隔离重放结果，避免重复应用已提交的写入。
             var key = request.Headers["Idempotency-Key"].ToString().Trim();
             if (study && key.Length > 200)

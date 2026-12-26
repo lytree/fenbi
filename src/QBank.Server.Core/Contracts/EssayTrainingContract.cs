@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace QBank.Server.Contracts;
 
@@ -17,10 +18,12 @@ public static class EssayTrainingContract
         "summary", "analysis", "countermeasure", "application", "essay",
     };
 
-    public sealed record Material(string Gid, int Revision, string Title, string[] ParagraphIds);
+    public sealed record Paragraph(string Id, string Text);
+    public sealed record Material(string Gid, int Revision, string Title, string[] ParagraphIds, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Paragraph[]? Paragraphs = null);
     public sealed record Point(string Id, string Text, int MaxCentipoints);
     public sealed record Question(string Gid, int Revision, string Kind, string[] MaterialGids,
-        int MinWords, int MaxWords, int FullCentipoints, Point[] Rubric, string[] ReferenceAnswers);
+        int MinWords, int MaxWords, int FullCentipoints, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Point[]? Rubric = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ReferenceAnswers = null);
     public sealed record Paper(string Gid, int Revision, int DurationMinutes, Material[] Materials, Question[] Questions);
     public sealed record Issue(string? QuestionGid, string Field, string Code);
 
@@ -47,6 +50,10 @@ public static class EssayTrainingContract
             if (m.Revision < 1 || string.IsNullOrWhiteSpace(m.Title)
                 || m.ParagraphIds is not { Length: > 0 } || !UniqueIds(m.ParagraphIds))
                 PaperError("materials", "INVALID_MATERIAL_VERSION");
+            if (m.Paragraphs is not null && (m.ParagraphIds is null
+                || m.Paragraphs.Any(p => p is null || string.IsNullOrWhiteSpace(p.Text))
+                || !m.ParagraphIds.SequenceEqual(m.Paragraphs.Select(p => p.Id), StringComparer.Ordinal)))
+                PaperError("materials", "INVALID_PARAGRAPH_BODY");
         }
         if (questions.Length is < 1 or > 100 || questions.Any(q => q is null)
             || !UniqueIds(questions.Select(q => q.Gid))) PaperError("questions", "INVALID_QUESTIONS");
@@ -62,13 +69,13 @@ public static class EssayTrainingContract
             if (q.MinWords < 0 || q.MaxWords < 1 || q.MaxWords > 30000 || q.MinWords > q.MaxWords)
                 Error("wordLimit", "INVALID_WORD_LIMIT");
             if (q.FullCentipoints is < 1 or > 100000) Error("fullCentipoints", "INVALID_FULL_SCORE");
-            if (q.Rubric is not { Length: > 0 and <= 80 } || q.Rubric.Any(p => p is null)
+            if (q.Rubric is { Length: > 0 } && (q.Rubric.Length > 80 || q.Rubric.Any(p => p is null)
                 || !UniqueIds(q.Rubric.Select(p => p.Id))
                 || q.Rubric.Any(p => string.IsNullOrWhiteSpace(p.Text) || p.MaxCentipoints <= 0)
-                || q.Rubric.Sum(p => (long)p.MaxCentipoints) != q.FullCentipoints)
+                || q.Rubric.Sum(p => (long)p.MaxCentipoints) > q.FullCentipoints))
                 Error("rubric", "INVALID_RUBRIC");
-            if (q.ReferenceAnswers is not { Length: > 0 } || q.ReferenceAnswers.Any(string.IsNullOrWhiteSpace))
-                Error("referenceAnswers", "MISSING_REFERENCE");
+            if (q.ReferenceAnswers is { Length: > 0 } && q.ReferenceAnswers.Any(string.IsNullOrWhiteSpace))
+                Error("referenceAnswers", "INVALID_REFERENCE");
         }
         return issues;
     }

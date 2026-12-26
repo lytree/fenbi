@@ -11,8 +11,21 @@ test('manual essay config P0 schema + link closure',()=>{
   assert.equal(schema(p),true,JSON.stringify(schema.errors))
   assert.deepEqual(validateConfiguration(p),[])
   const invalid=structuredClone(p)
-  invalid.questions[0].materialGids=['m-missing'];invalid.questions[0].rubric[0].maxCentipoints=1
+  invalid.questions[0].materialGids=['m-missing'];invalid.questions[0].rubric[0].maxCentipoints=invalid.questions[0].fullCentipoints+1
   assert.deepEqual(validateConfiguration(invalid),[{questionGid:'q1',field:'materialGids'},{questionGid:'q1',field:'rubric'}])
+  for(const rubric of [undefined,[],p.questions[0].rubric]) for(const refs of [undefined,[],p.questions[0].referenceAnswers]) {
+    const c=structuredClone(p);const q=c.questions[0];
+    if(rubric===undefined)delete q.rubric;else q.rubric=rubric;
+    if(refs===undefined)delete q.referenceAnswers;else q.referenceAnswers=refs;
+    assert.equal(schema(c),true,JSON.stringify(schema.errors));
+    assert.deepEqual(validateConfiguration(c),[]);
+  }
+  const partial=structuredClone(p);partial.questions[0].rubric=[{id:"partial",text:"参考要点",maxCentipoints:1}];assert.deepEqual(validateConfiguration(partial),[]);
+  const malformed=structuredClone(p);malformed.questions[0].referenceAnswers=[" "];
+  assert.deepEqual(validateConfiguration(malformed),[{questionGid:"q1",field:"referenceAnswers"}]);
+  const paragraphs=structuredClone(p);paragraphs.materials[0].paragraphs=paragraphs.materials[0].paragraphIds.map(id=>({id,text:"Material body"}));
+  assert.equal(schema(paragraphs),true,JSON.stringify(schema.errors));assert.deepEqual(validateConfiguration(paragraphs),[]);
+  paragraphs.materials[0].paragraphs[0].id="wrong";assert.deepEqual(validateConfiguration(paragraphs),[{questionGid:null,field:"materials"}]);
   const missing=structuredClone(p);delete missing.questions[0].kind
   assert.equal(schema(missing),false)
 })

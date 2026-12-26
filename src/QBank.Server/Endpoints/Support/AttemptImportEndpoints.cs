@@ -23,6 +23,10 @@ public static class AttemptImportEndpoints
             if (account is null) return Api.Unauthorized();
             var (root, error) = await ReadPackageAsync(request);
             if (root is null) return Api.Error(400, "INVALID_PACKAGE", error ?? "无法读取作答包");
+            if(PrivateAnswerPages.ContainsPrivateMetadata(root.Value))return PrivateAnswerPages.PrivatePackageRequired();
+            if(root.Value.ValueKind==JsonValueKind.Object&&root.Value.TryGetProperty("record",out var header)&&header.ValueKind==JsonValueKind.Object&&
+                await PrivateAnswerPages.RequiresPrivatePackageAsync(db,account.Id,new[]{Api.Text(header,"recordGid")},includeDeleted:true))
+                return PrivateAnswerPages.PrivatePackageRequired();
             var (package, parseIssues) = AttemptPackageParser.Parse(root.Value);
             if (package is null)
                 return Results.Json(new { error = new { code = "INVALID_PACKAGE", message = "作答包校验失败", issues = parseIssues } },
@@ -40,6 +44,10 @@ public static class AttemptImportEndpoints
             if (account is null) return Api.Unauthorized();
             var (root, error) = await ReadPackageAsync(request);
             if (root is null) return Api.Error(400, "INVALID_PACKAGE", error ?? "无法读取作答包");
+            if(PrivateAnswerPages.ContainsPrivateMetadata(root.Value))return PrivateAnswerPages.PrivatePackageRequired();
+            if(root.Value.ValueKind==JsonValueKind.Object&&root.Value.TryGetProperty("record",out var header)&&header.ValueKind==JsonValueKind.Object&&
+                await PrivateAnswerPages.RequiresPrivatePackageAsync(db,account.Id,new[]{Api.Text(header,"recordGid")},includeDeleted:true))
+                return PrivateAnswerPages.PrivatePackageRequired();
             var (package, parseIssues) = AttemptPackageParser.Parse(root.Value);
             if (package is null)
                 return Results.Json(new { error = new { code = "INVALID_PACKAGE", message = "作答包校验失败", issues = parseIssues } },

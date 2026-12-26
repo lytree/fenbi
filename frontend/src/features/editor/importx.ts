@@ -398,7 +398,7 @@ export function parseSheetRows(rows: unknown[][], fallbackName: string): SheetPa
       notes.push({ level: 'warn', message: `第 ${lineNo} 行 · 难度「${get(row, 'difficulty')}」不在 易/中/难 里，原样保留` })
     }
 
-    if (!q.answer) out.missing++
+    if (!q.answer && q.type !== 'subjective') out.missing++
 
     // 题干去重（卷内）：内容完全重复的只保留第一道
     if (seenStems.has(stem)) {
@@ -570,7 +570,7 @@ function finishSheet(
   return {
     name,
     questions,
-    missing: questions.filter((q) => !q.answer).length,
+    missing: questions.filter((q) => !q.answer && q.type !== 'subjective').length,
     dupSkipped: parsed.dupSkipped,
     ...(meta?.sourceKind ? { sourceKind: meta.sourceKind } : {}),
     ...(meta?.examYear ? { examYear: meta.examYear } : {}),

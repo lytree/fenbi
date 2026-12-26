@@ -62,6 +62,11 @@ class AiHttpError(
     override val code: String = "http_error"
 }
 
+/** Latest remote answer metadata is only shown to the same authenticated account. */
+class AiRevisionConflict(val latest: org.json.JSONObject?, message: String = "成绩已更新，请重新核对") : AiException(message) {
+    override val code: String = "revision_conflict"
+}
+
 class AiTimeout(
     message: String = "AI 请求超时，请检查网络或稍后手动重试"
 ) : AiException(message) {

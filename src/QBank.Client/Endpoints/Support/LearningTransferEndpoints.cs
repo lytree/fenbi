@@ -71,6 +71,8 @@ public static class LearningTransferEndpoints
             var owner=account.Id;var ct=request.HttpContext.RequestAborted;
             IResult TooLarge(string limit)=>Api.Error(413,"TOO_LARGE",$"学习包超过单次{limit}限制；不会拆散记录与依赖。请保留完整原始数据，不能部分迁移。");
             await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
+            if(await PrivateAnswerPages.RequiresPrivatePackageAsync(db,owner,ct:ct))
+                return PrivateAnswerPages.PrivatePackageRequired();
             var records=db.Records.AsNoTracking().Where(r=>r.AccountId==owner);
             var answers=db.RecordAnswers.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid));
             var recordItems=db.RecordItems.AsNoTracking().Where(a=>records.Any(r=>r.Gid==a.RecordGid));
@@ -185,6 +187,7 @@ public static class LearningTransferEndpoints
                 !root.TryGetProperty("items",out var items)||items.ValueKind!=JsonValueKind.Array||
                 !StudyTransfer.UniqueFields(root))
                 return Api.Error(400,"INVALID","学习包版本或结构不正确");
+            if(PrivateAnswerPages.ContainsPrivateMetadata(root))return PrivateAnswerPages.PrivatePackageRequired();
             var enhanced=root.TryGetProperty("study",out _);
             if(enhanced&&!StudyTransfer.Enabled(request.HttpContext))return Api.Error(503,"FEATURE_DISABLED","扩展学习包迁移尚未开放");
             if(items.EnumerateArray().Any(i=>i.ValueKind!=JsonValueKind.Object||!i.TryGetProperty("payload",out var p)||
@@ -213,6 +216,11 @@ public static class LearningTransferEndpoints
             int added=0,skipped=0;
             await using var tx=await db.Database.BeginTransactionAsync();
             await StudySync.LockOwnerAsync(db,account.Id);
+            // Protect target-side originals even when the old source omitted the new metadata.
+            var incomingRecords=items.EnumerateArray().Select(i=>Api.Text(i,"entity")=="record"
+                ?Api.Text(i,"gid"):Api.Text(i.GetProperty("payload"),"recordGid"));
+            if(await PrivateAnswerPages.RequiresPrivatePackageAsync(db,account.Id,incomingRecords,includeDeleted:true))
+                return PrivateAnswerPages.PrivatePackageRequired();
             // Parent records must precede children even if the source reordered JSON items.
             var ordered=enhanced?items.EnumerateArray().OrderBy(i=>Api.Text(i,"entity")=="record"?0:1).ToArray():items.EnumerateArray().ToArray();
             // Existing parent/tombstone facts are read in bounded batches, not one lookup per imported record.
@@ -330,6 +338,8 @@ public static class LearningTransferEndpoints
             var record=await db.Records.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(r=>r.Gid==gid&&r.AccountId==account.Id);
             if(record==null||!await db.RecordTombstones.AnyAsync(t=>t.AccountId==account.Id&&t.RecordGid==gid))
                 return Api.Error(404,"NOT_FOUND","记录未删除或不存在");
+            if(await PrivateAnswerPages.RequiresPrivatePackageAsync(db,account.Id,new[]{gid},includeDeleted:true))
+                return PrivateAnswerPages.PrivatePackageRequired();
             var id=CopyId(gid);
             if(await db.Records.IgnoreQueryFilters().AnyAsync(r=>r.Gid==id))
                 return Results.Json(new {gid=id,restored=false});

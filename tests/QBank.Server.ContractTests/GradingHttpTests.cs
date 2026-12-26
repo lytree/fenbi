@@ -11,6 +11,9 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Configuration;
+using QBank.Server.Grading;
+using QBank.Server.Endpoints.Support;
 using QBank.Server.Data;
 using QBank.Server.Data.Entities;
 using QBank.Server.Http;
@@ -26,11 +29,12 @@ public sealed class GradingHttpTests : IAsyncLifetime
     private IHost _host = null!;
     private HttpClient _client = null!;
     private string _token = "";
+    private int _upstreamCalls;
 
     public async Task InitializeAsync()
     {
         await _connection.OpenAsync();
-        var builder = new HostBuilder()
+        var builder = new HostBuilder().ConfigureAppConfiguration((_,cfg)=>cfg.AddInMemoryCollection(new Dictionary<string,string?>{["AI:BaseUrl"]="https://mock.invalid/v1",["AI:ApiKey"]="test-only",["AI:Model"]="mock"}))
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer();
@@ -39,20 +43,20 @@ public sealed class GradingHttpTests : IAsyncLifetime
                     services.AddDbContext<QBankDbContext>(o => o.UseSqlite(_connection));
                     services.AddSingleton(new MediaStore(Path.Combine(Path.GetTempPath(), "qbank-http-tests-media")));
                     services.AddRouting();
-                    services.AddHttpClient("grading-ai");
+                    services.AddHttpClient("grading-ai").ConfigurePrimaryHttpMessageHandler(()=>new SyntheticGrader(()=>Interlocked.Increment(ref _upstreamCalls)));
                 });
                 web.Configure(app =>
                 {
                     app.UseMiddleware<TestExceptionMiddleware>();
                     app.UseRouting();
-                    app.UseEndpoints(endpoints => endpoints.MapEditorEndpoints());
+                    app.UseEndpoints(endpoints => {endpoints.MapEditorEndpoints();endpoints.MapAiEndpoints();});
                 });
             });
         _host = await builder.StartAsync();
         _client = _host.GetTestClient();
         using var scope = _host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QBankDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        DatabaseSetup.Initialize(db);
         db.EnsureExtraSchema();
         db.Accounts.Add(new Account { Id = "a1", Identifier = "one" });
         db.Accounts.Add(new Account { Id = "a2", Identifier = "two" });
@@ -93,6 +97,126 @@ public sealed class GradingHttpTests : IAsyncLifetime
             "Bearer", token ?? _token);
         if (body is not null) request.Content = JsonContent.Create(body);
         return request;
+    }
+
+    private sealed class SyntheticGrader(Action called):HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            called();
+            Assert.Equal("mock.invalid",request.RequestUri!.Host);
+            var input=await request.Content!.ReadAsStringAsync(ct);
+            using var payload=JsonDocument.Parse(input); Assert.Contains("整题",payload.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
+            var content="""{"schemaVersion":3,"kind":"holistic","suggestedScore":16,"reason":"按整体内容给分","overallEvaluation":"综合评价","scoringBasis":["原文"],"deductionReasons":[],"improvementSuggestions":["补充细节"]}""";
+            return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{message=new{content}}}})};
+        }
+    }
+
+    [Fact]
+    public async Task Holistic_preview_binds_scope_version_target_mode_and_requires_once_only_consent()
+    {
+        using(var scope=_host.Services.CreateScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            var q=await db.Questions.SingleAsync();q.Type="subjective";q.Answer="";q.Score=20;q.Stem="简答题";q.Subject="申论";
+            db.RecordAnswers.Single().Full=20;db.RecordAnswers.Single().UserAnswer="我的完整作答";
+            await db.SaveChangesAsync();
+            db.RecordQuestionSnapshots.RemoveRange(db.RecordQuestionSnapshots.Where(x=>x.RecordGid=="r1")); await db.SaveChangesAsync();
+            await QBank.Server.Domain.RecordEvidence.FreezeQuestionAsync(db,"r1",q,0,Api.Now());
+            await db.SaveChangesAsync();
+        }
+        const string route="/v1/grading/records/r1/questions/q1/suggest";
+        var request=new{baseRev=2,reportMode="standard",includeMaterial=true};
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.SendAsync(Request(HttpMethod.Post,route,body:request))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await _client.SendAsync(Request(HttpMethod.Post,route+"/preview",OtherToken,request))).StatusCode);
+        var preview=await _client.SendAsync(Request(HttpMethod.Post,route+"/preview",body:request));
+        Assert.Equal(HttpStatusCode.OK,preview.StatusCode);
+        using var d=JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        var token=d.RootElement.GetProperty("previewToken").GetString();
+        Assert.Equal("https://mock.invalid/v1",d.RootElement.GetProperty("targetService").GetString());
+        Assert.Equal("mock",d.RootElement.GetProperty("model").GetString());
+        Assert.Equal(0,_upstreamCalls);
+        var changed=new{baseRev=2,reportMode="simple",includeMaterial=true,previewToken=token};
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.SendAsync(Request(HttpMethod.Post,route,body:changed))).StatusCode);
+        Assert.Equal(0,_upstreamCalls);
+        var ok=await _client.SendAsync(Request(HttpMethod.Post,route,body:new{baseRev=2,reportMode="standard",includeMaterial=true,previewToken=token}));
+        Assert.Equal(HttpStatusCode.OK,ok.StatusCode);
+        using var report=JsonDocument.Parse(await ok.Content.ReadAsStringAsync());
+        var answer=report.RootElement.GetProperty("answer");
+        Assert.Equal(0,answer.GetProperty("earned").GetDouble());
+        Assert.Equal(16,answer.GetProperty("aiSuggestionJson").GetProperty("suggestedScore").GetDouble());
+        Assert.Equal(1,_upstreamCalls);
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.SendAsync(Request(HttpMethod.Post,route,body:new{baseRev=2,reportMode="standard",includeMaterial=true,previewToken=token}))).StatusCode);
+        Assert.Equal(1,_upstreamCalls);
+        var confirmed=await _client.SendAsync(Request(HttpMethod.Post,"/v1/grading/records/r1/questions/q1/confirm",
+            body:new{baseRev=answer.GetProperty("rev").GetInt32(),score=18,comment="人工复核"}));
+        Assert.Equal(HttpStatusCode.OK,confirmed.StatusCode);
+        using var result=JsonDocument.Parse(await confirmed.Content.ReadAsStringAsync());
+        Assert.Equal(18,result.RootElement.GetProperty("answer").GetProperty("earned").GetDouble());
+    }
+
+    [Fact]
+    public async Task Offline_snapshot_proxy_requires_exact_versioned_preview_and_never_replays_token()
+    {
+        const string route="/v1/ai/grade";
+        var input=new{requestVersion=3,reportMode="standard",question=new{type="subjective",stem="简答"},
+            userAnswer="本机原文",fullScore=20};
+        var body=new{recordGid="local-record",questionGid="local-question",baseRev=1,text="本机原文",request=input};
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.SendAsync(Request(HttpMethod.Post,route,body:body))).StatusCode);
+        using var preview=await _client.SendAsync(Request(HttpMethod.Post,route+"/preview",body:body));
+        Assert.True(preview.IsSuccessStatusCode,await preview.Content.ReadAsStringAsync());
+        using var d=JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        var token=d.RootElement.GetProperty("previewToken").GetString();
+        Assert.Equal(0,_upstreamCalls);
+        var changed=new{recordGid="local-record",questionGid="local-question",baseRev=2,text="本机原文",request=input,previewToken=token};
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.SendAsync(Request(HttpMethod.Post,route,body:changed))).StatusCode);
+        var exact=new{recordGid="local-record",questionGid="local-question",baseRev=1,text="本机原文",request=input,previewToken=token};
+        using var result=await _client.SendAsync(Request(HttpMethod.Post,route,body:exact));
+        Assert.True(result.IsSuccessStatusCode,await result.Content.ReadAsStringAsync());
+        using var envelope=JsonDocument.Parse(await result.Content.ReadAsStringAsync());
+        using var advice=JsonDocument.Parse(envelope.RootElement.GetProperty("content").GetString()!);
+        Assert.Equal(16,advice.RootElement.GetProperty("suggestedScore").GetDouble());
+        Assert.Equal("standard",advice.RootElement.GetProperty("reportMode").GetString());
+        Assert.Equal(1,_upstreamCalls);
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.SendAsync(Request(HttpMethod.Post,route,body:exact))).StatusCode);
+        Assert.Equal(1,_upstreamCalls);
+        using var scope=_host.Services.CreateScope();var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+        Assert.False(await db.Records.AnyAsync(r=>r.Gid=="local-record"));
+    }
+
+    [Fact]
+    public async Task Holistic_batch_preview_is_read_only_and_replays_one_persistent_job()
+    {
+        using(var scope=_host.Services.CreateScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();
+            var q=await db.Questions.SingleAsync();q.Type="subjective";q.Answer="";q.Score=20;q.Stem="简答题";
+            db.RecordAnswers.Single().Full=20;db.RecordAnswers.Single().UserAnswer="完整作答";
+            await db.SaveChangesAsync();
+            db.RecordQuestionSnapshots.RemoveRange(db.RecordQuestionSnapshots.Where(x=>x.RecordGid=="r1")); await db.SaveChangesAsync();
+            await QBank.Server.Domain.RecordEvidence.FreezeQuestionAsync(db,"r1",q,0,Api.Now());
+            db.WebStates.Add(new WebState{AccountId="a1",Key="learn:grading-mode:global",Value="\"simple\"",Rev=1});
+            db.WebStates.Add(new WebState{AccountId="a1",Key="learn:grading-mode:library:l1",Value="\"deep\"",Rev=1});
+            await db.SaveChangesAsync();
+        }
+        var items=new[]{new{recordGid="r1",questionGid="q1",baseRev=2}};
+        var preview=await _client.SendAsync(Request(HttpMethod.Post,"/v2/grading/jobs/preview",body:new{items}));
+        Assert.Equal(HttpStatusCode.OK,preview.StatusCode);
+        using var d=JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        var token=d.RootElement.GetProperty("previewToken").GetString();
+        Assert.Equal("deep",d.RootElement.GetProperty("items")[0].GetProperty("reportMode").GetString());
+        Assert.Equal(0,_upstreamCalls);
+        var body=new{items,previewToken=token};
+        var one=await _client.SendAsync(Request(HttpMethod.Post,"/v2/grading/jobs",body:body));
+        var two=await _client.SendAsync(Request(HttpMethod.Post,"/v2/grading/jobs",body:body));
+        Assert.Equal(HttpStatusCode.Accepted,one.StatusCode);Assert.Equal(HttpStatusCode.Accepted,two.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.SendAsync(Request(HttpMethod.Post,"/v2/grading/jobs",body:new{items,reportMode="simple",previewToken=token}))).StatusCode);
+        using var a=JsonDocument.Parse(await one.Content.ReadAsStringAsync());using var b=JsonDocument.Parse(await two.Content.ReadAsStringAsync());
+        Assert.Equal(a.RootElement.GetProperty("jobId").GetString(),b.RootElement.GetProperty("jobId").GetString());
+        using var verify=_host.Services.CreateScope();var context=verify.ServiceProvider.GetRequiredService<QBankDbContext>();
+        var job=await context.AiGradingJobItems.SingleAsync();Assert.Equal("deep",job.ReportMode);
+        Assert.NotEmpty(job.AuthorizedFingerprint);Assert.Equal("queued",job.State);
+        Assert.Equal(0,_upstreamCalls);
     }
 
     [Fact]

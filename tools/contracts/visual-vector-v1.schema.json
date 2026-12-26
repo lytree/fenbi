@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fenbi vector2d manual preview v1",
+  "description": "Manual editor preview only. No assets or executable content. Semantic validation checks unique IDs, references, privileges and cumulative bounds; it does not grant learning eligibility.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "kind",
+    "sceneId",
+    "questionGid",
+    "questionRev",
+    "sceneRev",
+    "assetHashes",
+    "layers",
+    "elements",
+    "groups",
+    "steps"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "kind": {
+      "const": "vector2d"
+    },
+    "sceneId": {
+      "$ref": "#/$defs/id"
+    },
+    "questionGid": {
+      "$ref": "#/$defs/id"
+    },
+    "questionRev": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "sceneRev": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "assetHashes": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/layer"
+      }
+    },
+    "elements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "groups": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "ops": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 4,
+      "items": {
+        "enum": [
+          "rotate",
+          "mirrorX",
+          "mirrorY",
+          "translate"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "z"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "z": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        }
+      }
+    },
+    "element": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "layerId",
+        "center",
+        "points",
+        "allowedOperations"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "point",
+            "line",
+            "path",
+            "polygon"
+          ]
+        },
+        "layerId": {
+          "$ref": "#/$defs/id"
+        },
+        "center": {
+          "$ref": "#/$defs/point"
+        },
+        "points": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "allowedOperations": {
+          "$ref": "#/$defs/ops"
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "center",
+        "elementIds",
+        "allowedOperations"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "center": {
+          "$ref": "#/$defs/point"
+        },
+        "elementIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        },
+        "allowedOperations": {
+          "$ref": "#/$defs/ops"
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "targetType",
+        "targetId",
+        "operation",
+        "quarterTurns",
+        "dx",
+        "dy"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "targetType": {
+          "enum": [
+            "element",
+            "group"
+          ]
+        },
+        "targetId": {
+          "$ref": "#/$defs/id"
+        },
+        "operation": {
+          "enum": [
+            "rotate",
+            "mirrorX",
+            "mirrorY",
+            "translate"
+          ]
+        },
+        "quarterTurns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "dx": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "dy": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        }
+      }
+    }
+  }
+}

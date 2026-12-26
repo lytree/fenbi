@@ -11,6 +11,11 @@ public sealed class AiGradingJobItem
     [Column("question_gid")] public string QuestionGid { get; set; } = "";
     [Column("base_rev")] public int BaseRev { get; set; }
     [Column("include_material")] public int IncludeMaterial { get; set; }
+    [Column("report_mode")] public string ReportMode { get; set; } = "standard";
+    [Column("authorized_fingerprint")] public string AuthorizedFingerprint { get; set; } = "";
+    [Column("gateway_fingerprint")] public string GatewayFingerprint { get; set; } = "";
+    [Column("specialized_essay")] public int SpecializedEssay { get; set; }
+    [Column("essay_material_gids_json")] public string EssayMaterialGidsJson { get; set; }="[]";
     [Column("state")] public string State { get; set; } = "queued";
     [Column("attempts")] public int Attempts { get; set; }
     [Column("error_code")] public string ErrorCode { get; set; } = "";

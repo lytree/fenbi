@@ -1,5 +1,6 @@
 import {defineComponent, onMounted, onBeforeUnmount, ref, watch, type PropType} from 'vue'
 import { serverAiJobs, serverAiJobAction, type AiJob, type ServerSession } from '../../shared/api/server-api'
+import { retryGradeJob } from '../../features/editor/grading-dispatch'
 import './grading-evidence.css'
 const labels:Record<string,string>={queued:'待执行',running:'执行中',success:'已生成',failed:'失败',cancelled:'已取消',interrupted:'已中断'}
 export default defineComponent({
@@ -23,10 +24,14 @@ export default defineComponent({
       }catch(e){if(s===seq)error.value=e instanceof Error?e.message:'读取持久任务失败'}
     }
     const action=async(job:AiJob,kind:'cancel'|'retry')=>{
-      if(!p.session||busy.value)return
-      if(kind==='retry'&&!window.confirm('仅重试未成功且作答版本未变化的题目，可能重新调用 AI 服务。继续？'))return
-      busy.value=true
-      try{await serverAiJobAction(p.session,job.jobId,kind);await load()}
+      const auth=p.session
+      if(!auth||busy.value)return
+      busy.value=true;error.value=''
+      try{
+        if(kind==='cancel'){await serverAiJobAction(auth,job.jobId,'cancel');await load();return}
+        const skipped=await retryGradeJob(auth,job);await load()
+        if(skipped)error.value='部分旧任务缺少版本或报告档位，需逐题重新预览。'
+      }
       catch(e){error.value=e instanceof Error?e.message:'任务操作失败'}
       finally{busy.value=false}
     }
@@ -44,7 +49,7 @@ export default defineComponent({
         <progress max={j.items.length} value={j.items.filter(x=>['success','failed','cancelled','interrupted'].includes(x.state)).length}/>
         <div class="ge-actions">
           {j.items.some(x=>x.state==='queued')&&<button disabled={busy.value} onClick={()=>void action(j,'cancel')}>取消未开始题目</button>}
-          {j.items.some(x=>['failed','cancelled','interrupted'].includes(x.state))&&<button disabled={busy.value} onClick={()=>void action(j,'retry')}>重试未成功</button>}
+          {j.items.some(x=>['failed','interrupted'].includes(x.state))&&<button disabled={busy.value} onClick={()=>void action(j,'retry')}>重试未成功</button>}
           <details><summary>逐题状态</summary><ol>{j.items.map(x=><li key={x.id}>{x.questionGid.slice(0,12)} · {labels[x.state]??x.state} {x.errorCode||''}（{x.attempts} 次）</li>)}</ol></details>
         </div>
       </article>)}

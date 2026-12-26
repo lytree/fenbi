@@ -31,5 +31,5 @@ it('labels complete rubric-only items correctly even with a numeric editor strin
   expect(scoringBasisLabel(q)).toBe('评分量表')
   expect(referenceAnswerFallback(q)).toBe('按评分量表评阅')
   q.score = '9'
-  expect(scoringBasisLabel(q)).toBe('缺答案')
+  expect(scoringBasisLabel(q)).toBe('人工评阅')
 })

@@ -37,7 +37,7 @@ class JudgeTest {
         val result = Judge.judge(question, "作答")
         assertFalse(result.pending)
         assertTrue(result.pendingReview)
-        assertFalse(Judge.hasStandard(question.copy(gradingJson = question.gradingJson.replace("10", "9"))))
+        assertTrue(Judge.hasStandard(question.copy(gradingJson = question.gradingJson.replace("10", "9"))))
     }
 
     @Test
@@ -225,13 +225,13 @@ class JudgeTest {
         val explicitAuto = subjective.copy(gradingJson = autoJson)
         assertTrue("默认即使用户旧设置为 true，未显式 AUTO 也仍待评", Judge.judge(explicitAuto, "作答", Policy()).pendingReview)
         val auto = Judge.judge(explicitAuto, "作答包含要点", Policy(subjectivePartial = true))
-        assertFalse(auto.pendingReview)
-        assertEquals(20.0, auto.earned, 0.0001)
+        assertTrue(auto.pendingReview)
+        assertEquals(0.0, auto.earned, 0.0001)
 
         val missingKey = q(QuestionType.SUBJECTIVE, "", keywords = "")
         val pendingKey = Judge.judge(missingKey, "作答")
-        assertTrue(pendingKey.pending)
-        assertFalse(pendingKey.pendingReview)
+        assertFalse(pendingKey.pending)
+        assertTrue(pendingKey.pendingReview)
     }
 
     @Test

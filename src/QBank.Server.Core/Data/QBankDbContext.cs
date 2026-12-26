@@ -29,6 +29,7 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<RecordRow> Records => Set<RecordRow>();
     public DbSet<RecordAnswerRow> RecordAnswers => Set<RecordAnswerRow>();
     public DbSet<AiGradingJobItem> AiGradingJobItems => Set<AiGradingJobItem>();
+    public DbSet<AiGradingGrant> AiGradingGrants => Set<AiGradingGrant>();
     public DbSet<RecordItemRow> RecordItems => Set<RecordItemRow>();
     public DbSet<DraftAnswerRow> DraftAnswers => Set<DraftAnswerRow>();
     public DbSet<ReviewEventRow> ReviewEvents => Set<ReviewEventRow>();
@@ -48,6 +49,16 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
     public DbSet<RecordQuestionSnapshotRow> RecordQuestionSnapshots => Set<RecordQuestionSnapshotRow>();
     public DbSet<GradingRevisionRow> GradingRevisions => Set<GradingRevisionRow>();
     public DbSet<LessonAnnotationRow> LessonAnnotations => Set<LessonAnnotationRow>();
+    public DbSet<PrivateAnswerPageSetRow> PrivateAnswerPageSets => Set<PrivateAnswerPageSetRow>();
+    public DbSet<PrivateAnswerPageRow> PrivateAnswerPages => Set<PrivateAnswerPageRow>();
+    public DbSet<EssayConfigurationDraftRow> EssayConfigurationDrafts => Set<EssayConfigurationDraftRow>();
+    public DbSet<EssayConfigurationVersionRow> EssayConfigurationVersions => Set<EssayConfigurationVersionRow>();
+    public DbSet<EssayAttemptRow> EssayAttempts => Set<EssayAttemptRow>();
+    public DbSet<EssayAnswerDraftRow> EssayAnswerDrafts => Set<EssayAnswerDraftRow>();
+    public DbSet<EssayStudyDraftRow> EssayStudyDrafts => Set<EssayStudyDraftRow>();
+    public DbSet<EssayRecitationCardRow> EssayRecitationCards => Set<EssayRecitationCardRow>();
+    public DbSet<VisualSceneDraftRow> VisualSceneDrafts => Set<VisualSceneDraftRow>();
+    public DbSet<VisualSceneVersionRow> VisualSceneVersions => Set<VisualSceneVersionRow>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -98,12 +109,32 @@ public sealed class QBankDbContext(DbContextOptions<QBankDbContext> options) : D
         model.Entity<NoteRow>().HasKey(n => new { n.AccountId, n.QuestionGid });
         model.Entity<FavoriteRow>().HasKey(f => new { f.AccountId, f.QuestionGid });
         model.Entity<WebState>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayConfigurationDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayConfigurationVersionRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayAttemptRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayAnswerDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayStudyDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayRecitationCardRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayRecitationCardRow>().HasIndex(s=>new{s.AccountId,s.RecordGid,s.QuestionGid}).HasDatabaseName("ix_essay_recitation_record");
+        model.Entity<VisualSceneDraftRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<VisualSceneVersionRow>().HasOne<Account>().WithMany().HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<EssayAttemptRow>().HasIndex(a=>new{a.AccountId,a.ClientStartId}).IsUnique().HasDatabaseName("ux_essay_attempt_start");
         model.Entity<Revision>().HasIndex(r => new { r.AccountId, r.Entity, r.Gid, r.Rev });
         model.Entity<PaperVersion>().HasIndex(v => new { v.AccountId, v.PaperGid, v.Id });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.SubmittedAt });
         model.Entity<RecordRow>().HasIndex(r => new { r.AccountId, r.ClientSessionId });
+        model.Entity<PrivateAnswerPageSetRow>().HasKey(s=>new{s.AccountId,s.RecordGid,s.QuestionGid});
+        model.Entity<PrivateAnswerPageSetRow>().HasOne<Account>().WithMany()
+            .HasForeignKey(s=>s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<PrivateAnswerPageSetRow>().HasOne<RecordRow>().WithMany()
+            .HasForeignKey(s=>s.RecordGid).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<PrivateAnswerPageRow>().HasKey(p=>new{p.AccountId,p.RecordGid,p.QuestionGid,p.PageId});
+        model.Entity<PrivateAnswerPageRow>().HasOne<PrivateAnswerPageSetRow>().WithMany()
+            .HasForeignKey(p=>new{p.AccountId,p.RecordGid,p.QuestionGid}).OnDelete(DeleteBehavior.Cascade);
         model.Entity<RecordAnswerRow>().HasKey(a => new { a.RecordGid, a.QuestionGid });
         model.Entity<AiGradingJobItem>().HasIndex(a => new { a.AccountId, a.JobId });
+        model.Entity<AiGradingGrant>().HasIndex(a=>new{a.AccountId,a.ExpiresAt});
+        model.Entity<AiGradingGrant>().HasOne<Account>().WithMany().HasForeignKey(a=>a.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<AiGradingJobItem>().HasIndex(a => new { a.State, a.CreatedAt });
         model.Entity<RecordItemRow>().HasKey(i => new { i.RecordGid, i.QuestionGid });
         model.Entity<RecordItemRow>().HasIndex(i => new { i.RecordGid, i.Position });

@@ -62,31 +62,135 @@ class CloudAi(private val context: Context) {
         text
     }
 
-    /** 初评请求本身已含完整评分快照；服务端只负责转发，建议不会自动成为最终分。 */
+    // The own-account gateway preview is read-only wrt the external model; no fallback to
+    // the old endpoint. A grant is bound to exact body, login and provider; never logged.
+    class GradePreview internal constructor(
+        val targetService: String,
+        val model: String,
+        val reportMode: AiReportMode,
+        internal val token: String,
+        internal val expiresAt: Long,
+        internal val session: CloudSync.Session,
+        internal val body: String,
+        internal val used: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
+    )
+
+    private fun gradeBody(request: AiGradingRequest, questionGid: String, recordGid: String, baseRev: Int): JSONObject = JSONObject().apply {
+        if (questionGid.isNotBlank()) put("questionGid", questionGid)
+        if (recordGid.isNotBlank()) put("recordGid", recordGid)
+        if (baseRev > 0) put("baseRev", baseRev)
+        put("text", request.userAnswer)
+        put("timeoutSec", 60)
+        put("request", request.userPayloadJson())
+    }
+
+    suspend fun previewGrade(request: AiGradingRequest, questionGid: String = "", recordGid: String = "", baseRev: Int = 0): GradePreview = withContext(Dispatchers.IO) {
+        request.validate()
+        if (request.requestVersion != 3) throw AiInvalidRequest("旧版批改不再支持外发，请人工评分")
+        val session = requireSession()
+        val body = gradeBody(request, questionGid, recordGid, baseRev)
+        val json = try {
+            requestJson(session, "POST", "/v1/ai/grade/preview", body, timeoutSec = 20)
+        } catch (e: AiInvalidRequest) {
+            throw AiInvalidRequest("中心尚不支持新版整题批改预览，未向模型发送；仍可人工评分")
+        }
+        val target = json.optString("targetService")
+        val model = json.optString("model")
+        val token = json.optString("previewToken")
+        val expires = json.optLong("expiresAt")
+        if (target.isBlank() || model.isBlank() || token.isBlank() || expires <= System.currentTimeMillis() ||
+            json.optString("reportMode") != request.reportMode.code)
+            throw AiInvalidResponse("中心未提供完整外发预览；未发送模型请求")
+        GradePreview(target, model, request.reportMode, token, expires, session, body.toString())
+    }
+
     suspend fun grade(
         request: AiGradingRequest,
         questionGid: String = "",
+        preview: GradePreview? = null,
+        recordGid: String = "", baseRev: Int = 0,
     ): AiSuggestion = withContext(Dispatchers.IO) {
         request.validate()
         val session = requireSession()
-        val payload = JSONObject().apply {
-            if (questionGid.isNotBlank()) put("questionGid", questionGid)
-            put("text", request.userAnswer)
-            put("timeoutSec", 60)
-            // 让服务端按 Android 的严格评分 JSON 协议输出，避免维度/满分口径漂移。
-            put("request", request.userPayloadJson())
-        }
+        val payload = gradeBody(request, questionGid, recordGid, baseRev)
+        val grant = preview ?: throw AiInvalidRequest("请先逐次确认外发预览")
+        if (request.requestVersion != 3 || session != grant.session || payload.toString() != grant.body ||
+            grant.expiresAt <= System.currentTimeMillis() || !grant.used.compareAndSet(false, true))
+            throw AiInvalidRequest("外发预览已变化、过期或使用，请重新确认")
+        payload.put("previewToken", grant.token)
         val startedAt = System.currentTimeMillis()
         val json = requestJson(session, "POST", "/v1/ai/grade", payload, timeoutSec = 70)
         val raw = json.optString("content").takeIf { it.isNotBlank() }
             ?: throw AiInvalidResponse("服务端没有返回可解析的 AI 评分内容")
         AiSuggestion.fromModelJson(
-            raw,
-            request,
-            requestedAt = startedAt,
+            raw, request, requestedAt = startedAt,
             respondedAt = System.currentTimeMillis(),
             responseId = json.optString("requestId").takeIf { it.isNotBlank() },
-        )
+        ).copy(model = grant.model)
+    }
+
+    class RecordGradePreview internal constructor(
+        val targetService: String, val model: String, val reportMode: AiReportMode, val imageCount: Int,
+        val materialCount: Int?, val evidenceSource: String, val imagePageOrders: List<Int>,
+        internal val session: CloudSync.Session, internal val path: String, internal val body: String,
+        internal val token: String, internal val expiresAt: Long,
+        internal val used: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
+    )
+
+    private fun recordPath(record: String, question: String): String {
+        fun part(s: String): String {
+            if (!s.matches(Regex("[A-Za-z0-9._:-]{1,160}"))) throw AiInvalidRequest("答卷或题目标识无效")
+            return s.replace(":", "%3A")
+        }
+        return "/v1/records/${part(record)}/questions/${part(question)}/ai-suggestion"
+    }
+
+    suspend fun previewRecordGrade(record: String, question: String, serverRev: Int,
+        includeMaterial: Boolean, mode: AiReportMode?): RecordGradePreview = withContext(Dispatchers.IO) {
+        if (serverRev <= 0) throw AiInvalidRequest("请先同步该答卷")
+        val session = requireSession()
+        val path = recordPath(record, question)
+        val body = JSONObject().put("baseRev", serverRev).put("includeMaterial", includeMaterial)
+        if (mode != null) body.put("reportMode", mode.code)
+        val json = requestJson(session, "POST", path + "/preview", body, timeoutSec = 20)
+        val target = json.optString("targetService")
+        val model = json.optString("model")
+        val token = json.optString("previewToken")
+        val expires = json.optLong("expiresAt")
+        val actualMode = AiReportMode.parse(json.optString("reportMode"))
+        val imageCount = json.optInt("imageCount", -1)
+        if (target.isBlank() || model.isBlank() || token.isBlank() || actualMode == null ||
+            mode != null && actualMode != mode || imageCount !in 0..40 || expires <= System.currentTimeMillis())
+            throw AiInvalidResponse("中心未提供完整答卷批改预览")
+        val materialCount = json.optInt("materialCount", -1).takeIf { it >= 0 }
+        val evidenceSource = json.optString("evidenceSource").takeIf { it in setOf("snapshot", "current") }.orEmpty()
+        val order = json.optJSONArray("imagePageOrders")?.let { rows -> (0 until rows.length()).map { rows.getInt(it) } }.orEmpty()
+        if (order.isNotEmpty() && (order.size != imageCount || order.distinct().size != order.size || order.any { it !in 1..40 }))
+            throw AiInvalidResponse("中心原稿页序预览无效")
+        RecordGradePreview(target, model, actualMode, imageCount, materialCount, evidenceSource, order, session, path, body.toString(), token, expires)
+    }
+
+    suspend fun gradeRecord(preview: RecordGradePreview): JSONObject = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        if (session != preview.session || preview.expiresAt <= System.currentTimeMillis() ||
+            !preview.used.compareAndSet(false, true)) throw AiInvalidRequest("答卷预览已变化、过期或使用，请重新确认")
+        val body = JSONObject(preview.body).put("previewToken", preview.token)
+        val json = requestJson(session, "POST", preview.path, body, timeoutSec = 90)
+        json.optJSONObject("answer") ?: throw AiInvalidResponse("中心未返回评分建议记录，请同步核对")
+    }
+
+    suspend fun confirmRecordScore(record: String, question: String, rev: Int, score: Double): JSONObject = withContext(Dispatchers.IO) {
+        if (rev <= 0 || !score.isFinite() || score < 0) throw AiInvalidRequest("评分修订或分值无效")
+        val path = recordPath(record, question).removeSuffix("/ai-suggestion") + "/self-grade"
+        val json = requestJson(requireSession(), "POST", path, JSONObject().put("baseRev", rev).put("score", score), timeoutSec = 25)
+        json.optJSONObject("answer") ?: throw AiInvalidResponse("中心未返回确认分，请同步核对")
+    }
+
+
+    /** Read-only record summary refresh after explicit human confirmation. */
+    suspend fun recordHeader(record: String, question: String): JSONObject = withContext(Dispatchers.IO) {
+        val path = recordPath(record, question).substringBefore("/questions/") + "?snapshotOnly=true"
+        requestJson(requireSession(), "GET", path, null, timeoutSec = 25)
     }
 
     private fun questionSnapshot(question: Question): JSONObject = JSONObject().apply {
@@ -136,7 +240,8 @@ class CloudAi(private val context: Context) {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                val error = runCatching { JSONObject(raw).optJSONObject("error") }.getOrNull()
+                val envelope = runCatching { JSONObject(raw) }.getOrNull()
+                val error = envelope?.optJSONObject("error")
                 val code = error?.optString("code").orEmpty()
                 val message = error?.optString("message").orEmpty()
                 throw when {
@@ -150,6 +255,7 @@ class CloudAi(private val context: Context) {
                         message.ifBlank { "AI 请求过于频繁，请稍后手动重试" },
                     )
                     status == 404 -> AiInvalidRequest(message.ifBlank { "服务端题库中找不到这道题，请先同步" })
+                    status == 409 && code == "REVISION_CONFLICT" -> AiRevisionConflict(error?.optJSONObject("latest") ?: envelope?.optJSONObject("latest"))
                     status == 504 -> AiTimeout()
                     status in 500..599 -> AiServerError(status, message.ifBlank { null }
                         ?: "AI 服务暂时不可用（$status），请稍后手动重试")
