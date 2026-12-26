@@ -31,7 +31,8 @@ import org.robolectric.annotation.Config
  * 基础计算练习（docs/18）的核心口径：出题区间、判题容差、评价阈值、历史与导出。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// 基础计算行为与系统版本无关；和应用 targetSdk/其他 JVM 测试统一 SDK35，API34 仍由真实仪器测试覆盖。
+@Config(sdk = [35])
 class BasicCalculationTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
