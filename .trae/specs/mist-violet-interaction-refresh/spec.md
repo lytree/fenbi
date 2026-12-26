@@ -22,9 +22,9 @@
 
 ## Background & Context
 - 工作区初始无未提交改动；`npm run check:style` 与 `npm run typecheck` 基线通过。
-- Web 唯一主题入口为 [styles.scss](../../../web/frontend/src/styles.scss)，学习端额外使用 [learning.scss](../../../web/frontend/src/learning.scss)；主题切换位于 [theme.ts](../../../web/frontend/src/theme.ts)。
+- Web 唯一主题入口为 [styles.scss](../../../frontend/src/styles.scss)，学习端额外使用 [learning.scss](../../../frontend/src/features/learning/learning.scss)；主题切换位于 [theme.ts](../../../frontend/src/shared/ui/theme.ts)。
 - Android 唯一颜色来源为 [colors.xml](../../../app/src/main/res/values/colors.xml)，夜间由答题页局部换色，不走系统 DayNight。
-- [check-tokens.mjs](../../../web/frontend/scripts/check-tokens.mjs) 已冻结部分雾白紫品牌值；[check-hardcode.mjs](../../../web/frontend/scripts/check-hardcode.mjs) 与 [check-android-hardcode.mjs](../../../web/frontend/scripts/check-android-hardcode.mjs) 拦截组件层裸色值。
+- [check-tokens.mjs](../../../frontend/scripts/check-tokens.mjs) 已冻结部分雾白紫品牌值；[check-hardcode.mjs](../../../frontend/scripts/check-hardcode.mjs) 与 [check-android-hardcode.mjs](../../../frontend/scripts/check-android-hardcode.mjs) 拦截组件层裸色值。
 - 现有学习端为粉笔式单题卡片；`LearningExam.tsx` 已有答题卡、材料弹层、键盘 Alt+方向键和焦点陷阱，但底部翻题按钮只在题目卡片末尾的 `le-pager` 中。
 - 现有报告页使用完整题号网格和筛选；Android 答题顶栏主要图标已有 48dp 热区，部分更多面板、分段控件与动态按钮仍偏小。
 
