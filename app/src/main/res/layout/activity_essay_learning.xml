@@ -25,6 +25,14 @@
                 <com.google.android.material.button.MaterialButton android:id="@+id/resolveConflict" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="核对并保留本机草稿" android:visibility="gone"/>
                 <com.google.android.material.button.MaterialButton android:id="@+id/discardDraft" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="清除本机未收文字（保留服务器收件）" android:visibility="gone"/>
                 <com.google.android.material.button.MaterialButton android:id="@+id/save" style="@style/FbPrimaryButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="保存文字到中心"/>
+                <TextView android:id="@+id/originalStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/fb_space_8" android:textColor="@color/fb_text_secondary" android:visibility="gone"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/originals" style="@style/FbGhostButton"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:text="申论原稿 / 图片收件" android:visibility="gone"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/studyTools" style="@style/FbGhostButton"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:text="人工材料拆解与提纲" android:visibility="gone"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/excerpts" style="@style/FbGhostButton"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:text="申论专用摘录" android:visibility="gone"/>
                 <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/fb_text_body" android:layout_marginTop="@dimen/fb_space_12" android:visibility="gone"/>
                 <com.google.android.material.button.MaterialButton android:id="@+id/review" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="查看中心复核结果" android:visibility="gone"/>
                 <TextView android:id="@+id/reviewContent" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/fb_text_body" android:visibility="gone"/>

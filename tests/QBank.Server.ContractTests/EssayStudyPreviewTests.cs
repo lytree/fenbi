@@ -141,6 +141,22 @@ public sealed class EssayStudyPreviewTests
         var sent=Assert.Single(fake.Bodies);Assert.Contains("Public paragraph two",sent);Assert.Contains("Public paragraph one",sent);
         Assert.DoesNotContain(secretReference,sent);Assert.DoesNotContain(secretRubric,sent);
         Assert.Equal("Manual note",(await Json(await own.GetAsync(practice)))["document"]!["selections"]![0]!["note"]!.GetValue<string>());
+        // One-time approved suggestion can arrive after another client changes the note;
+        // no advice is returned for the new revision, and neither note nor score is overwritten.
+        fake.PauseNext=true;
+        var consent2=await Json(await own.PostAsJsonAsync(practice+"/ai-preview",Preview()));
+        var token2=consent2["previewToken"]!.GetValue<string>();
+        var inflight=own.PostAsJsonAsync(practice+"/ai-dispatch",Dispatch(token2));
+        try{
+            await fake.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var revised=doc with{Selections=[new(new("m2","p2"),"evidence","Other device note")]};
+            Assert.Equal(2,(await Json(await own.PutAsJsonAsync(practice,Body(revised,1))))["revision"]!.GetValue<int>());
+        }finally{fake.Release.TrySetResult();}
+        using var stale=await inflight;
+        Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+        Assert.Contains("ESSAY_STUDY_STALE_RESULT",await stale.Content.ReadAsStringAsync());
+        Assert.Equal("Other device note",(await Json(await own.GetAsync(practice)))["document"]!["selections"]![0]!["note"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.Conflict,(await own.PostAsJsonAsync(practice+"/ai-dispatch",Dispatch(token2))).StatusCode);
         var review=Path("review","q2");
         Assert.Equal(2,(await Json(await own.GetAsync(review)))["suggestedMaterialGids"]!.AsArray().Count);
         Assert.Equal(1,(await Json(await own.PutAsJsonAsync(review,Body(doc))))["revision"]!.GetValue<int>());
@@ -156,10 +172,14 @@ public sealed class EssayStudyPreviewTests
     private sealed class FakeStudyHandler:HttpMessageHandler
     {
         public List<string> Bodies {get;}=[];
+        public bool PauseNext {get;set;}
+        public TaskCompletionSource Started {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
         {
             Assert.Equal("https://synthetic-study.invalid/v1/chat/completions",request.RequestUri!.AbsoluteUri);
             Bodies.Add(await request.Content!.ReadAsStringAsync(ct));
+            if(PauseNext){PauseNext=false;Started.TrySetResult();await Release.Task.WaitAsync(ct);}
             return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{message=new{content=JsonSerializer.Serialize(new{suggestions=new[]{"Synthetic suggestion"}})}}}})};
         }
     }

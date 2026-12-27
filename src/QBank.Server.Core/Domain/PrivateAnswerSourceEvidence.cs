@@ -10,6 +10,7 @@ namespace QBank.Server.Domain;
 public static class PrivateAnswerSourceEvidence
 {
     public const int Version=2;
+    public static IReadOnlyList<string> SupportedQuestionTypes { get; }=Array.AsReadOnly(new[]{"subjective","single","multi","judge","truefalse"});
     private static PrivatePageException Conflict()=>new(409,"PRIVATE_SNAPSHOT_CONFLICT","下载题目、真实版本或私有纸卷会话已变动；未冻结原稿");
     private static bool EqualJson(string left,string right,string fallback)
     {
@@ -104,7 +105,7 @@ public static class PrivateAnswerSourceEvidence
         var paper=await ContentStore.LoadPaperAsync(db,owner,record.PaperGid)??throw Conflict();
         var q=await ContentStore.LoadQuestionAsync(db,owner,questionGid)??throw Conflict();
         if(paper.DeletedAt!=0||!paper.Published||!paper.AllowDownload||paper.Disabled!=0||q.PaperGid!=paper.Gid||
-           q.DeletedAt!=0||q.Disabled!=0||q.Rev!=rev||q.Type!="subjective"||!double.IsFinite(q.Score)||q.Score<=0||!Matches(q,content))throw Conflict();
+           q.DeletedAt!=0||q.Disabled!=0||q.Rev!=rev||!SupportedQuestionTypes.Contains(q.Type,StringComparer.Ordinal)||!double.IsFinite(q.Score)||q.Score<=0||!Matches(q,content))throw Conflict();
         var canonical=LessonScripts.QuestionFingerprint(q);
         if(claimed!=postedHash&&claimed!=canonical)throw Conflict();
         if(snapshot is not null)

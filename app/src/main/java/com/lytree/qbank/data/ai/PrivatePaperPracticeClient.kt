@@ -14,7 +14,7 @@ import java.net.URLEncoder
 
 /** Owner-only raw bytes transport for already synchronized, explicitly untimed paper practice. */
 class PrivatePaperPracticeClient(private val context:Context) {
-    data class Capability(val pages:Int,val pageBytes:Int,val totalBytes:Long)
+    data class Capability(val pages:Int,val pageBytes:Int,val totalBytes:Long,val snapshotVersion:Int=0,val snapshotTypes:Set<String> = emptySet())
     class Target internal constructor(val session:CloudSync.Session,val owner:String,val record:String,val question:String,
         val localRecord:Long,val localQuestion:Long,val manifest:PrivateAnswerPagesClient.Manifest,val capability:Capability)
     private fun enc(s:String)=URLEncoder.encode(s,"UTF-8").replace("+","%20")
@@ -39,28 +39,53 @@ class PrivatePaperPracticeClient(private val context:Context) {
         require(j.optBoolean("enabled") && (0 until modes.length()).any{modes.getString(it)=="practice"}){"中心未开放纸质原稿"}
         val pages=j.optInt("maxPagesPerAttempt");val pageBytes=j.optInt("maxPageBytes");val total=j.optLong("maxBytesPerAttempt")
         require(pages in 1..40 && pageBytes in 1..PrivatePageOutbox.LIMIT && total>=pageBytes && total<=40L*PrivatePageOutbox.LIMIT)
-        Capability(pages,pageBytes,total)
+        val version = if(j.has("privateSnapshotVersion")) {
+            val raw=j.opt("privateSnapshotVersion") as? Number ?: error("中心原稿能力版本无效")
+            require(raw.toDouble()==raw.toInt().toDouble())
+            raw.toInt()
+        } else 0
+        val types=j.optJSONArray("authoritativeSnapshotQuestionTypes");val supported=if(types==null)emptySet() else (0 until types.length()).map{types.optString(it)}.toSet()
+        Capability(pages,pageBytes,total,version,supported)
     }
     private fun json(j:JSONObject,key:String)=when(val x=j.opt(key)){is JSONObject->x;is String->JSONObject(x);else->JSONObject()}
-    suspend fun target(recordId:Long,questionId:Long):Target=withContext(Dispatchers.IO){
+    class Verified internal constructor(val session:CloudSync.Session,val owner:String,val record:String,val question:String,val localRecord:Long,val localQuestion:Long,val capability:Capability)
+    suspend fun verifyQuestion(recordId:Long,questionId:Long):Verified=withContext(Dispatchers.IO){
         val s=CloudSync.load(context)?:error("请先连接中心");active(s);StudyWriteGate.verify(context,s)
         val cap=capability(s);val db=QBankDb.get(context)
         val local=db.recordById(recordId)?:error("记录不存在");val h=db.sessionHeader(recordId)?:error("缺少记录快照")
         require(local.isOngoing && local.scope=="private-paper" && h.sessionMode=="practice" && h.preset=="paper_practice" &&
             JSONObject(h.settingsJson).opt("timingEnabled")==false && JSONObject(h.selectionJson).optBoolean("privatePaper")){"只支持专用不限时纸质练习"}
         val questions=db.sessionQuestions(recordId);val position=questions.indexOfFirst{it.id==questionId}
-        require(position>=0 && questions[position].type==QuestionType.SUBJECTIVE)
+        require(PrivateMixedPracticeRules.supports(questions,cap,PrivateMixedPracticeRules.enabled(context))){"中心或本机未明确开放此作答类型"}
+        if(PrivateMixedPracticeRules.isMixed(questions))require(JSONObject(h.selectionJson).optInt("privateSnapshotVersion")==com.lytree.qbank.data.db.PrivateQuestionEvidence.VERSION){"旧题面不能升级生成混合卷"}
+        require(position>=0 && questions[position].type in setOf(QuestionType.SUBJECTIVE,QuestionType.SINGLE,QuestionType.MULTI,QuestionType.TRUE_FALSE))
         val q=db.gidOf("question",questionId)?:error("题目未同步");val r=db.gidOf("record",recordId)?:error("记录未同步")
         val p=db.gidOf("paper",local.paperId)?:error("试卷未同步");val record=http(s,"/v1/records/"+enc(r))
         require(record.optString("status")=="ongoing" && record.optString("clientSessionId")==h.clientSessionId &&
             record.optString("paperGid")==p && record.optString("sessionMode")=="practice" &&
             json(record,"settingsJson").opt("timingEnabled")==false && json(record,"selectionJson").optBoolean("privatePaper")){"中心并非当前纸质答卷"}
         val items=record.getJSONArray("items")
-        val fingerprint=db.recordItemJson(recordId,questionId)?.optString("contentFingerprint").orEmpty()
-        require(fingerprint.isNotBlank() && (0 until items.length()).any{val item=items.getJSONObject(it);item.optString("questionGid")==q&&item.optInt("position",-1)==position&&item.optString("contentFingerprint")==fingerprint}){"中心尚未确认历史题面"}
-        val manifest=PrivateAnswerPagesClient(context).manifest(r,q)?:error("中心未确认题面原稿目录")
+        val localItem=db.recordItemJson(recordId,questionId)?:error("本机冻结题面证据缺失")
+        val evidence=db.privateFrozenEvidence(recordId,questionId)
+        val selectedV2=JSONObject(h.selectionJson).optInt("privateSnapshotVersion")==com.lytree.qbank.data.db.PrivateQuestionEvidence.VERSION
+        if(selectedV2) {
+            require(cap.snapshotVersion==com.lytree.qbank.data.db.PrivateQuestionEvidence.VERSION &&
+                evidence!=null && evidence.download.owner==com.lytree.qbank.data.db.PrivateQuestionEvidence.Owner.of(s) &&
+                evidence.canonical.isNotBlank() && (0 until items.length()).any{
+                    com.lytree.qbank.data.db.PrivateQuestionEvidence.matchesReceipt(evidence,items.getJSONObject(it))})
+                {"中心尚未确认权威题面版本，请刷新或重新同步；不降级旧协议"}
+        }else {
+            val fingerprint=localItem.optString("contentFingerprint")
+            require(fingerprint.isNotBlank() && (0 until items.length()).any{val item=items.getJSONObject(it);item.optString("questionGid")==q&&item.optInt("position",-1)==position&&item.optString("contentFingerprint")==fingerprint&&item.optInt("privateSnapshotVersion")==0}){"中心尚未确认历史题面"}
+        }
+        Verified(s,s.baseUrl+"\n"+s.accountId,r,q,recordId,questionId,cap)
+    }
+    suspend fun target(recordId:Long,questionId:Long):Target=withContext(Dispatchers.IO){
+        val v=verifyQuestion(recordId,questionId)
+        require(QBankDb.get(context).sessionQuestions(recordId).single{it.id==questionId}.type==QuestionType.SUBJECTIVE)
+        val manifest=PrivateAnswerPagesClient(context).manifest(v.record,v.question)?:error("中心未确认题面原稿目录")
         require(manifest.frozenAt==0L && manifest.frozenAnswerRev==0){"答卷原稿已冻结"}
-        Target(s,s.baseUrl+"\n"+s.accountId,r,q,recordId,questionId,manifest,cap)
+        Target(v.session,v.owner,v.record,v.question,recordId,questionId,manifest,v.capability)
     }
     private fun path(t:Target)="/v1/records/"+enc(t.record)+"/questions/"+enc(t.question)+"/private-pages"
     suspend fun changeOrder(t:Target,placements:List<Pair<String,Int>>,expected:Int):PrivateAnswerPagesClient.Manifest=withContext(Dispatchers.IO){

@@ -63,6 +63,44 @@ public static class EssayRecitationPreviewEndpoints
     }
     private static object Dto(EssayRecitationCardRow c)=>new{c.Gid,c.RecordGid,c.QuestionGid,c.ConfigRevision,c.SourceKind,
         c.SourceRef,c.SourceRevision,c.SourceHash,c.Kind,c.Excerpt,c.Note,c.Queued,c.NextReviewAt,c.ReviewCount,c.Revision,c.CreatedAt,c.UpdatedAt};
+    /// <summary>Owner-only due queue across submitted essay attempts. Uses immutable source checks and keyset pagination.</summary>
+    public static async Task<IResult> DueQueue(HttpContext context,QBankDbContext db,IConfiguration config)
+    {
+        var owner=await Api.Auth(context.Request,db,Api.Now());if(owner is null)return Api.Unauthorized();
+        if(!Enabled(config))return Disabled();
+        context.Response.Headers.CacheControl="no-store";
+        var query=context.Request.Query;var limit=50;
+        if(query.TryGetValue("limit",out var l)&&(!int.TryParse(l,out limit)||limit is <1 or >100))return Invalid();
+        var afterGid=query["afterGid"].ToString();var afterTime=0L;
+        var hasCursor=query.ContainsKey("afterDue")||afterGid.Length>0;
+        if(hasCursor&&(!long.TryParse(query["afterDue"],out afterTime)||afterTime<0
+            ||afterGid.Length!=64||afterGid.Any(ch=>!char.IsAsciiHexDigitLower(ch))))return Invalid();
+        try
+        {
+            var now=EssayAttemptClockEndpoints.Now(context);
+            var due=from c in db.EssayRecitationCards.AsNoTracking()
+                join a in db.EssayAttempts.AsNoTracking() on new{c.AccountId,c.RecordGid} equals new{a.AccountId,a.RecordGid}
+                join r in db.Records.AsNoTracking() on c.RecordGid equals r.Gid
+                join i in db.RecordItems.AsNoTracking() on new{c.RecordGid,c.QuestionGid} equals new{i.RecordGid,i.QuestionGid}
+                where c.AccountId==owner.Id&&r.AccountId==owner.Id&&a.State==EssayAttemptSubmission.Submitted
+                    &&r.Status==SessionContract.RecordStatusDone&&c.ConfigHash==a.ConfigHash&&c.ConfigRevision==a.ConfigRevision
+                    &&c.Queued&&c.NextReviewAt<=now
+                select new{card=c,paperName=r.PaperName,mode=a.Mode,position=i.Position};
+            var total=await due.CountAsync();
+            if(hasCursor)due=due.Where(x=>x.card.NextReviewAt>afterTime||(x.card.NextReviewAt==afterTime&&x.card.Gid.CompareTo(afterGid)>0));
+            var rows=await due.OrderBy(x=>x.card.NextReviewAt).ThenBy(x=>x.card.Gid).Take(limit+1).ToListAsync();
+            var more=rows.Count>limit;
+            var selected=rows.Take(limit).ToArray();
+            foreach(var pair in selected.Select(x=>new{x.card.RecordGid,x.card.QuestionGid}).Distinct())
+                await Resolve(db,owner.Id,pair.RecordGid,pair.QuestionGid);
+            var last=selected.LastOrDefault();
+            return Results.Json(new{schemaVersion=1,serverNow=now,totalDue=total,hasMore=more,
+                next=more&&last!=null?new{afterDue=last.card.NextReviewAt,afterGid=last.card.Gid}:null,
+                entries=selected.Select(x=>new{card=Dto(x.card),x.paperName,x.mode,x.position})},JsonSerializerOptions.Web);
+        }
+        catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
+        catch(JsonException){return Conflict();}
+    }
     public static IEndpointRouteBuilder MapEssayRecitationPreviewEndpoints(this IEndpointRouteBuilder app,string routePattern=Root)
     {
         app.MapGet(routePattern,async(HttpContext context,QBankDbContext db,string recordGid,string questionGid,IConfiguration config)=>

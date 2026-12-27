@@ -164,6 +164,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         StudyStore.createSchema(db)
         PaceStore.createSchema(db)
         ContrastStore.createSchema(db)
+        PrivateQuestionEvidence.createSchema(db)
     }
 
     /**
@@ -299,6 +300,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 31 && newVersion >= 31) StudyStore.createLegacySchema(db)
         if (oldVersion < 32 && newVersion >= 32) PaceStore.createSchema(db)
         if (oldVersion < 33 && newVersion >= 33) ContrastStore.createSchema(db)
+        if (oldVersion < 34 && newVersion >= 34) PrivateQuestionEvidence.createSchema(db)
     }
 
     private fun createV29History(db: SQLiteDatabase) {
@@ -2756,6 +2758,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         setTitle: String = "",
         manifestJson: String = "{}",
         mediaUrls: List<String> = emptyList(),
+        privateEvidence: List<PrivateQuestionEvidence.Download> = emptyList(),
     ): Long {
         require(paper.gid.isNotBlank()) { "离线包缺少 paper gid" }
         val db = writableDatabase
@@ -2796,6 +2799,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 db.insert("papers", null, values)
             }
             ensureGid(db, "paper", paperId, paper.gid)
+            require(privateEvidence.all { it.paper==paper.gid } &&
+                privateEvidence.map { it.question }.distinct().size==privateEvidence.size &&
+                privateEvidence.map { it.owner }.distinct().size<=1)
+            val sourceByGid=privateEvidence.associateBy { it.question }
+            PrivateQuestionEvidence.clearDownload(db,paperId)
 
             val oldQuestions = ArrayList<OldQuestionRow>()
             db.rawQuery(
@@ -2846,7 +2854,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     }
                     if (qid <= 0) return@forEachIndexed
                     used.add(qid)
-                    ensureGid(db, "question", qid, question.gid)
+                    val installedGid=ensureGid(db, "question", qid, question.gid)
+                    sourceByGid[question.gid]?.let { source ->
+                        require(installedGid==source.question &&
+                            questionSnapshot(com.lytree.qbank.data.cloud.CloudSync.toQuestion(JSONObject(source.snapshot))).toString()==questionSnapshot(question).toString())
+                        PrivateQuestionEvidence.install(db,paperId,qid,source,PrivateQuestionEvidence.hash(questionSnapshot(question).toString()))
+                    }
                     db.insertWithOnConflict(
                         "paper_questions", null,
                         ContentValues().apply {
@@ -2908,6 +2921,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         db.beginTransaction()
         try {
             val paperId = rowIdByGid(db, "papers", "paper", paperGid) ?: return false
+            PrivateQuestionEvidence.clearDownload(db,paperId)
             // 保留挂载关系与题目行（记录/收藏/笔记都挂在题目 id 上），只把正文停用；
             // 这样重新下载时仍能按 gid 复用旧题行，学习数据不会换一批 id 后失联。
             db.execSQL(
@@ -4210,8 +4224,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         profileSnapshot: String = "",
         items: List<SessionItemSpec> = emptyList(),
         originalQuestions: List<Question> = emptyList(),
+        privateEvidenceOwner: PrivateQuestionEvidence.Owner? = null,
     ): Long {
         val db = writableDatabase
+        require((runCatching { JSONObject(selectionJson).optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION }.getOrDefault(false)) == (privateEvidenceOwner != null))
+        if(privateEvidenceOwner!=null) require(items.isNotEmpty()&&originalQuestions.size==items.size)
         // 「查有没有 + 没有就插」放进同一个事务：答题页与分屏页先后进入同一份卷时，
         // 不会各建一条未完成记录
         db.beginTransaction()
@@ -4236,6 +4253,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
             }
             if (existing != null) {
+                if(privateEvidenceOwner!=null)require(
+                    runCatching{JSONObject(sessionHeader(existing)?.selectionJson?:"{}").optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION}.getOrDefault(false) &&
+                    privateEvidenceOwned(existing,privateEvidenceOwner)){"旧答卷不能补写权威题面证据"}
                 db.setTransactionSuccessful()
                 return existing
             }
@@ -4272,6 +4292,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             if (items.isNotEmpty()) {
                 insertSessionItems(db, id, items, startedAt)
                 originalQuestions.forEach { q -> setInitialSnapshot(db, id, q.id, q) }
+                privateEvidenceOwner?.let { owner -> freezePrivateEvidence(db,id,paperId,scope,settingsJson,selectionJson,items,owner) }
                 db.execSQL(
                     "UPDATE records SET content_fingerprint = ?, has_question_snapshot = 1 WHERE id = ?",
                     arrayOf(sessionFingerprint(db, id), id),
@@ -4281,6 +4302,53 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             return id
         } finally {
             db.endTransaction()
+        }
+    }
+
+    /** A v2 session is created only after all original snapshots have been copied in this transaction. */
+    private fun freezePrivateEvidence(db: SQLiteDatabase,rid:Long,paperId:Long,scope:String,settings:String,selection:String,
+                                      items:List<SessionItemSpec>,owner:PrivateQuestionEvidence.Owner) {
+        require(scope=="private-paper" && JSONObject(settings).opt("timingEnabled")==false)
+        val paper=gidInTx(db,"paper",paperId)
+        val record=gidInTx(db,"record",rid)
+        val selectionDoc=JSONObject(selection)
+        require(selectionDoc.optBoolean("privatePaper"))
+        val selected=selectionDoc.getJSONArray("questionGids")
+        val actual=db.rawQuery("""SELECT q.id FROM paper_questions pq JOIN questions q ON q.id=pq.question_id
+            WHERE pq.paper_id=? AND IFNULL(q.disabled,0)=0 ORDER BY pq.position,q.id""",arrayOf(paperId.toString())).use{c->
+            buildList {while(c.moveToNext())add(c.getLong(0))}
+        }
+        require(actual==items.map{it.questionId}){"权威原稿记录须选择完整下载试卷"}
+        require(paper.isNotBlank()&&record.isNotBlank()&&items.size==selected.length()&&items.map{it.questionId}.distinct().size==items.size)
+        items.forEachIndexed { i,item ->
+            val question=gidInTx(db,"question",item.questionId)
+            require(item.sourcePaperId==paperId && question==selected.getString(i))
+            val localHash=db.rawQuery("SELECT * FROM session_questions WHERE record_id=? AND id=?",arrayOf(rid.toString(),item.questionId.toString())).use{c->
+                require(c.moveToFirst());val q=readQuestion(c)
+                require(q.gid==question && (q.type==QuestionType.SUBJECTIVE || com.lytree.qbank.data.ai.PrivateMixedPracticeRules.enabled(syncContext) && q.type in setOf(QuestionType.SINGLE,QuestionType.MULTI,QuestionType.TRUE_FALSE))){"混合权威题面未开放或题型不支持"}
+                PrivateQuestionEvidence.hash(questionSnapshot(q).toString())
+            }
+            PrivateQuestionEvidence.freeze(db,owner,paperId,item.questionId,paper,question,rid,record,i,localHash)
+        }
+    }
+
+    fun privateFrozenEvidence(recordId:Long,questionId:Long)=PrivateQuestionEvidence.frozen(readableDatabase,recordId,questionId)
+    fun acknowledgePrivateEvidence(recordId:Long,questionId:Long,owner:PrivateQuestionEvidence.Owner,receipt:JSONObject?)=
+        PrivateQuestionEvidence.acknowledge(writableDatabase,recordId,questionId,owner,receipt)
+
+    /** Missing/cross-account provenance must never result in a legacy upload of a v2 session. */
+    fun privateEvidenceOwned(recordId:Long,owner:PrivateQuestionEvidence.Owner?):Boolean {
+        val header=sessionHeader(recordId)?:return true
+        val selection=runCatching{JSONObject(header.selectionJson)}.getOrNull()
+        val v2=selection?.optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION
+        if(!v2)return selection?.has("privateSnapshotVersion")!=true && !readableDatabase.rawQuery(
+            "SELECT 1 FROM private_session_question_evidence WHERE record_id=? LIMIT 1",arrayOf(recordId.toString())
+        ).use{it.moveToFirst()}
+        val items=listSessionItems(recordId)
+        val record=gidOf("record",recordId)?:return false
+        return owner!=null && items.isNotEmpty() && items.all { item ->
+            val f=privateFrozenEvidence(recordId,item.questionId)
+            f!=null && f.download.owner==owner && f.record==record && f.position==item.position
         }
     }
 
@@ -6533,13 +6601,28 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             .put("sourcePaperNameSnapshot", dbPaperName(item.sourcePaperId))
             .put("sourcePaperKindSnapshot", item.paperKindSnapshot)
             .put("sourceProfileSnapshot", item.profileSnapshot)
+        val evidence=privateFrozenEvidence(recordId,questionId)
+        val selection=runCatching{JSONObject(sessionHeader(recordId)?.selectionJson?:"{}")}.getOrNull()
+        val v2=selection?.optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION
+        if(!v2&&(evidence!=null||selection?.has("privateSnapshotVersion")==true))return null
         readableDatabase.rawQuery("SELECT * FROM session_questions WHERE record_id = ? AND id = ?",
             arrayOf(recordId.toString(), questionId.toString())).use { c ->
             if (c.moveToFirst()) {
                 val snapshot=questionSnapshot(readQuestion(c))
-                body.put("questionSnapshot",snapshot)
-                if(recordById(recordId)?.scope=="private-paper") body.put("contentFingerprint",com.lytree.qbank.data.ai.AiSuggestion.answerFingerprint(snapshot.toString()))
-            }
+                if(v2) {
+                    if(evidence==null || evidence.record!=recordGid || evidence.download.question!=questionGid ||
+                        evidence.position!=item.position || evidence.download.paper!=gidOf("paper",item.sourcePaperId) ||
+                        evidence.localHash!=PrivateQuestionEvidence.hash(snapshot.toString()))return null
+                    val raw=JSONObject(evidence.download.snapshot)
+                    body.put("questionSnapshot",raw).put("privateSnapshotVersion",PrivateQuestionEvidence.VERSION)
+                        .put("sourceScopeKey","private-paper").put("sourceQuestionRev",evidence.download.revision)
+                        .put("sourceSubjectSnapshot",raw.optString("subject"))
+                        .put("contentFingerprint",evidence.canonical.ifBlank{PrivateQuestionEvidence.hash(raw.toString())})
+                } else {
+                    body.put("questionSnapshot",snapshot)
+                    if(recordById(recordId)?.scope=="private-paper") body.put("contentFingerprint",com.lytree.qbank.data.ai.AiSuggestion.answerFingerprint(snapshot.toString()))
+                }
+            } else if(v2)return null
         }
         val sourcePaperGid = if (item.sourcePaperId > 0) gidOf("paper", item.sourcePaperId).orEmpty() else ""
         if (sourcePaperGid.isNotBlank()) body.put("sourcePaperGid", sourcePaperGid)
@@ -6929,7 +7012,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v28：`papers.sort_order` 保存目录中的工作表次序，NULL 表示尚未刷新目录。
          */
-        const val DB_VERSION = 33
+        const val DB_VERSION = 34
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

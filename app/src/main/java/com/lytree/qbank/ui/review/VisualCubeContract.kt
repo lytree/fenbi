@@ -72,11 +72,12 @@ internal object VisualCubeContract {
         JSONObject(s)
     }.getOrNull()
 
-    fun capable(body:String):Boolean {
+    fun capable(body:String):Boolean = supportsKind(body,"cube-net")
+    fun supportsKind(body:String,kind:String):Boolean {
         val j=strictObject(body,2048)?:return false
         val kinds=j.optJSONArray("kinds")?:return false
         return exact(j,"enabled","schemaVersion","kinds")&&j.opt("enabled")==true&&integer(j,"schemaVersion")==1L&&
-            kinds.length() in 1..8&&(0 until kinds.length()).all{kinds.opt(it) is String}&&(0 until kinds.length()).any{kinds.optString(it)=="cube-net"}
+            kinds.length() in 1..8&&(0 until kinds.length()).all{kinds.opt(it) is String}&&(0 until kinds.length()).any{kinds.optString(it)==kind}
     }
     fun response(raw:String,b:Binding):Scene? {
         if(!validBinding(b))return null

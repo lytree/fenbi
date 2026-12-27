@@ -2,7 +2,8 @@
 import { computed, defineComponent, onMounted, ref, watch, type PropType } from 'vue'
 import { loadServerSession,ServerRequestError } from '../../shared/api/server-api'
 import EssayAttemptPreview from './EssayAttemptPreview'
-import {essayRequest,type EssayAccess} from '../../features/learning/essay-client'
+import EssayRecitationQueue from './EssayRecitationQueue'
+import {essayCapability,essayRequest,type EssayAccess} from '../../features/learning/essay-client'
 type Paper={paperGid:string;name:string;publishedRevision:number;durationMinutes:number;questions:{questionGid:string;position:number;kind:string;fullCentipoints:number}[]}
 type Attempt={recordGid:string;paperGid:string;name:string;mode:string;state:string;startedAt:number;deadlineAt:number;revision:number}
 type Catalog={papers:Paper[];attempts:Attempt[];serverNow:number}
@@ -11,14 +12,15 @@ export default defineComponent({
  name:'EssayCatalogPreview',props:{access:{type:String as PropType<EssayAccess>,default:'editor'},initialRecordGid:{type:String,default:''},onRecordChange:Function},
  setup(p){
   const catalog=ref<Catalog|null>(null),selected=ref(''),mode=ref('simulation'),ids=ref<string[]>([]),record=ref(p.initialRecordGid),busy=ref(false),error=ref(''),pending=ref<Start|null>(null)
+  const queueAvailable=ref(false)
   const stats=ref<{modes:{mode:string;attempts:number;submitted:number;active:number}[];summary:{mode:string;questions:number;pending:number;confirmed:number;confirmedScore:number;confirmedFull:number;full:number}[]}|null>(null)
   const paper=computed(()=>catalog.value?.papers.find(p=>p.paperGid===selected.value))
   const session=()=>{const s=loadServerSession();if(!s)throw Error('请先登录测试服务');return s}
   const key=()=>{const s=session();return 'fenbi-essay-start:'+JSON.stringify([p.access,s.baseUrl,s.accountId||s.identifier])}
   const api=<T,>(path:string,body?:Start)=>essayRequest<T>(session(),p.access,path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined)
   const run=async(fn:()=>Promise<void>)=>{if(busy.value)return;busy.value=true;error.value=''
-   try{await fn()}catch(e){if(p.access==='client'&&e instanceof ServerRequestError&&[401,403,503].includes(e.status)){catalog.value=null;stats.value=null}error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false}}
-  const reload=async()=>{catalog.value=await api<Catalog>('/catalog');if(p.access==='client')stats.value=await api<NonNullable<typeof stats.value>>('/statistics');if(!paper.value&&!pending.value){selected.value=catalog.value.papers[0]?.paperGid??'';ids.value=[]}}
+   try{await fn()}catch(e){if(p.access==='client'&&e instanceof ServerRequestError&&[401,403,503].includes(e.status)){catalog.value=null;stats.value=null;queueAvailable.value=false}error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false}}
+  const reload=async()=>{catalog.value=await api<Catalog>('/catalog');if(p.access==='client'){stats.value=await api<NonNullable<typeof stats.value>>('/statistics');queueAvailable.value=(await essayCapability(session()))?.recitationQueue===true};if(!paper.value&&!pending.value){selected.value=catalog.value.papers[0]?.paperGid??'';ids.value=[]}}
   onMounted(()=>void run(async()=>{try{const x=sessionStorage.getItem(key());if(x)pending.value=JSON.parse(x) as Start}catch{}await reload()}))
   const open=(id:string)=>{record.value=id;p.onRecordChange?.(id);if(!id)void run(reload)}
   watch(()=>p.initialRecordGid,id=>{if(record.value!==id){record.value=id;if(!id)void run(reload)}})
@@ -34,7 +36,7 @@ export default defineComponent({
    <main class="essay-attempt-preview"><header><b>申论训练{p.access==="editor"?" · 专用隔离目录":""}</b><small>{p.access==="editor"?"正式入口未开放":"专项练习与整卷模拟"}</small></header>
     {error.value?<p role="alert">{error.value}</p>:null}
     <button class="ghost sm" disabled={busy.value} onClick={()=>void run(reload)}>刷新目录</button>
-    {stats.value?<section class="spec-section essay-stats"><b>专项成绩统计</b><div>{["practice","simulation"].map(mode=>{const a=stats.value!.modes.find(x=>x.mode===mode),g=stats.value!.summary.find(x=>x.mode===mode);return <article key={mode}><b>{mode==="practice"?"专项练习":"整卷模拟"}</b><p>尝试 {a?.attempts??0} · 已交卷 {a?.submitted??0} · 待复核 {g?.pending??0}</p><p>人工已确认 {g?.confirmed??0} 题 · 已确认分 {g?.confirmedScore??0}/{g?.confirmedFull??0}</p></article>})}</div></section>:null}{catalog.value?<><section class="spec-section"><b>选择已发布配置</b>
+    {stats.value?<section class="spec-section essay-stats"><b>专项成绩统计</b><div>{["practice","simulation"].map(mode=>{const a=stats.value!.modes.find(x=>x.mode===mode),g=stats.value!.summary.find(x=>x.mode===mode);return <article key={mode}><b>{mode==="practice"?"专项练习":"整卷模拟"}</b><p>尝试 {a?.attempts??0} · 已交卷 {a?.submitted??0} · 待复核 {g?.pending??0}</p><p>人工已确认 {g?.confirmed??0} 题 · 已确认分 {g?.confirmedScore??0}/{g?.confirmedFull??0}</p></article>})}</div></section>:null}{queueAvailable.value?<EssayRecitationQueue onOpenRecord={open}/>:null}{catalog.value?<><section class="spec-section"><b>选择已发布配置</b>
       <select class="field" aria-label="申论试卷" disabled={!!pending.value} value={selected.value} onChange={e=>{selected.value=(e.target as HTMLSelectElement).value;ids.value=[]}}>
        {catalog.value.papers.map(p=><option value={p.paperGid}>{p.name} · 配置 v{p.publishedRevision}</option>)}</select>
       <label>训练方式<select class="field" disabled={!!pending.value} value={mode.value} onChange={e=>mode.value=(e.target as HTMLSelectElement).value}>

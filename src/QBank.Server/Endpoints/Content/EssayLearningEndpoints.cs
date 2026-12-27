@@ -19,7 +19,7 @@ public static class EssayLearningEndpoints
             context.Response.Headers.CacheControl="no-store";
             var enabled=Enabled(config);
             return Results.Json(new{schemaVersion=1,enabled,scope="essay-training-v1",serverAuthority=true,
-                practice=enabled,simulation=enabled,privatePages=enabled,study=enabled,grading=enabled,recitation=enabled,statistics=enabled,
+                practice=enabled,simulation=enabled,privatePages=enabled,study=enabled,grading=enabled,recitation=enabled,statistics=enabled,recitationQueue=enabled,
                 studyAi=enabled&&config.GetValue<bool>("Training:EnableEssayStudyAiDispatch")});
         });
         var group=app.MapGroup("/v1/client");
@@ -37,6 +37,7 @@ public static class EssayLearningEndpoints
         group.MapEssayGradingPreviewEndpoints(root+"/{recordGid}/questions/{questionGid}/grading");
         group.MapEssayLearningGradingJobs(root+"/grading/jobs");
         group.MapGet(root+"/statistics",Statistics);
+        group.MapGet(root+"/recitation-queue",EssayRecitationPreviewEndpoints.DueQueue);
         return app;
     }
 

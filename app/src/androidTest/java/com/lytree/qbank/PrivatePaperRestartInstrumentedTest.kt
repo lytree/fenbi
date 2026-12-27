@@ -72,7 +72,12 @@ class PrivatePaperRestartInstrumentedTest {
     @Test fun stageWithRealSystemDocumentsPicker(){
         guarded("stage");assertNull(CloudSync.savedIdentity(ctx))
         val s=runBlocking{CloudSync.login(ctx,base,args.getString("identifier")!!,args.getString("password")!!)}
-        val pid=runBlocking{val catalog=CloudSync.pullCatalog(s);db.applyCatalog(catalog);db.installPaperPackage(CloudSync.fetchPaper(s,"qa-paper").paper)}
+        val pid=runBlocking{val catalog=CloudSync.pullCatalog(s);db.applyCatalog(catalog)
+            val repository=com.lytree.qbank.data.offline.PaperDownloads.bindSession(ctx,s)
+            requireNotNull(repository.enqueuePaper("qa-paper"))
+            kotlinx.coroutines.withTimeout(60_000){repository.awaitIdle(listOf("qa-paper"))}
+            require(db.findDownloadTask("qa-paper")?.state==com.lytree.qbank.data.offline.DownloadTask.STATE_DOWNLOADED)
+            requireNotNull(db.paperIdByGid("qa-paper"))}
         val a=openPaper(pid)
         UiTestSync.visible(UiSelector().textContains("中心已接收 0/0"),"中心已确认真实记录")
         val rid=db.findOngoingSessionForLaunch(pid,"private-paper","practice","paper_practice")!!.first

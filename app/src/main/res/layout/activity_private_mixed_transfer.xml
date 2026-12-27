@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/FbPage">
+    <com.lytree.qbank.ui.widget.FbTitleBar android:id="@+id/titleBar" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="@dimen/fb_content_padding_h" android:paddingVertical="@dimen/fb_space_12">
+            <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/fb_text_secondary" android:accessibilityLiveRegion="polite"/>
+            <TextView android:id="@+id/description" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/fb_text_body" android:layout_marginTop="@dimen/fb_space_12" android:textSize="14sp" android:textIsSelectable="true"/>
+            <LinearLayout android:id="@+id/exportPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                <EditText android:id="@+id/targetCenter" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="目标中心 ID" android:inputType="textNoSuggestions" android:maxLength="256" android:singleLine="true"/>
+                <EditText android:id="@+id/targetAccount" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="目标账号 ID" android:inputType="textNoSuggestions" android:maxLength="256" android:singleLine="true"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/grade" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="中心正式判分" android:visibility="gone"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/export" style="@style/FbPrimaryButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导出完整混合卷 ZIP"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/saveDownload" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="保存已核验签名包到下载目录" android:visibility="gone"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/discardExport" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="取消保存签名包" android:visibility="gone"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/importPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                <com.google.android.material.button.MaterialButton android:id="@+id/pick" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="选择完整混合卷 ZIP"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/cancel" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="取消选择"/>
+                <com.google.android.material.button.MaterialButton android:id="@+id/commit" style="@style/FbPrimaryButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="预检后导入整卷" android:enabled="false"/>
+            </LinearLayout>
+            <com.google.android.material.button.MaterialButton android:id="@+id/refresh" style="@style/FbGhostButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="重新核对中心"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

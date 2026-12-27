@@ -13,23 +13,34 @@ public static class PrivateAnswerRecordTransferEndpoints
     private const string TicketHeader="X-Private-Transfer-Preview";
     public static IEndpointRouteBuilder MapPrivateAnswerRecordTransferEndpoints(this IEndpointRouteBuilder app)
     {
+        MapVersion(app,false);
+        MapVersion(app,true);
+        return app;
+    }
+    private static void MapVersion(IEndpointRouteBuilder app,bool mixed)
+    {
+        var route=mixed?"/v1/private-mixed-record-transfers":Route;
+        var version=mixed?PrivateAnswerRecordTransfer.MixedSchemaVersion:PrivateAnswerRecordTransfer.SchemaVersion;
         var slots=PrivateAnswerPackageEndpoints.GetPackageSlots(app);
         var key=RandomNumberGenerator.GetBytes(32);
         var used=new Dictionary<string,long>(StringComparer.Ordinal);
-        app.MapGet(Route+"/status",async(HttpRequest request,QBankDbContext db)=>
+        app.MapGet(route+"/status",async(HttpRequest request,QBankDbContext db)=>
         {
             PrivateHeaders(request);
             if(await Api.Auth(request,db,Api.Now()) is null)return Api.Unauthorized();
-            return Results.Json(new {enabled=Enabled(request),schemaVersion=PrivateAnswerRecordTransfer.SchemaVersion,
-                archiveType=PrivateAnswerRecordTransfer.ArchiveType,maxQuestions=PrivateAnswerRecordTransfer.MaxQuestions,
+            return Results.Json(new {enabled=Enabled(request,mixed),schemaVersion=version,
+                archiveType=PrivateAnswerRecordTransfer.ArchiveTypeFor(version),maxQuestions=PrivateAnswerRecordTransfer.MaxQuestions,
                 maxArchiveBytes=PrivateAnswerPackage.MaxArchiveBytes,requiresPinnedSourceKey=true,requiresExplicitAccountMapping=true,
-                requiresExactExistingPaper=true,requiresCompletePages=true,ordinaryUntimedSubjectiveOnly=true,
+                requiresExactExistingPaper=true,requiresCompletePages=true,ordinaryUntimedSubjectiveOnly=!mixed,ordinaryUntimedMixedOnly=mixed,
+                supportedQuestionTypes=mixed?new[]{"subjective","single","multi","judge","truefalse"}:new[]{"subjective"},requiresServerGradeEvidence=mixed,
+                supportsAndroidAuthoritativeSource=Enabled(request,mixed)&&PrivateAnswerRecordTransfer.AndroidAuthoritativeEnabled(Config(request)),
+                supportsTimedOrdinary=false,timedOrdinaryUnavailableReason="SERVER_DEADLINE_EVIDENCE_UNAVAILABLE",
                 supportsManagedEssay=false,supportsMedia=false,supportsRubric=false,supportsAiSuggestion=false,
                 createsNewCompleteRecordOnly=true,previewTicketRequired=true});
         });
-        app.MapPost(Route+"/export/{recordGid}",async(HttpRequest request,QBankDbContext db,string recordGid)=>
+        app.MapPost(route+"/export/{recordGid}",async(HttpRequest request,QBankDbContext db,string recordGid)=>
         {
-            var(owner,error)=await Authorize(request,db);if(error is not null)return error;
+            var(owner,error)=await Authorize(request,db,mixed);if(error is not null)return error;
             var json=await Api.ReadJson(request,4096);
             if(json is not {ValueKind:System.Text.Json.JsonValueKind.Object} body)return Api.Error(400,"PRIVATE_RECORD_TRANSFER_INVALID","请选择目标中心和账号");
             var targetCenter=Api.Text(body,"targetCenterId");var targetAccount=Api.Text(body,"targetAccountId");
@@ -39,22 +50,21 @@ public static class PrivateAnswerRecordTransferEndpoints
             {
                 await using var tx=await db.Database.BeginTransactionAsync(ct);
                 await StudySync.LockOwnerAsync(db,owner!);
-                var zip=await PrivateAnswerRecordTransfer.ExportAsync(db,Config(request),owner!,recordGid,targetCenter,targetAccount,Api.Now(),ct);
+                var zip=await PrivateAnswerRecordTransfer.ExportAsync(db,Config(request),owner!,recordGid,targetCenter,targetAccount,Api.Now(),ct,version);
                 await tx.CommitAsync(ct);
                 request.HttpContext.Response.Headers[ShaHeader]=PrivateAnswerPages.Fingerprint(zip);
-                return Results.File(zip,MediaType,"fenbi-private-record-transfer-v3.zip");
+                return Results.File(zip,MediaType,mixed?"fenbi-private-mixed-record-transfer-v4.zip":"fenbi-private-record-transfer-v3.zip");
             }
             catch(PrivatePageException e){return Failure(e);}
             catch(DbUpdateException){return Conflict();}
             finally{slots.Release();}
         });
-        app.MapPost(Route+"/preview",(HttpRequest request,QBankDbContext db)=>Import(request,db,false,slots,key,used));
-        app.MapPost(Route+"/import",(HttpRequest request,QBankDbContext db)=>Import(request,db,true,slots,key,used));
-        return app;
+        app.MapPost(route+"/preview",(HttpRequest request,QBankDbContext db)=>Import(request,db,false,slots,key,used,mixed,version));
+        app.MapPost(route+"/import",(HttpRequest request,QBankDbContext db)=>Import(request,db,true,slots,key,used,mixed,version));
     }
-    private static async Task<IResult> Import(HttpRequest request,QBankDbContext db,bool commit,SemaphoreSlim slots,byte[] key,Dictionary<string,long> used)
+    private static async Task<IResult> Import(HttpRequest request,QBankDbContext db,bool commit,SemaphoreSlim slots,byte[] key,Dictionary<string,long> used,bool mixed,int version)
     {
-        var(owner,error)=await Authorize(request,db);if(error is not null)return error;
+        var(owner,error)=await Authorize(request,db,mixed);if(error is not null)return error;
         if(request.ContentType!=MediaType)return Api.Error(415,"PRIVATE_RECORD_TRANSFER_FORMAT","仅支持专用完整答卷 ZIP");
         if(commit&&(!Confirmed(request,ShaHeader)||!Confirmed(request,CommitmentHeader)||
             !request.Headers.TryGetValue(TicketHeader,out var ticket)||ticket.Count!=1))
@@ -73,7 +83,7 @@ public static class PrivateAnswerRecordTransferEndpoints
                 if(buffer.Length+n>PrivateAnswerPackage.MaxArchiveBytes)return TooLarge();
                 await buffer.WriteAsync(chunk.AsMemory(0,n),ct);
             }
-            var parsed=await PrivateAnswerRecordTransfer.ParseAsync(buffer.ToArray(),Config(request),owner!,Api.Now(),ct);
+            var parsed=await PrivateAnswerRecordTransfer.ParseAsync(buffer.ToArray(),Config(request),owner!,Api.Now(),ct,version);
             if(commit&&(request.Headers[ShaHeader].ToString()!=parsed.Package.Sha256||request.Headers[CommitmentHeader].ToString()!=parsed.CommitmentFingerprint))
                 return Api.Error(409,"PRIVATE_RECORD_TRANSFER_PREVIEW_CHANGED","完整包或冻结承诺变化");
             var token=request.Headers[TicketHeader].ToString();var now=Api.Now();long expiry=0;
@@ -109,23 +119,23 @@ public static class PrivateAnswerRecordTransferEndpoints
         finally{slots.Release();}
     }
     private static IConfiguration Config(HttpRequest request)=>request.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
-    private static bool Enabled(HttpRequest request)
+    private static bool Enabled(HttpRequest request,bool mixed)
     {
         var c=Config(request);
         return bool.TryParse(c["Training:EnablePrivateAnswerPages"],out var pages)&&pages&&
             bool.TryParse(c["Training:EnablePrivateAnswerTransfers"],out var transfer)&&transfer&&
-            bool.TryParse(c["Training:EnablePrivateRecordTransfers"],out var enabled)&&enabled;
+            bool.TryParse(c[mixed?"Training:EnablePrivateMixedRecordTransfers":"Training:EnablePrivateRecordTransfers"],out var enabled)&&enabled;
     }
     private static void PrivateHeaders(HttpRequest request)
     {
         request.HttpContext.Response.Headers.CacheControl="private, no-store";
         request.HttpContext.Response.Headers["X-Content-Type-Options"]="nosniff";
     }
-    private static async Task<(string? Owner,IResult? Error)> Authorize(HttpRequest request,QBankDbContext db)
+    private static async Task<(string? Owner,IResult? Error)> Authorize(HttpRequest request,QBankDbContext db,bool mixed)
     {
         PrivateHeaders(request);var account=await Api.Auth(request,db,Api.Now());
         if(account is null)return(null,Api.Unauthorized());
-        if(!Enabled(request))return(null,Api.Error(503,"FEATURE_DISABLED","完整签名答卷联合迁移尚未启用"));
+        if(!Enabled(request,mixed))return(null,Api.Error(503,"FEATURE_DISABLED","完整签名答卷联合迁移尚未启用"));
         return(account.Id,null);
     }
     private static bool Confirmed(HttpRequest request,string name)=>request.Headers.TryGetValue(name,out var value)&&value.Count==1&&

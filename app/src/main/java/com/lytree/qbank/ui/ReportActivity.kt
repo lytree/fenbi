@@ -362,6 +362,16 @@ class ReportActivity : AppCompatActivity() {
     }
     private fun renderReport(record: ExamRecord) {
         attachPaceReport(record)
+        if(record.isDone&&record.results.any{it.question.type==com.lytree.qbank.data.model.QuestionType.SUBJECTIVE}&&record.results.any{it.question.type.objective}&&com.lytree.qbank.ui.record.PrivateMixedTransferActivity.enabled(this)){
+            lifecycleScope.launch {
+                val gid=withContext(Dispatchers.IO){db.gidOf("record",record.id)?:record.gid}
+                if(gid.isNotBlank()&&com.lytree.qbank.ui.record.PrivateMixedTransferActivity.available(this@ReportActivity,true)&&!isDestroyed&&!isFinishing){
+                    binding.titleBar.addTextAction("签名卷"){
+                        startActivity(com.lytree.qbank.ui.record.PrivateMixedTransferActivity.intent(this@ReportActivity,gid))
+                    }
+                }
+            }
+        }
         lifecycleScope.launch {
             if(com.lytree.qbank.ui.paper.StudyExportHost.capability(this@ReportActivity) && !isDestroyed && !isFinishing){
                 val gid=withContext(Dispatchers.IO){db.gidOf("record",recordId)}

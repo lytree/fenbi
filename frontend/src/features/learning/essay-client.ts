@@ -1,7 +1,7 @@
 import {loadServerSession,request,type ServerSession} from '../../shared/api/server-api'
 import {assertStudyRecovery,recoveryWitness} from './study-recovery'
 export type EssayAccess='editor'|'client'
-export type EssayCapabilities={schemaVersion:1;scope:'essay-training-v1';enabled:boolean;serverAuthority:boolean;practice:boolean;simulation:boolean;privatePages:boolean;study:boolean;grading:boolean;recitation:boolean;statistics:boolean;studyAi:boolean}
+export type EssayCapabilities={schemaVersion:1;scope:'essay-training-v1';enabled:boolean;serverAuthority:boolean;practice:boolean;simulation:boolean;privatePages:boolean;study:boolean;grading:boolean;recitation:boolean;statistics:boolean;studyAi:boolean;recitationQueue?:boolean}
 export const essayRoot=(access:EssayAccess)=>'/v1/'+access+'/essay-attempts'
 export function supportsEssay(value:unknown):value is EssayCapabilities{
  const x=value as Partial<EssayCapabilities>|null

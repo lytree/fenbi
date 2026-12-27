@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:paddingTop="@dimen/fb_space_8">
+    <TextView android:id="@+id/pageTitle" android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:textColor="@color/fb_text_body"
+        android:textSize="14sp" android:paddingEnd="@dimen/fb_space_8"/>
+    <com.google.android.material.button.MaterialButton android:id="@+id/pageAction" style="@style/FbGhostButton"
+        android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="88dp"
+        android:text="编辑" android:visibility="gone"/>
+</LinearLayout>

@@ -763,7 +763,8 @@ public static class SyncPush
                 if(existing is null&&await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0))
                     return PushRejected(index,"PRIVATE_TRANSFER_RECORD_LOCKED","已迁入冻结答卷不能新增答案");
                 // Once the private original is bound, legacy answer upserts must not replace it or its report.
-                if (existing is not null && await PrivateAnswerPages.IsBoundAsync(db, account.Id, recordGid, gid))
+                if (existing is not null && (await PrivateAnswerPages.IsBoundAsync(db, account.Id, recordGid, gid)||
+                    await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0)))
                 {
                     if (PrivateAnswerPages.SameBoundAnswer(existing,payload))
                         return new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing));

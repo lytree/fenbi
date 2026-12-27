@@ -276,6 +276,11 @@
                 style="@style/PracticeAiButton"
                 android:visibility="gone"
                 android:text="空间复盘" />
+            <TextView
+                android:id="@+id/btnMeshReview"
+                style="@style/PracticeAiButton"
+                android:visibility="gone"
+                android:text="空间网格复盘" />
         </LinearLayout>
     </FrameLayout>
 

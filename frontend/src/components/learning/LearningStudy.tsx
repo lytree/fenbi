@@ -374,6 +374,7 @@ export default defineComponent({
           ) : null}
 
           {tab.value==='records'&&<PrivateRecordTransferPanel mode="import" onImported={()=>void loadRecords()}/>}
+          {tab.value==='records'&&<PrivateRecordTransferPanel version={4} mode="import" onImported={()=>void loadRecords()}/>}
           {tab.value === 'records' ? (
             <LearningRecordsPanel retainView={props.embeddedNavigation}
               records={records.value}

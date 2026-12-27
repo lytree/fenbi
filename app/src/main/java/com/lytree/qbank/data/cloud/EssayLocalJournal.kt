@@ -49,6 +49,12 @@ internal class EssayLocalJournal(private val context:Context,private val session
     fun save(record:String,q:String,d:LocalDraft){require(d.text.length<=120000&&d.text.toByteArray(Charsets.UTF_8).size<=256*1024&&d.attemptRev>=0&&d.draftRev>=0)
         write(ref(record,q),JSONObject().put("text",d.text).put("attemptRev",d.attemptRev).put("draftRev",d.draftRev))}
     fun clearIf(record:String,q:String,d:LocalDraft)=synchronized(gate){if(draft(record,q)==d)clear(ref(record,q))}
+    data class StudyDraft(val configRevision:Int,val baseRev:Int,val document:EssayStudyToolsClient.Document)
+    private fun studyRef(record:String,q:String)="study:"+record+":"+q
+    fun study(record:String,q:String):StudyDraft?=read(studyRef(record,q))?.let{StudyDraft(it.getInt("configRevision"),it.getInt("baseRev"),EssayStudyToolsClient.Document.parse(it.getJSONObject("document")))}
+    fun saveStudy(record:String,q:String,d:StudyDraft){require(d.configRevision>0&&d.baseRev>=0)
+        write(studyRef(record,q),JSONObject().put("configRevision",d.configRevision).put("baseRev",d.baseRev).put("document",d.document.json()))}
+    fun clearStudyIf(record:String,q:String,d:StudyDraft)=synchronized(gate){if(study(record,q)==d)clear(studyRef(record,q))}
     fun pendingStart():EssayLearningClient.Start?=read("start")?.let(EssayLearningClient.Start::parse)
     fun preserveStart(s:EssayLearningClient.Start)=synchronized(gate){require(pendingStart().let{it==null||it==s}){"先核对上次启动请求，不能另建尝试"};write("start",s.json())}
     fun clearStart(s:EssayLearningClient.Start)=synchronized(gate){if(pendingStart()==s)clear("start")}

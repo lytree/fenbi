@@ -43,6 +43,9 @@ class EssayLearningActivity:AppCompatActivity(){
     private var navKey=""
     private var reviewed=""
     private var initialized=false
+    private var originalPending=emptyMap<String,Int>()
+    private var originalTicketQuestion:String?=null
+    private var originalLocalKnown=false
     private val local=linkedMapOf<String,EssayLocalJournal.LocalDraft>()
     private val persisted=linkedMapOf<String,EssayLocalJournal.LocalDraft>()
     private val storageLock=Any()
@@ -67,7 +70,8 @@ class EssayLearningActivity:AppCompatActivity(){
         }
         b.save.setOnClickListener{saveDraft()};b.submit.setOnClickListener{submitAttempt()}
         b.resolveConflict.setOnClickListener{resolveConflict()};b.discardDraft.setOnClickListener{discardDraft()}
-        b.review.setOnClickListener{readReview()};b.refresh.setOnClickListener{if(showingCatalog)loadCatalog()else lifecycleScope.launch{refreshSnapshot(true)}}
+        b.studyTools.setOnClickListener{openStudyTools(EssayStudyToolsActivity.STUDY)};b.excerpts.setOnClickListener{openStudyTools(EssayStudyToolsActivity.EXCERPTS)}
+        b.originals.setOnClickListener{openOriginals()};b.review.setOnClickListener{readReview()};b.refresh.setOnClickListener{if(showingCatalog)loadCatalog()else lifecycleScope.launch{refreshSnapshot(true)}}
         val active=CloudSync.load(this)
         if(active==null||active.accountId.isNullOrBlank()){status("请连接并登录中心后使用申论专用训练",true);b.refresh.isEnabled=false;return}
         session=active;journal=EssayLocalJournal(this,session);initialized=true
@@ -77,10 +81,11 @@ class EssayLearningActivity:AppCompatActivity(){
             while(isActive){delay(250);if(!showingCatalog)updateControls()}
         }
         lifecycleScope.launch{
-            while(isActive){delay(2000);if(!showingCatalog&&snapshot?.attempt?.submitted!=true)refreshSnapshot(false)}
+            while(isActive){delay(2000);if(!showingCatalog&&snapshot?.attempt?.submitted!=true&&lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))refreshSnapshot(false)}
         }
     }
     override fun onSaveInstanceState(out:Bundle){out.putString(RECORD,gid);out.putString("question",selected);super.onSaveInstanceState(out)}
+    override fun onResume(){super.onResume();if(initialized&&!showingCatalog)lifecycleScope.launch{refreshOriginalLocal();refreshSnapshot(false)}}
     override fun onPause(){super.onPause();handler.removeCallbacks(storeRunnable);persistCurrentMessage()}
     override fun onDestroy(){handler.removeCallbacks(storeRunnable);super.onDestroy()}
     private fun status(text:String,error:Boolean=false){b.status.text=text;b.status.setTextColor(getColor(if(error)R.color.fb_danger else R.color.fb_text_secondary))}
@@ -102,11 +107,11 @@ class EssayLearningActivity:AppCompatActivity(){
             catalog=api.catalog(session)
             val stat=runCatching{api.statistics(session)}.getOrNull()
             val pending=withContext(Dispatchers.IO){journal.pendingStart()}
-            renderCatalog(stat,pending)
+            renderCatalog(stat,pending,EssayStudyToolsActivity.enabled(this)&&api.recitationQueueCapability(session))
             online=true;status("专用训练由中心收件及计时；普通题库记录不参与")
         }
     }
-    private fun renderCatalog(stat:org.json.JSONObject?,pending:EssayLearningClient.Start?){
+    private fun renderCatalog(stat:org.json.JSONObject?,pending:EssayLearningClient.Start?,dueQueue:Boolean){
         b.catalog.removeAllViews()
         fun section(text:String){b.catalog.addView(TextView(this).apply{this.text=text;setTextColor(getColor(R.color.fb_text_title));textSize=16f;setTypeface(typeface,android.graphics.Typeface.BOLD);setPadding(0,dp(16),0,dp(6))})}
         fun row(title:String,summary:String,action:()->Unit){b.catalog.addView(FbSettingRow(this).apply{setTitle(title);setSummary(summary);showOpenLabel();setOnClickListener{if(!busy)action()}})}
@@ -119,6 +124,7 @@ class EssayLearningActivity:AppCompatActivity(){
             }
         }
         if(pending!=null)row("核对上次未确认启动","使用同一启动标识，不会重复建卷"){start(pending)}
+        if(dueQueue)row("申论到期复习","仅已交卷专用摘录"){openStudyTools(EssayStudyToolsActivity.QUEUE)}
         section("已发布申论试卷")
         val papers=catalog?.papers.orEmpty()
         if(papers.isEmpty())b.catalog.addView(TextView(this).apply{text="暂无已发布申论配置";setTextColor(getColor(R.color.fb_text_secondary))})
@@ -146,7 +152,7 @@ class EssayLearningActivity:AppCompatActivity(){
         busy=false;openAttempt(a.gid)
     }
     private fun openAttempt(id:String){
-        showingCatalog=false;gid=id;snapshot=null;online=false;rendered="";reviewed="";local.clear();persisted.clear();selected=""
+        showingCatalog=false;gid=id;snapshot=null;online=false;rendered="";reviewed="";local.clear();persisted.clear();selected="";originalPending=emptyMap();originalTicketQuestion=null;originalLocalKnown=false
         b.catalog.visibility=View.GONE;b.attempt.visibility=View.VISIBLE
         b.titleBar.setTitle("申论答题卡")
         lifecycleScope.launch{refreshSnapshot(true)}
@@ -169,6 +175,7 @@ class EssayLearningActivity:AppCompatActivity(){
                 }else if(previous!=null)local[q.gid]=previous
             }
             snapshot=next;online=true
+            if(!originalLocalKnown)refreshOriginalLocal()
             if(next.questions.none{it.gid==selected})selected=next.questions.first().gid
             renderAttempt()
             if(manual||next.attempt.submitted)status(if(next.attempt.submitted)"中心已冻结；仅服务器已收文字和原稿计入答卷" else "以中心收件与截止为准")
@@ -238,12 +245,26 @@ class EssayLearningActivity:AppCompatActivity(){
         b.discardDraft.visibility=if(own!=null)View.VISIBLE else View.GONE
         b.discardDraft.isEnabled=!busy&&active
         b.submit.visibility=if(a?.submitted==false)View.VISIBLE else View.GONE
-        b.submit.isEnabled=can&&online&&!polling&&local.isEmpty()
+        b.submit.isEnabled=can&&online&&!polling&&local.isEmpty()&&(!EssayPrivatePagesActivity.enabled(this)||
+            (originalLocalKnown&&originalPending.values.all{it==0}&&originalTicketQuestion==null))
+        val showOriginals=EssayPrivatePagesActivity.enabled(this)&&active&&s!=null
+        b.originals.visibility=if(showOriginals)View.VISIBLE else View.GONE
+        b.originalStatus.visibility=if(showOriginals)View.VISIBLE else View.GONE
+        b.originals.isEnabled=active&&!busy&&s!=null
+        if(showOriginals){val sum=a?.answers?.firstOrNull{it.gid==selected}
+            b.originalStatus.text=(sum?.let{"中心原稿 "+it.validPages+"/"+it.expectedPages+" 页"+if(it.missing.isEmpty())"" else "；缺 "+it.missing.joinToString("、")}?:"中心原稿状态待核对")+
+                if(!originalLocalKnown)"；本机待发未核对" else if((originalPending[selected]?:0)>0||originalTicketQuestion==selected)"；本机未确认收件，进入原稿核对" else ""
+        }
         b.summary.visibility=if(a?.submitted==true)View.VISIBLE else View.GONE
         if(a?.submitted==true)b.summary.text=a.answers.joinToString("\n"){item->
             val pos=s.questions.indexOfFirst{it.gid==item.gid}+1
             "第 "+pos+" 题："+(if(item.pending)"待复核" else if(item.hasText||item.validPages>0)"已收答卷" else "未作答")+" · 原稿 "+item.validPages+"/"+item.expectedPages+" 页"+if(item.missing.isEmpty())"" else "；缺 "+item.missing.joinToString("、")
         }
+        val tools=EssayStudyToolsActivity.enabled(this)&&active&&s!=null&&online
+        b.studyTools.visibility=if(tools&&(a?.mode=="practice"||a?.submitted==true)) View.VISIBLE else View.GONE
+        b.studyTools.isEnabled=tools&&!busy
+        b.excerpts.visibility=if(tools&&a?.submitted==true)View.VISIBLE else View.GONE
+        b.excerpts.isEnabled=tools&&!busy
         b.review.visibility=if(a?.submitted==true)View.VISIBLE else View.GONE
         b.review.isEnabled=!busy&&online&&active
     }
@@ -284,8 +305,50 @@ class EssayLearningActivity:AppCompatActivity(){
     private fun submitAttempt(){
         val s=snapshot?:return;if(!s.attempt.canEdit()||local.isNotEmpty())return
         FbDialog.confirm(this,"确认交卷并冻结中心已收文字和原稿？未获收件的文字不会计入。",okText="确认交卷",cancelText="取消",onOk={
-            run("正在等待中心冻结确认…"){api.submit(session,gid,s.attempt.revision);busy=false;refreshSnapshot(true)}
+            run("正在等待中心冻结确认…"){
+                if(EssayPrivatePagesActivity.enabled(this))verifyOriginalsBeforeSubmit(s)
+                api.submit(session,gid,s.attempt.revision);busy=false;refreshSnapshot(true)
+            }
         })
+    }
+    private fun originalOwner()=com.lytree.qbank.data.ai.EssayPrivatePageClient.owner(session.baseUrl,session.accountId!!)
+    private suspend fun refreshOriginalLocal(){
+        if(!EssayPrivatePagesActivity.enabled(this)||!checkOwner())return
+        val s=snapshot?:return;val id=gid;val key=originalOwner()
+        try{
+            val result=withContext(Dispatchers.IO){val out=com.lytree.qbank.data.ai.PrivatePageOutbox(this@EssayLearningActivity)
+                s.questions.associate{it.gid to out.list(key,id,it.gid).size} to out.pickerTicket(key,id)?.question}
+            if(gid==id&&checkOwner()){originalPending=result.first;originalTicketQuestion=result.second;originalLocalKnown=true;updateControls()}
+        }catch(e:CancellationException){throw e}catch(_:Exception){originalLocalKnown=false;updateControls()}
+    }
+    private fun openOriginals(){
+        val q=currentQuestion()?:return;if(!checkOwner()||busy||!EssayPrivatePagesActivity.enabled(this))return
+        persistCurrentMessage();originalLocalKnown=false
+        startActivity(android.content.Intent(this,EssayPrivatePagesActivity::class.java)
+            .putExtra(EssayPrivatePagesActivity.RECORD,gid).putExtra(EssayPrivatePagesActivity.QUESTION,q.gid)
+            .putExtra(EssayPrivatePagesActivity.OWNER,originalOwner()).putExtra(EssayPrivatePagesActivity.POSITION,q.position))
+    }
+    private suspend fun verifyOriginalsBeforeSubmit(s:EssayLearningClient.Snapshot){
+        val id=s.attempt.gid;val key=originalOwner()
+        withContext(Dispatchers.IO){val out=com.lytree.qbank.data.ai.PrivatePageOutbox(this@EssayLearningActivity)
+            require(out.pickerTicket(key,id)==null&&s.questions.all{out.list(key,id,it.gid).isEmpty()}){"存在本机未确认收件原稿，交卷前须核对"}
+            val originals=com.lytree.qbank.data.ai.EssayPrivatePageClient(this@EssayLearningActivity)
+            s.questions.forEach{q->val target=originals.target(session,id,q.gid)
+                require(target.canWrite()&&target.attempt.revision==s.attempt.revision&&target.manifest.missing.isEmpty()&&target.manifest.pages.size==target.manifest.expected){"原稿存在缺页、收件未知或中心截止/版本变化，暂不可交卷"}
+            }
+        }
+    }
+    private fun openStudyTools(mode:String){
+        if(!EssayStudyToolsActivity.enabled(this)||!checkOwner()||busy)return
+        val s=snapshot
+        if(mode!=EssayStudyToolsActivity.QUEUE){
+            if(!online||s==null||currentQuestion()==null)return
+            if(mode==EssayStudyToolsActivity.STUDY&&s.attempt.mode!="practice"&&!s.attempt.submitted)return
+            if(mode==EssayStudyToolsActivity.EXCERPTS&&!s.attempt.submitted)return
+            persistCurrentMessage()
+        }
+        startActivity(android.content.Intent(this,EssayStudyToolsActivity::class.java).putExtra(EssayStudyToolsActivity.MODE,mode)
+            .putExtra(EssayStudyToolsActivity.RECORD,gid).putExtra(EssayStudyToolsActivity.QUESTION,selected))
     }
     private fun readReview(){
         if(snapshot?.attempt?.submitted!=true)return

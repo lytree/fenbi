@@ -37,14 +37,20 @@ public sealed class PrivateAnswerRecordTransferTests
     }
 
     [Fact]
-    public async Task Complete_signed_record_two_sqlite_centers()
+    public Task Complete_signed_record_two_sqlite_centers()=>SqliteCenters(false);
+    [Fact]
+    public Task Android_authoritative_complete_signed_record_two_sqlite_centers()=>SqliteCenters(true);
+    private static async Task SqliteCenters(bool native)
     {
         await using var s=new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
         await using var t=new SqliteConnection("Data Source=:memory:;Foreign Keys=True");await s.OpenAsync();await t.OpenAsync();
-        await Scenario(o=>o.UseSqlite(s),o=>o.UseSqlite(t),false);
+        await Scenario(o=>o.UseSqlite(s),o=>o.UseSqlite(t),false,native);
     }
     [StudyPostgresFact]
-    public async Task Complete_signed_record_two_postgres_centers()
+    public Task Complete_signed_record_two_postgres_centers()=>PostgresCenters(false);
+    [StudyPostgresFact]
+    public Task Android_authoritative_complete_signed_record_two_postgres_centers()=>PostgresCenters(true);
+    private static async Task PostgresCenters(bool native)
     {
         var cs=new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("QBANK_STUDY_TEST_POSTGRES")){Pooling=false};
         Assert.True(cs.Host is "127.0.0.1" or "localhost");
@@ -56,14 +62,14 @@ public sealed class PrivateAnswerRecordTransferTests
         {
             await Exec($"CREATE SCHEMA {t}");
             try{await Scenario(o=>o.UseNpgsql(new NpgsqlConnectionStringBuilder(cs.ConnectionString){SearchPath=s}.ConnectionString),
-                o=>o.UseNpgsql(new NpgsqlConnectionStringBuilder(cs.ConnectionString){SearchPath=t}.ConnectionString),true);}
+                o=>o.UseNpgsql(new NpgsqlConnectionStringBuilder(cs.ConnectionString){SearchPath=t}.ConnectionString),true,native);}
             finally{await Exec($"DROP SCHEMA {t} CASCADE");}
         }
         finally{await Exec($"DROP SCHEMA {s} CASCADE");}
     }
 
     private static async Task<(WebApplication App,string Token,string Outsider)> Center(Action<DbContextOptionsBuilder> configure,
-        bool pg,string owner,bool source,long now,byte[][] images)
+        bool pg,string owner,bool source,long now,byte[][] images,bool native)
     {
         var builder=WebApplication.CreateBuilder();builder.WebHost.UseTestServer();builder.Logging.ClearProviders();
         builder.Services.AddDbContext<QBankDbContext>(configure);
@@ -90,7 +96,16 @@ public sealed class PrivateAnswerRecordTransferTests
                 using var response=await c.PostAsJsonAsync("/v1/sync/push",new{items});
                 response.EnsureSuccessStatusCode();return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("results")[0];
             }
-            object Record(string gid)=>new{entity="record",gid,op="upsert",baseRev=0,payload=new
+            object Record(string gid)=>native?new{entity="record",gid,op="upsert",baseRev=0,payload=new
+            {
+                paperGid="paper",paperName="synthetic",name="synthetic native practice",mode="practice",scope="paper",
+                status="ongoing",startedAt=now-40_000,submittedAt=0,durationSec=0,score=0,fullScore=40,correctRate=0,
+                clientSessionId=gid=="record"?"android-private-12345678-1234-4abc-8def-123456789abc":"android-private-12345678-1234-4abc-8def-123456789abd",
+                sessionMode="practice",sourceType="paper",sourceKey="private-paper",preset="paper_practice",
+                settingsJson="""{"timingEnabled":false,"durationMin":0,"sessionMode":"practice","order":"paper"}""",
+                selectionJson="""{"privatePaper":true,"questionGids":["q1","q2"],"privateSnapshotVersion":2}""",
+                contentFingerprint="paper:private-paper:q1,q2",lastPosition=0,lastSavedAt=now-40_000,marked=Array.Empty<string>()
+            }}:new{entity="record",gid,op="upsert",baseRev=0,payload=new
             {
                 paperGid="paper",paperName="synthetic",name="synthetic ordinary practice",mode="practice",scope="paper",
                 status="ongoing",startedAt=now-40_000,submittedAt=0,durationSec=0,score=0,fullScore=40,correctRate=0,
@@ -135,10 +150,13 @@ public sealed class PrivateAnswerRecordTransferTests
             Assert.Equal(2,details.GetProperty("items").GetArrayLength());
             Assert.All(details.GetProperty("items").EnumerateArray(),i=>Assert.Equal(2,i.GetProperty("privateSnapshotVersion").GetInt32()));
             var submittedAt=Api.Now();
+            string State(string value,int id)=>native?JsonSerializer.Serialize(new{version=1,clientVersion=1,questionId=id,
+                kind="text",payload=value,summary=value,updatedAt=now}):
+                JsonSerializer.Serialize(new{text=value,blanks=Array.Empty<string>(),pairs=new Dictionary<string,string>(),order=Array.Empty<string>()});
             Assert.Equal("applied",(await Push(
                 new{entity="record",gid="record",op="upsert",baseRev=1,payload=new{status="done",submittedAt,durationSec=39,score=0,fullScore=40,gradingStatus="pending_review"}},
-                new{entity="record_answer",gid="q1",op="upsert",baseRev=0,payload=new{recordGid="record",position=0,userAnswer="synthetic mixed answer",answerStateJson="""{"text":"synthetic mixed answer","blanks":[],"pairs":{},"order":[]}""",earned=0,full=20}},
-                new{entity="record_answer",gid="q2",op="upsert",baseRev=0,payload=new{recordGid="record",position=1,userAnswer="",answerStateJson="""{"text":"","blanks":[],"pairs":{},"order":[]}""",earned=0,full=20}})).GetProperty("status").GetString());
+                new{entity="record_answer",gid="q1",op="upsert",baseRev=0,payload=new{recordGid="record",position=0,userAnswer="synthetic mixed answer",answerStateJson=State("synthetic mixed answer",1),earned=0,full=20}},
+                new{entity="record_answer",gid="q2",op="upsert",baseRev=0,payload=new{recordGid="record",position=1,userAnswer="",answerStateJson=State("",2),earned=0,full=20}})).GetProperty("status").GetString());
             using(var gradingScope=app.Services.CreateScope())
             {
                 var gradeDb=gradingScope.ServiceProvider.GetRequiredService<QBankDbContext>();
@@ -174,10 +192,10 @@ public sealed class PrivateAnswerRecordTransferTests
         return(app,ownerToken,outsiderToken);
     }
 
-    private static async Task Scenario(Action<DbContextOptionsBuilder> sc,Action<DbContextOptionsBuilder> tc,bool pg)
+    private static async Task Scenario(Action<DbContextOptionsBuilder> sc,Action<DbContextOptionsBuilder> tc,bool pg,bool native)
     {
         var now=Api.Now();var images=new[]{Img(SKColors.Blue),Img(SKColors.Red)};
-        var source=await Center(sc,pg,Source,true,now,images);var target=await Center(tc,pg,Target,false,now,images);
+        var source=await Center(sc,pg,Source,true,now,images,native);var target=await Center(tc,pg,Target,false,now,images,native);
         await using var src=source.App;await using var dst=target.App;
         HttpClient Client(WebApplication app,string token)
         {var c=app.GetTestClient();c.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);return c;}
@@ -213,8 +231,23 @@ public sealed class PrivateAnswerRecordTransferTests
         dst.Configuration[config+"Incoming:0:SourcePublicKeyPem"]=key.ExportSubjectPublicKeyInfoPem();
         Assert.Equal(HttpStatusCode.Forbidden,(await Export("other-target")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await Export(Target,"legacy-record")).StatusCode);
+        if(native)
+        {
+            var cap=await s.GetFromJsonAsync<JsonElement>(Route+"/status");
+            Assert.False(cap.GetProperty("supportsAndroidAuthoritativeSource").GetBoolean());
+            Assert.Equal(HttpStatusCode.Conflict,(await Export()).StatusCode);
+            src.Configuration[PrivateAnswerRecordTransfer.AndroidAuthoritativeGate]="true";
+            cap=await s.GetFromJsonAsync<JsonElement>(Route+"/status");
+            Assert.True(cap.GetProperty("supportsAndroidAuthoritativeSource").GetBoolean());
+            Assert.Equal(HttpStatusCode.Conflict,(await Export(Target,"legacy-record")).StatusCode);
+        }
         using var export=await Export();export.EnsureSuccessStatusCode();Assert.True(export.Headers.CacheControl?.NoStore);
         var zip=await export.Content.ReadAsByteArrayAsync();Assert.Equal(PrivateAnswerPages.Fingerprint(zip),export.Headers.GetValues(ShaHeader).Single());
+        if(native)
+        {
+            Assert.Equal(HttpStatusCode.Conflict,(await Send(t,"preview",zip)).StatusCode);
+            dst.Configuration[PrivateAnswerRecordTransfer.AndroidAuthoritativeGate]="true";
+        }
         Assert.Equal(HttpStatusCode.Forbidden,(await Send(outsider,"preview",zip)).StatusCode);
         dst.Configuration[config+"Incoming:0:SourcePublicKeyPem"]=wrong.ExportSubjectPublicKeyInfoPem();
         Assert.Equal(HttpStatusCode.Forbidden,(await Send(t,"preview",zip)).StatusCode);
@@ -259,6 +292,12 @@ public sealed class PrivateAnswerRecordTransferTests
             Assert.Empty(await db.Records.ToListAsync());Assert.Empty(await db.PrivateAnswerPages.ToListAsync());
         }
         Assert.Equal(HttpStatusCode.BadRequest,(await Send(t,"import",zip)).StatusCode);
+        if(native)
+        {
+            dst.Configuration[PrivateAnswerRecordTransfer.AndroidAuthoritativeGate]="false";
+            Assert.Equal(HttpStatusCode.Conflict,(await Send(t,"import",zip,preview)).StatusCode);
+            dst.Configuration[PrivateAnswerRecordTransfer.AndroidAuthoritativeGate]="true";
+        }
         Assert.Equal(HttpStatusCode.Conflict,(await Send(t,"import",zip,preview with {CommitmentFingerprint=new string('0',64)})).StatusCode);
         // Target dependency changes after preview must be checked again at commit.
         using(var scope=dst.Services.CreateScope())
@@ -282,6 +321,13 @@ public sealed class PrivateAnswerRecordTransferTests
         {
             var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();
             var record=await db.Records.SingleAsync();Assert.Equal(Target,record.AccountId);Assert.Equal(12,record.Score);Assert.Equal(40,record.FullScore);
+            if(native)
+            {
+                Assert.Equal("",record.SubmissionId);
+                Assert.Equal("android-private-12345678-1234-4abc-8def-123456789abc",record.ClientSessionId);
+                Assert.Equal("""{"timingEnabled":false,"durationMin":0,"sessionMode":"practice","order":"paper"}""",record.SettingsJson);
+                Assert.Equal("""{"privatePaper":true,"questionGids":["q1","q2"],"privateSnapshotVersion":2}""",record.SelectionJson);
+            }
             var answers=await db.RecordAnswers.OrderBy(x=>x.Position).ToListAsync();Assert.Equal(2,answers.Count);
             Assert.Equal("human",answers[0].GradingSource);Assert.Equal(12,answers[0].Earned);
             Assert.Equal(1,answers[1].PendingReview);Assert.Equal(0,answers[1].Earned);
@@ -313,6 +359,7 @@ public sealed class PrivateAnswerRecordTransferTests
         {
             var db=scope.ServiceProvider.GetRequiredService<QBankDbContext>();Assert.Equal(15,(await db.Records.SingleAsync()).Score);
         }
+        if(native)return; // The following compatibility cases intentionally mutate only the known Web producer shape.
         // The real Web uses web:<canonical UUID> and {uids,gids}. No arbitrary colon namespace, non-UUID,
         // repeated marker, unrelated question or mismatched lengths can pass this known-format exception.
         using(var scope=src.Services.CreateScope())

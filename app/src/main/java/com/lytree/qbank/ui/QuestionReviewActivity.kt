@@ -41,6 +41,7 @@ import com.lytree.qbank.ui.review.OriginalImageReview
 import com.lytree.qbank.ui.review.VisualCubeContract
 import com.lytree.qbank.ui.review.VisualCubeTransport
 import com.lytree.qbank.ui.review.VisualCubeReviewDialog
+import com.lytree.qbank.ui.review.VisualMeshReviewDialog
 import com.lytree.qbank.data.cloud.CloudSync
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.engine.LessonScripts
@@ -377,6 +378,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         }
         binding.btnVisualReview.setOnClickListener { openOriginalReview() }
         binding.btnCubeReview.setOnClickListener { openCubeReview() }
+        binding.btnMeshReview.setOnClickListener { openCubeReview(mesh=true) }
         cardAction = binding.titleBar.addIconAction(R.drawable.ic_fb_card, getString(R.string.action_answer_card)) {
             openReviewCard()
         }
@@ -407,20 +409,22 @@ class QuestionReviewActivity : AppCompatActivity() {
     /** Default hidden; only show after the current centre explicitly advertises schema/kind. */
     private fun probeCubeCapability() {
         val ticket=++cubeProbe
-        binding.btnCubeReview.visibility=View.GONE
+        binding.btnCubeReview.visibility=View.GONE;binding.btnMeshReview.visibility=View.GONE
         val source=record?:return;val at=currentPos;val position=numbers.getOrNull(at)?:return
         val q=questions.getOrNull(at)?:return
         val session=CloudSync.load(this)?:return
         if(!OriginalImageReview.allowed(source)||q.type!=QuestionType.SINGLE||session.accountId.isNullOrBlank())return
         lifecycleScope.launch {
-            val allowed=withContext(Dispatchers.IO){cubeBinding(source,position,q,session)!=null}&&VisualCubeTransport.capability(this@QuestionReviewActivity,session)
+            val eligible=withContext(Dispatchers.IO){cubeBinding(source,position,q,session)!=null}
+            val (allowed,meshAllowed)=if(eligible)VisualCubeTransport.capabilities(this@QuestionReviewActivity,session) else false to false
             if(isFinishing||isDestroyed||cubeProbe!=ticket||binding.morePanel.visibility!=View.VISIBLE||
                 currentPos!=at||record?.id!=source.id||CloudSync.load(this@QuestionReviewActivity)!=session)return@launch
             binding.btnCubeReview.visibility=if(allowed)View.VISIBLE else View.GONE
+            binding.btnMeshReview.visibility=if(meshAllowed)View.VISIBLE else View.GONE
         }
     }
 
-    private fun openCubeReview() {
+    private fun openCubeReview(mesh:Boolean=false) {
         if(cubeLoading||cubeDialog?.isShowing==true)return
         binding.morePanel.visibility=View.GONE
         val source=record?:return;val at=currentPos;val position=numbers.getOrNull(at)?:return
@@ -430,15 +434,18 @@ class QuestionReviewActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val bound=withContext(Dispatchers.IO){cubeBinding(source,position,q,session)}
-                val scene=if(bound!=null&&VisualCubeTransport.capability(this@QuestionReviewActivity,session))
+                val scene=if(!mesh&&bound!=null&&VisualCubeTransport.capability(this@QuestionReviewActivity,session))
                     VisualCubeTransport.fetch(this@QuestionReviewActivity,session,bound) else null
+                val meshScene=if(mesh&&bound!=null&&VisualCubeTransport.meshCapability(this@QuestionReviewActivity,session))
+                    VisualCubeTransport.fetchMesh(this@QuestionReviewActivity,session,bound) else null
                 val unchanged=withContext(Dispatchers.IO){bound!=null&&cubeBinding(source,position,q,session)==bound}
                 if(isFinishing||isDestroyed||currentPos!=at||record?.id!=source.id||CloudSync.load(this@QuestionReviewActivity)!=session)return@launch
-                if(scene==null||!unchanged){
+                if((if(mesh)meshScene==null else scene==null)||!unchanged){
                     Toast.makeText(this@QuestionReviewActivity,"当前历史题面没有可用空间场景，请查看普通解析。",Toast.LENGTH_SHORT).show();return@launch
                 }
                 cubeSession=session
-                cubeDialog=VisualCubeReviewDialog.show(this@QuestionReviewActivity,position+1,scene,night)
+                cubeDialog=if(mesh)VisualMeshReviewDialog.show(this@QuestionReviewActivity,position+1,meshScene!!,night)
+                    else VisualCubeReviewDialog.show(this@QuestionReviewActivity,position+1,scene!!,night)
             }finally{cubeLoading=false}
         }
     }
@@ -785,7 +792,7 @@ class QuestionReviewActivity : AppCompatActivity() {
     private fun toggleMorePanel() {
         binding.morePanel.visibility =
             if (binding.morePanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        if(binding.morePanel.visibility==View.VISIBLE)probeCubeCapability() else {cubeProbe++;binding.btnCubeReview.visibility=View.GONE}
+        if(binding.morePanel.visibility==View.VISIBLE)probeCubeCapability() else {cubeProbe++;binding.btnCubeReview.visibility=View.GONE;binding.btnMeshReview.visibility=View.GONE}
     }
 
     /** 字号：写回与答题页共用的档位，三套容器（列表 / 分页 / 分屏）一起重绑 */

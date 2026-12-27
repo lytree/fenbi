@@ -1,6 +1,6 @@
 import {reactive} from 'vue'
 import {exam,persistExamDraft,scoreOf} from '../exam/exam'
-import {loadServerSession,request,privateAnswerStatus,privateAnswerManifest,uploadPrivatePage,type PrivateAnswerManifest,type ServerSession,ServerRequestError} from '../../shared/api/server-api'
+import {loadServerSession,request,privateAnswerStatus,privateAnswerManifest,uploadPrivatePage,type PrivateAnswerManifest,type PrivateAnswerCapability,type ServerSession,ServerRequestError} from '../../shared/api/server-api'
 import {assertStudyRecovery,recoveryWitness} from './study-recovery'
 import type {Question} from '../../types'
 
@@ -53,12 +53,20 @@ export function verifyCanonicalPrivateItem(x:Item|undefined,r:string,q:string,po
   if(!x||x.recordGid!==r||x.questionGid!==q||x.position!==position||x.sourcePaperGid!==paper||x.sourceScopeKey!=='private-paper'||x.privateSnapshotVersion!==2||x.sourceQuestionRev!==sourceRev||!Number.isSafeInteger(x.rev)||x.rev<=0||!(/^[0-9a-f]{64}$/).test(x.contentFingerprint))throw Error('权威原稿冻结元数据未确认，不能挂接原稿')
   return x
 }
+const mixedTypes=['subjective','single','multi','judge','truefalse'] as const
+/** No inference from version 2 alone: objective source freezing is a distinct advertised capability. */
+export function mixedSnapshotCapability(c:PrivateAnswerCapability):boolean{
+  if(c.authoritativeSnapshotQuestionTypes===undefined)return false
+  if(!Array.isArray(c.authoritativeSnapshotQuestionTypes)||c.authoritativeSnapshotQuestionTypes.length!==mixedTypes.length||!mixedTypes.every(t=>c.authoritativeSnapshotQuestionTypes!.includes(t)))return false
+  return snapshotCapability(c)
+}
 /** Explicit non-timed private practice only. Never fabricate a record for the normal exam path. */
-export async function ensurePrivateQuestionRecord(q:Question):Promise<{session:ServerSession;recordGid:string;manifest:PrivateAnswerManifest}>{
+async function ensurePrivateQuestionItem(q:Question,capabilityOverride?:PrivateAnswerCapability):Promise<{session:ServerSession;recordGid:string}>{
   const s=loadServerSession(),sid=exam.sessionId
-  if(!s||!sid||q.type!=='subjective'||!q.serverGid||!exam.paperGid||exam.questions.some(x=>!x.serverGid)||!privatePractice())throw Error('仅支持已连接服务的非计时纸质练习')
-  check(s,sid);const capability=await privateAnswerStatus(s)
+  if(!s||!sid||!q.serverGid||!exam.paperGid||exam.questions.some(x=>!x.serverGid)||!privatePractice())throw Error('仅支持已连接服务的非计时纸质练习')
+  check(s,sid);const capability=capabilityOverride??await privateAnswerStatus(s)
   if(!capability.enabled||!capability.sessionModes.includes('practice'))throw Error('当前服务未开放私有原稿收件')
+  if(q.type!=='subjective'&&(!mixedSnapshotCapability(capability)||!mixedTypes.some(t=>t===q.type)))throw Error('服务未开放该题型权威冻结')
   check(s,sid)
   if(recoveryWitness(s))await assertStudyRecovery(s)
   if(!await persistExamDraft())throw Error('答卷草稿尚未确认保存，不能关联原稿')
@@ -106,10 +114,33 @@ export async function ensurePrivateQuestionRecord(q:Question):Promise<{session:S
     }
   }
   check(s,sid)
-  const m=await privateAnswerManifest(s,gid,qgid);check(s,sid)
+  return {session:s,recordGid:gid}
+}
+/** The image route stays strictly subjective, even when objective item freezing is supported. */
+export async function ensurePrivateQuestionRecord(q:Question):Promise<{session:ServerSession;recordGid:string;manifest:PrivateAnswerManifest}>{
+  if(q.type!=='subjective'||!q.serverGid)throw Error('仅主观题可上传私有原稿')
+  const sid=exam.sessionId,{session:s,recordGid:gid}=await ensurePrivateQuestionItem(q)
+  check(s,sid)
+  const qgid=q.serverGid,m=await privateAnswerManifest(s,gid,qgid);check(s,sid)
   if(m.frozenAt>0)throw Error('原稿已冻结')
   privatePageSession.manifests[qgid]=m
   return {session:s,recordGid:gid,manifest:m}
+}
+
+/** New mixed-transfer evidence: freeze every real downloaded question before final submission.
+ * Never call the private page endpoint for objective questions, and never alter legacy items.
+ * A paper with unrelated/unsupported question types retains the ordinary submission workflow.
+ */
+export async function freezeMixedPrivateItems(){
+  if(!privatePractice()||!exam.questions.some(q=>q.type==='subjective')||!exam.questions.some(q=>q.type!=='subjective')||exam.questions.some(q=>!mixedTypes.some(t=>t===q.type)))return
+  const s=loadServerSession(),sid=exam.sessionId
+  if(!s)throw Error('纸质练习需要联网核对冻结题面')
+  const c=await privateAnswerStatus(s);check(s,sid)
+  if(!c.enabled||!mixedSnapshotCapability(c))return
+  const record=await readRecord(s,privateRecordGid(sid));check(s,sid)
+  if(record){requireRecord(record,sid);if(record.items?.some(i=>i.privateSnapshotVersion!==2))return} // never upgrade legacy evidence
+  for(const q of exam.questions)downloadRevision(q,exam.paperGid)
+  for(const q of exam.questions){check(s,sid);await ensurePrivateQuestionItem(q,c)}
 }
 
 /** On resume or submit, read authoritative manifests. No write, no guessing photo counts from client. */

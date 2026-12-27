@@ -32,7 +32,12 @@ class NativePrivatePaperUiTest {
             val session=runBlocking{CloudSync.login(context,base,args.getString("identifier")!!,args.getString("password")!!)}
             val pid=runBlocking{
                 val catalog=CloudSync.pullCatalog(session);val p=catalog.flatMap{it.papers}.first{it.gid=="qa-paper"}
-                db.applyCatalog(catalog);db.installPaperPackage(CloudSync.fetchPaper(session,p.gid).paper)
+                db.applyCatalog(catalog)
+                val repository=com.lytree.qbank.data.offline.PaperDownloads.bindSession(context,session)
+                requireNotNull(repository.enqueuePaper(p.gid))
+                kotlinx.coroutines.withTimeout(60_000){repository.awaitIdle(listOf(p.gid))}
+                require(db.findDownloadTask(p.gid)?.state==com.lytree.qbank.data.offline.DownloadTask.STATE_DOWNLOADED){"真实下载未完成"}
+                requireNotNull(db.paperIdByGid(p.gid))
             }
             val bitmap=Bitmap.createBitmap(300,200,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.WHITE);setPixel(50,50,Color.BLACK)}
             image.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
@@ -48,6 +53,10 @@ class NativePrivatePaperUiTest {
             UiTestSync.visible(UiSelector().textContains("中心已接收 0/0"),"中心确认 ongoing+题面")
             val record=db.findOngoingSessionForLaunch(pid,"private-paper","practice","paper_practice")!!.first
             val gid=db.gidOf("record",record)!!;assertTrue(gid.isNotBlank())
+            if(runBlocking{com.lytree.qbank.data.ai.PrivatePaperPracticeClient(context).capability(session)}.snapshotVersion==2) {
+                val frozenEvidence=db.privateFrozenEvidence(record,db.sessionQuestions(record).single().id)!!
+                assertTrue(frozenEvidence.download.revision>0 && frozenEvidence.canonical.length==64)
+            }
             UiTestSync.main{a.stageSelectedUri(uri,2)}
             UiTestSync.visible(UiSelector().textContains("本机加密待发"),"加密待发原稿")
             val q=db.sessionQuestions(record).single()

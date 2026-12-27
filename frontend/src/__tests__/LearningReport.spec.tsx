@@ -55,8 +55,8 @@ describe('LearningReport 连续复盘导航', () => {
     api.record.mockClear()
   })
 
-  async function mountReport() {
-    record.answers = [answer(0, true), answer(1, false), answer(2, false)]
+  async function mountReport(answers = [answer(0, true), answer(1, false), answer(2, false)]) {
+    record.answers = answers
     api.record.mockResolvedValue(record)
     wrapper = mount(LearningReport, {
       attachTo: document.body,
@@ -67,6 +67,18 @@ describe('LearningReport 连续复盘导航', () => {
     return wrapper
   }
 
+  it('中心自动判分 rev2 不冒充人工修订，真实人工评分仍显示', async () => {
+    const w = await mountReport([
+      { ...answer(0, true), rev: 2, reviewStatus: 'confirmed', gradingSource: 'server_auto' },
+      { ...answer(1, false), rev: 3, reviewStatus: 'confirmed', gradingSource: 'human' },
+      { ...answer(2, false), rev: 2, reviewStatus: 'pending_review', pendingReview: true, gradingSource: 'server_auto' },
+    ])
+    expect(w.text()).not.toMatch(/曾人工修订 · rev 2/)
+    expect(w.text()).toContain('曾人工修订 · rev 3')
+    expect(w.text()).toContain('记录已确认')
+    expect(w.text()).toContain('人工已确认')
+    expect(w.text()).toContain('尚未最终评分')
+  })
   it('显式题号/上一题导航有方向动效，分屏同材料保持节点与滚动，重复题号不播放', async () => {
     const probe = probeQuestionMotion()
     const prior = localStorage.getItem('qbank.learning.report.reading')

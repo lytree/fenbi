@@ -15,6 +15,7 @@ import LearningGrading from './LearningGrading'
 import LearningGradingBatch from './LearningGradingBatch'
 import VisualImageReview from './VisualImageReview'
 import VisualCubeReview from './VisualCubeReview'
+import VisualMeshReview from './VisualMeshReview'
 import type { PropType } from 'vue'
 import type { Question, QuestionType } from '../../types'
 import { answerToQuestion } from '../../features/learning/learning-model'
@@ -422,7 +423,7 @@ export default defineComponent({
             )}
           <div class="lr-score-line">
             <span>得分 <b>{roundScore(a.earned)}</b> / {roundScore(a.full)}</span>
-            <span>{a.reviewStatus === 'confirmed' ? '人工已确认' : a.pendingReview ? '尚未最终评分' : '系统/记录结果'}</span>
+            <span>{isHumanRevised(a) ? '人工已确认' : a.pendingReview ? '尚未最终评分' : a.reviewStatus === 'confirmed' ? '记录已确认' : '系统/记录结果'}</span>
             {a.gradedAt > 0 && <time>{new Date(a.gradedAt).toLocaleString()}</time>}
             {isHumanRevised(a) ? <span class="lr-revised">曾人工修订 · rev {a.rev}</span> : null}
           </div>
@@ -498,6 +499,7 @@ export default defineComponent({
           {s.pendingReview > 0 ? <div class="lr-notice" role="status">还有 {s.pendingReview} 道主观题待人工评分；这些题没有按错误或 0 分定案，教师确认后这里会自动更新。</div> : null}
           {s.pendingReview > 0 && <LearningGradingBatch key={r.gid} record={r} onRefresh={async()=>{const pos=position.value;await refresh();position.value=pos}}/>}
           {r.sourceKey==='private-paper'&&r.status==='done'&&<PrivateRecordTransferPanel key={'record-transfer:'+r.gid} mode="export" record={r}/>}
+          {r.sourceKey==='private-paper'&&r.status==='done'&&<PrivateRecordTransferPanel key={'mixed-transfer:'+r.gid} version={4} mode="export" record={r} onGraded={(gid)=>void load(gid)}/>}
           {s.pendingKey > 0 ? <div class="lr-notice is-warning">有 {s.pendingKey} 道题缺少可用标准答案或题目版本快照；保留原答案与原客户端结果，需人工核对，未按新答案直接判错。</div> : null}
           {r.summaryStale ? <div class="lr-notice is-warning">逐题成绩已更新，记录汇总正在刷新；请稍后重新读取总分。</div> : null}
 
@@ -574,6 +576,7 @@ export default defineComponent({
                     {statusBadge(c)}
                     <VisualImageReview record={r} answer={c} currentPosition={position.value} />
                     <VisualCubeReview record={r} answer={c} currentPosition={position.value} />
+                    <VisualMeshReview record={r} answer={c} currentPosition={position.value} />
                     <button onClick={() => { explain.value = answerToQuestion(c) }}>AI 讲解与追问</button>
                     {isHumanRevised(c) ? <span class="lr-revised">人工修订</span> : null}
                     <button class={isFavorite(c) ? 'on' : ''} aria-pressed={isFavorite(c)} onClick={() => toggleFavorite(c)}>

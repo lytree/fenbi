@@ -24,6 +24,7 @@
             </LinearLayout>
             <LinearLayout android:id="@+id/material" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_space_12" android:orientation="vertical"/>
+            <LinearLayout android:id="@+id/objectiveChoices" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"/>
             <TextView android:id="@+id/received" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/fb_space_16" android:textColor="@color/fb_text_title" android:textStyle="bold" android:textSize="16sp"/>
             <LinearLayout android:id="@+id/pages" android:layout_width="match_parent" android:layout_height="wrap_content"

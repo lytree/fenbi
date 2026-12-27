@@ -564,3 +564,28 @@ avahi-browse -rt _qbank._tcp     # Linux
 
 - Training:EnableVisualSceneStorage 和 Training:EnableVisualMeshSceneStorage 均需显式 true，默认false。沿用私有场景 /v1/editor/questions/{gid}/scene/static-mesh/draft、/publish；独立 POST /v1/editor/questions/{gid}/scene/static-mesh/review，明确 schemaVersion/baseQuestionRev/baseQuestionFingerprint/baseDraftRev/meshHash/reviewNote/confirmed。
 - 新草稿/任何人工修改均未复核；服务器仅在 owner、准确题版/草稿CAS和网格SHA一致时生成独立人工复核信息并递增修订，且新保存使旧复核失效。复核后才能另行明确冻结，历史不可修改；伪造 review/data、外部资源、非法网格拒绝，已冻结旧版不被当前题更新覆盖。模型候选依然不自动存储或发布；静态网格学习端尚不开放。
+
+### 2026-12-27 08:00 下一轮：权威题面、签名混合迁移及学习回放
+
+- 私有原稿能力公布 `privateSnapshotVersion=2` 与 `authoritativeSnapshotQuestionTypes`。新 Android 下载端 v34 独立保存题源真实 rev、规范 DTO 与本地题面摘要，并按中心/账号/卷/题隔离；创建草稿时在同一事务冻结全部权威证据。旧记录和缺少真实证据的下载不能通过猜测 rev 升级；仍支持既有普通流程，禁止生成虚假的新权威快照。
+- 普通不限时纯主观 v3 的 URL 不变；v4 另用 `/v1/private-mixed-record-transfers/{status,export/{recordGid},preview,import}`，须同时满足 `Training:EnablePrivateAnswerPages`、`Training:EnablePrivateAnswerTransfers`、独立默认关闭的 `Training:EnablePrivateMixedRecordTransfers`。混合仅支持至少一主观题和单选/多选/判断（judge 或 truefalse），客观分必须有服务端自动或人工正式评分证据，web_self 不可直接签出。精确同卷、源公钥固定/账号映射、完整页、冻结 SHA、预检票据与三确认请求头约束保留；不支持计时、managed essay、题面媒体、复杂 rubric、AI建议、修改/覆盖目标历史。新目标只创建一个完整记录，不回放模型或评分。v1–v3兼容不变。
+- 申论专用能力新增 `recitationQueue`；`GET /v1/client/essay-attempts/recitation-queue?limit=&afterDue=&afterGid=` 仅当前账号、已提交、冻结配置一致且到期已入队摘录，按到期时间与 GID 稳定游标分页；学习辅助笔记仍按修订 CAS，迟到模型建议不得覆盖新版本。私有原稿收件必须验证真实 SHA/服务端 GET 回读，未知收件结果必须先核对后提交。
+- 历史学习回放 `GET /v1/visual-scene-review/status` 在 `Training:EnableVisualSceneReview` 和独立默认关闭 `Training:EnableVisualMeshSceneReview` 同时开启才公布 static-mesh；`GET /v1/records/{recordGid}/questions/{questionGid}/visual-scene/static-mesh` 仅历史已交记录精确题版、冻结题面摘要、按时冻结人工复核、场景及网格 SHA 一致时读取。静态网格可在符合约束的已冻结历史里只读旋转/正交查看，不能重新学习当前题、实时修改或自动发布。旧 cube-net 合同不变。
+
+
+### 2026-12-27 09:15 原生权威签名来源补充
+
+新增独立默认关闭的 Training:EnablePrivateAndroidAuthoritativeRecordTransfers：普通不限时 v3/v4 源及目标分别需要开启才准入严格 Android v34 权威格式；status 公布 supportsAndroidAuthoritativeSource。要求 canonical android-private UUID 会话标识、真实空 submissionId（不造新值）、精确 privatePaper=true/privateSnapshotVersion=2 及全卷题GID顺序，真实四字段 settings、每题来源修订及冻结完整性。旧Web已支持的合法元数据不受额外gate影响；旧Rev0、错证、未冻结、缺页等仍严格拒绝。普通计时没有服务端权威截止证据，收图及可信重签的计时/矛盾时长预检拒绝；status显式 supportsTimedOrdinary=false。managed、题面复杂媒体、rubric及AI建议仍未支持。本轮SQLite/PG18.7定向8/8（Web v3/v4、Native v3/v4 正反证据），零失败/跳过。
+
+
+09:50 原生客户端真实补验：Android 实际系统签出并以同一ZIP导入独立目标（原生v34的合成权威源；v4 4题6/26待评1，源committed rev3）。目标取消0、确认1，同记录全4答及原稿SHA，精确重开预检已存在、禁止重复且无写。实际旧Downloads提供者未授权，用户明确同意备用 MediaStore 下载目录保存（16MiB上限、纯内存待发、无额外权限和自动重发）；后来有授权的系统共享文件提供者保存亦通过。正式双门禁仍关闭。
+
+
+### 2026-12-27 10:05 原生混合实际生产及复杂空间呈现
+
+普通不限时 P2 权威v2能力不变；新增独立Android端默认关闭 private_mixed_practice_native_enabled。仅支持真实下载且全卷冻结、至少一主观题、一客观单/多/判断题，整卷顺序与题源修订严格核对；主观实际原稿独立收件，客观选答无图入口，完整原稿/无待发才交卷；本地暂计不伪造中心 gradingSource，明确 /v1/grading/records/{gid}/run 确定性正式评分后才可走既有v4签出。真实原生GID 429ba9e3-21dd-446c-bf56-5c285f6b63a3，四题源rev1，实际中心6/26；真实API正式判分与独立目标v4签名迁移通过，源目标rev3与四答/原稿一致，无模型。普通限时、复杂rubric等仍不扩大允许范围。
+
+复杂空间历史回放API、人工复核、题版及SHA、冻结先于交卷、默认门禁不变。Web/桌面只在闭合简单正交凹柱（双层匹配/双盖完整/各侧墙闭合/深度可排序）与原凸体证明通过时提供实体呈现；开放、孔洞、任意非正交凹壳、材质/外部GLB、模糊深度回线框。真实Edge和Wails已核对上述行为，不改变服务端准入。
+
+
+10:34 补验：第二份真实原生混合GID 624da586-0f37-42fa-8283-e6c1c60f4e0b 由实际Android作答/重开恢复，确认交卷及实际原生报告→明确中心正式判分6/26后，用原生客户端真实签出同包 SHA d254c064…d85d9。独立目标预检不写、确认新增一条、重复只读、原稿/冻结源及全部四答相同；源目标rev3，模型0。原生专用申论已收件页采用既有 DELETE/PUT order 原子修订CAS、同一账号与冻结保护；实际MuMu1编辑/冻结原件查看、严格60s两项通过，冻结后编辑409。原生/Edge/真实Wails凸体与闭合正交凹柱呈现一致，无历史准入扩展。

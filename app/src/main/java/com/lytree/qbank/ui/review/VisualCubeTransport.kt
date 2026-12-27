@@ -25,6 +25,24 @@ internal object VisualCubeTransport {
         if(CloudSync.load(context)!=session)return@withContext null
         VisualCubeContract.response(body,binding)
     }
+    suspend fun capabilities(context:Context,session:CloudSync.Session):Pair<Boolean,Boolean> =withContext(Dispatchers.IO) {
+        if(CloudSync.load(context)!=session||session.accountId.isNullOrBlank())return@withContext false to false
+        val body=read(session,"/v1/visual-scene-review/status",2048)?:return@withContext false to false
+        if(CloudSync.load(context)!=session)return@withContext false to false
+        VisualCubeContract.capable(body) to VisualMeshContract.capable(body)
+    }
+    suspend fun meshCapability(context:Context,session:CloudSync.Session):Boolean=withContext(Dispatchers.IO) {
+        if(CloudSync.load(context)!=session||session.accountId.isNullOrBlank())return@withContext false
+        val body=read(session,"/v1/visual-scene-review/status",2048)?:return@withContext false
+        CloudSync.load(context)==session&&VisualMeshContract.capable(body)
+    }
+    suspend fun fetchMesh(context:Context,session:CloudSync.Session,binding:VisualCubeContract.Binding):VisualMeshContract.Scene?=withContext(Dispatchers.IO){
+        if(!VisualCubeContract.validBinding(binding)||CloudSync.load(context)!=session||session.accountId.isNullOrBlank())return@withContext null
+        val path="/v1/records/"+binding.recordGid+"/questions/"+binding.questionGid+"/visual-scene/static-mesh"
+        val body=read(session,path,VisualMeshContract.MAX_RESPONSE)?:return@withContext null
+        if(CloudSync.load(context)!=session)return@withContext null
+        VisualMeshContract.response(body,binding)
+    }
     private fun read(session:CloudSync.Session,path:String,max:Int):String?=runCatching{
         val base=URI(session.baseUrl.trimEnd('/'))
         require(base.scheme in listOf("http","https")&&base.host!=null&&base.rawUserInfo==null&&base.rawQuery==null&&base.rawFragment==null)

@@ -16,7 +16,7 @@ public static class PrivateAnswerPageEndpoints
             {
                 enabled=Enabled(request),maxPageBytes=PrivateAnswerImage.MaximumBytes,
                 maxPagesPerAttempt=PrivateAnswerPages.MaxPagesPerAttempt,maxBytesPerAttempt=PrivateAnswerPages.MaxBytesPerAttempt,
-                sessionModes=new[]{"practice","exam"},timed=false,authoritativeSnapshotVersion=PrivateAnswerSourceEvidence.Version,privateSnapshotVersion=PrivateAnswerSourceEvidence.Version
+                sessionModes=new[]{"practice","exam"},timed=false,authoritativeSnapshotVersion=PrivateAnswerSourceEvidence.Version,privateSnapshotVersion=PrivateAnswerSourceEvidence.Version,authoritativeSnapshotQuestionTypes=PrivateAnswerSourceEvidence.SupportedQuestionTypes
             });
         });
         app.MapGet(Route, async(HttpRequest request,QBankDbContext db,string recordGid,string questionGid)=>

@@ -43,7 +43,7 @@ class EssayLearningClient(private val context:Context) {
         private fun JSONArray.ints()=(0 until length()).map{getInt(it)}
     }
     private fun active(s:CloudSync.Session){require(CloudSync.load(context)==s&&!s.accountId.isNullOrBlank()){"学习账号已切换"}}
-    private fun enc(v:String)=URLEncoder.encode(v,"UTF-8").replace("+","%20")
+    internal fun enc(v:String)=URLEncoder.encode(v,"UTF-8").replace("+","%20")
     private fun request(s:CloudSync.Session,path:String,method:String="GET",body:JSONObject?=null):JSONObject {
         active(s)
         val c=(URL(s.baseUrl+path).openConnection() as HttpURLConnection).apply {
@@ -64,10 +64,14 @@ class EssayLearningClient(private val context:Context) {
         }finally{c.disconnect()}
     }
     suspend fun capability(s:CloudSync.Session):Boolean=withContext(Dispatchers.IO){try{supported(request(s,"/v1/client/essay-capabilities"))}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){false}}
-    private suspend fun call(s:CloudSync.Session,suffix:String,method:String="GET",body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
+    internal suspend fun call(s:CloudSync.Session,suffix:String,method:String="GET",body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
         if(!capability(s))throw Failure(503,"ESSAY_LEARNING_DISABLED","当前中心未核对或未开放申论专用训练")
         if(method!="GET")StudyWriteGate.verify(context,s)
         request(s,ROOT+suffix,method,body)
+    }
+    suspend fun recitationQueueCapability(s:CloudSync.Session):Boolean=withContext(Dispatchers.IO){
+        try{val j=request(s,"/v1/client/essay-capabilities");supported(j)&&j.opt("recitationQueue")==true}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){false}
     }
     suspend fun catalog(s:CloudSync.Session):Catalog{
         val j=call(s,"/catalog");require(j.optBoolean("learningEnabled"))

@@ -31,7 +31,7 @@ public static class EssayStudyPreviewEndpoints
                     document, suggestedMaterialGids=C.DefaultGradeMaterials(scope.Paper,scope.Question),
                     // Never return private rubric/reference details.
                     materials=scope.Paper.Materials.Select(m=>new{m.Gid,m.Revision,m.Title,m.Paragraphs}),
-                    aiDispatchEnabled=false,
+                    aiDispatchEnabled=AiEnabled(config),
                 },JsonSerializerOptions.Web);
             }
             catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}
@@ -151,7 +151,7 @@ public static class EssayStudyPreviewEndpoints
         var action=Api.Text(input,"action");if(action is not ("outline_review" or "material_analysis"))return Invalid();
         var gateway=AiGatewaySettings.LoadGrading(config);if(gateway is null||AiGradingAuthorization.Target(gateway) is not { } target)
             return Api.Error(503,"AI_NOT_CONFIGURED","未配置AI目标");
-        AiInput prepared;
+        AiInput prepared;string frozenHash,documentHash;
         try
         {
             await using(var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
@@ -161,6 +161,7 @@ public static class EssayStudyPreviewEndpoints
                 var draft=await Draft(db,owner.Id,recordGid,questionGid);CheckDraft(scope.Attempt,draft);
                 if(draft is null||draft.Revision!=rev||scope.Attempt.ConfigRevision!=cfg)return Conflict(draft?.Revision??0);
                 prepared=PrepareAi(action,Parse(draft),scope.Paper);
+                frozenHash=scope.Attempt.ConfigHash;documentHash=ContentVersioning.Sha256(draft.PayloadJson);
                 var fingerprint=AiFingerprint(owner.Id,scope,draft,prepared,gateway);
                 if(!await AiGradingAuthorization.ConsumeAsync(db,owner.Id,"essay-study",fingerprint,Api.Text(input,"previewToken"),Api.Now(),context.RequestAborted))
                     return Api.Error(409,"AI_AUTHORIZATION_REQUIRED","请重新预览并明确确认本次材料建议");
@@ -186,6 +187,11 @@ public static class EssayStudyPreviewEndpoints
             if(root.ValueKind!=JsonValueKind.Object||root.EnumerateObject().Count()!=1||!root.TryGetProperty("suggestions",out var array)
                 ||array.ValueKind!=JsonValueKind.Array||array.GetArrayLength() is <1 or >30||array.EnumerateArray().Any(x=>x.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(x.GetString())||x.GetString()!.Length>2000))
                 return Api.Error(502,"AI_RESPONSE_INVALID","建议格式无效");
+            // A late upstream result must never be presented as advice for another revision.
+            var latest=await db.EssayStudyDrafts.AsNoTracking().SingleOrDefaultAsync(d=>d.AccountId==owner.Id&&d.RecordGid==recordGid&&d.QuestionGid==questionGid,context.RequestAborted);
+            if(latest is null||latest.Revision!=rev||latest.ConfigRevision!=cfg||latest.ConfigHash!=frozenHash||ContentVersioning.Sha256(latest.PayloadJson)!=documentHash||
+                !AiEnabled(config)||(EssayLearningEndpoints.IsClient(context)&&!EssayLearningEndpoints.Enabled(config)))
+                return Api.Error(409,"ESSAY_STUDY_STALE_RESULT","材料笔记或功能权限已变化，本次迟到建议已废弃，请重新核对");
             return Results.Json(new{advisoryOnly=true,stored=false,draftRev=rev,suggestions=array.EnumerateArray().Select(x=>x.GetString()).ToArray()},JsonSerializerOptions.Web);
         }
         catch(PrivatePageException e){return Api.Error(e.Status,e.Code,e.Message);}

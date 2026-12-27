@@ -25,7 +25,7 @@ import { questionGidOf, reviewDedupeKey } from './review'
 import type { OutboxSeed } from './offline-db'
 import {paceRuntime,freezePaceSubmission,paceParentConfirmed,transitionPace} from './pace-learning'
 import {examPaceLease,type ExamDraft} from '../exam/exam-draft'
-import {privatePageSession,privatePractice,privatePageCount,resetPrivatePageSession,refreshPrivatePageSession} from './private-answer-session'
+import {privatePageSession,privatePractice,privatePageCount,resetPrivatePageSession,refreshPrivatePageSession,freezeMixedPrivateItems} from './private-answer-session'
 
 export interface LearningStartOptions {
   preset?: SessionPreset
@@ -331,7 +331,7 @@ async function submitLearningExamOnce(marked: number[]): Promise<string> {
 
   if(privatePractice()&&!exam.submitted&&!learningSubmit.frozen){
     if(privatePageSession.busy){learningSubmit.error='正在接收原稿，请等待收件确认后交卷';return ''}
-    privatePageSession.busy=true;try{await refreshPrivatePageSession();if(Object.values(privatePageSession.manifests).some(m=>Array.isArray(m.missingPages)&&m.missingPages.length)){learningSubmit.error='有原稿页尚未收齐，请补齐或调整页序后交卷';return ''}}
+    privatePageSession.busy=true;try{await refreshPrivatePageSession();if(Object.values(privatePageSession.manifests).some(m=>Array.isArray(m.missingPages)&&m.missingPages.length)){learningSubmit.error='有原稿页尚未收齐，请补齐或调整页序后交卷';return ''}await freezeMixedPrivateItems()}
     catch(e){learningSubmit.error=e instanceof Error?e.message:'原稿状态未确认，请联网后重试';return ''}finally{privatePageSession.busy=false}
   }
 

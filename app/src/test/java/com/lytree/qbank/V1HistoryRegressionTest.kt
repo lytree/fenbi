@@ -46,7 +46,7 @@ class V1HistoryRegressionTest {
 
     @Test
     fun history_version_27_upgrades_to_29_without_losing_data() {
-        assertEquals(33, QBankDb.DB_VERSION)
+        assertEquals(34, QBankDb.DB_VERSION)
         SQLiteDatabase.create(null).use { legacy ->
             legacy.execSQL("CREATE TABLE papers(id INTEGER PRIMARY KEY, name TEXT)")
             legacy.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY, status TEXT)")

@@ -608,8 +608,7 @@ class PaperListFragment : Fragment(), Refreshable {
                 val context=requireContext();val s=CloudSync.load(context)
                 if(s==null||!paper.isLocallyUsable||paper.gid.isBlank()) false else runCatching {
                     val full=db.getPaper(paper.id)
-                    full!=null && full.questions.isNotEmpty() && full.questions.all { it.type==com.lytree.qbank.data.model.QuestionType.SUBJECTIVE && it.gid.isNotBlank() && it.score>0 } &&
-                        com.lytree.qbank.data.ai.PrivatePaperPracticeClient(context).capability(s).pages>0
+                    full!=null && com.lytree.qbank.data.ai.PrivateMixedPracticeRules.supports(full.questions,com.lytree.qbank.data.ai.PrivatePaperPracticeClient(context).capability(s),com.lytree.qbank.data.ai.PrivateMixedPracticeRules.enabled(context))
                 }.getOrDefault(false)
             }
             if(isAdded && _binding!=null) showPaperMetaActions(paper,privateAvailable)

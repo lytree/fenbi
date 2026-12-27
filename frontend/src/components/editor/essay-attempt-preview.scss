@@ -23,4 +23,8 @@
 .essay-attempt-preview .field { max-width:100%;min-width:0; }
 .essay-attempt-preview input[type=file] { max-width:100%; }
 .essay-attempt-preview .spec-section { min-width:0;overflow-wrap:anywhere; }
-@media(max-width:720px){.essay-attempt-preview{padding:12px}.essay-stats > div{grid-template-columns:minmax(0,1fr)}.essay-attempt-preview .field{font-size:16px}}
+@media(max-width:720px){.essay-attempt-preview{padding:12px}.essay-stats > div{grid-template-columns:minmax(0,1fr)}.essay-attempt-preview .field{font-size:16px}}.essay-page-row,.essay-study-actions { display:flex;align-items:center;flex-wrap:wrap;gap:6px; }
+.essay-page-row small { color:var(--text-muted); }
+.essay-private-pages .ge-private-image { display:block;max-width:100%;height:auto;object-fit:contain; }
+.essay-review-entry { min-width:0;padding-block:8px;border-bottom:1px solid var(--border); }
+.essay-recitation-card .essay-material { white-space:pre-wrap;overflow-wrap:anywhere; }

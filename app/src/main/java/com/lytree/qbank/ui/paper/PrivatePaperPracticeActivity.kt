@@ -39,6 +39,8 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
     private var questions=emptyList<Question>()
     private var selected=0
     private var target:PrivatePaperPracticeClient.Target?=null
+    private var centerVerified=false
+    private var localAnswer=""
     private var local:PrivatePaperLocalScope.Value?=null
     private var busy=false
     private var pending=emptyList<PrivatePageOutbox.Pending>()
@@ -71,24 +73,29 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(out:Bundle){out.putLong(RECORD,rid);out.putLong(PAPER,paper);out.putInt("selected",selected);super.onSaveInstanceState(out)}
     private fun initialize() = run("正在核对纸质答卷…"){
-        target=null
+        target=null;centerVerified=false
         if(rid<=0 && paper>0)rid=db.findOngoingSessionForLaunch(paper,"private-paper","practice","paper_practice")?.first?:0
         if(rid<=0){
             val s=CloudSync.load(this)?:error("登录中心后才能开始新的纸质答卷")
-            client.capability(s);StudyWriteGate.verify(this,s)
+            val capability=client.capability(s);StudyWriteGate.verify(this,s)
             require(db.syncState("recordSyncOwner").let{it==null||it==s.baseUrl+"\n"+s.identifier}){"本机答卷已绑定其他账号或中心，请先完成迁移"}
             val p=db.getPaper(paper)?:error("请先下载实际试卷")
-            require(p.gid.isNotBlank()&&p.questions.isNotEmpty()&&p.questions.all{it.type==QuestionType.SUBJECTIVE&&it.gid.isNotBlank()&&it.score.isFinite()&&it.score>0}){"仅开放已发布的纯主观题试卷；混合题型请使用普通答题"}
+            require(p.gid.isNotBlank()&&PrivateMixedPracticeRules.supports(p.questions,capability,PrivateMixedPracticeRules.enabled(this))){"仅支持已发布纯主观卷或已明确开放的权威普通混合卷"}
             val cfg=JSONObject().put("timingEnabled",false).put("durationMin",0).put("sessionMode","practice").put("order","paper")
             val selection=JSONObject().put("privatePaper",true).put("questionGids",JSONArray(p.questions.map{it.gid}))
+            require(capability.snapshotVersion in listOf(0,com.lytree.qbank.data.db.PrivateQuestionEvidence.VERSION)){"中心权威题面版本暂不兼容"}
+            val owner=if(capability.snapshotVersion==com.lytree.qbank.data.db.PrivateQuestionEvidence.VERSION) {
+                selection.put("privateSnapshotVersion",capability.snapshotVersion)
+                com.lytree.qbank.data.db.PrivateQuestionEvidence.Owner.of(s)?:error("中心账号未核实")
+            }else null
             rid=db.ensureDraftRecord(paper,"practice",System.currentTimeMillis(),p.name+" · 纸质答卷","private-paper",p.questions.size,
                 "android-private-"+UUID.randomUUID(),"practice","paper","paper_practice",cfg.toString(),selection.toString(),p.sourceKind.code,p.profile.code,
-                p.questions.map{SessionItemSpec(it.id,paper,"paper",p.sourceKind.code,p.profile.code)},p.questions)
+                p.questions.map{SessionItemSpec(it.id,paper,"paper",p.sourceKind.code,p.profile.code)},p.questions,privateEvidenceOwner=owner)
             val sync=RecordSyncCoordinator.sync(this,s,pushOnly=true);require(sync.errors.isEmpty()){"本机记录已建，中心尚未确认"}
         }
         val r=db.recordById(rid)?:error("答卷不存在");paper=r.paperId
         require(r.scope=="private-paper"&&r.isOngoing){"已交卷或原稿会话不匹配"}
-        questions=db.sessionQuestions(rid);require(questions.isNotEmpty()&&questions.all{it.type==QuestionType.SUBJECTIVE})
+        questions=db.sessionQuestions(rid);require(questions.isNotEmpty()&&(questions.all{it.type==QuestionType.SUBJECTIVE}||PrivateMixedPracticeRules.isMixed(questions)&&PrivateMixedPracticeRules.enabled(this))){"混合卷能力未开放，本地草稿保留"}
         selected=selected.coerceIn(questions.indices)
         readLocal()
         // A previous picker may have returned before Android killed our process. Restore only locally.
@@ -103,7 +110,9 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
         try{
             val sync=RecordSyncCoordinator.sync(this,session,pushOnly=true)
             require(sync.errors.isEmpty()){"中心尚未确认答卷"}
-            target=client.target(rid,questions[selected].id);readLocal()
+            val q=questions[selected]
+            if(q.type==QuestionType.SUBJECTIVE)target=client.target(rid,q.id) else client.verifyQuestion(rid,q.id)
+            centerVerified=true;readLocal()
             "仅上传明确选择的原始页；中心："+session.baseUrl
         } catch(e:CancellationException){throw e}
         catch(_:Exception){
@@ -113,8 +122,12 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
     }
     private fun readLocal(){
         val q=questions.getOrNull(selected)?:error("题面不存在")
-        local=null;pending=emptyList();ticket=null
-        local=PrivatePaperLocalScope.resolve(this,rid,q.id)
+        local=null;pending=emptyList();ticket=null;localAnswer=""
+        local=PrivatePaperLocalScope.resolve(this,rid,q.id,allowObjective=true)
+        if(q.type.objective){
+            localAnswer=db.loadDraftAnswers(rid).singleOrNull{it.questionId==q.id}?.userAnswer.orEmpty()
+            require(PrivateMixedPracticeRules.answerValid(q,localAnswer)){"本机客观答案格式异常，保留原稿并停止编辑"}
+        }
         val l=local!!;pending=outbox.list(l.owner,l.record,l.question);ticket=outbox.pickerTicket(l.owner,l.record)
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -137,15 +150,34 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
     }
     private fun render(){
         val identity=CloudSync.savedStudyIdentity(this)
-        if(local?.owner?.let{it!=identity?.baseUrl+"\n"+identity?.accountId}==true){local=null;target=null;pending=emptyList();ticket=null}
+        if(local?.owner?.let{it!=identity?.baseUrl+"\n"+identity?.accountId}==true){local=null;target=null;centerVerified=false;localAnswer="";pending=emptyList();ticket=null}
         val q=questions.getOrNull(selected)
         b.progress.text=q?.let{"第 "+(selected+1)+"/"+questions.size+" 题"}.orEmpty()
-        enable(b.prev,!busy&&selected>0);enable(b.next,!busy&&selected<questions.lastIndex)
+        enable(b.prev,!busy&&ticket==null&&selected>0);enable(b.next,!busy&&ticket==null&&selected<questions.lastIndex)
         if(q!=null&&renderedQuestion!=q.id){
             renderedQuestion=q.id;b.material.removeAllViews()
             if(q.material.isNotBlank())MaterialRenderer.render(this,b.material,q.material,night=false)
             MaterialRenderer.renderStemRich(this,b.material,q.stem,night=false)
         }
+        val objective=q?.type?.objective==true
+        b.objectiveChoices.removeAllViews()
+        show(b.objectiveChoices,objective)
+        if(objective&&q!=null){
+            val chosen=localAnswer.split(",").filter{it.isNotBlank()}.toSet()
+            val enabled=!busy&&local!=null&&ticket==null&&PrivateMixedPracticeRules.enabled(this)
+            for(option in PrivateMixedPracticeRules.choices(q)){
+                val label=(if(option.key in chosen)"✓ " else "")+option.key+" · "+option.text
+                val checked=option.key in chosen
+                val row=layoutInflater.inflate(R.layout.item_private_objective_option,b.objectiveChoices,false) as MaterialButton
+                row.text=label;row.isSelected=checked;row.isEnabled=enabled;row.alpha=if(enabled)1f else 0.65f
+                row.backgroundTintList=android.content.res.ColorStateList.valueOf(getColor(if(checked)R.color.fb_primary_bg else R.color.fb_card_bg))
+                row.strokeColor=android.content.res.ColorStateList.valueOf(getColor(if(checked)R.color.fb_primary else R.color.fb_border))
+                row.setTextColor(getColor(if(checked)R.color.fb_primary else R.color.fb_text_body))
+                row.setOnClickListener{if(!busy)chooseObjective(q,option.key)}
+                b.objectiveChoices.addView(row)
+            }
+        }
+        show(b.received,!objective);show(b.pages,!objective);show(b.send,!objective)
         val t=target;val m=t?.manifest
         b.pages.removeAllViews()
         b.received.text=if(m==null)"中心收件未核对（本机只读恢复）" else "中心已接收 "+m.pages.size+"/"+m.expected+" 页"+if(m.missing.isEmpty())"" else "；缺页 "+m.missing.joinToString("、")
@@ -162,7 +194,7 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
             val key=t.question+":"+m.revision
             if(expectedKey!=key){expectedKey=key;b.expected.setText(maxOf(m.expected,if(m.missing.isEmpty())m.pages.size+1 else m.expected).coerceAtMost(t.capability.pages).toString())}
         }
-        show(b.pickerActions,t!=null)
+        show(b.pickerActions,!objective&&t!=null)
         enable(b.picker,!busy&&t!=null&&pending.isEmpty()&&ticket==null)
         enable(b.expected,!busy&&t!=null&&pending.isEmpty()&&ticket==null)
         val lines=pending.map{"本机加密待发：第 "+it.order+" 页，"+it.bytes+" 字节；未发送"}+
@@ -172,12 +204,27 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
         show(b.cancelPending,pending.size==1);enable(b.cancelPending,!busy&&t!=null&&ticket==null)
         show(b.recoverPicker,ticket?.uri!=null);enable(b.recoverPicker,!busy&&ticket?.uri!=null)
         show(b.cancelPicker,ticket!=null);enable(b.cancelPicker,!busy&&ticket!=null)
-        enable(b.refresh,!busy);enable(b.submit,!busy&&t!=null&&ticket==null)
+        enable(b.refresh,!busy);enable(b.submit,!busy&&centerVerified&&local!=null&&ticket==null)
     }
     private fun navigate(diff:Int){
-        if(busy||questions.isEmpty())return
+        if(busy||questions.isEmpty()||ticket!=null)return
         selected=(selected+diff).coerceIn(questions.indices);target=null;local=null;pending=emptyList();ticket=null
         initialize()
+    }
+    private fun chooseObjective(q:Question,key:String){
+        run("正在保存本机客观答案…"){
+            require(PrivateMixedPracticeRules.enabled(this)&&q.id==questions[selected].id)
+            val bound=PrivatePaperLocalScope.resolve(this,rid,q.id,allowObjective=true)
+            require(bound==local&&outbox.pickerTicket(bound.owner,bound.record)==null)
+            val previous=db.loadDraftAnswers(rid).singleOrNull{it.questionId==q.id}?.userAnswer.orEmpty()
+            require(PrivateMixedPracticeRules.answerValid(q,previous))
+            val next=PrivateMixedPracticeRules.next(q,previous,key)
+            val now=System.currentTimeMillis()
+            val state=AnswerState.text(q.id,next,q.type.code,now)
+            require(db.saveDraftAnswer(rid,q.id,state.toEnvelopeJson().toString(),next,clientUpdatedAt=now)){"本机草稿写入失败"}
+            readLocal()
+            "客观答案已保存本机；交卷前将核对全部题面"
+        }
     }
     private fun choose(){
         val t=target?:return;val m=t.manifest
@@ -265,28 +312,49 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
             run("正在核对并上传待发原稿…"){
                 require(outbox.pickerTicket(t.owner,t.record)==null)
                 val p=outbox.list(t.owner,t.record,t.question).single();client.send(t,p)
-                target=client.target(rid,questions[selected].id);readLocal();"中心已确认原稿收件，校验一致"
+                val q=questions[selected]
+            if(q.type==QuestionType.SUBJECTIVE)target=client.target(rid,q.id) else client.verifyQuestion(rid,q.id)
+            centerVerified=true;readLocal();"中心已确认原稿收件，校验一致"
             }
         })
     }
     private fun confirmSubmit(){
-        if(target==null)return
-        FbDialog.confirm(this,"交卷前在线核对每题全部页序；缺页或待发页会阻止交卷。确认冻结后不能再补传。",okText="核对并交卷",cancelText="取消",onOk={
-            run("交卷前核对私有原稿…"){
+        if(!centerVerified||local==null)return
+        FbDialog.confirm(this,"交卷前逐题核对全部题面、客观答案和主观原稿；存在缺页或待发页立即阻止。确认完成后不再编辑。",okText="核对并交卷",cancelText="取消",onOk={
+            run("交卷前核对私有原稿和客观答案…"){
                 val s=CloudSync.load(this)?:error("请先登录");StudyWriteGate.verify(this,s)
-                val targets=questions.map{client.target(rid,it.id)}
-                require(outbox.pickerTicket(targets.first().owner,targets.first().record)==null){"存在尚未完成的原稿选择"}
-                for(t in targets){require(outbox.list(t.owner,t.record,t.question).isEmpty()){"存在尚未确认的本机待发原稿"};require(t.manifest.missing.isEmpty()){"存在缺页，不能交卷"}}
-                require(targets.any{it.manifest.pages.isNotEmpty()}){"至少添加一页答卷原稿"}
+                val cap=client.capability(s)
+                require(PrivateMixedPracticeRules.supports(questions,cap,PrivateMixedPracticeRules.enabled(this))){"答卷类型或能力已变化"}
+                if(PrivateMixedPracticeRules.isMixed(questions)){
+                    val sync=RecordSyncCoordinator.sync(this,s,pushOnly=true)
+                    require(sync.errors.isEmpty()){"中心尚未确认客观答题草稿"}
+                }
+                val verified=questions.map{client.verifyQuestion(rid,it.id)}
+                require(verified.all{it.session==s&&it.owner==verified.first().owner&&it.record==verified.first().record})
+                require(outbox.pickerTicket(verified.first().owner,verified.first().record)==null){"存在尚未完成的原稿选择"}
+                for(v in verified)require(outbox.list(v.owner,v.record,v.question).isEmpty()){"存在未确认的本机待发原稿"}
+                val targets=questions.filter{it.type==QuestionType.SUBJECTIVE}.associate{it.id to client.target(rid,it.id)}
+                for(t in targets.values)require(t.manifest.missing.isEmpty()){"存在缺页，不能交卷"}
+                if(PrivateMixedPracticeRules.isMixed(questions))require(targets.values.all{it.manifest.pages.isNotEmpty()}){"混合卷每道主观题均需完整原稿"}
+                else require(targets.values.any{it.manifest.pages.isNotEmpty()}){"请至少接收一页实际原稿"}
                 val row=db.recordById(rid)?:error("答卷不存在")
-                val results=questions.mapIndexed{i,q->Judge.judge(q,"").let{if(targets[i].manifest.pages.isNotEmpty())it.copy(pending=false,pendingReview=true,reviewStatus="pending_review")else it}}
+                val drafts=db.loadDraftAnswers(rid).associateBy{it.questionId}
+                val results=questions.map{q->
+                    if(q.type==QuestionType.SUBJECTIVE)Judge.judge(q,"").let{if(targets.getValue(q.id).manifest.pages.isNotEmpty())it.copy(pending=false,pendingReview=true,reviewStatus="pending_review")else it}
+                    else {
+                        val value=drafts[q.id]?.userAnswer.orEmpty()
+                        require(PrivateMixedPracticeRules.answerValid(q,value)){"客观答案格式不符合冻结题型"}
+                        // Local deterministic result is provisional; explicit center grading supplies formal signed evidence.
+                        Judge.judge(q,value,state=AnswerState.text(q.id,value,q.type.code,drafts[q.id]?.clientUpdatedAt?:0L))
+                    }
+                }
                 val now=System.currentTimeMillis()
                 db.finishSubmission(paper,rid,row.copy(mode="practice",status="done",submittedAt=now,durationSec=((now-row.startedAt)/1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                    score=0.0,fullScore=questions.sumOf{it.score},answeredCount=targets.count{it.manifest.pages.isNotEmpty()},totalCount=questions.size),results,"private-paper")
-                val sync=RecordSyncCoordinator.sync(this,s);require(sync.errors.isEmpty()){"交卷已本机保存，中心尚未确认；请同步核对"}
-                for(t in targets.filter{it.manifest.pages.isNotEmpty()}){
-                    val m=PrivateAnswerPagesClient(this).manifest(t.record,t.question)?:error("中心冻结收件待核对")
-                    require(m.frozenAt>0&&m.frozenAnswerRev>0&&m.missing.isEmpty()&&m.pages==t.manifest.pages){"中心冻结收件待确认"}
+                    score=results.sumOf{it.earned},fullScore=questions.sumOf{it.score},answeredCount=results.count{it.userAnswer.isNotBlank()}+targets.values.count{it.manifest.pages.isNotEmpty()},totalCount=questions.size),results,"private-paper")
+                val sync=RecordSyncCoordinator.sync(this,s);require(sync.errors.isEmpty()){"交卷已保存本机，中心尚未确认，请同步后核对"}
+                for(t in targets.values.filter{it.manifest.pages.isNotEmpty()}){
+                    val m=PrivateAnswerPagesClient(this).manifest(t.record,t.question)?:error("交卷原稿收件待核对")
+                    require(m.frozenAt>0&&m.frozenAnswerRev>0&&m.missing.isEmpty()&&m.pages==t.manifest.pages){"交卷原稿冻结未确认"}
                 }
                 withContext(Dispatchers.Main){startActivity(Intent(this@PrivatePaperPracticeActivity,ReportActivity::class.java).putExtra(ReportActivity.EXTRA_RECORD_ID,rid));finish()}
                 "中心已确认交卷"

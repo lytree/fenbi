@@ -73,7 +73,7 @@ public sealed class EssayLearningTests
         Assert.False((await Json(await web.GetAsync(cap)))["enabled"]!.GetValue<bool>());
         Assert.Equal(HttpStatusCode.ServiceUnavailable,(await web.GetAsync(root+"/catalog")).StatusCode);
         app.Configuration["Training:EnableEssayLearning"]="true";
-        var capabilities=await Json(await web.GetAsync(cap));Assert.True(capabilities["enabled"]!.GetValue<bool>());Assert.False(capabilities["studyAi"]!.GetValue<bool>());
+        var capabilities=await Json(await web.GetAsync(cap));Assert.True(capabilities["enabled"]!.GetValue<bool>());Assert.False(capabilities["studyAi"]!.GetValue<bool>());Assert.True(capabilities["recitationQueue"]!.GetValue<bool>());
         Assert.Equal(HttpStatusCode.Unauthorized,(await anon.GetAsync(root+"/catalog")).StatusCode);
         Assert.Empty((await Json(await foreign.GetAsync(root+"/catalog")))["papers"]!.AsArray());
         var catalog=await Json(await web.GetAsync(root+"/catalog"));Assert.Single(catalog["papers"]!.AsArray());Assert.DoesNotContain(marker,catalog.ToJsonString());
@@ -102,10 +102,35 @@ public sealed class EssayLearningTests
         stats=await Json(await web.GetAsync(root+"/statistics"));Assert.Equal(1,stats["summary"]![0]!["confirmed"]!.GetValue<int>());Assert.Equal(13.5,stats["summary"]![0]!["confirmedScore"]!.GetValue<double>());
         Assert.Empty((await Json(await foreign.GetAsync(root+"/statistics")))["summary"]!.AsArray());
         using var legacy=await web.GetAsync("/v1/records");Assert.True(legacy.IsSuccessStatusCode);Assert.DoesNotContain(gid,await legacy.Content.ReadAsStringAsync());
+        // Due queue spans submitted attempts only; cards appear only after explicit queue action.
+        Assert.Equal(0,(await Json(await web.GetAsync(root+"/recitation-queue")))["totalDue"]!.GetValue<int>());
+        var c1=recitation["gid"]!.GetValue<string>();
+        var act1=path+"/recitation/q1/"+c1+"/action";
+        await Json(await web.PostAsJsonAsync(act1,new{schemaVersion=1,baseRev=1,action="queue",note=""}));
+        var practice=await Json(await desktop.PostAsJsonAsync(root,new{paperGid="paper",publishedRevision=1,clientStartId=Guid.NewGuid().ToString("D"),mode="practice",questionGids=new[]{"q1"}}));
+        var practiceId=practice["recordGid"]!.GetValue<string>();var p2=root+"/"+practiceId;
+        await Json(await desktop.PostAsJsonAsync(p2+"/submit",new{baseAttemptRev=1}));
+        var c2=await Json(await desktop.PostAsJsonAsync(p2+"/recitation/q1",new{schemaVersion=1,configRevision=1,sourceKind="material",sourceRevision=1,materialGid="m1",paragraphId="p1",kind="argument",excerpt="Public material",note="from practice"}));
+        var c2Id=c2["gid"]!.GetValue<string>();
+        await Json(await desktop.PostAsJsonAsync(p2+"/recitation/q1/"+c2Id+"/action",new{schemaVersion=1,baseRev=1,action="queue",note=""}));
+        Assert.Equal(HttpStatusCode.BadRequest,(await web.GetAsync(root+"/recitation-queue?afterDue=0&afterGid=bad")).StatusCode);
+        Assert.Equal(0,(await Json(await foreign.GetAsync(root+"/recitation-queue")))["totalDue"]!.GetValue<int>());
+        var first=await Json(await web.GetAsync(root+"/recitation-queue?limit=1"));
+        Assert.Equal(2,first["totalDue"]!.GetValue<int>());Assert.True(first["hasMore"]!.GetValue<bool>());Assert.Single(first["entries"]!.AsArray());
+        var next=first["next"]!;
+        var second=await Json(await desktop.GetAsync(root+"/recitation-queue?limit=1&afterDue="+next["afterDue"]!.GetValue<long>()+"&afterGid="+next["afterGid"]!.GetValue<string>()));
+        Assert.False(second["hasMore"]!.GetValue<bool>());Assert.Single(second["entries"]!.AsArray());
+        var ids=new[]{first["entries"]![0]!["card"]!["recordGid"]!.GetValue<string>(),second["entries"]![0]!["card"]!["recordGid"]!.GetValue<string>()};
+        Assert.Equal(new[]{gid,practiceId}.Order(),ids.Order());
+        await Json(await desktop.PostAsJsonAsync(act1,new{schemaVersion=1,baseRev=2,action="known",note=""}));
+        Assert.Equal(HttpStatusCode.Conflict,(await web.PostAsJsonAsync(act1,new{schemaVersion=1,baseRev=2,action="again",note=""})).StatusCode);
+        Assert.Equal(1,(await Json(await web.GetAsync(root+"/recitation-queue")))["totalDue"]!.GetValue<int>());
+        clock.Millis+=86400000;
+        Assert.Equal(2,(await Json(await desktop.GetAsync(root+"/recitation-queue")))["totalDue"]!.GetValue<int>());
         app.Configuration["Training:EnableEssayLearning"]="false";
         Assert.Equal(HttpStatusCode.ServiceUnavailable,(await web.GetAsync(path+"/drafts")).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable,(await web.GetAsync(root+"/grading/jobs")).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable,(await web.PostAsJsonAsync(root,start)).StatusCode);
-        await using var check=new QBankDbContext(opts.Options);Assert.Single(await check.EssayAttempts.ToListAsync());
+        await using var check=new QBankDbContext(opts.Options);Assert.Equal(2,await check.EssayAttempts.CountAsync());Assert.Empty(await check.ReciteDocs.ToListAsync());Assert.Equal(13.5,(await check.RecordAnswers.SingleAsync(x=>x.RecordGid==gid&&x.QuestionGid=="q1")).Earned);
     }
 }

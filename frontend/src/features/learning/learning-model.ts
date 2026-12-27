@@ -199,10 +199,10 @@ export const ANSWER_STATUS_TEXT: Record<LearningAnswerStatus, string> = {
   pending_key: '题目版本待核对',
 }
 
+/** Revision numbers track all writes, including deterministic automatic grading; they do not prove human review. */
 export function isHumanRevised(a: LearningAnswer): boolean {
   return a.gradingSource === 'human'
-    || a.reviewStatus === 'confirmed'
-    || (a.rev > 1 && ['server_confirmed', 'server_auto'].includes(a.gradingSource))
+    || (a.gradingSource === 'server_confirmed' && a.reviewStatus === 'confirmed')
 }
 
 export function gradingStatusOf(record: Pick<LearningRecord, 'gradingStatus'>, summary: Pick<LearningSummary, 'pendingReview' | 'pendingKey'>): LearningGradingStatus {
