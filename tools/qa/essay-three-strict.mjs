@@ -14,8 +14,8 @@ function run(exe,args,env,log,cwd=dirname(exe)){const p=spawn(exe,args,{env,cwd,
 async function stop(p){if(p&&p.exitCode===null){const c=spawn('taskkill.exe',['/PID',String(p.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});await new Promise(ok=>c.once('exit',ok))}}
 async function connect(port,tag){
  const tab=await wait(async()=>{const ts=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();return ts.find(x=>x.type==='page'&&(tag==='edge'||x.url.includes('/client/'))) },tag+' tab');
- const ws=new WebSocket(tab.webSocketDebuggerUrl),pending=new Map(),errors=[],requests=[],dialogs=[];let i=0;
- ws.addEventListener('message',({data})=>{const m=JSON.parse(data);if(m.id){const f=pending.get(m.id);pending.delete(m.id);m.error?f?.[1](Error(m.error.message)):f?.[0](m.result)}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);if(m.method==='Network.requestWillBeSent')requests.push({url:m.params.request.url,method:m.params.request.method});if(m.method==='Page.javascriptDialogOpening'){dialogs.push(m.params.message);void cdp('Page.handleJavaScriptDialog',{accept:true})}});
+ const ws=new WebSocket(tab.webSocketDebuggerUrl),pending=new Map(),errors=[],requests=[],dialogs=[];let i=0,armPoll=false,heldPoll=null;
+ ws.addEventListener('message',({data})=>{const m=JSON.parse(data);if(m.id){const f=pending.get(m.id);pending.delete(m.id);m.error?f?.[1](Error(m.error.message)):f?.[0](m.result)}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);if(m.method==='Network.requestWillBeSent')requests.push({url:m.params.request.url,method:m.params.request.method});if(m.method==='Fetch.requestPaused'){if(armPoll&&!heldPoll){heldPoll=m.params.requestId;armPoll=false}else void cdp('Fetch.continueRequest',{requestId:m.params.requestId})}if(m.method==='Page.javascriptDialogOpening'){dialogs.push(m.params.message);void cdp('Page.handleJavaScriptDialog',{accept:true})}});
  await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
  const cdp=(method,params={})=>new Promise((r,j)=>{const n=++i;const timeout=setTimeout(()=>{pending.delete(n);j(Error(tag+' CDP timeout '+method))},12000);pending.set(n,[v=>{clearTimeout(timeout);r(v)},e=>{clearTimeout(timeout);j(e)}]);ws.send(JSON.stringify({id:n,method,params}))});
  const ev=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
@@ -24,7 +24,7 @@ async function connect(port,tag){
  const fill=(sel,t)=>ev('(()=>{let e=document.querySelector('+JSON.stringify(sel)+');e.value='+JSON.stringify(t)+';e.dispatchEvent(new Event("input",{bubbles:true}));})()');
  const shot=async n=>{const r=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync(join(qa,n),Buffer.from(r.data,'base64'))};
  await cdp('Page.enable');await cdp('Network.enable');await cdp('Runtime.enable');
- return {ws,cdp,ev,until,click,fill,shot,errors,requests,dialogs};
+ const holdPoll=async()=>{assert(!heldPoll&&!armPoll);armPoll=true;await cdp('Fetch.enable',{patterns:[{urlPattern:'*/v1/client/essay-attempts/*/drafts',requestStage:'Request'}]});await wait(()=>heldPoll,tag+' delayed read-only poll',6000)};const releasePoll=async()=>{assert(heldPoll);await cdp('Fetch.continueRequest',{requestId:heldPoll});heldPoll=null;await cdp('Fetch.disable')};return {ws,cdp,ev,until,click,fill,shot,errors,requests,dialogs,holdPoll,releasePoll};
 }
 const answer='textarea[aria-label="文字作答"]';
 const checkText=v=>'document.querySelector('+JSON.stringify(answer)+')?.value==='+JSON.stringify(v);
@@ -59,7 +59,7 @@ if(mode==='core'){
  await Promise.all([edge,desktop].map(t=>t.cdp('Page.navigate',{url:base+'/client/?view=essay&record='+gid})));
  await Promise.all([edge,desktop].map(t=>t.until('!!document.querySelector('+JSON.stringify(answer)+')&&!document.querySelector('+JSON.stringify(answer)+').readOnly','strict active actual UI',10000)));
  async function save(t,value){await t.fill(answer,value);await t.click('保存文字');await t.until('document.body.innerText.includes("已接收")||document.body.innerText.includes("收到相同")','explicit save '+value,5000);const s=await get(snapshot);assert(s.attempt.canReceive);assert(s.drafts.some(d=>d.text===value&&d.receivedAt<s.attempt.deadlineAt));return s}
- const e=await save(edge,'EDGE-STRICT');await desktop.until(checkText('EDGE-STRICT'),'Wails reads Edge',10000);const w=await save(desktop,'WAILS-STRICT');await edge.until(checkText('WAILS-STRICT'),'Edge reads Wails',10000);console.log('EDGE_WAILS_STRICT_RECEIPTS',e.drafts[0].receivedAt,w.drafts[0].receivedAt,w.attempt.deadlineAt);
+ await edge.holdPoll();const e=await save(edge,'EDGE-STRICT');await edge.releasePoll();await desktop.until(checkText('EDGE-STRICT'),'Wails reads Edge',10000);await desktop.holdPoll();const w=await save(desktop,'WAILS-STRICT');await desktop.releasePoll();await edge.until(checkText('WAILS-STRICT'),'Edge reads Wails',10000);console.log('EDGE_WAILS_STRICT_RECEIPTS',e.drafts[0].receivedAt,w.drafts[0].receivedAt,w.attempt.deadlineAt);
  await edge.shot('edge-strict-active.png');
  const received=await wait(async()=>{const p=await get(first);return p.pages.length===1?p:null},'actual native original receipt',35000);assert.equal(received.pages[0].sha256,hash);assert(received.pages[0].receivedAt<started.attempt.deadlineAt);
  console.log('NATIVE_ORIGINAL_PRE_DEADLINE',received.pages[0].receivedAt);
@@ -76,10 +76,10 @@ if(mode==='core'){
  await wait(()=>android.exitCode!==null,'strict Android instrumentation finish',90000);
  const al=readFileSync(join(qa,'android-strict.log'),'utf8');assert(al.includes('OK (1 test)'),al);for(const p of ['essay-three-strict-frozen.png','essay-three-strict-original.png'])adbCall('pull',external+p,join(qa,p));
  const final=await get(first);assert.deepEqual(final,one);assert.equal(desktop.errors.length+edge.errors.length,0);assert.equal(desktop.requests.concat(edge.requests).filter(x=>/^https?:/.test(x.url)&&!x.url.startsWith(base)).length,0);
- writeFileSync(join(qa,'strict-evidence.json'),JSON.stringify({gid,owner:tokenData.accountId,deadline:started.attempt.deadlineAt,edgeReceipt:e.drafts[0].receivedAt,wailsReceipt:w.drafts[0].receivedAt,nativeReceipt:one.pages[0].receivedAt,finalServerNow:frozen.attempt.serverNow,sha256:hash,pages:1,latePages:0,frozenAnswerRev:one.frozenAnswerRev,latePut:409,lateDelete:409,allThreeOriginalRead:true,wailsScreenshot:'not captured: hidden WebView2 capture hangs',errors:0,external:0},null,2));console.log('THREE_STRICT_PASS');
+ writeFileSync(join(qa,'strict-evidence.json'),JSON.stringify({gid,owner:tokenData.accountId,deadline:started.attempt.deadlineAt,edgeReceipt:e.drafts[0].receivedAt,wailsReceipt:w.drafts[0].receivedAt,nativeReceipt:one.pages[0].receivedAt,finalServerNow:frozen.attempt.serverNow,sha256:hash,pages:1,latePages:0,frozenAnswerRev:one.frozenAnswerRev,latePut:409,lateDelete:409,allThreeOriginalRead:true,explicitSaveWhilePollPaused:['edge','wails'],wailsScreenshot:'not captured: hidden WebView2 capture hangs',errors:0,external:0},null,2));console.log('THREE_STRICT_PASS');
 }
 }finally{
-try{if(android?.exitCode===null)await stop(android)}catch{}
+try{if(android?.exitCode===null)await stop(android);if(installed&&android?.exitCode!==0)writeFileSync(join(qa,'android-crash.log'),adbCall('logcat','-b','crash','-d','-t','100'))}catch{}
 if(installed){try{adbCall('shell','am','force-stop',pkg);if(mode==='core')adbCall('shell','rm','-f',deviceFile);for(const p of ['essay-three-conflict.png','essay-three-originals.png','essay-three-review.png','essay-three-ready.txt','essay-three-study.png','essay-three-again.png','essay-three-strict-frozen.png','essay-three-strict-original.png','essay-three-strict-ready.txt'])adbCall('shell','rm','-f',external+p);adbCall('uninstall',pkg+'.test');adbCall('uninstall',pkg)}catch(e){console.log('device cleanup',e.message)}}
 if(reverse)try{adbCall('reverse','--remove',mode==='core'?'tcp:51924':'tcp:51925')}catch{}
 edge?.ws.close();desktop?.ws.close();await stop(ep);await stop(wails);

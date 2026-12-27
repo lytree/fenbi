@@ -38,3 +38,15 @@ core 完成后应输出 THREE_CORE_PASS；study 完成后输出 THREE_STUDY_PASS
     node tools/qa/essay-three-strict.mjs $qa $desktop $png core
 
 只有 THREE_STRICT_PASS 才算通过。Android UI 发起严格模拟，实际 Edge/Wails 按顺序保存文字，Android 读回并明确上传第一题原稿，第二题停留在本机待发，中心实际60秒自动冻结；迟到 PUT/DELETE 必须409、同样的原图三端实际读取，未收到的第二页不计。输出 strict-evidence.json、实际 Edge/Android 图及 Android 日志。隐藏 Wails CDP截图会阻塞，故只把实际 DOM解码和只读行为计为通过，不输出伪截图；CDP命令设时限。与 core/study 使用独立合成库，不复用先前记录。实际 PostgreSQL三端及 >30卡分页仍待验。
+
+
+## 加测超过30卡及多人工评语来源
+
+使用另一份全新 FenbiEssayThreeQA-* 合成目录、同一二题 seed、独立 Wails candidate、当前 bankqa APK/AndroidTest 和 MuMu1。无需原稿 PNG。
+
+    node tools/qa/essay-three-paged.mjs $qa $desktop
+
+仅 THREE_PAGED_PASS 为通过。真实 Edge/Wails UI 发起两份单题练习并人工确认合成成绩、同一评语更新v2→v3；实际 Edge/Wails/Android 创建3张人工评语摘录，原来源旧卡不变、精确重放去重、过期来源新建409。30张连续冻结材料摘录通过隔离 API 规模种子生成，非真实 UI 创建；真实 Edge、Wails、Android 分页逐项核对，原生在次页已记住/首页再练一次，已记住次日、再练一次仍即时到期，最终32张30+2。输出 paged-evidence.json、实际 Edge/Android 截图和原生日志。严格拒绝复用已有运行目录，不改正式库。
+
+
+严格脚本进一步强化：分别真实暂停 Edge 与 Wails 下一条只读 drafts GET，明确保存拿到服务器回执再释放该轮询（不修改中心时钟）。strict-evidence.json 中 explicitSaveWhilePollPaused 包含两个端；只有全链路 THREE_STRICT_PASS 才为成功。原生未完成的失败运行保留证据、不复用隔离库。

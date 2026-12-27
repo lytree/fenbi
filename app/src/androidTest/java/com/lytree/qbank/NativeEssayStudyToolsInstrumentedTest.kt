@@ -178,4 +178,48 @@ class NativeEssayStudyToolsInstrumentedTest {
         }finally{UiTestSync.finishMatching{it is Tools||it is EssayLearningActivity};CloudSync.clear(ctx)}
     }
 
+    @Test fun actualPagedQueueAndConfirmedComment(){
+        val s=session();CloudSync.save(ctx,s);val api=EssayLearningClient(ctx);val tools=S(ctx)
+        val r=requireNotNull(args.getString("webRecord"));val q="q2"
+        try{
+            assertTrue(runBlocking{api.snapshot(s,r).attempt.submitted})
+            val a=open(r);val excerpts=openTool(a,"申论专用摘录","明确确认才写入")
+            val state=runBlocking{tools.recitation(s,r,q)}
+            val source=state.sources.single{it.kind=="confirmed_comment"}
+            assertEquals("采用明确措施，完善服务体系。",source.text)
+            assertTrue(state.cards.isEmpty())
+            val sourceIndex=state.sources.indexOf(source)+1
+            click(excerpts,"从来源 $sourceIndex 摘录");dialog("下一步")
+            dialog("论点");dialog("核对摘录","ANDROID-HUMAN-COMMENT");dialog("确认保存摘录");status(excerpts,"摘录已核对")
+            val created=runBlocking{tools.recitation(s,r,q)}.cards.single()
+            assertEquals("confirmed_comment",created.sourceKind);assertEquals(source.revision,created.sourceRevision);assertEquals(source.text,created.excerpt)
+            click(excerpts,"加入申论复习");dialog("确认加入复习");status(excerpts,"中心已确认")
+            closeTool(excerpts);UiTestSync.main{a.onBackPressedDispatcher.onBackPressed()}
+            val queue=openTool(a,"申论到期复习","只读取当前账号")
+            val p1=runBlocking{tools.queue(s)}
+            assertEquals(33,p1.total);assertEquals(30,p1.entries.size);assertNotNull(p1.next)
+            val p2=runBlocking{tools.queue(s,p1.next)}
+            assertEquals(3,p2.entries.size);assertNull(p2.next);assertEquals(33,(p1.entries+p2.entries).map{it.card.gid}.distinct().size)
+            fun containsNote(note:String):Boolean=UiTestSync.main{find(queue.window.decorView){v->(v as? TextView)?.takeIf{it.text.toString().contains("\n笔记："+note+"\n已复习 ")}}!=null}
+            UiTestSync.await("原生首页实际30卡"){p1.entries.all{containsNote(it.card.note)}&&p2.entries.none{containsNote(it.card.note)}}
+            click(queue,"下一页到期摘录")
+            UiTestSync.await("原生次页实际3卡"){p2.entries.all{containsNote(it.card.note)}&&p1.entries.none{containsNote(it.card.note)}}
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-paged-android-tail.png"))
+            val known=p2.entries.first().card
+            click(queue,"已记住");dialog("确认已记住");status(queue,"中心已确认")
+            val afterKnown=runBlocking{tools.recitation(s,known.record,known.question)}.cards.single{it.gid==known.gid}
+            assertEquals(known.count+1,afterKnown.count);assertEquals(known.revision+1,afterKnown.revision)
+            val now=runBlocking{tools.queue(s)};assertEquals(32,now.total);assertTrue(afterKnown.due-now.now in 86370000L..86400000L)
+            val again=now.entries.first().card
+            click(queue,"再练一次");dialog("确认再练一次");status(queue,"中心已确认")
+            val afterAgain=runBlocking{tools.recitation(s,again.record,again.question)}.cards.single{it.gid==again.gid}
+            assertEquals(again.count+1,afterAgain.count);assertEquals(again.revision+1,afterAgain.revision)
+            val final=runBlocking{tools.queue(s)};assertEquals(32,final.total);assertTrue(afterAgain.due<=final.now)
+            val tail=runBlocking{tools.queue(s,final.next)};assertEquals(2,tail.entries.size)
+            assertEquals(32,(final.entries+tail.entries).map{it.card.gid}.distinct().size)
+            assertTrue((final.entries+tail.entries).any{it.card.gid==afterAgain.gid});assertFalse((final.entries+tail.entries).any{it.card.gid==afterKnown.gid})
+            File(ctx.getExternalFilesDir(null),"essay-paged-android-actions.txt").writeText(org.json.JSONObject().put("known",known.gid).put("again",again.gid).put("knownDue",afterKnown.due).put("againDue",afterAgain.due).toString())
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-paged-android-after.png"))
+        }finally{UiTestSync.finishMatching{it is Tools||it is EssayLearningActivity};CloudSync.clear(ctx)}
+    }
 }
