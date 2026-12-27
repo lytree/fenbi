@@ -39,17 +39,20 @@ async function startTarget(trust={}){
 }
 async function stopTarget(){target?.s.close();await stop(wails);wails=null;await sleep(500)}
 
-// Actual Wails read-only historical concave orthogonal prism, on a private copy of a prior synthetic fixture.
-// node tools/qa/wails-concave-mesh.mjs <isolated candidate build root> <prior synthetic fixture DB>
+// Actual Wails read-only historical concave prism, on a private copy of a prior synthetic fixture.
+// node tools/qa/wails-concave-mesh.mjs <isolated candidate build root> <prior synthetic fixture DB> [nonorthogonal]
 // Never use real user records or a formal server.
 try {
+ const nonorthogonal=process.argv[4]==='nonorthogonal';
+ assert(!process.argv[4]||nonorthogonal);
  const input=process.argv[3];assert(input&&input.startsWith(tmpdir())&&input.includes('FenbiWailsV4-')&&input.endsWith('web-desktop.sqlite'));
  assert(snap&&snap.startsWith(tmpdir())&&snap.includes('FenbiRound5DesktopQA'));
  const inputHash=hash(readFileSync(input)), src=new DatabaseSync(input,{readOnly:true});const {backup}=await import('node:sqlite');await backup(src,join(data,'web-desktop.sqlite'));src.close();
  const dbPath=join(data,'web-desktop.sqlite'), seed=new DatabaseSync(dbPath), rec=seed.prepare('SELECT * FROM records').get(),gid=rec.gid;
  const scene=seed.prepare("SELECT * FROM visual_scene_versions WHERE kind='static-mesh' AND revision=1").get(), later=seed.prepare("SELECT * FROM visual_scene_versions WHERE kind='static-mesh' AND revision=2").get();assert(scene.published_at<=rec.submitted_at&&later.published_at>rec.submitted_at);
  const ring=[[0,0],[4,0],[4,4],[3,4],[3,1],[1,1],[1,4],[0,4]],cap=[[0,1,4],[1,2,3],[1,3,4],[0,4,5],[0,5,7],[5,6,7]];
- const vertices=[...ring.map(([x,y])=>[x,y,0]),...ring.map(([x,y])=>[x,y,2])],triangles=[...cap.map(([a,b,c])=>[a,c,b]),...cap.map(f=>f.map(n=>n+8))];
+ const activeRing=nonorthogonal?ring.map(([x,y])=>[x+.75*y,y+.5*x]):ring;
+ const vertices=[...activeRing.map(([x,y])=>[x,y,0]),...activeRing.map(([x,y])=>[x,y,2])],triangles=[...cap.map(([a,b,c])=>[a,c,b]),...cap.map(f=>f.map(n=>n+8))];
  for(let i=0;i<8;i++){const j=(i+1)%8;triangles.push([i,j,j+8],[i,j+8,i+8])}
  const meshJson=JSON.stringify({vertices,triangles}),envelope=JSON.parse(scene.snapshot_json);
  envelope.meshJson=meshJson;envelope.meshHash=hash(meshJson);envelope.humanReview.meshHash=envelope.meshHash;
@@ -62,15 +65,18 @@ try {
  assert.equal((await fetch(target.origin+route,{headers:{authorization:'Bearer '+targetSession.token}})).status,404);await stopTarget();
  await startTarget();await openReport();await target.until("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==="+JSON.stringify(btn)+")");const receipt=await api(target.origin,targetSession,route);assert.equal(receipt.sceneRevision,1);assert.equal(receipt.snapshotHash,snapshotHash);assert.equal(receipt.answerEditable,false);
  const reqBefore=requests.length;await target.click(btn);
- const wire="document.querySelector('svg[aria-label=历史网格线框]')",solid="document.querySelector('svg[aria-label=历史凹正交柱实体消隐视图]')";
+ const wire="document.querySelector('svg[aria-label=历史网格线框]')",solid="document.querySelector('svg[aria-label="+(nonorthogonal?"历史非正交凹直柱实体消隐视图":"历史凹正交柱实体消隐视图")+"]')";
  await target.until(wire+"!==null");assert.equal(await target.ev(wire+".querySelectorAll('polygon').length"),28);
  const initial=await target.ev(wire+'.innerHTML');
  await target.cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
  await target.click('实体消隐');await target.click('主视图');await target.until(solid+"!==null");assert.equal(await target.ev(solid+".querySelectorAll('polygon').length"),1);
  assert.equal(await target.ev(solid+".querySelector('polygon').getAttribute('points').trim().split(/\\s+/).length"),8);
- await target.click('左视图');await target.until(solid+"!==null");assert.equal(await target.ev(solid+".querySelectorAll('polygon').length"),2);
- await target.click('俯视图');await target.until(solid+"!==null");assert.equal(await target.ev(solid+".querySelectorAll('polygon').length"),3);
- await target.click('旋转');await target.click('线框');await target.click('复位');assert.equal(await target.ev(wire+'.innerHTML'),initial);
+ await target.click('左视图');await target.until(solid+"!==null");const sideWalls=await target.ev(solid+".querySelectorAll('polygon').length");
+ await target.click('俯视图');await target.until(solid+"!==null");const topWalls=await target.ev(solid+".querySelectorAll('polygon').length");
+ if(nonorthogonal){assert(sideWalls>0&&sideWalls<28);assert(topWalls>0&&topWalls<28)}else{assert.equal(sideWalls,2);assert.equal(topWalls,3)}
+ await target.click('旋转');
+ if(nonorthogonal){const beforeRotate=await target.ev(solid+'.innerHTML');await target.ev('Object.assign(document.querySelector(\'input[aria-label=水平视角]\'),{value:\'70\'}).dispatchEvent(new Event(\'input\',{bubbles:true}))');await sleep(200);assert.notEqual(await target.ev('('+solid+'||'+wire+').innerHTML'),beforeRotate);await target.click('复位');await target.until(solid+'!==null');assert.equal(await target.ev(solid+'.innerHTML'),beforeRotate)}
+ await target.click('线框');await target.click('复位');assert.equal(await target.ev(wire+'.innerHTML'),initial);
  await target.click('实体消隐');await target.click('主视图');await target.until(solid+"!==null");
  await target.cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await sleep(300);assert(await target.ev('innerWidth===390 && document.documentElement.scrollWidth<=innerWidth'));
@@ -78,9 +84,28 @@ try {
  await target.cdp('Emulation.setFocusEmulationEnabled',{enabled:true});await target.ev('document.querySelector("dialog button").focus()');await target.cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});await target.cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});await target.until("!document.querySelector('dialog[aria-label=历史空间网格复盘]')");
  await target.cdp('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
  assert.equal(requests.slice(reqBefore).filter(r=>['POST','PUT','DELETE'].includes(r.method)).length,0);assert.equal(requests.slice(reqBefore).filter(r=>r.url.endsWith(route)).length,1);await stopTarget();
- let d=new DatabaseSync(dbPath);d.prepare("UPDATE visual_scene_versions SET snapshot_hash=? WHERE kind='static-mesh' AND revision=1").run('f'.repeat(64));d.close();
+ let d=new DatabaseSync(dbPath);
+ if(nonorthogonal){
+  // Exact same near-contact/self-intersection fixture as the Edge QA; historic envelope is still valid.
+  const unsafeRing=[[0,0],[4,0],[4,4],[1.00000001,3.5],[3,1],[1,1],[1,4],[0,4]];
+  const unsafeMesh=JSON.stringify({vertices:[0,2].flatMap(z=>unsafeRing.map(([x,y])=>[x,y,z])),triangles});
+  const unsafeEnvelope=JSON.parse(raw);unsafeEnvelope.meshJson=unsafeMesh;unsafeEnvelope.meshHash=hash(unsafeMesh);unsafeEnvelope.humanReview.meshHash=unsafeEnvelope.meshHash;
+  const unsafeRaw=JSON.stringify(unsafeEnvelope),unsafeHash=hash(unsafeRaw);
+  assert.equal(d.prepare("UPDATE visual_scene_versions SET snapshot_json=?,snapshot_hash=? WHERE kind='static-mesh' AND revision=1").run(unsafeRaw,unsafeHash).changes,1);d.close();
+  await startTarget();await openReport();const unsafeReceipt=await api(target.origin,targetSession,route);assert.equal(unsafeReceipt.snapshotHash,unsafeHash);const unsafeReq=requests.length;await target.click(btn);await target.until(wire+'!==null');
+  assert.equal(await target.ev(wire+".querySelectorAll('polygon').length"),28);assert(!await target.ev("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='实体消隐')"));await target.click('关闭');
+  assert.equal(requests.slice(unsafeReq).filter(r=>['POST','PUT','DELETE'].includes(r.method)).length,0);assert.equal(requests.slice(unsafeReq).filter(r=>r.url.endsWith(route)).length,1);await stopTarget();
+  d=new DatabaseSync(dbPath);
+  // A valid scene after submission is insufficient; neither revision may be presented.
+  assert.equal(d.prepare("UPDATE visual_scene_versions SET published_at=? WHERE kind='static-mesh' AND revision=1").run(rec.submitted_at+100).changes,1);d.close();
+  await startTarget();await openReport();await target.click(btn);await target.until("document.body.innerText.includes('没有与历史题版匹配')");assert.equal(await target.ev(wire+'!==null'),false);
+  assert.equal((await fetch(target.origin+route,{headers:{authorization:'Bearer '+targetSession.token}})).status,404);await stopTarget();
+  d=new DatabaseSync(dbPath);d.prepare("UPDATE visual_scene_versions SET published_at=?,snapshot_json=?,snapshot_hash=? WHERE kind='static-mesh' AND revision=1").run(scene.published_at,raw,snapshotHash);
+ }
+ d.prepare("UPDATE visual_scene_versions SET snapshot_hash=? WHERE kind='static-mesh' AND revision=1").run('f'.repeat(64));d.close();
  await startTarget();await openReport();await target.click(btn);await target.until("document.body.innerText.includes('没有与历史题版匹配')");assert.equal(await target.ev(wire+'!==null'),false);
  assert.equal((await fetch(target.origin+route,{headers:{authorization:'Bearer '+targetSession.token}})).status,404);await stopTarget();
  d=new DatabaseSync(dbPath,{readOnly:true});assert.equal(JSON.stringify(d.prepare('SELECT * FROM records').get()),before);assert.equal(JSON.stringify(d.prepare('SELECT * FROM record_answers ORDER BY position').all()),answers);d.close();assert.equal(hash(readFileSync(input)),inputHash);assert.equal(errors.length,0,errors.join('\n'));assert.equal(dialogs.length,0);
- console.log(JSON.stringify({pass:true,gid,meshRevision:1,snapshotHash,triangles:28,frontConcavePoints:8,sideWalls:2,topWalls:3,offline:true,rotateReset:true,viewport:390,escape:true,capDisabled:true,lateRejected:true,badHashRejected:true,sceneGET:1,businessWrites:0,recordAndAnswersUnchanged:true,inputUnchanged:true,jsErrors:0,dir}));
+ const external=requests.filter(r=>/^https?:/.test(r.url)&&!/^http:\/\/127\.0\.0\.1:879\d\//.test(r.url));assert.equal(external.length,0,JSON.stringify(external));
+ console.log(JSON.stringify({pass:true,gid,meshRevision:1,snapshotHash,nonorthogonal,unsafePrismFallback:nonorthogonal,explicitLateRejected:nonorthogonal,triangles:28,frontConcavePoints:8,sideWalls,topWalls,offline:true,rotateReset:true,viewport:390,escape:true,capDisabled:true,lateRejected:true,badHashRejected:true,sceneGET:1,businessWrites:0,externalRequests:0,recordAndAnswersUnchanged:true,inputUnchanged:true,jsErrors:0,dir}));
 }finally{await stopTarget()}

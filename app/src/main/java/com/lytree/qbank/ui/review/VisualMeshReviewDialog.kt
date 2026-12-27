@@ -17,7 +17,7 @@ import androidx.core.content.ContextCompat
 import com.lytree.qbank.R
 import com.lytree.qbank.ui.widget.WrappingRow
 
-/** Native bounded historical wireframe and certified convex solid. No WebView, files, network or record writes. */
+/** Native bounded historical wireframe, certified convex solid or concave straight prism. No WebView, files, network or record writes. */
 internal object VisualMeshReviewDialog{
     fun show(context:Context,no:Int,scene:VisualMeshContract.Scene,night:Boolean):Dialog{
         val dialog=Dialog(context)
@@ -42,15 +42,16 @@ internal object VisualMeshReviewDialog{
         root.addView(text("冻结版本 "+scene.sceneRev+" · "+scene.mesh.vertices.size+" 顶点 / "+scene.mesh.triangles.size+" 三角面",13f))
         val proof=runCatching{VisualMeshSolid.certify(scene.mesh)}.getOrNull()
         val prism=if(proof==null)runCatching{VisualMeshPrism.certify(scene.mesh)}.getOrNull() else null
+        val prismLabel=if(prism?.kind==VisualMeshPrism.Kind.NONORTHOGONAL)"非正交凹直柱" else "凹正交柱"
         val note=text("",13f);root.addView(note)
         val canvas=MeshCanvas(context,scene.mesh,ink,sheet,surface,proof,prism).apply{contentDescription="历史网格线框"}
         fun noteForView(){
             val solidAvailable=canvas.solid&&canvas.opaque()!=null
-            canvas.contentDescription=if(solidAvailable){if(prism==null)"历史网格实体" else "历史凹正交柱实体"} else "历史网格线框"
+            canvas.contentDescription=if(solidAvailable){if(prism==null)"历史网格实体" else "历史"+prismLabel+"实体"} else "历史网格线框"
             note.text=when{
-                proof==null&&prism==null->"线框含隐藏边；无充分闭合凸体或正交凹柱证据，不推断实体。离线只读，关闭不保存。"
+                proof==null&&prism==null->"线框含隐藏边；无充分闭合凸体或受支持凹直柱证据，不推断实体。离线只读，关闭不保存。"
                 canvas.solid&&!solidAvailable->"当前视角消隐顺序不明确，仅显示原线框。离线只读，关闭不保存。"
-                prism!=null->"已核对闭合正交凹柱。可见墙面按深度排序；离线操作不修改答案、成绩。"
+                prism!=null->"已核对闭合"+(if(prism.kind==VisualMeshPrism.Kind.ORTHOGONAL)"正交凹柱" else prismLabel)+"。可见墙面按深度排序；离线操作不修改答案、成绩。"
                 else->"已核对闭合凸体："+proof!!.faces.size+"个外表面。可选线框或实体消隐；离线操作不修改答案、成绩。"
             }
         }

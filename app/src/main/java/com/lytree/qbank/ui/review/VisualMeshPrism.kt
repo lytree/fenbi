@@ -6,14 +6,15 @@ import com.lytree.qbank.ui.review.VisualMeshContract.View
 import com.lytree.qbank.ui.review.VisualMeshSolid.Face
 import kotlin.math.*
 
-/** Strict two-plane orthogonal prism proof and conservative orthographic painter, matching the Web scope. */
+/** Strict two-plane concave straight prism proof and conservative orthographic painter, matching the Web scope. */
 internal object VisualMeshPrism {
     private const val EPS=1e-10
     private const val CLEAR=1e-7
     private const val MAX_VERTICES=256
     private const val MAX_TRIANGLES=512
     private data class P(val x:Double,val y:Double)
-    data class Proof(val axis:Int,val plane:List<Int>,val caps:List<Face>,val sides:List<Face>)
+    enum class Kind { ORTHOGONAL, NONORTHOGONAL }
+    data class Proof(val axis:Int,val plane:List<Int>,val caps:List<Face>,val sides:List<Face>,val kind:Kind)
     private data class Boundary(val loop:List<Int>,val signed:Double)
     private fun V.coord(i:Int)=when(i){0->x;1->y;else->z}
     private fun vec(a:DoubleArray)=V(a[0],a[1],a[2])
@@ -22,9 +23,22 @@ internal object VisualMeshPrism {
     private fun norm(a:P,b:P)=hypot(a.x-b.x,a.y-b.y)
     private fun area(p:List<P>)=p.indices.sumOf{i->val a=p[i];val b=p[(i+1)%p.size];a.x*b.y-a.y*b.x}
     private fun dot(a:V,b:V)=a.x*b.x+a.y*b.y+a.z*b.z
+    private fun distanceToSegment(p:P,a:P,b:P):Double{
+        val x=b.x-a.x;val y=b.y-a.y
+        val t=(((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y)).coerceIn(0.0,1.0)
+        return hypot(p.x-a.x-t*x,p.y-a.y-t*y)
+    }
+    /** Bounding boxes are broad phase only; require clearance and a clear separating supporting line. */
+    private fun edgesUnsafe(a:P,b:P,c:P,d:P):Boolean{
+        fun gap(x1:Double,x2:Double,y1:Double,y2:Double)=max(min(x1,x2)-max(y1,y2),min(y1,y2)-max(x1,x2))
+        if(gap(a.x,b.x,c.x,d.x)>CLEAR||gap(a.y,b.y,c.y,d.y)>CLEAR)return false
+        if(minOf(distanceToSegment(a,c,d),distanceToSegment(b,c,d),distanceToSegment(c,a,b),distanceToSegment(d,a,b))<=CLEAR)return true
+        fun sameSide(x:Double,y:Double)=(x>EPS&&y>EPS)||(x< -EPS&&y< -EPS)
+        return !(sameSide(turn(a,b,c),turn(a,b,d))||sameSide(turn(c,d,a),turn(c,d,b)))
+    }
     fun certify(mesh:Mesh):Proof?{
         val v=mesh.vertices;val t=mesh.triangles
-        if(v.size !in 12..MAX_VERTICES||t.size !in 20..MAX_TRIANGLES||v.size%2!=0||v.any{!it.x.isFinite()||!it.y.isFinite()||!it.z.isFinite()})return null
+        if(v.size !in 8..MAX_VERTICES||t.size !in 12..MAX_TRIANGLES||v.size%2!=0||v.any{!it.x.isFinite()||!it.y.isFinite()||!it.z.isFinite()})return null
         val used=HashSet<Int>();val seen=HashSet<List<Int>>();val edges=HashMap<Pair<Int,Int>,MutableList<Pair<Int,Int>>>()
         val tris=t.map{listOf(it.a,it.b,it.c)}
         for(f in tris){
@@ -46,10 +60,10 @@ internal object VisualMeshPrism {
             fun point(i:Int)=P((v[i].coord(aAxis)-min[aAxis])/scale,(v[i].coord(bAxis)-min[bAxis])/scale)
             fun xy(i:Int)=P(v[i].coord(aAxis),v[i].coord(bAxis))
             val low=v.indices.filter{layer(it)==0};val high=v.indices.filter{layer(it)==1}
-            if(low.size!=high.size||low.size<6)return null
+            if(low.size!=high.size||low.size<4)return null
             val counterpart=HashMap<Int,Int>();val paired=HashSet<Int>()
             for(a in low){
-                val same=high.filter{xy(a)==xy(it)}
+                val pa=xy(a);val same=high.filter{ val pb=xy(it);pa.x==pb.x&&pa.y==pb.y }
                 if(same.size!=1||!paired.add(same[0]))return null;counterpart[a]=same[0]
             }
             for(i in low.indices)for(j in i+1 until low.size)if(norm(point(low[i]),point(low[j]))<=CLEAR)return null
@@ -83,18 +97,18 @@ internal object VisualMeshPrism {
             if(b.signed.sign==h.signed.sign)return null
             val ring=if(b.signed>0)b.loop else b.loop.reversed();val points=ring.map(::point);val n=ring.size
             if(abs(area(points))<=CLEAR)return null
-            var reflex=false
+            var reflex=false;var orthogonal=true
             for(i in 0 until n){
                 val a=points[i];val c=points[(i+1)%n];val d=points[(i+2)%n];val oa=xy(ring[i]);val ob=xy(ring[(i+1)%n])
-                if((oa.x==ob.x)==(oa.y==ob.y)||norm(a,c)<=CLEAR)return null
+                if(norm(a,c)<=CLEAR)return null
+                if(oa.x!=ob.x&&oa.y!=ob.y)orthogonal=false
                 val z=turn(a,c,d);if(abs(z)<=CLEAR)return null;if(z<0)reflex=true
             }
             if(!reflex)return null
             for(i in 0 until n)for(j in i+1 until n){
                 if(j==i+1||i==0&&j==n-1)continue
                 val a=points[i];val b=points[(i+1)%n];val c=points[j];val d=points[(j+1)%n]
-                fun gap(x1:Double,x2:Double,y1:Double,y2:Double)=max(min(x1,x2)-max(y1,y2),min(y1,y2)-max(x1,x2))
-                if(gap(a.x,b.x,c.x,d.x)<=CLEAR&&gap(a.y,b.y,c.y,d.y)<=CLEAR)return null
+                if(edgesUnsafe(a,b,c,d))return null
             }
             val topRing=ring.map{counterpart[it]!!};val topEdges=h.loop.indices.map{i->edge(h.loop[i],h.loop[(i+1)%n])}.toSet()
             if(topRing.indices.any{i->edge(topRing[i],topRing[(i+1)%n]) !in topEdges})return null
@@ -112,7 +126,7 @@ internal object VisualMeshPrism {
             }
             if(consumed.size!=walls.size)return null
             val below=DoubleArray(3);val above=DoubleArray(3);below[axis]=-1.0;above[axis]=1.0
-            return Proof(axis,plane,listOf(Face(ring,vec(below)),Face(topRing,vec(above))),sides)
+            return Proof(axis,plane,listOf(Face(ring,vec(below)),Face(topRing,vec(above))),sides,if(orthogonal)Kind.ORTHOGONAL else Kind.NONORTHOGONAL)
         }
         for(a in 0..2)prove(a)?.let{return it}
         return null
@@ -145,9 +159,10 @@ internal object VisualMeshPrism {
             for(a in spans.indices)for(b in a+1 until spans.size){
                 val x=spans[a];val y=spans[b];val lo=max(x.x.u,y.x.u);val hi=min(x.y.u,y.y.u)
                 if(hi-lo<=EPS)continue
-                val diff=depth(x,(lo+hi)/2)-depth(y,(lo+hi)/2)
-                if(abs(diff)<=EPS)return null
-                val far=if(diff<0)a else b;val near=if(diff<0)b else a
+                // Depth difference is linear across the overlap; require the same clear sign at both ends.
+                val d0=depth(x,lo)-depth(y,lo);val d1=depth(x,hi)-depth(y,hi)
+                if(!d0.isFinite()||!d1.isFinite()||abs(d0)<=EPS||abs(d1)<=EPS||d0.sign!=d1.sign)return null
+                val far=if(d0<0)a else b;val near=if(d0<0)b else a
                 edges[far].add(near);incoming[near]++
             }
             val ready=ArrayDeque<Int>();incoming.indices.filter{incoming[it]==0}.forEach{ready.add(it)}

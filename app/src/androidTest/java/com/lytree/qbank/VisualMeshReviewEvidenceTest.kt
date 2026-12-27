@@ -80,7 +80,9 @@ class VisualMeshReviewEvidenceTest {
     @Test fun lockedHistoricalMeshOfflinePlaybackAndBadHashFallback()=verifyMesh(false)
     @Test fun certifiedConvexSolidOfflineAndOriginalRecordUnchanged()=verifyMesh(true)
     @Test fun certifiedConcavePrismOfflineAndOriginalRecordUnchanged()=verifyMesh(true,true)
-    private fun verifyMesh(solid:Boolean,concave:Boolean=false){
+    @Test fun certifiedNonorthogonalPrismOfflineAndOriginalRecordUnchanged()=verifyMesh(true,true,true)
+    @Test fun nonorthogonalNearContactFallsBackToWireframe()=verifyMesh(false,true,true,true)
+    private fun verifyMesh(solid:Boolean,concave:Boolean=false,nonorthogonal:Boolean=false,unsafe:Boolean=false){
         assumeTrue(ctx.packageName.endsWith(".bankqa")&&InstrumentationRegistry.getArguments().getString("visualMesh")=="true")
         val db=QBankDb.get(ctx);val w=db.writableDatabase;val pid=9_996_220_000L;val qid=pid+1;val now=System.currentTimeMillis()
         val gid="synthetic-mesh";val pref=ctx.getSharedPreferences("qbank-cloud",Context.MODE_PRIVATE)
@@ -98,7 +100,8 @@ class VisualMeshReviewEvidenceTest {
                 val before=db.getRecord(rid)!!;assertTrue(before.hasQuestionSnapshot);assertFalse(db.canWriteDraft(rid));assertEquals(q,before.results.single().question)
                 val recordGid=before.gid;assertTrue(recordGid.isNotBlank())
                 val mesh=if(concave){
-                    val ring=listOf(0 to 0,4 to 0,4 to 4,3 to 4,3 to 1,1 to 1,1 to 4,0 to 4)
+                    val orthogonalRing=listOf(0.0 to 0.0,4.0 to 0.0,4.0 to 4.0,3.0 to 4.0,3.0 to 1.0,1.0 to 1.0,1.0 to 4.0,0.0 to 4.0)
+                    val ring=when{unsafe->orthogonalRing.toMutableList().apply{this[3]=1.00000001 to 3.5};nonorthogonal->orthogonalRing.map{(x,y)->x+.75*y to y+.5*x};else->orthogonalRing}
                     val cap=listOf(listOf(0,1,4),listOf(1,2,3),listOf(1,3,4),listOf(0,4,5),listOf(0,5,7),listOf(5,6,7))
                     val vertices=ring.map{listOf(it.first,it.second,0)}+ring.map{listOf(it.first,it.second,2)}
                     val triangles=cap.map{listOf(it[0],it[2],it[1])}+cap.map{f->f.map{it+8}}+ring.indices.flatMap{i->val j=(i+1)%8;listOf(listOf(i,j,j+8),listOf(i,j+8,i+8))}
@@ -136,7 +139,7 @@ class VisualMeshReviewEvidenceTest {
                     val crc=CRC32();for(y in bounds.top until bounds.bottom step 3)for(x in bounds.left until bounds.right step 3){val c=bmp.getPixel(x,y);for(i in 0..3)crc.update(c ushr (8*i))}
                     bmp.recycle();return crc.value
                 }
-                val original=shot("original");val requests=centre.scenes.get()
+                val original=shot(if(unsafe)"unsafe-near-contact-wire" else if(nonorthogonal)"nonorthogonal-original" else "original");val requests=centre.scenes.get()
                 centre.offline=true
                 click("主视图");val folded=shot("front-offline");assertNotEquals(original,folded)
                 click("俯视图");assertNotEquals(folded,shot("top-offline"));click("左视图");shot("side-offline");click("旋转")
@@ -146,8 +149,8 @@ class VisualMeshReviewEvidenceTest {
                 click("复位");assertEquals(original,shot(if(solid)"convex-wire-reset" else "reset-offline"))
                 if(solid){
                     click("实体消隐")
-                    val desc=if(concave)"历史凹正交柱实体" else "历史网格实体"
-                    val prefix=if(concave)"concave" else "convex"
+                    val desc=when{nonorthogonal->"历史非正交凹直柱实体";concave->"历史凹正交柱实体";else->"历史网格实体"}
+                    val prefix=when{nonorthogonal->"nonorthogonal";concave->"concave";else->"convex"}
                     assertNotNull(device.wait(Until.findObject(By.desc(desc)),5000))
                     val opaque=shot(prefix+"-solid-offline",desc);assertNotEquals(original,opaque)
                     click("主视图");val front=shot(prefix+"-solid-front",desc);assertNotEquals(opaque,front)
