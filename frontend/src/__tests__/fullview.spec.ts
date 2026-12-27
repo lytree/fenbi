@@ -166,7 +166,7 @@ describe('单独查看页 · 整页壳', () => {
     const wrapper = mount(LearningApp, { attachTo: document.body })
     await flushPromises()
     expect(wrapper.findAll('.la-topbar nav button').map(b => b.text())).toEqual(['学习中心', '练习', '复习', '成绩'])
-    expect(wrapper.findAll('.la-context-nav button').map(b => b.text())).toEqual(['试卷练习', '背诵学习', '计算练习'])
+    expect(wrapper.findAll('.la-context-nav button').map(b => b.text())).toEqual(['试卷练习', '背诵学习', '计算练习', '立体图形 3D'])
     expect(wrapper.findAll('.ll-tabs button')).toHaveLength(0)
     expect(wrapper.text()).not.toMatch(/查看卷面|卷面预览/)
     expect(wrapper.findAll('.ll-paper-card')).toHaveLength(2)
