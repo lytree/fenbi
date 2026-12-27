@@ -133,4 +133,49 @@ class NativeEssayStudyToolsInstrumentedTest {
             assertEquals(409,(study as EssayLearningClient.Failure).status);assertEquals(409,(excerpt as EssayLearningClient.Failure).status)
         }finally{UiTestSync.finishMatching{it is Tools||it is EssayLearningActivity};CloudSync.clear(ctx)}
     }
+    @Test fun threePlatformStudyAndQueue(){
+        val s=session();CloudSync.save(ctx,s);val api=EssayLearningClient(ctx);val tools=S(ctx)
+        val r=requireNotNull(args.getString("webRecord"));val q="q1"
+        try{
+            assertTrue(runBlocking{api.snapshot(s,r).attempt.submitted})
+            val a=open(r);val study=openTool(a,"人工材料拆解与提纲","中心已保存")
+            if(args.getString("resumeStudyQa")=="true"){
+                assertEquals(2,runBlocking{tools.study(s,r,q)}.revision)
+                click(study,"编辑笔记 1")
+                UiTestSync.main{val window=android.view.inspector.WindowInspector.getGlobalWindowViews().first{clickable(it,"确认本机修改")!=null};assertEquals("ANDROID-STUDY",find(window){it as? EditText}!!.text.toString())}
+                dialog("取消")
+                device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-study.png"))
+                closeTool(study);UiTestSync.main{a.onBackPressedDispatcher.onBackPressed()}
+                val queue=openTool(a,"申论到期复习","只读取当前账号")
+                assertEquals(2,runBlocking{tools.queue(s)}.total)
+                val readback=runBlocking{tools.recitation(s,r,q)}.cards
+                assertEquals(2,readback.size);assertEquals(1,readback.sumOf{it.count});assertEquals(2,readback.map{it.sourceHash}.distinct().size)
+                device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-again.png"))
+                return
+            }
+            assertEquals("EDGE-STUDY",runBlocking{tools.study(s,r,q)}.document.selections.single().note)
+            click(study,"编辑笔记 1")
+            UiTestSync.main{val window=android.view.inspector.WindowInspector.getGlobalWindowViews().first{clickable(it,"确认本机修改")!=null};assertEquals("EDGE-STUDY",find(window){it as? EditText}!!.text.toString())}
+            dialog("确认本机修改","ANDROID-STUDY");status(study,"本机未保存")
+            click(study,"保存材料笔记");dialog("确认保存材料笔记");status(study,"中心已核对收到相同笔记")
+            assertEquals(2,runBlocking{tools.study(s,r,q)}.revision)
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-study.png"))
+            closeTool(study)
+            val excerpts=openTool(a,"申论专用摘录","明确确认才写入")
+            val existing=runBlocking{tools.recitation(s,r,q)}.cards.single();assertEquals("EDGE-EXCERPT",existing.note)
+            click(excerpts,"加入申论复习");dialog("确认加入复习");status(excerpts,"中心已确认")
+            click(excerpts,"从来源 2 摘录");dialog("下一步");dialog("论点");dialog("核对摘录","ANDROID-EXCERPT");dialog("确认保存摘录");status(excerpts,"摘录已核对")
+            click(excerpts,"加入申论复习");dialog("确认加入复习");status(excerpts,"中心已确认")
+            val cards=runBlocking{tools.recitation(s,r,q)}.cards
+            assertEquals(2,cards.size);assertTrue(cards.all{it.queued});assertEquals(2,cards.map{it.sourceHash}.distinct().size)
+            closeTool(excerpts);UiTestSync.main{a.onBackPressedDispatcher.onBackPressed()}
+            val queue=openTool(a,"申论到期复习","只读取当前账号")
+            assertEquals(2,runBlocking{tools.queue(s)}.total)
+            click(queue,"再练一次");dialog("确认再练一次");status(queue,"中心已确认")
+            assertEquals(2,runBlocking{tools.queue(s)}.total)
+            assertEquals(1,runBlocking{tools.recitation(s,r,q)}.cards.sumOf{it.count})
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-again.png"))
+        }finally{UiTestSync.finishMatching{it is Tools||it is EssayLearningActivity};CloudSync.clear(ctx)}
+    }
+
 }

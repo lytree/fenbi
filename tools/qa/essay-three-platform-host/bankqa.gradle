@@ -1,0 +1,5 @@
+allprojects { p ->
+ p.plugins.withId('com.android.application') {
+  p.androidComponents.finalizeDsl { dsl -> dsl.defaultConfig.applicationId = 'com.lytree.qbank.bankqa' }
+ }
+}

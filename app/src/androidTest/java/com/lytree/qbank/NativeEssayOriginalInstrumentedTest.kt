@@ -120,6 +120,61 @@ class NativeEssayOriginalInstrumentedTest {
             device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-original-strict-frozen.png"))
         }finally{UiTestSync.finishMatching{it is EssayPrivatePagesActivity||it is EssayLearningActivity||it is MainActivity};CloudSync.clear(ctx)}
     }
+    @Test fun threePlatformStrictDeadline(){
+        val s=session();CloudSync.save(ctx,s);val api=EssayLearningClient(ctx);val key=EssayPrivatePageClient.owner(s.baseUrl,s.accountId!!);val out=PrivatePageOutbox(ctx)
+        try{
+            val a=open();val paper=runBlocking{api.catalog(s)}.papers.single{it.gid==args.getString("paper")}
+            click(paper.name);click("严格模拟（整卷，中心计时）");dialog("确认开始")
+            UiTestSync.await("严格答题卡已准备"){UiTestSync.main{a.findViewById<View>(R.id.originals).isShown&&a.findViewById<View>(R.id.answer).isEnabled}}
+            val strict=runBlocking{api.catalog(s)}.attempts.first{it.mode=="simulation"&&it.state=="active"}
+            val snapshot=runBlocking{api.snapshot(s,strict.gid)};assertTrue(snapshot.questions.size>=2)
+            val r=strict.gid;val q1=snapshot.questions[0].gid;val q2=snapshot.questions[1].gid
+            File(ctx.getExternalFilesDir(null),"essay-three-strict-ready.txt").writeText(r)
+            UiTestSync.await("Wails明确中心收件",25000){runBlocking{api.snapshot(s,r).drafts[q1]?.text=="WAILS-STRICT"}}
+            UiTestSync.await("同账号实际原生读回"){UiTestSync.main{a.findViewById<EditText>(R.id.answer).text.toString()=="WAILS-STRICT"}}
+            val first=openImage(a);chooseImage(first)
+            val p1=out.list(key,r,q1).single();assertEquals(args.getString("hash"),p1.hash)
+            assertTrue(runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q1)!!.pages.isEmpty()})
+            // Explicit native UI confirmation: no API-simulated receipt counts as a client action.
+            button(first,R.id.send);dialog("确认上传")
+            UiTestSync.await("中心对应原稿收件后才清除本机待发"){out.list(key,r,q1).isEmpty()}
+            assertEquals(p1.id,runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q1)!!.pages.single().id})
+            assertEquals(p1.hash,runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q1)!!.pages.single().sha256})
+            val beforeDeadline=runBlocking{EssayPrivatePageClient(ctx).target(s,r,q1)};assertTrue(beforeDeadline.canWrite())
+            button(first,R.id.submit);UiTestSync.awaitActivity(EssayLearningActivity::class.java,"返回实际答题卡")
+            switch(a,1);val second=openImage(a);chooseImage(second)
+            val p2=out.list(key,r,q2).single();assertEquals(args.getString("hash"),p2.hash)
+            assertTrue(runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q2)!!.pages.isEmpty()})
+            button(second,R.id.submit);UiTestSync.awaitActivity(EssayLearningActivity::class.java,"返回答题卡核对全题待发")
+            switch(a,0)
+            UiTestSync.await("其他题未确认原稿阻止手工提交"){UiTestSync.main{!a.findViewById<View>(R.id.submit).isEnabled}}
+            switch(a,1);val frozen=openImage(a)
+            UiTestSync.await("等待真实60秒到期",90000){UiTestSync.main{frozen.findViewById<TextView>(R.id.progress).text.toString().contains("中心已冻结")}}
+            assertFalse(UiTestSync.main{frozen.findViewById<View>(R.id.send).isEnabled})
+            assertEquals(p2.id,out.list(key,r,q2).single().id)
+            val rejected=rawPut(s,r,q2,p2,out.load(key,r,q2,p2.id).image);assertEquals(409,rejected)
+            val final=runBlocking{api.snapshot(s,r)};assertTrue(final.attempt.submitted)
+            val one=runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q1)!!};val two=runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q2)!!}
+            assertEquals(p1.id,one.pages.single().id);assertTrue(one.frozenAnswerRev>0);assertTrue(two.pages.isEmpty())
+            assertTrue(final.attempt.answers.first{it.gid==q1}.pending);assertFalse(final.attempt.answers.first{it.gid==q2}.pending)
+            assertFalse(beforeDeadline.canWrite())
+            assertTrue(runCatching{runBlocking{EssayPrivatePageClient(ctx).removeReceived(beforeDeadline,beforeDeadline.manifest.pages.single())}}.isFailure)
+            val late=(java.net.URL(s.baseUrl+"/v1/records/"+r+"/questions/"+q1+"/private-pages/"+p1.id+"?baseRev="+one.revision).openConnection() as java.net.HttpURLConnection).apply{
+                requestMethod="DELETE";instanceFollowRedirects=false;connectTimeout=10000;readTimeout=10000;setRequestProperty("Authorization","Bearer "+s.token)
+            }
+            try{assertEquals(409,late.responseCode)}finally{late.disconnect()}
+            assertEquals(one.revision,runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q1)!!.revision})
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-strict-frozen.png"))
+            button(frozen,R.id.submit);UiTestSync.awaitActivity(EssayLearningActivity::class.java,"返回冻结答卷");switch(a,0)
+            val viewer=openImage(a)
+            assertFalse(UiTestSync.main{viewer.findViewById<View>(R.id.organizePages).isShown||viewer.findViewById<View>(R.id.send).isEnabled})
+            pageAction("查看原图第 1 页")
+            fun shown(v:View):Boolean= (v is android.widget.ImageView && v.id==R.id.originalImage && v.isShown && v.drawable!=null) || (v is android.view.ViewGroup && (0 until v.childCount).any{shown(v.getChildAt(it))})
+            UiTestSync.await("冻结原图实际显示"){UiTestSync.main{android.view.inspector.WindowInspector.getGlobalWindowViews().any{shown(it)}}}
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-strict-original.png"));dialog("关闭")
+            assertEquals(one.pages,runBlocking{PrivateAnswerPagesClient(ctx).manifest(r,q1)!!.pages})
+        }finally{UiTestSync.finishMatching{it is EssayPrivatePagesActivity||it is EssayLearningActivity||it is MainActivity};CloudSync.clear(ctx)}
+    }
     @Test fun practiceExplicitUploadAndMissingPagesPreventManualSubmit(){
         val s=session();CloudSync.save(ctx,s);val api=EssayLearningClient(ctx);val key=EssayPrivatePageClient.owner(s.baseUrl,s.accountId!!);val out=PrivatePageOutbox(ctx)
         try {
@@ -257,4 +312,49 @@ class NativeEssayOriginalInstrumentedTest {
             assertEquals(after.revision,runBlocking{pages.manifest(record,q)!!.revision})
         }finally{UiTestSync.finishMatching{it is EssayPrivatePagesActivity||it is EssayLearningActivity||it is MainActivity};CloudSync.clear(ctx)}
     }
+    @Test fun threePlatformActualSharedRecord(){
+        val s=session(); val api=EssayLearningClient(ctx); val pages=PrivateAnswerPagesClient(ctx)
+        val record=requireNotNull(args.getString("webRecord"))
+        val key=EssayPrivatePageClient.owner(s.baseUrl,s.accountId!!); val out=PrivatePageOutbox(ctx)
+        val evidence=File(ctx.getExternalFilesDir(null),"essay-three-ready.txt")
+        try{
+            CloudSync.save(ctx,s)
+            val a=open(); click("专项练习 · 进行中")
+            UiTestSync.await("Edge真实保存文本"){UiTestSync.main{a.findViewById<EditText>(R.id.answer).text.toString()=="EDGE-FIRST"}}
+            val q=runBlocking{api.snapshot(s,record)}.questions.single().gid
+            UiTestSync.main{a.findViewById<EditText>(R.id.answer).setText("ANDROID-UNSAVED")}
+            UiTestSync.await("本机草稿已持久"){com.lytree.qbank.data.cloud.EssayLocalJournal(ctx,s).draft(record,q)?.text=="ANDROID-UNSAVED"}
+            evidence.writeText(record)
+            UiTestSync.await("Wails真实跨端保存冲突",90000){UiTestSync.main{a.findViewById<TextView>(R.id.conflictText).isShown&&a.findViewById<TextView>(R.id.conflictText).text.toString().contains("WAILS-REMOTE")}}
+            assertEquals("ANDROID-UNSAVED",UiTestSync.main{a.findViewById<EditText>(R.id.answer).text.toString()})
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-conflict.png"))
+            button(a,R.id.resolveConflict);dialog("保留并重新核对")
+            assertEquals("WAILS-REMOTE",runBlocking{api.snapshot(s,record).drafts[q]!!.text})
+            button(a,R.id.save)
+            UiTestSync.await("Android明确保存"){runBlocking{api.snapshot(s,record).drafts[q]!!.text}=="ANDROID-UNSAVED"}
+            val orig=openImage(a);chooseImage(orig,2)
+            val p1=out.list(key,record,q).single()
+            button(orig,R.id.send);Thread.sleep(2300);assertTrue(runBlocking{pages.manifest(record,q)!!.pages.isEmpty()});dialog("确认上传")
+            UiTestSync.await("第一原稿已收"){runBlocking{pages.manifest(record,q)!!.pages.size==1}&&out.list(key,record,q).isEmpty()}
+            button(orig,R.id.submit);UiTestSync.awaitActivity(EssayLearningActivity::class.java,"返回专项")
+            val again=openImage(a);chooseImage(again,2)
+            val p2=out.list(key,record,q).single();assertEquals(2,p2.order)
+            button(again,R.id.send);Thread.sleep(2300);assertEquals(1,runBlocking{pages.manifest(record,q)!!.pages.size});dialog("确认上传")
+            UiTestSync.await("第二原稿已收"){runBlocking{pages.manifest(record,q)!!.pages.size==2}&&out.list(key,record,q).isEmpty()}
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-originals.png"))
+            button(again,R.id.submit);UiTestSync.awaitActivity(EssayLearningActivity::class.java,"返回专项")
+            button(a,R.id.submit);dialog("确认交卷")
+            UiTestSync.await("共同记录冻结"){runBlocking{api.snapshot(s,record).attempt.submitted}}
+            val frozen=runBlocking{pages.manifest(record,q)!!}
+            assertEquals(listOf(p1.id,p2.id),frozen.pages.map{it.id});assertTrue(frozen.frozenAnswerRev>0)
+            UiTestSync.await("桌面真实确认成绩",90000){runBlocking{api.review(s,record,q).earned==13.5}}
+            button(a,R.id.review)
+            UiTestSync.await("Android读取桌面人工成绩"){UiTestSync.main{a.findViewById<TextView>(R.id.reviewContent).text.toString().contains("13.5/20")}}
+            device.takeScreenshot(File(ctx.getExternalFilesDir(null),"essay-three-review.png"))
+            val final=runBlocking{pages.manifest(record,q)!!};assertEquals(frozen.pages,final.pages);assertEquals(frozen.frozenAnswerRev,final.frozenAnswerRev)
+        }finally{
+            evidence.delete();UiTestSync.finishMatching{it is EssayPrivatePagesActivity||it is EssayLearningActivity||it is MainActivity};CloudSync.clear(ctx)
+        }
+    }
+
 }

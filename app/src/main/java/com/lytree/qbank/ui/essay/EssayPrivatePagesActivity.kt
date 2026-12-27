@@ -166,16 +166,17 @@ class EssayPrivatePagesActivity:AppCompatActivity(){
         val t=outbox.pickerTicket(owner,record)?:error("未找到选择票据");ownTicket(t)
         outbox.completePicker(owner,record,t);release(t.uri);readLocal();"本机原稿已加密恢复，未发送"
     }
-    private fun cancelTicket(){FbDialog.confirm(this,"仅取消本机尚未完成的选择票据；不删除原始文件或中心页。",okText="确认取消",cancelText="返回",onOk={run("取消本机选择…"){
+    private fun cancelTicket(){editDialog=FbDialog.confirm(this,"仅取消本机尚未完成的选择票据；不删除原始文件或中心页。",okText="确认取消",cancelText="返回",onOk={run("取消本机选择…"){
         val t=outbox.pickerTicket(owner,record)?:error("未找到选择票据");ownTicket(t);outbox.clearPickerTicket(owner,record,t.id);release(t.uri);readLocal();"已取消选择，中心不受影响"
     }})}
+    // Track the confirmation so the background refresh cannot consume the user's explicit action.
     private fun send(){val t=target?:return;val p=pending.singleOrNull()?:return;if(!t.canWrite())return
-        FbDialog.confirm(this,"将原始图片发送到 "+t.session.baseUrl+" 的本次申论答卷？超过中心截止将拒绝；未收稿保留。",okText="确认上传",cancelText="取消",onOk={run("正在确认原稿收件…"){
+        editDialog=FbDialog.confirm(this,"将原始图片发送到 "+t.session.baseUrl+" 的本次申论答卷？超过中心截止将拒绝；未收稿保留。",okText="确认上传",cancelText="取消",onOk={run("正在确认原稿收件…"){
             target=api.send(t,p);readLocal();"中心已确认原稿收件，校验一致"
         }})
     }
     private fun cancelPending(){val t=target?:return;val p=pending.singleOrNull()?:return
-        FbDialog.confirm(this,"仅清除本机尚未收件的副本，原始文件仍保留。中心状态未知时不移除。",okText="确认移除",cancelText="取消",onOk={run("核对收件后清除本机副本…"){
+        editDialog=FbDialog.confirm(this,"仅清除本机尚未收件的副本，原始文件仍保留。中心状态未知时不移除。",okText="确认移除",cancelText="取消",onOk={run("核对收件后清除本机副本…"){
             val cur=api.target(t.session,record,question);require(cur.owner==owner);target=cur
             if(!api.reconcile(cur,p)){require(cur.manifest.pages.none{it.id==p.id}){"收件标识冲突；原稿保留"};outbox.remove(owner,record,question,p.id)}
             readLocal();"已核对并移除本机副本，中心页不受影响"
