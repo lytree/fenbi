@@ -24,13 +24,21 @@ for(let i=0;i<8;i++){const j=(i+1)%8;prismTri.push([i,j,j+8],[i,j+8,i+8])}
 const prismJson=JSON.stringify({vertices:[0,2].flatMap(z=>prismRing.map(([x,y])=>[x,y,z])),triangles:prismTri})
 const prismHash=createHash('sha256').update(prismJson).digest('hex')
 const prismScene=JSON.stringify({...fixture,meshJson:prismJson,meshHash:prismHash,humanReview:{...fixture.humanReview,meshHash:prismHash}}),prismSceneHash=createHash('sha256').update(prismScene).digest('hex')
+const prismVariant=(ring)=>{
+ const meshJson=JSON.stringify({vertices:[0,2].flatMap(z=>ring.map(([x,y])=>[x,y,z])),triangles:prismTri})
+ const meshHash=createHash('sha256').update(meshJson).digest('hex')
+ const sceneJson=JSON.stringify({...fixture,meshJson,meshHash,humanReview:{...fixture.humanReview,meshHash}})
+ return {sceneJson,snapshotHash:createHash('sha256').update(sceneJson).digest('hex')}
+}
+const nonorthogonal=prismVariant(prismRing.map(([x,y])=>[x+.75*y,y+.5*x]))
+const unsafePrism=prismVariant([[0,0],[4,0],[4,4],[1.00000001,3.5],[3,1],[1,1],[1,4],[0,4]])
 const page='/web/visual-mesh-review-qa.html',route='/v1/records/g4-record/questions/g4-q-0/visual-scene/static-mesh'
 let calls=0,mode='valid',cap=false,statusCalls=0
 const server=await vite.createServer({root,configFile:join(root,'vite.config.ts'),server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
  name:'visual-g4-qa',configureServer(s){s.middlewares.use(async(req,res,next)=>{
    if(req.url?.startsWith(page)){res.setHeader('content-type','text/html;charset=utf-8');res.end(await s.transformIndexHtml(page,'<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><script type="module" src="/src/__tests__/fixtures/visual-mesh-review-entry.ts"></script></body></html>'));return}
    if(req.url==='/v1/visual-scene-review/status'){statusCalls++;assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify({enabled:true,schemaVersion:1,kinds:cap?['cube-net','static-mesh']:['cube-net']}));return}
-   if(req.url===route){calls++;assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify({schemaVersion:1,kind:'static-mesh',recordGid:'g4-record',questionGid:'g4-q-0',position:0,questionRev:3,questionFingerprint:fingerprint,sceneRevision:1,publishedAt:1,snapshotHash:mode==='hash'?'f'.repeat(64):mode==='solid'?solidHash:mode==='prism'?prismSceneHash:hash,sceneJson:mode==='solid'?solidSceneJson:mode==='prism'?prismScene:sceneJson,recordSubmittedAt:2,snapshotFrozenAt:mode==='late'?3:1,snapshotSchemaVersion:1,answerEditable:false}));return}
+   if(req.url===route){calls++;assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify({schemaVersion:1,kind:'static-mesh',recordGid:'g4-record',questionGid:'g4-q-0',position:0,questionRev:3,questionFingerprint:fingerprint,sceneRevision:1,publishedAt:1,snapshotHash:mode==='hash'?'f'.repeat(64):mode==='solid'?solidHash:mode==='prism'?prismSceneHash:mode==='nonorthogonal'?nonorthogonal.snapshotHash:mode==='unsafe-prism'?unsafePrism.snapshotHash:hash,sceneJson:mode==='solid'?solidSceneJson:mode==='prism'?prismScene:mode==='nonorthogonal'?nonorthogonal.sceneJson:mode==='unsafe-prism'?unsafePrism.sceneJson:sceneJson,recordSubmittedAt:2,snapshotFrozenAt:mode==='late'?3:1,snapshotSchemaVersion:1,answerEditable:false}));return}
    next()
  })}}]})
 await server.listen()
@@ -118,8 +126,38 @@ try{
  await click('线框');assert.equal(await ev(svg+'.querySelectorAll("polygon").length'),28)
  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});await wait("!document.querySelector('dialog[aria-label=历史空间网格复盘]')")
  assert.equal(calls,5);assert.equal(await ev('window.g4Fixture.current()'),before)
+ await cdp('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1})
+ mode='nonorthogonal';await click('空间网格复盘');await wait(svg+'!==null')
+ assert.equal(await ev(svg+'.querySelectorAll("polygon").length'),28)
+ await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0})
+ await click('实体消隐')
+ const diagonal="document.querySelector('svg[aria-label=历史非正交凹直柱实体消隐视图]')"
+ await wait(diagonal+'!==null')
+ assert.equal(await ev('innerWidth'),390);assert(await ev('document.documentElement.scrollWidth<=innerWidth'))
+ await shot('nonorthogonal-prism-mobile')
+ await click('主视图')
+ assert.equal(await ev(diagonal+'.querySelectorAll("polygon").length'),1)
+ assert.equal(await ev(diagonal+'.querySelector("polygon").getAttribute("points").split(" ").length'),8)
+ await shot('nonorthogonal-prism-front')
+ for(const label of ['左视图','俯视图','旋转']){
+  await click(label)
+  const count=await ev(diagonal+'.querySelectorAll("polygon").length');assert(count>0&&count<28)
+ }
+ await click('复位');const initialDiagonal=await ev(diagonal+'.innerHTML')
+ await ev("Object.assign(document.querySelector('input[aria-label=水平视角]'),{value:'70'}).dispatchEvent(new Event('input',{bubbles:true}))");await sleep(100)
+ assert.notEqual(await ev(diagonal+'.innerHTML'),initialDiagonal)
+ await click('复位');assert.equal(await ev(diagonal+'.innerHTML'),initialDiagonal)
+ await click('线框');assert.equal(await ev(svg+'.querySelectorAll("polygon").length'),28)
+ await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});await wait("!document.querySelector('dialog[aria-label=历史空间网格复盘]')")
+ assert.equal(calls,6);assert.equal(await ev('window.g4Fixture.current()'),before)
+ await cdp('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1})
+ mode='unsafe-prism';await click('空间网格复盘');await wait(svg+'!==null')
+ assert.equal(await ev(svg+'.querySelectorAll("polygon").length'),28)
+ assert.equal(await ev("Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='实体消隐')"),false)
+ await click('关闭')
+ assert.equal(calls,7);assert.equal(await ev('window.g4Fixture.current()'),before)
  assert.equal(errors.length,0,errors.join('\n'));assert.equal(requests.filter(r=>/^https?:/.test(r.url)&&!r.url.startsWith(origin+'/')).length,0)
  assert.equal(requests.filter(r=>r.method==='POST'||r.method==='PUT'||r.method==='DELETE').length,0)
- const results={calls,statusCalls,capDefaultHidden:true,openMeshFallback:true,convexSolidProjection:true,concavePrismDepthOrdering:true,offlinePrism:true,offlineSolid:true,offlinePlayback:true,hashMismatchRejected:true,lateSnapshotRejected:true,externalRequests:0,errors:0,recordUnchanged:true,dir};writeFileSync(join(dir,'metrics.json'),JSON.stringify(results,null,2));console.log(JSON.stringify(results,null,2))
+ const results={calls,statusCalls,capDefaultHidden:true,openMeshFallback:true,convexSolidProjection:true,concavePrismDepthOrdering:true,nonorthogonalPrism:true,unsafePrismFallback:true,offlineNonorthogonalPrism:true,offlinePrism:true,offlineSolid:true,offlinePlayback:true,hashMismatchRejected:true,lateSnapshotRejected:true,externalRequests:0,errors:0,recordUnchanged:true,dir};writeFileSync(join(dir,'metrics.json'),JSON.stringify(results,null,2));console.log(JSON.stringify(results,null,2))
  await cdp('Browser.close').catch(()=>{})
 }finally{socket?.close();proc.kill();await server.close()}

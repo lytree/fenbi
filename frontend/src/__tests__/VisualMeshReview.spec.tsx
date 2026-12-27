@@ -83,6 +83,43 @@ describe('actual reviewed mesh component',()=>{
   await click('线框');expect(w!.findAll('svg polygon')).toHaveLength(28)
   await click('关闭');expect(api.request).toHaveBeenCalledTimes(2);expect(JSON.stringify(record)).toBe(before)
  })
+ it('shows a verified diagonal-edged concave straight prism and retains fail-closed wireframe for an unsafe ring',async()=>{
+  const cap=[[0,1,4],[1,2,3],[1,3,4],[0,4,5],[0,5,7],[5,6,7]]
+  const triangles=[...cap.map(([a,b,c])=>[a,c,b]),...cap.map(f=>f.map(i=>i!+8))]
+  for(let i=0;i<8;i++){const j=(i+1)%8;triangles.push([i,j,j+8],[i,j+8,i+8])}
+  function scene(ring:number[][]){
+   const json=JSON.stringify({vertices:[0,2].flatMap(z=>ring.map(([x,y])=>[x,y,z])),triangles})
+   const hash=sha256Hex(json),raw=JSON.stringify({...JSON.parse(sceneJson),meshJson:json,meshHash:hash,humanReview:{meshHash:hash,reviewedAt:10,note:'reviewed'}})
+   return {...valid,sceneJson:raw,snapshotHash:sha256Hex(raw)}
+  }
+  const ring=[[0,0],[4,0],[4,4],[3,4],[3,1],[1,1],[1,4],[0,4]].map(([x,y])=>[x!+y!*.75,y!+x!*.5])
+  const before=JSON.stringify(record)
+  api.request.mockResolvedValueOnce({enabled:true,schemaVersion:1,kinds:['static-mesh']}).mockResolvedValueOnce(scene(ring))
+  await setup();await click('空间网格复盘')
+  expect(w!.get('svg').attributes('aria-label')).toBe('历史网格线框')
+  expect(w!.findAll('svg polygon')).toHaveLength(28)
+  expect(w!.text()).toContain('闭合非正交凹直柱几何核对')
+  await click('实体消隐');expect(w!.get('svg').attributes('aria-label')).toBe('历史非正交凹直柱实体消隐视图')
+  await click('主视图')
+  expect(w!.findAll('svg polygon')).toHaveLength(1)
+  expect(w!.get('svg polygon').attributes('points')!.split(' ')).toHaveLength(8)
+  for(const label of ['俯视图','左视图','旋转']){
+   await click(label)
+   expect(w!.get('svg').attributes('aria-label')).toBe('历史非正交凹直柱实体消隐视图')
+   expect(w!.findAll('svg polygon').length).toBeLessThan(28)
+  }
+  await click('复位');await click('线框');expect(w!.findAll('svg polygon')).toHaveLength(28)
+  await click('关闭')
+  expect(api.request.mock.calls.map(c=>c[1])).toEqual(['/v1/visual-scene-review/status','/v1/records/r/questions/q/visual-scene/static-mesh'])
+  expect(JSON.stringify(record)).toBe(before);w!.unmount()
+  api.request.mockClear()
+  api.request.mockResolvedValueOnce({enabled:true,schemaVersion:1,kinds:['static-mesh']}).mockResolvedValueOnce(scene([[0,0],[4,0],[4,4],[1.00000001,3.5],[3,1],[1,1],[1,4],[0,4]]))
+  await setup();await click('空间网格复盘')
+  expect(w!.get('svg').attributes('aria-label')).toBe('历史网格线框')
+  expect(w!.findAll('button').some(b=>b.text()==='实体消隐')).toBe(false)
+  expect(w!.findAll('svg polygon')).toHaveLength(28)
+  expect(api.request).toHaveBeenCalledTimes(2);expect(JSON.stringify(record)).toBe(before)
+ })
  it('corrupt/late/wrong record receipt falls back, never displays geometry',async()=>{
   for(const bad of [{...valid,snapshotHash:'a'.repeat(64)},{...valid,snapshotFrozenAt:31},{...valid,recordGid:'other'},{...valid,answerEditable:true}]){
    api.request.mockResolvedValueOnce({enabled:true,schemaVersion:1,kinds:['static-mesh']}).mockResolvedValueOnce(bad)

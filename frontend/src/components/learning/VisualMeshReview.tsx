@@ -51,6 +51,7 @@ export default defineComponent({
    finally{if(read===c)busy.value=false}
   }
   const prism=computed(()=>proof.value&&'kind' in proof.value?proof.value:null)
+  const prismName=computed(()=>prism.value?.kind==='orthogonal-prism'?'凹正交柱':'非正交凹直柱')
   const opaque=computed(()=>{
    const m=mesh.value,p=proof.value
    if(!m||!p||!solid.value)return null
@@ -66,9 +67,9 @@ export default defineComponent({
     h('header',{},[h('h2',{},'历史空间网格复盘'),button('关闭',close)]),
     h('p',{role:'status'},notice.value),
     busy.value?h('p',{},'校验中…'):mesh.value?h('div',{class:'vector-preview-grid'},[
-     h('svg',{viewBox:'0 0 300 300',role:'img','aria-label':opaque.value?(prism.value?'历史凹正交柱实体消隐视图':'历史凸实体消隐视图'):'历史网格线框'},polygons.value.map((points,i)=>h('polygon',{key:i,points,fill:opaque.value?'var(--primary-bg)':'none',stroke:'var(--text)','stroke-width':1.25}))),
+     h('svg',{viewBox:'0 0 300 300',role:'img','aria-label':opaque.value?(prism.value?'历史'+prismName.value+'实体消隐视图':'历史凸实体消隐视图'):'历史网格线框'},polygons.value.map((points,i)=>h('polygon',{key:i,points,fill:opaque.value?'var(--primary-bg)':'none',stroke:'var(--text)','stroke-width':1.25}))),
      h('div',{},[h('p',{},'场景版本 '+revision.value+' · '+mesh.value.vertices.length+' 顶点 / '+mesh.value.triangles.length+' 三角面'),
-      h('p',{role:'status'},proof.value?(solid.value&&!opaque.value?'当前视角消隐顺序不明确，仅显示原线框。':prism.value?(solid.value?'已核对闭合凹正交柱外壳，可见墙面按深度排序，不推断材质。':'已通过闭合凹正交柱几何核对，可切换实体消隐。'):(solid.value?'闭合凸外壳几何证据已核对，仅显示可见平面，不推断材质。':'已通过闭合凸网格几何核对，可切换实体消隐。')):'未能证明闭合凸外壳或受支持凹正交柱，仅显示原线框（含隐藏边），不重建实体。'),
+      h('p',{role:'status'},proof.value?(solid.value&&!opaque.value?'当前视角消隐顺序不明确，仅显示原线框。':prism.value?(solid.value?'已核对闭合'+prismName.value+'外壳，可见墙面按深度排序，不推断材质。':'已通过闭合'+prismName.value+'几何核对，可切换实体消隐。'):(solid.value?'闭合凸外壳几何证据已核对，仅显示可见平面，不推断材质。':'已通过闭合凸网格几何核对，可切换实体消隐。')):'未能证明闭合凸外壳或受支持凹直柱，仅显示原线框（含隐藏边），不重建实体。'),
       proof.value?h('div',{class:'vector-preview-toolbar'},[button('线框',()=>solid.value=false,!solid.value),button('实体消隐',()=>solid.value=true,solid.value)]):null,
       h('div',{class:'vector-preview-toolbar'},(Object.keys(labels) as MeshView[]).map(v=>button(labels[v],()=>view.value=v,view.value===v))),
       view.value==='rotate'?h('div',{class:'visual-camera-fields'},[slider('水平视角',yaw.value,-180,180,n=>yaw.value=n),slider('垂直视角',pitch.value,-90,90,n=>pitch.value=n)]):null,

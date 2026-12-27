@@ -3,10 +3,10 @@ import type {LocalMesh,MeshPoint} from './visual-local-mesh'
 type Point2=[number,number]
 type Face={boundary:number[];normal:MeshPoint}
 export type ConcavePrismProof={
- kind:'orthogonal-prism'
+ kind:'orthogonal-prism'|'nonorthogonal-prism'
  axis:number
  plane:[number,number]
- /** Both caps have identical, simple, axis-aligned boundary; side rectangles follow that perimeter. */
+ /** Both caps have identical, simple boundaries; side rectangles follow that perimeter. */
  caps:[Face,Face]
  sides:Face[]
 }
@@ -17,19 +17,35 @@ const turn=(a:Point2,b:Point2,c:Point2)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[
 const norm=(a:Point2,b:Point2)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 const area=(p:Point2[])=>p.reduce((s,a,i)=>{const b=p[(i+1)%p.length]!;return s+a[0]*b[1]-a[1]*b[0]},0)
 const exactly=(a:Point2,b:Point2)=>a[0]===b[0]&&a[1]===b[1]
+const distanceToSegment=(p:Point2,a:Point2,b:Point2)=>{
+ const x=b[0]-a[0],y=b[1]-a[1]
+ const t=Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/(x*x+y*y)))
+ return Math.hypot(p[0]-a[0]-t*x,p[1]-a[1]-t*y)
+}
+/** Broad phase only; overlapping AABBs no longer imply a crossing for diagonal edges.
+ * In the normalized plane, reject proper intersections, touching and near contacts.
+ * Require a clear separating supporting line; unresolved near-collinear tests fail.
+ */
+function edgesUnsafe(a:Point2,b:Point2,c:Point2,d:Point2):boolean{
+ const gap=(k:number)=>Math.max(Math.min(a[k]!,b[k]!)-Math.max(c[k]!,d[k]!),Math.min(c[k]!,d[k]!)-Math.max(a[k]!,b[k]!))
+ if(gap(0)>CLEAR||gap(1)>CLEAR)return false
+ if(Math.min(distanceToSegment(a,c,d),distanceToSegment(b,c,d),distanceToSegment(c,a,b),distanceToSegment(d,a,b))<=CLEAR)return true
+ const sameSide=(x:number,y:number)=>(x>EPS&&y>EPS)||(x< -EPS&&y< -EPS)
+ return !(sameSide(turn(a,b,c),turn(a,b,d))||sameSide(turn(c,d,a),turn(c,d,b)))
+}
 
 /**
- * Narrow proof of a closed, concave orthogonal prism, not general mesh repair.
+ * Narrow proof of a closed concave straight prism, not general mesh repair.
  * All vertices belong to two exact parallel coordinate planes with bijective
- * matching rings. Both caps are triangulations of one simple orthogonal
- * polygon (no holes or extra points); every perimeter edge has exactly one
+ * matching rings. Both caps are triangulations of one simple polygon
+ * (possibly with diagonal edges, but no holes or extra points); every perimeter edge has exactly one
  * triangulated rectangular wall. Consistent cap winding and a simple directed
  * boundary establish signed coverage one everywhere inside and zero outside.
  * No source coordinates are snapped, generated or repaired.
  */
 export function certifyConcavePrism(mesh:LocalMesh):ConcavePrismProof|null {
  const v=mesh.vertices,t=mesh.triangles
- if(v.length<12||v.length>MAX_VERTICES||t.length<20||t.length>MAX_TRIANGLES||v.length%2)return null
+ if(v.length<8||v.length>MAX_VERTICES||t.length<12||t.length>MAX_TRIANGLES||v.length%2)return null
  if(v.some(p=>!Array.isArray(p)||p.length!==3||p.some(n=>!Number.isFinite(n)))||
   t.some(f=>f.length!==3||new Set(f).size!==3||f.some(i=>!Number.isSafeInteger(i)||i<0||i>=v.length)))return null
  const used=new Set<number>(),faces=new Set<string>(),edges=new Map<string,[number,number][]>()
@@ -60,7 +76,7 @@ export function certifyConcavePrism(mesh:LocalMesh):ConcavePrismProof|null {
   const point=(i:number):Point2=>plane.map(k=>(v[i]![k]!-min[k]!)/scale) as Point2
   const layer=(i:number)=>v[i]![axis]===levels[0]?0:1
   for(let i=0;i<v.length;i++)(layer(i)===0?low:high).push(i)
-  if(low.length!==high.length||low.length<6)return null
+  if(low.length!==high.length||low.length<4)return null
   const counterpart=new Map<number,number>()
   for(const a of low){
    const matches=high.filter(b=>exactly(xy(v[a]!),xy(v[b]!)))
@@ -108,12 +124,13 @@ export function certifyConcavePrism(mesh:LocalMesh):ConcavePrismProof|null {
   const ring=b.signed>0?[...b.loop]:[...b.loop].reverse()
   const p=ring.map(point),n=ring.length
   if(Math.abs(area(p))<=CLEAR)return null
-  let reflex=false
+  let reflex=false,orthogonal=true
   for(let i=0;i<n;i++){
    const a=p[i]!,b=p[(i+1)%n]!,c=p[(i+2)%n]!
-   // Exact axis alignment on original coordinates, not a snapped approximation.
+   // Preserve the original orthogonal classification; diagonal edges need no snapping.
    const origA=xy(v[ring[i]!]!),origB=xy(v[ring[(i+1)%n]!]!)
-   if((origA[0]===origB[0])===(origA[1]===origB[1])||norm(a,b)<=CLEAR)return null
+   if(norm(a,b)<=CLEAR)return null
+   if(origA[0]!==origB[0]&&origA[1]!==origB[1])orthogonal=false
    const z=turn(a,b,c);if(Math.abs(z)<=CLEAR)return null
    if(z<0)reflex=true
   }
@@ -122,8 +139,7 @@ export function certifyConcavePrism(mesh:LocalMesh):ConcavePrismProof|null {
   for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
    if(j===i+1||(i===0&&j===n-1))continue
    const a=p[i]!,b=p[(i+1)%n]!,c=p[j]!,d=p[(j+1)%n]!
-   const gap=(k:number)=>Math.max(Math.min(a[k]!,b[k]!)-Math.max(c[k]!,d[k]!),Math.min(c[k]!,d[k]!)-Math.max(a[k]!,b[k]!))
-   if(gap(0)<=CLEAR&&gap(1)<=CLEAR)return null
+   if(edgesUnsafe(a,b,c,d))return null
   }
   const topRing=ring.map(i=>counterpart.get(i)!)
   const topEdges=new Set(h.loop.map((a,i)=>edgeKey(a,h.loop[(i+1)%n]!)))
@@ -144,6 +160,6 @@ export function certifyConcavePrism(mesh:LocalMesh):ConcavePrismProof|null {
   if(consumed.size!==walls.length)return null
   const below:MeshPoint=[0,0,0],above:MeshPoint=[0,0,0]
   below[axis]=-1;above[axis]=1
-  return {kind:'orthogonal-prism',axis,plane,caps:[{boundary:ring,normal:below},{boundary:topRing,normal:above}],sides}
+  return {kind:orthogonal?'orthogonal-prism':'nonorthogonal-prism',axis,plane,caps:[{boundary:ring,normal:below},{boundary:topRing,normal:above}],sides}
  }
 }

@@ -64,7 +64,7 @@ export function meshSolidView(mesh:LocalMesh,proof:ConvexMeshProof,view:MeshView
  return proof.faces.filter(f=>f.normal.reduce((s,n,i)=>s+n*toward[i]!,0)>1e-10).map(f=>project(f.boundary))
 }
 /**
- * Opaque orthographic presentation of a certified simple orthogonal prism.
+ * Opaque orthographic presentation of a certified simple straight prism.
  * Visible wall depth is ordered on the cross-section's perpendicular axis.
  * Every overlap gives a constant far/near relation because ring edges never
  * intersect; a topological order then paints far to near. The outward-facing
@@ -101,9 +101,11 @@ export function meshPrismView(mesh:LocalMesh,proof:ConcavePrismProof,view:MeshVi
   for(let i=0;i<spans.length;i++)for(let j=i+1;j<spans.length;j++){
    const x=spans[i]!,y=spans[j]!,lo=Math.max(x.x.u,y.x.u),hi=Math.min(x.y.u,y.y.u)
    if(hi-lo<=EPS)continue
-   const mid=(lo+hi)/2,d=depth(x,mid)-depth(y,mid)
-   if(Math.abs(d)<=EPS)return null
-   const far=d<0?i:j,near=d<0?j:i
+   // The depth difference is linear over the overlap. Require the same
+   // clear sign at both ends; no guessed order from one midpoint.
+   const d0=depth(x,lo)-depth(y,lo),d1=depth(x,hi)-depth(y,hi)
+   if(!Number.isFinite(d0)||!Number.isFinite(d1)||Math.abs(d0)<=EPS||Math.abs(d1)<=EPS||Math.sign(d0)!==Math.sign(d1))return null
+   const far=d0<0?i:j,near=d0<0?j:i
    next[far]!.push(near);incoming[near]!++
   }
   const ready=incoming.map((n,i)=>n===0?i:-1).filter(i=>i>=0)

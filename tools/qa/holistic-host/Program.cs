@@ -24,6 +24,10 @@ if (!File.Exists(Path.Combine(web,"client.html"))) throw new ArgumentException("
 var origin=$"http://127.0.0.1:{port}";
 var mixedRole=Environment.GetEnvironmentVariable("FENBI_QA_MIXED_ROLE") ?? "";
 var mixed=mixedRole is "source" or "target";
+// Opt-in only: the upper supported 10-question mixed paper, identical at both isolated centers.
+var mixedOfflineScale=Environment.GetEnvironmentVariable("FENBI_QA_MIXED_OFFLINE_SCALE")=="1";
+if(mixedOfflineScale&&(!mixed||Environment.GetEnvironmentVariable("FENBI_QA_NATIVE_AUTHORITATIVE")!="1"))
+    throw new ArgumentException("Scale QA requires isolated mixed role and Android authority gate");
 var builder=WebApplication.CreateBuilder();
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command",LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(x=>x.Listen(IPAddress.Loopback,port));
@@ -72,13 +76,26 @@ using(var scope=app.Services.CreateScope()){
     var now=mixed?1700000000000L:Api.Now();
     db.Libraries.Add(new Library{Gid="qa-lib",AccountId=account.Id,Name="合成主观题库",ContentRev=1,UpdatedAt=now});
     db.PaperSets.Add(new PaperSet{Gid="qa-set",LibraryGid="qa-lib",Title="合成复核套卷",ContentRev=1,UpdatedAt=now});
-    db.Papers.Add(new Paper{Gid="qa-paper",SetGid="qa-set",Name="合成主观题",Mode="practice",Published=true,AllowDownload=true,TotalScore=mixed?26:20,ContentRev=1,UpdatedAt=now});
+    db.Papers.Add(new Paper{Gid="qa-paper",SetGid="qa-set",Name=mixedOfflineScale?"合成十题混合卷":"合成主观题",Mode="practice",Published=true,AllowDownload=true,TotalScore=mixedOfflineScale?56:mixed?26:20,ContentRev=1,UpdatedAt=now});
     db.Questions.Add(new Question{Gid="qa-question",PaperGid="qa-paper",Stem="请用自己的话说明一个假设案例的原因。",Subject="申论",Type="subjective",Score=20,OptionsJson="[]",Position=0,UpdatedAt=now});
     if(mixed){
         const string opts="""[{"key":"A","text":"甲"},{"key":"B","text":"乙"},{"key":"C","text":"丙"}]""";
         db.Questions.Add(new Question{Gid="qa-single",PaperGid="qa-paper",Stem="合成单选：选择甲。",Subject="行测",Type="single",Score=2,OptionsJson=opts,Answer="A",Position=1,UpdatedAt=now});
         db.Questions.Add(new Question{Gid="qa-multi",PaperGid="qa-paper",Stem="合成多选：选择甲和丙。",Subject="行测",Type="multi",Score=2,OptionsJson=opts,Answer="A,C",Position=2,UpdatedAt=now});
         db.Questions.Add(new Question{Gid="qa-judge",PaperGid="qa-paper",Stem="合成判断：这是一条假设陈述。",Subject="行测",Type="truefalse",Score=2,OptionsJson="""[{"key":"T","text":"正确"},{"key":"F","text":"错误"}]""",Answer="T",Position=3,UpdatedAt=now});
+        if(mixedOfflineScale){
+            const string judgeOptions="""[{"key":"T","text":"正确"},{"key":"F","text":"错误"}]""";
+            foreach(var (gid,position,type,stem,answer) in new[]{
+                ("qa-single2",4,"single","合成单选二：选择乙。","B"),
+                ("qa-multi2",5,"multi","合成多选二：选择乙和丙。","B,C"),
+                ("qa-judge2",6,"truefalse","合成判断二：这是一条假设错误陈述。","F"),
+                ("qa-single3",7,"single","合成单选三：选择丙。","C"),
+                ("qa-multi3",8,"multi","合成多选三：选择甲和乙。","A,B")})
+                db.Questions.Add(new Question{Gid=gid,PaperGid="qa-paper",Position=position,Type=type,Stem=stem,
+                    Subject="行测",Score=2,OptionsJson=type=="truefalse"?judgeOptions:opts,Answer=answer,UpdatedAt=now});
+            db.Questions.Add(new Question{Gid="qa-question2",PaperGid="qa-paper",Stem="请补充一个完全合成的假设案例。",Subject="申论",
+                Type="subjective",Score=20,OptionsJson="[]",Position=9,UpdatedAt=now});
+        }
     }
     await db.SaveChangesAsync();
 }
@@ -88,6 +105,11 @@ using(var bitmap=new SKBitmap(200,100)){
     canvas.DrawLine(20,25,150,25,pen);canvas.DrawLine(20,55,130,55,pen);
     using var picture=bitmap.Encode(SKEncodedImageFormat.Png,100);
     await File.WriteAllBytesAsync(Path.Combine(root,"synthetic-answer.png"),picture.ToArray());
+    if(mixedOfflineScale){
+        canvas.DrawLine(25,80,180,80,pen);canvas.Flush();
+        using var second=bitmap.Encode(SKEncodedImageFormat.Png,100);
+        await File.WriteAllBytesAsync(Path.Combine(root,"synthetic-answer-2.png"),second.ToArray());
+    }
 }
 int calls=0,images=0;
 app.MapPost("/__qa/chat/completions",async(HttpRequest request)=>{
