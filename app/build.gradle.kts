@@ -118,7 +118,7 @@ android {
     sourceSets["main"].assets.srcDir("../assets/shared")
     // P0 visual feasibility fixture is instrumented-test-only (never in production APK).
     sourceSets["androidTest"].assets.srcDir("../tools/experiments/visual-review-p0/assets")
-    androidResources.ignoreAssetsPatterns.add("recite_library.json")
+    androidResources.ignoreAssetsPatterns.addAll(listOf("recite_library.json", "recite_common.json", "recite_mindmap.json"))
 
     buildFeatures {
         viewBinding = true

@@ -22,11 +22,19 @@ using Xunit;
 namespace QBank.Server.ContractTests;
 public sealed class VisualSceneReviewTests
 {
-    [Fact]
-    public async Task Submitted_record_only_frozen_matching_published_scene_and_no_mutation()
+    [Theory]
+    [InlineData("single")]
+    [InlineData("multi")]
+    [InlineData("uncertain")]
+    [InlineData("judge")]
+    [InlineData("fill")]
+    [InlineData("subjective")]
+    [InlineData("match")]
+    [InlineData("order")]
+    public async Task Submitted_record_only_frozen_matching_published_scene_and_no_mutation(string type)
     {
         await using var sql=new SqliteConnection("Data Source=:memory:;Foreign Keys=True");await sql.OpenAsync();
-        await Scenario(o=>o.UseSqlite(sql),false);
+        await Scenario(o=>o.UseSqlite(sql),false,type);
     }
     [StudyPostgresFact] public async Task Postgres_submitted_record_only_frozen_matching_published_scene_and_no_mutation()
     {
@@ -37,7 +45,7 @@ public sealed class VisualSceneReviewTests
         try{await Scenario(o=>o.UseNpgsql(connection.ConnectionString),true);}
         finally{await using var drop=new NpgsqlCommand($"DROP SCHEMA {connection.SearchPath} CASCADE",pg);await drop.ExecuteNonQueryAsync();}
     }
-    private static async Task Scenario(Action<DbContextOptionsBuilder> configure,bool pg)
+    private static async Task Scenario(Action<DbContextOptionsBuilder> configure,bool pg,string type="single")
     {
         var builder=WebApplication.CreateBuilder();builder.Logging.ClearProviders();builder.WebHost.UseTestServer();
         builder.Services.AddDbContext<QBankDbContext>(configure);
@@ -51,7 +59,7 @@ public sealed class VisualSceneReviewTests
             db.Libraries.Add(new Library{Gid="lib",AccountId="owner",Name="synthetic"});
             db.PaperSets.Add(new PaperSet{Gid="set",LibraryGid="lib"});
             db.Papers.Add(new Paper{Gid="paper",SetGid="set",Name="synthetic",Published=false});
-            db.Questions.Add(new Question{Gid="q1",PaperGid="paper",Type="single",Stem="frozen synthetic shape",Score=2,Answer="B",OptionsJson="""[{"key":"A","text":"first"},{"key":"B","text":"second"}]"""});
+            db.Questions.Add(new Question{Gid="q1",PaperGid="paper",Type=type,Stem="frozen synthetic shape",Score=2,Answer="B",OptionsJson="""[{"key":"A","text":"first"},{"key":"B","text":"second"}]"""});
             await db.SaveChangesAsync();
             var q=await db.Questions.SingleAsync();rev=q.Rev;stem=q.Stem;
             foreach(var r in new[]{"done","active","missing","mismatch","late","draft","tampered"})

@@ -52,16 +52,41 @@ class NativeMixedTransferInstrumentedTest{
         }
         return try{if(c.responseCode==404)null else{assertEquals(200,c.responseCode);JSONObject(c.inputStream.bufferedReader().use{it.readText()})}}finally{c.disconnect()}
     }
-    private fun activity(gid:String?)=ins.startActivitySync(PrivateMixedTransferActivity.intent(ctx,gid).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PrivateMixedTransferActivity
-    @Test fun signedWholeRecordNativeExportAndImport(){
-        assumeTrue(ctx.packageName.endsWith(".bankqa")&&args.getString("mixedTransferQa")=="true")
-        val src=session("source",38631);val dst=session("target",38632);val gid=args.getString("recordGid")!!
+    private fun selectSavedZip(name:String,downloadFallback:Boolean){
+        fun exact()=device.findObject(UiSelector().text(name))
+        // DownloadsProvider's Recents may expose the zero-byte SAF placeholder but omit the
+        // valid MediaStore Download/Fenbi file. Navigate the real external storage root.
+        if(!exact().waitForExists(1500)){
+            val roots=listOf("Show roots","显示根目录","打开方式").map{device.findObject(UiSelector().descriptionContains(it))}
+                .firstOrNull{it.waitForExists(1500)}?:error("系统文件根目录不可用")
+            assertTrue(roots.click())
+            val storage=listOf(android.os.Build.MODEL,"Internal storage","内部共享存储空间","内部存储")
+                .map{device.findObject(UiSelector().text(it))}.firstOrNull{it.waitForExists(2000)}
+            if(storage!=null){
+                assertTrue(storage.click())
+                assertTrue(UiTestSync.visible(UiSelector().text("Download"),"实际 Download 文件夹").click())
+                if(downloadFallback)assertTrue(UiTestSync.visible(UiSelector().text("Fenbi"),"实际 Fenbi 下载文件夹").click())
+            }else{
+                val downloads=listOf("Downloads","Download","下载内容","下载").map{device.findObject(UiSelector().text(it))}
+                    .firstOrNull{it.waitForExists(1500)}?:error("系统下载目录不存在")
+                assertTrue(downloads.click())
+                if(downloadFallback&&!exact().waitForExists(1000))assertTrue(UiTestSync.visible(UiSelector().text("Fenbi"),"实际 Fenbi 下载文件夹").click())
+            }
+        }
+        assertTrue("选择真实合成签名ZIP",exact().waitForExists(10000));assertTrue(exact().click())
+    }
+    private fun activity(gid:String?,mixed:Boolean=true)=ins.startActivitySync(PrivateMixedTransferActivity.intent(ctx,gid,mixed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PrivateMixedTransferActivity
+    @Test fun signedWholeRecordNativeExportAndImport()=signedTransfer(true)
+    @Test fun signedSubjectiveV3NativeExportAndImport()=signedTransfer(false)
+    private fun signedTransfer(mixed:Boolean){
+        assumeTrue(ctx.packageName.endsWith(".bankqa")&&args.getString(if(mixed)"mixedTransferQa" else "subjectiveTransferQa")=="true")
+        val src=session("source",if(mixed)38631 else 38638);val dst=session("target",if(mixed)38632 else 38639);val gid=args.getString("recordGid")!!
         require(gid.matches(Regex("[A-Za-z0-9._:-]{1,160}")))
         try{
-            check(PrivateMixedTransferActivity.enabled(ctx))
+            check(PrivateMixedTransferActivity.enabled(ctx,mixed))
             val before=detail(src,gid)!!;assertNull(detail(dst,gid))
             CloudSync.save(ctx,src)
-            val out=activity(gid);status(out,"中心能力已核对")
+            val out=activity(gid,mixed);status(out,"中心能力已核对")
             UiTestSync.main{out.findViewById<EditText>(R.id.targetCenter).setText("qa-mixed-target");out.findViewById<EditText>(R.id.targetAccount).setText(dst.accountId)}
             button(out,R.id.export);dialog("取消");assertNull(detail(dst,gid))
             button(out,R.id.export);dialog("确认签出")
@@ -80,25 +105,13 @@ class NativeMixedTransferInstrumentedTest{
             }
             status(out,"签名包已保存")
             val savedStatus=UiTestSync.main{out.findViewById<TextView>(R.id.status).text.toString()}
-            val savedName=if(savedStatus.contains("下载/Fenbi："))savedStatus.substringAfter("下载/Fenbi：") else "fenbi-private-mixed-record-transfer-v4.zip"
+            val savedName=if(savedStatus.contains("下载/Fenbi："))savedStatus.substringAfter("下载/Fenbi：") else if(mixed)"fenbi-private-mixed-record-transfer-v4.zip" else "fenbi-private-record-transfer-v3.zip"
             assertTrue(savedName.endsWith(".zip"));println("NATIVE_EXPORT_FILENAME="+savedName)
             UiTestSync.finishMatching{it is PrivateMixedTransferActivity}
             CloudSync.save(ctx,dst)
-            val target=activity(null);status(target,"中心能力已核对")
+            val target=activity(null,mixed);status(target,"中心能力已核对")
             button(target,R.id.pick);UiTestSync.await("系统ZIP文件选择器"){device.currentPackageName!=ctx.packageName}
-            val name=savedName
-            var row=device.findObject(UiSelector().descriptionStartsWith(name))
-            if(!row.waitForExists(2000)){
-                listOf("Show roots","显示根目录","打开方式","Show roots menu").map{device.findObject(UiSelector().descriptionContains(it))}.firstOrNull{it.exists()}?.click()
-                listOf("Downloads","Download","下载内容","下载").map{device.findObject(UiSelector().text(it))}.firstOrNull{it.waitForExists(1000)}?.click()
-                row=device.findObject(UiSelector().descriptionStartsWith(name))
-            }
-            if(!row.waitForExists(3000)&&savedStatus.contains("下载/Fenbi：")){
-                val folder=listOf(device.findObject(UiSelector().text("Fenbi")),device.findObject(UiSelector().descriptionStartsWith("Fenbi"))).firstOrNull{it.waitForExists(1500)}
-                if(folder!=null){folder.click();row=device.findObject(UiSelector().descriptionStartsWith(name))}
-            }
-            if(!row.waitForExists(5000))row=device.findObject(UiSelector().text(name))
-            assertTrue("选择合成签名ZIP",row.waitForExists(10000));assertTrue(row.click())
+            selectSavedZip(savedName,savedStatus.contains("下载/Fenbi："))
             status(target,"预检成功")
             device.takeScreenshot(File(ctx.getExternalFilesDir(null),"native-mixed-preview.png"))
             button(target,R.id.commit);dialog("取消");assertNull(detail(dst,gid))
@@ -109,27 +122,27 @@ class NativeMixedTransferInstrumentedTest{
             val ba=before.getJSONArray("answers");val aa=after.getJSONArray("answers");assertEquals(ba.length(),aa.length())
             for(i in 0 until ba.length())for(key in listOf("questionGid","userAnswer","earned","full","pendingReview","snapshotFingerprint","snapshotSourceQuestionRev","privatePageCount"))
                 assertEquals(ba.getJSONObject(i).get(key),aa.getJSONObject(i).get(key))
-            println("NATIVE_MIXED_TRANSFER="+gid+" "+after.getDouble("score")+"/"+after.getDouble("fullScore"))
+            println((if(mixed)"NATIVE_MIXED_TRANSFER=" else "NATIVE_SUBJECTIVE_TRANSFER=")+gid+" "+after.getDouble("score")+"/"+after.getDouble("fullScore"))
         }finally{
             UiTestSync.finishMatching{it is PrivateMixedTransferActivity}
             CloudSync.clear(ctx)
         }
     }
 
-    @Test fun reopenExactImportedPackageReadOnly(){
-        assumeTrue(ctx.packageName.endsWith(".bankqa")&&args.getString("mixedTransferQa")=="true")
-        val dst=session("target",38632);val gid=args.getString("recordGid")!!
+    @Test fun reopenExactImportedPackageReadOnly()=reopen(true)
+    @Test fun reopenExactSubjectivePackageReadOnly()=reopen(false)
+    private fun reopen(mixed:Boolean){
+        assumeTrue(ctx.packageName.endsWith(".bankqa")&&args.getString(if(mixed)"mixedTransferQa" else "subjectiveTransferQa")=="true")
+        val dst=session("target",if(mixed)38632 else 38639);val gid=args.getString("recordGid")!!
         require(gid.matches(Regex("[A-Za-z0-9._:-]{1,160}")))
         val before=detail(dst,gid)!!
         try{
             CloudSync.save(ctx,dst)
-            val target=activity(null);status(target,"中心能力已核对")
+            val target=activity(null,mixed);status(target,"中心能力已核对")
             button(target,R.id.pick)
             UiTestSync.await("系统ZIP文件选择器"){device.currentPackageName!=ctx.packageName}
-            val name="fenbi-private-mixed-record-transfer-v4.zip"
-            var row=device.findObject(UiSelector().descriptionStartsWith(name))
-            if(!row.waitForExists(2500))row=device.findObject(UiSelector().text(name))
-            assertTrue("重新选择实际签出文件",row.waitForExists(10000));assertTrue(row.click())
+            val name=args.getString("savedName")?:if(mixed)"fenbi-private-mixed-record-transfer-v4.zip" else "fenbi-private-record-transfer-v3.zip"
+            selectSavedZip(name,name.matches(Regex(".*-[0-9]+\\.zip")))
             status(target,"精确相同记录已在目标中心")
             UiTestSync.awaitActivity(PrivateMixedTransferActivity::class.java,"已导入预检界面重新获得焦点")
             UiTestSync.await("预检内容已显示"){UiTestSync.main{target.findViewById<TextView>(R.id.description).text.toString().contains("整包 SHA256")&&!target.findViewById<View>(R.id.commit).isEnabled}}

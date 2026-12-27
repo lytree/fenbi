@@ -29,8 +29,8 @@ class FbSettingRow @JvmOverloads constructor(
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(56)
-        setPadding(0, dp(10), 0, dp(10))
+        minimumHeight = resources.getDimensionPixelSize(R.dimen.fb_row_h)
+        setPadding(0, dp(6), 0, dp(6))
         val ripple = TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
         setBackgroundResource(ripple.resourceId)
@@ -46,9 +46,10 @@ class FbSettingRow @JvmOverloads constructor(
         findViewById<android.view.View>(R.id.ivSettingArrow).visibility = GONE
         addView(TextView(context).apply {
             setText(R.string.training_open)
+            setBackgroundResource(R.drawable.bg_fb_btn_ghost)
             setTextColor(context.getColor(R.color.fb_primary))
-            textSize = 14f
-            setPadding(dp(12), 0, 0, 0)
+            textSize = 13f
+            setPadding(dp(10), dp(4), dp(10), dp(4))
         })
     }
 

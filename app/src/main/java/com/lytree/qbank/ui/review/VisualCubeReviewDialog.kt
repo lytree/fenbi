@@ -22,7 +22,19 @@ import kotlin.math.max
 
 /** Isolated native, in-memory playback of the exact six-face historical scene. */
 internal object VisualCubeReviewDialog {
-    fun show(context:Context,no:Int,scene:VisualCubeContract.Scene,night:Boolean):Dialog {
+    fun showTool(context: Context, night: Boolean): Dialog {
+        val scene = VisualCubeContract.Scene("demo", "local", 1, 1, listOf(
+            VisualCubeContract.Face("A", 0, 0, null, 0),
+            VisualCubeContract.Face("B", 1, 0, "A", 1),
+            VisualCubeContract.Face("C", 2, 0, "B", 2),
+            VisualCubeContract.Face("D", -1, 0, "A", 3),
+            VisualCubeContract.Face("E", 0, -1, "A", 0),
+            VisualCubeContract.Face("F", 0, 1, "A", 2)
+        ))
+        return show(context, null, scene, night)
+    }
+
+    fun show(context:Context,no:Int?,scene:VisualCubeContract.Scene,night:Boolean):Dialog {
         val dialog=Dialog(context)
         fun dp(n:Int)=(n*context.resources.displayMetrics.density+.5f).toInt()
         fun color(day:Int,dark:Int)=ContextCompat.getColor(context,if(night)dark else day)
@@ -40,10 +52,10 @@ internal object VisualCubeReviewDialog {
             backgroundTintList=null;setTextColor(accent);setOnClickListener{action()}
         }
         val header=LinearLayout(context).apply{gravity=Gravity.CENTER_VERTICAL}
-        val title=text("第 "+no+" 题 · 空间复盘",19f,titleColor).apply{setTypeface(typeface,android.graphics.Typeface.BOLD)}
+        val title=text(if (no == null) "立体图形 3D" else "第 "+no+" 题 · 空间复盘",19f,titleColor).apply{setTypeface(typeface,android.graphics.Typeface.BOLD)}
         header.addView(title,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
         header.addView(button("关闭"){dialog.dismiss()});root.addView(header)
-        root.addView(text("历史场景版本 "+scene.sceneRev+" · 仅内存离线播放，不修改答案或成绩",13f))
+        root.addView(text(if (no == null) "正方体展开图 · 拖动滑杆观察折叠与视角" else "历史场景版本 "+scene.sceneRev+" · 仅内存离线播放，不修改答案或成绩",13f))
         val progressLabel=text("折叠进度 0%",14f,titleColor).apply{contentDescription="折叠进度 0%"}
         root.addView(progressLabel)
         val canvas=CubeCanvas(context,scene,titleColor,surface,sheet,accent).apply{contentDescription="六面折纸盒原始展开图"}

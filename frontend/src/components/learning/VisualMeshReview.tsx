@@ -13,7 +13,7 @@ export default defineComponent({
  name:'VisualMeshReview',
  props:{record:{type:Object as PropType<LearningRecord>,required:true},answer:{type:Object as PropType<LearningAnswer>,required:true},currentPosition:{type:Number,required:true}},
  setup(props){
-  const binding=computed(()=>props.currentPosition===props.answer.position&&props.answer.type==='single'&&visualMeshQuestionFingerprint(props.answer)===props.answer.snapshotFingerprint?reviewImageBinding(props.record,props.answer):null)
+  const binding=computed(()=>props.currentPosition===props.answer.position&&visualMeshQuestionFingerprint(props.answer)===props.answer.snapshotFingerprint?reviewImageBinding(props.record,props.answer):null)
   const available=ref(false),dialog=ref<HTMLDialogElement>(),active=ref(false),busy=ref(false),notice=ref(''),mesh=ref<LocalMesh|null>(null),revision=ref(0)
   const view=ref<MeshView>('rotate'),yaw=ref(25),pitch=ref(-25),solid=ref(false),proof=ref<ConvexMeshProof|ConcavePrismProof|null>(null)
   let cap:AbortController|null=null,read:AbortController|null=null,session:ServerSession|null=null

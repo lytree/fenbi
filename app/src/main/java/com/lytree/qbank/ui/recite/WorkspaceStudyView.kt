@@ -279,7 +279,7 @@ internal class WorkspaceStudyView(
             ).apply { marginStart = dp(4); marginEnd = dp(4) }
             isEnabled = enabled
             alpha = if (enabled) 1f else .38f
-            minimumHeight = dp(48)
+            minimumHeight = resources.getDimensionPixelSize(R.dimen.fb_btn_h)
             stateListAnimator = null
             gravity = if (primary || parent !== column) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
             setBackgroundResource(if (primary) R.drawable.bg_fb_submit_wide else R.drawable.bg_fb_card_line_ripple)
@@ -291,7 +291,7 @@ internal class WorkspaceStudyView(
             }))
             textSize = 15f
             if (parent === column) {
-                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setPadding(dp(10), dp(6), dp(10), dp(6))
             } else {
                 textSize = 13f
                 minWidth = 0

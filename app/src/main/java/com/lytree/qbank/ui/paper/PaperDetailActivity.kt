@@ -167,7 +167,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
         val ctx = holder.itemView.context
         val expanded = q.id == expandedId
 
-        b.tvType.text = q.type.label
+        b.tvType.text = q.typeLabel
         b.tvMeta.text = buildString {
             if (q.source.isNotBlank()) append(q.source)
             if (q.knowledge.isNotBlank()) {
@@ -188,6 +188,7 @@ class QuestionAdapter : RecyclerView.Adapter<QuestionAdapter.VH>() {
             b.tvStem.visibility = View.VISIBLE
             b.tvStem.text = com.lytree.qbank.ui.render.InlineMarkdown.render(ctx, q.stem)
         }
+        b.tvOptions.visibility = if (q.type.hasOptions && q.options.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
         b.tvOptions.text = q.options.joinToString("\n") {
             "${it.key}. ${MaterialRenderer.optionSummary(it.text)}"
         }

@@ -668,7 +668,7 @@ class LessonPlayerActivity : AppCompatActivity() {
         val stemBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         b.originalContainer.addView(stemBox)
         MaterialRenderer.renderStemRich(this, stemBox, q.stem, false, 1f)
-        if (q.options.isNotEmpty()) {
+        if (q.type.hasOptions && q.options.isNotEmpty()) {
             addTextTo(b.originalContainer, "选项", 14f, R.color.fb_primary, bold = true)
             q.options.forEach { option ->
                 addTextTo(b.originalContainer, "${option.key}. ${option.text}", 15f, R.color.fb_text_body)

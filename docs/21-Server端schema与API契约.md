@@ -611,3 +611,13 @@ avahi-browse -rt _qbank._tcp     # Linux
 
 
 严格计时补验：真实 Edge/Wails 分别在只读轮询请求暂停期间明确保存文字，中心仍独立收件，轮询旧回执不影响 CAS。三端实际同GID 0d25ba0e-b3ae-42fb-b322-b9ab331ae92f 于截止后冻结，迟到 PUT/DELETE 409，未收到原稿不计，冻结已收原稿版次与SHA不变。无契约/时钟/门禁变更。
+
+
+### 2026-12-27 19:41 原生纯主观 v3 迁移补验
+
+Android v3 原生独立客户端补齐：复用签名交换界面及有界内存读取，另设 private_subjective_transfer_native_enabled（默认 false），使用 /v1/private-record-transfers 独立能力，确认 schema=3、pure-subjective-only、requiresServerGradeEvidence=false；v3 预检既有响应无 questions，按完整连续原稿组核对全部题数，不混用 v4。签出需 Android 权威源门禁，导入需独立服务端 v3 门禁、固定源公钥/明确账号映射、精确题卷、整包 SHA、冻结承诺与预检票据。v4、计时及其他拒绝边界不变；不自动评分或重发。
+
+
+### 2026-12-27 20:39 大包安全流式基础
+
+大包流式审计（20:39）：现有 v3/v4 服务端 101 MiB 归档上限（100 MiB 原稿+1 MiB包开销）不等于真正流式解析。请求端按64KiB读取但累积 MemoryStream 再 ToArray；PrivateAnswerPackage 的严格中央目录/本地头解析接受 byte[]，每页解析后保留原稿字节；整卷导出同样先收集 raw 页列表再生成完整 ZIP。后续须独立默认关闭的大包能力、全局内存/并发及临时空间预算、严格可寻址加密暂存与逐页验证/原子写入，保持现有 SHA、冻结承诺、固定源公钥、owner锁、票据、解压预算及幂等语义。此轮不扩大任何中心端点或正式能力。

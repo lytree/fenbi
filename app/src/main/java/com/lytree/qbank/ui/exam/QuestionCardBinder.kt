@@ -275,13 +275,14 @@ object QuestionCardBinder {
         b.tvIndex.setTextColor(
             ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_title)
         )
-        b.tvType.text = q.type.label
+        b.tvType.text = q.typeLabel
+        b.tvType.textSize = 12f * fontScale
         if (practice) {
             b.tvType.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 4 * density
                 setColor(ctx.getColor(if (night) R.color.practice_night_tag_bg else R.color.practice_tag_bg))
             }
-            b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue))
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.fb_type_tag_text))
         } else {
             b.tvType.setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
             b.tvType.setTextColor(ctx.getColor(if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text))
@@ -555,6 +556,7 @@ object QuestionCardBinder {
 
     /** 只格式化显示，不改变存储分隔符或 Judge 输入。 */
     private fun fillSummary(q: Question, raw: String, state: AnswerState?): String? {
+        if (q.isLongTextAnswer()) return null
         val count = ResponseSpec.fromJson(q.responseJson)?.expectedCount?.takeIf { it > 0 }
             ?: q.answer.split("||").size
         if (count <= 1 || raw.isBlank()) return null
@@ -1069,11 +1071,13 @@ object QuestionCardBinder {
             setPadding(padH, (4 * density).toInt(), padEnd, (4 * density).toInt())
         }
         val taskHint = TextView(ctx).apply {
-            text = LongTextAnswer.hint(rules)
-            setTextColor(metaColor)
-            textSize = 12f * fontScale
+            text = if (readOnly) "你的作答" else LongTextAnswer.hint(rules)
+            setTextColor(primaryColor)
+            textSize = 13f * fontScale
+            setPaddingRelative((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
             setLineSpacing(3f * density * fontScale, 1f)
-            contentDescription = "作答要求：$text"
+            if (!readOnly) contentDescription = "作答要求：$text"
         }
         root.addView(taskHint)
 
@@ -1095,9 +1099,18 @@ object QuestionCardBinder {
             setHintTextColor(hintColor)
             textSize = 16f * fontScale
             setLineSpacing(6f * density * fontScale, 1f)
-            minLines = if (rules.mathTask) 4 else 6
+            background = null
+            minLines = when {
+                readOnly -> 1
+                rules.mathTask -> 4
+                else -> 6
+            }
             gravity = Gravity.TOP or Gravity.START
-            hint = if (rules.mathTask) "在此输入步骤，或使用下方手写批注" else "在此输入作答内容"
+            hint = when {
+                readOnly -> "未填写文字答案"
+                rules.mathTask -> "在此输入步骤，或使用下方手写批注"
+                else -> "在此输入作答内容"
+            }
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -1107,7 +1120,7 @@ object QuestionCardBinder {
             isFocusableInTouchMode = !readOnly
             isCursorVisible = !readOnly
             if (readOnly) keyListener = null
-            contentDescription = if (rules.mathTask) "解答或证明步骤文本" else "长文作答输入框"
+            if (!readOnly) contentDescription = if (rules.mathTask) "解答或证明步骤文本" else "长文作答输入框"
         }
         field.addView(
             edit,
@@ -1135,7 +1148,9 @@ object QuestionCardBinder {
         }
         root.addView(warning)
 
+        var clearButton: View? = null
         fun renderCount() {
+            clearButton?.visibility = if (edit.length() > 0) View.VISIBLE else View.GONE
             val status = rules.status(edit.text?.toString().orEmpty())
             count.text = LongTextAnswer.progressText(rules, status)
             count.setTextColor(if (status.overMax) errorColor else metaColor)
@@ -1204,8 +1219,9 @@ object QuestionCardBinder {
             }
             actions.addView(ink)
         }
-        if (edit.text?.isNotEmpty() == true && !readOnly) {
+        if (!readOnly) {
             val clear = touchedButton(ctx, "清空文字", hintColor, density, fontScale).apply {
+                visibility = if (edit.length() > 0) View.VISIBLE else View.GONE
                 contentDescription = "清空本题文字答案，不影响手写笔迹"
                 setOnClickListener {
                     edit.setText("")
@@ -1213,6 +1229,7 @@ object QuestionCardBinder {
                     cb.onTextAnswerChanged?.invoke(q)
                 }
             }
+            clearButton = clear
             actions.addView(clear)
         }
         val spacer = View(ctx).apply {

@@ -3,6 +3,7 @@ package com.lytree.qbank.data.importer
 import com.lytree.qbank.data.model.Option
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.data.model.TaskKind
 
 /** 规范字段名 */
 object Field {
@@ -373,7 +374,8 @@ object Normalizer {
             }
             return explicit
         }
-        if (!hasSimple) return ""
+        val inferredTask = if (type == QuestionType.SUBJECTIVE) TaskKind.parse(raw.get(Field.TYPE)) else TaskKind.GENERAL
+        if (!hasSimple && inferredTask == TaskKind.GENERAL) return ""
 
         val kind = when {
             raw.get(Field.NUMBER_UNIT).isNotBlank() || raw.get(Field.TOLERANCE_ABS).isNotBlank() ||
@@ -385,7 +387,8 @@ object Normalizer {
             else -> "text"
         }
         val o = org.json.JSONObject().put("version", 1).put("kind", kind)
-        raw.get(Field.TASK_KIND).takeIf { it.isNotBlank() }?.let { o.put("taskKind", it) }
+        val task = raw.get(Field.TASK_KIND).ifBlank { inferredTask.takeUnless { it == TaskKind.GENERAL }?.code.orEmpty() }
+        if (task.isNotBlank()) o.put("taskKind", task)
         raw.get(Field.BLANK_COUNT).toIntOrNull()?.takeIf { it > 0 }?.let { o.put("expectedCount", it) }
         raw.get(Field.MIN_CHARS).toIntOrNull()?.let { o.put("minChars", it) }
         raw.get(Field.MAX_CHARS).toIntOrNull()?.let { o.put("maxChars", it) }

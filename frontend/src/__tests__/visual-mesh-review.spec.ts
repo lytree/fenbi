@@ -12,7 +12,10 @@ describe('read only reviewed mesh',()=>{
   const q={type:'single',stem:'题干',material:'',options:[{key:'A',text:'甲'}],answer:'A',analysis:'解析'}
   expect(visualMeshQuestionFingerprint(q)).toEqual(sha256Hex('type=SINGLE\nstem=题干\nmaterial=\noption=A:甲\nanswer=A\nanalysis=解析\nkeywords=\nresponse=\ngrading=\n'))
   expect(visualMeshQuestionFingerprint({...q,stem:'new stem'})).not.toEqual(visualMeshQuestionFingerprint(q))
-  expect(visualMeshQuestionFingerprint({...q,type:'multi'})).toBeNull()
+  expect(visualMeshQuestionFingerprint({...q,type:'multi'})).not.toEqual(visualMeshQuestionFingerprint(q))
+  expect(visualMeshQuestionFingerprint({...q,type:'judge'})).toEqual(visualMeshQuestionFingerprint({...q,type:'truefalse'}))
+  expect(visualMeshQuestionFingerprint({...q,type:'subjective',options:[]})).toEqual(sha256Hex('type=SUBJECTIVE\nstem=题干\nmaterial=\nanswer=A\nanalysis=解析\nkeywords=\nresponse=\ngrading=\n'))
+  expect(visualMeshQuestionFingerprint({...q,type:'unknown'})).toBeNull()
  })
 
  it('accepts only reviewed exact source and mesh hash',async()=>{

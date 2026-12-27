@@ -23,7 +23,7 @@ import { createQuestionMotion } from '../../features/learning/question-motion'
 import { referenceAnswerFallback } from '../../shared/domain/spec'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
 import { theme, toggleTheme } from '../../shared/ui/theme'
-import { answerText, normKeys, optionListHtml } from '../../shared/render/qview'
+import { answerText, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
 import { askText, toast, TYPE_LABEL } from '../../features/editor/paper-store'
 import { api } from '../../shared/api/api'
 import {
@@ -409,7 +409,7 @@ export default defineComponent({
     const Comparison = ({ a }: { a: LearningAnswer }) => {
       const keys = normKeys(a.type, a.answer)
       const userKeys = normKeys(a.type, a.userAnswer)
-      const choice = ['single', 'multi', 'uncertain', 'truefalse'].includes(a.type)
+      const choice = hasChoiceOptions(a.type)
       return (
         <section class="lr-comparison" aria-label="答案对比" onClick={openImage}>
           <h3 class="lr-comparison-title">答案对比与评分</h3>
@@ -569,7 +569,7 @@ export default defineComponent({
               <article key={c.position} class={['lr-question', 'lr-' + statusOf(c)]}
                 aria-current={c.position === position.value ? 'step' : undefined}>
                 <header>
-                  <h3 ref={el => { if (el instanceof HTMLElement && c.position === position.value) currentHeading.value = el }} tabindex={-1}>{c.no}. {TYPE_LABEL[c.type as QuestionType] ?? c.type}
+                  <h3 ref={el => { if (el instanceof HTMLElement && c.position === position.value) currentHeading.value = el }} tabindex={-1}>{c.no}. <span class="le-q-type">{questionLabel(answerToQuestion(c), TYPE_LABEL[c.type as QuestionType] ?? c.type)}</span>
                     {Number(c.full) > 0 ? <span>{roundScore(c.full)} 分</span> : null}
                   </h3>
                   <div class="lr-question-actions">

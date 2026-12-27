@@ -25,9 +25,9 @@
     <dimen name="fb_space_32">32dp</dimen>
 
     <!-- 语义间距：页面左右 16 / 卡内 16 / 卡间距 12 / 区块间距 24 -->
-    <dimen name="fb_page_pad">16dp</dimen>
-    <dimen name="fb_card_pad">16dp</dimen>
-    <dimen name="fb_card_gap_v">12dp</dimen>
+    <dimen name="fb_page_pad">12dp</dimen>
+    <dimen name="fb_card_pad">10dp</dimen>
+    <dimen name="fb_card_gap_v">8dp</dimen>
     <dimen name="fb_section_gap">24dp</dimen>
 
     <!-- 圆角 -->
@@ -83,9 +83,9 @@
     <dimen name="fb_bar_paper_title">13sp</dimen>
 
     <!-- 按钮：46dp 高 / 23dp 胶囊 -->
-    <dimen name="fb_btn_h">46dp</dimen>
-    <dimen name="fb_btn_radius">10dp</dimen>
-    <dimen name="fb_btn_text_size">15sp</dimen>
+    <dimen name="fb_btn_h">40dp</dimen>
+    <dimen name="fb_btn_radius">8dp</dimen>
+    <dimen name="fb_btn_text_size">14sp</dimen>
     <!-- 列表底部悬浮按钮占位：按钮高 + 底部边距 12dp + 与最后一项的间隙 8dp -->
     <dimen name="fb_list_pad_bar">66dp</dimen>
 
@@ -94,7 +94,7 @@
     <dimen name="fb_tag_pad_v">2dp</dimen>
     <dimen name="fb_chip_h">30dp</dimen>
     <dimen name="fb_chip_pad_h">12dp</dimen>
-    <dimen name="fb_row_h">52dp</dimen>
+    <dimen name="fb_row_h">48dp</dimen>
     <dimen name="fb_list_row_h">52dp</dimen>
     <dimen name="fb_icon_size">20dp</dimen>
     <dimen name="fb_icon_sm_size">16dp</dimen>
@@ -109,7 +109,7 @@
 
     <!-- 弹窗 -->
     <dimen name="fb_dialog_pad">24dp</dimen>
-    <dimen name="fb_dialog_btn_h">42dp</dimen>
+    <dimen name="fb_dialog_btn_h">40dp</dimen>
 
     <!-- 空态：居中、留白 40dp、整体上移一点（视觉重心在标题栏以下 45%） -->
     <dimen name="fb_empty_pad_h">40dp</dimen>

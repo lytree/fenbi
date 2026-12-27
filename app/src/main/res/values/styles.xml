@@ -30,7 +30,7 @@
         <item name="android:background">@color/fb_page_bg</item>
     </style>
 
-    <!-- 页面内容列：左右 16dp（滚动内容的内层容器） -->
+    <!-- 页面内容列（滚动内容的内层容器） -->
     <style name="FbPageColumn">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
@@ -39,7 +39,7 @@
         <item name="android:paddingEnd">@dimen/fb_page_pad</item>
     </style>
 
-    <!-- 卡片：白底 12dp 圆角 + 16dp 内边距，内部竖向排列 -->
+    <!-- 卡片：内部竖向排列 -->
     <style name="FbCard">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
@@ -350,6 +350,20 @@
          ============================================================ -->
 
     <!-- 主按钮：46dp 高 / 10dp 圆角 / 烟霞紫实心 + 深紫字 -->
+    <style name="FbCompactAction" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:minHeight">@dimen/fb_btn_h</item>
+        <item name="android:minWidth">@dimen/fb_btn_h</item>
+        <item name="android:paddingStart">@dimen/fb_space_12</item>
+        <item name="android:paddingEnd">@dimen/fb_space_12</item>
+        <item name="android:paddingTop">@dimen/fb_space_4</item>
+        <item name="android:paddingBottom">@dimen/fb_space_4</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">@dimen/fb_btn_text_size</item>
+        <item name="android:textColor">@color/fb_btn_ghost_text</item>
+        <item name="android:background">@drawable/bg_fb_action</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
     <style name="FbPrimaryButton" parent="Widget.MaterialComponents.Button">
         <item name="android:layout_height">@dimen/fb_btn_h</item>
         <item name="android:textSize">@dimen/fb_btn_text_size</item>
@@ -357,6 +371,8 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:minHeight">@dimen/fb_btn_h</item>
+        <item name="android:paddingStart">@dimen/fb_space_12</item>
+        <item name="android:paddingEnd">@dimen/fb_space_12</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:stateListAnimator">@null</item>
         <item name="android:insetTop">0dp</item>
@@ -364,7 +380,7 @@
         <item name="backgroundTint">@color/fb_primary_solid</item>
         <item name="cornerRadius">@dimen/fb_btn_radius</item>
         <item name="elevation">0dp</item>
-        <item name="rippleColor">#33FFFFFF</item>
+        <item name="rippleColor">@color/fb_ripple_on_primary</item>
         <item name="iconTint">@color/fb_text_on_primary</item>
         <item name="iconSize">18dp</item>
         <item name="iconGravity">textStart</item>
@@ -379,6 +395,8 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:minHeight">@dimen/fb_btn_h</item>
+        <item name="android:paddingStart">@dimen/fb_space_12</item>
+        <item name="android:paddingEnd">@dimen/fb_space_12</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:stateListAnimator">@null</item>
         <item name="android:insetTop">0dp</item>

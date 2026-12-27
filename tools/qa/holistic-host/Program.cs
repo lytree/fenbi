@@ -24,9 +24,12 @@ if (!File.Exists(Path.Combine(web,"client.html"))) throw new ArgumentException("
 var origin=$"http://127.0.0.1:{port}";
 var mixedRole=Environment.GetEnvironmentVariable("FENBI_QA_MIXED_ROLE") ?? "";
 var mixed=mixedRole is "source" or "target";
+var pureTransfer=Environment.GetEnvironmentVariable("FENBI_QA_PURE_TRANSFER")=="1";
+if(pureTransfer&&(!mixed||Environment.GetEnvironmentVariable("FENBI_QA_NATIVE_AUTHORITATIVE")!="1"))
+    throw new ArgumentException("Pure transfer QA requires isolated signed roles and Android authority gate");
 // Opt-in only: the upper supported 10-question mixed paper, identical at both isolated centers.
 var mixedOfflineScale=Environment.GetEnvironmentVariable("FENBI_QA_MIXED_OFFLINE_SCALE")=="1";
-if(mixedOfflineScale&&(!mixed||Environment.GetEnvironmentVariable("FENBI_QA_NATIVE_AUTHORITATIVE")!="1"))
+if(mixedOfflineScale&&(pureTransfer||!mixed||Environment.GetEnvironmentVariable("FENBI_QA_NATIVE_AUTHORITATIVE")!="1"))
     throw new ArgumentException("Scale QA requires isolated mixed role and Android authority gate");
 var builder=WebApplication.CreateBuilder();
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command",LogLevel.Warning);
@@ -36,7 +39,8 @@ builder.Configuration["Training:EnablePrivateAnswerPackages"]="true";
 if(mixed){
     const string config="Training:PrivateOriginalTransfer:";
     builder.Configuration["Training:EnablePrivateAnswerTransfers"]="true";
-    builder.Configuration["Training:EnablePrivateMixedRecordTransfers"]="true";
+    builder.Configuration["Training:EnablePrivateMixedRecordTransfers"]=pureTransfer?"false":"true";
+    if(pureTransfer)builder.Configuration["Training:EnablePrivateRecordTransfers"]="true";
     if(Environment.GetEnvironmentVariable("FENBI_QA_NATIVE_AUTHORITATIVE")=="1")
         builder.Configuration[PrivateAnswerRecordTransfer.AndroidAuthoritativeGate]="true";
     builder.Configuration[config+"CenterId"]="qa-mixed-"+mixedRole;
@@ -76,9 +80,9 @@ using(var scope=app.Services.CreateScope()){
     var now=mixed?1700000000000L:Api.Now();
     db.Libraries.Add(new Library{Gid="qa-lib",AccountId=account.Id,Name="合成主观题库",ContentRev=1,UpdatedAt=now});
     db.PaperSets.Add(new PaperSet{Gid="qa-set",LibraryGid="qa-lib",Title="合成复核套卷",ContentRev=1,UpdatedAt=now});
-    db.Papers.Add(new Paper{Gid="qa-paper",SetGid="qa-set",Name=mixedOfflineScale?"合成十题混合卷":"合成主观题",Mode="practice",Published=true,AllowDownload=true,TotalScore=mixedOfflineScale?56:mixed?26:20,ContentRev=1,UpdatedAt=now});
+    db.Papers.Add(new Paper{Gid="qa-paper",SetGid="qa-set",Name=mixedOfflineScale?"合成十题混合卷":"合成主观题",Mode="practice",Published=true,AllowDownload=true,TotalScore=mixedOfflineScale?56:mixed&&!pureTransfer?26:20,ContentRev=1,UpdatedAt=now});
     db.Questions.Add(new Question{Gid="qa-question",PaperGid="qa-paper",Stem="请用自己的话说明一个假设案例的原因。",Subject="申论",Type="subjective",Score=20,OptionsJson="[]",Position=0,UpdatedAt=now});
-    if(mixed){
+    if(mixed&&!pureTransfer){
         const string opts="""[{"key":"A","text":"甲"},{"key":"B","text":"乙"},{"key":"C","text":"丙"}]""";
         db.Questions.Add(new Question{Gid="qa-single",PaperGid="qa-paper",Stem="合成单选：选择甲。",Subject="行测",Type="single",Score=2,OptionsJson=opts,Answer="A",Position=1,UpdatedAt=now});
         db.Questions.Add(new Question{Gid="qa-multi",PaperGid="qa-paper",Stem="合成多选：选择甲和丙。",Subject="行测",Type="multi",Score=2,OptionsJson=opts,Answer="A,C",Position=2,UpdatedAt=now});

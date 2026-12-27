@@ -67,12 +67,14 @@ class NativeMixedPracticeInstrumentedTest{
         }
         return try{assertEquals(200,c.responseCode);org.json.JSONObject(c.inputStream.bufferedReader().use{it.readText()})}finally{c.disconnect()}
     }
-    @Test fun actualMixedDownloadNativeChoicesOriginalSubmitAndGrade(){
-        assumeTrue(ctx.packageName.endsWith(".bankqa")&&args.getString("mixedPracticeQa")=="true")
-        val base=args.getString("base")!!;require(base=="http://127.0.0.1:38633")
+    @Test fun actualMixedDownloadNativeChoicesOriginalSubmitAndGrade()=actualNativePractice(true)
+    @Test fun actualSubjectiveDownloadOriginalSubmitV3()=actualNativePractice(false)
+    private fun actualNativePractice(mixed:Boolean){
+        assumeTrue(ctx.packageName.endsWith(".bankqa")&&args.getString(if(mixed)"mixedPracticeQa" else "subjectiveTransferQa")=="true")
+        val base=args.getString("base")!!;require(base==(if(mixed)"http://127.0.0.1:38633" else "http://127.0.0.1:38638"))
         assertNull(CloudSync.savedIdentity(ctx));val db=QBankDb.get(ctx)
         try{
-            assertTrue(PrivateMixedPracticeRules.enabled(ctx))
+            if(mixed)assertTrue(PrivateMixedPracticeRules.enabled(ctx)) else assertTrue(PrivateMixedTransferActivity.enabled(ctx,false))
             val s=runBlocking{CloudSync.login(ctx,base,args.getString("identifier")!!,args.getString("password")!!)}
             val pid=runBlocking{
                 val catalog=CloudSync.pullCatalog(s);val p=catalog.flatMap{it.papers}.first{it.gid=="qa-paper"}
@@ -91,7 +93,7 @@ class NativeMixedPracticeInstrumentedTest{
             UiTestSync.visible(UiSelector().textContains("中心已接收 0/0"),"主观原稿")
             val rid=db.findOngoingSessionForLaunch(pid,"private-paper","practice","paper_practice")!!.first
             val gid=db.gidOf("record",rid)!!;val qs=db.sessionQuestions(rid)
-            assertEquals(4,qs.size);for(q in qs){val e=db.privateFrozenEvidence(rid,q.id)!!;assertTrue(e.download.revision>0&&e.canonical.length==64)}
+            assertEquals(if(mixed)4 else 1,qs.size);for(q in qs){val e=db.privateFrozenEvidence(rid,q.id)!!;assertTrue(e.download.revision>0&&e.canonical.length==64)}
             // Real picker with synthetic PNG placed by the QA runner.
             UiTestSync.main{a.findViewById<EditText>(R.id.expected).setText("1")}
             click("选择PNG / JPEG原稿")
@@ -110,8 +112,40 @@ class NativeMixedPracticeInstrumentedTest{
             UiTestSync.visible(UiSelector().textContains("中心已接收 1/1"),"真实原稿收件")
             val before=runBlocking{PrivateAnswerPagesClient(ctx).manifest(gid,qs.first().gid)!!}
             assertEquals(1,before.pages.size);assertTrue(before.missing.isEmpty())
+            if(!mixed){
+                submit(a);dialog("取消");assertEquals("ongoing",scoreRead(s,gid).getString("status"))
+                submit(a);dialog("核对并交卷")
+                UiTestSync.await("真实主观交卷并冻结",60000){scoreRead(s,gid).optString("status")=="done"}
+                UiTestSync.awaitActivity(ReportActivity::class.java,"实际纯主观报告")
+                val frozen=runBlocking{PrivateAnswerPagesClient(ctx).manifest(gid,qs.first().gid)!!}
+                assertTrue(frozen.frozenAnswerRev>0);assertEquals(before.pages,frozen.pages)
+                val result=scoreRead(s,gid);assertEquals(1,result.getJSONArray("answers").length());assertEquals(20.0,result.getDouble("fullScore"),0.0)
+                click("主观卷签名")
+                val transfer=UiTestSync.awaitActivity(PrivateMixedTransferActivity::class.java,"纯主观签名卷")
+                UiTestSync.await("v3可签出且无正式判分按钮",45000){UiTestSync.main{
+                    transfer.findViewById<View>(R.id.export).isEnabled&&!transfer.findViewById<View>(R.id.grade).isShown
+                }}
+                println("NATIVE_SUBJECTIVE_ACTUAL_RECORD="+gid)
+                return
+            }
             next(a);assertNoImage(a);select("A ·")
             UiTestSync.visible(UiSelector().textStartsWith("✓ A ·"),"单选已保存")
+            if(!mixed){
+                submit(a);dialog("取消");assertEquals("ongoing",scoreRead(s,gid).getString("status"))
+                submit(a);dialog("核对并交卷")
+                UiTestSync.await("真实主观交卷并冻结",60000){scoreRead(s,gid).optString("status")=="done"}
+                UiTestSync.awaitActivity(ReportActivity::class.java,"实际纯主观报告")
+                val frozen=runBlocking{PrivateAnswerPagesClient(ctx).manifest(gid,qs.first().gid)!!}
+                assertTrue(frozen.frozenAnswerRev>0);assertEquals(before.pages,frozen.pages)
+                val result=scoreRead(s,gid);assertEquals(1,result.getJSONArray("answers").length());assertEquals(20.0,result.getDouble("fullScore"),0.0)
+                click("主观卷签名")
+                val transfer=UiTestSync.awaitActivity(PrivateMixedTransferActivity::class.java,"纯主观签名卷")
+                UiTestSync.await("v3可签出且无正式判分按钮",45000){UiTestSync.main{
+                    transfer.findViewById<View>(R.id.export).isEnabled&&!transfer.findViewById<View>(R.id.grade).isShown
+                }}
+                println("NATIVE_SUBJECTIVE_ACTUAL_RECORD="+gid)
+                return
+            }
             next(a);assertNoImage(a);select("A ·");select("C ·")
             UiTestSync.visible(UiSelector().textStartsWith("✓ C ·"),"多选已保存")
             next(a);assertNoImage(a);select("T ·")

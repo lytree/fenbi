@@ -30,6 +30,7 @@ import LearningCalc from './LearningCalc'
 import ContrastStudy from './ContrastStudy'
 import {contrastApi,sameOriginSession,supportsContrast} from '../../features/learning/contrast-study'
 import LearningExam from './LearningExam'
+import VisualCubeReview from './VisualCubeReview'
 import EssayCatalogPreview from '../editor/EssayCatalogPreview'
 import {essayCapability} from '../../features/learning/essay-client'
 import LearningReport from './LearningReport'
@@ -320,7 +321,7 @@ export default defineComponent({
               <button class={learningRoute.view === 'recite' ? 'on' : ''} onClick={()=>openLearningReciteDirectory()}>背诵学习</button>
               <button class={learningRoute.view === 'calc' ? 'on' : ''} onClick={()=>openLearningCalc()}>计算练习</button>
               {contrastEnabled.value?<button class={learningRoute.view==='contrast'?'on':''} onClick={()=>openLearningContrast()}>实词辨析</button>:null}
-              {essayEnabled.value?<button class={learningRoute.view==='essay'?'on':''} onClick={()=>openLearningEssay()}>申论训练</button>:null}
+              <VisualCubeReview standalone />
             </nav> : null}
             {isReview.value ? <nav class="la-context-nav" aria-label="复习栏目">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'wrong' ? 'on' : ''} onClick={()=>openLearningLibrary('wrong')}>错题</button>

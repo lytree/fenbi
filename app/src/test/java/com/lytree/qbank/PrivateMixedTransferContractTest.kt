@@ -56,6 +56,23 @@ class PrivateMixedTransferContractTest {
         reject(preview().apply{getJSONArray("questions").getJSONObject(1).put("pageCount",1)})
         reject(preview().put("score",23))
     }
+    @Test fun subjectiveV3CapabilityAndReceiptCannotBeConfusedWithV4(){
+        val v3=cap().put("schemaVersion",3).put("archiveType","fenbi-private-record-transfer")
+            .put("ordinaryUntimedMixedOnly",false).put("ordinaryUntimedSubjectiveOnly",true)
+            .put("requiresServerGradeEvidence",false).put("supportedQuestionTypes",JSONArray(listOf("subjective")))
+        assertNotNull(C.capability(v3,false));assertNull(C.capability(v3));assertNull(C.capability(cap(),false))
+        assertNull(C.capability(v3.put("supportsRubric",true),false))
+        fun one()=preview().apply{remove("questions");put("questionCount",1);put("score",0);put("fullScore",20)}
+        val p=C.preview(one(),"ta",hash,100,mixed=false)
+        assertEquals(listOf(C.Question("q1","subjective",1)),p.questions)
+        assertTrue(p.sameCommitment(C.preview(one().put("alreadyImported",true),"ta",hash,100,false,false)))
+        assertTrue(runCatching{C.preview(one(),"ta",hash,100)}.isFailure)
+        assertTrue(runCatching{C.preview(preview(),"ta",hash,100,mixed=false)}.isFailure)
+        assertTrue(runCatching{C.preview(one().put("questionCount",2),"ta",hash,100,mixed=false)}.isFailure)
+        assertTrue(runCatching{C.preview(one().apply{getJSONArray("pages").getJSONObject(0).put("order",2)},"ta",hash,100,mixed=false)}.isFailure)
+        assertTrue(runCatching{C.preview(one().put("targetAccountId","other"),"ta",hash,100,mixed=false)}.isFailure)
+        assertTrue(runCatching{C.preview(one().put("previewExpiresAt",100),"ta",hash,100,mixed=false)}.isFailure)
+    }
     @Test fun boundedReadsDoNotAcceptOversizeOrFakeZip(){
         assertArrayEquals(byteArrayOf(1,2,3),C.bounded(ByteArrayInputStream(byteArrayOf(1,2,3)),3))
         assertTrue(runCatching{C.bounded(ByteArrayInputStream(byteArrayOf(1,2,3)),2)}.isFailure)

@@ -14,7 +14,7 @@ import { askConfirm, askText, toast, TYPE_LABEL } from '../../features/editor/pa
 import { PRESET_LABEL } from '../../features/exam/session'
 import { referenceAnswerFallback } from '../../shared/domain/spec'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
-import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml } from '../../shared/render/qview'
+import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
 import { api } from '../../shared/api/api'
 import { learningApi } from '../../features/learning/learning-api'
 import {
@@ -547,7 +547,7 @@ export default defineComponent({
     const AnswerInput = ({ q }: { q: Question }) => {
       const r = responseOf(q)
       const locked = editsLocked()||pacePaused.value||exam.submitted || !!exam.confirmed[q._uid]
-      if (['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)) {
+      if (hasChoiceOptions(q.type)) {
         const selected = new Set(r.text.split(',').filter(Boolean))
         const multi = q.type === 'multi' || q.type === 'uncertain'
         return (
@@ -575,6 +575,9 @@ export default defineComponent({
       if (q.type === 'fill') {
         const count = expectedBlankCount(q)
         const spec = responseSpec(q)
+        if (spec.kind === 'longText') return <textarea class="le-textarea" rows={6}
+          aria-label="长文填空" disabled={locked} value={r.blanks[0] ?? r.text}
+          onInput={e => setBlank(q, 0, (e.target as HTMLTextAreaElement).value)} onBlur={() => void saveNow()} />
         const numeric = spec.kind === 'number' || !!spec.number
         return (
           <div class={['le-blanks', count > 1 && 'is-multi']}>
@@ -651,15 +654,18 @@ export default defineComponent({
       const limits=[Number(spec.minChars)>0?`至少 ${spec.minChars} 字`:"",Number(spec.maxChars)>0?`最多 ${spec.maxChars} 字`:"",Number(spec.recommendedChars)>0?`建议 ${spec.recommendedChars} 字`:""].filter(Boolean).join(" · ")
       return (
         <div class="le-subjective">
+          {limits && <div class="le-writing-limits">{limits}</div>}
           <textarea
             class="le-textarea"
+            aria-label={`${questionLabel(q, TYPE_LABEL[q.type])}答案 ${limits}`.trim()}
             rows={9}
             value={r.text}
             disabled={locked}
-            placeholder="在这里作答。交卷后主观题进入待人工评分，不会按 0 分定案。"
+            placeholder={`请填写${questionLabel(q, TYPE_LABEL[q.type])}答案，交卷后待人工评分。`}
             onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()}
           ></textarea>
-          {q.type==="subjective"&&privatePractice()&&<PrivatePageUploader key={q.serverGid} question={q} disabled={locked}/>}<span class="le-count" aria-live="polite">{r.text.trim().length} 字{limits?` · ${limits}`:""}</span>
+          <span class="le-count" aria-live="polite">{r.text.trim().length} 字</span>
+          {q.type==="subjective"&&privatePractice()&&<PrivatePageUploader key={q.serverGid} question={q} disabled={locked}/>}
         </div>
       )
     }
@@ -675,7 +681,7 @@ export default defineComponent({
             <b>{result?.pendingReview ? '待人工评分' : result?.pending ? '待补答案' : !result ? '参考答案' : !isAnswered(q,r) ? '未作答' : result.correct ? '回答正确' : result.partial ? '部分正确' : '回答错误'}</b>
             {result ? <span>得分 {result.earned} / {result.full}</span> : null}
           </div>
-          {['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)
+          {hasChoiceOptions(q.type)
             ? <><div class="le-revealed-options" innerHTML={optionListHtml(q, { keys, userKeys })}></div><div class="le-answer-grid"><div><span>正确答案</span><strong>{answerText(q.type,q.answer)||'待补答案'}</strong></div><div><span>你的答案</span><strong>{answerText(q.type,r.text)||'未作答'}</strong></div></div></>
             : (
               <div class="le-answer-grid">
@@ -801,7 +807,7 @@ export default defineComponent({
                 <div class="le-question-head">
                   <h2 tabindex={-1}>
                     <span class="le-q-no">{i + 1}.</span>
-                    <span class="le-q-type">{TYPE_LABEL[q.type]}</span>
+                    <span class="le-q-type">{questionLabel(q, TYPE_LABEL[q.type])}</span>
                     {Number(q.score) > 0 ? <span class="le-q-score">{q.score} 分</span> : null}
                   </h2>
                   <div class="le-q-actions">
@@ -828,7 +834,7 @@ export default defineComponent({
                   </div>
                 </div>
                 <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
-                {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && ['single','multi','uncertain','truefalse'].includes(q.type))?[h(AnswerInput,{q})]:[])}
+                {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && hasChoiceOptions(q.type))?[h(AnswerInput,{q})]:[])}
                 {q.note ? <div class="le-note"><b>我的笔记</b><p>{q.note}</p></div> : null}
                 {!exam.submitted && !(privatePractice()&&q.type==='subjective') && needsQuestionConfirmation(q)
                   ? <div class="le-confirm">

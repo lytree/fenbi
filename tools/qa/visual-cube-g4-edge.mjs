@@ -13,11 +13,12 @@ const fixture=JSON.parse(readFileSync(join(repo,'tools/contracts/visual-cube-net
 fixture.questionGid='g4-q-0';fixture.questionRev=3
 const sceneJson=JSON.stringify(fixture),hash=createHash('sha256').update(sceneJson).digest('hex')
 const page='/web/visual-g4-qa.html',route='/v1/records/g4-record/questions/g4-q-0/visual-scene/cube-net'
-let calls=0,bad=false
+let calls=0,bad=false,fingerprint=''
 const server=await vite.createServer({root,configFile:join(root,'vite.config.ts'),server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
  name:'visual-g4-qa',configureServer(s){s.middlewares.use(async(req,res,next)=>{
    if(req.url?.startsWith(page)){res.setHeader('content-type','text/html;charset=utf-8');res.end(await s.transformIndexHtml(page,'<!doctype html><html lang="zh"><head><meta charset="utf-8"></head><body><div id="app"></div><script type="module" src="/src/__tests__/fixtures/visual-g4-entry.ts"></script></body></html>'));return}
-   if(req.url===route){calls++;assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify({schemaVersion:1,kind:'cube-net',recordGid:'g4-record',questionGid:'g4-q-0',position:0,questionRev:3,questionFingerprint:'a'.repeat(64),sceneRevision:1,publishedAt:1,snapshotHash:bad?'f'.repeat(64):hash,sceneJson,answerEditable:false}));return}
+   if(req.url==='/v1/visual-scene-review/status'){res.setHeader('content-type','application/json');res.end(JSON.stringify({enabled:true,schemaVersion:1,kinds:['cube-net']}));return}
+   if(req.url===route){calls++;assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify({schemaVersion:1,kind:'cube-net',recordGid:'g4-record',questionGid:'g4-q-0',position:0,questionRev:3,questionFingerprint:fingerprint,sceneRevision:1,publishedAt:1,snapshotHash:bad?'f'.repeat(64):hash,sceneJson,answerEditable:false}));return}
    next()
  })}}]})
 await server.listen()
@@ -41,9 +42,12 @@ try{
 
  await cdp('Page.enable');await cdp('Network.enable');await cdp('Runtime.enable')
  await cdp('Page.navigate',{url:origin+page+'?visualSceneReview=1'})
- await wait("Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='空间复盘（QA）')")
+ await wait("Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='折纸盒复盘')")
  const before=await ev('window.g4Fixture.before')
- await click('空间复盘（QA）');await wait("document.querySelector('svg[aria-label=折纸盒空间场景]')!==null")
+ fingerprint=JSON.parse(before).answers[0].snapshotFingerprint
+ assert.match(fingerprint,/^[a-f0-9]{64}$/)
+ await shot('report')
+ await click('折纸盒复盘');await wait("document.querySelector('svg[aria-label=折纸盒空间场景]')!==null")
  const initialScene=await ev("document.querySelector('svg[aria-label=折纸盒空间场景]').innerHTML")
  await shot('unfolded')
  // Browser offline: after initial validation the geometry is completely local.
@@ -52,7 +56,7 @@ try{
  await shot('folded-offline');await click('复位');assert.equal(await ev("document.querySelector('svg[aria-label=折纸盒空间场景]').innerHTML"),initialScene)
  assert.equal(calls,1);assert.equal(await ev('window.g4Fixture.current()'),before)
  await click('关闭');await cdp('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1})
- bad=true;await click('空间复盘（QA）');await wait("document.body.innerText.includes('没有与历史题面匹配')")
+ bad=true;await click('折纸盒复盘');await wait("document.body.innerText.includes('没有与历史题面匹配')")
  assert(!await ev("document.querySelector('svg[aria-label=折纸盒空间场景]')!==null"))
  assert.equal(calls,2);assert.equal(await ev('window.g4Fixture.current()'),before)
  assert.equal(errors.length,0,errors.join('\n'));assert.equal(requests.filter(r=>/^https?:/.test(r.url)&&!r.url.startsWith(origin+'/')).length,0)

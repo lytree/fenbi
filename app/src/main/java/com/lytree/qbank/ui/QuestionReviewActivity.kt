@@ -43,7 +43,6 @@ import com.lytree.qbank.ui.review.VisualCubeTransport
 import com.lytree.qbank.ui.review.VisualCubeReviewDialog
 import com.lytree.qbank.ui.review.VisualMeshReviewDialog
 import com.lytree.qbank.data.cloud.CloudSync
-import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.engine.LessonScripts
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.ExamRecord
@@ -395,7 +394,7 @@ class QuestionReviewActivity : AppCompatActivity() {
 
     /** Local record lookup is read-only; never substitute a current bank question. */
     private fun cubeBinding(source: ExamRecord,position: Int,q: Question,session: CloudSync.Session): VisualCubeContract.Binding? {
-        if(q.type!=QuestionType.SINGLE||q.disabled||session.accountId.isNullOrBlank()||CloudSync.load(this)!=session||
+        if(q.disabled||session.accountId.isNullOrBlank()||CloudSync.load(this)!=session||
             db.syncState("recordSyncOwner")!=session.baseUrl+"\n"+session.identifier)return null
         val latest=db.getRecord(source.id)?:return null
         if(!OriginalImageReview.allowed(latest)||db.canWriteDraft(source.id)||latest.gid!=source.gid||
@@ -413,7 +412,7 @@ class QuestionReviewActivity : AppCompatActivity() {
         val source=record?:return;val at=currentPos;val position=numbers.getOrNull(at)?:return
         val q=questions.getOrNull(at)?:return
         val session=CloudSync.load(this)?:return
-        if(!OriginalImageReview.allowed(source)||q.type!=QuestionType.SINGLE||session.accountId.isNullOrBlank())return
+        if(!OriginalImageReview.allowed(source)||q.disabled||session.accountId.isNullOrBlank())return
         lifecycleScope.launch {
             val eligible=withContext(Dispatchers.IO){cubeBinding(source,position,q,session)!=null}
             val (allowed,meshAllowed)=if(eligible)VisualCubeTransport.capabilities(this@QuestionReviewActivity,session) else false to false

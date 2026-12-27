@@ -8,13 +8,15 @@ const hash=(x:unknown):x is string=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x
 const exact=(x:unknown,keys:string[]):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(x,k))
 const id=(x:unknown)=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(x)
 const byteLength=(s:string)=>new TextEncoder().encode(s).length
-/** Match the displayed original objective-question bytes, not only the revision metadata. Unrepresentable legacy specs fail closed. */
+/** Match the displayed original question bytes, not only the revision metadata. Unrepresentable legacy specs fail closed. */
 export function visualMeshQuestionFingerprint(a:Pick<LearningAnswer,'type'|'stem'|'material'|'options'|'answer'|'analysis'|'keywords'|'responseJson'|'gradingJson'>):string|null{
- if(a.type!=='single'||!Array.isArray(a.options)||a.options.some(o=>typeof o.key!=='string'||typeof o.text!=='string'))return null
+ if(!['single','multi','uncertain','truefalse','judge','fill','subjective','match','order'].includes(a.type))return null
+ const type=a.type==='judge'||a.type==='truefalse'?'TRUE_FALSE':a.type.toUpperCase()
+ if(!Array.isArray(a.options)||a.options.some(o=>typeof o.key!=='string'||typeof o.text!=='string'))return null
  const text=(v:unknown)=>v==null?'':typeof v==='string'?v:null
  const response=text(a.responseJson),grading=text(a.gradingJson)
  if(response===null||grading===null)return null
- const parts=['type=SINGLE','stem='+a.stem,'material='+a.material,...a.options.map(o=>'option='+o.key+':'+o.text),'answer='+a.answer,'analysis='+a.analysis,'keywords='+(a.keywords??''),'response='+response,'grading='+grading]
+ const parts=['type='+type,'stem='+a.stem,'material='+a.material,...a.options.map(o=>'option='+o.key+':'+o.text),'answer='+a.answer,'analysis='+a.analysis,'keywords='+(a.keywords??''),'response='+response,'grading='+grading]
  return sha256Hex(parts.join('\n')+'\n')
 }
 export async function verifyReviewedMesh(raw:unknown,digest:unknown,gid:string,rev:number,sceneRev:number,publishedAt:number):Promise<LocalMesh|null>{

@@ -23,6 +23,8 @@ import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.importer.AnswerSheetImporter
 import com.lytree.qbank.data.importer.Normalizer
 import com.lytree.qbank.data.model.Question
+import com.lytree.qbank.data.model.QuestionType
+import com.lytree.qbank.ui.exam.isLongTextAnswer
 import com.lytree.qbank.databinding.ActivityAnswerEntryBinding
 import com.lytree.qbank.databinding.ItemAnswerEntryBinding
 import kotlinx.coroutines.Dispatchers
@@ -172,8 +174,13 @@ class AnswerEntryActivity : AppCompatActivity() {
         val updates = ArrayList<AnswerUpdate>()
         for (q in questions) {
             val raw = answers[q.id].orEmpty().trim()
-            val next = if (raw.isBlank()) "" else Normalizer.normalizeAnswer(raw, q.type, q.options)
-            val old = if (q.answer.isBlank()) "" else Normalizer.normalizeAnswer(q.answer, q.type, q.options)
+            fun normalize(value: String) = when {
+                value.isBlank() -> ""
+                q.isLongTextAnswer() && q.type == QuestionType.FILL -> value.trim()
+                else -> Normalizer.normalizeAnswer(value, q.type, q.options)
+            }
+            val next = normalize(raw)
+            val old = normalize(q.answer)
             if (next != old) updates.add(AnswerUpdate(q.id, next, ""))
         }
         if (updates.isEmpty()) {
@@ -232,7 +239,7 @@ class AnswerEntryAdapter(
         val q = questions[position]
         val ctx = holder.itemView.context
         holder.binding.tvIndex.text = "第 ${position + 1} 题"
-        holder.binding.tvType.text = q.type.label
+        holder.binding.tvType.text = q.typeLabel
         holder.binding.tvStem.text = q.stem
         val my = mine[q.id].orEmpty()
         holder.binding.tvMine.text = if (my.isBlank()) {
@@ -242,6 +249,22 @@ class AnswerEntryAdapter(
         }
 
         holder.bindingData = true
+        holder.binding.etAnswer.apply {
+            val multiline = q.isLongTextAnswer() || q.type == QuestionType.MATCH
+            setSingleLine(!multiline)
+            maxLines = if (multiline) 8 else 1
+            minLines = if (multiline) 3 else 1
+            imeOptions = if (multiline) android.view.inputmethod.EditorInfo.IME_ACTION_NONE
+                else android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            hint = when {
+                q.isLongTextAnswer() -> "输入参考答案，可分段"
+                q.type == QuestionType.FILL -> "多空用 || 分隔，同一空的不同答案用 | 分隔"
+                q.type == QuestionType.MATCH -> "每行填写一组，左项=右项"
+                q.type == QuestionType.ORDER -> "按顺序填写编号，用英文逗号分隔"
+                q.type == QuestionType.TRUE_FALSE -> "正确或错误"
+                else -> ctx.getString(R.string.fill_answer_input_hint)
+            }
+        }
         holder.binding.etAnswer.setText(answers[q.id].orEmpty())
         holder.binding.etAnswer.setSelection(holder.binding.etAnswer.text?.length ?: 0)
         holder.bindingData = false

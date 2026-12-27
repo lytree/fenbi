@@ -53,8 +53,8 @@ public static class VisualSceneReviewEndpoints
             using var doc=JsonDocument.Parse(e.ContentJson);var json=doc.RootElement;
             if(json.ValueKind!=JsonValueKind.Object||Api.Text(json,"gid")!=gid||Api.Int(json,"rev")!=e.SourceQuestionRev)return false;
             var q=new Question{Gid=gid,Rev=e.SourceQuestionRev};ContentStore.FillQuestion(q,json,e.FrozenAt);
-            // Only simple objective cube questions currently have a compatible renderer.
-            if(q.Type!="single"||q.Disabled!=0)return false;
+            if (q.Disabled != 0 || q.Type is not ("single" or "multi" or "uncertain" or "judge" or
+                "truefalse" or "fill" or "subjective" or "match" or "order")) return false;
             if(q.ResponseJson=="null")q.ResponseJson="";
             if(q.GradingJson=="null")q.GradingJson="";
             return LessonScripts.QuestionFingerprint(q)==e.ContentFingerprint;

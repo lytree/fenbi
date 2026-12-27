@@ -9,6 +9,8 @@ import kotlinx.coroutines.launch
 import com.lytree.qbank.R
 import com.lytree.qbank.databinding.FragmentTrainingListBinding
 import com.lytree.qbank.ui.widget.FbSettingRow
+import com.lytree.qbank.ui.review.VisualCubeReviewDialog
+import com.lytree.qbank.ui.settings.SettingsExamPrefs
 
 class TrainingListFragment : Fragment(R.layout.fragment_training_list) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -29,16 +31,15 @@ class TrainingListFragment : Fragment(R.layout.fragment_training_list) {
             }
         }
 
-        binding.politics.entry(ReciteSection.POLITICS, R.string.recite_tab_politics, R.string.training_politics_desc)
-        binding.politics.setTitle("背诵学习")
-        binding.politics.setSummary("查看服务端工作集")
+        binding.politics.entry(ReciteSection.WORKSPACE, R.string.training_reading, R.string.training_politics_desc)
+        binding.words.entry(ReciteSection.WORDS, R.string.recite_tab_words, R.string.training_words_desc)
         binding.contrast.setTitle("实词对比辨析")
         binding.contrast.setSummary("对照学习、遮挡自评、确认选词与易混历史")
         binding.contrast.showOpenLabel()
         binding.contrast.setOnClickListener{
             parentFragmentManager.beginTransaction().replace(R.id.container,ReciteHubFragment.newContrast()).addToBackStack(null).commit()
         }
-        fun updateContrast(){binding.contrastCard.visibility=if(ContrastSyncCoordinator.canOpen(requireContext()))View.VISIBLE else View.GONE}
+        fun updateContrast(){binding.contrast.visibility=if(ContrastSyncCoordinator.canOpen(requireContext()))View.VISIBLE else View.GONE}
         updateContrast()
         CloudSync.load(requireContext())?.takeIf{it.accountId!=null}?.let{session->
             viewLifecycleOwner.lifecycleScope.launch{
@@ -47,16 +48,21 @@ class TrainingListFragment : Fragment(R.layout.fragment_training_list) {
             }
         }
         binding.calc.entry(ReciteSection.CALC, R.string.recite_tab_calc, R.string.training_calc_desc)
-        binding.essay.setTitle("申论专用训练")
-        binding.essay.setSummary("专项练习、严格模拟、中心收件与复核")
-        binding.essay.showOpenLabel()
-        binding.essay.setOnClickListener { startActivity(android.content.Intent(requireContext(),com.lytree.qbank.ui.essay.EssayLearningActivity::class.java)) }
-        if(resources.getBoolean(R.bool.essay_native_learning_enabled)||(com.lytree.qbank.BuildConfig.DEBUG&&requireContext().packageName.endsWith(".bankqa"))){
-            val context=requireContext();val session=CloudSync.load(context)
-            if(session!=null)viewLifecycleOwner.lifecycleScope.launch{
-                val enabled=EssayLearningClient(context).capability(session)
-                if(isAdded&&CloudSync.load(context)==session)binding.essayCard.visibility=if(enabled)View.VISIBLE else View.GONE
+        binding.geometry.setTitle("立体图形 3D")
+        binding.geometry.setSummary("折叠展开图，旋转观察各面关系")
+        binding.geometry.showOpenLabel()
+        binding.geometry.setOnClickListener {
+            if (geometryDialog?.isShowing != true) {
+                geometryDialog = VisualCubeReviewDialog.showTool(requireContext(), SettingsExamPrefs.isNight(requireContext()))
             }
         }
+    }
+
+    private var geometryDialog: android.app.Dialog? = null
+
+    override fun onDestroyView() {
+        geometryDialog?.dismiss()
+        geometryDialog = null
+        super.onDestroyView()
     }
 }

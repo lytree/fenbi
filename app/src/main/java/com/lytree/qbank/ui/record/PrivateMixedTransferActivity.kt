@@ -17,18 +17,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Independent v4 whole-record workflow, no background sending and no local plaintext cache. */
+/** Versioned v3/v4 whole-record workflow, no background sending and no local plaintext cache. */
 class PrivateMixedTransferActivity:AppCompatActivity(){
     companion object {
         private const val RECORD="record_gid"
-        fun enabled(context:Context)=context.resources.getBoolean(R.bool.private_mixed_transfer_native_enabled)
-        suspend fun available(context:Context,source:Boolean):Boolean {
-            if(!enabled(context))return false
+        private const val MIXED="mixed_transfer"
+        fun enabled(context:Context,mixed:Boolean=true)=context.resources.getBoolean(if(mixed)R.bool.private_mixed_transfer_native_enabled else R.bool.private_subjective_transfer_native_enabled)
+        suspend fun available(context:Context,source:Boolean,mixed:Boolean=true):Boolean {
+            if(!enabled(context,mixed))return false
             val session=CloudSync.load(context)?:return false
-            return runCatching{val c=PrivateMixedTransferClient(context).status(session)
+            return runCatching{val c=PrivateMixedTransferClient(context,mixed).status(session)
                 c!=null&&(!source||c.nativeSource)}.getOrDefault(false)
         }
-        fun intent(context:Context,record:String?=null)=Intent(context,PrivateMixedTransferActivity::class.java).apply{
+        fun intent(context:Context,record:String?=null,mixed:Boolean=true)=Intent(context,PrivateMixedTransferActivity::class.java).apply{
+            putExtra(MIXED,mixed)
             if(record!=null)putExtra(RECORD,record)
         }
     }
@@ -36,6 +38,9 @@ class PrivateMixedTransferActivity:AppCompatActivity(){
     private lateinit var client:PrivateMixedTransferClient
     private var session:CloudSync.Session?=null
     private var gid:String?=null
+    private var mixed=true
+    private val kind get()=if(mixed)"混合卷" else "纯主观卷"
+    private val archiveName get()=if(mixed)"fenbi-private-mixed-record-transfer-v4" else "fenbi-private-record-transfer-v3"
     private var capability:PrivateMixedTransferClient.Capability?=null
     private var source:PrivateMixedTransferClient.Source?=null
     private var prepared:PrivateMixedTransferClient.Prepared?=null
@@ -74,11 +79,12 @@ class PrivateMixedTransferActivity:AppCompatActivity(){
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        if(!enabled(this)){finish();return}
+        mixed=intent.getBooleanExtra(MIXED,true)
+        if(!enabled(this,mixed)){finish();return}
         b=ActivityPrivateMixedTransferBinding.inflate(layoutInflater);setContentView(b.root)
-        client=PrivateMixedTransferClient(this);session=CloudSync.load(this)
+        client=PrivateMixedTransferClient(this,mixed);session=CloudSync.load(this)
         gid=intent.getStringExtra(RECORD)
-        b.titleBar.setTitle(if(gid==null)"混合卷签名导入" else "混合卷签名导出");b.titleBar.showBack(true)
+        b.titleBar.setTitle(kind+(if(gid==null)"签名导入" else "签名导出"));b.export.text="导出完整"+kind+" ZIP";b.pick.text="选择完整"+kind+" ZIP";b.titleBar.showBack(true)
         b.refresh.setOnClickListener{refresh()}
         b.pick.setOnClickListener{if(active()&&!busy){prepared=null;render();picker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))}}
         b.cancel.setOnClickListener{prepared=null;b.status.text="已取消，未导入";render()}
@@ -107,7 +113,7 @@ class PrivateMixedTransferActivity:AppCompatActivity(){
         run("正在读取中心能力…"){
             clear()
             val s=session?:error("请登录中心")
-            capability=client.status(s)?:error("中心尚未开放混合卷签名交换")
+            capability=client.status(s)?:error("中心尚未开放"+kind+"签名交换")
             if(gid!=null){
                 require(capability!!.nativeSource){"中心尚未开放Android权威记录签出"}
                 source=client.source(s,gid!!)
@@ -125,7 +131,7 @@ class PrivateMixedTransferActivity:AppCompatActivity(){
             !active()->"请使用原登录账号重新进入。"
             p!=null->p.description()+"\n"+(if(p.already)"相同记录已存在" else "导入前核对源、目标账号和摘要；不覆盖，不授信，不重新评分")
             r!=null->"整卷记录："+r.gid+"\n共 "+r.questionCount+" 题，成绩 "+r.score+"/"+r.full+"\n"+(r.problem?:"目标须已存在完全相同的试卷，管理员配置可信源与明确账号映射。导出文件未加密。")
-            gid==null->"仅支持普通不限时混合纸质答卷。必须有主观完整原稿、客观题无原稿、权威历史与正式成绩。签名包未加密；目标必须已有完全相同的试卷。"
+            gid==null->(if(mixed)"仅支持普通不限时混合纸质答卷。必须有主观完整原稿、客观题无原稿、权威历史与正式成绩。" else "仅支持普通不限时纯主观纸质答卷，必须有完整原稿及权威历史。")+ "签名包未加密；目标必须已有完全相同的试卷。"
             else->"未取得权威记录。请重新核对中心。"
         }
         b.refresh.isEnabled=active()&&!busy
@@ -151,9 +157,9 @@ class PrivateMixedTransferActivity:AppCompatActivity(){
         val center=b.targetCenter.text.toString().trim();val account=b.targetAccount.text.toString().trim()
         if(r.problem!=null||busy)return
         if(!PrivateMixedTransferClient.identity(center)||!PrivateMixedTransferClient.identity(account)){b.status.text="请输入明确的目标中心和账号ID";return}
-        FbDialog.confirm(this,"导出整卷 "+r.gid+"，"+r.questionCount+"题，成绩 "+r.score+"/"+r.full+"\n目标 "+center+" / "+account+"\n文件包含完整冻结原稿及成绩，未加密；仅在可信中心交换，不重新评分。",title="导出完整混合卷",okText="确认签出",onOk={
+        FbDialog.confirm(this,"导出整卷 "+r.gid+"，"+r.questionCount+"题，成绩 "+r.score+"/"+r.full+"\n目标 "+center+" / "+account+"\n文件包含完整冻结原稿及成绩，未加密；仅在可信中心交换，不重新评分。",title="导出完整"+kind,okText="确认签出",onOk={
             if(active()&&source==r)run("正在核验整包SHA256…"){outgoing=client.export(s,r,c,center,account);require(active())
-                saver.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{type="application/zip";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_TITLE,"fenbi-private-mixed-record-transfer-v4.zip");addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)});"SHA256已由中心回执核验；请选择系统保存位置"}
+                saver.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{type="application/zip";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_TITLE,archiveName+".zip");addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)});"SHA256已由中心回执核验；请选择系统保存位置"}
         })
     }
     private fun confirmDownloads(){
@@ -161,7 +167,7 @@ class PrivateMixedTransferActivity:AppCompatActivity(){
         if(busy||!active()||android.os.Build.VERSION.SDK_INT<29)return
         FbDialog.confirm(this,"系统文件提供者可能未授予写权限。将已核验的同一签名包保存至本机下载目录/Fenbi；文件未加密，仅在可信中心交换。不需要额外存储权限。",title="保存已核验签名包",okText="确认保存到下载",onOk={
             if(outgoing===bytes&&active())run("正在保存已核验签名包…"){
-                val name="fenbi-private-mixed-record-transfer-v4-"+System.currentTimeMillis()+".zip"
+                val name=archiveName+"-"+System.currentTimeMillis()+".zip"
                 withContext(Dispatchers.IO){
                     require(active())
                     val resolver=contentResolver
@@ -189,7 +195,7 @@ class PrivateMixedTransferActivity:AppCompatActivity(){
     private fun confirmImport(){
         val p=prepared?:return
         if(p.result.already||!active()||busy)return
-        FbDialog.confirm(this,p.result.description()+"\n确认后仅导入一份完整历史记录；不覆盖、不导入题库或重新评分。",title="导入完整混合卷",okText="确认导入完整记录",onOk={
+        FbDialog.confirm(this,p.result.description()+"\n确认后仅导入一份完整历史记录；不覆盖、不导入题库或重新评分。",title="导入完整"+kind,okText="确认导入完整记录",onOk={
             if(prepared===p&&active())run("等待目标中心确认…"){prepared=null
                 val result=client.import(p);setResult(RESULT_OK)
                 "整份记录已确认："+result.record+"，"+result.score+"/"+result.full+"。可通过正常中心同步查看"

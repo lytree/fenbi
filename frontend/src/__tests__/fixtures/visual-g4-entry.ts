@@ -1,5 +1,7 @@
 import '../../styles.scss'
 import '../../features/learning/learning.scss'
+import '../../features/learning/learning-redesign.scss'
+import {visualMeshQuestionFingerprint} from '../../features/learning/visual-mesh-review'
 import { createApp, h } from 'vue'
 import LearningReport from '../../components/learning/LearningReport'
 import {learningApi} from '../../features/learning/learning-api'
@@ -15,9 +17,10 @@ const record:LearningRecord={
  score:2,fullScore:4,correctRate:.5,rev:1,updatedAt:2,contentFingerprint:'c'.repeat(64),answers:[],
 }
 function answer(i:number,hasSnapshot:boolean):LearningAnswer{
- return {gid:'g4-q-'+i,position:i,no:i+1,type:'single',subject:'图形推理',stem:'合成图形推理\n'+images.map((p,j)=>'![图'+(j+1)+']('+p+')').join('\n'),material:'',options:[{key:'A',text:'甲'},{key:'B',text:'乙'}],answer:'A',analysis:'合成解析',knowledge:'',note:'',userAnswer:i?'B':'A',correct:i===0,partial:false,pending:false,pendingReview:false,reviewStatus:'graded',earned:i?0:2,full:2,rev:1,gradingSource:'server_auto',gradingVersion:'v1',gradedAt:2,comment:'',rubric:[],hasSnapshot,snapshotFingerprint:hasSnapshot?'a'.repeat(64):'',snapshotSourceQuestionRev:hasSnapshot?3:undefined}
+ return {gid:'g4-q-'+i,position:i,no:i+1,type:'single',subject:'图形推理',stem:'合成图形推理\n'+images.map((p,j)=>'![图'+(j+1)+']('+p+')').join('\n'),material:'',options:[{key:'A',text:'甲'},{key:'B',text:'乙'}],answer:'A',analysis:'合成解析',knowledge:'',note:'',userAnswer:i?'B':'A',correct:i===0,partial:false,pending:false,pendingReview:false,reviewStatus:'graded',earned:i?0:2,full:2,rev:1,gradingSource:'server_auto',gradingVersion:'v1',gradedAt:2,comment:'',rubric:[],hasSnapshot,snapshotFingerprint:'',snapshotSourceQuestionRev:hasSnapshot?3:undefined}
 }
 record.answers=[answer(0,true),answer(1,false)]
+record.answers[0].snapshotFingerprint=visualMeshQuestionFingerprint(record.answers[0])!
 learningApi.record=async()=>record
 learningApi.recordByNumericId=async()=>record
 learningApi.serverMode=()=>false

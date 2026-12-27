@@ -3,9 +3,11 @@
  *
  * 三页的骨架是同一套（`.pv-q` / `.pv-opt` / `.ov-grid` / `.sol-box`），题型口径
  * 也必须同源：同一道多选题在预览里是圆徽标、在解析里变方徽标，一眼就看得出串了。
- * 所以单选 / 多选 / 不定项 / 判断 / 填空 / 主观六种题的摆法都收在这里，
+ * 所以单选 / 多选 / 不定项 / 判断 / 填空 / 主观、配对和排序八种题的摆法都收在这里，
  * 各页只决定「给不给答案、给不给你的作答」。
  */
+import { responseSpecOf, specObject, TASK_KIND_LABEL } from '../domain/spec'
+import type { Question } from '../../types'
 import type { OptionItem } from '../../types'
 import { esc } from '../core/util'
 import { renderInline } from './markdown'
@@ -26,7 +28,7 @@ export interface OptionMark {
   userKeys: string[]
 }
 
-const isTF = (t: string): boolean => t === 'truefalse'
+const isTF = (t: string): boolean => t === 'truefalse' || t === 'judge'
 /** 多选与不定项在粉笔里都是方角选矿，单选是圆的 */
 const isMulti = (t: string): boolean => t === 'multi' || t === 'uncertain'
 export const isBlank = (t: string): boolean => t === 'fill' || t === 'subjective'
@@ -91,6 +93,7 @@ export function noteActionHtml(hasNote: boolean): string {
  *   没选到的正确答案绿描边，其余素色。
  */
 export function optionListHtml(q: QuestionLike, mark?: OptionMark): string {
+  if (!hasChoiceOptions(q.type)) return ''
   const opts = (q.options ?? []).filter((o) => o.text.trim())
   if (!opts.length) return ''
 
@@ -256,4 +259,12 @@ export function materialGroupHtml(p: MaterialGroup): string {
     `<div class="pv-subs">${p.questionsHtml}</div>` +
     '</div>'
   )
+}
+
+export const hasChoiceOptions = (type: string) => ['single','multi','uncertain','truefalse','judge'].includes(type)
+
+export function questionLabel(q: Pick<Question, 'responseJson' | 'responseSpec' | 'type'>, fallback: string): string {
+  if (q.type !== 'subjective') return fallback
+  const task = String(specObject(responseSpecOf(q))?.taskKind ?? 'general')
+  return task !== 'general' && Object.prototype.hasOwnProperty.call(TASK_KIND_LABEL, task) ? TASK_KIND_LABEL[task]! : fallback
 }

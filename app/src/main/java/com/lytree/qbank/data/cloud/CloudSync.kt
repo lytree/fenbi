@@ -607,19 +607,6 @@ object CloudSync {
         }
     }
 
-    internal fun fetchReciteOffline(session: Session): JSONObject {
-        val conn = open("${session.baseUrl}/v1/recite/offline", "GET", session.token)
-        try {
-            if (conn.responseCode != HttpURLConnection.HTTP_NOT_FOUND) return JSONObject(readText(conn))
-        } finally {
-            conn.disconnect()
-        }
-        // 已部署的旧版服务端只提供分科接口。
-        fun fetch(path: String) = getJson("${session.baseUrl}/v1/$path", session.token)
-        return JSONObject().put("library", fetch("library")).put("common", fetch("recite/catalog?subject=common"))
-            .put("mindmap", fetch("mindmap")).put("words", fetch("words"))
-    }
-
     fun recordVersions(session: Session): JSONArray =
         getJson("${session.baseUrl}/v1/record-backups", session.token).getJSONArray("versions")
 
