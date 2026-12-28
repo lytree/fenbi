@@ -40,8 +40,8 @@
         </LinearLayout>
     </LinearLayout>
         <TextView android:id="@+id/studyAction" android:textColor="@color/fb_primary"
-            android:layout_width="wrap_content" android:layout_height="48dp" android:minWidth="76dp"
-            android:gravity="center" android:paddingHorizontal="@dimen/fb_space_8"
+            android:layout_width="wrap_content" android:layout_height="48dp" android:minWidth="64dp"
+            android:gravity="center" android:paddingHorizontal="6dp"
             android:maxLines="1" android:textSize="12sp" android:textStyle="bold"
             android:background="@drawable/bg_bank_action" android:foreground="?attr/selectableItemBackground"
             android:clickable="true" android:focusable="true" tools:text="继续 12/30"/>
