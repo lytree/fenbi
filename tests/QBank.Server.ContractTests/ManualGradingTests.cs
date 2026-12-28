@@ -114,7 +114,7 @@ public sealed class ManualGradingTests
         await db.SaveChangesAsync();
         await GradingService.GradeRecordAsync(db, "a1", "r1", "a1", 100);
         var pending = await db.RecordAnswers.SingleAsync(a => a.QuestionGid == "q2");
-        Assert.True(pending.Pending != 0);
+        Assert.Equal(0,pending.Pending); Assert.NotEqual(0,pending.PendingReview);
 
         var (confirmed, error) = await GradingService.ConfirmManualAsync(
             db, "a1", "r1", "q2", 0, "未作答/无关", "", pending.Rev, "a1", 200);
@@ -123,9 +123,9 @@ public sealed class ManualGradingTests
         Assert.Equal("confirmed", confirmed.ReviewStatus);
         Assert.True(confirmed.Correct == 0);
         Assert.True(confirmed.Partial == 0);
-        Assert.True(confirmed.Pending != 0, "缺标准答案仍需补题，人工给分不会伪造答案完整度");
+        Assert.Equal(0,confirmed.Pending); Assert.Equal(0,confirmed.PendingReview);
         var record = await db.Records.SingleAsync(r => r.Gid == "r1");
-        Assert.Equal(5, record.FullScore, 3);
-        Assert.Equal("pending_review", record.GradingStatus);
+        Assert.Equal(15, record.FullScore, 3);
+        Assert.Equal("complete", record.GradingStatus);
     }
 }

@@ -58,6 +58,17 @@
             tools:visibility="visible" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/tvRevealState"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/fb_space_4"
+        android:singleLine="true"
+        android:includeFontPadding="false"
+        android:textSize="@dimen/fb_text_tag"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <!-- 长按划掉（排除法）后的叉号：默认隐藏，见 QuestionCardBinder.applyCrossState。
          放在正文右侧而不是左上角——选项是多行时右上角会顶着一行字，右边留白处最不抢视线；
          纯图选项横排时这一行被转成竖排，叉号落到图下方居中。 -->

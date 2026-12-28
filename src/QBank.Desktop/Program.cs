@@ -17,6 +17,16 @@ if (isolated)
     dataDir = Path.GetFullPath(args[1]); // 显式隔离运行（例如旧库升级验收）。
 Directory.CreateDirectory(dataDir);
 
+// WebView2 chooses its profile during native host creation; Wails' post-Build
+// options below alone are too late on some Windows runtimes. Explicit isolated
+// runs must not reuse the default user's browser session, even on the same port.
+if (isolated && OperatingSystem.IsWindows())
+{
+    var profile = Path.Combine(dataDir, "local-webview-profile");
+    Directory.CreateDirectory(profile);
+    Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", profile, EnvironmentVariableTarget.Process);
+}
+
 var assetsDir = Path.Combine(AppContext.BaseDirectory, "web-dist");
 // 优先固定端口：浏览器 localStorage 按 origin 隔离，端口变化会导致每次都要重新登录。
 var baseUrl = $"http://127.0.0.1:{PickPort()}";

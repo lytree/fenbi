@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fenbi visual review P0 cube-net scene",
+  "description": "P0 local cube nets only. This schema does not grant release eligibility. Semantic validator requires connected, closed six-face geometry; host authorization and question revision matching are separate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sceneId",
+    "questionGid",
+    "questionRev",
+    "sceneRev",
+    "kind",
+    "assetHashes",
+    "faces"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "sceneId": {
+      "$ref": "#/$defs/id"
+    },
+    "questionGid": {
+      "$ref": "#/$defs/id"
+    },
+    "questionRev": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "sceneRev": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "kind": {
+      "const": "cube-net"
+    },
+    "assetHashes": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "faces": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "$ref": "#/$defs/face"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "face": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "x",
+        "y",
+        "parent",
+        "arrowQuarterTurn"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": -5,
+          "maximum": 5
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -5,
+          "maximum": 5
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/id"
+            }
+          ]
+        },
+        "arrowQuarterTurn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    }
+  }
+}

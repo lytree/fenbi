@@ -47,7 +47,7 @@ public static class RecordStats
         string? setId = null,
         string? status = null)
     {
-        var query = db.Records.AsNoTracking().Where(r => r.AccountId == accountId);
+        var query = db.Records.AsNoTracking().Where(r => r.AccountId == accountId && !db.EssayAttempts.Any(e=>e.AccountId==accountId&&e.RecordGid==r.Gid));
         if (paperGid is { Length: > 0 }) query = query.Where(r => r.PaperGid == paperGid);
         if (setId is { Length: > 0 })
         {
@@ -66,6 +66,7 @@ public static class RecordStats
             .FirstOrDefaultAsync() ?? new { Records = 0, Score = 0.0, FullScore = 0.0 };
 
         var gids = query.Select(r => r.Gid);
+        var activePrivate=PrivateAnswerPages.BoundPageQuery(db,accountId);
 
         var answerTotals = await db.RecordAnswers.AsNoTracking()
             .Where(a => gids.Contains(a.RecordGid))
@@ -73,7 +74,7 @@ public static class RecordStats
             .Select(g => new
             {
                 Answers = g.Count(),
-                Answered = g.Count(a => a.UserAnswer != ""),
+                Answered = g.Count(a => a.UserAnswer != "" || activePrivate.Any(p=>p.RecordGid==a.RecordGid&&p.QuestionGid==a.QuestionGid)),
                 Correct = g.Count(a => a.Correct != 0),
                 Partial = g.Count(a => a.Partial != 0),
                 PendingReview = g.Count(a => a.PendingReview != 0),
@@ -106,7 +107,7 @@ public static class RecordStats
             {
                 Key = g.Key,
                 Answers = g.Count(),
-                Answered = g.Count(x => x.a.UserAnswer != ""),
+                Answered = g.Count(x => x.a.UserAnswer != "" || activePrivate.Any(p=>p.RecordGid==x.a.RecordGid&&p.QuestionGid==x.a.QuestionGid)),
                 Correct = g.Count(x => x.a.Correct != 0),
                 Partial = g.Count(x => x.a.Partial != 0),
                 PendingReview = g.Count(x => x.a.PendingReview != 0),

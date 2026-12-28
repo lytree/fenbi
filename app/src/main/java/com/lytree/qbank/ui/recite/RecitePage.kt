@@ -3,7 +3,7 @@ package com.lytree.qbank.ui.recite
 import com.lytree.qbank.ui.widget.FbTitleBar
 
 /** 专项训练的二级页面。 */
-enum class ReciteSection { LIBRARY, POLITICS, COMMON, WORDS, CALC }
+enum class ReciteSection { WORKSPACE, WORDS, CALC }
 
 /**
  * 专项训练里的内容页。
@@ -13,13 +13,4 @@ enum class ReciteSection { LIBRARY, POLITICS, COMMON, WORDS, CALC }
  */
 interface RecitePage {
     fun bindTitleBar(bar: FbTitleBar)
-}
-
-/** 内容页请求宿主换段位 / 开聚焦页。 */
-interface ReciteHost {
-    fun selectSection(section: ReciteSection)
-
-    fun openDrill(anchorId: String)
-
-    fun closeDrill()
 }

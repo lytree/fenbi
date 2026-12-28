@@ -40,8 +40,10 @@ public static class WebClientApp
         builder.Services.AddDbContext<QBankDbContext>(options =>
             options.UseSqlite(connectionString).AddInterceptors(new SqlitePragmaInterceptor()));
         builder.Services.AddSingleton(new MediaStore(mediaPath));
-        builder.Services.AddHttpClient("grading-ai");
+        builder.Services.AddHttpClient("grading-ai").ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
+        builder.Services.AddHttpClient("visual-model", client=>client.Timeout=TimeSpan.FromSeconds(20)).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
         builder.Services.AddHostedService<AiGradingWorker>();
+        builder.Services.AddHostedService<EssayAttemptExpiryWorker>();
         builder.Services.AddQBankRendering(builder.Configuration, Path.GetDirectoryName(dbPath));
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Api.MaxZipBytes);
         var app = builder.Build();

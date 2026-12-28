@@ -123,7 +123,7 @@ data class GradingDraft(
             return GradingDraft(
                 questionId = result.question.id,
                 maxScore = result.full,
-                rubric = rubric,
+                rubric = emptyList(), // 新评分统一填写整题分；历史逐点建议另行展示。
                 scoreText = if (confirmed) fmt(result.selfEarned!!) else "",
                 dimensionTexts = savedDimensions
             )
@@ -137,10 +137,12 @@ data class GradingDraft(
 object GradingWorkspace {
     /** 只列已作答且有评分必要的主观题；已确认题也允许返回修改。 */
     fun gradable(record: ExamRecord): List<AnswerResult> = record.results.filter {
-        it.question.type == QuestionType.SUBJECTIVE && it.userAnswer.isNotBlank() && !it.pending
+        it.question.type == QuestionType.SUBJECTIVE && (it.userAnswer.isNotBlank() || it.serverRev > 0 && (it.pendingReview || it.reviewStatus == ReviewStatus.CONFIRMED.code && it.selfEarned != null)) && it.full.isFinite() && it.full > 0
     }
 
-    fun pendingOnly(record: ExamRecord): List<AnswerResult> = gradable(record).filter { it.pendingReview }
+    fun needsReview(result: AnswerResult): Boolean = result.question.type == QuestionType.SUBJECTIVE && (result.userAnswer.isNotBlank() || result.serverRev > 0 && result.pendingReview) && result.full.isFinite() && result.full > 0 && result.reviewStatus != ReviewStatus.CONFIRMED.code && (result.pendingReview || result.pending)
+
+    fun pendingOnly(record: ExamRecord): List<AnswerResult> = gradable(record).filter(::needsReview)
 
     fun indexOf(records: List<AnswerResult>, questionId: Long): Int =
         records.indexOfFirst { it.question.id == questionId }

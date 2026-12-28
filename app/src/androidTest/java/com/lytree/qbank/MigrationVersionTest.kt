@@ -105,8 +105,47 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun db_version_is_33() {
-        assertEquals("v33 study sync, pace and contrast additive schema", 33, QBankDb.DB_VERSION)
+    fun db_version_is_34() {
+        assertEquals("v34 authenticated downloaded question and frozen session evidence", 34, QBankDb.DB_VERSION)
+    }
+
+    @Test
+    fun upgrade_33_to_34_adds_evidence_without_rewriting_old_answers() {
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY, paper_id INTEGER)")
+            db.execSQL("CREATE TABLE record_answers(record_id INTEGER, question_id INTEGER, user_answer TEXT, earned REAL)")
+            db.execSQL("INSERT INTO records VALUES(9, 1)")
+            db.execSQL("INSERT INTO record_answers VALUES(9, 23, '旧答案原文', 7.5)")
+            db.execSQL("PRAGMA user_version = 33")
+            val before = tableNames(db).toSet()
+            val helper = QBankDb.get(ctx)
+            repeat(2) { helper.onUpgrade(db, 33, 34) }
+            assertEquals(before + setOf("private_question_download_evidence", "private_session_question_evidence"), tableNames(db).toSet())
+            for (table in listOf("private_question_download_evidence", "private_session_question_evidence")) {
+                for (column in listOf("center", "account", "source_rev", "snapshot", "local_hash"))
+                    assertTrue("缺少权威证据列 $table.$column", hasColumn(db, table, column))
+                db.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("不能为旧记录凭空生成权威证据", 0, c.getInt(0))
+                }
+            }
+            for (column in listOf("record_id", "record_gid", "position", "canonical"))
+                assertTrue(hasColumn(db, "private_session_question_evidence", column))
+            db.rawQuery("SELECT id, paper_id FROM records", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(9, c.getInt(0))
+                assertEquals(1, c.getInt(1))
+                assertTrue(!c.moveToNext())
+            }
+            db.rawQuery("SELECT record_id, question_id, user_answer, earned FROM record_answers", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(9, c.getInt(0))
+                assertEquals(23, c.getInt(1))
+                assertEquals("旧答案原文", c.getString(2))
+                assertEquals(7.5, c.getDouble(3), 0.0)
+                assertTrue(!c.moveToNext())
+            }
+        }
     }
 
     @Test

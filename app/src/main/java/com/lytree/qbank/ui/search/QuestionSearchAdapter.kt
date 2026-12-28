@@ -64,7 +64,7 @@ class QuestionSearchAdapter(
             val q = hit.question
             val checked = q.id in selected
             binding.check.isChecked = checked
-            binding.tvType.text = q.type.label
+            binding.tvType.text = q.typeLabel
             val difficulty = difficultyLabel(q.difficulty)
             binding.tvDifficulty.visibility = if (difficulty.isBlank()) View.GONE else View.VISIBLE
             binding.tvDifficulty.text = difficulty

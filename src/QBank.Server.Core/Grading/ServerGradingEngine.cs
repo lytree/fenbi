@@ -8,7 +8,7 @@ namespace QBank.Server.Grading;
 /// </summary>
 public static class ServerGradingEngine
 {
-    public const string GraderVersion = "csharp-judge-1";
+    public const string GraderVersion = "csharp-judge-2";
     private const double ScoreEpsilon = 1e-9;
 
     public static GradingResult Grade(
@@ -78,8 +78,8 @@ public static class ServerGradingEngine
     }
 
     public static bool HasScoringBasis(string? type, string? answer, string? keywords, string? gradingJson, double fullScore) =>
-        !string.IsNullOrWhiteSpace(answer) || (NormalizeQuestionType(type) == "subjective" &&
-            (!string.IsNullOrWhiteSpace(keywords) || AiRubricEvidence.Read(gradingJson, fullScore) is { Count: > 0 }));
+        NormalizeQuestionType(type) == "subjective" ? double.IsFinite(fullScore) && fullScore > 0
+            : !string.IsNullOrWhiteSpace(answer);
 
     public static IReadOnlyList<GradingResult> GradeMany(
         IEnumerable<GradingInput> inputs, GradingPolicy? policy = null) =>
@@ -425,26 +425,7 @@ public static class ServerGradingEngine
         string answerText,
         GradingPolicy policy)
     {
-        var grading = GradingJson.ParseGrading(input.GradingJson);
-        var explicitKeywordAuto = grading.Mode == "auto"
-            && !grading.KeywordHintsOnly && policy.SubjectivePartial;
-        if (explicitKeywordAuto && !string.IsNullOrWhiteSpace(answerText))
-        {
-            var keywords = (input.Keywords ?? "")
-                .Split([';', '；', ',', '，', '|'])
-                .Select(x => x.Trim())
-                .Where(x => x.Length > 0)
-                .ToList();
-            if (keywords.Count > 0)
-            {
-                var normalized = AnswerText.NormalizeText(answerText);
-                var hit = keywords.Count(keyword =>
-                    normalized.Contains(AnswerText.NormalizeText(keyword),
-                        StringComparison.Ordinal));
-                return Proportional(baseResult, hit, keywords.Count, true);
-            }
-        }
-
+        // 主观题仅人工确认；历史自动关键词开关不再参与新作答。
         if (string.IsNullOrWhiteSpace(answerText))
         {
             // Android 实测：未答主观题是 blank，不是 pending_review，也不计 wrong。

@@ -48,6 +48,8 @@ export interface LearningAnswer {
   knowledge: string
   note: string
   userAnswer: string
+  /** Server-authoritative count of frozen/bound private originals (never raw ids or bytes). */
+  privatePageCount?: number
   answerState?: unknown
   correct: boolean
   partial: boolean
@@ -165,7 +167,8 @@ export interface LearningModuleStat {
 
 export type AnswerFilter = 'all' | 'wrong' | 'favorite' | 'pending' | 'correct'
 
-export function isAnsweredAnswer(a: Pick<LearningAnswer, 'userAnswer' | 'answerState'>): boolean {
+export function isAnsweredAnswer(a: Pick<LearningAnswer, 'userAnswer' | 'answerState' | 'privatePageCount'>): boolean {
+  if (Number.isSafeInteger(a.privatePageCount) && a.privatePageCount! > 0) return true
   if (typeof a.userAnswer === 'string' && a.userAnswer.trim()) return true
   const state = a.answerState as { text?: unknown; blanks?: unknown; pairs?: unknown; order?: unknown } | undefined
   if (!state || typeof state !== 'object') return false
@@ -196,10 +199,10 @@ export const ANSWER_STATUS_TEXT: Record<LearningAnswerStatus, string> = {
   pending_key: '题目版本待核对',
 }
 
+/** Revision numbers track all writes, including deterministic automatic grading; they do not prove human review. */
 export function isHumanRevised(a: LearningAnswer): boolean {
   return a.gradingSource === 'human'
-    || a.reviewStatus === 'confirmed'
-    || (a.rev > 1 && ['server_confirmed', 'server_auto'].includes(a.gradingSource))
+    || (a.gradingSource === 'server_confirmed' && a.reviewStatus === 'confirmed')
 }
 
 export function gradingStatusOf(record: Pick<LearningRecord, 'gradingStatus'>, summary: Pick<LearningSummary, 'pendingReview' | 'pendingKey'>): LearningGradingStatus {
@@ -371,6 +374,8 @@ export function mergeAnswerRevision(answer: LearningAnswer, payload: Record<stri
     rubricRaw: payload.rubricScoresJson ?? answer.rubricRaw,
     rubric: payload.rubricScoresJson === undefined ? answer.rubric : parseRubric(payload.rubricScoresJson),
     answerState: payload.answerStateJson ?? answer.answerState,
+    privatePageCount:payload.privatePageCount===undefined?answer.privatePageCount:Math.max(0,numberValue(payload.privatePageCount)),
+    aiSuggestion:payload.aiSuggestionJson??payload.aiSuggestion??answer.aiSuggestion,
     userAnswer: payload.userAnswer === undefined ? answer.userAnswer : stringValue(payload.userAnswer),
   }
   return next

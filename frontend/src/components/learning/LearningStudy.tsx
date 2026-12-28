@@ -1,3 +1,6 @@
+import { LearnerIconLabel } from './LearnerIcon'
+import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
+import {completedPrivateRecent} from '../../features/learning/private-answer-recent'
 import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -13,9 +16,8 @@ import {
   refreshReviewUi, syncReviewFromServer,
 } from '../../features/learning/review'
 import { formatPercent, computeLearningStats } from '../../features/learning/learning-stats'
-import { openLearningLibrary, openLearningStudy, openPlanCalc, openLearningContrast, resolveStudyTab, type StudyTab } from '../../features/learning/learning-shell'
+import { openLearningLibrary, openLearningStudy, resolveStudyTab, type StudyTab } from '../../features/learning/learning-shell'
 import { reviewTasksEnabled } from '../../shared/core/platform'
-import DailyPlan from './DailyPlan'
 import LearningRecordsPanel from './LearningRecordsPanel'
 
 /**
@@ -84,7 +86,6 @@ export default defineComponent({
       paperGid?: string; paperName?: string; sheetKey?: string; scope?: string; sourceKey?: string
     } | null>(readLocalLastExam())
 
-    const planDraft = ref(false)
     const stats = computed(() => {
       void reviewVersion.value
       return computeLearningStats(records.value, loadReviewData(), Date.now())
@@ -108,6 +109,8 @@ export default defineComponent({
         const rows = await learningApi.records()
         records.value = [...rows].sort((a, b) => (b.submittedAt || b.startedAt) - (a.submittedAt || a.startedAt))
         incomplete.value = !!rows.incomplete
+        const cleared=completedPrivateRecent(rows)
+        if(cleared&&lastExam.value?.sessionId===cleared)lastExam.value=readLocalLastExam()
       } catch (e) {
         error.value = e instanceof Error ? e.message : '读取学习记录失败'
       } finally {
@@ -267,12 +270,6 @@ export default defineComponent({
     const onRecordsChanged = () => { void loadRecords() }
 
     onMounted(() => {
-      const last = lastExam.value
-      if(last?.sessionId && last.name.startsWith('今日计划')) {
-        void import('../../features/learning/learning-session').then(async m=>{
-          planDraft.value=await m.hasLearningDraft(last.sessionId!)
-        })
-      }
       refreshReviewUi()
       void loadRecords()
       if (tab.value !== 'records') void syncReview()
@@ -322,9 +319,9 @@ export default defineComponent({
               {props.pendingSync > 0
                 ? <button class="ghost sm" onClick={props.onRetrySync}>待同步 {props.pendingSync}</button>
                 : null}
-              <button class="ghost sm" disabled={syncing.value || loading.value}
+              <button class="ghost sm learner-icon-button" title={syncing.value || loading.value ? '同步中…' : '刷新'} aria-label={syncing.value || loading.value ? '同步中…' : '刷新'} disabled={syncing.value || loading.value}
                 onClick={() => { reviewLoaded.value = false; void loadRecords(); void syncReview() }}>
-                {syncing.value || loading.value ? '同步中…' : '刷新'}
+                <LearnerIconLabel name="sync" label={syncing.value || loading.value ? '同步中…' : '刷新'}/>
               </button>
             </div>
           </header>
@@ -341,15 +338,6 @@ export default defineComponent({
 
           {tab.value === 'overview' ? (
             <section class="ls-overview" aria-label="今日概览">
-              <DailyPlan draft={planDraft.value} starting={starting.value} start={async task=>{
-                if(planDraft.value) return continueLast()
-                if(task.task==='calc')return openPlanCalc(task.quantity??task.remaining)
-                if(task.task==='contrast')return openLearningContrast(task)
-                if(!task.gids.length) return openLearningLibrary('papers')
-                const redo=task.task==='redo'
-                await startRows(task.gids,redo?'今日计划 · 错题重练':'今日计划 · 刷题',
-                  redo?'wrong_redo':'paper_practice',{paperGid:task.paperGid})
-              }}/>
               <div class="ls-section-label"><h2>今日学习</h2><span>{s.todayAnswered?"继续保持学习节奏":"开启今天的练习"}</span></div>
               <div class="ls-stat-grid">
                 <StatCard label="今日已练" value={String(s.todayAnswered)} hint="题" accent />
@@ -365,13 +353,12 @@ export default defineComponent({
                     <h2>{last.name || '上次练习'}</h2>
                     <p>{last.gids.length} 道题 · 优先恢复本机答案、位置和有效用时；草稿不匹配时按原题开始</p>
                   </div>
-                  <button class="primary" disabled={starting.value} onClick={() => void continueLast()}>
-                    <span hidden={starting.value}>继续学习</span>
-                    <span hidden={!starting.value}>正在准备…</span>
+                  <button class="primary learner-icon-button" title={starting.value?"正在准备…":"继续学习"} aria-label={starting.value?"正在准备…":"继续学习"} disabled={starting.value} onClick={() => void continueLast()}>
+                    <LearnerIconLabel name="play" label={starting.value?"正在准备…":"继续学习"}/>
                   </button>
                 </article>
               ) : (
-                <article class="ls-continue ls-start"><div><span class="ls-kicker">开始练习</span><h2>准备好今天的学习了吗？</h2><p>选择一份试卷开始；之后可以从这里恢复上次练习。</p></div><button class="primary" onClick={()=>openLearningLibrary("papers")}>前往练习</button></article>
+                <article class="ls-continue ls-start"><div><span class="ls-kicker">开始练习</span><h2>准备好今天的学习了吗？</h2><p>选择一份试卷开始；之后可以从这里恢复上次练习。</p></div><button class="primary learner-icon-button" title="前往练习" aria-label="前往练习" onClick={()=>openLearningLibrary("papers")}><LearnerIconLabel name="play" label="前往练习"/></button></article>
               )}
 
               <div class="ls-section-label ls-quick-label"><h2>学习入口</h2><span>随时回看个人学习记录</span></div>
@@ -386,6 +373,8 @@ export default defineComponent({
             </section>
           ) : null}
 
+          {tab.value==='records'&&<PrivateRecordTransferPanel mode="import" onImported={()=>void loadRecords()}/>}
+          {tab.value==='records'&&<PrivateRecordTransferPanel version={4} mode="import" onImported={()=>void loadRecords()}/>}
           {tab.value === 'records' ? (
             <LearningRecordsPanel retainView={props.embeddedNavigation}
               records={records.value}
@@ -435,9 +424,9 @@ export default defineComponent({
                         <small>{row.lastOutcome === 'partial' ? '部分分' : '错题'} · 到期 {new Date(row.dueAt).toLocaleDateString()}</small>
                       </div>
                       <div class="ls-review-card-actions">
-                        <button class="ghost sm" onClick={() => void startRows([row.questionGid], '到期复习', 'review_due', { singleGid: row.questionGid })}>重做</button>
+                        <button class="ghost sm learner-icon-button" title="重做" aria-label="重做" onClick={() => void startRows([row.questionGid], '到期复习', 'review_due', { singleGid: row.questionGid })}><LearnerIconLabel name="redo" label="重做"/></button>
                         {row.recordGid && !row.recordGid.startsWith('rec:') && row.recordGid !== 'manual'
-                          ? <button class="ghost sm" onClick={() => props.onOpenRecord(row.recordGid)}>查看报告</button>
+                          ? <button class="ghost sm learner-icon-button" title="查看报告" aria-label="查看报告" onClick={() => props.onOpenRecord(row.recordGid)}><LearnerIconLabel name="eye" label="查看报告"/></button>
                           : null}
                       </div>
                     </article>
@@ -454,7 +443,7 @@ export default defineComponent({
                         <small>{row.lastOutcome === 'partial' ? '部分分' : '答错'} · 最近复习 {row.lastReviewedAt ? new Date(row.lastReviewedAt).toLocaleDateString() : '—'}</small>
                       </div>
                       <div class="ls-review-card-actions">
-                        <button class="ghost sm" onClick={() => void startRows([row.questionGid], '错题重练', 'wrong_redo', { singleGid: row.questionGid })}>重做</button>
+                        <button class="ghost sm learner-icon-button" title="重做" aria-label="重做" onClick={() => void startRows([row.questionGid], '错题重练', 'wrong_redo', { singleGid: row.questionGid })}><LearnerIconLabel name="redo" label="重做"/></button>
                         <button class="ghost sm" onClick={() => master(row.questionGid, true, row.recordGid)}>已掌握</button>
                       </div>
                     </article>
@@ -472,7 +461,7 @@ export default defineComponent({
                       <small>{record.paperName} · {record.pendingReview} 题待评 · {recordStatus(record)}</small>
                     </div>
                     <div class="ls-review-card-actions">
-                      <button class="ghost sm" onClick={() => props.onOpenRecord(record.gid)}>查看报告</button>
+                      <button class="ghost sm learner-icon-button" title="查看报告" aria-label="查看报告" onClick={() => props.onOpenRecord(record.gid)}><LearnerIconLabel name="eye" label="查看报告"/></button>
                     </div>
                   </article>
                 ))}

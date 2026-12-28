@@ -2767,10 +2767,9 @@ class ExamActivity : AppCompatActivity() {
         card.cardStats.text = cardStats(questions.size, states.count { it != R.string.card_blank }, pins.size, partial)
         holder.grid.submit(questions.indices.toList(), states, null, pins, stars, emptyList(), -1)
         holder.grid.onClick = { jumpTo(it) }
-        card.btnSubmit.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            getColor(if (nightMode) R.color.fb_night_primary else R.color.fb_primary_solid)
-        )
-        card.btnSubmit.setTextColor(getColor(if (nightMode) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary))
+        card.btnSubmit.backgroundTintList = null
+        card.btnSubmit.setBackgroundResource(if (nightMode) R.drawable.bg_fb_submit_wide_night else R.drawable.bg_fb_submit_wide)
+        card.btnSubmit.setTextColor(androidx.core.content.ContextCompat.getColorStateList(this, if (nightMode) R.color.fb_button_text_night else R.color.fb_button_text))
         card.btnSubmit.setOnClickListener { if (!submitting && !submitted) confirmSubmit() }
     }
 

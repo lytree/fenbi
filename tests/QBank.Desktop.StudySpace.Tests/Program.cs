@@ -388,6 +388,38 @@ internal static class Program
                 });
             }
 
+            else if (args is ["--palette", var fixture, var paletteRoot])
+            {
+                var target = new Uri(fixture);
+                if (!target.IsLoopback || !target.AbsolutePath.EndsWith("/index.html") ||
+                    target.Query != "?mode=learner") throw new ArgumentException("Only a loopback synthetic learner fixture is accepted.");
+                var origin = new Uri(target.GetLeftPart(UriPartial.Authority));
+                Directory.CreateDirectory(paletteRoot);
+                RunBrowser(origin, Path.Combine(paletteRoot,"profile"), async (window,browser) =>
+                {
+                    var p = DesktopPalette.Current;
+                    var retry = window.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().Last();
+                    Check((uint)retry.BackColor.ToArgb() == (0xFF000000u | p.ButtonPrimary) &&
+                        (uint)retry.ForeColor.ToArgb() == (0xFF000000u | p.ButtonForeground),
+                        "Native learner shell retry button uses independent action palette");
+                    browser.Navigate(target.AbsoluteUri);
+                    await WaitAsync(browser,"document.documentElement.dataset.ui==='learner' && !!document.querySelector('.la-topbar .theme-btn') && document.querySelectorAll('.ll-paper-card').length>0",30);
+                    foreach(var dark in new[]{false,true})
+                    {
+                        var mode=dark?"dark":"light";
+                        await browser.ExecuteScriptAsync($"if(document.documentElement.dataset.theme!=='{mode}') document.querySelector('.la-topbar .theme-btn').click()");
+                        await WaitAsync(browser,$"document.documentElement.dataset.theme==='{mode}'",10);
+                        var bg=dark?"rgb(198, 180, 238)":"rgb(226, 215, 245)";
+                        var fg=dark?"rgb(36, 27, 53)":"rgb(61, 43, 96)";
+                        var script="Array.from(document.querySelectorAll('button.primary:enabled,button.cta:enabled')).some(b=>b.getBoundingClientRect().width>0&&getComputedStyle(b).backgroundColor==="+JsonSerializer.Serialize(bg)+"&&getComputedStyle(b).color==="+JsonSerializer.Serialize(fg)+")";
+                        await WaitAsync(browser,script,8);
+                        Check(await JsBool(browser,script),"Actual WebView2 learner action colors "+mode);
+                        await using var png=File.Create(Path.Combine(paletteRoot,"learner-"+mode+".png"));
+                        await browser.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,png);
+                    }
+                });
+            }
+
             else if (args is ["--fixture", var root])
             {
                 Directory.CreateDirectory(root);

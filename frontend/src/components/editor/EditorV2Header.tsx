@@ -1,6 +1,7 @@
 import { catalogNavigation, editorNavigationOwner, writeNavigation } from '../../features/editor/editor-navigation'
 
 import { computed, defineComponent, h, ref, watch } from 'vue'
+import { editorIcon, editorIconLabel } from './EditorActionIcon'
 import { paperCatalogTree } from '../../features/editor/paper-catalog-tree'
 import { beginEditorJob, updateEditorJob } from '../../features/editor/editor-jobs'
 import { state, askConfirm, openSet, openTool, currentSheet, markDirty, publish, ui, issueCounts, flushDraft, downloadDraft, publicationProgress, switchMode, toast, listEditorDrafts, restoreEditorDraft, type EditorDraftSummary } from '../../store'
@@ -38,29 +39,29 @@ export const EditorHeader = defineComponent({
    }
    function tasks(){if(p.canLeaveWorkspace&&!p.canLeaveWorkspace())return;compactMenu.value=false;p.onTask?.(true)}
    return () => <header class={["v2-top",editing()&&"v4-compact-head",compactMenu.value&&"v4-head-open"]}>
-     <button class={["v2-brand",p.statsActive&&"active"]} onClick={()=>void stats()} title="试卷统计" aria-label="查看试卷统计" aria-current={p.statsActive?"page":undefined}><span>粉</span><b>Fenbi</b></button>
+     <button class={["v2-brand",p.statsActive&&"active"]} onClick={()=>void stats()} title="试卷统计" aria-label="查看试卷统计" aria-current={p.statsActive?"page":undefined}><b>Fenbi</b></button>
      {editing()&&<><span class="v4-current-mode">{state.mode==="paper"?"题库编辑":"背诵编辑"}</span><button type="button" class="v4-head-menu" aria-expanded={compactMenu.value} onClick={()=>compactMenu.value=!compactMenu.value}>{compactMenu.value?"收起菜单":"菜单 ⋯"}</button></>}
      <nav aria-label="内容模式" class="v2-modes">
-       <button class={{active:state.mode==='paper'&&!p.taskActive&&!p.statsActive}} onClick={()=>to('paper')}>题库</button>
-       <button class={{active:state.mode==='recite'&&!p.taskActive}} onClick={()=>to('recite')}>背诵工作集</button>
+       <button class={{active:state.mode==='paper'&&!p.taskActive&&!p.statsActive}} aria-current={state.mode==='paper'&&!p.taskActive&&!p.statsActive?'page':undefined} onClick={()=>to('paper')}>题库</button>
+       <button class={{active:state.mode==='recite'&&!p.taskActive}} aria-current={state.mode==='recite'&&!p.taskActive?'page':undefined} onClick={()=>to('recite')}>背诵工作集</button>
        <button class={{active:p.taskActive}} aria-current={p.taskActive?"page":undefined} onClick={tasks}>任务中心</button>
      </nav>
      <div class="v2-spacer"/>
      <div class="scale-seg v4-head-secondary"><button title="缩小界面" onClick={zoomOut}>A−</button><button title="恢复 100%" onClick={resetScale}>{scalePercent()}</button><button title="放大界面" onClick={zoomIn}>A+</button></div>
-     <button class="v4-head-secondary" title="切换主题" onClick={toggleTheme}>{theme.mode==='dark'?'☀':'☾'}</button>
-     <a class="v2-action v4-learning-link" href="/client/" target="_blank" rel="noopener noreferrer" title="在新标签页打开学习端，保留当前编辑">打开学习端 <span aria-hidden="true">↗</span></a>
-     <button class="v4-head-secondary" onClick={()=>openTool('server')}>设置</button>
+     <button class="v4-head-secondary ed-icon-only" title="切换主题" aria-label="切换主题" onClick={toggleTheme}>{editorIcon(theme.mode==='dark'?'sun':'moon')}</button>
+     <a class="v2-action v4-learning-link v2-inline-action" href="/client/" target="_blank" rel="noopener noreferrer" title="在新标签页打开学习端，保留当前编辑">{editorIcon("external")}打开学习端</a>
+     <button class="v4-head-secondary ed-icon-only" title="设置" aria-label="设置" onClick={()=>openTool('server')}>{editorIconLabel('gear','设置')}</button>
 
    </header>
  }
 })
 export const PaperContext = defineComponent({
- props:{onBack:{type:Function as PropType<()=>void>,required:true},onPreview:{type:Function as PropType<()=>void>,required:true}},
+ props:{onBack:{type:Function as PropType<()=>void>,required:true},onPreview:{type:Function as PropType<()=>void>,required:true},onWholePreview:Function as PropType<()=>void>},
  setup(p) {
    return ()=> <WorkbenchContext back="返回题库" onBack={p.onBack} v-slots={{
      title:()=> <input class="v2-object-title" aria-label="当前套卷名称" value={state.paper?.name??''} disabled={!state.paper} onInput={e=>{if(state.paper){state.paper.name=(e.target as HTMLInputElement).value;markDirty()}}}/>,
      scope:()=> <SheetBar compact/>,
-     actions:()=> <><button onClick={p.onPreview} disabled={!state.paper}>学习预览</button>{currentSheet()?.serverGid ? <a class="v2-action v4-lecture-link" href={annotationHref({paperGid:currentSheet()!.serverGid})} target="_blank" rel="noopener noreferrer" title="打开当前已发布试卷的讲题与批注工作台">讲当前卷 <span aria-hidden="true">↗</span></a> : <button disabled title="请先发布当前试卷">讲当前卷</button>}{currentSheet()?.serverGid&&<DesktopLectureButton paperGid={currentSheet()!.serverGid!}/>}<details class="v2-menu"><summary>套卷操作</summary><div class="v2-popup">
+     actions:()=> <>{p.onWholePreview&&<button class="v2-inline-action wb-whole-preview" title="独立整卷预览（包含本机草稿）" aria-label="整卷预览" onClick={p.onWholePreview} disabled={!currentSheet()}>{editorIcon("expand")}<span>整卷预览</span></button>}<button class="ed-icon-only" title="学习预览" aria-label="学习预览" onClick={p.onPreview} disabled={!state.paper}>{editorIconLabel("eye","学习预览")}</button>{currentSheet()?.serverGid ? <a class="v2-action v4-lecture-link ed-icon-only" aria-label="讲当前卷" href={annotationHref({paperGid:currentSheet()!.serverGid})} target="_blank" rel="noopener noreferrer" title="打开当前已发布试卷的讲题与批注工作台">{editorIconLabel("board","讲当前卷")}</a> : <button class="ed-icon-only" disabled title="请先发布当前试卷" aria-label="讲当前卷">{editorIconLabel("board","讲当前卷")}</button>}{currentSheet()?.serverGid&&<DesktopLectureButton compact paperGid={currentSheet()!.serverGid!}/>}<details class="v2-menu"><summary class="ed-icon-only" title="套卷操作" aria-label="套卷操作">{editorIconLabel("more","套卷操作")}</summary><div class="v2-popup">
        {([['issue','检查'],['completeness','完整度'],['resource','资源'],['version','历史版本'],['dedupe','查重']] as const).map(([k,n])=><button disabled={!state.paper} onClick={e=>{(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');openTool(k)}}>{n}</button>)}
        {currentSheet()?.serverGid ? <a href={annotationHref({paperGid:currentSheet()!.serverGid})}>试卷批注</a> : <button disabled title="请先发布当前试卷">试卷批注</button>}<button disabled={!state.dirty} onClick={downloadDraft}>下载草稿</button>
      </div></details></>
@@ -128,17 +129,17 @@ export const PaperLibrary=defineComponent({
       onFilter:(v:string)=>{if(v==='drafts'){flushDraft();draftRows.value=listEditorDrafts()}filter.value=v}
     },{
       filters:()=>[
-        h('button',{class:'wb-tree-command',disabled:filter.value==='drafts'||!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(true)},'全部展开'),
-        h('button',{class:'wb-tree-command',disabled:filter.value==='drafts'||!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(false)},'全部收起')
+        h('button',{class:'wb-tree-command ed-icon-only',title:'全部展开','aria-label':'全部展开',disabled:filter.value==='drafts'||!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(true)},[editorIconLabel('expand','全部展开')]),
+        h('button',{class:'wb-tree-command ed-icon-only',title:'全部收起','aria-label':'全部收起',disabled:filter.value==='drafts'||!catalog.value.branches.length||!!query.value.trim(),onClick:()=>all(false)},[editorIconLabel('collapse','全部收起')])
       ],
       actions:()=>[
-        h('button',{onClick:()=>p.onTasks?.()},'导入试卷'),
-        h('button',{onClick:()=>manage.value=true},'管理套卷'),
-        h('button',{class:'primary',onClick:()=>tree.value?.create()},'＋ 新建套卷')
+        h('button',{class:'v2-inline-action',onClick:()=>p.onTasks?.()},[editorIcon('upload'),'导入试卷']),
+        h('button',{class:'ed-icon-only',title:'管理套卷','aria-label':'管理套卷',onClick:()=>manage.value=true},[editorIconLabel('folder','管理套卷')]),
+        h('button',{class:'primary v2-inline-action',onClick:()=>tree.value?.create()},[editorIcon('plus'),'新建套卷'])
       ],
       extra:()=>h('div',{class:'wb-manage-mask',hidden:!manage.value,onClick:(e:MouseEvent)=>{if(e.target===e.currentTarget)manage.value=false}},[
         h('aside',{class:'wb-manage-panel'},[
-          h('header',{class:'wb-panel-head'},[h('b','套卷管理'),h('div',{class:'v2-spacer'}),h('button',{onClick:()=>manage.value=false},'关闭')]),
+          h('header',{class:'wb-panel-head'},[h('b','套卷管理'),h('div',{class:'v2-spacer'}),h('button',{class:'ed-icon-only',title:'关闭','aria-label':'关闭',onClick:()=>manage.value=false},[editorIconLabel('close','关闭')])]),
           h(Sidebar,{ref:tree,afterPick:()=>{manage.value=false;showHome.value=false}})
         ])
       ])

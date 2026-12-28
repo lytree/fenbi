@@ -97,6 +97,7 @@ object CloudSync {
         val paper: PaperImport,
         val contentHash: String,
         val sizeBytes: Long,
+        val privateEvidence: List<com.lytree.qbank.data.db.PrivateQuestionEvidence.Download> = emptyList(),
     )
 
     /** 幂等上行的逐条结果（docs/21 6.2）。 */
@@ -408,7 +409,7 @@ object CloudSync {
 
     /** 按选择拉取单卷详情；返回正文与校验用指纹，不预取媒体。 */
     suspend fun fetchPaper(session: Session, paperGid: String): FetchedPaper = withContext(Dispatchers.IO) {
-        val text = getText("${session.baseUrl}/v1/papers/${url(paperGid)}", session.token)
+        val text = getText("${session.baseUrl}/v1/papers/${url(paperGid)}", session.token, redirects = false)
         val detail = JSONObject(text)
         val questions = detail.optJSONArray("questions") ?: JSONArray()
         val paper = PaperImport(
@@ -432,7 +433,14 @@ object CloudSync {
             completeDownload = true,
             downloadSizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
         )
-        FetchedPaper(paper, detail.optString("contentHash"), paper.downloadSizeBytes)
+        val owner = com.lytree.qbank.data.db.PrivateQuestionEvidence.Owner.of(session)
+        val evidence = if (owner != null && detail.optString("gid")==paperGid && detail.opt("published")==true &&
+            detail.opt("allowDownload")==true && (detail.opt("disabled")==false || detail.opt("disabled")==0)) {
+            (0 until questions.length()).mapNotNull { i ->
+                questions.optJSONObject(i)?.let { com.lytree.qbank.data.db.PrivateQuestionEvidence.capture(owner,paperGid,it) }
+            }.takeIf { rows -> rows.map { it.question }.distinct().size==rows.size }.orEmpty()
+        } else emptyList()
+        FetchedPaper(paper, detail.optString("contentHash"), paper.downloadSizeBytes, evidence)
     }
 
     /** 轻量版本检查：只读目录列；304 时 [VersionCheck.notModified] 为真。 */
@@ -599,19 +607,6 @@ object CloudSync {
         }
     }
 
-    internal fun fetchReciteOffline(session: Session): JSONObject {
-        val conn = open("${session.baseUrl}/v1/recite/offline", "GET", session.token)
-        try {
-            if (conn.responseCode != HttpURLConnection.HTTP_NOT_FOUND) return JSONObject(readText(conn))
-        } finally {
-            conn.disconnect()
-        }
-        // 已部署的旧版服务端只提供分科接口。
-        fun fetch(path: String) = getJson("${session.baseUrl}/v1/$path", session.token)
-        return JSONObject().put("library", fetch("library")).put("common", fetch("recite/catalog?subject=common"))
-            .put("mindmap", fetch("mindmap")).put("words", fetch("words"))
-    }
-
     fun recordVersions(session: Session): JSONArray =
         getJson("${session.baseUrl}/v1/record-backups", session.token).getJSONArray("versions")
 
@@ -709,8 +704,9 @@ object CloudSync {
         }
     }
 
-    private fun getText(url: String, token: String): String {
+    private fun getText(url: String, token: String, redirects: Boolean = true): String {
         val conn = open(url, "GET", token)
+        conn.instanceFollowRedirects = redirects
         try {
             return readText(conn)
         } finally {

@@ -131,20 +131,6 @@ class StudyFragment : Fragment(), Refreshable {
         db = QBankDb.get(requireContext())
         binding.titleBar.usePageTitleStyle()
         binding.titleBar.setTitle("学习中心")
-        binding.overviewBox.addView(PlanView(requireContext(), viewLifecycleOwner.lifecycleScope) { action ->
-            viewLifecycleOwner.lifecycleScope.launch {
-                val draft=withContext(Dispatchers.IO) { action.draftId?.let(db::recordById) }
-                if(action.contrastCount>0)parentFragmentManager.beginTransaction().replace(R.id.container,com.lytree.qbank.ui.recite.ReciteHubFragment.newPlanContrast(action.contrastCount,action.contrastGroupGid)).addToBackStack(null).commit()
-                else if(action.calcCount>0)parentFragmentManager.beginTransaction().replace(R.id.container,com.lytree.qbank.ui.recite.ReciteHubFragment.newPlanCalculation(action.calcCount)).addToBackStack(null).commit()
-                else if(draft!=null && !draft.isDone)openRecord(draft)
-                else if(action.ids.isEmpty()) (activity as? MainActivity)?.openPlanPapers()
-                else startActivity(Intent(requireContext(), ExamActivity::class.java).apply {
-                    putExtra(ExamActivity.EXTRA_QUESTION_IDS,action.ids.toLongArray())
-                    putExtra(ExamActivity.EXTRA_PAPER_NAME,if(action.redo)"今日计划 · 错题重练" else "今日计划 · 刷题")
-                    putExtra(ExamActivity.EXTRA_SESSION_PRESET,(if(action.redo)SessionPreset.WRONG_REDO else SessionPreset.PAPER_PRACTICE).code)
-                })
-            }
-        }, 0)
         binding.sectionSeg.visibility = View.VISIBLE
         binding.titleBar.addTextAction("学习记录") { openHistory() }
         reviewSettingsAction = binding.titleBar.addTextAction("复习偏好") { openSettings() }
@@ -215,7 +201,6 @@ class StudyFragment : Fragment(), Refreshable {
     override fun refresh() {
         val currentBinding = _binding ?: return
         // Capture resource configuration before leaving the attached main-thread view.
-        (currentBinding.overviewBox.getChildAt(0) as? PlanView)?.refresh()
         val headerQuery = StudyHeaderQuery(db, resources.getBoolean(R.bool.review_tasks_enabled))
         refreshJob?.cancel()
         loadMoreJob?.cancel()

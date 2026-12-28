@@ -33,6 +33,7 @@ export default defineComponent({
     current: { type: Number, default: -1 },
     mode: { type: String as PropType<'exam' | 'review'>, default: undefined },
     progress: { type: Boolean, default: true },
+    label: { type: String, default: "答题卡" },
     /** 缺答案提示（卷面预览校对用）；解析 / 记录页在页头已经说过了，不再重复 */
     hint: { type: Boolean, default: true },
     /** 题号网格怎么分组；不给就按当前卷的科目切章 */
@@ -49,7 +50,7 @@ export default defineComponent({
     const panel = ref<HTMLElement>()
     const toggle = async () => {
       open.value = !open.value
-      if (!open.value || !props.progress) return
+      if (!open.value || (!props.progress && props.label === "答题卡")) return
       await nextTick()
       const target = panel.value?.querySelector<HTMLElement>('.dock-cell.on')
         ?? panel.value?.querySelector<HTMLElement>('.dock-cell')
@@ -112,7 +113,7 @@ export default defineComponent({
       const next = targets.find(i => i > current) ?? targets[0]
       return (
         <div class={['paper-dock', open.value && 'open', props.progress && 'paper-drawer']}
-          onKeydown={e => { if (e.key === 'Escape' && open.value) close() }}>
+          onKeydown={e => { if (e.key === 'Escape' && open.value) { e.preventDefault(); e.stopPropagation(); close() } }}>
           {open.value && props.progress && <div class="dock-mask" onClick={close} />}
           {open.value
             ? (
@@ -148,7 +149,7 @@ export default defineComponent({
             : null}
 
           <button ref={trigger} class="dock-tag" aria-expanded={open.value} title="展开 / 收起题号" onClick={toggle}>
-            <span class="dt-name">答题卡</span>
+            <span class="dt-name">{props.label}</span>
             <span class="dt-sub">
               {props.progress ? <>{props.answered}<i>/</i>{n}</> : <>{n} 题</>}
             </span>

@@ -1,5 +1,8 @@
+import GradingJobList from './GradingJobList'
+import {confirmGradingAction} from '../../features/editor/grading-confirmation'
 import {defineComponent, onMounted, onBeforeUnmount, ref, watch, type PropType} from 'vue'
 import { serverAiJobs, serverAiJobAction, type AiJob, type ServerSession } from '../../shared/api/server-api'
+import { retryGradeJob } from '../../features/editor/grading-dispatch'
 import './grading-evidence.css'
 const labels:Record<string,string>={queued:'待执行',running:'执行中',success:'已生成',failed:'失败',cancelled:'已取消',interrupted:'已中断'}
 export default defineComponent({
@@ -23,31 +26,20 @@ export default defineComponent({
       }catch(e){if(s===seq)error.value=e instanceof Error?e.message:'读取持久任务失败'}
     }
     const action=async(job:AiJob,kind:'cancel'|'retry')=>{
-      if(!p.session||busy.value)return
-      if(kind==='retry'&&!window.confirm('仅重试未成功且作答版本未变化的题目，可能重新调用 AI 服务。继续？'))return
-      busy.value=true
-      try{await serverAiJobAction(p.session,job.jobId,kind);await load()}
+      const auth=p.session
+      if(!auth||busy.value)return
+      busy.value=true;error.value=''
+      try{
+        if(kind==='cancel'){if(!await confirmGradingAction('取消尚未开始的批改题目？已生成的建议不会撤回。','取消批改任务','确认取消')||p.session?.token!==auth.token||p.session?.baseUrl!==auth.baseUrl)return;await serverAiJobAction(auth,job.jobId,'cancel');await load();return}
+        const skipped=await retryGradeJob(auth,job);await load()
+        if(skipped)error.value='部分旧任务缺少版本或报告档位，需逐题重新预览。'
+      }
       catch(e){error.value=e instanceof Error?e.message:'任务操作失败'}
       finally{busy.value=false}
     }
     onMounted(()=>{void load();timer=setInterval(()=>void load(),3000)})
     onBeforeUnmount(()=>{if(timer!==undefined)clearInterval(timer);seq++})
     watch(()=>[p.refreshKey,p.active,p.session],()=>void load())
-    return ()=> <details class="ge-job-list" open={jobs.value.some(j=>j.items.some(x=>x.state==='queued'||x.state==='running'))}>
-      <summary>服务器 AI 批改任务（{jobs.value.length}）</summary>
-      <small>离开页面后继续执行；取消仅停止未开始的题目，已生成的结果不会撤销。</small>
-      {error.value&&<p role="alert">{error.value}</p>}
-      {!jobs.value.length&&!error.value&&<p>暂无批量任务。</p>}
-      {jobs.value.map(j=><article class="ge-confirm-panel" key={j.jobId}>
-        <header><b>{new Date(j.created).toLocaleString()} · {j.items.length} 道题</b></header>
-        <p>{Object.entries(labels).map(([k,v])=>v+' '+j.items.filter(x=>x.state===k).length).join(' · ')}</p>
-        <progress max={j.items.length} value={j.items.filter(x=>['success','failed','cancelled','interrupted'].includes(x.state)).length}/>
-        <div class="ge-actions">
-          {j.items.some(x=>x.state==='queued')&&<button disabled={busy.value} onClick={()=>void action(j,'cancel')}>取消未开始题目</button>}
-          {j.items.some(x=>['failed','cancelled','interrupted'].includes(x.state))&&<button disabled={busy.value} onClick={()=>void action(j,'retry')}>重试未成功</button>}
-          <details><summary>逐题状态</summary><ol>{j.items.map(x=><li key={x.id}>{x.questionGid.slice(0,12)} · {labels[x.state]??x.state} {x.errorCode||''}（{x.attempts} 次）</li>)}</ol></details>
-        </div>
-      </article>)}
-    </details>
+    return ()=> <GradingJobList jobs={jobs.value} error={error.value} busy={busy.value} onCancel={j=>void action(j,'cancel')} onRetry={j=>void action(j,'retry')}/>
   }
 })

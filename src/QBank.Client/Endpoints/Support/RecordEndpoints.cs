@@ -20,7 +20,7 @@ public static class RecordEndpoints
             var skip = Math.Max(offset ?? 0, 0);
             var take = Math.Clamp(limit ?? 100, 1, 500);
 
-            var query = db.Records.AsNoTracking().Where(r => r.AccountId == account.Id);
+            var query = db.Records.AsNoTracking().Where(r => r.AccountId == account.Id && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid));
             if (deviceId is { Length: > 0 }) query = query.Where(r => r.SourceDeviceId == deviceId);
             if (paperGid is { Length: > 0 }) query = query.Where(r => r.PaperGid == paperGid);
             if (setId is { Length: > 0 })
@@ -37,6 +37,7 @@ public static class RecordEndpoints
                 .ToListAsync();
 
             var gids = rows.Select(r => r.Gid).ToList();
+            var activePrivate = PrivateAnswerPages.BoundPageQuery(db,account.Id);
             var stats = await db.RecordAnswers.AsNoTracking()
                 .Where(a => gids.Contains(a.RecordGid))
                 .GroupBy(a => a.RecordGid)
@@ -44,7 +45,7 @@ public static class RecordEndpoints
                 {
                     Gid = g.Key,
                     Total = g.Count(),
-                    Answered = g.Count(a => a.UserAnswer != ""),
+                    Answered = g.Count(a => a.UserAnswer != "" || activePrivate.Any(p=>p.RecordGid==a.RecordGid&&p.QuestionGid==a.QuestionGid)),
                     Correct = g.Count(a => a.Correct != 0),
                     Partial = g.Count(a => a.Partial != 0),
                     PendingReview = g.Count(a => a.PendingReview != 0 || a.ReviewStatus == "pending"),
@@ -57,8 +58,8 @@ public static class RecordEndpoints
                 .Where(a => gids.Contains(a.RecordGid))
                 .Join(db.Questions.AsNoTracking(),
                     a => a.QuestionGid, q => q.Gid,
-                    (a, q) => new { a.RecordGid, q.Answer })
-                .Where(x => x.Answer == "")
+                    (a, q) => new { a.RecordGid, q.Answer, q.Type })
+                .Where(x => x.Answer == "" && !new[]{"subjective","主观","主观题","简答","申论","材料分析","论述","essay","6","简答题","论述题","材料分析题"}.Contains(x.Type.Trim().ToLower()))
                 .GroupBy(x => x.RecordGid)
                 .Select(g => new { Gid = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.Gid, x => x.Count);
@@ -124,7 +125,7 @@ public static class RecordEndpoints
             var account = await Api.Auth(request, db, Api.Now());
             if (account is null) return Api.Unauthorized();
             var record = await db.Records.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.Gid == gid && r.AccountId == account.Id);
+                .FirstOrDefaultAsync(r => r.Gid == gid && r.AccountId == account.Id && !db.EssayAttempts.Any(e=>e.AccountId==account.Id&&e.RecordGid==r.Gid));
             if (record is null) return Api.Error(404, "NOT_FOUND", "找不到这条作答记录");
 
             var answers = await db.RecordAnswers.AsNoTracking()
@@ -155,6 +156,9 @@ public static class RecordEndpoints
                 .OrderBy(d => d.QuestionGid)
                 .ToListAsync();
 
+            var privateCounts = await PrivateAnswerPages.BoundPageQuery(db,account.Id)
+                .Where(p=>p.RecordGid==gid).GroupBy(p=>p.QuestionGid)
+                .Select(g=>new{QuestionGid=g.Key,Count=g.Count()}).ToDictionaryAsync(p=>p.QuestionGid,p=>p.Count);
             var rows = answers.Select(a =>
             {
                 questions.TryGetValue(a.QuestionGid, out var q);
@@ -206,6 +210,8 @@ public static class RecordEndpoints
                     snapshotContentDigest,
                     note = strictSnapshot ? "" : note?.Text ?? "",
                     userAnswer = a.UserAnswer,
+                    hasPrivatePages = privateCounts.ContainsKey(a.QuestionGid),
+                    privatePageCount = privateCounts.GetValueOrDefault(a.QuestionGid),
                     correct = a.Correct != 0,
                     partial = a.Partial != 0,
                     pending = a.Pending != 0,
@@ -263,7 +269,7 @@ public static class RecordEndpoints
                 rev = record.Rev,
                 updatedAt = record.UpdatedAt,
                 answers = rows,
-                items = items.Select(RecordStore.ToDto).ToList(),
+                items = items.Select(i=>PrivateAnswerSourceEvidence.ItemDto(i,snapshots.GetValueOrDefault(i.QuestionGid))).ToList(),
                 drafts = drafts.Select(RecordStore.ToDto).ToList(),
             });
         });

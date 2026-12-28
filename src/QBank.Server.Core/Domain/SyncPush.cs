@@ -326,7 +326,7 @@ public static class SyncPush
     }
 
     public static async Task<PushResult> ApplyPushItemAsync(QBankDbContext db, Account account, int index,
-        JsonElement item, string deviceId, long now)
+        JsonElement item, string deviceId, long now,bool enablePrivateSnapshotVersion2=false)
     {
         var entity = Api.Text(item, "entity").Trim().ToLowerInvariant();
         var gid = Api.Text(item, "gid").Trim();
@@ -340,6 +340,16 @@ public static class SyncPush
         if (op is not ("upsert" or "disable" or "enable"))
         {
             return PushRejected(index, "VALIDATION_FAILED", $"未知操作：{op}");
+        }
+
+        // S2 attempts have a dedicated server-authoritative clock and will have a dedicated final submission.
+        // An old synchronization write must never bypass that clock or fabricate their result.
+        if(entity is "record" or "record_answer" or "record_item" or "draft_answer" or "record_tombstone")
+        {
+            var attemptRecord=entity=="record"?gid:Api.Text(payload,"recordGid",
+                entity=="record_tombstone"?gid:SplitPair(gid)?.Record??"");
+            if(attemptRecord.Length>0&&await EssayAttemptClock.IsManagedAsync(db,account.Id,attemptRecord))
+                return PushRejected(index,"ESSAY_ATTEMPT_MANAGED","申论专用会话不可通过旧同步接口提交或修改");
         }
 
         switch (entity)
@@ -720,12 +730,17 @@ public static class SyncPush
                 {
                     return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 }
+                if (!await PrivateAnswerPages.MayApplyRecordAsync(db, account.Id, existing, payload, now))
+                    return PushRejected(index, "PRIVATE_PAGES_LOCKED", "已收取原稿，不能重开或改变会话类型/计时");
+                if(existing.Status==SessionContract.RecordStatusDone && await PrivateAnswerPages.HasCollectionAsync(db,account.Id,gid))
+                    return new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing));
                 if (existing.SourceDeviceId.Length == 0 && await db.LearningClients.AnyAsync(c => c.AccountId == account.Id && c.ClientId == deviceId))
                     existing.SourceDeviceId = deviceId;
                 RecordStore.ApplyRecord(existing, payload, now);
                 existing.Rev += 1;
                 if (existing.Status == SessionContract.RecordStatusDone)
                 {
+                    await PrivateAnswerPages.FreezeRecordAsync(db, account.Id, existing, now, deviceId);
                     await db.DraftAnswers.Where(d => d.RecordGid == gid)
                         .ExecuteUpdateAsync(u => u.SetProperty(d => d.DeletedAt, now));
                 }
@@ -745,6 +760,16 @@ public static class SyncPush
                 }
                 var existing = await db.RecordAnswers
                     .FirstOrDefaultAsync(a => a.RecordGid == recordGid && a.QuestionGid == gid);
+                if(existing is null&&await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0))
+                    return PushRejected(index,"PRIVATE_TRANSFER_RECORD_LOCKED","已迁入冻结答卷不能新增答案");
+                // Once the private original is bound, legacy answer upserts must not replace it or its report.
+                if (existing is not null && (await PrivateAnswerPages.IsBoundAsync(db, account.Id, recordGid, gid)||
+                    await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0)))
+                {
+                    if (PrivateAnswerPages.SameBoundAnswer(existing,payload))
+                        return new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing));
+                    return PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
+                }
                 if (existing is null)
                 {
                     if (baseRev != 0) return PushConflict(index, 0);
@@ -753,6 +778,7 @@ public static class SyncPush
                     db.RecordAnswers.Add(answer);
                     await RecordEvidence.FreezeSyncedQuestionAsync(db, account.Id, recordGid, gid,
                         answer.Position, payload, now);
+                    await PrivateAnswerPages.BindSyncedAnswerAsync(db,account.Id,answer,now,deviceId);
                     var change = Accounts.RecordChange(db, account.Id, "record_answer", $"{recordGid}:{gid}", "upsert", 1, now);
                     RecordRevision(db, account.Id, "record_answer", gid, 1, RecordStore.ToDto(answer), deviceId, now);
                     await db.SaveChangesAsync();
@@ -761,6 +787,7 @@ public static class SyncPush
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 RecordStore.ApplyAnswer(existing, payload, now);
                 existing.Rev += 1;
+                await PrivateAnswerPages.BindSyncedAnswerAsync(db,account.Id,existing,now,deviceId);
                 var answerChange = Accounts.RecordChange(db, account.Id, "record_answer", $"{recordGid}:{gid}", "upsert", existing.Rev, now);
                 RecordRevision(db, account.Id, "record_answer", gid, existing.Rev, RecordStore.ToDto(existing), deviceId, now);
                 await db.SaveChangesAsync();
@@ -782,6 +809,33 @@ public static class SyncPush
                 }
                 var existing = await db.RecordItems.FirstOrDefaultAsync(i =>
                     i.RecordGid == recordGid && i.QuestionGid == questionGid);
+                if(existing is null&&await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0))
+                    return PushRejected(index,"PRIVATE_TRANSFER_RECORD_LOCKED","已迁入冻结答卷不能新增题目");
+                bool authoritative=payload.TryGetProperty("privateSnapshotVersion",out _);
+                if(authoritative&&!enablePrivateSnapshotVersion2)
+                    return PushRejected(index,"FEATURE_DISABLED","私有权威题面冻结尚未启用");
+                if(authoritative&&Api.Int(payload,"privateSnapshotVersion")!=PrivateAnswerSourceEvidence.Version)
+                    return PushRejected(index,"PRIVATE_SNAPSHOT_VERSION","不支持的私有题面冻结版本");
+                if(authoritative&&existing is not null)
+                {
+                    try
+                    {
+                        await PrivateAnswerSourceEvidence.FreezeAsync(db,account.Id,recordGid,questionGid,
+                            Api.Int(payload,"position",-1),payload,existing,now);
+                        var frozen=await db.RecordQuestionSnapshots.AsNoTracking().SingleAsync(s=>s.RecordGid==recordGid&&s.QuestionGid==questionGid);
+                        return new PushResult(index,"merged",Rev:existing.Rev,Value:PrivateAnswerSourceEvidence.ItemDto(existing,frozen));
+                    }
+                    catch(PrivatePageException e){return PushRejected(index,e.Code,e.Message);}
+                }
+                if(!authoritative&&existing is not null)
+                {
+                    var frozen=await db.RecordQuestionSnapshots.AsNoTracking().SingleOrDefaultAsync(s=>s.RecordGid==recordGid&&s.QuestionGid==questionGid);
+                    if(PrivateAnswerSourceEvidence.IsAuthoritative(existing,frozen))
+                        return Api.Int(payload,"position",existing.Position)==existing.Position&&
+                            Api.Text(payload,"contentFingerprint",existing.ContentFingerprint)==existing.ContentFingerprint
+                            ?new PushResult(index,"merged",Rev:existing.Rev,Value:PrivateAnswerSourceEvidence.ItemDto(existing,frozen))
+                            :PushConflict(index,existing.Rev,PrivateAnswerSourceEvidence.ItemDto(existing,frozen));
+                }
                 if (existing is null)
                 {
                     if (baseRev != 0) return PushConflict(index, 0);
@@ -792,14 +846,27 @@ public static class SyncPush
                         Rev = 1,
                     };
                     ApplyRecordItem(row, payload, now);
+                    if(authoritative)
+                    {
+                        try{row.ContentFingerprint=await PrivateAnswerSourceEvidence.FreezeAsync(db,account.Id,recordGid,questionGid,row.Position,payload,null,now);}
+                        catch(PrivatePageException e){return PushRejected(index,e.Code,e.Message);}
+                    }
+                    else await RecordEvidence.FreezeSyncedQuestionAsync(db, account.Id, recordGid, questionGid,row.Position,payload,now);
                     db.RecordItems.Add(row);
-                    await RecordEvidence.FreezeSyncedQuestionAsync(db, account.Id, recordGid, questionGid,
-                        row.Position, payload, now);
                     var change = Accounts.RecordChange(db, account.Id, "record_item", gid, "upsert", 1, now);
                     RecordRevision(db, account.Id, "record_item", gid, 1, RecordStore.ToDto(row), deviceId, now);
                     await db.SaveChangesAsync();
-                    return PushApplied(index, 1, change.Seq);
+                    if(authoritative)
+                    {
+                        var frozen=await db.RecordQuestionSnapshots.AsNoTracking().SingleAsync(s=>s.RecordGid==recordGid&&s.QuestionGid==questionGid);
+                        return new PushResult(index,"applied",Rev:1,Seq:change.Seq,Value:PrivateAnswerSourceEvidence.ItemDto(row,frozen));
+                    }
+                    return PushApplied(index,1,change.Seq);
                 }
+                if(await PrivateAnswerPages.HasQuestionCollectionAsync(db,account.Id,recordGid,questionGid))
+                    return Api.Int(payload,"position",existing.Position)==existing.Position
+                        ? new PushResult(index,"merged",Rev:existing.Rev,Value:RecordStore.ToDto(existing))
+                        : PushConflict(index,existing.Rev,RecordStore.ToDto(existing));
                 if (baseRev != existing.Rev) return PushConflict(index, existing.Rev, RecordStore.ToDto(existing));
                 ApplyRecordItem(existing, payload, now);
                 existing.Rev += 1;
@@ -826,6 +893,8 @@ public static class SyncPush
                 {
                     return PushRejected(index, "NOT_FOUND", "找不到对应作答记录");
                 }
+                if(await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0))
+                    return PushRejected(index,"PRIVATE_TRANSFER_RECORD_LOCKED","已迁入冻结答卷不能补写旧草稿");
                 var existing = await db.DraftAnswers.IgnoreQueryFilters().FirstOrDefaultAsync(d =>
                     d.RecordGid == recordGid && d.QuestionGid == questionGid);
                 var resolution = Api.Text(payload, "resolution").Trim().ToLowerInvariant();
@@ -892,6 +961,7 @@ public static class SyncPush
                 var dedupeKey = normalized["dedupeKey"]!.GetValue<string>();
                 var outcome = normalized["outcome"]!.GetValue<string>();
                 var occurredAt = normalized["occurredAt"]!.GetValue<long>();
+
                 var answerRev = normalized["recordAnswerRev"] is JsonValue revValue
                     && revValue.TryGetValue<int>(out var revInt) ? revInt : 0;
                 var actionId = normalized["actionId"]?.GetValue<string>() ?? "";
@@ -906,6 +976,8 @@ public static class SyncPush
 
                 // 斩题可能发生在从未交卷的题上。这类手动状态没有可挂载的成绩记录，
                 // 使用保留的 manual 占位 gid；普通结果与撤回仍必须对应真实记录。
+                if(await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0&&x.ImportedAt>=occurredAt))
+                    return PushRejected(index,"PRIVATE_TRANSFER_HISTORY_LOCKED","不能重放迁入答卷的历史复核事件");
                 var standaloneManual = eventType == SessionContract.ReviewEventTypeManualOverride
                     && recordGid == SessionContract.ManualRecordGid;
                 var ownsRecord = standaloneManual || await RecordStore.OwnsRecordAsync(db, account.Id, recordGid);
@@ -999,6 +1071,8 @@ public static class SyncPush
 
                 var deletedAt = payload.TryGetProperty("deletedAt", out var deleted)
                     && deleted.TryGetInt64(out var deletedStamp) ? deletedStamp : now;
+                if(await db.PrivateAnswerTransferReceipts.AnyAsync(x=>x.AccountId==account.Id&&x.RecordGid==recordGid&&x.IntroducedCommitment!=0&&x.ImportedAt>=deletedAt))
+                    return PushRejected(index,"PRIVATE_TRANSFER_HISTORY_LOCKED","不能重放迁入答卷之前的删除记录");
                 var tombstone = new RecordTombstoneRow
                 {
                     RecordGid = recordGid,
@@ -1047,6 +1121,8 @@ public static class SyncPush
                 Accounts.RecordChange(db, account.Id, "record", recordGid, "delete", 0, now);
                 var tombstoneChange = Accounts.RecordChange(db, account.Id, "record_tombstone", recordGid, "upsert", 1, now);
                 await PaceSync.DeleteForRecord(db,account.Id,recordGid,deviceId,now);
+                // Record tombstones are reversible. Keep private originals hidden by owner/record
+                // guards; the legacy restore endpoint rejects creating an image-less copy.
                 await db.SaveChangesAsync();
                 return PushApplied(index, 1, tombstoneChange.Seq);
             }

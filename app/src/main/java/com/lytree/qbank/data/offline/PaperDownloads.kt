@@ -252,6 +252,10 @@ class PaperDownloadRepository(
                 setTitle = db.catalogSetTitleForPaperGid(task.paperGid),
                 manifestJson = manifest(fetched, media),
                 mediaUrls = media,
+                privateEvidence = fetched.privateEvidence.takeIf { rows ->
+                    val current = CloudSync.load(context)?.let { com.lytree.qbank.data.db.PrivateQuestionEvidence.Owner.of(it) }
+                    current != null && current == rows.firstOrNull()?.owner && rows.all { it.owner == current }
+                }.orEmpty(),
             )
 
             current = current.copy(

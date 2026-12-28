@@ -25,7 +25,7 @@
 
         <ImageView
             android:id="@+id/btnExamBack"
-            android:layout_width="36dp"
+            android:layout_width="@dimen/fb_bar_item_width"
             android:layout_height="@dimen/fb_ink_bar_h"
             android:padding="6dp"
             android:src="@drawable/ic_fb_close"
@@ -295,33 +295,33 @@
                 <!-- 左栏窄，表格 / 图表看不全时弹到整页看 -->
                 <LinearLayout
                     android:id="@+id/btnSplitExpand"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_width="@dimen/fb_bar_item_width"
+                    android:layout_height="@dimen/fb_bar_item_width"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="@dimen/fb_space_4">
-
+                    android:contentDescription="@string/material_pop_out"
+                    android:importantForAccessibility="yes"
+                    android:gravity="center"
+                    android:orientation="horizontal">
                     <ImageView
-                        android:layout_width="@dimen/fb_icon_sm_size"
-                        android:layout_height="@dimen/fb_icon_sm_size"
+                        android:layout_width="@dimen/fb_icon_md_size"
+                        android:layout_height="@dimen/fb_icon_md_size"
                         android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_fb_material_expand"
                         app:tint="@color/fb_text_meta" />
-
-                    <TextView
-                        style="@style/FbCaption"
-                        android:layout_marginStart="@dimen/fb_space_4"
-                        android:text="@string/material_pop_out" />
                 </LinearLayout>
-
                 <TextView
                     android:id="@+id/btnSplitCollapse"
-                    style="@style/FbCaption"
-                    android:layout_marginStart="@dimen/fb_space_8"
+                    android:layout_width="@dimen/fb_bar_item_width"
+                    android:layout_height="@dimen/fb_bar_item_width"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:padding="@dimen/fb_space_4"
-                    android:text="@string/material_collapse" />
+                    android:contentDescription="@string/material_collapse"
+                    android:importantForAccessibility="yes"
+                    android:paddingStart="@dimen/fb_space_12"
+                    android:paddingEnd="@dimen/fb_space_12"
+                    android:gravity="center"
+                    android:drawableStart="@drawable/ic_fb_material_collapse"
+                    android:drawableTint="@color/fb_text_meta" />
             </LinearLayout>
 
             <androidx.core.widget.NestedScrollView

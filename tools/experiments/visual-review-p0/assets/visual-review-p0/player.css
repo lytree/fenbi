@@ -1,0 +1,35 @@
+:root {
+  color-scheme: light dark;
+  --canvas:#f6f5f8;--surface:#fff;--text:#23212b;--muted:#5d5967;
+  --primary:#7664a0;--on-primary:#fff;--tint:#f1ecfa;--outline:#80798d;
+  --face:#e4dfee;--face-alt:#ece9f5;--face-mark:#5b4a83;
+}
+@media(prefers-color-scheme:dark){:root {
+  --canvas:#121212;--surface:#212121;--text:#ededed;--muted:#ccc;
+  --primary:#c0b2e5;--on-primary:#23212b;--tint:#3e354e;--outline:#aaa;
+  --face:#463b55;--face-alt:#534866;--face-mark:#e5daf9;
+}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--canvas);color:var(--text);font:16px/1.4 system-ui,sans-serif}
+main{max-width:960px;margin:auto}
+header h1{margin:4px 0;font-size:clamp(20px,4vw,30px)}
+header p{margin:.25em 0 .8em;color:var(--muted)}
+.badge{display:inline-block;font-size:12px;background:var(--tint);padding:4px 10px;border-radius:12px;color:var(--text)}
+.viewer{border-radius:12px;background:var(--surface);border:1px solid var(--outline);overflow:hidden}
+#stage{display:block;width:100%;height:min(43vh,390px);min-height:190px;touch-action:none;outline-offset:-3px}
+#stage .face{fill:var(--face);stroke:var(--face-mark);stroke-width:1.6}
+#stage .face.face-alt{fill:var(--face-alt)}
+#stage .face.selected{fill:var(--tint);stroke:var(--primary);stroke-width:3.2}
+#stage .arrow{fill:var(--face-mark);pointer-events:none}
+#stage .label{fill:var(--face-mark);text-anchor:middle;dominant-baseline:middle;font-size:14px;font-weight:700;pointer-events:none}
+#status{margin:0;padding:8px 12px;border-top:1px solid var(--outline);font-size:14px}
+.controls{margin-top:12px;background:var(--surface);border-radius:12px;padding:12px}
+label{display:block;font-weight:600}output{float:right;color:var(--muted)}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--primary)}
+.actions{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;min-height:44px;min-width:48px;padding:7px 10px;border:1px solid var(--outline);background:var(--surface);color:var(--text);border-radius:8px;cursor:pointer}
+button[aria-pressed=true]{background:var(--primary);color:var(--on-primary)}
+button:focus-visible,#stage:focus-visible,input:focus-visible{outline:3px solid var(--primary)}
+fieldset{margin:10px 0 0;border:0;padding:0}
+legend{padding:4px 0;color:var(--muted)}
+.hint{font-size:13px;color:var(--muted);margin:.5em 0 0}

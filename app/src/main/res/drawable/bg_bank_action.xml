@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetTop="@dimen/fb_space_8" android:insetBottom="@dimen/fb_space_8">
+    <shape>
+        <solid android:color="@color/fb_primary_soft"/>
+        <corners android:radius="@dimen/fb_radius_pill"/>
+    </shape>
+</inset>

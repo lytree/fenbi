@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   answerStatus, filterReportAnswers, formatDuration, mergeLearningChanges,
-  parseRubric, remainingExamSeconds, summarizeLearningRecord,
+  parseRubric, remainingExamSeconds, summarizeLearningRecord, isHumanRevised,
 } from '../features/learning/learning-model'
 import type { LearningAnswer, LearningRecord } from '../features/learning/learning-model'
 import { normalizeLearningAnswer, normalizeLearningRecord } from '../features/learning/learning-api'
@@ -27,6 +27,15 @@ function record(answers: LearningAnswer[], patch: Partial<LearningRecord> = {}):
 }
 
 describe('learning answer states', () => {
+  it('自动判分或版本变化不是人工修订；只显示明确人工来源或已确认的旧中心证据', () => {
+    for (const gradingSource of ['server_auto', 'web_self', 'android_self', 'server_confirmed', 'ai_suggestion', '']) {
+      expect(isHumanRevised(answer({ gradingSource, rev: 9, reviewStatus: 'graded' }))).toBe(false)
+    }
+    expect(isHumanRevised(answer({ gradingSource: 'server_auto', rev: 2, reviewStatus: 'confirmed' }))).toBe(false)
+    expect(isHumanRevised(answer({ gradingSource: 'web_self', rev: 3, reviewStatus: 'confirmed' }))).toBe(false)
+    expect(isHumanRevised(answer({ gradingSource: 'human', rev: 1, reviewStatus: 'confirmed' }))).toBe(true)
+    expect(isHumanRevised(answer({ gradingSource: 'server_confirmed', rev: 2, reviewStatus: 'confirmed' }))).toBe(true)
+  })
   it('区分正确、部分、错误、未答、待人工和缺答案六态', () => {
     expect(answerStatus(answer())).toBe('correct')
     expect(answerStatus(answer({ correct: false, partial: true, earned: 0.5 }))).toBe('partial')

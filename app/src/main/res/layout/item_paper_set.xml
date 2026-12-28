@@ -2,54 +2,33 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    style="@style/FbListCardLinePressable"
-    android:layout_marginTop="2dp"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:minHeight="48dp" android:padding="6dp">
-
-    <ImageView
-        android:id="@+id/arrow"
-        android:layout_width="@dimen/fb_space_24"
-        android:layout_height="@dimen/fb_space_24"
-        app:tint="@color/fb_primary"
-        android:contentDescription="@null"
-        android:src="@drawable/ic_fb_chevron_down" />
-
-    <TextView
-        android:id="@+id/title"
-        style="@style/FbItemTitle"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="6dp"
-        android:maxLines="1" />
-
-    <TextView
-        android:id="@+id/subtitle"
-        style="@style/FbItemSub"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
-        android:maxLines="1"
-        tools:text="6 份 · 53/2488 题" />
-
-
-    <ImageView
-        android:id="@+id/select"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
-        android:layout_marginStart="@dimen/fb_space_8"
-        android:contentDescription="选择整组"
-        android:src="@drawable/ic_fb_check"
-        android:visibility="gone"
-        tools:visibility="visible" />
-
-    <TextView
-        android:id="@+id/missing"
-        style="@style/FbPillWarning"
-        android:layout_marginStart="@dimen/fb_space_8"
-        android:visibility="gone"
-        tools:text="缺 3 答案"
-        tools:visibility="visible" />
+    style="@style/FbPressable"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:minHeight="76dp" android:gravity="center_vertical" android:orientation="horizontal"
+    android:background="@drawable/bg_bank_row" android:paddingVertical="@dimen/fb_space_8">
+    <ImageView android:id="@+id/arrow" android:layout_width="48dp" android:layout_height="48dp"
+        android:contentDescription="展开套卷" android:padding="12dp"
+        android:background="@drawable/bg_bank_expand" android:foreground="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_fb_chevron_down" app:tint="@color/fb_text_on_primary" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingEnd="@dimen/fb_space_8">
+        <TextView android:id="@+id/title" style="@style/FbItemTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textStyle="bold" android:maxLines="2" android:ellipsize="end" tools:text="资料分析"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/fb_space_4" android:gravity="center_vertical" android:orientation="horizontal">
+            <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="42dp" android:layout_height="4dp" android:layout_marginEnd="@dimen/fb_space_8"
+                android:progressTint="@color/fb_primary_solid" android:progressBackgroundTint="@color/fb_divider"
+                android:importantForAccessibility="no" android:visibility="gone"/>
+            <TextView android:id="@+id/subtitle" style="@style/FbItemSub"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:maxLines="2" android:ellipsize="end" tools:text="6 份 · 已练 53/2488 题"/>
+        </LinearLayout>
+    </LinearLayout>
+    <ImageView android:id="@+id/select" android:layout_width="24dp" android:layout_height="24dp"
+        android:layout_marginEnd="@dimen/fb_space_8" android:contentDescription="选择整组"
+        android:src="@drawable/ic_fb_check" android:visibility="gone"/>
+    <TextView android:id="@+id/missing" style="@style/FbPillWarning"
+        android:layout_marginEnd="@dimen/fb_space_4" android:visibility="gone" tools:text="缺 3 答案"/>
 </LinearLayout>

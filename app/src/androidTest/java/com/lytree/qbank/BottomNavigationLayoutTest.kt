@@ -57,7 +57,7 @@ class BottomNavigationLayoutTest {
                 bar.selectedItemId = R.id.nav_recite
                 activity.supportFragmentManager.executePendingTransactions()
                 assertTrue(activity.supportFragmentManager.findFragmentById(R.id.container) is TrainingListFragment)
-                assertTrue(activity.findViewById<View>(R.id.politics).isShown)
+                assertTrue(activity.findViewById<View>(R.id.readingGroup).isShown)
                 assertTrue(activity.findViewById<View>(R.id.calc).isShown)
                 bar.selectedItemId = R.id.nav_papers
                 activity.supportFragmentManager.executePendingTransactions()

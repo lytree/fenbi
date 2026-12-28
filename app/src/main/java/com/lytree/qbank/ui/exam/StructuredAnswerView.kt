@@ -41,7 +41,6 @@ class StructuredAnswerView(
     private val dividerColor = ContextCompat.getColor(context, if (night) R.color.fb_night_question_divider else R.color.fb_question_divider)
     private val noteColor = ContextCompat.getColor(context, if (night) R.color.fb_night_note_bg else R.color.fb_note_bg)
     private val primary = ContextCompat.getColor(context, if (night) R.color.fb_night_primary else R.color.fb_primary)
-    private val correct = ContextCompat.getColor(context, if (night) R.color.fb_night_success else R.color.right)
 
     init {
         orientation = VERTICAL
@@ -108,7 +107,7 @@ class StructuredAnswerView(
                 val byLeft = editor.pairs().entries.firstOrNull { it.value == id }?.key
                 view.text = rights.firstOrNull { it.id == id }?.text ?: id
                 view.alpha = if (used && byLeft != selectedLeft) 0.55f else 1f
-                view.contentDescription = if (used) "已使用：${view.text}，仍可改配" else view.text
+                view.contentDescription = if (used) { if (readOnly) "已使用：${view.text}" else "已使用：${view.text}，仍可改配" } else view.text
             }
         }
 
@@ -339,7 +338,8 @@ class StructuredAnswerView(
             dp(if (selected) 2 else 1),
             when {
                 selected -> primary
-                matched -> correct
+                // 已匹配不是正确判断，使用主题主色而非成功色。
+                matched -> primary
                 else -> dividerColor
             }
         )

@@ -1,4 +1,5 @@
 import { defineComponent, onMounted, onUpdated, ref } from 'vue'
+import { editorIcon, editorIconLabel } from './EditorActionIcon'
 import type { PropType } from 'vue'
 import type { Group, Question } from '../../types'
 import {
@@ -155,7 +156,7 @@ export default defineComponent({
                 ? <span class="badge w" title={issues[0].message}>{issues.length}</span>
                 : null}
             </div>
-            <div class="qacts"><button data-question-menu aria-label={`第${props.index+1}题操作`}>⋯</button></div>
+            <div class="qacts"><button class="ed-icon-only" data-question-menu title={`第${props.index+1}题操作`} aria-label={`第${props.index+1}题操作`}>{editorIcon("more")}</button></div>
           </div>
 
           }{open
@@ -269,9 +270,9 @@ export default defineComponent({
                         onUpdate:modelValue={(value: string) => { o.text = value; markDirty() }}
                       />
                       <div class="opt-tools">
-                        {props.focused&&<button type="button" class="v4-option-edit" aria-label={"选项 "+o.key+" 富文本工具"} aria-expanded={activeOption.value===o.key} title="展开或收起图片、公式、分屏和预览工具" onClick={()=>activeOption.value=activeOption.value===o.key?null:o.key}>{activeOption.value===o.key?"收起":"⋯"}</button>}
+                        {props.focused&&<button type="button" class="v4-option-edit ed-icon-only" aria-label={"选项 "+o.key+" 富文本工具"} aria-expanded={activeOption.value===o.key} title="展开或收起图片、公式、分屏和预览工具" onClick={()=>activeOption.value=activeOption.value===o.key?null:o.key}>{editorIcon(activeOption.value===o.key?"collapse":"more")}</button>}
                         {q.options.length > 2
-                          ? <button title="删除该选项" onClick={() => removeOption(q, o.key)}>✕</button>
+                          ? <button class="ed-icon-only" title="删除该选项" aria-label="删除该选项" onClick={() => removeOption(q, o.key)}>{editorIconLabel("close","✕")}</button>
                           : null}
                       </div>
                     </div>

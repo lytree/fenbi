@@ -125,8 +125,8 @@ internal class WorkspaceStudyView(
         putString("query",f.query);putString("folder",f.folder);putString("read",f.read)
         putStringArrayList("tags",ArrayList(f.tags));putStringArrayList("flags",ArrayList(f.flags))
     }
-    fun restoreUiState(saved:android.os.Bundle?) {
-        if(saved==null||saved.getString("owner")!=session.baseUrl+"|"+session.identifier){load("");return}
+    fun restoreUiState(saved:android.os.Bundle?, initial: String = "") {
+        if(saved==null||saved.getString("owner")!=session.baseUrl+"|"+session.identifier){load(initial);return}
         space=saved.getString("space").orEmpty()
         page=saved.getInt("page").coerceAtLeast(0);listY=saved.getInt("listY").coerceAtLeast(0)
         homeY=if(space.isEmpty())listY else 0
@@ -279,19 +279,19 @@ internal class WorkspaceStudyView(
             ).apply { marginStart = dp(4); marginEnd = dp(4) }
             isEnabled = enabled
             alpha = if (enabled) 1f else .38f
-            minimumHeight = dp(48)
+            minimumHeight = resources.getDimensionPixelSize(R.dimen.fb_btn_h)
             stateListAnimator = null
             gravity = if (primary || parent !== column) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
             setBackgroundResource(if (primary) R.drawable.bg_fb_submit_wide else R.drawable.bg_fb_card_line_ripple)
             if (active) backgroundTintList = android.content.res.ColorStateList.valueOf(context.getColor(R.color.fb_primary_bg))
             setTextColor(context.getColor(when {
-                primary -> R.color.fb_text_on_primary
+                primary -> R.color.fb_button_on
                 active -> R.color.fb_primary
                 else -> R.color.fb_text_title
             }))
             textSize = 15f
             if (parent === column) {
-                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setPadding(dp(10), dp(6), dp(10), dp(6))
             } else {
                 textSize = 13f
                 minWidth = 0
@@ -1013,11 +1013,12 @@ internal class WorkspaceStudyView(
         super.onDetachedFromWindow()
     }
 
-    fun back(): Boolean {
+    fun back(fromTraining: Boolean = false): Boolean {
         if (denied) return false
         when {
             current.isNotEmpty() -> { savePosition(); showList() }
             space.isNotEmpty() -> {
+                if (fromTraining) return false
                 generation++
                 loading = false
                 space = ""

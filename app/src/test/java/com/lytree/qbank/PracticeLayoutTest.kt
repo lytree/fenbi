@@ -229,14 +229,90 @@ class PracticeLayoutTest {
         val neutral = first.tvKey.currentTextColor
         val originalFlags = first.tvText.paintFlags
         first.root.performClick()
-        assertEquals(Color.WHITE, first.tvKey.currentTextColor)
-        assertEquals(context.getColor(R.color.practice_blue), (first.tvKey.background as GradientDrawable).color?.defaultColor)
+        assertEquals(context.getColor(R.color.fb_primary), first.tvKey.currentTextColor)
+        assertEquals(Color.TRANSPARENT, (first.tvKey.background as GradientDrawable).color?.defaultColor)
         assertEquals(context.getColor(R.color.fb_option_text), first.tvText.currentTextColor)
         assertEquals(originalFlags, first.tvText.paintFlags)
         second.root.performClick()
         assertEquals(neutral, first.tvKey.currentTextColor)
         assertEquals(context.getColor(R.color.fb_option_text), first.tvText.currentTextColor)
-        assertEquals(Color.WHITE, second.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.fb_primary), second.tvKey.currentTextColor)
         assertEquals(originalFlags, second.tvText.paintFlags)
     }
+
+    @Test @Config(qualifiers = "sw600dp-land")
+    fun flatOptionSurfaceRetainsAllSemanticStates() {
+        val b=card(true)
+        val first=b.optionsBox.getChildAt(0).tag as ItemOptionBinding
+        val second=b.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        fun surface(item: ItemOptionBinding, expected: Int) {
+            val bg=item.root.background as android.graphics.drawable.RippleDrawable
+            assertEquals(2,bg.numberOfLayers)
+            assertEquals(context.getColor(expected),(bg.getDrawable(0) as GradientDrawable).color?.defaultColor)
+        }
+        surface(first,R.color.fb_option_surface);surface(second,R.color.fb_option_surface)
+        first.root.performClick()
+        surface(first,R.color.fb_option_selection_bg);assertTrue(first.root.isSelected)
+        assertEquals("已选",androidx.core.view.ViewCompat.getStateDescription(first.root))
+        second.root.performClick()
+        assertFalse(first.root.isSelected);assertTrue(second.root.isSelected)
+        val review=card(true,"B")
+        val correct=review.optionsBox.getChildAt(0).tag as ItemOptionBinding
+        val wrong=review.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        surface(correct,R.color.fb_option_surface);surface(wrong,R.color.fb_option_surface)
+        assertEquals(context.getColor(R.color.fb_success_text),correct.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.fb_danger_text),wrong.tvKey.currentTextColor)
+        assertEquals(correct.tvText.currentTextColor,wrong.tvText.currentTextColor)
+        assertEquals(correct.tvRevealState.currentTextColor,wrong.tvRevealState.currentTextColor)
+        assertEquals(View.VISIBLE,correct.tvRevealState.visibility)
+        assertEquals(View.VISIBLE,wrong.tvRevealState.visibility)
+        assertEquals("正确答案",androidx.core.view.ViewCompat.getStateDescription(correct.root))
+        assertEquals("已选，错误答案",androidx.core.view.ViewCompat.getStateDescription(wrong.root))
+        assertFalse(correct.root.isClickable)
+        QuestionCardBinder.applyOptionState(first, false, true, true)
+        surface(first,R.color.fb_night_option_surface)
+        assertEquals(View.GONE,first.tvRevealState.visibility)
+        assertEquals("已排除",androidx.core.view.ViewCompat.getStateDescription(first.root))
+        assertEquals(View.VISIBLE,first.ivCross.visibility)
+    }
+    @Test
+    fun multiChoiceBadgeIsSquareInAllStatesAndSingleResetsToCircle() {
+        val item = ItemOptionBinding.inflate(inflater, LinearLayout(context), false)
+        for (night in listOf(false, true)) {
+            for (reveal in QuestionCardBinder.Reveal.entries) {
+                QuestionCardBinder.applyOptionState(item, selected = true, crossed = false, night = night, reveal = reveal, multiChoice = true)
+                val shape = item.tvKey.background as GradientDrawable
+                assertEquals(GradientDrawable.RECTANGLE, shape.shape)
+                assertTrue(shape.cornerRadius > 0f)
+                QuestionCardBinder.applyOptionState(item, selected = false, crossed = false, night = night, reveal = reveal)
+                assertEquals(GradientDrawable.OVAL, (item.tvKey.background as GradientDrawable).shape)
+            }
+            QuestionCardBinder.applyOptionState(item, selected = false, crossed = true, night = night, multiChoice = true)
+            assertEquals(GradientDrawable.RECTANGLE, (item.tvKey.background as GradientDrawable).shape)
+        }
+    }
+
+    @Test
+    fun judgeGlyphsKeepOriginalAnswerKeyAfterSelection() {
+        val b = ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+        val q = Question(id=425, type=com.lytree.qbank.data.model.QuestionType.TRUE_FALSE, stem="判断", answer="A",
+            options=listOf(Option("A","正确"),Option("B","错误")))
+        val answers = mutableMapOf<Long,String>()
+        QuestionCardBinder.bind(b=b, position=0, q=q, answers=answers, marked=emptySet(), favorites=emptySet(),
+            revealAnswers=false, policy=Policy.DEFAULT, fontScale=1f, practice=true,
+            cb=QuestionCardBinder.Callbacks(onMarkToggle={},onFavoriteToggle={},onInkClicked={},onNoteClicked={},onAnswerChanged={}))
+        val first=b.optionsBox.getChildAt(0).tag as ItemOptionBinding
+        val second=b.optionsBox.getChildAt(1).tag as ItemOptionBinding
+        assertEquals("✓",first.tvKey.text.toString()); assertEquals("×",second.tvKey.text.toString())
+        first.root.performClick(); assertEquals("A",answers[425L]); assertTrue(first.root.isSelected)
+        second.root.performClick(); assertEquals("B",answers[425L]); assertTrue(second.root.isSelected); assertFalse(first.root.isSelected)
+        val review=ItemQuestionPageBinding.inflate(inflater, LinearLayout(context), false)
+        QuestionCardBinder.bind(b=review,position=0,q=q,answers=answers,marked=emptySet(),favorites=emptySet(),
+            revealAnswers=true,policy=Policy.DEFAULT,fontScale=1f,readOnly=true,practice=true,
+            cb=QuestionCardBinder.Callbacks(onMarkToggle={},onFavoriteToggle={},onInkClicked={},onNoteClicked={},onAnswerChanged={}))
+        assertEquals("✓",review.answerBlock.summary.tvCorrectValue.text.toString())
+        assertEquals("×",review.answerBlock.summary.tvMineValue.text.toString())
+        assertEquals("B",answers[425L])
+    }
+
 }

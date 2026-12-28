@@ -3,9 +3,6 @@ package com.lytree.qbank
 import android.app.Application
 import com.lytree.qbank.ui.settings.SettingsExamPrefs
 import android.content.ComponentCallbacks2
-import com.lytree.qbank.data.recite.MindMapRepository
-import com.lytree.qbank.data.recite.ReciteLibraryRepository
-import com.lytree.qbank.data.recite.ReciteRepository
 import com.lytree.qbank.data.formula.FormulaStore
 import com.lytree.qbank.ui.render.ImageLoader
 import com.lytree.qbank.ui.render.SvgPictureCache
@@ -34,9 +31,6 @@ class QBankApplication : Application() {
                 ImageLoader.clearMemory()
                 FormulaStore.clearMemory()
                 SvgPictureCache.clear()
-                ReciteRepository.clearMemoryCache()
-                ReciteLibraryRepository.clearMemoryCache()
-                MindMapRepository.clearMemoryCache()
             }
 
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
@@ -44,9 +38,6 @@ class QBankApplication : Application() {
                 ImageLoader.trimMemory(level)
                 FormulaStore.trimMemory()
                 SvgPictureCache.trim()
-                ReciteRepository.clearMemoryCache()
-                ReciteLibraryRepository.clearMemoryCache()
-                MindMapRepository.clearMemoryCache()
             }
 
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
@@ -65,8 +56,5 @@ class QBankApplication : Application() {
         ImageLoader.clearMemory()
         FormulaStore.clearMemory()
         SvgPictureCache.clear()
-        ReciteRepository.clearMemoryCache()
-        ReciteLibraryRepository.clearMemoryCache()
-        MindMapRepository.clearMemoryCache()
     }
 }

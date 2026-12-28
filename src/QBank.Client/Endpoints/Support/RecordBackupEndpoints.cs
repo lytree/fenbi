@@ -40,6 +40,14 @@ public static class RecordBackupEndpoints
                 }
             }
             var beforeRestore = root.TryGetProperty("beforeRestore", out var flag) && flag.ValueKind == JsonValueKind.True;
+            if(PrivateAnswerPages.ContainsPrivateMetadata(root))return PrivateAnswerPages.PrivatePackageRequired();
+            await using var tx=await db.Database.BeginTransactionAsync(request.HttpContext.RequestAborted);
+            await StudySync.LockOwnerAsync(db,account.Id);
+            // A protective full-device backup or legacy numeric-ID format cannot prove the affected record set.
+            var stableIds=version==2?rows.EnumerateArray().Select(r=>Api.Text(r,"gid")).ToArray():null;
+            if((beforeRestore||version==1)&&await PrivateAnswerPages.RequiresPrivatePackageAsync(db,account.Id,ct:request.HttpContext.RequestAborted)
+                ||stableIds is not null&&await PrivateAnswerPages.RequiresPrivatePackageAsync(db,account.Id,stableIds,includeDeleted:true,ct:request.HttpContext.RequestAborted))
+                return PrivateAnswerPages.PrivatePackageRequired();
             if (!beforeRestore && rows.GetArrayLength() == 0)
                 return Api.Error(400, "EMPTY_BACKUP", "暂无可备份的学习记录");
             var source = Api.Text(root, "source");
@@ -61,6 +69,7 @@ public static class RecordBackupEndpoints
             };
             db.Snapshots.Add(snapshot);
             await db.SaveChangesAsync();
+            await tx.CommitAsync(request.HttpContext.RequestAborted);
             return Results.Json(new { snapshot.Id, snapshot.CreatedAt, count }, statusCode: 201);
         });
 
@@ -96,6 +105,10 @@ public static class RecordBackupEndpoints
             var bytes = Encoding.UTF8.GetBytes(source.PayloadJson);
             if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != source.Sha256)
                 return Api.Error(409, "BAD_CHECKSUM", "源备份校验失败");
+            await using var tx=await db.Database.BeginTransactionAsync(request.HttpContext.RequestAborted);
+            await StudySync.LockOwnerAsync(db,account.Id);
+            if(await SnapshotRequiresPrivatePackage(db,account.Id,source.PayloadJson,request.HttpContext.RequestAborted))
+                return PrivateAnswerPages.PrivatePackageRequired();
             var meta = System.Text.Json.Nodes.JsonNode.Parse(source.ManifestJson)?.AsObject();
             if (meta is null || !(meta["count"]?.GetValue<int>() > 0))
                 return Api.Error(400, "EMPTY_BACKUP", "源备份没有学习记录");
@@ -117,6 +130,7 @@ public static class RecordBackupEndpoints
             catch (DbUpdateException) {
                 if (!await db.Snapshots.AsNoTracking().AnyAsync(s => s.Id == migrationId && s.AccountId == account.Id)) throw;
             }
+            await tx.CommitAsync(request.HttpContext.RequestAborted);
             return Results.Json(new { id = migrationId, targetClientId = targetId }, statusCode: 201);
         });
         app.MapGet(path + "/{id}", async (HttpRequest request, QBankDbContext db, string id) =>
@@ -130,8 +144,22 @@ public static class RecordBackupEndpoints
             var bytes = Encoding.UTF8.GetBytes(payload.PayloadJson);
             if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != payload.Sha256)
                 return Api.Error(409, "BAD_CHECKSUM", "备份校验失败，无法恢复");
+            if(await SnapshotRequiresPrivatePackage(db,account.Id,payload.PayloadJson,request.HttpContext.RequestAborted))
+                return PrivateAnswerPages.PrivatePackageRequired();
+            request.HttpContext.Response.Headers.CacheControl="private, no-store";
             return Results.File(bytes, "application/json", id + ".json");
         });
         return app;
+    }
+
+    private static async Task<bool> SnapshotRequiresPrivatePackage(QBankDbContext db,string owner,string json,CancellationToken ct)
+    {
+        using var doc=JsonDocument.Parse(json);
+        var root=doc.RootElement;
+        if(PrivateAnswerPages.ContainsPrivateMetadata(root))return true;
+        if(Api.Int(root,"schemaVersion")!=2||!root.TryGetProperty("records",out var rows)||rows.ValueKind!=JsonValueKind.Array)
+            return await PrivateAnswerPages.RequiresPrivatePackageAsync(db,owner,includeDeleted:true,ct:ct);
+        var ids=rows.EnumerateArray().Where(r=>r.ValueKind==JsonValueKind.Object).Select(r=>Api.Text(r,"gid"));
+        return await PrivateAnswerPages.RequiresPrivatePackageAsync(db,owner,ids,includeDeleted:true,ct:ct);
     }
 }

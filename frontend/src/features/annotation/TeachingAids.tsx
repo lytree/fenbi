@@ -1,3 +1,4 @@
+import LectureStageIcon from './LectureStageIcon'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 type Mode = 'none' | 'spotlight' | 'laser' | 'curtain' | 'magnifier'
@@ -225,16 +226,16 @@ export default defineComponent({
           <button type="button" class="ghost sm" onClick={closeMode}>结束</button>
         </div>}
         {menu.value && <div class="awb-teaching-menu" role="group" aria-label="教学辅助工具">
-          <button type="button" class={['ghost', mode.value === 'spotlight' && 'on']} onClick={() => setMode('spotlight')}>◉ 聚光灯</button>
-          <button type="button" class={['ghost', mode.value === 'laser' && 'on']} onClick={() => setMode('laser')}>● 激光笔</button>
-          <button type="button" class={['ghost', mode.value === 'magnifier' && 'on']} onClick={() => setMode('magnifier')}>⊕ 放大镜</button>
-          <button type="button" class={['ghost', mode.value === 'curtain' && 'on']} onClick={() => setMode('curtain')}>▧ 遮幕</button>
-          <button type="button" class="ghost" onClick={() => { if(timerVisible.value)hideTimer();else timerVisible.value=true; menu.value = false }}>◴ 课堂计时</button>
-          <button type="button" class="ghost" onClick={() => emit('zoom-in')}>＋ 放大题面</button>
+          <button type="button" class={['ghost', mode.value === 'spotlight' && 'on']} onClick={() => setMode('spotlight')}><LectureStageIcon name="spotlight"/>聚光灯</button>
+          <button type="button" class={['ghost', mode.value === 'laser' && 'on']} onClick={() => setMode('laser')}><LectureStageIcon name="laser"/>激光笔</button>
+          <button type="button" class={['ghost', mode.value === 'magnifier' && 'on']} onClick={() => setMode('magnifier')}><LectureStageIcon name="magnifier"/>放大镜</button>
+          <button type="button" class={['ghost', mode.value === 'curtain' && 'on']} onClick={() => setMode('curtain')}><LectureStageIcon name="curtain"/>遮幕</button>
+          <button type="button" class="ghost" onClick={() => { if(timerVisible.value)hideTimer();else timerVisible.value=true; menu.value = false }}><LectureStageIcon name="clock"/>课堂计时</button>
+          <button type="button" class="ghost" onClick={() => emit('zoom-in')}><LectureStageIcon name="plus"/>放大题面</button>
           <button type="button" class="ghost" onClick={() => emit('zoom-out')}>− 缩小题面</button>
-          <button type="button" class="ghost" onClick={() => { emit('fit'); menu.value = false }}>适应屏幕</button>
-          <button type="button" class="ghost" disabled={props.exportBusy} onClick={()=>{closeMode();menu.value=false;emit('capture')}}>区域截图 PNG</button>
-          <button type="button" class="ghost" disabled={props.exportBusy} onClick={()=>{closeMode();menu.value=false;emit('export')}}>导出当前题面/白板 PNG</button>
+          <button type="button" class="ghost" onClick={() => { emit('fit'); menu.value = false }}><LectureStageIcon name="fit"/>适应屏幕</button>
+          <button type="button" class="ghost" disabled={props.exportBusy} onClick={()=>{closeMode();menu.value=false;emit('capture')}}><LectureStageIcon name="rectangle"/>区域截图 PNG</button>
+          <button type="button" class="ghost" disabled={props.exportBusy} onClick={()=>{closeMode();menu.value=false;emit('export')}}><LectureStageIcon name="download"/>导出当前题面/白板 PNG</button>
         </div>}
         {timerVisible.value && <section class="awb-aid-timer" aria-label="课堂计时器">
           <header><b>课堂倒计时</b><button type="button" class="ghost sm" aria-label="关闭计时器" onClick={hideTimer}>×</button></header>

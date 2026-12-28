@@ -40,7 +40,7 @@
 .wb-create-form input,.wb-create-form select{flex:1 1 140px;min-width:80px;max-width:230px;margin:0!important}
 .wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page,.wb-manage-panel) :is(.wb-head-actions,.wb-context-actions,.wb-row-actions,.wb-view-tabs,.wb-panel-actions,.wb-create-form) button,
 .wb-shell .wb-context>button,.wb-shell .wb-panel-head>button,.wb-shell .wb-manage-panel header>button {display:inline-flex;align-items:center;justify-content:center;line-height:1.4;min-height:var(--wb-control,36px);height:auto;white-space:normal;overflow-wrap:anywhere;width:auto;min-width:0;flex:none;padding:7px 11px;border:1px solid var(--border-secondary);border-radius:7px;background:var(--bg-container);color:var(--text);font-size:13px;text-align:center;cursor:pointer}
-.wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page) button.primary{background:var(--primary-solid)!important;color:var(--on-primary)!important;border-color:var(--primary-solid)!important}
+.wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page) button.primary:enabled{background:var(--button-primary)!important;color:var(--button-on-primary)!important;border-color:var(--button-primary-outline)!important}
 .wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page) button:disabled{opacity:.5;cursor:default}
 .wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page) :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .wb-panel{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg-container);border:1px solid var(--border-secondary);border-radius:var(--wb-radius,9px);overflow:hidden;position:relative}
@@ -51,7 +51,7 @@
 .wb-panel-body.v2-form-scroll,.wb-panel-body.v2-ws-form{padding:16px}
 .wb-shell .v2-ws-page .v2-ws-directory .ws-tools{position:static!important;max-height:200px;overflow:auto;border-radius:0;border:0;border-bottom:1px solid var(--border-secondary);margin:0;padding:10px;flex:none}
 .wb-shell .v2-ws-page .v2-ws-directory .v2-ws-list{display:block!important;overflow:auto!important;border:0!important;border-radius:0;padding:8px!important;min-height:0}
-.wb-shell .v2-ws-page .v2-ws-directory .ws-tools .accent{background:var(--primary-solid);color:var(--on-primary)}
+.wb-shell .v2-ws-page .v2-ws-directory .ws-tools button.accent:enabled{background:var(--button-primary);color:var(--button-on-primary)}
 .wb-shell .v2-ws-page>.wb-catalog{width:100%}
 .wb-shell .v2-ws-page .ws-columns{padding:12px 16px}
 .wb-shell .v2-ws-edit-grid,.wb-shell .v2-focus{gap:var(--wb-gap,12px);grid-template-columns:minmax(230px,var(--wb-dir,318px)) minmax(0,1fr)}
@@ -131,7 +131,7 @@
 .wb-shell .v2-ws-workbar .ws-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;position:static!important;flex:1;min-width:0;padding:0;margin:0;border:0;overflow:visible;background:transparent}
 .wb-shell .v2-ws-workbar .ws-tools input{flex:1 1 160px;min-width:90px;max-width:340px;height:36px;margin:0}
 .wb-shell .v2-ws-workbar .v2-cat-trigger{flex:none;padding:7px 10px;max-width:min(290px,100%)}
-.wb-shell .v2-ws-workbar .ws-tools .accent{background:var(--primary-solid);color:var(--on-primary)}
+.wb-shell .v2-ws-workbar .ws-tools button.accent:enabled{background:var(--button-primary);color:var(--button-on-primary)}
 .wb-shell .v2-ws-workbar .ws-tools>.ws-line{flex-basis:auto!important;justify-content:flex-start}
 .wb-shell .v2-ws-workbar .ws-tools .ws-tag-trigger{white-space:nowrap}
 .wb-shell .wb-workbar .seg button{min-height:33px;line-height:1.4;white-space:normal;height:auto}
@@ -165,7 +165,7 @@ tr[data-tree-level]:not([data-tree-level="0"]) .wb-tree-spacer::before{content:"
 .wb-shell .wb-publish-actions .v2-footer-state{gap:1px;font-size:12px;color:var(--text-secondary);white-space:nowrap}
 .wb-shell .wb-publish-actions .v2-footer-state small{font-size:10px;line-height:1.3}
 .wb-shell .wb-publish-actions button{height:auto;min-height:34px;line-height:1.4;border:1px solid var(--border-secondary);border-radius:7px;background:var(--bg-container);color:var(--text);padding:6px 10px;white-space:nowrap;font-size:13px}
-.wb-shell .wb-publish-actions button.primary{background:var(--primary-solid);color:var(--on-primary);border-color:var(--primary-solid)}
+.wb-shell .wb-publish-actions button.primary:enabled{background:var(--button-primary);color:var(--button-on-primary);border-color:var(--button-primary-outline)}
 .wb-shell .wb-publish-actions button:disabled{opacity:.5}
 @container(max-width:1000px){.wb-shell .wb-publish-actions{flex:1 1 100%}.wb-shell .wb-publish-actions .v2-footer-state{margin-inline-end:auto}}
 @container(max-width:400px){.wb-shell .wb-publish-actions .v2-footer-state small{display:none}.wb-shell .wb-publish-actions button{white-space:normal;min-width:0;max-width:100%}}

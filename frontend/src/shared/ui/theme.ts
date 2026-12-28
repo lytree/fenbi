@@ -13,15 +13,15 @@ export type ThemeMode = 'light' | 'dark'
 export type Atmosphere = 'mist' | 'dawn' | 'dusk'
 
 export const ATMOSPHERE_LABEL: Record<Atmosphere, string> = {
-  mist: '晨雾',
+  mist: '标准',
   dawn: '晨光',
   dusk: '暮色',
 }
 
 export const ATMOSPHERE_HINT: Record<Atmosphere, string> = {
-  mist: '晨雾：冷紫薄雾，最中性的一档',
+  mist: '标准：低刺激中性背景与淡紫交互强调',
   dawn: '晨光：暖金铺底，适合长时间读题',
-  dusk: '暮色：紫调更重，夜里更沉',
+  dusk: '暮色：低饱和蓝灰背景',
 }
 
 const KEY = 'fenbi.lan-editor.theme'

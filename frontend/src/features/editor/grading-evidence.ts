@@ -1,13 +1,26 @@
 export interface GradePoint { id: string; text: string; maxScore: number; score: number; status: string; quote: string; start: number; end: number; reason: string }
-export interface GradeSuggestion { score?: number; confidence?: number; reason?: string; rubricHits?: string[]; covered?: string[]; missing?: string[]; model?: string; status?: string; uncertainty?: string; rubricVersion?: string; dimensionScores?: Record<string,number>; evidence?: GradePoint[] }
+export type GradeReportMode = 'simple' | 'standard' | 'deep'
+export const REPORT_MODE_LABEL: Record<GradeReportMode, string> = { simple: '简洁', standard: '标准', deep: '深度' }
+export function isGradeReportMode(value: unknown): value is GradeReportMode { return value === 'simple' || value === 'standard' || value === 'deep' }
+export interface GradeSuggestion { schemaVersion?: number; kind?: 'holistic'; reportMode?: GradeReportMode; fullScore?: number; overallEvaluation?: string; scoringBasis?: string[]; deductionReasons?: string[]; improvementSuggestions?: string[]; sampleAnswer?: string; evidenceReferences?: unknown[]; score?: number; confidence?: number; reason?: string; rubricHits?: string[]; covered?: string[]; missing?: string[]; model?: string; status?: string; uncertainty?: string; rubricVersion?: string; dimensionScores?: Record<string,number>; evidence?: GradePoint[] }
 export function gradeSuggestion(raw: unknown): GradeSuggestion | null {
   if (typeof raw === 'string') { try { raw = JSON.parse(raw) } catch { return null } }
   if (!raw || typeof raw !== 'object') return null
   const s = raw as GradeSuggestion & { suggestedScore?: number; schemaVersion?:number; advisoryOnly?:boolean; fullScore?:number }
-  if(s.schemaVersion!==2 || s.advisoryOnly!==true || !Array.isArray(s.evidence) || !s.evidence.length) return null
   const score = s.suggestedScore
   if (typeof score !== 'number' || !Number.isFinite(score) || score < 0 ||
       typeof s.fullScore !== 'number' || !Number.isFinite(s.fullScore) || s.fullScore <= 0 || score > s.fullScore + 1e-7) return null
+  if (s.schemaVersion === 3) {
+    if (s.kind !== 'holistic' || s.advisoryOnly !== true || !isGradeReportMode(s.reportMode) || 'dimensionScores' in s || 'points' in s || 'earned' in s || 'finalScore' in s ||
+      typeof s.reason !== 'string' || !s.reason.trim()) return null
+    const validList = (raw: unknown): raw is string[] => Array.isArray(raw) && raw.every(v => typeof v === 'string' && !!v.trim())
+    if (s.reportMode !== 'simple' && (typeof s.overallEvaluation !== 'string' || !s.overallEvaluation.trim() ||
+        !validList(s.scoringBasis) || !validList(s.deductionReasons) || !validList(s.improvementSuggestions))) return null
+    if (s.reportMode === 'deep' && (typeof s.sampleAnswer !== 'string' || !s.sampleAnswer.trim() || !Array.isArray(s.evidenceReferences))) return null
+    // 新报告是整题建议，绝不从旧逐点证据重算分数。
+    return { ...s, score, evidence: undefined, dimensionScores: undefined }
+  }
+  if (s.schemaVersion !== 2 || s.advisoryOnly !== true || !Array.isArray(s.evidence) || !s.evidence.length) return null
   const evidence = Array.isArray(s.evidence) ? s.evidence.filter(p =>
     p && typeof p.id === 'string' && typeof p.text === 'string' && typeof p.quote === 'string' &&
     Number.isFinite(p.score) && Number.isFinite(p.maxScore) && p.score >= 0 && p.score <= p.maxScore) : []

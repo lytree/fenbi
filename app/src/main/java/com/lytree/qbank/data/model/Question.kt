@@ -35,7 +35,10 @@ enum class QuestionType(val code: String, val label: String, val hasOptions: Boo
                 s in setOf("uncertain", "不定项", "不定项选择题", "不定项选择", "partial", "3") -> UNCERTAIN
                 s in setOf("judge", "truefalse", "判断", "判断题", "tf", "bool", "boolean", "4") -> TRUE_FALSE
                 s in setOf("fill", "填空", "填空题", "blank", "cloze", "5") -> FILL
-                s in setOf("subjective", "主观", "主观题", "简答", "申论", "材料分析", "论述", "essay", "6") -> SUBJECTIVE
+                s in setOf(
+                    "subjective", "主观", "主观题", "简答", "简答题", "申论", "综应", "综合应用能力",
+                    "材料分析", "材料分析题", "论述", "论述题", "解答题", "6"
+                ) || TaskKind.parse(s) != TaskKind.GENERAL -> SUBJECTIVE
                 s in setOf("match", "matching", "配对", "配对题", "连线", "连线题", "7") -> MATCH
                 s in setOf("order", "ordering", "sort", "排序", "排序题", "语句排序", "8") -> ORDER
                 else -> null
@@ -101,6 +104,13 @@ data class Question(
     /** 服务端全局 id（docs/20 P4）；本地导入的题在写库时补齐。 */
     val gid: String = ""
 ) {
+    val typeLabel: String
+        get() {
+            if (type != QuestionType.SUBJECTIVE) return type.label
+            val task = ResponseSpec.fromJson(responseJson)?.taskKind ?: TaskKind.GENERAL
+            return if (task == TaskKind.GENERAL) type.label else task.label
+        }
+
     /** 这题的选项是不是两列（2×2）排 */
     val twoColumnOptions: Boolean get() = optionLayout == VALUE_TWO_COLUMN
     /** 该题是否为"有标准答案键"的客观题 */

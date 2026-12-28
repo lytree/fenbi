@@ -56,10 +56,16 @@ describe('splitter',()=>{
   expect(f.root.style.getPropertyValue('--wb-split-width')).toBe('230px')
   f.wrapper.unmount()
  })
- it('training shares practice layout and action classes',()=>{
+ it('training shares practice layout, keeps the workspace directory and gates the contrast card',()=>{
   const w=mount(TrainingList)
   expect(w.find('.ll-page-head').exists()).toBe(true)
-  expect(w.findAll('.ll-paper-grid .ll-paper-card .ll-paper-actions')).toHaveLength(2)
+  expect(w.find('.ll-page-head').text()).toContain('工作集目录')
+  expect(w.find('.ll-paper-grid .ll-paper-actions [aria-label="进入计算练习"]').exists()).toBe(true)
+  expect(w.find('[aria-label="进入实词辨析"]').exists()).toBe(false)
   w.unmount()
+  const enabled=mount(TrainingList,{props:{contrastAvailable:true}})
+  expect(enabled.find('.ll-paper-grid .ll-paper-actions [aria-label="进入计算练习"]').exists()).toBe(true)
+  expect(enabled.get('.ll-paper-grid .ll-paper-actions [aria-label="进入实词辨析"]').find('svg').exists()).toBe(true)
+  enabled.unmount()
  })
 })

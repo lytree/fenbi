@@ -64,11 +64,11 @@ object AnswerBlock {
         AnswerSummary.bind(b.summary, q, userAnswer, r, night, displayCorrectAnswer, displayUserAnswer, fontScale)
         val ctx = b.root.context
         val density = ctx.resources.displayMetrics.density
-        val inset = (14 * density).toInt()
+        val inset = (4 * density).toInt()
         b.root.setPadding(inset, inset, inset, inset)
         b.root.background = GradientDrawable().apply {
             cornerRadius = 12 * density
-            setStroke(density.toInt().coerceAtLeast(1), ctx.getColor(if (night) R.color.fb_night_divider else R.color.fb_divider))
+            setColor(android.graphics.Color.TRANSPARENT)
         }
         bindStats(b, stats, night)
         val analysis = buildString {
@@ -95,10 +95,12 @@ object AnswerBlock {
     /** 统计两项：两格各管各的数据源，缺哪项补「--」；两项全缺就整行收起 */
     private fun bindStats(b: ViewFbAnswerBlockBinding, stats: QuestionStats?, night: Boolean) {
         val seconds = stats?.seconds
-        b.statsRow.visibility = if (seconds == null) View.GONE else View.VISIBLE
+        b.summary.statsRow.visibility = if (seconds == null) View.GONE else View.VISIBLE
         if (seconds == null) return
-        b.tvStatTime.text = RecordAdapter.fmtDuration(seconds)
-        b.tvStatTime.setTextColor(b.root.context.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue))
+        b.summary.tvStatTime.text = RecordAdapter.fmtDuration(seconds)
+        val meta = b.root.context.getColor(if (night) R.color.fb_night_text_meta else R.color.fb_text_meta)
+        b.summary.tvStatTime.setTextColor(meta)
+        b.summary.tvStatLabel.setTextColor(meta)
     }
 
     /** 未交卷 / 未到判分时机：整块收起（答题页交卷前就是这个状态） */

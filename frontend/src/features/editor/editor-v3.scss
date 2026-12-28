@@ -3,7 +3,7 @@
 .wb-shell .wb-v3-task-head small{display:block;margin-block-start:4px;color:var(--text-secondary);overflow-wrap:anywhere}
 .wb-shell .wb-v3-task-head .wb-head-actions{display:flex;gap:7px}
 .wb-shell .wb-v3-task-head button{min-height:36px;white-space:normal;padding:7px 11px;border:1px solid var(--border);border-radius:7px;background:var(--bg-container);color:var(--text)}
-.wb-shell .wb-v3-task-head button.primary{background:var(--primary-solid);color:var(--on-primary)}
+.wb-shell .wb-v3-task-head button.primary:enabled{background:var(--button-primary);color:var(--button-on-primary)}
 .wb-shell .wb-status-success{color:var(--success-text);background:var(--success-bg)}
 .wb-shell .wb-status-failed{color:var(--error-text);background:var(--error-bg)}
 .wb-shell .wb-status-running{color:var(--primary);background:var(--primary-bg)}
@@ -132,7 +132,7 @@
  .wb-shell .v4-compact-head .v4-head-menu{display:inline-flex;min-height:32px}
  .wb-shell .v4-compact-head:not(.v4-head-open) :is(.v2-modes,.v4-head-secondary,.v2-spacer){display:none!important}
  .wb-shell .v4-compact-head.v4-head-open .v2-modes{width:100%;order:5}
- .wb-shell .v4-compact-head .v2-brand span{width:30px;height:30px;font-size:14px}
+ .wb-shell .v4-compact-head .v2-brand b{font-size:14px;white-space:nowrap}
  .wb-shell .wb-context{gap:3px;padding:3px 7px!important}
  .wb-shell .wb-context-title{flex-basis:120px!important;font-size:14px!important}
  .wb-shell .wb-workbar .tb-row{padding:0!important}
@@ -151,3 +151,47 @@
  .wb-shell .v2-focused-card .v4-options .opt-tools button{min-height:32px}
 }
 @media(pointer:coarse){.wb-shell .v4-head-menu,.wb-shell .v4-inline-directory,.wb-shell .v4-qtext-toggle,.wb-shell .v4-options .opt-tools button{min-height:44px!important;min-width:44px}}
+
+/* 独立整卷校样：原生模态占满视口，保留编辑器 DOM、滚动及草稿；
+   使用既有整卷渲染器和题号导航，不引入第二套组件。 */
+.paper-preview-page {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg-layout);
+  .full-root .whole-preview-bar {
+    background: var(--bg-container);
+    padding: 8px 16px;
+    min-height: 52px;
+    gap: 8px;
+    .full-brand { flex: 1 1 140px; }
+    .full-actions { flex: 0 1 auto; gap: 6px; }
+    .full-meta { display: block; }
+    .full-brand-text { flex: 1; }
+    .seg-btn { white-space: nowrap; }
+    .v2-inline-action { white-space: nowrap; }
+  }
+  .paper-dock { max-width: var(--paper-width); }
+}
+@media(max-width: 600px) {
+  .paper-preview-page .full-root .whole-preview-bar {
+    .full-brand { order: 2; flex-basis: 100%; }
+    .full-actions { flex: 1 1 auto; justify-content: flex-end; }
+    .full-actions .v2-inline-action { font-size: 12px; }
+    .seg-btn { min-height: 40px; }
+    .full-meta { font-size: 12px; }
+  }
+  .wb-whole-preview { span { display: none; } }
+}
+@media(pointer:coarse) {
+  .paper-preview-page .whole-preview-bar :is(button,a) { min-height: 44px; min-width: 44px; }
+  .wb-whole-preview { min-height: 44px; min-width: 44px; }
+}

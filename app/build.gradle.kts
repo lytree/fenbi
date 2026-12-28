@@ -41,8 +41,8 @@ android {
         applicationId = "com.lytree.qbank"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 168
-        versionName = versionNameOverride ?: "1.11.0"
+        versionCode = versionCodeOverride ?: 176
+        versionName = versionNameOverride ?: "1.12.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 云端凭证编进 BuildConfig；空串表示未配置，运行时回落到 App 内手填的值
@@ -116,7 +116,9 @@ android {
 
     // 政治页只使用导图，大纲库仍供 Web 和服务端使用。
     sourceSets["main"].assets.srcDir("../assets/shared")
-    androidResources.ignoreAssetsPatterns.add("recite_library.json")
+    // P0 visual feasibility fixture is instrumented-test-only (never in production APK).
+    sourceSets["androidTest"].assets.srcDir("../tools/experiments/visual-review-p0/assets")
+    androidResources.ignoreAssetsPatterns.addAll(listOf("recite_library.json", "recite_common.json", "recite_mindmap.json"))
 
     buildFeatures {
         viewBinding = true

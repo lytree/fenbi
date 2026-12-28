@@ -530,7 +530,7 @@ export function sheetFromPaperDetail(detail: ServerPaper): Sheet {
     contentRev: detail.contentRev,
     durationMin: detail.durationMin,
     totalScore: detail.totalScore,
-    questions: detail.questions.map((question) => mapServerQuestion(question)),
+    questions: detail.questions.map((question) => mapServerQuestion(question,detail.gid)),
     serverGid: detail.gid,
   } as Sheet
 }

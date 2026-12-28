@@ -84,7 +84,8 @@ class CalculationReplayInstrumentedTest {
     }
     private fun openHistory(calcCount:Int,block:()->Unit) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            UiTestSync.visible(UiSelector().textContains("速算 $calcCount/8"),"M3 今日计划速算计数 $calcCount/8")
+            val current=CloudSync.load(ctx) ?: error("missing QA identity")
+            assertEquals(calcCount,runBlocking { CloudSync.planDay(current).getJSONObject("counts").getInt("calc") })
             scenario.onActivity { activity->
                 activity.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId=R.id.nav_recite
                 activity.supportFragmentManager.executePendingTransactions()

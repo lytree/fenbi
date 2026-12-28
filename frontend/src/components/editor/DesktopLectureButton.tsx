@@ -1,11 +1,12 @@
 import { defineComponent, ref, watch, onBeforeUnmount, type PropType } from 'vue'
+import { editorIconLabel } from './EditorActionIcon'
 import { loadAnnotationPaper } from '../../features/annotation/annotation-api'
 import { annotationHref } from '../../features/annotation/annotation-route'
 
 /** Web produces the PPTX; Office opens it. The resident helper receives no document or credentials. */
 export default defineComponent({
   name: 'DesktopLectureButton',
-  props: { paperGid: {type:String,required:true}, questionGid:String, lessonStep:{type:Number,default:-1}, currentDeck:Function as PropType<(signal:AbortSignal)=>Promise<Blob>> },
+  props: { paperGid: {type:String,required:true}, questionGid:String, lessonStep:{type:Number,default:-1}, compact:Boolean, currentDeck:Function as PropType<(signal:AbortSignal)=>Promise<Blob>> },
   setup(p) {
     const open=ref(false),busy=ref(false),error=ref('')
     const readyDeck=ref<Blob|null>(null),deckName=ref('Fenbi 讲题')
@@ -43,8 +44,8 @@ export default defineComponent({
       if(blob)void import('../../features/annotation/ppt-export').then(ppt=>{if(generation===id&&readyDeck.value===blob)ppt.downloadPptBlob(blob,name)})
     }
     return ()=><span class="v4-desktop-lecture">
-      <button type="button" class="v2-action" title="下载课件，用 WPS 或 PowerPoint 放映" aria-expanded={open.value}
-        disabled={!p.paperGid||busy.value} onClick={()=>open.value?clear():void prepare()}>PPT 放映助手</button>
+      <button type="button" class={["v2-action",p.compact&&"ed-icon-only"]} title="下载课件，用 WPS 或 PowerPoint 放映" aria-label="PPT 放映助手" aria-expanded={open.value}
+        disabled={!p.paperGid||busy.value} onClick={()=>open.value?clear():void prepare()}>{p.compact?editorIconLabel("external","PPT 放映助手"):"PPT 放映助手"}</button>
       {open.value&&<section class="v4-desktop-lecture-popup" role="dialog" aria-label="桌面讲题">
         <header><b>使用 WPS / PowerPoint 放映</b><button type="button" aria-label="关闭桌面讲题选项" onClick={clear}>×</button></header>
         <p>{busy.value?'正在生成 PPTX…':error.value||'下载课件，使用 WPS 或 PowerPoint 打开并开始放映；Fenbi 批注助手自动附加，不接收课件或账号。'}</p>

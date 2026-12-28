@@ -36,8 +36,8 @@ public static class QuestionCompleteness
         if (string.IsNullOrWhiteSpace(q.Stem) && string.IsNullOrWhiteSpace(q.Material))
             issues.Add(new("MISSING_STEM", "stem", "题干和材料不能同时为空"));
 
-        if (q.Score < 0 || q.Score > 10000 || !double.IsFinite(q.Score))
-            issues.Add(new("INVALID_SCORE", "score", "分值必须在 0–10000 之间"));
+        if (q.Score < 0 || q.Score > 10000 || !double.IsFinite(q.Score) || (type == "subjective" && q.Score <= 0))
+            issues.Add(new("INVALID_SCORE", "score", type=="subjective"?"主观题满分必须大于 0 且不超过 10000":"分值必须在 0–10000 之间"));
 
         var options = ParseOptions(q.OptionsJson);
         if (type is "single" or "multi" or "uncertain")
@@ -51,7 +51,7 @@ public static class QuestionCompleteness
             issues.Add(new("INVALID_OPTIONS", "options", "判断题选项不完整"));
 
         var answer = q.Answer?.Trim() ?? "";
-        var answerReady = answer.Length > 0;
+        var answerReady = answer.Length > 0 || type == "subjective";
         if (!answerReady)
             issues.Add(new("MISSING_ANSWER", "answer", "缺少标准答案；可保存待补，但不能自动判分", "warning"));
         else if (type is "single" or "multi" or "uncertain" or "judge")
@@ -83,9 +83,8 @@ public static class QuestionCompleteness
         if (q.Analysis.Trim().Length == 0)
             issues.Add(new("MISSING_ANALYSIS", "analysis", "缺少解析", "warning"));
 
-        var rubricMissing = type is "subjective" or "essay" or "申论" or "material";
-        if (rubricMissing && q.Keywords.Trim().Length == 0 && q.GradingJson.Trim().Length == 0)
-            issues.Add(new("MISSING_RUBRIC", "keywords", "缺少评分要点；仍可人工批改", "warning"));
+        var rubricMissing = type == "subjective" && q.Keywords.Trim().Length == 0 && !HasReferenceRubric(q.GradingJson);
+        // 参考答案和要点均为选填，不阻塞发布、作答或 AI/人工批改。
 
         var responseValid = ValidJsonIfPresent(q.ResponseJson);
         var gradingValid = ValidJsonIfPresent(q.GradingJson);
@@ -99,7 +98,7 @@ public static class QuestionCompleteness
             issues.Add(new("UNSUPPORTED_GRADING_TYPE", "type", "该题型需要人工处理", "warning"));
 
         var structurallyValid = issues.All(i => i.Severity != "error");
-        var scoreValid = q.Score >= 0 && q.Score <= 10000 && double.IsFinite(q.Score);
+        var scoreValid = q.Score >= 0 && q.Score <= 10000 && double.IsFinite(q.Score) && (type != "subjective" || q.Score > 0);
         var autoGradable = structurallyValid && answerReady && supported && responseValid && gradingValid
             && type != "subjective" && type != "essay" && type != "material";
         return new Report(type, structurallyValid, answerReady, autoGradable,
@@ -109,6 +108,7 @@ public static class QuestionCompleteness
     public static string NormalizeType(string? raw)
     {
         var type = (raw ?? "").Trim().ToLowerInvariant();
+        if (QBank.Server.Grading.ServerGradingEngine.NormalizeQuestionType(type) == "subjective") return "subjective";
         return type switch
         {
             "单选题" or "单项选择" or "single_choice" or "choice" => "single",
@@ -163,6 +163,20 @@ public static class QuestionCompleteness
     private static HashSet<string> AnswerLetters(string answer) =>
         new(answer.ToUpperInvariant().Where(char.IsLetter).Select(c => c.ToString()),
             StringComparer.OrdinalIgnoreCase);
+
+    private static bool HasReferenceRubric(string? raw)
+    {
+        if(string.IsNullOrWhiteSpace(raw))return false;
+        try
+        {
+            using var doc=JsonDocument.Parse(raw);
+            return doc.RootElement.ValueKind==JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("rubric",out var points)&&points.ValueKind==JsonValueKind.Array&&
+                points.EnumerateArray().Any(p=>p.ValueKind==JsonValueKind.Object&&
+                    (!string.IsNullOrWhiteSpace(Api.Text(p,"text"))||!string.IsNullOrWhiteSpace(Api.Text(p,"label"))));
+        }
+        catch(JsonException){return false;}
+    }
 
     private static bool ValidJsonIfPresent(string? raw)
     {

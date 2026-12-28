@@ -1,6 +1,9 @@
 package com.lytree.qbank
 
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.importer.Field
+import com.lytree.qbank.data.importer.Normalizer
+import com.lytree.qbank.data.importer.RawQuestion
 import com.lytree.qbank.data.model.AnswerState
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
@@ -17,6 +20,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LongTextAnswerTest {
+    @Test
+    fun imported_task_names_preserve_subjective_subtypes() {
+        for (kind in TaskKind.entries.filterNot { it == TaskKind.GENERAL }) {
+            val row = RawQuestion(1, mutableMapOf(Field.TYPE to kind.label, Field.STEM to "题干"))
+            val q = requireNotNull(Normalizer.toQuestion(row, mutableListOf()))
+            assertEquals(QuestionType.SUBJECTIVE, q.type)
+            assertEquals(kind.label, q.typeLabel)
+        }
+    }
 
     @Test
     fun counts_default_including_punctuation_and_optional_excluding_punctuation() {
@@ -94,6 +106,17 @@ class LongTextAnswerTest {
         assertEquals(longText, decoded.states[42]?.payload as String)
         assertEquals(longText, decoded.summaries[42])
         assertTrue(decoded.recoverableIssues.isEmpty())
+    }
+
+    @Test
+    fun task_metadata_does_not_override_the_editor_of_an_objective_question() {
+        val spec = ResponseSpec(kind = "longText", taskKind = TaskKind.PROOF).toJson().toString()
+        QuestionType.entries.filter { it.objective && it != QuestionType.FILL }.forEach {
+            val q = Question(type = it, responseJson = spec)
+            assertFalse(q.isLongTextAnswer())
+            assertEquals(it.label, q.typeLabel)
+        }
+        assertEquals("证明", Question(type = QuestionType.SUBJECTIVE, responseJson = spec).typeLabel)
     }
 
     @Test

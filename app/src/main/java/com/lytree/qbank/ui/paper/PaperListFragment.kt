@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -26,6 +27,7 @@ import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentListBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
+import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
 import com.lytree.qbank.ui.search.QuestionSearchActivity
@@ -81,6 +83,9 @@ class PaperListFragment : Fragment(), Refreshable {
 
     /** 顶栏「下载」动作：非选择态进入多选，选择态提交所选范围 */
     private var downloadAction: android.widget.TextView? = null
+    private var searchAction: ImageView? = null
+    private var toolsAction: ImageView? = null
+    private var quickPanel: android.app.Dialog? = null
 
     /** 进行中的下载任务，按 paper gid 索引；状态变化只重排列表，不再查库 */
     private var downloadTasks: Map<String, DownloadTask> = emptyMap()
@@ -109,11 +114,12 @@ class PaperListFragment : Fragment(), Refreshable {
         downloadAction = binding.titleBar.addTextAction(getString(R.string.action_download)) {
             onDownloadAction()
         }
-        binding.titleBar.addIconAction(R.drawable.ic_search, "题目检索") { openQuestionSearch() }
+        searchAction = binding.titleBar.addIconAction(R.drawable.ic_search, "题目检索") { openQuestionSearch() }
+        toolsAction = binding.titleBar.addIconAction(R.drawable.ic_bank_tools, "练习工具") { showQuickTools() }
 
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
-        // 整张卡 = 整卷作答；行尾箭头才是展开层级
+        // 整行 = 原作答入口；左侧箭头只管展开层级
         adapter.onRecord = { record ->
             com.lytree.qbank.ui.record.RecordLauncher.open(requireContext(), db, record, viewLifecycleOwner.lifecycleScope)
         }
@@ -195,6 +201,29 @@ class PaperListFragment : Fragment(), Refreshable {
             .commit()
     }
 
+    private fun showQuickTools() {
+        if (quickPanel?.isShowing == true || _binding == null) return
+        val main = activity as? MainActivity ?: return
+        val items = buildList {
+            add(PaperQuickTools.Action(R.drawable.ic_fb_analysis, "练习记录") { main.openScores() })
+            add(PaperQuickTools.Action(R.drawable.ic_fb_clock, "历史汇总") {
+                parentFragmentManager.beginTransaction()
+                    .replace(R.id.container, com.lytree.qbank.ui.study.StudyHistoryFragment())
+                    .addToBackStack(null).commit()
+            })
+            add(PaperQuickTools.Action(R.drawable.ic_tab_review, "我的错题") { main.openReview("weak") })
+            add(PaperQuickTools.Action(R.drawable.ic_fb_star_outline, "我的收藏") { main.openReview("favorite") })
+            add(PaperQuickTools.Action(R.drawable.ic_search, "自选刷题") { openQuestionSearch() })
+            add(PaperQuickTools.Action(R.drawable.ic_bank_archive,
+                if (archivedSets.isEmpty()) "归档" else "归档（${archivedSets.size}）") { showArchivedSets() })
+            if (!local && roots.isNotEmpty()) {
+                add(PaperQuickTools.Action(R.drawable.ic_fb_download, "批量下载") { onDownloadAction() })
+            } else {
+                add(PaperQuickTools.Action(R.drawable.ic_fb_download, "服务端题库") { switchSource(false) })
+            }
+        }
+        quickPanel = PaperQuickTools.show(requireContext(), items)
+    }
     /** 全库检索：在手机上直接搜题，选中的题按顺序开一场自选题集 */
     private fun openQuestionSearch() {
         startActivity(Intent(requireContext(), QuestionSearchActivity::class.java))
@@ -243,6 +272,10 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     private fun updateTitleActions() {
+        archiveAction?.visibility = if (selecting) View.VISIBLE else View.GONE
+        downloadAction?.visibility = if (selecting) View.VISIBLE else View.GONE
+        searchAction?.visibility = if (selecting) View.GONE else View.VISIBLE
+        toolsAction?.visibility = if (selecting) View.GONE else View.VISIBLE
         archiveAction?.text = if (selecting) {
             "取消"
         } else if (archivedSets.isEmpty()) {
@@ -570,6 +603,18 @@ class PaperListFragment : Fragment(), Refreshable {
      * 安卓端只有考试一种开考口径，练习 / 背题模板入口已下线。
      */
     private fun showPaperMetaActions(paper: Paper) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val privateAvailable=withContext(Dispatchers.IO) {
+                val context=requireContext();val s=CloudSync.load(context)
+                if(s==null||!paper.isLocallyUsable||paper.gid.isBlank()) false else runCatching {
+                    val full=db.getPaper(paper.id)
+                    full!=null && com.lytree.qbank.data.ai.PrivateMixedPracticeRules.supports(full.questions,com.lytree.qbank.data.ai.PrivatePaperPracticeClient(context).capability(s),com.lytree.qbank.data.ai.PrivateMixedPracticeRules.enabled(context))
+                }.getOrDefault(false)
+            }
+            if(isAdded && _binding!=null) showPaperMetaActions(paper,privateAvailable)
+        }
+    }
+    private fun showPaperMetaActions(paper:Paper,privateAvailable:Boolean) {
         val actions = arrayOf(
             "随机顺序开考（打乱大题 / 材料组）",
             "打印版（A4 / PDF）",
@@ -578,7 +623,7 @@ class PaperListFragment : Fragment(), Refreshable {
             "改来源卷种（${paper.sourceKind.label}）",
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
-        )
+        ) + if(privateAvailable) arrayOf("纸质答卷练习（不限时）") else emptyArray()
         FbDialog.list(requireContext(), title = paper.name, items = actions) { index ->
             when (index) {
                 0 -> startExam(paper.id, paper.name, order = "random")
@@ -609,6 +654,7 @@ class PaperListFragment : Fragment(), Refreshable {
                     multiline = false,
                     onOk = { text -> updatePaperMeta(paper.id, examRegion = text) },
                 )
+                7 -> if(privateAvailable) startActivity(Intent(requireContext(),PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.PAPER,paper.id))
             }
         }
     }
@@ -944,7 +990,7 @@ class PaperListFragment : Fragment(), Refreshable {
     private fun updateSource() {
         fun style(tab: TextView, active: Boolean) {
             tab.isSelected = active
-            tab.setBackgroundResource(if (active) R.drawable.bg_fb_seg_pill else R.drawable.bg_fb_seg_pill_off)
+            tab.setBackgroundResource(if (active) R.drawable.bg_bank_tab_active else android.R.color.transparent)
             val color = if (active) R.color.fb_text_title else R.color.fb_text_secondary
             tab.setTextColor(ContextCompat.getColor(requireContext(), color))
             tab.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
@@ -952,7 +998,6 @@ class PaperListFragment : Fragment(), Refreshable {
         style(binding.localPapers, local)
         style(binding.remotePapers, !local)
         updateTitleActions()
-        downloadAction?.visibility = if (local || roots.isEmpty()) View.GONE else View.VISIBLE
         binding.emptyBox.visibility = if (roots.isEmpty()) View.VISIBLE else View.GONE
         val archivedOnly = local && localRoots.isEmpty() && remoteRoots.isEmpty() && archivedSets.isNotEmpty()
         val loading = !local && catalogLoading && catalogGids == null
@@ -1048,6 +1093,8 @@ class PaperListFragment : Fragment(), Refreshable {
     }
 
     override fun onDestroyView() {
+        quickPanel?.dismiss()
+        quickPanel = null
         super.onDestroyView()
         catalogLoading = false
         catalogGids = null

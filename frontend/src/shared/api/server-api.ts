@@ -816,35 +816,110 @@ export async function serverConfirmGrade(
   })
 }
 
-export async function serverSuggestGrade(
-  session: ServerSession,
-  recordGid: string,
-  questionGid: string,
-  baseRev: number,
-  includeMaterial = false,
-): Promise<{ answer: Record<string, unknown> }> {
-  return request(session, `/v1/grading/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/suggest`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ baseRev, includeMaterial }),
-  })
+export type GradeReportMode = 'simple' | 'standard' | 'deep'
+export interface GradeRequestOptions {
+  includeMaterial?: boolean
+  reportMode?: GradeReportMode
+  previewToken?: string
 }
-
-export async function learnerSuggestGrade(session:ServerSession,recordGid:string,questionGid:string,baseRev:number,includeMaterial:boolean):Promise<{answer:Record<string,unknown>}> {
-  return request(session,`/v1/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/ai-suggestion`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseRev,includeMaterial})})
+export interface GradeBatchItem { recordGid:string; questionGid:string; baseRev:number }
+export interface GradeDispatchPreview {
+  previewToken:string
+  recordGid?:string
+  questionGid?:string
+  baseRev?:number
+  targetService:string
+  model:string
+  reportMode?:GradeReportMode | 'mixed'
+  expiresAt:number
+  items?:Array<GradeBatchItem & {reportMode:GradeReportMode; includeMaterial?:boolean; pageCount?:number;imageCount?:number;materialCount?:number;evidenceSource?:'snapshot'|'current';imagePageOrders?:number[]}>
+  includeMaterial?:boolean
+  pageCount?:number
+  imageCount?:number
+  materialCount?:number
+  evidenceSource?:'snapshot'|'current'
+  imagePageOrders?:number[]
+}
+function suggestPath(recordGid:string,questionGid:string,learner=false):string {
+  const suffix = '/records/'+encodeURIComponent(recordGid)+'/questions/'+encodeURIComponent(questionGid)
+  return learner ? '/v1'+suffix+'/ai-suggestion' : '/v1/grading'+suffix+'/suggest'
+}
+export async function serverPreviewGrade(session:ServerSession,recordGid:string,questionGid:string,baseRev:number,options:GradeRequestOptions,learner=false):Promise<GradeDispatchPreview> {
+  return request(session,suggestPath(recordGid,questionGid,learner)+'/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseRev,...options})})
+}
+export async function serverSuggestGrade(session:ServerSession,recordGid:string,questionGid:string,baseRev:number,options:GradeRequestOptions):Promise<{answer:Record<string,unknown>}> {
+  if(!options.previewToken) throw new Error('须先预览并确认本次 AI 请求')
+  return request(session,suggestPath(recordGid,questionGid),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseRev,...options})})
+}
+export async function learnerSuggestGrade(session:ServerSession,recordGid:string,questionGid:string,baseRev:number,options:GradeRequestOptions):Promise<{answer:Record<string,unknown>}> {
+  if(!options.previewToken) throw new Error('须先预览并确认本次 AI 请求')
+  return request(session,suggestPath(recordGid,questionGid,true),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseRev,...options})})
 }
 export async function learnerConfirmGrade(session:ServerSession,recordGid:string,questionGid:string,payload:{score:number;comment:string;baseRev:number;rubricScoresJson?:string}):Promise<{answer:Record<string,unknown>}> {
   return request(session,`/v1/records/${encodeURIComponent(recordGid)}/questions/${encodeURIComponent(questionGid)}/self-grade`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
 }
-export interface AiJobItem { id:string; recordGid:string; questionGid:string; state:string; attempts:number; errorCode:string; createdAt:number; updatedAt:number }
+export interface AiJobItem { id:string; recordGid:string; questionGid:string; state:string; attempts:number; errorCode:string; createdAt:number; updatedAt:number; baseRev?:number; reportMode?:GradeReportMode; includeMaterial?:boolean|0|1 }
 export interface AiJob { jobId:string; created:number; items:AiJobItem[] }
-export async function serverCreateAiJob(session:ServerSession,items:{recordGid:string;questionGid:string;baseRev:number}[],includeMaterial=false):Promise<{jobId:string;total:number;skipped:number}> {
-  return request(session,'/v2/grading/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({items,includeMaterial})})
+export async function serverPreviewAiJob(session:ServerSession,items:GradeBatchItem[],options:GradeRequestOptions):Promise<GradeDispatchPreview> {
+  return request(session,'/v2/grading/jobs/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({items,...options})})
+}
+export async function serverCreateAiJob(session:ServerSession,items:GradeBatchItem[],options:GradeRequestOptions):Promise<{jobId:string;total:number;skipped:number}> {
+  if(!options.previewToken)throw new Error('须先预览并确认本次 AI 请求')
+  return request(session,'/v2/grading/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({items,...options})})
 }
 export async function serverAiJobs(session:ServerSession):Promise<AiJob[]> { return request(session,'/v2/grading/jobs') }
-export async function serverAiJobAction(session:ServerSession,jobId:string,action:'cancel'|'retry'):Promise<Record<string,number>> {
+export async function serverAiJobAction(session:ServerSession,jobId:string,action:'cancel'):Promise<Record<string,number>> {
   return request(session,'/v2/grading/jobs/'+encodeURIComponent(jobId)+'/'+action,{method:'POST'})
 }
+export interface PrivateAnswerPage {pageId:string; order:number; sha256:string; contentType:'image/jpeg'|'image/png'; byteLength:number; receivedAt:number}
+export interface PrivateAnswerManifest {
+  revision:number;expectedPages:number;missingPages:number[]|number;frozenAt:number;frozenAnswerRev:number;answerFingerprint:string;questionFingerprint:string;pages:PrivateAnswerPage[]
+}
+function privatePagesPath(r:string,q:string){return '/v1/records/'+encodeURIComponent(r)+'/questions/'+encodeURIComponent(q)+'/private-pages'}
+export interface PrivateAnswerCapability {enabled:boolean;maxPageBytes:number;maxPagesPerAttempt:number;maxBytesPerAttempt:number;sessionModes:string[];timed:boolean;authoritativeSnapshotVersion?:number;privateSnapshotVersion?:number;authoritativeSnapshotQuestionTypes?:string[]}
+export async function privateAnswerStatus(session:ServerSession):Promise<PrivateAnswerCapability> {
+  return request(session,'/v1/private-answer-pages/status',{cache:'no-store'})
+}
+async function checkPrivateWrite(session:ServerSession){
+  const cur=loadServerSession()
+  if(!cur||cur.token!==session.token||cur.baseUrl!==session.baseUrl||cur.accountId!==session.accountId)throw new Error('学习空间已切换')
+  const recovery=await import('../../features/learning/study-recovery')
+  if(recovery.recoveryWitness(session))await recovery.assertStudyRecovery(session)
+}
+export async function uploadPrivatePage(session:ServerSession,r:string,q:string,pageId:string,baseRev:number,order:number,expectedPages:number,file:File):Promise<PrivateAnswerManifest>{
+  await checkPrivateWrite(session)
+  return request(session,privatePagesPath(r,q)+'/'+encodeURIComponent(pageId)+'?'+new URLSearchParams({baseRev:String(baseRev),order:String(order),expectedPages:String(expectedPages)}),{method:'PUT',headers:{'content-type':file.type},body:file,cache:'no-store'})
+}
+export async function deletePrivatePage(session:ServerSession,r:string,q:string,pageId:string,baseRev:number):Promise<PrivateAnswerManifest>{
+  await checkPrivateWrite(session)
+  return request(session,privatePagesPath(r,q)+'/'+encodeURIComponent(pageId)+'?baseRev='+baseRev,{method:'DELETE',cache:'no-store'})
+}
+export async function reorderPrivatePages(session:ServerSession,r:string,q:string,manifest:PrivateAnswerManifest,pages:{pageId:string;order:number}[],expectedPages:number):Promise<PrivateAnswerManifest>{
+  await checkPrivateWrite(session)
+  return request(session,privatePagesPath(r,q)+'/order',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({baseRev:manifest.revision,expectedPages,pages}),cache:'no-store'})
+}
+export async function privateAnswerManifest(session:ServerSession,r:string,q:string):Promise<PrivateAnswerManifest>{
+  return request(session,privatePagesPath(r,q),{cache:'no-store'})
+}
+export async function privateAnswerBlob(session:ServerSession,r:string,q:string,page:PrivateAnswerPage,signal?:AbortSignal):Promise<Blob>{
+  const current=loadServerSession()
+  if(!current||current.baseUrl!==session.baseUrl||current.token!==session.token||current.accountId!==session.accountId||(serviceOrigin&&session.baseUrl!==serviceOrigin))throw new Error('学习空间已切换')
+  if(!['image/png','image/jpeg'].includes(page.contentType)||!Number.isSafeInteger(page.byteLength)||page.byteLength<=0||page.byteLength>10*1024*1024||!page.pageId)throw new Error('原稿清单无效')
+  const response=await fetch(session.baseUrl+privatePagesPath(r,q)+'/'+encodeURIComponent(page.pageId),{signal,cache:'no-store',redirect:'error',headers:{accept:page.contentType,authorization:'Bearer '+session.token}})
+  if(!response.ok)throw new Error(response.status===401?'登录已失效':'原稿读取失败（'+response.status+'）')
+  const type=response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
+  if(type!==page.contentType)throw new Error('原稿类型不一致')
+  const data=await response.arrayBuffer()
+  if(data.byteLength!==page.byteLength)throw new Error('原稿长度不一致，请重新读取清单')
+  if(crypto.subtle&&/^[0-9a-f]{64}$/i.test(page.sha256)){
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('')
+    if(hash!==page.sha256.toLowerCase())throw new Error('原稿内容与清单不一致，请重新读取')
+  }
+  const latest=loadServerSession()
+  if(latest?.token!==session.token||latest?.baseUrl!==session.baseUrl||latest?.accountId!==session.accountId)throw new Error('学习空间已切换')
+  return new Blob([data],{type:page.contentType})
+}
+
 /* ---------------------------------------------------------------- 媒体文件 */
 
 /** 题目只存媒体路径，避免把编辑器所在机器的地址带到其他设备。 */

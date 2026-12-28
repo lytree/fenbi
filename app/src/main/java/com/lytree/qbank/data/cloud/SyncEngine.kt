@@ -1,6 +1,7 @@
 package com.lytree.qbank.data.cloud
 
 import com.lytree.qbank.data.db.QBankDb
+import com.lytree.qbank.data.db.PrivateQuestionEvidence
 import com.lytree.qbank.data.db.SyncChange
 import org.json.JSONArray
 import org.json.JSONObject
@@ -72,8 +73,14 @@ class SyncEngine(
             val items = JSONArray()
             val groupList = ArrayList<List<SyncChange>>()
             val revKeys = ArrayList<String>()
+            val provenanceChecks=HashMap<Long,Boolean>()
             groups.values.forEach { group ->
                 val change = group.last()
+                if(change.entity in listOf("record","record_item","record_answer","draft_answer") &&
+                    !provenanceChecks.getOrPut(change.localId){db.privateEvidenceOwned(change.localId,PrivateQuestionEvidence.Owner.of(session))}) {
+                    errors.add("权威题面所属中心或账号不匹配，保留本机记录")
+                    return@forEach
+                }
                 val item = buildItem(change)
                 if (item == null) {
                     // A deleted record or closed draft has no payload; its tombstone/answer is a separate change.
@@ -105,6 +112,22 @@ class SyncEngine(
                 val outcome = results[index]
                 when (outcome?.status) {
                     "applied", "merged" -> {
+                        val sent=items.getJSONObject(index).getJSONObject("payload")
+                        if(change.entity=="record_item" && sent.optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION) {
+                            val owner=PrivateQuestionEvidence.Owner.of(session)
+                            if(owner==null || !db.acknowledgePrivateEvidence(change.localId,change.refId,owner,outcome.value)) {
+                                errors.add("中心未确认权威题面来源/版本；保留待同步")
+                                return@forEachIndexed
+                            }
+                        }
+                        if(change.entity=="record" && runCatching{JSONObject(sent.optString("selectionJson")).optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION}.getOrDefault(false)) {
+                            val returned=outcome.value?.optString("recordGid").orEmpty()
+                            if(returned.isNotBlank()&&returned!=change.gid) {
+                                errors.add("权威答卷标识不匹配，保留本机记录")
+                                return@forEachIndexed
+                            }
+                        }
+                        if(change.entity == "record_answer") db.acknowledgeRecordAnswer(change.localId,change.refId,items.getJSONObject(index).getJSONObject("payload").optInt("rev"))
                         db.markChangesPushed(group.map { it.id })
                         db.setSyncRev(change.entity, key, outcome.rev)
                         if (change.entity == "record") {
@@ -121,7 +144,9 @@ class SyncEngine(
 
                         val server = outcome.serverPayload
                         val local = items.getJSONObject(index).getJSONObject("payload")
-                        if (change.entity == "record" && server != null &&
+                        if(change.entity=="record_item" && local.optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION) {
+                            errors.add("权威题面冲突，保留下载版本与本机答卷；不降级旧协议")
+                        } else if (change.entity == "record" && server != null &&
                             local.optString("clientSessionId").isNotBlank() &&
                             local.optString("clientSessionId") == server.optString("clientSessionId") &&
                             local.optString("status") == "done" && server.optString("status") == "ongoing") {
@@ -134,16 +159,19 @@ class SyncEngine(
                             retry = true
                         } else if (change.entity == "record_answer" && server != null &&
                             server.optString("userAnswer") == local.optString("userAnswer")) {
-                            db.setSyncRev(change.entity, key, outcome.serverRev)
-                            applyRemote(cloudChange(change, server, outcome.serverRev))
-                            db.markChangesPushed(group.map { it.id })
+                            // Same text does not authorize overwriting conflicting human scores or reports.
+                            if(applyRemote(cloudChange(change, server, outcome.serverRev))) {
+                                db.setSyncRev(change.entity,key,outcome.serverRev)
+                                db.markChangesPushed(group.map { it.id })
+                            } else errors.add("record_answer $key: 评分修订冲突，已保留原基准，请人工核对")
                         } else if (change.entity == "record" && server != null &&
                             local.optString("clientSessionId") == server.optString("clientSessionId") &&
                             local.optString("status") == server.optString("status") &&
                             local.optLong("submittedAt") == server.optLong("submittedAt")) {
-                            db.setSyncRev(change.entity, key, outcome.serverRev)
-                            applyRemote(cloudChange(change, server, outcome.serverRev))
-                            db.markChangesPushed(group.map { it.id })
+                            if(applyRemote(cloudChange(change,server,outcome.serverRev))) {
+                                db.setSyncRev(change.entity,key,outcome.serverRev)
+                                db.markChangesPushed(group.map { it.id })
+                            } else errors.add("record $key: 评分修订冲突，已保留原基准")
                         } else if (change.entity == "record_item" && server != null && server.optInt("position") == local.optInt("position")) {
                             db.setSyncRev(change.entity, key, outcome.serverRev)
                             db.markChangesPushed(group.map { it.id })
@@ -222,18 +250,25 @@ class SyncEngine(
         val marked = JSONArray()
         record.marked.forEach { qid -> db.gidOf("question", qid)?.let { marked.put(it) } }
         val header = db.sessionHeader(localId)
+        val selection=runCatching{JSONObject(header?.selectionJson?:"{}")}.getOrNull()
+        val authoritative=selection?.optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION
+        val ids=if(authoritative)selection!!.optJSONArray("questionGids")?:return null else null
+        val wireFingerprint=if(authoritative) {
+            val selected=ids?:return null
+            paperGid+":private-paper:"+(0 until selected.length()).joinToString(","){selected.getString(it)}
+        } else header?.contentFingerprint.orEmpty()
         return JSONObject()
             .put("clientSessionId", header?.clientSessionId.orEmpty())
             .put("sessionMode", header?.sessionMode.orEmpty().ifBlank { record.mode })
             .put("sourceType", header?.sourceType.orEmpty().ifBlank { "paper" })
-            .put("sourceKey", header?.sourceKey.orEmpty())
+            .put("sourceKey", if(authoritative)"private-paper" else header?.sourceKey.orEmpty())
             .put("preset", header?.preset.orEmpty())
             .put("gradingStatus", header?.gradingStatus.orEmpty().ifBlank { "not_required" })
             .put("paperKindSnapshot", header?.paperKindSnapshot.orEmpty())
             .put("profileSnapshot", header?.profileSnapshot.orEmpty())
             .put("settingsJson", header?.settingsJson.orEmpty().ifBlank { "{}" })
             .put("selectionJson", header?.selectionJson.orEmpty().ifBlank { "{}" })
-            .put("contentFingerprint", header?.contentFingerprint.orEmpty())
+            .put("contentFingerprint", wireFingerprint)
             .put("lastPosition", header?.lastPosition ?: 0)
             .put("lastSavedAt", header?.lastSavedAt ?: 0)
             .put("gradingVersion", record.gradingVersion)
@@ -244,7 +279,7 @@ class SyncEngine(
             .put("name", record.name)
             .put("mode", record.mode)
             .put("status", record.status)
-            .put("scope", record.scope)
+            .put("scope", if(authoritative)"paper" else record.scope)
             .put("startedAt", record.startedAt)
             .put("submittedAt", record.submittedAt)
             .put("durationSec", record.durationSec)
@@ -306,8 +341,12 @@ class SyncEngine(
                 break
             }
             page.changes.forEach { change ->
-                if (applyRemote(change)) pulled++
-                db.setSyncRev(change.entity, change.gid, change.rev)
+                val accepted=applyRemote(change)
+                if(accepted) pulled++
+                if(accepted || change.entity !in setOf("record","record_answer")) {
+                    // Never regress a transport base when replaying stale changes.
+                    if(change.rev > db.syncRevOf(change.entity,change.gid)) db.setSyncRev(change.entity,change.gid,change.rev)
+                } else errors.add("${change.entity} ${change.gid}: 本机修订未覆盖，请人工核对")
             }
             // 整页处理完再推进游标。中途写库失败时，下次仍能从上一页的边界重新拉取。
             cursor = page.nextCursor
@@ -347,7 +386,9 @@ class SyncEngine(
                 name = payload.optString("name"),
                 mode = payload.optString("mode"),
                 status = payload.optString("status"),
-                scope = payload.optString("scope"),
+                scope = if(payload.optString("scope")=="paper"&&payload.optString("sourceKey")=="private-paper" &&
+                    runCatching { JSONObject(payload.optJsonText("selectionJson")?:"{}").optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION }.getOrDefault(false))
+                    "private-paper" else payload.optString("scope"),
                 startedAt = payload.optLong("startedAt"),
                 submittedAt = payload.optLong("submittedAt"),
                 durationSec = payload.optInt("durationSec"),

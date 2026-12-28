@@ -22,6 +22,7 @@ import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -325,6 +326,20 @@ class QBankDbV17Test {
             val pending = db.getRecord(recordId)!!.results.single()
             assertTrue(pending.pendingReview)
             assertNull(pending.selfEarned)
+            val syntheticSuggestion = org.json.JSONObject().put("schemaVersion", 3).put("kind", "holistic")
+                .put("reportMode", "simple").put("suggestedScore", 16).put("fullScore", 20)
+                .put("reason", "合成模型建议").put("model", "synthetic").put("advisoryOnly", true)
+                .put("requestedAt", 1).put("respondedAt", 2)
+                .put("answerFingerprint", com.lytree.qbank.data.ai.AiSuggestion.answerFingerprint(pending.userAnswer)).toString()
+            assertTrue("status=${db.getRecord(recordId)?.status}, answerRev=${pending.answerRev}, DB=" + db.readableDatabase.rawQuery("SELECT answer_rev,pending,pending_review,review_status FROM record_answers WHERE record_id=?", arrayOf(recordId.toString())).use { c -> if(c.moveToFirst()) (0..3).joinToString("|"){ c.getString(it).orEmpty() } else "missing" }, db.saveAiSuggestion(recordId, question.id, syntheticSuggestion, 2, pending.answerRev))
+            val suggested = db.getRecord(recordId)!!.results.single()
+            assertEquals(0.0, suggested.effectiveEarned, 0.0)
+            assertTrue(suggested.pendingReview)
+            assertNull(db.confirmSubjectiveScore(recordId, question.id, 18.0, expectedRev = pending.answerRev))
+            val holistic = db.confirmSubjectiveScore(recordId, question.id, 18.0, expectedRev = suggested.answerRev)!!.results.single()
+            assertEquals(18.0, holistic.selfEarned!!, 0.0)
+            assertEquals(syntheticSuggestion, holistic.aiSuggestionJson)
+            assertFalse(db.saveAiSuggestion(recordId, question.id, syntheticSuggestion, 3, suggested.answerRev))
             assertThrows(IllegalArgumentException::class.java) {
                 db.confirmSubjectiveScore(recordId, question.id, 20.01)
             }
@@ -388,7 +403,7 @@ class QBankDbV17Test {
             val withdrawn = db.confirmSubjectiveScore(recordId, question.id, null)!!.results.single()
             assertTrue(withdrawn.pendingReview)
             assertNull(withdrawn.selfEarned)
-            assertNull(withdrawn.rubricScoresJson)
+            assertEquals(rubric.rubricScoresJson, withdrawn.rubricScoresJson)
             assertEquals(0.0, withdrawn.earned, 0.0001)
         } finally {
             db.close()

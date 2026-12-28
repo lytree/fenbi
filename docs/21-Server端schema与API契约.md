@@ -364,6 +364,32 @@
 
 AI 使用管理员环境变量 `QBANK_AI_BASE_URL`、`QBANK_AI_MODEL`、`QBANK_AI_API_KEY`、可选 `QBANK_AI_TIMEOUT_SECONDS`，走 OpenAI 兼容 `/chat/completions`。未配置返回 503 `AI_NOT_CONFIGURED`，上游失败/超时/非法 JSON/越界分返回 502 `AI_UNAVAILABLE`，均可直接人工评分。密钥不回读，上游响应、地址和堆栈不进入客户端错误体。
 
+#### 主观题整体评分接口演进
+
+以下为[全科主观题批改方案](30-评分与同步.md#全科主观题批改方案) 的拟议变更。上文的接口和错误码仍描述当前实现。
+
+| 环节 | 新流程的兼容要求 |
+|---|---|
+| 完整性与预检 | 主观题缺少参考答案或量表不能阻止保存、发布、训练或批改。保留分值、题型、材料引用及答卷归属校验。有效图片可独立构成作答。 |
+| 请求建议 | 沿用 `suggest` 及学习端对应入口。明确区分整题建议和历史逐点格式。按答卷版本读取题面、作答和有序私有附件，核对外发授权、模型能力及本次报告档位。 |
+| 持久化 | 保存实际档位、整题建议分、理由及相应报告字段，校验建议分在零至满分之间。不得按分项求和替换模型总分，不以缺少量表为由拒绝请求。 |
+| 人工确认 | `confirm` 和学习端自评按整题确认分及修订号提交，不要求分项得分。人工直接评分无需 AI 报告。新建议不得覆盖已确认分。历史量表数据按原格式读取。 |
+| 批量与同步 | 逐题保存任务状态和失败原因。重复提交、超时后查询与用户主动重试分开处理。已成功题不重复调用。冲突返回最新修订供复核，旧端缺字段不得清空图片或报告。 |
+
+申论专项原型的照片收件与授权验证范围见 [62 号实施记录](62-第五六阶段申论训练与图推空间实施记录.md)。现有试卷媒体、公开资源和作答包导入规则不授予原稿读取权限。
+
+#### 整题评分与私有原稿开发接口（默认门禁）
+
+2026-12-27 开发实现，验收状态见 30、62；本轮未发布。普通主观题新建议为 schemaVersion=3 / kind=holistic，suggestedScore 是整题模型建议，advisoryOnly=true；旧 schemaVersion=2 逐点报告保留。答卷 revision/已确认分不由建议覆盖。
+
+- 编辑端 POST /v1/grading/records/{recordGid}/questions/{questionGid}/suggest/preview 与 /suggest；学习端 POST /v1/records/{recordGid}/questions/{questionGid}/ai-suggestion/preview 与 /ai-suggestion。同一输入 baseRev、includeMaterial、reportMode，预览返回目标服务/模型、实际档位、材料数、原稿页数/顺序、历史题面来源、有效期和一次性 previewToken。用户确认后才原样携带 token 发起。改变答卷、材料、模型或档位须重新确认。
+- Android 本机未同步文字快照：POST /v1/ai/grade/preview 与 /v1/ai/grade，提交 recordGid、questionGid、baseRev、text、request.requestVersion=3 和 reportMode；后者携带预览 token。旧未授权 V2 请求明确拒绝；中心已绑定原稿时禁止文字代理忽略原图。/v1/ai/status 暴露 holisticGradePreview、gradingConfigured、gradingModel、supportsImages，不回读密钥。
+- 批量 POST /v2/grading/jobs/preview、/v2/grading/jobs；items 按题包含 recordGid、questionGid、baseRev、可选 reportMode。预览不调用模型；精确重放只查询同一任务；重复/已成功题不重发，失败项重新预览后另批提交。旧 /retry 不再无授权重发。已恢复数据库或服务重启后旧授权失效、旧 queued/running 任务转 interrupted。人工确认使用当前 revision，409 返回最新结果。
+- 可选评分本地优先配置 AI:Grading:Local:BaseUrl、ApiKey、Model、SupportsImages。未配置则使用已有评分网关，明确配置但不完整时不切换外部。视觉支持默认 false，接口不跟随到未经确认的重定向地址；缺页、不可读、模型不接受图像、超时、非法分数均返回固定错误，不截断原稿、不降级文字。
+- 私有原稿 Training:EnablePrivateAnswerPages 默认关闭；/v1/private-answer-pages/status 返回能力/配额；已验证无计时 ongoing 记录、已冻结题目及归属方可通过 /v1/records/{recordGid}/questions/{questionGid}/private-pages 查询/上传原稿（PUT /{pageId}?baseRev=&order=&expectedPages=，raw PNG/JPEG），DELETE /{pageId}?baseRev=、PUT /order；GET /{pageId} 验证归属、冻结承诺和 SHA，no-store。旧计时记录无权威截止时钟不能收图。申论专用 S2 时钟只在默认关闭的专门 QA 入口验证。原稿存私有 BLOB/BYTEA，非普通题库文件接口。
+- 专用 ZIP v1 Training:EnablePrivateAnswerPackages 默认关闭；GET /v1/private-answer-packages/status；POST /v1/private-answer-packages/export/{recordGid}/{questionGid}；POST /v1/private-answer-packages/preview 与 /import（raw application/zip，import 需 X-Private-Package-Sha256 确认）。只恢复同账号已有完全一致可信冻结页承诺的缺失字节；正常内容不覆盖、重复幂等、整批原子校验。跨账号ID映射及缺可信承诺的整历史迁移尚不允许，旧普通包显式拒绝而非悄悄丢原稿。
+- S1/S2/S3/S4 与 G2/G3 的新 /v1/editor/essay-attempts、/v1/editor/papers/{paperGid}/essay、/v1/editor/questions/{gid}/scene 路径为兼容隔离 QA/editor 功能，配置开关默认关闭，不生成普通学习端别名、不自动开放训练。具体实现与验收见62。
+
 ### 10.1 会话与复习端点
 
 - `GET /v1/records/{recordGid}` 额外返回会话头（`clientSessionId/sessionMode/sourceType/preset/gradingStatus/settingsJson/selectionJson/contentFingerprint/lastPosition`）、`items[]`（按 position）与 `drafts[]`。
@@ -503,3 +529,95 @@ avahi-browse -rt _qbank._tcp     # Linux
 - `POST /v1/sync/push` 仍使用 results 按 index 返回，固定批次使用持久的 `Idempotency-Key` 及设备标识。学习批次以账号隔离，复用键但改变包返回 `IDEMPOTENCY_KEY_REUSED`；同 gid 同内容返回原修订和序号，异内容返回 `IMMUTABLE_SESSION`；墓碑拦截旧创建 `STUDY_SESSION_DELETED`。无效字段为 `VALIDATION_FAILED`，陈旧版本 conflict。
 - `calc_session` payload 见 [JSON Schema](../tools/contracts/study-v1.schema.json) 与 [合成向量](../tools/contracts/study-vectors.json)。创建 baseRev=0，删除 op=upsert、payload 仅 schemaVersion 和 deletedAt，必须使用确认 rev。学习记录、变化、修订及收据均按当前认证账号隔离。
 - `/v1/client/local-session` 本机宿主返回 accountId 和稳定 localSpaceId；中心端不注册此路由。计划、控时、辨析目前为保留合同，M1 不宣告支持，日汇总和导出作业不在此阶段上线。
+
+### 2026-12-27 修订余项：学习端专用申论与跨中心签名原稿
+
+以下均默认关闭，必须显式配置及按实际隔离验收开放，不使用正式数据测试。旧普通记录、通用同步、公开媒体和旧导入接口不因此获得新权限。
+
+**S6 专用学习端**
+
+- `GET /v1/client/essay-capabilities`：账号鉴权、no-store，`schemaVersion=1`、`scope=essay-training-v1`、`enabled`、`serverAuthority`，practice/simulation/privatePages/study/grading/recitation/statistics/studyAi 能力。旧服务器缺失或总门禁/任一基础子门禁关闭时，学习入口失败关闭。
+- `Training:EnableEssayLearning` 默认 false；还明确要求 `EnableEssayConfigurationStorage`、`EnablePrivateAnswerPages`、`EnableEssayAttemptClock`、`EnableEssaySubmissionPreview`、`EnableEssayCatalogPreview`、`EnableEssayStudyPreview`、`EnableEssayGradingPreview`、`EnableEssayRecitationPreview` 同时开启。学习辅助 AI 另需 `EnableEssayStudyAiDispatch`，不因此默认外发或强制配置模型。
+- `/v1/client/essay-attempts/...` 是显式专用路由组，复用 S2/S3/S4/S5 的所属账号、冻结配置、期限、原稿、修订、授权与候选范围校验；不是通用 editor 别名。总开关关停时禁止新的学习端预览/写入/入队，S4 子门禁关停才停止已明确授权的专用评分工作器。旧记录/同步路径不得读取 managed essay 私有内容。
+- `GET /v1/client/essay-attempts/statistics` 返回 `schemaVersion`、`serverNow`、`modes[{mode,attempts,submitted,active}]` 与 `summary[{mode,questions,pending,confirmed,confirmedScore,confirmedFull,full}]`。仅确认的人评分计入 confirmedScore，不把建议分计入。
+- Web 与本机桌面共享学习前端，但当前正式 Wails 只使用内嵌本机 SQLite；不得将不同中心误认成同一个数据源或自动转发本机凭据。
+
+**签名原稿交换 v2（先恢复既有可信冻结记录）**
+
+- `Training:EnablePrivateAnswerTransfers=false` 默认，同时要求私有原稿开关开启。GET `/v1/private-answer-transfers/status` 提供能力与限制；POST `/v1/private-answer-transfers/export/{recordGid}/{questionGid}`，JSON `{targetCenterId,targetAccountId}`；返回专用 ZIP 与完整 `X-Private-Package-Sha256`。POST `/preview` 和 `/import` 仅接受 raw application/zip，确认导入必须提供预检中的两个 SHA256：`X-Private-Package-Sha256` 与 `X-Private-Transfer-Commitment`，以及服务端 `X-Private-Transfer-Preview: previewToken`。HMAC票据绑定当前属主、包SHA、承诺、随机nonce与10min有效期，重启失效；`previewExpiresAt` 为 UTC 毫秒，`pages` 返回已验签的 pageId/order/sha256/contentType/byteLength/receivedAt。不自动重试、不仅核对文件名。已消费票据仅允许全部原图存在且严格一致的幂等读取，缺图须重新预检；未过期已用票据满1024个时429，不提前驱逐。GET `/provenance/{recordGid}/{questionGid}` 属主可读、no-store，停用交换后保留来源记录。
+- 源/目标各自配置唯一 `Training:PrivateOriginalTransfer:CenterId`；源私钥 PEM 仅从安全服务配置获取（例如环境 secret `Training__PrivateOriginalTransfer__SigningPrivateKeyPem`），不写入仓库、日志或 ZIP。源 `Outgoing` 指定 SourceAccountId/TargetCenterId/TargetAccountId 精确映射，目标 `Incoming` 指定 SourceCenterId/SourceAccountId/TargetAccountId/SourcePublicKeyPem 独立可信公钥。目标不可从收到的包配置或信任密钥；通过独立可信渠道核对指纹。签名覆盖源/目标身份、冻结记录/题面/答案承诺、页序、时间及原始字节SHA256。
+- 仅适用于目标已具备同一冻结记录身份、题面及答案指纹、已确认成绩或受到保护的待评状态。已有目标承诺时，仅补齐严格一致的缺失原图字节；缺承诺时必须经过可信签名并重新核验全部依赖。无效签名、错误目标/源映射、不同历史版本、冲突、部分或篡改包一律失败关闭；来源凭证单独保存，不误把源收件时间当作目标本地期限，不改变人工确认分或复核历史。重复原样可幂等，不允许把导入历史再次签发成另一来源。
+- 本阶段**不等于空中心完整迁移**：需要冻结记录/题面、申论配置、原稿、成绩和复核历史的一体化可信包及目标依赖验证。旧普通学习备份/导入保护仍有效。在此之前不允许为迁移绕过保护或丢失原稿。同源 Web / 原生客户端优先，不扩大不必要的 CORS 授权。
+**G7 专用本地模型候选**
+
+- `Training:EnableVisualModelCandidates=false` 默认；单独 `Training:VisualModel:Endpoint`、`Training:VisualModel:Model`、可选 ApiKey。绝不复用或回退普通批改配置，只接受字面 `http://127.0.0.1:<port>`（port≥1024、`/v1/chat/completions` 或 `/chat/completions`），无代理、自动重定向、查询或凭据拼入 URL；单次20秒、128KiB 的响应上限。
+- `GET /v1/editor/questions/{gid}/scene/model/info`，`POST .../preview`（questionRev/solidKind/scale），返回实际目标/模型/合成参数、授权token；`POST .../dispatch` 必须使用同范围未消费token，校验owner、源题修订/指纹、目标、模型、参数和配置，事务核销后才调用；模型失败或未知结果不自动重试，版本/配置变更不返回候选。
+- 发送仅包含体型及尺度的合成建模指令，不发送题干、答案、材料、题目GID或账号。模型输出必须符合严格有限点坐标、三角面白名单；返回 `candidateOnly=true,publishAllowed=false,requiresHumanReview=true`，无保存/发布副作用。实际双库假模型与独立 Edge 验收确认取消0、明确授权1、重放拒绝、非法输出拒绝，真实外部模型未启用。
+**普通完整答卷联合签名迁移 v3 / 权威来源快照 v2**
+
+- 独立 Training:EnablePrivateRecordTransfers=false，须同时启用 EnablePrivateAnswerTransfers 和 EnablePrivateAnswerPages。GET /v1/private-record-transfers/status，POST /v1/private-record-transfers/export/{recordGid} JSON {targetCenterId,targetAccountId}，POST /v1/private-record-transfers/preview 与 /import raw application/zip。沿用之前明确预检的三确认字段（整包SHA、签名承诺SHA、短效预检票据），目标记录无或精确已迁入才可继续。预检同时给出 record/paper GID、题数/页数、逐页哈希及源目标身份、公钥指纹、正式 score/fullScore/待评题数、是否已导入。
+- 窄协议只支持普通纯主观、不计时、完整纸卷（≤10题、≤40页），目标已拥有严格匹配的已发布可下载纸卷、全部历史题和题Rev/满分；源签名覆盖整份记录、题项/题面快照、答案、当前可信人工修订证明或待评0分状态、全部冻结原稿manifest/顺序/逐页原SHA。签名凭证与原日期保留，不伪造本地历史审核事件、不自动评分；单事务新建完整记录、题面/答案/原稿及来源凭证，发布常规同步变更供目标端读取。不同源目标、公钥、来源Revision、题纸卷内容、整包、墓碑/孤儿/已有不同记录、计时/复杂rubric/AI建议/媒体/managed essay等拒绝；不把其他卷或缺页结果悄悄忽略。该协议不支持导入没有匹配题库的完全空中心，也不承诺迁移所有题型。
+- 新 online P2 GET /v1/private-answer-pages/status 提供 privateSnapshotVersion:2（authoritativeSnapshotVersion 同义）；新普通未完成 private-paper 的 record_item 同步可显式送 privateSnapshotVersion:2,sourceQuestionRev:<真实下载题Rev> 及已有题面内容。仅在开关启用、属主/题卷/题真实Rev/核心语义/有序选择与上传内容一致时，从真实服务题冻结规范 question DTO 和来源Rev，回执 result.value / GET record.items 提供规范 contentFingerprint、privateSnapshotVersion、sourceQuestionRev；GET record 还区分 item/answer.snapshotFingerprint 的语义指纹和 answer.snapshotContentDigest/manifest.questionFingerprint 的完整快照字节摘要，两者不可混淆。旧服务无能力与旧源Rev0保持原有安全作答，版本不可猜测，不合并到新记录证据，不改历史；新端缺真实下载源Rev失败关闭/提示重新下载。旧备份路径不能绕过 opt-in 门禁。
+- Web 最新权威 producer 从真实下载题 DTO 保留题Rev/所属卷，新 capability 高可信冻结才用，旧路径不擅自升级。Android 旧下载模型没有持久化真实题Rev，暂不生成该声明；后续需新 schema 和下载/会话快照的原子证据存储，不使用 sync Rev/paper contentRev 代替。
+
+**G6/G7 静态网格独立人工复核与冻结**
+
+- Training:EnableVisualSceneStorage 和 Training:EnableVisualMeshSceneStorage 均需显式 true，默认false。沿用私有场景 /v1/editor/questions/{gid}/scene/static-mesh/draft、/publish；独立 POST /v1/editor/questions/{gid}/scene/static-mesh/review，明确 schemaVersion/baseQuestionRev/baseQuestionFingerprint/baseDraftRev/meshHash/reviewNote/confirmed。
+- 新草稿/任何人工修改均未复核；服务器仅在 owner、准确题版/草稿CAS和网格SHA一致时生成独立人工复核信息并递增修订，且新保存使旧复核失效。复核后才能另行明确冻结，历史不可修改；伪造 review/data、外部资源、非法网格拒绝，已冻结旧版不被当前题更新覆盖。模型候选依然不自动存储或发布；静态网格学习端尚不开放。
+
+### 2026-12-27 08:00 下一轮：权威题面、签名混合迁移及学习回放
+
+- 私有原稿能力公布 `privateSnapshotVersion=2` 与 `authoritativeSnapshotQuestionTypes`。新 Android 下载端 v34 独立保存题源真实 rev、规范 DTO 与本地题面摘要，并按中心/账号/卷/题隔离；创建草稿时在同一事务冻结全部权威证据。旧记录和缺少真实证据的下载不能通过猜测 rev 升级；仍支持既有普通流程，禁止生成虚假的新权威快照。
+- 普通不限时纯主观 v3 的 URL 不变；v4 另用 `/v1/private-mixed-record-transfers/{status,export/{recordGid},preview,import}`，须同时满足 `Training:EnablePrivateAnswerPages`、`Training:EnablePrivateAnswerTransfers`、独立默认关闭的 `Training:EnablePrivateMixedRecordTransfers`。混合仅支持至少一主观题和单选/多选/判断（judge 或 truefalse），客观分必须有服务端自动或人工正式评分证据，web_self 不可直接签出。精确同卷、源公钥固定/账号映射、完整页、冻结 SHA、预检票据与三确认请求头约束保留；不支持计时、managed essay、题面媒体、复杂 rubric、AI建议、修改/覆盖目标历史。新目标只创建一个完整记录，不回放模型或评分。v1–v3兼容不变。
+- 申论专用能力新增 `recitationQueue`；`GET /v1/client/essay-attempts/recitation-queue?limit=&afterDue=&afterGid=` 仅当前账号、已提交、冻结配置一致且到期已入队摘录，按到期时间与 GID 稳定游标分页；学习辅助笔记仍按修订 CAS，迟到模型建议不得覆盖新版本。私有原稿收件必须验证真实 SHA/服务端 GET 回读，未知收件结果必须先核对后提交。
+- 历史学习回放 `GET /v1/visual-scene-review/status` 在 `Training:EnableVisualSceneReview` 和独立默认关闭 `Training:EnableVisualMeshSceneReview` 同时开启才公布 static-mesh；`GET /v1/records/{recordGid}/questions/{questionGid}/visual-scene/static-mesh` 仅历史已交记录精确题版、冻结题面摘要、按时冻结人工复核、场景及网格 SHA 一致时读取。静态网格可在符合约束的已冻结历史里只读旋转/正交查看，不能重新学习当前题、实时修改或自动发布。旧 cube-net 合同不变。
+
+
+### 2026-12-27 09:15 原生权威签名来源补充
+
+新增独立默认关闭的 Training:EnablePrivateAndroidAuthoritativeRecordTransfers：普通不限时 v3/v4 源及目标分别需要开启才准入严格 Android v34 权威格式；status 公布 supportsAndroidAuthoritativeSource。要求 canonical android-private UUID 会话标识、真实空 submissionId（不造新值）、精确 privatePaper=true/privateSnapshotVersion=2 及全卷题GID顺序，真实四字段 settings、每题来源修订及冻结完整性。旧Web已支持的合法元数据不受额外gate影响；旧Rev0、错证、未冻结、缺页等仍严格拒绝。普通计时没有服务端权威截止证据，收图及可信重签的计时/矛盾时长预检拒绝；status显式 supportsTimedOrdinary=false。managed、题面复杂媒体、rubric及AI建议仍未支持。本轮SQLite/PG18.7定向8/8（Web v3/v4、Native v3/v4 正反证据），零失败/跳过。
+
+
+09:50 原生客户端真实补验：Android 实际系统签出并以同一ZIP导入独立目标（原生v34的合成权威源；v4 4题6/26待评1，源committed rev3）。目标取消0、确认1，同记录全4答及原稿SHA，精确重开预检已存在、禁止重复且无写。实际旧Downloads提供者未授权，用户明确同意备用 MediaStore 下载目录保存（16MiB上限、纯内存待发、无额外权限和自动重发）；后来有授权的系统共享文件提供者保存亦通过。正式双门禁仍关闭。
+
+
+### 2026-12-27 10:05 原生混合实际生产及复杂空间呈现
+
+普通不限时 P2 权威v2能力不变；新增独立Android端默认关闭 private_mixed_practice_native_enabled。仅支持真实下载且全卷冻结、至少一主观题、一客观单/多/判断题，整卷顺序与题源修订严格核对；主观实际原稿独立收件，客观选答无图入口，完整原稿/无待发才交卷；本地暂计不伪造中心 gradingSource，明确 /v1/grading/records/{gid}/run 确定性正式评分后才可走既有v4签出。真实原生GID 429ba9e3-21dd-446c-bf56-5c285f6b63a3，四题源rev1，实际中心6/26；真实API正式判分与独立目标v4签名迁移通过，源目标rev3与四答/原稿一致，无模型。普通限时、复杂rubric等仍不扩大允许范围。
+
+复杂空间历史回放API、人工复核、题版及SHA、冻结先于交卷、默认门禁不变。Web/桌面只在闭合简单正交凹柱（双层匹配/双盖完整/各侧墙闭合/深度可排序）与原凸体证明通过时提供实体呈现；开放、孔洞、任意非正交凹壳、材质/外部GLB、模糊深度回线框。真实Edge和Wails已核对上述行为，不改变服务端准入。
+
+
+10:34 补验：第二份真实原生混合GID 624da586-0f37-42fa-8283-e6c1c60f4e0b 由实际Android作答/重开恢复，确认交卷及实际原生报告→明确中心正式判分6/26后，用原生客户端真实签出同包 SHA d254c064…d85d9。独立目标预检不写、确认新增一条、重复只读、原稿/冻结源及全部四答相同；源目标rev3，模型0。原生专用申论已收件页采用既有 DELETE/PUT order 原子修订CAS、同一账号与冻结保护；实际MuMu1编辑/冻结原件查看、严格60s两项通过，冻结后编辑409。原生/Edge/真实Wails凸体与闭合正交凹柱呈现一致，无历史准入扩展。
+
+### 2026-12-27 14:38 非正交凹直柱客户端补验
+
+服务端静态网格权威历史题版、SHA及人工核对、门禁、冻结资料合同均不变。Android/Web/Wails 三端仅增加严格闭合的同环平行双层、斜边凹直柱实体证明，完整盖面和侧面、近接触拒绝、深度端点一致才消隐。开放/孔洞/任意偏移层/自交/不可靠深度与材质继续回原线框；三端实测0历史/业务写。原生十题不限时权威混合卷原图实际丢回执重连，首PUT实际一次、第二原稿一次，正式判分一次；签名v4独立目标幂等无重复，模型0。详 docs/62 第10节，默认门禁不变。
+### 2026-12-27 申论同账号三端联合验收
+
+同一隔离 Wails 内嵌 SQLite 中心，真实 Edge、Android MuMu1、Windows Wails 共用合成 owner 和 record GID；Web 写入文字后桌面实际写入新版本，原生本机草稿 CAS 冲突、核对重绑后重新确认保存。Android 系统选图明确上传两页，交卷后冻结清单、原稿 SHA256 一致；桌面人工确认 13.5/20 后两端读取。S3 选段笔记 rev1→2→3，S5 冻结材料两种来源独立卡片、Android again 仍即时到期（reviewCount +1），Wails known 两次后到期 0，Edge 读回。独立合成库仅 1 次尝试/记录/答案、2 卡、1 人工评分修订、0 AI 授权和任务。申论契约定向 13 通过、7 显式跳过（未启用额外环境）；未宣称本轮三端 PostgreSQL 联合通过。运行门禁未变。
+
+重跑发现并修复 Android 原稿上传确认与2秒轮询竞争；确认停留2300ms后再发送的两页真实验收及 S3/S5 完整回归均通过，新合成 GID 9a75e945-756a-4f6d-bbad-6bad0e1af9f2，人工评分13.5/20、笔记v3、两卡到期0，零模型/重复记录。
+
+
+#### 2026-12-27 严格模拟三端联合收件验证
+
+同一隔离 SQLite 中心/同账户/同 GID（9801049e-3464-4e9e-a55a-3a91f562fcd0），Android实际发起60秒整卷，Edge与Wails先后实际收件，Android确认第一题原稿。T+1.064s 中心冻结；第二题未收件页不计入答卷，迟到 PUT 与 DELETE 均409；第一题页与 frozenAnswerRev=1 不变。实际三端打开冻结原图，只读核验 records=1、attempts=1、answers=2、AI授权/作业0。未扩大契约、门禁、正式库或 PostgreSQL 验收范围。
+
+
+#### 2026-12-27 多来源、跨答卷到期队列真实分页
+
+隔离合成中心/同账号：真实 Edge/Wails/Android 创建三张人工确认评语摘录（含同题评语rev2→rev3及另一答卷），旧卡正文/摘要/版本不变，旧来源新创建409，精确重放无新增。其余30张由合成 API 规模种子从两个真实冻结材料段生成。三端实际 keyset 30+3/30+2，逐项核对唯一GID与有序笔记；已记住精确次日，再练一次仍即时到期。库2答卷、2尝试、33卡、AI授权/作业0。本轮不扩大 API、生产门禁或正式库范围。
+
+
+严格计时补验：真实 Edge/Wails 分别在只读轮询请求暂停期间明确保存文字，中心仍独立收件，轮询旧回执不影响 CAS。三端实际同GID 0d25ba0e-b3ae-42fb-b322-b9ab331ae92f 于截止后冻结，迟到 PUT/DELETE 409，未收到原稿不计，冻结已收原稿版次与SHA不变。无契约/时钟/门禁变更。
+
+
+### 2026-12-27 19:41 原生纯主观 v3 迁移补验
+
+Android v3 原生独立客户端补齐：复用签名交换界面及有界内存读取，另设 private_subjective_transfer_native_enabled（默认 false），使用 /v1/private-record-transfers 独立能力，确认 schema=3、pure-subjective-only、requiresServerGradeEvidence=false；v3 预检既有响应无 questions，按完整连续原稿组核对全部题数，不混用 v4。签出需 Android 权威源门禁，导入需独立服务端 v3 门禁、固定源公钥/明确账号映射、精确题卷、整包 SHA、冻结承诺与预检票据。v4、计时及其他拒绝边界不变；不自动评分或重发。
+
+
+### 2026-12-27 20:39 大包安全流式基础
+
+大包流式审计（20:39）：现有 v3/v4 服务端 101 MiB 归档上限（100 MiB 原稿+1 MiB包开销）不等于真正流式解析。请求端按64KiB读取但累积 MemoryStream 再 ToArray；PrivateAnswerPackage 的严格中央目录/本地头解析接受 byte[]，每页解析后保留原稿字节；整卷导出同样先收集 raw 页列表再生成完整 ZIP。后续须独立默认关闭的大包能力、全局内存/并发及临时空间预算、严格可寻址加密暂存与逐页验证/原子写入，保持现有 SHA、冻结承诺、固定源公钥、owner锁、票据、解压预算及幂等语义。此轮不扩大任何中心端点或正式能力。

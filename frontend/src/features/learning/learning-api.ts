@@ -130,6 +130,7 @@ export function normalizeLearningAnswer(rawValue: unknown, index = 0): LearningA
     gradingJson: content.gradingJson as LearningAnswer['gradingJson'],
     note: str(raw.note),
     userAnswer: str(raw.userAnswer),
+    privatePageCount:Math.max(0,num(raw.privatePageCount)),
     answerState: raw.answerStateJson ?? raw.answerState,
     correct: bool(raw.correct),
     partial: bool(raw.partial),
@@ -660,12 +661,13 @@ export const learningApi = {
 
   async submit(
     input: LearningSubmitInput,
-    opts: { persistLocal?: boolean } = {},
+    opts: { persistLocal?: boolean; privateExpectedPages?:Record<string,number> } = {},
   ): Promise<LearningSubmitResult> {
     const owner = offlineOwner()
     const recordGid = input.recordGid || `web-${input.clientSessionId.replace(/[^A-Za-z0-9_-]/g, '-')}`
     // 离线队列重放时已有本地记录。再次入队会让同一次交卷产生新的待上传项。
-    const canPersist = opts.persistLocal !== false && hasIndexedDb()
+    const privateMode=(input.record.session as {sourceKey?:string}|undefined)?.sourceKey==='private-paper'
+    const canPersist = !privateMode && opts.persistLocal !== false && hasIndexedDb()
     let persisted = false
     if (canPersist) {
       try {
@@ -692,14 +694,27 @@ export const learningApi = {
     }
     const s = session()
 
+    const verifyPrivateDone=(value:LearningRecord):boolean=>{
+      if(value.clientSessionId!==input.clientSessionId||value.sourceKey!=='private-paper')throw new Error('纸质答卷记录身份不一致，请人工核对。')
+      for(const original of input.answers){
+        const current=value.answers.find(a=>a.gid===str(original.questionGid))
+        if(!current)continue
+        if(current.userAnswer!==str(original.userAnswer)||current.position!==num(original.position) ||
+          (opts.privateExpectedPages?.[current.gid]!==undefined&&current.privatePageCount!==opts.privateExpectedPages[current.gid]))
+          throw new Error('纸质答卷或原稿冻结版本不一致，请核对服务端记录；不会自动覆盖。')
+      }
+      return input.answers.every(a=>value.answers.some(x=>x.gid===str(a.questionGid)))
+    }
     // 先读可避免「请求已成功但响应丢失」后再次以 baseRev=0 创建冲突或重复记录。
     let existing: LearningRecord | null = null
     try {
       existing = await remoteRecord(s, recordGid)
-    } catch {
+    } catch(error) {
+      if(privateMode&&(error as {status?:number})?.status!==404)throw error
       existing = null
     }
-    if (existing?.status === 'done' && (!existing.clientSessionId || existing.clientSessionId === input.clientSessionId)) {
+      if(privateMode&&existing&&(existing.clientSessionId!==input.clientSessionId||existing.sourceKey!=='private-paper'))throw new Error('Private answer record identity mismatch')
+    if (existing?.status === 'done' && (!existing.clientSessionId || existing.clientSessionId === input.clientSessionId) && (!privateMode||verifyPrivateDone(existing))) {
       await finishLocalSync(owner, recordGid, existing.rev, persisted)
       return { recordGid, rev: existing.rev, replayed: true }
     }
@@ -708,7 +723,8 @@ export const learningApi = {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt > 0) {
         try { existing = await remoteRecord(s, recordGid) } catch { /* 保留上次状态 */ }
-        if (existing?.status === 'done') {
+      if(privateMode&&existing&&(existing.clientSessionId!==input.clientSessionId||existing.sourceKey!=='private-paper'))throw new Error('Private answer record identity mismatch')
+        if (existing?.status === 'done' && (!privateMode||verifyPrivateDone(existing))) {
           await finishLocalSync(owner, recordGid, existing.rev, persisted)
           return { recordGid, rev: existing.rev, replayed: true }
         }
@@ -726,7 +742,7 @@ export const learningApi = {
       for (const answer of input.answers) {
         // 已由 Server 确认的题目不再上行旧自评分；原始答案也不会被批改流程改写。
         const questionGid = str(answer.questionGid)
-        if (confirmed.has(questionGid)) continue
+        if (confirmed.has(questionGid)||(privateMode&&existing?.status==='done'&&existing.answers.some(a=>a.gid===questionGid))) continue
         items.push({
           entity: 'record_answer',
           gid: questionGid,
@@ -775,7 +791,9 @@ export const learningApi = {
           throw error
         }
         const recordResult = results[0]
-        const rev = Number(recordResult?.rev ?? baseRev + 1)
+        const verified=privateMode?await remoteRecord(s,recordGid):null
+        if(verified&&(verified.status!=='done'||!verifyPrivateDone(verified)))throw new Error('纸质答卷收件或成绩尚未完整确认，请重试同一冻结答卷。')
+        const rev = Number(verified?.rev??recordResult?.rev ?? baseRev + 1)
         await finishLocalSync(owner, recordGid, rev, persisted)
         return { recordGid, rev, replayed: false }
       } catch (error) {

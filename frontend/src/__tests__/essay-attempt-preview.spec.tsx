@@ -1,0 +1,90 @@
+import {afterEach,beforeEach,expect,it,vi} from 'vitest'
+import {flushPromises,mount} from '@vue/test-utils'
+import * as server from '../shared/api/server-api'
+import EssayAttemptPreview from '../components/editor/EssayAttemptPreview'
+const initial=()=>({
+ attempt:{recordGid:'r',revision:1,mode:'simulation',state:'active',deadlineAt:130000,serverNow:10000,canReceive:true,submitted:false},
+ questions:[{questionGid:'q1',position:0,stem:'Public stem',material:'Public material',kind:'summary',minWords:0,maxWords:300,fullCentipoints:2000}],
+ drafts:[] as {questionGid:string;text:string;revision:number;receivedAt:number}[],
+})
+beforeEach(()=>{vi.spyOn(server,'loadServerSession').mockReturnValue({baseUrl:'https://example.test',identifier:'qa',accountId:'qa',token:'synthetic',expiresAt:0})})
+afterEach(()=>{vi.restoreAllMocks()})
+it('shows only frozen question/material, explicitly receives text then submits, never sends unsaved text',async()=>{
+ const remote=initial()
+ const call=vi.spyOn(server,'request').mockImplementation(async(_,path,init)=>{
+  if(init?.method==='PUT'){const body=JSON.parse(String(init.body));expect(body).toEqual({baseAttemptRev:1,baseRev:0,text:'Manual text'});remote.drafts=[{questionGid:'q1',text:'Manual text',revision:1,receivedAt:10001}];return {draftRev:1,receivedAt:10001}}
+  if(init?.method==='POST'){expect(JSON.parse(String(init.body))).toEqual({baseAttemptRev:1});remote.attempt={...remote.attempt,state:'submitted',submitted:true,canReceive:false,revision:3};return remote.attempt}
+  expect(path.endsWith('/drafts')).toBe(true);return structuredClone(remote)
+ })
+ const w=mount(EssayAttemptPreview,{props:{recordGid:'r'}});await flushPromises()
+ const button=(name:string)=>w.findAll('button').find(b=>b.text()===name)!
+ expect(w.text()).toContain('Public material');expect(w.text()).toContain('Public stem')
+ expect(w.text()).toContain('02:00')
+ await w.get('textarea').setValue('Manual text')
+ expect(button('交卷并冻结').attributes('disabled')).toBeDefined()
+ expect(call.mock.calls.filter(c=>c[2]?.method==='PUT')).toHaveLength(0)
+ await button('保存文字').trigger('click');await flushPromises()
+ expect(button('交卷并冻结').attributes('disabled')).toBeUndefined()
+ await button('交卷并冻结').trigger('click');await flushPromises()
+ expect(w.text()).toContain('已交卷');expect(w.get('textarea').attributes('disabled')).toBeDefined()
+ expect(call.mock.calls.some(c=>c[1]==='/v1/editor/essay-attempts/r/submit')).toBe(true)
+ w.unmount()
+})
+it('uses identical private page id, bytes and order on explicit retry after lost receipt',async()=>{
+ const empty={revision:0,expectedPages:0,missingPages:[],frozenAt:0,frozenAnswerRev:0,answerFingerprint:'',questionFingerprint:'test',pages:[]}
+ vi.spyOn(server,'request').mockImplementation(async()=>initial())
+ vi.spyOn(server,'privateAnswerManifest').mockResolvedValue(empty)
+ const upload=vi.spyOn(server,'uploadPrivatePage').mockRejectedValueOnce(new Error('网络中断')).mockImplementationOnce(async(_s,_r,_q,id)=>({...empty,revision:1,expectedPages:1,pages:[{pageId:id,order:1,sha256:'4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a',contentType:'image/png',byteLength:1,receivedAt:10001}]}))
+ const w=mount(EssayAttemptPreview,{props:{recordGid:'r'}});await flushPromises()
+ const button=(name:string)=>w.findAll('button').find(b=>b.text()===name)!
+ await button('读取原稿清单').trigger('click');await flushPromises()
+ const file=new File([new Uint8Array([1])],'synthetic.png',{type:'image/png'})
+ const input=w.get('input[type=file]');Object.defineProperty(input.element,'files',{value:[file],configurable:true})
+ await input.trigger('change');await flushPromises()
+ await vi.waitFor(()=>expect(upload).toHaveBeenCalledTimes(1))
+ expect(button('交卷并冻结').attributes('disabled')).toBeDefined()
+ await button('重试同一原稿').trigger('click');await flushPromises()
+ await vi.waitFor(()=>expect(upload).toHaveBeenCalledTimes(2))
+ expect(upload.mock.calls[1].slice(1)).toEqual(upload.mock.calls[0].slice(1))
+ expect(w.text()).toContain('有效 1/1 页')
+ w.unmount()
+})
+it('does not drop an explicit strict save during a read-only poll or apply its stale response',async()=>{
+ vi.useFakeTimers()
+ const remote=initial()
+ let release:(v:unknown)=>void=()=>{};let hold=false
+ const call=vi.spyOn(server,'request').mockImplementation(async(_,path,init)=>{
+  if(init?.method==='PUT'){expect(JSON.parse(String(init.body))).toEqual({baseAttemptRev:1,baseRev:0,text:'before cutoff'});remote.drafts=[{questionGid:'q1',text:'before cutoff',revision:1,receivedAt:11000}];return {draftRev:1,receivedAt:11000}}
+  if(path.endsWith('/drafts')&&hold){hold=false;return new Promise(r=>{release=r})}
+  return structuredClone(remote)
+ })
+ const w=mount(EssayAttemptPreview,{props:{recordGid:'r'}})
+ try{
+  await flushPromises();await w.get('textarea').setValue('before cutoff')
+  hold=true;await vi.advanceTimersByTimeAsync(2000);expect(hold).toBe(false)
+  await w.findAll('button').find(b=>b.text()==='保存文字')!.trigger('click');await flushPromises()
+  expect(call.mock.calls.filter(c=>c[2]?.method==='PUT')).toHaveLength(1)
+  expect(w.get('textarea').element.value).toBe('before cutoff')
+  release(initial());await flushPromises()
+  expect(w.get('textarea').element.value).toBe('before cutoff')
+  expect(w.text()).toContain('服务器已接收文字')
+ }finally{w.unmount();vi.useRealTimers()}
+})
+it('server deadline still rejects a strict save when a poll is outstanding, preserving unsent text without retry',async()=>{
+ vi.useFakeTimers()
+ const remote=initial();let hold=false;let release:(v:unknown)=>void=()=>{}
+ const call=vi.spyOn(server,'request').mockImplementation(async(_,path,init)=>{
+  if(init?.method==='PUT'){remote.attempt={...remote.attempt,serverNow:remote.attempt.deadlineAt,state:'submitted',canReceive:false,submitted:true,revision:2};throw new server.ServerRequestError('已截止',409)}
+  if(path.endsWith('/drafts')&&hold){hold=false;return new Promise(r=>{release=r})}
+  return structuredClone(remote)
+ })
+ const w=mount(EssayAttemptPreview,{props:{recordGid:'r'}})
+ try{
+  await flushPromises();await w.get('textarea').setValue('unreceived local')
+  hold=true;await vi.advanceTimersByTimeAsync(2000);expect(hold).toBe(false)
+  await w.findAll('button').find(b=>b.text()==='保存文字')!.trigger('click');await flushPromises()
+  release(initial());await flushPromises();await vi.advanceTimersByTimeAsync(4000)
+  expect(call.mock.calls.filter(c=>c[2]?.method==='PUT')).toHaveLength(1)
+  expect(w.text()).toContain('已交卷');expect(w.text()).toContain('unreceived local');expect(w.get('textarea').attributes('disabled')).toBeDefined()
+ }finally{w.unmount();vi.useRealTimers()}
+})

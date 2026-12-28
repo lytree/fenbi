@@ -10,6 +10,8 @@
     <style name="PlatformAlertBase" parent="android:Theme.Material.Light.Dialog.Alert" />
 
     <style name="Theme.QBank" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:buttonStyle">@style/FbCompactAction</item>
+        <item name="materialButtonStyle">@style/FbGhostButton</item>
         <item name="colorSurface">@color/fb_card_bg</item>
         <item name="colorOnSurface">@color/fb_text_title</item>
         <item name="colorOnPrimary">@color/fb_text_on_primary</item>

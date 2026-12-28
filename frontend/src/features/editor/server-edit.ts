@@ -58,7 +58,7 @@ function difficultyOf(value: string | number | undefined): number {
   return Number.isFinite(n) ? n : 0
 }
 
-function mapQuestion(q: ServerQuestion): Question {
+function mapQuestion(q: ServerQuestion, enclosingPaperGid?:string): Question {
   const id = idOfGid(q.gid)
   questionGidById.set(id, q.gid)
   return {
@@ -92,12 +92,13 @@ function mapQuestion(q: ServerQuestion): Question {
     disabled: !!q.disabled,
     note: '',
     serverGid: q.gid,
+    ...(Number.isSafeInteger(q.rev)&&q.rev>0&&(q.paperGid||enclosingPaperGid)&&(!q.paperGid||!enclosingPaperGid||q.paperGid===enclosingPaperGid)?{serverQuestionRev:q.rev,serverQuestionPaperGid:q.paperGid||enclosingPaperGid}:{}),
   } as Question
 }
 
 /** 离线包安装时复用同一套服务端题面映射，避免在线/离线题型解释不一致。 */
-export function mapServerQuestion(q: ServerQuestion): Question {
-  return mapQuestion(q)
+export function mapServerQuestion(q: ServerQuestion, enclosingPaperGid?:string): Question {
+  return mapQuestion(q,enclosingPaperGid)
 }
 
 function mapPaperSummary(p: ServerPaperSummary, setId: number): SetPaperInfo {
@@ -204,7 +205,7 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
     paperRev.set(summary.gid, detail.rev)
     for (const q of detail.questions) questionRev.set(q.gid, q.rev ?? 0)
     questionCount += detail.questions.filter((q) => !q.disabled).length
-    missing += detail.questions.filter((q) => !q.disabled && !q.answer.trim()).length
+    missing += detail.questions.filter((q) => !q.disabled && q.type !== 'subjective' && !q.answer.trim()).length
     sheets.push({
       id: idOfGid(summary.gid),
       name: detail.name,
@@ -216,7 +217,7 @@ export async function loadServerPaper(setId: number): Promise<PaperResponse> {
       contentRev: detail.contentRev,
       durationMin: detail.durationMin,
       totalScore: detail.totalScore,
-      questions: detail.questions.map(mapQuestion),
+      questions: detail.questions.map(q=>mapQuestion(q,detail.gid)),
       serverGid: summary.gid,
     } as Sheet)
   }

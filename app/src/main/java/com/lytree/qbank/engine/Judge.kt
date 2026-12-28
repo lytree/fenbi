@@ -2,14 +2,11 @@ package com.lytree.qbank.engine
 
 import com.lytree.qbank.data.model.AnswerResult
 import com.lytree.qbank.data.model.AnswerState
-import com.lytree.qbank.data.model.GradingMode
-import com.lytree.qbank.data.model.GradingSpec
 import com.lytree.qbank.data.model.NumberSpec
 import com.lytree.qbank.data.model.Question
 import com.lytree.qbank.data.model.QuestionType
 import com.lytree.qbank.data.model.ResponseSpec
 import com.lytree.qbank.data.model.ReviewStatus
-import org.json.JSONObject
 import kotlin.math.abs
 
 /**
@@ -25,7 +22,7 @@ data class Policy(
     val uncertainPartialRatio: Double = 0.5,
     /** 填空题：漏填部分是否给部分分；关闭时只有全对才得分 */
     val fillPartial: Boolean = true,
-    /** 仅用于用户显式启用的“按要点自动计分”；默认关闭，不作为 AI/语义评分。 */
+    /** 仅保留旧配置可读性；新主观题不会使用该设置自动给分。 */
     val subjectivePartial: Boolean = false,
     /** 判断题是否允许"对/错/√/×"多种写法 */
     val judgeLenient: Boolean = true,
@@ -42,30 +39,10 @@ data class Policy(
 /** 判题引擎：选择保持历史口径；复杂响应使用结构化 payload；主观题默认人工确认。 */
 object Judge {
 
+    // Subjective answers are advisory/manual review even without a reference or rubric.
     fun hasStandard(q: Question): Boolean =
-        q.answer.isNotBlank() || (q.type == QuestionType.SUBJECTIVE &&
-            (q.keywords.isNotBlank() || hasCompleteRubric(q)))
-
-    private fun hasCompleteRubric(q: Question): Boolean = runCatching {
-        if (!q.score.isFinite() || q.score <= 0.0) return false
-        val rows = JSONObject(q.gradingJson).optJSONArray("rubric") ?: return false
-        if (rows.length() !in 1..80) return false
-        val ids = mutableSetOf<String>()
-        var total = 0.0
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: return false
-            val id = (row.opt("id") as? String)?.trim().orEmpty()
-            val text = (row.opt("text") as? String)?.trim().orEmpty().ifBlank {
-                (row.opt("label") as? String)?.trim().orEmpty()
-            }
-            val max = (row.opt("maxScore") as? Number)?.toDouble() ?: return false
-            if (id.isBlank() || id.length > 160 || !ids.add(id) || text.isBlank() ||
-                text.length > 4000 || !max.isFinite() || max <= 0.0) return false
-            total += max
-        }
-        abs(total - q.score) <= 1e-7
-    }.getOrDefault(false)
-
+        if (q.type == QuestionType.SUBJECTIVE) q.score.isFinite() && q.score > 0.0
+        else q.answer.isNotBlank()
     fun judge(
         q: Question,
         userAnswer: String,
@@ -86,7 +63,7 @@ object Judge {
             QuestionType.UNCERTAIN -> judgeChoice(q, ua, full, policy, multi = null, state)
             QuestionType.TRUE_FALSE -> judgeTrueFalse(q, ua, full, policy, state)
             QuestionType.FILL -> judgeFill(q, ua, full, policy, state)
-            QuestionType.SUBJECTIVE -> judgeSubjective(q, ua, full, policy, state)
+            QuestionType.SUBJECTIVE -> judgeSubjective(q, ua, full, state)
             QuestionType.MATCH -> judgeMatch(q, ua, full, policy, state)
             QuestionType.ORDER -> judgeOrder(q, ua, full, policy, state)
         }
@@ -289,23 +266,8 @@ object Judge {
         q: Question,
         ua: String,
         full: Double,
-        policy: Policy,
         state: AnswerState?
     ): AnswerResult {
-        val grading = GradingSpec.fromJson(q.gradingJson)
-        val explicitKeywordAuto = grading?.mode == GradingMode.AUTO &&
-            grading.keywordHintsOnly == false && policy.subjectivePartial
-        if (explicitKeywordAuto && ua.isNotBlank()) {
-            // 只有题目显式允许 AUTO 且用户开启按要点计分时才生成自动分。
-            // 默认/未声明 keywordHintsOnly=true 时，关键词只作提示，最终仍由人工确认。
-            val kws = q.keywords.split(';', '；', ',', '，', '|')
-                .map { it.trim() }.filter { it.isNotEmpty() }
-            if (kws.isNotEmpty()) {
-                val text = normalizeText(ua)
-                val hit = kws.count { text.contains(normalizeText(it)) }
-                return proportionalResult(q, ua, full, hit, kws.size, true, state)
-            }
-        }
         if (ua.isBlank()) {
             return AnswerResult(q, ua, 0.0, full, false, false, answerState = state)
         }

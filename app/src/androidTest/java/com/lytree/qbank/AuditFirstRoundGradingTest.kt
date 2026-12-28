@@ -52,7 +52,7 @@ class AuditFirstRoundGradingTest {
         assertFalse(a.partial)
         assertEquals(2.0, Judge.judge(multi, "A", Policy(multiPartial = true)).earned, 0.001)
         assertTrue(Judge.hasStandard(essay))
-        assertFalse(Judge.hasStandard(essay.copy(gradingJson = rubric.replace("10", "9"))))
+        assertTrue(Judge.hasStandard(essay.copy(gradingJson = rubric.replace("10", "9"))))
         assertFalse(b.pending)
         assertTrue(b.pendingReview)
         assertNull(b.selfEarned)

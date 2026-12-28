@@ -41,7 +41,7 @@ class AiBatchGraderTest {
     )
 
     @Test
-    fun planner_excludes_empty_handwriting_missing_reference_confirmed_and_existing_ai() {
+    fun planner_allows_missing_reference_but_skips_empty_and_confirmed() {
         val plan = AiBatchPlanner.plan(
             listOf(
                 result(1),
@@ -52,12 +52,12 @@ class AiBatchGraderTest {
             ),
             includeSharedMaterial = false
         )
-        assertEquals(listOf(1L, 5L), plan.items.map { it.result.question.id })
-        assertEquals(setOf(2L, 3L), plan.skipped.map { it.first }.toSet())
+        assertEquals(listOf(1L, 3L, 5L), plan.items.map { it.result.question.id })
+        assertEquals(setOf(2L), plan.skipped.map { it.first }.toSet())
     }
 
     @Test
-    fun runner_is_serial_and_stops_after_failure_without_next_request() = runBlocking {
+    fun runner_is_serial_records_failure_and_continues_independent_items() = runBlocking {
         var active = 0
         var maxActive = 0
         val requested = mutableListOf<Long>()
@@ -79,9 +79,9 @@ class AiBatchGraderTest {
         )
         val report = runner.run(plan)
         assertEquals(1, maxActive)
-        assertEquals(listOf(1L, 2L), requested)
-        assertEquals(listOf(1L), saved)
-        assertEquals(1, report.succeeded)
+        assertEquals(listOf(1L, 2L, 3L), requested)
+        assertEquals(listOf(1L, 3L), saved)
+        assertEquals(2, report.succeeded)
         assertEquals(2L, report.failedQuestionId)
         assertTrue(report.error is AiServerError)
     }

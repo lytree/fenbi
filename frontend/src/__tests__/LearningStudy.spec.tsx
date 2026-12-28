@@ -100,6 +100,9 @@ describe('LearningStudy 学习中心', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('学习中心')
+    expect(wrapper.find('.dp-card').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('今日计划')
+    expect(wrapper.text()).toContain('今日学习')
     expect(wrapper.findAll('[role="tab"]').map((button) => button.text())).toEqual(['概览', '成绩'])
     expect(wrapper.text()).not.toContain('待复习')
     expect(wrapper.get('.ls-stat').text()).toContain('5')

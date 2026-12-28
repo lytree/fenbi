@@ -1,5 +1,6 @@
 import { useActionMenu, nativeEditing, suppressContext, type Action } from './components/common/action-menu'
-import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { editorIconLabel } from './components/editor/EditorActionIcon'
+import { defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorHeader, PaperContext, EditorActions, PaperLibrary, reviewPaperPublish, reviewWorkspacePublish } from './components/editor/EditorV2Header'
 import FocusedQuestionEditor from './components/editor/FocusedQuestionEditor'
 import TaskCenter from './components/system/TaskCenter'
@@ -11,6 +12,7 @@ import QuestionList from './components/editor/QuestionList'
 import GroupBoard from './components/editor/GroupBoard'
 import AnswerPane from './components/editor/AnswerPane'
 import PreviewPane from './components/editor/PreviewPane'
+import PaperPreviewPage from './components/editor/PaperPreviewPage'
 import RecordsPane from './components/records/RecordsPane'
 import ToolDialog from './components/layout/ToolDialog'
 import ModalHost from './components/layout/ModalHost'
@@ -114,6 +116,17 @@ export default defineComponent({
     const continuousMode = ref(false)
     // 用 <= 和样式里的 @media (max-width: 1180px) 对齐：正好 1180 时那边会把预览变成浮层，
     // 不如这里先收起来，免得一进页面就被浮层盖住半个编辑区
+    const wholePreviewOpen = ref(false)
+    let wholePreviewTrigger: HTMLElement | null = null
+    const openWholePreview = () => {
+      if (!currentSheet()) return
+      wholePreviewTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      wholePreviewOpen.value = true
+    }
+    const closeWholePreview = () => {
+      wholePreviewOpen.value = false
+      void nextTick(() => { wholePreviewTrigger?.focus({ preventScroll: true }); wholePreviewTrigger = null })
+    }
     const previewHidden = ref(true)
     const previewSize=ref('auto')
     let previewManual: boolean | null = true
@@ -324,6 +337,11 @@ export default defineComponent({
 
     const onKeydown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
+      // 原生模态阻止背景点击，但 window 快捷键仍会收到事件；防止校样时误新增/保存题目。
+      if (wholePreviewOpen.value) {
+        if (mod && (e.key.toLowerCase() === 's' || e.shiftKey && e.key.toLowerCase() === 'n')) e.preventDefault()
+        return
+      }
       if (taskActive.value && mod && ['s','n'].includes(e.key.toLowerCase())) { e.preventDefault(); return }
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault()
@@ -438,7 +456,7 @@ export default defineComponent({
       <div class="app-root v2-workbench wb-shell" data-module={taskActive.value?"tasks":"paper"} onContextmenu={suppressContext}>
         <EditorHeader statsActive={statsActive.value&&showHome.value&&!taskActive.value} onStats={openStats} taskActive={taskActive.value} onTask={v=>{taskActive.value=v;if(v)flushDraft()}} onPaperHome={()=>{statsActive.value=false;showHome.value=true;setsOpen.value=false;setPreviewHidden(true)}} onRecords={()=>onRailPane("records")}/>
         <TaskCenter key="tasks" ref={taskCenter} active={taskActive.value} onReturnEditor={()=>taskActive.value=false}/>
-        {!home&&<PaperContext onBack={()=>{flushDraft();statsActive.value=false;showHome.value=true;setsOpen.value=false;setPreviewHidden(true)}} onPreview={()=>{state.pane="preview";setPreviewHidden(false)}}/>}
+        {!home&&<PaperContext onBack={()=>{flushDraft();statsActive.value=false;showHome.value=true;setsOpen.value=false;setPreviewHidden(true)}} onPreview={()=>{state.pane="preview";setPreviewHidden(false)}} onWholePreview={openWholePreview}/>}
 
         <main
           class={[
@@ -514,13 +532,13 @@ export default defineComponent({
                           <option value="all">全库</option>
                         </select>
                         <button type="button" class="ghost sm v4-tools-toggle" aria-expanded={mobileEditorTools.value} onClick={()=>mobileEditorTools.value=!mobileEditorTools.value}>{mobileEditorTools.value?"收起工具":"工具 ⋯"}</button>
-                        <button class="ghost sm wb-filter-trigger" onClick={()=>filterDialog.value?.showModal()}>筛选条件{filtersActive()?" · 已启用":""}</button>
-                        <button class="ghost sm v4-secondary-tools" aria-label="题目工具" onClick={e=>context.open(e,[
+                        <button class={["ghost sm wb-filter-trigger ed-icon-only",filtersActive()&&"on"]} title={filtersActive()?"筛选条件 · 已启用":"筛选条件"} aria-label={filtersActive()?"筛选条件 · 已启用":"筛选条件"} aria-pressed={filtersActive()} onClick={()=>filterDialog.value?.showModal()}>{editorIconLabel("filter",filtersActive()?"筛选条件 · 已启用":"筛选条件")}</button>
+                        <button class="ghost sm v4-secondary-tools ed-icon-only" title="题目工具" aria-label="题目工具" onClick={e=>context.open(e,[
                           {label:continuousMode.value?"单题编辑":"连续编辑",run:()=>{state.view="list";tableMode.value=false;continuousMode.value=!continuousMode.value}},
                           {label:"批量粘贴",disabled:!state.paper,run:openPasteDialog},
                           {label:"导入文件",disabled:!state.paper,run:()=>{(document.getElementById("file-import") as HTMLInputElement|null)?.click()}},
                           {label:"查重",disabled:!state.paper,run:()=>openTool("dedupe")}
-                        ])}>更多 ⋯</button>
+                        ])}>{editorIconLabel("more","更多 ⋯")}</button>
                         <button class="primary sm v4-secondary-tools" disabled={!state.paper} onClick={()=>addQuestion()}>＋ 新题</button>
                     {searchUi.scope === 'paper' && state.paper && <div class={["ws-line wb-inline-batch",!chosen.length&&"v4-secondary-tools"]}>
                       <select aria-label="题目显示状态" v-model={state.visibilityFilter}>
@@ -781,6 +799,7 @@ export default defineComponent({
         <Toast />
         <LessonPlayer />
 
+        {wholePreviewOpen.value && <PaperPreviewPage onClose={closeWholePreview} />}
         <input
           id="file-image"
           type="file"

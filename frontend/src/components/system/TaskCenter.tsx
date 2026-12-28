@@ -1,8 +1,10 @@
+import {confirmGradingAction} from '../../features/editor/grading-confirmation'
 import { computed, defineComponent, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, type CatalogRow } from '../layout/WorkbenchParts'
 import ImportPane from '../editor/ImportPane'
 import GradingPane from '../grading/GradingPane'
 import { loadServerSession, serverAiJobs, serverAiJobAction, type AiJob } from '../../shared/api/server-api'
+import { retryGradeJob } from '../../features/editor/grading-dispatch'
 import RecordsPane from '../records/RecordsPane'
 import { jobStatusText, visibleEditorJobs, type EditorJobStatus } from '../../features/editor/editor-jobs'
 type TaskKey='import'|'grading'|'records'
@@ -33,9 +35,10 @@ export default defineComponent({
    }
    const act=async(j:AiJob,action:'cancel'|'retry')=>{
       const s=loadServerSession();if(!s||serverBusy.value)return
-      if(!window.confirm(action==='cancel'?'取消尚未开始的题目？已生成的结果不会撤销。':'仅重试未成功且作答版本未变化的题目，可能再次调用 AI。继续？'))return
+      if(action==='cancel'&&!await confirmGradingAction('取消尚未开始的题目？已生成的结果不会撤销。'))return
+      if(serverBusy.value||loadServerSession()?.token!==s.token||loadServerSession()?.baseUrl!==s.baseUrl)return
       serverBusy.value=true
-      try{await serverAiJobAction(s,j.jobId,action);await load()}
+      try{if(action==='cancel')await serverAiJobAction(s,j.jobId,'cancel');else await retryGradeJob(s,j);await load()}
       catch(e){serverError.value=e instanceof Error?e.message:'操作结果未确认，请刷新核对'}
       finally{serverBusy.value=false}
    }
@@ -64,7 +67,7 @@ export default defineComponent({
            <header><b>任务详情</b><button onClick={()=>focusedJob.value=''} aria-label="关闭任务详情">×</button></header>
            {aiJob.value?<div class="v4-task-inspector-body"><span class="wb-status">服务端持久任务</span><h3>AI 批改</h3><p>{jobStatusText(aiState(aiJob.value))} · {finished(aiJob.value)} / {aiJob.value.items.length} 题</p><progress max={aiJob.value.items.length||1} value={finished(aiJob.value)}/><p>AI 建议不等于人工最终成绩。</p>
              {aiJob.value.items.some(x=>x.state==='queued')&&<button disabled={serverBusy.value} onClick={()=>void act(aiJob.value!,'cancel')}>取消未开始题目</button>}
-             {aiJob.value.items.some(x=>['failed','cancelled','interrupted'].includes(x.state))&&<button disabled={serverBusy.value} onClick={()=>void act(aiJob.value!,'retry')}>重试未成功</button>}
+             {aiJob.value.items.some(x=>['failed','interrupted'].includes(x.state))&&<button disabled={serverBusy.value} onClick={()=>void act(aiJob.value!,'retry')}>重试未成功</button>}
              <details><summary>逐题状态</summary><ol>{aiJob.value.items.map(x=><li key={x.id}>{x.questionGid.slice(0,12)} · {itemLabel[x.state]||x.state} {x.errorCode||''} · {x.attempts} 次</li>)}</ol></details>
              <button onClick={()=>select('grading')}>打开人工批改</button>
            </div>:localJob.value?<div class="v4-task-inspector-body"><span class="wb-status muted">仅本次会话</span><h3>{localJob.value.label}</h3><p>{jobStatusText(localJob.value.status)}</p><p>{localJob.value.scope}</p><p>{localJob.value.detail}</p><p>未确认写入先回原工作区核对，不自动重复提交。</p><button onClick={()=>{const j=localJob.value;if(j?.kind==='import'||j?.kind==='grading')select(j.kind);else emit('returnEditor')}}>打开原工作区</button></div>:null}

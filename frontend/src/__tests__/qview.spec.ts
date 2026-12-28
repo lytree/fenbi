@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   answerText, gridHtml, materialCardHtml, materialGroupHtml, materialHeadHtml,
-  normKeys, noteActionHtml, optionListHtml, writeZoneHtml,
+  questionLabel, normKeys, noteActionHtml, optionListHtml, writeZoneHtml,
 } from '../shared/render/qview'
 
 /**
@@ -16,6 +16,14 @@ const OPTS = (keys: string[], texts?: string[]) => ({
 })
 
 describe('题型渲染 · 选项', () => {
+  it('残留的选择项不改变非选择题渲染，主观子类仅修饰主观题', () => {
+    for (const type of ['fill','match','order','subjective']) {
+      expect(optionListHtml({...OPTS(['A','B']), type})).toBe('')
+    }
+    const responseJson = JSON.stringify({taskKind:'proof'})
+    expect(questionLabel({type:'subjective',responseJson},'主观题')).toBe('证明')
+    expect(questionLabel({type:'multi',responseJson},'多选题')).toBe('多选题')
+  })
   it('单选：圆徽标、不带 multi / tf 类', () => {
     const html = optionListHtml(OPTS(['A', 'B', 'C', 'D']))
     expect(html).toContain('class="pv-opts"')

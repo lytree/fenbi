@@ -32,6 +32,118 @@ public static class DatabaseSetup
     {
         db.Database.EnsureCreated();
         db.Database.ExecuteSqlRaw(StudyRestoreGeneration.Schema);
+        // G2/G3 private authored visual scenes; no ordinary content sync or answer writes.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS visual_scene_drafts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                question_gid TEXT NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL,
+                question_rev INTEGER NOT NULL, question_fingerprint TEXT NOT NULL,
+                scene_json TEXT NOT NULL, scene_hash TEXT NOT NULL, updated_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id,question_gid,kind)
+            );
+            CREATE TABLE IF NOT EXISTS visual_scene_versions(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                question_gid TEXT NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL,
+                question_rev INTEGER NOT NULL, question_fingerprint TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL, snapshot_hash TEXT NOT NULL, published_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id,question_gid,kind,revision)
+            );
+            """);
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS essay_study_drafts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                record_gid TEXT NOT NULL, question_gid TEXT NOT NULL,
+                config_revision INTEGER NOT NULL, config_hash TEXT NOT NULL, revision INTEGER NOT NULL,
+                payload_json TEXT NOT NULL, updated_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id,record_gid,question_gid)
+            );
+            """);
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS essay_recitation_cards(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                gid TEXT NOT NULL, record_gid TEXT NOT NULL, question_gid TEXT NOT NULL,
+                config_revision INTEGER NOT NULL, config_hash TEXT NOT NULL,
+                source_kind TEXT NOT NULL, source_ref TEXT NOT NULL, source_revision INTEGER NOT NULL,
+                source_hash TEXT NOT NULL, kind TEXT NOT NULL, excerpt TEXT NOT NULL, note TEXT NOT NULL,
+                queued BOOLEAN NOT NULL, next_review_at BIGINT NOT NULL, review_count INTEGER NOT NULL,
+                last_action TEXT NOT NULL, revision INTEGER NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id,gid)
+            );
+            """);
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS ix_essay_recitation_record ON essay_recitation_cards(account_id,record_gid,question_gid);");
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS essay_answer_drafts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                record_gid TEXT NOT NULL, question_gid TEXT NOT NULL, text TEXT NOT NULL,
+                revision INTEGER NOT NULL, received_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id,record_gid,question_gid)
+            );
+            """);
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS essay_attempts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                record_gid TEXT NOT NULL, client_start_id TEXT NOT NULL,
+                paper_gid TEXT NOT NULL, config_revision INTEGER NOT NULL, config_hash TEXT NOT NULL,
+                mode TEXT NOT NULL, selection_json TEXT NOT NULL, request_hash TEXT NOT NULL,
+                started_at BIGINT NOT NULL, deadline_at BIGINT NOT NULL, state TEXT NOT NULL,
+                locked_at BIGINT NOT NULL, lock_reason TEXT NOT NULL, revision INTEGER NOT NULL,
+                PRIMARY KEY(account_id,record_gid)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_essay_attempt_start ON essay_attempts(account_id,client_start_id);
+            """);
+        // Private original binaries are isolated from ordinary media and JSON sync; both providers.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS private_answer_page_sets(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                record_gid TEXT NOT NULL REFERENCES records(gid) ON DELETE CASCADE,
+                question_gid TEXT NOT NULL, revision INTEGER NOT NULL,
+                question_fingerprint TEXT NOT NULL, expected_pages INTEGER NOT NULL,
+                frozen_at BIGINT NOT NULL, frozen_answer_rev INTEGER NOT NULL,
+                answer_fingerprint TEXT NOT NULL, updated_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id,record_gid,question_gid)
+            );
+            """);
+        // Type name differs by provider; no user input reaches this SQL.
+        var privateBinaryType = db.Database.IsNpgsql() ? "BYTEA" : "BLOB";
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS private_answer_pages(
+                account_id TEXT NOT NULL, record_gid TEXT NOT NULL, question_gid TEXT NOT NULL,
+                page_id TEXT NOT NULL, page_order INTEGER NOT NULL, content_type TEXT NOT NULL,
+                sha256 TEXT NOT NULL, byte_length BIGINT NOT NULL, received_at BIGINT NOT NULL,
+                removed_at BIGINT NOT NULL, original PRIVATE_BINARY_TYPE NOT NULL,
+                PRIMARY KEY(account_id,record_gid,question_gid,page_id),
+                FOREIGN KEY(account_id,record_gid,question_gid)
+                  REFERENCES private_answer_page_sets(account_id,record_gid,question_gid) ON DELETE CASCADE
+            );
+            """.Replace("PRIVATE_BINARY_TYPE", privateBinaryType));
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS private_answer_transfer_receipts(
+                account_id TEXT NOT NULL, record_gid TEXT NOT NULL, question_gid TEXT NOT NULL,
+                source_center_id TEXT NOT NULL, source_account_id TEXT NOT NULL,
+                source_key_fingerprint TEXT NOT NULL, target_center_id TEXT NOT NULL,
+                commitment_fingerprint TEXT NOT NULL, package_sha256 TEXT NOT NULL,
+                signed_payload_base64 TEXT NOT NULL, signature_base64 TEXT NOT NULL,
+                public_key_pem TEXT NOT NULL, introduced_commitment INTEGER NOT NULL, imported_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id, record_gid, question_gid),
+                FOREIGN KEY(account_id,record_gid,question_gid)
+                  REFERENCES private_answer_page_sets(account_id,record_gid,question_gid) ON DELETE CASCADE
+            );
+            """);
+        // S1 private editor-only essay drafts and immutable snapshots, both providers.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS essay_configuration_drafts(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                paper_gid TEXT NOT NULL, revision INTEGER NOT NULL, paper_rev INTEGER NOT NULL,
+                paper_content_rev INTEGER NOT NULL, configuration_json TEXT NOT NULL, updated_at BIGINT NOT NULL,
+                PRIMARY KEY(account_id,paper_gid)
+            );
+            CREATE TABLE IF NOT EXISTS essay_configuration_versions(
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                paper_gid TEXT NOT NULL, revision INTEGER NOT NULL, paper_rev INTEGER NOT NULL,
+                paper_content_rev INTEGER NOT NULL, snapshot_json TEXT NOT NULL, snapshot_hash TEXT NOT NULL,
+                published_at BIGINT NOT NULL, PRIMARY KEY(account_id,paper_gid,revision)
+            );
+            """);
         // 两种数据库均支持幂等追加任务表，保留原有作答和成绩表。
         db.Database.ExecuteSqlRaw("""
             CREATE TABLE IF NOT EXISTS ai_grading_job_items(
@@ -40,10 +152,49 @@ public static class DatabaseSetup
                 include_material INTEGER NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL,
                 error_code TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS ai_grading_grants(
+                token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                scope TEXT NOT NULL, fingerprint TEXT NOT NULL, expires_at BIGINT NOT NULL, consumed_at BIGINT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_grants_owner_expiry ON ai_grading_grants(account_id, expires_at);
             CREATE INDEX IF NOT EXISTS idx_ai_jobs_owner ON ai_grading_job_items(account_id, job_id);
             CREATE INDEX IF NOT EXISTS idx_ai_jobs_state ON ai_grading_job_items(state, created_at);
             CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_job_active ON ai_grading_job_items(account_id,record_gid,question_gid) WHERE state IN ('queued','running');
             """);
+        // Existing V1.X database may have the legacy job table already.
+        foreach(var (column,sqliteSql,postgresSql) in new[]{
+            ("report_mode","ALTER TABLE ai_grading_job_items ADD COLUMN report_mode TEXT NOT NULL DEFAULT 'standard'","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS report_mode TEXT NOT NULL DEFAULT 'standard'"),
+            ("authorized_fingerprint","ALTER TABLE ai_grading_job_items ADD COLUMN authorized_fingerprint TEXT NOT NULL DEFAULT ''","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS authorized_fingerprint TEXT NOT NULL DEFAULT ''"),
+            ("gateway_fingerprint","ALTER TABLE ai_grading_job_items ADD COLUMN gateway_fingerprint TEXT NOT NULL DEFAULT ''","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS gateway_fingerprint TEXT NOT NULL DEFAULT ''"),
+            ("specialized_essay","ALTER TABLE ai_grading_job_items ADD COLUMN specialized_essay INTEGER NOT NULL DEFAULT 0","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS specialized_essay INTEGER NOT NULL DEFAULT 0"),
+            ("essay_material_gids_json","ALTER TABLE ai_grading_job_items ADD COLUMN essay_material_gids_json TEXT NOT NULL DEFAULT '[]'","ALTER TABLE ai_grading_job_items ADD COLUMN IF NOT EXISTS essay_material_gids_json TEXT NOT NULL DEFAULT '[]'")})
+        {
+            if(db.Database.IsSqlite())
+            {
+                // PRAGMA output has stable column name index 1. Concurrent startup may race an ALTER;
+                // recheck existence rather than swallowing unrelated database errors.
+                var connection = db.Database.GetDbConnection();
+                var wasClosed = connection.State == System.Data.ConnectionState.Closed;
+                if(wasClosed) connection.Open();
+                try
+                {
+                    bool Exists()
+                    {
+                        using var cmd=connection.CreateCommand();cmd.CommandText="PRAGMA table_info(ai_grading_job_items)";
+                        using var reader=cmd.ExecuteReader();
+                        while(reader.Read()) if(reader.GetString(1)==column) return true;
+                        return false;
+                    }
+                    if(!Exists())
+                    {
+                        try{db.Database.ExecuteSqlRaw(sqliteSql);}
+                        catch(SqliteException) {if(!Exists()) throw;}
+                    }
+                }
+                finally{if(wasClosed) connection.Close();}
+            }
+            else db.Database.ExecuteSqlRaw(postgresSql);
+        }
         db.Database.ExecuteSqlRaw("""
             CREATE TABLE IF NOT EXISTS learning_clients(
                 account_id TEXT NOT NULL, client_id TEXT NOT NULL, name TEXT NOT NULL,

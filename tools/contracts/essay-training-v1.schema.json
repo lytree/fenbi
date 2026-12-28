@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fenbi.local/contracts/essay-training-v1.schema.json",
+  "title": "Essay Training V1 publish configuration (P0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "gid",
+    "revision",
+    "durationMinutes",
+    "materials",
+    "questions"
+  ],
+  "properties": {
+    "gid": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "durationMinutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 360
+    },
+    "materials": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gid",
+          "revision",
+          "title",
+          "paragraphIds"
+        ],
+        "properties": {
+          "gid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "paragraphIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+            },
+            "uniqueItems": true
+          },
+          "paragraphs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "text"],
+              "properties": {
+                "id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"},
+                "text": {"type":"string","minLength":1}
+              }
+            }
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gid",
+          "revision",
+          "kind",
+          "materialGids",
+          "minWords",
+          "maxWords",
+          "fullCentipoints"
+        ],
+        "properties": {
+          "gid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "enum": [
+              "summary",
+              "analysis",
+              "countermeasure",
+              "application",
+              "essay"
+            ]
+          },
+          "materialGids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+            },
+            "uniqueItems": true
+          },
+          "minWords": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30000
+          },
+          "maxWords": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30000
+          },
+          "fullCentipoints": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "rubric": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "text",
+                "maxCentipoints"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxCentipoints": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "referenceAnswers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

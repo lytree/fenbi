@@ -1,3 +1,4 @@
+import { StageAction } from '../../features/annotation/LectureStageIcon'
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import type { Question } from '../../types'
@@ -582,13 +583,13 @@ export default defineComponent({
                                   onInput={onText(index, 'title')}
                                 />
                                 <div class="ls-actions">
-                                  <button type="button" title="上移" aria-label={`第 ${index + 1} 步上移`} disabled={index === 0} onClick={() => moveStep(index, -1)}>↑</button>
-                                  <button type="button" title="下移" aria-label={`第 ${index + 1} 步下移`} disabled={index === current.steps.length - 1} onClick={() => moveStep(index, 1)}>↓</button>
-                                  <button type="button" title="复制本步（生成新 stepId）" onClick={() => copyStep(index)}>复制</button>
-                                  <button type="button" title={step.hidden ? '显示本步' : '隐藏本步'} onClick={() => updateStep(index, { hidden: !step.hidden })}>
-                                    {step.hidden ? '显示' : '隐藏'}
+                                  <button type="button" title="上移" aria-label={`第 ${index + 1} 步上移`} disabled={index === 0} onClick={() => moveStep(index, -1)}><StageAction name="up" label="上移"/></button>
+                                  <button type="button" title="下移" aria-label={`第 ${index + 1} 步下移`} disabled={index === current.steps.length - 1} onClick={() => moveStep(index, 1)}><StageAction name="down" label="下移"/></button>
+                                  <button type="button" title="复制本步（生成新 stepId）" aria-label="复制本步" onClick={() => copyStep(index)}><StageAction name="copy" label="复制"/></button>
+                                  <button type="button" title={step.hidden ? '显示本步' : '隐藏本步'} aria-label={step.hidden ? '显示本步' : '隐藏本步'} onClick={() => updateStep(index, { hidden: !step.hidden })}>
+                                    <StageAction name={step.hidden ? 'eye' : 'eye-off'} label={step.hidden ? '显示' : '隐藏'}/>
                                   </button>
-                                  <button type="button" class="danger" title="删除本步" onClick={() => void removeStep(index)}>删除</button>
+                                  <button type="button" class="danger" title="删除本步" aria-label="删除本步" onClick={() => void removeStep(index)}>删除</button>
                                 </div>
                               </div>
 

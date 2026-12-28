@@ -9,7 +9,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class AiPointEvidenceTest {
     private val request=AiGradingRequest("subjective","概括","建立服务站。",5.0,referenceAnswer="服务站",
-        rubric=listOf(RubricDimension("p1","服务站",5.0)))
+        rubric=listOf(RubricDimension("p1","服务站",5.0)), requestVersion=2)
     private val json="""{"schemaVersion":2,"suggestedScore":4,"dimensionScores":{"p1":4},"covered":["服务站"],"missing":[],"reason":"补充细节","uncertainty":"low","model":"mock","evidence":[{"id":"p1","score":4,"quote":"建立服务站","reason":"部分命中"}]}"""
     @Test fun validatesAndRoundTripsEvidence() {
         val s=AiSuggestion.fromModelJson(json,request)

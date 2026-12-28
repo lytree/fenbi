@@ -60,6 +60,20 @@ describe('LearningExam 常驻导航与答题卡', () => {
     return wrapper
   }
 
+  it('主观题在输入区前显示字数要求，输入后单独更新计数', async () => {
+    closeExam(false)
+    const q = blankQuestion('subjective')
+    q.stem = '请提出建议'
+    q.responseSpec = { version: 1, kind: 'text', maxChars: 450 }
+    startExam([q], '写作测试', { preset: 'paper_exam' })
+    const w = await mountExam()
+    expect(w.get('.le-writing-limits').text()).toBe('最多 450 字')
+    const field = w.get('.le-writing-limits + textarea')
+    expect(field.attributes('aria-label')).toContain('最多 450 字')
+    await field.setValue('走访社区')
+    expect(w.get('.le-count').text()).toBe('4 字')
+  })
+
   it('显式单题前后切换有方向动效；同题、初次加载和被动选中不触发', async () => {
     const probe = probeQuestionMotion()
     try {

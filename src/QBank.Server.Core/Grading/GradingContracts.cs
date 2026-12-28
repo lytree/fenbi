@@ -17,7 +17,7 @@ public sealed record GradingPolicy
     /// <summary>填空题漏填是否按命中空数给分；数值填空按 Android 规则始终允许比例分。</summary>
     public bool FillPartial { get; init; } = true;
 
-    /// <summary>仅用于题目显式 AUTO、keywordHintsOnly=false 时的关键词给分。</summary>
+    /// <summary>历史客户端兼容字段；新主观题不再按关键词自动给分。</summary>
     public bool SubjectivePartial { get; init; }
 
     public bool JudgeLenient { get; init; } = true;

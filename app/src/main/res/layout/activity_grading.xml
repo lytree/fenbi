@@ -128,6 +128,30 @@
                 android:textSize="13sp"
                 android:visibility="gone" />
 
+            <Button
+                android:id="@+id/btnViewPrivatePages"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="查看答卷原稿（中心）"
+                android:textColor="@color/fb_primary" />
+
+            <Button
+                android:id="@+id/btnAiReportMode"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="本次报告：标准"
+                android:textColor="@color/fb_primary" />
+
+            <Button
+                android:id="@+id/btnConfirmBatch"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="核对并批量确认建议"
+                android:textColor="@color/fb_primary" />
+
             <CheckBox
                 android:id="@+id/checkIncludeMaterial"
                 android:layout_width="match_parent"
@@ -141,7 +165,7 @@
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:text="批量初评（仅生成建议，可随时取消）"
+                android:text="批改所有待复核题"
                 android:textColor="@color/fb_primary" />
 
             <TextView
@@ -163,7 +187,7 @@
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:text="请求 AI 初评"
+                    android:text="批改本题"
                     android:textColor="@color/fb_primary" />
 
                 <Button
@@ -314,6 +338,6 @@
             android:minWidth="48dp"
             android:background="@drawable/bg_fb_btn_primary"
             android:text="保存并下一题"
-            android:textColor="@color/fb_text_on_primary" />
+            android:textColor="@color/fb_button_text" />
     </LinearLayout>
 </LinearLayout>

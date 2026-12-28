@@ -164,6 +164,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         StudyStore.createSchema(db)
         PaceStore.createSchema(db)
         ContrastStore.createSchema(db)
+        PrivateQuestionEvidence.createSchema(db)
     }
 
     /**
@@ -299,6 +300,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (oldVersion < 31 && newVersion >= 31) StudyStore.createLegacySchema(db)
         if (oldVersion < 32 && newVersion >= 32) PaceStore.createSchema(db)
         if (oldVersion < 33 && newVersion >= 33) ContrastStore.createSchema(db)
+        if (oldVersion < 34 && newVersion >= 34) PrivateQuestionEvidence.createSchema(db)
     }
 
     private fun createV29History(db: SQLiteDatabase) {
@@ -1327,6 +1329,18 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         if (gid.isNotBlank()) setSyncState("rev:$entity:$gid", rev.toString())
     }
 
+    /** Acknowledged exact local answer revision; server and local counters can differ. */
+    private fun localAnswerAckKey(record:Long, question:Long) = "recordAnswerAck:$record:$question"
+
+    fun acknowledgeRecordAnswer(record:Long, question:Long, localRev:Int) {
+        if(localRev <= 0) return
+        val key=localAnswerAckKey(record,question)
+        if(localRev > (syncState(key)?.toIntOrNull() ?: 0)) setSyncState(key,localRev.toString())
+    }
+
+    fun hasUnsyncedAnswerRevision(record:Long, question:Long, localRev:Int, serverRev:Int) =
+        localRev > maxOf(serverRev,syncState(localAnswerAckKey(record,question))?.toIntOrNull() ?: 0)
+
     /** 待上行变更，按 id 升序。 */
     fun pendingChanges(limit: Int = 200, entities: Collection<String>? = null): List<SyncChange> {
         val out = ArrayList<SyncChange>()
@@ -1991,7 +2005,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             args += it.toString()
         }
         when (query.missing?.trim()?.lowercase()) {
-            "answer", "noanswer", "no_answer" -> clauses += "IFNULL(TRIM(q.answer), '') = ''"
+            "answer", "noanswer", "no_answer" -> clauses += "q.type != 'subjective' AND IFNULL(TRIM(q.answer), '') = ''"
             "analysis", "noanalysis", "no_analysis" -> clauses += "IFNULL(TRIM(q.analysis), '') = ''"
             "knowledge", "noknowledge", "no_knowledge" -> clauses += "IFNULL(TRIM(q.knowledge), '') = ''"
         }
@@ -2744,6 +2758,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         setTitle: String = "",
         manifestJson: String = "{}",
         mediaUrls: List<String> = emptyList(),
+        privateEvidence: List<PrivateQuestionEvidence.Download> = emptyList(),
     ): Long {
         require(paper.gid.isNotBlank()) { "离线包缺少 paper gid" }
         val db = writableDatabase
@@ -2784,6 +2799,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 db.insert("papers", null, values)
             }
             ensureGid(db, "paper", paperId, paper.gid)
+            require(privateEvidence.all { it.paper==paper.gid } &&
+                privateEvidence.map { it.question }.distinct().size==privateEvidence.size &&
+                privateEvidence.map { it.owner }.distinct().size<=1)
+            val sourceByGid=privateEvidence.associateBy { it.question }
+            PrivateQuestionEvidence.clearDownload(db,paperId)
 
             val oldQuestions = ArrayList<OldQuestionRow>()
             db.rawQuery(
@@ -2834,7 +2854,12 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     }
                     if (qid <= 0) return@forEachIndexed
                     used.add(qid)
-                    ensureGid(db, "question", qid, question.gid)
+                    val installedGid=ensureGid(db, "question", qid, question.gid)
+                    sourceByGid[question.gid]?.let { source ->
+                        require(installedGid==source.question &&
+                            questionSnapshot(com.lytree.qbank.data.cloud.CloudSync.toQuestion(JSONObject(source.snapshot))).toString()==questionSnapshot(question).toString())
+                        PrivateQuestionEvidence.install(db,paperId,qid,source,PrivateQuestionEvidence.hash(questionSnapshot(question).toString()))
+                    }
                     db.insertWithOnConflict(
                         "paper_questions", null,
                         ContentValues().apply {
@@ -2896,6 +2921,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         db.beginTransaction()
         try {
             val paperId = rowIdByGid(db, "papers", "paper", paperGid) ?: return false
+            PrivateQuestionEvidence.clearDownload(db,paperId)
             // 保留挂载关系与题目行（记录/收藏/笔记都挂在题目 id 上），只把正文停用；
             // 这样重新下载时仍能按 gid 复用旧题行，学习数据不会换一批 id 后失联。
             db.execSQL(
@@ -3246,7 +3272,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                          JOIN questions q ON q.id = pq.question_id
                          WHERE p.set_id = s.id AND IFNULL(p.disabled, 0) = 0
                            AND IFNULL(q.disabled, 0) = 0
-                           AND TRIM(IFNULL(q.answer, '')) = ''),
+                           AND q.type != 'subjective' AND TRIM(IFNULL(q.answer, '')) = ''),
                       IFNULL(s.archived, 0) OR s.local_archived,
                       (SELECT COUNT(*) FROM paper_questions pq JOIN papers p ON p.id = pq.paper_id
                          JOIN questions q ON q.id = pq.question_id
@@ -3634,7 +3660,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             """SELECT COUNT(*) FROM paper_questions pq
                JOIN questions q ON q.id = pq.question_id
                WHERE pq.paper_id = ? AND IFNULL(q.disabled, 0) = 0
-                 AND TRIM(IFNULL(q.answer, '')) = ''""",
+                 AND q.type != 'subjective' AND TRIM(IFNULL(q.answer, '')) = ''""",
             arrayOf(paperId.toString())
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
@@ -3743,7 +3769,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         readableDatabase.rawQuery(
             """SELECT COUNT(*) FROM paper_questions pq
                JOIN questions q ON q.id = pq.question_id
-               WHERE pq.paper_id = ? AND TRIM(IFNULL(q.answer, '')) = ''""",
+               WHERE pq.paper_id = ? AND q.type != 'subjective' AND TRIM(IFNULL(q.answer, '')) = ''""",
             arrayOf(paperId.toString())
         ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
     }
@@ -3758,10 +3784,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val record = getRecord(recordId, useSnapshot = false) ?: return null
         val policy = getPolicy()
         val results = record.results.map { old ->
-            if (old.question.type == QuestionType.SUBJECTIVE &&
-                old.reviewStatus == ReviewStatus.CONFIRMED.code && old.selfEarned != null
-            ) {
-                // 用户明确补答案/重判时，已人工确认的分数仍是最终决定，不被关键词策略覆盖。
+            if (old.question.type == QuestionType.SUBJECTIVE) {
+                // 补客观题答案不重判历史主观题；整体分仅按明确人工确认更新。
                 old
             } else {
                 Judge.judge(old.question, old.userAnswer, policy, old.answerState)
@@ -3837,6 +3861,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
     /** 保存 AI 建议原文；绝不修改 earned/self_earned/review_status。 */
     fun saveAiSuggestion(recordId: Long, questionId: Long, suggestionJson: String, updatedAt: Long, expectedRev: Int? = null): Boolean {
         require(suggestionJson.isNotBlank()) { "AI 建议不能为空" }
+        if (expectedRev != null) {
+            val record = getRecord(recordId) ?: return false
+            val target = record.results.firstOrNull { it.question.id == questionId } ?: return false
+            if (!record.isDone || !com.lytree.qbank.engine.GradingWorkspace.needsReview(target)) return false
+        }
         val values = ContentValues().apply {
             put("ai_suggestion_json", suggestionJson)
             put("ai_updated_at", updatedAt)
@@ -3846,7 +3875,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val updated = writableDatabase.update(
             "record_answers", values,
             if (expectedRev == null) "record_id = ? AND question_id = ?" else
-                "record_id = ? AND question_id = ? AND IFNULL(answer_rev,1) = ? AND pending_review = 1 AND IFNULL(review_status,'') != 'confirmed'",
+                "record_id = ? AND question_id = ? AND IFNULL(answer_rev,1) = CAST(? AS INTEGER) AND (pending_review = 1 OR pending = 1) AND IFNULL(review_status,'') != 'confirmed'",
             if (expectedRev == null) arrayOf(recordId.toString(), questionId.toString()) else
                 arrayOf(recordId.toString(), questionId.toString(), expectedRev.toString())
         ) == 1
@@ -3862,13 +3891,17 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         recordId: Long,
         questionId: Long,
         score: Double?,
-        rubricScores: Map<String, Double>? = null
+        rubricScores: Map<String, Double>? = null,
+        expectedRev: Int? = null
     ): ExamRecord? {
         val record = getRecord(recordId, useSnapshot = true) ?: return null
+        if (!record.isDone) return null
         val target = record.results.firstOrNull { it.question.id == questionId }
             ?: throw IllegalArgumentException("记录中没有题目 $questionId")
+        if (expectedRev != null && target.answerRev != expectedRev) return null
         require(target.question.type == QuestionType.SUBJECTIVE) { "只有主观题可以人工评分" }
         require(target.userAnswer.isNotBlank()) { "未作答主观题不需要评分确认" }
+        require(target.full.isFinite() && target.full > 0) { "主观题满分无效" }
         if (score != null) {
             require(score.isFinite() && score >= 0.0 && score <= target.full + 1e-9) {
                 "得分必须在 0 到 ${target.full} 之间"
@@ -3906,7 +3939,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 if (finalScore == null) {
                     put("review_status", ReviewStatus.PENDING_REVIEW.code)
                     putNull("self_earned")
-                    putNull("rubric_scores_json")
+                    put("partial", 0)
                     put("earned", 0.0)
                     put("correct", 0)
                 } else {
@@ -3914,24 +3947,26 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     put("self_earned", finalScore)
                     if (rubricScores != null) {
                         put("rubric_scores_json", org.json.JSONObject(rubricScores).toString())
-                    } else {
-                        putNull("rubric_scores_json")
                     }
+                    // Preserve historical rubric breakdown; whole-score confirmation does not sum it.
                     put("earned", finalScore)
                     put("correct", if (finalScore >= target.full - 1e-9) 1 else 0)
                     put("partial", if (finalScore > 0.0 && finalScore < target.full - 1e-9) 1 else 0)
                 }
                 put("pending_review", if (finalScore == null) 1 else 0)
+                put("pending", 0)
                 put("grading_source", "local_confirmed")
                 put("graded_at", if (finalScore == null) 0 else now)
                 put("updated_at", now)
             }
             val changed = db.update(
                 "record_answers", values,
-                "record_id = ? AND question_id = ?",
-                arrayOf(recordId.toString(), questionId.toString())
+                if (expectedRev == null) "record_id = ? AND question_id = ?" else
+                    "record_id = ? AND question_id = ? AND IFNULL(answer_rev,1) = CAST(? AS INTEGER)",
+                if (expectedRev == null) arrayOf(recordId.toString(), questionId.toString()) else
+                    arrayOf(recordId.toString(), questionId.toString(), expectedRev.toString())
             )
-            require(changed == 1) { "作答记录不存在" }
+            if (changed != 1) return null
             db.execSQL(
                 "UPDATE record_answers SET answer_rev = IFNULL(answer_rev, 1) + 1 " +
                     "WHERE record_id = ? AND question_id = ?",
@@ -4189,8 +4224,11 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         profileSnapshot: String = "",
         items: List<SessionItemSpec> = emptyList(),
         originalQuestions: List<Question> = emptyList(),
+        privateEvidenceOwner: PrivateQuestionEvidence.Owner? = null,
     ): Long {
         val db = writableDatabase
+        require((runCatching { JSONObject(selectionJson).optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION }.getOrDefault(false)) == (privateEvidenceOwner != null))
+        if(privateEvidenceOwner!=null) require(items.isNotEmpty()&&originalQuestions.size==items.size)
         // 「查有没有 + 没有就插」放进同一个事务：答题页与分屏页先后进入同一份卷时，
         // 不会各建一条未完成记录
         db.beginTransaction()
@@ -4215,6 +4253,9 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
             }
             if (existing != null) {
+                if(privateEvidenceOwner!=null)require(
+                    runCatching{JSONObject(sessionHeader(existing)?.selectionJson?:"{}").optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION}.getOrDefault(false) &&
+                    privateEvidenceOwned(existing,privateEvidenceOwner)){"旧答卷不能补写权威题面证据"}
                 db.setTransactionSuccessful()
                 return existing
             }
@@ -4251,6 +4292,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             if (items.isNotEmpty()) {
                 insertSessionItems(db, id, items, startedAt)
                 originalQuestions.forEach { q -> setInitialSnapshot(db, id, q.id, q) }
+                privateEvidenceOwner?.let { owner -> freezePrivateEvidence(db,id,paperId,scope,settingsJson,selectionJson,items,owner) }
                 db.execSQL(
                     "UPDATE records SET content_fingerprint = ?, has_question_snapshot = 1 WHERE id = ?",
                     arrayOf(sessionFingerprint(db, id), id),
@@ -4260,6 +4302,53 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             return id
         } finally {
             db.endTransaction()
+        }
+    }
+
+    /** A v2 session is created only after all original snapshots have been copied in this transaction. */
+    private fun freezePrivateEvidence(db: SQLiteDatabase,rid:Long,paperId:Long,scope:String,settings:String,selection:String,
+                                      items:List<SessionItemSpec>,owner:PrivateQuestionEvidence.Owner) {
+        require(scope=="private-paper" && JSONObject(settings).opt("timingEnabled")==false)
+        val paper=gidInTx(db,"paper",paperId)
+        val record=gidInTx(db,"record",rid)
+        val selectionDoc=JSONObject(selection)
+        require(selectionDoc.optBoolean("privatePaper"))
+        val selected=selectionDoc.getJSONArray("questionGids")
+        val actual=db.rawQuery("""SELECT q.id FROM paper_questions pq JOIN questions q ON q.id=pq.question_id
+            WHERE pq.paper_id=? AND IFNULL(q.disabled,0)=0 ORDER BY pq.position,q.id""",arrayOf(paperId.toString())).use{c->
+            buildList {while(c.moveToNext())add(c.getLong(0))}
+        }
+        require(actual==items.map{it.questionId}){"权威原稿记录须选择完整下载试卷"}
+        require(paper.isNotBlank()&&record.isNotBlank()&&items.size==selected.length()&&items.map{it.questionId}.distinct().size==items.size)
+        items.forEachIndexed { i,item ->
+            val question=gidInTx(db,"question",item.questionId)
+            require(item.sourcePaperId==paperId && question==selected.getString(i))
+            val localHash=db.rawQuery("SELECT * FROM session_questions WHERE record_id=? AND id=?",arrayOf(rid.toString(),item.questionId.toString())).use{c->
+                require(c.moveToFirst());val q=readQuestion(c)
+                require(q.gid==question && (q.type==QuestionType.SUBJECTIVE || com.lytree.qbank.data.ai.PrivateMixedPracticeRules.enabled(syncContext) && q.type in setOf(QuestionType.SINGLE,QuestionType.MULTI,QuestionType.TRUE_FALSE))){"混合权威题面未开放或题型不支持"}
+                PrivateQuestionEvidence.hash(questionSnapshot(q).toString())
+            }
+            PrivateQuestionEvidence.freeze(db,owner,paperId,item.questionId,paper,question,rid,record,i,localHash)
+        }
+    }
+
+    fun privateFrozenEvidence(recordId:Long,questionId:Long)=PrivateQuestionEvidence.frozen(readableDatabase,recordId,questionId)
+    fun acknowledgePrivateEvidence(recordId:Long,questionId:Long,owner:PrivateQuestionEvidence.Owner,receipt:JSONObject?)=
+        PrivateQuestionEvidence.acknowledge(writableDatabase,recordId,questionId,owner,receipt)
+
+    /** Missing/cross-account provenance must never result in a legacy upload of a v2 session. */
+    fun privateEvidenceOwned(recordId:Long,owner:PrivateQuestionEvidence.Owner?):Boolean {
+        val header=sessionHeader(recordId)?:return true
+        val selection=runCatching{JSONObject(header.selectionJson)}.getOrNull()
+        val v2=selection?.optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION
+        if(!v2)return selection?.has("privateSnapshotVersion")!=true && !readableDatabase.rawQuery(
+            "SELECT 1 FROM private_session_question_evidence WHERE record_id=? LIMIT 1",arrayOf(recordId.toString())
+        ).use{it.moveToFirst()}
+        val items=listSessionItems(recordId)
+        val record=gidOf("record",recordId)?:return false
+        return owner!=null && items.isNotEmpty() && items.all { item ->
+            val f=privateFrozenEvidence(recordId,item.questionId)
+            f!=null && f.download.owner==owner && f.record==record && f.position==item.position
         }
     }
 
@@ -6094,8 +6183,14 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         // 同一 rev 的重复拉取直接幂等返回，不用旧 payload 重算统计或覆盖新草稿头。
         if (existing != null && rev > 0 && rev <= oldServerRev) return true
         val source = gradingSource.ifBlank { old?.source.orEmpty() }
-        val protectScore = old != null && rev <= oldServerRev &&
-            isProtectedGradingSource(source)
+        val dirtyConfirmed = existing != null && db.rawQuery(
+            """SELECT 1 FROM record_answers WHERE record_id = ?
+               AND IFNULL(answer_rev,1) > MAX(IFNULL(server_rev,0),IFNULL((SELECT CAST(value AS INTEGER) FROM sync_state WHERE key='recordAnswerAck:'||record_answers.record_id||':'||record_answers.question_id),0))
+               AND IFNULL(review_status,'')='confirmed' LIMIT 1""", arrayOf(existing.toString())
+        ).use { it.moveToFirst() }
+        if(dirtyConfirmed) return false // Keep both entity and transport baseline unchanged.
+        val protectScore = old != null && (dirtyConfirmed ||
+            rev <= oldServerRev && isProtectedGradingSource(source))
         val values = ContentValues().apply {
             put("paper_id", paperId)
             put("name", name.ifBlank { paperName.ifBlank { "答题记录" } })
@@ -6128,6 +6223,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
         if (protectScore) {
             checkNotNull(old)
+            if (dirtyConfirmed) values.put("server_rev", oldServerRev)
             values.put("score", old.score)
             values.put("full_score", old.fullScore)
             values.put("grading_status", old.status)
@@ -6182,6 +6278,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         comment: String? = null,
         selfEarnedProvided: Boolean = true,
         snapshot: Question? = null,
+        confirmedLocalRev: Int? = null,
     ): Boolean {
         val rid = localIdOf("record", recordGid) ?: return false
         if (snapshot != null && !applyRemoteRecordItem(recordGid, questionGid, position,
@@ -6192,7 +6289,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         try {
             val old = db.rawQuery(
                 """SELECT IFNULL(user_answer,''), IFNULL(answer_json,''), IFNULL(server_rev,0),
-                          IFNULL(grading_source,''), IFNULL(review_status,''), IFNULL(answer_rev,1)
+                          IFNULL(grading_source,''), IFNULL(review_status,''), IFNULL(answer_rev,1), self_earned
                    FROM record_answers WHERE record_id = ? AND question_id = ?""",
                 arrayOf(rid.toString(), qid.toString()),
             ).use { c ->
@@ -6202,21 +6299,28 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     serverRev = c.getInt(2),
                     gradingSource = c.getString(3).orEmpty(),
                     reviewStatus = c.getString(4).orEmpty(),
-                    answerRev = c.getInt(5),
+                    answerRev = c.getInt(5), selfEarned = if(c.isNull(6)) null else c.getDouble(6),
                 )
+            }
+            if (confirmedLocalRev != null && old?.answerRev != confirmedLocalRev && (old == null || rev > old.serverRev)) {
+                // Local answer/grade changed after the user approved the center revision.
+                return false
             }
             if (old != null && rev > 0 && rev <= old.serverRev) {
                 db.setTransactionSuccessful()
                 return true
             }
-            val protectedGrade = old != null && (
-                old.reviewStatus == ReviewStatus.CONFIRMED.code ||
-                    isProtectedGradingSource(old.gradingSource)
-                )
-            if (old != null && protectedGrade && rev > 0 && old.serverRev > rev) {
-                // 旧客户端上行 / 旧拉取批次均不能改写高修订的服务端成绩与原始作答。
-                db.setTransactionSuccessful()
-                return true
+            val explicitConfirmation = confirmedLocalRev != null && old?.answerRev == confirmedLocalRev &&
+                reviewStatus == ReviewStatus.CONFIRMED.code && selfEarned != null && rev > (old?.serverRev ?: 0)
+            val dirty = old != null && hasUnsyncedAnswerRevision(rid,qid,old.answerRev,old.serverRev)
+            val previouslyConfirmed = old?.reviewStatus == ReviewStatus.CONFIRMED.code
+            // A late auto/AI report cannot withdraw a confirmed score. A dirty local
+            // revision keeps its old center baseline so the next submit can get 409.
+            // Clean server_auto/pending rows can accept a newer valid report.
+            if (old != null && !explicitConfirmation && (dirty ||
+                    previouslyConfirmed && (reviewStatus != ReviewStatus.CONFIRMED.code || selfEarned == null ||
+                        gradingSource !in setOf("human","server_confirmed","local_confirmed") && old.selfEarned != selfEarned))) {
+                return false
             }
 
             val values = ContentValues()
@@ -6239,7 +6343,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 values.put("answer_rev", maxOf(old?.answerRev ?: 1, rev))
             }
             if (updatedAt > 0) values.put("updated_at", updatedAt)
-            if (!protectedGrade || rev <= (old?.serverRev ?: 0)) {
+            // Only a newer valid clean or explicitly confirmed center revision reaches these fields.
+            run {
                 earned?.let { values.put("earned", it) }
                 full?.let { values.put("full", it) }
                 correct?.let { values.put("correct", if (it) 1 else 0) }
@@ -6249,7 +6354,8 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                 reviewStatus?.let { values.put("review_status", it.ifBlank { null }) }
                 if (selfEarnedProvided) {
                     if (selfEarned == null) values.putNull("self_earned")
-                    else values.put("self_earned", selfEarned)
+                    else if (selfEarned.isFinite() && selfEarned >= 0 &&
+                        (full == null || selfEarned <= full)) values.put("self_earned", selfEarned)
                 }
                 rubricScoresJson?.let { values.put("rubric_scores_json", it) }
                 aiSuggestionJson?.let { values.put("ai_suggestion_json", it) }
@@ -6270,6 +6376,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                     arrayOf(rid.toString(), qid.toString()),
                 )
             }
+            if(rev > 0) acknowledgeRecordAnswer(rid,qid,maxOf(old?.answerRev ?: 1,rev))
             // 服务端记录头随后/先前提供总分；这里只回算题数，不把待评/缺答案计入对错。
             db.execSQL(
                 """UPDATE records SET
@@ -6277,7 +6384,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
                      answered_count = (SELECT COUNT(*) FROM record_answers
                                        WHERE record_id = records.id
                                          AND IFNULL(pending,0) = 0
-                                         AND IFNULL(TRIM(user_answer),'') <> ''),
+                                         AND (IFNULL(TRIM(user_answer),'') <> '' OR (IFNULL(pending_review,0)=1 AND grading_version='private-pages-review-v1') OR (review_status='confirmed' AND self_earned IS NOT NULL))),
                      correct_count = (SELECT COUNT(*) FROM record_answers
                                        WHERE record_id = records.id AND correct = 1
                                          AND IFNULL(pending,0) = 0
@@ -6296,6 +6403,48 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         }
     }
 
+
+    /** Mirror the freshly read center total only when every local answer still matches its
+     * authoritative revision and score. No outgoing writes or regrading of old content. */
+    fun mirrorRemoteGradingHeader(recordId: Long, header: JSONObject): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val record = getRecord(recordId) ?: return false
+            if (!record.isDone || record.gid != header.optString("gid") || header.optString("status") != "done") return false
+            val rev = header.optInt("rev")
+            val score = header.optDouble("score", Double.NaN)
+            val full = header.optDouble("fullScore", Double.NaN)
+            val items = header.optJSONArray("answers") ?: return false
+            if (!(rev >= record.serverRev && rev > 0 && score.isFinite() && full.isFinite() &&
+                    score >= 0 && score <= full && items.length() == record.results.size)) return false
+            val local = record.results.associateBy { it.question.gid }
+            val seen = mutableSetOf<String>()
+            var answered = 0
+            for (i in 0 until items.length()) {
+                val row = items.optJSONObject(i) ?: return false
+                val gid = row.optString("questionGid")
+                val r = local[gid] ?: return false
+                if (!seen.add(gid) || r.serverRev != row.optInt("rev") ||
+                    hasUnsyncedAnswerRevision(recordId,r.question.id,r.answerRev,r.serverRev) || r.earned != row.optDouble("earned", Double.NaN) ||
+                    r.selfEarned != (row.opt("selfEarned") as? Number)?.toDouble() ||
+                    r.pending != row.optBoolean("pending") || r.pendingReview != row.optBoolean("pendingReview")) return false
+                if (!r.pending && (r.userAnswer.isNotBlank() || row.optInt("privatePageCount") > 0)) answered++
+            }
+            db.update("records", ContentValues().apply {
+                put("score", score); put("full_score", full)
+                put("grading_status", header.optString("gradingStatus"))
+                put("grading_source", header.optString("gradingSource"))
+                put("grading_version", header.optString("gradingVersion"))
+                put("graded_at", header.optLong("gradedAt"))
+                put("server_rev", rev)
+                put("answered_count", answered)
+            }, "id = ?", arrayOf(recordId.toString()))
+            db.setTransactionSuccessful()
+            return true
+        } finally { db.endTransaction() }
+    }
+
     private data class RemoteAnswerMerge(
         val userAnswer: String,
         val answerState: String,
@@ -6303,6 +6452,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
         val gradingSource: String,
         val reviewStatus: String,
         val answerRev: Int,
+        val selfEarned: Double?,
     )
 
     /** 内容类变更只更新已有本地行；新内容留给「下载题库」全量补齐。 */
@@ -6451,9 +6601,28 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
             .put("sourcePaperNameSnapshot", dbPaperName(item.sourcePaperId))
             .put("sourcePaperKindSnapshot", item.paperKindSnapshot)
             .put("sourceProfileSnapshot", item.profileSnapshot)
+        val evidence=privateFrozenEvidence(recordId,questionId)
+        val selection=runCatching{JSONObject(sessionHeader(recordId)?.selectionJson?:"{}")}.getOrNull()
+        val v2=selection?.optInt("privateSnapshotVersion")==PrivateQuestionEvidence.VERSION
+        if(!v2&&(evidence!=null||selection?.has("privateSnapshotVersion")==true))return null
         readableDatabase.rawQuery("SELECT * FROM session_questions WHERE record_id = ? AND id = ?",
             arrayOf(recordId.toString(), questionId.toString())).use { c ->
-            if (c.moveToFirst()) body.put("questionSnapshot", questionSnapshot(readQuestion(c)))
+            if (c.moveToFirst()) {
+                val snapshot=questionSnapshot(readQuestion(c))
+                if(v2) {
+                    if(evidence==null || evidence.record!=recordGid || evidence.download.question!=questionGid ||
+                        evidence.position!=item.position || evidence.download.paper!=gidOf("paper",item.sourcePaperId) ||
+                        evidence.localHash!=PrivateQuestionEvidence.hash(snapshot.toString()))return null
+                    val raw=JSONObject(evidence.download.snapshot)
+                    body.put("questionSnapshot",raw).put("privateSnapshotVersion",PrivateQuestionEvidence.VERSION)
+                        .put("sourceScopeKey","private-paper").put("sourceQuestionRev",evidence.download.revision)
+                        .put("sourceSubjectSnapshot",raw.optString("subject"))
+                        .put("contentFingerprint",evidence.canonical.ifBlank{PrivateQuestionEvidence.hash(raw.toString())})
+                } else {
+                    body.put("questionSnapshot",snapshot)
+                    if(recordById(recordId)?.scope=="private-paper") body.put("contentFingerprint",com.lytree.qbank.data.ai.AiSuggestion.answerFingerprint(snapshot.toString()))
+                }
+            } else if(v2)return null
         }
         val sourcePaperGid = if (item.sourcePaperId > 0) gidOf("paper", item.sourcePaperId).orEmpty() else ""
         if (sourcePaperGid.isNotBlank()) body.put("sourcePaperGid", sourcePaperGid)
@@ -6843,7 +7012,7 @@ class QBankDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VE
          *
          * v28：`papers.sort_order` 保存目录中的工作表次序，NULL 表示尚未刷新目录。
          */
-        const val DB_VERSION = 33
+        const val DB_VERSION = 34
 
         /** 重练卷统一挂的组名 */
         private const val RETRY_SET_TITLE = "错题重练"

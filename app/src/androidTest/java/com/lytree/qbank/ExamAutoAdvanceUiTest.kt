@@ -45,6 +45,7 @@ class ExamAutoAdvanceUiTest {
             UiTestSync.awaitActivity(ExamActivity::class.java, "新会话作答窗口已获得焦点") { it.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId }
             UiTestSync.await("新会话记录已建立") { onUi { (field(a, "recordId") as Long) > 0L && a.hasWindowFocus() } }
             val record = field(a, "recordId") as Long
+            captureSplitEvidence("reference-answer-single")
             val forwardAuto = watchMotion(a, a, +1)
             click("甲一")
             waitUntil("single moved to judgment question") { field(a, "currentPos") == 1 }
@@ -75,6 +76,7 @@ class ExamAutoAdvanceUiTest {
 
             onUi { method(a, "setBrowseMode", true); method(a, "jumpTo", 0) }
             Thread.sleep(500)
+            captureSplitEvidence("reference-answer-list")
             click("乙一")
             waitUntil("ordinary list advances") { field(a, "currentPos") == 1 }
             assertDraft(db, record, first, "B")
@@ -93,6 +95,7 @@ class ExamAutoAdvanceUiTest {
             }
             waitUntil("left-right split visible") { onUi { a.findViewById<View>(R.id.splitBody).visibility == View.VISIBLE } }
             assertTrue("split contains multiple questions", (field(a, "splitPane") as SplitPaneController).groupSize >= 2)
+            captureSplitEvidence("reference-answer-split")
             clickSplitOption(a,"乙四")
             Thread.sleep(800)
             assertEquals("left-right split retains question after selection", 3, field(a, "currentPos"))
@@ -185,6 +188,7 @@ class ExamAutoAdvanceUiTest {
             // Do not mistake an off-screen, recycled footer for the active question view.
             assertTrue("normal answer card remains available", UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnCard"), "normal answer card").click())
             UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/btnSubmit"), "normal answer-card submit button")
+            captureSplitEvidence("reference-answer-card")
         } finally {
             activity?.let { UiTestSync.finishMatching { candidate -> candidate is ExamActivity && candidate.intent.getLongExtra(ExamActivity.EXTRA_PAPER_ID, -1L) == paperId } }
             DbWrites.flush()
@@ -250,9 +254,11 @@ class ExamAutoAdvanceUiTest {
                 val adapter = a.findViewById<ViewPager2>(R.id.pager).adapter as com.lytree.qbank.ui.exam.QuestionPagerAdapter
                 android.util.Log.i("ExamMotionQA", "review pages=${adapter.itemCount}, mapping=${(0..5).map(adapter::pageOfQuestion)}")
             }
+            captureSplitEvidence("reference-review-single")
             fun jump(number: Int, direction: Int) {
                 onUi { (field(a, "cardAction") as View).performClick() }
                 val n = UiTestSync.visible(UiSelector().resourceId("${UiTestSync.targetPackage}:id/tvNum").text(number.toString()), "解析答题卡第 $number 题")
+                if (number == 3) captureSplitEvidence("reference-review-card")
                 val watch = watchMotion(a, a, direction)
                 assertTrue("点击解析题号 $number", n.click())
                 assertMotion(a, watch, "解析题号 $number 方向")
@@ -271,6 +277,19 @@ class ExamAutoAdvanceUiTest {
             db.writableDatabase.delete("papers", "id=?", arrayOf(paperId.toString()))
             db.writableDatabase.delete("questions", "id BETWEEN ? AND ?", arrayOf(first.toString(), (first + 5).toString()))
             db.close()
+        }
+    }
+
+    @Test fun splitReviewSoftDarkPreservesMaterialAndInlineResults() {
+        val prefs = context.getSharedPreferences("exam_prefs", Context.MODE_PRIVATE)
+        val old = prefs.all["night_mode"]
+        try {
+            prefs.edit().putBoolean("night_mode", true).commit()
+            splitReviewResultAndNoteExpandWithoutChangingMaterialPane()
+        } finally {
+            val edit = prefs.edit()
+            if (old is Boolean) edit.putBoolean("night_mode", old) else edit.remove("night_mode")
+            edit.commit()
         }
     }
 
@@ -316,6 +335,7 @@ class ExamAutoAdvanceUiTest {
             UiTestSync.await("右侧答案卡和笔记完成布局") { onUi {
                 activeCard()?.let { it.answerBlock.root.width > 0 && it.noteCard.width > 0 } == true
             } }
+            captureSplitEvidence(if (prefs.getBoolean("night_mode", false)) "reference-review-split-dark" else "reference-review-split")
             onUi {
                 val b = activeCard()!!
                 val result = b.answerBlock.root
@@ -333,18 +353,41 @@ class ExamAutoAdvanceUiTest {
                 assertTrue("答案卡较原双层边距确实扩大", result.width > pane.width - 4*oldInset)
                 assertEquals("与笔记卡等宽", result.width, note.width)
                 assertEquals(result.left, note.left)
-                assertEquals(View.VISIBLE, b.answerBlock.statsRow.visibility)
-                assertEquals("53秒", b.answerBlock.tvStatTime.text.toString())
+                assertEquals(View.VISIBLE, b.answerBlock.summary.statsRow.visibility)
+                assertEquals("53秒", b.answerBlock.summary.tvStatTime.text.toString())
                 assertEquals("A", b.answerBlock.summary.tvCorrectValue.text.toString())
                 assertEquals("B", b.answerBlock.summary.tvMineValue.text.toString())
                 assertEquals(b.answerBlock.summary.correctGroup.top, b.answerBlock.summary.mineGroup.top)
+                assertSame(b.answerBlock.summary.answerColumns, b.answerBlock.summary.statsRow.parent)
+                assertTrue("用时和答案位于同一水平中心线",
+                    kotlin.math.abs((b.answerBlock.summary.correctGroup.top + b.answerBlock.summary.correctGroup.bottom) -
+                        (b.answerBlock.summary.statsRow.top + b.answerBlock.summary.statsRow.bottom)) <= 2)
+                if (prefs.getBoolean("night_mode", false)) {
+                    assertEquals(android.graphics.Color.parseColor("#242429"),
+                        (left.background as android.graphics.drawable.ColorDrawable).color)
+                    assertEquals(android.graphics.Color.parseColor("#202025"),
+                        (pane.background as android.graphics.drawable.ColorDrawable).color)
+                    val right = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(0))
+                    val wrong = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(1))
+                    fun fill(v: View): Int = ((v.background as android.graphics.drawable.RippleDrawable)
+                        .getDrawable(0) as android.graphics.drawable.GradientDrawable).color!!.defaultColor
+                    assertEquals(android.graphics.Color.parseColor("#29292F"), fill(right.root))
+                    assertEquals(android.graphics.Color.parseColor("#29292F"), fill(wrong.root))
+                    assertEquals(View.VISIBLE, right.tvRevealState.visibility)
+                    assertEquals(View.VISIBLE, wrong.tvRevealState.visibility)
+                    assertEquals(right.tvText.currentTextColor, wrong.tvText.currentTextColor)
+                    assertEquals(right.tvRevealState.currentTextColor, wrong.tvRevealState.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#B0CBBB"), right.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#D4AEB4"), wrong.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#B8B6BF"), b.tvNoteLabel.currentTextColor)
+                }
                 val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }
                     .invoke(split) as androidx.core.widget.NestedScrollView
                 val target = IntArray(2); val sc = IntArray(2)
                 result.getLocationOnScreen(target); scroll.getLocationOnScreen(sc)
                 scroll.scrollTo(0, (scroll.scrollY + target[1] - sc[1] - gutter).coerceAtLeast(0))
             }
-            captureSplitEvidence("review-wide-result")
+            captureSplitEvidence(if (prefs.getBoolean("night_mode", false)) "review-wide-result-dark" else "review-wide-result")
             onUi { split.close() }
             UiTestSync.await("收起分屏仍可正常复习") { onUi { !split.isOpen && a.findViewById<View>(R.id.splitBody).visibility == View.GONE } }
         } finally {

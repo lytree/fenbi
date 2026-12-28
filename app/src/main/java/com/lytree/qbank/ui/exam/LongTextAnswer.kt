@@ -105,11 +105,8 @@ data class LongTextRules(
 /** 长文是否使用独立写作区；普通单空/多空/数值仍走 Task 5 组件。 */
 fun Question.isLongTextAnswer(): Boolean {
     if (type == QuestionType.SUBJECTIVE) return true
-    val response = ResponseSpec.fromJson(responseJson) ?: return false
-    if (response.kind == "longText") return true
-    if (response.taskKind in setOf(TaskKind.ESSAY, TaskKind.CALCULATION, TaskKind.PROOF)) return true
-    if (type == QuestionType.FILL) return false
-    return response.kind in setOf("subjective", "essay")
+    // 兼容旧长文填空卷，但任务标签不能覆盖选择、配对或排序的作答方式。
+    return type == QuestionType.FILL && ResponseSpec.fromJson(responseJson)?.kind == "longText"
 }
 
 object LongTextAnswer {

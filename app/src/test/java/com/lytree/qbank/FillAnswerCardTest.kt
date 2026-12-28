@@ -152,4 +152,15 @@ class FillAnswerCardTest {
         assertEquals("甲", field.text.toString())
         assertEquals(null, field.keyListener)
     }
+    @Test
+    fun multiple_blanks_summary_displays_numbered_values_without_changing_wire_answer() {
+        val q = Question(id = 11, type = QuestionType.FILL, stem = "两空", answer = "甲||乙",
+            responseJson = ResponseSpec(kind = "blanks", expectedCount = 2).toJson().toString())
+        val answers = mutableMapOf(11L to "甲||丙")
+        val result = bind(q, answers, AnswerState.blanks(11, listOf("甲", "丙")), readOnly = true, reveal = true)
+        assertEquals("1. 甲　2. 乙", result.answerBlock.summary.tvCorrectValue.text.toString())
+        assertEquals("1. 甲　2. 丙", result.answerBlock.summary.tvMineValue.text.toString())
+        assertEquals("甲||丙", answers[11L])
+    }
+
 }

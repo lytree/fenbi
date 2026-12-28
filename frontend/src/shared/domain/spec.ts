@@ -402,7 +402,7 @@ export function gradingSpecIssues(value: unknown): SpecIssue[] {
   }
   const rubric = obj.rubric
   if (rubric === undefined) {
-    if (obj.mode === 'rubric') addIssue(out, 'warn', 'mode=rubric 但 rubric 为空，App 无法逐维度给分')
+    if (obj.mode === 'rubric') addIssue(out, 'warn', '旧逐点模式未配置细则；主观题仍可整题评阅')
     return out
   }
   if (!Array.isArray(rubric)) {
@@ -453,7 +453,7 @@ export function hasCompleteRubric(q: Pick<Question, 'gradingSpec' | 'gradingJson
 }
 export function hasScoringBasis(q: Question | undefined): boolean {
   if (!q) return false
-  return !!q.answer.trim() || (q.type === 'subjective' && (!!q.keywords.trim() || hasCompleteRubric(q)))
+  return q.type === 'subjective' || !!q.answer.trim()
 }
 
 /** Reference-less subjective items can still be scored from their rubric or keywords. */
@@ -461,10 +461,10 @@ export function scoringBasisLabel(q: Question): string {
   if (q.answer.trim()) return '有答案'
   if (q.type === 'subjective' && hasCompleteRubric(q)) return '评分量表'
   if (q.type === 'subjective' && q.keywords.trim()) return '评分要点'
-  return '缺答案'
+  return q.type === 'subjective' ? '人工评阅' : '缺答案'
 }
 
 export function referenceAnswerFallback(q: Question): string {
   const basis = scoringBasisLabel(q)
-  return basis === '评分量表' ? '按评分量表评阅' : basis === '评分要点' ? '按评分要点评阅' : '待补答案'
+  return basis === '评分量表' ? '按评分量表评阅' : basis === '评分要点' ? '按评分要点评阅' : q.type === 'subjective' ? '无参考答案，可人工评阅' : '待补答案'
 }

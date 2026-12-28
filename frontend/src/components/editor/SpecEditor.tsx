@@ -537,21 +537,21 @@ export default defineComponent({
                     setQuestionSpec(q(), 'gradingSpec', patchGradingSpec(gradingRaw.value, { mode }))
                   }}
                 >
-                  {GRADING_MODES.map((m) => <option value={m}>{GRADING_MODE_LABEL[m]} · {m}</option>)}
+                  {GRADING_MODES.map((m) => <option value={m} disabled={q().type==='subjective'&&m==='auto'}>{GRADING_MODE_LABEL[m]} · {m}{q().type==='subjective'&&m==='auto'?'（历史设置，不再自动计分）':''}</option>)}
                 </select>
               </label>
-              {checkbox(!!grading.value.keywordHintsOnly, (v) => {
+              {q().type==='subjective' ? <span class="mini-hint">主观题按整题评分，关键词仅供参考。</span> : checkbox(!!grading.value.keywordHintsOnly, (v) => {
                 setQuestionSpec(q(), 'gradingSpec', patchGradingSpec(gradingRaw.value, { keywordHintsOnly: v }))
               }, '关键词仅提示')}
             </div>
 
             <div class="spec-block">
               <div class="spec-block-head">
-                <span>评分细则 · 逐点证据</span>
+                <span>评分细则（可选）</span>
                 {!rubric.value.length && <button type="button" class="ghost sm" onClick={templateRubric}>按题型生成空白量表</button>}
                 <button type="button" class="ghost sm" onClick={addRubric}>＋ 添加维度</button>
               </div>
-              {rubric.value.length > 0 && <div class="ge-rubric-summary">细则满分合计 {Object.values(rubricScores.value).reduce((n,v)=>n+Number(v||0),0)} / {q().score} · 填写实际评分条件后再发布。已交卷的题目使用原快照。</div>}
+              {rubric.value.length > 0 && <div class="ge-rubric-summary">细则满分合计 {Object.values(rubricScores.value).reduce((n,v)=>n+Number(v||0),0)} / {q().score} · 供批改参考，整题建议分不按细则累加。已交卷题目使用原快照。</div>}
               {rubric.value.length
                 ? (
                   <div class="spec-list">
@@ -587,7 +587,7 @@ export default defineComponent({
                     ))}
                   </div>
                 )
-                : <div class="mini-hint">mode=rubric 时至少添加一个维度；人工评分最终分仍由 App 确认。</div>}
+                : <div class="mini-hint">参考答案和评分细则均可留空；整题最终分须由人工确认。</div>}
             </div>
 
             {gradingIssues.value.length

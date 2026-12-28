@@ -2,7 +2,7 @@ import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue'
 import AnnotationCanvas from './annotation-canvas'
 import TeachingAids from './TeachingAids'
-import LectureStageIcon from './LectureStageIcon'
+import LectureStageIcon, { StageAction, type StageIconName } from './LectureStageIcon'
 import DesktopLectureButton from '../../components/editor/DesktopLectureButton'
 import { LectureQuickTools, LecturePageOverview, LECTURE_DOCKS, readLectureDock, saveLectureDock, type LectureDock } from './LectureQuickTools'
 import BoardRegionSelector, { type BoardRegion } from './BoardRegionSelector'
@@ -1126,6 +1126,7 @@ export default defineComponent({
                             left: `${note.x * 100}%`,
                             top: `${note.y * 100}%`,
                             color: note.color,
+                            '--awb-note-ink':note.color,
                             fontSize: board ? `${note.fontSize / 10}cqw` : `${note.fontSize}px`,
                           }}
                           onClick={(event) => {
@@ -1333,14 +1334,12 @@ export default defineComponent({
                   {(Object.keys(TOOL_LABELS) as AnnotationTool[]).filter(item => item !== 'browse').map(item => (
                     <button
                       type="button"
-                      class={['awb-tool', tool.value === item && 'on']}
+                      class={['awb-tool awb-icon-only', tool.value === item && 'on']}
                       aria-pressed={tool.value === item}
-                      title={TOOL_LABELS[item]}
+                      title={TOOL_LABELS[item]} aria-label={TOOL_LABELS[item]}
                       onClick={() => { tool.value = item; textEditor.value = null }}
                     >
-                      <span aria-hidden="true">{{ pen: '✎', highlighter: '▰', line: '╱', arrow: '↗',
-                        rectangle: '▭', ellipse: '◯', triangle: '△', diamond: '◇', select: '↖', eraser: '⌫', text: 'T', browse: '' }[item]}</span>
-                      {TOOL_LABELS[item]}
+                      <StageAction name={(({highlighter:'highlight',eraser:'erase'} as Partial<Record<AnnotationTool,StageIconName>>)[item] ?? item) as StageIconName} label={TOOL_LABELS[item]}/>
                     </button>
                   ))}
                 </div>
@@ -1371,9 +1370,9 @@ export default defineComponent({
                   </label>
                 </div>
                 <div class="awb-tool-group">
-                  <button type="button" class="ghost sm" disabled={!canUndo.value} onClick={undo} title="撤销 Ctrl+Z">撤销</button>
-                  <button type="button" class="ghost sm" disabled={!canRedo.value} onClick={redo} title="重做 Ctrl+Shift+Z">重做</button>
-                  <button type="button" class="ghost sm danger" onClick={clearPage}>{whiteboardOpen.value ? '清空白板' : '清空本页'}</button>
+                  <button type="button" class="ghost sm" disabled={!canUndo.value} onClick={undo} title="撤销 Ctrl+Z" aria-label="撤销"><StageAction name="undo" label="撤销"/></button>
+                  <button type="button" class="ghost sm" disabled={!canRedo.value} onClick={redo} title="重做 Ctrl+Shift+Z" aria-label="重做"><StageAction name="redo" label="重做"/></button>
+                  <button type="button" class="ghost sm danger" onClick={clearPage}><LectureStageIcon name="trash"/>{whiteboardOpen.value ? '清空白板' : '清空本页'}</button>
                 </div>
               </div>}
 
@@ -1523,24 +1522,24 @@ export default defineComponent({
               </section>}
               <footer class="awb-footer awb-stage-footer" aria-label="讲题操作栏">
                 <div class="awb-stage-group awb-stage-management" aria-label="左侧管理">
-                  <button type="button" class={['ghost sm',menuOpen.value&&'on']} aria-expanded={menuOpen.value} onClick={()=>{menuOpen.value=!menuOpen.value}}><LectureStageIcon name="menu"/>菜单</button>
-                  <button type="button" class="ghost sm awb-blackout-trigger" title="黑屏 / 恢复（F8）" onClick={()=>void toggleBlackout()}><LectureStageIcon name="blackout"/>黑屏</button>
-                  <a class="ghost sm awb-exit" href="/web/" title="返回题库编辑器"><LectureStageIcon name="exit"/>退出</a>
+                  <button type="button" class={['ghost sm',menuOpen.value&&'on']} title="菜单" aria-label="菜单" aria-expanded={menuOpen.value} onClick={()=>{menuOpen.value=!menuOpen.value}}><StageAction name="menu" label="菜单"/></button>
+                  <button type="button" class="ghost sm awb-blackout-trigger" title="黑屏 / 恢复（F8）" aria-label="黑屏" onClick={()=>void toggleBlackout()}><StageAction name="blackout" label="黑屏"/></button>
+                  <a class="ghost sm awb-exit" href="/web/" title="返回题库编辑器" aria-label="退出"><StageAction name="exit" label="退出"/></a>
                 </div>
                 <div class="awb-stage-group awb-stage-tools" aria-label="中央授课工具">
-                  <button type="button" class={['ghost sm',tool.value==='browse'&&'on']} aria-pressed={tool.value==='browse'}
-                    onClick={()=>{tool.value='browse';textEditor.value=null}}><LectureStageIcon name="browse"/>浏览</button>
+                  <button type="button" class={['ghost sm',tool.value==='browse'&&'on']} aria-pressed={tool.value==='browse'} title="浏览" aria-label="浏览"
+                    onClick={()=>{tool.value='browse';textEditor.value=null}}><StageAction name="browse" label="浏览"/></button>
                   <button type="button" class={['ghost sm awb-mark', tool.value !== 'browse' && 'on']}
-                    aria-expanded={tool.value !== 'browse'} onClick={toggleTools}>
-                    <LectureStageIcon name="pen"/> {tool.value === 'browse' ? '画笔标记' : '结束标记'}
+                    aria-expanded={tool.value !== 'browse'} title={tool.value==='browse'?'画笔标记':'结束标记'} aria-label={tool.value==='browse'?'画笔标记':'结束标记'} onClick={toggleTools}>
+                    <StageAction name="pen" label={tool.value === 'browse' ? '画笔标记' : '结束标记'}/>
                   </button>
-                  <button type="button" class={['ghost sm',tool.value==='highlighter'&&'on']} onClick={()=>{tool.value='highlighter';textEditor.value=null}}><LectureStageIcon name="highlight"/>荧光</button>
-                  <button type="button" class={['ghost sm',tool.value==='eraser'&&'on']} onClick={()=>{tool.value='eraser';textEditor.value=null}}><LectureStageIcon name="erase"/>橡皮</button>
-                  <button type="button" class="ghost sm" disabled={!canUndo.value} onClick={undo}><LectureStageIcon name="undo"/>撤销</button>
+                  <button type="button" class={['ghost sm',tool.value==='highlighter'&&'on']} title="荧光" aria-label="荧光" aria-pressed={tool.value==='highlighter'} onClick={()=>{tool.value='highlighter';textEditor.value=null}}><StageAction name="highlight" label="荧光"/></button>
+                  <button type="button" class={['ghost sm',tool.value==='eraser'&&'on']} title="橡皮" aria-label="橡皮" aria-pressed={tool.value==='eraser'} onClick={()=>{tool.value='eraser';textEditor.value=null}}><StageAction name="erase" label="橡皮"/></button>
+                  <button type="button" class="ghost sm" title="撤销" aria-label="撤销" disabled={!canUndo.value} onClick={undo}><StageAction name="undo" label="撤销"/></button>
                   {whiteboardScope.value && <button type="button" class={['ghost sm awb-whiteboard-trigger',whiteboardOpen.value&&'on']}
-                    aria-expanded={whiteboardOpen.value} aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}><LectureStageIcon name="board"/>白板</button>}
-                  <button type="button" class={['ghost sm awb-more-button',aidsMenuOpen.value&&'on']} aria-expanded={aidsMenuOpen.value}
-                    onClick={()=>{aidsRequest.value++;menuOpen.value=false}}><LectureStageIcon name="more"/>更多</button>
+                    title="试卷白板" aria-label="白板" aria-expanded={whiteboardOpen.value} aria-controls="awb-paper-whiteboard" onClick={toggleWhiteboard}><StageAction name="board" label="白板"/></button>}
+                  <button type="button" class={['ghost sm awb-more-button',aidsMenuOpen.value&&'on']} title="更多授课工具" aria-label="更多" aria-expanded={aidsMenuOpen.value}
+                    onClick={()=>{aidsRequest.value++;menuOpen.value=false}}><StageAction name="more" label="更多"/></button>
                   {material && (step ? step.showMaterial : view.value === 'question') &&
                     <div class="awb-tool-group awb-content-jump">
                       <button type="button" class="ghost sm" onClick={() => jumpToContent('.awb-material')}>材料</button>
@@ -1555,15 +1554,15 @@ export default defineComponent({
                 </div>
                 <div class="awb-stage-group awb-stage-pages" aria-label="右侧翻页">
                   <button type="button" class="ghost sm" onClick={prev}
-                    disabled={!canPrevPage.value} title="上一页" aria-label={sequence.value==='lesson'?'上一步':'上一题'}><LectureStageIcon name="prev"/>{sequence.value==='lesson'?'上一步':'上一题'}</button>
+                    disabled={!canPrevPage.value} title="上一页" aria-label={sequence.value==='lesson'?'上一步':'上一题'}><StageAction name="prev" label={sequence.value==='lesson'?'上一步':'上一题'}/></button>
                   <button type="button" class="ghost sm" title="题页总览" aria-expanded={pagesOpen.value}
                     onClick={()=>{pagesOpen.value=!pagesOpen.value;catalogOpen.value=false}}>{progressText.value}</button>
                   <button type="button" class="primary sm" onClick={next} title="下一页"
-                    disabled={!canNextPage.value} aria-label={sequence.value==='lesson'?'下一步':'下一题'}><LectureStageIcon name="next"/>{sequence.value==='lesson'?'下一步':'下一题'}</button>
-                  <button type="button" class={['ghost sm',catalogOpen.value&&'on']} aria-expanded={catalogOpen.value}
-                    onClick={()=>{catalogOpen.value=!catalogOpen.value;pagesOpen.value=false}}><LectureStageIcon name="catalog"/>目录</button>
-                  <button type="button" class="ghost sm" aria-expanded={pagesOpen.value}
-                    onClick={()=>{pagesOpen.value=!pagesOpen.value;catalogOpen.value=false}}><LectureStageIcon name="pages"/>题页总览</button>
+                    disabled={!canNextPage.value} aria-label={sequence.value==='lesson'?'下一步':'下一题'}><StageAction name="next" label={sequence.value==='lesson'?'下一步':'下一题'}/></button>
+                  <button type="button" class={['ghost sm',catalogOpen.value&&'on']} title="目录" aria-label="目录" aria-expanded={catalogOpen.value}
+                    onClick={()=>{catalogOpen.value=!catalogOpen.value;pagesOpen.value=false}}><StageAction name="catalog" label="目录"/></button>
+                  <button type="button" class="ghost sm" title="题页总览" aria-label="题页总览" aria-expanded={pagesOpen.value}
+                    onClick={()=>{pagesOpen.value=!pagesOpen.value;catalogOpen.value=false}}><StageAction name="pages" label="题页总览"/></button>
                 </div>
               </footer>
               <progress class="awb-progress" aria-label="讲解进度" max={totalQuestions.value} value={qIndex.value + 1} />

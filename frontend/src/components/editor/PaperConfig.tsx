@@ -2,6 +2,7 @@ import { computed, defineComponent, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import { moveSheetToSet, ui, PROFILE_LABEL, setSheetConfig, setSheetMetadata, setSheetProfile, state } from '../../store'
 import { PAPER_KINDS, PAPER_KIND_LABEL, PAPER_PROFILES } from '../../types'
+import EssayConfigurationPane from './EssayConfigurationPane'
 import { specObject, specSyntaxError, specText, type SpecObject } from '../../shared/domain/spec'
 
 const MATERIAL_LAYOUTS = [
@@ -84,7 +85,7 @@ export default defineComponent({
 
       return (
         <div class="drawer-mask" onClick={(e) => { if (e.target === e.currentTarget) props.onClose() }}>
-          <aside class="drawer" role="dialog" aria-label={`${s.name} 的卷配置`}>
+          <aside class={['drawer', s.profile === 'SHENLUN' && 'essay-config-drawer']} role="dialog" aria-label={`${s.name} 的卷配置`}>
             <div class="drawer-head">
               <b>卷配置</b>
               <span class="mini-hint">{s.name}</span>
@@ -121,6 +122,7 @@ export default defineComponent({
                 <div class="mini-hint">改卷型不会批量改题目的科目 / 模块，也不会动作答记录。</div>
               </div>
 
+              {s.profile === 'SHENLUN' && s.serverGid ? <EssayConfigurationPane key={s.serverGid} paperGid={s.serverGid} disabled={state.dirty || ui.busy} /> : null}
               <div class="spec-section">
                 <div class="spec-section-head"><b>来源信息</b><span class="mini-hint">只影响筛选与开考默认值</span></div>
                 <div class="spec-grid-row">
@@ -281,7 +283,7 @@ export default defineComponent({
             </div>
 
             <div class="drawer-foot">
-              <span class="mini-hint">改完点「发布到题库」才写进题库。</span>
+              <span class="mini-hint">{s.profile === 'SHENLUN' ? '普通卷配置需发布到题库；申论专用配置在面板独立保存。' : '改完点「发布到题库」才写进题库。'}</span>
               <button class="primary sm" onClick={props.onClose}>完成</button>
             </div>
           </aside>

@@ -196,8 +196,8 @@ public sealed class ServerGradingTests
         Assert.Null(missing.ReviewStatus);
 
         var missingSubjective = Judge("subjective", "", userAnswer: "作答");
-        Assert.True(missingSubjective.Pending);
-        Assert.False(missingSubjective.PendingReview);
+        Assert.False(missingSubjective.Pending);
+        Assert.True(missingSubjective.PendingReview);
 
         var unknownType = Judge("future_type", "A", userAnswer: "A");
         Assert.True(unknownType.PendingReview);

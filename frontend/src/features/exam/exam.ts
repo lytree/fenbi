@@ -169,6 +169,7 @@ export function standardBlanks(answer: string): string[][] {
 
 export function expectedBlankCount(q: Question): number {
   const spec = responseSpec(q)
+  if (spec.kind === 'longText') return 1
   const declared = Number(spec.expectedCount)
   if (Number.isInteger(declared) && declared > 0) return declared
   const blanks = standardBlanks(q.answer).length

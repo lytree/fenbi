@@ -75,6 +75,18 @@ class StudyHistoryFragment : Fragment() {
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
         loadDays()
+        for(mixed in listOf(true,false)){
+            if(com.lytree.qbank.ui.record.PrivateMixedTransferActivity.enabled(requireContext(),mixed)){
+                val context=requireContext()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    if(com.lytree.qbank.ui.record.PrivateMixedTransferActivity.available(context,false,mixed)&&_binding!=null){
+                        binding.titleBar.addTextAction(if(mixed)"签名导入" else "主观卷导入"){
+                            startActivity(com.lytree.qbank.ui.record.PrivateMixedTransferActivity.intent(context,mixed=mixed))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onDestroyView() {

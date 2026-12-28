@@ -2,6 +2,7 @@ import {webState} from '../../shared/api/web-state'
 import { EditorActions } from '../editor/EditorV2Header'
 import { beginEditorJob, updateEditorJob } from '../../features/editor/editor-jobs'
 import { WorkbenchCatalog, WorkbenchContext, WorkbenchPanel, WorkbenchRow, type CatalogRow } from '../layout/WorkbenchParts'
+import { editorIconLabel } from '../editor/EditorActionIcon'
 import WorkbenchSplitter from '../layout/WorkbenchSplitter'
 import { nativeEditing, useActionMenu, type Action } from '../common/action-menu'
 import Questions from './WorkspaceQuestions'
@@ -344,7 +345,7 @@ export function standalonePreview(owner:string) {
 }
 
 export default defineComponent({
-  props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean, retainView:Boolean, hidePreview: Boolean, editorV2:Boolean },
+  props: { store: { type: Object as PropType<Store>, required: true }, learning: Boolean, initialWorkspace:String, retainView:Boolean, hidePreview: Boolean, editorV2:Boolean },
   emits: { splitDown: (_event: PointerEvent) => true, togglePreview: (_hidden: boolean) => true },
   setup(props, { expose, emit }) {
     const list = ref<HTMLElement>()
@@ -393,7 +394,8 @@ export default defineComponent({
       const snapshot = store.data.value!
       return props.learning ? {...snapshot, items:snapshot.items.filter(i => !i.hidden)} : snapshot
     })
-    const spaceId = ref(props.learning||props.editorV2?'':data.value.spaces[0]?.id)
+    const initialSpace = data.value.spaces.find(w => w.id === props.initialWorkspace && !w.archived)
+    const spaceId = ref(props.learning ? initialSpace?.id ?? '' : props.editorV2 ? '' : data.value.spaces[0]?.id)
     const space = computed(() => data.value.spaces.find(w => w.id === spaceId.value))
     const contrastSupported=ref(false),contrastOpen=ref(false),contrastDialog=ref<HTMLDialogElement>()
     const contrastAvailable=computed(()=>!props.learning&&contrastSupported.value&&space.value?.kind==='words'&&!space.value.archived)
@@ -657,7 +659,7 @@ export default defineComponent({
     if(props.learning&&props.retainView){
       onMounted(async()=>{
         const saved=studyViews.get(store.progressKey)
-        if(!saved||!data.value.spaces.some(w=>w.id===saved.space))return
+        if(!saved || saved.space !== initialSpace?.id)return
         spaceId.value=saved.space;directory.value=saved.directory;query.value=saved.query;tagIds.value=[...saved.tags];filter.value=saved.filter;learnShowMeaning.value=saved.meaning
         await nextTick()
         learnPage.value=saved.page;listAnchor=saved.anchor;listScroll=saved.listY;pageScroll=saved.pageY
@@ -1438,7 +1440,7 @@ export default defineComponent({
         </dialog>
       {space.value&&<WorkbenchContext title={space.value.name} back="返回工作集" onBack={()=>{if(canLeave())reset('')}} status={error.value||store.warning.value} v-slots={{
         scope:()=> <span class="wb-context-kind">{kinds[space.value!.kind]} · {totals.value.get(spaceId.value)??0} 条</span>,
-        actions:()=> <><button disabled={!draft.value} onClick={()=>emit('togglePreview',!props.hidePreview)}>学习预览</button><details class="v2-menu"><summary>工作集操作</summary><div class="v2-popup"><button disabled={!actions.value.count} onClick={downloadDrafts}>下载草稿</button><button disabled={busy.value||!folders.value.length} onClick={()=>{importing.value='file'}}>导入文件</button><button disabled={busy.value||!folders.value.length} onClick={()=>{importing.value='paste'}}>批量粘贴</button></div></details></>
+        actions:()=> <><button class="ed-icon-only" title="学习预览" aria-label="学习预览" disabled={!draft.value} onClick={()=>emit('togglePreview',!props.hidePreview)}>{editorIconLabel("eye","学习预览")}</button><details class="v2-menu"><summary class="ed-icon-only" title="工作集操作" aria-label="工作集操作">{editorIconLabel("more","工作集操作")}</summary><div class="v2-popup"><button disabled={!actions.value.count} onClick={downloadDrafts}>下载草稿</button><button disabled={busy.value||!folders.value.length} onClick={()=>{importing.value='file'}}>导入文件</button><button disabled={busy.value||!folders.value.length} onClick={()=>{importing.value='paste'}}>批量粘贴</button></div></details></>
       }}/>}
       {!space.value?<WorkbenchCatalog title="背诵工作集" description="管理工作集及分类，打开后进入条目编辑。" nameLabel="工作集" rows={data.value.spaces.filter(w=>!!w.archived===archiveView.value&&w.name.includes(catalogQuery.value.trim())).map<CatalogRow>(w=>({
         id:w.id,name:w.name,type:kinds[w.kind],count:(totals.value.get(w.id)??0)+' 条 · '+data.value.folders.filter(f=>f.workspaceId===w.id).length+' 个分类',
@@ -1449,7 +1451,7 @@ export default defineComponent({
       }}/>:
         <div class={['ws-columns', { 'ws-drawer': drawer.value, 'ws-fold': collapsed.value, 'ws-wide': props.hidePreview }]}>
           <section class="ws-center"><div class="toolbar wb-workbar v2-ws-workbar"><div class="tb-row"><div class="seg"><button class="seg-btn on">条目 {items.value.length}</button><button class="seg-btn" onClick={()=>{categoryQuery.value="";categoryDialog.value?.showModal()}}>分类 {folders.value.length}</button></div>{entryControls()}<EditorActions mode="recite" workspaceTitle={space.value?.name} workspace={actions.value}/></div></div>
-            <div class={['v2-ws-edit-grid',mobileList.value&&'v2-ws-mobile-list']}><button class="v2-ws-list-toggle" onClick={()=>mobileList.value=!mobileList.value}>{mobileList.value?'返回正文':'条目目录'}</button>{entryList()}<WorkbenchSplitter storageKey="workspace-directory" label="调整条目目录宽度"/><WorkbenchPanel class="v2-ws-editor" title="条目正文" bodyClass="v2-ws-form" v-slots={{actions:()=>draft.value&&<><button disabled={items.value.findIndex(i=>i.id===draft.value?.id)<=0} onClick={()=>{const i=items.value.findIndex(i=>i.id===draft.value?.id);if(i>0)open(items.value[i-1])}}>上一条</button><button disabled={items.value.findIndex(i=>i.id===draft.value?.id)<0||items.value.findIndex(i=>i.id===draft.value?.id)>=items.value.length-1} onClick={()=>{const i=items.value.findIndex(i=>i.id===draft.value?.id);if(i>=0&&i<items.value.length-1)open(items.value[i+1])}}>下一条</button></>,default:()=>draft.value&&space.value?editor(draft.value,space.value.kind):<p class="wb-empty">请选择或新建条目</p>}}/><dialog ref={categoryDialog} aria-label="分类管理">{categoryBar()}</dialog></div>
+            <div class={['v2-ws-edit-grid',mobileList.value&&'v2-ws-mobile-list']}><button class="v2-ws-list-toggle" onClick={()=>mobileList.value=!mobileList.value}>{mobileList.value?'返回正文':'条目目录'}</button>{entryList()}<WorkbenchSplitter storageKey="workspace-directory" label="调整条目目录宽度"/><WorkbenchPanel class="v2-ws-editor" title="条目正文" bodyClass="v2-ws-form" v-slots={{actions:()=>draft.value&&<><button class="ed-icon-only" title="上一条" aria-label="上一条" disabled={items.value.findIndex(i=>i.id===draft.value?.id)<=0} onClick={()=>{const i=items.value.findIndex(i=>i.id===draft.value?.id);if(i>0)open(items.value[i-1])}}>{editorIconLabel("back","上一条")}</button><button class="ed-icon-only" title="下一条" aria-label="下一条" disabled={items.value.findIndex(i=>i.id===draft.value?.id)<0||items.value.findIndex(i=>i.id===draft.value?.id)>=items.value.length-1} onClick={()=>{const i=items.value.findIndex(i=>i.id===draft.value?.id);if(i>=0&&i<items.value.length-1)open(items.value[i+1])}}>{editorIconLabel("next","下一条")}</button></>,default:()=>draft.value&&space.value?editor(draft.value,space.value.kind):<p class="wb-empty">请选择或新建条目</p>}}/><dialog ref={categoryDialog} aria-label="分类管理">{categoryBar()}</dialog></div>
             {tagFilter()}
             {importing.value && space.value && <WorkspaceImport paste={importing.value === 'paste'}
               target={{space:space.value, folders:folders.value, tags:tags.value, directory:directory.value, tagIds:tagIds.value}}

@@ -1,3 +1,4 @@
+import {completedPrivateRecent} from './private-answer-recent'
 import {webState} from '../../shared/api/web-state'
 /**
  * 新学习壳的答题会话编排。
@@ -24,6 +25,7 @@ import { questionGidOf, reviewDedupeKey } from './review'
 import type { OutboxSeed } from './offline-db'
 import {paceRuntime,freezePaceSubmission,paceParentConfirmed,transitionPace} from './pace-learning'
 import {examPaceLease,type ExamDraft} from '../exam/exam-draft'
+import {privatePageSession,privatePractice,privatePageCount,resetPrivatePageSession,refreshPrivatePageSession,freezeMixedPrivateItems} from './private-answer-session'
 
 export interface LearningStartOptions {
   preset?: SessionPreset
@@ -208,6 +210,7 @@ export function startLearningExam(questions: Question[], title: string, options:
   const canUsePaperPointer = !options.sessionId && !options.resume && !sourceKey
   const previous = canUsePaperPointer ? readDraftPointer(paperGid, sheetKey) : ''
   exam.sessionId = options.sessionId || previous || newSessionId()
+  resetPrivatePageSession(exam.sessionId,sourceKey==='private-paper')
   if (canUsePaperPointer) writeDraftPointer(paperGid, sheetKey, exam.sessionId)
   questions.forEach((q, index) => {
     const response = emptyResponse()
@@ -302,6 +305,7 @@ export async function restoreLearningDraft(confirmedDraft?:ExamDraft): Promise<b
 
 
 function contentFingerprint(): string {
+  if(privatePractice())return exam.paperGid+':private-paper:'+exam.questions.map(questionGidOf).filter(Boolean).join(',')
   if (sessionContentFingerprint) return sessionContentFingerprint
   const sheet = currentSheet() as { contentRev?: number } | null
   const gids = exam.questions.map(questionGidOf).filter(Boolean).join(',')
@@ -325,6 +329,12 @@ async function submitLearningExamOnce(marked: number[]): Promise<string> {
   if (learningSubmit.saved && learningSubmit.recordGid) return learningSubmit.recordGid
   if (exam.settings.mode === 'recite') return ''
 
+  if(privatePractice()&&!exam.submitted&&!learningSubmit.frozen){
+    if(privatePageSession.busy){learningSubmit.error='正在接收原稿，请等待收件确认后交卷';return ''}
+    privatePageSession.busy=true;try{await refreshPrivatePageSession();if(Object.values(privatePageSession.manifests).some(m=>Array.isArray(m.missingPages)&&m.missingPages.length)){learningSubmit.error='有原稿页尚未收齐，请补齐或调整页序后交卷';return ''}await freezeMixedPrivateItems()}
+    catch(e){learningSubmit.error=e instanceof Error?e.message:'原稿状态未确认，请联网后重试';return ''}finally{privatePageSession.busy=false}
+  }
+
   if (!exam.submitted) {
     // 必须在置 submitted 前落盘：persistExamDraft 会拒绝已交卷会话。
     if(!frozenDraft){
@@ -347,6 +357,12 @@ async function submitLearningExamOnce(marked: number[]): Promise<string> {
       exam.position=frozenDraft.position
     }
     const judged = judgeExam()
+    if(privatePractice())for(const result of judged.results){
+      if(result.question.type==='subjective'&&privatePageCount(result.question)>0&&!isAnswered(result.question,result.response)){
+        result.pendingReview=true;result.earned=0;result.correct=false;result.partial=false
+        judged.summary.pendingReview++;judged.summary.answered++;judged.summary.blank=Math.max(0,judged.summary.blank-1)
+      }
+    }
     exam.results = judged.results
     exam.summary = judged.summary
     exam.durationSec = Math.max(1,frozenDraft?.elapsedSec??currentExamElapsedSec())
@@ -378,6 +394,7 @@ async function submitLearningExamOnce(marked: number[]): Promise<string> {
     ...examPaceLease(sessionId),
     sessionMode: exam.settings.mode,
     sourceType: exam.settings.sourceType,
+    ...(privatePractice()?{sourceKey:'private-paper'}:{}),
     preset: exam.preset,
     settings: { ...exam.settings },
     selection,
@@ -484,7 +501,7 @@ async function submitLearningExamOnce(marked: number[]): Promise<string> {
       record,
       answers,
       outbox: reviewSeeds,
-    })
+    },privatePractice()?{persistLocal:false,privateExpectedPages:Object.fromEntries(Object.entries(privatePageSession.manifests).map(([q,m])=>[q,m.pages.length]))}:{})
     exam.recordGid = saved.recordGid
     exam.recordRev = saved.rev
     exam.saved = true
@@ -521,7 +538,8 @@ async function submitLearningExamOnce(marked: number[]): Promise<string> {
     }
     // 只清草稿正文；extras 也一并移除。recordGid 已保存在学习状态与服务端。
     try{
-      await clearDraftPointer(exam.paperGid, exam.sheetKey)
+      if(privatePractice()&&!saved.queued)completedPrivateRecent([{gid:saved.recordGid,status:'done',rev:saved.rev,paperGid:exam.paperGid,clientSessionId:sessionId}])
+      if(readDraftPointer(exam.paperGid,exam.sheetKey)===sessionId)await clearDraftPointer(exam.paperGid, exam.sheetKey)
       await import('../exam/exam-draft').then(({ deleteDraft }) => deleteDraft(sessionId))
       clearSessionExtras(sessionId)
     }catch{

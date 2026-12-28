@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 试卷首页：统一标题栏（左对齐大标题 + 右侧文字动作）+ 卡片列表 + 空态 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    style="@style/FbPage">
+    style="@style/FbPage" android:background="@color/fb_card_bg">
 
     <com.lytree.qbank.ui.widget.FbTitleBar
         android:id="@+id/titleBar"
@@ -10,12 +10,12 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="@dimen/fb_seg_h"
+        android:layout_height="48dp"
         android:layout_marginHorizontal="@dimen/fb_page_pad"
-        android:layout_marginTop="@dimen/fb_space_8"
-        android:background="@drawable/bg_fb_seg_track"
+        android:layout_marginTop="0dp"
+        android:background="@color/fb_card_bg"
         android:orientation="horizontal"
-        android:padding="2dp">
+        android:padding="0dp">
 
         <TextView
             android:id="@+id/localPapers"
@@ -26,10 +26,12 @@
         <TextView
             android:id="@+id/remotePapers"
             style="@style/FbSegItem"
-            android:layout_marginStart="2dp"
+            android:layout_marginStart="0dp"
             android:focusable="true"
             android:text="服务端试卷" />
     </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/fb_divider"/>
 
     <RadioGroup
         android:id="@+id/studyFilter"
@@ -46,7 +48,7 @@
             android:minHeight="48dp"
             android:button="@null"
             android:gravity="center"
-            android:background="@drawable/bg_study_filter"
+            android:background="@drawable/bg_bank_filter"
             android:textColor="@color/fb_text_title"
             android:text="全部" />
         <RadioButton
@@ -57,7 +59,7 @@
             android:minHeight="48dp"
             android:button="@null"
             android:gravity="center"
-            android:background="@drawable/bg_study_filter"
+            android:background="@drawable/bg_bank_filter"
             android:textColor="@color/fb_text_title"
             android:text="进行中" />
         <RadioButton
@@ -68,7 +70,7 @@
             android:minHeight="48dp"
             android:button="@null"
             android:gravity="center"
-            android:background="@drawable/bg_study_filter"
+            android:background="@drawable/bg_bank_filter"
             android:textColor="@color/fb_text_title"
             android:text="已完成" />
         <RadioButton
@@ -79,7 +81,7 @@
             android:minHeight="48dp"
             android:button="@null"
             android:gravity="center"
-            android:background="@drawable/bg_study_filter"
+            android:background="@drawable/bg_bank_filter"
             android:textColor="@color/fb_text_title"
             android:text="已下载" />
     </RadioGroup>

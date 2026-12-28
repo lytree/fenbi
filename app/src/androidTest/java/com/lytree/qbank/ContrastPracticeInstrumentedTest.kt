@@ -1,7 +1,7 @@
 package com.lytree.qbank
 
 import android.view.View
-import android.widget.TextView
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 class ContrastPracticeInstrumentedTest {
     private val ins=InstrumentationRegistry.getInstrumentation()
     private val ctx=ins.targetContext
-    @Test fun actualPlanContrastChoiceAndSelfAssessment() {
+    @Test fun actualContrastChoiceAndSelfAssessment() {
         val args=InstrumentationRegistry.getArguments()
         assumeTrue(ctx.packageName.endsWith(".m2stage")&&args.getString("studyContrastQa")=="true")
         assertNull(CloudSync.savedIdentity(ctx))
@@ -37,16 +37,14 @@ class ContrastPracticeInstrumentedTest {
             val a=group.members.single{it.word.contains("甲")}.wordId
             val b=group.members.single{it.word.contains("乙")}.wordId
             fun click(text:String)=assertTrue(UiTestSync.visible(UiSelector().text(text),text).click())
-            fun openPlan(count:Int) {
-                UiTestSync.visible(UiSelector().textContains("辨析 $count/4"),"今日计划辨析 $count/4")
-                assertTrue(UiTestSync.visible(UiSelector().textContains("继续辨析"),"辨析计划推荐").click())
-            }
             fun sync(){runBlocking{ContrastSyncCoordinator.sync(ctx,session)}}
             ActivityScenario.launch(MainActivity::class.java).use {
-                openPlan(0)
-                // The server may recommend another signed group; explicitly choose the QA group.
-                UiTestSync.visible(UiSelector().text("遮挡自评"),"推荐词组已打开")
-                it.onActivity{ activity->assertTrue(activity.findViewById<View>(R.id.btnBack).performClick()) }
+                it.onActivity { activity ->
+                    activity.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId=R.id.nav_recite
+                    activity.supportFragmentManager.executePendingTransactions()
+                    assertTrue(activity.findViewById<View>(R.id.contrast).performClick())
+                    activity.supportFragmentManager.executePendingTransactions()
+                }
                 val label=group.path.joinToString(" / ").ifBlank{group.library}
                 val selector=UiSelector().textContains(label)
                 val device=androidx.test.uiautomator.UiDevice.getInstance(ins)

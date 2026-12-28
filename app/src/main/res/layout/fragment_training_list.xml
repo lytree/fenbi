@@ -14,30 +14,41 @@
 
         <LinearLayout
             style="@style/FbPageColumn"
-            android:paddingTop="@dimen/fb_space_16"
-            android:paddingBottom="@dimen/fb_space_32">
+            android:paddingTop="@dimen/fb_space_8"
+            android:paddingBottom="@dimen/fb_space_16">
 
-            <LinearLayout style="@style/FbCard"
-                android:paddingVertical="2dp">
-                <com.lytree.qbank.ui.widget.FbSettingRow
-                    android:id="@+id/politics"
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_16"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="@string/training_reading" />
+            <LinearLayout style="@style/FbCard" android:paddingVertical="2dp"
+                android:id="@+id/readingGroup"
+                android:divider="@drawable/training_divider" android:showDividers="middle">
+                <TextView
+                    android:id="@+id/catalogStatus"
+                    style="@style/FbCaption"
+                    android:paddingVertical="@dimen/fb_space_16"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
-
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/contrastCard" style="@style/FbCard"
-                android:visibility="gone"
-                android:layout_marginTop="@dimen/fb_space_8"
-                android:paddingVertical="2dp">
                 <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/contrast"
+                    android:visibility="gone"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
             </LinearLayout>
-            <LinearLayout style="@style/FbCard"
-                android:layout_marginTop="@dimen/fb_space_8"
-                android:paddingVertical="2dp">
+
+            <TextView
+                style="@style/FbGroupTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/fb_space_16"
+                android:layout_marginBottom="@dimen/fb_space_8"
+                android:text="@string/training_tools" />
+            <LinearLayout style="@style/FbCard" android:paddingVertical="2dp"
+                android:divider="@drawable/training_divider" android:showDividers="middle">
                 <com.lytree.qbank.ui.widget.FbSettingRow
                     android:id="@+id/calc"
                     android:layout_width="match_parent"

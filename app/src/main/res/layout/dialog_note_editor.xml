@@ -30,10 +30,9 @@
             android:layout_gravity="end|center_vertical"
             android:layout_marginEnd="12dp"
             android:background="@drawable/bg_fb_submit_wide"
-            android:backgroundTint="@color/practice_blue"
             android:gravity="center"
             android:text="保存"
-            android:textColor="@color/fb_text_on_primary" />
+            android:textColor="@color/fb_button_text" />
     </FrameLayout>
 
     <EditText

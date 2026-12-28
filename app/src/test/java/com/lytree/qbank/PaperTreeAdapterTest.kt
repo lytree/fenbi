@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lytree.qbank.data.db.PaperSet
 import com.lytree.qbank.data.model.Paper
+import com.lytree.qbank.data.model.ExamRecord
 import com.lytree.qbank.ui.paper.PaperTreeAdapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -71,7 +72,7 @@ class PaperTreeAdapterTest {
         val margins = row.root.layoutParams as ViewGroup.MarginLayoutParams
         assertEquals(margins.marginEnd, margins.marginStart)
         assertTrue(childMargin > margins.marginStart)
-        assertEquals("1 个子套卷 · 2 份试卷 · 本地 30 题", row.subtitle.text.toString())
+        assertEquals("1 个子套卷 · 2 份试卷 · 本地 30 题 · 已练 0/30", row.subtitle.text.toString())
     }
 
     @Test
@@ -87,5 +88,34 @@ class PaperTreeAdapterTest {
         adapter.onToggleSet = { set, _ -> toggled = set }
         row.root.performClick()
         assertEquals(mixed, toggled)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h760dp")
+    fun paperUsesActualProgressAndIndependentExpandAction() {
+        val p = Paper(id=3, name="合成试卷", questionCount=30, gid="local")
+        val remote = Paper(id=4, name="未下载", gid="remote")
+        val set = PaperSet(id=7, title="合成题库", papers=listOf(p,remote))
+        adapter.progress = mapOf((p.id to "") to ExamRecord(paperId=p.id, totalCount=30, answeredCount=7,status="ongoing"))
+        adapter.submit(listOf(set), emptySet(), emptySet(),emptySet(),emptyMap())
+        val holder=adapter.onCreateViewHolder(list,adapter.getItemViewType(1)) as PaperTreeAdapter.PaperVH
+        adapter.onBindViewHolder(holder,1)
+        assertEquals(View.VISIBLE,holder.binding.subtitle.visibility)
+        assertTrue(holder.binding.subtitle.text.contains("已练 7/30"))
+        assertEquals(30,holder.binding.progress.max)
+        assertEquals(7,holder.binding.progress.progress)
+        var expandCount=0
+        var openCount=0
+        adapter.onTogglePaper={ paper,expand -> assertEquals(p,paper);assertTrue(expand);expandCount++ }
+        adapter.onPaperClick={ paper -> assertEquals(p,paper);openCount++ }
+        holder.binding.expand.performClick()
+        assertEquals(1,expandCount)
+        assertEquals(0,openCount)
+        holder.binding.root.performClick()
+        assertEquals(1,openCount)
+        adapter.onBindViewHolder(holder,2)
+        assertEquals(View.GONE,holder.binding.progress.visibility)
+        assertEquals(View.GONE,holder.binding.expand.visibility)
+        assertTrue(!holder.binding.subtitle.text.contains("已练"))
     }
 }

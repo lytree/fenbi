@@ -1,3 +1,4 @@
+import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import {webState} from '../../shared/api/web-state'
 import {
   computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch,
@@ -5,7 +6,7 @@ import {
 import type { PropType, VNode } from 'vue'
 import {
   activeExamQuestions, autoNext, canShowAnswer, confirmQuestion, currentExamElapsedSec, exam,
-  expectedBlankCount, isAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
+  expectedBlankCount, isAnswered as isTextAnswered, isAutoJudgedChoice, judgeChoiceImmediately, markExamPosition,
   matchItems, needsQuestionConfirmation, orderItems, displayOrder, fillAnswerText, persistExamDraft, responseOf, responseSpec,
   setAutoNext,
 } from '../../features/exam/exam'
@@ -14,13 +15,15 @@ import { askConfirm, askText, toast, TYPE_LABEL } from '../../features/editor/pa
 import { PRESET_LABEL } from '../../features/exam/session'
 import { referenceAnswerFallback } from '../../shared/domain/spec'
 import { renderInline, renderMaterial, renderStem } from '../../shared/render/markdown'
-import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml } from '../../shared/render/qview'
+import { answerText, chapterHtml, chaptersOf, normKeys, optionListHtml, questionLabel, hasChoiceOptions } from '../../shared/render/qview'
 import { api } from '../../shared/api/api'
 import { learningApi } from '../../features/learning/learning-api'
 import {
   questionGidOf, reviewUi, setFavorite,
 } from '../../features/learning/review'
 import { formatDuration } from '../../features/learning/learning-model'
+import {privatePractice,privatePageCount,privatePageSession,refreshPrivatePageSession} from '../../features/learning/private-answer-session'
+import PrivatePageUploader from './PrivatePageUploader'
 import { createQuestionMotion } from '../../features/learning/question-motion'
 import { theme, toggleTheme } from '../../shared/ui/theme'
 import {paceRuntime,restorePace,paceBlocksAnswers,transitionPace,checkpointPace,tickPace,takeoverPace,releasePace,readConfirmedPaceDraft} from '../../features/learning/pace-learning'
@@ -46,6 +49,7 @@ export default defineComponent({
     const loadingPace=ref(true)
     const pacePaused=ref(false)
     const paceSubmitting=ref(false)
+    const isAnswered=(q:Question,r:ReturnType<typeof responseOf>)=>isTextAnswered(q,r)||privatePractice()&&privatePageCount(q)>0
     const blocked=()=>loadingPace.value||paceBlocksAnswers()
     const deadlineReached=()=>exam.settings.timingEnabled&&exam.settings.durationMin>0&&(Date.now()-(exam.activeStartedAt||exam.startedAt))>=Math.max(0,(exam.settings.durationMin*60-exam.elapsedSec)*1000)
     const editsLocked=()=>blocked()||learningSubmit.frozen||paceSubmitting.value||deadlineReached()
@@ -384,8 +388,9 @@ export default defineComponent({
     }
 
     const doSubmit = async (automatic = false) => {
-      if (blocked()||paceSubmitting.value||learningSubmit.busy || (learningSubmit.saved && learningSubmit.recordGid)) return
+      if (blocked()||privatePageSession.busy||paceSubmitting.value||learningSubmit.busy || (learningSubmit.saved && learningSubmit.recordGid)) return
       automatic=automatic||deadlineReached()
+      if(privatePractice()&&!exam.submitted&&!learningSubmit.frozen){privatePageSession.busy=true;try{await refreshPrivatePageSession()}catch(e){learningSubmit.error=e instanceof Error?e.message:'原稿未核对';return}finally{privatePageSession.busy=false}}
       if (!exam.submitted && !learningSubmit.frozen && !automatic) {
         const blank = questions().filter((q) => !isAnswered(q, responseOf(q))).length
         if (blank > 0) {
@@ -406,6 +411,7 @@ export default defineComponent({
     }
 
     const exit = async () => {
+      if(privatePageSession.busy){learningSubmit.error='正在收取私有原稿，请等待确认再退出';return}
       if(blocked()){props.onExit();return}
       if(learningSubmit.frozen&&!learningSubmit.saved){learningSubmit.error='交卷快照已冻结，请重试提交原成绩';return}
       if (!exam.submitted) {
@@ -542,7 +548,7 @@ export default defineComponent({
     const AnswerInput = ({ q }: { q: Question }) => {
       const r = responseOf(q)
       const locked = editsLocked()||pacePaused.value||exam.submitted || !!exam.confirmed[q._uid]
-      if (['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)) {
+      if (hasChoiceOptions(q.type)) {
         const selected = new Set(r.text.split(',').filter(Boolean))
         const multi = q.type === 'multi' || q.type === 'uncertain'
         return (
@@ -570,6 +576,9 @@ export default defineComponent({
       if (q.type === 'fill') {
         const count = expectedBlankCount(q)
         const spec = responseSpec(q)
+        if (spec.kind === 'longText') return <textarea class="le-textarea" rows={6}
+          aria-label="长文填空" disabled={locked} value={r.blanks[0] ?? r.text}
+          onInput={e => setBlank(q, 0, (e.target as HTMLTextAreaElement).value)} onBlur={() => void saveNow()} />
         const numeric = spec.kind === 'number' || !!spec.number
         return (
           <div class={['le-blanks', count > 1 && 'is-multi']}>
@@ -646,15 +655,18 @@ export default defineComponent({
       const limits=[Number(spec.minChars)>0?`至少 ${spec.minChars} 字`:"",Number(spec.maxChars)>0?`最多 ${spec.maxChars} 字`:"",Number(spec.recommendedChars)>0?`建议 ${spec.recommendedChars} 字`:""].filter(Boolean).join(" · ")
       return (
         <div class="le-subjective">
+          {limits && <div class="le-writing-limits">{limits}</div>}
           <textarea
             class="le-textarea"
+            aria-label={`${questionLabel(q, TYPE_LABEL[q.type])}答案 ${limits}`.trim()}
             rows={9}
             value={r.text}
             disabled={locked}
-            placeholder="在这里作答。交卷后主观题进入待人工评分，不会按 0 分定案。"
+            placeholder={`请填写${questionLabel(q, TYPE_LABEL[q.type])}答案，交卷后待人工评分。`}
             onInput={(e) => { r.text = (e.target as HTMLTextAreaElement).value; scheduleSave() }} onBlur={() => void saveNow()}
           ></textarea>
-          <span class="le-count" aria-live="polite">{r.text.trim().length} 字{limits?` · ${limits}`:""}</span>
+          <span class="le-count" aria-live="polite">{r.text.trim().length} 字</span>
+          {q.type==="subjective"&&privatePractice()&&<PrivatePageUploader key={q.serverGid} question={q} disabled={locked}/>}
         </div>
       )
     }
@@ -670,8 +682,8 @@ export default defineComponent({
             <b>{result?.pendingReview ? '待人工评分' : result?.pending ? '待补答案' : !result ? '参考答案' : !isAnswered(q,r) ? '未作答' : result.correct ? '回答正确' : result.partial ? '部分正确' : '回答错误'}</b>
             {result ? <span>得分 {result.earned} / {result.full}</span> : null}
           </div>
-          {['single', 'multi', 'uncertain', 'truefalse'].includes(q.type)
-            ? <><div class="le-revealed-options" innerHTML={optionListHtml(q, { keys, userKeys })}></div><div class="le-answer-grid"><div><span>正确答案</span><strong>{answerText(q.type,q.answer)||'待补答案'}</strong></div><div><span>你的答案</span><strong>{answerText(q.type,r.text)||'未作答'}</strong></div></div></>
+          {hasChoiceOptions(q.type)
+            ? <><div class="le-revealed-options" innerHTML={optionListHtml(q, { keys, userKeys })}></div><div class="le-answer-grid learner-answer-line"><div class="is-right"><span>正确答案</span><strong>{answerText(q.type,q.answer)||'待补答案'}</strong></div><div class={['is-mine',result?.correct&&'is-correct',result?.partial&&'is-partial',result&&!result.correct&&!result.partial&&!result.pending&&!result.pendingReview&&isAnswered(q,r)&&'is-wrong']}><span>你的答案</span><strong>{answerText(q.type,r.text)||'未作答'}</strong></div></div></>
             : (
               <div class="le-answer-grid">
                 <div><span>你的答案</span><strong>{q.type === 'match' ? Object.entries(r.pairs).map(([l,v])=>`${l} → ${v}`).join('；') || r.text || '未作答' : q.type === 'order' ? r.order.join('、') || r.text || '未作答' : q.type === 'fill' ? (isAnswered(q,r) ? r.blanks.map((b,i)=>`第 ${i+1} 空：${b||'未答'}`).join('；') || r.text : '未作答') : r.text || '未作答'}</strong></div>
@@ -690,7 +702,7 @@ export default defineComponent({
           <b>材料</b>
           <span>材料与子题联动</span>
           {!popup
-            ? <button class="ghost sm" onClick={() => openOverlay('material')}>放大 / 弹出</button>
+            ? <button class="ghost sm learner-icon-button" title="放大 / 弹出材料" aria-label="放大 / 弹出材料" onClick={() => openOverlay('material')}><LearnerIconLabel name="expand" label="放大 / 弹出"/></button>
             : <button class="icon-btn" aria-label="关闭材料" onClick={closeOverlays}>×</button>}
         </div>
         <div class="le-material-body" innerHTML={renderMaterial(q.material)}
@@ -720,8 +732,8 @@ export default defineComponent({
         <div class={['learning-exam paper-theme', `reading-${readingMode.value}`]} style={{'--le-reading-size':`${fontSize.value}px`} as Record<string,string>} role="dialog" aria-modal="true" aria-label={exam.title}>
           <header class="le-header">
             <div class="le-head-left">
-              <button class="le-exit" onClick={() => void exit()} aria-label="退出并保存草稿">
-                <span aria-hidden="true">‹</span><span>退出</span>
+              <button class="le-exit learner-icon-button" onClick={() => void exit()} title="退出并保存草稿" aria-label="退出并保存草稿">
+                <LearnerIconLabel name="back" label="退出"/>
               </button>
               <div class="le-title">
                 <b>{exam.paperName || exam.title}</b>
@@ -736,9 +748,9 @@ export default defineComponent({
               <span class={['le-save', `is-${saveState.value}`]} title={exam.draftError || saveText}>
                 <i aria-hidden="true"></i>{saveText}
               </span>
-              <button class="ghost le-top-card" onClick={()=>openOverlay('dock')} aria-label="打开答题卡">▦ <span>答题卡</span></button>
+              <button class="ghost le-top-card learner-icon-button" onClick={()=>openOverlay('dock')} title="打开答题卡" aria-label="打开答题卡"><LearnerIconLabel name="grid" label="答题卡"/></button>
               <div class="le-settings-wrap">
-                <button class="ghost le-settings-btn" aria-expanded={settingsOpen.value} aria-label="显示设置" onClick={()=>{settingsOpen.value=!settingsOpen.value}}>⋯</button>
+                <button class="ghost le-settings-btn learner-icon-button" aria-expanded={settingsOpen.value} title="显示设置" aria-label="显示设置" onClick={()=>{settingsOpen.value=!settingsOpen.value}}><LearnerIconLabel name="gear" label="显示设置"/></button>
                 {settingsOpen.value ? <div class="le-settings" role="group" aria-label="答题设置">
                 <div><b>阅读字号</b><span>{[14,15,19].map(size=><button class={fontSize.value===size?'on':''} onClick={()=>setFontSize(size)}>{size===14?'小':size===15?'中':'大'}</button>)}</span></div>
                 <div><b>浏览方式</b><span><button class={readingMode.value==='single'?'on':''} onClick={()=>setReadingMode('single')}>单题</button><button class={readingMode.value==='multi'?'on':''} onClick={()=>setReadingMode('multi')}>多题</button></span></div>
@@ -796,36 +808,36 @@ export default defineComponent({
                 <div class="le-question-head">
                   <h2 tabindex={-1}>
                     <span class="le-q-no">{i + 1}.</span>
-                    <span class="le-q-type">{TYPE_LABEL[q.type]}</span>
+                    <span class="le-q-type">{questionLabel(q, TYPE_LABEL[q.type])}</span>
                     {Number(q.score) > 0 ? <span class="le-q-score">{q.score} 分</span> : null}
                   </h2>
                   <div class="le-q-actions">
-                    <button class={['le-tool', isMarked(q) && 'is-on']} aria-pressed={isMarked(q)}
-                      title="标记本题" onClick={() => toggleMark(q)}>
-                      <span aria-hidden="true">⚑</span><span>{isMarked(q) ? '已标记' : '标记'}</span>
+                    <button class={['le-tool learner-icon-button', isMarked(q) && 'is-on']} aria-pressed={isMarked(q)}
+                      title={isMarked(q) ? "取消标记本题" : "标记本题"} aria-label={isMarked(q) ? "取消标记本题" : "标记本题"} onClick={() => toggleMark(q)}>
+                      <LearnerIconLabel name="pin" label={isMarked(q) ? '已标记' : '标记'}/>
                     </button>
-                    <button class={['le-tool', isFavoriteQuestion(q) && 'is-on']} aria-pressed={isFavoriteQuestion(q)}
-                      title="收藏本题" onClick={() => toggleFavorite(q)}>
-                      <span aria-hidden="true">★</span><span>{isFavoriteQuestion(q) ? '已收藏' : '收藏'}</span>
+                    <button class={['le-tool learner-icon-button', isFavoriteQuestion(q) && 'is-on']} aria-pressed={isFavoriteQuestion(q)}
+                      title={isFavoriteQuestion(q) ? "取消收藏本题" : "收藏本题"} aria-label={isFavoriteQuestion(q) ? "取消收藏本题" : "收藏本题"} onClick={() => toggleFavorite(q)}>
+                      <LearnerIconLabel name="star" label={isFavoriteQuestion(q) ? '已收藏' : '收藏'}/>
                     </button>
-                    <button class="le-tool" title="编辑本题笔记" onClick={() => void editNote(q)}>
-                      <span aria-hidden="true">✎</span><span>笔记</span>
+                    <button class="le-tool learner-icon-button" title="编辑本题笔记" aria-label="编辑本题笔记" onClick={() => void editNote(q)}>
+                      <LearnerIconLabel name="pen" label="笔记"/>
                     </button>
-                    {q.material.trim() ? <button class="le-tool le-material-toggle" title="切换材料分屏"
+                    {q.material.trim() ? <button class="le-tool le-material-toggle learner-icon-button" title={materialMode.value === "split" ? "材料置顶" : "材料分屏"} aria-label={materialMode.value === "split" ? "材料置顶" : "材料分屏"}
                       onClick={() => {
                         motion.cancel()
                         const next = materialMode.value === 'split' ? 'stack' : 'split'
                         materialMode.value = next
                         persistExtras()
                       }}>
-                      <span aria-hidden="true">▥</span><span>{materialMode.value === 'split' ? '材料置顶' : '材料分屏'}</span>
+                      <LearnerIconLabel name={materialMode.value === 'split' ? "stack" : "split"} label={materialMode.value === 'split' ? '材料置顶' : '材料分屏'}/>
                     </button> : null}
                   </div>
                 </div>
                 <div class="le-stem" innerHTML={renderStem(q.stem) || '<span class="pv-ph">（题干为空）</span>'} onClick={e=>{const img=(e.target as HTMLElement).closest('img'); if(img?.getAttribute('src')){zoomReturnFocus.value=document.activeElement instanceof HTMLElement?document.activeElement:null;zoomSrc.value=img.getAttribute('src')??'';void nextTick(()=>zoomClose.value?.focus())}}}></div>
-                {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && ['single','multi','uncertain','truefalse'].includes(q.type))?[h(AnswerInput,{q})]:[])}
+                {h('div',{style:{display:'contents'}},!((exam.submitted || canShowAnswer(q)) && hasChoiceOptions(q.type))?[h(AnswerInput,{q})]:[])}
                 {q.note ? <div class="le-note"><b>我的笔记</b><p>{q.note}</p></div> : null}
-                {!exam.submitted && needsQuestionConfirmation(q)
+                {!exam.submitted && !(privatePractice()&&q.type==='subjective') && needsQuestionConfirmation(q)
                   ? <div class="le-confirm">
                       <button class="primary" onClick={() => doConfirm(q)}>确认本题</button>
                       <span>确认后显示答案与解析；考试模式不显示此操作。</span>
@@ -859,21 +871,21 @@ export default defineComponent({
           </div>
 
           <footer class="le-footer le-bottom-nav" aria-label="答题快捷导航">
-            <button class="ghost le-footer-prev" disabled={i === 0} onClick={() => go(i - 1)}
+            <button class="ghost le-footer-prev learner-icon-button" disabled={i === 0} onClick={() => go(i - 1)} title="上一题（Alt + 左方向键）"
               aria-label="上一题（Alt + 左方向键）">
-              <span aria-hidden="true">‹</span><span>上一题</span>
+              <LearnerIconLabel name="back" label="上一题"/>
             </button>
             <div class="le-footer-center">
               <div class="le-footer-buttons">
                 {q.material.trim() ? (
-                  <button class="le-sheet-button le-mobile-material" onClick={() => openOverlay('material')}
-                    aria-haspopup="dialog">
-                    <span aria-hidden="true">▥</span><span>材料</span>
+                  <button class="le-sheet-button le-mobile-material learner-icon-button" onClick={() => openOverlay('material')}
+                    title="打开材料" aria-label="打开材料" aria-haspopup="dialog">
+                    <LearnerIconLabel name="book" label="材料"/>
                   </button>
                 ) : null}
                 <button class="le-sheet-button le-dock-open" onClick={() => openOverlay('dock')} aria-haspopup="dialog"
                   aria-label={`打开答题卡，当前第 ${i + 1} 题，已答 ${answeredCount.value} 题`}>
-                  <span class="le-sheet-label">答题卡</span><b>{i + 1}/{questions().length}</b><span aria-hidden="true">▴</span>
+                  <LearnerGlyph name="grid"/><span class="le-sheet-label learner-icon-label">答题卡</span><b>{i + 1}/{questions().length}</b><LearnerGlyph name="up"/>
                 </button>
               </div>
               <div class="le-legend" aria-label="答题卡图例">
@@ -889,9 +901,9 @@ export default defineComponent({
                 {learningSubmit.busy ? '提交中…' : '交卷'}
               </button>
             ) : (
-              <button class="primary le-footer-next" onClick={() => go(i + 1)}
+              <button class="primary le-footer-next learner-icon-button" onClick={() => go(i + 1)} title="下一题（Alt + 右方向键）"
                 aria-label={`下一题（Alt + 右方向键）`}>
-                <span>下一题</span><span aria-hidden="true">›</span>
+                <LearnerIconLabel name="next" label="下一题"/>
               </button>
             )}
           </footer>

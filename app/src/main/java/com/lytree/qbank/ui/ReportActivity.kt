@@ -362,6 +362,18 @@ class ReportActivity : AppCompatActivity() {
     }
     private fun renderReport(record: ExamRecord) {
         attachPaceReport(record)
+        val mixedTransfer=record.results.any{it.question.type.objective}
+        val pureSubjective=record.results.isNotEmpty()&&record.results.all{it.question.type==com.lytree.qbank.data.model.QuestionType.SUBJECTIVE}
+        if(record.isDone&&record.results.any{it.question.type==com.lytree.qbank.data.model.QuestionType.SUBJECTIVE}&&(mixedTransfer||pureSubjective)&&com.lytree.qbank.ui.record.PrivateMixedTransferActivity.enabled(this,mixedTransfer)){
+            lifecycleScope.launch {
+                val gid=withContext(Dispatchers.IO){db.gidOf("record",record.id)?:record.gid}
+                if(gid.isNotBlank()&&com.lytree.qbank.ui.record.PrivateMixedTransferActivity.available(this@ReportActivity,true,mixedTransfer)&&!isDestroyed&&!isFinishing){
+                    binding.titleBar.addTextAction(if(mixedTransfer)"签名卷" else "主观卷签名"){
+                        startActivity(com.lytree.qbank.ui.record.PrivateMixedTransferActivity.intent(this@ReportActivity,gid,mixedTransfer))
+                    }
+                }
+            }
+        }
         lifecycleScope.launch {
             if(com.lytree.qbank.ui.paper.StudyExportHost.capability(this@ReportActivity) && !isDestroyed && !isFinishing){
                 val gid=withContext(Dispatchers.IO){db.gidOf("record",recordId)}
@@ -375,7 +387,7 @@ class ReportActivity : AppCompatActivity() {
             pickAnswerEntry(record)
         }
         val pending = record.pendingCount
-        val pendingReview = record.results.count { it.pendingReview }
+        val pendingReview = record.results.count(GradingWorkspace::needsReview)
         val confirmed = record.results.count {
             it.reviewStatus == com.lytree.qbank.data.model.ReviewStatus.CONFIRMED.code
         }
@@ -519,7 +531,7 @@ class ReportActivity : AppCompatActivity() {
     private fun updateOverviewHint(record: ExamRecord) {
         binding.tvSheetTitle.contentDescription = "答题卡筛选：当前${filterLabel()}"
         // 提示条保留待评快捷入口；筛选状态与数量另行显示，不改变成绩统计分母。
-        val pendingReview = record.results.count { it.pendingReview }
+        val pendingReview = record.results.count(GradingWorkspace::needsReview)
         binding.tvOverviewHint.text = buildString {
             if (overviewFilter != FILTER_ALL) {
                 append("当前筛选：${filterLabel()}，仅影响下方题格与解析范围；点“答题卡”可切换。")

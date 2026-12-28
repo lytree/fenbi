@@ -7,6 +7,7 @@ import com.lytree.qbank.ui.render.MathRenderer
 import com.lytree.qbank.ui.widget.TreeRailView
 
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -200,9 +201,6 @@ object QuestionCardBinder {
         val density = res.displayMetrics.density
         val revealNow = revealAnswers
         val review = readOnly && revealNow && notes != null
-        val verdict = savedResult?.takeIf {
-            review && q.type.objective && !it.pending && !it.pendingReview && !it.partial && it.userAnswer.isNotBlank()
-        }?.correct
 
         // ---- 卷面底色 ----
         val landscapeCard = practiceList && ctx.resources.configuration.orientation ==
@@ -216,18 +214,11 @@ object QuestionCardBinder {
             lp.setMargins(side, gap, side, 0)
             b.root.layoutParams = lp
         }
-        if (verdict != null && !night) {
-            b.root.background = android.graphics.drawable.GradientDrawable().apply {
-                orientation = android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
-                cornerRadius = if (landscapeCard) 12 * density else 0f
-                val tint = ctx.getColor(if (verdict) R.color.review_right_header else R.color.review_wrong_header)
-                colors = intArrayOf(tint, *IntArray(7) { android.graphics.Color.WHITE })
-            }
-        } else if (landscapeCard) {
+        if (landscapeCard) {
             b.root.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 12 * density
                 setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_border_strong else R.color.fb_border))
-                setColor(ctx.getColor(if (night) R.color.practice_night_card else R.color.fb_sheet_bg))
+                setColor(ctx.getColor(if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg))
             }
         } else {
             b.root.setBackgroundColor(
@@ -274,24 +265,21 @@ object QuestionCardBinder {
         b.tvIndex.setTextColor(
             ContextCompat.getColor(ctx, if (night) R.color.fb_night_text else R.color.fb_text_title)
         )
-        b.tvType.text = q.type.label
+        b.tvType.text = q.typeLabel
+        b.tvType.textSize = 12f * fontScale
         if (practice) {
             b.tvType.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 4 * density
                 setColor(ctx.getColor(if (night) R.color.practice_night_tag_bg else R.color.practice_tag_bg))
             }
-            b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.practice_blue))
+            b.tvType.setTextColor(ctx.getColor(if (night) R.color.practice_night_blue else R.color.fb_type_tag_text))
         } else {
             b.tvType.setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
             b.tvType.setTextColor(ctx.getColor(if (night) R.color.fb_night_tag_text else R.color.fb_type_tag_text))
         }
 
-        if (verdict != null && !night) {
-            b.tvType.setTextColor(ctx.getColor(if (verdict) R.color.review_right else R.color.review_wrong))
-            b.tvType.backgroundTintList = android.content.res.ColorStateList.valueOf(0x88FFFFFF.toInt())
-        } else {
-            b.tvType.backgroundTintList = null
-        }
+        // Type remains a quiet lavender label in both modes; verdict lives on the answer row.
+        b.tvType.backgroundTintList = null
 
         // 本题没有标准答案（试卷先导入、答案后补）→ 挂一个「待补答案」小标签
         val noStandard = !Judge.hasStandard(q)
@@ -378,7 +366,7 @@ object QuestionCardBinder {
             b.tvStem.visibility = if (stem.text.isBlank()) View.GONE else View.VISIBLE
             b.tvStem.setTextColor(
                 ContextCompat.getColor(
-                    ctx, if (night) R.color.fb_night_text_body else R.color.fb_text_body
+                    ctx, if (night) R.color.fb_night_text else R.color.fb_text_body
                 )
             )
             b.tvStem.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
@@ -515,6 +503,8 @@ object QuestionCardBinder {
 
     /** 配对/排序正确答案显示为正文；无法映射时保留原答案，不影响判分。 */
     private fun structuredCorrectDisplay(q: Question): String? {
+        if (q.type == QuestionType.FILL) return fillSummary(q, q.answer, null)
+        if (q.type == QuestionType.TRUE_FALSE) return judgeDisplay(q, q.answer)
         if (q.type != QuestionType.MATCH && q.type != QuestionType.ORDER) return null
         val spec = ResponseSpec.fromJson(q.responseJson)
         return if (q.type == QuestionType.MATCH) {
@@ -531,6 +521,8 @@ object QuestionCardBinder {
     }
 
     private fun structuredUserDisplay(q: Question, raw: String, state: AnswerState?): String? {
+        if (q.type == QuestionType.FILL) return fillSummary(q, raw, state)
+        if (q.type == QuestionType.TRUE_FALSE) return judgeDisplay(q, raw)
         if (q.type != QuestionType.MATCH && q.type != QuestionType.ORDER) return null
         val spec = ResponseSpec.fromJson(q.responseJson)
         return if (q.type == QuestionType.MATCH) {
@@ -546,6 +538,22 @@ object QuestionCardBinder {
             val texts = spec?.fragments?.associate { it.id to it.text }.orEmpty()
             if (ids.isEmpty()) "" else ids.mapIndexed { i, id -> "${i + 1}. ${texts[id] ?: id}" }.joinToString("\n")
         }
+    }
+
+    /** 只格式化显示，不改变存储分隔符或 Judge 输入。 */
+    private fun fillSummary(q: Question, raw: String, state: AnswerState?): String? {
+        if (q.isLongTextAnswer()) return null
+        val count = ResponseSpec.fromJson(q.responseJson)?.expectedCount?.takeIf { it > 0 }
+            ?: q.answer.split("||").size
+        if (count <= 1 || raw.isBlank()) return null
+        val structured = (state?.payload as? List<*>)?.map { it?.toString().orEmpty() }
+        val values = when {
+            structured != null && structured.size == count -> structured
+            raw.contains("||") -> raw.split("||")
+            else -> raw.split('|', '；', ';', '\n')
+        }
+        if (values.size != count) return null
+        return values.mapIndexed { i, value -> "${i + 1}. ${value.trim().ifBlank { "未答" }}" }.joinToString("　")
     }
 
     // ---------------- 解析态附加块：考点 / 来源 / 笔记 ----------------
@@ -621,6 +629,8 @@ object QuestionCardBinder {
         night: Boolean
     ) {
         val ctx = b.root.context
+        b.tvNoteLabel.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_text_secondary))
+        b.noteAccent.setBackgroundColor(ctx.getColor(if (night) R.color.fb_night_primary_border else R.color.fb_primary))
         val hasNote = note.isNotBlank()
         b.tvNoteText.text = if (hasNote) {
             note
@@ -1049,11 +1059,13 @@ object QuestionCardBinder {
             setPadding(padH, (4 * density).toInt(), padEnd, (4 * density).toInt())
         }
         val taskHint = TextView(ctx).apply {
-            text = LongTextAnswer.hint(rules)
-            setTextColor(metaColor)
-            textSize = 12f * fontScale
+            text = if (readOnly) "你的作答" else LongTextAnswer.hint(rules)
+            setTextColor(primaryColor)
+            textSize = 13f * fontScale
+            setPaddingRelative((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            setBackgroundResource(if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_tag)
             setLineSpacing(3f * density * fontScale, 1f)
-            contentDescription = "作答要求：$text"
+            if (!readOnly) contentDescription = "作答要求：$text"
         }
         root.addView(taskHint)
 
@@ -1075,9 +1087,18 @@ object QuestionCardBinder {
             setHintTextColor(hintColor)
             textSize = 16f * fontScale
             setLineSpacing(6f * density * fontScale, 1f)
-            minLines = if (rules.mathTask) 4 else 6
+            background = null
+            minLines = when {
+                readOnly -> 1
+                rules.mathTask -> 4
+                else -> 6
+            }
             gravity = Gravity.TOP or Gravity.START
-            hint = if (rules.mathTask) "在此输入步骤，或使用下方手写批注" else "在此输入作答内容"
+            hint = when {
+                readOnly -> "未填写文字答案"
+                rules.mathTask -> "在此输入步骤，或使用下方手写批注"
+                else -> "在此输入作答内容"
+            }
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -1087,7 +1108,7 @@ object QuestionCardBinder {
             isFocusableInTouchMode = !readOnly
             isCursorVisible = !readOnly
             if (readOnly) keyListener = null
-            contentDescription = if (rules.mathTask) "解答或证明步骤文本" else "长文作答输入框"
+            if (!readOnly) contentDescription = if (rules.mathTask) "解答或证明步骤文本" else "长文作答输入框"
         }
         field.addView(
             edit,
@@ -1115,7 +1136,9 @@ object QuestionCardBinder {
         }
         root.addView(warning)
 
+        var clearButton: View? = null
         fun renderCount() {
+            clearButton?.visibility = if (edit.length() > 0) View.VISIBLE else View.GONE
             val status = rules.status(edit.text?.toString().orEmpty())
             count.text = LongTextAnswer.progressText(rules, status)
             count.setTextColor(if (status.overMax) errorColor else metaColor)
@@ -1184,8 +1207,9 @@ object QuestionCardBinder {
             }
             actions.addView(ink)
         }
-        if (edit.text?.isNotEmpty() == true && !readOnly) {
+        if (!readOnly) {
             val clear = touchedButton(ctx, "清空文字", hintColor, density, fontScale).apply {
+                visibility = if (edit.length() > 0) View.VISIBLE else View.GONE
                 contentDescription = "清空本题文字答案，不影响手写笔迹"
                 setOnClickListener {
                     edit.setText("")
@@ -1193,6 +1217,7 @@ object QuestionCardBinder {
                     cb.onTextAnswerChanged?.invoke(q)
                 }
             }
+            clearButton = clear
             actions.addView(clear)
         }
         val spacer = View(ctx).apply {
@@ -1306,14 +1331,14 @@ object QuestionCardBinder {
             val item = ItemOptionBinding.inflate(inflater, b.optionsBox, false)
             if (practice) {
                 val density = ctx.resources.displayMetrics.density
-                val size = (34 * density * fontScale.coerceAtLeast(1f)).toInt()
+                val size = (ctx.resources.getDimension(R.dimen.fb_option_circle) * fontScale.coerceAtLeast(1f)).toInt()
                 item.tvKey.layoutParams = item.tvKey.layoutParams.apply {
                     width = size
                     height = size
                 }
                 val pad = (8 * density).toInt()
                 item.root.setPadding(pad, pad, item.root.paddingRight, pad)
-                (item.root.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin = pad
+                (item.root.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin = (4 * density).toInt()
                 item.root.minimumHeight = ((if (compact) 48 else 60) * density).toInt()
             }
             if (compact) {
@@ -1322,7 +1347,7 @@ object QuestionCardBinder {
                     item.root.paddingLeft, pad, item.root.paddingRight, pad
                 )
             }
-            item.tvKey.text = opt.key
+            bindOptionKey(item, q, opt)
             item.tvKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
             val key = opt.key.uppercase()
 
@@ -1336,7 +1361,8 @@ object QuestionCardBinder {
                     revealNow && correctKeys.isNotEmpty() && key in correctKeys -> Reveal.RIGHT
                     revealNow && key in wrongSelected -> Reveal.WRONG
                     else -> Reveal.NONE
-                }
+                },
+                multiChoice = isMultiChoice(q)
             )
 
             /** 图上长按 = 整行长按（翻转排除态 → 撤答案 → 重画），两条路径别分叉 */
@@ -1475,7 +1501,7 @@ object QuestionCardBinder {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(0, (4 * dm.density).toInt(), 0, (2 * dm.density).toInt())
             }
-            item.tvKey.text = opt.key
+            bindOptionKey(item, q, opt)
             item.tvKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * fontScale)
             item.tvKey.layoutParams = LinearLayout.LayoutParams(circle, circle).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -1499,12 +1525,19 @@ object QuestionCardBinder {
                 topMargin = (4 * dm.density).toInt()
             }
 
+            item.tvRevealState.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = (4 * dm.density).toInt()
+            }
             fun refresh() = applyOptionState(
                 item,
                 selectedProvider().contains(key),
                 OptionCross.isCrossed(q.id, key),
                 night,
-                revealFor?.invoke(key) ?: Reveal.NONE
+                revealFor?.invoke(key) ?: Reveal.NONE,
+                multiChoice = isMultiChoice(q)
             )
 
             /** 图上长按 = 整行长按（翻转排除态 → 交给调用方撤答案 → 重画） */
@@ -1563,7 +1596,7 @@ object QuestionCardBinder {
         item.tvText.text = InlineMarkdown.render(ctx, body)
         item.tvText.setTextColor(
             ContextCompat.getColor(
-                ctx, if (night) R.color.fb_night_text_body else R.color.fb_option_text
+                ctx, if (night) R.color.fb_night_text else R.color.fb_option_text
             )
         )
         item.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * fontScale)
@@ -1577,7 +1610,7 @@ object QuestionCardBinder {
             item.optionRich.visibility = View.VISIBLE
             val rich = MathRenderer.buildParagraph(
                 ctx, formula, night, 16f * fontScale, 5f * fontScale,
-                if (night) R.color.fb_night_text_body else R.color.fb_option_text
+                if (night) R.color.fb_night_text else R.color.fb_option_text
             )
             item.optionRich.addView(
                 rich,
@@ -1619,7 +1652,7 @@ object QuestionCardBinder {
                     if (run.isEmpty()) continue
                     val paragraph = MathRenderer.buildParagraph(
                         ctx, run, night, 16f * fontScale, 5f * fontScale,
-                        if (night) R.color.fb_night_text_body else R.color.fb_option_text
+                        if (night) R.color.fb_night_text else R.color.fb_option_text
                     )
                     item.optionMedia.addView(paragraph, i)
                 }
@@ -1678,7 +1711,8 @@ object QuestionCardBinder {
         selected: Boolean,
         crossed: Boolean,
         night: Boolean = false,
-        reveal: Reveal = Reveal.NONE
+        reveal: Reveal = Reveal.NONE,
+        multiChoice: Boolean = false
     ) {
         val ctx = item.root.context
         val gray = ContextCompat.getColor(
@@ -1700,25 +1734,55 @@ object QuestionCardBinder {
             applyCircleState(item, selected, night, reveal)
         }
 
-        val density = ctx.resources.displayMetrics.density
-        item.root.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 9 * density
-            val fill = when {
-                selected && night -> R.color.fb_night_primary_bg
-                selected -> R.color.fb_primary_bg
-                night -> R.color.fb_night_card_num_blank_bg
-                else -> R.color.fb_fill
-            }
-            setColor(ctx.getColor(fill))
-            if (selected && reveal == Reveal.NONE) {
-                setStroke(density.toInt(), ctx.getColor(if (night) R.color.fb_night_primary else R.color.fb_primary))
-            }
+        // 多选采用圆角方形徽标：单选、判断仍为圆形，所有颜色和状态逻辑不变。
+        (item.tvKey.background?.mutate() as? GradientDrawable)?.let { badge ->
+            badge.shape = if (multiChoice) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            badge.cornerRadius = if (multiChoice) 6f * ctx.resources.displayMetrics.density else 0f
+            item.tvKey.background = badge
         }
+        // 解析只给字母徽标着色；整行沿用未选中表面，不为对错或历史选中染色。
+        // 未揭晓答案时保留正常作答选中背景、边框和交互。
+        val density = ctx.resources.displayMetrics.density
+        val ordinarySelected = selected && reveal == Reveal.NONE
+        val fillRes = if (ordinarySelected) {
+            if (night) R.color.fb_night_option_selection_bg else R.color.fb_option_selection_bg
+        } else {
+            if (night) R.color.fb_night_option_surface else R.color.fb_option_surface
+        }
+        val edgeRes = if (ordinarySelected) {
+            if (night) R.color.fb_night_option_selection_border else R.color.fb_option_selection_border
+        } else null
+        val surface = GradientDrawable().apply {
+            cornerRadius = 10 * density
+            setColor(ctx.getColor(fillRes))
+            edgeRes?.let { setStroke(density.toInt().coerceAtLeast(1), ctx.getColor(it)) }
+        }
+        val mask = GradientDrawable().apply {
+            cornerRadius = 10 * density
+            setColor(android.graphics.Color.WHITE)
+        }
+        item.root.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ctx.getColor(if (night) R.color.fb_night_ripple else R.color.fb_ripple)),
+            surface, mask
+        )
+        item.tvRevealState.visibility = if (reveal == Reveal.NONE) View.GONE else View.VISIBLE
+        if (reveal != Reveal.NONE) {
+            item.tvRevealState.setText(if (reveal == Reveal.RIGHT) R.string.option_reveal_correct else R.string.option_reveal_mine)
+            item.tvRevealState.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_meta else R.color.fb_text_secondary))
+        }
+        item.root.isSelected = selected
+        androidx.core.view.ViewCompat.setStateDescription(item.root, when {
+            reveal == Reveal.RIGHT -> if (selected) "已选，正确答案" else "正确答案"
+            reveal == Reveal.WRONG -> "已选，错误答案"
+            crossed -> "已排除"
+            selected -> "已选"
+            else -> "未选"
+        })
         val flags = item.tvText.paintFlags
         item.tvText.paintFlags = if (crossed) flags or Paint.STRIKE_THRU_TEXT_FLAG
             else flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
         item.tvText.setTextColor(
-            if (crossed) gray else ctx.getColor(if (night) R.color.fb_night_text_body else R.color.fb_option_text)
+            if (crossed) gray else ctx.getColor(if (night) R.color.fb_night_text else R.color.fb_option_text)
         )
         // 图上看不出删除线，压暗 + 叉号一起说明「这项排除了」
         item.optionMedia.alpha = if (crossed) 0.3f else 1f
@@ -1738,13 +1802,13 @@ object QuestionCardBinder {
             val child = b.optionsBox.getChildAt(i)
             if (child.tag is ItemOptionBinding) {
                 // 单列：child 本身就是选项行
-                applyState(child.tag as ItemOptionBinding, q.id, selected, night)
+                applyState(child.tag as ItemOptionBinding, q.id, selected, night, isMultiChoice(q))
             } else if (child is ViewGroup) {
                 // 横排容器：两列老版式，或「图选项一行」（见 [buildImageOptionsRow]）；
                 // 逐个刷新（占位 View 没 tag 会跳过）
                 for (j in 0 until child.childCount) {
                     val inner = child.getChildAt(j)
-                    (inner.tag as? ItemOptionBinding)?.let { applyState(it, q.id, selected, night) }
+                    (inner.tag as? ItemOptionBinding)?.let { applyState(it, q.id, selected, night, isMultiChoice(q)) }
                 }
             }
         }
@@ -1754,11 +1818,32 @@ object QuestionCardBinder {
         item: ItemOptionBinding,
         questionId: Long,
         selected: Set<String>,
-        night: Boolean
+        night: Boolean,
+        multiChoice: Boolean
     ) {
-        val key = item.tvKey.text.toString().uppercase()
-        applyOptionState(item, selected.contains(key), OptionCross.isCrossed(questionId, key), night)
+        val key = (item.tvKey.tag as? String ?: item.tvKey.text.toString()).uppercase()
+        applyOptionState(item, selected.contains(key), OptionCross.isCrossed(questionId, key), night, multiChoice = multiChoice)
     }
+
+    private fun judgeGlyph(text: String): String? = when (Judge.normalizeText(text)) {
+        "正确", "对", "t", "true", "yes", "y", "√", "✓" -> "✓"
+        "错误", "错", "f", "false", "no", "n", "×", "✗" -> "×"
+        else -> null
+    }
+
+    private fun judgeDisplay(q: Question, raw: String): String? {
+        if (raw.isBlank()) return null
+        val option = q.options.firstOrNull { it.key.equals(raw.trim(), ignoreCase = true) }
+        return judgeGlyph(option?.text ?: raw)
+    }
+
+    /** 判断题只替换显示标识，原 A/B 或其他 key 保留给作答与同步。 */
+    private fun bindOptionKey(item: ItemOptionBinding, q: Question, opt: com.lytree.qbank.data.model.Option) {
+        item.tvKey.tag = opt.key
+        item.tvKey.text = if (q.type == QuestionType.TRUE_FALSE) judgeGlyph(opt.text) ?: opt.key else opt.key
+    }
+
+    private fun isMultiChoice(q: Question): Boolean = q.type == QuestionType.MULTI || q.type == QuestionType.UNCERTAIN
 
     /** `"A,C"` / `"a，c"` / `"A C"` 统一解成大写键集合 */
     fun parseKeys(raw: String?): MutableSet<String> =
@@ -1767,7 +1852,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标：未选灰描边 / 已选紫色实心 / 判分后矿物绿·红实心，前景按对比度选择。 */
+    /** 圆形徽标：解析仅徽标随状态着色，保留中性状态标签。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
@@ -1777,41 +1862,24 @@ object QuestionCardBinder {
         reveal: Reveal = Reveal.NONE
     ) {
         val ctx = item.root.context
-        when {
-            reveal == Reveal.RIGHT -> {
-                item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_right_night else R.drawable.bg_fb_circle_right
-                )
-                item.tvKey.setTextColor(
-                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_success else R.color.on_right)
-                )
-            }
-            reveal == Reveal.WRONG -> {
-                item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_wrong_night else R.drawable.bg_fb_circle_wrong
-                )
-                item.tvKey.setTextColor(
-                    ContextCompat.getColor(ctx, if (night) R.color.fb_night_on_danger else R.color.on_wrong)
-                )
-            }
-            selected -> {
-                item.tvKey.background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(ctx.getColor(if (night) R.color.fb_night_primary else R.color.fb_primary_solid))
-                }
-                item.tvKey.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary))
-            }
-            else -> {
-                item.tvKey.setBackgroundResource(
-                    if (night) R.drawable.bg_fb_circle_night else R.drawable.bg_practice_circle
-                )
-                item.tvKey.setTextColor(
-                    ContextCompat.getColor(
-                        ctx, if (night) R.color.fb_night_circle_text else R.color.fb_circle_text
-                    )
-                )
-            }
+        val foreground = when {
+            reveal == Reveal.RIGHT -> if (night) R.color.fb_night_success_text else R.color.fb_success_text
+            reveal == Reveal.WRONG -> if (night) R.color.fb_night_danger_text else R.color.fb_danger_text
+            selected -> if (night) R.color.fb_night_primary else R.color.fb_primary
+            else -> if (night) R.color.fb_night_circle_text else R.color.fb_circle_text
         }
+        val border = when {
+            reveal == Reveal.RIGHT -> if (night) R.color.fb_night_option_success_border else R.color.fb_option_success_border
+            reveal == Reveal.WRONG -> if (night) R.color.fb_night_option_danger_border else R.color.fb_option_danger_border
+            selected -> if (night) R.color.fb_night_option_selection_border else R.color.fb_option_selection_border
+            else -> if (night) R.color.fb_night_circle_stroke else R.color.fb_circle_stroke
+        }
+        item.tvKey.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(ctx.resources.displayMetrics.density.toInt().coerceAtLeast(1), ctx.getColor(border))
+        }
+        item.tvKey.setTextColor(ctx.getColor(foreground))
     }
 
     /**
