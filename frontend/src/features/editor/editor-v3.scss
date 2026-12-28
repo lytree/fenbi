@@ -151,3 +151,47 @@
  .wb-shell .v2-focused-card .v4-options .opt-tools button{min-height:32px}
 }
 @media(pointer:coarse){.wb-shell .v4-head-menu,.wb-shell .v4-inline-directory,.wb-shell .v4-qtext-toggle,.wb-shell .v4-options .opt-tools button{min-height:44px!important;min-width:44px}}
+
+/* 独立整卷校样：原生模态占满视口，保留编辑器 DOM、滚动及草稿；
+   使用既有整卷渲染器和题号导航，不引入第二套组件。 */
+.paper-preview-page {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg-layout);
+  .full-root .whole-preview-bar {
+    background: var(--bg-container);
+    padding: 8px 16px;
+    min-height: 52px;
+    gap: 8px;
+    .full-brand { flex: 1 1 140px; }
+    .full-actions { flex: 0 1 auto; gap: 6px; }
+    .full-meta { display: block; }
+    .full-brand-text { flex: 1; }
+    .seg-btn { white-space: nowrap; }
+    .v2-inline-action { white-space: nowrap; }
+  }
+  .paper-dock { max-width: var(--paper-width); }
+}
+@media(max-width: 600px) {
+  .paper-preview-page .full-root .whole-preview-bar {
+    .full-brand { order: 2; flex-basis: 100%; }
+    .full-actions { flex: 1 1 auto; justify-content: flex-end; }
+    .full-actions .v2-inline-action { font-size: 12px; }
+    .seg-btn { min-height: 40px; }
+    .full-meta { font-size: 12px; }
+  }
+  .wb-whole-preview { span { display: none; } }
+}
+@media(pointer:coarse) {
+  .paper-preview-page .whole-preview-bar :is(button,a) { min-height: 44px; min-width: 44px; }
+  .wb-whole-preview { min-height: 44px; min-width: 44px; }
+}

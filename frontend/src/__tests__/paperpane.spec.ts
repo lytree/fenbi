@@ -1,6 +1,7 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PreviewPane from '../components/editor/PreviewPane'
+import PaperPreviewPage from '../components/editor/PaperPreviewPage'
 import { state } from '../store'
 
 /**
@@ -129,5 +130,57 @@ describe('卷面预览（粉笔作答页版式）', () => {
     // 题号与题型标签还在
     expect(wrapper.findAll('.paper .pv-q .pv-tagrow .pv-tag').length).toBeGreaterThan(0)
     wrapper.unmount()
+  })
+})
+
+
+describe('独立整卷预览', () => {
+  it('完整当前草稿不受筛选影响，材料只展示一次、隐藏题排除、题号不改变编辑焦点', async () => {
+    const sheet = state.paper!.sheets[0]
+    sheet.questions[0].stem = '未发布的完整题干'
+    sheet.questions[3].disabled = true
+    state.focused = 1
+    state.query = '不匹配的编辑筛选'
+    state.dirty = true
+    const previous = JSON.stringify(state.paper)
+    const close = vi.fn()
+    const wrapper = mount(PaperPreviewPage, { attachTo: document.body, props: { onClose: close } })
+    try {
+      expect(wrapper.get('#whole-preview-title').text()).toBe('行测')
+      expect(wrapper.get('.full-meta').text()).toContain('本机草稿')
+      expect(wrapper.get('.full-meta').text()).toContain('已隐藏 1 题')
+      expect(wrapper.findAll('.pv-q')).toHaveLength(3)
+      expect(wrapper.get('.pv-q').text()).toContain('未发布的完整题干')
+      expect(wrapper.findAll('.pv-mat')).toHaveLength(1)
+      expect(wrapper.get('.pv-mat').text()).toContain('材料正文')
+      expect(wrapper.find('.pp-split').exists()).toBe(false)
+      expect(wrapper.find('.paper-print-entry').exists()).toBe(false)
+      expect(wrapper.find('a[target="_blank"]').exists()).toBe(false)
+      expect(wrapper.get('.dock-tag').text()).toContain('题号导航')
+      await wrapper.get('.dock-tag').trigger('click')
+      await wrapper.get('[aria-label="第 3 题"]').trigger('click')
+      expect(state.focused).toBe(1)
+      expect(wrapper.get('#whole-preview-q-3').classes()).toContain('focus')
+      await wrapper.findAll('.whole-preview-layout button')[1].trigger('click')
+      expect(wrapper.findAll('.pp-split')).toHaveLength(1)
+      expect(wrapper.findAll('.pv-q')).toHaveLength(3)
+      expect(JSON.stringify(state.paper)).toBe(previous)
+      expect(state.query).toBe('不匹配的编辑筛选')
+      expect(state.dirty).toBe(true)
+      await wrapper.get('[aria-label="返回编辑器"]').trigger('click')
+      expect(close).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount(); state.query = ''; state.dirty = false }
+  })
+  it('只在真实已发布卷提供独立正式版链接，Esc 退出且不发布', async () => {
+    state.paper!.sheets[0].serverGid = 'stable-paper'
+    const close = vi.fn()
+    const wrapper = mount(PaperPreviewPage, { attachTo: document.body, props: { onClose: close } })
+    try {
+      const link = wrapper.get('a[target="_blank"]')
+      expect(link.attributes('href')).toContain('view=preview&setId=1&sheet=11')
+      expect(link.attributes('rel')).toContain('noopener')
+      await wrapper.get('dialog').trigger('cancel')
+      expect(close).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
   })
 })
