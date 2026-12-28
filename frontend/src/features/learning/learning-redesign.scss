@@ -651,14 +651,6 @@
   background:var(--bg-sunken);
   color:var(--text);
 }
-:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only) {
-  border-color:var(--success-border);
-  background:var(--success-bg);
-}
-:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt.wrong {
-  border-color:var(--error-border);
-  background:var(--error-bg);
-}
 :is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only) .pv-key {
   background:transparent;
   color:var(--success-text);
@@ -680,11 +672,11 @@
 }
 :is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only)::after {
   content:"正确答案";
-  color:var(--success-text);
+  color:var(--text-secondary);
 }
 :is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt.wrong::after {
   content:"你的答案";
-  color:var(--error-text);
+  color:var(--text-secondary);
 }
 :is(.learning-exam,.learning-report) .learner-answer-line {
   display:flex;

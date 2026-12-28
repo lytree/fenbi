@@ -3835,25 +3835,17 @@ body.split-dragging { cursor: col-resize; user-select: none; }
     border-color: var(--primary-border);
   }
 
-  /* 记录详情里的粉笔三态：标准答案绿、自己的错选红、没选到的正确答案绿描边——
-     行底跟着上一态淡色，一眼分清「选对的」和「该选的」 */
+  /* 解析三态仅标记答案徽标；正文、外框和行底始终保持中性。 */
   &.right {
-    background: var(--success-bg);
-    border-color: var(--success-border);
     .pv-key { background: var(--success); border-color: var(--success); color: var(--on-success); }
-    .pv-text { color: var(--success-text); }
   }
 
   &.wrong {
-    background: var(--error-bg);
-    border-color: var(--error-border);
     .pv-key { background: var(--error); border-color: var(--error); color: var(--on-error); }
-    .pv-text { color: var(--error-text); }
   }
 
   &.ans-only {
     .pv-key { background: var(--bg-container); border-color: var(--success); border-width: 1.5px; color: var(--success-text); }
-    .pv-text { color: var(--success-text); }
   }
 }
 

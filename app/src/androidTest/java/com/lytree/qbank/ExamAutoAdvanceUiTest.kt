@@ -371,12 +371,14 @@ class ExamAutoAdvanceUiTest {
                     val wrong = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(1))
                     fun fill(v: View): Int = ((v.background as android.graphics.drawable.RippleDrawable)
                         .getDrawable(0) as android.graphics.drawable.GradientDrawable).color!!.defaultColor
-                    assertEquals(android.graphics.Color.parseColor("#293730"), fill(right.root))
-                    assertEquals(android.graphics.Color.parseColor("#372D32"), fill(wrong.root))
+                    assertEquals(android.graphics.Color.parseColor("#29292F"), fill(right.root))
+                    assertEquals(android.graphics.Color.parseColor("#29292F"), fill(wrong.root))
                     assertEquals(View.VISIBLE, right.tvRevealState.visibility)
                     assertEquals(View.VISIBLE, wrong.tvRevealState.visibility)
-                    assertEquals(android.graphics.Color.parseColor("#B0CBBB"), right.tvRevealState.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#D4AEB4"), wrong.tvRevealState.currentTextColor)
+                    assertEquals(right.tvText.currentTextColor, wrong.tvText.currentTextColor)
+                    assertEquals(right.tvRevealState.currentTextColor, wrong.tvRevealState.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#B0CBBB"), right.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#D4AEB4"), wrong.tvKey.currentTextColor)
                     assertEquals(android.graphics.Color.parseColor("#B8B6BF"), b.tvNoteLabel.currentTextColor)
                 }
                 val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }

@@ -259,7 +259,11 @@ class PracticeLayoutTest {
         val review=card(true,"B")
         val correct=review.optionsBox.getChildAt(0).tag as ItemOptionBinding
         val wrong=review.optionsBox.getChildAt(1).tag as ItemOptionBinding
-        surface(correct,R.color.fb_success_bg);surface(wrong,R.color.fb_danger_bg)
+        surface(correct,R.color.fb_option_surface);surface(wrong,R.color.fb_option_surface)
+        assertEquals(context.getColor(R.color.fb_success_text),correct.tvKey.currentTextColor)
+        assertEquals(context.getColor(R.color.fb_danger_text),wrong.tvKey.currentTextColor)
+        assertEquals(correct.tvText.currentTextColor,wrong.tvText.currentTextColor)
+        assertEquals(correct.tvRevealState.currentTextColor,wrong.tvRevealState.currentTextColor)
         assertEquals(View.VISIBLE,correct.tvRevealState.visibility)
         assertEquals(View.VISIBLE,wrong.tvRevealState.visibility)
         assertEquals("正确答案",androidx.core.view.ViewCompat.getStateDescription(correct.root))

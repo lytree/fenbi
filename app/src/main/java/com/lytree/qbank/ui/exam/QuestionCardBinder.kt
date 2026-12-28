@@ -1740,22 +1740,18 @@ object QuestionCardBinder {
             badge.cornerRadius = if (multiChoice) 6f * ctx.resources.displayMetrics.density else 0f
             item.tvKey.background = badge
         }
-        // Keep the original hit target and all exclusion/answer interactions. The visual state
-        // is deliberately a low-saturation fill, thin outline and explicit answer text, not a
-        // bright solid badge or a full-question tinted gradient (especially on a tablet).
+        // 解析只给字母徽标着色；整行沿用未选中表面，不为对错或历史选中染色。
+        // 未揭晓答案时保留正常作答选中背景、边框和交互。
         val density = ctx.resources.displayMetrics.density
-        val fillRes = when {
-            reveal == Reveal.RIGHT -> if (night) R.color.fb_night_success_bg else R.color.fb_success_bg
-            reveal == Reveal.WRONG -> if (night) R.color.fb_night_danger_bg else R.color.fb_danger_bg
-            selected -> if (night) R.color.fb_night_option_selection_bg else R.color.fb_option_selection_bg
-            else -> if (night) R.color.fb_night_option_surface else R.color.fb_option_surface
+        val ordinarySelected = selected && reveal == Reveal.NONE
+        val fillRes = if (ordinarySelected) {
+            if (night) R.color.fb_night_option_selection_bg else R.color.fb_option_selection_bg
+        } else {
+            if (night) R.color.fb_night_option_surface else R.color.fb_option_surface
         }
-        val edgeRes = when {
-            reveal == Reveal.RIGHT -> if (night) R.color.fb_night_option_success_border else R.color.fb_option_success_border
-            reveal == Reveal.WRONG -> if (night) R.color.fb_night_option_danger_border else R.color.fb_option_danger_border
-            selected -> if (night) R.color.fb_night_option_selection_border else R.color.fb_option_selection_border
-            else -> null
-        }
+        val edgeRes = if (ordinarySelected) {
+            if (night) R.color.fb_night_option_selection_border else R.color.fb_option_selection_border
+        } else null
         val surface = GradientDrawable().apply {
             cornerRadius = 10 * density
             setColor(ctx.getColor(fillRes))
@@ -1772,13 +1768,7 @@ object QuestionCardBinder {
         item.tvRevealState.visibility = if (reveal == Reveal.NONE) View.GONE else View.VISIBLE
         if (reveal != Reveal.NONE) {
             item.tvRevealState.setText(if (reveal == Reveal.RIGHT) R.string.option_reveal_correct else R.string.option_reveal_mine)
-            item.tvRevealState.setTextColor(ctx.getColor(
-                if (reveal == Reveal.RIGHT) {
-                    if (night) R.color.fb_night_success_text else R.color.fb_success_text
-                } else {
-                    if (night) R.color.fb_night_danger_text else R.color.fb_danger_text
-                }
-            ))
+            item.tvRevealState.setTextColor(ctx.getColor(if (night) R.color.fb_night_text_meta else R.color.fb_text_secondary))
         }
         item.root.isSelected = selected
         androidx.core.view.ViewCompat.setStateDescription(item.root, when {
@@ -1862,7 +1852,7 @@ object QuestionCardBinder {
             .filter { it.isNotEmpty() }
             .toMutableSet()
 
-    /** 圆形徽标：描边随状态变化，答案文字与整行背景提供第二重语义提示。 */
+    /** 圆形徽标：解析仅徽标随状态着色，保留中性状态标签。 */
     enum class Reveal { NONE, RIGHT, WRONG }
 
     fun applyCircleState(
