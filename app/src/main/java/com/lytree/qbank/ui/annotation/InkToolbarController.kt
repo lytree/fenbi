@@ -90,7 +90,10 @@ class InkToolbarController(
     }
 
     private fun render() {
-        if (practiceStyle) tint(btnClose, iconColor())
+        if (practiceStyle) {
+            inkBar.setBackgroundResource(if (night) R.color.fb_night_bar else R.color.fb_bar_bg)
+            tint(btnClose, iconColor())
+        }
         renderTool()
         renderHistory()
         renderShade()
@@ -101,6 +104,10 @@ class InkToolbarController(
         val pen = inkOverlay.tool == InkOverlay.Tool.PEN
         tint(btnPen, if (pen) accentColor() else iconColor())
         tint(btnEraser, if (pen) iconColor() else accentColor())
+        btnPen.isSelected = pen
+        btnEraser.isSelected = !pen
+        androidx.core.view.ViewCompat.setStateDescription(btnPen, if (pen) "已选工具" else "未选工具")
+        androidx.core.view.ViewCompat.setStateDescription(btnEraser, if (pen) "未选工具" else "已选工具")
     }
 
     /** 撤销 / 重做：没得操作时变淡，按了也不会有反应 */
@@ -124,9 +131,9 @@ class InkToolbarController(
         btnShade.contentDescription = "题目遮盖：${inkOverlay.shade.label}"
     }
 
-    private fun iconColor() = if (practiceStyle) android.R.color.white else if (night) R.color.fb_night_icon else R.color.fb_icon
+    private fun iconColor() = if (night) R.color.fb_night_icon else R.color.fb_icon
 
-    private fun accentColor() = if (practiceStyle) R.color.practice_blue else if (night) R.color.fb_night_tag_text else R.color.fb_primary
+    private fun accentColor() = if (night) R.color.fb_night_tag_text else R.color.fb_primary
 
     /** 矢量图标换色：imageTintList 会盖掉 vector 里写死的 strokeColor */
     private fun tint(v: ImageView, colorRes: Int) {

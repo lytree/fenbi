@@ -70,9 +70,9 @@
     <!-- 顶栏：内容高 44dp，状态栏高度由 FbTitleBar 并入 padding -->
     <dimen name="fb_bar_h">44dp</dimen>
     <!-- 悬浮工具条和题卡顶部预留共用高度。 -->
-    <dimen name="fb_ink_bar_h">34dp</dimen>
+    <dimen name="fb_ink_bar_h">44dp</dimen>
     <!-- 答题页顶栏：比通用标题栏（44dp）再矮一档，给卷面多留一行题干 -->
-    <dimen name="fb_title_bar_h">40dp</dimen>
+    <dimen name="fb_title_bar_h">44dp</dimen>
     <!-- 一级分栏 / 筛选胶囊的等高尺寸（学习中心） -->
     <dimen name="fb_seg_h">40dp</dimen>
     <!-- 题号行三图标（标记/手写/收藏）：视觉图标 20dp，触摸区域 44dp -->
@@ -83,7 +83,7 @@
     <dimen name="fb_bar_paper_title">13sp</dimen>
 
     <!-- 按钮：46dp 高 / 23dp 胶囊 -->
-    <dimen name="fb_btn_h">40dp</dimen>
+    <dimen name="fb_btn_h">44dp</dimen>
     <dimen name="fb_btn_radius">8dp</dimen>
     <dimen name="fb_btn_text_size">14sp</dimen>
     <!-- 列表底部悬浮按钮占位：按钮高 + 底部边距 12dp + 与最后一项的间隙 8dp -->

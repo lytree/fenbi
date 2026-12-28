@@ -364,6 +364,7 @@
                 tools:visibility="visible">
 
                 <View
+                    android:id="@+id/noteAccent"
                     android:layout_width="3dp"
                     android:layout_height="match_parent"
                     android:background="@color/fb_primary" />
@@ -376,6 +377,7 @@
                     android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/tvNoteLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:includeFontPadding="false"

@@ -67,6 +67,20 @@ describe('LearningReport 连续复盘导航', () => {
     return wrapper
   }
 
+  it('keeps split-review feedback inline with accessible icon controls and actual score', async () => {
+    const w = await mountReport([answer(0, false)])
+    const details = w.get('.learner-answer-line')
+    expect(details.get('.is-right strong').text()).toBe('B')
+    expect(details.get('.is-mine.is-wrong strong').text()).toBe('A')
+    expect(details.get('.learner-answer-score strong').text()).toBe('0 / 2')
+    const controls = w.findAll('button.learner-icon-button')
+    expect(controls.length).toBeGreaterThan(4)
+    for (const button of controls) {
+      expect(button.attributes('aria-label')).toBeTruthy()
+      expect(button.attributes('title')).toBeTruthy()
+      expect(button.get('svg').attributes('aria-hidden')).toBe('true')
+    }
+  })
   it('中心自动判分 rev2 不冒充人工修订，真实人工评分仍显示', async () => {
     const w = await mountReport([
       { ...answer(0, true), rev: 2, reviewStatus: 'confirmed', gradingSource: 'server_auto' },

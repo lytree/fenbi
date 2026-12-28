@@ -106,7 +106,7 @@ internal class InlineAnswerCard(
         binding.list.setBackgroundColor(c.getColor(if (night) R.color.fb_night_card else R.color.fb_card_bg))
         binding.btnSubmit.backgroundTintList = null
         binding.btnSubmit.setBackgroundResource(if (night) R.drawable.bg_fb_submit_wide_night else R.drawable.bg_fb_submit_wide)
-        if (!night) binding.btnSubmit.backgroundTintList = android.content.res.ColorStateList.valueOf(c.getColor(R.color.fb_primary_solid))
-        binding.btnSubmit.setTextColor(c.getColor(if (night) R.color.fb_night_text_on_primary else R.color.fb_text_on_primary))
+        binding.btnSubmit.backgroundTintList = null
+        binding.btnSubmit.setTextColor(androidx.core.content.ContextCompat.getColorStateList(c, if (night) R.color.fb_button_text_night else R.color.fb_button_text))
     }
 }

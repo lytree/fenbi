@@ -5,11 +5,10 @@
     <string name="recite_tab_words">词库</string>
     <string name="recite_tab_calc">计算练习</string>
     <string name="training_reading">背诵学习</string>
+    <string name="training_tools">工具</string>
     <string name="training_calculation">基础计算</string>
     <string name="training_open">打开</string>
     <string name="tab_recite">专项训练</string>
-    <string name="training_politics_desc">工作集目录、收藏与续读</string>
-    <string name="training_words_desc">查词释义，积累近义词和成语</string>
     <string name="training_calc_desc">选择题型和题量，练习口算</string>
     <string name="tab_words">词库</string>
     <string name="tab_papers">试卷</string>
@@ -556,4 +555,7 @@
     <string name="calc_custom_title_power_range_fmt">%1$d~%2$d%3$s</string>
     <string name="learning_client_name">学习端名称</string>
     <string name="learning_client_rename">修改学习端名称</string>
+    <string name="option_reveal_correct">✓ 正确</string>
+    <string name="option_reveal_mine">你的答案</string>
+    <string name="solution_stat_inline">答题</string>
 </resources>

@@ -94,6 +94,25 @@ describe('AnnotationWorkbench 加载与自动保存', () => {
     vi.useRealTimers()
   })
 
+  it('HIG 授课工具图标保留原有按钮名称、组位置、操作与无写入切换', async () => {
+    const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()
+    const management=wrapper.get('.awb-stage-management')
+    const tools=wrapper.get('.awb-stage-tools')
+    const pages=wrapper.get('.awb-stage-pages')
+    for(const [group,label] of [[management,'菜单'],[management,'黑屏'],[tools,'浏览'],[tools,'画笔标记'],[tools,'白板'],[pages,'上一题'],[pages,'下一题']] as const) {
+      const control=group.get(`[aria-label="${label}"]`)
+      expect(control.find('svg.awb-stage-icon').exists()).toBe(true)
+      expect(control.find('.awb-icon-label').text()).toBe(label)
+    }
+    await tools.get('[aria-label="画笔标记"]').trigger('click')
+    expect(wrapper.get('.awb-mark').attributes('aria-label')).toBe('结束标记')
+    expect(wrapper.get('.awb-tools [aria-label="画笔"]').find('svg').exists()).toBe(true)
+    await tools.get('[aria-label="白板"]').trigger('click');await flushPromises()
+    expect(wrapper.find('.awb-whiteboard-surface').exists()).toBe(true)
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('课堂黑屏 F8 隐藏完整舞台，阻止翻页并恢复原页面和白板', async () => {
     api.paper.mockResolvedValue({gid:'p1',name:'卷',questions:[question,{...question,gid:'q2',position:1,stem:'下一题 SENSITIVE'}]})
     const wrapper=mount(AnnotationWorkbench,{attachTo:document.body});await flushPromises()

@@ -77,7 +77,8 @@ class ReciteHubFragment : Fragment(), Refreshable {
         binding.titleBar.showBack(true)
         binding.titleBar.onBack = { navigateBack() }
         backCallback.isEnabled = true
-        study.restoreUiState(savedInstanceState?.getBundle("workspace_ui"))
+        val initial = arguments?.getString("workspace_id").orEmpty()
+        study.restoreUiState(savedInstanceState?.getBundle("workspace_ui"), initial)
     }
 
     override fun onResume() {
@@ -145,7 +146,7 @@ class ReciteHubFragment : Fragment(), Refreshable {
     private fun navigateBack() {
         contrastHub?.let{it.back();return}
         if (workspaces != null) {
-            if (workspaces?.back() != true) parentFragmentManager.popBackStack()
+            if (workspaces?.back(arguments?.containsKey("workspace_id") == true) != true) parentFragmentManager.popBackStack()
             return
         }
         parentFragmentManager.popBackStack()
@@ -162,6 +163,10 @@ class ReciteHubFragment : Fragment(), Refreshable {
     }
 
     companion object {
+        fun newWorkspace(id: String) = newInstance(ReciteSection.WORKSPACE).apply {
+            requireArguments().putString("workspace_id", id)
+        }
+
         fun newInstance(section: ReciteSection) = ReciteHubFragment().apply {
             arguments = Bundle().apply { putString(KEY_SECTION, section.name) }
         }

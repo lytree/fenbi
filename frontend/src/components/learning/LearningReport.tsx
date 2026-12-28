@@ -1,3 +1,4 @@
+import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import PrivateRecordTransferPanel from '../grading/PrivateRecordTransferPanel'
 import {observeStudyGeneration} from '../../features/learning/study-recovery'
 import {webState,flushWebState} from '../../shared/api/web-state'
@@ -414,7 +415,7 @@ export default defineComponent({
         <section class="lr-comparison" aria-label="答案对比" onClick={openImage}>
           <h3 class="lr-comparison-title">答案对比与评分</h3>
           {choice
-            ? <><div class="lr-revealed-options" innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div><div class="lr-answer-grid"><div class="is-right"><span>正确答案</span><strong>{answerText(a.type,a.answer)||'待补答案'}</strong></div><div class="is-mine"><span>你的答案</span><strong>{answerText(a.type,a.userAnswer)||'未作答'}</strong></div></div></>
+            ? <><div class="lr-revealed-options" innerHTML={optionListHtml(answerToQuestion(a), { keys, userKeys })}></div><div class="lr-answer-grid learner-answer-line"><div class="is-right"><span>正确答案</span><strong>{answerText(a.type,a.answer)||'待补答案'}</strong></div><div class={['is-mine','is-'+statusOf(a)]}><span>你的答案</span><strong>{answerText(a.type,a.userAnswer)||'未作答'}</strong></div><div class="learner-answer-score"><span>得分</span><strong>{roundScore(a.earned)} / {roundScore(a.full)}</strong></div></div></>
             : (
               <div class="lr-answer-grid">
                 <div class="is-right"><span>正确答案 / 参考答案</span><strong>{answerText(a.type, a.answer) || referenceAnswerFallback(answerToQuestion(a))}</strong></div>
@@ -422,7 +423,7 @@ export default defineComponent({
               </div>
             )}
           <div class="lr-score-line">
-            <span>得分 <b>{roundScore(a.earned)}</b> / {roundScore(a.full)}</span>
+            {!choice && <span>得分 <b>{roundScore(a.earned)}</b> / {roundScore(a.full)}</span>}
             <span>{isHumanRevised(a) ? '人工已确认' : a.pendingReview ? '尚未最终评分' : a.reviewStatus === 'confirmed' ? '记录已确认' : '系统/记录结果'}</span>
             {a.gradedAt > 0 && <time>{new Date(a.gradedAt).toLocaleString()}</time>}
             {isHumanRevised(a) ? <span class="lr-revised">曾人工修订 · rev {a.rev}</span> : null}
@@ -462,19 +463,19 @@ export default defineComponent({
       return (
         <div class={['learning-report',`report-${displayMode.value}`]} style={{'--le-reading-size':`${readingSize.value}px`} as Record<string,string>}>
           <header class="lr-topbar">
-            <button class="ghost" onClick={props.onBack}>‹ 返回记录</button>
+            <button class="ghost learner-icon-button" title="返回记录" aria-label="返回记录" onClick={props.onBack}><LearnerIconLabel name="back" label="返回记录"/></button>
             <div><h1>{r.name || r.paperName || '成绩报告'}</h1><span>{r.paperName} · {new Date(r.submittedAt || r.startedAt).toLocaleString()}</span></div>
             <div class="lr-report-actions">
-              <button class="ghost sm" onClick={()=>{motion.cancel();splitMaterial.value=!splitMaterial.value;void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}} aria-pressed={splitMaterial.value}>{splitMaterial.value?'退出分屏':'分屏'}</button>
-              <button class="ghost sm" onClick={exportPackage}>导出作答包</button>
+              <button class="ghost sm learner-icon-button" title={splitMaterial.value?'退出分屏':'分屏'} aria-label={splitMaterial.value?'退出分屏':'分屏'} onClick={()=>{motion.cancel();splitMaterial.value=!splitMaterial.value;void nextTick(()=>currentHeading.value?.scrollIntoView?.({block:'start'}))}} aria-pressed={splitMaterial.value}><LearnerIconLabel name={splitMaterial.value?"stack":"split"} label={splitMaterial.value?'退出分屏':'分屏'}/></button>
+              <button class="ghost sm learner-icon-button" title="导出作答包" aria-label="导出作答包" onClick={exportPackage}><LearnerIconLabel name="download" label="导出作答包"/></button>
                 {exportSupported.value?<button class="ghost sm" onClick={()=>{exportOpen.value=true}}>学习导出{exportSelection.value.length?' ('+exportSelection.value.length+')':''}</button>:null}
-              <div class="le-settings-wrap"><button class="ghost sm" aria-expanded={settingsOpen.value} onClick={()=>{settingsOpen.value=!settingsOpen.value}}>设置</button>
+              <div class="le-settings-wrap"><button class="ghost sm learner-icon-button" title="解析设置" aria-label="解析设置" aria-expanded={settingsOpen.value} onClick={()=>{settingsOpen.value=!settingsOpen.value}}><LearnerIconLabel name="gear" label="设置"/></button>
               {settingsOpen.value?<div class="le-settings" role="group" aria-label="解析设置">
                 <div><b>字号</b><span>{[14,15,19].map(n=><button class={readingSize.value===n?'on':''} onClick={()=>changeSize(n)}>{n===14?'小':n===15?'中':'大'}</button>)}</span></div>
                 <div><b>浏览</b><span><button class={displayMode.value==='single'?'on':''} onClick={()=>setDisplay('single')}>单题</button><button class={displayMode.value==='multi'?'on':''} onClick={()=>setDisplay('multi')}>多题</button></span></div>
                 <div><b>显示模式</b><button onClick={toggleTheme}>{theme.mode==='dark'?'白天':'夜间'}</button></div>
               </div>:null}</div>
-              <button class="ghost sm" disabled={syncing.value} onClick={() => void refresh()}>{syncing.value ? '同步中…' : '刷新成绩'}</button>
+              <button class="ghost sm learner-icon-button" title={syncing.value ? '同步中…' : '刷新成绩'} aria-label={syncing.value ? '同步中…' : '刷新成绩'} disabled={syncing.value} onClick={() => void refresh()}><LearnerIconLabel name="sync" label={syncing.value ? '同步中…' : '刷新成绩'}/></button>
             </div>
           </header>
 
@@ -563,7 +564,7 @@ export default defineComponent({
               <button class="primary sm" onClick={() => setFilter('all')}>查看全部题目</button>
             </div>
             <div class={['lr-content-grid',splitMaterial.value&&current.value?.material.trim()?'lr-has-split':'']}>
-            {splitMaterial.value && current.value?.material.trim() ? <aside class="lr-split-material" onClick={openImage}><header><b>材料</b><button class="ghost sm" onClick={()=>{motion.cancel();splitMaterial.value=false}}>退出分屏</button></header><div innerHTML={renderMaterial(current.value.material)}></div></aside>:null}
+            {splitMaterial.value && current.value?.material.trim() ? <aside class="lr-split-material" onClick={openImage}><header><b>材料</b><button class="ghost sm learner-icon-button" title="退出分屏" aria-label="退出分屏" onClick={()=>{motion.cancel();splitMaterial.value=false}}><LearnerIconLabel name="stack" label="退出分屏"/></button></header><div innerHTML={renderMaterial(current.value.material)}></div></aside>:null}
             <div class="lr-content-column">
             {visibleAnswers.value.map((c,idx) => (
               <article key={c.position} class={['lr-question', 'lr-' + statusOf(c)]}
@@ -579,12 +580,12 @@ export default defineComponent({
                     <VisualMeshReview record={r} answer={c} currentPosition={position.value} />
                     <button onClick={() => { explain.value = answerToQuestion(c) }}>AI 讲解与追问</button>
                     {isHumanRevised(c) ? <span class="lr-revised">人工修订</span> : null}
-                    <button class={isFavorite(c) ? 'on' : ''} aria-pressed={isFavorite(c)} onClick={() => toggleFavorite(c)}>
-                      ★ {isFavorite(c) ? '已收藏' : '收藏'}
+                    <button class={['learner-icon-button',isFavorite(c) ? 'on' : '']} title={isFavorite(c) ? "取消收藏" : "收藏"} aria-label={isFavorite(c) ? "取消收藏" : "收藏"} aria-pressed={isFavorite(c)} onClick={() => toggleFavorite(c)}>
+                      <LearnerIconLabel name="star" label={isFavorite(c) ? '已收藏' : '收藏'}/>
                     </button>
-                    <button onClick={() => void editNote(c)} disabled={noteSaving.value}>✎ 笔记</button>
-                    <button onClick={() => master(c, true)}>标记已掌握</button>
-                    <button onClick={() => master(c, false)}>恢复错题</button>
+                    <button class="learner-icon-button" title="编辑笔记" aria-label="编辑笔记" onClick={() => void editNote(c)} disabled={noteSaving.value}><LearnerIconLabel name="pen" label="笔记"/></button>
+                    <button class="learner-icon-button" title="标记已掌握" aria-label="标记已掌握" onClick={() => master(c, true)}><LearnerIconLabel name="check" label="标记已掌握"/></button>
+                    <button class="learner-icon-button" title="恢复错题" aria-label="恢复错题" onClick={() => master(c, false)}><LearnerIconLabel name="redo" label="恢复错题"/></button>
                   </div>
                 </header>
                 {!c.hasSnapshot ? (
@@ -612,13 +613,13 @@ export default defineComponent({
               </article>
             ))}</div></div>
             <nav class="lr-bottom-nav" aria-label="常驻复盘导航">
-              <button class="ghost" onClick={() => step(-1)}>‹ 上一题</button>
+              <button class="ghost learner-icon-button" title="上一题" aria-label="上一题" onClick={() => step(-1)}><LearnerIconLabel name="back" label="上一题"/></button>
               <button class="lr-bottom-position" onClick={() => void toggleQuestionGrid()} aria-expanded={showQuestionGrid.value}
                 aria-controls="lr-question-grid">
-                <b>答题卡</b>
+                <LearnerGlyph name="grid"/><b class="learner-icon-label">答题卡</b>
                 <span>{bottomLabel.value}</span>
               </button>
-              <button class="primary" onClick={() => step(1)}>下一题 ›</button>
+              <button class="primary learner-icon-button" title="下一题" aria-label="下一题" onClick={() => step(1)}><LearnerIconLabel name="next" label="下一题"/></button>
             </nav>
             {exportOpen.value&&exportSupported.value&&exportActive()?<div class="le-zoom study-export-overlay" role="dialog" aria-modal="true" aria-label="学习导出选材">
               <section class="study-export-dialog">

@@ -62,7 +62,7 @@ export default defineComponent({
   const button=(label:string,fn:()=>void,pressed?:boolean)=>h('button',{'aria-pressed':pressed,onClick:fn},label)
   const slider=(label:string,value:number,min:number,max:number,fn:(n:number)=>void)=>h('label',{},[label,h('input',{'aria-label':label,type:'range',min,max,value,onInput:(e:Event)=>fn(Number((e.target as HTMLInputElement).value))})])
   return ()=>available.value&&binding.value?h('div',{class:'visual-mesh-review-entry'},[
-   button('空间网格复盘',()=>void open()),
+   button(/图形推理|图推/.test(props.answer.subject+' '+props.answer.knowledge) ? '3D 模型解析 · 网格' : '空间网格复盘',()=>void open()),
    active.value?h('dialog',{ref:dialog,class:'vector-preview-dialog','aria-label':'历史空间网格复盘',onCancel:(e:Event)=>{e.preventDefault();close()},onKeydown:(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}}},[
     h('header',{},[h('h2',{},'历史空间网格复盘'),button('关闭',close)]),
     h('p',{role:'status'},notice.value),

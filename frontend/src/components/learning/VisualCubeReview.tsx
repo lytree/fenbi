@@ -100,7 +100,7 @@ export default defineComponent({
    if(!props.standalone && !(available.value && binding.value))return null
    const title=props.standalone?'立体图形 3D':'历史折纸盒复盘'
    return [
-    button(props.standalone?title:'折纸盒复盘',open),
+    button(props.standalone ? title : /图形推理|图推/.test(props.answer?.subject+' '+props.answer?.knowledge) ? '3D 模型解析 · 折纸盒' : '折纸盒复盘',open),
     active.value?h('dialog',{ref:dialog,'aria-label':title,class:'vector-preview-dialog',onCancel:(event:Event)=>{event.preventDefault();close()}},[
      h('header',{},[h('h2',{},title),button('关闭',close)]),
      h('p',{role:'status'},notice.value),

@@ -15,7 +15,7 @@ import { readFullQuery } from '../../shared/ui/fullview'
 import { learningApi, type LearningRecordSummary } from '../../features/learning/learning-api'
 import {
   learningRoute, openLearningLibrary, openLearningReport,
-  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openLearningCalc, openLearningContrast, contrastRecommendation, openLearningEssay,
+  openLearningStudy, readLearningRoute, writeLearningRoute, openLearningReciteDirectory, openTrainingList, contrastRecommendation, openLearningEssay,
 } from '../../features/learning/learning-shell'
 import { startLearningExam, readLastLearningSession, type LearningStartOptions } from '../../features/learning/learning-session'
 import {newSessionId,loadDraft,writeDraftPointer} from '../../features/exam/exam-draft'
@@ -30,7 +30,6 @@ import LearningCalc from './LearningCalc'
 import ContrastStudy from './ContrastStudy'
 import {contrastApi,sameOriginSession,supportsContrast} from '../../features/learning/contrast-study'
 import LearningExam from './LearningExam'
-import VisualCubeReview from './VisualCubeReview'
 import EssayCatalogPreview from '../editor/EssayCatalogPreview'
 import {essayCapability} from '../../features/learning/essay-client'
 import LearningReport from './LearningReport'
@@ -318,10 +317,7 @@ export default defineComponent({
           <main class="la-main">
             {isPractice.value ? <nav class="la-context-nav" aria-label="练习栏目">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'papers' ? 'on' : ''} onClick={()=>openLearningLibrary('papers')}>试卷练习</button>
-              <button class={learningRoute.view === 'recite' ? 'on' : ''} onClick={()=>openLearningReciteDirectory()}>背诵学习</button>
-              <button class={learningRoute.view === 'calc' ? 'on' : ''} onClick={()=>openLearningCalc()}>计算练习</button>
-              {contrastEnabled.value?<button class={learningRoute.view==='contrast'?'on':''} onClick={()=>openLearningContrast()}>实词辨析</button>:null}
-              <VisualCubeReview standalone />
+              <button class={['training','recite','calc','contrast'].includes(learningRoute.view) ? 'on' : ''} onClick={()=>openTrainingList()}>专项训练</button>
             </nav> : null}
             {isReview.value ? <nav class="la-context-nav" aria-label="复习栏目">
               <button class={learningRoute.view === 'library' && learningRoute.tab === 'wrong' ? 'on' : ''} onClick={()=>openLearningLibrary('wrong')}>错题</button>
@@ -352,9 +348,9 @@ export default defineComponent({
                 onPracticeRecord={(record) => resumeRecord(record, 'practice')}
               />
             ) : null}
-            {learningRoute.view === 'training' ? <TrainingList /> : null}
+            {learningRoute.view === 'training' ? <TrainingList contrastAvailable={contrastEnabled.value} /> : null}
             {learningRoute.view === 'recite' ? (
-              <LearningRecite key={learningRoute.reciteDirectory?"workspace-directory":"legacy-recitation"}
+              <LearningRecite key={learningRoute.reciteDirectory?"workspace-directory:"+learningRoute.reciteItem:"legacy-recitation"}
                 directoryOnly={learningRoute.reciteDirectory}
                 contrastAvailable={contrastEnabled.value}
                 embeddedNavigation

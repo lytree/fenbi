@@ -1,3 +1,4 @@
+import { LearnerIconLabel } from './LearnerIcon'
 import {defineComponent,ref,computed,watch,type PropType} from 'vue'
 import {backendStorage,flushWebState,webState} from '../../shared/api/web-state'
 import {loadServerSession,serverLibraries,type ServerLibrary} from '../../shared/api/server-api'
@@ -44,7 +45,7 @@ export default defineComponent({
       finally{saving.value=false}
     }
     return ()=><div class="ge-grade-settings">
-      <button class="ghost sm" aria-expanded={opened.value} onClick={()=>void open()}>主观题批改设置</button>
+      <button class="ghost sm learner-icon-button" title="主观题批改设置" aria-label="主观题批改设置" aria-expanded={opened.value} onClick={()=>void open()}><LearnerIconLabel name="gear" label="主观题批改设置"/></button>
       {opened.value&&<section class="ge-confirm-panel" aria-label="主观题批改默认报告模式">
         <b>默认报告模式</b><p>本次指定 &gt; 题库 &gt; 科目 &gt; 全局。全局未设置时为标准。</p>
         <label>设置范围<select aria-label="报告默认范围" value={scope.value} disabled={saving.value} onChange={e=>{scope.value=(e.target as HTMLSelectElement).value as typeof scope.value;target.value=''}}>

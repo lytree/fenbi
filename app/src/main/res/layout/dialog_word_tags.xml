@@ -116,7 +116,7 @@
             android:background="@drawable/bg_fb_btn_primary"
             android:gravity="center"
             android:text="@string/action_confirm"
-            android:textColor="@color/fb_text_on_primary"
+            android:textColor="@color/fb_button_text"
             android:textSize="15sp" />
     </LinearLayout>
 </LinearLayout>

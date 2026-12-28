@@ -27,6 +27,15 @@ describe('actual reviewed mesh component',()=>{
    api.request.mockClear();await setup(r,a);expect(w!.find('button').exists()).toBe(false);expect(api.request).not.toHaveBeenCalled();w!.unmount()
   }
  })
+ it('图推解析按当前题目快照加载关联的 3D 网格',async()=>{
+  const graphical={...answer,subject:'行测·图形推理'}
+  graphical.snapshotFingerprint=visualMeshQuestionFingerprint(graphical)!
+  api.request.mockResolvedValueOnce({enabled:true,schemaVersion:1,kinds:['static-mesh']})
+   .mockResolvedValueOnce({...valid,questionFingerprint:graphical.snapshotFingerprint})
+  await setup({...record,answers:[graphical]},graphical)
+  await click('3D 模型解析 · 网格')
+  expect(w!.find('svg').exists()).toBe(true)
+ })
  it('valid reviewed scene permits read-only rotation, orthographic view and reset without further requests',async()=>{
   api.request.mockResolvedValueOnce({enabled:true,schemaVersion:1,kinds:['static-mesh']}).mockResolvedValueOnce(valid)
   const before=JSON.stringify(record);await setup();await click('空间网格复盘')

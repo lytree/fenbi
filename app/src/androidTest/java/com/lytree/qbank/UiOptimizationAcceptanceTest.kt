@@ -40,7 +40,6 @@ class UiOptimizationAcceptanceTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { a->a.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId=R.id.nav_recite }
-                click(By.text("背诵学习"))
                 click(By.textStartsWith("QA合成词库"))
                 assertTrue(has(By.textContains("2445 / 2445")))
                 click(By.desc("筛选条目"))

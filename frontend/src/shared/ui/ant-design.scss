@@ -1,0 +1,158 @@
+/* Apple HIG compact editor presentation adapter.
+   Retain this filename as the editor-only import compatibility entry.
+   The workbench layout, focus handlers, tables, forms, and state remain unchanged.
+   Semantic tokens come from styles.scss; no second UI runtime. */
+.wb-shell, .login-shell {
+  --ed-control: 28px;
+  --ed-icon-control: 26px;
+  --ed-radius: 8px;
+  --ed-panel-radius: 10px;
+  --ed-space: 8px;
+  --ed-toolbar: var(--bg-sunken);
+  --ed-hover: var(--bg-fill);
+}
+.wb-shell {
+  --wb-control: var(--ed-control);
+  --wb-radius: var(--ed-panel-radius);
+  --wb-gap: var(--ed-space);
+  --wb-dir: 280px;
+  background: var(--bg-layout);
+  color: var(--text);
+}
+.login-shell { background: var(--bg-layout); }
+.wb-shell .v2-top { min-height: 44px; padding: 6px 12px; gap: 8px; background: var(--ed-toolbar); box-shadow: none; }
+.wb-shell .v2-top .v2-brand { gap: 0; flex: none; padding-inline: 4px 8px; background: transparent; border: 0; box-shadow: none; }
+.wb-shell .v2-top .v2-brand.active { background: var(--primary-bg); color: var(--primary); border-radius: var(--ed-radius); }
+.wb-shell .v2-top .v2-modes,
+.wb-shell .wb-catalog .wb-view-tabs,
+.wb-shell .wb-workbar .seg {
+  display: inline-flex !important; align-items: center; align-self: center;
+  flex-wrap: wrap; gap: 2px; padding: 3px !important;
+  margin: 0; max-width: 100%; border: 0 !important;
+  background: var(--ed-toolbar) !important; border-radius: var(--ed-radius);
+  box-shadow: none;
+}
+.wb-shell .v2-top .v2-modes { background: var(--bg-fill-strong) !important; }
+.wb-shell .v2-top .v2-modes button,
+.wb-shell .wb-catalog .wb-view-tabs button,
+.wb-shell .wb-workbar .seg .seg-btn {
+  box-shadow: none; border: 0 !important; border-radius: 6px;
+  min-height: var(--ed-control); height: auto; padding: 4px 10px;
+  line-height: 1.4; color: var(--text-secondary); background: transparent !important;
+  font-size: 13px; font-weight: 400; white-space: nowrap !important;
+}
+.wb-shell .v2-top .v2-modes button.active,
+.wb-shell .wb-catalog .wb-view-tabs button.active,
+.wb-shell .wb-workbar .seg .seg-btn.on {
+  background: var(--bg-container) !important; color: var(--primary) !important;
+  box-shadow: var(--shadow); font-weight: 650;
+}
+.wb-shell .v2-top .v2-modes button:not(.active):hover,
+.wb-shell .wb-catalog .wb-view-tabs button:not(.active):hover,
+.wb-shell .wb-workbar .seg .seg-btn:not(.on):hover { background: var(--ed-hover) !important; }
+.wb-shell .v2-top .scale-seg { border: 0; background: var(--ed-toolbar); border-radius: var(--ed-radius); box-shadow: none; }
+.wb-shell .v2-top .scale-seg button { min-height: var(--ed-control); padding-block: 4px; }
+.wb-shell .v2-context { min-height: 42px; padding: 6px 12px; gap: 6px; background: var(--bg-layout); }
+.wb-shell .wb-context-title { font-size: 16px; font-weight: 600; }
+.wb-shell .v2-layout { padding: 8px 12px; gap: var(--ed-space); }
+.wb-shell .wb-catalog { padding: 12px; gap: 8px; }
+.wb-shell .wb-catalog-card { box-shadow: none; border-radius: var(--ed-panel-radius); }
+.wb-shell .wb-list-tools { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+.wb-shell .wb-catalog-titlebar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 9px 12px; border-bottom: 1px solid var(--border-secondary); }
+.wb-shell .wb-catalog-titlebar h1 { margin: 0; font-size: 18px; line-height: 1.4; font-weight: 600; }
+.wb-shell .wb-catalog-heading { display: flex; align-items: baseline; flex-wrap: wrap; min-width: 0; gap: 8px; }
+.wb-shell .wb-catalog-heading small { color: var(--text-secondary); font-size: 12px; }
+.wb-shell .wb-catalog-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 6px 12px; }
+.wb-shell .wb-search { height: var(--ed-control) !important; min-height: 0; background: var(--ed-toolbar) !important; border-color: transparent !important; border-radius: var(--ed-radius) !important; padding-block: 4px !important; }
+.wb-shell .wb-search:focus { border-color: var(--primary) !important; box-shadow: var(--focus-ring); }
+.wb-shell .wb-catalog-table th { background: var(--ed-toolbar); color: var(--text-secondary); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.wb-shell .wb-catalog-table :is(th,td) { padding: 4px 10px; min-height: 34px; border-bottom: 1px solid var(--border-secondary); line-height: 1.45; }
+.wb-shell .wb-catalog-table tbody tr:nth-child(even) td { background: var(--bg-sunken); }
+.wb-shell .wb-catalog-table tbody tr:last-child td { border-bottom: 0; }
+.wb-shell .wb-catalog-table tbody tr:hover td { background: var(--bg-fill-strong); }
+.wb-shell .wb-catalog-table td:first-child b { font-weight: 500; }
+.wb-shell .wb-catalog-table td:first-child small { margin-block-start: 0; }
+.wb-shell .wb-catalog-table .wb-row-actions button.wb-open.primary { background: transparent !important; color: var(--primary) !important; border-color: transparent !important; box-shadow: none; }
+.wb-shell .wb-catalog-table .wb-row-actions button.wb-open:enabled:hover { background: var(--primary-bg) !important; }
+.wb-shell .wb-catalog-table .wb-status { border-radius: 999px; padding: 2px 7px; line-height: 18px; }
+.wb-shell .wb-catalog-table .wb-tree-toggle { border: 0; background: transparent; border-radius: 6px; }
+.wb-shell .wb-catalog-table .wb-tree-toggle:enabled:hover { background: var(--ed-hover); }
+.wb-shell .wb-list-footer { padding: 7px 10px; text-align: end; }
+.wb-shell :is(.wb-panel,.wb-workbar,.v2-ws-workbar,.v4-task-inspector,.wb-v3-task-head,.v2-reading,.v2-material-banner,.ws-properties,.wb-create-form) {
+  border-radius: var(--ed-panel-radius); box-shadow: none;
+}
+.wb-shell :is(.wb-panel,.wb-workbar,.v2-ws-workbar,.v4-task-inspector,.wb-v3-task-head,.v2-reading) { background: var(--bg-container); }
+.wb-shell .wb-panel-head { min-height: 36px; padding: 5px 10px !important; gap: 6px; }
+.wb-shell .wb-panel-head b { font-size: 14px; font-weight: 600; }
+.wb-shell .wb-panel-body.v2-form-scroll,.wb-shell .wb-panel-body.v2-ws-form { padding: 10px 12px; }
+.wb-shell .wb-directory-row { border-radius: var(--ed-radius); margin-block-end: 4px; min-height: 43px; }
+.wb-shell .wb-directory-row.active { border-inline-start-width: 3px; }
+.wb-shell .wb-directory-row:not(.active):hover { background: var(--ed-hover); }
+.wb-shell .v2-focus .v2-form-scroll .v4-options { grid-template-columns: minmax(0,1fr); }
+.wb-shell .v2-focused-card .v4-options .opt-tools { flex-direction: row; align-items: center; }
+.wb-shell .v2-focused-card .qtext-tools { background: var(--ed-toolbar); border-radius: var(--ed-radius); min-width: 0; padding: 3px 5px; }
+.wb-shell .v2-focused-card .v4-options .qtext-input { min-height: 28px; }
+.wb-shell :is(.v2-top,.wb-context,.wb-workbar,.wb-panel-actions,.wb-head-actions,.wb-row-actions,.wb-catalog-filters,.wb-tool-row,.wb-publish-actions,.v2-material-banner,.v4-task-inspector) :is(button:not(.v2-brand):not(.seg-btn),summary,a.v2-action),
+.wb-shell :is(.wb-task-body,.tool-dialog,.v2-link-dialog,.wb-manage-panel,.v2-focused-card,.v2-ws-form) :is(button:not(.qhead):not(.wb-row-select),a.v2-action) {
+  min-height: var(--ed-control); line-height: 1.4; padding-block: 4px; padding-inline: 8px; border-radius: var(--ed-radius); box-shadow: none;
+}
+.wb-shell :is(.wb-search,.search,.qtext-input,.field,.select,.ws-tools input,.v2-context input), .login-shell .field { border-radius: var(--ed-radius); }
+.wb-shell :is(.wb-workbar,.v2-ws-workbar,.wb-context,.wb-task-body,.tool-dialog) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]),select) { min-height: var(--ed-control); height: auto; padding-block: 4px; }
+.wb-shell :is(.wb-context,.wb-workbar,.wb-panel-actions,.wb-head-actions,.wb-row-actions,.wb-catalog-filters,.v2-material-banner) :is(button,summary,a.v2-action):not(:disabled):not(.primary):hover { background: var(--ed-hover); color: var(--primary); }
+.wb-shell :is(button,a,input,textarea,select,summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.wb-shell :is(.v2-popup,.v2-sheet-popup,.v2-prop-row,.ws-properties,.wb-manage-panel,.v2-link-dialog,dialog,.modal,.tool-dialog),
+.login-shell .login-card { border-radius: var(--ed-panel-radius); }
+.login-shell .login-card { box-shadow: var(--shadow); }
+.login-shell .login-field .field:not(:focus) { background: var(--bg-container); }
+.login-shell .login-submit { border-radius: var(--ed-radius); }
+.wb-shell .wb-task-body :is(.import-upload-card,.import-section,.grading-answer-sheet,.grading-questions), .wb-shell :is(.tool-body,.v2-ws-form) :is(.import-section,.grading-answer-sheet,.grading-questions) { border-radius: var(--ed-panel-radius); }
+.wb-shell :is(.wb-task-body,.tool-body,.v2-ws-form,.v2-form-scroll) table { font-variant-numeric: tabular-nums; }
+.wb-shell :is(.wb-task-body,.tool-body) :is(.import-toolbar,.grading-toolbar,.import-submit-bar,.grading-actions) { gap: 6px; }
+.wb-shell .wb-splitter { background: transparent; }
+.wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page,.wb-publish-actions) button.primary:enabled:hover:not(.wb-open) { background: var(--button-primary-hover) !important; border-color: var(--button-primary-outline) !important; color: var(--button-on-primary) !important; }
+.wb-shell :is(.wb-catalog,.wb-context,.wb-panel,.wb-task-page,.wb-publish-actions) button.primary:enabled:active:not(.wb-open) { background: var(--button-primary-active) !important; border-color: var(--button-primary-outline) !important; color: var(--button-on-primary) !important; }
+/* Shared editor-only inline symbols. Keeping accessible text in the DOM lets keyboard,
+   screen reader, search and existing text-based selectors keep their full semantics. */
+.wb-shell .ed-action-icon { width: 16px; height: 16px; display: inline-block; flex: none; vertical-align: middle; color: currentColor; }
+.wb-shell .ed-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.wb-shell :is(button,a,summary).ed-icon-only {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-width: var(--ed-icon-control); width: var(--ed-icon-control); min-height: var(--ed-icon-control);
+  padding: 4px !important; border-radius: 6px; position: relative; line-height: 1;
+  white-space: nowrap; color: inherit; background: var(--ed-toolbar);
+}
+.wb-shell .v2-inline-action { display: inline-flex; align-items: center; gap: 5px; }
+.wb-shell .v2-menu summary.ed-icon-only::after { content: none; }
+.wb-shell .ed-icon-only:not(:disabled):hover { background: var(--bg-fill-strong); }
+.wb-shell .ed-icon-only:disabled { opacity: .5; cursor: default; }
+.wb-shell .wb-directory-row > button.ed-icon-only:not(.wb-row-select) { min-width: var(--ed-icon-control); }
+@container (max-width: 767px) {
+  .wb-shell .wb-catalog { padding: 8px; }
+  .wb-shell .v2-top { min-height: 44px; padding-block: 4px; }
+  .wb-shell .v2-top .v2-brand { padding-inline: 2px 6px; min-height: 44px; }
+  .wb-shell .wb-catalog-titlebar,.wb-shell .wb-catalog-filters { padding: 8px; }
+  .wb-shell .wb-catalog-titlebar h1 { font-size: 16px; }
+  .wb-shell .wb-catalog-titlebar .wb-list-actions { justify-content: flex-start; }
+  .wb-shell .wb-catalog-table td { padding: 3px 0; border-bottom: 0; }
+  .wb-shell .wb-catalog-table tbody tr:nth-child(even) td { background: transparent; }
+  .wb-shell .wb-catalog-table tbody tr:nth-child(even) { background: var(--bg-sunken); }
+  .wb-shell .wb-catalog-table tbody tr:hover td { background: transparent; }
+  .wb-shell .wb-catalog-table tbody tr:hover { background: var(--ed-hover); }
+  .wb-shell .wb-panel-body.v2-form-scroll,.wb-shell .wb-panel-body.v2-ws-form { padding: 8px; }
+}
+@media (pointer: coarse) {
+  .wb-shell :is(button,a,summary).ed-icon-only,
+  .wb-shell .wb-directory-row > button.ed-icon-only:not(.wb-row-select) { min-width: 44px; width: 44px; min-height: 44px; }
+  .wb-shell :is(.v2-top,.wb-context,.wb-workbar,.wb-panel-actions,.wb-head-actions,.wb-row-actions,.wb-catalog-filters,.wb-task-body,.tool-dialog) :is(button,summary,a.v2-action) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-shell :is(.v2-top,.wb-context,.wb-workbar,.wb-panel,.wb-catalog,.wb-task-page) :is(button,a,summary,input,select) { transition: none; }
+}
+/* Iconification must not unhide existing responsive-only slots. */
+.wb-shell .v4-inline-directory.ed-icon-only { display: none; }
+@container (max-width: 720px) {
+  .wb-shell .v4-question-focus .v4-inline-directory.ed-icon-only { display: inline-flex; }
+}
+.wb-shell .ed-icon-only.on,
+.wb-shell .ed-icon-only[aria-pressed="true"] { color: var(--primary); background: var(--primary-bg); }
+.wb-shell .v2-focused-card .v4-options .opt-tools button[aria-label="删除该选项"] { color: var(--error-text); }

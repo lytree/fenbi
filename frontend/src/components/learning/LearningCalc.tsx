@@ -1,3 +1,4 @@
+import { LearnerIconLabel } from './LearnerIcon'
 import {assertStudyRecovery,observeStudyGeneration} from '../../features/learning/study-recovery'
 import {backendStorage} from '../../shared/api/web-state'
 import {request,loadServerSession,type ServerSession} from '../../shared/api/server-api'
@@ -753,7 +754,7 @@ export default defineComponent({
           <div class="lc-actions">
             <button class="primary" onClick={startPractice}>开始练习</button>
             <button class="ghost" onClick={() => exportOpen.value = true}>导出题目</button>
-            <button class="ghost" onClick={openHistory}>历史记录</button>
+            <button class="ghost learner-icon-button" title="历史记录" aria-label="历史记录" onClick={openHistory}><LearnerIconLabel name="clock" label="历史记录"/></button>
           </div>
         </section>
 
@@ -994,10 +995,10 @@ export default defineComponent({
               <footer class="lc-modal-actions">
                 {!replayView.value&&!legacyPreview.value&&historyRows.value.length?<nav class="lc-replay-tools" aria-label="历史分页">
                   <span>共 {historyRows.value.length} 场 · 第 {currentHistoryPage.value}/{historyPageCount.value} 页 · 每页 {HISTORY_PAGE_SIZE} 场</span>
-                  <button class="ghost sm" disabled={currentHistoryPage.value<=1} onClick={()=>setHistoryPage(currentHistoryPage.value-1)}>上一页</button>
+                  <button class="ghost sm learner-icon-button" title="上一页" aria-label="上一页" disabled={currentHistoryPage.value<=1} onClick={()=>setHistoryPage(currentHistoryPage.value-1)}><LearnerIconLabel name="back" label="上一页"/></button>
                   <label>跳转 <input type="number" aria-label="历史页码" style={{width:'6ch'}} min="1" max={historyPageCount.value} value={currentHistoryPage.value}
                     onChange={e=>setHistoryPage(Number((e.target as HTMLInputElement).value))}/></label>
-                  <button class="ghost sm" disabled={currentHistoryPage.value>=historyPageCount.value} onClick={()=>setHistoryPage(currentHistoryPage.value+1)}>下一页</button>
+                  <button class="ghost sm learner-icon-button" title="下一页" aria-label="下一页" disabled={currentHistoryPage.value>=historyPageCount.value} onClick={()=>setHistoryPage(currentHistoryPage.value+1)}><LearnerIconLabel name="next" label="下一页"/></button>
                 </nav>:null}
                 <button class="ghost" onClick={() => { historyOpen.value = false }}>关闭</button>
               </footer>

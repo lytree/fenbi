@@ -1,6 +1,7 @@
 import {webState} from '../../shared/api/web-state'
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import type { AnnotationTool } from './annotation-model'
+import LectureStageIcon, { type StageIconName } from './LectureStageIcon'
 
 export type LectureDock = 'bottom' | 'left' | 'right' | 'both'
 export const LECTURE_DOCKS: Record<LectureDock, string> = {
@@ -20,12 +21,12 @@ export function saveLectureDock(value: LectureDock) {
   try { webState.setItem(storageKey, value) } catch { /* no annotation write */ }
 }
 
-const quickTools: { id: AnnotationTool; icon: string; label: string }[] = [
-  { id: 'browse', icon: '↖', label: '浏览' },
-  { id: 'pen', icon: '✎', label: '画笔' },
-  { id: 'highlighter', icon: '▰', label: '荧光' },
-  { id: 'eraser', icon: '◇', label: '橡皮' },
-  { id: 'select', icon: '▧', label: '选择' },
+const quickTools: { id: AnnotationTool; icon: StageIconName; label: string }[] = [
+  { id: 'browse', icon: 'browse', label: '浏览' },
+  { id: 'pen', icon: 'pen', label: '画笔' },
+  { id: 'highlighter', icon: 'highlight', label: '荧光' },
+  { id: 'eraser', icon: 'erase', label: '橡皮' },
+  { id: 'select', icon: 'select', label: '选择' },
 ]
 
 /** 两侧共享同一个授课状态；只是快捷入口，不创建新的批注文档。 */
@@ -40,24 +41,24 @@ export const LectureQuickTools = defineComponent({
   emits: ['tool', 'prev', 'next', 'undo', 'redo', 'pages', 'board', 'pen-settings'],
   setup(props, { emit }) {
     const sides = computed(() => props.dock === 'bottom' ? [] : props.dock === 'both' ? ['left', 'right'] : [props.dock])
-    const button = (icon: string, label: string, action: () => void, disabled = false, pressed?: boolean) =>
+    const button = (icon: StageIconName, label: string, action: () => void, disabled = false, pressed?: boolean) =>
       <button type="button" class={['awb-quick-button', pressed && 'on']} title={label} aria-label={label}
-        aria-pressed={pressed} disabled={disabled} onClick={action}><span aria-hidden="true">{icon}</span></button>
+        aria-pressed={pressed} disabled={disabled} onClick={action}><LectureStageIcon name={icon}/></button>
     return () => <>{sides.value.map(side =>
       <aside key={side} class={['awb-quick-rail', 'rail-' + side]} aria-label={side === 'left' ? '左侧授课快捷栏' : '右侧授课快捷栏'}>
         <div class="awb-quick-group">
           {quickTools.map(t => button(t.icon, t.label, () => emit('tool', t.id), false, props.tool === t.id))}
-          {button('⚙', '画笔设置', () => emit('pen-settings'), false, props.penSettingsOpen)}
+          {button('gear', '画笔设置', () => emit('pen-settings'), false, props.penSettingsOpen)}
         </div>
         <div class="awb-quick-group">
-          {button('↶', '撤销', () => emit('undo'), !props.canUndo)}
-          {button('↷', '重做', () => emit('redo'), !props.canRedo)}
+          {button('undo', '撤销', () => emit('undo'), !props.canUndo)}
+          {button('redo', '重做', () => emit('redo'), !props.canRedo)}
         </div>
         <div class="awb-quick-group">
-          {button('↑', props.lessonActive ? '上一步' : '上一题', () => emit('prev'), !props.canPrev)}
-          {button('▦', '题页总览', () => emit('pages'), false, props.pagesOpen)}
-          {button('↓', props.lessonActive ? '下一步' : '下一题', () => emit('next'), !props.canNext)}
-          {props.hasWhiteboard && button('▣', '试卷白板', () => emit('board'), false, props.whiteboardOpen)}
+          {button('up', props.lessonActive ? '上一步' : '上一题', () => emit('prev'), !props.canPrev)}
+          {button('pages', '题页总览', () => emit('pages'), false, props.pagesOpen)}
+          {button('down', props.lessonActive ? '下一步' : '下一题', () => emit('next'), !props.canNext)}
+          {props.hasWhiteboard && button('board', '试卷白板', () => emit('board'), false, props.whiteboardOpen)}
         </div>
       </aside>
     )}</>

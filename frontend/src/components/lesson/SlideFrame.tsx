@@ -1,3 +1,4 @@
+import LectureStageIcon, { StageAction } from '../../features/annotation/LectureStageIcon'
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   LESSON_PREVIEW_LAYOUTS, LESSON_SCRIPT_MODES,
@@ -208,7 +209,7 @@ export default defineComponent({
                     title="上一题"
                     disabled={props.questionIndex <= 0 || props.loading}
                     onClick={() => emit('prev-question')}
-                  >‹</button>
+                  ><LectureStageIcon name="prev"/></button>
                   <span class="lp-question-count">第 {questionText.value} 题</span>
                   <button
                     type="button"
@@ -217,7 +218,7 @@ export default defineComponent({
                     title="下一题"
                     disabled={props.questionIndex >= props.questionCount - 1 || props.loading}
                     onClick={() => emit('next-question')}
-                  >›</button>
+                  ><LectureStageIcon name="next"/></button>
                 </div>
               )
               : null}
@@ -256,9 +257,9 @@ export default defineComponent({
               <button
                 type="button"
                 class={['ghost sm', props.catalogOpen && 'on']}
-                aria-expanded={props.catalogOpen}
+                aria-expanded={props.catalogOpen} title="目录" aria-label="目录"
                 onClick={() => emit('toggle-catalog')}
-              >目录</button>
+              ><StageAction name="catalog" label="目录"/></button>
               {fullscreenSupported
                 ? (
                   <button
@@ -267,14 +268,14 @@ export default defineComponent({
                     aria-label={fullscreen.value ? '退出全屏' : '全屏播放'}
                     title={fullscreen.value ? '退出全屏（F / Esc）' : '全屏播放（F）'}
                     onClick={() => void toggleFullscreen()}
-                  >{fullscreen.value ? '退出全屏' : '全屏'}</button>
+                  ><StageAction name="fit" label={fullscreen.value ? '退出全屏' : '全屏'}/></button>
                 )
                 : null}
               {props.annotationHref
                 ? <a class="ghost sm lp-annotation-link" href={props.annotationHref}
-                  title="在独立工作台使用画笔、文字和私有批注">批注工作台</a>
+                  title="在独立工作台使用画笔、文字和私有批注"><LectureStageIcon name="pen"/>批注工作台</a>
                 : null}
-              <button type="button" class="ghost sm" aria-label="关闭讲解" onClick={close}>关闭</button>
+              <button type="button" class="ghost sm" title="关闭讲解" aria-label="关闭讲解" onClick={close}><StageAction name="close" label="关闭"/></button>
             </div>
           </header>
 
@@ -296,8 +297,8 @@ export default defineComponent({
           </main>
 
           <footer class="lp-foot">
-            <button type="button" class="ghost lp-prev" disabled={!props.canPrev || props.loading} onClick={prev}>
-              {props.prevLabel}
+            <button type="button" class="ghost lp-prev" title={props.prevLabel} aria-label={props.prevLabel} disabled={!props.canPrev || props.loading} onClick={prev}>
+              <StageAction name="prev" label={props.prevLabel}/>
             </button>
             <div class="lp-progress-wrap">
               <span class="lp-progress-label">{stepText.value}</span>
@@ -321,8 +322,8 @@ export default defineComponent({
               title={props.canNextKey ? '跳到当前题的下一个重点步骤' : '后面没有重点步骤了'}
               onClick={() => emit('next-key')}
             >下一重点</button>
-            <button type="button" class="primary lp-next" disabled={!props.canNext || props.loading} onClick={next}>
-              {props.nextLabel}
+            <button type="button" class="primary lp-next" title={props.nextLabel} aria-label={props.nextLabel} disabled={!props.canNext || props.loading} onClick={next}>
+              <StageAction name="next" label={props.nextLabel}/>
             </button>
           </footer>
         </div>

@@ -30,7 +30,7 @@ function Invoke-Smoke([string]$mode,[string]$resultDir,[int]$count,[string]$hwnd
         $process.Dispose()
     }
 }
-Invoke-Smoke '--smoke-model' (Join-Path $out 'model') 19
+Invoke-Smoke '--smoke-model' (Join-Path $out 'model') 22
 Invoke-Smoke '--smoke-ui' (Join-Path $out 'ui') 40
 # Verify the actual premultiplied DIB submitted to UpdateLayeredWindow.
 # Gaps are alpha 0, resting hit targets alpha 1, active fill 220, glyphs 255.

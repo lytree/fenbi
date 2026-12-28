@@ -88,7 +88,8 @@
 
 /* Training uses the same page header, grid and paper-card actions as practice. */
 .learning-home-v2 .training-home-v2{min-width:0;width:100%}
-.training-v2-kind{font-size:12px;color:var(--primary);font-weight:650}
+.training-home-v2>h2{font-size:17px;margin:18px 0 10px}
+.training-v2-card h3{font-size:16px;margin:0}
 .training-v2-card p{font-size:13px;line-height:1.55;color:var(--text-secondary);margin:4px 0 0;overflow-wrap:anywhere;flex:1}
 .lrc-workspace-route .lrc-toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
 .lrc-workspace-route .workspace-page{height:auto;min-height:65vh}
@@ -384,3 +385,419 @@
 
 .lc-replay-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
 .lc-replay-tools button { min-height:32px; height:auto; width:auto; }
+
+
+/* Consumer Fenbi/Apple visual layer: grouped cards, blue selection, neutral canvas.
+   No Ant Design table/menu geometry applied to the learner entry. */
+:root[data-ui="learner"] .learning-app { background: var(--bg-layout); }
+:root[data-ui="learner"] .login-card { border-radius: var(--radius-2xl); }
+:root[data-ui="learner"] .login-submit { border-radius: var(--radius); }
+.learning-home-v2 .la-topbar {
+  /* Backdrop-filter would trap fixed mobile bottom navigation. */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--bg-container);
+}
+.learning-home-v2 .la-brand-mark { border-radius: 10px; box-shadow: none; }
+.learning-home-v2 :is(.ls-stat,.ls-continue,.ls-quick,.ll-group-summary,.ll-paper-card,.ll-review-card) {
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+.learning-home-v2 :is(.ls-head,.ll-page-head) h1 { font-size: 24px; font-weight: 650; }
+.learning-home-v2 :is(.la-context-nav,.ls-tabs,.ll-tabs) { border-radius: var(--radius-sm); }
+.learning-home-v2 :is(.la-context-nav,.ls-tabs,.ll-tabs) > button { border-radius: 7px; }
+.learning-home-v2 .ll-paper-actions button { border-radius: var(--radius-sm); }
+.learning-home-v2 :is(.ll-paper-tools,.ll-filters,.ll-group-search) :is(input,select) { border-radius: var(--radius-sm); }
+.learning-home-v2 :is(button,input,select):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (min-width: 768px) {
+  .learning-home-v2:not([data-view="report"]) .la-topbar nav {
+    background: var(--bg-sunken);
+    border-radius: var(--radius);
+  }
+  .learning-home-v2:not([data-view="report"]) .la-topbar nav button { border-radius: var(--radius-sm); }
+  .learning-home-v2:not([data-view="report"]) .la-topbar nav button.on {
+    color: var(--primary);
+    background: var(--bg-container);
+    box-shadow: 0 1px 3px var(--bg-fill-strong);
+  }
+}
+@media (max-width: 767px) {
+  .learning-home-v2:not([data-view="report"]) .la-topbar nav {
+    top: auto; bottom: 0; inset-inline: 0; width: auto; justify-self: stretch;
+    box-sizing: border-box;
+  }
+  .learning-home-v2:not([data-view="report"]) .la-topbar nav button { min-width: 0; min-height: 44px; }
+}
+
+
+/* Fenbi learner / HIG: the existing navigation and answer slots remain.
+ * Only learner surfaces inherit these presentation rules. Color declarations
+ * stay in styles.scss; no duplicated state palette or answer business code.
+ */
+:is(.learning-home-v2,.learning-exam,.learning-report,.training-home-v2) .learner-glyph {
+  display:inline-block;
+  flex:0 0 auto;
+  width:18px;
+  height:18px;
+  vertical-align:middle;
+  color:inherit;
+}
+:is(.learning-home-v2,.learning-exam,.learning-report,.training-home-v2) .learner-icon-label {
+  position:absolute;
+  inline-size:1px;
+  block-size:1px;
+  margin:-1px;
+  padding:0;
+  overflow:hidden;
+  clip-path:inset(50%);
+  white-space:nowrap;
+  border:0;
+}
+:is(.learning-home-v2,.learning-exam,.learning-report,.training-home-v2) button.learner-icon-button {
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  min-inline-size:36px;
+  min-block-size:36px;
+  inline-size:auto;
+  block-size:auto;
+  flex:0 0 auto;
+  padding:6px 9px;
+  line-height:1;
+  border-radius:var(--radius-sm);
+}
+:is(.learning-home-v2,.learning-exam,.learning-report,.training-home-v2) button.learner-icon-button:focus-visible {
+  outline:2px solid var(--primary);
+  outline-offset:2px;
+}
+:is(.learning-home-v2,.learning-exam,.learning-report,.training-home-v2) button.learner-icon-button:disabled {
+  cursor:default;
+}
+.learning-home-v2 .ll-paper-actions .learner-icon-button {
+  flex:0 0 auto;
+  min-inline-size:36px;
+}
+.learning-home-v2 .ll-paper-actions .ghost.learner-icon-button,
+.learning-home-v2 .ll-review-actions .ghost.learner-icon-button,
+.learning-home-v2 .ls-record-actions .ghost.learner-icon-button {
+  border-color:transparent;
+  background:transparent;
+}
+.learning-home-v2 :is(.ll-paper-actions,.ll-review-actions,.ls-record-actions) .ghost.learner-icon-button:hover:not(:disabled) {
+  background:var(--bg-sunken);
+}
+.learning-home-v2 .ll-group-trigger.learner-icon-button {
+  min-inline-size:70px;
+}
+.learning-home-v2 .la-brand-mark {
+  background:var(--button-primary);
+  color:var(--button-on-primary);
+}
+.learning-home-v2 .la-topbar {
+  min-height:60px;
+}
+.learning-home-v2 :is(.ls-stat,.ls-continue,.ls-quick,.ll-group-summary,.ll-paper-card,.ll-review-card,.ls-record,.training-v2-card,.lc-card,.contrast-card) {
+  border-radius:var(--radius-lg);
+  box-shadow:none;
+}
+.learning-home-v2 .ls-stat.is-accent,
+.learning-home-v2 .ls-start {
+  background:var(--bg-container);
+  border-color:var(--border-secondary);
+}
+.learning-home-v2 .ls-stat.is-accent b {
+  color:var(--primary);
+}
+.learning-home-v2 .ll-paper-card h2,
+.learning-home-v2 .ll-review-content b {
+  font-weight:650;
+}
+.learning-home-v2 .v4-paper-list {
+  gap:8px;
+}
+.learning-home-v2 .v4-paper-list .ll-paper-card {
+  min-height:64px;
+  padding:10px 14px;
+}
+.learning-home-v2 .ll-review-card {
+  padding:13px 14px;
+}
+.learning-home-v2 .training-v2-card h3 {
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.learning-home-v2 .learner-training-icon {
+  display:inline-grid;
+  place-items:center;
+  flex:none;
+  inline-size:32px;
+  block-size:32px;
+  border-radius:var(--radius-sm);
+  background:var(--primary-bg);
+  color:var(--primary);
+}
+.learning-home-v2 .training-v2-action {
+  justify-content:flex-end;
+}
+.learning-home-v2 .learning-recite :is(.lrc-toolbar,.lrc-head) {
+  align-items:center;
+}
+.learning-home-v2 :is(.lc-card,.contrast-card,.controlled-recovery,.study-export-dialog) {
+  border-color:var(--border-secondary);
+}
+.learning-home-v2 .lr-hero {
+  background:var(--bg-container);
+  border-color:var(--border-secondary);
+}
+.learning-home-v2 .lr-hero.is-provisional {
+  border-color:var(--warning-border);
+}
+.learning-report .lr-report-actions,
+.learning-report .lr-question-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:5px;
+}
+.learning-report .lr-question > header,
+.learning-report .lr-question.lr-correct > header,
+.learning-report .lr-question.lr-wrong > header {
+  background:none;
+  padding:7px 0;
+}
+.learning-report .lr-question.lr-correct,
+.learning-report .lr-question.lr-wrong {
+  border-top-color:var(--border-secondary);
+}
+.learning-report .lr-question-actions button.learner-icon-button {
+  border-color:transparent;
+  background:transparent;
+}
+.learning-report .lr-question-actions button.learner-icon-button.on {
+  background:var(--primary-bg);
+  border:1px solid var(--primary-border);
+  color:var(--primary);
+}
+.learning-report .lr-question-actions button.learner-icon-button:hover:not(:disabled) {
+  background:var(--bg-sunken);
+}
+.learning-report .lr-question-actions button.learner-icon-button.on .learner-glyph,
+.learning-exam .le-tool.is-on .learner-glyph {
+  fill:currentColor;
+}
+.learning-report .lr-split-material,
+.learning-exam .le-material {
+  background:var(--bg-container);
+  border-color:var(--border-secondary);
+}
+.learning-report .lr-content-grid.lr-has-split .lr-content-column {
+  min-width:0;
+  background:var(--question-panel,var(--bg-layout));
+  border-radius:var(--radius);
+}
+.learning-report .lr-content-grid.lr-has-split .lr-question {
+  background:var(--question-panel,var(--bg-layout));
+  border-color:var(--border-secondary);
+}
+.learning-exam .le-body.has-material.material-split .le-question-column,
+.learning-exam .le-body.has-material.material-split .le-question {
+  background:var(--question-panel,var(--bg-layout));
+}
+.learning-exam .le-body.has-material.material-split {
+  border-top:1px solid var(--border-secondary);
+}
+.learning-report .lr-split-material,
+.learning-exam .le-material-column {
+  min-width:0;
+}
+.learning-report .lr-question,
+.learning-exam .le-question {
+  border-radius:var(--radius-lg);
+}
+.learning-exam .le-option {
+  min-height:48px;
+  padding:9px 12px;
+  gap:12px;
+  margin:0;
+  border-radius:var(--radius-sm);
+  border:1px solid transparent;
+  background:var(--bg-sunken);
+  color:var(--text);
+}
+.learning-exam .le-option.is-selected {
+  border-color:var(--primary-border);
+  background:var(--primary-bg);
+  color:var(--text);
+}
+.learning-exam .le-option.is-selected .le-option-key {
+  border-color:var(--primary-border);
+  background:var(--primary-bg);
+  color:var(--primary);
+}
+.learning-exam .le-option:hover:not(:disabled,.is-selected) {
+  background:var(--bg-fill);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt {
+  align-items:center;
+  margin:0;
+  min-height:48px;
+  padding:9px 12px;
+  gap:10px;
+  border-radius:var(--radius-sm);
+  border:1px solid transparent;
+  background:var(--bg-sunken);
+  color:var(--text);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only) {
+  border-color:var(--success-border);
+  background:var(--success-bg);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt.wrong {
+  border-color:var(--error-border);
+  background:var(--error-bg);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only) .pv-key {
+  background:transparent;
+  color:var(--success-text);
+  border:1px solid var(--success-border);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt.wrong .pv-key {
+  background:transparent;
+  color:var(--error-text);
+  border:1px solid var(--error-border);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only,.wrong) .pv-text {
+  color:var(--text);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt::after {
+  font-size:11px;
+  flex:none;
+  white-space:nowrap;
+  align-self:center;
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only)::after {
+  content:"正确答案";
+  color:var(--success-text);
+}
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt.wrong::after {
+  content:"你的答案";
+  color:var(--error-text);
+}
+:is(.learning-exam,.learning-report) .learner-answer-line {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:stretch;
+  gap:0;
+  margin-top:12px;
+  overflow:visible;
+  border:1px solid var(--border-secondary);
+  background:var(--bg-sunken);
+  border-radius:var(--radius);
+}
+:is(.learning-exam,.learning-report) .learner-answer-line > div {
+  display:flex;
+  align-items:baseline;
+  flex:1 1 auto;
+  flex-wrap:wrap;
+  gap:6px;
+  padding:13px 12px;
+  min-width:0;
+  border:0;
+  background:transparent;
+}
+:is(.learning-exam,.learning-report) .learner-answer-line > div > span {
+  flex:none;
+  margin:0;
+  color:var(--text-secondary);
+  white-space:nowrap;
+  font-size:12px;
+}
+:is(.learning-exam,.learning-report) .learner-answer-line > div > strong {
+  color:var(--text);
+  font-size:15px;
+  font-weight:650;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+  min-width:0;
+}
+:is(.learning-exam,.learning-report) .learner-answer-line :is(.is-right,.is-mine.is-correct) strong {
+  color:var(--success-text);
+}
+:is(.learning-exam,.learning-report) .learner-answer-line .is-mine.is-wrong strong {
+  color:var(--error-text);
+}
+:is(.learning-exam,.learning-report) .learner-answer-line .is-mine.is-partial strong {
+  color:var(--warning-text);
+}
+.learning-report .lr-wrong .learner-answer-line .is-mine.is-wrong strong {
+  color:var(--error-text);
+}
+.learning-report .lr-score-line {
+  margin-top:9px;
+}
+.learning-report .lr-note,.learning-exam .le-note {
+  border-left:3px solid var(--primary-border);
+  background:var(--bg-sunken);
+}
+.learning-exam .le-footer button.learner-icon-button,
+.learning-report .lr-bottom-nav button.learner-icon-button {
+  min-inline-size:44px;
+  min-block-size:40px;
+}
+.learning-exam .le-sheet-button,
+.learning-report .lr-bottom-position {
+  align-items:center;
+}
+.learning-report .lr-bottom-position {
+  gap:7px;
+}
+.learning-exam .le-q-actions button.learner-icon-button {
+  padding:5px;
+}
+.learning-home-v2 .ls-continue .learner-icon-button {
+  min-inline-size:44px;
+}
+@media(max-width:700px) {
+  .learning-home-v2 .v4-paper-list .ll-paper-card {
+    align-items:flex-start;
+    flex-wrap:wrap;
+  }
+  .learning-home-v2 .v4-paper-list .ll-paper-card>div:first-child {
+    flex:1 1 auto;
+  }
+  .learning-home-v2 .v4-paper-list .ll-paper-actions {
+    flex:0 1 auto;
+    width:auto;
+    justify-content:flex-end;
+  }
+  .learning-home-v2 .ll-paper-actions>button.primary.learner-icon-button {
+    flex:0 0 auto;
+  }
+  .learning-home-v2 .ll-paper-grid:not(.v4-paper-list) .ll-paper-actions>button.primary.learner-icon-button {
+    flex:0 0 auto;
+  }
+  .learning-report .learner-answer-line > div {
+    flex:1 1 50%;
+    padding:10px 8px;
+  }
+  .learning-report .learner-answer-line > .learner-answer-score {
+    flex:1 1 100%;
+    padding-top:0;
+  }
+  .learning-exam .learner-answer-line > div {
+    flex:1 1 50%;
+    padding:10px 8px;
+  }
+  :is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt::after {
+    font-size:10px;
+  }
+}
+@media(pointer:coarse) {
+  :is(.learning-home-v2,.learning-exam,.learning-report,.training-home-v2) button.learner-icon-button {
+    min-inline-size:44px;
+    min-block-size:44px;
+  }
+}

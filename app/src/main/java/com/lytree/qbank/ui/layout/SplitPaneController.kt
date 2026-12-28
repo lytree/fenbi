@@ -618,6 +618,9 @@ class SplitPaneController(
         views.leftPane.setBackgroundColor(
             ContextCompat.getColor(ctx, if (night) R.color.fb_night_material_bg else R.color.fb_bar_bg)
         )
+        views.questionPane.setBackgroundColor(
+            ContextCompat.getColor(ctx, if (night) R.color.fb_night_sheet_bg else R.color.fb_sheet_bg)
+        )
         views.tvTag.setBackgroundResource(
             if (night) R.drawable.bg_fb_tag_night else R.drawable.bg_fb_material_tag
         )
@@ -628,7 +631,10 @@ class SplitPaneController(
             ctx, if (night) R.color.fb_night_text_meta else R.color.fb_text_meta
         )
         views.tvProgress.setTextColor(meta)
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(views.btnCollapse, ctx.getString(R.string.material_collapse))
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(views.btnExpand, ctx.getString(R.string.material_pop_out))
         views.btnCollapse.setTextColor(meta)
+        views.btnCollapse.compoundDrawablesRelative.filterNotNull().forEach { it.mutate().setTint(meta) }
         (views.btnExpand.getChildAt(0) as? android.widget.ImageView)?.setColorFilter(meta)
         (views.btnExpand.getChildAt(1) as? TextView)?.setTextColor(meta)
         views.handleBar.setBackgroundResource(

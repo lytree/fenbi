@@ -34,8 +34,9 @@
 
       <ResourceDictionary.ThemeDictionaries>
 
-        <!-- ===== 浅色：雾白纸底 + 冷暮紫锚点 ===== -->
+        <!-- ===== Ant Design：浅色中性背景 + 蓝色交互 ===== -->
         <ResourceDictionary x:Key="Light">
+          <Color x:Key="SystemAccentColor">#5D4F85</Color>
           <SolidColorBrush x:Key="Brush.TextMain">#1E2028</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.TextSecondary">#5A6070</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.TextTertiary">#5A6070</SolidColorBrush>
@@ -44,6 +45,14 @@
           <SolidColorBrush x:Key="Brush.BgTertiary">#EFF1F5</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Border">#E2E5EC</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.BorderSecondary">#ECEFF3</SolidColorBrush>
+          <LinearGradientBrush x:Key="Brush.ButtonPrimary" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#5D4F85" Offset="0" />
+            <GradientStop Color="#7667A3" Offset="1" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="Brush.ButtonHover">#7667A3</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonPressed">#514174</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonForeground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonOutline">#5D4F85</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Accent">#5D4F85</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.AccentHover">#7667A3</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.AccentFg">#FFFFFF</SolidColorBrush>
@@ -85,50 +94,56 @@
 
         <!-- ===== 深色：五级中性黑实色海拔 ===== -->
         <ResourceDictionary x:Key="Dark">
+          <Color x:Key="SystemAccentColor">#C0B2E5</Color>
           <SolidColorBrush x:Key="Brush.TextMain">#EDEDED</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.TextSecondary">#B3B3B3</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.TextTertiary">#969696</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BgPrimary">#202020</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BgPrimary">#212121</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.BgSecondary">#171717</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.BgTertiary">#0E0E0E</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.BgTertiary">#121212</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Border">#2E2E2E</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.BorderSecondary">#242424</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Accent">#B3A4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentHover">#C4B7E6</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentFg">#050505</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.Accent10">#29B3A4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.AccentBorder">#47B3A4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonPrimary">#C6B4EE</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonHover">#D4C5F5</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonPressed">#B6A3DC</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonForeground">#241B35</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.ButtonOutline">#A994D6</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Accent">#C0B2E5</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentHover">#D0C4ED</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentFg">#241B35</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.Accent10">#29C0B2E5</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.AccentBorder">#47C0B2E5</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Success">#7BB5A3</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Warning">#E0B075</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.Danger">#DE7E8F</SolidColorBrush>
 
           <SolidColorBrush x:Key="Brush.SidebarText">#EDEDED</SolidColorBrush>
           <SolidColorBrush x:Key="Brush.SidebarMuted">#969696</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarAccent">#C4B7E6</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarHover">#0DB3A4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarActive">#16B3A4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarCard">#08B3A4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="Brush.SidebarBorder">#14B3A4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarAccent">#D0C4ED</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarHover">#0DC0B2E5</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarActive">#16C0B2E5</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarCard">#08C0B2E5</SolidColorBrush>
+          <SolidColorBrush x:Key="Brush.SidebarBorder">#14C0B2E5</SolidColorBrush>
 
           <LinearGradientBrush x:Key="Brush.Canvas" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#171717" Offset="0" />
-            <GradientStop Color="#0E0E0E" Offset="1" />
+            <GradientStop Color="#171717" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.CardSurface" StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#202020" Offset="0" />
-            <GradientStop Color="#171717" Offset="1" />
+            <GradientStop Color="#212121" Offset="0" />
+            <GradientStop Color="#212121" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.Sidebar" StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#0E0E0E" Offset="0" />
-            <GradientStop Color="#171717" Offset="1" />
+            <GradientStop Color="#121212" Offset="0" />
+            <GradientStop Color="#121212" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.AccentGradient" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#B3A4DB" Offset="0" />
-            <GradientStop Color="#C4B7E6" Offset="1" />
+            <GradientStop Color="#C0B2E5" Offset="0" />
+            <GradientStop Color="#C0B2E5" Offset="1" />
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="Brush.ContentWash" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#12B3A4DB" Offset="0" />
-            <GradientStop Color="#00B3A4DB" Offset="0.6" />
+            <GradientStop Color="#12C0B2E5" Offset="0" />
+            <GradientStop Color="#00C0B2E5" Offset="0.6" />
           </LinearGradientBrush>
         </ResourceDictionary>
 
@@ -222,7 +237,7 @@
     <!-- ===== 卡片 ===== -->
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource Brush.CardSurface}" />
-      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="20" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -230,14 +245,14 @@
     </Style>
     <Style Selector="Border.subcard">
       <Setter Property="Background" Value="{DynamicResource Brush.BgSecondary}" />
-      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="14" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSecondary}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Border.stat-tile">
       <Setter Property="Background" Value="{DynamicResource Brush.BgSecondary}" />
-      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="14,12" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSecondary}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -250,9 +265,9 @@
 
     <!-- ===== 按钮 ===== -->
     <Style Selector="Button.btn">
-      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="14,7" />
-      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="MinHeight" Value="32" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -267,13 +282,17 @@
       </Setter>
     </Style>
     <Style Selector="Button.btn-primary">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentFg}" />
-      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource Brush.ButtonPrimary}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ButtonForeground}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ButtonOutline}" />
     </Style>
     <Style Selector="Button.btn-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.ButtonHover}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ButtonForeground}" />
     </Style>
+    <Style Selector="Button.btn-primary:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Brush.ButtonPressed}" /><Setter Property="Foreground" Value="{DynamicResource Brush.ButtonForeground}" /></Style>
+    <Style Selector="Button.btn-primary Path.icon.on-accent"><Setter Property="Stroke" Value="{DynamicResource Brush.ButtonForeground}" /></Style>
     <Style Selector="Button.btn-primary:disabled"><Setter Property="Opacity" Value="0.45" /></Style>
 
     <Style Selector="Button.btn-secondary">
@@ -306,7 +325,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="8" />
       <Setter Property="MinHeight" Value="32" />
-      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -334,7 +353,7 @@
     </Style>
     <Style Selector="Border.icon-chip">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Width" Value="32" />
       <Setter Property="Height" Value="32" />
       <Setter Property="Padding" Value="7" />
@@ -342,9 +361,9 @@
 
     <!-- ===== 输入控件 ===== -->
     <Style Selector="TextBox">
-      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="10,7" />
-      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="MinHeight" Value="32" />
       <Setter Property="Background" Value="{DynamicResource Brush.BgPrimary}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}" />
@@ -352,8 +371,8 @@
     </Style>
     <Style Selector="TextBox:focus"><Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" /></Style>
     <Style Selector="ComboBox">
-      <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinHeight" Value="32" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="Background" Value="{DynamicResource Brush.BgPrimary}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
@@ -370,7 +389,7 @@
     <Style Selector="Border.toast">
       <Setter Property="Background" Value="{DynamicResource Brush.CardSurface}" />
       <Setter Property="BorderThickness" Value="3,1,1,1" />
-      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="14,12" />
       <Setter Property="BoxShadow" Value="0 1 2 0 #0F000000, 0 18 44 -16 #40000000" />
     </Style>

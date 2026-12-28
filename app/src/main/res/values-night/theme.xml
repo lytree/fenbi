@@ -4,6 +4,11 @@
     <style name="PlatformAlertBase" parent="android:Theme.Material.Dialog.Alert" />
 
     <color name="fb_primary">@color/fb_night_primary</color>
+    <color name="fb_button_primary">@color/fb_night_button_primary</color>
+    <color name="fb_button_hover">@color/fb_night_button_hover</color>
+    <color name="fb_button_pressed">@color/fb_night_button_pressed</color>
+    <color name="fb_button_on">@color/fb_night_button_on</color>
+    <color name="fb_button_outline">@color/fb_night_button_outline</color>
     <color name="fb_primary_solid">@color/fb_night_primary</color>
     <color name="fb_primary_deep">@color/fb_night_primary_pressed</color>
     <color name="fb_primary_soft">@color/fb_night_primary_bg</color>
@@ -52,14 +57,14 @@
     <color name="fb_circle_on">@color/fb_night_text_on_primary</color>
     <color name="fb_circle_crossed_fill">@color/fb_night_circle_crossed_fill</color>
     <color name="fb_circle_crossed_text">@color/fb_night_circle_crossed_text</color>
-    <color name="fb_option_text">@color/fb_night_text_body</color>
+    <color name="fb_option_text">@color/fb_night_text</color>
     <color name="fb_module_bg">@color/fb_night_module_bg</color>
     <color name="fb_module_title">@color/fb_night_text</color>
     <color name="fb_material_bg">@color/fb_night_material_bg</color>
     <color name="fb_material_panel">@color/fb_night_material_panel</color>
     <color name="fb_tree_rail">@color/fb_night_tree_rail</color>
     <color name="fb_tree_node_fill">@color/fb_night_tree_node_fill</color>
-    <color name="fb_split_bg">@color/fb_night_bg</color>
+    <color name="fb_split_bg">@color/fb_night_sheet_bg</color>
     <color name="fb_table_header_bg">@color/fb_night_table_header_bg</color>
     <color name="fb_table_line">@color/fb_night_table_line</color>
     <color name="fb_note_bg">@color/fb_night_note_bg</color>
@@ -80,15 +85,15 @@
     <color name="fb_card_num_blank_text">@color/fb_night_card_num_blank_text</color>
     <color name="fb_card_num_marked">@color/fb_night_card_num_marked</color>
     <color name="fb_card_num_favorite">@color/fb_night_card_num_favorite</color>
-    <color name="fb_report_hero_top">#332D44</color>
-    <color name="fb_report_hero_glow">#514464</color>
-    <color name="fb_report_hero_glow_soft">#312C3C</color>
-    <color name="fb_report_hero_fade">#00202020</color>
+    <color name="fb_report_hero_top">#302A3D</color>
+    <color name="fb_report_hero_glow">#3A324C</color>
+    <color name="fb_report_hero_glow_soft">#29292F</color>
+    <color name="fb_report_hero_fade">#00242429</color>
     <color name="fb_segment_bg">@color/fb_night_segment_bg</color>
     <color name="fb_segment_sel_bg">@color/fb_night_segment_sel_bg</color>
     <color name="fb_segment_text">@color/fb_night_segment_text</color>
     <color name="fb_segment_text_sel">@color/fb_night_segment_text_sel</color>
-    <color name="fb_switch_track_off">#49474F</color>
+    <color name="fb_switch_track_off">#48484D</color>
     <color name="fb_switch_thumb">@color/fb_night_text</color>
     <color name="fb_dot_stroke">@color/fb_night_primary_border</color>
     <color name="fb_chart_1">@color/fb_chart_night_1</color>
@@ -130,4 +135,9 @@
     <color name="partial_bg">@color/fb_night_warning_bg</color>
     <color name="on_partial">@color/fb_night_text_on_primary</color>
     <color name="blank">@color/fb_night_text_meta</color>
+    <color name="fb_option_surface">@color/fb_night_option_surface</color>
+    <color name="fb_option_selection_bg">@color/fb_night_option_selection_bg</color>
+    <color name="fb_option_selection_border">@color/fb_night_option_selection_border</color>
+    <color name="fb_option_success_border">@color/fb_night_option_success_border</color>
+    <color name="fb_option_danger_border">@color/fb_night_option_danger_border</color>
 </resources>

@@ -1,3 +1,4 @@
+import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
 import {webState} from '../../shared/api/web-state'
 import {
   computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
@@ -466,7 +467,7 @@ export default defineComponent({
               <div class="ll-section-actions">
                 <LearningGradeSettings subjects={availableQuestions.value.map(q=>q.subject)}/>
 
-                <button class="ll-group-trigger" aria-label="选择题库组" disabled={!state.sets.length||switching.value} onClick={openGroups}>{switching.value?'切换中…':'选择套卷'} ▾</button>
+                <button class="ll-group-trigger learner-icon-button" title={switching.value?'切换中…':'选择套卷'} aria-label="选择题库组" disabled={!state.sets.length||switching.value} onClick={openGroups}><LearnerIconLabel name="folder" label={switching.value?'切换中…':'选择套卷'}/><LearnerGlyph name="down"/></button>
               </div>
             </header>
             <dialog ref={groupDialog} class="ll-group-dialog" aria-label="选择题库组">
@@ -477,7 +478,7 @@ export default defineComponent({
                 h('button',{class:'ll-group-pick','aria-current':state.paper?.id===n.set.id?'true':undefined,disabled:switching.value||(!n.set.paperCount&&n.hasChildren),onClick:()=>void changeSet(n.set.id)},[h('b',n.set.title),h('small',(n.set.paperCount??0)+' 份试卷 · '+(n.set.questionCount??0)+' 题')])
               ]))}{!groupRows.value.rows.length&&<p class="ll-no-results">暂无匹配套卷</p>}</div>
             </dialog>
-            <div class="ll-paper-tools"><b>试卷列表 <small>{practiceSheets.value.length} / {sheets.value.length}</small></b><input type="search" aria-label="搜索当前套卷试卷" placeholder="搜索本组试卷名称" v-model={paperSearch.value}/><select aria-label="按练习状态筛选" v-model={paperStatus.value}><option value="all">全部状态</option><option value="ongoing">进行中</option><option value="done">已完成</option></select><button class="ghost" aria-pressed={paperView.value==="card"} onClick={()=>setPaperView(paperView.value==="card"?"list":"card")}>{paperView.value==="card"?"切换列表":"切换卡片"}</button></div>
+            <div class="ll-paper-tools"><b>试卷列表 <small>{practiceSheets.value.length} / {sheets.value.length}</small></b><input type="search" aria-label="搜索当前套卷试卷" placeholder="搜索本组试卷名称" v-model={paperSearch.value}/><select aria-label="按练习状态筛选" v-model={paperStatus.value}><option value="all">全部状态</option><option value="ongoing">进行中</option><option value="done">已完成</option></select><button class="ghost learner-icon-button" title={paperView.value==="card"?"切换列表":"切换卡片"} aria-label={paperView.value==="card"?"切换列表":"切换卡片"} aria-pressed={paperView.value==="card"} onClick={()=>setPaperView(paperView.value==="card"?"list":"card")}><LearnerIconLabel name={paperView.value==="card"?"list":"grid"} label={paperView.value==="card"?"切换列表":"切换卡片"}/></button></div>
             {!sheets.value.length ? <div class="learning-empty">这个题库组还没有试卷，请在题库管理中导入或发布。</div> : null}
             {sheets.value.length&&!practiceSheets.value.length?<div class="learning-empty small">未找到符合搜索条件的试卷。</div>:null}
             <div class={["ll-paper-grid",paperView.value==="list"&&"v4-paper-list"]}>
@@ -490,8 +491,8 @@ export default defineComponent({
                     <div><span class="ll-kicker">试卷 {i + 1}</span><h2>{sheet.name}</h2>
                       <p>{count} 题{sheet.durationMin ? ` · 建议 ${sheet.durationMin} 分钟` : ''}{sheet.totalScore ? ` · ${sheet.totalScore} 分` : ''}{record?" · "+(ongoing?"进行中 "+record.answered+"/"+record.total:"已完成"):""}</p></div>
                     <div class="ll-paper-actions">
-                      <button class="primary" disabled={!count} onClick={() => ongoing&&record&&props.onResumeRecord?void props.onResumeRecord(record):startPaper(i, 'paper_practice')}>{ongoing&&props.onResumeRecord?"继续作答":"开始练习"}</button>
-                      <button class="ghost" disabled={!count} onClick={() => startPaper(i, 'paper_exam')}>模拟考试</button>
+                      <button class="primary learner-icon-button" title={ongoing&&props.onResumeRecord?"继续作答":"开始练习"} aria-label={ongoing&&props.onResumeRecord?"继续作答":"开始练习"} disabled={!count} onClick={() => ongoing&&record&&props.onResumeRecord?void props.onResumeRecord(record):startPaper(i, 'paper_practice')}><LearnerIconLabel name="play" label={ongoing&&props.onResumeRecord?"继续作答":"开始练习"}/></button>
+                      <button class="ghost learner-icon-button" title="模拟考试" aria-label="模拟考试" disabled={!count} onClick={() => startPaper(i, 'paper_exam')}><LearnerIconLabel name="clock" label="模拟考试"/></button>
                       {privatePracticeAvailable.value&&!ongoing&&!!sheet.serverGid&&sheet.questions.some(q=>!q.disabled&&q.type==="subjective")&&<button class="ghost" onClick={()=>startPaper(i,"paper_practice",false,true)}>纸质答卷练习（不限时）</button>}
                       {props.paceAvailable?<button class="ghost" disabled={!count} onClick={()=>startPaper(i,'paper_exam',true)}>模块控时</button>:null}
 
@@ -553,7 +554,7 @@ export default defineComponent({
                     </span>
                   </button>
                   <div class="ll-review-actions">
-                    <button class="primary sm" onClick={() => props.onOpenRecord(row.recordGid, row.position)}>查看报告</button>
+                    <button class="primary sm learner-icon-button" title="查看报告" aria-label="查看报告" onClick={() => props.onOpenRecord(row.recordGid, row.position)}><LearnerIconLabel name="eye" label="查看报告"/></button>
                   </div>
                 </article>
               )) : reviewRows.value.map((row, index) => (
@@ -566,11 +567,11 @@ export default defineComponent({
                     </span>
                   </button>
                   <div class="ll-review-actions">
-                    <button class="primary sm" disabled={startingGids.value} onClick={() => void startReview([row.gid], row.gid)}>重做</button>
-                    {tab.value === 'favorites' ? <button class="ghost sm" onClick={() => removeFavorite(row.gid)}>取消收藏</button> : null}
+                    <button class="primary sm learner-icon-button" title="重做" aria-label="重做" disabled={startingGids.value} onClick={() => void startReview([row.gid], row.gid)}><LearnerIconLabel name="redo" label="重做"/></button>
+                    {tab.value === 'favorites' ? <button class="ghost sm learner-icon-button" title="取消收藏" aria-label="取消收藏" onClick={() => removeFavorite(row.gid)}><LearnerIconLabel name="star" label="取消收藏"/></button> : null}
                     {row.state?.status === 'mastered' || tab.value === 'mastered'
-                      ? <button class="ghost sm" onClick={() => master(row.gid, false, row.state?.recordGid)}>恢复错题</button>
-                      : <button class="ghost sm" onClick={() => master(row.gid, true, row.state?.recordGid)}>已掌握</button>}
+                      ? <button class="ghost sm learner-icon-button" title="恢复错题" aria-label="恢复错题" onClick={() => master(row.gid, false, row.state?.recordGid)}><LearnerIconLabel name="redo" label="恢复错题"/></button>
+                      : <button class="ghost sm learner-icon-button" title="标记已掌握" aria-label="标记已掌握" onClick={() => master(row.gid, true, row.state?.recordGid)}><LearnerIconLabel name="check" label="已掌握"/></button>}
                   </div>
                 </article>
               ))}

@@ -662,3 +662,47 @@
 
   .exam-dock .dock-cell { min-width: 44px; }
 }
+
+/* Match the new Apple HIG learner/editor presentation while preserving the
+   original full-view focus, original question and teleprompter layouts. */
+.lp-root {
+  background: var(--bg-layout);
+  .lp-bar {
+    background: var(--surface-glass-strong);
+    padding: 8px 12px;
+    border-color: var(--border-secondary);
+    backdrop-filter: none;
+  }
+  .lp-question-nav { border-radius: var(--radius-sm); }
+  .lp-icon-btn { border-radius: var(--radius-sm); }
+  .lp-slide,.lp-original,.lp-script {
+    background: var(--bg-container);
+    border-color: var(--border-secondary);
+    border-radius: var(--radius);
+    box-shadow: none;
+  }
+  @media (pointer: coarse) {
+    .lp-icon-btn { width: var(--touch-target); height: var(--touch-target); }
+  }
+}
+
+.lp-root {
+  .awb-icon-label {
+    position: absolute;
+    width: 1px; height: 1px;
+    overflow: hidden; clip: rect(0,0,0,0); clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .awb-stage-icon { width: 18px; height: 18px; }
+  :is(.lp-icon-btn,.lp-controls > button,.lp-foot > button):has(.awb-stage-icon) {
+    display: inline-grid; place-items: center; position: relative;
+    width: 34px; min-width: 34px; min-height: 34px; padding: 0;
+    border-radius: var(--radius-sm);
+  }
+  @media (pointer: coarse) {
+    :is(.lp-icon-btn,.lp-controls > button,.lp-foot > button):has(.awb-stage-icon) {
+      width: var(--touch-target); min-width: var(--touch-target);
+      min-height: var(--touch-target);
+    }
+  }
+}

@@ -4,10 +4,10 @@ import { Markmap, type ViewOptions } from '@markmap/view'
 
 export type GraphMode = 'light' | 'dark'
 
-/** 分支色只用编辑器自己那套紫系，不用 markmap 默认的 d3 十色（那套在淡紫纸面上很跳） */
+/** 分支色使用中等对比的低饱和类别色，避免深色模式中的高亮纯色；保留不同分支语义。 */
 const PALETTE: Record<GraphMode, string[]> = {
-  light: ['#5d4f85', '#7667a3', '#46689e', '#248a6e', '#b87a28', '#c8465d'],
-  dark: ['#b3a4db', '#c4b7e6', '#8fa1c4', '#7bb5a3', '#e0b075', '#de7e8f'],
+  light: ['#654e92', '#3e777d', '#356f54', '#8d6a3b', '#9b4354', '#4f6482'],
+  dark: ['#b0a1cc', '#83a2a8', '#b0cbbb', '#e6c493', '#d4aeb4', '#9bafce'],
 }
 
 /**

@@ -11,10 +11,10 @@
     android:layout_height="wrap_content"
     android:background="@drawable/bg_fb_note"
     android:orientation="vertical"
-    android:paddingStart="@dimen/fb_space_16"
-    android:paddingTop="@dimen/fb_space_16"
-    android:paddingEnd="@dimen/fb_space_16"
-    android:paddingBottom="@dimen/fb_space_16"
+    android:paddingStart="@dimen/fb_space_12"
+    android:paddingTop="@dimen/fb_space_12"
+    android:paddingEnd="@dimen/fb_space_12"
+    android:paddingBottom="@dimen/fb_space_12"
     android:visibility="gone"
     tools:visibility="visible">
 
@@ -29,6 +29,7 @@
             android:id="@+id/answerColumns"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <!-- 左栏：正确答案 -->
@@ -89,6 +90,35 @@
                     android:textSize="@dimen/fb_answer_value_size"
                     android:textStyle="bold"
                     tools:text="D" />
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/statsRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/fb_space_8"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/tvStatLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:text="@string/solution_stat_inline"
+                    android:textColor="@color/fb_text_meta"
+                    android:textSize="@dimen/fb_text_item_sub" />
+
+                <TextView
+                    android:id="@+id/tvStatTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/fb_space_4"
+                    android:singleLine="true"
+                    android:textColor="@color/fb_text_meta"
+                    android:textSize="@dimen/fb_text_item_sub"
+                    tools:text="53秒" />
             </LinearLayout>
         </LinearLayout>
     </com.lytree.qbank.ui.widget.AnswerRowScrollView>

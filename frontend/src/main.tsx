@@ -14,6 +14,7 @@ import './styles.scss'
 import './features/editor/editor-v2.scss'
 import './features/editor/workbench-unified.scss'
 import './features/editor/editor-v3.scss'
+import './shared/ui/ant-design.scss'
 
 
 /**

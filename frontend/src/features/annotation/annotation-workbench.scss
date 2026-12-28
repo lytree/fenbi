@@ -40,10 +40,10 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.awb-root .primary { color: var(--on-primary); background: var(--awb-accent); border-color: var(--awb-accent); }
+.awb-root .primary { color: var(--button-on-primary); background: var(--button-primary); border-color: var(--button-primary-outline); }
 .awb-root .ghost:hover,
 .awb-root .ghost.on { border-color: var(--primary-border); background: var(--primary-bg); color: var(--primary-active); }
-.awb-root .primary:hover { filter: brightness(1.06); }
+.awb-root .primary:hover:not(:disabled) { background: var(--button-primary-hover); }
 .awb-root .sm { min-height: 30px; padding: 4px 9px; font-size: 12px; border-radius: 7px; }
 .awb-root .danger { color: var(--error); }
 .awb-root .link-btn { padding: 0; border: 0; background: none; color: var(--awb-accent); text-decoration: underline; }
@@ -408,10 +408,10 @@
 .awb-ink-canvas.tool-select{cursor:move}
 .awb-stroke-selection{position:absolute;z-index:4;pointer-events:none;border:2px dashed var(--awb-accent);box-sizing:content-box;min-width:2px;min-height:2px;padding:4px;transform:translate(-4px,-4px);border-radius:3px}
 .awb-selection-actions{position:absolute;top:7px;left:7px;z-index:5;display:flex;gap:4px;box-shadow:var(--shadow-secondary)}
-.awb-whiteboard-surface{background-color:var(--lecture-paper)}
-.awb-whiteboard-surface.board-grid{background-image:linear-gradient(var(--lecture-grid) 1px,transparent 1px),linear-gradient(90deg,var(--lecture-grid) 1px,transparent 1px);background-size:2.4cqw 2.4cqw}
-.awb-whiteboard-surface.board-lines{background-image:linear-gradient(var(--lecture-grid) 1px,transparent 1px);background-size:100% 2.4cqw}
-.awb-whiteboard-surface.board-dots{background-image:radial-gradient(var(--lecture-dots) 1px,transparent 1px);background-size:2.4cqw 2.4cqw}
+.awb-whiteboard-surface{background-color:var(--lecture-display-paper)}
+.awb-whiteboard-surface.board-grid{background-image:linear-gradient(var(--lecture-display-grid) 1px,transparent 1px),linear-gradient(90deg,var(--lecture-display-grid) 1px,transparent 1px);background-size:2.4cqw 2.4cqw}
+.awb-whiteboard-surface.board-lines{background-image:linear-gradient(var(--lecture-display-grid) 1px,transparent 1px);background-size:100% 2.4cqw}
+.awb-whiteboard-surface.board-dots{background-image:radial-gradient(var(--lecture-display-dots) 1px,transparent 1px);background-size:2.4cqw 2.4cqw}
 .awb-board-controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center;flex:none;padding:6px 12px;border-bottom:1px solid var(--awb-line)}
 .awb-board-controls label{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--awb-muted)}
 .awb-board-controls select{max-width:130px;padding:4px 7px;min-height:30px;border:1px solid var(--awb-line);border-radius:6px;background:var(--awb-panel);color:var(--awb-ink)}
@@ -564,4 +564,124 @@
 .awb-stage-root:has(.awb-blackout) > .awb-body { visibility:hidden; }
 @media print {
   .awb-stage-root:has(.awb-blackout) { min-height:100vh; background:var(--lecture-blackout); }
+}
+
+/* Apple HIG compact teaching chrome. Slot order, optional side rails, event handlers
+   and data layers stay unchanged. The original raw board/export palette is not changed. */
+.awb-root {
+  --awb-control: var(--surface-glass-strong);
+  --awb-icon-size: 34px;
+}
+.awb-root :is(button,a,select,input):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.awb-root .awb-icon-label {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.awb-root :is(.awb-footer,.awb-tools,.awb-quick-group,.awb-whiteboard-head,.awb-board-controls,.awb-topbar) {
+  background: var(--awb-control);
+}
+.awb-root .awb-stage-group {
+  background: var(--awb-control);
+  box-shadow: none;
+  border-radius: 9px;
+  padding: 4px;
+  gap: 4px;
+}
+.awb-root .awb-stage-group > :is(.ghost,.primary):has(.awb-stage-icon),
+.awb-root :is(.awb-tool,.awb-tool-group > .ghost):has(.awb-icon-label) {
+  position: relative;
+  inset: auto; /* Legacy absolute whiteboard offsets must not shift the compact footer slot. */
+  flex-direction: row;
+  border-radius: 7px;
+  padding: 0;
+  width: var(--awb-icon-size);
+  min-width: var(--awb-icon-size);
+  min-height: var(--awb-icon-size);
+  height: var(--awb-icon-size);
+  gap: 0;
+  flex-shrink: 0;
+}
+.awb-root :is(.awb-stage-group > .ghost,.awb-tool,.awb-quick-button):not(.on):not(.danger):not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+}
+.awb-root :is(.awb-stage-group > .ghost,.awb-tool,.awb-quick-button):not(.on):not(.danger):hover:not(:disabled) {
+  background: var(--bg-fill-strong);
+  color: var(--primary);
+}
+.awb-root .awb-stage-icon { width: 18px; height: 18px; }
+.awb-root .awb-tool .awb-stage-icon,
+.awb-root .awb-quick-button .awb-stage-icon { width: 20px; height: 20px; }
+.awb-root .awb-stage-group > .ghost.on,
+.awb-root .awb-tool.on,
+.awb-root .awb-quick-button.on {
+  background: var(--primary-bg);
+  border-color: var(--primary-border);
+  color: var(--primary);
+}
+.awb-stage-root { background: var(--lecture-stage); }
+.awb-stage-root .awb-viewport {
+  background: var(--lecture-canvas);
+  margin: 10px 14px 4px;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--lecture-frame-line);
+}
+.awb-stage-root .awb-page { border-radius: 6px; }
+.awb-root .awb-stage-footer { gap: 8px; padding: 5px 8px 6px; }
+.awb-root .awb-tools { padding: 5px 8px; margin-bottom: 4px; box-shadow: none; }
+.awb-root .awb-quick-group { padding: 4px; border-radius: 9px; box-shadow: none; }
+.awb-root :is(.awb-pen-settings,.awb-stage-menu,.awb-whiteboard,.awb-page-overview,.awb-teaching-menu,.awb-aid-controls,.awb-aid-timer) {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  border-radius: var(--radius);
+}
+.awb-root .awb-whiteboard { border-color: var(--border); }
+.awb-root .awb-whiteboard-head { gap: 6px; padding: 7px 10px; }
+.awb-root .awb-board-controls { gap: 5px; padding: 5px 10px; }
+.awb-root .awb-whiteboard-scroll { background: var(--bg-sunken); padding: 8px; }
+.awb-root .awb-whiteboard-surface { border-radius: 8px; }
+.awb-root .awb-board-controls select { min-height: 30px; border-radius: 7px; }
+.awb-root .awb-view-tabs .seg { border-radius: 8px; }
+.awb-root .awb-view-tabs .seg-btn.on { color: var(--primary); }
+/* Display-only soft chalk appearance on dark surfaces. Whiteboard export continues
+   to draw the raw canvas and use --lecture-paper/grid/dots; saved RGB is untouched. */
+.awb-root :is(.awb-page,.awb-whiteboard-surface) .awb-ink-canvas {
+  filter: var(--lecture-display-ink-filter);
+}
+:root[data-theme="dark"] .awb-root .awb-text-note {
+  color: color-mix(in srgb, var(--awb-note-ink, currentColor) 35%, var(--lecture-visible-ink)) !important;
+}
+@media (min-width: 1100px) {
+  .awb-stage-root .awb-whiteboard {
+    left: auto; right: 16px; transform: none;
+    width: min(760px, 67%); max-height: 76%;
+  }
+  .awb-stage-root .awb-main.dock-right .awb-whiteboard,
+  .awb-stage-root .awb-main.dock-both .awb-whiteboard { right: 64px; }
+}
+@media (pointer: coarse) {
+  .awb-root { --awb-icon-size: var(--touch-target); }
+  .awb-root .awb-quick-button { min-height: var(--touch-target); width: var(--touch-target); }
+  .awb-root .awb-color { width: var(--touch-target); height: var(--touch-target); }
+}
+@media (max-width: 600px) {
+  .awb-root { --awb-icon-size: var(--touch-target); }
+  .awb-stage-root .awb-viewport { margin: 5px; padding: 8px; border-radius: 9px; }
+  .awb-root .awb-stage-footer { gap: 3px; padding: 4px; }
+  .awb-root .awb-stage-group { gap: 3px; padding: 3px; }
+  .awb-root .awb-whiteboard { max-height: 76%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .awb-root .awb-save-dot { animation: none; }
+}
+@media print {
+  .awb-root :is(.awb-page,.awb-whiteboard-surface) .awb-ink-canvas { filter: none; }
 }

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using QBank.Desktop;
 
 namespace QBank.Lecture.Assistant;
 
@@ -15,11 +16,20 @@ internal sealed unsafe partial class NativeWindow : IDisposable
 {
     const uint WM_APP=0x8000, WS_CHILD=0x40000000, WS_VISIBLE=0x10000000;
     // Per-pixel composition for the floating strip lives in NativeStrip.cs.
-    const uint Bg=0x00F7F6F6, White=0x00FFFFFF, Ink=0x002B2123, Accent=0x00A06476, Border=0x00DEDBDF, Muted=0x00625D62, Tint=0x00FAECF1, Hover=0x00F0EFEF, Pressed=0x00EAE8EA, Disabled=0x00E9E7E7, DisabledInk=0x00808080, AccentHover=0x008F5669, AccentPressed=0x00774759;
+    static readonly DesktopPalette Palette=DesktopPalette.Current;
+    static readonly uint ButtonPrimary=DesktopPalette.Bgr(Palette.ButtonPrimary), ButtonHover=DesktopPalette.Bgr(Palette.ButtonHover), ButtonPressed=DesktopPalette.Bgr(Palette.ButtonPressed), ButtonForeground=DesktopPalette.Bgr(Palette.ButtonForeground), ButtonOutline=DesktopPalette.Bgr(Palette.ButtonOutline);
+    static readonly uint Bg=DesktopPalette.Bgr(Palette.Canvas), Surface=DesktopPalette.Bgr(Palette.Surface),
+        Ink=DesktopPalette.Bgr(Palette.Text), Accent=DesktopPalette.Bgr(Palette.Accent), Border=DesktopPalette.Bgr(Palette.Border),
+        Muted=DesktopPalette.Bgr(Palette.Muted), Tint=DesktopPalette.Bgr(Palette.SelectedBackground),
+        Hover=DesktopPalette.Bgr(Palette.Hover), Pressed=DesktopPalette.Bgr(Palette.Pressed),
+        Disabled=DesktopPalette.Bgr(Palette.Disabled), DisabledInk=DesktopPalette.Bgr(Palette.DisabledText),
+        AccentHover=DesktopPalette.Bgr(Palette.AccentHover), AccentPressed=DesktopPalette.Bgr(Palette.AccentPressed),
+        OnAccent=DesktopPalette.Bgr(Palette.OnAccent), Danger=DesktopPalette.Bgr(Palette.Danger);
+    const uint White=0x00FFFFFF;
     static readonly Dictionary<nint,NativeWindow> windows=[];
     static readonly uint uiThread=GetCurrentThreadId();
     static readonly nint instance=GetModuleHandleW(null);
-    static readonly nint bgBrush=CreateSolidBrush(Bg),whiteBrush=CreateSolidBrush(White);
+    static readonly nint bgBrush=CreateSolidBrush(Bg),whiteBrush=CreateSolidBrush(White),surfaceBrush=CreateSolidBrush(Surface);
     static bool registered;
     readonly ConcurrentQueue<Action> queue=new();
     readonly Dictionary<string,Control> controls=[];
@@ -63,6 +73,7 @@ internal sealed unsafe partial class NativeWindow : IDisposable
         dpi=(int)GetDpiForWindow(Handle);if(dpi<=0)dpi=96;Fonts();
         // DWM owns the native caption and Windows 11 rounded corners.
         int corner=strip?1:rail?3:2;DwmSetWindowAttribute(Handle,33,ref corner,4);
+        int dark=Palette.Dark?1:0;DwmSetWindowAttribute(Handle,20,ref dark,4);
         int caption=unchecked((int)Bg);DwmSetWindowAttribute(Handle,35,ref caption,4);
         int captionText=unchecked((int)Ink);DwmSetWindowAttribute(Handle,36,ref captionText,4);
         if(!rail){GetWindowRect(Handle,out var r);int w=r.R-r.L,h=r.B-r.T;SetWindowPos(Handle,0,Math.Max(0,(GetSystemMetrics(0)-w)/2),Math.Max(0,(GetSystemMetrics(1)-h)/2),0,0,0x15);}
@@ -124,16 +135,16 @@ internal sealed unsafe partial class NativeWindow : IDisposable
         if(i.Kind=="fieldframe"){DrawField(ref d,i);return;}
         bool pivot=i.Kind=="pivot",choice=i.Kind=="choice",accent=i.Kind=="accent",danger=i.Kind=="danger";
         bool selected=i.Selected&&!accent;
-        uint fill=disabled?(accent?Disabled:Bg):accent?(pressed?AccentPressed:c.Hovered?AccentHover:Accent):pivot?(pressed?Pressed:c.Hovered?Hover:Bg):selected?(pressed?Pressed:Tint):pressed?Pressed:c.Hovered?Hover:White;
-        uint outline=accent?fill:pivot?fill:selected?Accent:Border;
+        uint fill=disabled?(accent?Disabled:Bg):accent?(pressed?ButtonPressed:c.Hovered?ButtonHover:ButtonPrimary):pivot?(pressed?Pressed:c.Hovered?Hover:Bg):selected?(pressed?Pressed:Tint):pressed?Pressed:c.Hovered?Hover:Surface;
+        uint outline=accent?(disabled?fill:ButtonOutline):pivot?fill:selected?Accent:Border;
         FillRect(d.Dc,ref d.Rect,bgBrush);
         nint brush=CreateSolidBrush(fill),pen=CreatePen(0,1,outline);
         var oldB=SelectObject(d.Dc,brush);var oldP=SelectObject(d.Dc,pen);
         RoundRect(d.Dc,d.Rect.L,d.Rect.T,d.Rect.R,d.Rect.B,Scale(8),Scale(8));SelectObject(d.Dc,oldB);SelectObject(d.Dc,oldP);DeleteObject(brush);DeleteObject(pen);
-        SetBkMode(d.Dc,1);SetTextColor(d.Dc,disabled?DisabledInk:accent?White:danger?0x002626B6:selected?0x00834A5B:Ink);var oldF=SelectObject(d.Dc,accent||selected?sectionFont:font);
+        SetBkMode(d.Dc,1);SetTextColor(d.Dc,disabled?DisabledInk:accent?ButtonForeground:danger?Danger:selected?Accent:Ink);var oldF=SelectObject(d.Dc,accent||selected?sectionFont:font);
         var rect=d.Rect;rect.L+=Scale(6);rect.R-=Scale(6);
         if(c.Bitmap!=0){nint dc=CreateCompatibleDC(d.Dc);var old=SelectObject(dc,c.Bitmap);GetObjectW(c.Bitmap,sizeof(Bitmap),out var b);int maxW=rect.R-rect.L,maxH=rect.B-rect.T-Scale(24);if(b.Width>0&&b.Height>0&&maxH>0){double f=Math.Min((double)maxW/b.Width,(double)maxH/b.Height);int w=(int)(b.Width*f),h=(int)(b.Height*f);SetStretchBltMode(d.Dc,4);StretchBlt(d.Dc,rect.L+(maxW-w)/2,rect.T+Scale(3),w,h,dc,0,0,b.Width,b.Height,0x00CC0020);}SelectObject(dc,old);DeleteDC(dc);rect.T=rect.B-Scale(22);}
-        if(i.IconOnly){int size=Math.Max(1,Math.Min(Scale(22),Math.Min(d.Rect.R-d.Rect.L,d.Rect.B-d.Rect.T)-Scale(10)));NativeToolIcons.Draw(d.Dc,i.IconVariant??i.Key,i.Text,selected,disabled,disabled?DisabledInk:danger?0x002626B6:selected?0x00834A5B:Ink,(d.Rect.L+d.Rect.R-size)/2,(d.Rect.T+d.Rect.B-size)/2,size);}else
+        if(i.IconOnly){int size=Math.Max(1,Math.Min(Scale(22),Math.Min(d.Rect.R-d.Rect.L,d.Rect.B-d.Rect.T)-Scale(10)));NativeToolIcons.Draw(d.Dc,i.IconVariant??i.Key,i.Text,selected,disabled,disabled?DisabledInk:accent?ButtonForeground:danger?Danger:selected?Accent:Ink,(d.Rect.L+d.Rect.R-size)/2,(d.Rect.T+d.Rect.B-size)/2,size);}else
         {
             if(i.SampleColor.HasValue||i.SampleWidth>0)
             {
@@ -180,12 +191,12 @@ internal sealed unsafe partial class NativeWindow : IDisposable
         if(dcState!=0&&controls.TryGetValue(key,out var edit)&&controls.TryGetValue(item.Key,out var frame))
             ExcludeClipRect(d.Dc,edit.X-frame.X,edit.Y-frame.Y,edit.X-frame.X+edit.W,edit.Y-frame.Y+edit.Ht);
         FillRect(d.Dc,ref d.Rect,bgBrush);
-        var brush=CreateSolidBrush(White);var pen=CreatePen(0,1,focus?Accent:Border);
+        var brush=CreateSolidBrush(Surface);var pen=CreatePen(0,1,focus?Accent:Border);
         var oldB=SelectObject(d.Dc,brush);var oldP=SelectObject(d.Dc,pen);
         RoundRect(d.Dc,d.Rect.L,d.Rect.T,d.Rect.R,d.Rect.B,Scale(8),Scale(8));
         SelectObject(d.Dc,oldB);SelectObject(d.Dc,oldP);DeleteObject(brush);DeleteObject(pen);
         var bottom=d.Rect;bottom.L+=Scale(4);bottom.R-=Scale(4);bottom.T=bottom.B-Scale(focus?2:1);
-        brush=CreateSolidBrush(focus?Accent:0x009E989B);FillRect(d.Dc,ref bottom,brush);DeleteObject(brush);if(dcState!=0)RestoreDC(d.Dc,dcState);
+        brush=CreateSolidBrush(focus?Accent:Border);FillRect(d.Dc,ref bottom,brush);DeleteObject(brush);if(dcState!=0)RestoreDC(d.Dc,dcState);
     }
     internal void FocusField(string key){var h=ControlHandle(key);if(h!=0)SetFocus(h);}
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
@@ -243,7 +254,7 @@ internal sealed unsafe partial class NativeWindow : IDisposable
                     {int code=(int)((w.ToInt64()>>16)&0xffff);if(code==0)ctl.Item.Click?.Invoke();else if(code==0x300)ctl.Item.Changed?.Invoke(TextOf(ctl.H));}
                     return 0;
                 case 0x002B:if(!a.transparentStrip)a.Draw(ref *(DrawItem*)l);return 1;
-                case 0x0133:SetTextColor(w,Ink);SetBkColor(w,White);return whiteBrush;
+                case 0x0133:SetTextColor(w,Ink);SetBkColor(w,Surface);return surfaceBrush;
                 case 0x0138:SetTextColor(w,a.handles.TryGetValue(l,out var label)&&label.Item.Kind=="muted"?Muted:Ink);SetBkColor(w,Bg);return bgBrush;
                 case 0x020A:a.ScrollTo(a.scroll-(short)((w.ToInt64()>>16)&0xffff)*a.Scale(42)/120);return 0;
                 case 0x0115:

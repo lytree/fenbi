@@ -430,7 +430,7 @@ export default defineComponent({
     }
 
     onMounted(async () => {
-      await refreshDirectory()
+      if (props.directoryOnly || props.initialDomain !== 'words') await refreshDirectory()
       if (workspaces.data.value || props.directoryOnly) return
       progress.value = loadReciteProgress()
       const [, bundle] = await Promise.all([loadSubjects(), api.reciteOffline()?.catch(() => null)])
@@ -579,7 +579,7 @@ export default defineComponent({
     )
 
     return () => {
-      if (workspaces.data.value) return <section class="learning-recite lrc-workspace-route">{props.contrastAvailable?<div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openLearningContrast()}>实词辨析</button></div>:null}{!props.embeddedNavigation ? <div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><button class="ghost sm" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>{directoryLoading.value?"刷新中…":"刷新工作集"}</button></div> : null}<WorkspacePage store={workspaces} learning retainView={props.embeddedNavigation} /></section>
+      if (workspaces.data.value) return <section class="learning-recite lrc-workspace-route">{props.contrastAvailable?<div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openLearningContrast()}>实词辨析</button></div>:null}{!props.embeddedNavigation ? <div class="lrc-toolbar"><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><button class="ghost sm" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>{directoryLoading.value?"刷新中…":"刷新工作集"}</button></div> : null}<WorkspacePage store={workspaces} learning initialWorkspace={props.directoryOnly ? props.initialItem : undefined} retainView={props.embeddedNavigation} /></section>
       if(props.directoryOnly)return <section class="learning-recite lrc-directory-state"><header class="lrc-head"><div><button class="ghost sm" onClick={()=>openTrainingList(true)}>‹ 返回专项训练</button><h1>背诵学习</h1>{props.contrastAvailable?<button class="ghost sm" onClick={()=>openLearningContrast()}>实词辨析</button>:null}</div></header><div class="learning-empty small" role="status"><h2>{directoryLoading.value?"正在加载工作集":"暂时没有可用的服务器工作集"}</h2><p>{workspaces.warning.value||"联网同步服务器目录后即可学习；已有缓存的工作集可离线使用。"}</p><button class="primary" disabled={directoryLoading.value} onClick={()=>void refreshDirectory()}>重新加载</button></div></section>
       const style = { '--recite-size': size.value + 'px' }
       if (focusKey.value) return (

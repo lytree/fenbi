@@ -3,7 +3,7 @@
 .wb-shell .wb-v3-task-head small{display:block;margin-block-start:4px;color:var(--text-secondary);overflow-wrap:anywhere}
 .wb-shell .wb-v3-task-head .wb-head-actions{display:flex;gap:7px}
 .wb-shell .wb-v3-task-head button{min-height:36px;white-space:normal;padding:7px 11px;border:1px solid var(--border);border-radius:7px;background:var(--bg-container);color:var(--text)}
-.wb-shell .wb-v3-task-head button.primary{background:var(--primary-solid);color:var(--on-primary)}
+.wb-shell .wb-v3-task-head button.primary:enabled{background:var(--button-primary);color:var(--button-on-primary)}
 .wb-shell .wb-status-success{color:var(--success-text);background:var(--success-bg)}
 .wb-shell .wb-status-failed{color:var(--error-text);background:var(--error-bg)}
 .wb-shell .wb-status-running{color:var(--primary);background:var(--primary-bg)}
@@ -132,7 +132,7 @@
  .wb-shell .v4-compact-head .v4-head-menu{display:inline-flex;min-height:32px}
  .wb-shell .v4-compact-head:not(.v4-head-open) :is(.v2-modes,.v4-head-secondary,.v2-spacer){display:none!important}
  .wb-shell .v4-compact-head.v4-head-open .v2-modes{width:100%;order:5}
- .wb-shell .v4-compact-head .v2-brand span{width:30px;height:30px;font-size:14px}
+ .wb-shell .v4-compact-head .v2-brand b{font-size:14px;white-space:nowrap}
  .wb-shell .wb-context{gap:3px;padding:3px 7px!important}
  .wb-shell .wb-context-title{flex-basis:120px!important;font-size:14px!important}
  .wb-shell .wb-workbar .tb-row{padding:0!important}

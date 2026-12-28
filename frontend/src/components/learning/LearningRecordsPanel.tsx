@@ -1,3 +1,4 @@
+import { LearnerIconLabel } from './LearnerIcon'
 import LearningTransfer from '../system/LearningTransfer'
 import {
   computed, defineComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
@@ -370,20 +371,20 @@ export default defineComponent({
                 {record.status === 'ongoing' ? (
                   <>
                     {props.onResumeRecord ? (
-                      <button class="primary sm" disabled={actingGid.value === record.gid}
+                      <button class="primary sm learner-icon-button" title={actingGid.value===record.gid?"准备中…":"继续"} aria-label={actingGid.value===record.gid?"准备中…":"继续"} disabled={actingGid.value === record.gid}
                         onClick={() => void resumeRecord(record)}>
-                        {actingGid.value === record.gid ? '准备中…' : '继续'}
+                        <LearnerIconLabel name="play" label={actingGid.value === record.gid ? '准备中…' : '继续'}/>
                       </button>
                     ) : null}
                     {props.onPracticeRecord ? (
-                      <button class="ghost sm" disabled={actingGid.value === record.gid}
-                        onClick={() => void practiceRecord(record)}>按原题重练</button>
+                      <button class="ghost sm learner-icon-button" title="按原题重练" aria-label="按原题重练" disabled={actingGid.value === record.gid}
+                        onClick={() => void practiceRecord(record)}><LearnerIconLabel name="redo" label="按原题重练"/></button>
                     ) : null}
                   </>
                 ) : (
-                  <button class="ghost sm" disabled={exportingGid.value === record.gid}
+                  <button class="ghost sm learner-icon-button" title={exportingGid.value===record.gid?"导出中…":"导出"} aria-label={exportingGid.value===record.gid?"导出中…":"导出"} disabled={exportingGid.value === record.gid}
                     onClick={() => void exportRecord(record)}>
-                    {exportingGid.value === record.gid ? '导出中…' : '导出'}
+                    <LearnerIconLabel name="download" label={exportingGid.value === record.gid ? '导出中…' : '导出'}/>
                   </button>
                 )}
                 <button class="ghost sm danger" aria-label={`删除成绩 ${record.name || record.paperName}`}
@@ -397,11 +398,11 @@ export default defineComponent({
 
         {filteredRecords.value.length ? (
           <nav class="ls-pager" aria-label="成绩分页">
-            <button class="ghost sm" disabled={paged.value.page <= 1}
-              onClick={() => { page.value = Math.max(1, paged.value.page - 1) }}>‹ 上一页</button>
+            <button class="ghost sm learner-icon-button" title="上一页" aria-label="上一页" disabled={paged.value.page <= 1}
+              onClick={() => { page.value = Math.max(1, paged.value.page - 1) }}><LearnerIconLabel name="back" label="上一页"/></button>
             <span aria-live="polite">第 {paged.value.page} / {paged.value.pageCount} 页 · 共 {paged.value.total} 条</span>
-            <button class="ghost sm" disabled={paged.value.page >= paged.value.pageCount}
-              onClick={() => { page.value = Math.min(paged.value.pageCount, paged.value.page + 1) }}>下一页 ›</button>
+            <button class="ghost sm learner-icon-button" title="下一页" aria-label="下一页" disabled={paged.value.page >= paged.value.pageCount}
+              onClick={() => { page.value = Math.min(paged.value.pageCount, paged.value.page + 1) }}><LearnerIconLabel name="next" label="下一页"/></button>
           </nav>
         ) : null}
 

@@ -26,12 +26,22 @@ internal static class Smoke
     [DllImport("user32.dll")]static extern bool SetWindowPos(nint h,nint z,int x,int y,int w,int height,uint f);
     static nint XY(int x,int y)=>(nint)((x&0xffff)|((y&0xffff)<<16));
     static void Require(bool ok,string what,List<string> lines){if(!ok)throw new InvalidOperationException("FAIL "+what);lines.Add("PASS "+what);}
+    static double Contrast(uint a,uint b)
+    {
+        static double Linear(uint u){double c=u/255d;return c<=.04045?c/12.92:Math.Pow((c+.055)/1.055,2.4);}
+        static double Luma(uint u)=>.2126*Linear((u>>16)&255)+.7152*Linear((u>>8)&255)+.0722*Linear(u&255);
+        double x=Luma(a),y=Luma(b);return (Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);
+    }
     internal static int Model(string output)
     {
         Directory.CreateDirectory(output);var log=new List<string>();
         try
         {
             var legacy=Path.Combine(output,"legacy.native-ink-v2.enc");File.WriteAllText(legacy,"legacy untouched");
+            var light=QBank.Desktop.DesktopPalette.Light;var dark=QBank.Desktop.DesktopPalette.DarkMode;
+            Require(light.Accent==0x654E92&&light.Canvas==0xF2F2F6&&dark.Accent==0xC7B8E8&&dark.Surface==0x242429,"learner native palettes match shared light and dark design",log);
+            Require(Contrast(light.ButtonPrimary,light.ButtonForeground)>=4.5&&Contrast(dark.ButtonPrimary,dark.ButtonForeground)>=4.5,"native lavender action contrast AA",log);
+ Require(Contrast(light.Accent,light.OnAccent)>=4.5&&Contrast(dark.Accent,dark.OnAccent)>=4.5&&Contrast(light.Text,light.Surface)>=4.5&&Contrast(dark.Text,dark.Surface)>=4.5,"native primary and text contrast AA",log);
             var book=new InkBook();var p=book.Page(1);var stroke=new InkStroke(0xff123456,.006f,[new(.1f,.1f),new(.9f,.8f)]);
             Require(p.Add(stroke)&&p.CanUndo&&!p.CanRedo,"ink lives in memory",log);
             for(int i=2;i<=12;i++)book.Page(i).Add(stroke);

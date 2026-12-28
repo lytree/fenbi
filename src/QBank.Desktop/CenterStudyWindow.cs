@@ -34,13 +34,20 @@ internal sealed class CenterStudyWindow : Form
         MinimumSize = new Size(640, 420);
         StartPosition = FormStartPosition.CenterScreen;
 
+        var palette = DesktopPalette.Current;
+        BackColor = FromRgb(palette.Canvas);
+        ForeColor = FromRgb(palette.Text);
+        _web.DefaultBackgroundColor = FromRgb(palette.Surface);
+        _status.ForeColor = FromRgb(palette.Muted);
         var bar = new FlowLayoutPanel
         {
             Dock = DockStyle.Top, Height = 46, WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
-            BackColor = Color.FromArgb(246, 245, 248), Padding = new Padding(8, 4, 8, 4)
+            BackColor = FromRgb(palette.Canvas), Padding = new Padding(8, 4, 8, 4)
         };
         var back = new Button { Text = "返回本机", AutoSize = true };
+        StyleButton(back, palette, false);
+        StyleButton(_retry, palette, true);
         back.Click += (_, _) => Close();
         _retry.Click += async (_, _) =>
         {
@@ -54,6 +61,20 @@ internal sealed class CenterStudyWindow : Form
         Controls.Add(bar);
         _status.Text = "正在打开中心…";
         Shown += async (_, _) => await InitializeAsync();
+    }
+
+    private static Color FromRgb(uint rgb) => Color.FromArgb(unchecked((int)(0xFF000000u | rgb)));
+
+    private static void StyleButton(Button button, DesktopPalette palette, bool primary)
+    {
+        button.FlatStyle = FlatStyle.Flat;
+        button.UseVisualStyleBackColor = false;
+        button.BackColor = FromRgb(primary ? palette.ButtonPrimary : palette.Surface);
+        button.ForeColor = FromRgb(primary ? palette.ButtonForeground : palette.Text);
+        button.FlatAppearance.BorderColor = FromRgb(primary ? palette.ButtonOutline : palette.Border);
+        button.FlatAppearance.MouseOverBackColor = FromRgb(primary ? palette.ButtonHover : palette.Hover);
+        button.FlatAppearance.MouseDownBackColor = FromRgb(primary ? palette.ButtonPressed : palette.Pressed);
+        button.Padding = new Padding(6, 2, 6, 2);
     }
 
     private async Task InitializeAsync()

@@ -780,8 +780,8 @@
 .lc-key:hover { background: var(--bg-fill); border-color: var(--primary-border); }
 .lc-key:active { transform: translateY(1px); }
 .lc-key-fn { font-size: 14px; color: var(--text-secondary); }
-.lc-key-primary { background: var(--primary-solid); border-color: var(--primary-solid); color: var(--on-primary); font-size: 16px; }
-.lc-key-primary:hover { background: var(--primary-solid-hover); border-color: var(--primary-solid-hover); }
+.lc-key-primary:enabled { background: var(--button-primary); border-color: var(--button-primary-outline); color: var(--button-on-primary); font-size: 16px; }
+.lc-key-primary:enabled:hover { background: var(--button-primary-hover); border-color: var(--button-primary-hover); }
 
 /* 弹层 */
 

@@ -418,6 +418,9 @@ class QuestionReviewActivity : AppCompatActivity() {
             val (allowed,meshAllowed)=if(eligible)VisualCubeTransport.capabilities(this@QuestionReviewActivity,session) else false to false
             if(isFinishing||isDestroyed||cubeProbe!=ticket||binding.morePanel.visibility!=View.VISIBLE||
                 currentPos!=at||record?.id!=source.id||CloudSync.load(this@QuestionReviewActivity)!=session)return@launch
+            val graphical = listOf(q.subject, q.knowledge).any { "图形推理" in it || "图推" in it }
+            binding.btnCubeReview.text = if (graphical) "3D 模型解析 · 折纸盒" else "空间复盘"
+            binding.btnMeshReview.text = if (graphical) "3D 模型解析 · 网格" else "空间网格复盘"
             binding.btnCubeReview.visibility=if(allowed)View.VISIBLE else View.GONE
             binding.btnMeshReview.visibility=if(meshAllowed)View.VISIBLE else View.GONE
         }

@@ -1,4 +1,5 @@
 import { useActionMenu, nativeEditing, suppressContext, type Action } from './components/common/action-menu'
+import { editorIconLabel } from './components/editor/EditorActionIcon'
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorHeader, PaperContext, EditorActions, PaperLibrary, reviewPaperPublish, reviewWorkspacePublish } from './components/editor/EditorV2Header'
 import FocusedQuestionEditor from './components/editor/FocusedQuestionEditor'
@@ -514,13 +515,13 @@ export default defineComponent({
                           <option value="all">全库</option>
                         </select>
                         <button type="button" class="ghost sm v4-tools-toggle" aria-expanded={mobileEditorTools.value} onClick={()=>mobileEditorTools.value=!mobileEditorTools.value}>{mobileEditorTools.value?"收起工具":"工具 ⋯"}</button>
-                        <button class="ghost sm wb-filter-trigger" onClick={()=>filterDialog.value?.showModal()}>筛选条件{filtersActive()?" · 已启用":""}</button>
-                        <button class="ghost sm v4-secondary-tools" aria-label="题目工具" onClick={e=>context.open(e,[
+                        <button class={["ghost sm wb-filter-trigger ed-icon-only",filtersActive()&&"on"]} title={filtersActive()?"筛选条件 · 已启用":"筛选条件"} aria-label={filtersActive()?"筛选条件 · 已启用":"筛选条件"} aria-pressed={filtersActive()} onClick={()=>filterDialog.value?.showModal()}>{editorIconLabel("filter",filtersActive()?"筛选条件 · 已启用":"筛选条件")}</button>
+                        <button class="ghost sm v4-secondary-tools ed-icon-only" title="题目工具" aria-label="题目工具" onClick={e=>context.open(e,[
                           {label:continuousMode.value?"单题编辑":"连续编辑",run:()=>{state.view="list";tableMode.value=false;continuousMode.value=!continuousMode.value}},
                           {label:"批量粘贴",disabled:!state.paper,run:openPasteDialog},
                           {label:"导入文件",disabled:!state.paper,run:()=>{(document.getElementById("file-import") as HTMLInputElement|null)?.click()}},
                           {label:"查重",disabled:!state.paper,run:()=>openTool("dedupe")}
-                        ])}>更多 ⋯</button>
+                        ])}>{editorIconLabel("more","更多 ⋯")}</button>
                         <button class="primary sm v4-secondary-tools" disabled={!state.paper} onClick={()=>addQuestion()}>＋ 新题</button>
                     {searchUi.scope === 'paper' && state.paper && <div class={["ws-line wb-inline-batch",!chosen.length&&"v4-secondary-tools"]}>
                       <select aria-label="题目显示状态" v-model={state.visibilityFilter}>

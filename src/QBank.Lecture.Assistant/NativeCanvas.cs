@@ -195,7 +195,7 @@ internal unsafe sealed class NativeCanvas : IDisposable
                 float r=height*.15f;
                 if(GdipCreatePath(0,out var path)==0){try{GdipAddPathEllipse(path,cx-r,cy-r,r*2,r*2);GdipSetClipRect(graphics,0,0,width,height,0);GdipSetClipPath(graphics,path,4);Fill(graphics,0xcc000000,0,0,width,height);}finally{GdipResetClip(graphics);GdipDeletePath(path);}}
             }
-            if(mode==InkMode.Curtain)Fill(graphics,0xff25232b,0,curtain*height,width,(1-curtain)*height);
+            if(mode==InkMode.Curtain)Fill(graphics,0xff202024,0,curtain*height,width,(1-curtain)*height);
             if(mode==InkMode.Laser)
             {
                 for(int i=1;i<trail.Count;i++){var p=trail[i-1].P;var q=trail[i].P;byte alpha=(byte)Math.Clamp(200*(1-(Environment.TickCount64-trail[i].At)/900d),0,200);Line(graphics,((uint)alpha<<24)|0xff2222,5,p.X*width,p.Y*height,q.X*width,q.Y*height);}
@@ -205,7 +205,7 @@ internal unsafe sealed class NativeCanvas : IDisposable
             {
                 float x=Math.Min(start.X,end.X)*width,y=Math.Min(start.Y,end.Y)*height,w=Math.Abs(start.X-end.X)*width,h=Math.Abs(start.Y-end.Y)*height;
                 Fill(graphics,0x66000000,0,0,width,y);Fill(graphics,0x66000000,0,y+h,width,height-y-h);Fill(graphics,0x66000000,0,y,x,h);Fill(graphics,0x66000000,x+w,y,width-x-w,h);
-                Line(graphics,0xff7664a0,2,x,y,x+w,y);Line(graphics,0xff7664a0,2,x+w,y,x+w,y+h);Line(graphics,0xff7664a0,2,x+w,y+h,x,y+h);Line(graphics,0xff7664a0,2,x,y+h,x,y);
+                Line(graphics,0xff0068d9,2,x,y,x+w,y);Line(graphics,0xff0068d9,2,x+w,y,x+w,y+h);Line(graphics,0xff0068d9,2,x+w,y+h,x,y+h);Line(graphics,0xff0068d9,2,x,y+h,x,y);
             }
         }
         var dst=new NPoint{X=bounds.X,Y=bounds.Y};var src=new NPoint();var sz=new NSize{Cx=width,Cy=height};var blend=new Blend{Alpha=255,Format=1};

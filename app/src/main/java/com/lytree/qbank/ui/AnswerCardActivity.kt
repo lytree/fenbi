@@ -179,7 +179,7 @@ class AnswerCardActivity : AppCompatActivity() {
         binding.btnSubmit.backgroundTintList = null
         binding.btnSubmit.setBackgroundResource(R.drawable.bg_fb_submit_wide_night)
         binding.btnSubmit.setTextColor(
-            androidx.core.content.ContextCompat.getColor(this, R.color.fb_night_text_on_primary)
+            androidx.core.content.ContextCompat.getColorStateList(this, R.color.fb_button_text_night)
         )
     }
 }

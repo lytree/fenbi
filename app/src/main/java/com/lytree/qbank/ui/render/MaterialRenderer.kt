@@ -588,7 +588,7 @@ object MaterialRenderer {
                 val value = row.getOrElse(c) { "" }
                 val isHeader = rowIndex < table.headerRows
                 val textColorRes = if (night) {
-                    if (isHeader) R.color.fb_night_text else R.color.fb_night_text_body
+                    R.color.fb_night_text
                 } else {
                     if (isHeader) R.color.text_primary else R.color.text_secondary
                 }

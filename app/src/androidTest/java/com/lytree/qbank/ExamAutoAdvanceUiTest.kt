@@ -280,6 +280,19 @@ class ExamAutoAdvanceUiTest {
         }
     }
 
+    @Test fun splitReviewSoftDarkPreservesMaterialAndInlineResults() {
+        val prefs = context.getSharedPreferences("exam_prefs", Context.MODE_PRIVATE)
+        val old = prefs.all["night_mode"]
+        try {
+            prefs.edit().putBoolean("night_mode", true).commit()
+            splitReviewResultAndNoteExpandWithoutChangingMaterialPane()
+        } finally {
+            val edit = prefs.edit()
+            if (old is Boolean) edit.putBoolean("night_mode", old) else edit.remove("night_mode")
+            edit.commit()
+        }
+    }
+
     @Test fun splitReviewResultAndNoteExpandWithoutChangingMaterialPane() {
         val db = QBankDb(context)
         val prefs = context.getSharedPreferences("exam_prefs", Context.MODE_PRIVATE)
@@ -322,7 +335,7 @@ class ExamAutoAdvanceUiTest {
             UiTestSync.await("右侧答案卡和笔记完成布局") { onUi {
                 activeCard()?.let { it.answerBlock.root.width > 0 && it.noteCard.width > 0 } == true
             } }
-            captureSplitEvidence("reference-review-split")
+            captureSplitEvidence(if (prefs.getBoolean("night_mode", false)) "reference-review-split-dark" else "reference-review-split")
             onUi {
                 val b = activeCard()!!
                 val result = b.answerBlock.root
@@ -340,18 +353,39 @@ class ExamAutoAdvanceUiTest {
                 assertTrue("答案卡较原双层边距确实扩大", result.width > pane.width - 4*oldInset)
                 assertEquals("与笔记卡等宽", result.width, note.width)
                 assertEquals(result.left, note.left)
-                assertEquals(View.VISIBLE, b.answerBlock.statsRow.visibility)
-                assertEquals("53秒", b.answerBlock.tvStatTime.text.toString())
+                assertEquals(View.VISIBLE, b.answerBlock.summary.statsRow.visibility)
+                assertEquals("53秒", b.answerBlock.summary.tvStatTime.text.toString())
                 assertEquals("A", b.answerBlock.summary.tvCorrectValue.text.toString())
                 assertEquals("B", b.answerBlock.summary.tvMineValue.text.toString())
                 assertEquals(b.answerBlock.summary.correctGroup.top, b.answerBlock.summary.mineGroup.top)
+                assertSame(b.answerBlock.summary.answerColumns, b.answerBlock.summary.statsRow.parent)
+                assertTrue("用时和答案位于同一水平中心线",
+                    kotlin.math.abs((b.answerBlock.summary.correctGroup.top + b.answerBlock.summary.correctGroup.bottom) -
+                        (b.answerBlock.summary.statsRow.top + b.answerBlock.summary.statsRow.bottom)) <= 2)
+                if (prefs.getBoolean("night_mode", false)) {
+                    assertEquals(android.graphics.Color.parseColor("#242429"),
+                        (left.background as android.graphics.drawable.ColorDrawable).color)
+                    assertEquals(android.graphics.Color.parseColor("#202025"),
+                        (pane.background as android.graphics.drawable.ColorDrawable).color)
+                    val right = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(0))
+                    val wrong = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(1))
+                    fun fill(v: View): Int = ((v.background as android.graphics.drawable.RippleDrawable)
+                        .getDrawable(0) as android.graphics.drawable.GradientDrawable).color!!.defaultColor
+                    assertEquals(android.graphics.Color.parseColor("#293730"), fill(right.root))
+                    assertEquals(android.graphics.Color.parseColor("#372D32"), fill(wrong.root))
+                    assertEquals(View.VISIBLE, right.tvRevealState.visibility)
+                    assertEquals(View.VISIBLE, wrong.tvRevealState.visibility)
+                    assertEquals(android.graphics.Color.parseColor("#B0CBBB"), right.tvRevealState.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#D4AEB4"), wrong.tvRevealState.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#B8B6BF"), b.tvNoteLabel.currentTextColor)
+                }
                 val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }
                     .invoke(split) as androidx.core.widget.NestedScrollView
                 val target = IntArray(2); val sc = IntArray(2)
                 result.getLocationOnScreen(target); scroll.getLocationOnScreen(sc)
                 scroll.scrollTo(0, (scroll.scrollY + target[1] - sc[1] - gutter).coerceAtLeast(0))
             }
-            captureSplitEvidence("review-wide-result")
+            captureSplitEvidence(if (prefs.getBoolean("night_mode", false)) "review-wide-result-dark" else "review-wide-result")
             onUi { split.close() }
             UiTestSync.await("收起分屏仍可正常复习") { onUi { !split.isOpen && a.findViewById<View>(R.id.splitBody).visibility == View.GONE } }
         } finally {

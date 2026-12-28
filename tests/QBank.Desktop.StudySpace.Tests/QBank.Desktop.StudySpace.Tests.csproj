@@ -11,6 +11,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <Compile Include="..\..\src\QBank.Desktop\StudySpaceState.cs" Link="StudySpaceState.cs" />
+    <Compile Include="..\..\src\QBank.Desktop\DesktopPalette.cs" Link="DesktopPalette.cs" />
     <Compile Include="..\..\src\QBank.Desktop\CenterStudyWindow.cs" Link="CenterStudyWindow.cs" />
   </ItemGroup>
   <!-- WebView2 NuGet injects WPF even for WinForms; this test deliberately has no WPF. -->

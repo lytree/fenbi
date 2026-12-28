@@ -73,10 +73,9 @@
             android:layout_marginTop="@dimen/fb_space_8"
             android:layout_marginBottom="@dimen/fb_space_20"
             android:background="@drawable/bg_fb_submit_wide"
-            android:backgroundTint="@color/fb_primary_solid"
             android:gravity="center"
             android:text="@string/action_submit"
-            android:textColor="@color/fb_text_on_primary"
+            android:textColor="@color/fb_button_text"
             android:textSize="@dimen/fb_btn_text_size" />
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

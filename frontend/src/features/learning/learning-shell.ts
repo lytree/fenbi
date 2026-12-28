@@ -191,10 +191,10 @@ export function openLearningCalc(replace = false): void {
 }
 
 /** New single server-driven recitation directory; old subject deep links remain compatible. */
-export function openLearningReciteDirectory(replace=false):void {
+export function openLearningReciteDirectory(replace=false, workspaceId=''):void {
   learningRoute.view='recite'
   learningRoute.reciteDirectory=true
-  learningRoute.reciteItem=''
+  learningRoute.reciteItem=workspaceId
   learningRoute.recordGid=''
   learningRoute.numericRecordId=0
   writeLearningRoute(replace)
