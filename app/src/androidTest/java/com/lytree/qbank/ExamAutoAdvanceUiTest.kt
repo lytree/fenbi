@@ -371,14 +371,15 @@ class ExamAutoAdvanceUiTest {
                     val wrong = com.lytree.qbank.databinding.ItemOptionBinding.bind(b.optionsBox.getChildAt(1))
                     fun fill(v: View): Int = ((v.background as android.graphics.drawable.RippleDrawable)
                         .getDrawable(0) as android.graphics.drawable.GradientDrawable).color!!.defaultColor
-                    assertEquals(android.graphics.Color.parseColor("#242426"), fill(right.root))
-                    assertEquals(android.graphics.Color.parseColor("#242426"), fill(wrong.root))
-                    assertEquals(View.VISIBLE, right.tvRevealState.visibility)
-                    assertEquals(View.VISIBLE, wrong.tvRevealState.visibility)
+                    assertEquals(android.graphics.Color.TRANSPARENT, fill(right.root))
+                    assertEquals(android.graphics.Color.TRANSPARENT, fill(wrong.root))
+                    fun badge(v: View): Int = ((v.background as android.graphics.drawable.GradientDrawable)
+                        .color!!.defaultColor)
+                    assertEquals(android.graphics.Color.parseColor("#9AD5AC"), badge(right.tvKey))
+                    assertEquals(android.graphics.Color.parseColor("#F3A7AD"), badge(wrong.tvKey))
                     assertEquals(right.tvText.currentTextColor, wrong.tvText.currentTextColor)
-                    assertEquals(right.tvRevealState.currentTextColor, wrong.tvRevealState.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#9AD5AC"), right.tvKey.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#F3A7AD"), wrong.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#1C1C1E"), right.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.parseColor("#1C1C1E"), wrong.tvKey.currentTextColor)
                     assertEquals(android.graphics.Color.parseColor("#B9B9C0"), b.tvNoteLabel.currentTextColor)
                 }
                 val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }

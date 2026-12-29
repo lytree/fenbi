@@ -18,6 +18,16 @@ describe('Apple HIG V1.X 共享颜色与讲解显示独立',()=>{
     for(const [key,value] of Object.entries(values)) expect(token(dark,key)).toBe('#'+value)
     for(const [fg,bg] of [['text','bg-container'],['text','question-panel'],['success-text','success-bg'],['error-text','error-bg'],['button-on-primary','button-primary']]) expect(ratio(token(dark,fg)!,token(dark,bg)!)).toBeGreaterThanOrEqual(4.5)
   })
+  it('选择题徽标与 Android 一致，并保持白字对比度',()=>{
+    const light=source.split(':root[data-theme="dark"] {')[0]
+    for(const [block,right,wrong] of [[light,'087b69','c13e4e'],[dark,'286e61','a03e49']]) {
+      expect(token(block,'option-badge-correct')).toBe('#'+right)
+      expect(token(block,'option-badge-wrong')).toBe('#'+wrong)
+      for(const key of ['option-badge-correct','option-badge-wrong']) {
+        expect(ratio(token(block,'option-badge-on-result')!,token(block,key)!)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
   it('独立的深色显示纸与导出纸面令牌，不改变笔迹数据',()=>{
     expect(token(source,'lecture-paper')).toBe('#'+'ffffff')
     expect(token(dark,'lecture-display-paper')).toBe('#'+'2c2c2e')

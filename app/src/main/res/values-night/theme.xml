@@ -55,6 +55,8 @@
     <color name="fb_circle_text">@color/fb_night_circle_text</color>
     <color name="fb_circle_fill">@color/fb_night_primary</color>
     <color name="fb_circle_on">@color/fb_night_text_on_primary</color>
+    <color name="fb_option_badge_correct">@color/fb_night_option_badge_correct</color>
+    <color name="fb_option_badge_wrong">@color/fb_night_option_badge_wrong</color>
     <color name="fb_circle_crossed_fill">@color/fb_night_circle_crossed_fill</color>
     <color name="fb_circle_crossed_text">@color/fb_night_circle_crossed_text</color>
     <color name="fb_option_text">@color/fb_night_text</color>

@@ -43,7 +43,23 @@ class NativeMixedPracticeInstrumentedTest{
         }}
         UiTestSync.main{assertTrue(android.view.inspector.WindowInspector.getGlobalWindowViews().asReversed().firstNotNullOf{find(it)}.performClick())}
     }
-    private fun select(prefix:String)=assertTrue(UiTestSync.visible(UiSelector().textStartsWith(prefix),prefix).click())
+    private fun option(a:PrivatePaperPracticeActivity,key:String):View? {
+        val row=a.findViewById<android.view.ViewGroup>(R.id.objectiveChoices)
+        return (0 until row.childCount).map{row.getChildAt(it)}.firstOrNull{
+            it.findViewById<TextView>(R.id.tvKey).tag==key
+        }
+    }
+    private fun select(a:PrivatePaperPracticeActivity,key:String){
+        UiTestSync.await("可用选项 "+key){UiTestSync.main{option(a,key)?.isEnabled==true}}
+        UiTestSync.main{
+            val row=requireNotNull(option(a,key))
+            row.requestRectangleOnScreen(android.graphics.Rect(0,0,row.width,row.height),true)
+            assertTrue(row.performClick())
+        }
+    }
+    private fun assertSelected(a:PrivatePaperPracticeActivity,key:String,label:String){
+        UiTestSync.await(label){UiTestSync.main{option(a,key)?.isSelected==true}}
+    }
     private fun submit(a:PrivatePaperPracticeActivity){
         UiTestSync.await("中心核对完成，交卷按钮可用",45000){UiTestSync.main{a.findViewById<View>(R.id.submit).isEnabled}}
         UiTestSync.main{assertTrue(a.findViewById<View>(R.id.submit).performClick())}
@@ -128,8 +144,8 @@ class NativeMixedPracticeInstrumentedTest{
                 println("NATIVE_SUBJECTIVE_ACTUAL_RECORD="+gid)
                 return
             }
-            next(a);assertNoImage(a);select("A ·")
-            UiTestSync.visible(UiSelector().textStartsWith("✓ A ·"),"单选已保存")
+            next(a);assertNoImage(a);select(a,"A")
+            assertSelected(a,"A","单选已保存")
             if(!mixed){
                 submit(a);dialog("取消");assertEquals("ongoing",scoreRead(s,gid).getString("status"))
                 submit(a);dialog("核对并交卷")
@@ -146,18 +162,18 @@ class NativeMixedPracticeInstrumentedTest{
                 println("NATIVE_SUBJECTIVE_ACTUAL_RECORD="+gid)
                 return
             }
-            next(a);assertNoImage(a);select("A ·");select("C ·")
-            UiTestSync.visible(UiSelector().textStartsWith("✓ C ·"),"多选已保存")
-            next(a);assertNoImage(a);select("T ·")
-            UiTestSync.visible(UiSelector().textStartsWith("✓ T ·"),"判断已保存")
+            next(a);assertNoImage(a);select(a,"A");select(a,"C")
+            assertSelected(a,"C","多选已保存")
+            next(a);assertNoImage(a);select(a,"T")
+            assertSelected(a,"T","判断已保存")
             // Close native activity and reopen the same record. No new session or answer API calls.
             UiTestSync.finishMatching{it is PrivatePaperPracticeActivity}
             a=inst.startActivitySync(Intent(ctx,PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.RECORD,rid).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PrivatePaperPracticeActivity
             UiTestSync.awaitActivity(PrivatePaperPracticeActivity::class.java,"原生恢复同一答卷")
             UiTestSync.visible(UiSelector().textContains("中心已接收 1/1"),"恢复原稿")
-            next(a);assertNoImage(a);UiTestSync.visible(UiSelector().textStartsWith("✓ A ·"),"恢复单选")
-            next(a);assertNoImage(a);UiTestSync.visible(UiSelector().textStartsWith("✓ A ·"),"恢复多选A");UiTestSync.visible(UiSelector().textStartsWith("✓ C ·"),"恢复多选C")
-            next(a);assertNoImage(a);UiTestSync.visible(UiSelector().textStartsWith("✓ T ·"),"恢复判断")
+            next(a);assertNoImage(a);assertSelected(a,"A","恢复单选")
+            next(a);assertNoImage(a);assertSelected(a,"A","恢复多选A");assertSelected(a,"C","恢复多选C")
+            next(a);assertNoImage(a);assertSelected(a,"T","恢复判断")
             device.takeScreenshot(File(ctx.getExternalFilesDir(null),"native-mixed-answer.png"))
             submit(a);dialog("取消")
             assertEquals("ongoing",scoreRead(s,gid).getString("status"))
@@ -212,9 +228,9 @@ class NativeMixedPracticeInstrumentedTest{
             val a=inst.startActivitySync(Intent(ctx,PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.RECORD,rid).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PrivatePaperPracticeActivity
             UiTestSync.awaitActivity(PrivatePaperPracticeActivity::class.java,"原生恢复同一实际答卷")
             UiTestSync.visible(UiSelector().textContains("中心已接收 1/1"),"恢复原稿")
-            next(a);assertNoImage(a);UiTestSync.visible(UiSelector().textStartsWith("✓ A ·"),"恢复单选")
-            next(a);assertNoImage(a);UiTestSync.visible(UiSelector().textStartsWith("✓ A ·"),"恢复多选A");UiTestSync.visible(UiSelector().textStartsWith("✓ C ·"),"恢复多选C")
-            next(a);assertNoImage(a);UiTestSync.visible(UiSelector().textStartsWith("✓ T ·"),"恢复判断")
+            next(a);assertNoImage(a);assertSelected(a,"A","恢复单选")
+            next(a);assertNoImage(a);assertSelected(a,"A","恢复多选A");assertSelected(a,"C","恢复多选C")
+            next(a);assertNoImage(a);assertSelected(a,"T","恢复判断")
             UiTestSync.await("判断状态"){UiTestSync.main{
                 val row=a.findViewById<android.view.ViewGroup>(R.id.objectiveChoices);row.childCount==2&&row.getChildAt(0).isSelected&&!row.getChildAt(1).isSelected
             }}

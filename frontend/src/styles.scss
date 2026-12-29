@@ -247,6 +247,10 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --tag-bg: var(--primary-bg);
   --tag-text: var(--primary);
   --circle-stroke: #76767f;
+  --option-badge-stroke: #76767f;
+  --option-badge-correct: #087b69;
+  --option-badge-wrong: #c13e4e;
+  --option-badge-on-result: #ffffff;
   --circle-text: var(--text-secondary);
   --circle-fill: var(--primary-solid);
   --circle-on: var(--on-primary);
@@ -453,6 +457,10 @@ $shadow-tertiary: 0 12px 28px -18px rgba(0, 0, 0, .22), 0 4px 12px -8px rgba(0, 
   --tag-bg: var(--primary-bg);
   --tag-text: var(--primary);
   --circle-stroke: #55535f;
+  --option-badge-stroke: #8d8d96;
+  --option-badge-correct: #286e61;
+  --option-badge-wrong: #a03e49;
+  --option-badge-on-result: #ffffff;
   --circle-text: var(--text-secondary);
   --circle-fill: var(--primary-solid);
   --circle-on: var(--on-primary);
@@ -3880,22 +3888,18 @@ body.split-dragging { cursor: col-resize; user-select: none; }
 
   &.on {
     .pv-key { background: var(--primary-solid); border-color: var(--primary-solid); color: var(--on-primary); }
-    .pv-text { color: var(--primary); font-weight: 500; }
-    background: var(--primary-bg);
-    border-color: var(--primary-border);
+    .pv-text { color: var(--text); }
+    background: transparent;
+    border-color: transparent;
   }
 
   /* 解析三态仅标记答案徽标；正文、外框和行底始终保持中性。 */
-  &.right {
-    .pv-key { background: var(--success); border-color: var(--success); color: var(--on-success); }
+  &.right, &.ans-only {
+    .pv-key { background: var(--option-badge-correct); border-color: var(--option-badge-correct); color: var(--option-badge-on-result); }
   }
 
   &.wrong {
-    .pv-key { background: var(--error); border-color: var(--error); color: var(--on-error); }
-  }
-
-  &.ans-only {
-    .pv-key { background: var(--bg-container); border-color: var(--success); border-width: 1.5px; color: var(--success-text); }
+    .pv-key { background: var(--option-badge-wrong); border-color: var(--option-badge-wrong); color: var(--option-badge-on-result); }
   }
 }
 
@@ -8255,7 +8259,11 @@ body.split-dragging { cursor: col-resize; user-select: none; }
   background: transparent;
   box-shadow: none;
   &:disabled:not(.on) { color: var(--text); background: transparent; border-color: transparent; }
-  &:hover:not(:disabled, .on) { background: var(--bg-layout); }
+  &:hover:not(:disabled, .on), &:active:not(:disabled) { background: transparent; border-color: transparent; }
+  &:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .pv-key { width:34px; height:34px; background:transparent; border-color:var(--option-badge-stroke); color:var(--text-secondary); }
+  &.on .pv-key { background:var(--primary-solid); border-color:var(--primary-solid); color:var(--on-primary); }
+  align-items:center;
   font: inherit;
   text-align: left;
   cursor: pointer;

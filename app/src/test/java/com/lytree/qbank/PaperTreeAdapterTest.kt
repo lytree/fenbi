@@ -111,7 +111,7 @@ class PaperTreeAdapterTest {
         val margins = row.root.layoutParams as ViewGroup.MarginLayoutParams
         assertEquals(margins.marginEnd, margins.marginStart)
         assertTrue(childMargin > margins.marginStart)
-        assertEquals("1 个子套卷 · 2 份试卷 · 本地 30 题 · 已练 0/30", row.subtitle.text.toString())
+        assertEquals("已练 0/30 · 1 个子套卷 · 2 份试卷 · 本地 30 题", row.subtitle.text.toString())
     }
 
     @Test
@@ -141,6 +141,7 @@ class PaperTreeAdapterTest {
         adapter.onBindViewHolder(holder,1)
         assertEquals(View.VISIBLE,holder.binding.subtitle.visibility)
         assertTrue(holder.binding.subtitle.text.contains("已练 7/30"))
+        assertTrue(holder.binding.progress is com.lytree.qbank.ui.paper.CatalogProgressView)
         assertEquals(30,holder.binding.progress.max)
         assertEquals(7,holder.binding.progress.progress)
         var expandCount=0

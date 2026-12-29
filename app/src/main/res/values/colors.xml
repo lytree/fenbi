@@ -112,6 +112,12 @@
     <color name="fb_circle_text">@color/fb_text_secondary</color>
     <color name="fb_circle_fill">@color/fb_primary</color>
     <color name="fb_circle_on">#FFFFFF</color>
+    <!-- 仅选项徽标：对齐学习 Web / Android 模板；解析摘要及其它语义色保持原样。 -->
+    <color name="fb_option_badge_correct">#087B69</color>
+    <color name="fb_option_badge_wrong">#C13E4E</color>
+    <color name="fb_night_option_badge_correct">#286E61</color>
+    <color name="fb_night_option_badge_wrong">#A03E49</color>
+    <color name="fb_option_badge_on_result">#FFFFFF</color>
     <!-- 选项徽标「已排除（打叉）」态：灰实心圆 + 稍深一档的字母 -->
     <color name="fb_circle_crossed_fill">@color/fb_border</color>
     <color name="fb_circle_crossed_text">@color/fb_text_disabled</color>

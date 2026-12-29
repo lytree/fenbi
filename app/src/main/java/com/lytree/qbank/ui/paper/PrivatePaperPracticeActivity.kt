@@ -163,18 +163,9 @@ class PrivatePaperPracticeActivity : AppCompatActivity() {
         b.objectiveChoices.removeAllViews()
         show(b.objectiveChoices,objective)
         if(objective&&q!=null){
-            val chosen=localAnswer.split(",").filter{it.isNotBlank()}.toSet()
             val enabled=!busy&&local!=null&&ticket==null&&PrivateMixedPracticeRules.enabled(this)
-            for(option in PrivateMixedPracticeRules.choices(q)){
-                val label=(if(option.key in chosen)"✓ " else "")+option.key+" · "+option.text
-                val checked=option.key in chosen
-                val row=layoutInflater.inflate(R.layout.item_private_objective_option,b.objectiveChoices,false) as MaterialButton
-                row.text=label;row.isSelected=checked;row.isEnabled=enabled;row.alpha=if(enabled)1f else 0.65f
-                row.backgroundTintList=android.content.res.ColorStateList.valueOf(getColor(if(checked)R.color.fb_primary_bg else R.color.fb_card_bg))
-                row.strokeColor=android.content.res.ColorStateList.valueOf(getColor(if(checked)R.color.fb_primary else R.color.fb_border))
-                row.setTextColor(getColor(if(checked)R.color.fb_primary else R.color.fb_text_body))
-                row.setOnClickListener{if(!busy)chooseObjective(q,option.key)}
-                b.objectiveChoices.addView(row)
+            PrivateObjectiveOptions.render(b.objectiveChoices,q,localAnswer,enabled){key->
+                if(!busy)chooseObjective(q,key)
             }
         }
         show(b.received,!objective);show(b.pages,!objective);show(b.send,!objective)

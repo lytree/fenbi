@@ -151,7 +151,7 @@
 .learning-exam .le-option { border:0; background:transparent; padding:5px 0; gap:13px; border-radius:4px; text-align:start; }
 .learning-exam .le-option.is-selected { background:transparent; color:var(--text); }
 .learning-exam .le-option.is-selected::after { content:none; }
-.learning-exam .le-option .le-option-key { width:30px; flex:0 0 30px; height:30px; }
+.learning-exam .le-option .le-option-key { width:34px; flex:0 0 34px; height:34px; }
 .learning-exam .le-options.is-multi .le-option-key,
 .learning-exam .pv-opts.multi .pv-key, .learning-report .pv-opts.multi .pv-key { border-radius:5px; }
 .learning-exam .le-writing-limits {
@@ -170,7 +170,7 @@
 .learning-exam .le-match-col small { white-space:normal; }
 .learning-exam .le-order-ops button { width:38px; height:38px; }
 .learning-exam .le-option.is-selected .le-option-key { border-color:var(--primary-solid); }
-.learning-exam .le-option:hover:not(:disabled) { background:var(--bg-sunken); }
+.learning-exam .le-option:hover:not(:disabled) { background:transparent; }
 .learning-exam .le-option:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 .learning-exam .le-revealed-options .pv-opt, .learning-report .lr-revealed-options .pv-opt { border:0; box-shadow:none; padding:4px 0; background:transparent; min-height:44px; border-radius:4px; }
 .learning-exam .le-revealed-options .pv-text, .learning-report .lr-revealed-options .pv-text { min-width:0; overflow-wrap:anywhere; }
@@ -684,72 +684,58 @@
 .learning-exam .le-question {
   border-radius:var(--radius-lg);
 }
-.learning-exam .le-option {
-  min-height:48px;
-  padding:9px 12px;
-  gap:12px;
+// 学习端作答、即时解析及报告统一为无卡片选项，只有字母徽标反馈状态。
+.learning-exam .le-option,
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt {
+  align-items:center;
+  min-height:44px;
+  padding:5px 0;
   margin:0;
+  gap:12px;
   border-radius:var(--radius-sm);
-  border:1px solid transparent;
-  background:var(--bg-sunken);
+  border:0;
+  background:transparent;
   color:var(--text);
 }
-.learning-exam .le-option.is-selected {
-  border-color:var(--primary-border);
-  background:var(--primary-bg);
+.learning-exam .le-option:is(.is-selected,:hover,:active) {
+  border-color:transparent;
+  background:transparent;
   color:var(--text);
+  transform:none;
+}
+.learning-exam .le-option .le-option-key,
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-key {
+  width:34px;
+  height:34px;
+  flex:0 0 34px;
+  margin:0;
+  background:transparent;
+  border:1px solid var(--option-badge-stroke);
+  color:var(--text-secondary);
 }
 .learning-exam .le-option.is-selected .le-option-key {
-  border-color:var(--primary-border);
-  background:var(--primary);
+  border-color:var(--primary-solid);
+  background:var(--primary-solid);
   color:var(--on-primary);
 }
 @media (prefers-reduced-motion:no-preference) {
-  .learning-exam .le-option,.learning-exam .le-option-key {
+  .learning-exam .le-option-key {
     transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease,transform 140ms ease;
   }
   .learning-exam .le-option:not(:disabled):active .le-option-key { transform:scale(.92); }
 }
-.learning-exam .le-option:hover:not(:disabled,.is-selected) {
-  background:var(--bg-fill);
-}
-:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt {
-  align-items:center;
-  margin:0;
-  min-height:48px;
-  padding:9px 12px;
-  gap:10px;
-  border-radius:var(--radius-sm);
-  border:1px solid transparent;
-  background:var(--bg-sunken);
-  color:var(--text);
-}
 :is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only) .pv-key {
-  background:transparent;
-  color:var(--success-text);
-  border:1px solid var(--success-border);
+  background:var(--option-badge-correct);
+  color:var(--option-badge-on-result);
+  border-color:var(--option-badge-correct);
 }
 :is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt.wrong .pv-key {
-  background:transparent;
-  color:var(--error-text);
-  border:1px solid var(--error-border);
+  background:var(--option-badge-wrong);
+  color:var(--option-badge-on-result);
+  border-color:var(--option-badge-wrong);
 }
-:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only,.wrong) .pv-text {
+:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt .pv-text {
   color:var(--text);
-}
-:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt::after {
-  font-size:11px;
-  flex:none;
-  white-space:nowrap;
-  align-self:center;
-}
-:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt:is(.right,.ans-only)::after {
-  content:"正确答案";
-  color:var(--text-secondary);
-}
-:is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt.wrong::after {
-  content:"你的答案";
-  color:var(--text-secondary);
 }
 :is(.learning-exam,.learning-report) .learner-answer-line {
   display:flex;
@@ -856,9 +842,7 @@
     flex:1 1 50%;
     padding:10px 8px;
   }
-  :is(.learning-exam .le-revealed-options,.learning-report .lr-revealed-options) .pv-opt::after {
-    font-size:10px;
-  }
+
 }
 @media(pointer:coarse) {
   :is(.learning-home-v2,.learning-exam,.learning-report,.training-home-v2) button.learner-icon-button {

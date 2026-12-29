@@ -93,8 +93,8 @@ class NativeMixedOfflineInstrumentedTest {
     private fun next(a:PrivatePaperPracticeActivity,position:Int){clickId(a,R.id.next);ready(a,position)}
     private fun keys(a:PrivatePaperPracticeActivity):Set<String> = UiTestSync.main {
         val group=a.findViewById<ViewGroup>(R.id.objectiveChoices)
-        (0 until group.childCount).map{group.getChildAt(it) as TextView}.filter{it.isSelected}
-            .map{it.text.toString().removePrefix("✓ ").substringBefore(" ·")}.toSet()
+        (0 until group.childCount).map{group.getChildAt(it)}.filter{it.isSelected}
+            .map{it.findViewById<TextView>(R.id.tvKey).tag.toString()}.toSet()
     }
     private fun assertObjective(a:PrivatePaperPracticeActivity,p:Int){
         ready(a,p)
@@ -103,11 +103,11 @@ class NativeMixedOfflineInstrumentedTest {
     private fun choose(a:PrivatePaperPracticeActivity,p:Int,key:String,chosen:Set<String>){
         UiTestSync.await("第 ${p+1} 题选择 $key"){UiTestSync.main{
             val group=a.findViewById<ViewGroup>(R.id.objectiveChoices)
-            (0 until group.childCount).map{group.getChildAt(it) as TextView}.any{it.isEnabled&&it.text.toString().removePrefix("✓ ").startsWith("$key ·")}
+            (0 until group.childCount).map{group.getChildAt(it)}.any{it.isEnabled&&it.findViewById<TextView>(R.id.tvKey).tag==key}
         }}
         UiTestSync.main{
             val group=a.findViewById<ViewGroup>(R.id.objectiveChoices)
-            val option=(0 until group.childCount).map{group.getChildAt(it) as TextView}.single{it.text.toString().removePrefix("✓ ").startsWith("$key ·")}
+            val option=(0 until group.childCount).map{group.getChildAt(it)}.single{it.findViewById<TextView>(R.id.tvKey).tag==key}
             option.requestRectangleOnScreen(Rect(0,0,option.width,option.height),true);assertTrue(option.performClick())
         }
         ready(a,p);assertEquals(chosen,keys(a))

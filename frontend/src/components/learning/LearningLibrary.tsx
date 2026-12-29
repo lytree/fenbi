@@ -1,4 +1,7 @@
 import { LearnerGlyph, LearnerIconLabel } from './LearnerIcon'
+import { CatalogPracticeProgress } from './CatalogPracticeProgress'
+import { paperPracticeProgress, suitePracticeProgress } from '../../features/learning/catalog-practice-progress'
+import '../../features/learning/learning-catalog.scss'
 import {webState} from '../../shared/api/web-state'
 import {
   computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch,
@@ -77,6 +80,7 @@ export default defineComponent({
     const privatePracticeAvailable=ref(false)
     const records = ref<LearningRecordSummary[]>([])
     const loading = ref(false)
+    const catalogRecordsKnown = ref(false)
     const error = ref('')
     const incomplete = ref(false)
     const search = ref('')
@@ -126,6 +130,7 @@ export default defineComponent({
         })
         return {...set,papers}
       }))
+    const suiteProgress=computed(()=>suitePracticeProgress(catalogSets.value,paperRecord,catalogRecordsKnown.value))
     const catalog=computed(()=>{
       const filter=(p:SetPaperInfo)=>(!paperType.value||catalogPaperType(p)===paperType.value)
         &&(!source.value||source.value===p.sourceKind)
@@ -242,11 +247,13 @@ export default defineComponent({
 
     const loadRecords = async () => {
       loading.value = true
+      catalogRecordsKnown.value = false
       error.value = ''
       try {
         const rows = await learningApi.records()
         records.value = [...rows]
         incomplete.value = !!rows.incomplete
+        catalogRecordsKnown.value = !rows.incomplete
       } catch (e) {
         error.value = e instanceof Error ? e.message : '读取记录失败'
       } finally {
@@ -544,20 +551,20 @@ export default defineComponent({
     }
     function paperRow(setId:number,p:SetPaperInfo){
       const record=paperRecord(p)
+      const progress=paperPracticeProgress(p,record,catalogRecordsKnown.value)
       const resume=record?.status==='ongoing'&&props.onResumeRecord
       const label=resume?'继续作答':'开始练习'
       const type=catalogPaperType(p)
       const meta=[type,p.sourceKind&&PAPER_KIND_LABEL[p.sourceKind as PaperKind],p.questionCount+' 题',
         p.durationMin&&p.durationMin+' 分钟',p.totalScore&&p.totalScore+' 分',
-        record?.status==='ongoing'?'进行中 '+record.answered+'/'+record.total:record?'已完成':''].filter(Boolean)
+        record?.status==='ongoing'?'进行中':record?'已完成':''].filter(Boolean)
       const disabled=switching.value||!p.questionCount
       const expanded=state.paper?.id===setId&&expandedPaper.value===setId+'-'+p.id
       return <article class="ll-paper-card" key={setId+'-'+p.id}>
-        <div><h2><button class="ll-paper-name" disabled={disabled} aria-expanded={expanded}
+        <div class="ll-paper-heading"><h2><button class="ll-paper-name" disabled={disabled} aria-expanded={expanded}
           aria-label={(expanded?'收起 ':'展开 ')+p.name+'题目结构'} onClick={()=>void openPaper(setId,p,'details')}>
-          <LearnerGlyph name={expanded?'down':'next'}/>{p.name}
-        </button></h2><p>{meta.join(' · ')}</p></div>
-        {record&&record.total>0&&<progress aria-label="作答进度" max={record.total} value={record.answered}/>}
+          <span class="ll-catalog-toggle is-child"><LearnerGlyph name={expanded?'up':'down'}/></span>{p.name}
+        </button></h2><p class="ll-catalog-subtitle">{progress&&<CatalogPracticeProgress progress={progress} label={record?"最近作答":"暂无作答记录"}/>}<span>{meta.join(' · ')}</span></p></div>
         <div class="ll-paper-actions">
           <button class="primary learner-icon-button" title={label} aria-label={label} disabled={disabled}
             onClick={()=>resume&&record?void resume(record):void openPaper(setId,p,'practice')}><LearnerIconLabel name="play" label={label}/></button>
@@ -610,7 +617,7 @@ export default defineComponent({
               <button class="ghost learner-icon-button" title={paperView.value==="card"?"切换列表":"切换卡片"} aria-label={paperView.value==="card"?"切换列表":"切换卡片"} aria-pressed={paperView.value==="card"} onClick={()=>setPaperView(paperView.value==="card"?"list":"card")}><LearnerIconLabel name={paperView.value==="card"?"list":"grid"} label={paperView.value==="card"?"切换列表":"切换卡片"}/></button>
             </div>
             {!catalog.value.total&&<div class="learning-empty">{filtered.value?'未找到符合筛选条件的试卷。':'暂无试卷，请在题库管理中导入或发布。'}</div>}
-            <div class="ll-bank" aria-busy={switching.value}>
+            <div class="ll-bank ll-catalog-tree" aria-busy={switching.value}>
               {catalog.value.rows.map(n=><section key={n.set.id} style={{'--depth':Math.min(n.level,6)}}>
                 <button id={'ll-set-'+n.set.id} class="ll-bank-group" aria-expanded={n.hasChildren?n.expanded:undefined}
                   aria-disabled={filtered.value||!n.hasChildren}
@@ -619,9 +626,10 @@ export default defineComponent({
                     if(n.expanded)folded.value.add(n.set.id)
                     else folded.value.delete(n.set.id)
                   }}>
-                  <LearnerGlyph name={n.expanded?'down':'next'}/><LearnerGlyph name="folder"/>
-                  <b>{n.set.title}</b>
-                  <small>{n.recursivePaperCount} 份 · {n.recursiveQuestionCount} 题</small>
+                  <span class={['ll-catalog-toggle',n.level>0&&'is-child',!n.hasChildren&&'is-leaf']}><LearnerGlyph name={n.expanded?'up':'down'}/></span>
+                  <span class="ll-catalog-heading"><b>{n.set.title}</b>
+                    <span class="ll-catalog-subtitle">{suiteProgress.value.has(n.set.id)&&<CatalogPracticeProgress progress={suiteProgress.value.get(n.set.id)!} label="最近作答汇总"/>}<small>{n.recursivePaperCount} 份 · {n.recursiveQuestionCount} 题</small></span>
+                  </span>
                 </button>
                 {!!n.papers.length&&<div class={['ll-paper-grid',paperView.value==='list'&&'v4-paper-list']}>
                   {n.papers.map(p=>paperRow(n.set.id,p))}
