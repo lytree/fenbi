@@ -34,12 +34,14 @@ class RecordPagingUiTest {
 
     @Before
     fun seed() {
-        val now = System.currentTimeMillis()
+        val noon = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 12)
+        }.timeInMillis
         repeat(RecordAdapter.PAGE_SIZE * 2 + 5) { i ->
             db.insertRecord(
                 ExamRecord(
                     paperId = paperId, name = "分页 UI $i", mode = "手动交卷",
-                    startedAt = now - 60_000, submittedAt = now + i, durationSec = 1,
+                    startedAt = noon - 60_000, submittedAt = noon + i, durationSec = 1,
                     totalCount = 1, answeredCount = 1, correctCount = 1,
                     partialCount = 0, score = 1.0, fullScore = 1.0
                 ),
@@ -57,14 +59,19 @@ class RecordPagingUiTest {
     fun records_list_loads_one_page_then_more_on_scroll() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { act ->
-                assertTrue(act.findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId == R.id.nav_records)
+                val nav = act.findViewById<BottomNavigationView>(R.id.bottomNav)
+                nav.selectedItemId = R.id.nav_records
+                assertTrue("Study tab did not open", nav.selectedItemId == R.id.nav_records)
+                act.supportFragmentManager.executePendingTransactions()
+                val records = act.findViewById<android.view.View>(R.id.segRecords)
+                assertTrue("Practice records unavailable", records?.isShown == true && records.performClick())
             }
 
             val firstPage = waitForCount(scenario) { it >= RecordAdapter.PAGE_SIZE }
             // 首屏只装一页（+1 是尾部状态行），不会把几十条一次读进来
             assertTrue(
                 "首屏应只装一页，实际装了 $firstPage 条",
-                firstPage <= RecordAdapter.PAGE_SIZE + 1
+                firstPage == RecordAdapter.PAGE_SIZE + 1
             )
 
             // 滑到底：滚动回调应该把下一页取回来
@@ -89,10 +96,10 @@ class RecordPagingUiTest {
             inst.waitForIdleSync()
             Thread.sleep(100)
             scenario.onActivity { act ->
-                last = act.findViewById<RecyclerView>(R.id.list)?.adapter?.itemCount ?: 0
+                last = act.findViewById<RecyclerView>(R.id.list)?.adapter.let { (it as? RecordAdapter)?.itemCount ?: 0 }
             }
             if (ok(last)) return last
         }
-        return last
+        throw AssertionError("RecordAdapter count timed out, last count=$last")
     }
 }

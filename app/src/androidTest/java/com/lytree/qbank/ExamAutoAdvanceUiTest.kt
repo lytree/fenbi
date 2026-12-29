@@ -375,11 +375,11 @@ class ExamAutoAdvanceUiTest {
                     assertEquals(android.graphics.Color.TRANSPARENT, fill(wrong.root))
                     fun badge(v: View): Int = ((v.background as android.graphics.drawable.GradientDrawable)
                         .color!!.defaultColor)
-                    assertEquals(android.graphics.Color.parseColor("#9AD5AC"), badge(right.tvKey))
-                    assertEquals(android.graphics.Color.parseColor("#F3A7AD"), badge(wrong.tvKey))
+                    assertEquals(android.graphics.Color.parseColor("#286E61"), badge(right.tvKey))
+                    assertEquals(android.graphics.Color.parseColor("#A03E49"), badge(wrong.tvKey))
                     assertEquals(right.tvText.currentTextColor, wrong.tvText.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#1C1C1E"), right.tvKey.currentTextColor)
-                    assertEquals(android.graphics.Color.parseColor("#1C1C1E"), wrong.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.WHITE, right.tvKey.currentTextColor)
+                    assertEquals(android.graphics.Color.WHITE, wrong.tvKey.currentTextColor)
                     assertEquals(android.graphics.Color.parseColor("#B9B9C0"), b.tvNoteLabel.currentTextColor)
                 }
                 val scroll = split.javaClass.getDeclaredMethod("currentScroll").apply { isAccessible = true }
