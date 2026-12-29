@@ -1,5 +1,6 @@
 import { defineComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { currentSheet } from '../../features/editor/paper-store'
+import { openStudio } from '../../features/lesson/lecture-model'
 import { loadServerSession } from '../../shared/api/server-api'
 import {
   downloadPdf, fetchManifest, fetchPageUrl, pollExport, startExport,
@@ -135,6 +136,12 @@ export default defineComponent({
             </div>
             <div class="mfoot">
               <button class="ghost sm" onClick={close}>关闭</button>
+              {currentPaperGid()===paperExportState.value.gid && <button class="ghost sm" onClick={()=>{
+                const sheet=currentSheet()
+                if(!sheet)return
+                try{openStudio(sheet,paperExportState.value.gid)}
+                catch(e){error.value=e instanceof Error?e.message:'无法生成讲解课件'}
+              }}>制作 PPTX</button>}
               {/* 失败后不必关掉重开：服务端可能只是暂时没装工具或超时，直接重跑同一次导出 */}
               {error.value && !busy.value ? (
                 <button class="ghost sm" onClick={() => void run()}>重试</button>

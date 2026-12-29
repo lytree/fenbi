@@ -8,6 +8,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
+    <Spinner
+        android:id="@+id/structure"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:contentDescription="按题型预览试卷结构"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

@@ -637,6 +637,16 @@
 .awb-stage-root .awb-page { border-radius: 6px; }
 .awb-root .awb-stage-footer { gap: 8px; padding: 5px 8px 6px; }
 .awb-root .awb-tools { padding: 5px 8px; margin-bottom: 4px; box-shadow: none; }
+.awb-root .awb-tools,
+.awb-root .awb-stage-tools {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  .awb-tool-group { flex: none; }
+}
 .awb-root .awb-quick-group { padding: 4px; border-radius: 9px; box-shadow: none; }
 .awb-root :is(.awb-pen-settings,.awb-stage-menu,.awb-whiteboard,.awb-page-overview,.awb-teaching-menu,.awb-aid-controls,.awb-aid-timer) {
   background: var(--bg-elevated);

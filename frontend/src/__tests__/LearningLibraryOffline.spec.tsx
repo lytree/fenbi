@@ -26,7 +26,7 @@ vi.mock('../features/learning/learning-api', () => ({
 }))
 vi.mock('../shared/api/api', () => ({ serverMode: mocks.serverMode }))
 vi.mock('../features/editor/paper-store', () => ({
-  state: { sets: [{ id: 1, title: '甲',paperCount:2,questionCount:1 }, { id: 2, title: '乙',parentId:1,paperCount:1,questionCount:1 }], paper: { id: 1, name: '测试卷', sheets: mocks.sheets } },
+  state: reactive({ sets: [{ id: 1, title: '甲',paperCount:2,questionCount:1 }, { id: 2, title: '乙',parentId:1,paperCount:1,questionCount:1 }], paper: { id: 1, name: '测试卷', sheets: mocks.sheets } }),
   openClientSet: mocks.openClientSet,
   loadQuestionSheetsForGids: mocks.loadQuestionSheetsForGids,
   toast: mocks.toast,
@@ -44,6 +44,7 @@ vi.mock('../features/learning/offline-content', () => ({
 }))
 
 import LearningLibrary from '../components/learning/LearningLibrary'
+import { state } from '../features/editor/paper-store'
 
 if(!HTMLDialogElement.prototype.showModal){HTMLDialogElement.prototype.showModal=function(){this.open=true};HTMLDialogElement.prototype.close=function(){this.open=false}}
 const mountLibrary = () => mount(LearningLibrary, {
@@ -71,6 +72,33 @@ describe('LearningLibrary 离线试卷下载', () => {
     await dialog.findAll('.ll-group-pick')[1].trigger('click')
     expect(mocks.openClientSet).toHaveBeenCalledWith(2)
     wrapper.unmount()
+  })
+
+  it('按卷名临时展开、按题型筛选，跨套卷在重排后仍打开指定试卷', async()=>{
+    const original=state.paper
+    const group=state.sets[1]
+    const papers=group.papers
+    group.papers=[{id:42,serverGid:'target',name:'周练',questionCount:2,subjectiveCount:1,missingAnswers:0}]
+    const wrapper=mountLibrary()
+    try{
+      await wrapper.get('#ll-set-1').trigger('click')
+      expect(wrapper.findAll('.ll-paper-card')).toHaveLength(0)
+      const search=wrapper.get('[aria-label="搜索套卷或试卷"]')
+      await search.setValue('周练')
+      expect(wrapper.findAll('.ll-paper-card')).toHaveLength(1)
+      await search.setValue('')
+      expect(wrapper.findAll('.ll-paper-card')).toHaveLength(0)
+      await wrapper.get('[aria-label="按试卷题型筛选"]').setValue('混合题型')
+      expect(wrapper.get('.ll-paper-card').text()).toContain('周练')
+      expect(mocks.openClientSet).not.toHaveBeenCalled()
+      mocks.openClientSet.mockImplementationOnce(async()=>{
+        state.paper={id:2,name:'乙',sheets:[{name:'另一卷',questions:[]},{id:42,serverGid:'target',name:'周练',questions:original!.sheets[1].questions}]}
+        return true
+      })
+      await wrapper.get('[aria-label="开始练习"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.props('onStart')).toHaveBeenCalledWith(expect.any(Array),'周练 · 练习',expect.objectContaining({paperGid:'target',sheetKey:'42'}))
+    }finally{wrapper.unmount();state.paper=original;group.papers=papers}
   })
 
   it('第二份卷的练习和模拟考试都使用该卷的标识', async () => {

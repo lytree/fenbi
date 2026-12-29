@@ -71,6 +71,9 @@ class BottomNavigationLayoutTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val bar = activity.findViewById<BottomNavigationView>(R.id.bottomNav)
+                assertEquals(R.id.nav_papers, bar.selectedItemId)
+                bar.selectedItemId = R.id.nav_records
+                activity.supportFragmentManager.executePendingTransactions()
                 assertEquals(R.id.nav_records, bar.selectedItemId)
                 assertEquals(R.id.nav_settings, bar.menu.getItem(3).itemId)
                 assertTrue(activity.findViewById<View>(R.id.overviewBox).isShown)

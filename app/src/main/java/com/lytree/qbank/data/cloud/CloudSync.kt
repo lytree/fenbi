@@ -525,6 +525,7 @@ object CloudSync {
             contentHash = json.optString("contentHash"),
             questionCount = json.optInt("questionCount", 0),
             missingAnswers = json.optInt("missingAnswers", 0),
+            subjectiveCount = json.optInt("subjectiveCount", -1).takeIf { it >= 0 },
         )
     }
 

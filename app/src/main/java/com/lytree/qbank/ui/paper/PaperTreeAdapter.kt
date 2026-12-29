@@ -73,6 +73,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
 
     private val nodes = ArrayList<Node>()
     var progress: Map<Pair<Long, String>, ExamRecord> = emptyMap()
+    internal var typeOf: (Paper) -> CatalogType? = { catalogType(it.questionCount, it.subjectiveCount) }
     var onRecord: ((ExamRecord) -> Unit)? = null
 
     var onPaperClick: ((Paper) -> Unit)? = null
@@ -257,8 +258,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
 
     private fun bindHeader(holder: SetVH, node: Node.Header) {
         val set = node.set
-        // chevron 往右指 = 展开，往「下」指 = 收起，靠旋转同一个图标，不用备两张图
-        holder.binding.arrow.rotation = if (node.collapsed) 0f else 180f
+        holder.binding.arrow.rotation = if (node.collapsed) -90f else 0f
         holder.binding.arrow.contentDescription = if (node.collapsed) "展开套卷" else "收起套卷"
         // 多选 / 下载按整棵子树算
         val groupPapers = subtreePapers(set)
@@ -335,6 +335,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         holder.binding.subtitle.visibility = View.VISIBLE
         holder.binding.subtitle.text = buildList {
             add(p.sourceKind.label)
+            typeOf(p)?.let { add(it.label) }
             if (count > 0 || p.isLocallyUsable) add("$count 题")
             if (p.examYear.isNotBlank()) add(p.examYear)
             if (p.examRegion.isNotBlank()) add(p.examRegion)
@@ -370,7 +371,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         holder.binding.profileAction.visibility = if (selecting) View.GONE else View.VISIBLE
         holder.binding.profileAction.setOnClickListener { onProfileClick?.invoke(p) }
         // 左侧独立箭头只管展开，点整行仍按原逻辑开卷。
-        holder.binding.expand.rotation = if (node.expanded) 180f else 0f
+        holder.binding.expand.rotation = if (node.expanded) 0f else -90f
         holder.binding.expand.contentDescription = if (node.expanded) "收起试卷层级" else "展开试卷层级"
         holder.binding.expand.visibility = if (p.isLocallyUsable && !selecting) View.VISIBLE else View.GONE
         holder.binding.expand.setOnClickListener { onTogglePaper?.invoke(p, !node.expanded) }
@@ -408,7 +409,7 @@ class PaperTreeAdapter(val columns: Int = 1) : RecyclerView.Adapter<RecyclerView
         b.title.setTextColor(ContextCompat.getColor(ctx, R.color.fb_text_title))
         b.count.text = ctx.getString(R.string.tree_count, node.count)
         b.chevron.visibility = if (node.expandable) View.VISIBLE else View.INVISIBLE
-        b.chevron.rotation = if (node.expanded) 180f else 0f
+        b.chevron.rotation = if (node.expanded) 0f else -90f
         b.chevron.contentDescription = if (node.expanded) "收起材料" else "展开材料"
         b.chevron.setOnClickListener { onToggleSection?.invoke(node.sectionKey) }
         bindScope(b, node.paperId, node.scopeKey)

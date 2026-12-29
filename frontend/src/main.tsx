@@ -38,6 +38,31 @@ if(signedIn)await initWebState(loadServerSession()!,true)
 if (!signedIn) {
   document.title = '登录 · 题库编辑器'
   createApp(ServerLogin).mount('#app')
+} else if (params.get('tool') === 'lecture') {
+  initTheme()
+  document.title = '独立讲解 · 题库'
+  const published=params.get('published')
+  if(published){
+    try {
+      const {loadAnnotationPaper}=await import('./features/annotation/annotation-api')
+      const {sourceFromPublished,writeLectureSource,lectureHref}=await import('./features/lesson/lecture-model')
+      const paper=await loadAnnotationPaper(published)
+      if(paper.gid!==published)throw new Error('返回的试卷与所选试卷不一致')
+      const source=sourceFromPublished(paper)
+      if(!writeLectureSource(source))throw new Error('请检查试卷是否有启用的题目以及本机存储空间')
+      history.replaceState(null,'',lectureHref(source.id,false,true))
+    }catch(e){
+      const root=document.getElementById('app')!
+      root.textContent=e instanceof Error?e.message:'无法读取已发布试卷'
+      const back=document.createElement('a')
+      back.href='./'
+      back.textContent=' 返回题库'
+      root.append(back)
+      return
+    }
+  }
+  const { default: Studio } = await import('./components/lesson/LectureStudio')
+  createApp(Studio).mount('#app')
 } else if (params.get('view') === 'recite-preview') {
   initTheme()
   initScale()

@@ -85,10 +85,10 @@
     <color name="fb_card_num_blank_text">@color/fb_night_card_num_blank_text</color>
     <color name="fb_card_num_marked">@color/fb_night_card_num_marked</color>
     <color name="fb_card_num_favorite">@color/fb_night_card_num_favorite</color>
-    <color name="fb_report_hero_top">#302A3D</color>
-    <color name="fb_report_hero_glow">#3A324C</color>
-    <color name="fb_report_hero_glow_soft">#29292F</color>
-    <color name="fb_report_hero_fade">#00242429</color>
+    <color name="fb_report_hero_top">#263B51</color>
+    <color name="fb_report_hero_glow">#35495D</color>
+    <color name="fb_report_hero_glow_soft">#242426</color>
+    <color name="fb_report_hero_fade">#002C2C2E</color>
     <color name="fb_segment_bg">@color/fb_night_segment_bg</color>
     <color name="fb_segment_sel_bg">@color/fb_night_segment_sel_bg</color>
     <color name="fb_segment_text">@color/fb_night_segment_text</color>

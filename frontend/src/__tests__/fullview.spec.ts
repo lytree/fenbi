@@ -160,6 +160,23 @@ describe('单独查看页 · 地址约定', () => {
 })
 
 describe('单独查看页 · 整页壳', () => {
+  it.each(['library', 'exam'])('首卷加载失败时，%s 保留目录或提供考试重试', async view => {
+    const { default: LearningApp } = await import('../components/learning/LearningApp')
+    const store = await import('../features/editor/paper-store')
+    const open = vi.spyOn(store, 'openClientSet').mockRejectedValueOnce(new Error('首卷暂不可用'))
+    window.history.replaceState(null, '', '/client/?view=' + view)
+    const wrapper = mount(LearningApp, { attachTo: document.body })
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('首卷暂不可用')
+      if (view === 'library') expect(wrapper.findAll('.ll-paper-card')).toHaveLength(2)
+      else expect(wrapper.get('[role="alert"] button').text()).toBe('重新连接')
+    } finally {
+      wrapper.unmount()
+      open.mockRestore()
+    }
+  })
+
   it('学习首页显示全部栏目，旧卷面链接回到练习', async () => {
     const { default: LearningApp } = await import('../components/learning/LearningApp')
     window.history.replaceState(null, '', '/client/?view=preview')
@@ -170,6 +187,10 @@ describe('单独查看页 · 整页壳', () => {
     expect(wrapper.findAll('.ll-tabs button')).toHaveLength(0)
     expect(wrapper.text()).not.toMatch(/查看卷面|卷面预览/)
     expect(wrapper.findAll('.ll-paper-card')).toHaveLength(2)
+    await wrapper.get('[aria-label="展开 行测题目结构"]').trigger('click')
+    expect(wrapper.get('.ll-paper-outline').text()).toContain('2 题')
+    await wrapper.get('[aria-label="收起 行测题目结构"]').trigger('click')
+    expect(wrapper.find('.ll-paper-outline').exists()).toBe(false)
     await wrapper.findAll('.la-context-nav button')[1].trigger('click')
     expect(wrapper.findAll('.training-home-v2 h2').map(h => h.text())).toEqual(['背诵学习', '工具'])
     expect(wrapper.text()).not.toContain('立体图形 3D')

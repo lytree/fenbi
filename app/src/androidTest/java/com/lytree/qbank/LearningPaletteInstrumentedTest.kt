@@ -41,14 +41,15 @@ class LearningPaletteInstrumentedTest {
                     }
                     i.waitForIdleSync()
                     scenario.onActivity { a ->
-                        val fill=Color.parseColor(if(night) "#C6B4EE" else "#E2D7F5")
-                        val ink=Color.parseColor(if(night) "#241B35" else "#3D2B60")
+                        val fill=Color.parseColor(if(night) "#8FC4FF" else "#0062CE")
+                        val ink=Color.parseColor(if(night) "#15202B" else "#FFFFFF")
                         val b=a.findViewById<MaterialButton>(R.id.btnStart)
                         assertTrue(b.isShown && b.isEnabled)
                         assertEquals(fill,b.backgroundTintList!!.defaultColor)
                         assertEquals(ink,b.currentTextColor)
                         assertTrue(ColorUtils.calculateContrast(ink,fill)>=4.5)
-                        assertTrue(a.getColor(R.color.fb_circle_fill)!=fill)
+                        assertEquals(fill,a.getColor(R.color.fb_circle_fill))
+                        assertTrue(ColorUtils.calculateContrast(a.getColor(R.color.fb_circle_on),fill)>=4.5)
                         // The actual visible control, not only tokens, must render the fill.
                         assertRenderedFill(b,fill)
                         val dialog=FbDialog.confirm(a,"Palette QA",onOk={})
@@ -76,7 +77,7 @@ class LearningPaletteInstrumentedTest {
             b.draw(Canvas(bm))
             val pixels=IntArray(bm.width*bm.height)
             bm.getPixels(pixels,0,bm.width,0,0,bm.width,bm.height)
-            assertTrue("Actual action has a lavender fill",pixels.count{it==fill}>pixels.size/4)
+            assertTrue("Actual action uses the theme accent",pixels.count{it==fill}>pixels.size/4)
         } finally { bm.recycle() }
     }
 }

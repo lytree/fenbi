@@ -501,7 +501,7 @@
             android:id="@+id/btnExtraTools"
             style="@style/FbCaption"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackground"
             android:gravity="center"
             android:text="其他工具  ▾" />

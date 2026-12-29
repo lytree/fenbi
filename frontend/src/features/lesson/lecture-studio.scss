@@ -1,0 +1,774 @@
+.lc-studio,
+.lc-player,
+.lc-missing {
+  --lc-bg: var(--lecture-color-0);
+  --lc-panel: var(--lecture-color-1);
+  --lc-ink: var(--lecture-color-2);
+  --lc-muted: var(--lecture-color-3);
+  --lc-line: var(--lecture-color-4);
+  --lc-soft: var(--lecture-color-5);
+  --lc-accent: var(--lecture-color-6);
+  --lc-on-accent: var(--lecture-color-1);
+  --lc-tint: var(--lecture-color-7);
+  box-sizing: border-box;
+  min-height: 100dvh;
+  background: var(--lc-bg);
+  color: var(--lc-ink);
+  font:
+    14px/1.5 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+}
+[data-theme='dark'] .lc-studio,
+[data-theme='dark'] .lc-player,
+[data-theme='dark'] .lc-missing {
+  --lc-bg: var(--lecture-color-2);
+  --lc-panel: var(--lecture-color-8);
+  --lc-ink: var(--lecture-color-0);
+  --lc-muted: var(--lecture-color-9);
+  --lc-line: var(--lecture-color-10);
+  --lc-soft: var(--lecture-color-11);
+  --lc-accent: var(--lecture-color-12);
+  --lc-on-accent: var(--lecture-color-13);
+  --lc-tint: var(--lecture-color-14);
+}
+.lc-studio *,
+.lc-player *,
+.lc-missing * {
+  box-sizing: border-box;
+}
+.lc-studio h1,
+.lc-studio h2,
+.lc-studio h3,
+.lc-player h1,
+.lc-player h2,
+.lc-player h3,
+.lc-stage p {
+  margin: 0;
+}
+.lc-studio button,
+.lc-studio input,
+.lc-studio select,
+.lc-studio textarea,
+.lc-player button {
+  font: inherit;
+  color: inherit;
+}
+.lc-btn,
+.lc-icon {
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid var(--lc-line, var(--lecture-color-4));
+  border-radius: 8px;
+  background: var(--lc-panel, var(--lecture-color-1));
+  color: var(--lc-ink, var(--lecture-color-2));
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lc-icon {
+  min-width: 34px;
+  width: 34px;
+  padding: 6px;
+  flex: none;
+}
+.lc-primary {
+  background: var(--lc-accent, var(--lecture-color-6));
+  color: var(--lc-on-accent, var(--lecture-color-1)) !important;
+  border-color: transparent;
+}
+.lc-icon:hover,
+.lc-btn:hover {
+  box-shadow: inset 0 0 0 1px var(--lc-accent, var(--lecture-color-6));
+}
+.lc-active,
+.lc-selected {
+  background: var(--lc-tint) !important;
+  color: var(--lc-accent) !important;
+}
+.lc-btn:disabled,
+.lc-icon:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.lc-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+.lc-header,
+.lc-sourcebar,
+.lc-playerhead,
+.lc-workbenchfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  flex-wrap: wrap;
+  background: var(--lc-panel);
+  border-bottom: 1px solid var(--lc-line);
+}
+.lc-back,
+.lc-playerhead a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--lc-accent);
+  text-decoration: none;
+  min-height: 34px;
+}
+.lc-heading {
+  flex: 1;
+  min-width: 170px;
+}
+.lc-heading h1 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.lc-heading small,
+.lc-muted,
+.lc-source-count small,
+.lc-caption,
+.lc-save-state,
+.lc-workbenchfoot {
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+.lc-sourcebar {
+  justify-content: flex-start;
+  padding-block: 9px;
+}
+.lc-sourcebar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.lc-sourcebar select,
+.lc-field input:not([type='color']),
+.lc-field select,
+.lc-field textarea,
+.lc-speaker textarea {
+  border: 1px solid var(--lc-line);
+  background: var(--lc-panel);
+  color: var(--lc-ink);
+  border-radius: 8px;
+  padding: 9px;
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+.lc-sourcebar select {
+  max-width: min(100%, 340px);
+}
+.lc-source-count {
+  display: grid;
+  flex: 1;
+  min-width: 140px;
+}
+.lc-dirty {
+  color: var(--lc-accent);
+}
+.lc-workspace {
+  display: grid;
+  grid-template-columns: minmax(180px, 222px) minmax(0, 1fr) minmax(260px, 306px);
+  min-height: calc(100dvh - 170px);
+  gap: 12px;
+  padding: 12px;
+  align-items: start;
+}
+.lc-workspace.lc-no-config {
+  grid-template-columns: minmax(180px, 222px) minmax(0, 1fr);
+}
+.lc-pages,
+.lc-config,
+.lc-canvas {
+  min-width: 0;
+  border: 1px solid var(--lc-line);
+  border-radius: 13px;
+  background: var(--lc-panel);
+}
+.lc-pages,
+.lc-config {
+  max-height: calc(100dvh - 180px);
+  overflow: auto;
+  position: sticky;
+  top: 12px;
+}
+.lc-panel-head,
+.lc-canvas-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--lc-line);
+  flex-wrap: wrap;
+}
+.lc-slide-list {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+.lc-slide-row {
+  display: grid;
+  grid-template-columns: 55px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 6px;
+  background: transparent;
+  min-height: 62px;
+  min-width: 0;
+  cursor: pointer;
+}
+.lc-slide-row:hover {
+  background: var(--lc-soft);
+}
+.lc-slide-row.lc-selected {
+  border-color: var(--lc-accent);
+}
+.lc-slide-row > span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.lc-slide-row b,
+.lc-slide-row small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lc-slide-row small {
+  font-size: 11px;
+  color: var(--lc-muted);
+}
+.lc-slide-mini {
+  aspect-ratio: 16/10;
+  background: var(--lc-panel);
+  border: 1px solid var(--lc-line);
+  border-radius: 4px;
+  padding: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+}
+.lc-stagewrap {
+  background: var(--lc-soft);
+  padding: 18px;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+}
+.lc-stage {
+  position: relative;
+  width: 100%;
+  container-type: inline-size;
+  border: 1px solid var(--lecture-color-15);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--lecture-color-16);
+  color: var(--lecture-color-17);
+  --stage-bg: var(--lecture-color-16);
+  --stage-panel: var(--lecture-color-18);
+  --stage-text: var(--lecture-color-17);
+  --stage-accent: var(--lecture-color-19);
+  --stage-tint: var(--lecture-color-20);
+  --stage-line: var(--lecture-color-21);
+  box-shadow: 0 8px 28px var(--lecture-color-22);
+  isolation: isolate;
+}
+.lc-stage-mist {
+  --stage-bg: var(--lecture-color-23);
+  --stage-panel: var(--lecture-color-24);
+  --stage-text: var(--lecture-color-25);
+  --stage-accent: var(--lecture-color-26);
+  --stage-tint: var(--lecture-color-27);
+  --stage-line: var(--lecture-color-28);
+  background: var(--stage-bg);
+  color: var(--stage-text);
+}
+.lc-stage-dark {
+  --stage-bg: var(--lecture-color-29);
+  --stage-panel: var(--lecture-color-30);
+  --stage-text: var(--lecture-color-31);
+  --stage-accent: var(--lecture-color-32);
+  --stage-tint: var(--lecture-color-33);
+  --stage-line: var(--lecture-color-34);
+  background: var(--stage-bg);
+  color: var(--stage-text);
+  border-color: var(--stage-line);
+}
+.lc-slide-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 3%;
+  gap: 2%;
+  overflow: auto;
+}
+.lc-slide-inner header,
+.lc-slide-inner footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  font-size: clamp(10px, 1.5cqw, 23px);
+  color: var(--stage-accent);
+  border-bottom: 1px solid var(--stage-line);
+  padding-bottom: 1%;
+  overflow-wrap: anywhere;
+}
+.lc-slide-inner header span:first-child {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.lc-slide-inner footer {
+  border-bottom: 0;
+  border-top: 1px solid var(--stage-line);
+  padding: 1% 0 0;
+}
+.lc-slide-main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2%;
+  font-size: clamp(11px, calc(2.2cqw * var(--lc-scale)), 34px);
+  line-height: 1.6;
+  scrollbar-width: thin;
+}
+.lc-stage-split .lc-slide-main {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.lc-slide-material,
+.lc-slide-question,
+.lc-slide-board,
+.lc-solo-material {
+  min-width: 0;
+  padding: 3%;
+  background: var(--stage-panel);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  min-height: 0;
+}
+.lc-slide-material p,
+.lc-slide-question p {
+  margin: 1.2% 0;
+  white-space: pre-wrap;
+}
+.lc-slide-main h2 {
+  font-size: clamp(15px, calc(3.2cqw * var(--lc-scale)), 46px);
+  line-height: 1.3;
+  margin-bottom: 2%;
+  color: var(--stage-text);
+}
+.lc-slide-main h3 {
+  font-size: 1em;
+  color: var(--stage-accent);
+}
+.lc-stage .lc-rich {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  img, svg { max-width: 100%; height: auto; }
+  p { font-size: inherit; color: inherit; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: .25em; border: 1px solid var(--stage-line); }
+}
+.lc-slide-options {
+  display: grid;
+  gap: 3%;
+  margin: 3% 0;
+}
+.lc-slide-options > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2%;
+  border: 1px solid var(--stage-line);
+  border-radius: 7px;
+  font-size: 0.9em;
+}
+.lc-slide-letter {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--stage-line);
+  border-radius: 50%;
+  flex: none;
+  width: 1.6em;
+  height: 1.6em;
+  font-weight: 650;
+}
+.lc-answer-letter {
+  color: var(--stage-accent);
+  border-color: var(--stage-accent);
+  background: var(--stage-tint);
+}
+.lc-slide-answer {
+  border-left: 3px solid var(--stage-accent);
+  padding: 2% 3%;
+  background: var(--stage-tint);
+  border-radius: 5px;
+  font-size: 0.85em;
+}
+.lc-slide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82em;
+  margin-top: 2%;
+  table-layout: fixed;
+}
+.lc-slide-table th,
+.lc-slide-table td {
+  padding: 2%;
+  border: 1px solid var(--stage-line);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.lc-slide-table th {
+  background: var(--stage-tint);
+}
+.lc-solo-material .lc-slide-material {
+  padding: 0;
+}
+.lc-slide-board {
+  border: 1px dashed var(--stage-line);
+}
+.lc-caption {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+.lc-speaker {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+.lc-speaker textarea {
+  width: 100%;
+  min-height: 65px;
+  resize: vertical;
+}
+.lc-config {
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+.lc-config h3 {
+  font-size: 15px;
+}
+.lc-segments {
+  display: flex;
+  gap: 4px;
+  background: var(--lc-soft);
+  border-radius: 10px;
+  padding: 4px;
+}
+.lc-segments button {
+  flex: 1;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lc-ink);
+  padding: 7px;
+  min-height: 34px;
+  cursor: pointer;
+}
+.lc-segments button[aria-pressed='true'] {
+  background: var(--lc-panel);
+  color: var(--lc-accent);
+  font-weight: 650;
+}
+.lc-field {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--lc-muted);
+}
+.lc-field textarea {
+  width: 100%;
+  resize: vertical;
+}
+.lc-field input[type='range'] {
+  padding: 0;
+  accent-color: var(--lc-accent);
+  width: 100%;
+  min-height: 26px;
+}
+.lc-range span {
+  display: flex;
+  justify-content: space-between;
+}
+.lc-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lc-color input {
+  width: 44px;
+  height: 34px;
+  border: 1px solid var(--lc-line);
+  background: var(--lc-panel);
+  border-radius: 5px;
+}
+.lc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  font-size: 13px;
+}
+.lc-workbenchfoot {
+  border-top: 1px solid var(--lc-line);
+  border-bottom: 0;
+  align-items: flex-start;
+}
+.lc-workbenchfoot span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.lc-empty,
+.lc-missing {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 40px;
+  text-align: center;
+}
+.lc-player {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--lecture-color-35);
+  color: var(--lecture-color-1);
+  --lc-panel: var(--lecture-color-36);
+  --lc-ink: var(--lecture-color-37);
+  --lc-line: var(--lecture-color-38);
+  --lc-muted: var(--lecture-color-39);
+  --lc-accent: var(--lecture-color-32);
+  --lc-tint: var(--lecture-color-40);
+  --lc-on-accent: var(--lecture-color-35);
+}
+.lc-playerhead {
+  background: var(--lc-panel);
+  font-size: 12px;
+  padding: 7px 12px;
+}
+.lc-playerstage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  min-height: 0;
+}
+.lc-playerstage .lc-stage {
+  width: min(100%, calc((100dvh - 114px) * 16 / 9));
+  border-radius: 4px;
+}
+.lc-playerstage .lc-stage[data-ratio='4:3'] {
+  width: min(100%, calc((100dvh - 114px) * 4 / 3));
+}
+.lc-player-toolbar {
+  width: max-content;
+  max-width: calc(100% - 10px);
+  display: flex;
+  flex-wrap: nowrap;
+  overflow: auto;
+  gap: 5px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--lecture-color-41);
+  background: var(--lecture-color-42);
+  border-radius: 28px;
+  margin: 0 auto 10px;
+  box-shadow: 0 4px 20px var(--lecture-color-43);
+  flex: none;
+}
+.lc-player-toolbar i {
+  height: 18px;
+  min-width: 1px;
+  background: var(--lecture-color-44);
+}
+.lc-player-toolbar span {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--lecture-color-45);
+}
+.lc-player-toolbar .lc-icon {
+  border: 0;
+  border-radius: 50%;
+  min-width: 36px;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  color: var(--lecture-color-45);
+}
+.lc-player-toolbar .lc-active {
+  background: var(--lc-tint) !important;
+  color: var(--lecture-color-46) !important;
+}
+.lc-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  z-index: 3;
+  cursor: crosshair;
+}
+.lc-ink-off {
+  pointer-events: none;
+}
+.lc-status {
+  text-align: center;
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+.lc-studio :focus-visible,
+.lc-player :focus-visible {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 1050px) {
+  .lc-workspace,
+  .lc-workspace.lc-no-config {
+    grid-template-columns: 170px minmax(0, 1fr);
+  }
+  .lc-config {
+    position: static;
+    max-height: none;
+    grid-column: 1/-1;
+  }
+  .lc-config .lc-field,
+  .lc-toggle {
+    max-width: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .lc-header,
+  .lc-sourcebar {
+    padding: 10px;
+  }
+  .lc-heading {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .lc-header .lc-actions {
+    justify-content: flex-start;
+  }
+  .lc-studio .lc-btn,
+  .lc-studio .lc-icon,
+  .lc-segments button,
+  .lc-sourcebar select {
+    min-height: 44px;
+  }
+  .lc-studio .lc-icon {
+    min-width: 44px;
+    width: 44px;
+  }
+  .lc-workspace,
+  .lc-workspace.lc-no-config {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px;
+    gap: 8px;
+  }
+  .lc-pages {
+    position: static;
+    max-height: none;
+  }
+  .lc-slide-list {
+    display: flex;
+    overflow: auto;
+    padding: 8px;
+  }
+  .lc-slide-row {
+    min-width: 150px;
+    max-width: 180px;
+    min-height: 64px;
+  }
+  .lc-config {
+    grid-column: auto;
+  }
+  .lc-stagewrap {
+    padding: 6px;
+  }
+  .lc-canvas-head,
+  .lc-panel-head {
+    padding: 8px;
+  }
+  .lc-slide-main {
+    gap: 1%;
+  }
+  .lc-slide-material,
+  .lc-slide-question {
+    padding: 2%;
+  }
+  .lc-player-toolbar .lc-icon {
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .lc-playerhead {
+    font-size: 11px;
+  }
+  .lc-playerstage {
+    padding: 4px;
+  }
+  .lc-playerstage .lc-stage {
+    width: 100%;
+  }
+  .lc-playerhead > span:last-child {
+    display: none;
+  }
+}
+#app:has(> .lc-studio, > .lc-player, > .lc-missing) {
+  overflow: auto;
+}
+.lc-studio,
+.lc-player,
+.lc-missing {
+  .ed-action-icon {
+    width: 100%;
+    height: 100%;
+  }
+  .lc-dialog {
+    max-width: min(92vw, 420px);
+    border: 1px solid var(--lc-line);
+    border-radius: 16px;
+    padding: 24px;
+    color: var(--lc-ink);
+    background: var(--lc-panel);
+  }
+  .lc-dialog::backdrop {
+    background: color-mix(in srgb, black 35%, transparent);
+  }
+  .lc-ai {
+    padding: 12px;
+    background: var(--lc-tint);
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+}

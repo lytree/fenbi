@@ -33,6 +33,28 @@
 
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/fb_divider"/>
 
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/fb_page_pad"
+        android:layout_marginTop="@dimen/fb_space_8"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <EditText android:id="@+id/catalogSearch" style="@style/FbEditText"
+            android:layout_width="0dp" android:layout_weight="1"
+            android:minHeight="48dp" android:paddingHorizontal="12dp"
+            android:background="@drawable/bg_bank_search" android:hint="套卷或试卷"
+            android:singleLine="true" android:inputType="text" android:imeOptions="actionSearch"/>
+        <Button android:id="@+id/catalogType"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minWidth="48dp" android:minHeight="48dp" android:textSize="14sp"
+            android:paddingHorizontal="6dp" android:textColor="@color/fb_primary" android:text="全部题型"/>
+        <Button android:id="@+id/catalogToggle"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minWidth="48dp" android:minHeight="48dp" android:textSize="14sp"
+            android:paddingHorizontal="6dp" android:textColor="@color/fb_primary" android:text="全部收起"/>
+    </LinearLayout>
+
     <RadioGroup
         android:id="@+id/studyFilter"
         android:layout_width="match_parent"

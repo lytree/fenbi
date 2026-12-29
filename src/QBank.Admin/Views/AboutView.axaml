@@ -38,11 +38,16 @@
                   Command="{Binding OpenRepoCommand}">
             <StackPanel Orientation="Horizontal" Spacing="7">
               <Path Classes="icon secondary" Data="{StaticResource I.Github}" Width="14" Height="14" />
-              <TextBlock Text="GitHub" />
+              <TextBlock Text="项目主页" />
             </StackPanel>
           </Button>
         </Grid>
       </Border>
+
+      <WrapPanel>
+        <Button Classes="btn btn-secondary" Margin="0,0,8,4" Command="{Binding OpenReleasesCommand}" Content="版本更新" />
+        <Button Classes="btn btn-secondary" Margin="0,0,8,4" Command="{Binding OpenLicenseCommand}" Content="MIT 许可" />
+      </WrapPanel>
 
       <!-- 路径 -->
       <Border Classes="card">

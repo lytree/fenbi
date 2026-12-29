@@ -49,6 +49,22 @@ describe('LearningLibrary 服务端复习与待评定位', () => {
     mocks.syncReviewFromServer.mockResolvedValue({ pulled: 1, pushed: 0, failed: 0, usedServer: true })
   })
 
+  it('收藏按六题分页并保留跨页选择', async () => {
+    const data=loadReviewData()
+    data.favorites=Array.from({length:7},(_,i)=>'fav-'+i)
+    saveReviewData(data)
+    const wrapper=mount(LearningLibrary,{props:{initialTab:'favorites',onStart:vi.fn(),onOpenRecord:vi.fn()}})
+    await flushPromises()
+    expect(wrapper.findAll('.ll-review-card')).toHaveLength(6)
+    await wrapper.get('[aria-label="选择第 1 题重练"]').setValue(true)
+    await wrapper.findAll('button').find(b=>b.text()==='下一页')!.trigger('click')
+    await wrapper.get('[aria-label="选择第 7 题重练"]').setValue(true)
+    expect(wrapper.text()).toContain('重做所选（2）')
+    await wrapper.findAll('button').find(b=>b.text()==='取消选择')!.trigger('click')
+    expect(wrapper.text()).toContain('全部重做（7）')
+    wrapper.unmount()
+  })
+
   it('进入错题本时拉取服务端复习事件，待评筛选显示题目并跳到报告对应位置', async () => {
     const onOpenRecord = vi.fn()
     const wrapper = mount(LearningLibrary, {

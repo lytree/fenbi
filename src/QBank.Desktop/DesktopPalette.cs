@@ -8,18 +8,18 @@ internal readonly record struct DesktopPalette(
     uint AccentPressed, uint OnAccent, uint SelectedBackground, uint Border,
     uint Hover, uint Pressed, uint Disabled, uint DisabledText, uint Danger, bool Dark)
 {
-    internal static DesktopPalette Light => new(0xF2F2F6, 0xFFFFFF, 0x222228, 0x5D5D67,
-        0x654E92, 0x58427F, 0x4B366E, 0xFFFFFF, 0xEEE7F8, 0xDCDCE3,
-        0xEAEAF0, 0xDCDCE3, 0xEAEAF0, 0x91919A, 0x9B4354, false);
-    internal static DesktopPalette DarkMode => new(0x1B1B1F, 0x242429, 0xE6E5E9, 0xB8B6BF,
-        0xC7B8E8, 0xD4C5EF, 0xC0AEE1, 0x241B35, 0x353044, 0x414149,
-        0x29292F, 0x303036, 0x303036, 0x898791, 0xD4AEB4, true);
+    internal static DesktopPalette Light => new(0xF2F2F7, 0xFFFFFF, 0x1C1C1E, 0x58585F,
+        0x0062CE, 0x0055B8, 0x00479E, 0xFFFFFF, 0xE3EFFD, 0xD1D1D6,
+        0xE5E5EA, 0xD1D1D6, 0xE5E5EA, 0x91919A, 0xB42331, false);
+    internal static DesktopPalette DarkMode => new(0x1C1C1E, 0x2C2C2E, 0xF2F2F7, 0xB9B9C0,
+        0x8FC4FF, 0xA6D1FF, 0x79B6F1, 0x15202B, 0x263B51, 0x48484A,
+        0x242426, 0x303036, 0x303036, 0x898791, 0xF3A7AD, true);
 
-    internal uint ButtonPrimary => Dark ? 0xC6B4EEu : 0xE2D7F5u;
-    internal uint ButtonHover => Dark ? 0xD4C5F5u : 0xD5C4EFu;
-    internal uint ButtonPressed => Dark ? 0xB6A3DCu : 0xC9B5E8u;
-    internal uint ButtonForeground => Dark ? 0x241B35u : 0x3D2B60u;
-    internal uint ButtonOutline => Dark ? 0xA994D6u : 0x8469A8u;
+    internal uint ButtonPrimary => Accent;
+    internal uint ButtonHover => AccentHover;
+    internal uint ButtonPressed => AccentPressed;
+    internal uint ButtonForeground => OnAccent;
+    internal uint ButtonOutline => Dark ? 0x99C9FFu : Accent;
 
     /// <summary>Read the operating system's app appearance without changing settings.</summary>
     internal static DesktopPalette Current => IsSystemDark() ? DarkMode : Light;

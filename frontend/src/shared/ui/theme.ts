@@ -19,7 +19,7 @@ export const ATMOSPHERE_LABEL: Record<Atmosphere, string> = {
 }
 
 export const ATMOSPHERE_HINT: Record<Atmosphere, string> = {
-  mist: '标准：低刺激中性背景与淡紫交互强调',
+  mist: '标准：中性背景与蓝色交互强调',
   dawn: '晨光：暖金铺底，适合长时间读题',
   dusk: '暮色：低饱和蓝灰背景',
 }

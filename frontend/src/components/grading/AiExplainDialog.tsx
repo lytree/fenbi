@@ -10,12 +10,13 @@ import type { Question } from '../../types'
 export default defineComponent({
   name: 'AiExplainDialog',
   props: {
+    settingsOnly: Boolean,
     question: { type: Object as () => Question, required: true },
     onClose: { type: Function as unknown as () => () => void, required: true },
   },
   setup(props) {
     const settings = ref(loadAiSettings())
-    const showSettings = ref(false)
+    const showSettings = ref(props.settingsOnly)
     const apiKey = ref('')
     const messages = ref<AIChatMessage[]>([])
     const output = ref('')
@@ -58,27 +59,28 @@ export default defineComponent({
       saveAiSettings(settings.value, apiKey.value)
       // 留空表示保留当前会话 Key；切换到服务端也不应清掉直连配置。
       apiKey.value = ''
+      if(props.settingsOnly){props.onClose();return}
       showSettings.value = false
       error.value = ''
       toast('AI 设置已保存', 'ok')
     }
 
-    void nextTick(() => { if (!messages.value.length) void run() })
+    if(!props.settingsOnly)void nextTick(() => { if (!messages.value.length) void run() })
 
     return () => (
       <div class="modal-mask" onClick={(e) => { if (e.target === e.currentTarget) props.onClose() }}>
-        <section class="modal-card ai-explain-card" role="dialog" aria-modal="true" aria-label="AI 解析本题">
+        <section class="modal-card ai-explain-card" role="dialog" aria-modal="true" aria-label={props.settingsOnly?'AI 设置':'AI 解析本题'}>
           <header class="modal-head">
             <div>
-              <b>AI 解析本题</b>
+              <b>{props.settingsOnly?'AI 设置':'AI 解析本题'}</b>
               <span class="modal-sub">
                 {settings.value.source === 'server' ? '中心服务端统一接入' : `自定义模型 · ${settings.value.model}`}
               </span>
             </div>
             <span class="modal-head-actions">
-              <button class="link-btn" onClick={() => { showSettings.value = !showSettings.value }}>
+              {!props.settingsOnly&&<button class="link-btn" onClick={() => { showSettings.value = !showSettings.value }}>
                 AI 设置
-              </button>
+              </button>}
               <button class="icon-btn" aria-label="关闭" onClick={props.onClose}>×</button>
             </span>
           </header>
@@ -124,6 +126,7 @@ export default defineComponent({
             )
             : null}
 
+          {props.settingsOnly ? (error.value && <div role="alert" class="exam-note err">{error.value}</div>) : <>
           <div class="ai-chat-body" ref={bodyEl}>
             {messages.value.length
               ? messages.value.map((message) => (
@@ -155,6 +158,7 @@ export default defineComponent({
               </button>
             </div>
           </footer>
+          </>}
         </section>
       </div>
     )

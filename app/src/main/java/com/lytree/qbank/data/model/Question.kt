@@ -208,7 +208,9 @@ data class Paper(
     val updateAvailable: Boolean = false,
     /** 卷级可编辑配置（字数口径、材料布局等），JSON 对象。 */
     val configJson: String = "{}",
-    val questions: List<Question> = emptyList()
+    val questions: List<Question> = emptyList(),
+    /** 仅目录查询提供，未加载题面时不能用空列表推断题型。 */
+    val subjectiveCount: Int? = null,
 ) {
     companion object {
         const val DOWNLOAD_NOT_DOWNLOADED = "not_downloaded"

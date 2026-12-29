@@ -24,7 +24,7 @@ export const learningRoute = reactive<{
   numericRecordId: number
   position: number
 }>({
-  view: 'study',
+  view: 'library',
   tab: 'papers',
   studyTab: 'overview',
   reciteDomain: 'politics',
@@ -76,8 +76,6 @@ export function readLearningRoute(search = window.location.search): void {
     learningRoute.view = 'contrast'
   } else if (view === 'calc') {
     learningRoute.view = 'calc'
-  } else if (!view && !tab) {
-    learningRoute.view = 'study'
   } else {
     learningRoute.view = 'library'
   }
@@ -110,7 +108,6 @@ export function writeLearningRoute(replace = false): void {
   } else if (learningRoute.view === 'calc') {
     params.set('view', 'calc')
   } else if (learningRoute.view === 'library') {
-    // The bare URL is the study overview; practice is always explicit on refresh.
     params.set('tab', learningRoute.tab)
   }
   const search = params.toString()

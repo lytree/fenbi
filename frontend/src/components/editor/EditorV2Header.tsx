@@ -2,14 +2,15 @@ import { catalogNavigation, editorNavigationOwner, writeNavigation } from '../..
 
 import { computed, defineComponent, h, ref, watch } from 'vue'
 import { editorIcon, editorIconLabel } from './EditorActionIcon'
-import { paperCatalogTree } from '../../features/editor/paper-catalog-tree'
+import { catalogPaperType, paperCatalogTree } from '../../features/editor/paper-catalog-tree'
 import { beginEditorJob, updateEditorJob } from '../../features/editor/editor-jobs'
-import { state, askConfirm, openSet, openTool, currentSheet, markDirty, publish, ui, issueCounts, flushDraft, downloadDraft, publicationProgress, switchMode, toast, listEditorDrafts, restoreEditorDraft, type EditorDraftSummary } from '../../store'
+import { state, askConfirm, openSet, openTool, currentSheet, markDirty, publish, ui, issueCounts, flushDraft, downloadDraft, publicationProgress, switchMode, switchSheet, toast, listEditorDrafts, restoreEditorDraft, type EditorDraftSummary } from '../../store'
 import { showHome } from '../../shared/ui/home-view'
 import { theme, toggleTheme } from '../../shared/ui/theme'
 import { scalePercent, zoomIn, zoomOut, resetScale } from '../../shared/ui/scale'
 import { annotationHref } from '../../features/annotation/annotation-route'
 import DesktopLectureButton from './DesktopLectureButton'
+import { openStudio } from '../../features/lesson/lecture-model'
 import type { PaperSetInfo } from '../../types'
 import type { WorkspaceActions } from '../../features/workspace/workspaces'
 import type { PropType } from 'vue'
@@ -63,6 +64,12 @@ export const PaperContext = defineComponent({
      scope:()=> <SheetBar compact/>,
      actions:()=> <>{p.onWholePreview&&<button class="v2-inline-action wb-whole-preview" title="独立整卷预览（包含本机草稿）" aria-label="整卷预览" onClick={p.onWholePreview} disabled={!currentSheet()}>{editorIcon("expand")}<span>整卷预览</span></button>}<button class="ed-icon-only" title="学习预览" aria-label="学习预览" onClick={p.onPreview} disabled={!state.paper}>{editorIconLabel("eye","学习预览")}</button>{currentSheet()?.serverGid ? <a class="v2-action v4-lecture-link ed-icon-only" aria-label="讲当前卷" href={annotationHref({paperGid:currentSheet()!.serverGid})} target="_blank" rel="noopener noreferrer" title="打开当前已发布试卷的讲题与批注工作台">{editorIconLabel("board","讲当前卷")}</a> : <button class="ed-icon-only" disabled title="请先发布当前试卷" aria-label="讲当前卷">{editorIconLabel("board","讲当前卷")}</button>}{currentSheet()?.serverGid&&<DesktopLectureButton compact paperGid={currentSheet()!.serverGid!}/>}<details class="v2-menu"><summary class="ed-icon-only" title="套卷操作" aria-label="套卷操作">{editorIconLabel("more","套卷操作")}</summary><div class="v2-popup">
        {([['issue','检查'],['completeness','完整度'],['resource','资源'],['version','历史版本'],['dedupe','查重']] as const).map(([k,n])=><button disabled={!state.paper} onClick={e=>{(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');openTool(k)}}>{n}</button>)}
+       <button disabled={!currentSheet()} onClick={()=>{
+         const sheet=currentSheet()
+         if(!sheet)return
+         try{openStudio(sheet,String(state.paper?.id||state.paper?.name)+'/'+state.sheet)}
+         catch(error){toast(error instanceof Error?error.message:'生成讲解失败','err')}
+       }}>生成讲解课件</button>
        {currentSheet()?.serverGid ? <a href={annotationHref({paperGid:currentSheet()!.serverGid})}>试卷批注</a> : <button disabled title="请先发布当前试卷">试卷批注</button>}<button disabled={!state.dirty} onClick={downloadDraft}>下载草稿</button>
      </div></details></>
    }}/>
@@ -107,24 +114,47 @@ export const PaperLibrary=defineComponent({
   const tree=ref<{openMenu:(e:MouseEvent,s:PaperSetInfo)=>void,create:()=>void,refresh:()=>void}>()
   const collapsed=ref(new Set<number>(initial.collapsed))
   watch([query,filter,collapsed],()=>writeNavigation(owner,'catalog',{query:query.value,filter:filter.value,collapsed:[...collapsed.value]}),{flush:'sync'})
-  const catalog=computed(()=>paperCatalogTree(state.sets,filter.value==='archived',query.value,collapsed.value))
+  const catalog=computed(()=>paperCatalogTree(state.sets,filter.value==='archived',query.value,collapsed.value,false,{}))
   function toggle(id:number){const next=new Set(collapsed.value);next.has(id)?next.delete(id):next.add(id);collapsed.value=next}
   function all(expand:boolean){const next=new Set(collapsed.value);for(const id of catalog.value.branches){expand?next.delete(id):next.add(id)}collapsed.value=next}
-  const rows=()=>filter.value==='drafts'?draftRows.value.filter(d=>d.name.toLowerCase().includes(query.value.trim().toLowerCase())).map<CatalogRow>(d=>({id:d.key,name:d.name,description:'保存于 '+new Date(d.savedAt).toLocaleString(),type:d.setId?'套卷草稿':'新建未发布',count:d.sheetCount+' 卷 · '+d.questionCount+' 题',status:'未发布',action:'继续编辑',open:async()=>{if(await restoreEditorDraft(d.key))showHome.value=false}})):catalog.value.rows.map<CatalogRow>(({set:s, level, hasChildren, expanded, inheritedArchive,path,recursivePaperCount,recursiveQuestionCount})=>({
-   id:String(s.id),name:s.title,description:level?path:undefined,type:hasChildren&&!s.paperCount?'套卷目录':'套卷',
-   count:'直属 '+s.paperCount+' 卷 · '+s.questionCount+' 题'+(recursivePaperCount!==s.paperCount||recursiveQuestionCount!==s.questionCount?'；含子级 '+recursivePaperCount+' 卷 · '+recursiveQuestionCount+' 题':''),status:s.archived?'已归档':inheritedArchive?'随父归档':s.editable?'可编辑':'未归组',archived:s.archived||inheritedArchive,action:'编辑',
-   tree:{level,expanded:hasChildren?expanded:undefined,toggle:hasChildren&&!query.value.trim()?()=>toggle(s.id):undefined},
-   disabled:!!s.archived||inheritedArchive||!s.editable,open:async()=>{if(state.paper?.id===s.id||await openSet(s.id))showHome.value=false},
-   menu:inheritedArchive&&!s.archived?undefined:e=>tree.value?.openMenu(e,s)
-  }))
+  const rows=()=>filter.value==='drafts'?draftRows.value.filter(d=>d.name.toLowerCase().includes(query.value.trim().toLowerCase())).map<CatalogRow>(d=>({id:d.key,name:d.name,description:'保存于 '+new Date(d.savedAt).toLocaleString(),type:d.setId?'套卷草稿':'新建未发布',count:d.sheetCount+' 卷 · '+d.questionCount+' 题',status:'未发布',action:'继续编辑',open:async()=>{if(await restoreEditorDraft(d.key))showHome.value=false}})):catalog.value.rows.flatMap<CatalogRow>(n=>{
+    const {set:s,level,hasChildren,expanded,inheritedArchive,path,recursivePaperCount,recursiveQuestionCount}=n
+    const archived=!!s.archived||inheritedArchive
+    const disabled=archived||!s.editable
+    const status=s.archived?'已归档':inheritedArchive?'随父归档':s.editable?'可编辑':'未归组'
+    const open=async(paperId?:number)=>{
+      if(disabled||state.paper?.id!==s.id&&!await openSet(s.id))return
+      if(paperId!==undefined){
+        const index=state.paper?.sheets.findIndex(sheet=>sheet.id===paperId)??-1
+        if(index<0){toast('当前版本中找不到该试卷，请刷新目录','err');return}
+        if(state.sheet!==index)switchSheet(index)
+      }
+      showHome.value=false
+    }
+    const group:CatalogRow={
+      id:String(s.id),name:s.title,description:level?path:undefined,type:hasChildren&&!s.paperCount?'套卷目录':'套卷',
+      count:'直属 '+s.paperCount+' 卷 · '+s.questionCount+' 题'+(recursivePaperCount!==s.paperCount||recursiveQuestionCount!==s.questionCount?'；含子级 '+recursivePaperCount+' 卷 · '+recursiveQuestionCount+' 题':''),
+      status,archived,action:'编辑',disabled,open:()=>open(),
+      tree:{level,expanded:hasChildren?expanded:undefined,toggle:hasChildren&&!query.value.trim()?()=>toggle(s.id):undefined},
+      menu:inheritedArchive&&!s.archived?undefined:e=>tree.value?.openMenu(e,s)
+    }
+    return [group,...n.papers.map<CatalogRow>(paper=>({
+      id:'paper-'+s.id+'-'+paper.id,name:paper.name,type:catalogPaperType(paper)||'试卷',
+      count:paper.questionCount+' 题'+(paper.durationMin?' · '+paper.durationMin+' 分钟':''),
+      status:!archived&&paper.missingAnswers?'缺 '+paper.missingAnswers+' 答案':status,
+      lectureHref:!disabled&&paper.published&&paper.serverGid?annotationHref({paperGid:paper.serverGid}):undefined,
+      studioHref:!disabled&&paper.published&&paper.serverGid?'?tool=lecture&published='+encodeURIComponent(paper.serverGid)+'#lecture/fenbi':undefined,
+      tree:{level:level+1},archived,disabled,action:'编辑试卷',open:()=>open(paper.id)
+    }))]
+  })
   // Keep slot identities explicit: the catalogue rows may be pruned and restored during search.
   return ()=>h('div',{class:'wb-library-route v2-paper-library'},p.statsActive?[
     h(WorkbenchContext,{title:'试卷统计',back:'返回题库',onBack:p.onBackStats}),
     h(WorkbenchPanel,{title:'试卷概览'},{default:()=>h(EditorStats)})
   ]:[
     h(WorkbenchCatalog,{
-      title:'题库',nameLabel:'套卷',description:'按父子套卷组织工作表，打开后进入题目编辑。',
-      rows:rows(),total:filter.value==='drafts'?draftRows.value.length:catalog.value.total,treeMode:filter.value!=='drafts',query:query.value,queryLabel:'搜索套卷',
+      title:'题库',nameLabel:'套卷 / 试卷',description:'按父子套卷组织工作表，打开后进入题目编辑。',
+      rows:rows(),total:filter.value==='drafts'?draftRows.value.length:catalog.value.total+catalog.value.paperTotal,treeMode:filter.value!=='drafts',query:query.value,queryLabel:filter.value==='drafts'?'搜索草稿':'搜索套卷或试卷',
       onQuery:(v:string)=>query.value=v,filter:filter.value,filters:[{value:'all',label:'全部套卷'},{value:'archived',label:'归档列表'},{value:'drafts',label:'本机草稿'}],
       onFilter:(v:string)=>{if(v==='drafts'){flushDraft();draftRows.value=listEditorDrafts()}filter.value=v}
     },{

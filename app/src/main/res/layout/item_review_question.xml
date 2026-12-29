@@ -19,12 +19,25 @@
         style="@style/FbRowSub"
         tools:text="常识判断 · 复习中" />
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+    <CheckBox
+        android:id="@+id/selectQuestion"
+        android:visibility="gone"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:layout_height="48dp"
+        android:text="选入重练"
+        android:textColor="@color/fb_text_secondary" />
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnAction"
         style="@style/FbTextButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/fb_space_4"
-        android:minHeight="44dp"
+        android:minHeight="48dp"
         android:text="不再复习" />
+    </LinearLayout>
 </LinearLayout>

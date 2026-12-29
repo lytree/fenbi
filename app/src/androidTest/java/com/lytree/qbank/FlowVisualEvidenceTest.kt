@@ -10,7 +10,6 @@ import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.AnswerResult
@@ -69,11 +68,10 @@ class FlowVisualEvidenceTest {
 
         device.pressBack()
         Thread.sleep(400)
-        instrumentation.startActivitySync(
+        val home = instrumentation.startActivitySync(
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-        Thread.sleep(1000)
-        device.findObject(By.res(UiTestSync.targetPackage, "segReview")).click()
+        ) as MainActivity
+        instrumentation.runOnMainSync { home.openReview() }
         Thread.sleep(1200)
         screenshot("$screen-review")
     }

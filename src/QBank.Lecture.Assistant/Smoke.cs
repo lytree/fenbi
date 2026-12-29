@@ -39,8 +39,8 @@ internal static class Smoke
         {
             var legacy=Path.Combine(output,"legacy.native-ink-v2.enc");File.WriteAllText(legacy,"legacy untouched");
             var light=QBank.Desktop.DesktopPalette.Light;var dark=QBank.Desktop.DesktopPalette.DarkMode;
-            Require(light.Accent==0x654E92&&light.Canvas==0xF2F2F6&&dark.Accent==0xC7B8E8&&dark.Surface==0x242429,"learner native palettes match shared light and dark design",log);
-            Require(Contrast(light.ButtonPrimary,light.ButtonForeground)>=4.5&&Contrast(dark.ButtonPrimary,dark.ButtonForeground)>=4.5,"native lavender action contrast AA",log);
+            Require(light.Accent==0x0062CE&&light.Canvas==0xF2F2F7&&dark.Accent==0x8FC4FF&&dark.Surface==0x2C2C2E,"learner native palettes match shared light and dark design",log);
+            Require(Contrast(light.ButtonPrimary,light.ButtonForeground)>=4.5&&Contrast(dark.ButtonPrimary,dark.ButtonForeground)>=4.5,"native blue action contrast AA",log);
  Require(Contrast(light.Accent,light.OnAccent)>=4.5&&Contrast(dark.Accent,dark.OnAccent)>=4.5&&Contrast(light.Text,light.Surface)>=4.5&&Contrast(dark.Text,dark.Surface)>=4.5,"native primary and text contrast AA",log);
             var book=new InkBook();var p=book.Page(1);var stroke=new InkStroke(0xff123456,.006f,[new(.1f,.1f),new(.9f,.8f)]);
             Require(p.Add(stroke)&&p.CanUndo&&!p.CanRedo,"ink lives in memory",log);
@@ -99,7 +99,7 @@ internal static class Smoke
                 Require(!w.IsVisible,"resident starts without a launcher or settings page",log);
                 Require(w.ControlHandle("path")==0&&w.ControlHandle("open")==0&&w.ControlHandle("login")==0&&w.ControlHandle("fallbacksettings")==0,"no file loading or settings UI",log);
                 Require(!state.ProbeForeground(w.Handle,true)&&!state.Connected.Value,"non Office foreground never attaches or starts Office",log);
-                Require(state.Tray!=null&&state.Tray.MenuCountTest()==4,"actual tray contains resume pause exit only",log);
+                Require(state.Tray!=null&&state.Tray.MenuCountTest()==7,"tray includes timer controls",log);
                 log.Add("Shell notification icon registered="+state.Tray!.Available);
                 state.Tray.InvokeTest(NativeTray.Hide);
                 Require(state.WatchingPaused,"tray pauses detection",log);
@@ -129,6 +129,8 @@ internal static class Smoke
                 state.TestExpireTimer();Require(state.Clock.Value=="00:00"&&state.ClockEnded.Value&&!state.TimerRunning,"timer reaches zero and latches",log);
                 state.Tick();state.Tick();Require(state.Clock.Value=="00:00"&&state.ClockEnded.Value,"timer zero survives refresh",log);
                 state.TimerReset();Require(state.Clock.Value=="15:00"&&!state.ClockEnded.Value,"timer reset",log);
+                state.Tray.InvokeTest(NativeTray.ToggleClock);Require(state.TimerRunning,"tray starts timer",log);
+                state.Tray.InvokeTest(NativeTray.ResetClock);Require(!state.TimerRunning&&state.Clock.Value=="15:00","tray resets timer",log);
                 state.SetPenThickness(InkMode.Pen,2);state.SetPenColor(0xff2563eb);
                 Require(state.PenThickness.Value==2&&state.HighlighterThickness.Value==1&&state.PenColor.Value==0xff2563eb,"pen color and width independent",log);
                 state.SetPenThickness(InkMode.Highlighter,0);Require(state.PenThickness.Value==2&&state.HighlighterThickness.Value==0&&state.PenColor.Value==0xff2563eb,"highlighter width independent",log);
