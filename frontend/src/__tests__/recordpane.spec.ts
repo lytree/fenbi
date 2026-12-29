@@ -135,3 +135,33 @@ describe('练习记录详情的资料题', () => {
     wrapper.unmount()
   })
 })
+
+it('汇总不把未答、部分正确或待评计为答错', async () => {
+  const records = [
+    { ...RECORD, id: 1, answers: undefined, total: 20, answered: 1, correct: 0 },
+    { ...RECORD, id: 2, answers: undefined, total: 20, answered: 2, correct: 1, partial: 1 },
+    { ...RECORD, id: 3, answers: undefined, pendingReview: 1 },
+  ]
+  vi.stubGlobal('fetch', vi.fn(async () => json({ records, total: records.length })))
+  const wrapper = mount(RecordsPane)
+  await flushPromises()
+  const stats = wrapper.findAll('.rec-stats').map(el => el.text())
+  expect(stats).toEqual(expect.arrayContaining([
+    expect.stringContaining('答错1题正确率0%'),
+    expect.stringContaining('答错0题正确率50%'),
+    expect.stringContaining('答错—正确率—'),
+  ]))
+  wrapper.unmount()
+})
+
+it('详情和题型正确率仅统计已作答且已判分的题目', async () => {
+  const answers = [A(1), A(2, { userAnswer: '', correct: false }), A(3, { pending: true, correct: false })]
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => String(input).startsWith('/api/records')
+    ? json({ records: [RECORD], total: 1 })
+    : json({ ...RECORD, answers, correct: 1, answered: 2 })))
+  const wrapper = mount(RecordsPane, { props: { initialRecordId: 7 } })
+  await flushPromises()
+  expect(wrapper.find('.rec-stats').text()).toContain('答错0题正确率100%')
+  expect(wrapper.find('.exam-card').text()).toContain('100%')
+  wrapper.unmount()
+})
