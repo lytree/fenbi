@@ -215,8 +215,8 @@ export default defineComponent({
 
     onMounted(async () => {
       // 独立批注台不加载题库草稿/同步轮询，避免与正在编辑的内容互相干扰。
-      if (readAnnotationQuery()) return
       initTheme()
+      if (readAnnotationQuery()) return
       initScale()
       window.addEventListener('keydown', onKeydown)
       window.addEventListener('beforeunload', onBeforeUnload)

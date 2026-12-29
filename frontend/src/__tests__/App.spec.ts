@@ -1403,3 +1403,20 @@ it('三模块目录共用紧凑工具栏，Fenbi 标志进入统计并可返回'
    expect(app.get('.wb-task-catalog .wb-list-tools').text()).toContain('全部作业')
  }finally{app.unmount()}
 })
+
+it('独立批注台沿用已保存的深浅主题，而不启动编辑器草稿同步', async () => {
+  history.replaceState(null, '', '?annotation=1&paperGid=qa-paper')
+  localStorage.setItem('fenbi.lan-editor.theme', 'dark')
+  document.documentElement.dataset.theme = 'light'
+  const wrapper = mount(App, { global: { stubs: { AnnotationWorkbench: true } } })
+  try {
+    await flushPromises()
+    expect(wrapper.find('annotation-workbench-stub').exists()).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount()
+    document.documentElement.dataset.theme = 'light'
+    history.replaceState(null, '', '?view=editor')
+  }
+})
