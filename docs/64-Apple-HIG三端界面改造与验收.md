@@ -77,3 +77,15 @@
 - Android 目录专项 7/7，最终完整 JVM 511/511（118 suites、0 失败/错误/跳过）、Debug 构建和 AndroidTest Kotlin 编译通过。Web 目录专项 24/24、TypeScript 和硬编码守卫通过；实际 Edge 合成题库 390/1440 × 双主题 4/4，验证目录折叠、缩进、搜索、进度与继续入口、无横溢及异常、零外部/业务请求。MuMu1 真实设备验收仍待后续，未操作 MuMu0、未部署正式 8787。
 
 - v1.12.4 最终 Web 全量：846 passed / 1 既有 skipped，123 文件通过，1 个跳过。最终 Web TypeScript / 双端硬编码守卫与 Vite 独立输出构建通过；两端合成 Edge 选项 8/8、目录 4/4。Android 最终 511/511、Debug 构建、本轮 AndroidTest Kotlin 编译均通过；新版本正式发布由 GitHub Release 流水线验证，未直接替换本机正式服务。
+
+
+## 2026-12-30 05:30 任务二 · 第一阶段
+
+基线 V1.X 2e625b5，独立本地分支 qa/v1x-380-109。仅改仪器测试和验收记录，保留 v1.12.4 正式版本。本节所有路径相对项目根目录，原始证据在本机 .screenshots/qa380/。
+
+- CI #380 两处失败在全新 Android 14 API 34 x86_64 Pixel 4 AVD 复现，qa380-before.txt 为 2/2 失败。分屏深色正确徽标实际 #286E61，原断言 #9AD5AC。记录分页在启动时断言 nav_records，尚未进入记录页。149d535 将正确、错误徽标改验 #286E61、#A03E49 和白字，保留透明行、正文、材料和滚动检查。分页经底栏进入学习，点击 segRecords，等待 RecordAdapter，核验首批 20 条和尾行，再滑动追加，合成时间固定当日中午。未改试卷首屏和业务分页。
+- 两类定向 API 34 5/5（qa380-target.txt）。MuMuManager 确认 index 1、is_main=false、Fenbi-QA-AutoAdvance、127.0.0.1:16416。隔离副本仅调整 applicationId 为 com.lytree.qbank.qa380，MuMu1 Android 15 两类 5/5（mumu1.json、mumu1.txt）。已关闭本轮启动的 MuMu1，未操作 MuMu0。独立 API 34 视觉测试另跑 2/2（visual.txt）。
+- Pixel 4 直接运行仪器时，首轮百题切换 P95 522 ms，单独复跑 269 ms，后续全量 251、468 ms。两次超出 300 ms，未放宽门槛。第二轮另复现 DraftStrictModeTest 在已保存单题模式下等待多题顶部交卷按钮超时。7b3e76b 显式启用多题，结束恢复原偏好，原 5000 字及交卷断言保留。单测 1/1，browse-before.txt 与 browse-after.txt 均为 false。
+- 最终在全新 Pixel 5 API 34 default x86_64，1080×2340、关闭动画，单设备运行 gradlew.bat --offline --no-daemon --stacktrace connectedDebugAndroidTest，3m27s 成功。TEST-fenbiQA380Pixel5(AVD) - 14-_app-.xml 按类名和方法去重 148 项，82 通过、66 原有条件跳过、0 失败、0 错误。目标两类及草稿共 6 项无跳过。按 XML 计数，Gradle 控制台显示 214。pixel5-runner.log 百题 P50 83 ms、P95 265 ms、最大 545 ms，strictViolations=0。先前性能波动仍需跟踪，未重跑远程 CI。
+- Edge 工程组件学习选项 8/8、目录 4/4，390 和 1440 双主题，详见 qa380-edge.txt、qa380-catalog.txt。附加截图库运行一次在选中等待处失败，增加截图脚本等待后复测 8/8（actual-badge.log、actual-badge2.log）。未改工程业务和原测试脚本。
+- [109 个唯一 ID 与源码入口、逐页证据和局部像素差值](64-fenbi-109.md)。完整同条件整页通过 0、确认待修 0、未实测 109。设计双主题 218 张，实际 Android 19 张、Edge 组件 12 张及徽标裁图 12 张。现有数据只支持局部结论。仍需统一题目、尺寸、主题、字号和 DPI，补全真实业务导航、WebView2、Win32 WPS/Office、管理端和逐页差分。未触碰正式 8787、正式数据库、付费 AI 或模板增量。
