@@ -16,7 +16,8 @@ internal sealed unsafe partial class NativeWindow : IDisposable
 {
     const uint WM_APP=0x8000, WS_CHILD=0x40000000, WS_VISIBLE=0x10000000;
     // Per-pixel composition for the floating strip lives in NativeStrip.cs.
-    static readonly DesktopPalette Palette=DesktopPalette.Current;
+    // Explicit QA-only theme capture; normal launches always follow Windows.
+    static readonly DesktopPalette Palette=Program.SmokeArgs?.FirstOrDefault()=="--smoke-office-evidence-light"?DesktopPalette.Light:DesktopPalette.Current;
     static readonly uint ButtonPrimary=DesktopPalette.Bgr(Palette.ButtonPrimary), ButtonHover=DesktopPalette.Bgr(Palette.ButtonHover), ButtonPressed=DesktopPalette.Bgr(Palette.ButtonPressed), ButtonForeground=DesktopPalette.Bgr(Palette.ButtonForeground), ButtonOutline=DesktopPalette.Bgr(Palette.ButtonOutline);
     static readonly uint Bg=DesktopPalette.Bgr(Palette.Canvas), Surface=DesktopPalette.Bgr(Palette.Surface),
         Ink=DesktopPalette.Bgr(Palette.Text), Accent=DesktopPalette.Bgr(Palette.Accent), Border=DesktopPalette.Bgr(Palette.Border),
@@ -277,6 +278,42 @@ internal sealed unsafe partial class NativeWindow : IDisposable
         var screen=GetDC(0);var dc=CreateCompatibleDC(screen);var bitmap=CreateCompatibleBitmap(screen,w,h);var old=SelectObject(dc,bitmap);
         try{ShowWindow(Handle,4);UpdateWindow(Handle);PrintWindow(Handle,dc,0);SendMessageW(Handle,0x0317,dc,0x1e);if(GdipCreateBitmapFromHBITMAP(bitmap,0,out var image)==0){try{var png=new Guid("557cf406-1a04-11d3-9a73-0000f81ef32e");GdipSaveImageToFile(image,output,ref png,0);}finally{GdipDisposeImage(image);}}}
         finally{SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(0,screen);}
+    }
+    // Capture the real synthetic fullscreen composite only when every probe is
+    // owned by the confirmed presentation or this QA process, never the desktop.
+    internal static bool CaptureShowForTest(nint show,string output)
+    {
+        if(show==0||!QBank.Lecture.PptWindows.IsLikelyShowWindow(show)||!NativeUi.Relevant(show)||!GetWindowRect(show,out var r)||!GdiReady())return false;
+        uint presentation=NativeUi.ProcessOf(show),self=(uint)Environment.ProcessId;
+        bool Safe()
+        {
+            if(!NativeUi.Relevant(show))return false;
+            for(int y=r.T+4;y<r.B;y+=96)for(int x=r.L+4;x<r.R;x+=96){uint pid=NativeUi.ProcessOf(ScreenWindowFromPoint(new Pt{X=x,Y=y}));if(pid!=presentation&&pid!=self)return false;}
+            return true;
+        }
+        int w=r.R-r.L,h=r.B-r.T;if(w<100||h<100||w>7680||h>4320||!Safe())return false;
+        var screen=GetDC(0);var dc=CreateCompatibleDC(screen);var bitmap=CreateCompatibleBitmap(screen,w,h);var old=SelectObject(dc,bitmap);
+        try{
+            if(!BitBltScreen(dc,0,0,w,h,screen,r.L,r.T,0x40CC0020)||!Safe())return false;
+            if(GdipCreateBitmapFromHBITMAP(bitmap,0,out var image)!=0)return false;
+            try{var png=new Guid("557cf406-1a04-11d3-9a73-0000f81ef32e");return GdipSaveImageToFile(image,output,ref png,0)==0;}
+            finally{GdipDisposeImage(image);}
+        }finally{SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(0,screen);}
+    }
+    [DllImport("user32.dll",EntryPoint="WindowFromPoint")]static extern nint ScreenWindowFromPoint(Pt point);
+    [DllImport("gdi32.dll",EntryPoint="BitBlt")]static extern bool BitBltScreen(nint dest,int x,int y,int w,int h,nint source,int sx,int sy,uint op);
+    // Capture only an explicitly identified, visible popup created by this QA process.
+    internal static bool CapturePopupForTest(nint popup,string output)
+    {
+        if(popup==0||NativeUi.ProcessOf(popup)!=(uint)Environment.ProcessId||!IsWindowVisible(popup)||!GdiReady()||!GetWindowRect(popup,out var r))return false;
+        int w=r.R-r.L,h=r.B-r.T;if(w<10||h<10||w>1600||h>1600)return false;
+        var screen=GetDC(0);var dc=CreateCompatibleDC(screen);var bitmap=CreateCompatibleBitmap(screen,w,h);var old=SelectObject(dc,bitmap);
+        try{
+            if(!PrintWindow(popup,dc,0))return false;
+            if(GdipCreateBitmapFromHBITMAP(bitmap,0,out var image)!=0)return false;
+            try{var png=new Guid("557cf406-1a04-11d3-9a73-0000f81ef32e");return GdipSaveImageToFile(image,output,ref png,0)==0;}
+            finally{GdipDisposeImage(image);}
+        }finally{SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(0,screen);}
     }
     internal nint ControlHandle(string key)=>controls.TryGetValue(key,out var c)?c.H:0; internal bool ClickTest(string key){var h=ControlHandle(key);if(h==0)return false;SendMessageW(h,0xF5,0,0);Refresh();return true;} internal bool EditTest(string key,string value){var h=ControlHandle(key);return h!=0&&SetWindowTextW(h,value);} internal bool MaskedTest(string key)=>ControlHandle(key)!=0&&(GetWindowLongPtrW(ControlHandle(key),-16).ToInt64()&0x20)!=0; internal bool HoverTest(string key){var h=ControlHandle(key);if(h==0||!handles.TryGetValue(h,out var c))return false;SendMessageW(h,0x0200,0,0);bool entered=c.Hovered;SendMessageW(h,0x02A3,0,0);return entered&&!c.Hovered;} internal string KindTest(string key)=>controls.TryGetValue(key,out var c)?c.Item.Kind:""; internal void CloseTest()=>SendMessageW(Handle,0x10,0,0); internal void TraySelectTest()=>SendMessageW(Handle,NativeTray.Callback,0,0x203); internal void ResetScroll(){scroll=0;Schedule();}
     [StructLayout(LayoutKind.Sequential)]struct MouseTracking{public uint Size,Flags;public nint Hwnd;public uint HoverTime;}
