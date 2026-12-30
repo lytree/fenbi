@@ -3,7 +3,7 @@ import {
   computed, defineComponent, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch,
 } from 'vue'
 import type { Question } from '../../types'
-import { currentQuestions, focusQuestion, state, TYPE_LABEL } from '../../features/editor/paper-store'
+import { currentQuestions, currentSheet, focusQuestion, state, TYPE_LABEL } from '../../features/editor/paper-store'
 import { renderStem } from '../../shared/render/markdown'
 import { chapterHtml, chaptersOf, optionListHtml, writeZoneHtml } from '../../shared/render/qview'
 import { useSplitGroup } from '../../shared/ui/splitpane'
@@ -111,7 +111,7 @@ export default defineComponent({
       <>
         {!props.standalone && loadServerSession() && (currentPaperGid() ? (
           <div class="paper-print-entry">
-            <button class="ghost sm" onClick={() => openPaperExport(currentPaperGid(), state.paper?.name || '整卷')}>
+            <button class="ghost sm" onClick={() => openPaperExport(currentPaperGid(), currentSheet()?.name || state.paper?.name || '整卷')}>
               A4 打印 / PDF（已发布版）
             </button>
             {state.dirty && <span role="status">打印不含未发布的修改</span>}
