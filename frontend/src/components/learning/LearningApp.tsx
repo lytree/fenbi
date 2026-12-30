@@ -31,7 +31,7 @@ import ContrastStudy from './ContrastStudy'
 import {contrastApi,sameOriginSession,supportsContrast} from '../../features/learning/contrast-study'
 import LearningExam from './LearningExam'
 import EssayCatalogPreview from '../editor/EssayCatalogPreview'
-import {essayCapability} from '../../features/learning/essay-client'
+import {essayCapability,essayPublishedPaperIds} from '../../features/learning/essay-client'
 import LearningReport from './LearningReport'
 
 import FullView from '../layout/FullView'
@@ -86,6 +86,8 @@ export default defineComponent({
     const paceEnabled=ref(false)
     const contrastEnabled=ref(false),contrastChecked=ref(false)
     const essayEnabled=ref(false),essayChecked=ref(false)
+    const essayPapers=ref<Set<string>>(new Set())
+    let essayRequestGeneration=0
     const paceSetup=ref<{questions:Question[];title:string;options:LearningStartOptions&{paceRequested?:boolean;durationMin?:number}}>()
     let paceRetryTimer:number|undefined
 
@@ -96,8 +98,14 @@ export default defineComponent({
       refreshRecovery()
       const namedSession = loadServerSession()
       if (namedSession) {void registerLearningClient(namedSession).catch(() => {});void paceCapability(namedSession).then(supported=>paceEnabled.value=supported)}
-      essayEnabled.value=false;essayChecked.value=false
-      if(namedSession)void essayCapability(namedSession).then(c=>{if(loadServerSession()?.token===namedSession.token)essayEnabled.value=!!c}).finally(()=>essayChecked.value=true)
+      essayEnabled.value=false;essayChecked.value=false;essayPapers.value=new Set()
+      const essayGeneration=++essayRequestGeneration
+      const currentEssaySession=()=>{const current=loadServerSession();return essayGeneration===essayRequestGeneration&&current?.token===namedSession?.token&&current?.baseUrl===namedSession?.baseUrl&&current?.accountId===namedSession?.accountId}
+      if(namedSession)void essayCapability(namedSession).then(async c=>{
+        if(!currentEssaySession())return
+        essayEnabled.value=!!c
+        if(c){const ids=await essayPublishedPaperIds(namedSession);if(currentEssaySession())essayPapers.value=ids}
+      }).finally(()=>{if(currentEssaySession())essayChecked.value=true})
       else essayChecked.value=true
       contrastEnabled.value=false;contrastChecked.value=false
       const contrastSession=sameOriginSession()
@@ -337,6 +345,8 @@ export default defineComponent({
                 onResumeRecord={(record) => resumeRecord(record, 'resume')}
                 onPracticeRecord={(record) => resumeRecord(record, 'practice')}
                 paceAvailable={paceEnabled.value}
+                essayPaperGids={essayPapers.value}
+                onOpenEssay={(paperGid:string)=>openLearningEssay("",false,paperGid)}
                 onTabChange={openLearningLibrary}
               />
             ) : null}
@@ -362,7 +372,7 @@ export default defineComponent({
               />
             ) : null}
             {learningRoute.view==='contrast'?(contrastEnabled.value?<ContrastStudy enabled={true} recommendation={contrastRecommendation.value}/>:<div class="learning-empty" role="status"><h2>{contrastChecked.value?'当前服务尚未开放实词辨析':'正在检查服务能力'}</h2><button class="ghost" onClick={()=>openLearningReciteDirectory()}>返回背诵目录</button></div>):null}
-            {learningRoute.view==='essay'?(essayEnabled.value?<EssayCatalogPreview access="client" initialRecordGid={learningRoute.recordGid} onRecordChange={(id:string)=>openLearningEssay(id)}/>:<div class="learning-empty" role="status"><h2>{essayChecked.value?'当前服务尚未开放申论训练':'正在检查申论服务能力'}</h2><button class="ghost" onClick={()=>openLearningLibrary('papers')}>返回练习</button></div>):null}
+            {learningRoute.view==='essay'?(essayEnabled.value?<EssayCatalogPreview access="client" initialRecordGid={learningRoute.recordGid} initialPaperGid={learningRoute.essayPaperGid} onRecordChange={(id:string)=>openLearningEssay(id,false,learningRoute.essayPaperGid)}/>:<div class="learning-empty" role="status"><h2>{essayChecked.value?'当前服务尚未开放申论训练':'正在检查申论服务能力'}</h2><button class="ghost" onClick={()=>openLearningLibrary('papers')}>返回练习</button></div>):null}
             {learningRoute.view === 'calc' ? (
               <LearningCalc embeddedNavigation />
             ) : null}

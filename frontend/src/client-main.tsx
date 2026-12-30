@@ -27,6 +27,7 @@ async function bootstrap() {
   }
   const session = await ensureClientSession()
   if (!session && !loadServerSession()) {
+    initTheme()
     document.title = '登录 · 题库学习端'
     createApp(ServerLogin, { productName: '题库学习端' }).mount('#app')
     return

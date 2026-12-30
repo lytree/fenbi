@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.lytree.qbank.R
 import com.lytree.qbank.data.cloud.CloudSync
+import com.lytree.qbank.data.cloud.EssayLearningClient
 import com.lytree.qbank.data.db.PaperSet
 import com.lytree.qbank.data.db.QBankDb
 import com.lytree.qbank.data.model.Paper
@@ -28,6 +29,7 @@ import com.lytree.qbank.data.offline.PaperDownloads
 import com.lytree.qbank.databinding.FragmentListBinding
 import com.lytree.qbank.engine.SessionPreset
 import com.lytree.qbank.ui.ExamActivity
+import com.lytree.qbank.ui.essay.EssayLearningActivity
 import com.lytree.qbank.ui.MainActivity
 import com.lytree.qbank.ui.widget.FbDialog
 import com.lytree.qbank.ui.Refreshable
@@ -640,17 +642,24 @@ class PaperListFragment : Fragment(), Refreshable {
      */
     private fun showPaperMetaActions(paper: Paper) {
         viewLifecycleOwner.lifecycleScope.launch {
-            val privateAvailable=withContext(Dispatchers.IO) {
-                val context=requireContext();val s=CloudSync.load(context)
-                if(s==null||!paper.isLocallyUsable||paper.gid.isBlank()) false else runCatching {
+            val context=requireContext()
+            val s=CloudSync.load(context)
+            val (privateAvailable,essayAvailable)=withContext(Dispatchers.IO) {
+                val privateAvailable=if(s==null||!paper.isLocallyUsable||paper.gid.isBlank()) false else runCatching {
                     val full=db.getPaper(paper.id)
                     full!=null && com.lytree.qbank.data.ai.PrivateMixedPracticeRules.supports(full.questions,com.lytree.qbank.data.ai.PrivatePaperPracticeClient(context).capability(s),com.lytree.qbank.data.ai.PrivateMixedPracticeRules.enabled(context))
                 }.getOrDefault(false)
+                // 只信中心当前账号的已发布申论配置；旧中心/失败不显示入口。
+                val essayAvailable=if(s==null||paper.gid.isBlank()||(paper.profile.name!="SHENLUN"&&(paper.subjectiveCount?:0)==0)) false else try{
+                    val client=EssayLearningClient(context)
+                    client.capability(s)&&client.catalog(s).papers.any{it.gid==paper.gid}
+                }catch(e:CancellationException){throw e}catch(_:Exception){false}
+                privateAvailable to essayAvailable
             }
-            if(isAdded && _binding!=null) showPaperMetaActions(paper,privateAvailable)
+            if(isAdded && _binding!=null && CloudSync.load(context)==s) showPaperMetaActions(paper,privateAvailable,essayAvailable)
         }
     }
-    private fun showPaperMetaActions(paper:Paper,privateAvailable:Boolean) {
+    private fun showPaperMetaActions(paper:Paper,privateAvailable:Boolean,essayAvailable:Boolean) {
         val actions = arrayOf(
             "随机顺序开考（打乱大题 / 材料组）",
             "打印版（A4 / PDF）",
@@ -660,7 +669,10 @@ class PaperListFragment : Fragment(), Refreshable {
             "改考试年份（${paper.examYear.ifBlank { "未填" }}）",
             "改考试地区（${paper.examRegion.ifBlank { "未填" }}）",
             if (paper.isLocallyUsable) "试卷详情 · 按题型预览" else "下载后预览试卷",
-        ) + if(privateAvailable) arrayOf("纸质答卷练习（不限时）") else emptyArray()
+        ) + (if(privateAvailable) arrayOf("纸质答卷练习（不限时）") else emptyArray()) +
+            (if(essayAvailable) arrayOf("申论训练（严格计时）") else emptyArray())
+        val privateIndex=if(privateAvailable)8 else -1
+        val essayIndex=if(essayAvailable)8+(if(privateAvailable)1 else 0) else -1
         FbDialog.list(requireContext(), title = paper.name, items = actions) { index ->
             when (index) {
                 0 -> startExam(paper.id, paper.name, order = "random")
@@ -696,7 +708,8 @@ class PaperListFragment : Fragment(), Refreshable {
                         .putExtra(PaperDetailActivity.EXTRA_PAPER_ID, paper.id)
                         .putExtra(PaperDetailActivity.EXTRA_PAPER_NAME, paper.name)
                 )
-                8 -> if(privateAvailable) startActivity(Intent(requireContext(),PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.PAPER,paper.id))
+                privateIndex -> if(privateAvailable) startActivity(Intent(requireContext(),PrivatePaperPracticeActivity::class.java).putExtra(PrivatePaperPracticeActivity.PAPER,paper.id))
+                essayIndex -> if(essayAvailable) startActivity(Intent(requireContext(),EssayLearningActivity::class.java).putExtra(EssayLearningActivity.PAPER,paper.gid))
             }
         }
     }

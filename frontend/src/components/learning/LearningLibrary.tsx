@@ -47,6 +47,8 @@ export default defineComponent({
     initialTab: { type: String as PropType<LibraryTab>, default: 'papers' },
     embeddedNavigation: Boolean,
     paceAvailable:Boolean,
+    essayPaperGids: { type: Object as PropType<ReadonlySet<string>>, default: () => new Set<string>() },
+    onOpenEssay: Function as PropType<(paperGid:string)=>void>,
     onOpenRecord: { type: Function as PropType<(gid: string, position?: number) => void>, required: true },
     onStart: {
       type: Function as PropType<(questions: Question[], title: string, options: {
@@ -573,6 +575,7 @@ export default defineComponent({
           {privatePracticeAvailable.value&&record?.status!=='ongoing'&&p.serverGid&&!!p.subjectiveCount&&
             <button class="ghost" disabled={disabled} onClick={()=>void openPaper(setId,p,'private')}>纸质答卷练习（不限时）</button>}
           {props.paceAvailable&&<button class="ghost" disabled={disabled} onClick={()=>void openPaper(setId,p,'pace')}>模块控时</button>}
+          {p.serverGid&&props.essayPaperGids.has(p.serverGid)&&props.onOpenEssay&&<button class="ghost learner-icon-button" title="申论训练（严格计时）" aria-label="申论训练（严格计时）" disabled={disabled} onClick={()=>props.onOpenEssay?.(p.serverGid!)}><LearnerIconLabel name="clock" label="严格计时"/></button>}
         </div>
         {expanded&&structure(p)}
       </article>

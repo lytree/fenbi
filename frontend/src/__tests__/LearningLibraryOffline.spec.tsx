@@ -59,6 +59,19 @@ describe('LearningLibrary 离线试卷下载', () => {
     mocks.enqueuePaperDownload.mockResolvedValue([])
     mocks.enqueueGroupDownload.mockResolvedValue([])
   })
+  it('只为已发布申论卷显示行内严格计时，普通卷按钮保持可用',async()=>{
+    const onOpenEssay=vi.fn()
+    const wrapper=mount(LearningLibrary,{props:{initialTab:'papers',onOpenRecord:vi.fn(),onStart:vi.fn(),essayPaperGids:new Set(['pg-2']),onOpenEssay}})
+    await flushPromises()
+    const row=wrapper.findAll('.ll-paper-card').find(r=>r.text().includes('申论卷'))!
+    expect(row).toBeDefined()
+    await row.get('button[aria-label="申论训练（严格计时）"]').trigger('click')
+    expect(onOpenEssay).toHaveBeenCalledWith('pg-2')
+    expect(wrapper.findAll('button[aria-label="申论训练（严格计时）"]')).toHaveLength(1)
+    await wrapper.setProps({essayPaperGids:new Set()})
+    expect(wrapper.find('button[aria-label="申论训练（严格计时）"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
   it('可以切换题库组', async () => {
     const wrapper = mountLibrary()
     mocks.openClientSet.mockResolvedValue(true)

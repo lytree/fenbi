@@ -34,6 +34,8 @@ class EssayLearningActivity:AppCompatActivity(){
     private var snapshot:EssayLearningClient.Snapshot?=null
     private var gid=""
     private var selected=""
+    private var requestedPaper=""
+    private var openRequestedMode=false
     private var busy=false
     private var polling=false
     private var online=false
@@ -51,7 +53,7 @@ class EssayLearningActivity:AppCompatActivity(){
     private val storageLock=Any()
     private val handler=Handler(Looper.getMainLooper())
     private val storeRunnable=Runnable{persistCurrentMessage()}
-    companion object{const val RECORD="essay_record_gid"}
+    companion object{const val RECORD="essay_record_gid";const val PAPER="essay_paper_gid"}
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         b=ActivityEssayLearningBinding.inflate(layoutInflater);setContentView(b.root);b.bottomBar.applyNavBarBottomPadding()
@@ -76,6 +78,7 @@ class EssayLearningActivity:AppCompatActivity(){
         if(active==null||active.accountId.isNullOrBlank()){status("请连接并登录中心后使用申论专用训练",true);b.refresh.isEnabled=false;return}
         session=active;journal=EssayLocalJournal(this,session);initialized=true
         gid=state?.getString(RECORD)?:intent.getStringExtra(RECORD).orEmpty();selected=state?.getString("question").orEmpty()
+        requestedPaper=state?.getString(PAPER)?:intent.getStringExtra(PAPER).orEmpty();openRequestedMode=state==null&&requestedPaper.isNotBlank()&&gid.isBlank()
         if(gid.isBlank())loadCatalog()else openAttempt(gid)
         lifecycleScope.launch{
             while(isActive){delay(250);if(!showingCatalog)updateControls()}
@@ -84,7 +87,7 @@ class EssayLearningActivity:AppCompatActivity(){
             while(isActive){delay(2000);if(!showingCatalog&&snapshot?.attempt?.submitted!=true&&lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))refreshSnapshot(false)}
         }
     }
-    override fun onSaveInstanceState(out:Bundle){out.putString(RECORD,gid);out.putString("question",selected);super.onSaveInstanceState(out)}
+    override fun onSaveInstanceState(out:Bundle){out.putString(RECORD,gid);out.putString(PAPER,requestedPaper);out.putString("question",selected);super.onSaveInstanceState(out)}
     override fun onResume(){super.onResume();if(initialized&&!showingCatalog)lifecycleScope.launch{refreshOriginalLocal();refreshSnapshot(false)}}
     override fun onPause(){super.onPause();handler.removeCallbacks(storeRunnable);persistCurrentMessage()}
     override fun onDestroy(){handler.removeCallbacks(storeRunnable);super.onDestroy()}
@@ -109,6 +112,13 @@ class EssayLearningActivity:AppCompatActivity(){
             val pending=withContext(Dispatchers.IO){journal.pendingStart()}
             renderCatalog(stat,pending,EssayStudyToolsActivity.enabled(this)&&api.recitationQueueCapability(session))
             online=true;status("专用训练由中心收件及计时；普通题库记录不参与")
+            if(openRequestedMode){
+                openRequestedMode=false
+                if(pending==null){
+                    val requested=catalog?.papers?.find{it.gid==requestedPaper}
+                    if(requested!=null)chooseMode(requested)else status("所选试卷的申论配置已不可用，请刷新目录",true)
+                }
+            }
         }
     }
     private fun renderCatalog(stat:org.json.JSONObject?,pending:EssayLearningClient.Start?,dueQueue:Boolean){
@@ -126,7 +136,7 @@ class EssayLearningActivity:AppCompatActivity(){
         if(pending!=null)row("核对上次未确认启动","使用同一启动标识，不会重复建卷"){start(pending)}
         if(dueQueue)row("申论到期复习","仅已交卷专用摘录"){openStudyTools(EssayStudyToolsActivity.QUEUE)}
         section("已发布申论试卷")
-        val papers=catalog?.papers.orEmpty()
+        val papers=catalog?.papers.orEmpty().sortedBy{if(it.gid==requestedPaper)0 else 1}
         if(papers.isEmpty())b.catalog.addView(TextView(this).apply{text="暂无已发布申论配置";setTextColor(getColor(R.color.fb_text_secondary))})
         papers.forEach{p->row(p.name,p.questions.size.toString()+" 题 · 严格模拟 "+p.durationMinutes+" 分钟"){chooseMode(p)}}
         section("专用尝试 / 跨端续做")

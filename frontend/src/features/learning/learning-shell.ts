@@ -21,6 +21,7 @@ export const learningRoute = reactive<{
   reciteDirectory: boolean
   reciteItem: string
   recordGid: string
+  essayPaperGid: string
   numericRecordId: number
   position: number
 }>({
@@ -31,6 +32,7 @@ export const learningRoute = reactive<{
   reciteDirectory: false,
   reciteItem: '',
   recordGid: '',
+  essayPaperGid: '',
   numericRecordId: 0,
   position: 0,
 })
@@ -57,6 +59,7 @@ export function readLearningRoute(search = window.location.search): void {
   learningRoute.reciteDirectory = view === 'recite' && subject === 'directory'
   learningRoute.reciteItem = params.get('item') ?? ''
   learningRoute.recordGid = params.get('record') ?? params.get('gid') ?? ''
+  learningRoute.essayPaperGid = view==='essay' ? params.get('paper') ?? '' : ''
   learningRoute.numericRecordId = paramNumber(params.get('recordId'))
   learningRoute.position = Math.max(0, paramNumber(params.get('q')) - 1)
   if (view === 'report' || (!view && (learningRoute.recordGid || learningRoute.numericRecordId))) {
@@ -103,6 +106,7 @@ export function writeLearningRoute(replace = false): void {
   } else if (learningRoute.view === 'essay') {
     params.set('view','essay')
     if(learningRoute.recordGid)params.set('record',learningRoute.recordGid)
+    if(learningRoute.essayPaperGid)params.set('paper',learningRoute.essayPaperGid)
   } else if (learningRoute.view === 'contrast') {
     params.set('view','contrast')
   } else if (learningRoute.view === 'calc') {
@@ -197,8 +201,9 @@ export function openLearningReciteDirectory(replace=false, workspaceId=''):void 
   writeLearningRoute(replace)
 }
 
-export function openLearningEssay(recordGid='',replace=false):void {
+export function openLearningEssay(recordGid='',replace=false,paperGid=''):void {
   learningRoute.view='essay'
+  learningRoute.essayPaperGid=paperGid
   learningRoute.recordGid=recordGid
   learningRoute.numericRecordId=0
   writeLearningRoute(replace)

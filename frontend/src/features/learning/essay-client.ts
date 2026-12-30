@@ -10,6 +10,15 @@ export function supportsEssay(value:unknown):value is EssayCapabilities{
 export async function essayCapability(session:ServerSession):Promise<EssayCapabilities|null>{
  try{const c=await request<unknown>(session,'/v1/client/essay-capabilities',{cache:'no-store'});return supportsEssay(c)?c:null}catch{return null}
 }
+/** Only current-account, server-published essay papers may gain a row entry. */
+export async function essayPublishedPaperIds(session:ServerSession):Promise<Set<string>>{
+ try{
+  const catalog=await essayRequest<{learningEnabled?:boolean;papers?:unknown}>(session,'client','/catalog',{cache:'no-store'})
+  const current=loadServerSession()
+  if(catalog.learningEnabled!==true||!Array.isArray(catalog.papers)||!current||current.baseUrl!==session.baseUrl||current.accountId!==session.accountId||current.token!==session.token)return new Set()
+  return new Set(catalog.papers.filter((p):p is {paperGid:string;publishedRevision:number}=>!!p&&typeof p.paperGid==='string'&&!!p.paperGid&&Number.isSafeInteger(p.publishedRevision)&&p.publishedRevision>0).map(p=>p.paperGid))
+ }catch{return new Set()}
+}
 export async function essayRequest<T>(session:ServerSession,access:EssayAccess,suffix:string,init?:RequestInit):Promise<T>{
  if(access==='client'&&init?.method&&init.method.toUpperCase()!=='GET'&&recoveryWitness(session))await assertStudyRecovery(session)
  if(access==='client'){
