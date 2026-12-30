@@ -266,13 +266,13 @@
             android:text="批注"
             android:textColor="@color/fb_primary" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnNext"
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1.4"
             android:minWidth="48dp"
-            android:background="@drawable/bg_fb_btn_primary"
+            style="@style/FbPrimaryButton"
             android:text="下一步"
             android:textColor="@color/fb_button_text" />
     </LinearLayout>

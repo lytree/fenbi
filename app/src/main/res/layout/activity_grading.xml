@@ -330,13 +330,13 @@
             android:text="撤回确认"
             android:textColor="@color/fb_text_meta" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSaveNext"
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1.5"
             android:minWidth="48dp"
-            android:background="@drawable/bg_fb_btn_primary"
+            style="@style/FbPrimaryButton"
             android:text="保存并下一题"
             android:textColor="@color/fb_button_text" />
     </LinearLayout>

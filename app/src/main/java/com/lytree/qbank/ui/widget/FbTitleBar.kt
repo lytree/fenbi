@@ -55,6 +55,14 @@ class FbTitleBar @JvmOverloads constructor(
         layoutParams = layoutParams.apply { height = baseHeight + paddingTop }
     }
 
+    /** Ensure a screen with larger touch actions does not clip their 48dp hit area. */
+    internal fun ensureMinimumTouchHeight() {
+        val minimum = (48 * density).toInt()
+        if (baseHeight >= minimum) return
+        baseHeight = minimum
+        layoutParams = layoutParams.apply { height = baseHeight + paddingTop }
+    }
+
     /** Tab 页样式的标题左边距（px）；0 表示还没切到「左对齐大标题」 */
     private var pageTitleMarginStart = 0
 

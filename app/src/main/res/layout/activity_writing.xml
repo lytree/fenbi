@@ -131,13 +131,13 @@
             android:textColor="@color/fb_text_meta"
             android:visibility="gone" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSave"
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1.2"
             android:minWidth="48dp"
-            android:background="@drawable/bg_fb_btn_primary"
+            style="@style/FbPrimaryButton"
             android:text="保存"
             android:textColor="@color/fb_button_text" />
     </LinearLayout>

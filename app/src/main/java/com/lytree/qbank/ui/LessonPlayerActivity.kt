@@ -93,6 +93,7 @@ class LessonPlayerActivity : AppCompatActivity() {
             finish(); return
         }
         b.titleBar.setTitle("单题讲解")
+        b.titleBar.ensureMinimumTouchHeight()
         b.titleBar.onBack = { finish() }
         btnFavorite = b.titleBar.addTextAction("收藏") { toggleFavorite() }
         btnFavorite.minHeight = dp(48)
