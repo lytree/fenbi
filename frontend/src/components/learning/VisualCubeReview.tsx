@@ -24,7 +24,7 @@ export default defineComponent({
  props:{standalone:Boolean,record:Object as PropType<LearningRecord>,answer:Object as PropType<LearningAnswer>,currentPosition:Number},
  setup(props){
   const binding=computed(()=>!props.standalone && props.record && props.answer && props.currentPosition===props.answer.position
-   && visualMeshQuestionFingerprint(props.answer)===props.answer.snapshotFingerprint
+   && (props.answer.snapshotSourceQuestionRev??0)>0&&visualMeshQuestionFingerprint(props.answer)===props.answer.snapshotFingerprint
    ? reviewImageBinding(props.record,props.answer) : null)
   const available=ref(false)
   watch(binding,async (bound,_,cleanup)=>{
