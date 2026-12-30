@@ -86,7 +86,7 @@ export const WorkbenchCatalog = defineComponent({
        ]),
        p.rows.length?null:h('div',{class:'wb-empty'},p.emptyText)
      ]),
-     h('footer',{class:'wb-list-footer'},(p.total!==undefined&&p.total!==p.rows.length?'显示 '+p.rows.length+' / ':'')+'共 '+(p.total??p.rows.length)+' 项')
+     h('footer',{class:['wb-list-footer',slots.footerNote&&'has-note']},[slots.footerNote?h('span',{class:'wb-list-note'},slots.footerNote()):null,h('span',{class:'wb-list-count'},(p.total!==undefined&&p.total!==p.rows.length?'显示 '+p.rows.length+' / ':'')+'共 '+(p.total??p.rows.length)+' 项')])
     ]),
     ...(slots.extra?.()??[])
   ])

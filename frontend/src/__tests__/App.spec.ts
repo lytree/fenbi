@@ -1329,7 +1329,10 @@ it('统一工作台：任务中心独立打开，题目编辑焦点与草稿留�
    expect(app.findAll('.wb-task-page .wb-catalog-table tbody tr')).toHaveLength(visibleEditorJobs().length)
    await app.get('[aria-label="搜索任务名称 / 范围 / 结果"]').setValue('不存在的任务编号')
    expect(app.get('.wb-task-page .wb-empty').text()).toContain('暂无匹配任务')
-   const shortcuts=app.findAll('.wb-v3-task-head button')
+   expect(app.find('.wb-v3-task-head').exists()).toBe(false)
+   expect(app.get('.wb-task-catalog .wb-catalog-titlebar h1').text()).toBe('任务中心')
+   expect(app.get('.wb-task-catalog .wb-catalog-titlebar small').text()).toContain('共 ')
+   const shortcuts=app.findAll('.wb-task-catalog .wb-catalog-titlebar .wb-list-actions button')
    expect(shortcuts.map(b=>b.text())).toEqual(['导入试卷','批改工作台','作答记录'])
    await shortcuts[0].trigger('click')
    expect(app.get('.wb-task-page .wb-context').text()).toContain('导入试卷')
@@ -1401,6 +1404,8 @@ it('三模块目录共用紧凑工具栏，Fenbi 标志进入统计并可返回'
    await app.findAll('.v2-modes button').find(b=>b.text()==='任务中心')!.trigger('click')
    expect(app.get('.wb-task-catalog').find('.wb-page-head').exists()).toBe(false)
    expect(app.get('.wb-task-catalog .wb-list-tools').text()).toContain('全部作业')
+   expect(app.get('.wb-task-catalog .wb-catalog-titlebar h1').text()).toBe('任务中心')
+   expect(app.get('.wb-task-catalog .wb-list-footer').text()).toContain('不自动重放')
  }finally{app.unmount()}
 })
 
