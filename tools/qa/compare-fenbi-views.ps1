@@ -36,16 +36,23 @@ function Read-FenbiBitmap([string]$path) {
         } finally { $bitmap.UnlockBits($data) }
     } finally { $bitmap.Dispose() }
 }
-$rows=foreach($file in Get-ChildItem -LiteralPath $Actual -Filter '*.png' -File) {
+$root=(Resolve-Path -LiteralPath $Actual).Path
+$referenceRoot=(Resolve-Path -LiteralPath $Reference).Path
+$files=@(Get-ChildItem -LiteralPath $root -Filter '*.png' -File)
+$android=Join-Path $root 'android'
+if(Test-Path -LiteralPath $android){$files+=@(Get-ChildItem -LiteralPath $android -Filter '*.png' -File)}
+function Read-FenbiSize([string]$path){$im=[Drawing.Image]::FromFile($path);try{"$($im.Width)x$($im.Height)"}finally{$im.Dispose()}}
+$rows=foreach($file in $files) {
     if ($file.BaseName -notmatch '^(wv-)?((?:Web|Android)?-\d+-\d+)-(dark|light)$') {continue}
     $id=$Matches[2]
     $theme=$Matches[3]
     $sub=if($theme -eq 'dark'){'design'}else{'design-light'}
-    $ref=Join-Path $Reference "$sub/$id.png"
-    $a=Read-FenbiBitmap $file.FullName
-    $b=Read-FenbiBitmap $ref
-    $row=[ordered]@{file=$file.Name;id=$id;theme=$theme;actual="$($a.width)x$($a.height)";reference="$($b.width)x$($b.height)";MAE=$null;changed=$null;over16=$null;top=$null;middle=$null;bottom=$null;sha256=(Get-FileHash $file.FullName).Hash;refHash=(Get-FileHash $ref).Hash}
+    $ref=Join-Path $referenceRoot "$sub/$id.png"
+    if(!(Test-Path -LiteralPath $ref)){continue}
+    $row=[ordered]@{file=$file.FullName.Substring($root.Length+1).Replace('\','/');id=$id;theme=$theme;actual=(Read-FenbiSize $file.FullName);reference=(Read-FenbiSize $ref);MAE=$null;changed=$null;over16=$null;top=$null;middle=$null;bottom=$null;sha256=(Get-FileHash $file.FullName).Hash;refHash=(Get-FileHash $ref).Hash}
     if($row.actual -eq $row.reference) {
+        $a=Read-FenbiBitmap $file.FullName
+        $b=Read-FenbiBitmap $ref
         $m=[FenbiPixels]::Compare($a.pixels,$b.pixels,$a.width)
         $row.MAE=[Math]::Round($m[0]/(3*$a.pixels.Length),3)
         $row.changed=$m[1]; $row.over16=$m[2]

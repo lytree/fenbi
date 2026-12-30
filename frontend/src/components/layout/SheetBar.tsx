@@ -43,6 +43,12 @@ export default defineComponent({
       <option key={value} value={value}>{label}</option>)
     /** 打开卷配置抽屉的是哪一张工作表；null = 关闭 */
     const configIndex = ref<number | null>(null)
+    const sheetbarRef = ref<HTMLElement | null>(null)
+    let configOrigin: HTMLElement | null = null
+    const openConfig = (index: number, trigger?: HTMLElement) => {
+      configOrigin = trigger ?? sheetbarRef.value?.querySelector<HTMLElement>(`.sheet-config[data-sheet-index="${index}"]`) ?? null
+      configIndex.value = index
+    }
     const menu = ref<{ index: number, x: number, y: number, choosingSet: boolean } | null>(null)
     const menuEl = ref<HTMLElement | null>(null)
     const closeMenu = () => { menu.value = null }
@@ -293,7 +299,7 @@ export default defineComponent({
         <button type="button" class={{danger}} onClick={() => { closeMenu(); run() }}>{label}</button>
       )
       return (
-        <aside class={["sheetbar",props.compact&&"v2-sheet-picker"]}>
+        <aside ref={sheetbarRef} class={["sheetbar",props.compact&&"v2-sheet-picker"]}>
           {props.compact&&<button class="v2-sheet-trigger" aria-expanded={compactOpen.value} onClick={()=>{compactOpen.value=!compactOpen.value}}><b>{sheets[state.sheet]?.name}</b><small>{sheets[state.sheet]?.questions.length??0} 题 · 选择</small></button>}<div class={props.compact?"v2-sheet-popup":"sb-body-wrap"} style={props.compact&&!compactOpen.value?{display:"none"}:undefined}>{props.compact&&<div class="v2-line"><input placeholder="搜索工作表" aria-label="搜索工作表" v-model={sheetQuery.value}/><button onClick={()=>compactOpen.value=false}>关闭</button></div>}<div class="sb-head">
             <span class="sb-title">工作表</span>
             <span class="sb-count">{batch.value ? `${checked.length}/${available.length}` : `${sheets.length} 张`}</span>
@@ -395,10 +401,10 @@ export default defineComponent({
                       </select>
                       <button
                         type="button"
-                        class="sheet-config"
+                        class="sheet-config" data-sheet-index={i}
                         title="卷配置：所属试卷分组、卷型与卷级 configJson"
                         aria-label={`${s.name} 的卷配置`}
-                        onClick={(e) => { e.stopPropagation(); configIndex.value = i }}
+                        onClick={(e) => { e.stopPropagation(); openConfig(i, e.currentTarget as HTMLElement) }}
                       >
                         ⚙
                       </button>
@@ -431,7 +437,7 @@ export default defineComponent({
                 {menu.value.choosingSet ? setChoices(i) : <>
                   {!useSelection && <>
                     {action('重命名', () => rename(i))}
-                    {action('卷配置', () => { configIndex.value = i })}
+                    {action('卷配置', () => { openConfig(i) })}
                     {online && !state.dirty && !hasUnsavedLessonDrafts() && setTargets().length > 0 &&
                       <button type="button" onClick={() => showSetChoices(true)}>切换关联套卷</button>}
                     {action('向上移动', () => moveSheet(i, i - 1), i === 0)}
@@ -470,7 +476,7 @@ export default defineComponent({
           {configIndex.value !== null
             ? (
               <Teleport to="body">
-                <PaperConfig index={configIndex.value} onClose={() => { configIndex.value = null }} />
+                <PaperConfig index={configIndex.value} returnFocus={() => configOrigin} onClose={() => { configIndex.value = null }} />
               </Teleport>
             )
             : null}
