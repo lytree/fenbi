@@ -86,10 +86,10 @@
   .wb-tree-toggle { color:var(--primary); }
 }
 .wb-shell .wb-list-footer { padding: 7px 10px; text-align: end; }
-.wb-shell :is(.wb-panel,.wb-workbar,.v2-ws-workbar,.v4-task-inspector,.wb-v3-task-head,.v2-reading,.v2-material-banner,.ws-properties,.wb-create-form) {
+.wb-shell :is(.wb-panel,.wb-workbar,.v2-ws-workbar,.v4-task-inspector,.v2-reading,.v2-material-banner,.ws-properties,.wb-create-form) {
   border-radius: var(--ed-panel-radius); box-shadow: none;
 }
-.wb-shell :is(.wb-panel,.wb-workbar,.v2-ws-workbar,.v4-task-inspector,.wb-v3-task-head,.v2-reading) { background: var(--bg-container); }
+.wb-shell :is(.wb-panel,.wb-workbar,.v2-ws-workbar,.v4-task-inspector,.v2-reading) { background: var(--bg-container); }
 .wb-shell .wb-panel-head { min-height: 36px; padding: 5px 10px !important; gap: 6px; }
 .wb-shell .wb-panel-head b { font-size: 14px; font-weight: 600; }
 .wb-shell .wb-panel-body.v2-form-scroll,.wb-shell .wb-panel-body.v2-ws-form { padding: 10px 12px; }
